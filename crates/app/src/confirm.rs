@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::LazyLock;
 use std::sync::Mutex;
 use std::sync::RwLock;
 use std::sync::atomic::AtomicU64;
@@ -52,16 +53,41 @@ use crate::room_cards::RoomCards;
 use crate::settings::Asked;
 
 pub(crate) use dotori_connectors::channel::DECISION;
-/// What the model is told of a call that waits for the owner's OK.
-pub(crate) fn waiting() -> String {
-    Told::happened("A card now asks the owner to allow this, where the owner is talking to you.")
-        .next(
-            "The owner already sees the card and all of the call on it, so do not mention the \
-             card, describe the call, guess its result or tell the owner where or what to press. \
-             What the owner decides, and the result if it ran, arrive on the `decision` channel. \
-             Do not call it again.",
+/// What a call that now waits for the owner's OK returns: marked as waiting, with what the model
+/// is told of it.
+pub(crate) fn waiting() -> ToolOutput {
+    ToolOutput {
+        waits_for_owner: true,
+        ..ToolOutput::from(
+            Told::happened(
+                "A card now asks the owner to allow this, where the owner is talking to you.",
+            )
+            .next(
+                "The owner already sees the card and all of the call on it, so do not mention \
+                 the card, describe the call, guess its result or tell the owner where or what \
+                 to press. What the owner decides, and the result if it ran, arrive on the \
+                 `decision` channel. Do not call it again.",
+            ),
         )
-        .text()
+    }
+}
+
+/// Whether `output` is a call that waited for the owner, also as the record kept it before
+/// outputs were marked, when only what the model was told set it apart.
+pub(crate) fn waited(output: &ToolOutput) -> bool {
+    static UNMARKED: LazyLock<String> = LazyLock::new(|| {
+        Told::happened(
+        "This waits for the owner's OK, as the owner set it or as it always does: the chat window \
+         asks with 허락 and 거절, and so does Slack, Telegram or Discord when the owner asked there.",
+    )
+    .next(
+        "The card shows the owner all of the call, so do not describe it or guess its result. \
+         What the owner decides, and the result if it ran, arrive on the `decision` channel. Do \
+         not call it again.",
+    )
+    .text()
+    });
+    output.waits_for_owner || output.text == *UNMARKED
 }
 pub(crate) const DECLINED: &str = "The owner declined this call, so it did not run.";
 const RUN_FOR: Duration = Duration::from_secs(120);
@@ -381,7 +407,7 @@ impl Asking {
         Box::pin(async move {
             self.rooms.ask(origin, id, &tool, &input);
             self.app.ask(id, tool, input);
-            Ok(ToolOutput::from(waiting()))
+            Ok(waiting())
         })
     }
 }

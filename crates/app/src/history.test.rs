@@ -16,6 +16,7 @@ use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolOutput;
 
 use super::*;
+use crate::confirm::waiting;
 
 fn at(seconds: u64) -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(seconds)
@@ -198,7 +199,7 @@ fn called(seconds: u64, call: &str, tool: &str) -> [Record; 2] {
             at: at(seconds),
             entry: Entry::ToolReturned {
                 call: ToolCallId::new(call),
-                result: Ok(ToolOutput::from(waiting())),
+                result: Ok(waiting()),
             },
         },
     ]
@@ -255,12 +256,16 @@ fn a_decided_call_comes_back_as_its_card_with_what_came_of_it() {
 }
 
 #[test]
-fn a_card_from_before_the_waiting_words_changed_still_comes_back() {
+fn a_card_comes_back_by_its_mark_whatever_the_model_was_told() {
     let [acted, returned] = called(10, "a", "mail__send");
     let returned = Record {
         entry: Entry::ToolReturned {
             call: ToolCallId::new("a"),
-            result: Ok(ToolOutput::from(waiting_that_named_the_buttons())),
+            result: Ok(ToolOutput {
+                text: String::from("words the model is no longer told"),
+                attachments: Vec::new(),
+                waits_for_owner: true,
+            }),
         },
         ..returned
     };

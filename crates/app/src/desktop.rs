@@ -661,6 +661,7 @@ impl Desktops {
                         window.title, window.app, kept.path
                     ),
                     attachments: vec![kept],
+                    waits_for_owner: false,
                 })
             }
             Answer::Failed(failure) => Err(failure.describe()),

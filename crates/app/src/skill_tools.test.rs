@@ -167,7 +167,7 @@ impl Stack {
 
     async fn ask(&mut self, tool: &str, input: Value) -> (u64, String) {
         let waited = self.drafted.run(call(tool, input)).await.expect("waits");
-        assert_eq!(waited, ToolOutput::from(confirm::waiting()));
+        assert_eq!(waited, confirm::waiting());
         let mut asked = self.asks();
         let (id, shown, input) = asked.pop().expect("a card");
         assert_eq!(shown, tool);
