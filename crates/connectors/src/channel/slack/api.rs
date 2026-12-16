@@ -322,13 +322,15 @@ impl Api {
         text_at(&reply, "/channel/id", "conversations.open")
     }
 
+    /// Posts `blocks`, with `text` for notifications.
     pub(crate) async fn say(
         &self,
         channel: &str,
         thread: Option<&str>,
         text: &str,
+        blocks: Value,
     ) -> Result<(), ApiError> {
-        let mut body = json!({ "channel": channel, "text": text });
+        let mut body = json!({ "channel": channel, "text": text, "blocks": blocks });
         if let Some(thread) = thread {
             body["thread_ts"] = json!(thread);
         }

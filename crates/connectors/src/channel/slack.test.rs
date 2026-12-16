@@ -138,7 +138,10 @@ async fn a_reply_goes_to_the_thread_of_its_place() {
     config.api_base = base;
     let channel = SlackChannel::new(config).expect("built");
     channel
-        .deliver(Place::new("C1/10.5"), Content::parse("네").expect("words"))
+        .deliver(
+            Place::new("C1/10.5"),
+            Content::parse("**네** <!channel>").expect("words"),
+        )
         .await
         .expect("delivered");
     let post = requests.recv().await.expect("chat.postMessage");
@@ -146,7 +149,12 @@ async fn a_reply_goes_to_the_thread_of_its_place() {
     let body: serde_json::Value = serde_json::from_str(&post.body).expect("json");
     assert_eq!(
         body,
-        serde_json::json!({ "channel": "C1", "thread_ts": "10.5", "text": "네" })
+        serde_json::json!({
+            "channel": "C1",
+            "thread_ts": "10.5",
+            "text": "**네** &lt;!channel&gt;",
+            "blocks": [{ "type": "markdown", "text": "**네** &lt;!channel&gt;" }],
+        })
     );
 }
 
@@ -303,7 +311,14 @@ async fn a_private_reply_opens_the_owners_direct_messages_once() {
     for text in ["one", "two"] {
         let post = requests.recv().await.expect("chat.postMessage");
         let body: serde_json::Value = serde_json::from_str(&post.body).expect("json");
-        assert_eq!(body, serde_json::json!({ "channel": "D9", "text": text }));
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "channel": "D9",
+                "text": text,
+                "blocks": [{ "type": "markdown", "text": text }],
+            })
+        );
     }
 }
 

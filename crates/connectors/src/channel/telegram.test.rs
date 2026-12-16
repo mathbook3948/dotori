@@ -124,7 +124,7 @@ fn a_place_names_its_chat_and_the_message_to_answer() {
 }
 
 #[test]
-fn long_replies_break_at_lines_and_stay_under_the_limit() {
+fn long_replies_break_between_blocks_and_stay_under_the_limit() {
     let line = format!("{}\n", "가".repeat(1500));
     let text = line.repeat(4);
 
@@ -132,7 +132,7 @@ fn long_replies_break_at_lines_and_stay_under_the_limit() {
 
     assert_eq!(split.len(), 2);
     assert!(split.iter().all(|piece| piece.chars().count() <= PIECE));
-    assert_eq!(split.concat(), text);
+    assert_eq!(split.join("\n"), text.trim_end());
     let one_long = "나".repeat(PIECE * 2 + 5);
     assert_eq!(pieces(&one_long).len(), 3);
     assert_eq!(pieces("짧아"), ["짧아"]);
@@ -187,7 +187,7 @@ async fn the_owners_message_reaches_the_inbox_and_a_reply_answers_it() {
 }
 
 #[tokio::test]
-async fn a_reply_in_a_group_answers_the_mention_as_plain_text() {
+async fn a_reply_in_a_group_answers_the_mention_in_rich_markdown() {
     let (base, mut requests) = mock::serve(vec![(200, r#"{"ok":true,"result":{}}"#)]).await;
     let mut config = TelegramConfig::new("123:t", OWNER);
     config.api_base = base;
@@ -196,17 +196,24 @@ async fn a_reply_in_a_group_answers_the_mention_as_plain_text() {
     channel
         .deliver(
             Place::new("-100/31"),
-            Content::parse("*굵게* 아님").expect("words"),
+            Content::parse("**옮긴 것**\n- 월 $5").expect("words"),
         )
         .await
         .expect("sent");
 
-    let sent: Value =
-        serde_json::from_str(&requests.recv().await.expect("sendMessage").body).expect("json");
+    let request = requests.recv().await.expect("sendRichMessage");
+    assert!(
+        request.head.contains("/sendRichMessage"),
+        "{}",
+        request.head
+    );
+    let sent: Value = serde_json::from_str(&request.body).expect("json");
     assert_eq!(sent["chat_id"], -100);
-    assert_eq!(sent["text"], "*굵게* 아님");
+    assert_eq!(
+        sent["rich_message"],
+        json!({ "markdown": "**옮긴 것**\n- 월 \\$5" })
+    );
     assert_eq!(sent["reply_parameters"]["message_id"], 31);
-    assert!(sent.get("parse_mode").is_none());
 }
 
 #[tokio::test]
@@ -860,8 +867,8 @@ async fn files_go_after_the_text_and_a_picture_goes_as_a_photo() {
         .await
         .expect("sent");
 
-    let text = requests.recv().await.expect("sendMessage");
-    assert!(text.head.contains("/sendMessage"));
+    let text = requests.recv().await.expect("sendRichMessage");
+    assert!(text.head.contains("/sendRichMessage"));
     let photo = requests.recv().await.expect("sendPhoto");
     assert!(photo.head.contains("/sendPhoto"));
     assert!(

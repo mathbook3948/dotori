@@ -5,7 +5,6 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fmt;
-use std::mem;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -18,6 +17,7 @@ use dotori_core::channel::Inbox;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::markdown;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Place;
@@ -67,6 +67,7 @@ use crate::channel::room::Page;
 use crate::channel::room::Rooms;
 use crate::channel::room::Said;
 use crate::channel::room::Speaker;
+use crate::channel::written;
 use names::Named;
 use names::Names;
 
@@ -1106,30 +1107,10 @@ pub(crate) fn target(place: &str) -> Option<(Option<String>, Option<String>)> {
     }
 }
 
-/// Splits `text` into messages Discord takes, at line breaks where it can. Blank text gives no
-/// message.
+/// Splits `text` into messages Discord takes, written in Discord's Markdown, between blocks
+/// where it can. Blank text gives no message.
 pub(crate) fn pieces(text: &str) -> Vec<String> {
-    let count = |text: &str| text.chars().count();
-    let mut pieces = Vec::new();
-    let mut current = String::new();
-    for line in text.split_inclusive('\n') {
-        if count(&current) + count(line) > PIECE && !current.is_empty() {
-            pieces.push(mem::take(&mut current));
-        }
-        let mut rest = line;
-        while count(rest) > PIECE {
-            let cut = rest
-                .char_indices()
-                .nth(PIECE)
-                .map_or(rest.len(), |(at, _)| at);
-            pieces.push(rest[..cut].to_owned());
-            rest = &rest[cut..];
-        }
-        current.push_str(rest);
-    }
-    pieces.push(current);
-    pieces.retain(|piece| !piece.trim().is_empty());
-    pieces
+    markdown::pieces(&written::discord(text), PIECE, |text| text.chars().count())
 }
 
 impl Channel for DiscordChannel {
