@@ -198,6 +198,15 @@ fn which_pcs_are_linked_reads_back_as_kept() {
         SeenPeer {
             state: LinkState::OtherVersion,
             at: 1_700_000_000,
+            via: None,
+        },
+    );
+    seen.peers.insert(
+        String::from("cc"),
+        SeenPeer {
+            state: LinkState::Linked,
+            at: 1_700_000_100,
+            via: Some(String::from("bb")),
         },
     );
 

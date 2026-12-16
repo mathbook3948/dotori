@@ -1,7 +1,11 @@
 //! Keeps this PC linked to every approved PC it can reach. It listens for the others, dials those
-//! whose address it knows, keeps one line per PC, and shares the book of approved PCs. Messages
-//! other than its own reach the caller as `Heard`.
+//! whose address it knows, keeps one line per PC, and shares the book of approved PCs. A PC with
+//! no line of its own to another still reaches it through the PCs between them, which pass the
+//! messages on, so the owner's PCs talk as one whenever their lines join them at all. Messages
+//! other than its own reach the caller as `Heard`, from the PC that said them.
 
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::net::SocketAddr;
@@ -32,6 +36,8 @@ use crate::peer::Peer;
 use crate::peer::SECRET;
 use crate::peer::hex;
 use crate::peer::now;
+use crate::peer::route::Lines;
+use crate::peer::route::Routes;
 use crate::peer::unhex;
 use crate::peer::wire;
 use crate::peer::wire::Hello;
@@ -47,6 +53,9 @@ const STEADY: Duration = Duration::from_secs(60);
 const BOOK_EVERY: u32 = 10;
 const DIAL_WAIT: Duration = Duration::from_secs(5);
 const BOOK: &str = "book";
+const CARRIED: &str = "carried";
+const LINES: &str = "lines";
+const ROUTES: &str = "routes";
 const GREETING: usize = 16;
 
 /// Where this PC keeps what the hub needs, and how the others reach it.
@@ -154,6 +163,9 @@ pub struct Seen {
 pub struct SeenPeer {
     pub state: LinkState,
     pub at: u64,
+    /// The PC whose line it is reached through while it is linked through another, if it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
 }
 
 /// How the line to a PC last stood.
@@ -245,6 +257,10 @@ pub struct Hub {
     kept: Mutex<Book>,
     shared: Mutex<Option<Book>>,
     joining: AtomicBool,
+    routes: Mutex<Routes>,
+    reached: Mutex<BTreeMap<String, String>>,
+    said: AtomicU64,
+    carrying: AtomicU64,
 }
 
 impl Hub {
@@ -273,6 +289,10 @@ impl Hub {
             kept: Mutex::new(Book::default()),
             shared: Mutex::new(None),
             joining: AtomicBool::new(false),
+            routes: Mutex::new(Routes::default()),
+            reached: Mutex::new(BTreeMap::new()),
+            said: AtomicU64::new(now_ms()),
+            carrying: AtomicU64::new(now_ms() << 20),
         });
         let _ = hub.write_seen();
         if let Some(address) = hub.config.listen {
@@ -282,46 +302,92 @@ impl Hub {
         Ok((hub, hearing))
     }
 
-    /// Queues `message` for the PC with `key` without waiting, and says whether it was queued. A
-    /// PC too far behind to take it is unlinked, so it links again and gets whole copies.
+    /// Queues `message` for the PC with `key` without waiting, and says whether it was queued. It
+    /// goes on the line that leads to that PC. A line too far behind to take it is ended, so its
+    /// PC links again and gets whole copies.
     pub fn send(&self, key: &str, message: Value) -> bool {
-        let Some(message) = encoded(&message) else {
+        let Some(by) = self.way_to(key) else {
             return false;
         };
+        let Some(message) = self.carried(Some(key), message, None) else {
+            return false;
+        };
+        self.put(&by, message)
+    }
+
+    /// Queues `message` for the PC with `key` only while the line that leads to it has `room`
+    /// bytes for it, and says whether it was queued. A message left out never ends the line.
+    pub fn offer(&self, key: &str, message: &Value, room: usize) -> bool {
+        let Some(by) = self.way_to(key) else {
+            return false;
+        };
+        let Some(message) = self.carried(Some(key), message.clone(), Some(room)) else {
+            return false;
+        };
+        self.offer_on(&by, message, room)
+    }
+
+    fn offer_on(&self, by: &str, message: Arc<[u8]>, room: usize) -> bool {
+        self.lines
+            .lock()
+            .expect("unpoisoned")
+            .get(by)
+            .is_some_and(|line| line.outbox.offer(message, room))
+    }
+
+    /// Queues `message` for every PC reached, linked or through others, without waiting. A line
+    /// too far behind to take it is ended, as with `send`.
+    pub fn broadcast(&self, message: &Value) {
+        let Some(message) = self.carried(None, message.clone(), None) else {
+            return;
+        };
+        self.put_all(&message, |_| true);
+    }
+
+    fn way_to(&self, key: &str) -> Option<String> {
+        self.reached.lock().expect("unpoisoned").get(key).cloned()
+    }
+
+    fn carried(&self, to: Option<&str>, message: Value, room: Option<usize>) -> Option<Arc<[u8]>> {
+        let id = self.carrying.fetch_add(1, Ordering::Relaxed);
+        self.routes
+            .lock()
+            .expect("unpoisoned")
+            .first_time(&self.own, id);
+        encoded(&json!({
+            "kind": CARRIED,
+            "from": self.own,
+            "to": to,
+            "id": id,
+            "room": room,
+            "message": message,
+        }))
+    }
+
+    fn put(&self, by: &str, message: Arc<[u8]>) -> bool {
         let mut lines = self.lines.lock().expect("unpoisoned");
-        let Some(line) = lines.get(key) else {
+        let Some(line) = lines.get(by) else {
             return false;
         };
         if line.outbox.put(message) {
             return true;
         }
-        lines.remove(key);
+        lines.remove(by);
+        drop(lines);
+        self.lines_changed();
         false
     }
 
-    /// Queues `message` for the PC with `key` only while that PC's queue has `room` bytes for it,
-    /// and says whether it was queued. A message left out never unlinks the PC.
-    pub fn offer(&self, key: &str, message: &Value, room: usize) -> bool {
-        let Some(message) = encoded(message) else {
-            return false;
+    fn put_all(&self, message: &Arc<[u8]>, wanted: impl Fn(&str) -> bool) {
+        let ended = {
+            let mut lines = self.lines.lock().expect("unpoisoned");
+            let before = lines.len();
+            lines.retain(|key, line| !wanted(key) || line.outbox.put(Arc::clone(message)));
+            lines.len() < before
         };
-        self.lines
-            .lock()
-            .expect("unpoisoned")
-            .get(key)
-            .is_some_and(|line| line.outbox.offer(message, room))
-    }
-
-    /// Queues `message` for every linked PC without waiting. A PC too far behind to take it is
-    /// unlinked, as with `send`.
-    pub fn broadcast(&self, message: &Value) {
-        let Some(message) = encoded(message) else {
-            return;
-        };
-        self.lines
-            .lock()
-            .expect("unpoisoned")
-            .retain(|_, line| line.outbox.put(Arc::clone(&message)));
+        if ended {
+            self.lines_changed();
+        }
     }
 
     /// What the owner calls the PC with `key`, this one included.
@@ -401,14 +467,34 @@ impl Hub {
         }
     }
 
-    /// The keys and names of the PCs linked now.
+    /// The keys and devices of the PCs reached now, linked or through others.
     pub fn linked(&self) -> Vec<(String, String)> {
-        self.lines
+        let reached: Vec<String> = self
+            .reached
             .lock()
             .expect("unpoisoned")
-            .iter()
-            .map(|(key, line)| (key.clone(), line.device.clone()))
+            .keys()
+            .cloned()
+            .collect();
+        reached
+            .into_iter()
+            .map(|key| {
+                let device = self.device_of(&key);
+                (key, device)
+            })
             .collect()
+    }
+
+    fn device_of(&self, key: &str) -> String {
+        if let Some(line) = self.lines.lock().expect("unpoisoned").get(key) {
+            return line.device.clone();
+        }
+        self.kept
+            .lock()
+            .expect("unpoisoned")
+            .find(key)
+            .map(|peer| peer.device.clone())
+            .unwrap_or_default()
     }
 
     /// Ends every line now, so each PC links again. A line from before a sleep can look alive
@@ -419,13 +505,15 @@ impl Hub {
         }
     }
 
-    /// The number of the link to the PC with `key` while it is linked. A PC that links again gets
-    /// a new number, so a caller can tell a link that dropped and came back from one that held.
+    /// The number of the line that leads to the PC with `key` while it is reached. A PC that
+    /// links again, or is reached by another line, gets a new number, so a caller can tell a
+    /// link that dropped and came back from one that held.
     pub fn line_of(&self, key: &str) -> Option<u64> {
+        let by = self.way_to(key)?;
         self.lines
             .lock()
             .expect("unpoisoned")
-            .get(key)
+            .get(&by)
             .map(|line| line.id)
     }
 
@@ -548,7 +636,7 @@ impl Hub {
                     Err(Refused::OtherVersion { public_key, .. }) => {
                         let key = hex(&public_key);
                         if book.find(&key).is_some() {
-                            hub.mark(&key, LinkState::OtherVersion);
+                            hub.mark(&key, LinkState::OtherVersion, None);
                         }
                     }
                     Err(Refused::Failed(_)) => {}
@@ -655,7 +743,7 @@ impl Hub {
         {
             Ok(line) => line,
             Err(Refused::OtherVersion { .. }) => {
-                self.mark(key, LinkState::OtherVersion);
+                self.mark(key, LinkState::OtherVersion, None);
                 return false;
             }
             Err(Refused::Failed(_)) => return false,
@@ -705,40 +793,42 @@ impl Hub {
         if let Some(message) = encoded(&json!({ "kind": BOOK, "book": book })) {
             outbox.put(message);
         }
+        let known: Vec<Value> = self
+            .routes
+            .lock()
+            .expect("unpoisoned")
+            .all()
+            .into_iter()
+            .map(|lines| json!({ "pc": lines.pc, "seq": lines.seq, "linked": lines.linked }))
+            .collect();
+        if let Some(message) = encoded(&json!({ "kind": ROUTES, "said": known })) {
+            outbox.put(message);
+        }
         drop(outbox);
-        self.mark(&key, LinkState::Linked);
-        let device = line.hello.device.clone();
+        self.lines_changed();
         let _ = self.heard.send(Heard {
             public_key: key.clone(),
-            device: device.clone(),
+            device: line.hello.device.clone(),
             message: json!({ "kind": "linked" }),
         });
         let (heard_tx, mut heard) = mpsc::unbounded_channel::<Value>();
         let carried = tokio::spawn(line.carry(outgoing, heard_tx));
         while let Some(message) = heard.recv().await {
-            if message.get("kind").and_then(Value::as_str) == Some(BOOK) {
-                self.hear_book(&key, &message);
-                continue;
+            match message.get("kind").and_then(Value::as_str) {
+                Some(BOOK) => self.hear_book(&key, &message),
+                Some(ROUTES) => self.hear_routes(&message),
+                Some(CARRIED) => self.hear_carried(&key, message),
+                _ => {}
             }
-            let _ = self.heard.send(Heard {
-                public_key: key.clone(),
-                device: device.clone(),
-                message,
-            });
         }
         let _ = carried.await;
-        let still = {
+        {
             let mut lines = self.lines.lock().expect("unpoisoned");
             if lines.get(&key).is_some_and(|line| line.id == id) {
                 lines.remove(&key);
-                false
-            } else {
-                lines.contains_key(&key)
             }
-        };
-        if !still {
-            self.mark(&key, LinkState::Dropped);
         }
+        self.lines_changed();
         if began.elapsed() >= STEADY {
             self.redials
                 .lock()
@@ -757,6 +847,160 @@ impl Hub {
         }
     }
 
+    fn hear_carried(&self, by: &str, carried: Value) {
+        let (Some(from), Some(id)) = (
+            carried.get("from").and_then(Value::as_str),
+            carried.get("id").and_then(Value::as_u64),
+        ) else {
+            return;
+        };
+        let from = from.to_owned();
+        if from == self.own || self.kept.lock().expect("unpoisoned").find(&from).is_none() {
+            return;
+        }
+        if !self
+            .routes
+            .lock()
+            .expect("unpoisoned")
+            .first_time(&from, id)
+        {
+            return;
+        }
+        let to = carried.get("to").and_then(Value::as_str).map(str::to_owned);
+        if let Some(to) = to.as_deref().filter(|to| *to != self.own) {
+            if let Some(next) = self.way_to(to).filter(|next| next != by)
+                && let Some(message) = encoded(&carried)
+            {
+                let room = carried
+                    .get("room")
+                    .and_then(Value::as_u64)
+                    .and_then(|room| usize::try_from(room).ok());
+                match room {
+                    Some(room) => {
+                        self.offer_on(&next, message, room);
+                    }
+                    None => {
+                        self.put(&next, message);
+                    }
+                }
+            }
+            return;
+        }
+        if to.is_none()
+            && let Some(message) = encoded(&carried)
+        {
+            let routes = self.routes.lock().expect("unpoisoned");
+            let passed: Vec<String> = self
+                .lines
+                .lock()
+                .expect("unpoisoned")
+                .keys()
+                .filter(|key| *key != by && **key != from && !routes.links(&from, key))
+                .cloned()
+                .collect();
+            drop(routes);
+            self.put_all(&message, |key| passed.iter().any(|passed| passed == key));
+        }
+        let Some(message) = carried.get("message").cloned() else {
+            return;
+        };
+        if message.get("kind").and_then(Value::as_str) == Some(LINES) {
+            if let Some(lines) = said_lines(&from, &message) {
+                self.hear_lines(lines);
+            }
+            return;
+        }
+        let device = self.device_of(&from);
+        let _ = self.heard.send(Heard {
+            public_key: from,
+            device,
+            message,
+        });
+    }
+
+    fn hear_routes(&self, message: &Value) {
+        let mut news = false;
+        for said in message
+            .get("said")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(pc) = said.get("pc").and_then(Value::as_str)
+                && pc != self.own
+                && let Some(lines) = said_lines(pc, said)
+            {
+                news |= self.routes.lock().expect("unpoisoned").heard(lines);
+            }
+        }
+        if news {
+            self.rerouted();
+        }
+    }
+
+    fn hear_lines(&self, lines: Lines) {
+        if self.routes.lock().expect("unpoisoned").heard(lines) {
+            self.rerouted();
+        }
+    }
+
+    fn lines_changed(&self) {
+        let keys: Vec<String> = self
+            .lines
+            .lock()
+            .expect("unpoisoned")
+            .keys()
+            .cloned()
+            .collect();
+        let seq = self.said.fetch_add(1, Ordering::SeqCst) + 1;
+        self.rerouted();
+        self.broadcast(&json!({ "kind": LINES, "seq": seq, "linked": keys }));
+    }
+
+    fn rerouted(&self) {
+        let lines: BTreeSet<String> = self
+            .lines
+            .lock()
+            .expect("unpoisoned")
+            .keys()
+            .cloned()
+            .collect();
+        let reached = self
+            .routes
+            .lock()
+            .expect("unpoisoned")
+            .reached(&self.own, &lines);
+        let before = std::mem::replace(
+            &mut *self.reached.lock().expect("unpoisoned"),
+            reached.clone(),
+        );
+        for (key, by) in &reached {
+            if !before.contains_key(key) && !lines.contains(key) {
+                let _ = self.heard.send(Heard {
+                    public_key: key.clone(),
+                    device: self.device_of(key),
+                    message: json!({ "kind": "linked" }),
+                });
+            }
+            let via = (by != key).then(|| by.clone());
+            if before.get(key) != Some(by) || !self.seen_as(key, LinkState::Linked, via.as_ref()) {
+                self.mark(key, LinkState::Linked, via);
+            }
+        }
+        for key in before.keys().filter(|key| !reached.contains_key(*key)) {
+            self.mark(key, LinkState::Dropped, None);
+        }
+    }
+
+    fn seen_as(&self, key: &str, state: LinkState, via: Option<&String>) -> bool {
+        self.seen
+            .lock()
+            .expect("unpoisoned")
+            .peers
+            .get(key)
+            .is_some_and(|seen| seen.state == state && seen.via.as_ref() == via)
+    }
+
     fn hear_book(&self, from: &str, message: &Value) {
         let Some(other) = message
             .get(BOOK)
@@ -771,12 +1015,15 @@ impl Hub {
         self.share_changed(&book, Some(from));
     }
 
-    fn mark(&self, key: &str, state: LinkState) {
-        self.seen
-            .lock()
-            .expect("unpoisoned")
-            .peers
-            .insert(key.to_owned(), SeenPeer { state, at: now() });
+    fn mark(&self, key: &str, state: LinkState, via: Option<String>) {
+        self.seen.lock().expect("unpoisoned").peers.insert(
+            key.to_owned(),
+            SeenPeer {
+                state,
+                at: now(),
+                via,
+            },
+        );
         let _ = self.write_seen();
     }
 
@@ -790,6 +1037,28 @@ fn encoded(message: &Value) -> Option<Arc<[u8]>> {
     wire::encode(message)
         .inspect_err(|error| eprintln!("dotori: not sent to the other PCs: {error}"))
         .ok()
+}
+
+fn said_lines(pc: &str, said: &Value) -> Option<Lines> {
+    Some(Lines {
+        pc: pc.to_owned(),
+        seq: said.get("seq").and_then(Value::as_u64)?,
+        linked: said
+            .get("linked")
+            .and_then(Value::as_array)?
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect(),
+    })
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
 }
 
 fn random_or_zero() -> u64 {
