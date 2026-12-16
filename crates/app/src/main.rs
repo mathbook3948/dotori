@@ -16,6 +16,7 @@ mod browser_route;
 mod channel_slots;
 mod channel_states;
 mod character;
+mod check_tools;
 mod confirm;
 mod connector_add;
 mod connector_states;

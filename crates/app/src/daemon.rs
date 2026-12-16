@@ -58,6 +58,8 @@ use crate::browser_route::RunsJob;
 use crate::browser_route::write_job;
 use crate::channel_slots::ChannelSlots;
 use crate::channel_states;
+use crate::check_tools::CheckToolbox;
+use crate::check_tools::DaemonCheckToolbox;
 use crate::confirm;
 use crate::confirm::Asking;
 use crate::confirm::DecisionChannel;
@@ -305,7 +307,7 @@ pub(crate) async fn serve(
         Arc::clone(&live_model) as Arc<dyn Model>,
         Arc::clone(&routines),
     );
-    let owner: Arc<dyn Toolbox> = match &shared {
+    let owner: Arc<dyn InTab> = match &shared {
         Some(tools) => tools.owner(),
         None => Arc::new(NoTools),
     };
@@ -378,6 +380,11 @@ pub(crate) async fn serve(
         Arc::clone(&app),
         Arc::clone(&rooms),
     ));
+    let checks: Arc<dyn CheckToolbox> = Arc::new(DaemonCheckToolbox {
+        asking: Arc::clone(&asking),
+        desktops: Arc::clone(&desktops),
+        browser: Arc::clone(&browser),
+    });
     {
         let mut asked = app.forgets();
         let guarded = Arc::clone(&guarded);
@@ -547,10 +554,12 @@ pub(crate) async fn serve(
             chats: slots.all(),
             routines: Arc::clone(&routines),
         })),
+        checks: Arc::clone(&checks),
         leave: Some(Arc::new(Leave {
             vault: Arc::clone(&vault),
             forms: Arc::clone(&forms),
             asking: Arc::clone(&asking),
+            checks: Arc::clone(&checks),
             outcomes: outcomes.clone(),
         })),
         shared: Arc::new(Drafted {
@@ -894,6 +903,7 @@ pub(crate) async fn serve(
             Arc::clone(&routines),
             Arc::clone(&web),
             Arc::clone(&vault),
+            Arc::clone(&checks),
             slots.all(),
             Arc::clone(&app) as Arc<dyn AppWindow>,
             Arc::clone(&runs),

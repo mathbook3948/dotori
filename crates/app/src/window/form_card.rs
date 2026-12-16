@@ -92,8 +92,17 @@ impl FormCard {
 fn title(form: &Form) -> String {
     match form {
         Form::Secret { name, login, .. } => (words().chat.form_title)(name, *login),
-        Form::Grant { routine, .. } => (words().chat.grant_title)(routine),
+        Form::Grant { routine, .. } => (words().chat.grant_title)(routine, &lends(form)),
         Form::Connector { name, .. } => (words().chat.connector_title)(name),
+    }
+}
+
+fn lends(form: &Form) -> String {
+    match form {
+        Form::Grant { secrets, tools, .. } => {
+            (words().chat.grant_what)(!secrets.is_empty(), !tools.is_empty()).to_owned()
+        }
+        _ => String::new(),
     }
 }
 
@@ -113,8 +122,10 @@ pub(super) fn came_chip(theme: &Theme, form: &Form, closed: &Closed) -> Div {
     let chat = &words().chat;
     let said = match (form, closed) {
         (Form::Secret { name, login, .. }, Closed::Kept) => (chat.form_kept)(name, *login),
-        (Form::Grant { routine, .. }, Closed::Kept) => (chat.grant_kept)(routine),
-        (Form::Grant { routine, .. }, Closed::Later) => (chat.grant_declined)(routine),
+        (Form::Grant { routine, .. }, Closed::Kept) => (chat.grant_kept)(routine, &lends(form)),
+        (Form::Grant { routine, .. }, Closed::Later) => {
+            (chat.grant_declined)(routine, &lends(form))
+        }
         (Form::Connector { name, .. }, Closed::Kept) => (chat.connector_kept)(name),
         (Form::Connector { .. }, Closed::Failed { .. }) => String::from(chat.connector_failed),
         (_, Closed::Later) => String::from(chat.chose_later),
@@ -140,10 +151,20 @@ fn lines_under_the_title(form: &Form) -> Vec<SharedString> {
             }
             lines
         }
-        Form::Grant { secrets, .. } => secrets
-            .iter()
-            .map(|lent| SharedString::from((chat.grant_line)(&lent.name, &lent.hosts.join(", "))))
-            .collect(),
+        Form::Grant { secrets, tools, .. } => {
+            let mut lines: Vec<SharedString> = secrets
+                .iter()
+                .map(|lent| {
+                    SharedString::from((chat.grant_line)(&lent.name, &lent.hosts.join(", ")))
+                })
+                .collect();
+            if !tools.is_empty() {
+                lines.push(SharedString::from((chat.grant_tools_line)(
+                    &tools.join(", "),
+                )));
+            }
+            lines
+        }
         Form::Connector { address, .. } => vec![SharedString::from(short_url(address))],
     }
 }
@@ -486,3 +507,7 @@ impl ChatView {
         )
     }
 }
+
+#[cfg(test)]
+#[path = "form_card.test.rs"]
+mod tests;

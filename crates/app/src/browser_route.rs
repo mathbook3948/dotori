@@ -18,6 +18,7 @@ use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use dotori_mcp::Tab;
+use dotori_mcp::browser::FILL_LOGIN;
 use dotori_mcp::browser::MAIN_TOOLS;
 use dotori_mcp::browser::owner_wait;
 use dotori_mcp::daemon_channel::Browse;
@@ -38,10 +39,16 @@ pub(crate) type RunsJob = Arc<dyn Fn(String) -> BoxFuture<'static, bool> + Send 
 const SUB_SESSION: &str = "sub_session";
 const TAB: &str = "tab";
 
-/// The shared tools of this PC's MCP server, which also run a call in the browser tab of one run.
+/// A set of tools of this PC's MCP server, which also run a call in the browser tab of one run.
 pub(crate) trait InTab: Toolbox {
     /// Runs `call` in the tab named `tab`, apart from the main session's tab.
     fn run_in(&self, tab: String, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>>;
+}
+
+enum Caller {
+    Main,
+    Run(Tab),
+    SubSession(Tab),
 }
 
 enum Where<'a> {
@@ -53,7 +60,7 @@ enum Where<'a> {
 /// The shared tools as the main session sees them, with browser calls sent where the browser is.
 pub(crate) struct BrowserRoute {
     local: Arc<dyn InTab>,
-    owner: Arc<dyn Toolbox>,
+    owner: Arc<dyn InTab>,
     linked: OnceLock<Linked>,
     runs_job: OnceLock<RunsJob>,
     waiting: Mutex<Waiting>,
@@ -80,7 +87,7 @@ impl Drop for Abandoned<'_> {
 
 impl BrowserRoute {
     /// The shared tools in `local`, and in `owner` the browser tools only the main session has.
-    pub(crate) fn new(local: Arc<dyn InTab>, owner: Arc<dyn Toolbox>) -> Arc<Self> {
+    pub(crate) fn new(local: Arc<dyn InTab>, owner: Arc<dyn InTab>) -> Arc<Self> {
         Arc::new(Self {
             local,
             owner,
@@ -110,7 +117,7 @@ impl BrowserRoute {
     async fn routed(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
         match self.browser_pc(&call.name) {
             Where::Here => self.here(call).await,
-            Where::Elsewhere(linked, pc) => self.elsewhere(linked, &pc, call, None).await,
+            Where::Elsewhere(linked, pc) => self.elsewhere(linked, &pc, call, Caller::Main).await,
             Where::Nowhere => Err(ToolError {
                 detail: String::from(
                     "no PC holds the browser right now; try again in a few seconds",
@@ -143,13 +150,44 @@ impl BrowserRoute {
         match self.browser_pc(&call.name) {
             Where::Here => Err(String::from("the browser just moved to this PC; try again")),
             Where::Elsewhere(linked, pc) => self
-                .elsewhere(linked, &pc, call, Some(browse.tab))
+                .elsewhere(linked, &pc, call, Caller::SubSession(browse.tab))
                 .await
                 .map(|output| output.text)
                 .map_err(|error| error.detail),
             Where::Nowhere => Err(String::from(
                 "no PC holds the browser right now; try again in a few seconds",
             )),
+        }
+    }
+
+    /// Runs `call` in the browser tab `tab` apart from the owner's, wherever the browser is, for a
+    /// routine's check. Of the tools only the main session has, a run's tab gets `fill_login`
+    /// alone, which never asks the owner there.
+    pub(crate) async fn in_tab(&self, tab: Tab, call: ToolCall) -> Result<ToolOutput, ToolError> {
+        if !a_run_tab_has(&call.name, &tab) {
+            return Err(ToolError {
+                detail: format!("`{}` is not a tool a run's tab has", call.name),
+            });
+        }
+        match (self.browser_pc(&call.name), tab) {
+            (Where::Here, Tab::Run(name)) => self.here_in(name, call).await,
+            (Where::Here, Tab::Main) => self.here(call).await,
+            (Where::Elsewhere(linked, pc), tab) => {
+                self.elsewhere(linked, &pc, call, Caller::Run(tab)).await
+            }
+            (Where::Nowhere, _) => Err(ToolError {
+                detail: String::from(
+                    "no PC holds the browser right now; try again in a few seconds",
+                ),
+            }),
+        }
+    }
+
+    fn here_in(&self, tab: String, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        if MAIN_TOOLS.contains(&call.name.as_str()) {
+            self.owner.run_in(tab, call)
+        } else {
+            self.local.run_in(tab, call)
         }
     }
 
@@ -176,8 +214,13 @@ impl BrowserRoute {
         linked: &Linked,
         pc: &str,
         call: ToolCall,
-        tab: Option<Tab>,
+        caller: Caller,
     ) -> Result<ToolOutput, ToolError> {
+        let (tab, sub_session) = match caller {
+            Caller::Main => (None, false),
+            Caller::Run(tab) => (Some(tab), false),
+            Caller::SubSession(tab) => (Some(tab), true),
+        };
         let wait = ANSWER_WAIT + owner_wait(&call.name);
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
@@ -192,7 +235,7 @@ impl BrowserRoute {
                 "id": id,
                 "name": call.name,
                 "input": call.input,
-                SUB_SESSION: tab.is_some(),
+                SUB_SESSION: sub_session,
                 TAB: tab,
             }),
         );
@@ -317,9 +360,15 @@ impl BrowserRoute {
             .get(SUB_SESSION)
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let tab = message
+            .get(TAB)
+            .cloned()
+            .and_then(|tab| serde_json::from_value::<Tab>(tab).ok());
         let result = if !dotori_mcp::browser::TOOLS.contains(&name) {
             Err(String::from("only browser tools are run for another PC"))
-        } else if sub_session && MAIN_TOOLS.contains(&name) {
+        } else if MAIN_TOOLS.contains(&name)
+            && (sub_session || tab.as_ref().is_none_or(|tab| !a_run_tab_has(name, tab)))
+        {
             Err(format!("`{name}` is the main session's alone"))
         } else if sub_session && !self.runs_job(&heard.public_key).await {
             Err(String::from(
@@ -343,14 +392,9 @@ impl BrowserRoute {
                     .unwrap_or("{}")
                     .to_owned(),
             };
-            let ran = if sub_session {
-                let tab = message
-                    .get(TAB)
-                    .cloned()
-                    .and_then(|tab| serde_json::from_value::<Tab>(tab).ok())
-                    .and_then(|tab| peer_tab(&heard.public_key, &tab));
-                match tab {
-                    Some(tab) => self.local.run_in(tab, call).await,
+            let ran = if sub_session || tab.is_some() {
+                match tab.and_then(|tab| peer_tab(&heard.public_key, &tab)) {
+                    Some(tab) => self.here_in(tab, call).await,
                     None => Err(ToolError {
                         detail: String::from("the call named no tab a run may have"),
                     }),
@@ -366,6 +410,10 @@ impl BrowserRoute {
         };
         linked.hub.send(&heard.public_key, reply);
     }
+}
+
+fn a_run_tab_has(name: &str, tab: &Tab) -> bool {
+    !MAIN_TOOLS.contains(&name) || (name == FILL_LOGIN && matches!(tab, Tab::Run(_)))
 }
 
 fn peer_tab(public_key: &str, tab: &Tab) -> Option<String> {

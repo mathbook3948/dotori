@@ -90,6 +90,19 @@ impl Held {
         self.placeholder(holds.len() - 1)
     }
 
+    /// Whether a text anywhere in `value`, a key included, holds a placeholder of this run.
+    pub(crate) fn holds_placeholder(&self, value: &serde_json::Value) -> bool {
+        use serde_json::Value;
+        match value {
+            Value::String(text) => self.next(text).is_some(),
+            Value::Array(items) => items.iter().any(|item| self.holds_placeholder(item)),
+            Value::Object(fields) => fields
+                .iter()
+                .any(|(key, item)| self.next(key).is_some() || self.holds_placeholder(item)),
+            _ => false,
+        }
+    }
+
     /// `text` with each placeholder replaced by its value, refused when a value may not go to
     /// `host`.
     pub(crate) fn fill(&self, text: &str, host: &str) -> Result<Filled, String> {

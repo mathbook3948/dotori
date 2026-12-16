@@ -341,6 +341,20 @@ impl Toolbox for OwnerTools {
     }
 }
 
+impl InTab for OwnerTools {
+    fn run_in(&self, tab: String, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(async move {
+            let owner = self
+                .shared
+                .current()
+                .await
+                .map_err(|detail| ToolError { detail })?
+                .2;
+            owner.run_at(&tab, call).await
+        })
+    }
+}
+
 impl fmt::Debug for SharedTools {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SharedTools").finish_non_exhaustive()
@@ -389,7 +403,7 @@ impl SharedTools {
     }
 
     /// The tools only the main session gets.
-    pub(crate) fn owner(self: &Arc<Self>) -> Arc<dyn Toolbox> {
+    pub(crate) fn owner(self: &Arc<Self>) -> Arc<dyn InTab> {
         Arc::new(OwnerTools {
             shared: Arc::clone(self),
         })

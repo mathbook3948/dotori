@@ -96,10 +96,11 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 async fn in_page(running: &Running, expression: &str) -> Value {
-    let main = running
-        .tabs
-        .of_tab(&Tab::Main)
-        .expect("the main tab is open");
+    in_tab(running, &Tab::Main, expression).await
+}
+
+async fn in_tab(running: &Running, tab: &Tab, expression: &str) -> Value {
+    let main = running.tabs.of_tab(tab).expect("the tab is open");
     running
         .cdp
         .send(
@@ -1596,6 +1597,15 @@ impl Watched {
         tool: &'static str,
         input: Value,
     ) -> tokio::task::JoinHandle<Result<String, String>> {
+        self.call_in(Tab::Main, tool, input)
+    }
+
+    fn call_in(
+        &self,
+        tab: Tab,
+        tool: &'static str,
+        input: Value,
+    ) -> tokio::task::JoinHandle<Result<String, String>> {
         let mut tools = self.browser.tools();
         tools.extend(self.browser.owner_tools());
         tokio::spawn(async move {
@@ -1603,8 +1613,13 @@ impl Watched {
                 .iter()
                 .find(|each| each.name() == tool)
                 .expect("a tool");
-            tool.call(input).await
+            tool.call_in(tab, input).await
         })
+    }
+
+    async fn in_page_of(&self, tab: &Tab, expression: &str) -> Value {
+        let (running, _) = self.browser.open(tab).await.expect("running");
+        in_tab(&running, tab, expression).await
     }
 }
 
@@ -2144,6 +2159,197 @@ async fn the_owner_picks_one_of_several_accounts_and_trust_moves_to_it() {
         .expect("joined")
         .expect_err("refused");
     assert!(textarea.contains("named once"), "{textarea}");
+}
+
+fn check_tab() -> Tab {
+    Tab::Run(String::from("check-1"))
+}
+
+async fn read_in_check(window: &Watched, url: &str) {
+    window
+        .call_in(check_tab(), READ, json!({ "url": url }))
+        .await
+        .expect("joined")
+        .expect("read");
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_checks_fill_login_fills_the_one_trusted_account_in_its_own_tab_without_a_card() {
+    let accounts = Arc::new(KeptHere::default());
+    accounts
+        .keep(&card::Account {
+            trusted: true,
+            ..account("me@example.com", "first-pass")
+        })
+        .expect("kept");
+    accounts
+        .keep(&account("family@example.com", "second-pass"))
+        .expect("kept");
+    let window = watched(
+        &[("/login", LOGIN)],
+        Some(Arc::clone(&accounts) as Arc<dyn Accounts>),
+    )
+    .await;
+    window.open("https://shop.test/login").await;
+    read_in_check(&window, "https://shop.test/login").await;
+
+    let told = window
+        .call_in(
+            check_tab(),
+            FILL_LOGIN,
+            json!({ "id": 1, "password": 2, "submit": 4 }),
+        )
+        .await
+        .expect("joined")
+        .expect("logged in without asking");
+
+    assert_eq!(
+        window
+            .in_page_of(&check_tab(), "document.getElementById('said').textContent")
+            .await,
+        "got me@example.com 10 false"
+    );
+    assert_eq!(
+        window
+            .in_page("document.getElementById('said').textContent")
+            .await,
+        "nothing yet",
+        "the owner's tab is left alone"
+    );
+    assert!(
+        told.contains("me@example.com") && !told.contains("first-pass"),
+        "{told}"
+    );
+    assert!(window.browser.screen.state.lock().expect("unpoisoned")["card"].is_null());
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_checks_fill_login_fails_at_once_when_the_owner_would_have_to_pick() {
+    let accounts = Arc::new(KeptHere::default());
+    accounts
+        .keep(&account("me@example.com", "first-pass"))
+        .expect("kept");
+    accounts
+        .keep(&account("family@example.com", "second-pass"))
+        .expect("kept");
+    let window = watched(
+        &[("/login", LOGIN), ("/other", LOGIN)],
+        Some(Arc::clone(&accounts) as Arc<dyn Accounts>),
+    )
+    .await;
+    read_in_check(&window, "https://shop.test/login").await;
+    let login = json!({ "id": 1, "password": 2, "submit": 4 });
+
+    let several = time::timeout(
+        Duration::from_secs(10),
+        window.call_in(check_tab(), FILL_LOGIN, login.clone()),
+    )
+    .await
+    .expect("no waiting for the owner")
+    .expect("joined")
+    .expect_err("refused");
+    assert!(
+        several.contains("no one kept account is marked as trusted"),
+        "{several}"
+    );
+    assert!(several.contains("owner picks"), "{several}");
+
+    accounts
+        .keep(&card::Account {
+            trusted: true,
+            page: Some(String::from("/other")),
+            ..account("me@example.com", "first-pass")
+        })
+        .expect("trusted for another page");
+    let elsewhere = time::timeout(
+        Duration::from_secs(10),
+        window.call_in(check_tab(), FILL_LOGIN, login),
+    )
+    .await
+    .expect("no waiting for the owner")
+    .expect("joined")
+    .expect_err("refused");
+    assert!(elsewhere.contains("trusted for this page"), "{elsewhere}");
+
+    assert_eq!(
+        window
+            .in_page_of(&check_tab(), "document.getElementById('word').value")
+            .await,
+        ""
+    );
+    assert!(window.browser.screen.state.lock().expect("unpoisoned")["card"].is_null());
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_checks_fill_login_types_the_id_alone_by_the_same_rule_as_the_model() {
+    let accounts = Arc::new(KeptHere::default());
+    accounts
+        .keep(&account("me@example.com", "first-pass"))
+        .expect("kept");
+    let window = watched(
+        &[("/email", EMAIL_SAYS)],
+        Some(Arc::clone(&accounts) as Arc<dyn Accounts>),
+    )
+    .await;
+    read_in_check(&window, "https://shop.test/email").await;
+    window
+        .call_in(check_tab(), FILL_LOGIN, json!({ "id": 1, "submit": 2 }))
+        .await
+        .expect("joined")
+        .expect("typed");
+    assert_eq!(
+        window
+            .in_page_of(&check_tab(), "document.getElementById('said').textContent")
+            .await,
+        "got me@example.com"
+    );
+
+    accounts
+        .keep(&account("family@example.com", "second-pass"))
+        .expect("kept");
+    read_in_check(&window, "https://shop.test/email").await;
+    let refused = window
+        .call_in(check_tab(), FILL_LOGIN, json!({ "id": 1, "submit": 2 }))
+        .await
+        .expect("joined")
+        .expect_err("refused");
+    assert!(refused.contains("several accounts"), "{refused}");
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_checks_fill_login_is_refused_while_the_owner_holds_the_browser() {
+    let accounts = Arc::new(KeptHere::default());
+    accounts
+        .keep(&card::Account {
+            trusted: true,
+            ..account("me@example.com", "first-pass")
+        })
+        .expect("kept");
+    let window = watched(
+        &[("/login", LOGIN)],
+        Some(Arc::clone(&accounts) as Arc<dyn Accounts>),
+    )
+    .await;
+    read_in_check(&window, "https://shop.test/login").await;
+    *window.browser.owner.lock().await = Some(held_tab().await);
+    let refused = window
+        .call_in(
+            check_tab(),
+            FILL_LOGIN,
+            json!({ "id": 1, "password": 2, "submit": 4 }),
+        )
+        .await
+        .expect("joined")
+        .expect_err("refused");
+
+    assert!(
+        refused.contains("the owner is using the browser"),
+        "{refused}"
+    );
 }
 
 const TEXTAREA_ID: &str = "<html><body><form method=post action=\"/session\">\
