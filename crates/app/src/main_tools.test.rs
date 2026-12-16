@@ -861,6 +861,7 @@ async fn a_routine_that_opens_the_vault_asks_the_owner_first_and_runs_its_check_
                 name: String::from("quotes"),
                 hosts: vec![String::from("api.quotes.example")],
             }],
+            tools: Vec::new(),
         }
     );
     granting
@@ -877,7 +878,7 @@ async fn a_routine_that_opens_the_vault_asks_the_owner_first_and_runs_its_check_
         .source(&routine.stem)
         .expect("source");
     assert_eq!(
-        grants::granted(&granting.vault, &routine.meta.vault_names, &source),
+        grants::granted(&granting.vault, &grants::Uses::of(&routine.meta), &source),
         Ok(true)
     );
 
@@ -903,7 +904,7 @@ async fn a_routine_that_opens_the_vault_asks_the_owner_first_and_runs_its_check_
         .await
         .expect("removed");
     assert_eq!(
-        grants::granted(&granting.vault, &routine.meta.vault_names, &source),
+        grants::granted(&granting.vault, &grants::Uses::of(&routine.meta), &source),
         Ok(false),
         "a removed routine's leave goes with it"
     );

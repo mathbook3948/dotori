@@ -46,6 +46,7 @@ use crate::forms;
 use crate::grants;
 use crate::grants::Leave;
 use crate::grants::Opening;
+use crate::grants::Uses;
 use crate::instructions;
 use crate::instructions::Attach;
 use crate::language;
@@ -363,17 +364,17 @@ impl MainTools {
             .await
             .map_err(|error| error.to_string())??
         };
-        let names = draft.meta.vault_names.clone();
-        let opening = if names.is_empty() {
+        let uses = Uses::of(&draft.meta);
+        let opening = if uses.is_empty() {
             Opening::Allowed(Box::new(NoSecrets))
         } else {
             let vault = self
                 .leave
                 .as_ref()
                 .map(|leave| Arc::clone(&leave.vault))
-                .ok_or("a routine here cannot open the vault; leave out `secrets`")?;
+                .ok_or("a routine here cannot ask the owner for leave; leave out `secrets` and `tools`")?;
             let source = draft.source.clone();
-            tokio::task::spawn_blocking(move || grants::opening(&vault, &names, &source))
+            tokio::task::spawn_blocking(move || grants::opening(&vault, &uses, &source))
                 .await
                 .map_err(|error| error.to_string())??
         };
@@ -414,13 +415,19 @@ impl MainTools {
             said.push('\n');
             said.push_str(&tried);
         }
-        if let (Opening::Asks(lent), Some(leave)) = (opening, &self.leave) {
-            leave.ask(name, draft.clone(), lent, Arc::clone(&self.web), routines);
+        if let (Opening::Asks(lending), Some(leave)) = (opening, &self.leave) {
+            leave.ask(
+                name,
+                draft.clone(),
+                lending,
+                Arc::clone(&self.web),
+                routines,
+            );
             said.push_str(&format!(
-                "\nIts check opens {} from the vault, so the owner sees a card to allow it, and \
-                 the check runs only once they do. You hear what came of it, with a trial of the \
-                 check, when they answer.",
-                draft.meta.vault_names.join(", ")
+                "\nIts check wants to {}, so the owner sees a card to allow it, and the check \
+                 runs only once they do. You hear what came of it, with a trial of the check, \
+                 when they answer.",
+                Uses::of(&draft.meta).said()
             ));
         }
         Ok(said)

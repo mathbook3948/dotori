@@ -740,7 +740,7 @@ async fn a_check_opens_the_vault_only_once_the_owner_allowed_it() {
     );
 
     let source = desk.routines.source(&routine.stem).expect("source");
-    grants::allow(&desk.vault, &routine.meta.vault_names, &source).expect("allowed");
+    grants::allow(&desk.vault, &grants::Uses::of(&routine.meta), &source).expect("allowed");
     desk.again();
     desk.look().await;
     let incoming = desk.pushed.try_recv().expect("pushed");

@@ -388,6 +388,7 @@ impl Routines {
             "task",
             "deliver_to",
             "secrets",
+            "tools",
         ] {
             if let Some(value) = input.get(key) {
                 fields.insert(key.to_owned(), value.clone());
@@ -443,6 +444,7 @@ impl Routines {
             "deliver_to",
             "enabled",
             "secrets",
+            "tools",
         ] {
             if let Some(value) = input.get(key) {
                 fields.insert(key.to_owned(), value.clone());
@@ -1089,7 +1091,7 @@ async fn run_check(
     now_ms: i64,
 ) -> Result<dotori_mcp::routine::Checked, String> {
     let state: Map<String, Value> = serde_json::from_str(&routine.run.state).unwrap_or_default();
-    let secrets = grants::secrets_for(vault, &routine.meta.vault_names, source)?;
+    let secrets = grants::secrets_for(vault, &grants::Uses::of(&routine.meta), source)?;
     dotori_mcp::routine::check(
         source,
         &state,

@@ -1,6 +1,7 @@
-//! The owner's leave for a routine's check to open what the vault keeps with `vault(name)`. Leave
-//! holds for one check as written, with the names its `meta` lists: a check or a list that
-//! changes needs the owner's leave again, so no edit turns a check the owner allowed into another.
+//! The owner's leave for a routine's check to open what the vault keeps with `vault(name)` and to
+//! call the tools its `meta` lists as `tools.<name>(...)`. Leave holds for one check as written,
+//! with the secrets and the tools its `meta` lists: a check or a list that changes needs the
+//! owner's leave again, so no edit turns a check the owner allowed into another.
 
 use std::sync::Arc;
 
@@ -23,6 +24,7 @@ use crate::forms::Answer;
 use crate::forms::Forms;
 use crate::routines;
 use crate::routines::Draft;
+use crate::routines::Meta;
 use crate::routines::Routines;
 use crate::routines::file;
 use crate::secrets;
@@ -30,12 +32,66 @@ use crate::vault::Vault;
 use crate::vault::now_ms;
 
 const PREFIX: &str = "grant:";
+const WITH_TOOLS: u8 = 1;
 
-/// Where the vault keeps the owner's leave for the check in `source` to open `names`.
-pub(crate) fn key(names: &[String], source: &str) -> String {
+/// What a check asks the owner's leave for: the secrets it opens from the vault and the tools it
+/// calls.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Uses {
+    pub(crate) vault_names: Vec<String>,
+    pub(crate) tools: Vec<String>,
+}
+
+impl Uses {
+    pub(crate) fn of(meta: &Meta) -> Self {
+        Self {
+            vault_names: meta.vault_names.clone(),
+            tools: meta.tool_names.clone(),
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.vault_names.is_empty() && self.tools.is_empty()
+    }
+
+    /// What the check does with them, as a predicate: `open a from the vault and call b, c`.
+    pub(crate) fn said(&self) -> String {
+        let mut parts = Vec::new();
+        if !self.vault_names.is_empty() {
+            parts.push(format!(
+                "open {} from the vault",
+                self.vault_names.join(", ")
+            ));
+        }
+        if !self.tools.is_empty() {
+            parts.push(format!("call the tools {}", self.tools.join(", ")));
+        }
+        parts.join(" and ")
+    }
+}
+
+/// What a card asking for leave names: the secrets with the hosts they go to, and the tools.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Lending {
+    pub(crate) secrets: Vec<Lent>,
+    pub(crate) tools: Vec<String>,
+}
+
+/// Where the vault keeps the owner's leave for the check in `source` to use `uses`. A check that
+/// lists no tool keeps the key it always had, so leave given before tools existed still holds.
+/// One that lists tools starts with a byte no secret's name can start with, so no list of secrets
+/// and code can make the same key.
+pub(crate) fn key(uses: &Uses, source: &str) -> String {
     let mut hash = Sha256::new();
-    hash.update(names.join("\n").as_bytes());
+    if !uses.tools.is_empty() {
+        hash.update([WITH_TOOLS]);
+    }
+    hash.update(uses.vault_names.join("\n").as_bytes());
     hash.update([0]);
+    if !uses.tools.is_empty() {
+        hash.update(uses.tools.join("\n").as_bytes());
+        hash.update([0]);
+    }
     hash.update(file::code(source).as_bytes());
     let digest: String = hash
         .finalize()
@@ -45,15 +101,15 @@ pub(crate) fn key(names: &[String], source: &str) -> String {
     format!("{PREFIX}{digest}")
 }
 
-/// Whether the owner let the check in `source` open `names`. A check that opens nothing needs no
+/// Whether the owner let the check in `source` use `uses`. A check that uses nothing needs no
 /// leave.
-pub(crate) fn granted(vault: &Vault, names: &[String], source: &str) -> Result<bool, String> {
-    Ok(names.is_empty() || vault.get(&key(names, source))?.is_some())
+pub(crate) fn granted(vault: &Vault, uses: &Uses, source: &str) -> Result<bool, String> {
+    Ok(uses.is_empty() || vault.get(&key(uses, source))?.is_some())
 }
 
-/// Keeps the owner's leave for the check in `source` to open `names`.
-pub(crate) fn allow(vault: &Vault, names: &[String], source: &str) -> Result<(), String> {
-    vault.set(&key(names, source), &names.join("\n"), now_ms())
+/// Keeps the owner's leave for the check in `source` to use `uses`.
+pub(crate) fn allow(vault: &Vault, uses: &Uses, source: &str) -> Result<(), String> {
+    vault.set(&key(uses, source), &uses.said(), now_ms())
 }
 
 /// Removes every leave but the ones under `kept`, as when a routine changed or was removed.
@@ -66,15 +122,13 @@ pub(crate) fn keep_only(vault: &Vault, kept: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// The leave every routine that opens the vault now has, or would need.
+/// The leave every routine that uses the vault or tools now has, or would need.
 pub(crate) fn in_use(routines: &Routines) -> Result<Vec<String>, String> {
     let mut keys = Vec::new();
     for routine in routines.list()?.routines {
-        if !routine.meta.vault_names.is_empty() {
-            keys.push(key(
-                &routine.meta.vault_names,
-                &routines.source(&routine.stem)?,
-            ));
+        let uses = Uses::of(&routine.meta);
+        if !uses.is_empty() {
+            keys.push(key(&uses, &routines.source(&routine.stem)?));
         }
     }
     Ok(keys)
@@ -97,48 +151,50 @@ pub(crate) fn lent(vault: &Vault, names: &[String]) -> Result<Vec<Lent>, String>
         .collect()
 }
 
-/// What a routine's check may do with the vault as it is saved.
+/// What a routine's check may do with the vault and the tools as it is saved.
 pub(crate) enum Opening {
     /// Open what it lists, or nothing when it lists nothing.
     Allowed(Box<dyn Secrets>),
-    /// Wait for the owner's leave to open these, which the vault keeps.
-    Asks(Vec<Lent>),
+    /// Wait for the owner's leave to use these, which the vault keeps.
+    Asks(Lending),
 }
 
-/// Whether the check in `source` may open `names` now, or must ask the owner first. A name the
+/// Whether the check in `source` may use `uses` now, or must ask the owner first. A name the
 /// vault does not keep is refused.
-pub(crate) fn opening(
-    vault: &Arc<Vault>,
-    names: &[String],
-    source: &str,
-) -> Result<Opening, String> {
-    let lent = lent(vault, names)?;
-    if granted(vault, names, source)? {
-        Ok(Opening::Allowed(secrets_for(vault, names, source)?))
+pub(crate) fn opening(vault: &Arc<Vault>, uses: &Uses, source: &str) -> Result<Opening, String> {
+    let secrets = lent(vault, &uses.vault_names)?;
+    if granted(vault, uses, source)? {
+        Ok(Opening::Allowed(secrets_for(vault, uses, source)?))
     } else {
-        Ok(Opening::Asks(lent))
+        Ok(Opening::Asks(Lending {
+            secrets,
+            tools: uses.tools.clone(),
+        }))
     }
 }
 
-/// What the check in `source`, with `names` in its `meta`, may open: nothing when it lists
-/// nothing, and an error that says so when the owner has not allowed it.
+/// What the check in `source`, with `uses` in its `meta`, may open from the vault: nothing when
+/// it lists no secret, and an error that says so when the owner has not allowed it.
 pub(crate) fn secrets_for(
     vault: &Arc<Vault>,
-    names: &[String],
+    uses: &Uses,
     source: &str,
 ) -> Result<Box<dyn Secrets>, String> {
-    if names.is_empty() {
+    if uses.is_empty() {
         return Ok(Box::new(NoSecrets));
     }
-    if !granted(vault, names, source)? {
+    if !granted(vault, uses, source)? {
         return Err(format!(
-            "the owner has not allowed this check to open {} from the vault",
-            names.join(", ")
+            "the owner has not allowed this check to {}",
+            uses.said()
         ));
+    }
+    if uses.vault_names.is_empty() {
+        return Ok(Box::new(NoSecrets));
     }
     Ok(Box::new(VaultSecrets {
         vault: Arc::clone(vault),
-        names: names.to_vec(),
+        names: uses.vault_names.clone(),
     }))
 }
 
@@ -151,14 +207,14 @@ pub(crate) struct Leave {
 }
 
 impl Leave {
-    /// Shows the owner a card asking whether the saved routine `draft` may open `lent`. Once
+    /// Shows the owner a card asking whether the saved routine `draft` may use `lending`. Once
     /// they allow it, its check is tried with them; once they decline, the routine is paused. The
     /// main session hears what came of it on the decision channel, as the call `tool`.
     pub(crate) fn ask(
         self: &Arc<Self>,
         tool: &str,
         draft: Draft,
-        lent: Vec<Lent>,
+        lending: Lending,
         web: Arc<dyn Web>,
         routines: Arc<Routines>,
     ) {
@@ -168,7 +224,8 @@ impl Leave {
         tokio::spawn(async move {
             let form = Form::Grant {
                 routine: draft.meta.name.clone(),
-                secrets: lent,
+                secrets: lending.secrets,
+                tools: lending.tools,
             };
             let (closed, said) = match leave.forms.ask(id, &form).await {
                 Answer::Filled(_) => leave.allowed(&draft, web.as_ref()).await,
@@ -177,10 +234,9 @@ impl Leave {
                     (
                         Closed::Later,
                         Told::happened(format!(
-                            "The owner did not let the routine \"{}\" open {} from the vault, so \
-                             it is paused{paused}.",
+                            "The owner did not let the routine \"{}\" {}, so it is paused{paused}.",
                             draft.meta.name,
-                            draft.meta.vault_names.join(", ")
+                            Uses::of(&draft.meta).said()
                         ))
                         .next(ALREADY_SHOWN_TO_THE_OWNER),
                     )
@@ -210,8 +266,8 @@ impl Leave {
 
     async fn allowed(&self, draft: &Draft, web: &dyn Web) -> (Closed, Told) {
         let vault = Arc::clone(&self.vault);
-        let (names, source) = (draft.meta.vault_names.clone(), draft.source.clone());
-        let kept = tokio::task::spawn_blocking(move || allow(&vault, &names, &source))
+        let (uses, source) = (Uses::of(&draft.meta), draft.source.clone());
+        let kept = tokio::task::spawn_blocking(move || allow(&vault, &uses, &source))
             .await
             .map_err(|error| error.to_string())
             .and_then(|kept| kept);
@@ -223,12 +279,13 @@ impl Leave {
                 )),
             );
         }
+        let uses = Uses::of(&draft.meta);
         let allowed = format!(
-            "The owner let the routine \"{}\" open {} from the vault.",
+            "The owner let the routine \"{}\" {}.",
             draft.meta.name,
-            draft.meta.vault_names.join(", ")
+            uses.said()
         );
-        let tried = match secrets_for(&self.vault, &draft.meta.vault_names, &draft.source) {
+        let tried = match secrets_for(&self.vault, &uses, &draft.source) {
             Ok(secrets) => routines::try_check(&draft.source, web, secrets.as_ref()).await,
             Err(error) => Err(error),
         };

@@ -3,6 +3,7 @@
 //! JavaScript object literal with comments, bare keys and trailing commas, so anything can read
 //! it without running the file.
 
+use dotori_core::tool::ToolName;
 use serde_json::Map;
 use serde_json::Value;
 
@@ -15,6 +16,7 @@ const MAX_DESCRIPTION: usize = 200;
 const MAX_KEY: usize = 40;
 const MAX_DEPTH: usize = 16;
 const MAX_SECRETS: usize = 8;
+const MAX_TOOLS: usize = 12;
 const FEWEST_MINUTES_WITHOUT_CHECK: u16 = 30;
 const HEAD: &str = "const meta";
 
@@ -60,6 +62,8 @@ pub(crate) struct Meta {
     pub(crate) enabled: bool,
     /// What its check opens from the vault with `vault(name)`, once the owner allowed it.
     pub(crate) vault_names: Vec<String>,
+    /// The tools its check calls as `tools.<name>(...)`, once the owner allowed them.
+    pub(crate) tool_names: Vec<String>,
 }
 
 impl Meta {
@@ -74,6 +78,7 @@ impl Meta {
             "deliver_to",
             "enabled",
             "secrets",
+            "tools",
         ];
         if let Some(unknown) = fields.keys().find(|key| !known.contains(&key.as_str())) {
             return Err(format!(
@@ -110,6 +115,7 @@ impl Meta {
                 Some(enabled) => enabled.as_bool().ok_or("`enabled` is true or false")?,
             },
             vault_names: secrets_of(fields.get("secrets"))?,
+            tool_names: tools_of(fields.get("tools"))?,
         })
     }
 
@@ -139,6 +145,9 @@ impl Meta {
                 Value::from(self.vault_names.clone()),
             );
         }
+        if !self.tool_names.is_empty() {
+            fields.insert(String::from("tools"), Value::from(self.tool_names.clone()));
+        }
         Value::Object(fields)
     }
 }
@@ -162,6 +171,33 @@ fn secrets_of(given: Option<&Value>) -> Result<Vec<String>, String> {
     }
     secrets.sort();
     Ok(secrets)
+}
+
+fn tools_of(given: Option<&Value>) -> Result<Vec<String>, String> {
+    let Some(given) = given else {
+        return Ok(Vec::new());
+    };
+    let names = given
+        .as_array()
+        .filter(|names| names.len() <= MAX_TOOLS)
+        .ok_or(format!(
+            "`tools` is a list of at most {MAX_TOOLS} tool names, such as `read_desktop`"
+        ))?;
+    let mut tools: Vec<String> = Vec::new();
+    for name in names {
+        let name = name
+            .as_str()
+            .ok_or("each of `tools` is a tool's name")?
+            .trim();
+        if ToolName::listed(name).is_none() {
+            return Err(format!("`{name}` is not the name of a tool"));
+        }
+        if !tools.iter().any(|listed| listed == name) {
+            tools.push(name.to_owned());
+        }
+    }
+    tools.sort();
+    Ok(tools)
 }
 
 /// Everything in a routine's file but its `meta` literal: the code that runs, wherever it is.

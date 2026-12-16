@@ -108,13 +108,32 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (chat.form_replaces)("api.todoist.com"),
         ),
         ("chat.form_kept", (chat.form_kept)("todoist", false)),
-        ("chat.grant_title", (chat.grant_title)("To-dos")),
+        (
+            "chat.grant_what",
+            [(true, false), (false, true), (true, true)]
+                .map(|(vault, tools)| (chat.grant_what)(vault, tools))
+                .join("\n"),
+        ),
+        (
+            "chat.grant_title",
+            (chat.grant_title)("To-dos", (chat.grant_what)(true, true)),
+        ),
         (
             "chat.grant_line",
             (chat.grant_line)("todoist", "api.todoist.com"),
         ),
-        ("chat.grant_kept", (chat.grant_kept)("To-dos")),
-        ("chat.grant_declined", (chat.grant_declined)("To-dos")),
+        (
+            "chat.grant_tools_line",
+            (chat.grant_tools_line)("read_desktop, read_page"),
+        ),
+        (
+            "chat.grant_kept",
+            (chat.grant_kept)("To-dos", (chat.grant_what)(false, true)),
+        ),
+        (
+            "chat.grant_declined",
+            (chat.grant_declined)("To-dos", (chat.grant_what)(true, false)),
+        ),
         ("chat.connector_title", (chat.connector_title)("github")),
         ("chat.connector_kept", (chat.connector_kept)("github")),
         ("chat.cut_note", (chat.cut_note)(700)),

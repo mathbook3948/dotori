@@ -68,3 +68,16 @@ fn what_came_of_a_card_heads_the_models_text_and_reads_back() {
     );
     assert_eq!(Came::read("The owner gave the secret."), None);
 }
+
+#[test]
+fn a_grant_kept_before_tools_existed_reads_back_with_none() {
+    let old = r#"{"form":"grant","routine":"morning","secrets":[]}"#;
+    assert_eq!(
+        serde_json::from_str::<Form>(old).expect("read"),
+        Form::Grant {
+            routine: String::from("morning"),
+            secrets: Vec::new(),
+            tools: Vec::new(),
+        }
+    );
+}
