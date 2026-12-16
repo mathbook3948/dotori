@@ -220,6 +220,9 @@ fn unpack(archive: &Path, staged: &Path) -> Result<(), String> {
 fn copy_from_disk(disk: &Path, mounted: &Path, staged: &Path) -> Result<(), String> {
     let _ = fs::remove_dir_all(staged);
     fs::create_dir_all(mounted).map_err(|error| format!("{}: {error}", mounted.display()))?;
+    let _ = run(dotori_native::command("hdiutil")
+        .args(["detach", "-force"])
+        .arg(mounted));
     run(dotori_native::command("hdiutil")
         .args([
             "attach",
@@ -298,15 +301,26 @@ fn hand_over(home: &Home, program: &Path, swap: &Swap) -> Result<Child, String> 
         program.to_owned()
     };
     let log = File::create(folder.join(LOG)).map_err(|error| error.to_string())?;
-    dotori_native::command(helper)
+    let mut command = dotori_native::command(helper);
+    command
         .arg(COMMAND)
         .arg(program)
         .args(swap.arguments())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(log)
+        .stderr(log);
+    apart(&mut command)
         .spawn()
         .map_err(|error| format!("the update helper did not start: {error}"))
+}
+
+fn apart(command: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    command
 }
 
 /// The helper: `dotori update <program> <swap...>`. It waits for dotori and its windows to end,

@@ -300,3 +300,20 @@ fn dotori_starts_again_even_when_the_new_version_did_not_go_in() {
     assert!(started.load(Ordering::SeqCst));
     let _ = fs::remove_dir_all(&root);
 }
+
+#[cfg(unix)]
+#[test]
+fn the_helper_leaves_the_process_group_of_the_dotori_it_outlives() {
+    let mut sleeper = apart(&mut dotori_native::command("sleep"))
+        .arg("5")
+        .spawn()
+        .expect("started");
+
+    let group = rustix::process::getpgid(Some(rustix::process::Pid::from_child(&sleeper)))
+        .expect("its group");
+
+    let _ = sleeper.kill();
+    let _ = sleeper.wait();
+    assert_eq!(group.as_raw_nonzero().get().unsigned_abs(), sleeper.id());
+    assert_ne!(group, rustix::process::getpgrp());
+}
