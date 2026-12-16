@@ -70,6 +70,14 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.asking_to_upload", (chat.asking_to_upload)("Dotori")),
         ("chat.asking_to_act", (chat.asking_to_act)("Dotori")),
         (
+            "chat.asking_to_remember",
+            (chat.asking_to_remember)("Dotori"),
+        ),
+        (
+            "chat.asking_to_change_instructions",
+            (chat.asking_to_change_instructions)("Dotori"),
+        ),
+        (
             "chat.skill_origin_note",
             (chat.skill_origin_note)("https://example.com"),
         ),

@@ -247,6 +247,10 @@ impl Toolbox for Listing {
     fn waits_for_owner(&self, call: &ToolCall) -> bool {
         self.rest.waits_for_owner(call)
     }
+
+    fn holds_words(&self, call: &ToolCall) -> bool {
+        self.rest.holds_words(call)
+    }
 }
 
 #[cfg(test)]

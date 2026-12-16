@@ -30,6 +30,7 @@ use crate::llm::ModelReply;
 use crate::llm::ModelRequest;
 use crate::llm::SummaryRequest;
 use crate::message::Address;
+use crate::message::Content;
 use crate::message::Incoming;
 use crate::message::Message;
 use crate::message::Place;
@@ -51,7 +52,11 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
             incoming,
             at,
         } => on_received(state, channel, incoming, at),
-        Event::ModelDone { call, result } => on_model_done(state, call, result),
+        Event::ModelDone {
+            call,
+            result,
+            holds_words,
+        } => on_model_done(state, call, result, holds_words),
         Event::Gathered(gather) => on_gathered(state, gather),
         Event::Retry => on_retry(state),
         Event::Quiet => on_quiet(state),
@@ -184,6 +189,7 @@ fn on_model_done(
     state: &mut AgentState,
     call: CallId,
     result: Result<ModelReply, ModelError>,
+    holds_words: bool,
 ) -> Vec<Effect> {
     let (after, answered, reminded) = match state.phase {
         Phase::Thinking {
@@ -219,11 +225,13 @@ fn on_model_done(
         answered,
         trace: reply.trace,
     });
-    let (mut effects, waiting) = run_actions(state, reply.actions, answered);
+    let (mut effects, waiting, held) = run_actions(state, reply.actions, answered, holds_words);
     if !waiting.is_empty() {
         state.phase = Phase::UsingTools {
             waiting,
             call_again: after == AfterReply::CallAgain,
+            held,
+            went: true,
         };
     } else if after == AfterReply::CallAgain {
         effects.extend(call_model(state));
@@ -361,38 +369,77 @@ fn on_tool_done(
     result: Result<ToolOutput, ToolError>,
     asked_owner: bool,
 ) -> Vec<Effect> {
-    let (waiting, call_again) = match &mut state.phase {
+    let went_through = result.is_ok() && !asked_owner;
+    let (waiting, using) = match &mut state.phase {
         Phase::UsingTools {
             waiting,
             call_again,
-        } => (waiting, Some(call_again)),
+            went,
+            ..
+        } => (waiting, Some((call_again, went))),
         Phase::Stopping { waiting } => (waiting, None),
         Phase::Idle | Phase::Gathering { .. } | Phase::Thinking { .. } => return Vec::new(),
     };
     let Some(call) = waiting.remove(&run) else {
         return Vec::new();
     };
-    if let Some(call_again) = call_again {
+    if let Some((call_again, went)) = using {
         *call_again |= !asked_owner;
+        *went &= went_through;
     }
     let done = waiting.is_empty();
     state
         .conversation
         .push(Entry::ToolReturned { call, result });
-    match (&state.phase, done) {
-        (
-            Phase::UsingTools {
-                call_again: true, ..
-            },
-            true,
-        ) => call_model(state),
-        (Phase::UsingTools { .. }, true) => {
-            state.phase = Phase::Idle;
-            summarize(state, Reason::Full).into_iter().collect()
-        }
-        (Phase::Stopping { .. }, true) => vec![stop(state)],
-        _ => Vec::new(),
+    if !done {
+        return Vec::new();
     }
+    let mut effects = match &mut state.phase {
+        Phase::UsingTools { held, went, .. } => {
+            let (held, went) = (mem::take(held), *went);
+            settle(state, held, if went { Ok(()) } else { Err(HELD) })
+        }
+        _ => Vec::new(),
+    };
+    match &state.phase {
+        Phase::UsingTools {
+            call_again: true, ..
+        } => effects.extend(call_model(state)),
+        Phase::UsingTools { .. } => {
+            state.phase = Phase::Idle;
+            effects.extend(summarize(state, Reason::Full));
+        }
+        Phase::Stopping { .. } => effects.push(stop(state)),
+        _ => {}
+    }
+    effects
+}
+
+const HELD: &str = "held back until the calls beside it were done, and not every one went \
+                    through, so it may not be true";
+const STOPPED: &str = "held back until the calls beside it were done, and dotori stopped first";
+
+fn settle(state: &mut AgentState, held: Vec<Action>, went: Result<(), &str>) -> Vec<Effect> {
+    let mut effects = Vec::new();
+    for action in held {
+        let Action::Say {
+            thread,
+            content,
+            privately,
+        } = action
+        else {
+            continue;
+        };
+        match went {
+            Ok(()) => say(state, thread, content, privately, &mut effects),
+            Err(detail) => state.conversation.push(Entry::DeliveryFailed {
+                thread,
+                text: content.as_str().to_owned(),
+                detail: detail.to_owned(),
+            }),
+        }
+    }
+    effects
 }
 
 fn on_sub_session_done(
@@ -545,7 +592,10 @@ fn on_shutdown(state: &mut AgentState) -> Vec<Effect> {
             effects.push(Effect::CancelModel(call));
             HashMap::new()
         }
-        Phase::UsingTools { waiting, .. } => waiting,
+        Phase::UsingTools { waiting, held, .. } => {
+            settle(state, held, Err(STOPPED));
+            waiting
+        }
         stopping @ Phase::Stopping { .. } => {
             state.phase = stopping;
             return Vec::new();
@@ -595,40 +645,20 @@ fn run_actions(
     state: &mut AgentState,
     actions: Vec<Action>,
     answered: usize,
-) -> (Vec<Effect>, HashMap<ToolRunId, ToolCallId>) {
+    hold: bool,
+) -> (Vec<Effect>, HashMap<ToolRunId, ToolCallId>, Vec<Action>) {
     let origin = origin(&state.conversation[..answered]);
     let mut effects = Vec::new();
     let mut waiting = HashMap::new();
+    let mut held = Vec::new();
     for action in actions {
         match action {
+            said @ Action::Say { .. } if hold => held.push(said),
             Action::Say {
                 thread,
                 content,
                 privately,
-            } => {
-                match destination(state, thread, privately) {
-                    Some(to) if to.channel == state.wiring.app => effects.push(Effect::Deliver {
-                        thread,
-                        to,
-                        content,
-                    }),
-                    Some(to) => {
-                        let (text, files) = content.split();
-                        effects.extend(text.into_iter().chain(files).map(|content| {
-                            Effect::Deliver {
-                                thread,
-                                to: to.clone(),
-                                content,
-                            }
-                        }));
-                    }
-                    None => state.conversation.push(Entry::Refused(Action::Say {
-                        thread,
-                        content,
-                        privately,
-                    })),
-                }
-            }
+            } => say(state, thread, content, privately, &mut effects),
             Action::UseTool(call) => {
                 let run = state.ids.next_tool_run();
                 waiting.insert(run, call.id.clone());
@@ -645,7 +675,40 @@ fn run_actions(
             }
         }
     }
-    (effects, waiting)
+    (effects, waiting, held)
+}
+
+fn say(
+    state: &mut AgentState,
+    thread: ThreadRef,
+    content: Content,
+    privately: bool,
+    effects: &mut Vec<Effect>,
+) {
+    match destination(state, thread, privately) {
+        Some(to) if to.channel == state.wiring.app => effects.push(Effect::Deliver {
+            thread,
+            to,
+            content,
+        }),
+        Some(to) => {
+            let (text, files) = content.split();
+            effects.extend(
+                text.into_iter()
+                    .chain(files)
+                    .map(|content| Effect::Deliver {
+                        thread,
+                        to: to.clone(),
+                        content,
+                    }),
+            );
+        }
+        None => state.conversation.push(Entry::Refused(Action::Say {
+            thread,
+            content,
+            privately,
+        })),
+    }
 }
 
 fn origin(seen: &[Entry]) -> Option<Origin> {

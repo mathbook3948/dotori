@@ -161,9 +161,13 @@ pub(crate) enum Phase {
         reminded: bool,
     },
     /// An owner message waits here too. Tools finish, or time out, before the next call.
+    /// `held` is what the reply said beside calls that hold their words back, sent once every
+    /// call is done only if `went` is still set: no call failed or only asked the owner.
     UsingTools {
         waiting: HashMap<ToolRunId, ToolCallId>,
         call_again: bool,
+        held: Vec<Action>,
+        went: bool,
     },
     /// Shutdown waits for running tools, so their results are recorded.
     Stopping {

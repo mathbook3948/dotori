@@ -21,6 +21,7 @@ use crate::channel::AppWindow;
 use crate::channel::Channel;
 use crate::channel::ChannelError;
 use crate::channel::Traffic;
+use crate::conversation::Action;
 use crate::conversation::Entry;
 use crate::conversation::ThreadRef;
 use crate::id::ChannelId;
@@ -249,7 +250,18 @@ impl Shell {
                     })
                     .await
                     .unwrap_or_else(|detail| Err(ModelError::other(detail)));
-                    let _ = tx.send(Event::ModelDone { call, result }).await;
+                    let holds_words = result.as_ref().is_ok_and(|reply| {
+                        reply.actions.iter().any(|action| {
+                            matches!(action, Action::UseTool(call) if toolbox.holds_words(call))
+                        })
+                    });
+                    let _ = tx
+                        .send(Event::ModelDone {
+                            call,
+                            result,
+                            holds_words,
+                        })
+                        .await;
                 });
                 self.model_calls.insert(call, handle);
             }

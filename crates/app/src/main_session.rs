@@ -314,6 +314,10 @@ impl Toolbox for FencedTools {
         self.tools.waits_for_owner(call)
     }
 
+    fn holds_words(&self, call: &ToolCall) -> bool {
+        self.tools.holds_words(call)
+    }
+
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if let Err(error) = still_main(self.linked.as_ref()) {
             return Box::pin(async move {
