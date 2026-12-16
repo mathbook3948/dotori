@@ -19,7 +19,7 @@ use dotori_core::tool::ToolCallId;
 
 use crate::confirm::DECLINED;
 use crate::confirm::told_about;
-use crate::confirm::waiting;
+use crate::confirm::waited;
 
 /// How many of the last lines windows are shown after a start.
 pub(crate) const SHOWN: usize = 200;
@@ -74,7 +74,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
             Entry::ToolReturned {
                 call,
                 result: Ok(returned),
-            } if returned.text == waiting() => {
+            } if waited(returned) => {
                 let Some(asking) = called.get(call) else {
                     continue;
                 };

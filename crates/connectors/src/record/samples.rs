@@ -135,6 +135,15 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                     image: Some(ImageFormat::Png),
                     pc: None,
                 }],
+                waits_for_owner: false,
+            }),
+        },
+        Entry::ToolReturned {
+            call: ToolCallId::new("toolu_4"),
+            result: Ok(ToolOutput {
+                text: String::from("a card asks the owner"),
+                attachments: Vec::new(),
+                waits_for_owner: true,
             }),
         },
         Entry::ToolReturned {

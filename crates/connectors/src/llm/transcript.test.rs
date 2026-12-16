@@ -1159,6 +1159,7 @@ fn pictured(id: &str, path: &str) -> Entry {
         result: Ok(ToolOutput {
             text: format!("A picture of the window, saved at {path}."),
             attachments: vec![file_at(path, Some(ImageFormat::Png), None)],
+            waits_for_owner: false,
         }),
     }
 }
