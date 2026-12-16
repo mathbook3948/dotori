@@ -55,6 +55,12 @@ pub trait Tool: Send + Sync + 'static {
 
     fn call(&self, arguments: Value) -> ToolFuture<'_>;
 
+    /// Whether every call only reads and changes nothing, as the server that runs the tool says.
+    /// A tool that does not say so may change anything.
+    fn only_reads(&self) -> bool {
+        false
+    }
+
     /// The call made from `tab`'s run. Only the browser tools tell runs apart: each run drives a
     /// tab of its own, so runs browse at once without moving each other's pages.
     fn call_in(&self, _tab: Tab, arguments: Value) -> ToolFuture<'_> {

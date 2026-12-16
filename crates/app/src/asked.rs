@@ -20,8 +20,13 @@ use crate::words::words;
 use dotori_mcp::browser::UPLOAD;
 use dotori_mcp::skills;
 use dotori_mcp::skills::MAIN;
+use serde_json::Value;
 
 pub(crate) const SHOWN_VALUE: usize = 600;
+const INPUT: &str = "input";
+const INDENT: &str = "    ";
+const MARKED: &str = "  ";
+const GOES_ON: &str = "| ";
 const SKILL_NAME: &str = "skill_name";
 const SKILL_DESCRIPTION: &str = "skill_description";
 const SKILL_SOURCE: &str = "skill_source";
@@ -237,6 +242,7 @@ pub(crate) fn field_label(key: &str) -> &str {
         FACT_ABOUT => chat.fact_about_field,
         RECORDS_SHOWN => chat.records_shown_field,
         CARRIERS_SHOWN => chat.carriers_shown_field,
+        INPUT => chat.input_field,
         other => other,
     }
 }
@@ -269,9 +275,9 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
         _ => &[],
     };
     let skilled = skill_card(tool, input).map(|card| skill_fields(&card));
-    let fields: Vec<(String, String)> = match serde_json::from_str::<serde_json::Value>(input) {
+    let fields: Vec<(String, String)> = match serde_json::from_str::<Value>(input) {
         _ if skilled.is_some() => skilled.unwrap_or_default(),
-        Ok(serde_json::Value::Object(fields)) if !fields.is_empty() => fields
+        Ok(Value::Object(fields)) => fields
             .into_iter()
             .filter(|(key, _)| !hidden.contains(&key.as_str()))
             .map(|(key, value)| match (tool, key.as_str()) {
@@ -281,22 +287,19 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
             .filter(|(_, value)| tool != EDIT_INSTRUCTIONS || value.as_str() != Some(""))
             .map(|(key, value)| {
                 let shown = match value {
-                    serde_json::Value::String(text) => text,
-                    serde_json::Value::Array(items)
-                        if items.iter().all(serde_json::Value::is_string) =>
-                    {
-                        items
-                            .iter()
-                            .filter_map(serde_json::Value::as_str)
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    }
-                    other => other.to_string(),
+                    _ if is_empty(&value) => String::from(words().chat.empty_value),
+                    Value::String(text) => text,
+                    Value::Array(items) if items.iter().all(Value::is_string) => items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    other => readable(&other, Some(words().chat.empty_value)),
                 };
                 (key, shown)
             })
             .collect(),
-        _ => vec![(String::from("input"), input.to_owned())],
+        _ => vec![(String::from(INPUT), readable_text(input))],
     };
     let mut cut = false;
     let (purpose, rest): (Vec<_>, Vec<_>) = fields
@@ -312,6 +315,87 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
         })
         .collect();
     (fields, cut)
+}
+
+/// `text` as a card shows what a tool returned: JSON that holds an object or a list as indented
+/// lines, with `name: value` for each field, a name alone above what it holds, `- ` before each
+/// item of a list, and no empty values. Anything else stays as it is.
+pub(crate) fn readable_text(text: &str) -> String {
+    match serde_json::from_str::<Value>(text) {
+        Ok(value @ (Value::Object(_) | Value::Array(_))) => readable(&value, None),
+        _ => text.to_owned(),
+    }
+}
+
+fn readable(value: &Value, empty: Option<&str>) -> String {
+    let mut lines = Vec::new();
+    readable_lines(value, "", empty, &mut lines);
+    lines.join("\n")
+}
+
+fn readable_lines(value: &Value, pad: &str, empty: Option<&str>, lines: &mut Vec<String>) {
+    match value {
+        Value::Object(fields) => {
+            for (key, value) in fields {
+                match value {
+                    _ if is_empty(value) => {
+                        lines.extend(empty.map(|word| format!("{pad}{key}: {word}")));
+                    }
+                    Value::Array(items) if items.iter().all(|item| scalar(item).is_some()) => {
+                        let items: Vec<String> = items.iter().filter_map(scalar).collect();
+                        lines.push(format!("{pad}{key}: {}", items.join(", ")));
+                    }
+                    Value::Object(_) | Value::Array(_) => {
+                        lines.push(format!("{pad}{key}"));
+                        readable_lines(value, &format!("{pad}{INDENT}"), empty, lines);
+                    }
+                    other => said(&format!("{pad}{key}: "), other, pad, lines),
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                if is_empty(item) {
+                    lines.extend(empty.map(|word| format!("{pad}- {word}")));
+                    continue;
+                }
+                let mut held = Vec::new();
+                readable_lines(item, &format!("{pad}{MARKED}"), empty, &mut held);
+                if let Some(first) = held.first_mut() {
+                    *first = format!("{pad}- {}", first.trim_start());
+                }
+                lines.extend(held);
+            }
+        }
+        other => said(pad, other, pad, lines),
+    }
+}
+
+fn said(head: &str, value: &Value, pad: &str, lines: &mut Vec<String>) {
+    let Some(text) = scalar(value) else {
+        return;
+    };
+    let mut rows = text.lines();
+    lines.push(format!("{head}{}", rows.next().unwrap_or_default()));
+    lines.extend(rows.map(|row| format!("{pad}{INDENT}{GOES_ON}{row}")));
+}
+
+fn scalar(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        Value::Bool(flag) => Some(flag.to_string()),
+        Value::Null | Value::Array(_) | Value::Object(_) => None,
+    }
+}
+
+fn is_empty(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Array(items) => items.is_empty(),
+        Value::Object(fields) => fields.is_empty(),
+        Value::String(_) | Value::Number(_) | Value::Bool(_) => false,
+    }
 }
 
 fn shown_key(tool: &str, key: String) -> String {

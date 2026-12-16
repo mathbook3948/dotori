@@ -1550,3 +1550,41 @@ async fn a_retry_that_ends_after_the_settings_changed_leaves_the_new_servers_alo
     assert_eq!(names, ["one"]);
     assert!(set.tools().iter().any(|tool| tool.name() == "one__who"));
 }
+
+#[tokio::test]
+async fn only_a_tool_the_server_plainly_marks_as_only_reading_is_taken_to_change_nothing() {
+    let (url, _) = scripted(Arc::new(|_: &Value| {
+        let tool = |name: &str, annotations: Value| {
+            json!({ "name": name, "inputSchema": { "type": "object" }, "annotations": annotations })
+        };
+        json!({ "resultType": "complete", "tools": [
+            tool("get_self", json!({ "readOnlyHint": true })),
+            tool("search", json!({ "readOnlyHint": true, "destructiveHint": false })),
+            tool("tidy", json!({ "readOnlyHint": true, "destructiveHint": true })),
+            tool("odd", json!({ "readOnlyHint": "true" })),
+            tool("create_page", json!({ "readOnlyHint": false, "destructiveHint": false })),
+            { "name": "plain", "inputSchema": { "type": "object" } },
+        ] })
+    }))
+    .await;
+    let mut set = RelaySet::default();
+    let failed = set
+        .connect(vec![RelayConfig {
+            name: String::from("notes"),
+            reach: Reach::Http {
+                url,
+                auth: Auth::None,
+            },
+        }])
+        .await;
+    assert!(failed.is_empty(), "{failed:?}");
+
+    let reading: Vec<String> = set
+        .tools()
+        .iter()
+        .filter(|tool| tool.only_reads())
+        .map(|tool| tool.name().to_string())
+        .collect();
+
+    assert_eq!(reading, ["notes__get_self", "notes__search"]);
+}

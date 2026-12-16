@@ -23,20 +23,25 @@ impl Toolbox for Counting {
 }
 
 fn asking() -> (Asking, Arc<Counting>, Arc<AppChannel>) {
+    let counting = Arc::new(Counting(AtomicUsize::new(0)));
+    let (asking, app) = asking_over(Arc::clone(&counting) as Arc<dyn Toolbox>);
+    (asking, counting, app)
+}
+
+fn asking_over(inner: Arc<dyn Toolbox>) -> (Asking, Arc<AppChannel>) {
     let settings: Settings = serde_json::from_value(serde_json::json!({
         "mcp": [{"name": "mail", "command": "mail-mcp", "ask": true}]
     }))
     .expect("settings");
-    let counting = Arc::new(Counting(AtomicUsize::new(0)));
     let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
     let app = Arc::new(app);
     let asking = Asking::new(
         settings.asked(),
-        Arc::clone(&counting) as Arc<dyn Toolbox>,
+        inner,
         Arc::clone(&app),
         RoomCards::new(Arc::clone(&app)).0,
     );
-    (asking, counting, app)
+    (asking, app)
 }
 
 fn forms(app: &Arc<AppChannel>) -> Arc<Forms> {
@@ -206,6 +211,49 @@ async fn guarded_tools_join_the_others_and_run_where_they_are() {
     assert_eq!(
         guarded.run(call("fetch_url")).await.expect("ran"),
         ToolOutput::from("ran fetch_url")
+    );
+}
+
+struct Inbox;
+
+impl Tool for Inbox {
+    fn name(&self) -> ToolName {
+        ToolName::relayed("mail", "read").expect("a relayed name")
+    }
+
+    fn description(&self) -> &str {
+        "Reads mail."
+    }
+
+    fn input_schema(&self) -> Value {
+        json!({ "type": "object" })
+    }
+
+    fn call(&self, _: Value) -> dotori_mcp::ToolFuture<'_> {
+        Box::pin(async move { Ok(String::from("no new mail")) })
+    }
+
+    fn only_reads(&self) -> bool {
+        true
+    }
+}
+
+#[tokio::test]
+async fn a_server_that_asks_lets_a_tool_it_marks_as_only_reading_run_at_once() {
+    let (asking, _) = asking_over(Arc::new(Guarded::new(
+        vec![Arc::new(Mail) as Arc<dyn Tool>, Arc::new(Inbox)],
+        Arc::new(Counting(AtomicUsize::new(0))) as Arc<dyn Toolbox>,
+    )));
+
+    assert!(!asking.waits_for_owner(&call("mail__read")));
+    assert_eq!(
+        asking.run(call("mail__read")).await.expect("ran"),
+        ToolOutput::from("no new mail")
+    );
+    assert!(asking.waits_for_owner(&call("mail__send")));
+    assert_eq!(
+        asking.run(call("mail__send")).await.expect("waits"),
+        ToolOutput::from(waiting())
     );
 }
 

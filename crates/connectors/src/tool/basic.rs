@@ -964,6 +964,10 @@ impl Toolbox for WithBasic {
         specs
     }
 
+    fn only_reads(&self, call: &ToolCall) -> bool {
+        !self.basic.handles(&call.name) && self.rest.only_reads(call)
+    }
+
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if !self.basic.handles(&call.name) {
             return self.rest.run(call);

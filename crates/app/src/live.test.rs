@@ -249,7 +249,7 @@ async fn a_change_made_while_the_servers_connected_is_relayed_again_and_none_mad
 }
 
 #[test]
-fn every_tool_of_a_server_that_asks_waits_for_the_owner_as_do_the_tools_that_always_ask() {
+fn a_server_that_asks_lets_its_reading_tools_through_but_the_tools_that_always_ask_still_wait() {
     let settings: Settings = serde_json::from_value(json!({
         "mcp": [
             {"name": "mail", "url": "http://x", "ask": true},
@@ -260,12 +260,12 @@ fn every_tool_of_a_server_that_asks_waits_for_the_owner_as_do_the_tools_that_alw
 
     let asked = asked(&settings);
 
-    assert!(asked.needs("mail__send"));
-    assert!(asked.needs("mail__read"));
-    assert!(!asked.needs("cal__list"));
+    assert!(asked.needs("mail__send", false));
+    assert!(!asked.needs("mail__read", true));
+    assert!(!asked.needs("cal__list", false));
     assert!(
-        asked.needs(crate::forget::FORGET),
-        "the tools that always ask still do"
+        asked.needs(crate::forget::FORGET, true),
+        "a tool that always asks still does, whatever it is said to do"
     );
 }
 

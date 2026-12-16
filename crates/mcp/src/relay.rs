@@ -981,12 +981,24 @@ fn block_text(block: &Value) -> Option<String> {
     })
 }
 
+fn only_reads(tool: &Value) -> bool {
+    let Some(annotations) = tool.get("annotations") else {
+        return false;
+    };
+    annotations.get("readOnlyHint") == Some(&Value::Bool(true))
+        && matches!(
+            annotations.get("destructiveHint"),
+            None | Some(Value::Bool(false))
+        )
+}
+
 struct Spec {
     name: ToolName,
     remote_name: String,
     description: String,
     schema: Value,
     headers: Vec<Mirrored>,
+    only_reads: bool,
 }
 
 struct Remote {
@@ -1117,6 +1129,7 @@ impl Remote {
                 ),
                 schema,
                 headers,
+                only_reads: only_reads(&tool),
             });
         }
         Ok(remote)
@@ -2042,6 +2055,10 @@ impl Tool for Relayed {
 
     fn call(&self, arguments: Value) -> ToolFuture<'_> {
         Box::pin(self.remote.call(&self.spec().remote_name, arguments))
+    }
+
+    fn only_reads(&self) -> bool {
+        self.spec().only_reads
     }
 }
 
