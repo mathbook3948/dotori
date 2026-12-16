@@ -196,3 +196,47 @@ fn a_line_whose_width_falls_between_display_pixels_stays_one_line(cx: &mut TestA
         "the last piece stays on the line"
     );
 }
+
+struct Rounded;
+
+impl Render for Rounded {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let piece = |width: f32| div().flex_none().w(px(width)).h(px(20.));
+        div()
+            .w(px(400.25))
+            .flex()
+            .flex_col()
+            .items_start()
+            .child(
+                hug(
+                    "rounded",
+                    "a room between display pixels",
+                    Edge::Start,
+                    div()
+                        .debug_selector(|| String::from("filled"))
+                        .px(px(10.))
+                        .flex()
+                        .flex_wrap()
+                        .gap_x(px(SPACE))
+                        .child(placed(piece(150.)))
+                        .child(placed(piece(146.1))),
+                )
+                .max_w(relative(0.8)),
+            )
+            .child(div().h(px(10.)).debug_selector(|| String::from("after")))
+    }
+}
+
+#[gpui::test]
+fn what_follows_a_bubble_starts_below_all_it_draws(cx: &mut TestAppContext) {
+    let (_view, cx) = cx.add_window_view(|_, _| Rounded);
+    cx.run_until_parked();
+    let filled = cx.debug_bounds("filled").expect("the bubble is drawn");
+    let after = cx.debug_bounds("after").expect("what follows is drawn");
+    assert!(
+        after.origin.y >= filled.bottom(),
+        "the bubble ends at {:?} but what follows starts at {:?}",
+        filled.bottom(),
+        after.origin.y
+    );
+}
