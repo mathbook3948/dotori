@@ -71,6 +71,16 @@ const STEPS_PER_FRAME: usize = 2;
 const LEAST_SCALE: f32 = 0.3;
 const MOST_SCALE: f32 = 3.;
 const ZOOM_STEP: f32 = 1.25;
+
+/// How much a wheel turn of `rise` pixels with Ctrl or Cmd scales the map.
+///
+/// GPUI gives a positive `rise` when the wheel turns away from the person, or
+/// the fingers push up with the system's scroll direction, the same turn that
+/// scrolls a page back toward its top. Browsers, maps and drawing apps zoom in
+/// on that turn, so a positive rise grows the map and a negative one shrinks it.
+fn wheel_zoom(rise: f32) -> f32 {
+    (rise / 240.).exp()
+}
 const FIT_MARGIN: f32 = 56.;
 const FACT_LABEL_CHARS: usize = 16;
 const READ_FACTS_FROM: f32 = 1.6;
@@ -634,7 +644,7 @@ impl MapView {
         self.following = false;
         let delta = event.delta.pixel_delta(pt(20.));
         if event.modifiers.secondary() || event.modifiers.control {
-            self.zoom_by((-f32::from(delta.y) / 240.).exp(), event.position);
+            self.zoom_by(wheel_zoom(f32::from(delta.y)), event.position);
         } else {
             let unit = self.unit();
             self.camera.middle.x -= f32::from(delta.x) / unit;

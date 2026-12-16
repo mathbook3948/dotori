@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use gpui::AssetSource;
 use gpui::Modifiers;
+use gpui::ScrollDelta;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
 
@@ -419,4 +420,43 @@ fn a_subject_zoomed_far_out_draws_no_icon(cx: &mut TestAppContext) {
     });
     assert_eq!(drawn, 0);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+fn turned(cx: &mut TestAppContext, delta: ScrollDelta, modifiers: Modifiers) -> (f32, f32) {
+    let (home, _, root) = seeded("map-wheel-zoom");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let (before, middle) = view.read_with(cx, |view, _| (view.camera.scale, view.bounds.center()));
+    cx.simulate_event(ScrollWheelEvent {
+        position: middle,
+        delta,
+        modifiers,
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    let after = view.read_with(cx, |view, _| view.camera.scale);
+    let _ = std::fs::remove_dir_all(&root);
+    (before, after)
+}
+
+#[gpui::test]
+fn a_wheel_turned_away_with_ctrl_zooms_in_like_other_apps(cx: &mut TestAppContext) {
+    let (before, after) = turned(cx, ScrollDelta::Lines(point(0., 1.)), Modifiers::control());
+    assert!(after > before, "{before} -> {after}");
+}
+
+#[gpui::test]
+fn a_wheel_turned_toward_the_person_with_cmd_zooms_out(cx: &mut TestAppContext) {
+    let (before, after) = turned(
+        cx,
+        ScrollDelta::Pixels(point(px(0.), px(-40.))),
+        Modifiers::secondary_key(),
+    );
+    assert!(after < before, "{before} -> {after}");
 }
