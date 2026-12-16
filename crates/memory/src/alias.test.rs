@@ -238,3 +238,153 @@ async fn names_split_apart_stay_apart_after_the_one_kept_is_joined_into_another(
         [(first, second)]
     );
 }
+
+async fn joined_twice() -> (Arc<Memory>, [String; 3]) {
+    let (memory, mother, mom) = mother_twice().await;
+    memory
+        .add_fact(fact("어머님은 꽃을 좋아한다", person("어머님"), Vec::new()))
+        .await
+        .expect("added");
+    let map = memory.latest_map(10).expect("mapped");
+    let other = map
+        .entities
+        .iter()
+        .find(|entity| entity.name == "어머님")
+        .map(|entity| entity.id.clone())
+        .expect("어머님");
+    memory
+        .join_entities(Vec::new(), vec![(mother.clone(), vec![mom.clone()])])
+        .await
+        .expect("joined");
+    memory
+        .join_entities(Vec::new(), vec![(other.clone(), vec![mother.clone()])])
+        .await
+        .expect("joined");
+    (memory, [other, mother, mom])
+}
+
+fn alias_named(memory: &Memory, name: &str) -> String {
+    memory
+        .latest_map(10)
+        .expect("mapped")
+        .entities
+        .iter()
+        .flat_map(|entity| entity.aliases.clone())
+        .find(|(_, alias)| alias == name)
+        .map(|(id, _)| id)
+        .expect(name)
+}
+
+const MOM: [&str; 2] = ["민지는 엄마와 통화했다", "엄마는 부산에 산다"];
+
+#[tokio::test]
+async fn a_name_joined_twice_splits_back_exactly_inner_first() {
+    let (memory, _) = joined_twice().await;
+    let map = memory.latest_map(10).expect("mapped");
+    assert_eq!(
+        named_by(&map, "어머님"),
+        [
+            "민지는 엄마와 통화했다",
+            "어머니 생신은 5월 14일이다",
+            "어머님은 꽃을 좋아한다",
+            "엄마는 부산에 산다"
+        ]
+    );
+
+    assert!(
+        memory
+            .split_alias(&alias_named(&memory, "엄마"))
+            .expect("split")
+    );
+    let map = memory.latest_map(10).expect("mapped");
+    assert_eq!(named_by(&map, "엄마"), MOM);
+    assert_eq!(
+        named_by(&map, "어머님"),
+        ["어머니 생신은 5월 14일이다", "어머님은 꽃을 좋아한다"]
+    );
+
+    assert!(
+        memory
+            .split_alias(&alias_named(&memory, "어머니"))
+            .expect("split")
+    );
+    let map = memory.latest_map(10).expect("mapped");
+    assert_eq!(named_by(&map, "어머니"), ["어머니 생신은 5월 14일이다"]);
+    assert_eq!(named_by(&map, "어머님"), ["어머님은 꽃을 좋아한다"]);
+    assert_eq!(named_by(&map, "엄마"), MOM);
+}
+
+#[tokio::test]
+async fn a_name_joined_twice_splits_back_exactly_outer_first() {
+    let (memory, _) = joined_twice().await;
+
+    assert!(
+        memory
+            .split_alias(&alias_named(&memory, "어머니"))
+            .expect("split")
+    );
+    let map = memory.latest_map(10).expect("mapped");
+    assert_eq!(named_by(&map, "어머님"), ["어머님은 꽃을 좋아한다"]);
+    assert_eq!(
+        named_by(&map, "어머니"),
+        [
+            "민지는 엄마와 통화했다",
+            "어머니 생신은 5월 14일이다",
+            "엄마는 부산에 산다"
+        ]
+    );
+    let mother = map
+        .entities
+        .iter()
+        .find(|entity| entity.name == "어머니")
+        .expect("어머니");
+    assert_eq!(
+        mother
+            .aliases
+            .iter()
+            .map(|(_, name)| name.as_str())
+            .collect::<Vec<_>>(),
+        ["엄마"],
+        "the name it had taken in goes back with it"
+    );
+
+    assert!(
+        memory
+            .split_alias(&alias_named(&memory, "엄마"))
+            .expect("split")
+    );
+    let map = memory.latest_map(10).expect("mapped");
+    assert_eq!(named_by(&map, "어머니"), ["어머니 생신은 5월 14일이다"]);
+    assert_eq!(named_by(&map, "엄마"), MOM);
+}
+
+#[tokio::test]
+async fn a_fact_that_names_a_joined_name_goes_with_it_when_split() {
+    let (memory, mother, mom) = mother_twice().await;
+    memory
+        .join_entities(Vec::new(), vec![(mother.clone(), vec![mom])])
+        .await
+        .expect("joined");
+    memory
+        .add_fact(fact("엄마는 김치를 담근다", person("엄마"), Vec::new()))
+        .await
+        .expect("added");
+    let map = memory.latest_map(10).expect("mapped");
+    assert!(named_by(&map, "어머니").contains(&String::from("엄마는 김치를 담근다")));
+
+    assert!(
+        memory
+            .split_alias(&alias_named(&memory, "엄마"))
+            .expect("split")
+    );
+    let map = memory.latest_map(10).expect("mapped");
+    assert_eq!(
+        named_by(&map, "엄마"),
+        [
+            "민지는 엄마와 통화했다",
+            "엄마는 김치를 담근다",
+            "엄마는 부산에 산다"
+        ]
+    );
+    assert_eq!(named_by(&map, "어머니"), ["어머니 생신은 5월 14일이다"]);
+}

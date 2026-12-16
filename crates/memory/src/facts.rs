@@ -754,46 +754,45 @@ pub(crate) fn put_in(
 }
 
 fn link_entities(tx: &mut WriteTransaction<'_>, id: &str, fact: &NewFact) -> Result<(), String> {
-    for (link, entities) in [
-        (
-            "MATCH (f:Fact {id: $id}), (e:Entity {id: $entity}) \
-             WHERE NOT EXISTS { MATCH (f)-[:ABOUT]->(e) } INSERT (f)-[:ABOUT]->(e)",
-            &fact.about,
-        ),
-        (
-            "MATCH (f:Fact {id: $id}), (e:Entity {id: $entity}) \
-             WHERE NOT EXISTS { MATCH (f)-[:MENTIONS]->(e) } INSERT (f)-[:MENTIONS]->(e)",
-            &fact.mentions,
-        ),
-    ] {
+    for (naming, entities) in [("ABOUT", &fact.about), ("MENTIONS", &fact.mentions)] {
         for entity in entities {
-            let entity = entity_id(tx, entity)?;
-            tx.execute(
-                link,
-                &Parameters::from([
-                    ("id", Value::from(id)),
-                    ("entity", Value::from(entity.as_str())),
-                ]),
-            )
-            .map_err(fail)?;
+            let (entity, via) = entity_id(tx, entity)?;
+            super::alias::link(tx, naming, id, &entity, via.as_deref())?;
         }
     }
     Ok(())
 }
 
-fn entity_id(tx: &mut WriteTransaction<'_>, entity: &EntityName) -> Result<String, String> {
+fn entity_id(
+    tx: &mut WriteTransaction<'_>,
+    entity: &EntityName,
+) -> Result<(String, Option<String>), String> {
     let named = Parameters::from([
         ("kind", entity.kind.as_str()),
         ("name", entity.name.as_str()),
     ]);
-    for query in [
-        "MATCH (e:Entity {kind: $kind, name: $name}) RETURN e.id LIMIT 1",
-        "MATCH (:Alias {name: $name})-[:ALIAS_OF]->(e:Entity {kind: $kind}) RETURN e.id LIMIT 1",
-    ] {
-        let found = tx.execute(query, &named).map_err(fail)?;
-        if let Some(id) = found.rows().first().and_then(|row| text(&row[0])) {
-            return Ok(id);
-        }
+    let found = tx
+        .execute(
+            "MATCH (e:Entity {kind: $kind, name: $name}) RETURN e.id LIMIT 1",
+            &named,
+        )
+        .map_err(fail)?;
+    if let Some(id) = found.rows().first().and_then(|row| text(&row[0])) {
+        return Ok((id, None));
+    }
+    let found = tx
+        .execute(
+            "MATCH (a:Alias {name: $name})-[:ALIAS_OF*1..]->(e:Entity {kind: $kind}) \
+             RETURN e.id, a.id LIMIT 1",
+            &named,
+        )
+        .map_err(fail)?;
+    if let Some((id, alias)) = found
+        .rows()
+        .first()
+        .and_then(|row| Some((text(&row[0])?, text(&row[1])?)))
+    {
+        return Ok((id, Some(alias)));
     }
     let id = new_id();
     tx.execute(
@@ -805,7 +804,7 @@ fn entity_id(tx: &mut WriteTransaction<'_>, entity: &EntityName) -> Result<Strin
         ]),
     )
     .map_err(fail)?;
-    Ok(id)
+    Ok((id, None))
 }
 
 #[cfg(test)]

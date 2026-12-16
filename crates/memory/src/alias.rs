@@ -1,7 +1,8 @@
 //! People, places and things that turn out to be one under two names, joined. The entity kept
 //! takes the other's facts, and the other's name becomes its alias, so facts that use that name
-//! later join it too. The alias remembers what the other was, so splitting it off undoes the
-//! join exactly, and the two are kept apart from then on. Since a joined entity is gone, what
+//! later join it too. Each fact the kept entity took carries the alias it came by, and the
+//! other's own aliases hang under its alias, so splitting any alias off, in any order, gives back
+//! exactly the facts and names that came by it, and the two are kept apart from then on. Since a joined entity is gone, what
 //! was split apart is held by the ids the two had, which aliases keep, not by an edge.
 
 use std::collections::HashMap;
@@ -18,6 +19,7 @@ use super::graph::fail;
 use super::graph::text;
 
 const FACTS_SHOWN: i64 = 3;
+const NAMINGS: [&str; 2] = ["ABOUT", "MENTIONS"];
 
 /// An entity as tidying shows it: its names and a few of the facts that hold about it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,7 +96,7 @@ impl Memory {
             let mut owner: HashMap<String, String> = HashMap::new();
             let held = graph.execute(
                 "MATCH (e:Entity) WHERE e.id IN $ids \
-                 OPTIONAL MATCH (a:Alias)-[:ALIAS_OF]->(e) RETURN e.id, a.entity",
+                 OPTIONAL MATCH (a:Alias)-[:ALIAS_OF*1..]->(e) RETURN e.id, a.entity",
                 &Parameters::from([("ids", graph::strings(&ids))]),
             )?;
             for row in held.rows() {
@@ -169,39 +171,95 @@ impl Memory {
 }
 
 fn split_alias_in(tx: &mut WriteTransaction<'_>, id: &str) -> Result<bool, String> {
+    let one = Parameters::from([("id", id)]);
     let found = tx
         .execute(
-            "MATCH (a:Alias {id: $id})-[:ALIAS_OF]->(k:Entity) \
-             RETURN a.entity, a.kind, a.name, k.id",
-            &Parameters::from([("id", id)]),
+            "MATCH (a:Alias {id: $id})-[:ALIAS_OF*1..]->(k:Entity) \
+             RETURN a.entity, a.kind, a.name, k.id, a.shared",
+            &one,
         )
         .map_err(fail)?;
-    let Some((entity, kind, name, keep)) = found.rows().first().and_then(|row| {
+    let Some((entity, kind, name, keep, shared)) = found.rows().first().and_then(|row| {
+        let shared: Vec<String> = match &row[4] {
+            Value::List(items) => items.iter().filter_map(text).collect(),
+            _ => Vec::new(),
+        };
         Some((
             text(&row[0])?,
             text(&row[1])?,
             text(&row[2])?,
             text(&row[3])?,
+            shared,
         ))
     }) else {
         return Ok(false);
     };
+    let mut under = graph::ids(
+        &tx.execute(
+            "MATCH (d:Alias)-[:ALIAS_OF*1..]->(:Alias {id: $id}) RETURN DISTINCT d.id",
+            &one,
+        )
+        .map_err(fail)?,
+    )?;
+    under.push(id.to_owned());
+    tx.execute(
+        "INSERT (:Entity {id: $entity, kind: $kind, name: $name, tidied: true})",
+        &Parameters::from([
+            ("entity", entity.as_str()),
+            ("kind", kind.as_str()),
+            ("name", name.as_str()),
+        ]),
+    )
+    .map_err(fail)?;
+    for naming in NAMINGS {
+        let moving = Parameters::from([
+            ("keep", Value::from(keep.as_str())),
+            ("under", graph::strings(&under)),
+        ]);
+        let links = tx
+            .execute(
+                &format!(
+                    "MATCH (f:Fact)-[l:{naming}]->(:Entity {{id: $keep}}) \
+                     WHERE l.via IN $under RETURN f.id, l.via"
+                ),
+                &moving,
+            )
+            .map_err(fail)?;
+        let links: Vec<(String, String)> = links
+            .rows()
+            .iter()
+            .filter_map(|row| Some((text(&row[0])?, text(&row[1])?)))
+            .collect();
+        tx.execute(
+            &format!(
+                "MATCH (:Fact)-[l:{naming}]->(:Entity {{id: $keep}}) WHERE l.via IN $under DELETE l"
+            ),
+            &moving,
+        )
+        .map_err(fail)?;
+        for (fact, via) in links {
+            let via = (via != id).then_some(via.as_str());
+            link(tx, naming, &fact, &entity, via)?;
+        }
+    }
+    for held in &shared {
+        let mut parts = held.splitn(3, '|');
+        let (Some(naming), Some(fact), Some(via)) = (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        if let Some(naming) = NAMINGS.into_iter().find(|known| *known == naming) {
+            link(tx, naming, fact, &entity, (!via.is_empty()).then_some(via))?;
+        }
+    }
     let restored = Parameters::from([
         ("id", Value::from(id)),
         ("entity", Value::from(entity)),
-        ("kind", Value::from(kind)),
-        ("name", Value::from(name)),
         ("keep", Value::from(keep)),
     ]);
     for query in [
-        "INSERT (:Entity {id: $entity, kind: $kind, name: $name, tidied: true})",
-        "MATCH (a:Alias {id: $id}), (e:Entity {id: $entity}) \
-         UNWIND a.about AS fact MATCH (f:Fact {id: fact}) INSERT (f)-[:ABOUT]->(e)",
-        "MATCH (a:Alias {id: $id}), (e:Entity {id: $entity}) \
-         UNWIND a.mentions AS fact MATCH (f:Fact {id: fact}) INSERT (f)-[:MENTIONS]->(e)",
-        "MATCH (:Fact)-[link {via: $id}]->(:Entity) DELETE link",
-        "MATCH (n:Alias {moved_by: $id})-[link:ALIAS_OF]->(:Entity), (e:Entity {id: $entity}) \
-         DELETE link INSERT (n)-[:ALIAS_OF]->(e) SET n.moved_by = NULL",
+        "MATCH (n:Alias)-[l:ALIAS_OF]->(:Alias {id: $id}), (e:Entity {id: $entity}) \
+         DELETE l INSERT (n)-[:ALIAS_OF]->(e)",
         "INSERT (:Apart {a: $keep, b: $entity})",
         "MATCH (a:Alias {id: $id}) DETACH DELETE a",
     ] {
@@ -221,8 +279,8 @@ pub(crate) fn keep_entities_apart(
     let pair = Parameters::from([("keep", keep), ("entity", entity)]);
     let aliases = graph::ids(
         &tx.execute(
-            "MATCH (a:Alias {entity: $entity})-[:ALIAS_OF]->(k:Entity) \
-             WHERE k.id = $keep OR EXISTS { MATCH (:Alias {entity: $keep})-[:ALIAS_OF]->(k) } \
+            "MATCH (a:Alias {entity: $entity})-[:ALIAS_OF*1..]->(k:Entity) \
+             WHERE k.id = $keep OR EXISTS { MATCH (:Alias {entity: $keep})-[:ALIAS_OF*1..]->(k) } \
              RETURN a.id",
             &pair,
         )
@@ -251,7 +309,7 @@ fn card(graph: &Graph, id: &str) -> Result<Option<EntityCard>, String> {
         return Ok(None);
     };
     let mut aliases = graph::ids(&graph.execute(
-        "MATCH (a:Alias)-[:ALIAS_OF]->(:Entity {id: $id}) RETURN a.name",
+        "MATCH (a:Alias)-[:ALIAS_OF*1..]->(:Entity {id: $id}) RETURN a.name",
         &one,
     )?)?;
     aliases.sort();
@@ -281,33 +339,98 @@ fn join(tx: &mut WriteTransaction<'_>, keep: &str, other: &str) -> Result<(), St
     if keep == other || !one_kind {
         return Err(format!("entity {keep} cannot take in entity {other}"));
     }
-    let mut named = |query: &str| -> Result<Vec<String>, String> {
-        graph::ids(&tx.execute(query, &pair).map_err(fail)?)
-    };
-    let about = named("MATCH (f:Fact)-[:ABOUT]->(:Entity {id: $other}) RETURN f.id")?;
-    let mentions = named("MATCH (f:Fact)-[:MENTIONS]->(:Entity {id: $other}) RETURN f.id")?;
     let alias = super::facts::new_id();
     let made = Parameters::from([
         ("keep", Value::from(keep)),
         ("other", Value::from(other)),
-        ("alias", Value::from(alias)),
-        ("about", graph::strings(&about)),
-        ("mentions", graph::strings(&mentions)),
+        ("alias", Value::from(alias.as_str())),
     ]);
     for query in [
         "MATCH (o:Entity {id: $other}), (k:Entity {id: $keep}) \
-         INSERT (:Alias {id: $alias, name: o.name, kind: o.kind, entity: o.id, \
-         about: $about, mentions: $mentions})-[:ALIAS_OF]->(k)",
-        "MATCH (k:Entity {id: $keep}), (f:Fact) WHERE f.id IN $about \
-         AND NOT EXISTS { MATCH (f)-[:ABOUT]->(k) } INSERT (f)-[:ABOUT {via: $alias}]->(k)",
-        "MATCH (k:Entity {id: $keep}), (f:Fact) WHERE f.id IN $mentions \
-         AND NOT EXISTS { MATCH (f)-[:MENTIONS]->(k) } INSERT (f)-[:MENTIONS {via: $alias}]->(k)",
-        "MATCH (n:Alias)-[link:ALIAS_OF]->(:Entity {id: $other}), (k:Entity {id: $keep}) \
-         DELETE link INSERT (n)-[:ALIAS_OF]->(k) SET n.moved_by = $alias",
-        "MATCH (o:Entity {id: $other}) DETACH DELETE o",
+         INSERT (:Alias {id: $alias, name: o.name, kind: o.kind, entity: o.id})-[:ALIAS_OF]->(k)",
+        "MATCH (n:Alias)-[l:ALIAS_OF]->(:Entity {id: $other}), (a:Alias {id: $alias}) \
+         DELETE l INSERT (n)-[:ALIAS_OF]->(a)",
     ] {
         tx.execute(query, &made).map_err(fail)?;
     }
+    let mut shared = Vec::new();
+    for naming in NAMINGS {
+        let links = tx
+            .execute(
+                &format!(
+                    "MATCH (f:Fact)-[l:{naming}]->(:Entity {{id: $other}}) \
+                     RETURN f.id, l.via, EXISTS {{ MATCH (f)-[:{naming}]->(:Entity {{id: $keep}}) }}"
+                ),
+                &pair,
+            )
+            .map_err(fail)?;
+        let links: Vec<(String, Option<String>, bool)> = links
+            .rows()
+            .iter()
+            .filter_map(|row| {
+                Some((
+                    text(&row[0])?,
+                    text(&row[1]),
+                    matches!(row[2], Value::Boolean(true)),
+                ))
+            })
+            .collect();
+        for (fact, via, held) in links {
+            if held {
+                shared.push(format!("{naming}|{fact}|{}", via.unwrap_or_default()));
+            } else {
+                link(
+                    tx,
+                    naming,
+                    &fact,
+                    keep,
+                    Some(via.as_deref().unwrap_or(&alias)),
+                )?;
+            }
+        }
+    }
+    tx.execute(
+        "MATCH (a:Alias {id: $alias}), (o:Entity {id: $other}) \
+         SET a.shared = $shared DETACH DELETE o",
+        &Parameters::from([
+            ("alias", Value::from(alias.as_str())),
+            ("other", Value::from(other)),
+            ("shared", graph::strings(&shared)),
+        ]),
+    )
+    .map_err(fail)?;
+    Ok(())
+}
+
+/// Ties the fact `fact` to the entity `entity` by `naming`, under the alias `via` when the fact
+/// names the entity by that alias.
+pub(crate) fn link(
+    tx: &mut WriteTransaction<'_>,
+    naming: &str,
+    fact: &str,
+    entity: &str,
+    via: Option<&str>,
+) -> Result<(), String> {
+    let query = if via.is_some() {
+        format!(
+            "MATCH (f:Fact {{id: $fact}}), (e:Entity {{id: $entity}}) \
+             WHERE NOT EXISTS {{ MATCH (f)-[:{naming}]->(e) }} INSERT (f)-[:{naming} {{via: $via}}]->(e)"
+        )
+    } else {
+        format!(
+            "MATCH (f:Fact {{id: $fact}}), (e:Entity {{id: $entity}}) \
+             WHERE NOT EXISTS {{ MATCH (f)-[:{naming}]->(e) }} INSERT (f)-[:{naming}]->(e)"
+        )
+    };
+    tx.execute(
+        &query,
+        &Parameters::from([
+            ("fact", Value::from(fact)),
+            ("entity", Value::from(entity)),
+            ("via", via.map_or(Value::Null, Value::from)),
+        ]),
+    )
+    .map_err(fail)?;
     Ok(())
 }
 

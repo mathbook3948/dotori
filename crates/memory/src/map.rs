@@ -168,7 +168,7 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
         .map(|entity| entity.id.clone())
         .collect();
     let aliases = graph.execute(
-        "MATCH (a:Alias)-[:ALIAS_OF]->(e:Entity) WHERE e.id IN $ids \
+        "MATCH (a:Alias)-[:ALIAS_OF*1..]->(e:Entity) WHERE e.id IN $ids \
          RETURN e.id, a.id, a.name ORDER BY a.id",
         &Parameters::from([("ids", graph::strings(&ids))]),
     )?;
