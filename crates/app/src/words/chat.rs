@@ -99,6 +99,8 @@ pub(crate) struct Chat {
     pub(crate) welcome: &'static str,
     /// The composer's button that picks files to send.
     pub(crate) attach: &'static str,
+    /// The name of the round button that takes the conversation down to its latest line.
+    pub(crate) to_latest: &'static str,
     /// The button on a file waiting to be sent that takes it off.
     pub(crate) take_off: &'static str,
     /// A sent file's second line once the file is not where it was.
@@ -335,6 +337,7 @@ pub(crate) const KOREAN: Chat = Chat {
     },
     welcome: "무엇을 도와드릴까요?",
     attach: "파일 첨부",
+    to_latest: "맨 아래로 이동",
     take_off: "빼기",
     file_gone: "옮겼거나 지운 파일",
     succeeded: "성공했어요",
@@ -555,6 +558,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     },
     welcome: "What can I help with?",
     attach: "Attach files",
+    to_latest: "Scroll to bottom",
     take_off: "Remove",
     file_gone: "Moved or deleted",
     succeeded: "Succeeded",
