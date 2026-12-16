@@ -2,7 +2,7 @@
 
 ## 0.1.4
 
-- Update on the About page downloads the new version, quits dotori, puts the new version in place and starts it again, so nothing has to be replaced by hand. The button fills up as the download goes.
+- From 0.1.4 on, Update on the About page downloads the new version, quits dotori, puts the new version in place and starts it again, so nothing has to be replaced by hand. The button fills up as the download goes.
 - The memory page can show what dotori remembers as a graph beside the list, with you in the middle and an icon in each person, place or thing.
 - dotori's words show their Markdown everywhere in the chat window, including what it said on Slack, Discord, or Telegram and a routine's results, and each of those apps gets them in its own formatting. Code stands out from the bubble around it.
 - Joining a PC opens the chat right away, and PCs that joined the same PC link to each other. A chat typed on one PC shows on every linked PC, even when they only reach each other through a third.
