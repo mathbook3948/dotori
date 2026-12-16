@@ -753,6 +753,50 @@ async fn a_stopping_dotori_tells_the_window_before_hanging_up() {
         .await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_window_that_asks_dotori_to_quit_ends_it() {
+    let model = model::start(Script {
+        command: String::from("echo e2e"),
+        purpose: String::from("확인 문구를 출력해요"),
+        think: Duration::from_millis(200),
+        tools: std::sync::Arc::default(),
+        results: std::sync::Arc::default(),
+    })
+    .await;
+    let home = home("asked-to-quit");
+    settings(&home, model);
+    let mut running = Running {
+        daemon: daemon(&home),
+        home: home.clone(),
+    };
+    let mut window = Window::open(&home).await;
+    window
+        .until("the backlog to end", |event| {
+            matches!(event, ToWindow::Live).then_some(())
+        })
+        .await;
+
+    window.send(&FromWindow::Quit).await;
+
+    window
+        .until("word that dotori quits", |event| {
+            matches!(event, ToWindow::Quitting).then_some(())
+        })
+        .await;
+    drop(window);
+    let ended = time::timeout(WAIT, async {
+        loop {
+            if let Some(status) = running.daemon.try_wait().expect("waited") {
+                return status;
+            }
+            time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("dotori ended in time");
+    assert!(ended.success(), "{ended}");
+}
+
 fn kept(home: &Path, key: &str) -> Option<String> {
     let store = home.join("pc.sqlite3");
     if !store.exists() {

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Update on the About page downloads the new version, quits dotori, puts the new version in place and starts it again, so nothing has to be replaced by hand. The button fills up as the download goes.
+
 ## 0.1.3
 
 - When a linked PC wakes from sleep, every PC's chat window keeps the conversation that went on meanwhile, such as replies on Discord.

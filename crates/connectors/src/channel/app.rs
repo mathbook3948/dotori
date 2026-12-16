@@ -128,6 +128,8 @@ pub enum FromWindow {
         id: u64,
         values: Option<BTreeMap<String, Secret<String>>>,
     },
+    /// The owner asks dotori to quit, as an update does before it puts the new version in place.
+    Quit,
 }
 
 /// What the daemon sends to every window, one JSON object per line.
@@ -252,6 +254,7 @@ struct Hub {
     turned_away: AtomicBool,
     again: watch::Sender<u64>,
     quitting: watch::Sender<bool>,
+    quit_asked: watch::Sender<bool>,
 }
 
 #[derive(Debug, Default)]
@@ -332,6 +335,7 @@ impl AppChannel {
                 turned_away: AtomicBool::new(false),
                 again: watch::channel(0).0,
                 quitting: watch::channel(false).0,
+                quit_asked: watch::channel(false).0,
             }),
         };
         Ok((channel, address))
@@ -566,6 +570,14 @@ impl AppChannel {
     pub async fn quit(&self) {
         self.hub.quitting.send_replace(true);
         self.hub.quitting.closed().await;
+    }
+
+    /// Done once a window asked dotori to quit.
+    pub fn quit_asked(&self) -> impl Future<Output = ()> + Send + 'static {
+        let mut asked = self.hub.quit_asked.subscribe();
+        async move {
+            let _ = asked.wait_for(|asked| *asked).await;
+        }
     }
 
     /// Tells every window what the place of `channel`'s lines at `place` is called now.
@@ -963,6 +975,10 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
                 }
                 Ok(FromWindow::Fill { id, values }) => {
                     hub.fill((id, values));
+                    continue;
+                }
+                Ok(FromWindow::Quit) => {
+                    hub.quit_asked.send_replace(true);
                     continue;
                 }
                 Err(_) => continue,

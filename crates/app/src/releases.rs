@@ -69,9 +69,12 @@ pub(crate) struct Release {
 /// the address of the checksums that vouch for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Installer {
+    pub(crate) kind: Kind,
     pub(crate) name: String,
     pub(crate) url: String,
     pub(crate) sums: String,
+    /// Its size in bytes, as the release gives it, or 0 when it does not.
+    pub(crate) size: u64,
 }
 
 /// Why an installer was not fetched.
@@ -170,7 +173,7 @@ pub(crate) fn newer(
     if !plain(tag) || numbers(tag)? <= numbers(current)? {
         return None;
     }
-    let assets: Vec<(&str, &str)> = release
+    let assets: Vec<(&str, &str, u64)> = release
         .get("assets")
         .and_then(Value::as_array)
         .into_iter()
@@ -178,19 +181,22 @@ pub(crate) fn newer(
         .filter_map(|asset| {
             let name = asset.get("name")?.as_str()?;
             let url = asset.get("browser_download_url")?.as_str()?;
+            let size = asset.get("size").and_then(Value::as_u64).unwrap_or(0);
             (plain(name) && download_address(source, tag, name).as_deref() == Some(url))
-                .then_some((name, url))
+                .then_some((name, url, size))
         })
         .collect();
-    let sums = assets.iter().find(|(name, _)| *name == SUMS);
-    let installer = kind.zip(sums).and_then(|(kind, (_, sums))| {
+    let sums = assets.iter().find(|(name, _, _)| *name == SUMS);
+    let installer = kind.zip(sums).and_then(|(kind, (_, sums, _))| {
         assets
             .iter()
-            .find(|(name, _)| name.ends_with(kind.ending()))
-            .map(|(name, url)| Installer {
+            .find(|(name, _, _)| name.ends_with(kind.ending()))
+            .map(|(name, url, size)| Installer {
+                kind,
                 name: (*name).to_owned(),
                 url: (*url).to_owned(),
                 sums: (*sums).to_owned(),
+                size: *size,
             })
     });
     Some(Release {
@@ -237,10 +243,15 @@ pub(crate) async fn asked(
     newer(&String::from_utf8_lossy(&answer), source, current, kind)
 }
 
-/// Fetches `installer` into `folder` and says where it is. Blocks while it fetches.
-pub(crate) fn fetch(folder: &Path, installer: &Installer) -> Result<PathBuf, Unfetched> {
+/// Fetches `installer` into `folder` and says where it is, telling `got` how many bytes came so
+/// far. Blocks while it fetches.
+pub(crate) fn fetch(
+    folder: &Path,
+    installer: &Installer,
+    got: &dyn Fn(u64),
+) -> Result<PathBuf, Unfetched> {
     let web = HttpsStream::new(STALL).map_err(Unfetched::Failed)?;
-    block_on(fetched(&web, folder, installer))
+    block_on(fetched(&web, folder, installer, got))
         .ok_or_else(|| Unfetched::Failed(String::from("no runtime")))?
 }
 
@@ -251,6 +262,7 @@ pub(crate) async fn fetched(
     web: &impl Web,
     folder: &Path,
     installer: &Installer,
+    got: &dyn Fn(u64),
 ) -> Result<PathBuf, Unfetched> {
     let failed = |error: std::io::Error| Unfetched::Failed(error.to_string());
     if !plain(&installer.name) {
@@ -271,9 +283,12 @@ pub(crate) async fn fetched(
     let part = folder.join(format!("{}.part", installer.name));
     let mut file = std::fs::File::create(&part).map_err(failed)?;
     let mut hash = Sha256::new();
+    let mut so_far = 0u64;
     let streamed = web
         .each_chunk(&installer.url, INSTALLER_LONGEST, &mut |chunk| {
             hash.update(chunk);
+            so_far += chunk.len() as u64;
+            got(so_far);
             file.write_all(chunk).map_err(|error| error.to_string())
         })
         .await

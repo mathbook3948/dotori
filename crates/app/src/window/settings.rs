@@ -7,6 +7,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use std::thread;
@@ -108,6 +110,8 @@ use crate::settings::optional_key;
 use crate::site_icons;
 use crate::site_icons::Kept;
 use crate::site_icons::Source;
+use crate::update;
+use crate::update::Updated;
 use crate::vault;
 use crate::vault::Vault;
 use crate::vault::now_ms;
@@ -314,8 +318,9 @@ pub(crate) struct SettingsView {
     newer: Newer,
     updating: Option<Task<()>>,
     ask_releases: AskReleases,
-    fetch_installer: FetchInstaller,
+    install: Install,
     open_file: OpenFile,
+    got: Arc<AtomicU64>,
 }
 
 /// What the About page knows of a newer dotori.
@@ -329,17 +334,18 @@ pub(crate) enum Newer {
     Out(Release, Fetch),
 }
 
-/// How far the owner got with the newer dotori's installer.
+/// How far the owner got with putting the newer dotori in place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Fetch {
     Ready,
-    Fetching,
-    Opened,
+    /// The installer is on its way and readied, and dotori is told to quit. Once it does, the
+    /// window closes and the new version starts.
+    Updating,
     Failed,
 }
 
 type AskReleases = fn(&Path) -> Option<Release>;
-type FetchInstaller = fn(&Path, &Installer) -> Result<PathBuf, Unfetched>;
+type Install = fn(&Home, &Path, &Installer, &dyn Fn(u64)) -> Result<Updated, Unfetched>;
 type OpenFile = fn(&Path, &mut App);
 
 const ASK_RELEASES: AskReleases = if cfg!(test) {
@@ -347,10 +353,12 @@ const ASK_RELEASES: AskReleases = if cfg!(test) {
 } else {
     releases::check
 };
-const FETCH_INSTALLER: FetchInstaller = if cfg!(test) {
-    |_, _| Err(Unfetched::Failed(String::from("tests fetch nothing")))
+const PROGRESS_EVERY: Duration = Duration::from_millis(100);
+const FILL_OPACITY: f32 = 0.22;
+const INSTALL: Install = if cfg!(test) {
+    |_, _, _, _| Err(Unfetched::Failed(String::from("tests install nothing")))
 } else {
-    releases::fetch
+    update::install
 };
 const OPEN_FILE: OpenFile = if cfg!(test) {
     |_, _| {}
@@ -1191,7 +1199,8 @@ impl SettingsView {
             newer: Newer::Unasked,
             updating: None,
             ask_releases: ASK_RELEASES,
-            fetch_installer: FETCH_INSTALLER,
+            install: INSTALL,
+            got: Arc::default(),
             open_file: OPEN_FILE,
         };
         view.show_saved_key(cx);
@@ -4812,28 +4821,51 @@ impl SettingsView {
         let Newer::Out(release, fetch) = &mut self.newer else {
             return;
         };
-        if *fetch == Fetch::Fetching {
+        if *fetch == Fetch::Updating {
             return;
         }
         let Some(installer) = release.installer.clone() else {
             cx.open_url(&release.page);
             return;
         };
-        *fetch = Fetch::Fetching;
+        *fetch = Fetch::Updating;
+        self.got.store(0, Ordering::Relaxed);
         cx.notify();
-        let (folder, fetch_installer) = (self.home.updates(), self.fetch_installer);
+        let (home, install, got) = (self.home.clone(), self.install, Arc::clone(&self.got));
         self.updating = Some(cx.spawn(async move |view, cx| {
-            let fetched = cx
-                .background_spawn(async move { fetch_installer(&folder, &installer) })
-                .await;
+            let installing = cx.background_spawn(async move {
+                let program =
+                    env::current_exe().map_err(|error| Unfetched::Failed(error.to_string()))?;
+                install(&home, &program, &installer, &|so_far| {
+                    got.store(so_far, Ordering::Relaxed);
+                })
+            });
+            let showing = cx.spawn({
+                let view = view.clone();
+                async move |cx| {
+                    loop {
+                        cx.background_executor().timer(PROGRESS_EVERY).await;
+                        let shown = view.update(cx, |view, cx| {
+                            cx.notify();
+                            matches!(view.newer, Newer::Out(_, Fetch::Updating))
+                        });
+                        if !matches!(shown, Ok(true)) {
+                            return;
+                        }
+                    }
+                }
+            });
+            let installed = installing.await;
+            drop(showing);
             let _ = view.update(cx, |view, cx| {
                 let Newer::Out(release, fetch) = &mut view.newer else {
                     return;
                 };
-                *fetch = match fetched {
-                    Ok(path) => {
+                *fetch = match installed {
+                    Ok(Updated::Restarting) => Fetch::Updating,
+                    Ok(Updated::ByHand(path)) => {
                         (view.open_file)(&path, cx);
-                        Fetch::Opened
+                        Fetch::Ready
                     }
                     Err(Unfetched::Unverified) => {
                         eprintln!("dotori: the release's checksums do not vouch for the installer");
@@ -4841,7 +4873,7 @@ impl SettingsView {
                         Fetch::Failed
                     }
                     Err(Unfetched::Failed(error)) => {
-                        eprintln!("dotori: the new version was not downloaded: {error}");
+                        eprintln!("dotori: the new version did not go in: {error}");
                         Fetch::Failed
                     }
                 };
@@ -4855,39 +4887,60 @@ impl SettingsView {
             return None;
         };
         let said = &words().settings;
+        let updating = *fetch == Fetch::Updating;
         let button = div()
             .id("about-update")
             .debug_selector(|| "about-update".to_owned())
             .flex_none()
+            .relative()
+            .overflow_hidden()
             .px_4()
             .py_2()
             .rounded_md()
-            .main_button(theme)
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(said.update)
-            .cursor_pointer()
-            .hover(|button| button.opacity(0.9))
-            .in_tab_order(theme)
-            .on_click(cx.listener(|view, _, _, cx| view.update_now(cx)));
-        let state = |words: &'static str, color| {
-            div()
-                .debug_selector(|| "about-update-state".to_owned())
-                .flex_none()
-                .text_color(color)
-                .child(words)
+            .font_weight(FontWeight::SEMIBOLD);
+        let button = if updating {
+            let size = release
+                .installer
+                .as_ref()
+                .map_or(0, |installer| installer.size);
+            button
+                .bg(theme.line)
+                .text_color(theme.text)
+                .child(
+                    div()
+                        .debug_selector(|| "about-update-filled".to_owned())
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .bottom_0()
+                        .w(relative(filled(self.got.load(Ordering::Relaxed), size)))
+                        .bg(theme.text)
+                        .opacity(FILL_OPACITY),
+                )
+                .child(div().relative().child(said.update))
+        } else {
+            button
+                .main_button(theme)
+                .child(said.update)
+                .cursor_pointer()
+                .hover(|button| button.opacity(0.9))
+                .in_tab_order(theme)
+                .on_click(cx.listener(|view, _, _, cx| view.update_now(cx)))
         };
-        let end = match fetch {
-            Fetch::Ready => button.into_any_element(),
-            Fetch::Fetching => state(said.update_fetching, theme.muted).into_any_element(),
-            Fetch::Opened => state(said.update_opened, theme.muted).into_any_element(),
-            Fetch::Failed => div()
-                .flex()
-                .items_center()
-                .gap_4()
-                .child(state(said.update_failed, theme.danger))
-                .child(button)
-                .into_any_element(),
-        };
+        let end = div()
+            .flex()
+            .items_center()
+            .gap_4()
+            .when(*fetch == Fetch::Failed, |end| {
+                end.child(
+                    div()
+                        .debug_selector(|| "about-update-failed".to_owned())
+                        .flex_none()
+                        .text_color(theme.danger)
+                        .child(said.update_failed),
+                )
+            })
+            .child(button);
         Some(form::filled(
             theme,
             div()
@@ -6985,6 +7038,13 @@ fn text_button(
         .text_color(theme.muted)
         .hover(|button| button.text_color(theme.text))
         .child(text.into())
+}
+
+fn filled(got: u64, size: u64) -> f32 {
+    if size == 0 {
+        return 0.;
+    }
+    (got as f64 / size as f64).clamp(0., 1.) as f32
 }
 
 fn spinner(theme: &Theme, id: impl Into<gpui::ElementId>) -> impl IntoElement {

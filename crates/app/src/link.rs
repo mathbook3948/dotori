@@ -44,7 +44,8 @@ pub(crate) enum Update {
     Event(ToWindow),
     /// dotori stopped after this window saw it running, as when the owner quits from the tray, so
     /// the window closes too. A quitting dotori says so first, so the window closes at once.
-    /// dotori never restarts itself, so there is nothing to wait for.
+    /// Only an update starts it again, and that opens a new chat window, so there is nothing to
+    /// wait for.
     Gone,
 }
 
@@ -247,6 +248,48 @@ async fn session(
             },
         }
     }
+}
+
+/// Asks the running dotori to quit over a connection of its own, as an update does once the new
+/// version waits to go in. Fails when dotori is not running or runs another build.
+pub(crate) async fn ask_to_quit(home: &Home) -> Result<(), String> {
+    if !Exclusive::held(&home.lock())? {
+        return Err(String::from(NOT_RUNNING));
+    }
+    let door = PcStore::new(home)
+        .door(door::DAEMON)?
+        .ok_or_else(|| String::from(STARTING))?;
+    let stream = TcpStream::connect(("127.0.0.1", door.port))
+        .await
+        .map_err(|error| format!("dotori is not reachable: {error}"))?;
+    let (read, mut write) = stream.into_split();
+    let hello = Hello {
+        token: door.token,
+        build: Some(String::from(build())),
+    };
+    line(
+        &mut write,
+        &serde_json::to_string(&hello).map_err(|error| error.to_string())?,
+    )
+    .await?;
+    let first = time::timeout(WELCOME_WAIT, BufReader::new(read).lines().next_line())
+        .await
+        .map_err(|_| String::from(SILENT))?
+        .map_err(|error| format!("dotori is not reachable: {error}"))?
+        .unwrap_or_default();
+    match serde_json::from_str::<Welcome>(&first) {
+        Ok(welcome) if welcome.build == build() => {}
+        _ => return Err(String::from(OTHER_BUILD)),
+    }
+    line(
+        &mut write,
+        &serde_json::to_string(&FromWindow::Quit).map_err(|error| error.to_string())?,
+    )
+    .await?;
+    write
+        .shutdown()
+        .await
+        .map_err(|error| format!("dotori is not reachable: {error}"))
 }
 
 enum Heard {

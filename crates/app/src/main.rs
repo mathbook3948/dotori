@@ -74,6 +74,7 @@ mod skills;
 mod split_model;
 mod tools;
 mod tray;
+mod update;
 mod vault;
 mod window;
 mod words;
@@ -98,7 +99,13 @@ fn main() -> ExitCode {
     if !matches!(
         command.as_deref(),
         None | Some(
-            "mcp" | "window" | "settings" | "onboarding" | desktop::COMMAND | document::COMMAND
+            "mcp"
+                | "window"
+                | "settings"
+                | "onboarding"
+                | desktop::COMMAND
+                | document::COMMAND
+                | update::COMMAND
         )
     ) {
         dotori_native::print_to_terminal();
@@ -151,6 +158,7 @@ fn main() -> ExitCode {
         }
         Some("memory") => on_runtime(memory_cli::run(home, env::args().skip(2).collect())),
         Some("search-eval") => on_runtime(search_eval::run(home, env::args().nth(2))),
+        Some(update::COMMAND) => update::serve(&home, &env::args().skip(2).collect::<Vec<_>>()),
         Some(_) => return fail(USAGE),
     };
     match result {

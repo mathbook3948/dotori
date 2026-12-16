@@ -170,8 +170,8 @@ pub(crate) async fn run(home: Home) -> Result<(), String> {
     serve(home, lock, None::<fn()>, || {}, std::future::pending()).await
 }
 
-/// Runs the agent, holding `lock` for the home, until Ctrl-C, a terminate signal, or `quit`
-/// completes, with the app channel open for windows. It calls `ready` once windows can connect.
+/// Runs the agent, holding `lock` for the home, until Ctrl-C, a terminate signal, `quit`
+/// completes or a window asks it to quit, with the app channel open for windows. It calls `ready` once windows can connect.
 /// Until first run is done it waits, and calls `onboard` once so a window can walk the owner
 /// through it. An install with a model key from before first run was kept counts as done. It links
 /// with the other PCs before it waits. A PC that joined another serves at once, without a model
@@ -315,6 +315,13 @@ pub(crate) async fn serve(
     let token = door::token()?;
     let (app, address) = AppChannel::bind(token.clone()).map_err(|error| error.to_string())?;
     let app = Arc::new(app);
+    let asked = app.quit_asked();
+    let mut quit = std::pin::pin!(async move {
+        tokio::select! {
+            () = quit => {}
+            () = asked => {}
+        }
+    });
     let (rooms, screen_lines) = RoomCards::new(Arc::clone(&app));
     tokio::spawn(room_cards::tap(
         home.clone(),

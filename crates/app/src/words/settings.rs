@@ -177,8 +177,6 @@ pub(crate) struct Settings {
     pub(crate) update_changes: &'static str,
     /// The button that fetches and opens the newer dotori's installer.
     pub(crate) update: &'static str,
-    pub(crate) update_fetching: &'static str,
-    pub(crate) update_opened: &'static str,
     pub(crate) update_failed: &'static str,
     /// The caption at the top of the connections section, which calls the assistant by its name.
     pub(crate) elsewhere_about: fn() -> String,
@@ -451,8 +449,6 @@ pub(crate) const KOREAN: Settings = Settings {
     update_out: "새 버전이 나왔어요",
     update_changes: "변경점",
     update: "업데이트",
-    update_fetching: "받고 있어요",
-    update_opened: "설치 파일을 열었어요",
     update_failed: "새 버전을 받지 못했어요",
     elsewhere_about: || {
         format!(
@@ -752,8 +748,6 @@ pub(crate) const ENGLISH: Settings = Settings {
     update_out: "A new version is out",
     update_changes: "What's new",
     update: "Update",
-    update_fetching: "Downloading",
-    update_opened: "Opened the installer",
     update_failed: "Couldn't download the new version",
     elsewhere_about: || {
         format!(

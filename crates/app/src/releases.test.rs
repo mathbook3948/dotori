@@ -58,7 +58,7 @@ fn release(tag: &str) -> String {
 }
 
 fn json_asset(name: &str, url: &str) -> serde_json::Value {
-    serde_json::json!({ "name": name, "browser_download_url": url })
+    serde_json::json!({ "name": name, "browser_download_url": url, "size": 7 })
 }
 
 fn sha(body: &[u8]) -> String {
@@ -70,9 +70,11 @@ fn sha(body: &[u8]) -> String {
 
 fn dmg() -> Installer {
     Installer {
+        kind: Kind::MacDisk,
         name: String::from("dotori-v0.1.2-macos-arm64.dmg"),
         url: download("v0.1.2", "dotori-v0.1.2-macos-arm64.dmg"),
         sums: download("v0.1.2", "SHA256SUMS"),
+        size: 7,
     }
 }
 
@@ -250,8 +252,13 @@ fn an_installer_the_checksums_vouch_for_lands_whole_in_the_folder() {
         .with(&dmg().sums, sums.as_bytes())
         .with(&dmg().url, body);
 
-    let path = run(fetched(&web, &folder, &dmg())).expect("fetched");
+    let got = RefCell::new(Vec::new());
+    let path = run(fetched(&web, &folder, &dmg(), &|so_far| {
+        got.borrow_mut().push(so_far)
+    }))
+    .expect("fetched");
 
+    assert_eq!(got.into_inner(), [3, 6, 9, 12, 15, 16]);
     assert_eq!(path, folder.join(&dmg().name));
     assert_eq!(fs::read(&path).expect("read"), body);
     assert!(!folder.join(format!("{}.part", dmg().name)).exists());
@@ -267,7 +274,7 @@ fn an_installer_whose_hash_differs_is_not_kept() {
         .with(&dmg().url, b"something else");
 
     assert_eq!(
-        run(fetched(&web, &folder, &dmg())),
+        run(fetched(&web, &folder, &dmg(), &|_| {})),
         Err(Unfetched::Unverified)
     );
     assert_eq!(fs::read_dir(&folder).expect("listed").count(), 0);
@@ -283,7 +290,7 @@ fn an_installer_the_checksums_do_not_name_is_not_fetched() {
         .with(&dmg().url, b"disk image");
 
     assert_eq!(
-        run(fetched(&web, &folder, &dmg())),
+        run(fetched(&web, &folder, &dmg(), &|_| {})),
         Err(Unfetched::Unverified)
     );
     assert_eq!(*web.asked.borrow(), vec![dmg().sums]);
@@ -300,7 +307,7 @@ fn a_fetched_installer_takes_the_place_of_the_one_before() {
         .with(&dmg().sums, sums.as_bytes())
         .with(&dmg().url, b"new");
 
-    run(fetched(&web, &folder, &dmg())).expect("fetched");
+    run(fetched(&web, &folder, &dmg(), &|_| {})).expect("fetched");
 
     let left: Vec<String> = fs::read_dir(&folder)
         .expect("listed")
@@ -325,7 +332,7 @@ fn an_installer_name_that_leaves_the_folder_is_refused() {
             ..dmg()
         };
         assert!(
-            run(fetched(&Stand::default(), &folder, &installer)).is_err(),
+            run(fetched(&Stand::default(), &folder, &installer, &|_| {})).is_err(),
             "{name}"
         );
     }
@@ -339,7 +346,7 @@ fn a_failed_download_leaves_no_installer_behind() {
     let web = Stand::default().with(&dmg().sums, sums.as_bytes());
 
     assert!(matches!(
-        run(fetched(&web, &folder, &dmg())),
+        run(fetched(&web, &folder, &dmg(), &|_| {})),
         Err(Unfetched::Failed(_))
     ));
     assert_eq!(fs::read_dir(&folder).expect("listed").count(), 0);
