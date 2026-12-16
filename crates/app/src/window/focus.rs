@@ -9,10 +9,12 @@ use std::cell::Cell;
 
 use gpui::App;
 use gpui::BorderStyle;
+use gpui::Edges;
 use gpui::FocusHandle;
 use gpui::InteractiveElement;
 use gpui::Keystroke;
 use gpui::ParentElement;
+use gpui::Pixels;
 use gpui::Styled;
 use gpui::Window;
 use gpui::WindowId;
@@ -134,13 +136,24 @@ pub(crate) trait TabStopExt: InteractiveElement + ParentElement + Sized {
     /// to it in this window. The ring is drawn over the control's edge and takes no room, so
     /// nothing moves when it shows. The control needs an id.
     fn in_tab_order(self, theme: &Theme) -> Self {
+        self.in_tab_order_inset(theme, Edges::default())
+    }
+
+    /// Puts the control in the tab order like [`TabStopExt::in_tab_order`], with the ring drawn
+    /// `inset` in from the control's edges: around what it draws, when it takes presses on room
+    /// around that, such as a window button that reaches the window's edge.
+    fn in_tab_order_inset(self, theme: &Theme, inset: Edges<Pixels>) -> Self {
         let color = theme.primary;
+        let out = pt(RING);
         self.tab_index(0).child(
             div()
                 .id("tab-ring")
                 .focusable()
                 .absolute()
-                .inset(pt(-RING))
+                .top(inset.top - out)
+                .right(inset.right - out)
+                .bottom(inset.bottom - out)
+                .left(inset.left - out)
                 .invisible()
                 .in_focus(|ring| ring.visible())
                 .child(

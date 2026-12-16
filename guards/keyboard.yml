@@ -15,5 +15,5 @@ rule:
 constraints:
   RECV:
     not:
-      regex: \.in_tab_order\(
+      regex: \.in_tab_order(_inset)?\(
 fix: $RECV.in_tab_order(theme).on_click($$$ARGS)
