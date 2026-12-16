@@ -190,6 +190,7 @@ const SEND_SIDE: f32 = 34.;
 const PREVIEW_EVERY: Duration = Duration::from_millis(500);
 pub(super) const EDGE: f32 = 20.;
 const BOTTOM_GAP: f32 = 4.;
+const COMPOSER_INSET: f32 = 6.;
 const WORKING_ROW: f32 = 40.;
 const HEAD_TOP: f32 = 8.;
 const NAME_LINE: f32 = 18.;
@@ -3018,8 +3019,7 @@ impl ChatView {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .px_1p5()
-                    .py_1p5()
+                    .p(pt(COMPOSER_INSET))
                     .rounded(pt(COMPOSER_RADIUS) - px(width))
                     .card(theme)
                     .cursor_text()
@@ -3043,6 +3043,7 @@ impl ChatView {
                         composer.child(reply::answering(
                             theme,
                             quote,
+                            pt(COMPOSER_RADIUS - COMPOSER_INSET) - px(width),
                             icon_button("reply-off", CLOSE_ICON, words().chat.reply_off, theme)
                                 .in_tab_order(theme)
                                 .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {

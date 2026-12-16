@@ -6,6 +6,7 @@ use dotori_connectors::quote::QuoteForm;
 use dotori_connectors::quote::SpeakerForm;
 use gpui::Div;
 use gpui::FontWeight;
+use gpui::Pixels;
 use gpui::SharedString;
 use gpui::Stateful;
 use gpui::div;
@@ -115,7 +116,13 @@ pub(super) fn quoted(
 }
 
 /// The line being answered, at the top of the composer, with what stops answering it at the end.
-pub(super) fn answering(theme: &Theme, quote: &QuoteForm, stop: impl IntoElement) -> Div {
+/// Its corners are `radius`, so they run alongside the composer's.
+pub(super) fn answering(
+    theme: &Theme,
+    quote: &QuoteForm,
+    radius: Pixels,
+    stop: impl IntoElement,
+) -> Div {
     div()
         .flex()
         .items_center()
@@ -123,7 +130,7 @@ pub(super) fn answering(theme: &Theme, quote: &QuoteForm, stop: impl IntoElement
         .pl_2()
         .pr_0p5()
         .py_1()
-        .rounded_xl()
+        .rounded(radius)
         .bg(theme.bubble)
         .child(
             svg()
