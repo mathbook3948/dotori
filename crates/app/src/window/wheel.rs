@@ -15,6 +15,7 @@ use std::ops::Deref;
 use std::rc::Rc;
 use std::time::Instant;
 
+use gpui::AnyElement;
 use gpui::App;
 use gpui::Bounds;
 use gpui::DispatchPhase;
@@ -23,6 +24,7 @@ use gpui::ElementId;
 use gpui::EntityId;
 use gpui::Hitbox;
 use gpui::HitboxBehavior;
+use gpui::Interactivity;
 use gpui::ListOffset;
 use gpui::ListState;
 use gpui::MouseButton;
@@ -35,6 +37,7 @@ use gpui::ScrollDelta;
 use gpui::ScrollHandle;
 use gpui::ScrollWheelEvent;
 use gpui::Stateful;
+use gpui::StyleRefinement;
 use gpui::Window;
 use gpui::canvas;
 use gpui::div;
@@ -271,7 +274,8 @@ impl<S: Scrolled> Wheel<S> {
             point(track.right() - pt(BAR_INSET + BAR_WIDTH), top),
             gpui::size(pt(BAR_WIDTH), length),
         );
-        let hitbox = window.insert_hitbox(track, HitboxBehavior::Normal);
+        let reach = Bounds::from_corners(point(thumb.left(), track.top()), track.bottom_right());
+        let hitbox = window.insert_hitbox(reach, HitboxBehavior::Normal);
         Some(Bar {
             track,
             thumb,
@@ -432,7 +436,7 @@ pub(crate) struct Wheels(Rc<RefCell<HashMap<ElementId, Wheel<ScrollHandle>>>>);
 
 impl Wheels {
     /// The scrolled part `id`, gliding with the wheel it had last time it was drawn.
-    pub(crate) fn scroller(&self, id: impl Into<ElementId>) -> Stateful<Div> {
+    pub(crate) fn scroller(&self, id: impl Into<ElementId>) -> Scroller {
         let id = id.into();
         let wheel = self
             .0
@@ -444,19 +448,55 @@ impl Wheels {
     }
 }
 
+/// A part that scrolls up and down, gliding when a wheel turns, with its bar drawn over its
+/// children whatever they are. Every scrolled part is one.
+pub(crate) struct Scroller {
+    part: Stateful<Div>,
+    bar: AnyElement,
+}
+
+impl Styled for Scroller {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.part.style()
+    }
+}
+
+impl ParentElement for Scroller {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.part.extend(elements);
+    }
+}
+
+impl InteractiveElement for Scroller {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        self.part.interactivity()
+    }
+}
+
+impl StatefulInteractiveElement for Scroller {}
+
+impl IntoElement for Scroller {
+    type Element = Stateful<Div>;
+
+    fn into_element(self) -> Self::Element {
+        self.part.child(self.bar)
+    }
+}
+
 /// A part that scrolls up and down, gliding when a wheel turns. Every scrolled part is one.
-pub(crate) fn scroller(id: impl Into<ElementId>, wheel: &Wheel<ScrollHandle>) -> Stateful<Div> {
-    div()
-        .id(id)
-        .overflow_y_scroll()
-        .track_scroll(&wheel.scroll)
-        .child(
-            div()
-                .absolute()
-                .size_0()
-                .child(wheel.watch())
-                .child(wheel.bar(Track::Part)),
-        )
+pub(crate) fn scroller(id: impl Into<ElementId>, wheel: &Wheel<ScrollHandle>) -> Scroller {
+    Scroller {
+        part: div()
+            .id(id)
+            .overflow_y_scroll()
+            .track_scroll(&wheel.scroll)
+            .child(wheel.watch()),
+        bar: div()
+            .absolute()
+            .size_0()
+            .child(wheel.bar(Track::Part))
+            .into_any_element(),
+    }
 }
 
 #[cfg(test)]

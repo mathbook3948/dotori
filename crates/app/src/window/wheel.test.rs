@@ -28,6 +28,20 @@ impl Render for Rows {
     }
 }
 
+struct Covered {
+    wheel: Wheel<ScrollHandle>,
+}
+
+impl Render for Covered {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .child(scroller("rows", &self.wheel).size_full().children(
+                (0..100).map(|n| div().id(("row", n as usize)).w_full().h(px(ROW)).occlude()),
+            ))
+    }
+}
+
 struct Listed {
     wheel: Wheel<ListState>,
 }
@@ -306,4 +320,20 @@ fn a_bar_moves_a_list_by_its_items_measured_or_not(cx: &mut TestAppContext) {
     release(cx, 2.);
     assert_eq!(state.logical_scroll_top().item_ix, 0);
     assert_eq!(wheel.offset().y, px(0.));
+}
+
+#[gpui::test]
+fn a_bar_lies_over_children_that_reach_the_edge(cx: &mut TestAppContext) {
+    let wheel = Wheel::new();
+    let cx = opened(
+        cx,
+        Covered {
+            wheel: wheel.clone(),
+        },
+    );
+
+    press(cx, 398.);
+
+    assert!(wheel.held(), "the rows under the bar do not take the press");
+    assert_eq!(wheel.offset().y, -wheel.max_offset().height);
 }
