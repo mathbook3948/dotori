@@ -170,6 +170,13 @@ impl Memory {
     }
 }
 
+fn shared_link(held: &str) -> Option<(&'static str, &str, &str)> {
+    let mut parts = held.splitn(3, '|');
+    let (naming, fact, via) = (parts.next()?, parts.next()?, parts.next()?);
+    let naming = NAMINGS.into_iter().find(|known| *known == naming)?;
+    Some((naming, fact, via))
+}
+
 fn split_alias_in(tx: &mut WriteTransaction<'_>, id: &str) -> Result<bool, String> {
     let one = Parameters::from([("id", id)]);
     let found = tx
@@ -243,14 +250,41 @@ fn split_alias_in(tx: &mut WriteTransaction<'_>, id: &str) -> Result<bool, Strin
         }
     }
     for held in &shared {
-        let mut parts = held.splitn(3, '|');
-        let (Some(naming), Some(fact), Some(via)) = (parts.next(), parts.next(), parts.next())
-        else {
-            continue;
-        };
-        if let Some(naming) = NAMINGS.into_iter().find(|known| *known == naming) {
+        if let Some((naming, fact, via)) = shared_link(held) {
             link(tx, naming, fact, &entity, (!via.is_empty()).then_some(via))?;
         }
+    }
+    let above = tx
+        .execute(
+            "MATCH (:Alias {id: $id})-[:ALIAS_OF*1..]->(p:Alias) RETURN p.id, p.shared",
+            &one,
+        )
+        .map_err(fail)?;
+    for row in above.rows() {
+        let Some(parent) = text(&row[0]) else {
+            continue;
+        };
+        let held: Vec<String> = match &row[1] {
+            Value::List(items) => items.iter().filter_map(text).collect(),
+            _ => continue,
+        };
+        let mut kept = Vec::new();
+        for item in held {
+            match shared_link(&item) {
+                Some((naming, fact, via)) if under.iter().any(|alias| alias == via) => {
+                    link(tx, naming, fact, &entity, (via != id).then_some(via))?;
+                }
+                _ => kept.push(item),
+            }
+        }
+        tx.execute(
+            "MATCH (p:Alias {id: $parent}) SET p.shared = $kept",
+            &Parameters::from([
+                ("parent", Value::from(parent)),
+                ("kept", graph::strings(&kept)),
+            ]),
+        )
+        .map_err(fail)?;
     }
     let restored = Parameters::from([
         ("id", Value::from(id)),
