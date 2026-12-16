@@ -76,8 +76,7 @@ pub(crate) fn run(home: Home, runtime: &Runtime, start: Start) -> Result<(), Str
     }
     let Some(lock) = Exclusive::try_take(&home.lock())? else {
         if start == Start::Person {
-            let walking = matches!(first_run::read(&PcStore::new(&home)), FirstRun::At(_));
-            open(for_person(walking));
+            open(for_person(first_run::walking(&PcStore::new(&home))));
         }
         return Ok(());
     };

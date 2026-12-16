@@ -90,6 +90,12 @@ pub(crate) fn read(store: &PcStore) -> FirstRun {
     }
 }
 
+/// Whether the owner is still walking through first run, so a window opened for them is the
+/// onboarding rather than the chat.
+pub(crate) fn walking(store: &PcStore) -> bool {
+    matches!(read(store), FirstRun::At(_))
+}
+
 /// Keeps `state` in `store`. Nothing marks an unbegun first run, so it keeps nothing for one.
 pub(crate) fn write(store: &PcStore, state: FirstRun) -> Result<(), String> {
     let text = match state {

@@ -81,6 +81,7 @@ use gpui::point;
 use gpui::size;
 use tokio::sync::mpsc;
 
+use crate::first_run;
 use crate::home::Home;
 use crate::language;
 use crate::link;
@@ -158,8 +159,9 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
     let failed = Rc::new(RefCell::new(None));
     let failure = Rc::clone(&failed);
     let application = Application::new().with_assets(Assets);
-    application.on_reopen(|cx| {
-        show(Which::Chat, cx);
+    let reopening = home.clone();
+    application.on_reopen(move |cx| {
+        show(reopened(&reopening), cx);
     });
     application.run(move |cx: &mut App| {
         let failed = failure;
@@ -205,6 +207,14 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
     match failed.take() {
         Some(error) => Err(format!("cannot open a window: {error}")),
         None => Ok(()),
+    }
+}
+
+fn reopened(home: &Home) -> Which {
+    if first_run::walking(&PcStore::new(home)) {
+        Which::Onboarding
+    } else {
+        Which::Chat
     }
 }
 

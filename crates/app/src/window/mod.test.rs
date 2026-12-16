@@ -206,3 +206,17 @@ fn a_chat_already_open_takes_over_from_the_finished_onboarding(cx: &mut gpui::Te
     });
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn opening_dotori_again_during_first_run_shows_the_onboarding_not_the_chat() {
+    let root = std::env::temp_dir().join(format!("dotori-reopened-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let home = Home { root: root.clone() };
+    let store = PcStore::new(&home);
+
+    first_run::write(&store, first_run::FirstRun::At(first_run::Step::Welcome)).expect("written");
+    assert_eq!(reopened(&home), Which::Onboarding);
+    first_run::write(&store, first_run::FirstRun::Done).expect("written");
+    assert_eq!(reopened(&home), Which::Chat);
+    let _ = std::fs::remove_dir_all(&root);
+}
