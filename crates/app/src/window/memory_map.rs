@@ -31,6 +31,7 @@ use gpui::Rgba;
 use gpui::ScrollWheelEvent;
 use gpui::SharedString;
 use gpui::TextRun;
+use gpui::TransformationMatrix;
 use gpui::Window;
 use gpui::canvas;
 use gpui::div;
@@ -43,8 +44,11 @@ use gpui::size;
 use crate::window::focus::TabStopExt;
 use crate::window::map_layout::Layout;
 use crate::window::map_layout::Spot;
+use crate::window::parts::BOX_ICON;
 use crate::window::parts::FIT_ICON;
 use crate::window::parts::MINUS_ICON;
+use crate::window::parts::PERSON_ICON;
+use crate::window::parts::PIN_ICON;
 use crate::window::parts::PLUS_ICON;
 use crate::window::parts::icon_button;
 use crate::window::parts::typeface;
@@ -72,6 +76,7 @@ const FACT_LABEL_CHARS: usize = 16;
 const READ_FACTS_FROM: f32 = 1.6;
 const DIMMED: f32 = 0.3;
 const CLICK_SLACK: f32 = 4.;
+const ICON_SHARE: f32 = 1.1;
 
 /// Tells the memory page which fact the owner chose on the graph, or that they chose none.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,6 +103,14 @@ impl Kind {
             Self::Person => theme.primary,
             Self::Place => theme.ok,
             Self::Thing => theme.muted,
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Self::Person => PERSON_ICON,
+            Self::Place => PIN_ICON,
+            Self::Thing => BOX_ICON,
         }
     }
 }
@@ -712,6 +725,7 @@ impl MapView {
                         radius,
                         fill: fade(theme.surface, n),
                         ring: Some(fade(theme.muted, n)),
+                        icon: None,
                     });
                     scene.labels.push(Label {
                         text: SharedString::new_static(words().memory.me),
@@ -728,6 +742,7 @@ impl MapView {
                         radius,
                         fill: fade(kind.ink(theme), n),
                         ring: None,
+                        icon: Some((kind.icon(), fade(theme.surface, n))),
                     });
                     scene.labels.push(Label {
                         text: name.clone(),
@@ -751,6 +766,7 @@ impl MapView {
                         radius: if chosen { radius * 1.5 } else { radius },
                         fill: fade(ink, n),
                         ring: None,
+                        icon: None,
                     });
                     let shows = !chosen
                         && (read_all
@@ -811,6 +827,7 @@ struct Dot {
     radius: f32,
     fill: Hsla,
     ring: Option<Hsla>,
+    icon: Option<(&'static str, Hsla)>,
 }
 
 #[derive(Clone, Copy)]
@@ -868,6 +885,20 @@ fn paint(scene: Scene, window: &mut Window, cx: &mut App) {
             dot.ring.unwrap_or_default(),
             BorderStyle::Solid,
         ));
+        if let Some((icon, color)) = dot.icon {
+            let half = radius * ICON_SHARE / 2.;
+            let bounds = Bounds::new(
+                point(dot.at.x - half, dot.at.y - half),
+                size(half * 2., half * 2.),
+            );
+            let _ = window.paint_svg(
+                bounds,
+                SharedString::new_static(icon),
+                TransformationMatrix::unit(),
+                color,
+                cx,
+            );
+        }
     }
     for label in &scene.labels {
         let mut font = typeface();

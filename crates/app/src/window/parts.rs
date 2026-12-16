@@ -437,6 +437,8 @@ impl AssetSource for Assets {
             SharedString::new_static(OPENCODE_ICON),
             SharedString::new_static(PI_ICON),
             SharedString::new_static(PERSON_ICON),
+            SharedString::new_static(PIN_ICON),
+            SharedString::new_static(BOX_ICON),
             SharedString::new_static(NOTEBOOK_ICON),
             SharedString::new_static(SCREEN_ICON),
             SharedString::new_static(PLUG_ICON),
@@ -499,6 +501,10 @@ pub(crate) const OPENCODE_ICON: &str = "icons/opencode.svg";
 pub(crate) const PI_ICON: &str = "icons/pi.svg";
 /// A head and shoulders, for the assistant's name, picture and instructions.
 pub(crate) const PERSON_ICON: &str = "icons/person.svg";
+/// A map pin, for a place the memory knows.
+pub(crate) const PIN_ICON: &str = "icons/pin.svg";
+/// A box, for a thing the memory knows.
+pub(crate) const BOX_ICON: &str = "icons/box.svg";
 /// A notebook, for what the assistant keeps in mind.
 pub(crate) const NOTEBOOK_ICON: &str = "icons/notebook.svg";
 /// A screen, for the owner's PCs.
@@ -600,7 +606,15 @@ pub(crate) const SCRIPT_ICON: &str = "icons/script.svg";
 pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
 /// Two bars, for the chat window's menu.
 pub(crate) const MENU_ICON: &str = "icons/menu.svg";
-const ICONS: [(&str, &str); 64] = [
+const ICONS: [(&str, &str); 66] = [
+    (
+        PIN_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>"#,
+    ),
+    (
+        BOX_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>"#,
+    ),
     (
         MINUS_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/></svg>"#,
