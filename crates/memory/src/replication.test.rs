@@ -776,3 +776,70 @@ async fn memory_only_read_refuses_the_owners_edits() {
     assert!(reader.split_alias(&id).is_err());
     assert!(reader.redo_owed(10).expect("owed").is_empty());
 }
+
+#[tokio::test]
+async fn an_erase_owed_while_a_put_of_it_is_on_its_way_outlives_the_puts_answer() {
+    let a_config = config();
+    said_as(&a_config, "r1", "같이 들은 말");
+    let a = memory(a_config.clone());
+    a.lead("a").expect("leads");
+    let x = a
+        .add_fact(fact("주말에 부산 간다", "r1"))
+        .await
+        .expect("added");
+    let b_config = following(config());
+    said_as(&b_config, "r1", "같이 들은 말");
+    let b = memory(b_config.clone());
+    sync(&a, &b, &b_config, "b");
+    b.take_redo(vec![Redo::Put {
+        id: x.clone(),
+        fact: fact("주말에 부산 간다", "r1"),
+        created_ms: 1,
+    }])
+    .expect("owed");
+    let sent = b.redo_owed(10).expect("owed");
+
+    assert!(b.erase_fact(&x).expect("passed on"));
+    let taken = a.take_redo(sent).expect("taken");
+    b.drop_redo(&taken).expect("dropped");
+
+    assert_eq!(b.redo_owed(10).expect("owed"), [Redo::Erase { id: x }]);
+}
+
+#[tokio::test]
+async fn a_split_from_a_pc_that_follows_takes_the_fact_out_of_whatever_absorbs_it_now() {
+    let a_config = config();
+    said_as(&a_config, "r1", "같이 들은 말");
+    let a = memory(a_config.clone());
+    a.lead("a").expect("leads");
+    let first = a
+        .add_fact(fact("커피는 아이스로 마신다", "r1"))
+        .await
+        .expect("added");
+    let second = a
+        .add_fact(fact("커피는 차갑게 마신다", "r1"))
+        .await
+        .expect("added");
+    let absorbed = a
+        .add_fact(fact("아이스 커피를 마신다", "r1"))
+        .await
+        .expect("added");
+    a.absorb_facts(Vec::new(), vec![(first.clone(), vec![absorbed.clone()])])
+        .await
+        .expect("absorbed");
+    let b_config = following(config());
+    said_as(&b_config, "r1", "같이 들은 말");
+    let b = memory(b_config.clone());
+    sync(&a, &b, &b_config, "b");
+    assert!(a.split_fact(&absorbed).expect("split"));
+    a.absorb_facts(Vec::new(), vec![(second.clone(), vec![absorbed.clone()])])
+        .await
+        .expect("absorbed again");
+
+    assert!(b.split_fact(&absorbed).expect("passed on"));
+    let taken = a.take_redo(b.redo_owed(10).expect("owed")).expect("taken");
+    b.drop_redo(&taken).expect("dropped");
+    filled(&a).await;
+
+    assert!(ids(&a, "MATCH (:Fact)-[:ABSORBS]->(f:Fact) RETURN f.id").is_empty());
+}

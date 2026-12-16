@@ -50,11 +50,12 @@ pub enum Redo {
 }
 
 impl Redo {
-    /// What tells this write from the others: the number of the fact it puts or erases, or the
-    /// pair it keeps apart.
+    /// What tells this write from the others, so that taking one write never lets go of
+    /// another: what it does with the fact it puts or erases, or the pair it keeps apart.
     pub fn id(&self) -> String {
         match self {
-            Self::Put { id, .. } | Self::Erase { id } => id.clone(),
+            Self::Put { id, .. } => format!("put:{id}"),
+            Self::Erase { id } => format!("erase:{id}"),
             Self::SplitFact { keep, id } => format!("apart:{keep}:{id}"),
             Self::SplitEntity { keep, entity } => format!("apart:{keep}:{entity}"),
         }
@@ -139,7 +140,19 @@ impl Memory {
                     if arriving {
                         waiting.push(Redo::SplitFact { keep, id });
                     } else {
-                        super::absorb::keep_apart(&mut tx, &keep, &id)?;
+                        let mut keeps = graph::ids(
+                            &tx.execute(
+                                "MATCH (k:Fact)-[:ABSORBS]->(:Fact {id: $id}) RETURN k.id",
+                                &Parameters::from([("id", id.as_str())]),
+                            )
+                            .map_err(fail)?,
+                        )?;
+                        if !keeps.contains(&keep) {
+                            keeps.push(keep);
+                        }
+                        for keep in &keeps {
+                            super::absorb::keep_apart(&mut tx, keep, &id)?;
+                        }
                     }
                     continue;
                 }
@@ -250,17 +263,13 @@ impl Memory {
         let mut owed = self.owed()?;
         let mut new = false;
         for redo in redo {
+            if let Redo::Erase { id } = &redo {
+                owed.retain(|known| !matches!(known, Redo::Put { id: put, .. } if put == id));
+            }
             let id = redo.id();
-            match owed.iter_mut().find(|known| known.id() == id) {
-                Some(known @ Redo::Put { .. }) if matches!(redo, Redo::Erase { .. }) => {
-                    *known = redo;
-                    new = true;
-                }
-                Some(_) => {}
-                None => {
-                    owed.push(redo);
-                    new = true;
-                }
+            if !owed.iter().any(|known| known.id() == id) {
+                owed.push(redo);
+                new = true;
             }
         }
         self.keep_owed(&owed)?;
