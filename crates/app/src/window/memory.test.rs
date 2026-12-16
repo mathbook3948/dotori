@@ -12,7 +12,7 @@ use rusqlite::params;
 
 use super::*;
 
-fn recorded(name: &str) -> (Home, PathBuf) {
+pub(in crate::window) fn recorded(name: &str) -> (Home, PathBuf) {
     let root =
         std::env::temp_dir().join(format!("dotori-memory-view-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);

@@ -69,6 +69,36 @@ impl Layout {
         n
     }
 
+    /// Keeps only the bodies `kept` marks, where they are, with the springs between them, and
+    /// says each old body's new number.
+    pub(crate) fn keep(&mut self, kept: &[bool]) -> Vec<Option<usize>> {
+        let mut numbers = Vec::with_capacity(self.bodies.len());
+        let mut next = 0;
+        for &kept in kept {
+            numbers.push(kept.then(|| {
+                next += 1;
+                next - 1
+            }));
+        }
+        let mut n = 0;
+        self.bodies.retain(|_| {
+            n += 1;
+            kept[n - 1]
+        });
+        self.springs = self
+            .springs
+            .iter()
+            .filter_map(|spring| {
+                Some(Spring {
+                    a: numbers[spring.a]?,
+                    b: numbers[spring.b]?,
+                    length: spring.length,
+                })
+            })
+            .collect();
+        numbers
+    }
+
     /// Joins the bodies `a` and `b` with a spring that rests at `length`.
     pub(crate) fn link(&mut self, a: usize, b: usize, length: f32) {
         self.springs.push(Spring { a, b, length });

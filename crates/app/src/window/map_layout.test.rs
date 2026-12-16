@@ -84,3 +84,16 @@ fn the_body_under_a_point_is_found() {
     assert_eq!(layout.body_at(Spot::new(at.x + 14., at.y), 0.), None);
     assert_eq!(layout.body_at(Spot::new(at.x + 14., at.y), 5.), Some(only));
 }
+
+#[test]
+fn keeping_some_bodies_leaves_them_where_they_were_with_their_springs() {
+    let mut layout = star(4);
+    layout.settle(2_000);
+    let before: Vec<Spot> = (0..layout.len()).map(|n| layout.at(n)).collect();
+    let numbers = layout.keep(&[true, false, true, true, false]);
+    assert_eq!(numbers, [Some(0), None, Some(1), Some(2), None]);
+    assert_eq!(layout.len(), 3);
+    assert_eq!(layout.at(1), before[2]);
+    assert_eq!(layout.at(2), before[3]);
+    assert_eq!(layout.springs.len(), 2);
+}

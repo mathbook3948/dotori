@@ -5,6 +5,7 @@
 //! the memory page, which shows it beside the graph.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use dotori_memory::Memory;
@@ -159,6 +160,8 @@ pub(crate) struct MapView {
     query: Option<String>,
     load_seq: usize,
     settling: bool,
+    changes: u64,
+    latest: u64,
 }
 
 impl EventEmitter<ChoseFact> for MapView {}
@@ -181,6 +184,8 @@ impl MapView {
             query: None,
             load_seq: 0,
             settling: false,
+            changes: 0,
+            latest: LATEST,
         };
         view.reset();
         view.load(None, cx);
@@ -198,6 +203,7 @@ impl MapView {
         self.hovered = None;
         self.drag = None;
         self.following = true;
+        self.changes += 1;
     }
 
     /// Shows the newest facts, or the facts found for `query`. A new query starts the graph
@@ -208,12 +214,24 @@ impl MapView {
         self.load_seq += 1;
         let seq = self.load_seq;
         let memory = Arc::clone(&self.memory);
+        let latest = self.latest;
+        let shown: Vec<String> = self
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                Node::Fact { id, .. } if !fresh => Some(id.clone()),
+                _ => None,
+            })
+            .collect();
         cx.spawn(async move |view, cx| {
             let loaded = cx
                 .background_spawn(async move {
-                    match &query {
+                    let holding = memory.map_of(&shown)?;
+                    let still: HashSet<String> =
+                        holding.facts.into_iter().map(|fact| fact.id).collect();
+                    let found = match &query {
                         Some(query) => memory
-                            .search_facts_by_words(query, LATEST)
+                            .search_facts_by_words(query, latest)
                             .map(|found| {
                                 found
                                     .facts
@@ -222,8 +240,9 @@ impl MapView {
                                     .collect::<Vec<_>>()
                             })
                             .and_then(|ids| memory.map_of(&ids)),
-                        None => memory.latest_map(LATEST),
-                    }
+                        None => memory.latest_map(latest),
+                    }?;
+                    Ok::<_, String>((still, found))
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
@@ -231,11 +250,12 @@ impl MapView {
                     return;
                 }
                 match loaded {
-                    Ok(map) => {
+                    Ok((still, map)) => {
                         if fresh {
                             view.reset();
+                        } else {
+                            view.drop_gone(&still);
                         }
-                        view.drop_gone(&map);
                         view.take(map, None, cx);
                     }
                     Err(error) => eprintln!("dotori: memory map: {error}"),
@@ -263,16 +283,56 @@ impl MapView {
         .detach();
     }
 
-    fn drop_gone(&mut self, map: &MemoryMap) {
-        let gone = self.nodes.iter().any(|node| match node {
-            Node::Fact { id, .. } => !map.facts.iter().any(|fact| &fact.id == id),
-            _ => false,
-        });
-        if gone {
-            let chosen = self.chosen_fact();
-            self.reset();
-            self.chosen = chosen.and_then(|id| self.nodes_by_id.get(&fact_key(&id)).copied());
+    fn drop_gone(&mut self, still: &HashSet<String>) {
+        let mut kept: Vec<bool> = self
+            .nodes
+            .iter()
+            .map(|node| match node {
+                Node::Fact { id, .. } => still.contains(id),
+                _ => true,
+            })
+            .collect();
+        if kept.iter().all(|kept| *kept) {
+            return;
         }
+        let named: HashSet<usize> = self
+            .edges
+            .iter()
+            .filter(|edge| kept[edge.fact])
+            .map(|edge| edge.to)
+            .collect();
+        for (n, node) in self.nodes.iter().enumerate() {
+            if matches!(node, Node::Entity { .. }) && !named.contains(&n) {
+                kept[n] = false;
+            }
+        }
+        let numbers = self.layout.keep(&kept);
+        let mut n = 0;
+        self.nodes.retain(|_| {
+            n += 1;
+            kept[n - 1]
+        });
+        self.edges = self
+            .edges
+            .iter()
+            .filter_map(|edge| {
+                Some(Edge {
+                    fact: numbers[edge.fact]?,
+                    to: numbers[edge.to]?,
+                    naming: edge.naming,
+                })
+            })
+            .collect();
+        self.nodes_by_id = self
+            .nodes_by_id
+            .iter()
+            .filter_map(|(key, n)| Some((key.clone(), numbers[*n]?)))
+            .collect();
+        self.chosen = self.chosen.and_then(|n| numbers[n]);
+        self.hovered = None;
+        self.drag = None;
+        self.layout.warm(0.3);
+        self.changes += 1;
     }
 
     fn take(&mut self, map: MemoryMap, near: Option<usize>, cx: &mut Context<Self>) {
@@ -334,6 +394,7 @@ impl MapView {
             cx.notify();
             return;
         }
+        self.changes += 1;
         if self.layout.len() > MOST / 2 || self.nodes.len() < 2 || !self.following {
             self.layout.warm(0.4);
             cx.notify();
@@ -356,6 +417,7 @@ impl MapView {
         let mut layout = self.layout.clone();
         layout.warm(1.);
         self.settling = true;
+        let changes = self.changes;
         cx.spawn(async move |view, cx| {
             let layout = cx
                 .background_spawn(async move {
@@ -365,7 +427,7 @@ impl MapView {
                 .await;
             let _ = view.update(cx, |view, cx| {
                 view.settling = false;
-                if view.layout.len() == layout.len() {
+                if view.changes == changes {
                     view.layout = layout;
                 } else {
                     view.layout.warm(1.);
@@ -492,6 +554,7 @@ impl MapView {
                 if node != 0 {
                     let spot = self.spot(event.position);
                     self.layout.hold(node, spot);
+                    self.changes += 1;
                 }
                 cx.notify();
             }

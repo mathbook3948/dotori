@@ -88,3 +88,149 @@ fn a_click_on_a_fact_chooses_it_and_one_on_the_ground_chooses_none(cx: &mut Test
     assert_eq!(*heard.borrow(), [Some(id.clone()), None]);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+fn two_facts(name: &str) -> (crate::home::Home, String, String, std::path::PathBuf) {
+    let (home, root) = crate::window::memory::tests::recorded(name);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let person = |name: &str| dotori_memory::EntityName {
+        kind: String::from("person"),
+        name: String::from(name),
+    };
+    let (older, newer) = runtime.block_on(async {
+        let writer = Memory::new(dotori_memory::MemoryConfig {
+            record: home.record(),
+            graph: home.graph(),
+            dictionaries: home.dictionaries(),
+            embedding: None,
+            follows: false,
+            read_only: false,
+        });
+        let fact = |text: &str, about, mentions| dotori_memory::NewFact {
+            text: String::from(text),
+            valid_from_ms: 1_000,
+            source: dotori_memory::FactSource::Told,
+            about,
+            mentions,
+            evidence: vec![String::from("r0001")],
+            style: 0,
+        };
+        let older = writer
+            .add_fact(fact("민수는 부산에 산다", vec![person("민수")], vec![]))
+            .await
+            .expect("added");
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        let newer = writer
+            .add_fact(fact(
+                "지수는 민수의 동생이다",
+                vec![person("지수")],
+                vec![person("민수")],
+            ))
+            .await
+            .expect("added");
+        (older, newer)
+    });
+    drop(runtime);
+    (home, older, newer, root)
+}
+
+#[gpui::test]
+fn reading_the_newest_facts_again_keeps_what_the_owner_brought_in(cx: &mut TestAppContext) {
+    let (home, older, newer, root) = two_facts("map-keep");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        let mut view = MapView::new(memory, cx);
+        view.latest = 1;
+        view.load(None, cx);
+        view
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    let minsu = view.read_with(cx, |view, _| {
+        assert!(view.nodes_by_id.contains_key(&fact_key(&newer)));
+        assert!(!view.nodes_by_id.contains_key(&fact_key(&older)));
+        view.nodes
+            .iter()
+            .position(|node| matches!(node, Node::Entity { name, .. } if name.as_ref() == "민수"))
+            .expect("민수")
+    });
+    view.update(cx, |view, cx| view.expand(minsu, cx));
+    cx.run_until_parked();
+    let spots = view.read_with(cx, |view, _| {
+        assert!(view.nodes_by_id.contains_key(&fact_key(&older)));
+        (0..view.layout.len())
+            .map(|n| view.layout.at(n))
+            .collect::<Vec<_>>()
+    });
+
+    view.update(cx, |view, cx| view.load(None, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(
+            view.nodes_by_id.contains_key(&fact_key(&older)),
+            "a fact out of the newest is not gone"
+        );
+        assert_eq!(view.layout.len(), spots.len());
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_fact_no_longer_in_memory_leaves_with_nothing_else_moved(cx: &mut TestAppContext) {
+    let (home, _, newer, root) = two_facts("map-gone");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        let minsu = view
+            .nodes
+            .iter()
+            .find_map(|node| match node {
+                Node::Entity { id, name, .. } if name.as_ref() == "민수" => Some(id.clone()),
+                _ => None,
+            })
+            .expect("민수");
+        view.take(
+            MemoryMap {
+                facts: vec![dotori_memory::MapFact {
+                    id: String::from("gone"),
+                    text: String::from("지워진 기억"),
+                }],
+                entities: Vec::new(),
+                links: vec![dotori_memory::MapLink {
+                    fact: String::from("gone"),
+                    entity: minsu,
+                    naming: Naming::About,
+                }],
+            },
+            None,
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let (before, newer_at) = view.read_with(cx, |view, _| {
+        assert!(view.nodes_by_id.contains_key(&fact_key("gone")));
+        let n = fact_node(view, &newer);
+        (view.layout.at(n), n)
+    });
+    view.update(cx, |view, cx| view.load(None, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(!view.nodes_by_id.contains_key(&fact_key("gone")));
+        let n = fact_node(view, &newer);
+        assert!(n <= newer_at);
+        assert!(
+            view.layout.at(n).distance(before) < 40.,
+            "the rest stays near where it was"
+        );
+        for edge in &view.edges {
+            assert!(matches!(view.nodes[edge.fact], Node::Fact { .. }));
+        }
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
