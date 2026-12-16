@@ -186,7 +186,13 @@ pub fn pieces(text: &str, most: usize, measure: Measure) -> Vec<String> {
         let joints =
             usize::from(!opening.lines.is_empty()) + usize::from(!closing.lines.is_empty());
         let frame = opening.size + closing.size + joints;
-        let (opening, inner, closing, room) = if frame < most {
+        let widest = inner
+            .iter()
+            .flat_map(|line| line.chars())
+            .map(measure.char)
+            .max()
+            .unwrap_or(0);
+        let (opening, inner, closing, room) = if frame + measure.line + widest <= most {
             (opening, inner, closing, most - frame)
         } else {
             let all = opening.lines.into_iter().chain(inner).chain(closing.lines);
