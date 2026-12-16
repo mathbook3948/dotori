@@ -204,6 +204,7 @@ use crate::window::tokens::PAGE;
 use crate::window::tokens::PICKER;
 use crate::window::tokens::SETTINGS;
 use crate::window::tokens::SIDEBAR;
+use crate::window::wheel::Scroller;
 use crate::window::wheel::Wheel;
 use crate::window::wheel::Wheels;
 use crate::window::wheel::scroller;
@@ -2214,7 +2215,7 @@ impl SettingsView {
         }
     }
 
-    fn sidebar(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+    fn sidebar(&self, theme: &Theme, cx: &mut Context<Self>) -> Scroller {
         let back = back_to_chat(theme)
             .mb_2()
             .in_tab_order(theme)

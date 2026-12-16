@@ -310,6 +310,8 @@ size:
   about: 96px
   swatch: 48px
   dot: 22px
+  bar: 6px
+  bar-least: 32px
   field-tall: 96px
   attachment: 56px
   attachment-file: 200px
@@ -458,6 +460,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Switching themes and swapping one icon for another use `motion.cross-fade`.
 - In a switch, the raised segment or the knob slides to the new choice with `motion.switch`. The labels change at once. What the switch changes below it fades in and rises with `motion.message-enter`.
 - Every part that scrolls glides with `motion.wheel` to where a turn of the mouse wheel sends it, and a turn that comes while it glides adds to where it is going. A trackpad moves it with the fingers, with no motion of its own. `window/wheel.rs` makes every scrolled part.
+- Every part that scrolls shows a thin `muted` bar along its right edge while it holds more than fits, `size.bar` wide and never shorter than `size.bar-least`. It turns `text` under the pointer, and dragging it moves the part. The chat's bar runs down the window's right edge and counts lines, not pixels, because lines out of view are not measured.
 - A link to another place scrolls there with `motion.glide`, so the owner sees where it leads instead of landing there at once.
 - An onboarding step comes in as one screen: it fades in and slides `spacing.slide` from the side it comes from with `motion.step`.
 - Finishing onboarding turns its window into the chat in place once dotori answers. Until then the step stays as it is and its button shows a spinner, so no splash, empty chat or second window comes between.

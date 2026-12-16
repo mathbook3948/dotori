@@ -170,7 +170,7 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
                  the owner reads.",
             ),
             input_schema: String::from(
-                r#"{"type":"object","properties":{"thread":{"type":"integer","description":"The thread number from the message you answer."},"text":{"type":"string","description":"What to send."},"files":{"type":"array","items":{"type":"string"},"description":"Absolute paths of files on this PC to send after the text."},"privately":{"type":"boolean","description":"Send it to the owner alone on the thread's channel instead of to the thread."}},"required":["thread","text"],"additionalProperties":false}"#,
+                r#"{"type":"object","properties":{"thread":{"type":"integer","description":"The thread number from the message you answer."},"text":{"type":"string","description":"What to send."},"files":{"type":"array","items":{"type":"string"},"description":"Absolute paths of files on the host PC to send after the text."},"privately":{"type":"boolean","description":"Send it to the owner alone on the thread's channel instead of to the thread."}},"required":["thread","text"],"additionalProperties":false}"#,
             ),
         },
         ToolSpec {
@@ -189,11 +189,11 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
                  change.\n\
                  Hand off everything else. Once what you do yourself goes past those limits, stop \
                  and hand off the rest, with what you found so far in the brief.\n\
-                 To run it on another PC or with another provider, call list_providers first and \
-                 name one by its id. The folder is on that provider's PC.",
+                 To choose its PC and provider, call list_providers first and name one by its \
+                 id. The folder is on that provider's PC.",
             ),
             input_schema: String::from(
-                r#"{"type":"object","properties":{"title":{"type":"string","description":"A few words naming the job."},"brief":{"type":"string","description":"Everything the sub-session needs to know to do the job."},"folder":{"type":"string","description":"An absolute folder on the owner's PC the job is about, such as a project to change. The sub-session works there: its relative paths and commands start in it."},"provider":{"type":"string","description":"The id of the provider to run it, from list_providers. Leave it out to use the first provider of the PC you run on."}},"required":["title","brief"],"additionalProperties":false}"#,
+                r#"{"type":"object","properties":{"title":{"type":"string","description":"A few words naming the job."},"brief":{"type":"string","description":"Everything the sub-session needs to know to do the job."},"folder":{"type":"string","description":"An absolute folder on the owner's PC the job is about, such as a project to change. The sub-session works there: its relative paths and commands start in it."},"provider":{"type":"string","description":"The id of the provider to run it, from list_providers. Leave it out only while one PC alone has providers."}},"required":["title","brief"],"additionalProperties":false}"#,
             ),
         },
     ];

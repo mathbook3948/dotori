@@ -58,6 +58,8 @@ fn the_sizes_match_design_md() {
         ("avatar", AVATAR),
         ("swatch", SWATCH),
         ("dot", DOT),
+        ("bar", BAR_WIDTH),
+        ("bar-least", BAR_LEAST),
         ("sidebar", SIDEBAR),
         ("drawer", DRAWER),
         ("tooltip", TOOLTIP),
