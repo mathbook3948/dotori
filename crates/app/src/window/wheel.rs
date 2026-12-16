@@ -424,7 +424,7 @@ impl<S: Scrolled> Wheel<S> {
             glide.distance = glide.gone;
         }
         window.request_animation_frame();
-        let arrived = glide.left().abs() < px(0.5);
+        let arrived = glide.left() == px(0.) || moved == px(0.);
         self.glide.set((moving || !arrived).then_some(glide));
     }
 }
