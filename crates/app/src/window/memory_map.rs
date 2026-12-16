@@ -1,6 +1,7 @@
 //! The memory as a graph: the owner in the middle, the people, places and things dotori knows
 //! around, and the facts between them as small dots. The owner drags a node to move it, drags
 //! the background or turns the wheel to look around, and zooms with the wheel and Ctrl or Cmd.
+//! The owner's PCs gather around one more node of their own, tied to the owner.
 //! A double click on a person, place or thing brings in more of its facts. Choosing a fact tells
 //! the memory page, which shows it beside the graph.
 
@@ -56,6 +57,7 @@ use crate::window::parts::MINUS_ICON;
 use crate::window::parts::PERSON_ICON;
 use crate::window::parts::PIN_ICON;
 use crate::window::parts::PLUS_ICON;
+use crate::window::parts::SCREEN_ICON;
 use crate::window::parts::icon_button;
 use crate::window::parts::typeface;
 use crate::window::theme::Theme;
@@ -110,7 +112,10 @@ impl Kind {
         }
     }
 
-    fn icon(self) -> &'static str {
+    fn icon(self, pc: bool) -> &'static str {
+        if pc {
+            return SCREEN_ICON;
+        }
         match self {
             Self::Person => PERSON_ICON,
             Self::Place => PIN_ICON,
@@ -122,10 +127,12 @@ impl Kind {
 #[derive(Clone, Debug)]
 enum Node {
     Owner,
+    Pcs,
     Entity {
         id: String,
         kind: Kind,
         name: SharedString,
+        pc: bool,
     },
     Fact {
         id: String,
@@ -353,6 +360,16 @@ impl MapView {
                 kept[n] = false;
             }
         }
+        let any_pc = self
+            .nodes
+            .iter()
+            .enumerate()
+            .any(|(n, node)| kept[n] && matches!(node, Node::Entity { pc: true, .. }));
+        for (n, node) in self.nodes.iter().enumerate() {
+            if matches!(node, Node::Pcs) {
+                kept[n] = any_pc;
+            }
+        }
         let mut numbers = Vec::with_capacity(kept.len());
         let mut next = 0;
         for &kept in &kept {
@@ -400,7 +417,11 @@ impl MapView {
                 id: entity.id.clone(),
                 kind: Kind::named(&entity.kind),
                 name: SharedString::from(entity.name.clone()),
+                pc: entity.pc,
             });
+            if entity.pc && !self.nodes.iter().any(|node| matches!(node, Node::Pcs)) {
+                self.nodes.push(Node::Pcs);
+            }
             added = true;
         }
         for fact in &map.facts {
@@ -481,6 +502,7 @@ impl MapView {
             .enumerate()
             .map(|(n, node)| match node {
                 Node::Owner => Piece::Owner,
+                Node::Pcs => Piece::Subject { name: 0. },
                 Node::Entity { name, .. } => Piece::Subject {
                     name: f32::from(name_width(window, name, font.clone())),
                 },
@@ -509,12 +531,23 @@ impl MapView {
                 }
             }
         }
+        ties.extend(self.pc_ties());
         ties.sort_unstable();
         ties.dedup();
         self.layout = Layout::arrange(&pieces, &ties, view.0, view.1);
         self.ties = ties;
         self.stale = false;
         self.arranged_for = Some(view);
+    }
+
+    fn pc_ties(&self) -> Vec<(usize, usize)> {
+        let Some(pcs) = self.nodes.iter().position(|node| matches!(node, Node::Pcs)) else {
+            return Vec::new();
+        };
+        let pcs_tied = self.nodes.iter().enumerate().filter_map(|(n, node)| {
+            matches!(node, Node::Entity { pc: true, .. }).then_some((pcs.min(n), pcs.max(n)))
+        });
+        std::iter::once((0, pcs)).chain(pcs_tied).collect()
     }
 
     /// The fact the owner chose, if one is.
@@ -800,7 +833,7 @@ impl MapView {
             let at = self.place(self.layout.at(n));
             let radius = self.layout.drawn_radius(n, self.camera.scale) * unit;
             match node {
-                Node::Owner => {
+                Node::Owner | Node::Pcs => {
                     scene.dots.push(Dot {
                         at,
                         radius,
@@ -808,8 +841,13 @@ impl MapView {
                         ring: Some(fade(theme.muted, n)),
                         icon: None,
                     });
+                    let said = &words().memory;
                     scene.labels.push(Label {
-                        text: SharedString::new_static(words().memory.me),
+                        text: SharedString::new_static(if matches!(node, Node::Owner) {
+                            said.me
+                        } else {
+                            said.pcs
+                        }),
                         at,
                         place: Placing::Inside,
                         color: fade(theme.text, n),
@@ -817,14 +855,14 @@ impl MapView {
                         bold: true,
                     });
                 }
-                Node::Entity { kind, name, .. } => {
+                Node::Entity { kind, name, pc, .. } => {
                     scene.dots.push(Dot {
                         at,
                         radius,
                         fill: fade(kind.ink(theme), n),
                         ring: None,
                         icon: (radius >= SMALLEST_ICON_RADIUS)
-                            .then(|| (kind.icon(), fade(theme.on(kind.ink(theme)), n))),
+                            .then(|| (kind.icon(*pc), fade(theme.on(kind.ink(theme)), n))),
                     });
                     let far = self.layout.is_far(n);
                     let gap = px(radius + NAME_GAP * unit);

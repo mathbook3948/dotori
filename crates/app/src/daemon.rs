@@ -386,6 +386,22 @@ pub(crate) async fn serve(
         browser: Arc::clone(&browser),
     });
     {
+        let mut asked = app.splits();
+        let memory = Arc::clone(&memory);
+        tokio::spawn(async move {
+            while let Some(id) = asked.recv().await {
+                let memory = Arc::clone(&memory);
+                let split = tokio::task::spawn_blocking(move || memory.split_fact(&id)).await;
+                if let Err(error) = split
+                    .map_err(|error| error.to_string())
+                    .and_then(|split| split)
+                {
+                    eprintln!("dotori: the memory screen could not split a fact: {error}");
+                }
+            }
+        });
+    }
+    {
         let mut asked = app.forgets();
         let guarded = Arc::clone(&guarded);
         let memory = Arc::clone(&memory);

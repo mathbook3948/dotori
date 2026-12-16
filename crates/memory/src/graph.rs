@@ -36,8 +36,9 @@ const VECTOR_INDEXES: [(&str, &str); 3] = [
     ("fact_vectors", "Fact"),
 ];
 const CHUNKING: i64 = 1;
-const PROPERTY_INDEXES: [(&str, &str, &str); 10] = [
+const PROPERTY_INDEXES: [(&str, &str, &str); 11] = [
     ("record_id", "Record", "id"),
+    ("record_pc", "Record", "pc"),
     ("record_seq", "Record", "seq"),
     ("record_extracted", "Record", "extracted"),
     ("record_vector_n", "Record", "vector_n"),
@@ -844,8 +845,9 @@ pub(crate) fn erase_records(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Re
     let ids = Parameters::from([("ids", strings(ids))]);
     let facts = tx
         .execute(
-            "MATCH (f:Fact)-[:EVIDENCE]->(r:Record) WHERE r.id IN $ids WITH DISTINCT f \
-             WHERE NOT EXISTS { MATCH (f)-[:EVIDENCE]->(o:Record) WHERE NOT o.id IN $ids } \
+            "MATCH (f:Fact)-[:ABSORBS*0..]->(:Fact)-[:EVIDENCE]->(r:Record) WHERE r.id IN $ids \
+             WITH DISTINCT f WHERE NOT EXISTS { \
+             MATCH (f)-[:ABSORBS*0..]->(:Fact)-[:EVIDENCE]->(o:Record) WHERE NOT o.id IN $ids } \
              DETACH DELETE f RETURN count(*)",
             &ids,
         )
@@ -874,10 +876,11 @@ pub(crate) fn erase_records(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Re
 /// Erases the facts `ids` and what only they held, and keeps their numbers, so a PC that wrote
 /// the graph while cut off does not put them back. Says whether any was there.
 pub(crate) fn erase_facts(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Result<bool, String> {
+    let ids = super::absorb::with_absorbed(tx, ids)?;
     let held = self::ids(
         &tx.execute(
             "MATCH (f:Fact) WHERE f.id IN $ids RETURN f.id",
-            &Parameters::from([("ids", strings(ids))]),
+            &Parameters::from([("ids", strings(&ids))]),
         )
         .map_err(fail)?,
     )?;

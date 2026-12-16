@@ -1030,3 +1030,26 @@ async fn lines_shown_while_answering_go_to_the_pc_that_answers_next() {
     assert_eq!(texts, ["there", "here"]);
     assert!(here.own_lines().is_empty());
 }
+
+#[tokio::test]
+async fn a_window_splits_a_fact_without_saying_it_to_the_agent() {
+    let (channel, address, mut inbox) = start().await;
+    let mut splits = channel.splits();
+    let mut window = Window::open(address, "secret").await;
+    let line = serde_json::to_string(&FromWindow::SplitFact {
+        id: String::from("0194"),
+    })
+    .expect("json");
+    send(&mut window.write, &line).await.expect("sent");
+
+    let id = time::timeout(WAIT, splits.recv())
+        .await
+        .expect("in time")
+        .expect("asked");
+    assert_eq!(id, "0194");
+    assert!(
+        time::timeout(Duration::from_millis(100), inbox.recv())
+            .await
+            .is_err()
+    );
+}

@@ -117,3 +117,55 @@ async fn the_map_holds_facts_that_still_hold_with_what_they_name() {
     assert_eq!(texts(&of), ["커피는 아이스로 마신다", "민지는 부산에 산다"]);
     assert_eq!(memory.map_of(&[]).expect("mapped"), MemoryMap::default());
 }
+
+#[tokio::test]
+async fn an_entity_named_like_a_pc_the_owner_typed_on_is_a_pc() {
+    let config = config();
+    record(
+        &config,
+        &[
+            ("heard", Some("owner"), Some("여기에 Rust 깔았어")),
+            ("heard", Some("owner"), Some("노트북 새로 샀어")),
+        ],
+    );
+    rusqlite::Connection::open(config.record.join("2023.sqlite3"))
+        .expect("opened")
+        .execute(
+            "UPDATE records SET line = '{\"entry\":{\"message\":{\"pc\":\"DESKTOP-7Q2\"}}}' \
+             WHERE id = 'r0001'",
+            [],
+        )
+        .expect("named the PC");
+    let memory = memory(config);
+    memory
+        .add_fact(fact(
+            "DESKTOP-7Q2에 Rust를 설치했다",
+            &[named("thing", "DESKTOP-7Q2")],
+            &[],
+            "r0001",
+        ))
+        .await
+        .expect("added");
+    memory
+        .add_fact(fact(
+            "노트북을 새로 샀다",
+            &[named("thing", "노트북")],
+            &[named("place", "DESKTOP-7Q2")],
+            "r0002",
+        ))
+        .await
+        .expect("added");
+
+    let map = memory.latest_map(10).expect("mapped");
+    let pcs: Vec<(&str, &str)> = map
+        .entities
+        .iter()
+        .filter(|entity| entity.pc)
+        .map(|entity| (entity.kind.as_str(), entity.name.as_str()))
+        .collect();
+    assert_eq!(
+        pcs,
+        [("thing", "DESKTOP-7Q2")],
+        "only a thing is a PC, whatever else shares its name"
+    );
+}

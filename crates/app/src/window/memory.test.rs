@@ -380,3 +380,72 @@ fn a_fact_chosen_on_the_graph_shows_its_records_beside_it(cx: &mut TestAppContex
     view.read_with(cx, |view, _| assert_eq!(view.facts.len(), 1));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn a_merged_fact_shows_under_the_one_kept_and_splits_off_at_a_click(cx: &mut TestAppContext) {
+    let (home, kept, root) = seeded("absorbed");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let absorbed = runtime.block_on(async {
+        let writer = Memory::new(MemoryConfig {
+            record: home.record(),
+            graph: home.graph(),
+            dictionaries: home.dictionaries(),
+            embedding: None,
+            follows: false,
+            read_only: false,
+        });
+        let absorbed = writer
+            .add_fact(NewFact {
+                text: String::from("민수는 부산 산다"),
+                valid_from_ms: 1_000,
+                source: FactSource::Extracted,
+                about: Vec::new(),
+                mentions: Vec::new(),
+                evidence: vec![String::from("r0001")],
+                style: 0,
+            })
+            .await
+            .expect("added");
+        writer
+            .absorb_facts(Vec::new(), vec![(kept.clone(), vec![absorbed.clone()])])
+            .await
+            .expect("absorbed");
+        absorbed
+    });
+    drop(runtime);
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(1200.)));
+    cx.run_until_parked();
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let heard_at = std::rc::Rc::clone(&heard);
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, event: &SplitFact, _| {
+            *heard_at.borrow_mut() = Some(event.id.clone());
+        })
+        .detach();
+    });
+    view.read_with(cx, |view, _| {
+        let listed: Vec<&str> = view.facts.iter().map(|fact| fact.id.as_str()).collect();
+        assert_eq!(listed, [kept.as_str()], "the merged fact is not listed");
+    });
+
+    click(cx, format!("memory-fact-{kept}").leak());
+    cx.executor()
+        .advance_clock(crate::window::motion::EXPAND.duration);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds(format!("memory-absorbed-{absorbed}").leak())
+            .is_some()
+    );
+    click(cx, "memory-split");
+    assert_eq!(heard.borrow().as_deref(), Some(absorbed.as_str()));
+    view.read_with(cx, |view, _| {
+        let open = view.open.get().expect("still open");
+        assert!(open.detail.as_ref().expect("loaded").absorbed.is_empty());
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}

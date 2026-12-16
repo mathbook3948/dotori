@@ -90,7 +90,7 @@ pub struct FoundFact {
     pub created_ms: i64,
     /// The names of what it is about.
     pub about: Vec<String>,
-    /// The numbers of the raw records it rests on.
+    /// The numbers of the raw records it rests on, with those of the facts it absorbed.
     pub evidence: Vec<String>,
 }
 
@@ -145,6 +145,8 @@ pub struct FactDetail {
     pub previous: Option<FoundFact>,
     /// The fact that replaced this one, if it ended.
     pub next: Option<FoundFact>,
+    /// The facts that said the same and were taken into this one, newest first.
+    pub absorbed: Vec<FoundFact>,
 }
 
 impl FoundFact {
@@ -328,7 +330,13 @@ impl Memory {
             graph.by_words("fact_words", &graph::any_of(&terms), CANDIDATES)?
         };
         let count = usize::try_from(limit).unwrap_or(usize::MAX);
-        let ids = vectors::fuse(&[by_words, by_meaning.unwrap_or_default()], count);
+        let ids = vectors::fuse(
+            &[
+                graph.unabsorbed(by_words)?,
+                graph.unabsorbed(by_meaning.unwrap_or_default())?,
+            ],
+            count,
+        );
         Ok(FoundFacts {
             facts: graph.found_facts(&ids)?,
             note,
@@ -352,8 +360,9 @@ impl Memory {
             return Ok(Vec::new());
         };
         let found = graph.execute(
-            "MATCH (f:Fact)-[:EVIDENCE]->(r:Record) WHERE r.id IN $ids WITH DISTINCT f \
-             WHERE NOT EXISTS { MATCH (f)-[:EVIDENCE]->(o:Record) WHERE NOT o.id IN $ids } \
+            "MATCH (f:Fact)-[:ABSORBS*0..]->(:Fact)-[:EVIDENCE]->(r:Record) WHERE r.id IN $ids \
+             WITH DISTINCT f WHERE NOT EXISTS { MATCH (f)-[:ABSORBS*0..]->(:Fact)-[:EVIDENCE]->(o:Record) \
+             WHERE NOT o.id IN $ids } \
              RETURN f.id",
             &Parameters::from([("ids", graph::strings(ids))]),
         )?;
@@ -377,7 +386,8 @@ impl Memory {
             return Ok(Vec::new());
         };
         let found = graph.execute(
-            "MATCH (f:Fact) RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count",
+            "MATCH (f:Fact) WHERE NOT EXISTS { MATCH (:Fact)-[:ABSORBS]->(f) } \
+             RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count",
             &Parameters::from([("count", graph::count_value(limit))]),
         )?;
         graph.found_facts(&graph::ids(&found)?)
@@ -416,11 +426,17 @@ impl Memory {
             "MATCH (n:Fact)-[:SUPERSEDES]->(f:Fact {id: $id}) RETURN n.id",
             id,
         )?;
+        let absorbed = graph::ids(&graph.execute(
+            "MATCH (:Fact {id: $id})-[:ABSORBS]->(a:Fact) \
+             RETURN a.id ORDER BY a.created_ms DESC, a.id DESC",
+            &Parameters::from([("id", id)]),
+        )?)?;
         Ok(Some(FactDetail {
             fact,
             records,
             previous,
             next,
+            absorbed: graph.found_facts(&absorbed)?,
         }))
     }
 
@@ -441,7 +457,10 @@ impl Memory {
         };
         let latest = graph.execute("MATCH (r:Record) RETURN max(r.at_ms)", &Parameters::new())?;
         Ok(MemoryOverview {
-            facts: count("MATCH (f:Fact) RETURN count(*)")?,
+            facts: count(
+                "MATCH (f:Fact) WHERE NOT EXISTS { MATCH (:Fact)-[:ABSORBS]->(f) } \
+                 RETURN count(*)",
+            )?,
             live_facts: count("MATCH (f:Fact) WHERE f.valid_to_ms IS NULL RETURN count(*)")?,
             records: count("MATCH (r:Record) RETURN count(*)")?,
             unread_records: count(
@@ -549,6 +568,15 @@ impl Graph {
         tx.commit().map_err(fail)
     }
 
+    fn unabsorbed(&self, mut ids: Vec<String>) -> Result<Vec<String>, String> {
+        let absorbed = graph::ids(&self.execute(
+            "MATCH (:Fact)-[:ABSORBS]->(a:Fact) WHERE a.id IN $ids RETURN a.id",
+            &Parameters::from([("ids", graph::strings(&ids))]),
+        )?)?;
+        ids.retain(|id| !absorbed.contains(id));
+        Ok(ids)
+    }
+
     fn live_facts_by_meaning(&self, model: &str, wanted: &[f32]) -> Result<Vec<String>, String> {
         self.by_meaning(
             "CALL db.index.vector.queryNodes('fact_vectors', $wanted, $count) YIELD node \
@@ -563,7 +591,7 @@ impl Graph {
         let found = self.execute(
             "MATCH (f:Fact) WHERE f.id IN $ids \
              OPTIONAL MATCH (f)-[:ABOUT]->(e:Entity) \
-             OPTIONAL MATCH (f)-[:EVIDENCE]->(r:Record) \
+             OPTIONAL MATCH (f)-[:ABSORBS*0..]->(:Fact)-[:EVIDENCE]->(r:Record) \
              RETURN f.id, f.text, f.valid_from_ms, f.valid_to_ms, f.source, f.created_ms, \
              collect(DISTINCT e.name), collect(DISTINCT r.id)",
             &Parameters::from([("ids", graph::strings(ids))]),

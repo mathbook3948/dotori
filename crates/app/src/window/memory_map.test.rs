@@ -335,8 +335,13 @@ fn a_person_place_or_thing_carries_its_own_drawn_icon(cx: &mut TestAppContext) {
             .collect()
     });
     assert_eq!(icons, [PERSON_ICON], "only 민수, a person, carries an icon");
-    let kinds = [Kind::Person, Kind::Place, Kind::Thing].map(Kind::icon);
-    assert_eq!(kinds.iter().collect::<HashSet<_>>().len(), 3);
+    let kinds = [
+        Kind::Person.icon(false),
+        Kind::Place.icon(false),
+        Kind::Thing.icon(false),
+        Kind::Thing.icon(true),
+    ];
+    assert_eq!(kinds.iter().collect::<HashSet<_>>().len(), 4);
     for icon in kinds {
         assert!(
             crate::window::parts::Assets.load(icon).unwrap().is_some(),
@@ -490,6 +495,74 @@ fn resizing_the_window_a_little_keeps_the_map_where_it_is(cx: &mut TestAppContex
     cx.run_until_parked();
     view.read_with(cx, |view, _| {
         assert_eq!(view.layout.at(fact), Spot::new(before.x + 40., before.y));
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_owners_pcs_gather_around_one_node_that_goes_with_the_last_pc(cx: &mut TestAppContext) {
+    let (home, _, root) = seeded("map-pcs");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.run_until_parked();
+    let pc = |id: &str, name: &str| dotori_memory::MapEntity {
+        id: id.to_owned(),
+        kind: String::from("thing"),
+        name: name.to_owned(),
+        pc: true,
+    };
+    let fact = |id: &str| dotori_memory::MapFact {
+        id: id.to_owned(),
+        text: String::from("PC에 Rust를 설치했다"),
+    };
+    let about = |fact: &str, entity: &str| dotori_memory::MapLink {
+        fact: fact.to_owned(),
+        entity: entity.to_owned(),
+        naming: Naming::About,
+    };
+    view.update(cx, |view, cx| {
+        view.take(
+            MemoryMap {
+                facts: vec![fact("on-desk"), fact("on-laptop")],
+                entities: vec![pc("desk", "DESKTOP-7Q2"), pc("laptop", "MacBook")],
+                links: vec![about("on-desk", "desk"), about("on-laptop", "laptop")],
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        let hubs: Vec<usize> = (0..view.nodes.len())
+            .filter(|n| matches!(view.nodes[*n], Node::Pcs))
+            .collect();
+        assert_eq!(hubs.len(), 1);
+        let entity = |id: &str| view.nodes_by_id[&entity_key(id)];
+        let hub = hubs[0];
+        let mut expected = vec![(0, hub)];
+        for pc in [entity("desk"), entity("laptop")] {
+            expected.push((hub.min(pc), hub.max(pc)));
+        }
+        assert_eq!(
+            view.pc_ties(),
+            expected,
+            "the PCs meet at one node tied to the owner"
+        );
+    });
+
+    view.update(cx, |view, _| {
+        view.drop_gone(&HashSet::from([String::from("on-desk")]));
+    });
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.pc_ties().len(), 2, "one PC is still on the graph");
+    });
+    view.update(cx, |view, _| {
+        view.drop_gone(&HashSet::from([String::from("on-laptop")]));
+    });
+    view.read_with(cx, |view, _| {
+        assert!(!view.nodes.iter().any(|node| matches!(node, Node::Pcs)));
+        assert!(view.pc_ties().is_empty());
     });
     let _ = std::fs::remove_dir_all(&root);
 }

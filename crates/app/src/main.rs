@@ -75,6 +75,7 @@ mod skill_secrets;
 mod skill_tools;
 mod skills;
 mod split_model;
+mod tidy;
 mod tools;
 mod tray;
 mod update;

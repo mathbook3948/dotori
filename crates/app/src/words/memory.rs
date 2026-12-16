@@ -19,6 +19,10 @@ pub(crate) struct Memory {
     pub(crate) previous: &'static str,
     /// The fact that replaced this one.
     pub(crate) next: &'static str,
+    /// A fact that said the same and was taken into this one.
+    pub(crate) absorbed: &'static str,
+    /// The tooltip of the button that takes such a fact back out.
+    pub(crate) split: &'static str,
     /// The title of the modal that asks before the screen erases a fact.
     pub(crate) erase_title: &'static str,
     /// The button of that modal that erases for good.
@@ -33,6 +37,8 @@ pub(crate) struct Memory {
     pub(crate) as_map: &'static str,
     /// The owner, in the middle of the map.
     pub(crate) me: &'static str,
+    /// Where the owner's PCs meet on the map.
+    pub(crate) pcs: &'static str,
     /// The tooltips of the map's zoom buttons.
     pub(crate) zoom_in: &'static str,
     pub(crate) zoom_out: &'static str,
@@ -52,6 +58,8 @@ pub(crate) const KOREAN: Memory = Memory {
     loading: "불러오는 중이에요",
     previous: "옛 기억",
     next: "새 기억",
+    absorbed: "합친 기억",
+    split: "나누기",
     erase_title: "이 기억을 지울까요?",
     erase: "지우기",
     fact_column: "기억",
@@ -59,6 +67,7 @@ pub(crate) const KOREAN: Memory = Memory {
     as_list: "목록으로 보기",
     as_map: "그래프로 보기",
     me: "나",
+    pcs: "PC",
     zoom_in: "확대",
     zoom_out: "축소",
     fit: "한눈에 보기",
@@ -89,6 +98,8 @@ pub(crate) const ENGLISH: Memory = Memory {
     loading: "Loading.",
     previous: "Replaced",
     next: "Replaced by",
+    absorbed: "Merged",
+    split: "Split",
     erase_title: "Erase this memory?",
     erase: "Erase",
     fact_column: "Memory",
@@ -96,6 +107,7 @@ pub(crate) const ENGLISH: Memory = Memory {
     as_list: "Show as a list",
     as_map: "Show as a graph",
     me: "Me",
+    pcs: "PCs",
     zoom_in: "Zoom in",
     zoom_out: "Zoom out",
     fit: "Fit to view",
