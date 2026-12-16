@@ -1044,3 +1044,51 @@ async fn tidying_takes_facts_that_say_the_same_into_one_once_every_record_is_rea
     assert_eq!(detail.absorbed[0].id, old);
     assert_eq!(setup.memory.untidied_fact().await.expect("read"), None);
 }
+
+#[tokio::test]
+async fn tidying_joins_one_person_known_under_two_names() {
+    let mut setup = Setup::new();
+    let said = setup
+        .owner("엄마 생신은 5월 14일이야. 어머니는 부산 사셔")
+        .await;
+    let about = |name: &str| NewFact {
+        text: format!("{name} 이야기"),
+        valid_from_ms: 0,
+        source: FactSource::Extracted,
+        about: vec![EntityName {
+            kind: String::from("person"),
+            name: name.to_owned(),
+        }],
+        mentions: Vec::new(),
+        evidence: vec![said.clone()],
+        style: fact_style::STYLE,
+    };
+    setup.memory.add_fact(about("엄마")).await.expect("added");
+    setup.memory.add_fact(about("어머니")).await.expect("added");
+    let model = Scripted::new(|request| {
+        Ok(if request.tool.name.as_str() == tidy::ENTITY_TOOL {
+            let first_is_mom = request.input.find("\"엄마\"") < request.input.find("\"어머니\"");
+            let (keep, same) = if first_is_mom {
+                ("e2", "e1")
+            } else {
+                ("e1", "e2")
+            };
+            json!({ "same": [{ "keep": keep, "same": [same] }] }).to_string()
+        } else {
+            json!({ "facts": [], "merges": [] }).to_string()
+        })
+    });
+    let extraction = setup.extraction(&model);
+
+    while extraction.step().await.expect("stepped") {}
+
+    let map = setup.memory.latest_map(10).expect("mapped");
+    let names: Vec<&str> = map
+        .entities
+        .iter()
+        .map(|entity| entity.name.as_str())
+        .collect();
+    assert_eq!(names, ["어머니"]);
+    assert_eq!(map.entities[0].aliases[0].1, "엄마");
+    assert_eq!(setup.memory.untidied_entity().await.expect("read"), None);
+}

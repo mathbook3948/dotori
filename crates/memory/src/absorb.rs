@@ -100,27 +100,38 @@ impl Memory {
         let mut state = self.lock();
         let graph = self.writable(&mut state)?;
         let mut tx = graph.begin_write()?;
-        let id = Parameters::from([("id", id)]);
-        let absorbed = !tx
-            .execute(
-                "MATCH (:Fact)-[:ABSORBS]->(a:Fact {id: $id}) RETURN a.id",
-                &id,
+        let keep = graph::ids(
+            &tx.execute(
+                "MATCH (k:Fact)-[:ABSORBS]->(:Fact {id: $id}) RETURN k.id",
+                &Parameters::from([("id", id)]),
             )
-            .map_err(fail)?
-            .rows()
-            .is_empty();
-        if absorbed {
-            tx.execute(
-                "MATCH (k:Fact)-[link:ABSORBS]->(a:Fact {id: $id}) \
-                 DELETE link SET a.valid_to_ms = NULL, a.tidied = true \
-                 INSERT (k)-[:APART]->(a)",
-                &id,
-            )
-            .map_err(fail)?;
+            .map_err(fail)?,
+        )?;
+        for keep in &keep {
+            keep_apart(&mut tx, keep, id)?;
         }
         tx.commit().map_err(fail)?;
-        Ok(absorbed)
+        Ok(!keep.is_empty())
     }
+}
+
+/// Takes the fact `id` back out of the fact `keep` if `keep` absorbed it, and keeps the two apart
+/// from then on.
+pub(crate) fn keep_apart(
+    tx: &mut WriteTransaction<'_>,
+    keep: &str,
+    id: &str,
+) -> Result<(), String> {
+    let pair = Parameters::from([("keep", keep), ("id", id)]);
+    for query in [
+        "MATCH (k:Fact {id: $keep})-[link:ABSORBS]->(a:Fact {id: $id}) \
+         DELETE link SET a.valid_to_ms = NULL, a.tidied = true",
+        "MATCH (k:Fact {id: $keep}), (a:Fact {id: $id}) \
+         WHERE NOT EXISTS { MATCH (k)-[:APART]->(a) } INSERT (k)-[:APART]->(a)",
+    ] {
+        tx.execute(query, &pair).map_err(fail)?;
+    }
+    Ok(())
 }
 
 fn absorb(tx: &mut WriteTransaction<'_>, keep: &str, id: &str, at: i64) -> Result<(), String> {
