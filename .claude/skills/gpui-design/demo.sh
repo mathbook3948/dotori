@@ -89,7 +89,7 @@ store.commit()' "$home/pc.sqlite3" 2>/dev/null
   background "$home/dotori.log" \
     env -u WAYLAND_DISPLAY DISPLAY=":$display" HOME="$home" DOTORI_HOME="$home" \
     HTTPS_PROXY="$offline" HTTP_PROXY="$offline" ALL_PROXY="$offline" NO_PROXY=127.0.0.1,localhost \
-    "$dotori"
+    "$dotori" --tray
   for _ in $(seq 100); do daemon_door && break; sleep 0.1; done
   daemon_door || { echo "dotori did not start; see $home/dotori.log" >&2; exit 1; }
   echo "ready: $home"

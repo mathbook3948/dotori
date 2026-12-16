@@ -31,3 +31,21 @@ fn the_steps_run_from_the_greeting_to_the_sandbox() {
     assert_eq!(Step::Elsewhere.next(), Some(Step::Sandbox));
     assert_eq!(Step::Sandbox.next(), None);
 }
+
+#[test]
+fn only_a_first_run_under_way_is_walking() {
+    let home = crate::home::Home {
+        root: std::env::temp_dir().join(format!("dotori-walking-{}", std::process::id())),
+    };
+    let _ = std::fs::remove_dir_all(&home.root);
+    let store = PcStore::new(&home);
+
+    assert!(!walking(&store));
+    write(&store, FirstRun::At(Step::Welcome)).expect("written");
+    assert!(walking(&store));
+    write(&store, FirstRun::Joined).expect("written");
+    assert!(!walking(&store));
+    write(&store, FirstRun::Done).expect("written");
+    assert!(!walking(&store));
+    let _ = std::fs::remove_dir_all(&home.root);
+}

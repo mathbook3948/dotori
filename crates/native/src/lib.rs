@@ -106,25 +106,46 @@ pub fn set_dock_icon(png: &[u8]) -> Result<(), String> {
 /// Runs the operating system's event loop on this thread for an app that has no windows and shows
 /// only in the tray, calling `tick` about every `every` until it returns false. On macOS this must
 /// be the main thread, and the app is kept out of the Dock and the app switcher from before it
-/// starts. On Windows the loop also ends when the system asks the thread to quit, and elsewhere it
-/// only calls `tick`, since the tray needs no event loop there.
-pub fn run_tray_loop(every: Duration, tick: impl FnMut() -> bool) -> Result<(), String> {
+/// starts. `tick` hears `true` once each time macOS asks the running app to open again, as it does
+/// when the owner opens the app while it runs, instead of starting a second copy. On Windows the
+/// loop also ends when the system asks the thread to quit, and elsewhere it only calls `tick`,
+/// since the tray needs no event loop there. Elsewhere than on macOS `tick` always hears `false`,
+/// since opening the app again starts another process.
+pub fn run_tray_loop(every: Duration, tick: impl FnMut(bool) -> bool) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         macos_app::run_tray_loop(every, tick)
     }
     #[cfg(target_os = "windows")]
     {
-        windows_loop::run(every, tick);
+        let mut tick = tick;
+        windows_loop::run(every, || tick(false));
         Ok(())
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let mut tick = tick;
-        while tick() {
+        while tick(false) {
             std::thread::sleep(every);
         }
         Ok(())
+    }
+}
+
+/// Lets whichever process next asks to come to the front do so, until the owner next types or
+/// clicks, on Windows. A process the owner just started may come to the front, but a window it asks
+/// another process to show would only flash on the taskbar without this. Elsewhere it does
+/// nothing, since the windows come to the front when asked.
+pub fn let_any_process_come_to_front() {
+    #[cfg(target_os = "windows")]
+    {
+        // ast-grep-ignore
+        // SAFETY: the call takes no pointers and fails harmlessly when this process has no right.
+        let _ = unsafe {
+            windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
+                windows::Win32::UI::WindowsAndMessaging::ASFW_ANY,
+            )
+        };
     }
 }
 
@@ -177,13 +198,23 @@ pub fn console_text(bytes: &[u8]) -> Option<String> {
 
 #[cfg(target_os = "macos")]
 mod macos_app {
+    use std::cell::Cell;
     use std::time::Duration;
 
     use objc2::AnyThread;
+    use objc2::DefinedClass;
     use objc2::MainThreadMarker;
+    use objc2::MainThreadOnly;
+    use objc2::define_class;
+    use objc2::msg_send;
+    use objc2::rc::Retained;
     use objc2::rc::autoreleasepool;
+    use objc2::runtime::NSObject;
+    use objc2::runtime::NSObjectProtocol;
+    use objc2::runtime::ProtocolObject;
     use objc2_app_kit::NSApplication;
     use objc2_app_kit::NSApplicationActivationPolicy;
+    use objc2_app_kit::NSApplicationDelegate;
     use objc2_app_kit::NSEventMask;
     use objc2_app_kit::NSImage;
     use objc2_foundation::NSData;
@@ -211,14 +242,45 @@ mod macos_app {
         Ok(())
     }
 
+    define_class!(
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "DotoriTrayDelegate"]
+        #[ivars = Cell<bool>]
+        struct TrayDelegate;
+
+        unsafe impl NSObjectProtocol for TrayDelegate {}
+
+        unsafe impl NSApplicationDelegate for TrayDelegate {
+            #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+            fn should_handle_reopen(&self, _: &NSApplication, _: bool) -> bool {
+                self.ivars().set(true);
+                false
+            }
+        }
+    );
+
+    impl TrayDelegate {
+        fn new(main: MainThreadMarker) -> Retained<Self> {
+            let this = Self::alloc(main).set_ivars(Cell::new(false));
+            // ast-grep-ignore
+            // SAFETY: NSObject's init takes nothing and returns the object it was given.
+            unsafe { msg_send![super(this), init] }
+        }
+    }
+
     pub(super) fn run_tray_loop(
         every: Duration,
-        mut tick: impl FnMut() -> bool,
+        mut tick: impl FnMut(bool) -> bool,
     ) -> Result<(), String> {
-        let app = app()?;
+        let main = MainThreadMarker::new()
+            .ok_or_else(|| String::from("only the main thread may run the tray"))?;
+        let app = NSApplication::sharedApplication(main);
         if !app.setActivationPolicy(NSApplicationActivationPolicy::Accessory) {
             return Err(String::from("macOS keeps the app in the Dock"));
         }
+        let delegate = TrayDelegate::new(main);
+        app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         app.finishLaunching();
         // ast-grep-ignore
         // SAFETY: NSDefaultRunLoopMode is a constant string AppKit sets up before any code runs.
@@ -235,7 +297,7 @@ mod macos_app {
                     app.sendEvent(&event);
                     until = NSDate::distantPast();
                 }
-                tick()
+                tick(delegate.ivars().replace(false))
             });
             if !going {
                 return Ok(());

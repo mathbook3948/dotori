@@ -1,6 +1,7 @@
 //! The tray icon that dotori runs with its daemon. Clicking it opens the chat window and its menu
 //! comes up on a right click, as with most apps in a tray. Windows open as processes of their own,
-//! and quitting from the tray stops the daemon.
+//! and quitting from the tray stops the daemon. A person who starts dotori sees the chat window,
+//! while a start at login or from dotori itself stays in the tray.
 
 use std::env;
 use std::sync::Arc;
@@ -24,6 +25,8 @@ use tray_icon::menu::MenuItem;
 use crate::autostart;
 use crate::daemon;
 use crate::door;
+use crate::first_run;
+use crate::first_run::FirstRun;
 use crate::home::Home;
 use crate::language;
 use crate::language::Language;
@@ -36,17 +39,45 @@ use crate::words::words;
 const POLL: Duration = Duration::from_millis(100);
 const ICON_SIZE: u32 = 32;
 
+/// The argument of a start that only brings up the tray: the one at login, and the one a window or
+/// the link makes when it finds dotori not running. A launcher starts dotori with no argument.
+pub(crate) const IN_TRAY: &str = "--tray";
+
+/// Who started dotori, which decides whether a window comes up with the tray.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Start {
+    /// A person, from a launcher, a shortcut, or the app's icon, who expects to see dotori.
+    Person,
+    /// The login or dotori itself, which leaves the tray to it.
+    InTray,
+}
+
+impl Start {
+    fn window(self, walking: bool) -> Option<&'static str> {
+        match self {
+            Self::Person => Some(for_person(walking)),
+            Self::InTray => walking.then_some("onboarding"),
+        }
+    }
+}
+
+fn for_person(walking: bool) -> &'static str {
+    if walking { "onboarding" } else { "window" }
+}
+
 /// Runs the tray on this thread and the daemon on the workers of `runtime`. Either one ending ends
-/// both. When dotori already runs for this home, it opens the chat window there and ends, as
-/// clicking the app in a launcher means to. The tray needs no GPUI, so this process never becomes a
-/// windowed app. Without a display it does not start.
-pub(crate) fn run(home: Home, runtime: &Runtime) -> Result<(), String> {
+/// both. When dotori already runs for this home, a person's start opens the chat window there and
+/// ends, as clicking the app in a launcher means to. The tray needs no GPUI, so this process never
+/// becomes a windowed app. Without a display it does not start.
+pub(crate) fn run(home: Home, runtime: &Runtime, start: Start) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if gpui::guess_compositor() == "Headless" {
         return Err(String::from("dotori needs a desktop, and none was found"));
     }
     let Some(lock) = Exclusive::try_take(&home.lock())? else {
-        open("window");
+        if start == Start::Person {
+            open(for_person(first_run::walking(&PcStore::new(&home))));
+        }
         return Ok(());
     };
     let (quit, quitting) = oneshot::channel::<()>();
@@ -56,6 +87,13 @@ pub(crate) fn run(home: Home, runtime: &Runtime) -> Result<(), String> {
     let daemon_onboarding = Arc::clone(&onboarding);
     let store = PcStore::new(&home);
     autostart::settle(&store);
+    let first_run_behind = matches!(first_run::read(&store), FirstRun::Done | FirstRun::Joined);
+    let still_to_show = if start == Start::Person && first_run_behind {
+        open("window");
+        Start::InTray
+    } else {
+        start
+    };
     let daemon = runtime.spawn(daemon::serve(
         home,
         lock,
@@ -66,13 +104,16 @@ pub(crate) fn run(home: Home, runtime: &Runtime) -> Result<(), String> {
         },
     ));
     let mut watch = Watch {
+        still_to_show,
         ready,
         onboarding,
         quit: Some(quit),
         shown: None,
         tried: false,
     };
-    let looped = dotori_native::run_tray_loop(POLL, || !daemon.is_finished() && watch.tick());
+    let looped = dotori_native::run_tray_loop(POLL, |reopened| {
+        !daemon.is_finished() && watch.tick(reopened)
+    });
     drop(watch.shown.take());
     if let Some(quit) = watch.quit.take()
         && !daemon.is_finished()
@@ -113,6 +154,7 @@ impl Items {
 }
 
 struct Watch {
+    still_to_show: Start,
     ready: Arc<AtomicBool>,
     onboarding: Arc<AtomicBool>,
     quit: Option<oneshot::Sender<()>>,
@@ -121,17 +163,20 @@ struct Watch {
 }
 
 impl Watch {
-    fn tick(&mut self) -> bool {
+    fn tick(&mut self, reopened: bool) -> bool {
         let walking = self.onboarding.load(Ordering::SeqCst);
         if !self.tried && (self.ready.load(Ordering::SeqCst) || walking) {
             self.tried = true;
-            if walking {
-                open("onboarding");
+            if let Some(window) = self.still_to_show.window(walking) {
+                open(window);
             }
             match tray() {
                 Ok(made) => self.shown = Some(made),
                 Err(error) => eprintln!("dotori: no tray icon: {error}"),
             }
+        }
+        if reopened {
+            open(for_person(walking));
         }
         let Some((tray, items)) = &mut self.shown else {
             return true;
@@ -200,15 +245,16 @@ pub(crate) fn open(command: &str) {
     launch(&[command]);
 }
 
-/// Starts dotori with its tray, as a window does when it finds dotori not running.
+/// Starts dotori in the tray alone, as a window does when it finds dotori not running.
 pub(crate) fn start() {
-    launch(&[]);
+    launch(&[IN_TRAY]);
 }
 
 fn launch(arguments: &[&str]) {
     if cfg!(test) {
         return;
     }
+    dotori_native::let_any_process_come_to_front();
     let started =
         env::current_exe().and_then(|exe| dotori_native::command(exe).args(arguments).spawn());
     match started {

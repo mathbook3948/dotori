@@ -372,14 +372,7 @@ fn start(home: &Home, program: &Path) -> Result<(), String> {
         }
         thread::sleep(LOOK_EVERY);
     }
-    dotori_native::command(program)
-        .arg("window")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(drop)
-        .map_err(|error| format!("the chat window did not open: {error}"))
+    Ok(())
 }
 
 #[cfg(test)]

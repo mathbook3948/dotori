@@ -35,3 +35,15 @@ fn only_a_left_click_let_go_opens_the_chat() {
         MouseButtonState::Up
     )));
 }
+
+#[test]
+fn a_person_sees_the_chat_and_a_start_in_the_tray_sees_nothing() {
+    assert_eq!(Start::Person.window(false), Some("window"));
+    assert_eq!(Start::InTray.window(false), None);
+}
+
+#[test]
+fn whoever_starts_dotori_before_first_run_sees_the_onboarding() {
+    assert_eq!(Start::Person.window(true), Some("onboarding"));
+    assert_eq!(Start::InTray.window(true), Some("onboarding"));
+}

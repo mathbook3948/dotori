@@ -90,7 +90,7 @@ use crate::home::Home;
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 const ICON_LARGEST: u32 = 1024;
-const USAGE: &str = "usage: dotori [--version | window | settings | onboarding | search-eval <file> | sandbox install | icon <side> <file>]\n\
+const USAGE: &str = "usage: dotori [--version | --tray | window | settings | onboarding | search-eval <file> | sandbox install | icon <side> <file>]\n\
        dotori memory [list [n] | show <id> | search <words> | status]";
 
 fn main() -> ExitCode {
@@ -99,7 +99,8 @@ fn main() -> ExitCode {
     if !matches!(
         command.as_deref(),
         None | Some(
-            "mcp"
+            tray::IN_TRAY
+                | "mcp"
                 | "window"
                 | "settings"
                 | "onboarding"
@@ -142,7 +143,10 @@ fn main() -> ExitCode {
     let result = match command.as_deref() {
         #[cfg(debug_assertions)]
         None if env::var_os("DOTORI_TEST_WITHOUT_TRAY").is_some() => on_runtime(daemon::run(home)),
-        None => runtime().and_then(|runtime| tray::run(home, &runtime)),
+        None => runtime().and_then(|runtime| tray::run(home, &runtime, tray::Start::Person)),
+        Some(tray::IN_TRAY) => {
+            runtime().and_then(|runtime| tray::run(home, &runtime, tray::Start::InTray))
+        }
         Some("mcp") => on_runtime(tools::serve(home)),
         Some("window") => {
             daemon::keep_to_itself();

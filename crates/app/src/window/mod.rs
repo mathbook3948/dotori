@@ -81,6 +81,7 @@ use gpui::point;
 use gpui::size;
 use tokio::sync::mpsc;
 
+use crate::first_run;
 use crate::home::Home;
 use crate::language;
 use crate::link;
@@ -157,54 +158,63 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
     identity::choose(Identity::read(&settings_path));
     let failed = Rc::new(RefCell::new(None));
     let failure = Rc::clone(&failed);
-    Application::new()
-        .with_assets(Assets)
-        .run(move |cx: &mut App| {
-            let failed = failure;
-            app_icon::show_in_dock();
-            let fonts = FONT_FILES.iter().map(|file| Cow::Borrowed(*file)).collect();
-            if let Err(error) = cx.text_system().add_fonts(fonts) {
-                eprintln!("dotori: the windows write in the system font: {error}");
+    let application = Application::new().with_assets(Assets);
+    let reopening = home.clone();
+    application.on_reopen(move |cx| {
+        show(reopened(&reopening), cx);
+    });
+    application.run(move |cx: &mut App| {
+        let failed = failure;
+        app_icon::show_in_dock();
+        let fonts = FONT_FILES.iter().map(|file| Cow::Borrowed(*file)).collect();
+        if let Err(error) = cx.text_system().add_fonts(fonts) {
+            eprintln!("dotori: the windows write in the system font: {error}");
+        }
+        zoom::choose(cx);
+        cx.bind_keys(input::bindings());
+        cx.bind_keys(chat::bindings());
+        focus::install(cx);
+        cx.bind_keys([KeyBinding::new("secondary-q", Quit, None)]);
+        cx.set_global(Windows::new(home, app_icon::show_on));
+        if let Err(error) = cx.update_global(|windows: &mut Windows, cx| windows.show(which, cx)) {
+            *failed.borrow_mut() = Some(error);
+            cx.quit();
+            return;
+        }
+        cx.spawn(async move |cx| {
+            while let Some(ask) = asks.recv().await {
+                let which = ask.which;
+                let shown = cx.update(|cx| show(which, cx)).unwrap_or(Shown::Closing);
+                ask.answer(shown);
             }
-            zoom::choose(cx);
-            cx.bind_keys(input::bindings());
-            cx.bind_keys(chat::bindings());
-            focus::install(cx);
-            cx.bind_keys([KeyBinding::new("secondary-q", Quit, None)]);
-            cx.set_global(Windows::new(home, app_icon::show_on));
-            if let Err(error) =
-                cx.update_global(|windows: &mut Windows, cx| windows.show(which, cx))
-            {
-                *failed.borrow_mut() = Some(error);
-                cx.quit();
-                return;
+        })
+        .detach();
+        cx.on_app_quit(move |cx| {
+            reachable.take();
+            cx.update_global(|windows: &mut Windows, _| windows.places.save_all());
+            async {}
+        })
+        .detach();
+        follow_look(settings_path.clone(), seen, cx);
+        cx.on_action(|_: &Quit, cx| cx.quit());
+        cx.on_window_closed(|cx| {
+            if closed(cx) {
+                cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
             }
-            cx.spawn(async move |cx| {
-                while let Some(ask) = asks.recv().await {
-                    let which = ask.which;
-                    let shown = cx.update(|cx| show(which, cx)).unwrap_or(Shown::Closing);
-                    ask.answer(shown);
-                }
-            })
-            .detach();
-            cx.on_app_quit(move |cx| {
-                reachable.take();
-                cx.update_global(|windows: &mut Windows, _| windows.places.save_all());
-                async {}
-            })
-            .detach();
-            follow_look(settings_path.clone(), seen, cx);
-            cx.on_action(|_: &Quit, cx| cx.quit());
-            cx.on_window_closed(|cx| {
-                if closed(cx) {
-                    cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
-                }
-            })
-            .detach();
-        });
+        })
+        .detach();
+    });
     match failed.take() {
         Some(error) => Err(format!("cannot open a window: {error}")),
         None => Ok(()),
+    }
+}
+
+fn reopened(home: &Home) -> Which {
+    if first_run::walking(&PcStore::new(home)) {
+        Which::Onboarding
+    } else {
+        Which::Chat
     }
 }
 
