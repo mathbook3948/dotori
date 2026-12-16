@@ -4,7 +4,6 @@
 //! gap and not a glyph. [`words`] makes that gap the width of a space in the font and size the
 //! row writes in, and [`space`] draws a box that wide, such as a selection band over the gap.
 
-use crate::window::zoom::pt;
 use gpui::App;
 use gpui::Div;
 use gpui::Element;
@@ -22,6 +21,7 @@ use gpui::TextRun;
 use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
+use gpui::px;
 
 /// A row of words that wraps, with a space of its own font between them. Style it like a `div`;
 /// its own text style, such as a larger size, counts toward the space.
@@ -151,5 +151,5 @@ pub(crate) fn width(window: &Window, own: &gpui::TextStyleRefinement) -> Pixels 
         )
         .width
         .round()
-        .max(pt(1.))
+        .max(px(1.))
 }

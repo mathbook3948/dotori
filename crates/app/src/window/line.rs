@@ -1,4 +1,3 @@
-use crate::window::zoom::pt;
 use gpui::App;
 use gpui::AvailableSpace;
 use gpui::Bounds;
@@ -105,7 +104,7 @@ impl Element for Line {
                 );
                 let width = known.width.unwrap_or(match available.width {
                     AvailableSpace::Definite(room) => whole.min(room),
-                    AvailableSpace::MinContent => pt(0.),
+                    AvailableSpace::MinContent => px(0.),
                     AvailableSpace::MaxContent => whole,
                 });
                 size(width, height)
@@ -213,9 +212,9 @@ fn kept(
     if width <= room {
         return None;
     }
-    let left = (room - ellipsis).max(pt(0.));
+    let left = (room - ellipsis).max(px(0.));
     let tail_room = match elide {
-        Elide::End => pt(0.),
+        Elide::End => px(0.),
         Elide::Path => {
             let name = text
                 .trim_end_matches(['/', '\\'])

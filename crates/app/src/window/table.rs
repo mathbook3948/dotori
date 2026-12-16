@@ -32,7 +32,7 @@ use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;
 use crate::window::skeleton::breathing;
 use crate::window::theme::Theme;
-use crate::window::zoom::pt;
+use gpui::px;
 
 const MARK: f32 = 32.;
 const BUTTON: f32 = 30.;
@@ -197,7 +197,7 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
                 } else {
                     CHEVRON_ICON
                 })
-                .size(pt(BUTTON_ICON))
+                .size(px(BUTTON_ICON))
                 .text_color(if folded_out { theme.text } else { theme.muted })
                 .into_any_element()
         });
@@ -263,7 +263,7 @@ fn line_up(
             match column.width {
                 Width::Share(share) => slot.flex_none().w(relative(share)),
                 Width::Rest => slot.flex_1(),
-                Width::Fixed(points) => slot.flex_none().w(pt(points)),
+                Width::Fixed(points) => slot.flex_none().w(px(points)),
             }
             .child(cell)
         }))
@@ -271,7 +271,7 @@ fn line_up(
             [remove, fold]
                 .into_iter()
                 .flatten()
-                .map(|end| div().flex_none().w(pt(BUTTON)).child(end)),
+                .map(|end| div().flex_none().w(px(BUTTON)).child(end)),
         )
 }
 
@@ -306,7 +306,7 @@ pub(crate) fn named<'a>(
                 .min_w_0()
                 .child(
                     div()
-                        .text_size(pt(14.))
+                        .text_size(px(14.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(line(name.to_owned())),
                 )
@@ -322,7 +322,7 @@ pub(crate) fn said(text: impl Into<SharedString>, color: impl Into<Hsla>) -> Any
     div()
         .flex_1()
         .min_w_0()
-        .text_size(pt(13.))
+        .text_size(px(13.))
         .text_color(color)
         .child(line(text))
         .into_any_element()
@@ -336,7 +336,7 @@ pub(crate) fn stacked(theme: &Theme, top: &str, under: &str) -> AnyElement {
         .flex_col()
         .flex_1()
         .min_w_0()
-        .child(div().text_size(pt(13.)).child(line(top.to_owned())))
+        .child(div().text_size(px(13.)).child(line(top.to_owned())))
         .child(
             div()
                 .text_xs()
@@ -353,17 +353,17 @@ pub(crate) fn mark_tile(theme: &Theme, mark: &Mark) -> Div {
         .flex_none()
         .items_center()
         .justify_center()
-        .size(pt(MARK))
+        .size(px(MARK))
         .rounded_lg()
         .bg(theme.bubble);
     match mark {
-        Mark::Picture(path) => tile.child(img(path.clone()).size(pt(MARK * 0.56))),
+        Mark::Picture(path) => tile.child(img(path.clone()).size(px(MARK * 0.56))),
         Mark::Icon(icon) => {
-            tile.child(svg().path(*icon).size(pt(MARK / 2.)).text_color(theme.text))
+            tile.child(svg().path(*icon).size(px(MARK / 2.)).text_color(theme.text))
         }
         Mark::Letter(letter) => tile.child(
             div()
-                .text_size(pt(15.))
+                .text_size(px(15.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.muted)
                 .child(letter.clone()),
@@ -384,14 +384,14 @@ pub(crate) fn remove(theme: &Theme, id: SharedString, tooltip: &'static str) -> 
         .flex()
         .items_center()
         .justify_center()
-        .size(pt(BUTTON))
+        .size(px(BUTTON))
         .rounded_md()
         .cursor_pointer()
         .hover(|button| button.bg(theme.danger_soft))
         .child(
             svg()
                 .path(TRASH_ICON)
-                .size(pt(BUTTON_ICON))
+                .size(px(BUTTON_ICON))
                 .text_color(theme.muted),
         )
         .tooltip(tip(vec![SharedString::new_static(tooltip)]))

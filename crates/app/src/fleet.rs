@@ -141,17 +141,30 @@ impl Fleet {
                 .any(|(_, listed)| !listed.is_empty())
     }
 
-    /// Where a job naming `provider` runs. Naming none, it runs on this PC's first provider. An
-    /// id two PCs both tell of runs nowhere.
+    /// Where a job naming `provider` runs. Naming none, it runs on the first provider of the one
+    /// PC that has any, wherever the main session runs; while several PCs have providers it runs
+    /// nowhere, since the main session moves between PCs and which one runs it is the owner's
+    /// matter. An id two PCs both tell of runs nowhere.
     pub(crate) fn place(&self, provider: Option<&str>) -> Place {
         let own = self.own.lock().expect("unpoisoned").clone();
         let Some(id) = provider else {
-            return if own.is_empty() {
-                Place::Nowhere(String::from(
-                    "this PC has no sub-session provider; call list_providers and name one by its id",
-                ))
-            } else {
-                Place::Here
+            let mut having: Vec<Place> = self
+                .linked_others()
+                .into_iter()
+                .filter(|(_, listed)| !listed.is_empty())
+                .map(|(key, _)| Place::There(key))
+                .collect();
+            if !own.is_empty() {
+                having.insert(0, Place::Here);
+            }
+            return match having.len() {
+                1 => having.remove(0),
+                0 => Place::Nowhere(String::from(
+                    "no PC has a sub-session provider; the owner adds one in the settings window",
+                )),
+                _ => Place::Nowhere(String::from(
+                    "more than one PC has sub-session providers, so name one by its id from list_providers",
+                )),
             };
         };
         let mut found: Vec<Place> = Vec::new();
@@ -186,23 +199,22 @@ impl Fleet {
 
     fn listing(&self) -> Value {
         let name = |key: &str| self.linked.get().map(|linked| linked.hub.name_of(key));
-        let row = |listed: &Listed, pc: Option<String>, here: bool| {
+        let row = |listed: &Listed, pc: Option<String>| {
             json!({
                 "id": listed.id,
                 "name": listed.label,
                 "kind": listed.kind,
                 "pc": pc,
-                "here": here,
             })
         };
         let own = self.own.lock().expect("unpoisoned").clone();
         let own_name = self.linked.get().and_then(|linked| name(&linked.own));
         let mut rows: Vec<Value> = own
             .iter()
-            .map(|listed| row(listed, own_name.clone(), true))
+            .map(|listed| row(listed, own_name.clone()))
             .collect();
         for (key, listed) in self.linked_others() {
-            rows.extend(listed.iter().map(|listed| row(listed, name(&key), false)));
+            rows.extend(listed.iter().map(|listed| row(listed, name(&key))));
         }
         Value::Array(rows)
     }
@@ -226,9 +238,10 @@ impl Toolbox for Listing {
                 name: ToolName::own(LIST_PROVIDERS),
                 description: String::from(
                     "Lists the sub-session providers you may hand a job to with `delegate`, on \
-                     the PC you run on (`here`) and on the linked PCs, with each one's id, name, \
-                     kind and PC. A provider may sign in to an account only its PC has. Without \
-                     an id, `delegate` uses the first provider here.",
+                     every PC of the owner, with each one's id, name, kind and PC. A provider \
+                     may sign in to an account only its PC has. Without an id, `delegate` uses \
+                     the first provider of the one PC that has any, and refuses while several \
+                     PCs have some.",
                 ),
                 input_schema: String::from(r#"{"type":"object","properties":{}}"#),
             });

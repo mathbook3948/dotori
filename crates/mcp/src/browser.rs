@@ -3952,13 +3952,14 @@ impl Tool for BrowserTool {
     fn description(&self) -> &str {
         match self.action {
             Action::Run => {
-                "Runs Playwright JavaScript in your browser, which keeps the owner's logins. `page` \
-                 is ready to use, and `ref=N` in a locator picks element [N] of the last page read. \
-                 A locator that matches several elements is refused. What console.log prints and \
+                "Runs Playwright JavaScript in your browser, the one browser every PC of the owner and \
+                 every sub-session shares, with the owner's logins. `page` is ready to use, and \
+                 `ref=N` in a locator picks element [N] of the last page read. A locator that matches several elements is refused. What console.log prints and \
                  what the code returns come first in the result, then the page as read_page shows it."
             }
             Action::Read => {
-                "Returns the page now open in your browser, with interactive elements as [n]. With \
+                "Returns the page now open in your browser, the one browser every PC of the owner and \
+                 every sub-session shares, with interactive elements as [n]. With \
                  `url`, opens that address first. Read a page with fetch_url first; open it here only \
                  when fetch_url cannot show it, such as a page behind a login or one that needs \
                  clicks or scripts."

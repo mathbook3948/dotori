@@ -787,7 +787,11 @@ mod linked {
     async fn a_linked_pc_named_in_pc_reads_its_own_windows() {
         let pcs = two_pcs("named", None, ANSWER_WAIT).await;
 
-        let here = pcs.main.run(call(json!({}))).await.expect("listed").text;
+        let unnamed = pcs
+            .main
+            .run(call(json!({})))
+            .await
+            .expect_err("no PC named while another is linked");
         let there = pcs
             .main
             .run(call(json!({ "pc": "NAMED-OTHER" })))
@@ -807,18 +811,21 @@ mod linked {
             .expect("listed here by name")
             .text;
 
-        assert!(here.contains("claude on main"), "{here}");
         assert!(
-            here.contains("Linked PCs you can name in `pc`: named-other"),
-            "{here}"
+            unnamed.detail.contains("named-main, named-other"),
+            "{unnamed}"
         );
         assert!(there.contains("The windows on named-other"), "{there}");
         assert!(there.contains("claude on other"), "{there}");
         assert!(read.contains("on named-other"), "{read}");
         assert!(read.contains("other: all tests pass"), "{read}");
         assert!(own.contains("claude on main"), "{own}");
+        assert!(
+            own.contains("Linked PCs you can name in `pc`: named-other"),
+            "{own}"
+        );
         assert_eq!(pcs.other_asked.load(Ordering::SeqCst), 2);
-        assert_eq!(pcs.main_asked.load(Ordering::SeqCst), 2);
+        assert_eq!(pcs.main_asked.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
