@@ -1,4 +1,4 @@
-//! The instructions card of the memory section: the rules the assistant keeps in every reply,
+//! The instructions card of the memory section: the rules the assistant always keeps,
 //! which the owner writes in one field. It is part of the settings view and saves
 //! the way its fields do, when the owner leaves the field or closes the window. The main session
 //! and other PCs change the instructions too, so the card reads them again whenever the settings

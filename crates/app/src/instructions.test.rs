@@ -135,13 +135,15 @@ fn the_model_is_told_what_the_instructions_read_when_its_part_is_not_there() {
 }
 
 #[test]
-fn the_instructions_follow_the_system_prompt_as_the_owners_words() {
+fn the_instructions_follow_the_system_prompt_as_lasting_words_not_a_line_for_every_reply() {
     assert_eq!(attached(""), None);
     assert_eq!(attached(" \n "), None);
 
     let told = attached("나를 민수 님이라고 불러 줘\n답은 짧게").expect("told");
 
     assert!(told.contains("in the owner's own words"), "{told}");
+    assert!(told.contains("hold until the owner changes them"), "{told}");
+    assert!(!told.contains("every reply"), "{told}");
     assert!(
         told.ends_with("\n나를 민수 님이라고 불러 줘\n답은 짧게"),
         "{told}"

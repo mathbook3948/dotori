@@ -527,7 +527,7 @@ pub(crate) const KOREAN: Settings = Settings {
     instructions_title: "지침",
     instructions_about: || {
         format!(
-            "{} 답할 때마다 지키는 규칙이에요. 채팅창에서 바꿔 달라고 부탁해 보세요.",
+            "{} 늘 지키는 규칙이에요. 채팅창에서 바꿔 달라고 부탁해 보세요.",
             identity::called(Particle::Subject)
         )
     },
@@ -830,7 +830,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     instructions_title: "Instructions",
     instructions_about: || {
         format!(
-            "Rules {} keeps in every reply. Ask me in the chat to change them.",
+            "Rules {} always keeps. Ask me in the chat to change them.",
             identity::name()
         )
     },
