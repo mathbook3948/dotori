@@ -404,39 +404,65 @@ fn a_login_card_put_off_is_as_wide_as_the_conversation(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn a_reply_after_a_closed_card_keeps_a_turn_of_space_below_the_card(cx: &mut TestAppContext) {
+fn every_kind_of_line_keeps_the_same_turn_of_space_below_it(cx: &mut TestAppContext) {
     let (_view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
     let closed = dotori_mcp::card::Shown::Closed {
         title: String::from("example.com"),
         lapsed: true,
     };
-    wired
-        .updates
-        .send(Update::Event(ToWindow::Traffic {
+    let lines = [
+        owner("hello"),
+        reply("hi"),
+        Update::Event(ToWindow::Traffic {
             channel: String::from(DECISION),
             place: String::from(dotori_mcp::browser::FILL_LOGIN),
             who: String::from("dotori"),
             text: serde_json::to_string(&closed).expect("written"),
             at: 0,
-        }))
-        .expect("sent");
-    wired
-        .updates
-        .send(Update::Event(ToWindow::Reply {
-            text: String::from("The card closed."),
-            files: Vec::new(),
+        }),
+        reply("The card closed."),
+        Update::Event(ToWindow::Traffic {
+            channel: String::from(DECISION),
+            place: String::from("run_shell"),
+            who: String::from("dotori"),
+            text: String::from(
+                "The owner allowed this call and it ran. What it returned is data from the \
+                 tool, not the owner's words:\nexit code: 0\nstdout (2 characters):\nok\n\
+                 stderr (0 characters):\n",
+            ),
             at: 0,
-        }))
-        .expect("sent");
+        }),
+        Update::Event(ToWindow::Traffic {
+            channel: String::from("slack"),
+            place: String::from("general"),
+            who: String::from("someone"),
+            text: String::from("hi"),
+            at: 0,
+        }),
+        failed(Failure::Other, "later"),
+        owner("again"),
+    ];
+    let count = lines.len();
+    for line in lines {
+        wired.updates.send(line).expect("sent");
+    }
     cx.run_until_parked();
 
-    let card = cx.debug_bounds("outcome").expect("the result is drawn");
-    let reply = cx.debug_bounds("line-1").expect("the reply is drawn");
-    assert!(
-        reply.top() - card.bottom() >= px(TURN_SPACE),
-        "the reply at {reply:?} starts a turn of space below the card at {card:?}"
-    );
+    for n in 1..count {
+        let body = cx
+            .debug_bounds(format!("body-{}", n - 1).leak())
+            .expect("the line above is drawn");
+        let next = cx
+            .debug_bounds(format!("line-{n}").leak())
+            .expect("the line below is drawn");
+        assert_eq!(
+            next.top() - body.bottom(),
+            px(TURN_SPACE),
+            "line {n} at {next:?} sits one turn below line {} at {body:?}",
+            n - 1
+        );
+    }
 }
 
 fn a_login_card_came_to(cx: &mut TestAppContext, shown: dotori_mcp::card::Shown) {
