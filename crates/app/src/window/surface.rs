@@ -16,7 +16,6 @@ use gpui::prelude::FluentBuilder;
 use gpui::px;
 
 use crate::window::theme::Theme;
-use crate::window::zoom::pt;
 
 fn shade(a: f32) -> Hsla {
     Rgba {
@@ -37,15 +36,15 @@ fn soft(theme: &Theme, lift: f32) -> Vec<BoxShadow> {
     vec![
         BoxShadow {
             color: shade(near),
-            offset: point(pt(0.), pt(1.)),
-            blur_radius: pt(2.),
-            spread_radius: pt(0.),
+            offset: point(px(0.), px(1.)),
+            blur_radius: px(2.),
+            spread_radius: px(0.),
         },
         BoxShadow {
             color: shade(far),
-            offset: point(pt(0.), pt(4. * lift)),
-            blur_radius: pt(14. * lift),
-            spread_radius: pt(0.),
+            offset: point(px(0.), px(4. * lift)),
+            blur_radius: px(14. * lift),
+            spread_radius: px(0.),
         },
     ]
 }
@@ -91,7 +90,7 @@ pub(crate) fn hairline(window: &Window) -> f32 {
 pub(crate) fn framed(color: Option<Hsla>, radius: f32, width: f32, inner: impl IntoElement) -> Div {
     div()
         .p(px(width))
-        .rounded(pt(radius) + px(width))
+        .rounded(px(radius) + px(width))
         .when_some(color, |frame, color| frame.bg(color))
         .child(inner)
 }

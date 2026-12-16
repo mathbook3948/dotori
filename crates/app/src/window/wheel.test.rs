@@ -73,14 +73,15 @@ fn turn(cx: &mut VisualTestContext, delta: ScrollDelta) {
 }
 
 fn settle<S: Scrolled>(wheel: &Wheel<S>, cx: &mut VisualTestContext) {
-    loop {
+    for _ in 0..200 {
         std::thread::sleep(WHEEL.duration / 8);
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
         if !wheel.gliding() {
-            break;
+            return;
         }
     }
+    panic!("the glide never ended");
 }
 
 fn opened<V: Render>(cx: &mut TestAppContext, view: V) -> &mut VisualTestContext {

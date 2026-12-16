@@ -3280,11 +3280,15 @@ fn a_fast_wheel_up_a_long_conversation_goes_as_far_as_it_turned_and_never_back(
         }
     }
     let wheel = view.read_with(cx, |view, _| view.wheel.clone());
-    while wheel.gliding() {
+    for _ in 0..200 {
+        if !wheel.gliding() {
+            break;
+        }
         std::thread::sleep(crate::window::motion::WHEEL.duration / 8);
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
     }
+    assert!(!wheel.gliding(), "the glide ended");
 
     let line = cx.update(|window, _| window.line_height());
     let went = above_the_end(cx) - start;
