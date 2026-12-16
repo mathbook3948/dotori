@@ -146,6 +146,9 @@ impl Items {
         if let Err(error) = tray.set_tooltip(Some(&now.0)) {
             eprintln!("dotori: the tray keeps its old name: {error}");
         }
+        if now.0 != self.shown.0 {
+            autostart::name_after(&now.0);
+        }
         self.chat.set_text(words.open_chat);
         self.settings.set_text(words.settings);
         self.quit.set_text(words.quit);
@@ -224,6 +227,7 @@ fn tray() -> Result<(TrayIcon, Items), String> {
         .map_err(|error| error.to_string())?;
     let icon = tray_picture()?;
     let name = identity::name();
+    autostart::name_after(&name);
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)

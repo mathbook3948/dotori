@@ -132,6 +132,30 @@ pub fn run_tray_loop(every: Duration, tick: impl FnMut(bool) -> bool) -> Result<
     }
 }
 
+/// Names this process to the Windows shell as `id`, so its windows group on the taskbar under the
+/// Start menu shortcut that carries the same id and take that shortcut's name. It must be called
+/// before the process opens a window. Elsewhere than on Windows it does nothing, since the desktop
+/// names the windows by their app id.
+pub fn set_shell_app_id(id: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let wide: Vec<u16> = id.encode_utf16().chain(Some(0)).collect();
+        // ast-grep-ignore
+        // SAFETY: `wide` ends in a zero and outlives the call, which copies it.
+        unsafe {
+            windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(
+                windows::core::PCWSTR(wide.as_ptr()),
+            )
+        }
+        .map_err(|error| error.to_string())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = id;
+        Ok(())
+    }
+}
+
 /// Lets whichever process next asks to come to the front do so, until the owner next types or
 /// clicks, on Windows. A process the owner just started may come to the front, but a window it asks
 /// another process to show would only flash on the taskbar without this. Elsewhere it does

@@ -1,5 +1,5 @@
-//! Starting dotori when the owner logs in, and on Linux the launcher entry that lists dotori among
-//! the desktop's apps. The start at login carries [`IN_TRAY`], so it stays in the tray, while the
+//! Starting dotori when the owner logs in, on Linux the launcher entry that lists dotori among the
+//! desktop's apps, and on Windows the name the Start menu lists it by. The start at login carries [`IN_TRAY`], so it stays in the tray, while the
 //! launcher's start carries nothing and opens a window.
 
 use std::env;
@@ -41,6 +41,21 @@ pub(crate) fn settle(store: &PcStore) {
     if let Err(error) = written {
         eprintln!("dotori: the start at login stays as it was: {error}");
     }
+}
+
+/// Names dotori after the assistant called `name` where Windows lists it outside the windows: the
+/// Start menu, the taskbar and the installed apps. Like [`settle`], only the process that holds
+/// the home's lock calls it, as the tray starts and whenever the name changes.
+pub(crate) fn name_after(name: &str) {
+    if !REGISTERS {
+        return;
+    }
+    #[cfg(target_os = "windows")]
+    if let Err(error) = crate::shell_name::follow(name) {
+        eprintln!("dotori: Windows keeps showing the old name: {error}");
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = name;
 }
 
 /// Writes into the OS whether dotori starts at login, and keeps that as the owner's choice once
