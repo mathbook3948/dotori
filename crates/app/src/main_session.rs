@@ -6,6 +6,8 @@ use std::collections::VecDeque;
 use std::future;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -81,6 +83,7 @@ pub(crate) struct Route {
     target: Mutex<Target>,
     linked: Option<Linked>,
     waiting: Mutex<VecDeque<Said>>,
+    generation: AtomicU64,
     retries: Mutex<Option<Retries>>,
 }
 
@@ -90,42 +93,63 @@ impl Route {
             target: Mutex::new(Target::Elsewhere),
             linked,
             waiting: Mutex::new(VecDeque::new()),
+            generation: AtomicU64::new(0),
             retries: Mutex::new(None),
         })
     }
 
     /// Hands the words that waited to the agent, oldest first, and then sends it every word as
-    /// it comes. Words said while the waiting ones are handed over wait behind them, so none is
-    /// lost or passes an older one.
+    /// it comes. Words said while the waiting ones are handed over wait behind them, so none
+    /// passes an older one. A word leaves the waiting ones only once the agent took it, and the
+    /// agent takes over only while this PC has not let the main session go since the handing
+    /// began, so a word the agent never took goes on to the PC that runs the main session next.
     pub(crate) async fn hand_to(&self, inbox: Arc<dyn Inbox>, app: &AppChannel) {
         let own = self.linked.as_ref().map(|linked| linked.own.clone());
+        let began = {
+            let _target = self.target.lock().expect("unpoisoned");
+            self.generation.load(Ordering::SeqCst)
+        };
         loop {
-            let waiting: Vec<Said> = {
+            let next = {
                 let mut target = self.target.lock().expect("unpoisoned");
-                let waiting: Vec<Said> =
-                    self.waiting.lock().expect("unpoisoned").drain(..).collect();
-                if waiting.is_empty() {
+                if self.generation.load(Ordering::SeqCst) != began {
+                    return;
+                }
+                let next = self.waiting.lock().expect("unpoisoned").front().cloned();
+                if next.is_none() {
                     *target = Target::Agent(Arc::clone(&inbox));
                     return;
                 }
-                waiting
+                next
             };
-            for (content, origin, at) in waiting {
-                let incoming = match origin {
-                    Some(origin) if Some(&origin) != own.as_ref() => {
-                        app.heard_elsewhere(content, origin, at)
-                    }
-                    _ => Some(app.incoming(content, at)),
-                };
-                if let Some(incoming) = incoming {
-                    let _ = inbox.push(incoming).await;
+            let Some(taken) = next else {
+                return;
+            };
+            let (content, origin, at) = taken.clone();
+            let incoming = match origin {
+                Some(origin) if Some(&origin) != own.as_ref() => {
+                    app.heard_elsewhere(content, origin, at)
                 }
+                _ => Some(app.incoming(content, at)),
+            };
+            if let Some(incoming) = incoming
+                && inbox.push(incoming).await.is_err()
+            {
+                return;
+            }
+            let _target = self.target.lock().expect("unpoisoned");
+            let mut waiting = self.waiting.lock().expect("unpoisoned");
+            if waiting.front() == Some(&taken) {
+                waiting.pop_front();
             }
         }
     }
 
     pub(crate) fn elsewhere(&self) {
-        *self.target.lock().expect("unpoisoned") = Target::Elsewhere;
+        let mut target = self.target.lock().expect("unpoisoned");
+        *target = Target::Elsewhere;
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        drop(target);
         *self.retries.lock().expect("unpoisoned") = None;
     }
 

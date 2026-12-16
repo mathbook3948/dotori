@@ -470,3 +470,42 @@ mod two_pcs {
         .await;
     }
 }
+
+struct LetsGo {
+    kept: Kept,
+    route: Arc<Route>,
+}
+
+impl Inbox for LetsGo {
+    fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
+        self.route.elsewhere();
+        self.kept.push(incoming)
+    }
+}
+
+#[tokio::test]
+async fn words_this_pc_has_not_handed_over_when_it_lets_the_main_session_go_stay_for_the_next() {
+    let route = Route::new(None);
+    let agent = Arc::new(LetsGo {
+        kept: Kept::default(),
+        route: Arc::clone(&route),
+    });
+    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    route.push(said("먼저")).await.expect("kept");
+    route.push(said("다음")).await.expect("kept");
+
+    route
+        .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &app)
+        .await;
+    route.push(said("나중")).await.expect("kept");
+
+    assert_eq!(*agent.kept.0.lock().expect("unpoisoned"), ["먼저"]);
+    let waiting: Vec<String> = route
+        .waiting
+        .lock()
+        .expect("unpoisoned")
+        .iter()
+        .map(|(content, _, _)| content.as_str().to_owned())
+        .collect();
+    assert_eq!(waiting, ["다음", "나중"]);
+}
