@@ -55,7 +55,8 @@ pub struct McpAddress {
 
 /// The MCP server a coding agent connects to. Its address can change when it restarts.
 pub trait McpServer: Send + Sync + 'static {
-    /// Fails when the server is down and could not start again.
+    /// The address for one run, which drives a browser tab of its own there. Fails when the
+    /// server is down and could not start again.
     fn address(&self) -> BoxFuture<'_, Result<McpAddress, String>>;
 }
 

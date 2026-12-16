@@ -28,6 +28,7 @@ use tokio::sync::oneshot;
 use tokio::sync::watch;
 use tokio::time;
 
+use crate::Tab;
 use crate::Tool;
 use crate::ToolFuture;
 use crate::auth::Challenge;
@@ -134,6 +135,8 @@ const NO_WINDOW: &str = "No dotori chat window is open on any of the owner's PCs
                          and to ask you again; while none is open no card shows on Telegram, Slack or \
                          Discord either.";
 const LOGINS_EVERY: Duration = Duration::from_secs(60);
+const TAB_IDLE: Duration = Duration::from_secs(10 * 60);
+const MOST_TABS: usize = 6;
 
 fn touched() -> String {
     Told::happened("code ran on this page since it loaded, so dotori shows no card and fills nothing on it")
@@ -279,11 +282,12 @@ pub struct LoginCopy {
 pub struct Browser {
     config: BrowserConfig,
     install: Arc<std::sync::Mutex<Install>>,
-    running: Mutex<Option<Running>>,
-    acting: Arc<Mutex<()>>,
+    running: Mutex<Option<Arc<Running>>>,
     screen: Arc<Screen>,
     shown: Arc<std::sync::Mutex<Option<Shown>>>,
-    owner: Mutex<Option<tokio::sync::OwnedMutexGuard<()>>>,
+    owner: Mutex<Option<(Arc<OpenTab>, tokio::sync::OwnedMutexGuard<()>)>>,
+    asking: AtomicU64,
+    working: std::sync::Mutex<usize>,
     logins: SharedChallenges,
     taking: AtomicBool,
     gave: watch::Sender<u64>,
@@ -376,15 +380,12 @@ impl std::fmt::Debug for Browser {
 #[derive(Clone)]
 struct Shown {
     cdp: Arc<Cdp>,
-    main: String,
-    popup: Option<(String, String)>,
+    tab: Arc<OpenTab>,
 }
 
 impl Shown {
-    fn session(&self) -> &str {
-        self.popup
-            .as_ref()
-            .map_or(&self.main, |(_, session)| session)
+    fn session(&self) -> String {
+        self.tab.session_shown()
     }
 }
 
@@ -410,16 +411,136 @@ enum Install {
 }
 
 pub(crate) struct Running {
-    child: Child,
+    child: Mutex<Child>,
     cdp: Arc<Cdp>,
+    watcher: tokio::task::JoinHandle<()>,
+    screen: Arc<Screen>,
+    tabs: Arc<Tabs>,
+    opening: Mutex<()>,
+    agent: Option<Value>,
+}
+
+/// One page of the browser that a run drives, with the windows it opened.
+pub(crate) struct OpenTab {
+    tab: Tab,
+    target: String,
     session: String,
     frame: String,
     world: Mutex<Option<i64>>,
-    watcher: tokio::task::JoinHandle<()>,
-    pub(crate) screen: Arc<Screen>,
-    target: String,
-    marks: Arc<std::sync::Mutex<Marks>>,
-    shown_loader: watch::Receiver<Option<String>>,
+    marks: std::sync::Mutex<Marks>,
+    loader: watch::Sender<Option<String>>,
+    acting: Arc<Mutex<()>>,
+    popup: std::sync::Mutex<Option<(String, String)>>,
+    chooser: std::sync::Mutex<Option<Value>>,
+    shown: AtomicBool,
+    used: std::sync::Mutex<Instant>,
+}
+
+impl OpenTab {
+    fn session_shown(&self) -> String {
+        self.popup
+            .lock()
+            .expect("unpoisoned")
+            .as_ref()
+            .map_or_else(|| self.session.clone(), |(_, session)| session.clone())
+    }
+
+    fn current(&self) -> Option<String> {
+        self.loader.borrow().clone()
+    }
+
+    fn mark_current(&self, mark: impl FnOnce(&mut Marks, String)) {
+        if let Some(current) = self.current() {
+            mark(&mut self.marks.lock().expect("unpoisoned"), current);
+        }
+    }
+
+    fn idle(&self) -> bool {
+        self.tab != Tab::Main
+            && !self.shown.load(Ordering::SeqCst)
+            && self.used.lock().expect("unpoisoned").elapsed() > TAB_IDLE
+            && self.acting.try_lock().is_ok()
+    }
+}
+
+#[derive(Default)]
+struct Tabs {
+    found: std::sync::Mutex<Found>,
+    arrived: watch::Sender<HashMap<String, String>>,
+}
+
+#[derive(Default)]
+struct Found {
+    by_tab: HashMap<Tab, Arc<OpenTab>>,
+    by_target: HashMap<String, Arc<OpenTab>>,
+    by_session: HashMap<String, Arc<OpenTab>>,
+}
+
+impl Tabs {
+    fn of_session(&self, session: Option<&str>) -> Option<Arc<OpenTab>> {
+        let found = self.found.lock().expect("unpoisoned");
+        session.and_then(|session| found.by_session.get(session).cloned())
+    }
+
+    fn of_target(&self, target: &str) -> Option<Arc<OpenTab>> {
+        self.found
+            .lock()
+            .expect("unpoisoned")
+            .by_target
+            .get(target)
+            .cloned()
+    }
+
+    fn of_tab(&self, tab: &Tab) -> Option<Arc<OpenTab>> {
+        self.found
+            .lock()
+            .expect("unpoisoned")
+            .by_tab
+            .get(tab)
+            .cloned()
+    }
+
+    fn add(&self, open: &Arc<OpenTab>) {
+        let mut found = self.found.lock().expect("unpoisoned");
+        found.by_tab.insert(open.tab.clone(), Arc::clone(open));
+        found
+            .by_target
+            .insert(open.target.clone(), Arc::clone(open));
+        found
+            .by_session
+            .insert(open.session.clone(), Arc::clone(open));
+    }
+
+    fn join(&self, open: &Arc<OpenTab>, target: Option<&str>, session: &str) {
+        let mut found = self.found.lock().expect("unpoisoned");
+        if let Some(target) = target {
+            found.by_target.insert(target.to_owned(), Arc::clone(open));
+        }
+        found
+            .by_session
+            .insert(session.to_owned(), Arc::clone(open));
+    }
+
+    fn gone(&self, target: &str) -> Option<Arc<OpenTab>> {
+        let mut found = self.found.lock().expect("unpoisoned");
+        let open = found.by_target.remove(target)?;
+        if open.target == target {
+            found.by_tab.remove(&open.tab);
+            found.by_target.retain(|_, each| !Arc::ptr_eq(each, &open));
+            found.by_session.retain(|_, each| !Arc::ptr_eq(each, &open));
+        }
+        Some(open)
+    }
+
+    fn all(&self) -> Vec<Arc<OpenTab>> {
+        self.found
+            .lock()
+            .expect("unpoisoned")
+            .by_tab
+            .values()
+            .cloned()
+            .collect()
+    }
 }
 
 #[derive(Default)]
@@ -510,10 +631,11 @@ impl Browser {
             config,
             install,
             running: Mutex::new(None),
-            acting: Arc::new(Mutex::new(())),
             screen,
             shown: Arc::new(std::sync::Mutex::new(None)),
             owner: Mutex::new(None),
+            asking: AtomicU64::new(0),
+            working: std::sync::Mutex::new(0),
             logins: Arc::default(),
             taking: AtomicBool::new(false),
             gave: watch::Sender::new(0),
@@ -602,7 +724,7 @@ impl Browser {
         let Some(shown) = shown else {
             return Ok(());
         };
-        let (cdp, session) = (shown.cdp.clone(), shown.session().to_owned());
+        let (cdp, session) = (shown.cdp.clone(), shown.session());
         let (method, params) = if on {
             ("Page.startScreencast", screencast(self.screen.fit()))
         } else {
@@ -618,14 +740,33 @@ impl Browser {
             return Ok(());
         }
         self.screen.update(json!({ "mode": "waiting" }));
+        let open = match self.shown_tab() {
+            Some(open) => Ok(open),
+            None => self.open(&Tab::Main).await.map(|(_, open)| open),
+        };
+        let open = match open {
+            Ok(open) => open,
+            Err(error) => {
+                self.screen.update(json!({ "mode": "idle" }));
+                return Err(error);
+            }
+        };
         let held = tokio::select! {
-            held = Arc::clone(&self.acting).lock_owned() => held,
+            held = Arc::clone(&open.acting).lock_owned() => held,
             _ = gave.wait_for(|now| *now != since) => {
                 self.screen.update(json!({ "mode": "idle" }));
                 return Ok(());
             }
         };
-        if let Err(error) = self.page().await {
+        let alive = match self.open(&open.tab).await {
+            Ok((running, now)) if Arc::ptr_eq(&now, &open) => {
+                self.show(&running, &open, true).await;
+                Ok(())
+            }
+            Ok(_) => Err(String::from("the tab closed before the owner took it")),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = alive {
             drop(held);
             self.screen.update(json!({ "mode": "idle" }));
             return Err(error);
@@ -636,7 +777,7 @@ impl Browser {
             self.screen.update(json!({ "mode": "idle" }));
             return Ok(());
         }
-        *owner = Some(held);
+        *owner = Some((open, held));
         drop(owner);
         self.leave_owner_footprint(trail::TAKEOVER).await;
         self.screen
@@ -649,7 +790,7 @@ impl Browser {
         let Some(shown) = shown else {
             return Ok(());
         };
-        let (cdp, session) = (shown.cdp.clone(), shown.session().to_owned());
+        let (cdp, session) = (shown.cdp.clone(), shown.session());
         if input.get("kind").and_then(Value::as_str) == Some("pick") {
             return self.pick(&cdp, &session, input).await;
         }
@@ -828,6 +969,7 @@ impl Browser {
                 .send("Target.closeTarget", json!({ "targetId": other }), None)
                 .await?;
         }
+
         let gone = async {
             while !other_pages(page).await?.is_empty() {
                 time::sleep(POLL).await;
@@ -849,8 +991,15 @@ impl Browser {
         let mut handed = self.handed.subscribe();
         let (since, _) = *handed.borrow_and_update();
         let mut put_off = self.put_off.subscribe();
+        self.asking.store(ask, Ordering::SeqCst);
+        let running = self.running.lock().await.clone();
+        if let Some(running) = running
+            && let Some(main) = running.tabs.of_tab(&Tab::Main)
+        {
+            self.show(&running, &main, true).await;
+        }
         self.screen.update(json!({ "asked": reason, "ask": ask }));
-        tokio::select! {
+        let told = tokio::select! {
             back = time::timeout(ASK_WAIT, handed.wait_for(|(now, _)| *now != since)) => match back {
                 Ok(back) => if back.is_ok_and(|back| back.1 == Back::Closed) {
                     windows_closed_told()
@@ -875,6 +1024,88 @@ impl Browser {
                 self.screen.update(json!({ "asked": null }));
                 put_off_told()
             }
+        };
+        let _ = self
+            .asking
+            .compare_exchange(ask, 0, Ordering::SeqCst, Ordering::SeqCst);
+        told
+    }
+
+    fn pinned(&self) -> bool {
+        self.card_waits()
+            || self.asking.load(Ordering::SeqCst) != 0
+            || self.owner.try_lock().is_ok_and(|owner| owner.is_some())
+    }
+
+    fn shown_tab(&self) -> Option<Arc<OpenTab>> {
+        self.shown
+            .lock()
+            .expect("unpoisoned")
+            .as_ref()
+            .map(|shown| Arc::clone(&shown.tab))
+    }
+
+    async fn show(&self, running: &Running, open: &Arc<OpenTab>, main: bool) {
+        let before = {
+            let mut shown = self.shown.lock().expect("unpoisoned");
+            if shown
+                .as_ref()
+                .is_some_and(|now| Arc::ptr_eq(&now.tab, open))
+            {
+                return;
+            }
+            let held = self.owner.try_lock().map_or(true, |owner| owner.is_some());
+            if shown.is_some() && (held || (!main && self.pinned())) {
+                return;
+            }
+            shown.replace(Shown {
+                cdp: Arc::clone(&running.cdp),
+                tab: Arc::clone(open),
+            })
+        };
+        if let Some(before) = &before {
+            before.tab.shown.store(false, Ordering::SeqCst);
+        }
+        open.shown.store(true, Ordering::SeqCst);
+        let page = Page { running, tab: open };
+        let url = page.evaluate("location.href").await.unwrap_or(Value::Null);
+        let popup = open.popup.lock().expect("unpoisoned").is_some();
+        let chooser = open.chooser.lock().expect("unpoisoned").clone();
+        self.screen
+            .update(json!({ "url": url, "popup": popup, "picker": chooser }));
+        if self.screen.watched() {
+            if let Some(before) = before {
+                let _ = running
+                    .cdp
+                    .send("Page.stopScreencast", json!({}), Some(&before.session()))
+                    .await;
+            }
+            if let Err(error) = running
+                .cdp
+                .send(
+                    "Page.startScreencast",
+                    screencast(self.screen.fit()),
+                    Some(&open.session_shown()),
+                )
+                .await
+            {
+                self.screen.update(json!({ "error": error }));
+            }
+        }
+    }
+
+    fn working(&self, on: bool) {
+        let mut working = self.working.lock().expect("unpoisoned");
+        if on {
+            *working += 1;
+        } else {
+            *working = working.saturating_sub(1);
+        }
+        let free = !self.taking.load(Ordering::SeqCst)
+            && self.owner.try_lock().is_ok_and(|owner| owner.is_none());
+        if free {
+            let mode = if *working > 0 { "agent" } else { "idle" };
+            self.screen.update(json!({ "mode": mode }));
         }
     }
 
@@ -919,7 +1150,7 @@ impl Browser {
             }
             let shown = self.shown.lock().expect("unpoisoned").clone();
             if let Some(shown) = shown
-                && let Err(error) = self.fit(&shown.cdp, shown.session(), fit).await
+                && let Err(error) = self.fit(&shown.cdp, &shown.session(), fit).await
             {
                 self.screen.update(json!({ "error": error }));
             }
@@ -934,16 +1165,16 @@ impl Browser {
             return;
         };
         let cdp = Arc::clone(&shown.cdp);
-        if shown.popup.is_some() {
+        if shown.tab.popup.lock().expect("unpoisoned").is_some() {
             let _ = cdp
                 .send(
                     "Emulation.clearDeviceMetricsOverride",
                     json!({}),
-                    Some(&shown.main),
+                    Some(&shown.tab.session),
                 )
                 .await;
         }
-        if let Err(error) = self.fit(&cdp, shown.session(), None).await {
+        if let Err(error) = self.fit(&cdp, &shown.session(), None).await {
             eprintln!("dotori: the page was not laid out at its own size again: {error}");
         }
     }
@@ -964,9 +1195,14 @@ impl Browser {
             return;
         }
         let origin = async {
-            let running = self.running.lock().await;
-            let running = running.as_ref().filter(|running| running.cdp.open())?;
-            let origin = Page { running }.evaluate("location.origin").await.ok()?;
+            let running = self.running.lock().await.clone();
+            let running = running.filter(|running| running.cdp.open())?;
+            let open = self.shown_tab()?;
+            let page = Page {
+                running: &running,
+                tab: &open,
+            };
+            let origin = page.evaluate("location.origin").await.ok()?;
             skills::origin_of(origin.as_str()?)
         };
         if let Ok(Some(origin)) = time::timeout(CLOSE_WAIT, origin).await {
@@ -1005,9 +1241,13 @@ impl Browser {
         if self.owner.lock().await.is_some() {
             return Err(owner_holds());
         }
-        let _acting = self.acting.lock().await;
-        let running = self.page().await?;
-        let page = Page { running: &running };
+        let (running, main) = self.open(&Tab::Main).await?;
+        let _acting = main.acting.lock().await;
+        self.show(&running, &main, true).await;
+        let page = Page {
+            running: &running,
+            tab: &main,
+        };
         self.settle_pending(&page).await;
         let (frame, loader) = page.document().await?;
         let marked = page.marked(&loader);
@@ -1090,10 +1330,13 @@ impl Browser {
                 .next("When you asked them to with ask_owner_in_browser, their handing it back arrives on the `decision` channel: ask again then.")
                 .text());
         }
-        let _acting = self.acting.lock().await;
-        self.screen.update(json!({ "mode": "agent" }));
-        let running = self.page().await?;
-        let page = Page { running: &running };
+        let (running, main) = self.open(&Tab::Main).await?;
+        let _acting = main.acting.lock().await;
+        self.working(true);
+        let page = Page {
+            running: &running,
+            tab: &main,
+        };
         let mut typed = Vec::new();
         let done = self.steps(&page, card, steps, &mut typed).await;
         let login = if logs_in && !typed.is_empty() && done.is_ok() {
@@ -1117,8 +1360,7 @@ impl Browser {
                 .is_ok_and(|(_, loader)| loader == card.loader);
         let stored = self.stored_secrets(&page).await;
         let stopped = page.marked(&card.loader).stopped;
-        drop(running);
-        self.screen.update(json!({ "mode": "idle" }));
+        self.working(false);
         if stopped {
             return Err(String::from(IN_ADDRESS));
         }
@@ -1214,7 +1456,7 @@ impl Browser {
                             .lock()
                             .expect("unpoisoned")
                             .add(value.expose(), &card.origin);
-                        let mut marks = page.running.marks.lock().expect("unpoisoned");
+                        let mut marks = page.tab.marks.lock().expect("unpoisoned");
                         marks.sealed.insert(loader.clone());
                         marks
                             .typed
@@ -1265,7 +1507,7 @@ impl Browser {
         }
         if page.document().await?.1 == loader {
             let changed = changed_nodes(page, world).await.unwrap_or_default();
-            let mut marks = page.running.marks.lock().expect("unpoisoned");
+            let mut marks = page.tab.marks.lock().expect("unpoisoned");
             let kept = marks.typed.entry(loader.clone()).or_default();
             for node in changed.into_iter().filter(|node| !plain.contains(node)) {
                 if !kept.contains(&node) {
@@ -1560,6 +1802,9 @@ impl Browser {
     async fn pick(&self, cdp: &Cdp, session: &str, input: &Value) -> Result<(), String> {
         let picker = self.screen.state.lock().expect("unpoisoned")["picker"].clone();
         self.screen.update(json!({ "picker": null }));
+        if let Some(open) = self.shown_tab() {
+            open.chooser.lock().expect("unpoisoned").take();
+        }
         if input.get("cancel").and_then(Value::as_bool) == Some(true) || picker.is_null() {
             return Ok(());
         }
@@ -1599,14 +1844,18 @@ impl Browser {
         if self.card_waits() {
             return Err(card_waiting());
         }
-        let _acting = self.acting.lock().await;
-        let running = self.page().await?;
-        let page = Page { running: &running };
+        let (running, main) = self.open(&Tab::Main).await?;
+        let _acting = main.acting.lock().await;
+        self.show(&running, &main, false).await;
+        let page = Page {
+            running: &running,
+            tab: &main,
+        };
         self.locked_here(&page).await?;
         self.settle_pending(&page).await;
         let href = page.evaluate("location.href").await?;
         upload.on_site(href.as_str().unwrap_or_default())?;
-        self.screen.update(json!({ "mode": "agent" }));
+        self.working(true);
         let put = self.put_files(&page, &upload).await;
         let shown = match put {
             Ok(()) => match page.guard().await {
@@ -1616,8 +1865,7 @@ impl Browser {
             Err(error) => Err(error),
         };
         let stored = self.stored_secrets(&page).await;
-        drop(running);
-        self.screen.update(json!({ "mode": "idle" }));
+        self.working(false);
         let shown = self.released(&shown?, &stored)?;
         Ok(format!(
             "Put into the page: {}. The page now:\n{}",
@@ -1644,7 +1892,7 @@ impl Browser {
             Some((at, Target::Other(node))) if upload.drop => {
                 return drop_files(page, at, node, &upload.files).await;
             }
-            Some((at, Target::Other(node))) => match self.chooser() {
+            Some((at, Target::Other(node))) => match chooser(page.tab) {
                 Some(open) => open,
                 None => {
                     let (frame, _) = page.document().await?;
@@ -1653,7 +1901,7 @@ impl Browser {
                         .await?;
                     let opened = async {
                         loop {
-                            if let Some(open) = self.chooser() {
+                            if let Some(open) = chooser(page.tab) {
                                 return open;
                             }
                             time::sleep(POLL).await;
@@ -1666,7 +1914,7 @@ impl Browser {
                     })?
                 }
             },
-            None => self.chooser().ok_or(NO_CHOOSER)?,
+            None => chooser(page.tab).ok_or(NO_CHOOSER)?,
         };
         fits(
             upload,
@@ -1675,7 +1923,7 @@ impl Browser {
         let session = chosen
             .get("session")
             .and_then(Value::as_str)
-            .unwrap_or(&page.running.session);
+            .unwrap_or(&page.tab.session);
         let tree = page
             .running
             .cdp
@@ -1694,13 +1942,11 @@ impl Browser {
                 Some(session),
             )
             .await?;
-        self.screen.update(json!({ "picker": null }));
+        page.tab.chooser.lock().expect("unpoisoned").take();
+        if page.tab.shown.load(Ordering::SeqCst) {
+            self.screen.update(json!({ "picker": null }));
+        }
         page.settle().await
-    }
-
-    fn chooser(&self) -> Option<Value> {
-        let picker = self.screen.state.lock().expect("unpoisoned")["picker"].clone();
-        (picker.get("kind").and_then(Value::as_str) == Some("files")).then_some(picker)
     }
 
     /// Writes the open browser's cookies for the owner's other PCs every so often, while this
@@ -1716,7 +1962,7 @@ impl Browser {
             if !holds() {
                 continue;
             }
-            let cdp = match self.running.lock().await.as_ref() {
+            let cdp = match self.running.lock().await.as_deref() {
                 Some(running) if running.cdp.open() => Arc::clone(&running.cdp),
                 _ => continue,
             };
@@ -1790,22 +2036,29 @@ impl Browser {
         }
     }
 
-    async fn page(&self) -> Result<tokio::sync::MappedMutexGuard<'_, Running>, String> {
-        let mut running = self.running.lock().await;
-        let alive = running.as_ref().is_some_and(|current| current.cdp.open());
-        if !alive {
-            if let Some(mut ended) = running.take() {
-                let _ = ended.child.kill().await;
+    async fn open(&self, tab: &Tab) -> Result<(Arc<Running>, Arc<OpenTab>), String> {
+        let running = {
+            let mut running = self.running.lock().await;
+            let alive = running.as_ref().is_some_and(|current| current.cdp.open());
+            if !alive {
+                if let Some(ended) = running.take() {
+                    let _ = ended.child.lock().await.kill().await;
+                }
+                *running = Some(Arc::new(self.launch().await?));
             }
-            *running = Some(self.launch().await?);
-        }
-        tokio::sync::MutexGuard::try_map(running, Option::as_mut)
-            .map_err(|_| String::from("the browser is not running"))
+            running
+                .clone()
+                .ok_or_else(|| String::from("the browser is not running"))?
+        };
+        let open = running.tab(tab).await?;
+        *open.used.lock().expect("unpoisoned") = Instant::now();
+        running.close_tabs(false).await;
+        Ok((running, open))
     }
 
     async fn forget(&self) {
-        if let Some(mut ended) = self.running.lock().await.take() {
-            let _ = ended.child.kill().await;
+        if let Some(ended) = self.running.lock().await.take() {
+            let _ = ended.child.lock().await.kill().await;
         }
     }
 
@@ -1917,46 +2170,23 @@ impl Browser {
         self.logins.lock().expect("unpoisoned").clear();
         self.locked.lock().expect("unpoisoned").clear();
         self.screen.update(json!({ "login": null }));
-        let marks: Arc<std::sync::Mutex<Marks>> = Arc::default();
-        let (navigated, shown_loader) = watch::channel(None);
+        let agent = version
+            .get("userAgent")
+            .and_then(Value::as_str)
+            .filter(|agent| agent.contains("HeadlessChrome"))
+            .map(plain_agent);
+        let frame = ready_page(&cdp, &session, agent.as_ref()).await?;
+        let main = Arc::new(OpenTab::new(Tab::Main, target, session.clone(), frame));
+        let tabs = Arc::new(Tabs::default());
+        tabs.add(&main);
         let watcher = tokio::spawn(watch(
             Arc::clone(&cdp),
             events,
             Arc::clone(&self.screen),
-            Arc::clone(&self.shown),
             Arc::clone(&self.logins),
-            (
-                target.clone(),
-                session.clone(),
-                Arc::clone(&marks),
-                Arc::clone(&self.hidden),
-            ),
-            navigated,
+            (Arc::clone(&tabs), Arc::clone(&self.hidden)),
+            agent.clone(),
         ));
-        let page = |method: &'static str, params: Value| {
-            let cdp = Arc::clone(&cdp);
-            let session = session.clone();
-            async move { cdp.send(method, params, Some(&session)).await }
-        };
-        page("Page.enable", json!({})).await?;
-        guard_documents(&cdp, &session).await?;
-        keep_sign_in_in_page(&cdp, &session).await?;
-        if let Some(agent) = version.get("userAgent").and_then(Value::as_str)
-            && agent.contains("HeadlessChrome")
-        {
-            page("Emulation.setUserAgentOverride", plain_agent(agent)).await?;
-        }
-        let tree = page("Page.getFrameTree", json!({})).await?;
-        let frame = tree
-            .pointer("/frameTree/frame/id")
-            .and_then(Value::as_str)
-            .ok_or("the page has no frame")?
-            .to_owned();
-        page(
-            "Page.setInterceptFileChooserDialog",
-            json!({ "enabled": true }),
-        )
-        .await?;
         cdp.send(
             "Target.setDiscoverTargets",
             json!({ "discover": true }),
@@ -1969,33 +2199,150 @@ impl Browser {
             None,
         )
         .await?;
+        main.shown.store(true, Ordering::SeqCst);
         *self.shown.lock().expect("unpoisoned") = Some(Shown {
             cdp: Arc::clone(&cdp),
-            main: session.clone(),
-            popup: None,
+            tab: Arc::clone(&main),
         });
         if let Some(fit) = self.screen.fit() {
-            page("Emulation.setDeviceMetricsOverride", metrics(fit)).await?;
+            cdp.send(
+                "Emulation.setDeviceMetricsOverride",
+                metrics(fit),
+                Some(&session),
+            )
+            .await?;
         }
         if self.screen.watched() {
-            page("Page.startScreencast", screencast(self.screen.fit())).await?;
+            cdp.send(
+                "Page.startScreencast",
+                screencast(self.screen.fit()),
+                Some(&session),
+            )
+            .await?;
         }
         if let Some(logins) = &self.config.logins {
             take_logins(&cdp, logins.as_ref()).await;
         }
         Ok(Running {
-            child,
+            child: Mutex::new(child),
             cdp,
+            watcher,
+            screen: Arc::clone(&self.screen),
+            tabs,
+            opening: Mutex::new(()),
+            agent,
+        })
+    }
+}
+
+impl OpenTab {
+    fn new(tab: Tab, target: String, session: String, frame: String) -> Self {
+        Self {
+            tab,
+            target,
             session,
             frame,
             world: Mutex::new(None),
-            target,
-            marks,
-            shown_loader,
-            watcher,
-            screen: Arc::clone(&self.screen),
-        })
+            marks: std::sync::Mutex::default(),
+            loader: watch::Sender::new(None),
+            acting: Arc::new(Mutex::new(())),
+            popup: std::sync::Mutex::new(None),
+            chooser: std::sync::Mutex::new(None),
+            shown: AtomicBool::new(false),
+            used: std::sync::Mutex::new(Instant::now()),
+        }
     }
+}
+
+impl Running {
+    async fn tab(&self, tab: &Tab) -> Result<Arc<OpenTab>, String> {
+        if let Some(open) = self.tabs.of_tab(tab) {
+            return Ok(open);
+        }
+        let _opening = self.opening.lock().await;
+        if let Some(open) = self.tabs.of_tab(tab) {
+            return Ok(open);
+        }
+        self.close_tabs(true).await;
+        let mut arrived = self.tabs.arrived.subscribe();
+        let made = self
+            .cdp
+            .send("Target.createTarget", json!({ "url": "about:blank" }), None)
+            .await?;
+        let target = text_at(&made, "targetId")?;
+        let session = time::timeout(
+            START_WAIT,
+            arrived.wait_for(|arrived| arrived.contains_key(&target)),
+        )
+        .await
+        .map_err(|_| String::from("the browser opened no tab in time"))?
+        .map_err(|_| String::from("the browser closed"))?
+        .get(&target)
+        .cloned()
+        .unwrap_or_default();
+        self.tabs.arrived.send_modify(|arrived| {
+            arrived.remove(&target);
+        });
+        let frame = ready_page(&self.cdp, &session, self.agent.as_ref()).await?;
+        let open = Arc::new(OpenTab::new(tab.clone(), target, session, frame));
+        self.tabs.add(&open);
+        self.cdp
+            .send(
+                "Runtime.runIfWaitingForDebugger",
+                json!({}),
+                Some(&open.session),
+            )
+            .await?;
+        Ok(open)
+    }
+
+    async fn close_tabs(&self, opening: bool) {
+        let mut open = self.tabs.all();
+        let mut closing: Vec<Arc<OpenTab>> = open.extract_if(.., |each| each.idle()).collect();
+        if opening && open.len() >= MOST_TABS {
+            let spare = open
+                .iter()
+                .filter(|each| {
+                    each.tab != Tab::Main
+                        && !each.shown.load(Ordering::SeqCst)
+                        && each.acting.try_lock().is_ok()
+                })
+                .min_by_key(|each| *each.used.lock().expect("unpoisoned"))
+                .cloned();
+            closing.extend(spare);
+        }
+        for each in closing {
+            self.tabs.gone(&each.target);
+            let _ = self
+                .cdp
+                .send(
+                    "Target.closeTarget",
+                    json!({ "targetId": each.target }),
+                    None,
+                )
+                .await;
+        }
+    }
+}
+
+async fn ready_page(cdp: &Cdp, session: &str, agent: Option<&Value>) -> Result<String, String> {
+    let page = |method: &'static str, params: Value| cdp.send(method, params, Some(session));
+    page("Page.enable", json!({})).await?;
+    guard_documents(cdp, session).await?;
+    keep_sign_in_in_page(cdp, session).await?;
+    if let Some(agent) = agent {
+        page("Emulation.setUserAgentOverride", agent.clone()).await?;
+    }
+    let tree = page("Page.getFrameTree", json!({})).await?;
+    page(
+        "Page.setInterceptFileChooserDialog",
+        json!({ "enabled": true }),
+    )
+    .await?;
+    tree.pointer("/frameTree/frame/id")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| String::from("the page has no frame"))
 }
 
 async fn take_logins(cdp: &Cdp, logins: &dyn Logins) {
@@ -2144,15 +2491,9 @@ async fn watch(
     cdp: Arc<Cdp>,
     mut events: tokio::sync::mpsc::UnboundedReceiver<Value>,
     screen: Arc<Screen>,
-    shown: Arc<std::sync::Mutex<Option<Shown>>>,
     logins: SharedChallenges,
-    (main_target, main_session, marks, hidden): (
-        String,
-        String,
-        Arc<std::sync::Mutex<Marks>>,
-        Arc<std::sync::Mutex<Hidden>>,
-    ),
-    navigated: watch::Sender<Option<String>>,
+    (tabs, hidden): (Arc<Tabs>, Arc<std::sync::Mutex<Hidden>>),
+    agent: Option<Value>,
 ) {
     let mut outside_checked = false;
     while let Some(event) = events.recv().await {
@@ -2171,74 +2512,7 @@ async fn watch(
                 json!({ "dialogId": params.get("dialogId").cloned().unwrap_or(Value::Null) }),
             )),
             Some("Target.attachedToTarget") => {
-                let info = params.get("targetInfo").cloned().unwrap_or(Value::Null);
-                let attached = params
-                    .get("sessionId")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
-                let target = info
-                    .get("targetId")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
-                let opened_here = info.get("type").and_then(Value::as_str) == Some("page");
-                let frame = info.get("type").and_then(Value::as_str) == Some("iframe");
-                let ours = target.as_deref() == Some(main_target.as_str());
-                if opened_here
-                    && !ours
-                    && let Some(current) = navigated.borrow().clone()
-                {
-                    marks.lock().expect("unpoisoned").touched.insert(current);
-                }
-                if let (false, Some(attached), Some(target)) = (ours, attached, target) {
-                    let cdp = Arc::clone(&cdp);
-                    let screen = Arc::clone(&screen);
-                    let shown = Arc::clone(&shown);
-                    let marks = Arc::clone(&marks);
-                    let current = navigated.borrow().clone();
-                    tokio::spawn(async move {
-                        if opened_here {
-                            if let Err(error) =
-                                follow_popup(&cdp, &screen, &shown, target, attached).await
-                            {
-                                screen.update(json!({ "error": error }));
-                            }
-                        } else if frame {
-                            let guarded = match guard_documents(&cdp, &attached).await {
-                                Ok(()) => close_account_choosers(&cdp, &attached).await,
-                                failed => failed,
-                            };
-                            if let Err(error) = guarded {
-                                if let Some(current) = current {
-                                    marks.lock().expect("unpoisoned").touched.insert(current);
-                                }
-                                screen.update(json!({ "error": error }));
-                                return;
-                            }
-                            let _ = cdp
-                                .send(
-                                    "Runtime.runIfWaitingForDebugger",
-                                    json!({}),
-                                    Some(&attached),
-                                )
-                                .await;
-                        } else {
-                            let _ = cdp
-                                .send(
-                                    "Runtime.runIfWaitingForDebugger",
-                                    json!({}),
-                                    Some(&attached),
-                                )
-                                .await;
-                            let _ = cdp
-                                .send(
-                                    "Target.detachFromTarget",
-                                    json!({ "sessionId": attached }),
-                                    None,
-                                )
-                                .await;
-                        }
-                    });
-                }
+                attached(&cdp, &screen, &tabs, session, &params, agent.clone());
                 None
             }
             Some("Target.targetDestroyed") => {
@@ -2246,29 +2520,25 @@ async fn watch(
                     .get("targetId")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                let back = {
-                    let mut held = shown.lock().expect("unpoisoned");
-                    match held.as_mut() {
-                        Some(current)
-                            if current
-                                .popup
-                                .as_ref()
-                                .is_some_and(|(target, _)| target == gone) =>
-                        {
-                            current.popup = None;
-                            Some(current.main.clone())
-                        }
-                        _ => None,
+                tabs.arrived
+                    .send_if_modified(|arrived| arrived.remove(gone).is_some());
+                let back = tabs.gone(gone).filter(|open| {
+                    let mut popup = open.popup.lock().expect("unpoisoned");
+                    let closed = popup.as_ref().is_some_and(|(target, _)| target == gone);
+                    if closed {
+                        *popup = None;
+                        open.chooser.lock().expect("unpoisoned").take();
                     }
-                };
-                if let Some(main) = back {
+                    closed && open.shown.load(Ordering::SeqCst)
+                });
+                if let Some(open) = back {
                     screen.update(json!({ "popup": false, "picker": null }));
                     if screen.watched() {
                         let _ = cdp
                             .send(
                                 "Page.startScreencast",
                                 screencast(screen.fit()),
-                                Some(&main),
+                                Some(&open.session),
                             )
                             .await;
                     }
@@ -2276,13 +2546,19 @@ async fn watch(
                 None
             }
             Some("Page.fileChooserOpened") => {
-                screen.update(json!({ "picker": {
-                    "kind": "files",
-                    "multiple": params.get("mode").and_then(Value::as_str) == Some("selectMultiple"),
-                    "node": params.get("backendNodeId").cloned().unwrap_or(Value::Null),
-                    "frame": params.get("frameId").cloned().unwrap_or(Value::Null),
-                    "session": session,
-                } }));
+                if let Some(open) = tabs.of_session(session) {
+                    let chooser = json!({
+                        "kind": "files",
+                        "multiple": params.get("mode").and_then(Value::as_str) == Some("selectMultiple"),
+                        "node": params.get("backendNodeId").cloned().unwrap_or(Value::Null),
+                        "frame": params.get("frameId").cloned().unwrap_or(Value::Null),
+                        "session": session,
+                    });
+                    *open.chooser.lock().expect("unpoisoned") = Some(chooser.clone());
+                    if open.shown.load(Ordering::SeqCst) {
+                        screen.update(json!({ "picker": chooser }));
+                    }
+                }
                 None
             }
             Some("Page.screencastFrame") => {
@@ -2292,35 +2568,44 @@ async fn watch(
                         .and_then(Value::as_f64)
                         .unwrap_or(0.0)
                 };
-                if let Some(jpeg) = params.get("data").and_then(Value::as_str) {
+                let shown = tabs
+                    .of_session(session)
+                    .is_some_and(|open| Some(open.session_shown().as_str()) == session);
+                if shown && let Some(jpeg) = params.get("data").and_then(Value::as_str) {
                     screen.frame(jpeg, meta("deviceWidth"), meta("deviceHeight"));
                 }
                 let id = params.get("sessionId").cloned().unwrap_or(Value::Null);
                 Some(("Page.screencastFrameAck", json!({ "sessionId": id })))
             }
             Some("Page.frameNavigated") if params.pointer("/frame/parentId").is_none() => {
-                let chooser_gone = {
-                    let picker = &screen.state.lock().expect("unpoisoned")["picker"];
-                    picker.get("kind").and_then(Value::as_str) == Some("files")
-                        && picker.get("session").and_then(Value::as_str) == session
-                };
-                if chooser_gone {
-                    screen.update(json!({ "picker": null }));
+                let open = tabs.of_session(session);
+                if let Some(open) = &open {
+                    let mut chooser = open.chooser.lock().expect("unpoisoned");
+                    let gone = chooser.as_ref().is_some_and(|chooser| {
+                        chooser.get("session").and_then(Value::as_str) == session
+                    });
+                    if gone {
+                        *chooser = None;
+                        if open.shown.load(Ordering::SeqCst) {
+                            screen.update(json!({ "picker": null }));
+                        }
+                    }
                 }
-                if session == Some(main_session.as_str())
+                let page = open.filter(|open| Some(open.session.as_str()) == session);
+                if let Some(open) = &page
                     && let Some(loader) = params.pointer("/frame/loaderId").and_then(Value::as_str)
                 {
-                    navigated.send_replace(Some(loader.to_owned()));
+                    open.loader.send_replace(Some(loader.to_owned()));
                 }
                 if !outside_checked
-                    && session == Some(main_session.as_str())
+                    && let Some(open) = &page
                     && params.pointer("/frame/secureContextType") == Some(&json!("Secure"))
                 {
                     outside_checked = true;
                     let cdp = Arc::clone(&cdp);
-                    let main = main_session.clone();
+                    let page = open.session.clone();
                     tokio::spawn(async move {
-                        if let Ok(outside) = in_world(&cdp, &main, OUTSIDE_SIGN_IN).await
+                        if let Ok(outside) = in_world(&cdp, &page, OUTSIDE_SIGN_IN).await
                             && outside.as_array().is_some_and(|names| !names.is_empty())
                         {
                             eprintln!(
@@ -2329,7 +2614,11 @@ async fn watch(
                         }
                     });
                 }
-                if let Some(url) = params.pointer("/frame/url").and_then(Value::as_str) {
+                let shown = tabs.of_session(session).is_some_and(|open| {
+                    open.shown.load(Ordering::SeqCst)
+                        && Some(open.session_shown().as_str()) == session
+                });
+                if shown && let Some(url) = params.pointer("/frame/url").and_then(Value::as_str) {
                     screen.update(json!({ "url": url }));
                 }
                 None
@@ -2381,8 +2670,10 @@ async fn watch(
                     .expect("unpoisoned")
                     .found_in_address(url)
                     .is_empty();
-                if secret && let Some(current) = navigated.borrow().clone() {
-                    marks.lock().expect("unpoisoned").stopped.insert(current);
+                if secret && let Some(open) = tabs.of_session(session) {
+                    open.mark_current(|marks, current| {
+                        marks.stopped.insert(current);
+                    });
                 }
                 Some(match document_allowed(url) {
                     Ok(()) if secret => (
@@ -2402,6 +2693,110 @@ async fn watch(
             let _ = cdp.send(method, params, session).await;
         }
     }
+}
+
+fn attached(
+    cdp: &Arc<Cdp>,
+    screen: &Arc<Screen>,
+    tabs: &Arc<Tabs>,
+    parent: Option<&str>,
+    params: &Value,
+    agent: Option<Value>,
+) {
+    let info = params.get("targetInfo").cloned().unwrap_or(Value::Null);
+    let text = |key: &str| info.get(key).and_then(Value::as_str).map(str::to_owned);
+    let (Some(attached), Some(target)) = (
+        params
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        text("targetId"),
+    ) else {
+        return;
+    };
+    if tabs.of_target(&target).is_some() {
+        return;
+    }
+    let kind = text("type");
+    let opener = text("openerId").and_then(|opener| tabs.of_target(&opener));
+    if kind.as_deref() == Some("page") && opener.is_none() && text("openerId").is_none() {
+        tabs.arrived.send_modify(|arrived| {
+            arrived.insert(target, attached);
+        });
+        return;
+    }
+    let owner = match kind.as_deref() {
+        Some("page") => opener,
+        _ => tabs.of_session(parent),
+    };
+    if let Some(open) = &owner {
+        tabs.join(
+            open,
+            (kind.as_deref() == Some("page")).then_some(target.as_str()),
+            &attached,
+        );
+        if kind.as_deref() == Some("page") {
+            open.mark_current(|marks, current| {
+                marks.touched.insert(current);
+            });
+        }
+    }
+    let cdp = Arc::clone(cdp);
+    let screen = Arc::clone(screen);
+    tokio::spawn(async move {
+        match (kind.as_deref(), owner) {
+            (Some("page"), Some(open)) => {
+                if let Err(error) =
+                    follow_popup(&cdp, &screen, &open, target, attached, agent.as_ref()).await
+                {
+                    screen.update(json!({ "error": error }));
+                }
+            }
+            (Some("iframe"), owner) => {
+                let guarded = match guard_documents(&cdp, &attached).await {
+                    Ok(()) => close_account_choosers(&cdp, &attached).await,
+                    failed => failed,
+                };
+                if let Err(error) = guarded {
+                    if let Some(open) = owner {
+                        open.mark_current(|marks, current| {
+                            marks.touched.insert(current);
+                        });
+                    }
+                    screen.update(json!({ "error": error }));
+                    return;
+                }
+                let _ = cdp
+                    .send(
+                        "Runtime.runIfWaitingForDebugger",
+                        json!({}),
+                        Some(&attached),
+                    )
+                    .await;
+            }
+            (Some("page"), None) => {
+                let _ = cdp
+                    .send("Target.closeTarget", json!({ "targetId": target }), None)
+                    .await;
+            }
+            _ => {
+                let _ = cdp
+                    .send(
+                        "Runtime.runIfWaitingForDebugger",
+                        json!({}),
+                        Some(&attached),
+                    )
+                    .await;
+                let _ = cdp
+                    .send(
+                        "Target.detachFromTarget",
+                        json!({ "sessionId": attached }),
+                        None,
+                    )
+                    .await;
+            }
+        }
+    });
 }
 
 async fn node_of(page: &Page<'_>, refs: i64, at: u64) -> Result<i64, String> {
@@ -2537,7 +2932,7 @@ async fn drop_files(page: &Page<'_>, at: u64, node: i64, files: &[String]) -> Re
         point.get("x").and_then(Value::as_f64).unwrap_or(0.0),
         point.get("y").and_then(Value::as_f64).unwrap_or(0.0),
     );
-    page.running.screen.pointer(x, y);
+    page.pointer(x, y);
     page.call_in(world, UPLOAD_JS, vec![json!({ "value": "watch" })])
         .await?;
     let drag = |kind: &str| {
@@ -2690,17 +3085,35 @@ async fn other_pages(page: &Page<'_>) -> Result<Vec<String>, String> {
         .cdp
         .send("Target.getTargets", json!({}), None)
         .await?;
-    Ok(targets
+    let pages: Vec<(&str, Option<&str>)> = targets
         .get("targetInfos")
         .and_then(Value::as_array)
         .map(Vec::as_slice)
         .unwrap_or_default()
         .iter()
         .filter(|target| target.get("type").and_then(Value::as_str) == Some("page"))
-        .filter_map(|target| target.get("targetId").and_then(Value::as_str))
-        .filter(|target| *target != page.running.target)
-        .map(str::to_owned)
-        .collect())
+        .filter_map(|target| {
+            Some((
+                target.get("targetId")?.as_str()?,
+                target.get("openerId").and_then(Value::as_str),
+            ))
+        })
+        .collect();
+    let mut family = vec![page.tab.target.as_str()];
+    loop {
+        let more: Vec<&str> = pages
+            .iter()
+            .filter(|(id, opener)| {
+                opener.is_some_and(|opener| family.contains(&opener)) && !family.contains(id)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        family.extend(more);
+    }
+    Ok(family.into_iter().skip(1).map(str::to_owned).collect())
 }
 
 async fn changed_nodes(page: &Page<'_>, world: i64) -> Result<Vec<i64>, String> {
@@ -2832,19 +3245,24 @@ pub(crate) fn document_allowed(url: &str) -> Result<(), String> {
 }
 
 impl BrowserTool {
-    async fn act(&self, arguments: Value) -> Result<String, String> {
+    async fn act(&self, tab: Tab, arguments: Value) -> Result<String, String> {
+        let main = tab == Tab::Main;
         let done = match self.action {
             Action::Fill => self.browser.fill(arguments).await,
             Action::LogIn => self.browser.log_in(arguments).await,
             Action::Upload => self.browser.upload(arguments).await,
-            Action::Run | Action::Read | Action::Ask => self.drive(arguments).await,
+            Action::Run | Action::Read | Action::Ask => self.drive(tab, arguments).await,
+        };
+        let told = |text: String| {
+            if main {
+                self.browser.told_with_news(text)
+            } else {
+                text
+            }
         };
         match done {
-            Ok(text) => self
-                .browser
-                .released(&text, &[])
-                .map(|text| self.browser.told_with_news(text)),
-            Err(error) => Err(self.browser.told_with_news(
+            Ok(text) => self.browser.released(&text, &[]).map(told),
+            Err(error) => Err(told(
                 self.browser
                     .released(&error, &[])
                     .unwrap_or_else(|withheld| withheld),
@@ -2852,7 +3270,7 @@ impl BrowserTool {
         }
     }
 
-    async fn drive(&self, arguments: Value) -> Result<String, String> {
+    async fn drive(&self, tab: Tab, arguments: Value) -> Result<String, String> {
         if self.action == Action::Ask {
             let reason = arguments
                 .get("reason")
@@ -2887,20 +3305,33 @@ impl BrowserTool {
                     .ok_or("`code` is required")?,
             ),
         };
-        if self.browser.owner.lock().await.is_some() {
+        if self
+            .browser
+            .owner
+            .lock()
+            .await
+            .as_ref()
+            .is_some_and(|(held, _)| held.tab == tab)
+        {
             return Err(owner_holds());
         }
-        if script.is_some() && self.browser.card_waits() {
+        if script.is_some() && tab == Tab::Main && self.browser.card_waits() {
             return Err(card_waiting());
         }
-        let _acting = self.browser.acting.lock().await;
-        let running = self.browser.page().await?;
-        let page = Page { running: &running };
+        let (running, own) = self.browser.open(&tab).await?;
+        let _acting = own.acting.lock().await;
+        self.browser.show(&running, &own, false).await;
+        let page = Page {
+            running: &running,
+            tab: &own,
+        };
         if open.is_none() {
             self.browser.locked_here(&page).await?;
         }
-        self.browser.settle_pending(&page).await;
-        self.browser.screen.update(json!({ "mode": "agent" }));
+        if tab == Tab::Main {
+            self.browser.settle_pending(&page).await;
+        }
+        self.browser.working(true);
         let mut stored = self.browser.stored_secrets(&page).await;
         let before = self.browser.origin_of_page(&page).await;
         let said = match (&script, &open) {
@@ -2911,7 +3342,10 @@ impl BrowserTool {
             },
             (Some(code), _) => {
                 let driver = Driver {
-                    page: Page { running: &running },
+                    page: Page {
+                        running: &running,
+                        tab: &own,
+                    },
                 };
                 let home = Native {
                     kind: "page",
@@ -2939,12 +3373,13 @@ impl BrowserTool {
         let locked = self.browser.locked_here(&page).await;
         let site = self.browser.origin_of_page(&page).await;
         let broken = !running.cdp.open();
-        drop(running);
-        self.browser.screen.update(json!({ "mode": "idle" }));
-        if let Err(error) = &shown
-            && (broken || error.contains("not found"))
-        {
-            self.browser.forget().await;
+        self.browser.working(false);
+        match &shown {
+            Err(_) if broken => self.browser.forget().await,
+            Err(error) if error.contains("not found") => {
+                running.tabs.gone(&own.target);
+            }
+            _ => {}
         }
         let header = match (&self.browser.config.skills, &site) {
             (Some(folder), Some(site)) => skills::header(folder, site),
@@ -2975,7 +3410,7 @@ impl BrowserTool {
             return Err(error);
         }
         let shown = shown.map(|shown| fetch::window(&shown, start, SHOWN));
-        let shown = match self.browser.chooser() {
+        let shown = match chooser(&own) {
             Some(open) => shown.map(|shown| format!("{}\n\n{shown}", chooser_note(&open))),
             None => shown,
         };
@@ -2994,6 +3429,10 @@ impl BrowserTool {
         };
         told.map(head).map_err(head)
     }
+}
+
+fn chooser(open: &OpenTab) -> Option<Value> {
+    open.chooser.lock().expect("unpoisoned").clone()
 }
 
 fn chooser_note(open: &Value) -> &'static str {
@@ -3074,19 +3513,27 @@ fn said(outcome: &script::value::Outcome) -> String {
 
 /// One page of the browser, for the tools and for scripts.
 pub(crate) struct Page<'a> {
-    pub(crate) running: &'a Running,
+    running: &'a Running,
+    tab: &'a OpenTab,
 }
 
 impl Page<'_> {
+    /// Shows the chat window where the agent points, when it shows this tab.
+    pub(crate) fn pointer(&self, x: f64, y: f64) {
+        if self.tab.shown.load(Ordering::SeqCst) {
+            self.running.screen.pointer(x, y);
+        }
+    }
+
     pub(crate) async fn send(&self, method: &str, params: Value) -> Result<Value, String> {
         self.running
             .cdp
-            .send(method, params, Some(&self.running.session))
+            .send(method, params, Some(&self.tab.session))
             .await
     }
 
     async fn world(&self, fresh: bool) -> Result<i64, String> {
-        let mut world = self.running.world.lock().await;
+        let mut world = self.tab.world.lock().await;
         if let Some(context) = *world
             && !fresh
         {
@@ -3095,7 +3542,7 @@ impl Page<'_> {
         let made = self
             .send(
                 "Page.createIsolatedWorld",
-                json!({ "frameId": self.running.frame, "worldName": WORLD }),
+                json!({ "frameId": self.tab.frame, "worldName": WORLD }),
             )
             .await?;
         let context = made
@@ -3184,7 +3631,7 @@ impl Page<'_> {
     }
 
     async fn left(&self, loader: &str, wait: Duration) -> bool {
-        let mut shown = self.running.shown_loader.clone();
+        let mut shown = self.tab.loader.subscribe();
         let gone = shown.wait_for(|now| now.as_deref().is_some_and(|now| now != loader));
         time::timeout(wait, gone)
             .await
@@ -3233,7 +3680,7 @@ impl Page<'_> {
     }
 
     fn mark(&self, loader: String) {
-        self.running
+        self.tab
             .marks
             .lock()
             .expect("unpoisoned")
@@ -3252,7 +3699,7 @@ impl Page<'_> {
     }
 
     fn marked(&self, loader: &str) -> Marked {
-        let marks = self.running.marks.lock().expect("unpoisoned");
+        let marks = self.tab.marks.lock().expect("unpoisoned");
         Marked {
             touched: marks.touched.contains(loader),
             sealed: marks.sealed.contains(loader),
@@ -3263,7 +3710,7 @@ impl Page<'_> {
     async fn press_at(&self, point: &Value) -> Result<(), String> {
         let x = point.get("x").and_then(Value::as_f64).unwrap_or(0.0);
         let y = point.get("y").and_then(Value::as_f64).unwrap_or(0.0);
-        self.running.screen.pointer(x, y);
+        self.pointer(x, y);
         self.send(
             "Input.dispatchMouseEvent",
             json!({ "type": "mouseMoved", "x": x, "y": y }),
@@ -3328,7 +3775,7 @@ impl Page<'_> {
     async fn read(&self, fresh: bool) -> Result<Value, String> {
         let (_, loader) = self.document().await?;
         let typed = self
-            .running
+            .tab
             .marks
             .lock()
             .expect("unpoisoned")
@@ -3527,7 +3974,11 @@ impl Tool for BrowserTool {
     }
 
     fn call(&self, arguments: Value) -> ToolFuture<'_> {
-        Box::pin(self.act(arguments))
+        self.call_in(Tab::Main, arguments)
+    }
+
+    fn call_in(&self, tab: Tab, arguments: Value) -> ToolFuture<'_> {
+        Box::pin(self.act(tab, arguments))
     }
 }
 
@@ -3622,23 +4073,17 @@ async fn keep_sign_in_in_page(cdp: &Cdp, session: &str) -> Result<(), String> {
 async fn follow_popup(
     cdp: &Arc<Cdp>,
     screen: &Screen,
-    shown: &std::sync::Mutex<Option<Shown>>,
+    open: &OpenTab,
     target: String,
     session: String,
+    agent: Option<&Value>,
 ) -> Result<(), String> {
-    let page = |method: &'static str, params: Value| {
-        let cdp = Arc::clone(cdp);
-        let session = session.clone();
-        async move { cdp.send(method, params, Some(&session)).await }
-    };
+    let page = |method: &'static str, params: Value| cdp.send(method, params, Some(&session));
     guard_documents(cdp, &session).await?;
     keep_sign_in_in_page(cdp, &session).await?;
     page("Runtime.runIfWaitingForDebugger", json!({})).await?;
-    let version = cdp.send("Browser.getVersion", json!({}), None).await?;
-    if let Some(agent) = version.get("userAgent").and_then(Value::as_str)
-        && agent.contains("HeadlessChrome")
-    {
-        page("Emulation.setUserAgentOverride", plain_agent(agent)).await?;
+    if let Some(agent) = agent {
+        page("Emulation.setUserAgentOverride", agent.clone()).await?;
     }
     page("Page.enable", json!({})).await?;
     page(
@@ -3646,21 +4091,18 @@ async fn follow_popup(
         json!({ "enabled": true }),
     )
     .await?;
-    let main = {
-        let mut held = shown.lock().expect("unpoisoned");
-        let Some(current) = held.as_mut() else {
-            return Ok(());
-        };
-        current.popup = Some((target, session.clone()));
-        current.main.clone()
-    };
+    *open.popup.lock().expect("unpoisoned") = Some((target, session.clone()));
+    open.chooser.lock().expect("unpoisoned").take();
+    if !open.shown.load(Ordering::SeqCst) {
+        return Ok(());
+    }
     screen.update(json!({ "popup": true, "picker": null }));
     if let Some(fit) = screen.fit() {
         page("Emulation.setDeviceMetricsOverride", metrics(fit)).await?;
     }
     if screen.watched() {
         let _ = cdp
-            .send("Page.stopScreencast", json!({}), Some(&main))
+            .send("Page.stopScreencast", json!({}), Some(&open.session))
             .await;
         page("Page.startScreencast", screencast(screen.fit())).await?;
     }

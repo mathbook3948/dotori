@@ -36,6 +36,8 @@ use std::future::Future;
 use std::pin::Pin;
 
 use dotori_core::tool::ToolName;
+use serde::Deserialize;
+use serde::Serialize;
 use serde_json::Value;
 
 /// A future a tool returns.
@@ -52,4 +54,31 @@ pub trait Tool: Send + Sync + 'static {
     fn input_schema(&self) -> Value;
 
     fn call(&self, arguments: Value) -> ToolFuture<'_>;
+
+    /// The call made from `tab`'s run. Only the browser tools tell runs apart: each run drives a
+    /// tab of its own, so runs browse at once without moving each other's pages.
+    fn call_in(&self, _tab: Tab, arguments: Value) -> ToolFuture<'_> {
+        self.call(arguments)
+    }
+}
+
+/// Whose browser tab a call drives: the main session's, or that of one other run, such as a
+/// sub-session, named by the address it was given.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tab {
+    Main,
+    Run(String),
+}
+
+impl Tab {
+    /// The run named by the last part of an address, when it is a name an address may give.
+    pub fn run(name: &str) -> Option<Self> {
+        let fits = !name.is_empty()
+            && name.len() <= 80
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+        fits.then(|| Self::Run(name.to_owned()))
+    }
 }

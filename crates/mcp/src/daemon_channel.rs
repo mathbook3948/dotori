@@ -19,6 +19,7 @@ use tokio::net::TcpStream;
 use tokio::sync::Semaphore;
 use tokio::time;
 
+use crate::Tab;
 use crate::Tool;
 use crate::ToolFuture;
 use crate::memory::MAX_LIMIT;
@@ -44,12 +45,13 @@ pub struct Search {
     pub limit: u64,
 }
 
-/// One browser tool call a sub-session made.
+/// One browser tool call a sub-session made, in the tab of its run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Browse {
     pub name: String,
     pub arguments: Value,
+    pub tab: Tab,
 }
 
 /// What the child asks the daemon.
@@ -192,12 +194,17 @@ impl Tool for ThroughDaemon {
     }
 
     fn call(&self, arguments: Value) -> ToolFuture<'_> {
+        self.call_in(Tab::Main, arguments)
+    }
+
+    fn call_in(&self, tab: Tab, arguments: Value) -> ToolFuture<'_> {
         if (self.here)() {
-            return self.tool.call(arguments);
+            return self.tool.call_in(tab, arguments);
         }
         let browse = Browse {
             name: self.tool.name().to_string(),
             arguments,
+            tab,
         };
         Box::pin(async move { ask(&self.channel, "the browser", Ask::Browse(browse)).await })
     }

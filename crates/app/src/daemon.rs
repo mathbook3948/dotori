@@ -54,6 +54,7 @@ use serde_json::json;
 use crate::accounts::VaultListing;
 use crate::browser_route::BROWSER_JOB;
 use crate::browser_route::BrowserRoute;
+use crate::browser_route::InTab;
 use crate::browser_route::RunsJob;
 use crate::browser_route::write_job;
 use crate::channel_slots::ChannelSlots;
@@ -246,8 +247,8 @@ pub(crate) async fn serve(
             None
         }
     };
-    let toolbox: Arc<dyn Toolbox> = match &shared {
-        Some(tools) => Arc::clone(tools) as Arc<dyn Toolbox>,
+    let tabbed: Arc<dyn InTab> = match &shared {
+        Some(tools) => Arc::clone(tools) as Arc<dyn InTab>,
         None => Arc::new(NoTools),
     };
     let handoff = Arc::new(Handoff::default());
@@ -309,7 +310,7 @@ pub(crate) async fn serve(
         Some(tools) => tools.owner(),
         None => Arc::new(NoTools),
     };
-    let browser = BrowserRoute::new(toolbox, owner);
+    let browser = BrowserRoute::new(tabbed, owner);
     let _ = routed.set(Arc::clone(&browser));
     let token = door::token()?;
     let (app, address) = AppChannel::bind(token.clone()).map_err(|error| error.to_string())?;

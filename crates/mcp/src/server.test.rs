@@ -487,3 +487,63 @@ async fn dotori_relays_its_own_server_in_the_stateless_version() {
         Ok("다시")
     );
 }
+
+struct WhichTab;
+
+impl Tool for WhichTab {
+    fn name(&self) -> ToolName {
+        ToolName::own("read_tab")
+    }
+
+    fn description(&self) -> &str {
+        "Says whose tab the call came from."
+    }
+
+    fn input_schema(&self) -> Value {
+        json!({ "type": "object" })
+    }
+
+    fn call(&self, arguments: Value) -> ToolFuture<'_> {
+        self.call_in(Tab::Main, arguments)
+    }
+
+    fn call_in(&self, tab: Tab, _arguments: Value) -> ToolFuture<'_> {
+        Box::pin(async move { Ok(format!("{tab:?}")) })
+    }
+}
+
+#[tokio::test]
+async fn a_run_named_after_the_path_gets_its_own_tab_and_a_bad_name_is_not_found() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let address = listener.local_addr().expect("address");
+    let server = Server::new(
+        Secret::new(String::from("secret")),
+        vec![Arc::new(WhichTab)],
+    );
+    tokio::spawn(server.serve(listener));
+    let call = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_tab","arguments":{}}});
+    let tab_of = |path: &str| {
+        let request = post(&format!("http://{address}{path}"), &call);
+        async move {
+            let response = request.send().await.expect("sent");
+            let status = response.status().as_u16();
+            let body: Value = response.json().await.unwrap_or(Value::Null);
+            (
+                status,
+                body.pointer("/result/content/0/text")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            )
+        }
+    };
+
+    assert_eq!(tab_of(PATH).await, (200, Some(String::from("Main"))));
+    assert_eq!(
+        tab_of(&format!("{PATH}/0193-ab")).await,
+        (200, Some(String::from("Run(\"0193-ab\")")))
+    );
+    assert_eq!(tab_of(&format!("{PATH}/")).await.0, 404);
+    assert_eq!(tab_of(&format!("{PATH}/a/b")).await.0, 404);
+    assert_eq!(tab_of(&format!("{PATH}/a.b")).await.0, 404);
+    assert_eq!(tab_of(&format!("{PATH}x")).await.0, 404);
+}

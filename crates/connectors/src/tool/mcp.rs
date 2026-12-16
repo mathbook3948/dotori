@@ -98,10 +98,20 @@ impl McpTools {
         params: Value,
         waits: Duration,
     ) -> Result<(Value, Option<Secret<String>>), String> {
+        self.request_at(&self.url, method, params, waits).await
+    }
+
+    async fn request_at(
+        &self,
+        url: &str,
+        method: &str,
+        params: Value,
+        waits: Duration,
+    ) -> Result<(Value, Option<Secret<String>>), String> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
         let response = self
-            .post(body)
+            .post_to(url, body)
             .timeout(CALL_WAIT + waits)
             .send()
             .await
@@ -159,9 +169,13 @@ impl McpTools {
     }
 
     fn post(&self, body: Value) -> reqwest::RequestBuilder {
+        self.post_to(&self.url, body)
+    }
+
+    fn post_to(&self, url: &str, body: Value) -> reqwest::RequestBuilder {
         let mut request = self
             .client
-            .post(&self.url)
+            .post(url)
             .bearer_auth(self.token.expose())
             .header(ACCEPT, "application/json, text/event-stream")
             .header(CONTENT_TYPE, "application/json")
@@ -174,11 +188,22 @@ impl McpTools {
     }
 
     async fn call(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
+        self.call_at(&self.url, call).await
+    }
+
+    /// Runs `call` at the server's address with `path` after it, such as the browser tab of one
+    /// run of dotori's own server.
+    pub async fn run_at(&self, path: &str, call: ToolCall) -> Result<ToolOutput, ToolError> {
+        self.call_at(&format!("{}/{path}", self.url), call).await
+    }
+
+    async fn call_at(&self, url: &str, call: ToolCall) -> Result<ToolOutput, ToolError> {
         let arguments: Value = serde_json::from_str(&call.input).map_err(|error| ToolError {
             detail: format!("the input is not JSON: {error}"),
         })?;
         let (result, _) = self
-            .request(
+            .request_at(
+                url,
                 "tools/call",
                 json!({ "name": call.name, "arguments": arguments }),
                 (self.waits)(&call.name),

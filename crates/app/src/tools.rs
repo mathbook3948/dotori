@@ -45,8 +45,10 @@ use tokio::process::Child;
 use tokio::process::Command;
 use tokio::sync::Mutex;
 use tokio::time;
+use uuid::Uuid;
 
 use crate::accounts::VaultAccounts;
+use crate::browser_route::InTab;
 use crate::connector_states;
 use crate::document::DocumentTool;
 use crate::door;
@@ -408,9 +410,26 @@ impl SharedTools {
     }
 }
 
+impl InTab for SharedTools {
+    fn run_in(&self, tab: String, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(async move {
+            let (tools, _, _) = self
+                .current()
+                .await
+                .map_err(|detail| ToolError { detail })?;
+            tools.run_at(&tab, call).await
+        })
+    }
+}
+
 impl McpServer for SharedTools {
     fn address(&self) -> BoxFuture<'_, Result<McpAddress, String>> {
-        Box::pin(async { self.current().await.map(|(_, address, _)| address) })
+        Box::pin(async {
+            self.current().await.map(|(_, address, _)| McpAddress {
+                url: format!("{}/{}", address.url, Uuid::now_v7().simple()),
+                ..address
+            })
+        })
     }
 }
 
