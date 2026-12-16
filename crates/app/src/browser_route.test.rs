@@ -41,6 +41,27 @@ async fn alone_every_tool_runs_here() {
 }
 
 #[tokio::test]
+async fn a_checks_browser_call_runs_in_the_tab_it_was_given_and_never_a_main_session_tool() {
+    let route = BrowserRoute::new(Arc::new(Echo), Arc::new(Echo));
+
+    assert_eq!(
+        route
+            .in_tab(Tab::Run(String::from("run1")), call("run_in_browser"))
+            .await
+            .expect("ran"),
+        ToolOutput::from("here run_in_browser")
+    );
+    let refused = route
+        .in_tab(Tab::Run(String::from("run1")), call("fill_login"))
+        .await
+        .expect_err("refused");
+    assert!(
+        refused.detail.contains("not a tool a run's tab has"),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
 async fn an_answer_from_the_browsers_pc_reaches_the_call_waiting_for_it() {
     let route = BrowserRoute::new(Arc::new(Echo), Arc::new(Echo));
     let (tx, rx) = oneshot::channel();
@@ -233,6 +254,24 @@ mod linked {
             b_route.run(call("read_page")).await.expect("ran"),
             ToolOutput::from("B ran read_page with {}")
         );
+
+        let mut checked = call("run_in_browser");
+        checked.input = String::from(r#"{"code":"1"}"#);
+        let ran = a_route
+            .in_tab(Tab::Run(String::from("run1")), checked)
+            .await
+            .expect("a check's call runs in a tab of its own on the browser's PC");
+        let tab = ran
+            .text
+            .strip_prefix("B ran run_in_browser in tab ")
+            .and_then(|rest| rest.strip_suffix(r#" with {"code":"1"}"#))
+            .expect("ran in a tab on B");
+        assert!(tab.ends_with("-run1"), "{tab}");
+        assert!(Tab::run(tab).is_some(), "{tab}");
+        let owner_only = a_route
+            .in_tab(Tab::Run(String::from("run1")), call("fill_login"))
+            .await;
+        assert!(owner_only.is_err(), "{owner_only:?}");
     }
 
     struct Slow(Arc<std::sync::atomic::AtomicBool>);
@@ -403,6 +442,21 @@ mod linked {
         );
         assert!(Tab::run(&tab(&ran)).is_some(), "{ran}");
         assert!(owner_only.is_err(), "{owner_only:?}");
+    }
+
+    #[tokio::test]
+    async fn a_checks_browser_call_from_a_pc_that_does_not_run_the_main_session_is_refused() {
+        let (a_route, _a) = browser_on_b("check-not-main", true).await;
+
+        let refused = a_route
+            .in_tab(Tab::Run(String::from("run1")), call("run_in_browser"))
+            .await
+            .expect_err("refused");
+
+        assert!(
+            refused.detail.contains("runs the main session"),
+            "{refused:?}"
+        );
     }
 
     #[tokio::test]

@@ -23,6 +23,11 @@ use dotori_memory::FoundFact;
 use dotori_memory::MemoryConfig;
 
 use super::*;
+use crate::check_tools::NoCheckToolbox;
+use dotori_mcp::routine::CheckAnswer;
+use dotori_mcp::routine::CheckFailure;
+use dotori_mcp::routine::CheckTools;
+use dotori_mcp::routine::ToolFuture;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -61,6 +66,7 @@ fn tools(folder: &Path, shared: Arc<dyn Toolbox>) -> MainTools {
         routines: Routines::new(folder.join("routines.sqlite3"), folder.join("routines")),
         web: Arc::new(crate::routines::NoWeb),
         sites: None,
+        checks: Arc::new(NoCheckToolbox),
         leave: None,
         rooms: None,
         shared,
@@ -742,7 +748,61 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
     let _ = std::fs::remove_dir_all(folder);
 }
 
+struct Shelf {
+    opened: std::sync::Mutex<Vec<(Vec<String>, Mode)>>,
+    called: Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl CheckToolbox for Shelf {
+    fn listable(&self) -> Vec<String> {
+        vec![
+            String::from("notes__add"),
+            String::from("notes__read"),
+            String::from("read_desktop"),
+        ]
+    }
+
+    fn open(&self, listed: &[String], mode: Mode) -> Result<Box<dyn CheckTools>, String> {
+        self.opened
+            .lock()
+            .expect("unpoisoned")
+            .push((listed.to_vec(), mode));
+        Ok(Box::new(Scripted {
+            listed: listed.to_vec(),
+            mode,
+            called: Arc::clone(&self.called),
+        }))
+    }
+}
+
+struct Scripted {
+    listed: Vec<String>,
+    mode: Mode,
+    called: Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl CheckTools for Scripted {
+    fn names(&self) -> Vec<String> {
+        self.listed.clone()
+    }
+
+    fn call(&self, name: &str, _arguments: Value) -> ToolFuture<'_> {
+        let name = name.to_owned();
+        Box::pin(async move {
+            if self.mode == Mode::Try && name.ends_with("add") {
+                return Err(CheckFailure::TryStops);
+            }
+            self.called.lock().expect("unpoisoned").push(name.clone());
+            Ok(CheckAnswer {
+                text: format!("ran {name}"),
+                files: Vec::new(),
+            })
+        })
+    }
+}
+
 struct Granting {
+    shelf: Arc<Shelf>,
     tools: MainTools,
     vault: Arc<crate::vault::Vault>,
     forms: Arc<crate::forms::Forms>,
@@ -769,14 +829,21 @@ fn granting(folder: &Path) -> Granting {
         crate::room_cards::RoomCards::new(Arc::clone(&app)).0,
     ));
     let (outcomes_to, outcomes) = tokio::sync::mpsc::unbounded_channel();
+    let shelf = Arc::new(Shelf {
+        opened: std::sync::Mutex::default(),
+        called: Arc::default(),
+    });
     let mut tools = tools(folder, Arc::new(Nothing));
+    tools.checks = Arc::clone(&shelf) as Arc<dyn CheckToolbox>;
     tools.leave = Some(Arc::new(Leave {
         vault: Arc::clone(&vault),
         forms: Arc::clone(&forms),
         asking,
+        checks: Arc::clone(&shelf) as Arc<dyn CheckToolbox>,
         outcomes: outcomes_to,
     }));
     Granting {
+        shelf,
         tools,
         vault,
         forms,
@@ -907,6 +974,156 @@ async fn a_routine_that_opens_the_vault_asks_the_owner_first_and_runs_its_check_
         grants::granted(&granting.vault, &grants::Uses::of(&routine.meta), &source),
         Ok(false),
         "a removed routine's leave goes with it"
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+const WATCH: &str = "async function check({ tools }) {\n  await tools.read_desktop({});\n  await tools.notes__add({ text: 'x' });\n  return 1;\n}";
+
+fn watch(tools: Value) -> Value {
+    json!({
+        "name": "화면 보기",
+        "schedule": { "every_minutes": 5 },
+        "task": "화면을 봐 줘",
+        "tools": tools,
+        "check": WATCH,
+    })
+}
+
+#[tokio::test]
+async fn a_routine_may_list_only_tools_a_check_may_call_and_the_refusal_names_them() {
+    let folder = folder();
+    let granting = granting(&folder);
+    granting.tools.turn.heard(&[heard(Role::Owner)]);
+
+    let refused = granting
+        .tools
+        .run(call(
+            routines::ADD,
+            watch(json!(["read_desktop", "run_shell"])),
+        ))
+        .await
+        .expect_err("not listable");
+
+    assert!(
+        refused.detail.contains("`run_shell` cannot be listed"),
+        "{}",
+        refused.detail
+    );
+    assert!(
+        refused
+            .detail
+            .contains("notes__add, notes__read, read_desktop"),
+        "it names what may be listed: {}",
+        refused.detail
+    );
+    assert!(refused.detail.contains("nothing was saved"));
+    assert!(granting.tools.routines.find("화면 보기").is_err());
+
+    granting.tools.turn.heard(&[heard(Role::Owner)]);
+    granting
+        .tools
+        .run(call(routines::ADD, watch(json!(["read_desktop"]))))
+        .await
+        .expect("a listable tool is saved");
+    granting.tools.turn.heard(&[heard(Role::Owner)]);
+    let edit = granting
+        .tools
+        .run(call(
+            routines::EDIT,
+            json!({ "name": "화면 보기", "tools": ["read_other"] }),
+        ))
+        .await
+        .expect_err("not listable");
+    assert!(edit.detail.contains("cannot be listed"), "{}", edit.detail);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn a_routine_with_tools_asks_the_owner_first_and_its_trial_stops_before_what_changes_things()
+{
+    let folder = folder();
+    let mut granting = granting(&folder);
+    granting.tools.turn.heard(&[heard(Role::Owner)]);
+
+    let said = granting
+        .tools
+        .run(call(
+            routines::ADD,
+            watch(json!(["read_desktop", "notes__add"])),
+        ))
+        .await
+        .expect("saved")
+        .text;
+
+    assert!(said.contains("owner sees a card"), "{said}");
+    assert!(
+        said.contains("call the tools notes__add, read_desktop"),
+        "{said}"
+    );
+    assert!(
+        granting.shelf.called.lock().expect("unpoisoned").is_empty(),
+        "no tool ran before the owner allowed it"
+    );
+    let (id, form) = granting.card().await;
+    assert_eq!(
+        form,
+        dotori_connectors::channel::form::Form::Grant {
+            routine: String::from("화면 보기"),
+            secrets: Vec::new(),
+            tools: vec![String::from("notes__add"), String::from("read_desktop")],
+        }
+    );
+    granting
+        .forms
+        .fill((id, Some(std::collections::BTreeMap::new())));
+    let outcome = granting.outcome().await;
+    assert!(
+        outcome.text.contains("the try stopped before `notes__add`"),
+        "{}",
+        outcome.text
+    );
+    assert!(
+        outcome.text.contains("Everything before it ran"),
+        "{}",
+        outcome.text
+    );
+    assert_eq!(
+        *granting.shelf.called.lock().expect("unpoisoned"),
+        ["read_desktop"],
+        "what only reads ran for real in the trial"
+    );
+    assert_eq!(
+        granting.shelf.opened.lock().expect("unpoisoned").last(),
+        Some(&(
+            vec![String::from("notes__add"), String::from("read_desktop")],
+            Mode::Try
+        ))
+    );
+    let routine = granting.tools.routines.find("화면 보기").expect("saved");
+    let source = granting
+        .tools
+        .routines
+        .source(&routine.stem)
+        .expect("source");
+    assert_eq!(
+        grants::granted(&granting.vault, &grants::Uses::of(&routine.meta), &source),
+        Ok(true)
+    );
+
+    granting.tools.turn.heard(&[heard(Role::Owner)]);
+    granting
+        .tools
+        .run(call(
+            routines::EDIT,
+            json!({ "name": "화면 보기", "tools": ["read_desktop"] }),
+        ))
+        .await
+        .expect("edited");
+    let (_, again) = granting.card().await;
+    assert!(
+        matches!(&again, dotori_connectors::channel::form::Form::Grant { tools, .. } if tools == &[String::from("read_desktop")]),
+        "another list asks again: {again:?}"
     );
     let _ = std::fs::remove_dir_all(folder);
 }

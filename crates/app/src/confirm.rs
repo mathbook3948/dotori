@@ -350,6 +350,10 @@ impl Toolbox for Asking {
         self.waits(call)
     }
 
+    fn only_reads(&self, call: &ToolCall) -> bool {
+        self.inner.only_reads(call)
+    }
+
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if !self.waits(&call) {
             return self.inner.run(call);
@@ -359,6 +363,19 @@ impl Toolbox for Asking {
 }
 
 impl Asking {
+    /// Runs `call` when it needs nobody's OK, and gives it back when it would wait for the owner,
+    /// without showing a card.
+    pub(crate) fn run_unasked(
+        &self,
+        call: ToolCall,
+    ) -> Result<BoxFuture<'_, Result<ToolOutput, ToolError>>, ToolCall> {
+        if self.waits(&call) {
+            Err(call)
+        } else {
+            Ok(self.inner.run(call))
+        }
+    }
+
     fn waits(&self, call: &ToolCall) -> bool {
         self.asked
             .read()

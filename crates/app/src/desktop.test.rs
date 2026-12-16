@@ -522,6 +522,67 @@ async fn a_press_that_cannot_be_taken_back_asks_even_in_an_allowed_window() {
 }
 
 #[tokio::test]
+async fn a_check_acts_under_the_routines_leave_without_a_card_and_without_the_owner_s_ok_for_the_window()
+ {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let desktops = here("leave", Arc::clone(&asked));
+    let tools = tools(Arc::clone(&desktops));
+    tools
+        .run(call(json!({ "window": "1" })))
+        .await
+        .expect("read");
+    let focus = act(json!({ "window": "1", "element": 1, "action": "focus" }));
+    assert!(tools.waits_for_owner(&focus), "the model would have to ask");
+
+    let ran = desktops
+        .act_under_leave(&focus.input)
+        .await
+        .expect("ran without a card");
+
+    assert!(
+        ran.text.contains("Moved the keyboard to button \"Stop\""),
+        "{}",
+        ran.text
+    );
+    assert_eq!(asked.load(Ordering::SeqCst), 2, "one reading and one act");
+    tools
+        .run(call(json!({ "window": "1" })))
+        .await
+        .expect("read again");
+    assert!(
+        tools.waits_for_owner(&focus),
+        "the routine's leave is not the owner's OK for the window"
+    );
+}
+
+#[tokio::test]
+async fn a_check_never_presses_a_control_that_cannot_be_taken_back() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let desktops = here("never", Arc::clone(&asked));
+    let tools = tools(Arc::clone(&desktops));
+    tools
+        .run(call(json!({ "window": "1" })))
+        .await
+        .expect("read");
+
+    let send = act(json!({ "window": "1", "element": 2, "action": "press" }));
+    let failed = desktops
+        .act_under_leave(&send.input)
+        .await
+        .expect_err("refused");
+
+    assert!(failed.contains("Send report"), "{failed}");
+    assert!(failed.contains("cannot be taken back"), "{failed}");
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "only the reading ran");
+    let type_in =
+        act(json!({ "window": "1", "element": 2, "action": "set_text", "text": "보고서" }));
+    desktops
+        .act_under_leave(&type_in.input)
+        .await
+        .expect("only a press sends");
+}
+
+#[tokio::test]
 async fn the_owner_s_ok_ends_when_the_main_session_moves_on() {
     let desktops = here("forgotten", Arc::default());
     let tools = tools(Arc::clone(&desktops));
@@ -552,7 +613,7 @@ async fn an_element_that_changed_since_the_reading_fails_with_the_reason() {
         .expect("bound");
     bound.window.id = String::from("2");
 
-    let changed = desktops.act(&bound).await.expect_err("changed");
+    let changed = desktops.act(&bound, true).await.expect_err("changed");
 
     assert_eq!(changed, Failure::Changed.describe());
 }

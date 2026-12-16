@@ -17,6 +17,8 @@ use sha2::Digest as _;
 use sha2::Sha256;
 use tokio::sync::mpsc;
 
+use crate::check_tools::CheckToolbox;
+use crate::check_tools::Mode;
 use crate::confirm::Asking;
 use crate::confirm::Outcome;
 use crate::forms::ALREADY_SHOWN_TO_THE_OWNER;
@@ -203,6 +205,7 @@ pub(crate) struct Leave {
     pub(crate) vault: Arc<Vault>,
     pub(crate) forms: Arc<Forms>,
     pub(crate) asking: Arc<Asking>,
+    pub(crate) checks: Arc<dyn CheckToolbox>,
     pub(crate) outcomes: mpsc::UnboundedSender<Outcome>,
 }
 
@@ -285,9 +288,14 @@ impl Leave {
             draft.meta.name,
             uses.said()
         );
-        let tried = match secrets_for(&self.vault, &uses, &draft.source) {
-            Ok(secrets) => routines::try_check(&draft.source, web, secrets.as_ref()).await,
-            Err(error) => Err(error),
+        let tried = match (
+            secrets_for(&self.vault, &uses, &draft.source),
+            self.checks.tools_for(&draft.meta.tool_names, Mode::Try),
+        ) {
+            (Ok(secrets), Ok(tools)) => {
+                routines::try_check(&draft.source, web, secrets.as_ref(), tools.as_ref()).await
+            }
+            (Err(error), _) | (_, Err(error)) => Err(error),
         };
         let told = match tried {
             Ok(tried) => {

@@ -38,6 +38,7 @@ use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
+use dotori_mcp::routine::CheckTools;
 use dotori_mcp::routine::Secrets;
 use dotori_mcp::routine::Web;
 use jiff::Timestamp;
@@ -53,6 +54,8 @@ use serde_json::json;
 use tokio::sync::Notify;
 use tokio::time;
 
+use crate::check_tools::CheckToolbox;
+use crate::check_tools::Mode;
 use crate::grants;
 use crate::home::Home;
 use crate::replace::replace;
@@ -943,6 +946,7 @@ pub(crate) struct RoutineChannel {
     routines: Arc<Routines>,
     web: Arc<dyn Web>,
     vault: Arc<Vault>,
+    checks: Arc<dyn CheckToolbox>,
     outlets: Vec<Arc<dyn Cards>>,
     app: Arc<dyn AppWindow>,
     record: Arc<dyn RunRecord>,
@@ -967,6 +971,7 @@ impl RoutineChannel {
         routines: Arc<Routines>,
         web: Arc<dyn Web>,
         vault: Arc<Vault>,
+        checks: Arc<dyn CheckToolbox>,
         outlets: Vec<Arc<dyn Cards>>,
         app: Arc<dyn AppWindow>,
         record: Arc<dyn RunRecord>,
@@ -976,6 +981,7 @@ impl RoutineChannel {
             routines,
             web,
             vault,
+            checks,
             outlets,
             app,
             record,
@@ -1036,6 +1042,7 @@ impl RoutineChannel {
         let routines = Arc::clone(&self.routines);
         let web = Arc::clone(&self.web);
         let vault = Arc::clone(&self.vault);
+        let checks = Arc::clone(&self.checks);
         let running = Arc::clone(&self.running);
         let outlets = self.outlets.clone();
         let app = Arc::clone(&self.app);
@@ -1046,7 +1053,17 @@ impl RoutineChannel {
                 eprintln!("dotori: routine {} was not run: {error}", routine.stem);
             } else {
                 let came = match source {
-                    Ok(source) => run_check(&source, &routine, web.as_ref(), &vault, now).await,
+                    Ok(source) => {
+                        run_check(
+                            &source,
+                            &routine,
+                            web.as_ref(),
+                            &vault,
+                            checks.as_ref(),
+                            now,
+                        )
+                        .await
+                    }
                     Err(error) => Err(error),
                 };
                 let failures = routines
@@ -1088,16 +1105,18 @@ async fn run_check(
     routine: &Routine,
     web: &dyn Web,
     vault: &Arc<Vault>,
+    checks: &dyn CheckToolbox,
     now_ms: i64,
 ) -> Result<dotori_mcp::routine::Checked, String> {
     let state: Map<String, Value> = serde_json::from_str(&routine.run.state).unwrap_or_default();
     let secrets = grants::secrets_for(vault, &grants::Uses::of(&routine.meta), source)?;
+    let tools = checks.tools_for(&routine.meta.tool_names, Mode::Run)?;
     dotori_mcp::routine::check(
         source,
         &state,
         web,
         secrets.as_ref(),
-        &dotori_mcp::routine::NoCheckTools,
+        tools.as_ref(),
         now_ms,
     )
     .await
@@ -1253,22 +1272,20 @@ pub(crate) async fn try_check(
     source: &str,
     web: &dyn Web,
     secrets: &dyn Secrets,
+    tools: &dyn CheckTools,
 ) -> Result<String, String> {
-    let checked = dotori_mcp::routine::check(
-        source,
-        &Map::new(),
-        web,
-        secrets,
-        &dotori_mcp::routine::NoCheckTools,
-        now_ms(),
-    )
-    .await
-    .map_err(|error| format!("the check failed when tried: {error}"))?;
-    let mut said = match &checked.fired {
-        Some(fired) => {
+    let checked = dotori_mcp::routine::check(source, &Map::new(), web, secrets, tools, now_ms())
+        .await
+        .map_err(|error| format!("the check failed when tried: {error}"))?;
+    let mut said = match (&checked.stopped_before, &checked.fired) {
+        (Some(tool), _) => format!(
+            "Tried the check: the try stopped before `{tool}`, which changes things, so that call \
+             did not run. Everything before it ran."
+        ),
+        (None, Some(fired)) => {
             format!("Tried the check: it returned {fired}, so the routine would run now with that.")
         }
-        None => {
+        (None, None) => {
             String::from("Tried the check: it returned nothing, so the routine would not run now.")
         }
     };
