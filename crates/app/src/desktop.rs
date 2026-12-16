@@ -259,7 +259,18 @@ impl Desktops {
 
     fn place(&self, pc: Option<&str>) -> Result<Place, String> {
         let Some(pc) = pc.map(str::trim) else {
-            return Ok(Place::Here);
+            let others = self.others();
+            if others.is_empty() {
+                return Ok(Place::Here);
+            }
+            let mut names = others;
+            names.push(self.name_here());
+            names.sort();
+            return Err(format!(
+                "more than one PC is linked, so name the PC in `pc`, such as the one the owner \
+                 typed on: {}",
+                names.join(", ")
+            ));
         };
         let Some(linked) = self.linked.get() else {
             return Err(String::from(
@@ -802,7 +813,7 @@ impl Toolbox for WithDesktop {
         specs.push(ToolSpec {
             name: ToolName::own(READ_DESKTOP),
             description: String::from(
-                "Reads the windows open on the owner's PC, or on a linked PC named in `pc`. \
+                "Reads the windows open on one of the owner's PCs, named in `pc`. \
                  Without `window`, lists the windows (app, title, id, which is focused) and the \
                  linked PCs you can name. With `window`, an id from that list, returns the \
                  window's text and controls, with each control the owner can act on numbered \
@@ -815,7 +826,7 @@ impl Toolbox for WithDesktop {
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "pc": { "type": "string", "description": "A linked PC's name, as the list names it. Leave it out for the PC you run on." },
+                    "pc": { "type": "string", "description": "The PC's name, as messages and the list name it. Leave it out only while no other PC is linked." },
                     "window": { "type": "string", "description": "A window's id from the list, to read that window." }
                 }
             })
@@ -824,8 +835,8 @@ impl Toolbox for WithDesktop {
         specs.push(ToolSpec {
                 name: ToolName::own(SCREENSHOT_DESKTOP),
                 description: String::from(
-                    "Takes a picture of one window on the owner's PC, or on a linked PC named in \
-                     `pc`, and shows it to you. A picture costs far more than reading the window \
+                    "Takes a picture of one window on one of the owner's PCs, named in `pc`, and \
+                     shows it to you. A picture costs far more than reading the window \
                      as text, and it is sent again with every later request while it stays in \
                      the conversation. Call \
                      read_desktop first; take a picture only when the text cannot answer, such \
@@ -836,7 +847,7 @@ impl Toolbox for WithDesktop {
                 input_schema: json!({
                     "type": "object",
                     "properties": {
-                        "pc": { "type": "string", "description": "A linked PC's name, as read_desktop lists it. Leave it out for the PC you run on." },
+                        "pc": { "type": "string", "description": "The PC's name, as messages and read_desktop name it. Leave it out only while no other PC is linked." },
                         "window": { "type": "string", "description": "A window's id from read_desktop's list." }
                     },
                     "required": ["window"]
@@ -846,8 +857,8 @@ impl Toolbox for WithDesktop {
         specs.push(ToolSpec {
             name: ToolName::own(ACT_ON_DESKTOP),
             description: String::from(
-                "Acts on one element of a window on the owner's PC, or on a linked PC named in \
-                 `pc`: presses it, puts text in it, or moves the keyboard to it, through the app's \
+                "Acts on one element of a window on one of the owner's PCs, named in `pc`: \
+                 presses it, puts text in it, or moves the keyboard to it, through the app's \
                  accessibility interface and never the mouse or the keyboard. `element` is an [n] \
                  from the latest read_desktop reading of that window: read the window first, and \
                  again once it changed. set_text puts `text` in place of what the field holds, in \
@@ -864,7 +875,7 @@ impl Toolbox for WithDesktop {
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "pc": { "type": "string", "description": "A linked PC's name, as read_desktop lists it. Leave it out for the PC you run on." },
+                    "pc": { "type": "string", "description": "The PC's name, as messages and read_desktop name it. Leave it out only while no other PC is linked." },
                     "window": { "type": "string", "description": "A window's id from read_desktop's list." },
                     "element": { "type": "integer", "minimum": 1, "description": "The [n] of the element in the latest reading of the window." },
                     "action": { "type": "string", "enum": ["press", "set_text", "focus"] },
