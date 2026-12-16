@@ -5,6 +5,7 @@
 
 use std::rc::Rc;
 
+use gpui::App;
 use gpui::Context;
 use gpui::Entity;
 use gpui::FocusHandle;
@@ -25,6 +26,7 @@ use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
 use crate::window::memory::ForgetFact;
 use crate::window::memory::MemoryView;
+use crate::window::memory::Shown;
 use crate::window::modal::Modal;
 use crate::window::pages::PANE_EDGE;
 use crate::window::pages::PANE_TOP;
@@ -297,6 +299,14 @@ impl KeptView {
         }
     }
 
+    fn mapped(&self, cx: &App) -> bool {
+        self.page == Kept::Memory
+            && self.memory.as_ref().is_some_and(|memory| {
+                let memory = memory.read(cx);
+                memory.shown_as() == Shown::Map && !memory.remembers_nothing()
+            })
+    }
+
     fn named_head(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let close = div()
             .mr(pt(-(ICON_BUTTON_SIDE - ICON_BUTTON_ICON) / 2.))
@@ -330,6 +340,23 @@ impl KeptView {
             Kept::Routines => words().routines.title,
             Kept::Skills => words().skills.title,
         };
+        if self.page == Kept::Memory
+            && let Some(memory) = &self.memory
+            && let Some(switch) = memory.update(cx, |memory, cx| memory.switch(theme, cx))
+        {
+            return page_head(
+                title,
+                about,
+                Some(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(switch)
+                        .child(close),
+                ),
+            );
+        }
         let open = self
             .skills
             .as_ref()
@@ -421,7 +448,17 @@ impl Render for KeptView {
                 cx.listener(|view, _, window, _| window.focus(&view.focus)),
             )
             .child(self.head(&theme, window, cx))
-            .child(
+            .child(if self.mapped(cx) {
+                div()
+                    .debug_selector(move || page.to_owned())
+                    .flex_1()
+                    .min_h_0()
+                    .px(pt(PANE_EDGE))
+                    .pt(pt(PANE_TOP))
+                    .pb(pt(PANE_EDGE))
+                    .children(body)
+                    .into_any_element()
+            } else {
                 scroller("kept", &self.scroll)
                     .debug_selector(move || page.to_owned())
                     .flex_1()
@@ -429,8 +466,9 @@ impl Render for KeptView {
                     .px(pt(PANE_EDGE))
                     .pt(pt(PANE_TOP))
                     .pb(pt(PANE_EDGE))
-                    .children(body),
-            );
+                    .children(body)
+                    .into_any_element()
+            });
         div()
             .keyboard_root()
             .relative()

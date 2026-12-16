@@ -1,0 +1,154 @@
+//! The memory as a map: facts that still hold, the people, places and things they name, and
+//! which fact names which. A fact that names nothing is about the owner, who is never an
+//! entity, so the map leaves the owner to whoever draws it.
+
+use rhizodb::Parameters;
+
+use super::Memory;
+use super::graph;
+use super::graph::Graph;
+use super::graph::text;
+
+/// A fact on the map.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MapFact {
+    pub id: String,
+    pub text: String,
+}
+
+/// A person, place or thing on the map.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MapEntity {
+    pub id: String,
+    /// `person`, `place` or `thing`, as extraction names them.
+    pub kind: String,
+    pub name: String,
+}
+
+/// How a fact names an entity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Naming {
+    /// The fact is about it.
+    About,
+    /// The fact only mentions it.
+    Mentions,
+}
+
+/// A fact naming an entity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MapLink {
+    pub fact: String,
+    pub entity: String,
+    pub naming: Naming,
+}
+
+/// Some facts of the memory with every entity they name. Facts that ended are left out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemoryMap {
+    pub facts: Vec<MapFact>,
+    pub entities: Vec<MapEntity>,
+    pub links: Vec<MapLink>,
+}
+
+impl Memory {
+    /// The `limit` facts learned most recently that still hold, newest first, on a map.
+    pub fn latest_map(&self, limit: u64) -> Result<MemoryMap, String> {
+        self.map_from(
+            "MATCH (f:Fact) WHERE f.valid_to_ms IS NULL \
+             RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count",
+            Parameters::from([("count", graph::count_value(limit))]),
+        )
+    }
+
+    /// The `limit` newest facts that still hold and name the entity `id`, on a map.
+    pub fn map_around(&self, id: &str, limit: u64) -> Result<MemoryMap, String> {
+        self.map_from(
+            "MATCH (f:Fact)-->(e:Entity {id: $id}) WHERE f.valid_to_ms IS NULL \
+             WITH DISTINCT f RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count",
+            Parameters::from([
+                ("id", rhizodb::Value::from(id)),
+                ("count", graph::count_value(limit)),
+            ]),
+        )
+    }
+
+    /// The facts numbered `ids` that still hold, in that order, on a map.
+    pub fn map_of(&self, ids: &[String]) -> Result<MemoryMap, String> {
+        self.map_from(
+            "UNWIND $ids AS id MATCH (f:Fact {id: id}) WHERE f.valid_to_ms IS NULL RETURN f.id",
+            Parameters::from([("ids", graph::strings(ids))]),
+        )
+    }
+
+    fn map_from(&self, query: &str, parameters: Parameters) -> Result<MemoryMap, String> {
+        let mut state = self.lock();
+        let Some(graph) = self.caught_up(&mut state)? else {
+            return Ok(MemoryMap::default());
+        };
+        let ids = graph::ids(&graph.execute(query, &parameters)?)?;
+        if ids.is_empty() {
+            return Ok(MemoryMap::default());
+        }
+        map(graph, &ids)
+    }
+}
+
+fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
+    let held = Parameters::from([("ids", graph::strings(ids))]);
+    let found = graph.execute(
+        "MATCH (f:Fact) WHERE f.id IN $ids RETURN f.id, f.text",
+        &held,
+    )?;
+    let mut facts: Vec<MapFact> = found
+        .rows()
+        .iter()
+        .filter_map(|row| {
+            Some(MapFact {
+                id: text(&row[0])?,
+                text: text(&row[1])?,
+            })
+        })
+        .collect();
+    facts.sort_by_key(|fact| ids.iter().position(|id| *id == fact.id));
+    let mut map = MemoryMap {
+        facts,
+        ..MemoryMap::default()
+    };
+    for (naming, query) in [
+        (
+            Naming::About,
+            "MATCH (f:Fact)-[:ABOUT]->(e:Entity) WHERE f.id IN $ids \
+             RETURN f.id, e.id, e.kind, e.name ORDER BY f.id, e.id",
+        ),
+        (
+            Naming::Mentions,
+            "MATCH (f:Fact)-[:MENTIONS]->(e:Entity) WHERE f.id IN $ids \
+             RETURN f.id, e.id, e.kind, e.name ORDER BY f.id, e.id",
+        ),
+    ] {
+        for row in graph.execute(query, &held)?.rows() {
+            let (Some(fact), Some(entity), Some(kind), Some(name)) =
+                (text(&row[0]), text(&row[1]), text(&row[2]), text(&row[3]))
+            else {
+                continue;
+            };
+            if !map.entities.iter().any(|known| known.id == entity) {
+                map.entities.push(MapEntity {
+                    id: entity.clone(),
+                    kind,
+                    name,
+                });
+            }
+            map.links.push(MapLink {
+                fact,
+                entity,
+                naming,
+            });
+        }
+    }
+    Ok(map)
+}
+
+#[cfg(test)]
+#[path = "map.test.rs"]
+mod tests;

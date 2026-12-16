@@ -1,0 +1,319 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui::Modifiers;
+use gpui::TestAppContext;
+use gpui::VisualTestContext;
+
+use super::*;
+use crate::window::memory::shared;
+use crate::window::memory::tests::seeded;
+
+fn fact_node(view: &MapView, id: &str) -> usize {
+    view.nodes_by_id[&fact_key(id)]
+}
+
+#[gpui::test]
+fn the_graph_puts_a_fact_beside_what_it_is_about_and_comes_to_rest(cx: &mut TestAppContext) {
+    let (home, id, root) = seeded("map");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        assert!(matches!(view.nodes[0], Node::Owner));
+        let names: Vec<&str> = view
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                Node::Entity { name, .. } => Some(name.as_ref()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names, ["민수"]);
+        let fact = fact_node(view, &id);
+        let joined: Vec<usize> = view
+            .edges
+            .iter()
+            .filter(|edge| edge.fact == fact)
+            .map(|edge| edge.to)
+            .collect();
+        assert_eq!(joined.len(), 1);
+        assert_ne!(joined[0], 0, "a fact about someone is not the owner's");
+        assert!(!view.settling);
+        assert!(
+            view.layout.is_still(),
+            "a graph nobody touches does no work"
+        );
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_click_on_a_fact_chooses_it_and_one_on_the_ground_chooses_none(cx: &mut TestAppContext) {
+    let (home, id, root) = seeded("map-choose");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let heard = Rc::new(RefCell::new(Vec::new()));
+    let heard_at = Rc::clone(&heard);
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, chose: &ChoseFact, _| {
+            heard_at.borrow_mut().push(chose.0.clone());
+        })
+        .detach();
+    });
+    let (dot, ground) = view.read_with(cx, |view, _| {
+        let dot = view.place(view.layout.at(fact_node(view, &id)));
+        let corner = view.bounds.origin + point(px(4.), px(4.));
+        (dot, corner)
+    });
+    cx.simulate_click(dot, Modifiers::none());
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.chosen_fact(), Some(id.clone()))
+    });
+    cx.simulate_click(ground, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(*heard.borrow(), [Some(id.clone()), None]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn two_facts(name: &str) -> (crate::home::Home, String, String, std::path::PathBuf) {
+    let (home, root) = crate::window::memory::tests::recorded(name);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let person = |name: &str| dotori_memory::EntityName {
+        kind: String::from("person"),
+        name: String::from(name),
+    };
+    let (older, newer) = runtime.block_on(async {
+        let writer = Memory::new(dotori_memory::MemoryConfig {
+            record: home.record(),
+            graph: home.graph(),
+            dictionaries: home.dictionaries(),
+            embedding: None,
+            follows: false,
+            read_only: false,
+        });
+        let fact = |text: &str, about, mentions| dotori_memory::NewFact {
+            text: String::from(text),
+            valid_from_ms: 1_000,
+            source: dotori_memory::FactSource::Told,
+            about,
+            mentions,
+            evidence: vec![String::from("r0001")],
+            style: 0,
+        };
+        let older = writer
+            .add_fact(fact("민수는 부산에 산다", vec![person("민수")], vec![]))
+            .await
+            .expect("added");
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        let newer = writer
+            .add_fact(fact(
+                "지수는 민수의 동생이다",
+                vec![person("지수")],
+                vec![person("민수")],
+            ))
+            .await
+            .expect("added");
+        (older, newer)
+    });
+    drop(runtime);
+    (home, older, newer, root)
+}
+
+#[gpui::test]
+fn reading_the_newest_facts_again_keeps_what_the_owner_brought_in(cx: &mut TestAppContext) {
+    let (home, older, newer, root) = two_facts("map-keep");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        let mut view = MapView::new(memory, cx);
+        view.latest = 1;
+        view.load(None, cx);
+        view
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    let minsu = view.read_with(cx, |view, _| {
+        assert!(view.nodes_by_id.contains_key(&fact_key(&newer)));
+        assert!(!view.nodes_by_id.contains_key(&fact_key(&older)));
+        view.nodes
+            .iter()
+            .position(|node| matches!(node, Node::Entity { name, .. } if name.as_ref() == "민수"))
+            .expect("민수")
+    });
+    view.update(cx, |view, cx| view.expand(minsu, cx));
+    cx.run_until_parked();
+    let spots = view.read_with(cx, |view, _| {
+        assert!(view.nodes_by_id.contains_key(&fact_key(&older)));
+        (0..view.layout.len())
+            .map(|n| view.layout.at(n))
+            .collect::<Vec<_>>()
+    });
+
+    view.update(cx, |view, cx| view.load(None, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(
+            view.nodes_by_id.contains_key(&fact_key(&older)),
+            "a fact out of the newest is not gone"
+        );
+        assert_eq!(view.layout.len(), spots.len());
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn opened_on_newest<'a>(
+    cx: &'a mut TestAppContext,
+    home: &crate::home::Home,
+) -> (Entity<MapView>, &'a mut VisualTestContext, usize) {
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(home, cx);
+        let mut view = MapView::new(memory, cx);
+        view.latest = 1;
+        view.load(None, cx);
+        view
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    let minsu = view.read_with(cx, |view, _| {
+        view.nodes
+            .iter()
+            .position(|node| matches!(node, Node::Entity { name, .. } if name.as_ref() == "민수"))
+            .expect("민수")
+    });
+    (view, cx, minsu)
+}
+
+#[gpui::test]
+fn a_refresh_while_a_subject_opens_keeps_what_it_brings_in(cx: &mut TestAppContext) {
+    let (home, older, _, root) = two_facts("map-overlap");
+    let (view, cx, minsu) = opened_on_newest(cx, &home);
+    view.update(cx, |view, cx| {
+        view.expand(minsu, cx);
+        view.load(None, cx);
+    });
+    cx.run_until_parked();
+    view.update(cx, |view, cx| view.load(None, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.nodes_by_id.contains_key(&fact_key(&older)));
+        assert_eq!(view.layout.len(), view.nodes.len());
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_subject_that_opens_after_a_new_search_is_let_go(cx: &mut TestAppContext) {
+    let (home, older, _, root) = two_facts("map-reset");
+    let (view, cx, minsu) = opened_on_newest(cx, &home);
+    view.update(cx, |view, cx| {
+        view.load(Some(String::from("없는 말")), cx);
+        view.expand(minsu, cx);
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(!view.nodes_by_id.contains_key(&fact_key(&older)));
+        assert_eq!(view.layout.len(), view.nodes.len());
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_fact_no_longer_in_memory_leaves_with_nothing_else_moved(cx: &mut TestAppContext) {
+    let (home, _, newer, root) = two_facts("map-gone");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        let minsu = view
+            .nodes
+            .iter()
+            .find_map(|node| match node {
+                Node::Entity { id, name, .. } if name.as_ref() == "민수" => Some(id.clone()),
+                _ => None,
+            })
+            .expect("민수");
+        view.take(
+            MemoryMap {
+                facts: vec![dotori_memory::MapFact {
+                    id: String::from("gone"),
+                    text: String::from("지워진 기억"),
+                }],
+                entities: Vec::new(),
+                links: vec![dotori_memory::MapLink {
+                    fact: String::from("gone"),
+                    entity: minsu,
+                    naming: Naming::About,
+                }],
+            },
+            None,
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let (before, newer_at) = view.read_with(cx, |view, _| {
+        assert!(view.nodes_by_id.contains_key(&fact_key("gone")));
+        let n = fact_node(view, &newer);
+        (view.layout.at(n), n)
+    });
+    view.update(cx, |view, cx| view.load(None, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(!view.nodes_by_id.contains_key(&fact_key("gone")));
+        let n = fact_node(view, &newer);
+        assert!(n <= newer_at);
+        assert!(
+            view.layout.at(n).distance(before) < 40.,
+            "the rest stays near where it was"
+        );
+        for edge in &view.edges {
+            assert!(matches!(view.nodes[edge.fact], Node::Fact { .. }));
+        }
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_search_shows_what_it_found_with_the_facts_around_it(cx: &mut TestAppContext) {
+    let (home, older, newer, root) = two_facts("map-search");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    view.update(cx, |view, cx| view.load(Some(String::from("부산")), cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        let found = view.found.as_ref().expect("a search");
+        assert!(found.contains(&older));
+        assert!(!found.contains(&newer));
+        assert!(
+            view.nodes_by_id.contains_key(&fact_key(&newer)),
+            "a fact naming what the found fact is about comes along"
+        );
+    });
+    view.update(cx, |view, cx| view.load(None, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| assert!(view.found.is_none()));
+    let _ = std::fs::remove_dir_all(&root);
+}

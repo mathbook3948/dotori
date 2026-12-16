@@ -39,10 +39,17 @@ use crate::window::fold::Folding;
 use crate::window::fold::measured;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
+use crate::window::memory_map::ChoseFact;
+use crate::window::memory_map::MapView;
 use crate::window::pages::SearchField;
 use crate::window::pages::search_field;
+use crate::window::parts::CLOSE_ICON;
+use crate::window::parts::GRAPH_ICON;
+use crate::window::parts::LIST_ICON;
 use crate::window::parts::NOTEBOOK_ICON;
+use crate::window::parts::TRASH_ICON;
 use crate::window::parts::empty_state;
+use crate::window::parts::icon_button;
 use crate::window::parts::prose;
 use crate::window::table;
 use crate::window::table::Column;
@@ -57,6 +64,15 @@ const LIST: u64 = 60;
 const SEARCH: u64 = 60;
 const REFRESH: Duration = Duration::from_secs(3);
 const LEARNED: f32 = 84.;
+const PANEL: f32 = 300.;
+
+/// How the memory page shows the facts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Shown {
+    #[default]
+    List,
+    Map,
+}
 
 /// Asks the page to offer the chosen fact for erasing in a modal: its number and what it
 /// says.
@@ -84,6 +100,9 @@ pub(crate) struct MemoryView {
     detail_seq: usize,
     shown: bool,
     expand_first: bool,
+    as_shown: Shown,
+    map: Option<Entity<MapView>>,
+    picked: Option<Open>,
     _refresh: Task<()>,
 }
 
@@ -130,10 +149,12 @@ impl MemoryView {
         let memory = shared(&home, cx);
         let query = cx.new(|cx| TextInput::new(words().memory.search, cx));
         #[cfg(debug_assertions)]
-        let expand_first = std::env::var_os("DOTORI_OPEN_MEMORY")
-            .is_some_and(|asked| asked.to_string_lossy() == "first");
+        let asked = std::env::var_os("DOTORI_OPEN_MEMORY")
+            .map(|asked| asked.to_string_lossy().into_owned())
+            .unwrap_or_default();
         #[cfg(not(debug_assertions))]
-        let expand_first = false;
+        let asked = String::new();
+        let expand_first = asked.ends_with("first");
         let refresh = cx.spawn(async move |view, cx| {
             loop {
                 cx.background_executor().timer(REFRESH).await;
@@ -161,9 +182,19 @@ impl MemoryView {
             detail_seq: 0,
             shown: true,
             expand_first,
+            as_shown: Shown::default(),
+            map: None,
+            picked: None,
             _refresh: refresh,
         };
-        view.reload(cx);
+        if let Some((_, words)) = asked.split_once('?') {
+            view.query.update(cx, |query, cx| query.set_text(words, cx));
+        }
+        if asked.starts_with("map") {
+            view.show_as(Shown::Map, cx);
+        } else {
+            view.reload(cx);
+        }
         view
     }
 
@@ -176,6 +207,12 @@ impl MemoryView {
         self.searching = searching;
         self.loading = true;
         self.failed = None;
+        if let Some(map) = &self.map
+            && self.as_shown == Shown::Map
+        {
+            let query = searching.then(|| query.clone());
+            map.update(cx, |map, cx| map.load(query, cx));
+        }
         cx.spawn(async move |view, cx| {
             let loaded = cx
                 .background_spawn(async move {
@@ -203,7 +240,11 @@ impl MemoryView {
                         view.facts = facts;
                         if view.expand_first {
                             view.expand_first = false;
-                            if view.open.get().is_none()
+                            if view.as_shown == Shown::Map {
+                                if let Some(id) = view.facts.first().map(|fact| fact.id.clone()) {
+                                    view.choose(id, cx);
+                                }
+                            } else if view.open.get().is_none()
                                 && let Some(id) = view.facts.first().map(|fact| fact.id.clone())
                             {
                                 view.open.open_only_held(id.clone(), || Open::new(id), cx);
@@ -228,6 +269,13 @@ impl MemoryView {
     }
 
     fn choose(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.as_shown == Shown::Map {
+            if let Some(map) = &self.map {
+                map.update(cx, |map, cx| map.choose_fact(Some(&id), cx));
+            }
+            self.pick(Some(id), cx);
+            return;
+        }
         if self.open.opens(&id) {
             self.open.close(&id, cx);
             cx.notify();
@@ -279,6 +327,170 @@ impl MemoryView {
             });
         })
         .detach();
+    }
+
+    /// Shows the facts as a list or as a map.
+    pub(crate) fn show_as(&mut self, shown: Shown, cx: &mut Context<Self>) {
+        if self.as_shown == shown {
+            return;
+        }
+        self.as_shown = shown;
+        if shown == Shown::Map && self.map.is_none() {
+            let memory = Arc::clone(&self.memory);
+            let map = cx.new(|cx| MapView::new(memory, cx));
+            cx.subscribe(&map, |view, _, chose: &ChoseFact, cx| {
+                view.pick(chose.0.clone(), cx);
+            })
+            .detach();
+            self.map = Some(map);
+        }
+        self.reload(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn shown_as(&self) -> Shown {
+        self.as_shown
+    }
+
+    fn pick(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        let Some(id) = id else {
+            self.picked = None;
+            cx.notify();
+            return;
+        };
+        self.picked = Some(Open::new(id.clone()));
+        self.detail_seq += 1;
+        let seq = self.detail_seq;
+        let memory = Arc::clone(&self.memory);
+        cx.spawn(async move |view, cx| {
+            let loaded = cx
+                .background_spawn(async move { memory.fact_detail(&id) })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                if view.detail_seq != seq {
+                    return;
+                }
+                match loaded {
+                    Ok(Some(detail)) => {
+                        if let Some(picked) = &mut view.picked {
+                            picked.detail = Some(detail);
+                        }
+                    }
+                    Ok(None) => view.picked = None,
+                    Err(error) => {
+                        eprintln!("dotori: memory detail: {error}");
+                        view.failed = Some(SharedString::from(words().memory.failed));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// The buttons that show the facts as a list or as a map, the one in use filled in.
+    pub(crate) fn switch(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        if self.remembers_nothing() {
+            return None;
+        }
+        let said = &words().memory;
+        let button = |id: &'static str, icon: &'static str, name: &'static str, shown: Shown| {
+            let on = self.as_shown == shown;
+            icon_button(id, icon, name, theme)
+                .when(on, |button| button.bg(theme.bubble))
+                .in_tab_order(theme)
+                .on_click(cx.listener(move |view, _, _, cx| view.show_as(shown, cx)))
+        };
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(button(
+                    "memory-as-list",
+                    LIST_ICON,
+                    said.as_list,
+                    Shown::List,
+                ))
+                .child(button("memory-as-map", GRAPH_ICON, said.as_map, Shown::Map)),
+        )
+    }
+
+    fn mapped(&self, theme: &Theme, map: Entity<MapView>, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .gap_4()
+            .size_full()
+            .child(div().flex_1().min_w_0().h_full().child(map))
+            .children(
+                self.picked
+                    .as_ref()
+                    .map(|picked| self.panel(theme, picked, cx)),
+            )
+    }
+
+    fn panel(&self, theme: &Theme, picked: &Open, cx: &mut Context<Self>) -> Div {
+        let said = &words().memory;
+        let close = icon_button("memory-map-close-fact", CLOSE_ICON, said.close_fact, theme)
+            .in_tab_order(theme)
+            .on_click(cx.listener(|view, _, _, cx| {
+                if let Some(map) = &view.map {
+                    map.update(cx, |map, cx| map.choose_fact(None, cx));
+                }
+                view.pick(None, cx);
+            }));
+        let text = picked
+            .detail
+            .as_ref()
+            .map(|detail| detail.fact.text.clone())
+            .unwrap_or_default();
+        let mut tools = div().flex().items_center().gap_1();
+        if self.can_forget {
+            let id = picked.id.clone();
+            let erased = text.clone();
+            tools = tools.child(
+                icon_button("memory-map-forget", TRASH_ICON, said.erase, theme)
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(ForgetFact {
+                            id: id.clone(),
+                            text: erased.clone(),
+                        });
+                    })),
+            );
+        }
+        tools = tools.child(close);
+        div()
+            .debug_selector(|| "memory-map-panel".to_owned())
+            .flex_none()
+            .w(pt(PANEL))
+            .h_full()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_2()
+                    .child(
+                        div().flex().flex_col().flex_1().min_w_0().pt_1().child(
+                            div()
+                                .text_size(pt(15.))
+                                .line_height(pt(LINE))
+                                .child(prose(&text)),
+                        ),
+                    )
+                    .child(tools),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .child(expanded(theme, picked, self.failed.is_some(), cx).w_full()),
+            )
     }
 
     fn search(&mut self, cx: &mut Context<Self>) {
@@ -374,6 +586,11 @@ impl Render for MemoryView {
         let said = &words().memory;
         if self.remembers_nothing() {
             return nothing_yet(&theme).into_any_element();
+        }
+        if self.as_shown == Shown::Map
+            && let Some(map) = self.map.clone()
+        {
+            return self.mapped(&theme, map, cx).into_any_element();
         }
         let mut part = div().flex().flex_col().gap_5();
         if let Some(overview) = &self.overview
@@ -565,10 +782,14 @@ fn related_row(
                 .child(label),
         )
         .child(
-            div()
-                .text_xs()
-                .text_color(theme.text)
-                .child(prose(&fact.text)),
+            div().flex().child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_xs()
+                    .text_color(theme.text)
+                    .child(prose(&fact.text)),
+            ),
         )
         .child(
             div()
