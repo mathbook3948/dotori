@@ -304,16 +304,23 @@ fn dotori_starts_again_even_when_the_new_version_did_not_go_in() {
 #[cfg(unix)]
 #[test]
 fn the_helper_leaves_the_process_group_of_the_dotori_it_outlives() {
+    let group_of = |pid: u32| {
+        let output = dotori_native::command("ps")
+            .args(["-o", "pgid=", "-p"])
+            .arg(pid.to_string())
+            .output()
+            .expect("ps runs");
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
     let mut sleeper = apart(&mut dotori_native::command("sleep"))
         .arg("5")
         .spawn()
         .expect("started");
 
-    let group = rustix::process::getpgid(Some(rustix::process::Pid::from_child(&sleeper)))
-        .expect("its group");
+    let group = group_of(sleeper.id());
 
     let _ = sleeper.kill();
     let _ = sleeper.wait();
-    assert_eq!(group.as_raw_nonzero().get().unsigned_abs(), sleeper.id());
-    assert_ne!(group, rustix::process::getpgrp());
+    assert_eq!(group, sleeper.id().to_string());
+    assert_ne!(group, group_of(std::process::id()));
 }
