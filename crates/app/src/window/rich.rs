@@ -87,7 +87,7 @@ pub(crate) fn rich(text: &str, theme: &Theme, pen: &Pen) -> Div {
                     .px_3()
                     .py_2()
                     .rounded_lg()
-                    .bg(theme.surface)
+                    .bg(theme.bubble)
                     .font_family(MONO)
                     .text_size(pt(CODE_SIZE))
                     .line_height(pt(19.))
@@ -411,7 +411,7 @@ fn drawn(run: &Run, theme: &Theme, pen: &Pen, joint: Joint, spaced: bool) -> Div
             .word(run.text.clone(), joint, false)
             .px(pt(CODE_PAD))
             .rounded_sm()
-            .bg(theme.surface)
+            .bg(theme.bubble)
             .font_family(MONO)
             .text_size(pt(CODE_SIZE));
     }

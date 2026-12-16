@@ -51,3 +51,16 @@ fn the_owner_message_words_read_on_primary_selected_or_not_in_every_theme_and_lo
         }
     }
 }
+
+#[test]
+fn code_in_dotoris_words_shows_on_its_bubble_and_reads_in_every_theme_and_look() {
+    for (name, light, dark) in THEMES {
+        for (look, theme) in [("light", light), ("dark", dark)] {
+            let contrast = crate::window::figure::contrast;
+            let shows = contrast(theme.bubble, theme.surface);
+            assert!(shows >= 1.1, "{name} {look} code fill shows: {shows}");
+            let reads = contrast(theme.text, theme.bubble);
+            assert!(reads >= 4.5, "{name} {look} code reads: {reads}");
+        }
+    }
+}
