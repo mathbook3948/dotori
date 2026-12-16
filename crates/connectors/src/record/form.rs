@@ -30,6 +30,7 @@ use serde::Serialize;
 use crate::attachment::AttachmentForm;
 use crate::attachment::MissedForm;
 use crate::llm::failure::FailureForm;
+use crate::quote::QuoteForm;
 
 /// One record as a line of the file. Field names are the file format, so they never change.
 #[derive(Serialize, Deserialize)]
@@ -107,6 +108,8 @@ struct MessageForm {
     pc: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    quote: Option<QuoteForm>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -226,6 +229,7 @@ fn entry_form(entry: &Entry) -> EntryForm {
                 }),
                 pc: message.pc.clone(),
                 host: message.host.clone(),
+                quote: message.content.quote().map(QuoteForm::of),
             },
         },
         Entry::Acted {
@@ -354,7 +358,8 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                         .map(MissedForm::into_missed)
                         .collect(),
                 )
-                .map_err(|error| error.to_string())?,
+                .map_err(|error| error.to_string())?
+                .quoting(message.quote.map(QuoteForm::into_quote)),
                 audience: message.audience.map(|audience| match audience {
                     AudienceForm::Owner => Audience::Owner,
                     AudienceForm::People { some, total } => Audience::People { some, total },

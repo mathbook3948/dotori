@@ -19,6 +19,7 @@ use dotori_connectors::channel::app::Followed;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::lease::Keeper;
+use dotori_connectors::quote::QuoteForm;
 use dotori_core::BoxFuture;
 use dotori_core::channel::AppWindow;
 use dotori_core::channel::Channel;
@@ -209,6 +210,7 @@ impl Route {
                     "kind": "owner_said",
                     "text": content.as_str(),
                     "files": files,
+                    "quote": content.quote().map(QuoteForm::of),
                     "origin": origin,
                     "at": at,
                 }),
@@ -452,6 +454,12 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
             else {
                 return true;
             };
+            let quote = heard
+                .message
+                .get("quote")
+                .cloned()
+                .and_then(|quote| serde_json::from_value::<QuoteForm>(quote).ok());
+            let content = content.quoting(quote.map(QuoteForm::into_quote));
             let at = heard
                 .message
                 .get("at")

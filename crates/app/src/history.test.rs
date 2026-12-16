@@ -78,6 +78,7 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
         lines(&records),
         [
             ToWindow::Owner {
+                quote: None,
                 files: Vec::new(),
                 text: String::from("안녕"),
                 at: 10_000,
@@ -173,6 +174,7 @@ fn only_the_last_lines_come_back() {
     assert_eq!(
         shown.first(),
         Some(&ToWindow::Owner {
+            quote: None,
             files: Vec::new(),
             text: String::from("말"),
             at: 5_000,

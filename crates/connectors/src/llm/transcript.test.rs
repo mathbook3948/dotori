@@ -1,4 +1,6 @@
 use std::sync::Arc;
+use std::time::Duration;
+use std::time::UNIX_EPOCH;
 
 use dotori_core::carried::Room;
 use dotori_core::carried::carried;
@@ -18,8 +20,10 @@ use dotori_core::message::Content;
 use dotori_core::message::ImageFormat;
 use dotori_core::message::Message;
 use dotori_core::message::Place;
+use dotori_core::message::Quote;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
+use dotori_core::message::Speaker;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
@@ -432,6 +436,37 @@ fn heard_by(audience: Audience) -> Entry {
     };
     message.audience = Some(audience);
     Entry::Heard { thread, message }
+}
+
+#[test]
+fn a_message_that_answers_an_earlier_one_quotes_it_first() {
+    let mut answering = heard(1, "그거 30분 늦춰 줘");
+    if let Entry::Heard { message, .. } = &mut answering {
+        message.content = message.content.clone().quoting(Some(Quote::new(
+            Speaker::Assistant,
+            "내일 9시에 <회의>가 있어요",
+            Some(UNIX_EPOCH + Duration::from_secs(1_765_000_000)),
+        )));
+    }
+
+    let turns = build(
+        &[answering],
+        &[],
+        &Files::default(),
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+
+    assert_eq!(
+        notes(&turns[0])[0],
+        "<message thread=\"1\" channel=\"app\" place=\"main\" from=\"Me\" role=\"owner\">\n\
+         <replying_to from=\"you\" time=\"2025-12-06 Sat 05:46 +00:00\">\n\
+         내일 9시에 &lt;회의&gt;가 있어요\n\
+         </replying_to>\n\
+         그거 30분 늦춰 줘\n\
+         </message>"
+    );
 }
 
 #[test]

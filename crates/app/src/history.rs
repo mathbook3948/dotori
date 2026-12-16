@@ -9,6 +9,7 @@ use dotori_connectors::channel::DECISION;
 use dotori_connectors::channel::app::APP;
 use dotori_connectors::channel::app::ToWindow;
 use dotori_connectors::channel::slack::OWNER_DIRECT;
+use dotori_connectors::quote::QuoteForm;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
@@ -98,7 +99,13 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                         .iter()
                         .map(|attachment| attachment.path.clone())
                         .collect();
-                    lines.push(Some(ToWindow::Owner { text, files, at }));
+                    let quote = message.content.quote().map(QuoteForm::of);
+                    lines.push(Some(ToWindow::Owner {
+                        text,
+                        files,
+                        quote,
+                        at,
+                    }));
                 } else {
                     lines.push(Some(ToWindow::Traffic {
                         channel: message.address.channel.as_str().to_owned(),

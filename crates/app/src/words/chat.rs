@@ -101,6 +101,12 @@ pub(crate) struct Chat {
     pub(crate) attach: &'static str,
     /// The button on a file waiting to be sent that takes it off.
     pub(crate) take_off: &'static str,
+    /// The item of a line's menu that answers that line.
+    pub(crate) reply: &'static str,
+    /// The button on the line being answered, above the composer, that stops answering it.
+    pub(crate) reply_off: &'static str,
+    /// Who said a quoted line when the owner said it.
+    pub(crate) me: &'static str,
     /// A sent file's second line once the file is not where it was.
     pub(crate) file_gone: &'static str,
     /// How a call the owner allowed reads once it went well, and once it did not.
@@ -336,6 +342,9 @@ pub(crate) const KOREAN: Chat = Chat {
     welcome: "무엇을 도와드릴까요?",
     attach: "파일 첨부",
     take_off: "빼기",
+    reply: "답글",
+    reply_off: "답글 취소",
+    me: "나",
     file_gone: "옮겼거나 지운 파일",
     succeeded: "성공했어요",
     failed: "실패했어요",
@@ -556,6 +565,9 @@ pub(crate) const ENGLISH: Chat = Chat {
     welcome: "What can I help with?",
     attach: "Attach files",
     take_off: "Remove",
+    reply: "Reply",
+    reply_off: "Cancel reply",
+    me: "You",
     file_gone: "Moved or deleted",
     succeeded: "Succeeded",
     failed: "Failed",
