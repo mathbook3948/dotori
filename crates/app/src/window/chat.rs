@@ -106,6 +106,7 @@ use crate::window::motion::Fold;
 use crate::window::motion::HOVER;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
+use crate::window::parts::ARROW_DOWN_ICON;
 use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::CLOCK_ICON;
@@ -113,6 +114,7 @@ use crate::window::parts::COPIED_FOR;
 use crate::window::parts::Copied;
 use crate::window::parts::DECLINED_ICON;
 use crate::window::parts::ERROR_ICON;
+use crate::window::parts::ICON_BUTTON_ICON;
 use crate::window::parts::MONO;
 use crate::window::parts::PLUS_ICON;
 use crate::window::parts::RESULT_ICON;
@@ -126,6 +128,7 @@ use crate::window::parts::outcome;
 use crate::window::parts::prose;
 use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
+use crate::window::parts::tip;
 use crate::window::parts::typeface;
 use crate::window::pick;
 use crate::window::pick::Ask;
@@ -154,6 +157,7 @@ use crate::window::tokens::FORM;
 use crate::window::tokens::GROUP_RADIUS;
 use crate::window::tokens::PICTURE;
 use crate::window::tokens::RING;
+use crate::window::wheel::Track;
 use crate::window::wheel::Wheel;
 use crate::window::wheel::Wheels;
 use crate::window::when::Mark;
@@ -754,6 +758,51 @@ impl ChatView {
         -self.scroll.offset().y >= end - pt(BOTTOM_SLACK)
     }
 
+    fn shows_to_latest(&self) -> bool {
+        self.scroll.laid_out() && self.follow.is_none() && !self.at_bottom()
+    }
+
+    fn to_latest(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .absolute()
+            .bottom_3()
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .id("to-latest")
+                    .debug_selector(|| String::from("to-latest"))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(pt(SEND_SIDE))
+                    .rounded_full()
+                    .card(theme)
+                    .cursor_pointer()
+                    .hover(|button| button.bg(theme.bubble))
+                    .tooltip(tip(vec![SharedString::new_static(words().chat.to_latest)]))
+                    .child(
+                        svg()
+                            .path(ARROW_DOWN_ICON)
+                            .size(pt(ICON_BUTTON_ICON))
+                            .text_color(theme.text),
+                    )
+                    .in_tab_order(theme)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                        view.go_to_latest(cx);
+                    })),
+            )
+    }
+
+    fn go_to_latest(&mut self, cx: &mut Context<Self>) {
+        self.wheel.stop();
+        self.follow = Some((Instant::now(), 0.0));
+        cx.notify();
+    }
+
     fn step_follow(&mut self) -> bool {
         let Some((at, done)) = self.follow else {
             return false;
@@ -1058,6 +1107,7 @@ impl ChatView {
         self.selection.begin(theme.selection.into());
         let pane = div()
             .id("conversation")
+            .relative()
             .size_full()
             .on_mouse_down(
                 MouseButton::Left,
@@ -1079,15 +1129,16 @@ impl ChatView {
         }
         self.scroll.hold(self.lines.len(), self.card.kind.is_some());
         let chat = cx.entity().downgrade();
-        pane.child(
-            list(self.scroll.list(), move |n, window, cx| {
-                chat.update(cx, |chat, cx| chat.item(n, window, cx))
-                    .unwrap_or_else(|_| div().into_any_element())
-            })
-            .size_full(),
-        )
-        .child(self.wheel.watch())
-        .into_any_element()
+        pane.child(self.wheel.watch())
+            .child(
+                list(self.scroll.list(), move |n, window, cx| {
+                    chat.update(cx, |chat, cx| chat.item(n, window, cx))
+                        .unwrap_or_else(|_| div().into_any_element())
+                })
+                .size_full(),
+            )
+            .children(self.shows_to_latest().then(|| self.to_latest(theme, cx)))
+            .into_any_element()
     }
 
     fn item(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -3024,24 +3075,31 @@ impl Render for ChatView {
             .flex_col()
             .on_action(cx.listener(Self::submit))
             .child(
-                div().flex_1().min_h_0().flex().justify_center().child(
-                    div()
-                        .h_full()
-                        .w_full()
-                        .max_w(pt(column))
-                        .relative()
-                        .child(
-                            AnyView::from(self.rows.clone())
-                                .cached(StyleRefinement::default().size_full()),
-                        )
-                        .children(working_at.map(|top| {
-                            div()
-                                .absolute()
-                                .left(pt(EDGE))
-                                .top(top)
-                                .child(self.working.clone())
-                        })),
-                ),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .h_full()
+                            .w_full()
+                            .max_w(pt(column))
+                            .relative()
+                            .child(
+                                AnyView::from(self.rows.clone())
+                                    .cached(StyleRefinement::default().size_full()),
+                            )
+                            .children(working_at.map(|top| {
+                                div()
+                                    .absolute()
+                                    .left(pt(EDGE))
+                                    .top(top)
+                                    .child(self.working.clone())
+                            })),
+                    )
+                    .child(self.wheel.bar(Track::Own)),
             )
             .child(
                 div().flex().justify_center().child(

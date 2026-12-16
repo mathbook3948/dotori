@@ -49,6 +49,10 @@ pub(crate) const ABOUT: f32 = 96.;
 pub(crate) const AVATAR: f32 = 60.;
 /// `size.swatch`: a character the owner can pick.
 pub(crate) const SWATCH: f32 = 48.;
+/// `size.bar`: the width of the bar beside a part that scrolls.
+pub(crate) const BAR_WIDTH: f32 = 6.;
+/// `size.bar-least`: the shortest a scroll bar's thumb gets, however long the part.
+pub(crate) const BAR_LEAST: f32 = 32.;
 /// `size.dot`: a paint the owner can pick.
 pub(crate) const DOT: f32 = 22.;
 /// `size.field-tall`: the least height of the field that holds the instructions.

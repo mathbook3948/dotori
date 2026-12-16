@@ -18,6 +18,7 @@ use crate::window::parts::prose_in;
 use crate::window::rich::rich;
 use crate::window::select::Pen;
 use crate::window::theme::Theme;
+use crate::window::wheel::Scroller;
 use crate::window::wheel::Wheels;
 use crate::window::zoom::pt;
 use crate::words::words;
@@ -40,13 +41,7 @@ fn labelled(theme: &Theme, label: &str, shown: impl IntoElement) -> Div {
         .child(shown)
 }
 
-fn bounded(
-    wheels: &Wheels,
-    id: String,
-    theme: &Theme,
-    fill: gpui::Rgba,
-    height: f32,
-) -> gpui::Stateful<Div> {
+fn bounded(wheels: &Wheels, id: String, theme: &Theme, fill: gpui::Rgba, height: f32) -> Scroller {
     wheels
         .scroller(SharedString::from(id.clone()))
         .debug_selector(move || id.clone())
