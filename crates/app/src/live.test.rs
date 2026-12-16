@@ -2,6 +2,12 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use dotori_connectors::peer::Identity;
+use dotori_connectors::peer::hub::Hub;
+use dotori_connectors::peer::hub::HubConfig;
+use dotori_connectors::peer::hub::KeptInMemory;
+use dotori_connectors::peer::lease::RENEW;
+use dotori_connectors::peer::lease::TTL;
 use dotori_core::llm::ModelReply;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
@@ -191,6 +197,7 @@ fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) 
             reloads.fetch_add(1, Ordering::SeqCst);
         })),
         memory: None,
+        keeper: Arc::default(),
     }
 }
 
@@ -260,4 +267,84 @@ fn a_server_that_asks_lets_its_reading_tools_through_but_the_tools_that_always_a
         asked.needs(crate::forget::FORGET, true),
         "a tool that always asks still does, whatever it is said to do"
     );
+}
+
+#[test]
+fn a_pc_that_joined_another_finishes_first_run_once_what_it_took_makes_a_model() {
+    let reloads = Arc::new(AtomicUsize::new(0));
+    let joined = followed("live-joined", None, &reloads);
+    let store = PcStore::new(&joined.home);
+    first_run::write(&store, FirstRun::Joined).expect("joined");
+
+    kept_at(
+        &joined.home.settings(),
+        json!({"model": {"provider": "anthropic"}}),
+    );
+    apply(
+        &joined,
+        &Settings::load(&joined.home.settings()).expect("loaded"),
+        false,
+    );
+    assert_eq!(first_run::read(&store), FirstRun::Joined, "no key came yet");
+
+    kept_at(&joined.home.settings(), settings());
+    apply(
+        &joined,
+        &Settings::load(&joined.home.settings()).expect("loaded"),
+        false,
+    );
+    assert_eq!(first_run::read(&store), FirstRun::Done);
+    let _ = std::fs::remove_dir_all(&joined.home.root);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pc_that_joined_another_leaves_the_main_session_free_until_what_it_took_makes_a_model() {
+    let reloads = Arc::new(AtomicUsize::new(0));
+    let joined = followed("live-joined-main", None, &reloads);
+    let store = PcStore::new(&joined.home);
+    first_run::write(&store, FirstRun::Joined).expect("joined");
+    let (hub, _heard) = Hub::start(HubConfig {
+        identity: Identity::generate().expect("key"),
+        device: String::from("joined"),
+        name: String::from("joined"),
+        address: None,
+        listen: None,
+        keep: Arc::new(KeptInMemory::default()),
+    })
+    .await
+    .expect("started");
+    let keeper = Keeper::start(Arc::clone(&hub), hub.own().to_owned(), &[]);
+    let _ = joined.keeper.set(Arc::clone(&keeper));
+
+    kept_at(
+        &joined.home.settings(),
+        json!({"model": {"provider": "anthropic"}}),
+    );
+    apply(
+        &joined,
+        &Settings::load(&joined.home.settings()).expect("loaded"),
+        false,
+    );
+    time::sleep(RENEW * 2).await;
+    assert!(
+        !keeper.holds(MAIN_JOB),
+        "no PC holds the main session, yet one without a model leaves it"
+    );
+
+    kept_at(&joined.home.settings(), settings());
+    apply(
+        &joined,
+        &Settings::load(&joined.home.settings()).expect("loaded"),
+        false,
+    );
+    let mut waited = Duration::ZERO;
+    while !keeper.holds(MAIN_JOB) {
+        assert!(
+            waited < TTL * 2,
+            "the main session is taken once a model is made"
+        );
+        time::sleep(Duration::from_millis(100)).await;
+        waited += Duration::from_millis(100);
+    }
+    let _ = std::fs::remove_dir_all(&joined.home.root);
 }

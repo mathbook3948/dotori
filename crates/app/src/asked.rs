@@ -10,6 +10,8 @@ use crate::forget::CARRIERS_SHOWN;
 use crate::forget::FACTS_SHOWN;
 use crate::forget::FORGET;
 use crate::forget::RECORDS_SHOWN;
+use crate::main_tools::ADD_FACT;
+use crate::main_tools::EDIT_INSTRUCTIONS;
 use crate::skill_tools;
 use crate::skill_tools::Draft;
 use crate::skill_tools::Edit;
@@ -35,12 +37,21 @@ const HIDDEN_FIELDS: [&str; 3] = ["records", "carriers", "facts"];
 const SHELL_HIDDEN: [&str; 1] = ["seconds"];
 const FILE_HIDDEN: [&str; 1] = [VERSION];
 const UPLOAD_HIDDEN: [&str; 2] = ["ref", "drop"];
+const FACT: &str = "fact";
+const FACT_ABOUT: &str = "fact_about";
 
 /// Whether `tool` is one of dotori's own, whose card says what it does without naming the tool.
 pub(crate) fn is_own(tool: &str) -> bool {
     matches!(
         tool,
-        "run_shell" | "write_file" | "edit_file" | FORGET | UPLOAD | ACT_ON_DESKTOP
+        "run_shell"
+            | "write_file"
+            | "edit_file"
+            | FORGET
+            | UPLOAD
+            | ACT_ON_DESKTOP
+            | ADD_FACT
+            | EDIT_INSTRUCTIONS
     ) || is_skill_tool(tool)
 }
 
@@ -226,6 +237,8 @@ pub(crate) fn field_label(key: &str) -> &str {
         SKILL_FILE => chat.skill_file_field,
         SKILL_SKIPPED => chat.skill_skipped_field,
         FACTS_SHOWN => chat.facts_shown_field,
+        FACT => chat.fact_field,
+        FACT_ABOUT => chat.fact_about_field,
         RECORDS_SHOWN => chat.records_shown_field,
         CARRIERS_SHOWN => chat.carriers_shown_field,
         INPUT => chat.input_field,
@@ -233,9 +246,24 @@ pub(crate) fn field_label(key: &str) -> &str {
     }
 }
 
+fn named(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Array(items) => items
+            .into_iter()
+            .map(|item| match item.get("name") {
+                Some(name @ serde_json::Value::String(_)) => name.clone(),
+                _ => item,
+            })
+            .collect(),
+        other => other,
+    }
+}
+
 /// The fields of a waiting call as the card shows them, and whether any was shortened. An erase
 /// shows what the facts and records say, not their numbers, a command leaves out how long it
-/// may run, and a file change leaves out the version it was made against.
+/// may run, and a file change leaves out the version it was made against. A fact shows what it
+/// says first and then the names of what it is about, and a change to the instructions only the
+/// parts it names.
 pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String, String)>, bool) {
     let hidden: &[&str] = match tool {
         FORGET => &HIDDEN_FIELDS,
@@ -251,6 +279,11 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
         Ok(Value::Object(fields)) => fields
             .into_iter()
             .filter(|(key, value)| !hidden.contains(&key.as_str()) && !is_empty(value))
+            .map(|(key, value)| match (tool, key.as_str()) {
+                (ADD_FACT, "about") => (shown_key(tool, key), named(value)),
+                _ => (shown_key(tool, key), value),
+            })
+            .filter(|(_, value)| tool != EDIT_INSTRUCTIONS || value.as_str() != Some(""))
             .map(|(key, value)| {
                 let shown = match value {
                     Value::String(text) => text,
@@ -267,7 +300,9 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
         _ => vec![(String::from(INPUT), readable_text(input))],
     };
     let mut cut = false;
-    let (purpose, rest): (Vec<_>, Vec<_>) = fields.into_iter().partition(|(key, _)| key == PURPOSE);
+    let (purpose, rest): (Vec<_>, Vec<_>) = fields
+        .into_iter()
+        .partition(|(key, _)| key == PURPOSE || key == FACT);
     let fields = purpose
         .into_iter()
         .chain(rest)
@@ -358,6 +393,17 @@ fn is_empty(value: &Value) -> bool {
     }
 }
 
+fn shown_key(tool: &str, key: String) -> String {
+    let shown = match (tool, key.as_str()) {
+        (ADD_FACT, "text") => FACT,
+        (ADD_FACT, "about") => FACT_ABOUT,
+        (EDIT_INSTRUCTIONS, "from") => "old",
+        (EDIT_INSTRUCTIONS, "to") => "new",
+        _ => return key,
+    };
+    String::from(shown)
+}
+
 fn shown_value(value: &str, whole: bool) -> (String, bool) {
     let mut lines: Vec<&str> = Vec::new();
     for line in value.lines() {
@@ -387,6 +433,8 @@ pub(crate) fn title(tool: &str, subject: &str) -> String {
         skill_tools::FETCH => (chat.asking_to_fetch_skill)(subject),
         UPLOAD => (chat.asking_to_upload)(subject),
         ACT_ON_DESKTOP => (chat.asking_to_act)(subject),
+        ADD_FACT => (chat.asking_to_remember)(subject),
+        EDIT_INSTRUCTIONS => (chat.asking_to_change_instructions)(subject),
         _ => (chat.asking)(subject),
     }
 }

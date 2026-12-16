@@ -2,19 +2,23 @@
 //! in the settings window, or one another PC sent, applies without starting dotori again. The
 //! model changes for the next reply, and a changed chat channel swaps into its slot under the
 //! running main session. The language and the name are taken before the model is built, so the
-//! model's instructions speak the language just chosen.
+//! model's instructions speak the language just chosen. A PC that joined another finishes first
+//! run once the settings and the key it took from there make a model, and only then offers to run
+//! the main session.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::Hash;
 use std::hash::Hasher;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::OnceLock;
 use std::sync::RwLock;
 use std::time::Duration;
 
 use dotori_connectors::channel::discord::DISCORD;
 use dotori_connectors::channel::slack::SLACK;
 use dotori_connectors::channel::telegram::TELEGRAM;
+use dotori_connectors::peer::lease::Keeper;
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
 use dotori_core::llm::CheckError;
@@ -31,10 +35,14 @@ use tokio::time;
 
 use crate::channel_slots::ChannelSlots;
 use crate::confirm;
+use crate::first_run;
+use crate::first_run::FirstRun;
 use crate::handoff::HandedOff;
 use crate::home::Home;
 use crate::language;
+use crate::main_session::MAIN_JOB;
 use crate::memory_search;
+use crate::pc_store::PcStore;
 use crate::settings::Asked;
 use crate::settings::DISCORD_KEY;
 use crate::settings::SLACK_APP_KEY;
@@ -102,6 +110,11 @@ impl Model for LiveModel {
 
 struct Unbuilt(String);
 
+/// A model that answers every call with `detail`, for settings that make none yet.
+pub(crate) fn unbuilt(detail: String) -> Arc<dyn Model> {
+    Arc::new(Unbuilt(detail))
+}
+
 impl Model for Unbuilt {
     fn complete(&self, _: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
         let detail = self.0.clone();
@@ -137,6 +150,7 @@ pub(crate) struct Followed {
     pub(crate) relayed_at: Option<Looked>,
     pub(crate) reload: Option<Arc<dyn Fn(Settings) + Send + Sync>>,
     pub(crate) memory: Option<Arc<Memory>>,
+    pub(crate) keeper: Arc<OnceLock<Arc<Keeper>>>,
 }
 
 /// Applies the settings and the vault at once, then looks at them every second and applies
@@ -184,12 +198,15 @@ fn apply(followed: &Followed, settings: &Settings, reload: bool) {
     let built = |made: Result<Arc<dyn Model>, crate::settings::ModelError>| {
         made.unwrap_or_else(|error| {
             eprintln!("dotori: the settings do not make a model: {error}");
-            Arc::new(Unbuilt(error.to_string())) as Arc<dyn Model>
+            unbuilt(error.to_string())
         })
     };
-    followed
-        .main
-        .swap(built(settings.model(vault::lookup(&followed.vault))));
+    let made = settings.model(vault::lookup(&followed.vault));
+    let joining = still_joining(&followed.home, made.is_ok());
+    if let Some(keeper) = followed.keeper.get() {
+        keeper.want(MAIN_JOB, !joining);
+    }
+    followed.main.swap(built(made));
     followed
         .sub_sessions
         .swap((followed.build_sub_sessions)(settings));
@@ -205,6 +222,20 @@ fn apply(followed: &Followed, settings: &Settings, reload: bool) {
     {
         reload_servers(settings.clone());
     }
+}
+
+fn still_joining(home: &Home, built: bool) -> bool {
+    let store = PcStore::new(home);
+    if first_run::read(&store) != FirstRun::Joined {
+        return false;
+    }
+    if !built {
+        return true;
+    }
+    if let Err(error) = first_run::write(&store, FirstRun::Done) {
+        eprintln!("dotori: first run is not kept as done: {error}");
+    }
+    false
 }
 
 /// The calls that wait for the owner: those of the servers the settings make ask, and the ones

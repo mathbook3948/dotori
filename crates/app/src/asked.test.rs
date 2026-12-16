@@ -378,3 +378,44 @@ fn a_text_over_several_lines_stays_set_in_under_its_name() {
         "pages\n    - title: Plan\n      content: - one\n          - two"
     );
 }
+
+#[test]
+fn a_fact_or_instructions_card_shows_what_changes_in_the_owners_words() {
+    speak(Language::Korean);
+    let fact =
+        r#"{"text":"회사 주소는 마곡중앙5로 22다","about":[{"kind":"place","name":"회사"}]}"#;
+    let edit = r#"{"from":"","to":"답은 짧게"}"#;
+
+    let (fact_fields, _) = asked_fields(ADD_FACT, fact, false);
+    let (edit_fields, _) = asked_fields(EDIT_INSTRUCTIONS, edit, false);
+
+    assert_eq!(
+        fact_fields,
+        [
+            (
+                String::from("fact"),
+                String::from("회사 주소는 마곡중앙5로 22다")
+            ),
+            (String::from("fact_about"), String::from("회사")),
+        ]
+    );
+    assert_eq!(field_label("fact"), "기억할 내용");
+    assert_eq!(field_label("fact_about"), "관련 대상");
+    assert_eq!(
+        edit_fields,
+        [(String::from("new"), String::from("답은 짧게"))]
+    );
+    assert!(is_own(ADD_FACT) && is_own(EDIT_INSTRUCTIONS));
+    assert_eq!(
+        title(ADD_FACT, "별이"),
+        "별이 이 내용을 기억해도 될지 물어요"
+    );
+    assert_eq!(
+        title(EDIT_INSTRUCTIONS, "별이"),
+        "별이 지침을 바꿔도 될지 물어요"
+    );
+
+    speak(Language::English);
+    assert_eq!(field_label("fact"), "To remember");
+    assert_eq!(title(ADD_FACT, "별이"), "Can I remember this?");
+}
