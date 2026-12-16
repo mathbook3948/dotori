@@ -1,4 +1,5 @@
 use dotori_core::markdown;
+use dotori_core::markdown::Measure;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
@@ -6,6 +7,7 @@ use serde_json::json;
 use crate::channel::card::Card;
 use crate::channel::card::WHOLE_ON_PC;
 use crate::channel::card::cut;
+use crate::channel::written;
 
 const PIECE: usize = 3900;
 const FIELD: usize = 1900;
@@ -379,13 +381,23 @@ pub(crate) fn escaped(text: &str) -> String {
 /// Splits a long reply into messages Slack shows whole, between blocks where it can. Blank text
 /// gives no message.
 pub(crate) fn pieces(text: &str) -> Vec<String> {
-    markdown::pieces(text, PIECE, |text| text.chars().count())
+    let measure = Measure {
+        char: |char| {
+            if written::SLACK_ESCAPED.contains(&char) {
+                2
+            } else {
+                1
+            }
+        },
+        line: 0,
+    };
+    markdown::pieces(text, PIECE, measure)
 }
 
 /// The blocks of a reply: one Markdown block, which Slack reads as dotori wrote it, tables and
 /// headings included.
 pub(crate) fn said(text: &str) -> Value {
-    json!([{ "type": "markdown", "text": escaped(text) }])
+    json!([{ "type": "markdown", "text": written::slack(text) }])
 }
 
 /// Splits a place back into the channel and the thread a reply goes to.

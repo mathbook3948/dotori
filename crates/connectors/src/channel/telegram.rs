@@ -18,6 +18,7 @@ use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
 use dotori_core::markdown;
+use dotori_core::markdown::Measure;
 use dotori_core::message::Attachment;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
@@ -68,6 +69,8 @@ const POLL_MARGIN: Duration = Duration::from_secs(15);
 const TIMEOUT: Duration = Duration::from_secs(30);
 const STEADY: Duration = Duration::from_secs(30);
 const PIECE: usize = 4000;
+const RICH_PIECE: usize = 30_000;
+const RICH_LINE: usize = 120;
 const TITLE_FRESH: Duration = Duration::from_secs(10 * 60);
 const CONFLICT_WAIT: Duration = Duration::from_secs(30);
 const LATE_SECONDS: i64 = 60;
@@ -791,10 +794,15 @@ pub(crate) fn target(place: &str, owner: i64) -> Option<(i64, Option<i64>)> {
     }
 }
 
-/// Splits `text` into messages Telegram takes, counted as Telegram counts, between blocks where
-/// it can. Blank text gives no message.
+/// Splits `text` into rich messages Telegram takes, between blocks where it can. Each line counts
+/// as if it were long, so a message of many short lines stays under Telegram's count of blocks
+/// as well. Blank text gives no message.
 pub(crate) fn pieces(text: &str) -> Vec<String> {
-    markdown::pieces(text, PIECE, |text| text.encode_utf16().count())
+    let measure = Measure {
+        char: char::len_utf16,
+        line: RICH_LINE,
+    };
+    markdown::pieces(text, RICH_PIECE, measure)
 }
 
 impl Channel for TelegramChannel {

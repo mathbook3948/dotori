@@ -153,7 +153,7 @@ async fn a_reply_goes_to_the_thread_of_its_place() {
             "channel": "C1",
             "thread_ts": "10.5",
             "text": "**네** &lt;!channel&gt;",
-            "blocks": [{ "type": "markdown", "text": "**네** &lt;!channel&gt;" }],
+            "blocks": [{ "type": "markdown", "text": "**네** \\<!channel\\>" }],
         })
     );
 }

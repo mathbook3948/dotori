@@ -18,6 +18,7 @@ use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
 use dotori_core::markdown;
+use dotori_core::markdown::Measure;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Place;
@@ -1110,7 +1111,7 @@ pub(crate) fn target(place: &str) -> Option<(Option<String>, Option<String>)> {
 /// Splits `text` into messages Discord takes, written in Discord's Markdown, between blocks
 /// where it can. Blank text gives no message.
 pub(crate) fn pieces(text: &str) -> Vec<String> {
-    markdown::pieces(&written::discord(text), PIECE, |text| text.chars().count())
+    markdown::pieces(&written::discord(text), PIECE, Measure::CHARS)
 }
 
 impl Channel for DiscordChannel {
