@@ -30,6 +30,13 @@ const REQUEST_LONGEST: usize = 16 * 1024;
 pub trait Store: Send + Sync {
     fn read(&self, name: &str) -> Option<Secret<String>>;
     fn write(&self, name: &str, value: &str) -> Result<(), String>;
+
+    /// Whether this process may refresh the logins kept here. Where several PCs share a login,
+    /// only one refreshes it, because a server that rotates refresh tokens refuses the one the
+    /// other PC spent, and may sign the login out everywhere. The others use what it wrote back.
+    fn refreshes(&self) -> bool {
+        true
+    }
 }
 
 /// What a server's `WWW-Authenticate` challenge says.

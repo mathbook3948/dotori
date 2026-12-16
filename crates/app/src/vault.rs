@@ -28,6 +28,7 @@ use chacha20poly1305::XNonce;
 use chacha20poly1305::aead::Aead;
 use chacha20poly1305::aead::Payload;
 use dotori_connectors::peer::hub::Heard;
+use dotori_mcp::oauth::Store;
 use dotori_secret::Secret;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
@@ -38,8 +39,10 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::time;
 
+use crate::browser_route::BROWSER_JOB;
 use crate::home::Home;
 use crate::main_session::Linked;
+use crate::pc_store::PcStore;
 use crate::settings::Settings;
 use dotori_connectors::versioned;
 use dotori_connectors::versioned::bump;
@@ -647,13 +650,43 @@ pub(crate) fn secret_names(settings: &Settings, vault: &Vault) -> Vec<String> {
     names
 }
 
-impl dotori_mcp::oauth::Store for Vault {
+impl Store for Vault {
     fn read(&self, name: &str) -> Option<Secret<String>> {
         lookup(self)(name)
     }
 
     fn write(&self, name: &str, value: &str) -> Result<(), String> {
         self.set(name, value, now_ms())
+    }
+}
+
+/// The connector logins the relays use: the vault, refreshed only on the PC that holds the
+/// browser. The vault carries every login to the linked PCs, and a refresh token spent on two
+/// of them at once is refused by a server that rotates them, as a browser cookie used on two is.
+/// So the PC that keeps the browser's sign-ins keeps these too.
+pub(crate) fn connector_logins(vault: &Arc<Vault>, store: &PcStore) -> Arc<dyn Store> {
+    Arc::new(ConnectorLogins {
+        vault: Arc::clone(vault),
+        store: store.clone(),
+    })
+}
+
+struct ConnectorLogins {
+    vault: Arc<Vault>,
+    store: PcStore,
+}
+
+impl Store for ConnectorLogins {
+    fn read(&self, name: &str) -> Option<Secret<String>> {
+        lookup(&self.vault)(name)
+    }
+
+    fn write(&self, name: &str, value: &str) -> Result<(), String> {
+        self.vault.set(name, value, now_ms())
+    }
+
+    fn refreshes(&self) -> bool {
+        crate::tools::holds_job(&self.store, BROWSER_JOB)
     }
 }
 

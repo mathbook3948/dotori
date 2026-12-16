@@ -75,6 +75,21 @@ CREATE TABLE IF NOT EXISTS meta (\
 /// change comes after it.
 pub(crate) const UNCHOSEN_MS: i64 = 1;
 const LANGUAGE: &str = "language";
+const CONNECTORS: &str = "mcp";
+const CONNECTOR_TIME: &str = "connector:";
+
+/// Where the time the connector `name` last changed, was added or was taken away is kept, among
+/// the parts' times. Every PC shares the connectors one by one, so each has a time of its own,
+/// and a connector taken away keeps its time, so an older copy of it on another PC does not
+/// bring it back.
+pub(crate) fn connector_time(name: &str) -> String {
+    format!("{CONNECTOR_TIME}{name}")
+}
+
+/// The connector a time kept under `key` belongs to, if it is a connector's.
+pub(crate) fn connector_of_time(key: &str) -> Option<&str> {
+    key.strip_prefix(CONNECTOR_TIME)
+}
 
 /// What time a saved part is kept with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -258,7 +273,7 @@ pub(crate) struct RelayPart {
 /// An MCP server made elsewhere that dotori relays, reached at `url`, started as `command`, or
 /// made of `parts`, each its own server under one sign-in.
 /// When the owner gave it a token, `token_name` is where the vault keeps it: a name made for this
-/// server on this PC alone, so a server of the same name on another PC never shares it. When the
+/// connector alone, so two connectors that once had the same name never share it. When the
 /// owner signed in to it, `login` is where the vault keeps that OAuth login, and `client_id` is a
 /// client the owner registered for dotori with a server that takes no other, `client_secret_name`
 /// is where the vault keeps that client's secret, and `scope` is what to ask the sign-in for. When
@@ -308,6 +323,12 @@ impl RelaySettings {
         }
     }
 
+    /// Whether every PC the owner links shares this connector. One started as a program, or
+    /// reached at an address on this PC, means something only here, so it stays here.
+    pub(crate) fn shared(&self) -> bool {
+        self.command.is_none() && self.addresses().iter().all(|address| !on_this_pc(address))
+    }
+
     /// Where the vault keeps what this connector holds: its token, its login and its client's
     /// secret.
     pub(crate) fn vault_names(&self) -> impl Iterator<Item = &str> {
@@ -332,6 +353,20 @@ impl RelaySettings {
     pub(crate) fn variable(&self) -> String {
         format!("{}_TOKEN", self.name.to_ascii_uppercase().replace('-', "_"))
     }
+}
+
+fn on_this_pc(address: &str) -> bool {
+    let Some(host) = dotori_mcp::fetch::Url::parse(address)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+    else {
+        return true;
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified())
 }
 
 /// The Telegram channel: the owner's numeric user id.
@@ -873,22 +908,29 @@ impl Settings {
     /// Takes parts from another PC into the settings at `path`, deciding and keeping them in one
     /// write that keeps every other writer out, so a change saved here meanwhile is never lost.
     /// `choose` gets the settings with each part's time as they stand and changes the parts it
-    /// takes, naming each with the time the other PC changed it. Says whether any was taken.
+    /// takes, naming each with the time the other PC changed it. It may also change the times of
+    /// the connectors it takes, which are kept as it leaves them. Says whether any was taken.
     pub(crate) fn take_parts(
         path: &Path,
-        choose: impl FnOnce(&mut Self, &BTreeMap<String, i64>) -> Vec<(&'static str, i64)>,
+        choose: impl FnOnce(&mut Self, &mut BTreeMap<String, i64>) -> Vec<(&'static str, i64)>,
     ) -> Result<bool, String> {
         with(path, Use::Writing, |connection| {
             let held = connection
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(|error| error.to_string())?;
-            let (mut settings, times) = read_timed(&held)?;
-            let taken = choose(&mut settings, &times);
+            let (mut settings, before) = read_timed(&held)?;
+            let mut times = before.clone();
+            let taken = choose(&mut settings, &mut times);
             let fresh = settings.parts()?;
             let mut changed = 0;
             for (name, time) in &taken {
                 changed += put(&held, name, fresh.get(*name), Changed::At(*time))
                     .map_err(|error| error.to_string())?;
+            }
+            for (key, time) in &times {
+                if connector_of_time(key).is_some() && before.get(key) != Some(time) {
+                    changed += keep_time(&held, key, *time).map_err(|error| error.to_string())?;
+                }
             }
             if changed == 0 {
                 return Ok(false);
@@ -1512,11 +1554,12 @@ fn put(
     value: Option<&Value>,
     changed: Changed,
 ) -> rusqlite::Result<usize> {
-    let had: bool = connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM parts WHERE name = ?1)",
-        [name],
-        |row| row.get(0),
-    )?;
+    let old: Option<String> = connection
+        .query_row("SELECT value FROM parts WHERE name = ?1", [name], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    let had = old.is_some();
     let count = match value {
         Some(value) => connection.execute(
             "INSERT INTO parts (name, value) VALUES (?1, ?2) \
@@ -1544,13 +1587,60 @@ fn put(
         Changed::Here => now_ms().max(before.saturating_add(1)),
     };
     if time != before {
-        connection.execute(
-            "INSERT INTO part_times (name, changed_ms) VALUES (?1, ?2) \
-             ON CONFLICT (name) DO UPDATE SET changed_ms = excluded.changed_ms",
-            params![name, time],
-        )?;
+        keep_time(connection, name, time)?;
+    }
+    if name == CONNECTORS && changed == Changed::Here {
+        stamp_connectors(connection, old.as_deref(), value)?;
     }
     Ok(count)
+}
+
+fn keep_time(connection: &Connection, key: &str, time: i64) -> rusqlite::Result<usize> {
+    connection.execute(
+        "INSERT INTO part_times (name, changed_ms) VALUES (?1, ?2) \
+         ON CONFLICT (name) DO UPDATE SET changed_ms = excluded.changed_ms",
+        params![key, time],
+    )
+}
+
+fn stamp_connectors(
+    connection: &Connection,
+    old: Option<&str>,
+    new: Option<&Value>,
+) -> rusqlite::Result<()> {
+    let listed = |value: Option<Value>| -> BTreeMap<String, Value> {
+        value
+            .and_then(|value| match value {
+                Value::Array(connectors) => Some(connectors),
+                _ => None,
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|connector| {
+                let name = connector.get("name")?.as_str()?.to_owned();
+                Some((name, connector))
+            })
+            .collect()
+    };
+    let old = listed(old.and_then(|old| serde_json::from_str(old).ok()));
+    let new = listed(new.cloned());
+    let names: std::collections::BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+    for name in names {
+        if old.get(name) == new.get(name) {
+            continue;
+        }
+        let key = connector_time(name);
+        let before: i64 = connection
+            .query_row(
+                "SELECT changed_ms FROM part_times WHERE name = ?1",
+                [&key],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        keep_time(connection, &key, now_ms().max(before.saturating_add(1)))?;
+    }
+    Ok(())
 }
 
 fn unchosen(name: &str, value: Option<&Value>) -> bool {

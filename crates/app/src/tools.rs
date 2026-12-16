@@ -26,7 +26,6 @@ use dotori_mcp::daemon_channel::DaemonChannel;
 use dotori_mcp::daemon_channel::ThroughDaemon;
 use dotori_mcp::fetch::WebFetch;
 use dotori_mcp::memory::MemorySearch;
-use dotori_mcp::oauth::Store;
 use dotori_mcp::relay::RelaySet;
 use dotori_mcp::screen::Screen;
 use dotori_mcp::server::PATH;
@@ -65,6 +64,9 @@ use crate::vault::Vault;
 
 const START_WAIT: Duration = Duration::from_secs(30);
 const RELAY_LOOK: Duration = Duration::from_secs(1);
+/// How often the relays look for logins about to end. Well under the time before the end that
+/// a login is refreshed, so the PC that refreshes is never late.
+pub(crate) const FRESH_LOOK: Duration = Duration::from_secs(30);
 const LIST_WAIT: Duration = Duration::from_secs(5);
 
 /// Where the MCP server listens, as its first line of output: the tools every session and coding
@@ -157,7 +159,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     let owner_base: Vec<Arc<dyn Tool>> = browser.owner_tools().into_iter().map(Arc::from).collect();
     let hidden = vault::secret_names(&settings, &vault);
     let mut connected = RelaySet::default();
-    for problem in connect_relays(&mut connected, &settings, &vault, &hidden).await {
+    for problem in connect_relays(&mut connected, &settings, &vault, &store, &hidden).await {
         eprintln!("dotori: an MCP server is left out: {problem}");
     }
     connector_states::write(&store, Relayer::McpServer, &connected.states());
@@ -215,10 +217,11 @@ async fn connect_relays(
     connected: &mut RelaySet,
     settings: &Settings,
     vault: &Arc<Vault>,
+    store: &PcStore,
     hidden: &[String],
 ) -> Vec<String> {
     let key = vault::lookup(vault);
-    let logins: Arc<dyn Store> = Arc::clone(vault) as Arc<dyn Store>;
+    let logins = vault::connector_logins(vault, store);
     let (shared, wrong) = settings.relays(&key, false, hidden, &logins);
     let failed = connected.connect(shared).await;
     wrong.into_iter().chain(failed).collect()
@@ -241,8 +244,13 @@ struct Relays {
 
 async fn watch_relays(mut relays: Relays) {
     let mut retries = Retries::default();
+    let mut fresh_looked = Instant::now();
     loop {
         time::sleep(RELAY_LOOK).await;
+        if fresh_looked.elapsed() >= FRESH_LOOK {
+            fresh_looked = Instant::now();
+            relays.connected.keep_fresh().await;
+        }
         let now = live::looked(&relays.home.settings(), &relays.vault);
         if relays.seen.as_ref() == Some(&now) {
             if retries.due(relays.connected.retrying(), Instant::now()) {
@@ -265,7 +273,7 @@ async fn watch_relays(mut relays: Relays) {
         relays.seen = Some(now);
         let hidden = vault::secret_names(&settings, &relays.vault);
         let key = vault::lookup(&relays.vault);
-        let logins: Arc<dyn Store> = Arc::clone(&relays.vault) as Arc<dyn Store>;
+        let logins = vault::connector_logins(&relays.vault, &PcStore::new(&relays.home));
         let (wanted, wrong) = settings.relays(&key, false, &hidden, &logins);
         if relays.connected.retire(&wanted) {
             relays

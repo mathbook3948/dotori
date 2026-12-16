@@ -1,10 +1,10 @@
 //! Keeps the settings that mean the same on every PC the same on all of them: the model, Slack,
-//! Telegram, Discord, memory search, the assistant's name and icon, the owner's instructions, and
-//! the language. What
-//! belongs to one machine, such as how other PCs reach it, its browser, its coding agent and its
-//! MCP servers, stays with it. Each of the parts goes by its own time, and the one changed last
-//! wins. The daemon follows the settings, so a part taken from another PC applies as a
-//! change made here does.
+//! Telegram, Discord, memory search, the assistant's name and icon, the owner's instructions, the
+//! language, and the connectors. What belongs to one machine, such as how other PCs reach it, its
+//! browser, its coding agent, and a connector started as a program or reached on that PC, stays
+//! with it. Each of the parts goes by its own time, and the one changed last wins. Connectors go
+//! one by one, each by its own time, so connectors added on two PCs end up on both. The daemon
+//! follows the settings, so a part taken from another PC applies as a change made here does.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -24,10 +24,13 @@ use crate::settings::AssistantSettings;
 use crate::settings::DiscordSettings;
 use crate::settings::MemorySettings;
 use crate::settings::ModelSettings;
+use crate::settings::RelaySettings;
 use crate::settings::Settings;
 use crate::settings::SlackSettings;
 use crate::settings::TelegramSettings;
 use crate::settings::UNCHOSEN_MS;
+use crate::settings::connector_of_time;
+use crate::settings::connector_time;
 use crate::settings::now_ms;
 
 const LOOK_EVERY: Duration = Duration::from_secs(5);
@@ -113,10 +116,45 @@ impl Times {
     }
 }
 
+/// One connector as a PC shares it: when it was last added, changed or taken away, and what it
+/// is, or nothing once it was taken away or now stays on that PC.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SharedConnector {
+    pub(crate) name: String,
+    pub(crate) at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) connector: Option<RelaySettings>,
+}
+
+impl SharedConnector {
+    fn all_of(settings: &Settings, kept: &BTreeMap<String, i64>) -> Vec<Self> {
+        let mut found: BTreeMap<&str, i64> = kept
+            .iter()
+            .filter_map(|(key, at)| Some((connector_of_time(key)?, *at)))
+            .collect();
+        for connector in settings.mcp.iter().filter(|connector| connector.shared()) {
+            found.entry(&connector.name).or_insert(0);
+        }
+        found
+            .into_iter()
+            .map(|(name, at)| Self {
+                name: name.to_owned(),
+                at,
+                connector: settings
+                    .mcp
+                    .iter()
+                    .find(|connector| connector.name == name && connector.shared())
+                    .cloned(),
+            })
+            .collect()
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Stamped {
     times: Times,
     shared: Shared,
+    connectors: Vec<SharedConnector>,
 }
 
 impl Shared {
@@ -151,6 +189,7 @@ impl SettingsCopies {
         let stamped = Stamped {
             times: Times::of(&kept),
             shared: Shared::of(&settings),
+            connectors: SharedConnector::all_of(&settings, &kept),
         };
         Ok((settings, stamped))
     }
@@ -169,7 +208,18 @@ impl SettingsCopies {
     /// these from one PC at a time, so two PCs changing them in the same moment does not happen
     /// in practice. Merging change by change would add a log and conflict rules for a case that
     /// does not occur.
-    pub(crate) fn take(&self, times: Times, shared: Shared, joining: bool) -> Result<bool, String> {
+    ///
+    /// Connectors are the exception: each goes by its own time, because connectors are added on
+    /// the PC at hand, and a PC that was away keeps the ones added there meanwhile. A connector
+    /// that stays on this PC is never replaced or taken away by another PC's of the same name,
+    /// and one that would start a program or reach into this PC is never taken.
+    pub(crate) fn take(
+        &self,
+        times: Times,
+        shared: Shared,
+        connectors: Vec<SharedConnector>,
+        joining: bool,
+    ) -> Result<bool, String> {
         Settings::take_parts(&self.settings, |settings, kept| {
             let here = Times::of(kept);
             let mine = if joining { here.changed_here() } else { here };
@@ -212,6 +262,9 @@ impl SettingsCopies {
                 settings.language = shared.language;
                 taken.push(("language", times.language));
             }
+            if let Some(at) = take_connectors(settings, kept, connectors) {
+                taken.push(("mcp", at));
+            }
             taken
         })
     }
@@ -222,6 +275,7 @@ impl SettingsCopies {
             "kind": "settings",
             "times": stamped.times,
             "shared": stamped.shared,
+            "connectors": stamped.connectors,
         }))
     }
 
@@ -248,7 +302,13 @@ impl SettingsCopies {
             .message
             .get("shared")
             .and_then(|shared| serde_json::from_value::<Shared>(shared.clone()).ok());
-        let (Some(times), Some(shared)) = (times, shared) else {
+        let connectors = match heard.message.get("connectors") {
+            None => Some(Vec::new()),
+            Some(connectors) => {
+                serde_json::from_value::<Vec<SharedConnector>>(connectors.clone()).ok()
+            }
+        };
+        let (Some(times), Some(shared), Some(connectors)) = (times, shared, connectors) else {
             eprintln!(
                 "dotori: settings from {} do not read here; is it a newer dotori?",
                 heard.device
@@ -267,6 +327,7 @@ impl SettingsCopies {
             times.language,
         ]
         .iter()
+        .chain(connectors.iter().map(|connector| &connector.at))
         .any(|time| *time > latest)
         {
             eprintln!(
@@ -275,7 +336,7 @@ impl SettingsCopies {
             );
             return true;
         }
-        match self.take(times, shared, joining) {
+        match self.take(times, shared, connectors, joining) {
             Ok(true) => eprintln!(
                 "dotori: took newer settings from {}; they take effect when dotori starts again",
                 heard.device
@@ -291,21 +352,74 @@ impl SettingsCopies {
 
     /// Looks at the settings every few seconds and sends them out when they changed here.
     pub(crate) async fn share(&self, linked: Linked) {
-        let mut sent = self.current().map(|stamped| stamped.times);
+        let mut sent = self
+            .current()
+            .map(|stamped| (stamped.times, stamped.connectors));
         let mut every = time::interval(LOOK_EVERY);
         loop {
             every.tick().await;
             let Some(stamped) = self.current() else {
                 continue;
             };
-            if sent != Some(stamped.times)
+            let now = (stamped.times, stamped.connectors);
+            if sent.as_ref() != Some(&now)
                 && let Some(message) = self.message()
             {
                 linked.hub.broadcast(&message);
-                sent = Some(stamped.times);
+                sent = Some(now);
             }
         }
     }
+}
+
+fn take_connectors(
+    settings: &mut Settings,
+    kept: &mut BTreeMap<String, i64>,
+    theirs: Vec<SharedConnector>,
+) -> Option<i64> {
+    let mut latest = None;
+    for their in theirs {
+        if !crate::connector_add::name_fits(&their.name)
+            || their
+                .connector
+                .as_ref()
+                .is_some_and(|connector| connector.name != their.name || !connector.shared())
+        {
+            continue;
+        }
+        let place = settings
+            .mcp
+            .iter()
+            .position(|connector| connector.name == their.name);
+        if place.is_some_and(|place| !settings.mcp[place].shared()) {
+            continue;
+        }
+        let key = connector_time(&their.name);
+        let ours = kept.get(&key).copied().or(place.map(|_| 0));
+        if ours.is_some_and(|ours| their.at <= ours) {
+            continue;
+        }
+        kept.insert(key, their.at);
+        let changed = match (place, their.connector) {
+            (Some(place), Some(connector)) if settings.mcp[place] != connector => {
+                settings.mcp[place] = connector;
+                true
+            }
+            (Some(place), None) => {
+                settings.mcp.remove(place);
+                true
+            }
+            (None, Some(connector)) => {
+                settings.mcp.push(connector);
+                true
+            }
+            _ => false,
+        };
+        if changed {
+            latest = latest.max(Some(their.at));
+        }
+    }
+    latest
 }
 
 #[cfg(test)]

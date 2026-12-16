@@ -93,6 +93,46 @@ impl PartialEq for Login {
 
 impl Eq for Login {}
 
+static ONE_REFRESH_AT_A_TIME: Mutex<()> = Mutex::const_new(());
+
+impl Login {
+    fn kept(&self) -> Option<Credential> {
+        self.logins
+            .read(&self.name)
+            .and_then(|text| Credential::read(text.expose()))
+    }
+
+    async fn bearer(&self, refresh_now: bool) -> Option<String> {
+        let kept = self.kept()?;
+        if !(refresh_now || kept.due(oauth::now_ms()))
+            || kept.refresh_token.is_none()
+            || !self.logins.refreshes()
+        {
+            return Some(kept.access_token.into_inner());
+        }
+        let _one_at_a_time = ONE_REFRESH_AT_A_TIME.lock().await;
+        let latest = self.kept()?;
+        if latest.access_token != kept.access_token {
+            return Some(latest.access_token.into_inner());
+        }
+        match oauth::refresh(&latest, oauth::now_ms()).await {
+            Ok(fresh) => {
+                if let Err(error) = self.logins.write(&self.name, &fresh.text()) {
+                    eprintln!(
+                        "dotori: the refreshed login {} was not kept: {error}",
+                        self.name
+                    );
+                }
+                Some(fresh.access_token.into_inner())
+            }
+            Err(RefreshFailed::Refused(_)) => {
+                self.kept().map(|kept| kept.access_token.into_inner())
+            }
+            Err(RefreshFailed::Unreached(_)) => Some(latest.access_token.into_inner()),
+        }
+    }
+}
+
 impl std::fmt::Debug for Login {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Login")
@@ -539,6 +579,24 @@ impl RelaySet {
     /// The states, which change after `connect` when a server turns a tool call's login away.
     pub fn watch(&self) -> States {
         self.states.clone()
+    }
+
+    /// Refreshes the logins of the connected servers that are about to end, where the store
+    /// lets this process refresh them, so the other PCs that share a login get its new token
+    /// before they need it, even while nothing here calls the server.
+    pub async fn keep_fresh(&self) {
+        let mut done: Vec<&str> = Vec::new();
+        for server in &self.servers {
+            if let Reach::Http {
+                auth: Auth::Login(login),
+                ..
+            } = &server.config.reach
+                && !done.contains(&login.name.as_str())
+            {
+                done.push(&login.name);
+                login.bearer(false).await;
+            }
+        }
     }
 
     /// The tools of every connected server.
@@ -1005,7 +1063,6 @@ struct Remote {
     config: RelayConfig,
     states: States,
     link: Mutex<Option<Link>>,
-    refreshing: Mutex<()>,
     next: AtomicU64,
     specs: Vec<Spec>,
     skipped: Vec<String>,
@@ -1069,7 +1126,6 @@ impl Remote {
             config,
             states,
             link: Mutex::new(None),
-            refreshing: Mutex::new(()),
             next: AtomicU64::new(1),
             specs: Vec::new(),
             skipped: Vec::new(),
@@ -1172,7 +1228,7 @@ impl Remote {
         let unused = match auth {
             Auth::None => true,
             Auth::Token(_) => false,
-            Auth::Login(_) => self.kept().is_none(),
+            Auth::Login(login) => login.kept().is_none(),
         };
         unused && oauth::publishes_login(url).await
     }
@@ -1343,7 +1399,10 @@ impl Remote {
                         auth: Auth::Token(token),
                         ..
                     } => Some(token.expose().clone()),
-                    _ => self.kept().map(|kept| kept.access_token.expose().clone()),
+                    _ => self
+                        .login()
+                        .and_then(Login::kept)
+                        .map(|kept| kept.access_token.expose().clone()),
                 };
                 let request = self.post(
                     client,
@@ -1471,50 +1530,20 @@ impl Remote {
         }
     }
 
-    fn kept(&self) -> Option<Credential> {
-        let login = self.login()?;
-        login
-            .logins
-            .read(&login.name)
-            .and_then(|text| Credential::read(text.expose()))
-    }
-
     fn refreshable(&self) -> bool {
-        self.kept().is_some_and(|kept| kept.refresh_token.is_some())
+        self.login()
+            .and_then(Login::kept)
+            .is_some_and(|kept| kept.refresh_token.is_some())
     }
 
     async fn bearer(&self, refresh_now: bool) -> Option<String> {
         let Reach::Http { auth, .. } = &self.config.reach else {
             return None;
         };
-        let login = match auth {
-            Auth::None => return None,
-            Auth::Token(token) => return Some(token.expose().clone()),
-            Auth::Login(login) => login,
-        };
-        let kept = self.kept()?;
-        if !(refresh_now || kept.due(oauth::now_ms())) || kept.refresh_token.is_none() {
-            return Some(kept.access_token.into_inner());
-        }
-        let _one_at_a_time = self.refreshing.lock().await;
-        let latest = self.kept()?;
-        if latest.access_token != kept.access_token {
-            return Some(latest.access_token.into_inner());
-        }
-        match oauth::refresh(&latest, oauth::now_ms()).await {
-            Ok(fresh) => {
-                if let Err(error) = login.logins.write(&login.name, &fresh.text()) {
-                    eprintln!(
-                        "dotori: the refreshed login of {} was not kept: {error}",
-                        self.config.name
-                    );
-                }
-                Some(fresh.access_token.into_inner())
-            }
-            Err(RefreshFailed::Refused(_)) => {
-                self.kept().map(|kept| kept.access_token.into_inner())
-            }
-            Err(RefreshFailed::Unreached(_)) => Some(latest.access_token.into_inner()),
+        match auth {
+            Auth::None => None,
+            Auth::Token(token) => Some(token.expose().clone()),
+            Auth::Login(login) => login.bearer(refresh_now).await,
         }
     }
 
