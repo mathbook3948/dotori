@@ -74,7 +74,7 @@ async fn list_providers_is_offered_only_while_there_is_a_provider_and_lists_ids(
     assert_eq!(listed[0]["id"], "work-id");
     assert_eq!(listed[0]["name"], "Work");
     assert_eq!(listed[0]["kind"], "claude-code");
-    assert_eq!(listed[0]["here"], true);
+    assert!(listed[0].get("here").is_none(), "{listed}");
     assert_eq!(
         listing.run(call("read_file")).await.expect("ran"),
         ToolOutput::from("ran read_file")
