@@ -22,11 +22,11 @@ impl Drop for Tree {
             kill.args(["-KILL", "--", &format!("-{id}")]);
             kill
         };
-        let _ = kill
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        let _ = dotori_native::status(
+            kill.stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+        );
     }
 }
 

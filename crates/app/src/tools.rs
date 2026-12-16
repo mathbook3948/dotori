@@ -473,12 +473,13 @@ async fn launch(daemon: &DaemonChannel) -> Result<Running, String> {
         return Err(String::from("tests never start the MCP server"));
     }
     let exe = env::current_exe().map_err(|error| error.to_string())?;
-    let mut child = Command::from(dotori_native::command(exe))
-        .arg("mcp")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("cannot start the MCP server: {error}"))?;
+    let mut child = dotori_native::spawn_async(
+        Command::from(dotori_native::command(exe))
+            .arg("mcp")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped()),
+    )
+    .map_err(|error| format!("cannot start the MCP server: {error}"))?;
     let mut line = serde_json::to_string(daemon).map_err(|error| error.to_string())?;
     line.push('\n');
     let input = child.stdin.as_mut().ok_or("the MCP server has no input")?;

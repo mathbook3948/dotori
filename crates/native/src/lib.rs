@@ -187,6 +187,60 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
     command
 }
 
+static STARTS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+/// Starts `command`, made with [`command`], and returns once the program runs. No program starts
+/// while [`writing`] runs.
+pub fn spawn(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    let _start = STARTS
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one place that starts a program, so no program starts while writing runs"
+    )]
+    command.spawn()
+}
+
+/// Runs `command` through [`spawn`] to its end, with what it prints as `command` sets it.
+pub fn status(command: &mut std::process::Command) -> std::io::Result<std::process::ExitStatus> {
+    spawn(command)?.wait()
+}
+
+/// Runs `command` through [`spawn`] to its end and takes what it prints.
+pub fn output(command: &mut std::process::Command) -> std::io::Result<std::process::Output> {
+    command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    spawn(command)?.wait_with_output()
+}
+
+/// Starts `command` as [`spawn`] does, for a program awaited on the async runtime.
+pub fn spawn_async(
+    command: &mut tokio::process::Command,
+) -> std::io::Result<tokio::process::Child> {
+    let _start = STARTS
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one place that starts a program, so no program starts while writing runs"
+    )]
+    command.spawn()
+}
+
+/// Runs `write`, which opens a file, writes it whole, and closes it, while no program starts.
+/// Use it for a file a program may run right after. A program that starts while the file is
+/// open for writing keeps it open in the child until that child runs, and on Unix running the
+/// file meanwhile fails with "Text file busy". `write` must not start a program itself, since
+/// that would wait for this forever.
+pub fn writing<T>(write: impl FnOnce() -> T) -> T {
+    let _written = STARTS
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    write()
+}
+
 #[cfg(target_os = "windows")]
 fn without_console(command: &mut std::process::Command) {
     use std::os::windows::process::CommandExt;

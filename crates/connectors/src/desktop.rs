@@ -42,13 +42,12 @@ impl Helper {
     }
 
     fn run(&self, request: &Request) -> Result<Answer, String> {
-        let mut child = process::capped(
+        let mut child = dotori_native::spawn(&mut process::capped(
             &self.program,
             &self.args,
             self.memory,
             dotori_desktop::KEPT_ENVIRONMENT,
-        )
-        .spawn()
+        ))
         .map_err(|error| format!("could not start the window reader: {error}"))?;
         let id = child.id();
         let (Some(mut input), Some(mut output)) = (child.stdin.take(), child.stdout.take()) else {

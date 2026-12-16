@@ -320,7 +320,7 @@ fn run(mut command: Command, limit: Duration) -> std::io::Result<Output> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     detach(&mut command);
-    let mut child = command.spawn()?;
+    let mut child = dotori_native::spawn(&mut command)?;
     let id = child.id();
     let stdout = collect(child.stdout.take());
     let stderr = collect(child.stderr.take());
@@ -439,11 +439,11 @@ fn signal_group(id: u32, force: bool) {
         ]);
         kill
     };
-    let _ = kill
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    let _ = dotori_native::status(
+        kill.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    );
 }
 
 /// Starts signing `account` in to `kind` without a terminal of its own. The variables in `hidden`
@@ -481,8 +481,7 @@ pub(crate) fn start(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     detach(&mut command);
-    let mut child = command
-        .spawn()
+    let mut child = dotori_native::spawn(&mut command)
         .map_err(|error| format!("cannot start {}: {error}", program.display()))?;
     let id = child.id();
     let input = child.stdin.take();
@@ -769,7 +768,7 @@ fn converse(
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     detach(&mut command);
-    let mut child = match command.spawn() {
+    let mut child = match dotori_native::spawn(&mut command) {
         Ok(child) => child,
         Err(error) => {
             eprintln!("dotori: model list: {error}");

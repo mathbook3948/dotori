@@ -45,13 +45,15 @@ fn keep(
     extension: &str,
     body: &[u8],
 ) -> std::io::Result<PathBuf> {
-    let (path, mut file) = kept::create(work, under, stem, extension)?;
-    if let Err(error) = file.write_all(body).and_then(|()| file.sync_all()) {
-        drop(file);
-        let _ = std::fs::remove_file(&path);
-        return Err(error);
-    }
-    Ok(path)
+    dotori_native::writing(|| {
+        let (path, mut file) = kept::create(work, under, stem, extension)?;
+        if let Err(error) = file.write_all(body).and_then(|()| file.sync_all()) {
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            return Err(error);
+        }
+        Ok(path)
+    })
 }
 
 /// A file name for what `url` points at, without its extension: the last part of its path in

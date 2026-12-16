@@ -624,27 +624,29 @@ impl BasicTools {
             std::process::id(),
             STAGED.fetch_add(1, Ordering::Relaxed)
         );
-        let fd = rustix::fs::openat(
-            &folder,
-            staged.as_str(),
-            OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::from_bits_truncate(kept.unwrap_or(0o666) as RawMode),
-        )
-        .map_err(failed)?;
-        let written = (|| {
-            if let Some(kept) = kept {
-                rustix::fs::fchmod(&fd, Mode::from_bits_truncate(kept as RawMode))?;
-            }
-            let mut file = File::from(fd);
-            file.write_all(bytes)?;
-            file.sync_all()?;
-            drop(file);
-            rustix::fs::renameat(&folder, staged.as_str(), &folder, name)?;
-            Ok::<(), std::io::Error>(())
-        })();
-        written.map_err(|error| {
-            let _ = rustix::fs::unlinkat(&folder, staged.as_str(), AtFlags::empty());
-            fail(error)
+        dotori_native::writing(|| {
+            let fd = rustix::fs::openat(
+                &folder,
+                staged.as_str(),
+                OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::from_bits_truncate(kept.unwrap_or(0o666) as RawMode),
+            )
+            .map_err(failed)?;
+            let written = (|| {
+                if let Some(kept) = kept {
+                    rustix::fs::fchmod(&fd, Mode::from_bits_truncate(kept as RawMode))?;
+                }
+                let mut file = File::from(fd);
+                file.write_all(bytes)?;
+                file.sync_all()?;
+                drop(file);
+                rustix::fs::renameat(&folder, staged.as_str(), &folder, name)?;
+                Ok::<(), std::io::Error>(())
+            })();
+            written.map_err(|error| {
+                let _ = rustix::fs::unlinkat(&folder, staged.as_str(), AtFlags::empty());
+                fail(error)
+            })
         })
     }
 
@@ -661,7 +663,7 @@ impl BasicTools {
             std::process::id(),
             STAGED.fetch_add(1, Ordering::Relaxed)
         ));
-        let written = (|| {
+        let written = dotori_native::writing(|| {
             let mut file = std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -675,7 +677,7 @@ impl BasicTools {
                 std::fs::set_permissions(&staged, was.permissions())?;
             }
             std::fs::rename(&staged, real)
-        })();
+        });
         written.map_err(|error| {
             let _ = std::fs::remove_file(&staged);
             fail(error)
@@ -723,8 +725,7 @@ impl BasicTools {
         for hidden in &self.hidden_env {
             command.env_remove(hidden);
         }
-        let mut child = command
-            .spawn()
+        let mut child = dotori_native::spawn_async(&mut command)
             .map_err(|error| format!("cannot run in {}: {error}", folder.display()))?;
         let mut tree = Tree(child.id());
         let stdout = child.stdout.take().map(reading);
