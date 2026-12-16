@@ -135,23 +135,41 @@ pub fn spans(text: &str) -> Vec<Span> {
     spans
 }
 
-/// Splits a message into messages no bigger than `most`, as `size` counts them, so each one
+/// How big a message is to the app it goes to: the sum of what each of its characters costs,
+/// plus `line` for each line, for an app that also limits how many blocks a message holds.
+#[derive(Clone, Copy, Debug)]
+pub struct Measure {
+    pub char: fn(char) -> usize,
+    pub line: usize,
+}
+
+impl Measure {
+    /// Each character counts one, and a line nothing more.
+    pub const CHARS: Measure = Measure { char: one, line: 0 };
+
+    fn of(&self, line: &str) -> usize {
+        line.chars().map(self.char).sum::<usize>() + self.line
+    }
+}
+
+/// Splits a message into messages no bigger than `most`, as `measure` counts them, so each one
 /// still reads as the same Markdown. A cut falls between blocks where it can. Fenced code cut in
 /// two is closed and opened again, a table cut in two repeats its header, and a line longer than
 /// `most` alone is cut where it reaches it. Blank messages are left out.
-pub fn pieces(text: &str, most: usize, size: impl Fn(&str) -> usize) -> Vec<String> {
+pub fn pieces(text: &str, most: usize, measure: Measure) -> Vec<String> {
     let lines: Vec<&str> = text
         .split('\n')
         .map(|line| line.trim_end_matches('\r'))
         .collect();
-    let mut parts: Vec<Vec<String>> = Vec::new();
+    let mut parts: Vec<Sized> = Vec::new();
     for span in spans(text) {
         let source: Vec<String> = lines[span.lines.clone()]
             .iter()
             .map(|line| (*line).to_owned())
             .collect();
-        if joined_size(&source, &size) <= most {
-            parts.push(source);
+        let whole = Sized::of(source.clone(), measure);
+        if whole.size <= most {
+            parts.push(whole);
             continue;
         }
         let (opening, inner, closing) = match &span.block {
@@ -163,39 +181,33 @@ pub fn pieces(text: &str, most: usize, size: impl Fn(&str) -> usize) -> Vec<Stri
             Block::Table { .. } => (source[..2].to_vec(), source[2..].to_vec(), Vec::new()),
             _ => (Vec::new(), source, Vec::new()),
         };
-        let frame = joined_size(&opening, &size)
-            + joined_size(&closing, &size)
-            + usize::from(!opening.is_empty())
-            + usize::from(!closing.is_empty());
+        let opening = Sized::of(opening, measure);
+        let closing = Sized::of(closing, measure);
+        let joints =
+            usize::from(!opening.lines.is_empty()) + usize::from(!closing.lines.is_empty());
+        let frame = opening.size + closing.size + joints;
         let (opening, inner, closing, room) = if frame < most {
             (opening, inner, closing, most - frame)
         } else {
-            let whole = framed(&opening, &inner, &closing);
-            (Vec::new(), whole, Vec::new(), most.max(1))
+            let all = opening.lines.into_iter().chain(inner).chain(closing.lines);
+            (Sized::default(), all.collect(), Sized::default(), most)
         };
-        let mut part: Vec<String> = Vec::new();
-        for line in inner.iter().flat_map(|line| cut(line, room, &size)) {
-            let mut grown = part.clone();
-            grown.push(line.clone());
-            if !part.is_empty() && joined_size(&grown, &size) > room {
-                parts.push(framed(&opening, &mem::take(&mut part), &closing));
-                grown = vec![line];
+        let mut part = Sized::default();
+        for line in inner.iter().flat_map(|line| cut(line, room, measure)) {
+            let line = Sized::of(vec![line], measure);
+            if !part.lines.is_empty() && part.size + 1 + line.size > room {
+                parts.push(opening.around(mem::take(&mut part), &closing));
             }
-            part = grown;
+            part.extend(line);
         }
-        if !part.is_empty() {
-            parts.push(framed(&opening, &part, &closing));
+        if !part.lines.is_empty() {
+            parts.push(opening.around(part, &closing));
         }
     }
-    let mut pieces: Vec<Vec<String>> = Vec::new();
+    let mut pieces: Vec<Sized> = Vec::new();
     for part in parts {
-        let fits = pieces.last().is_some_and(|piece| {
-            let mut grown = piece.clone();
-            grown.extend(part.iter().cloned());
-            joined_size(&grown, &size) <= most
-        });
         match pieces.last_mut() {
-            Some(piece) if fits => piece.extend(part),
+            Some(piece) if piece.size + 1 + part.size <= most => piece.extend(part),
             _ => pieces.push(part),
         }
     }
@@ -203,10 +215,10 @@ pub fn pieces(text: &str, most: usize, size: impl Fn(&str) -> usize) -> Vec<Stri
         .into_iter()
         .map(|piece| {
             let blank = |line: &&String| line.trim().is_empty();
-            let first = piece.iter().position(|line| !blank(&line));
-            let last = piece.iter().rposition(|line| !blank(&line));
+            let first = piece.lines.iter().position(|line| !blank(&line));
+            let last = piece.lines.iter().rposition(|line| !blank(&line));
             match (first, last) {
-                (Some(first), Some(last)) => piece[first..=last].join("\n"),
+                (Some(first), Some(last)) => piece.lines[first..=last].join("\n"),
                 _ => String::new(),
             }
         })
@@ -214,30 +226,63 @@ pub fn pieces(text: &str, most: usize, size: impl Fn(&str) -> usize) -> Vec<Stri
         .collect()
 }
 
-fn joined_size(lines: &[String], size: &impl Fn(&str) -> usize) -> usize {
-    lines.iter().map(|line| size(line)).sum::<usize>() + lines.len().saturating_sub(1)
+#[derive(Debug, Default)]
+struct Sized {
+    lines: Vec<String>,
+    size: usize,
 }
 
-fn framed(opening: &[String], inner: &[String], closing: &[String]) -> Vec<String> {
-    opening
-        .iter()
-        .chain(inner)
-        .chain(closing)
-        .cloned()
-        .collect()
+impl Sized {
+    fn of(lines: Vec<String>, measure: Measure) -> Self {
+        let size = lines.iter().map(|line| measure.of(line) + 1).sum::<usize>();
+        Self {
+            lines,
+            size: size.saturating_sub(1),
+        }
+    }
+
+    fn extend(&mut self, other: Sized) {
+        if other.lines.is_empty() {
+            return;
+        }
+        self.size = if self.lines.is_empty() {
+            other.size
+        } else {
+            self.size + 1 + other.size
+        };
+        self.lines.extend(other.lines);
+    }
+
+    fn around(&self, inner: Sized, closing: &Sized) -> Sized {
+        let mut framed = Sized {
+            lines: self.lines.clone(),
+            size: self.size,
+        };
+        framed.extend(inner);
+        framed.extend(Sized {
+            lines: closing.lines.clone(),
+            size: closing.size,
+        });
+        framed
+    }
 }
 
-fn cut(line: &str, most: usize, size: &impl Fn(&str) -> usize) -> Vec<String> {
+fn one(_: char) -> usize {
+    1
+}
+
+fn cut(line: &str, most: usize, measure: Measure) -> Vec<String> {
     let mut cuts = Vec::new();
     let mut current = String::new();
+    let mut size = measure.line;
     for char in line.chars() {
-        let mut grown = current.clone();
-        grown.push(char);
-        if !current.is_empty() && size(&grown) > most {
+        let cost = (measure.char)(char);
+        if !current.is_empty() && size + cost > most {
             cuts.push(mem::take(&mut current));
-            grown = char.to_string();
+            size = measure.line;
         }
-        current = grown;
+        current.push(char);
+        size += cost;
     }
     cuts.push(current);
     cuts

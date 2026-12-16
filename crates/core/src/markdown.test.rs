@@ -1,5 +1,10 @@
 use super::*;
 
+const BYTES: Measure = Measure {
+    char: char::len_utf8,
+    line: 0,
+};
+
 fn plain(text: &str) -> Run {
     Run {
         text: text.to_owned(),
@@ -268,7 +273,7 @@ fn an_open_fence_spans_its_code_and_not_the_blank_lines_after_it() {
 fn a_message_that_fits_is_one_piece_as_written() {
     let text = "**옮긴 것**\n- 날씨 18건\n\n| a | b |\n|---|---|\n| 1 | 2 |";
 
-    assert_eq!(pieces(text, 100, str::len), [text]);
+    assert_eq!(pieces(text, 100, BYTES), [text]);
 }
 
 #[test]
@@ -277,7 +282,7 @@ fn pieces_part_between_blocks_and_drop_the_blank_lines_at_the_cut() {
     let most = "첫 줄이에요.".len() + 3;
 
     assert_eq!(
-        pieces(text, most, str::len),
+        pieces(text, most, BYTES),
         ["첫 줄이에요.", "둘째 줄이에요."]
     );
 }
@@ -286,7 +291,7 @@ fn pieces_part_between_blocks_and_drop_the_blank_lines_at_the_cut() {
 fn fenced_code_cut_in_two_is_closed_and_opened_again() {
     let text = "```rust\nlet a = 1;\nlet b = 2;\nlet c = 3;\n```";
 
-    let cut = pieces(text, 30, str::len);
+    let cut = pieces(text, 30, BYTES);
 
     assert_eq!(
         cut,
@@ -304,7 +309,7 @@ fn a_table_cut_in_two_repeats_its_header() {
     let text = "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |";
 
     assert_eq!(
-        pieces(text, 30, str::len),
+        pieces(text, 30, BYTES),
         [
             "| a | b |\n|---|---|\n| 1 | 2 |",
             "| a | b |\n|---|---|\n| 3 | 4 |"
@@ -316,7 +321,7 @@ fn a_table_cut_in_two_repeats_its_header() {
 fn a_line_longer_than_a_piece_is_cut_where_it_reaches_the_most() {
     let long = "나".repeat(25);
 
-    let cut = pieces(&long, 10, |text| text.chars().count());
+    let cut = pieces(&long, 10, Measure::CHARS);
 
     assert_eq!(cut, ["나".repeat(10), "나".repeat(10), "나".repeat(5)]);
 }
@@ -460,9 +465,22 @@ mod properties {
         ) {
             let text = lines.join("\n");
             let count = |text: &str| text.chars().count();
-            for piece in pieces(&text, most, count) {
+            for piece in pieces(&text, most, Measure::CHARS) {
                 prop_assert!(count(&piece) <= most, "{piece:?} is over {most}");
                 prop_assert!(!piece.trim().is_empty());
+            }
+        }
+
+        #[test]
+        fn every_piece_fits_when_lines_cost_too(
+            lines in vec(MARKUP_HEAVY, 0..12),
+            most in 8usize..80,
+        ) {
+            let text = lines.join("\n");
+            let measure = Measure { char: char::len_utf16, line: 3 };
+            for piece in pieces(&text, most, measure) {
+                let size = piece.split('\n').map(|line| measure.of(line) + 1).sum::<usize>() - 1;
+                prop_assert!(size <= most, "{piece:?} is {size}, over {most}");
             }
         }
 
@@ -471,7 +489,7 @@ mod properties {
             lines in vec(MARKUP_HEAVY, 0..6),
         ) {
             let text = lines.join("\n");
-            let shown = pieces(&text, usize::MAX, str::len);
+            let shown = pieces(&text, usize::MAX, BYTES);
             let kept: Vec<&str> = text.split('\n').map(|line| line.trim_end_matches('\r')).collect();
             let first = kept.iter().position(|line| !line.trim().is_empty());
             let last = kept.iter().rposition(|line| !line.trim().is_empty());

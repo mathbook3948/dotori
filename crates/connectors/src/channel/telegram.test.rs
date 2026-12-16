@@ -125,17 +125,32 @@ fn a_place_names_its_chat_and_the_message_to_answer() {
 
 #[test]
 fn long_replies_break_between_blocks_and_stay_under_the_limit() {
-    let line = format!("{}\n", "가".repeat(1500));
+    let line = format!("{}\n", "가".repeat(10_000));
     let text = line.repeat(4);
 
     let split = pieces(&text);
 
     assert_eq!(split.len(), 2);
-    assert!(split.iter().all(|piece| piece.chars().count() <= PIECE));
+    assert!(
+        split
+            .iter()
+            .all(|piece| piece.chars().count() <= RICH_PIECE)
+    );
     assert_eq!(split.join("\n"), text.trim_end());
-    let one_long = "나".repeat(PIECE * 2 + 5);
+    let one_long = "나".repeat(RICH_PIECE * 2 + 5);
     assert_eq!(pieces(&one_long).len(), 3);
     assert_eq!(pieces("짧아"), ["짧아"]);
+}
+
+#[test]
+fn many_short_lines_part_before_telegram_counts_too_many_blocks() {
+    let text = vec!["- 줄"; 1000].join("\n");
+
+    let split = pieces(&text);
+
+    assert!(split.len() > 1);
+    assert!(split.iter().all(|piece| piece.lines().count() <= 250));
+    assert_eq!(split.join("\n"), text);
 }
 
 #[test]
@@ -290,7 +305,7 @@ fn forwarded_text_text_through_a_bot_and_old_messages_are_not_heard() {
 
 #[test]
 fn length_is_counted_as_telegram_counts_it_and_blank_text_sends_nothing() {
-    let wide = "😀".repeat(3_000);
+    let wide = "😀".repeat(RICH_PIECE / 2 + 10);
 
     let split = pieces(&wide);
 
@@ -298,7 +313,7 @@ fn length_is_counted_as_telegram_counts_it_and_blank_text_sends_nothing() {
     assert!(
         split
             .iter()
-            .all(|piece| piece.encode_utf16().count() <= PIECE)
+            .all(|piece| piece.encode_utf16().count() <= RICH_PIECE)
     );
     assert_eq!(split.concat(), wide);
     assert!(pieces("  \n ").is_empty());

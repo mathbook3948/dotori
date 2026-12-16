@@ -26,30 +26,52 @@ pub(crate) fn discord(text: &str) -> String {
     written.join("\n")
 }
 
+/// What Slack would read as its own markup, such as `<!channel>`, in a Markdown block.
+pub(crate) const SLACK_ESCAPED: [char; 3] = ['&', '<', '>'];
+
+/// The message as Slack's Markdown block reads it. Outside code, the characters Slack reads as
+/// its own markup are escaped with a backslash, as Markdown escapes any punctuation, so dotori's
+/// words do not read as a mention and the owner still sees `<` and `&` as written. Code is left
+/// as written, since a backslash there would show.
+pub(crate) fn slack(text: &str) -> String {
+    outside_code(text, |part| {
+        part.chars()
+            .flat_map(|char| {
+                let escape = SLACK_ESCAPED.contains(&char).then_some('\\');
+                escape.into_iter().chain([char])
+            })
+            .collect()
+    })
+}
+
 /// The message as Telegram's rich Markdown reads it. Telegram reads a dollar sign as the start of
 /// a formula, which dotori never means, so dollars outside code are escaped.
 pub(crate) fn telegram(text: &str) -> String {
+    outside_code(text, |part| part.replace('$', "\\$"))
+}
+
+fn outside_code(text: &str, escape: impl Fn(&str) -> String) -> String {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut written: Vec<String> = Vec::new();
     for span in markdown::spans(text) {
         let source = lines[span.lines].iter();
         match span.block {
             Block::Code(_) => written.extend(source.map(|line| (*line).to_owned())),
-            _ => written.extend(source.map(|line| without_formulas(line))),
+            _ => written.extend(source.map(|line| outside_spans(line, &escape))),
         }
     }
     written.join("\n")
 }
 
-fn without_formulas(line: &str) -> String {
+fn outside_spans(line: &str, escape: &impl Fn(&str) -> String) -> String {
     if !line.matches('`').count().is_multiple_of(2) {
-        return line.replace('$', "\\$");
+        return escape(line);
     }
     line.split('`')
         .enumerate()
         .map(|(n, part)| {
             if n % 2 == 0 {
-                part.replace('$', "\\$")
+                escape(part)
             } else {
                 part.to_owned()
             }

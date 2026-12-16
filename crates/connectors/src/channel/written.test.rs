@@ -38,3 +38,13 @@ fn telegram_escapes_dollars_outside_code_only() {
 fn telegram_escapes_every_dollar_on_a_line_with_a_lone_backtick() {
     assert_eq!(telegram("`$1"), "`\\$1");
 }
+
+#[test]
+fn slack_escapes_its_markup_outside_code_with_backslashes() {
+    let text = "R&D <!channel> `a<b`\n```\nif a < b {}\n```";
+
+    assert_eq!(
+        slack(text),
+        "R\\&D \\<!channel\\> `a<b`\n```\nif a < b {}\n```"
+    );
+}
