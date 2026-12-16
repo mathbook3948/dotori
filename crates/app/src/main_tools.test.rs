@@ -989,7 +989,7 @@ async fn a_fact_asked_for_before_a_search_is_kept_once_the_owner_allows_it_on_a_
 
     let waiting = granting.tools.run(fact.clone()).await.expect("asked").text;
 
-    assert!(waiting.contains("waits for the owner's OK"), "{waiting}");
+    assert_eq!(waiting, crate::confirm::waiting().text);
     let (id, tool, input) = granting.asked().await;
     assert_eq!(
         (tool.as_str(), input.as_str()),

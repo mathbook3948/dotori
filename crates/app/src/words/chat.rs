@@ -133,6 +133,9 @@ pub(crate) struct Chat {
     pub(crate) facts_shown_field: &'static str,
     pub(crate) records_shown_field: &'static str,
     pub(crate) carriers_shown_field: &'static str,
+    pub(crate) counted_field: &'static str,
+    /// How many memories and records an erase takes away, from those counts.
+    pub(crate) erase_count: fn(usize, usize) -> String,
     /// The note under a value cut short, given how many characters the whole has.
     pub(crate) cut_note: fn(usize) -> String,
     pub(crate) routine_channel: &'static str,
@@ -365,6 +368,15 @@ pub(crate) const KOREAN: Chat = Chat {
     facts_shown_field: "지울 기억",
     records_shown_field: "지울 기록",
     carriers_shown_field: "함께 지울 기록",
+    counted_field: "지울 것",
+    erase_count: |facts, records| {
+        let counts: Vec<String> = [("기억", facts), ("기록", records)]
+            .into_iter()
+            .filter(|(_, count)| *count > 0)
+            .map(|(what, count)| format!("{what} {count}개"))
+            .collect();
+        counts.join(", ")
+    },
     cut_note: |total| format!("(전체 {total}자 중 앞부분만 보여요)"),
     routine_channel: "루틴",
     also_sent: |name| format!("{name}에도 보냈어요"),
@@ -586,6 +598,22 @@ pub(crate) const ENGLISH: Chat = Chat {
     facts_shown_field: "Memories to erase",
     records_shown_field: "Records to erase",
     carriers_shown_field: "Also erased",
+    counted_field: "To erase",
+    erase_count: |facts, records| {
+        let counted = |count: usize, one: &str, many: &str| match count {
+            0 => None,
+            1 => Some(format!("1 {one}")),
+            _ => Some(format!("{count} {many}")),
+        };
+        [
+            counted(facts, "memory", "memories"),
+            counted(records, "record", "records"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(", ")
+    },
     cut_note: |total| format!("(first part of {total} characters)"),
     routine_channel: "Routine",
     also_sent: |name| format!("Also sent to {name}"),

@@ -16,7 +16,7 @@ fn fact_node(view: &MapView, id: &str) -> usize {
 }
 
 #[gpui::test]
-fn the_graph_puts_a_fact_beside_what_it_is_about_and_comes_to_rest(cx: &mut TestAppContext) {
+fn the_graph_puts_a_fact_beside_what_it_is_about(cx: &mut TestAppContext) {
     let (home, id, root) = seeded("map");
     let (view, cx) = cx.add_window_view(|_, cx| {
         let memory = shared(&home, cx);
@@ -42,16 +42,13 @@ fn the_graph_puts_a_fact_beside_what_it_is_about_and_comes_to_rest(cx: &mut Test
         let joined: Vec<usize> = view
             .edges
             .iter()
-            .filter(|edge| edge.from == fact)
+            .filter(|edge| edge.fact == fact)
             .map(|edge| edge.to)
             .collect();
         assert_eq!(joined.len(), 1);
         assert_ne!(joined[0], 0, "a fact about someone is not the owner's");
-        assert!(!view.settling);
-        assert!(
-            view.layout.is_still(),
-            "a graph nobody touches does no work"
-        );
+        assert_eq!(view.layout.len(), view.nodes.len());
+        assert!(view.layout.at(fact).distance(view.layout.at(joined[0])) < 60.);
     });
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -267,7 +264,6 @@ fn a_fact_no_longer_in_memory_leaves_with_nothing_else_moved(cx: &mut TestAppCon
                     naming: Naming::About,
                 }],
             },
-            None,
             cx,
         );
     });
@@ -288,7 +284,7 @@ fn a_fact_no_longer_in_memory_leaves_with_nothing_else_moved(cx: &mut TestAppCon
             "the rest stays near where it was"
         );
         for edge in &view.edges {
-            assert!(matches!(view.nodes[edge.from], Node::Fact { .. }));
+            assert!(matches!(view.nodes[edge.fact], Node::Fact { .. }));
         }
     });
     let _ = std::fs::remove_dir_all(&root);
@@ -371,7 +367,7 @@ fn the_owner_stands_in_the_middle_even_with_no_fact_about_them(cx: &mut TestAppC
         assert!(
             view.edges
                 .iter()
-                .all(|edge| edge.from != fact || edge.to != 0),
+                .all(|edge| edge.fact != fact || edge.to != 0),
             "the only fact is about 민수, not the owner"
         );
         let scene = view.scene(&theme);
@@ -478,6 +474,32 @@ fn a_wheel_turned_toward_the_person_with_cmd_zooms_out(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn resizing_the_window_a_little_keeps_the_map_where_it_is(cx: &mut TestAppContext) {
+    let (home, id, root) = seeded("map-resize");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let (fact, before) = view.read_with(cx, |view, _| {
+        let fact = fact_node(view, &id);
+        (fact, view.layout.at(fact))
+    });
+    view.update(cx, |view, _| view.layout.shift(fact, 40., 0., &[]));
+    cx.simulate_resize(size(px(900.), px(650.)));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.layout.at(fact), Spot::new(before.x + 40., before.y));
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn the_owners_pcs_gather_around_one_node_that_goes_with_the_last_pc(cx: &mut TestAppContext) {
     let (home, _, root) = seeded("map-pcs");
     let (view, cx) = cx.add_window_view(|_, cx| {
@@ -507,7 +529,6 @@ fn the_owners_pcs_gather_around_one_node_that_goes_with_the_last_pc(cx: &mut Tes
                 entities: vec![pc("desk", "DESKTOP-7Q2"), pc("laptop", "MacBook")],
                 links: vec![about("on-desk", "desk"), about("on-laptop", "laptop")],
             },
-            None,
             cx,
         );
     });
@@ -517,35 +538,31 @@ fn the_owners_pcs_gather_around_one_node_that_goes_with_the_last_pc(cx: &mut Tes
             .filter(|n| matches!(view.nodes[*n], Node::Pcs))
             .collect();
         assert_eq!(hubs.len(), 1);
-        let tied: Vec<usize> = view
-            .edges
-            .iter()
-            .filter(|edge| edge.tie == Tie::Pc && edge.to == hubs[0])
-            .map(|edge| edge.from)
-            .collect();
         let entity = |id: &str| view.nodes_by_id[&entity_key(id)];
-        assert_eq!(tied, [entity("desk"), entity("laptop")]);
+        let hub = hubs[0];
+        let mut expected = vec![(0, hub)];
+        for pc in [entity("desk"), entity("laptop")] {
+            expected.push((hub.min(pc), hub.max(pc)));
+        }
+        assert_eq!(
+            view.pc_ties(),
+            expected,
+            "the PCs meet at one node tied to the owner"
+        );
     });
 
     view.update(cx, |view, _| {
         view.drop_gone(&HashSet::from([String::from("on-desk")]));
     });
     view.read_with(cx, |view, _| {
-        assert_eq!(
-            view.nodes
-                .iter()
-                .filter(|node| matches!(node, Node::Pcs))
-                .count(),
-            1,
-            "one PC is still on the graph"
-        );
+        assert_eq!(view.pc_ties().len(), 2, "one PC is still on the graph");
     });
     view.update(cx, |view, _| {
         view.drop_gone(&HashSet::from([String::from("on-laptop")]));
     });
     view.read_with(cx, |view, _| {
         assert!(!view.nodes.iter().any(|node| matches!(node, Node::Pcs)));
-        assert!(!view.edges.iter().any(|edge| edge.tie == Tie::Pc));
+        assert!(view.pc_ties().is_empty());
     });
     let _ = std::fs::remove_dir_all(&root);
 }

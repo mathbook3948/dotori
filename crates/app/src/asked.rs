@@ -7,6 +7,7 @@ use crate::desktop::ACT_ON_DESKTOP;
 use crate::desktop::HIDDEN as ACT_HIDDEN;
 use crate::desktop::shown as act_shown;
 use crate::forget::CARRIERS_SHOWN;
+use crate::forget::COUNTED;
 use crate::forget::FACTS_SHOWN;
 use crate::forget::FORGET;
 use crate::forget::RECORDS_SHOWN;
@@ -242,6 +243,7 @@ pub(crate) fn field_label(key: &str) -> &str {
         FACT_ABOUT => chat.fact_about_field,
         RECORDS_SHOWN => chat.records_shown_field,
         CARRIERS_SHOWN => chat.carriers_shown_field,
+        COUNTED => chat.counted_field,
         INPUT => chat.input_field,
         other => other,
     }
@@ -277,6 +279,22 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
     let skilled = skill_card(tool, input).map(|card| skill_fields(&card));
     let fields: Vec<(String, String)> = match serde_json::from_str::<Value>(input) {
         _ if skilled.is_some() => skilled.unwrap_or_default(),
+        Ok(Value::Object(fields))
+            if tool == FORGET
+                && !fields.contains_key(FACTS_SHOWN)
+                && !fields.contains_key(RECORDS_SHOWN) =>
+        {
+            let counted = |key: &str| {
+                fields
+                    .get(key)
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len)
+            };
+            vec![(
+                String::from(COUNTED),
+                (words().chat.erase_count)(counted("facts"), counted("records")),
+            )]
+        }
         Ok(Value::Object(fields)) => fields
             .into_iter()
             .filter(|(key, _)| !hidden.contains(&key.as_str()))

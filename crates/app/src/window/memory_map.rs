@@ -1,7 +1,7 @@
 //! The memory as a graph: the owner in the middle, the people, places and things dotori knows
 //! around, and the facts between them as small dots. The owner drags a node to move it, drags
 //! the background or turns the wheel to look around, and zooms with the wheel and Ctrl or Cmd.
-//! The owner's PCs gather around one more node of their own.
+//! The owner's PCs gather around one more node of their own, tied to the owner.
 //! A double click on a person, place or thing brings in more of its facts. Choosing a fact tells
 //! the memory page, which shows it beside the graph.
 
@@ -43,8 +43,14 @@ use gpui::quad;
 use gpui::size;
 
 use crate::window::focus::TabStopExt;
+use crate::window::map_layout::FAR_NAME;
 use crate::window::map_layout::Layout;
+use crate::window::map_layout::NAME;
+use crate::window::map_layout::NAME_GAP;
+use crate::window::map_layout::Piece;
+use crate::window::map_layout::Side;
 use crate::window::map_layout::Spot;
+use crate::window::map_layout::name_zoom;
 use crate::window::parts::BOX_ICON;
 use crate::window::parts::FIT_ICON;
 use crate::window::parts::MINUS_ICON;
@@ -61,15 +67,6 @@ const LATEST: u64 = 60;
 const AROUND: u64 = 30;
 const AROUND_FOUND: u64 = 5;
 const MOST: usize = 300;
-const OWNER_RADIUS: f32 = 22.;
-const ENTITY_RADIUS: f32 = 22.;
-const FACT_RADIUS: f32 = 5.;
-const OWNER_SPRING: f32 = 90.;
-const ABOUT_SPRING: f32 = 60.;
-const MENTION_SPRING: f32 = 140.;
-const PC_SPRING: f32 = 70.;
-const SETTLING: usize = 900;
-const STEPS_PER_FRAME: usize = 2;
 const LEAST_SCALE: f32 = 0.3;
 const MOST_SCALE: f32 = 3.;
 const ZOOM_STEP: f32 = 1.25;
@@ -77,6 +74,8 @@ const FIT_MARGIN: f32 = 56.;
 const FACT_LABEL_CHARS: usize = 16;
 const READ_FACTS_FROM: f32 = 1.6;
 const DIMMED: f32 = 0.3;
+const FAR_FADE: f32 = 0.45;
+const RESHAPE_FROM: f32 = 0.2;
 const CLICK_SLACK: f32 = 4.;
 const ICON_SHARE: f32 = 1.1;
 const SMALLEST_ICON_RADIUS: f32 = 9.;
@@ -128,7 +127,6 @@ impl Kind {
 #[derive(Clone, Debug)]
 enum Node {
     Owner,
-    /// Where the owner's PCs meet. Only drawn, never stored.
     Pcs,
     Entity {
         id: String,
@@ -143,16 +141,10 @@ enum Node {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tie {
-    Names(Naming),
-    Pc,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Edge {
-    from: usize,
+    fact: usize,
     to: usize,
-    tie: Tie,
+    naming: Naming,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -192,8 +184,9 @@ pub(crate) struct MapView {
     bounds: Bounds<Pixels>,
     query: Option<String>,
     load_seq: usize,
-    settling: bool,
-    changes: u64,
+    ties: Vec<(usize, usize)>,
+    stale: bool,
+    arranged_for: Option<(f32, f32)>,
     latest: u64,
     found: Option<HashSet<String>>,
 }
@@ -217,8 +210,9 @@ impl MapView {
             bounds: Bounds::default(),
             query: None,
             load_seq: 0,
-            settling: false,
-            changes: 0,
+            ties: Vec::new(),
+            stale: true,
+            arranged_for: None,
             latest: LATEST,
             found: None,
         };
@@ -232,13 +226,12 @@ impl MapView {
         self.edges.clear();
         self.nodes_by_id.clear();
         self.layout = Layout::default();
-        let owner = self.layout.add(OWNER_RADIUS, None);
-        self.layout.hold(owner, Spot::default());
+        self.ties.clear();
         self.chosen = None;
         self.hovered = None;
         self.drag = None;
         self.following = true;
-        self.changes += 1;
+        self.stale = true;
     }
 
     /// Shows the newest facts, or the facts found for `query`. A new query starts the graph
@@ -312,7 +305,7 @@ impl MapView {
                         } else {
                             view.drop_gone(&gone);
                         }
-                        view.take(map, None, cx);
+                        view.take(map, cx);
                     }
                     Err(error) => eprintln!("dotori: memory map: {error}"),
                 }
@@ -334,8 +327,8 @@ impl MapView {
                 .await;
             let _ = view.update(cx, |view, cx| match loaded {
                 Ok(map) => {
-                    if let Some(&node) = view.nodes_by_id.get(&entity_key(&id)) {
-                        view.take(map, Some(node), cx);
+                    if view.nodes_by_id.contains_key(&entity_key(&id)) {
+                        view.take(map, cx);
                     }
                 }
                 Err(error) => eprintln!("dotori: memory map: {error}"),
@@ -359,7 +352,7 @@ impl MapView {
         let named: HashSet<usize> = self
             .edges
             .iter()
-            .filter(|edge| matches!(edge.tie, Tie::Names(_)) && kept[edge.from])
+            .filter(|edge| kept[edge.fact])
             .map(|edge| edge.to)
             .collect();
         for (n, node) in self.nodes.iter().enumerate() {
@@ -377,7 +370,14 @@ impl MapView {
                 kept[n] = any_pc;
             }
         }
-        let numbers = self.layout.keep(&kept);
+        let mut numbers = Vec::with_capacity(kept.len());
+        let mut next = 0;
+        for &kept in &kept {
+            numbers.push(kept.then(|| {
+                next += 1;
+                next - 1
+            }));
+        }
         let mut n = 0;
         self.nodes.retain(|_| {
             n += 1;
@@ -388,9 +388,9 @@ impl MapView {
             .iter()
             .filter_map(|edge| {
                 Some(Edge {
-                    from: numbers[edge.from]?,
+                    fact: numbers[edge.fact]?,
                     to: numbers[edge.to]?,
-                    tie: edge.tie,
+                    naming: edge.naming,
                 })
             })
             .collect();
@@ -402,28 +402,25 @@ impl MapView {
         self.chosen = self.chosen.and_then(|n| numbers[n]);
         self.hovered = None;
         self.drag = None;
-        self.layout.warm(0.3);
-        self.changes += 1;
+        self.stale = true;
     }
 
-    fn take(&mut self, map: MemoryMap, near: Option<usize>, cx: &mut Context<Self>) {
+    fn take(&mut self, map: MemoryMap, cx: &mut Context<Self>) {
         let mut added = false;
         for entity in &map.entities {
             let key = entity_key(&entity.id);
             if self.nodes_by_id.contains_key(&key) || self.nodes.len() >= MOST {
                 continue;
             }
-            let body = self.layout.add(ENTITY_RADIUS, near);
-            self.nodes_by_id.insert(key, body);
+            self.nodes_by_id.insert(key, self.nodes.len());
             self.nodes.push(Node::Entity {
                 id: entity.id.clone(),
                 kind: Kind::named(&entity.kind),
                 name: SharedString::from(entity.name.clone()),
                 pc: entity.pc,
             });
-            if entity.pc {
-                let pcs = self.pcs(body);
-                self.tie(body, pcs, Tie::Pc);
+            if entity.pc && !self.nodes.iter().any(|node| matches!(node, Node::Pcs)) {
+                self.nodes.push(Node::Pcs);
             }
             added = true;
         }
@@ -441,12 +438,7 @@ impl MapView {
                     Some((to, link.naming))
                 })
                 .collect();
-            let beside = links
-                .iter()
-                .find(|(_, naming)| *naming == Naming::About)
-                .or(links.first())
-                .map_or(0, |(to, _)| *to);
-            let body = self.layout.add(FACT_RADIUS, Some(beside));
+            let body = self.nodes.len();
             self.nodes_by_id.insert(key, body);
             self.nodes.push(Node::Fact {
                 id: fact.id.clone(),
@@ -454,10 +446,18 @@ impl MapView {
             });
             let about_someone = links.iter().any(|(_, naming)| *naming == Naming::About);
             if !about_someone {
-                self.tie(body, 0, Tie::Names(Naming::About));
+                self.edges.push(Edge {
+                    fact: body,
+                    to: 0,
+                    naming: Naming::About,
+                });
             }
             for (to, naming) in links {
-                self.tie(body, to, Tie::Names(naming));
+                self.edges.push(Edge {
+                    fact: body,
+                    to,
+                    naming,
+                });
             }
             added = true;
         }
@@ -466,62 +466,88 @@ impl MapView {
         {
             self.chosen = self.nodes_by_id.get(&fact_key(wanted)).copied();
         }
-        if !added {
-            cx.notify();
+        if added {
+            self.stale = true;
+        }
+        cx.notify();
+    }
+
+    fn homes(&self) -> Vec<Option<usize>> {
+        let mut homes = vec![None; self.nodes.len()];
+        for edge in &self.edges {
+            if edge.naming == Naming::About && homes[edge.fact].is_none() {
+                homes[edge.fact] = Some(edge.to);
+            }
+        }
+        homes
+    }
+
+    fn arrange(&mut self, window: &mut Window) {
+        let size = self.bounds.size;
+        let room = |length: Pixels| (f32::from(length) - 2. * FIT_MARGIN).max(1.);
+        let view = (room(size.width), room(size.height));
+        let same_shape = self.arranged_for.is_some_and(|(wide, tall)| {
+            let (before, now) = (wide / tall, view.0 / view.1);
+            (now / before - 1.).abs() < RESHAPE_FROM
+        });
+        if !self.stale && same_shape {
             return;
         }
-        self.changes += 1;
-        if self.layout.len() > MOST / 2 || self.nodes.len() < 2 || !self.following {
-            self.layout.warm(0.4);
-            cx.notify();
-            return;
+        let homes = self.homes();
+        let mut font = typeface();
+        font.weight = FontWeight::SEMIBOLD;
+        let pieces: Vec<Piece> = self
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(n, node)| match node {
+                Node::Owner => Piece::Owner,
+                Node::Pcs => Piece::Subject { name: 0. },
+                Node::Entity { name, .. } => Piece::Subject {
+                    name: f32::from(name_width(window, name, font.clone())),
+                },
+                Node::Fact { .. } => Piece::Fact {
+                    home: homes[n].unwrap_or(0),
+                },
+            })
+            .collect();
+        let mut ties = Vec::new();
+        let mut members: HashMap<usize, Vec<(usize, Naming)>> = HashMap::new();
+        for edge in &self.edges {
+            members
+                .entry(edge.fact)
+                .or_default()
+                .push((edge.to, edge.naming));
         }
-        self.settle_away(cx);
-    }
-
-    fn pcs(&mut self, near: usize) -> usize {
-        if let Some(n) = self.nodes.iter().position(|node| matches!(node, Node::Pcs)) {
-            return n;
-        }
-        let body = self.layout.add(OWNER_RADIUS, Some(near));
-        self.nodes.push(Node::Pcs);
-        body
-    }
-
-    fn tie(&mut self, from: usize, to: usize, tie: Tie) {
-        let length = match (to, tie) {
-            (_, Tie::Pc) => PC_SPRING,
-            (0, _) => OWNER_SPRING,
-            (_, Tie::Names(Naming::About)) => ABOUT_SPRING,
-            (_, Tie::Names(Naming::Mentions)) => MENTION_SPRING,
-        };
-        self.layout.link(from, to, length);
-        self.edges.push(Edge { from, to, tie });
-    }
-
-    fn settle_away(&mut self, cx: &mut Context<Self>) {
-        let mut layout = self.layout.clone();
-        layout.warm(1.);
-        self.settling = true;
-        let changes = self.changes;
-        cx.spawn(async move |view, cx| {
-            let layout = cx
-                .background_spawn(async move {
-                    layout.settle(SETTLING);
-                    layout
-                })
-                .await;
-            let _ = view.update(cx, |view, cx| {
-                view.settling = false;
-                if view.changes == changes {
-                    view.layout = layout;
-                } else {
-                    view.layout.warm(1.);
+        for named in members.values() {
+            for &(a, naming) in named {
+                if naming != Naming::About {
+                    continue;
                 }
-                cx.notify();
-            });
-        })
-        .detach();
+                for &(b, _) in named {
+                    if a != b {
+                        ties.push((a.min(b), a.max(b)));
+                    }
+                }
+            }
+        }
+        ties.extend(self.pc_ties());
+        ties.sort_unstable();
+        ties.dedup();
+        self.layout = Layout::arrange(&pieces, &ties, view.0, view.1);
+        self.ties = ties;
+        self.stale = false;
+        self.arranged_for = Some(view);
+    }
+
+    fn pc_ties(&self) -> Vec<(usize, usize)> {
+        let Some(pcs) = self.nodes.iter().position(|node| matches!(node, Node::Pcs)) else {
+            return Vec::new();
+        };
+        let pcs_tied = self.nodes.iter().enumerate().filter_map(|(n, node)| {
+            matches!(node, Node::Entity { pc: true, .. }).then_some((pcs.min(n), pcs.max(n)))
+        });
+        std::iter::once((0, pcs)).chain(pcs_tied).collect()
     }
 
     /// The fact the owner chose, if one is.
@@ -551,6 +577,9 @@ impl MapView {
     }
 
     fn fit(&mut self) {
+        if self.layout.len() != self.nodes.len() {
+            return;
+        }
         let Some((low, high)) = self.layout.extent() else {
             return;
         };
@@ -597,8 +626,14 @@ impl MapView {
     }
 
     fn node_at(&self, at: Point<Pixels>) -> Option<usize> {
-        self.layout
-            .body_at(self.spot(at), CLICK_SLACK / self.camera.scale)
+        if self.layout.len() != self.nodes.len() {
+            return None;
+        }
+        self.layout.body_at(
+            self.spot(at),
+            CLICK_SLACK / self.camera.scale,
+            self.camera.scale,
+        )
     }
 
     fn near_chosen(&self) -> Option<Vec<bool>> {
@@ -606,7 +641,7 @@ impl MapView {
         let mut near = vec![false; self.nodes.len()];
         near[chosen] = true;
         for edge in &self.edges {
-            if edge.from == chosen {
+            if edge.fact == chosen {
                 near[edge.to] = true;
             }
         }
@@ -637,10 +672,15 @@ impl MapView {
         match self.drag {
             Some(Drag::Node { node, .. }) if pressed => {
                 self.drag = Some(Drag::Node { node, moved: true });
-                if node != 0 {
+                if node != 0 && self.layout.len() == self.nodes.len() {
                     let spot = self.spot(event.position);
-                    self.layout.hold(node, spot);
-                    self.changes += 1;
+                    let at = self.layout.at(node);
+                    let homes = self.homes();
+                    let along: Vec<usize> = (0..self.nodes.len())
+                        .filter(|n| homes[*n] == Some(node))
+                        .collect();
+                    self.layout
+                        .shift(node, spot.x - at.x, spot.y - at.y, &along);
                 }
                 cx.notify();
             }
@@ -733,6 +773,11 @@ impl MapView {
         let lit = |node: usize| near.as_ref().is_none_or(|near| near[node]);
         let fade = |color: Rgba, node: usize| -> Hsla {
             let color: Hsla = color.into();
+            let color = if near.is_none() && self.layout.is_far(node) {
+                color.opacity(FAR_FADE)
+            } else {
+                color
+            };
             if lit(node) {
                 color
             } else {
@@ -742,25 +787,51 @@ impl MapView {
         let read_all = self.camera.scale >= READ_FACTS_FROM;
         let unit = self.unit();
         let mut scene = Scene::default();
+        let pointed = |n: usize| self.hovered == Some(n);
+        for &(a, b) in &self.ties {
+            if !self.layout.shows_line(a, b) && !pointed(a) && !pointed(b) {
+                continue;
+            }
+            let color: Hsla = theme.line.into();
+            let color = if near.is_some() {
+                color.opacity(DIMMED)
+            } else if self.layout.is_far(a) || self.layout.is_far(b) {
+                color.opacity(FAR_FADE)
+            } else {
+                color
+            };
+            scene.lines.push(Line {
+                from: self.place(self.layout.at(a)),
+                to: self.place(self.layout.at(b)),
+                color,
+                dashed: false,
+                bold: false,
+            });
+        }
+        let homes = self.homes();
         for edge in &self.edges {
-            let on_chosen = Some(edge.from) == self.chosen;
+            let on_chosen = Some(edge.fact) == self.chosen;
+            let home = homes[edge.fact] == Some(edge.to);
+            if !home && !on_chosen && !pointed(edge.fact) && !pointed(edge.to) {
+                continue;
+            }
             let ink = if on_chosen { theme.primary } else { theme.line };
-            let color = if lit(edge.from) && lit(edge.to) {
+            let color = if lit(edge.fact) && lit(edge.to) {
                 ink.into()
             } else {
                 Hsla::from(ink).opacity(DIMMED)
             };
             scene.lines.push(Line {
-                from: self.place(self.layout.at(edge.from)),
+                from: self.place(self.layout.at(edge.fact)),
                 to: self.place(self.layout.at(edge.to)),
                 color,
-                dashed: edge.tie == Tie::Names(Naming::Mentions),
+                dashed: edge.naming == Naming::Mentions,
                 bold: on_chosen,
             });
         }
         for (n, node) in self.nodes.iter().enumerate() {
             let at = self.place(self.layout.at(n));
-            let radius = self.layout.radius(n) * unit;
+            let radius = self.layout.drawn_radius(n, self.camera.scale) * unit;
             match node {
                 Node::Owner | Node::Pcs => {
                     scene.dots.push(Dot {
@@ -780,7 +851,7 @@ impl MapView {
                         at,
                         place: Placing::Inside,
                         color: fade(theme.text, n),
-                        size: 13. * self.camera.scale.min(1.4),
+                        size: NAME * name_zoom(self.camera.scale),
                         bold: true,
                     });
                 }
@@ -793,13 +864,21 @@ impl MapView {
                         icon: (radius >= SMALLEST_ICON_RADIUS)
                             .then(|| (kind.icon(*pc), fade(theme.on(kind.ink(theme)), n))),
                     });
+                    let far = self.layout.is_far(n);
+                    let gap = px(radius + NAME_GAP * unit);
+                    let (at, place) = match self.layout.side(n) {
+                        Side::Right => (point(at.x + gap, at.y), Placing::Right),
+                        Side::Left => (point(at.x - gap, at.y), Placing::Left),
+                        Side::Above => (point(at.x, at.y - gap), Placing::Above),
+                        Side::Below => (point(at.x, at.y + gap), Placing::Below),
+                    };
                     scene.labels.push(Label {
                         text: name.clone(),
-                        at: point(at.x, at.y + px(radius) + px(4.)),
-                        place: Placing::Below,
+                        at,
+                        place,
                         color: fade(theme.text, n),
-                        size: 13. * self.camera.scale.clamp(0.8, 1.4),
-                        bold: true,
+                        size: NAME * name_zoom(self.camera.scale) * if far { FAR_NAME } else { 1. },
+                        bold: !far,
                     });
                 }
                 Node::Fact { id, text } => {
@@ -837,6 +916,25 @@ impl MapView {
         }
         scene
     }
+}
+
+fn name_width(window: &Window, name: &SharedString, font: gpui::Font) -> Pixels {
+    window
+        .text_system()
+        .shape_line(
+            name.clone(),
+            px(NAME),
+            &[TextRun {
+                len: name.len(),
+                font,
+                color: Hsla::default(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            }],
+            None,
+        )
+        .width
 }
 
 fn fact_key(id: &str) -> String {
@@ -882,7 +980,9 @@ struct Dot {
 #[derive(Clone, Copy)]
 enum Placing {
     Inside,
+    Above,
     Below,
+    Left,
     Right,
 }
 
@@ -973,6 +1073,8 @@ fn paint(scene: Scene, window: &mut Window, cx: &mut App) {
             Placing::Inside => point(label.at.x - line.width / 2., label.at.y - height / 2.),
             Placing::Below => point(label.at.x - line.width / 2., label.at.y),
             Placing::Right => point(label.at.x, label.at.y - height / 2.),
+            Placing::Left => point(label.at.x - line.width, label.at.y - height / 2.),
+            Placing::Above => point(label.at.x - line.width / 2., label.at.y - height),
         };
         let _ = line.paint(origin, height, window, cx);
     }
@@ -981,16 +1083,14 @@ fn paint(scene: Scene, window: &mut Window, cx: &mut App) {
 impl Render for MapView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
-        if !self.settling && !self.layout.is_still() && self.drag.is_none() {
-            for _ in 0..STEPS_PER_FRAME {
-                self.layout.step();
+        let sized = self.bounds.size.width > Pixels::ZERO;
+        if sized {
+            self.arrange(window);
+            if self.following {
+                self.fit();
             }
-            window.request_animation_frame();
         }
-        if !self.settling && self.following && self.bounds.size.width > Pixels::ZERO {
-            self.fit();
-        }
-        let scene = (!self.settling).then(|| self.scene(&theme));
+        let scene = (sized && self.layout.len() == self.nodes.len()).then(|| self.scene(&theme));
         let this = cx.entity();
         div()
             .debug_selector(|| "memory-map".to_owned())
