@@ -2769,17 +2769,6 @@ fn a_page_opened_from_the_drawer_goes_back_to_the_drawer(cx: &mut TestAppContext
         "and holds the focus"
     );
 
-    click(cx, "side-routines");
-    cx.simulate_keystrokes("escape");
-    cx.run_until_parked();
-    view.read_with(cx, |view, _| {
-        assert!(view.showing == Showing::Chat);
-        assert!(
-            view.drawer.is_some_and(|drawer| drawer.opens()),
-            "so does a card"
-        );
-    });
-
     cx.simulate_keystrokes("escape");
     settle_drawer(cx);
     cx.update(|window, cx| view.update(cx, |view, cx| view.open_settings(None, window, cx)));
@@ -2797,6 +2786,43 @@ fn a_page_opened_from_the_drawer_goes_back_to_the_drawer(cx: &mut TestAppContext
         cx.update(|window, cx| view.read(cx).input.focus_handle(cx).is_focused(window)),
         "with the composer focused"
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_card_opened_from_the_drawer_closes_to_the_bare_conversation(cx: &mut TestAppContext) {
+    let AtHome { view, cx, root, .. } = wired_at_home(cx, "drawer-card");
+
+    for card in ["side-memory", "side-routines", "side-skills"] {
+        for close in ["escape", "kept-close", "kept-scrim"] {
+            open_drawer(cx);
+            click(cx, card);
+            view.read_with(cx, |view, _| {
+                assert!(view.showing == Showing::Kept, "{card} opens its card");
+                assert!(view.drawer.is_none(), "and the drawer is gone under it");
+            });
+            match close {
+                "escape" => cx.simulate_keystrokes("escape"),
+                "kept-scrim" => {
+                    let scrim = cx.debug_bounds(close).expect("the scrim is drawn");
+                    cx.simulate_click(scrim.origin + point(px(4.), px(4.)), Modifiers::none());
+                }
+                _ => click(cx, close),
+            }
+            cx.run_until_parked();
+            view.read_with(cx, |view, _| {
+                assert!(view.showing == Showing::Chat, "{close} closes {card}");
+                assert!(
+                    view.drawer.is_none(),
+                    "{close} on {card} leaves to the conversation, not the drawer"
+                );
+            });
+            assert!(
+                cx.update(|window, cx| view.read(cx).input.focus_handle(cx).is_focused(window)),
+                "with the composer focused after {close} on {card}"
+            );
+        }
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 
