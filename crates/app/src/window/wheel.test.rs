@@ -36,13 +36,13 @@ impl Render for Listed {
         div()
             .relative()
             .size_full()
+            .child(self.wheel.watch())
             .child(
                 list(self.wheel.clone().scroll, |n, _, _| {
                     div().id(("item", n)).h(px(ROW)).into_any_element()
                 })
                 .size_full(),
             )
-            .child(self.wheel.watch())
     }
 }
 
@@ -171,4 +171,48 @@ fn a_list_glides_too(cx: &mut TestAppContext) {
     settle(cx);
     assert!(!wheel.gliding());
     assert!(wheel.offset().y < px(-40.), "{:?}", wheel.offset());
+}
+
+fn read_at(list: &ListState) -> Pixels {
+    let top = list.logical_scroll_top();
+    px(ROW) * top.item_ix as f32 + top.offset_in_item
+}
+
+#[gpui::test]
+fn a_list_glides_up_over_items_it_measures_on_the_way_as_far_as_the_wheel_turned(
+    cx: &mut TestAppContext,
+) {
+    let state = ListState::new(400, ListAlignment::Top, px(200.));
+    state.scroll_to(gpui::ListOffset {
+        item_ix: 400,
+        offset_in_item: px(0.),
+    });
+    let wheel = Wheel::over(state.clone());
+    let cx = opened(
+        cx,
+        Listed {
+            wheel: wheel.clone(),
+        },
+    );
+    let start = read_at(&state);
+    let mut last = start;
+    let mut down = Vec::new();
+    for _ in 0..12 {
+        turn(cx, ScrollDelta::Lines(point(0., 3.)));
+        for _ in 0..3 {
+            std::thread::sleep(WHEEL.duration / 10);
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            let now = read_at(&state);
+            if now > last {
+                down.push(now - last);
+            }
+            last = now;
+        }
+    }
+    settle(cx);
+
+    assert!(down.is_empty(), "the list went back down by {down:?}");
+    let line = cx.update(|window, _| window.line_height());
+    assert_eq!(start - read_at(&state), line * 36.);
 }

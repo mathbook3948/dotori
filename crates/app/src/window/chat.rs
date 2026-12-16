@@ -1079,15 +1079,15 @@ impl ChatView {
         }
         self.scroll.hold(self.lines.len(), self.card.kind.is_some());
         let chat = cx.entity().downgrade();
-        pane.child(
-            list(self.scroll.list(), move |n, window, cx| {
-                chat.update(cx, |chat, cx| chat.item(n, window, cx))
-                    .unwrap_or_else(|_| div().into_any_element())
-            })
-            .size_full(),
-        )
-        .child(self.wheel.watch())
-        .into_any_element()
+        pane.child(self.wheel.watch())
+            .child(
+                list(self.scroll.list(), move |n, window, cx| {
+                    chat.update(cx, |chat, cx| chat.item(n, window, cx))
+                        .unwrap_or_else(|_| div().into_any_element())
+                })
+                .size_full(),
+            )
+            .into_any_element()
     }
 
     fn item(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
