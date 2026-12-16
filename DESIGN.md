@@ -383,7 +383,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - The themes are acorn, graphite, paper, forest and indigo. Acorn is the default: a warm off-white or a warm charcoal canvas, white or dark cards, and an amber `primary`.
 - `canvas` is the window background. `surface` is anything that sits on it, such as a card or a button. A field on a card takes `canvas`. `raised` is a window's top bar and the composer area.
 - The owner's message is filled with `primary`, its words in `text` or `surface`, whichever stands further from it, so the owner's side reads apart from dotori's at a glance. Words selected in it are marked in the color of its words at the strength of `selection`, since `selection` would not show on `primary`.
-- `bubble` is a neutral shade of the canvas for quiet fills, such as the pill under the assistant's name.
+- `bubble` is a neutral shade of the canvas for quiet fills, such as the pill under the assistant's name and the code in dotori's words, inline or fenced, which would not show on the `surface` they are drawn on.
 - The main button is the `text` color filled in, with `canvas` words: warm black in the light look and warm white in the dark. Each screen has at most one, for the action the owner most likely takes next.
 - `primary` colors small marks only: a step done in the onboarding, the check by a chosen item, list bullets, a focused field's line and the ring of a control the keys reached. A mark drawn on `primary` would not stand out in every theme, so a filled mark such as a ticked checkbox takes the main button's colors. Apart from the owner's message it never fills a large area or a button, and it is never text.
 - `selection` is the background of selected text.
