@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use gpui::Modifiers;
 use gpui::TestAppContext;
+use gpui::VisualTestContext;
 
 use super::*;
 use crate::window::memory::shared;
@@ -173,6 +174,62 @@ fn reading_the_newest_facts_again_keeps_what_the_owner_brought_in(cx: &mut TestA
             "a fact out of the newest is not gone"
         );
         assert_eq!(view.layout.len(), spots.len());
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn opened_on_newest<'a>(
+    cx: &'a mut TestAppContext,
+    home: &crate::home::Home,
+) -> (Entity<MapView>, &'a mut VisualTestContext, usize) {
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(home, cx);
+        let mut view = MapView::new(memory, cx);
+        view.latest = 1;
+        view.load(None, cx);
+        view
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    let minsu = view.read_with(cx, |view, _| {
+        view.nodes
+            .iter()
+            .position(|node| matches!(node, Node::Entity { name, .. } if name.as_ref() == "민수"))
+            .expect("민수")
+    });
+    (view, cx, minsu)
+}
+
+#[gpui::test]
+fn a_refresh_while_a_subject_opens_keeps_what_it_brings_in(cx: &mut TestAppContext) {
+    let (home, older, _, root) = two_facts("map-overlap");
+    let (view, cx, minsu) = opened_on_newest(cx, &home);
+    view.update(cx, |view, cx| {
+        view.expand(minsu, cx);
+        view.load(None, cx);
+    });
+    cx.run_until_parked();
+    view.update(cx, |view, cx| view.load(None, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.nodes_by_id.contains_key(&fact_key(&older)));
+        assert_eq!(view.layout.len(), view.nodes.len());
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_subject_that_opens_after_a_new_search_is_let_go(cx: &mut TestAppContext) {
+    let (home, older, _, root) = two_facts("map-reset");
+    let (view, cx, minsu) = opened_on_newest(cx, &home);
+    view.update(cx, |view, cx| {
+        view.load(Some(String::from("없는 말")), cx);
+        view.expand(minsu, cx);
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(!view.nodes_by_id.contains_key(&fact_key(&older)));
+        assert_eq!(view.layout.len(), view.nodes.len());
     });
     let _ = std::fs::remove_dir_all(&root);
 }

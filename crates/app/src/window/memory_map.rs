@@ -229,9 +229,18 @@ impl MapView {
         cx.spawn(async move |view, cx| {
             let loaded = cx
                 .background_spawn(async move {
-                    let holding = memory.map_of(&shown)?;
-                    let still: HashSet<String> =
-                        holding.facts.into_iter().map(|fact| fact.id).collect();
+                    let still: HashSet<String> = if shown.is_empty() {
+                        HashSet::new()
+                    } else {
+                        memory
+                            .map_of(&shown)?
+                            .facts
+                            .into_iter()
+                            .map(|fact| fact.id)
+                            .collect()
+                    };
+                    let gone: HashSet<String> =
+                        shown.into_iter().filter(|id| !still.contains(id)).collect();
                     let (found, map) = match &query {
                         Some(query) => {
                             let ids: Vec<String> = memory
@@ -256,7 +265,7 @@ impl MapView {
                         }
                         None => (None, memory.latest_map(latest)?),
                     };
-                    Ok::<_, String>((still, found, map))
+                    Ok::<_, String>((gone, found, map))
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
@@ -264,12 +273,12 @@ impl MapView {
                     return;
                 }
                 match loaded {
-                    Ok((still, found, map)) => {
+                    Ok((gone, found, map)) => {
                         view.found = found;
                         if fresh {
                             view.reset();
                         } else {
-                            view.drop_gone(&still);
+                            view.drop_gone(&gone);
                         }
                         view.take(map, None, cx);
                     }
@@ -287,23 +296,28 @@ impl MapView {
         let id = id.clone();
         let memory = Arc::clone(&self.memory);
         cx.spawn(async move |view, cx| {
+            let wanted = id.clone();
             let loaded = cx
-                .background_spawn(async move { memory.map_around(&id, AROUND) })
+                .background_spawn(async move { memory.map_around(&wanted, AROUND) })
                 .await;
             let _ = view.update(cx, |view, cx| match loaded {
-                Ok(map) => view.take(map, Some(node), cx),
+                Ok(map) => {
+                    if let Some(&node) = view.nodes_by_id.get(&entity_key(&id)) {
+                        view.take(map, Some(node), cx);
+                    }
+                }
                 Err(error) => eprintln!("dotori: memory map: {error}"),
             });
         })
         .detach();
     }
 
-    fn drop_gone(&mut self, still: &HashSet<String>) {
+    fn drop_gone(&mut self, gone: &HashSet<String>) {
         let mut kept: Vec<bool> = self
             .nodes
             .iter()
             .map(|node| match node {
-                Node::Fact { id, .. } => still.contains(id),
+                Node::Fact { id, .. } => !gone.contains(id),
                 _ => true,
             })
             .collect();
