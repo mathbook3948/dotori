@@ -32,6 +32,8 @@ pub(crate) struct Pcs {
     pub(crate) state_column: &'static str,
     pub(crate) remove: &'static str,
     pub(crate) connected: &'static str,
+    /// A PC's state when it is reached only through the PC of the given name.
+    pub(crate) connected_through: fn(&str) -> String,
     /// A PC's state when it dropped the given number of seconds ago.
     pub(crate) dropped: fn(u64) -> String,
     pub(crate) never_connected: &'static str,
@@ -62,6 +64,7 @@ pub(crate) const KOREAN: Pcs = Pcs {
     state_column: "상태",
     remove: "연결 끊기",
     connected: "연결돼 있어요",
+    connected_through: |name| format!("{} 거쳐 연결돼 있어요", followed(name, Particle::Object)),
     dropped: |passed| match passed {
         0..60 => String::from("방금 끊겼어요"),
         60..3600 => format!("{}분 전에 끊겼어요", passed / 60),
@@ -98,6 +101,7 @@ pub(crate) const ENGLISH: Pcs = Pcs {
     state_column: "State",
     remove: "Unlink",
     connected: "Connected",
+    connected_through: |name| format!("Connected through {name}"),
     dropped: |passed| {
         let (count, unit) = match passed {
             0..60 => return String::from("Disconnected just now"),

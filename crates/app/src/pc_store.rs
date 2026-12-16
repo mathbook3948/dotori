@@ -120,6 +120,7 @@ const LINKS: [(&str, Link); 8] = [
 ];
 
 const PEER_KEY: &str = "peer_key";
+const VIA: &str = "via:";
 const FIRST_RUN: &str = "first_run";
 const START_AT_LOGIN: &str = "start_at_login";
 const LOGINS_TAKEN: &str = "logins_taken_ms";
@@ -839,10 +840,21 @@ impl Keep for PcStore {
                             state: LinkState::from_code(&row.get::<_, String>(1)?)
                                 .unwrap_or_default(),
                             at: seconds(row.get(2)?),
+                            via: None,
                         },
                     ))
                 })?
-                .collect::<rusqlite::Result<HashMap<_, _>>>()?;
+                .collect::<rusqlite::Result<HashMap<String, SeenPeer>>>()?;
+            let mut peers = peers;
+            let mut vias = connection.prepare("SELECT key, value FROM kept WHERE key LIKE ?1")?;
+            for via in vias.query_map([format!("{VIA}%")], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })? {
+                let (key, via) = via?;
+                if let Some(peer) = key.strip_prefix(VIA).and_then(|peer| peers.get_mut(peer)) {
+                    peer.via = Some(via);
+                }
+            }
             Ok(Seen { peers })
         })
         .unwrap_or_default()
@@ -852,10 +864,16 @@ impl Keep for PcStore {
         self.with(|connection| {
             immediate(connection, |connection| {
                 connection.execute("DELETE FROM links", [])?;
+                connection.execute("DELETE FROM kept WHERE key LIKE ?1", [format!("{VIA}%")])?;
                 let mut insert = connection
                     .prepare("INSERT INTO links (key, state, changed_ms) VALUES (?1, ?2, ?3)")?;
+                let mut via =
+                    connection.prepare("INSERT INTO kept (key, value) VALUES (?1, ?2)")?;
                 for (key, peer) in &seen.peers {
                     insert.execute(params![key, peer.state.code(), ms(peer.at)])?;
+                    if let Some(through) = &peer.via {
+                        via.execute(params![format!("{VIA}{key}"), through])?;
+                    }
                 }
                 Ok(())
             })

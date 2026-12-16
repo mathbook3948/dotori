@@ -142,6 +142,23 @@ impl Window {
         .unwrap_or_else(|_| panic!("{what} in time"))
     }
 
+    async fn greeted(&mut self) {
+        let (mut live, mut greeted) = (false, false);
+        self.until("the backlog to end and the first greeting", |event| {
+            match event {
+                ToWindow::Live => live = true,
+                ToWindow::Traffic {
+                    channel, who, text, ..
+                } if channel == "greeting" && who == "dotori" && text == model::GREETED => {
+                    greeted = true;
+                }
+                _ => {}
+            }
+            (live && greeted).then_some(())
+        })
+        .await;
+    }
+
     async fn reply(&mut self, expected: &str) {
         self.until(&format!("the reply {expected:?}"), |event| match event {
             ToWindow::Reply { text, .. } if text == expected => Some(()),
@@ -322,21 +339,7 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
         home: home.clone(),
     };
     let mut window = Window::open(&home).await;
-    let (mut live, mut greeted) = (false, false);
-    window
-        .until("the backlog to end and the first greeting", |event| {
-            match event {
-                ToWindow::Live => live = true,
-                ToWindow::Traffic {
-                    channel, who, text, ..
-                } if channel == "greeting" && who == "dotori" && text == model::GREETED => {
-                    greeted = true;
-                }
-                _ => {}
-            }
-            (live && greeted).then_some(())
-        })
-        .await;
+    window.greeted().await;
 
     window
         .say("내일 오전 10시 30분에 치과 예약 있어. 아침 8시에 알려 줘")
@@ -748,4 +751,290 @@ async fn a_stopping_dotori_tells_the_window_before_hanging_up() {
             matches!(event, ToWindow::Quitting).then_some(())
         })
         .await;
+}
+
+fn kept(home: &Path, key: &str) -> Option<String> {
+    let store = home.join("pc.sqlite3");
+    if !store.exists() {
+        return None;
+    }
+    let store = rusqlite::Connection::open(store).ok()?;
+    store.busy_timeout(WAIT).ok()?;
+    store
+        .query_row("SELECT value FROM kept WHERE key = ?1", [key], |row| {
+            row.get(0)
+        })
+        .ok()
+}
+
+fn keep(home: &Path, key: &str, value: &str) {
+    let store = rusqlite::Connection::open(home.join("pc.sqlite3")).expect("the PC's store");
+    store.busy_timeout(WAIT).expect("waits");
+    store
+        .execute(
+            "INSERT INTO kept (key, value) VALUES (?1, ?2) \
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [key, value],
+        )
+        .expect("kept");
+}
+
+async fn until_kept(home: &Path, key: &str) -> String {
+    time::timeout(WAIT, async {
+        loop {
+            if let Some(value) = kept(home, key) {
+                return value;
+            }
+            time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{key} kept in time"))
+}
+
+fn part(home: &Path, name: &str) -> Option<String> {
+    let settings = rusqlite::Connection::open(home.join("data").join("settings.sqlite3")).ok()?;
+    settings
+        .query_row("SELECT value FROM parts WHERE name = ?1", [name], |row| {
+            row.get(0)
+        })
+        .ok()
+}
+
+fn add_part(home: &Path, name: &str, value: &Value) {
+    let store =
+        rusqlite::Connection::open(home.join("data").join("settings.sqlite3")).expect("settings");
+    store.busy_timeout(WAIT).expect("waits");
+    store
+        .execute(
+            "INSERT OR REPLACE INTO parts (name, value) VALUES (?1, ?2)",
+            [name, &value.to_string()],
+        )
+        .expect("kept");
+    store
+        .execute(
+            "UPDATE meta SET value = value + 1 WHERE key = 'changes'",
+            [],
+        )
+        .expect("counted");
+}
+
+/// Marks every part of the settings at `home` as chosen now, as the settings window does, so
+/// another PC takes them.
+fn chosen_now(home: &Path) {
+    let store =
+        rusqlite::Connection::open(home.join("data").join("settings.sqlite3")).expect("settings");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("after 1970")
+        .as_millis();
+    store
+        .execute(
+            "INSERT OR REPLACE INTO part_times (name, changed_ms) SELECT name, ?1 FROM parts",
+            [i64::try_from(now).expect("a time")],
+        )
+        .expect("timed");
+}
+
+/// Held by each test whose PC listens for the others, since every PC listens on the same port.
+static LISTENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Joins the PC at `first` from the PC at `later`, as the greeting's link does: `first` hands
+/// out a code, and `later` takes it and keeps `first` among its PCs.
+async fn join_from(first: &Path, later: &Path) {
+    use dotori_connectors::peer::Code;
+    use dotori_connectors::peer::Identity;
+    use dotori_connectors::peer::Invite;
+    use dotori_connectors::peer::PORT;
+    use dotori_connectors::peer::hub::KeptInMemory;
+    use dotori_connectors::peer::hub::join;
+    use dotori_connectors::peer::now;
+    use dotori_connectors::peer::wire::Hello;
+
+    let inviting = Identity::read(&until_kept(first, "peer_key").await).expect("a key pair");
+    let (invite, secret) = Invite::new(now() + 600).expect("an invite");
+    let store = rusqlite::Connection::open(first.join("pc.sqlite3")).expect("the PC's store");
+    store.busy_timeout(WAIT).expect("waits");
+    store
+        .execute(
+            "INSERT INTO invite (only, secret, until_ms) VALUES (1, ?1, ?2)",
+            rusqlite::params![
+                invite.secret.expose(),
+                i64::try_from(invite.until * 1000).expect("a time")
+            ],
+        )
+        .expect("an invite kept");
+    let code = Code {
+        public_key: inviting.public,
+        secret,
+        addresses: vec![format!("127.0.0.1:{PORT}")],
+    };
+    let joining = Identity::read(&until_kept(later, "peer_key").await).expect("a key pair");
+    let hello = Hello {
+        device: until_kept(later, "device").await,
+        name: String::from("later"),
+        address: None,
+    };
+    let book = KeptInMemory::default();
+    let peer = join(&joining, &hello, &code, &code.addresses, &book)
+        .await
+        .expect("joined");
+    let store = rusqlite::Connection::open(later.join("pc.sqlite3")).expect("the PC's store");
+    store.busy_timeout(WAIT).expect("waits");
+    store
+        .execute(
+            "INSERT INTO peers (key, device, name, address, since_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![
+                peer.public_key,
+                peer.device,
+                peer.name,
+                peer.address,
+                i64::try_from(peer.since * 1000).expect("a time")
+            ],
+        )
+        .expect("the PC kept");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pc_that_joins_shows_the_conversation_so_far_at_once() {
+    let _listening = LISTENING.lock().await;
+    let model = model::start(Script {
+        command: String::from("echo e2e"),
+        purpose: String::from("확인 문구를 출력해요"),
+        think: Duration::from_millis(50),
+        tools: std::sync::Arc::default(),
+        results: std::sync::Arc::default(),
+    })
+    .await;
+    let first = home("joined-first");
+    settings(&first, model);
+    add_part(&first, "peers", &serde_json::json!({}));
+    chosen_now(&first);
+    let _first = Running {
+        daemon: daemon(&first),
+        home: first.clone(),
+    };
+    let mut window = Window::open(&first).await;
+    window.greeted().await;
+    window.say("안녕").await;
+    window.reply(model::OTHER).await;
+
+    let later = home("joined-later");
+    let _later = Running {
+        daemon: daemon(&later),
+        home: later.clone(),
+    };
+    join_from(&first, &later).await;
+    time::timeout(WAIT, async {
+        while !part(&later, "model").is_some_and(|model| model.contains("fake")) {
+            time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .expect("the model comes over in time");
+    keep(&later, "first_run", "done");
+
+    let mut joined = Window::open(&later).await;
+    joined
+        .until("the conversation so far on the PC that joined", |event| {
+            matches!(event, ToWindow::Reply { text, .. } if text == model::OTHER).then_some(())
+        })
+        .await;
+}
+
+fn holds_main(home: &Path) -> bool {
+    let log = std::fs::read_to_string(home.join("daemon.log")).unwrap_or_default();
+    log.lines()
+        .rfind(|line| line.ends_with("runs the assistant now"))
+        .is_some_and(|line| line.contains("this PC"))
+}
+
+async fn ready(window: &mut Window) {
+    window
+        .until("the backlog to end", |event| {
+            matches!(event, ToWindow::Live).then_some(())
+        })
+        .await;
+}
+
+async fn takes_settings_from(first: &Path, later: &Path) {
+    join_from(first, later).await;
+    time::timeout(WAIT, async {
+        while !part(later, "model").is_some_and(|model| model.contains("fake")) {
+            time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .expect("the model comes over in time");
+    keep(later, "first_run", "done");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_pcs_linked_only_through_a_third_see_each_others_conversation() {
+    let _listening = LISTENING.lock().await;
+    let model = model::start(Script {
+        command: String::from("echo e2e"),
+        purpose: String::from("확인 문구를 출력해요"),
+        think: Duration::from_millis(50),
+        tools: std::sync::Arc::default(),
+        results: std::sync::Arc::default(),
+    })
+    .await;
+    let middle = home("chain-middle");
+    settings(&middle, model);
+    add_part(&middle, "peers", &serde_json::json!({}));
+    chosen_now(&middle);
+    let mut middle_running = Running {
+        daemon: daemon(&middle),
+        home: middle.clone(),
+    };
+    ready(&mut Window::open(&middle).await).await;
+    let ends: Vec<PathBuf> = ["chain-one", "chain-two"].into_iter().map(home).collect();
+    let mut running = Vec::new();
+    for end in &ends {
+        running.push(Running {
+            daemon: daemon(end),
+            home: end.clone(),
+        });
+        takes_settings_from(&middle, end).await;
+    }
+
+    let _ = middle_running.daemon.start_kill();
+    let _ = middle_running.daemon.wait().await;
+    time::timeout(WAIT, async {
+        while !ends.iter().all(|end| holds_main(end)) {
+            time::sleep(Duration::from_millis(500)).await;
+        }
+    })
+    .await
+    .expect("each end runs the assistant alone");
+    middle_running.daemon = daemon(&middle);
+    let answering = time::timeout(WAIT, async {
+        loop {
+            let holding: Vec<&PathBuf> = ends.iter().filter(|end| holds_main(end)).collect();
+            if holding.len() == 1 {
+                return holding[0].clone();
+            }
+            time::sleep(Duration::from_millis(500)).await;
+        }
+    })
+    .await
+    .expect("one end answers once the middle links them again");
+    let other = ends
+        .iter()
+        .find(|end| **end != answering)
+        .expect("the other end");
+
+    let mut there = Window::open(&answering).await;
+    ready(&mut there).await;
+    let mut here = Window::open(other).await;
+    ready(&mut here).await;
+    there.say("안녕").await;
+    there.reply(model::OTHER).await;
+    here.until(
+        "the reply on the PC linked only through the middle",
+        |event| matches!(event, ToWindow::Reply { text, .. } if text == model::OTHER).then_some(()),
+    )
+    .await;
+    drop(running);
 }
