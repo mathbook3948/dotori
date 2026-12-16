@@ -308,7 +308,7 @@ pub(crate) async fn serve(
         Arc::clone(&live_model) as Arc<dyn Model>,
         Arc::clone(&routines),
     );
-    let owner: Arc<dyn Toolbox> = match &shared {
+    let owner: Arc<dyn InTab> = match &shared {
         Some(tools) => tools.owner(),
         None => Arc::new(NoTools),
     };

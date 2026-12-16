@@ -2,8 +2,9 @@
 //! with the same name and the same input as the model gives. Nobody sits at the window while a
 //! check runs, so a check gets only what needs no one: the tools of the daemon's `asking` and the
 //! desktop tools, minus the browser tools that reach the owner and the tools that always wait for
-//! the owner's OK. A call that would wait for the owner fails instead, and the model, which can
-//! ask, does it after the check returns.
+//! the owner's OK. `fill_login` is the one browser tool of the owner's a check has: in the
+//! check's own tab it fills only when no pick is needed, and never asks. A call that would wait
+//! for the owner fails instead, and the model, which can ask, does it after the check returns.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -14,6 +15,7 @@ use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::Toolbox;
 use dotori_mcp::Tab;
+use dotori_mcp::browser::FILL_LOGIN;
 use dotori_mcp::browser::MAIN_TOOLS;
 use dotori_mcp::browser::TOOLS as BROWSER_TOOLS;
 use dotori_mcp::routine::CheckAnswer;
@@ -87,7 +89,11 @@ impl DaemonCheckToolbox {
             .into_iter()
             .chain(desktop::tool_specs())
             .map(|spec| spec.name.as_str().to_owned())
-            .filter(|name| !MAIN_TOOLS.contains(&name.as_str()) && !ALWAYS.contains(&name.as_str()))
+            .chain([FILL_LOGIN.to_owned()])
+            .filter(|name| {
+                (!MAIN_TOOLS.contains(&name.as_str()) || name == FILL_LOGIN)
+                    && !ALWAYS.contains(&name.as_str())
+            })
             .collect();
         names.sort();
         names.dedup();
@@ -125,12 +131,16 @@ struct OneRun {
 
 impl OneRun {
     fn waits(&self, call: &ToolCall) -> bool {
-        !desktop::is_desktop_tool(&call.name) && self.asking.waits_for_owner(call)
+        !desktop::is_desktop_tool(&call.name)
+            && call.name != FILL_LOGIN
+            && self.asking.waits_for_owner(call)
     }
 
     fn only_reads(&self, call: &ToolCall) -> bool {
         if desktop::is_desktop_tool(&call.name) {
             desktop::only_reads(&call.name)
+        } else if call.name == FILL_LOGIN {
+            false
         } else {
             self.asking.only_reads(call)
         }

@@ -362,8 +362,8 @@ impl MainTools {
             format!("a check may call only {}", listable.join(", "))
         };
         Err(format!(
-            "`{unlisted}` cannot be listed in `tools`: {may}. Tools that reach the owner or wait \
-             for the owner's OK are the model's alone; nothing was saved"
+            "`{unlisted}` cannot be listed in `tools`: {may}. Tools that reach the owner (except fill_login) \
+             or wait for the owner's OK are the model's alone; nothing was saved"
         ))
     }
 
@@ -723,7 +723,7 @@ fn routine_specs() -> [ToolSpec; 3] {
     });
     let check = json!({
         "type": "string",
-        "description": "JavaScript with `async function check({ fetch, state, now, vault, tools })`, run before the routine to see whether you are needed. Return a value, such as the price that crossed a line, to run the routine with it; return nothing to skip this time without waking you. `fetch(url, { method, headers, body })` reaches public addresses and gives `{ status, ok, headers, text(), json(), secret(path) }`; an object `body` is sent as JSON. `state.get(key)` and `state.set(key, value)` keep values from one run to the next, such as whether it already told the owner. `now` is a Date. `vault(name)` opens a secret `secrets` lists: `.secret()` gives a placeholder text that dotori swaps for the value only in a fetch over https to the secret's hosts, so put it in a header or body as it is, as in `headers: { Authorization: 'Bearer ' + vault('todoist').secret() }`. A linked site's login opens by its host, as `vault('www.example.com')`, and also has `.id`; `vault(host, id)` picks one of several. `vault.base64(text)` encodes text with placeholders, as for Basic auth. `res.secret('access_token')` takes a token from a JSON answer as a placeholder for that host, before `text()` or `json()`. Cookies a server sets go back to it on their own. `tools.<name>(input)` calls a tool `tools` lists, by the name and with the input you would give it, and gives `{ text, files, json() }`, or throws the tool's error; a call that would wait for the owner's OK fails, and a placeholder from the vault is refused in its input. A check that lists tools may run 5 minutes and call 30 times. The trial run before saving runs only tools that read, and stops, passing, before the first that changes things. Use it for anything a script can decide alone, so you are not woken for nothing."
+        "description": "JavaScript with `async function check({ fetch, state, now, vault, tools })`, run before the routine to see whether you are needed. Return a value, such as the price that crossed a line, to run the routine with it; return nothing to skip this time without waking you. `fetch(url, { method, headers, body })` reaches public addresses and gives `{ status, ok, headers, text(), json(), secret(path) }`; an object `body` is sent as JSON. `state.get(key)` and `state.set(key, value)` keep values from one run to the next, such as whether it already told the owner. `now` is a Date. `vault(name)` opens a secret `secrets` lists: `.secret()` gives a placeholder text that dotori swaps for the value only in a fetch over https to the secret's hosts, so put it in a header or body as it is, as in `headers: { Authorization: 'Bearer ' + vault('todoist').secret() }`. A linked site's login opens by its host, as `vault('www.example.com')`, and also has `.id`; `vault(host, id)` picks one of several. `vault.base64(text)` encodes text with placeholders, as for Basic auth. `res.secret('access_token')` takes a token from a JSON answer as a placeholder for that host, before `text()` or `json()`. Cookies a server sets go back to it on their own. `tools.<name>(input)` calls a tool `tools` lists, by the name and with the input you would give it, and gives `{ text, files, json() }`, or throws the tool's error; a call that would wait for the owner's OK fails, and a placeholder from the vault is refused in its input. `tools.fill_login({ id, password, submit })` logs in in the check's own browser tab, after `tools.read_page({ url })`, and never asks the owner: it fills only when the vault keeps one trusted account for that page (or one kept id, on a page that asks for the id alone) and otherwise throws, so use it only for a site the owner already let you log in to without asking. A check that lists tools may run 5 minutes and call 30 times. The trial run before saving runs only tools that read, and stops, passing, before the first that changes things. Use it for anything a script can decide alone, so you are not woken for nothing."
     });
     let secrets = json!({
         "type": "array",
@@ -735,7 +735,7 @@ fn routine_specs() -> [ToolSpec; 3] {
         "type": "array",
         "items": { "type": "string" },
         "maxItems": 12,
-        "description": "The names of the tools the check calls as `tools.<name>(input)`, such as read_desktop or a connector's read tool. Only tools that need nobody's OK are allowed: not the ones that reach the owner in the browser, change files or run commands, or that the owner set to ask. The owner allows them on a card before the check runs, and again when the check changes."
+        "description": "The names of the tools the check calls as `tools.<name>(input)`, such as read_desktop or a connector's read tool. Only tools that need nobody's OK are allowed: not the ones that reach the owner in the browser, change files or run commands, or that the owner set to ask. The one exception is fill_login, which in a check never asks the owner. The owner allows them on a card before the check runs, and again when the check changes."
     });
     [
         ToolSpec {

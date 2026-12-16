@@ -93,6 +93,7 @@ struct Toolshed {
     toolbox: DaemonCheckToolbox,
     inner: Arc<Inner>,
     tabs: Arc<Tabs>,
+    owner_tabs: Arc<Tabs>,
     app: Arc<AppChannel>,
 }
 
@@ -129,7 +130,13 @@ fn toolshed() -> Toolshed {
     let tabs = Arc::new(Tabs {
         calls: Mutex::default(),
     });
-    let browser = BrowserRoute::new(Arc::clone(&tabs) as Arc<dyn InTab>, Arc::clone(&tabs) as _);
+    let owner_tabs = Arc::new(Tabs {
+        calls: Mutex::default(),
+    });
+    let browser = BrowserRoute::new(
+        Arc::clone(&tabs) as Arc<dyn InTab>,
+        Arc::clone(&owner_tabs) as Arc<dyn InTab>,
+    );
     Toolshed {
         toolbox: DaemonCheckToolbox {
             asking,
@@ -138,6 +145,7 @@ fn toolshed() -> Toolshed {
         },
         inner,
         tabs,
+        owner_tabs,
         app,
     }
 }
@@ -160,6 +168,7 @@ fn a_check_may_list_what_the_asked_toolbox_and_the_desktop_have_less_what_reache
         shed.toolbox.listable(),
         [
             "act_on_desktop",
+            "fill_login",
             "mail__read",
             "mail__send",
             "notes__add",
@@ -168,7 +177,7 @@ fn a_check_may_list_what_the_asked_toolbox_and_the_desktop_have_less_what_reache
             "run_in_browser",
             "screenshot_desktop",
         ],
-        "no browser tool that asks the owner, no tool that always waits for the owner"
+        "fill_login is the one tool of the owner's that a check has, and no tool that always waits for the owner"
     );
 }
 
@@ -177,11 +186,11 @@ async fn a_tool_that_is_not_listable_fails_whatever_the_script_lists() {
     let shed = toolshed();
     let tools = open(
         &shed,
-        &["fill_login", "run_shell", "no_such_tool"],
+        &["ask_owner_to_fill", "run_shell", "no_such_tool"],
         Mode::Run,
     );
 
-    for name in ["fill_login", "run_shell", "no_such_tool"] {
+    for name in ["ask_owner_to_fill", "run_shell", "no_such_tool"] {
         let failed = tools.call(name, json!({})).await;
         assert!(
             matches!(&failed, Err(CheckFailure::Failed(why)) if why.contains("not a tool this PC has")),
@@ -290,6 +299,50 @@ async fn browser_calls_run_in_a_tab_of_the_runs_own_and_never_in_the_main_one() 
     for tab in &tabs {
         assert!(Tab::run(tab).is_some(), "a name a tab may have: {tab}");
     }
+}
+
+#[tokio::test]
+async fn fill_login_runs_in_the_runs_own_tab_through_the_owners_tools_and_shows_no_card() {
+    let shed = toolshed();
+    let mut published = shed.app.published();
+    let tools = open(&shed, &["fill_login", "run_in_browser"], Mode::Run);
+
+    let logged_in = tools
+        .call("fill_login", json!({ "id": 1, "password": 2, "submit": 3 }))
+        .await
+        .expect("ran");
+    tools
+        .call("run_in_browser", json!({ "code": "1" }))
+        .await
+        .expect("ran");
+
+    let owner_calls = shed.owner_tabs.calls.lock().expect("unpoisoned").clone();
+    let [(Some(tab), name)] = owner_calls.as_slice() else {
+        panic!("one call in a run's tab, never the main one: {owner_calls:?}");
+    };
+    assert_eq!(name, "fill_login");
+    assert_eq!(logged_in.text, format!("{tab} fill_login"));
+    assert_eq!(
+        shed.tabs.calls.lock().expect("unpoisoned")[0].0.as_ref(),
+        Some(tab),
+        "the check's other browser calls use the same tab"
+    );
+    assert!(shed.inner.ran.lock().expect("unpoisoned").is_empty());
+    assert!(published.try_recv().is_err(), "no card is shown");
+}
+
+#[tokio::test]
+async fn a_try_stops_before_fill_login_as_before_any_tool_that_changes_things() {
+    let shed = toolshed();
+    let tools = open(&shed, &["fill_login"], Mode::Try);
+
+    assert_eq!(
+        tools
+            .call("fill_login", json!({ "id": 1, "password": 2, "submit": 3 }))
+            .await,
+        Err(CheckFailure::TryStops)
+    );
+    assert!(shed.owner_tabs.calls.lock().expect("unpoisoned").is_empty());
 }
 
 #[tokio::test]

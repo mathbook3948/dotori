@@ -18,6 +18,24 @@ impl InTab for Echo {
     }
 }
 
+struct Owned;
+
+impl Toolbox for Owned {
+    fn specs(&self) -> Vec<ToolSpec> {
+        Vec::new()
+    }
+
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(async move { Ok(ToolOutput::from(format!("owner {}", call.name))) })
+    }
+}
+
+impl InTab for Owned {
+    fn run_in(&self, _tab: String, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        self.run(call)
+    }
+}
+
 fn call(name: &str) -> ToolCall {
     ToolCall {
         id: ToolCallId::new("1"),
@@ -51,14 +69,30 @@ async fn a_checks_browser_call_runs_in_the_tab_it_was_given_and_never_a_main_ses
             .expect("ran"),
         ToolOutput::from("here run_in_browser")
     );
-    let refused = route
-        .in_tab(Tab::Run(String::from("run1")), call("fill_login"))
-        .await
-        .expect_err("refused");
-    assert!(
-        refused.detail.contains("not a tool a run's tab has"),
-        "{refused:?}"
+    for owner_only in ["ask_owner_to_fill", "ask_owner_in_browser", "upload_files"] {
+        let refused = route
+            .in_tab(Tab::Run(String::from("run1")), call(owner_only))
+            .await
+            .expect_err("refused");
+        assert!(
+            refused.detail.contains("not a tool a run's tab has"),
+            "{refused:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_checks_fill_login_runs_with_the_owners_tools_in_its_tab_and_only_there() {
+    let route = BrowserRoute::new(Arc::new(Echo), Arc::new(Owned));
+
+    assert_eq!(
+        route
+            .in_tab(Tab::Run(String::from("run1")), call("fill_login"))
+            .await
+            .expect("ran"),
+        ToolOutput::from("owner fill_login")
     );
+    assert!(route.in_tab(Tab::Main, call("fill_login")).await.is_err());
 }
 
 #[tokio::test]
@@ -169,7 +203,7 @@ mod linked {
         let own = hub.own().to_owned();
         let keeper = Keeper::start(Arc::clone(&hub), own.clone(), wanted);
         let linked = Linked { hub, keeper, own };
-        let route = BrowserRoute::new(Arc::clone(&local), local as Arc<dyn Toolbox>);
+        let route = BrowserRoute::new(Arc::clone(&local), Arc::new(Named("owner")));
         route.link(
             linked.clone(),
             Arc::new(move |key: String| {
@@ -268,10 +302,32 @@ mod linked {
             .expect("ran in a tab on B");
         assert!(tab.ends_with("-run1"), "{tab}");
         assert!(Tab::run(tab).is_some(), "{tab}");
-        let owner_only = a_route
+        let logged_in = a_route
             .in_tab(Tab::Run(String::from("run1")), call("fill_login"))
-            .await;
-        assert!(owner_only.is_err(), "{owner_only:?}");
+            .await
+            .expect("fill_login runs in a check's tab on the browser's PC, with the owner's tools");
+        let tab = logged_in
+            .text
+            .strip_prefix("owner ran fill_login in tab ")
+            .and_then(|rest| rest.strip_suffix(" with {}"))
+            .expect("ran in a tab on B");
+        assert!(tab.ends_with("-run1"), "{tab}");
+        for owner_only in ["ask_owner_to_fill", "ask_owner_in_browser", "upload_files"] {
+            let refused = a_route
+                .in_tab(Tab::Run(String::from("run1")), call(owner_only))
+                .await;
+            assert!(refused.is_err(), "{owner_only}: {refused:?}");
+        }
+        let in_the_owners_tab = a_route
+            .in_tab(Tab::Main, call("fill_login"))
+            .await
+            .expect_err("a check never logs in in the owner's tab");
+        assert!(
+            in_the_owners_tab
+                .detail
+                .contains("not a tool a run's tab has"),
+            "{in_the_owners_tab:?}"
+        );
     }
 
     struct Slow(Arc<std::sync::atomic::AtomicBool>);
@@ -426,6 +482,19 @@ mod linked {
             .await
             .expect("ran");
         let owner_only = a_route.for_sub_session(browse("fill", "first")).await;
+        let logging_in = a_route.for_sub_session(browse("fill_login", "first")).await;
+        let Where::Elsewhere(linked, pc) = a_route.browser_pc("fill_login") else {
+            panic!("the browser is on another PC");
+        };
+        let sent = a_route
+            .elsewhere(
+                linked,
+                &pc,
+                call("fill_login"),
+                Caller::SubSession(Tab::Run(String::from("first"))),
+            )
+            .await
+            .expect_err("the browser's PC refuses a sub-session's fill_login");
 
         let tab = |said: &str| {
             said.strip_prefix("B ran run_in_browser in tab ")
@@ -442,6 +511,8 @@ mod linked {
         );
         assert!(Tab::run(&tab(&ran)).is_some(), "{ran}");
         assert!(owner_only.is_err(), "{owner_only:?}");
+        assert!(logging_in.is_err(), "{logging_in:?}");
+        assert!(sent.detail.contains("main session's alone"), "{sent:?}");
     }
 
     #[tokio::test]

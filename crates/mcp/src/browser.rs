@@ -164,13 +164,9 @@ fn card_waiting() -> String {
         .text()
 }
 
-/// Whether a tool that logs in may ask the owner to pick the account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pick {
-    /// The main session's call: a card in the chat window lets the owner pick or trust an account.
     Owner,
-    /// A routine's check, which runs with nobody at the window: the call fills only when no pick
-    /// is needed and otherwise fails at once.
     Nobody,
 }
 
@@ -190,8 +186,8 @@ fn needs_a_pick(origin: &str, trusted: &[&Account]) -> String {
         "no one kept account is marked as trusted for this page"
     };
     Told::happened(format!(
-        "{why} on {origin}, so fill_login in a check filled nothing, and nobody is there to ask \
-         while a check runs"
+        "{why} on {origin}, so the login in a check filled nothing, and nobody is there to ask while \
+         a check runs"
     ))
     .next(
         "Leave fill_login out of the check and have the routine's task call it after the check \
