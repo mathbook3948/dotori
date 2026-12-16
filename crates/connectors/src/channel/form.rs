@@ -27,9 +27,14 @@ pub enum Form {
         login: bool,
         replaces: Option<Vec<String>>,
     },
-    /// Whether the routine named `routine` may open `secrets` from the vault in its check. The
-    /// owner allows or declines it, and types nothing.
-    Grant { routine: String, secrets: Vec<Lent> },
+    /// Whether the routine named `routine` may open `secrets` from the vault and call `tools` in
+    /// its check. The owner allows or declines it, and types nothing.
+    Grant {
+        routine: String,
+        secrets: Vec<Lent>,
+        #[serde(default)]
+        tools: Vec<String>,
+    },
     /// A connector named `name` whose server is at `address`. With `token` the owner types its
     /// token; otherwise the window that took the card signs in to it in the browser, when the
     /// server asks for that.

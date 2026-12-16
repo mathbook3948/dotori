@@ -44,12 +44,12 @@ fn a_new_pc_takes_a_configured_pcs_settings_and_one_part_changed_leaves_the_othe
 
     assert!(
         !configured
-            .take(empty.times, empty.shared.clone(), false)
+            .take(empty.times, empty.shared.clone(), Vec::new(), false)
             .expect("checked")
     );
     assert!(
         fresh
-            .take(set.times, set.shared.clone(), false)
+            .take(set.times, set.shared.clone(), Vec::new(), false)
             .expect("taken")
     );
     assert_eq!(
@@ -75,7 +75,7 @@ fn a_new_pc_takes_a_configured_pcs_settings_and_one_part_changed_leaves_the_othe
 
     assert!(
         configured
-            .take(edited.times, edited.shared, false)
+            .take(edited.times, edited.shared, Vec::new(), false)
             .expect("taken")
     );
     let now = Settings::load(&configured.settings).expect("loaded");
@@ -118,12 +118,12 @@ fn a_pc_joining_in_first_run_takes_a_language_it_only_settled_and_a_set_up_pc_do
 
     assert!(
         !set_up
-            .take(theirs.times, theirs.shared.clone(), false)
+            .take(theirs.times, theirs.shared.clone(), Vec::new(), false)
             .expect("checked")
     );
     assert!(
         joining
-            .take(theirs.times, theirs.shared, true)
+            .take(theirs.times, theirs.shared, Vec::new(), true)
             .expect("taken")
     );
 
@@ -173,7 +173,7 @@ fn a_pc_joining_keeps_what_its_owner_set_here_since_even_against_an_older_time()
 
     assert!(
         !joining
-            .take(theirs.times, theirs.shared, true)
+            .take(theirs.times, theirs.shared, Vec::new(), true)
             .expect("checked")
     );
 
@@ -210,7 +210,7 @@ fn a_language_changed_on_one_pc_is_taken_by_another() {
 
     assert!(
         there
-            .take(changed.times, changed.shared, false)
+            .take(changed.times, changed.shared, Vec::new(), false)
             .expect("taken")
     );
 
@@ -236,7 +236,7 @@ fn a_pc_joining_in_first_run_with_no_language_takes_the_other_pcs() {
 
     assert!(
         joining
-            .take(theirs.times, theirs.shared, true)
+            .take(theirs.times, theirs.shared, Vec::new(), true)
             .expect("taken")
     );
 
@@ -280,7 +280,7 @@ fn a_language_saved_where_none_was_kept_does_not_beat_another_pcs_choice() {
     let chosen = there.current().expect("read");
 
     assert!(
-        here.take(chosen.times, chosen.shared, false)
+        here.take(chosen.times, chosen.shared, Vec::new(), false)
             .expect("taken")
     );
     assert_eq!(
@@ -324,7 +324,7 @@ fn taking_one_part_leaves_the_language_in_the_file_alone() {
     times.slack = 100;
     times.language = 100;
 
-    assert!(here.take(times, shared, false).expect("taken"));
+    assert!(here.take(times, shared, Vec::new(), false).expect("taken"));
 
     let kept = Settings::load(&here.settings).expect("loaded");
     assert_eq!(kept.slack, Some(slack("U1")));
@@ -355,10 +355,10 @@ fn two_pcs_that_each_saved_their_own_system_language_end_up_with_one() {
     assert_eq!(from_korean.times.language, from_english.times.language);
 
     korean
-        .take(from_english.times, from_english.shared, false)
+        .take(from_english.times, from_english.shared, Vec::new(), false)
         .expect("taken");
     english
-        .take(from_korean.times, from_korean.shared, false)
+        .take(from_korean.times, from_korean.shared, Vec::new(), false)
         .expect("taken");
     assert_eq!(
         Settings::load(&korean.settings).expect("loaded").language,
@@ -377,7 +377,7 @@ fn a_part_taken_from_another_pc_is_kept_with_that_pcs_time_and_nothing_else_gets
         ..Times::default()
     };
 
-    assert!(here.take(times, shared, false).expect("taken"));
+    assert!(here.take(times, shared, Vec::new(), false).expect("taken"));
 
     let (settings, kept) = Settings::load_timed(&here.settings).expect("loaded");
     assert_eq!(settings.slack, Some(slack("U9")));
@@ -397,7 +397,7 @@ fn a_part_taken_is_not_sent_back_as_a_change_made_here() {
         slack: 5,
         ..Times::default()
     };
-    here.take(times, shared, false).expect("taken");
+    here.take(times, shared, Vec::new(), false).expect("taken");
     let before = here.current().expect("read");
 
     save(
@@ -450,7 +450,7 @@ fn nothing_reads_or_writes_a_settings_stamp_file() {
         memory: 7,
         ..Times::default()
     };
-    here.take(times, shared, false).expect("taken");
+    here.take(times, shared, Vec::new(), false).expect("taken");
 
     assert_eq!(std::fs::read_to_string(&stamp).expect("kept"), old);
     assert!(read.times.slack < 99_999_999_999_999);
@@ -475,7 +475,7 @@ fn instructions_changed_on_one_pc_reach_another_and_removing_the_last_one_does_t
 
     assert!(
         second
-            .take(sent.times, sent.shared.clone(), false)
+            .take(sent.times, sent.shared.clone(), Vec::new(), false)
             .expect("taken")
     );
     assert_eq!(
@@ -491,7 +491,11 @@ fn instructions_changed_on_one_pc_reach_another_and_removing_the_last_one_does_t
         serde_json::from_value(serde_json::to_value(&emptied.shared).expect("sent"))
             .expect("read back");
 
-    assert!(second.take(emptied.times, message, false).expect("taken"));
+    assert!(
+        second
+            .take(emptied.times, message, Vec::new(), false)
+            .expect("taken")
+    );
     assert!(
         crate::instructions::read(&second.settings)
             .expect("read")
@@ -506,10 +510,254 @@ fn settings_from_a_dotori_without_instructions_leave_them_alone() {
     let older: Shared = serde_json::from_value(serde_json::json!({})).expect("shared");
     let times: Times = serde_json::from_value(serde_json::json!({ "model": 1 })).expect("times");
 
-    here.take(times, older, false).expect("looked");
+    here.take(times, older, Vec::new(), false).expect("looked");
 
     assert_eq!(
         crate::instructions::read(&here.settings).expect("read"),
         "답은 짧게 해 줘"
     );
+}
+
+fn connector(name: &str, url: &str) -> RelaySettings {
+    RelaySettings {
+        name: name.to_owned(),
+        url: Some(url.to_owned()),
+        ..RelaySettings::default()
+    }
+}
+
+fn program(name: &str) -> RelaySettings {
+    RelaySettings {
+        name: name.to_owned(),
+        command: Some(String::from("npx")),
+        ..RelaySettings::default()
+    }
+}
+
+fn connectors_of(copies: &SettingsCopies) -> Vec<RelaySettings> {
+    let mut connectors = Settings::load(&copies.settings).expect("loaded").mcp;
+    connectors.sort_by(|a, b| a.name.cmp(&b.name));
+    connectors
+}
+
+fn swap(one: &SettingsCopies, other: &SettingsCopies) {
+    let from_one = one.current().expect("read");
+    let from_other = other.current().expect("read");
+    other
+        .take(from_one.times, from_one.shared, from_one.connectors, false)
+        .expect("taken");
+    one.take(
+        from_other.times,
+        from_other.shared,
+        from_other.connectors,
+        false,
+    )
+    .expect("taken");
+}
+
+#[test]
+fn connectors_added_on_two_pcs_end_up_on_both() {
+    let desk = pc("connectors-desk");
+    let laptop = pc("connectors-laptop");
+    save(
+        &desk,
+        &Settings {
+            mcp: vec![connector("notion", "https://mcp.notion.com/mcp")],
+            ..Settings::default()
+        },
+    );
+    save(
+        &laptop,
+        &Settings {
+            mcp: vec![connector("linear", "https://mcp.linear.app/mcp")],
+            ..Settings::default()
+        },
+    );
+
+    swap(&desk, &laptop);
+
+    let both = vec![
+        connector("linear", "https://mcp.linear.app/mcp"),
+        connector("notion", "https://mcp.notion.com/mcp"),
+    ];
+    assert_eq!(connectors_of(&desk), both);
+    assert_eq!(connectors_of(&laptop), both);
+}
+
+#[test]
+fn connectors_kept_before_they_had_times_are_shared_too() {
+    let desk = pc("untimed-desk");
+    let laptop = pc("untimed-laptop");
+    save(
+        &desk,
+        &Settings {
+            mcp: vec![connector("notion", "https://mcp.notion.com/mcp")],
+            ..Settings::default()
+        },
+    );
+    let path = folder_of(&desk).join("settings.sqlite3");
+    let connection = rusqlite::Connection::open(&path).expect("opened");
+    connection
+        .execute("DELETE FROM part_times WHERE name LIKE 'connector:%'", [])
+        .expect("forgotten");
+    drop(connection);
+
+    swap(&desk, &laptop);
+
+    assert_eq!(
+        connectors_of(&laptop),
+        vec![connector("notion", "https://mcp.notion.com/mcp")]
+    );
+}
+
+#[test]
+fn a_connector_taken_away_stays_away_and_a_later_change_wins() {
+    let desk = pc("removed-desk");
+    let laptop = pc("removed-laptop");
+    save(
+        &desk,
+        &Settings {
+            mcp: vec![
+                connector("notion", "https://mcp.notion.com/mcp"),
+                connector("linear", "https://mcp.linear.app/mcp"),
+            ],
+            ..Settings::default()
+        },
+    );
+    swap(&desk, &laptop);
+    let old_laptop = laptop.current().expect("read");
+
+    let mut changed = Settings::load(&desk.settings).expect("loaded");
+    changed.mcp.retain(|connector| connector.name != "notion");
+    changed.mcp[0].ask = true;
+    save(&desk, &changed);
+    swap(&desk, &laptop);
+
+    let left = vec![RelaySettings {
+        ask: true,
+        ..connector("linear", "https://mcp.linear.app/mcp")
+    }];
+    assert_eq!(connectors_of(&laptop), left);
+
+    desk.take(
+        old_laptop.times,
+        old_laptop.shared,
+        old_laptop.connectors,
+        false,
+    )
+    .expect("looked");
+    assert_eq!(
+        connectors_of(&desk),
+        left,
+        "an older copy brings back neither the removed connector nor the old setting"
+    );
+}
+
+#[test]
+fn connectors_that_mean_something_on_one_pc_stay_there() {
+    let desk = pc("local-desk");
+    let laptop = pc("local-laptop");
+    save(
+        &desk,
+        &Settings {
+            mcp: vec![
+                program("files"),
+                connector("dev", "http://localhost:3000/mcp"),
+                connector("loop", "http://127.0.0.1:9/mcp"),
+            ],
+            ..Settings::default()
+        },
+    );
+    save(
+        &laptop,
+        &Settings {
+            mcp: vec![program("dev")],
+            ..Settings::default()
+        },
+    );
+
+    swap(&desk, &laptop);
+
+    assert_eq!(connectors_of(&laptop), vec![program("dev")]);
+
+    let sent = vec![SharedConnector {
+        name: String::from("tools"),
+        at: now_ms(),
+        connector: Some(program("tools")),
+    }];
+    let here = laptop.current().expect("read");
+    laptop
+        .take(here.times, here.shared, sent, false)
+        .expect("looked");
+    assert_eq!(
+        connectors_of(&laptop),
+        vec![program("dev")],
+        "another PC never makes this one start a program"
+    );
+
+    let mut moved = Settings::load(&desk.settings).expect("loaded");
+    moved
+        .mcp
+        .push(connector("notion", "https://mcp.notion.com/mcp"));
+    save(&desk, &moved);
+    swap(&desk, &laptop);
+    let mut moved = Settings::load(&desk.settings).expect("loaded");
+    let notion = moved
+        .mcp
+        .iter_mut()
+        .find(|connector| connector.name == "notion")
+        .expect("there");
+    *notion = program("notion");
+    save(&desk, &moved);
+    swap(&desk, &laptop);
+    assert_eq!(
+        connectors_of(&laptop),
+        vec![program("dev")],
+        "a connector that turned into a program here leaves the other PCs"
+    );
+}
+
+#[test]
+fn changing_a_connector_kept_on_one_pc_leaves_another_pcs_shared_one_of_that_name() {
+    let desk = pc("own-desk");
+    let laptop = pc("own-laptop");
+    save(
+        &desk,
+        &Settings {
+            mcp: vec![program("github")],
+            ..Settings::default()
+        },
+    );
+    swap(&desk, &laptop);
+    let mut added = Settings::load(&laptop.settings).expect("loaded");
+    added
+        .mcp
+        .push(connector("github", "https://api.githubcopilot.com/mcp"));
+    save(&laptop, &added);
+    swap(&desk, &laptop);
+
+    let mut changed = Settings::load(&desk.settings).expect("loaded");
+    changed.mcp[0].ask = true;
+    save(&desk, &changed);
+    swap(&desk, &laptop);
+
+    assert_eq!(
+        connectors_of(&laptop),
+        vec![connector("github", "https://api.githubcopilot.com/mcp")]
+    );
+}
+
+#[test]
+fn addresses_on_this_pc_are_told_in_every_spelling() {
+    for address in [
+        "http://localhost:3000/mcp",
+        "http://LOCALHOST./mcp",
+        "http://127.0.0.2/mcp",
+        "http://[::1]:9/mcp",
+        "http://[::ffff:127.0.0.1]/mcp",
+        "http://0.0.0.0/mcp",
+    ] {
+        assert!(!connector("x", address).shared(), "{address}");
+    }
+    assert!(connector("x", "https://mcp.notion.com/mcp").shared());
 }

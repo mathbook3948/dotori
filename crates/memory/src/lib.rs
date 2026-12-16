@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod absorb;
 mod analyzer;
 mod chunks;
 mod dictionary;

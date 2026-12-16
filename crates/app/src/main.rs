@@ -16,6 +16,7 @@ mod browser_route;
 mod channel_slots;
 mod channel_states;
 mod character;
+mod check_tools;
 mod confirm;
 mod connector_add;
 mod connector_states;
@@ -65,6 +66,8 @@ mod search_eval;
 mod secrets;
 mod settings;
 mod settings_copies;
+#[cfg(any(target_os = "windows", test))]
+mod shell_name;
 mod site_icons;
 mod site_skills;
 mod skill_import;
@@ -72,6 +75,7 @@ mod skill_secrets;
 mod skill_tools;
 mod skills;
 mod split_model;
+mod tidy;
 mod tools;
 mod tray;
 mod update;
@@ -95,6 +99,10 @@ const USAGE: &str = "usage: dotori [--version | --tray | window | settings | onb
 
 fn main() -> ExitCode {
     dotori_connectors::channel::app::build();
+    #[cfg(target_os = "windows")]
+    if let Err(error) = dotori_native::set_shell_app_id(shell_name::APP_ID) {
+        eprintln!("dotori: the taskbar groups the windows apart from the Start menu: {error}");
+    }
     let command = env::args().nth(1);
     if !matches!(
         command.as_deref(),

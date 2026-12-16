@@ -40,6 +40,7 @@ fn the_list_names_each_fact_with_its_number_and_evidence() {
 #[test]
 fn one_fact_shows_its_evidence_and_the_facts_around_it() {
     let detail = FactDetail {
+        absorbed: Vec::new(),
         fact: fact("0193", "민수는 농구를 해요", None),
         records: vec![Evidence {
             record: String::from("r0001"),

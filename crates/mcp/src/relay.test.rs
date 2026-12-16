@@ -1588,3 +1588,112 @@ async fn only_a_tool_the_server_plainly_marks_as_only_reading_is_taken_to_change
 
     assert_eq!(reading, ["notes__get_self", "notes__search"]);
 }
+
+struct Elsewhere(Arc<Kept>);
+
+impl Store for Elsewhere {
+    fn read(&self, name: &str) -> Option<Secret<String>> {
+        self.0.read(name)
+    }
+
+    fn write(&self, name: &str, value: &str) -> Result<(), String> {
+        self.0.write(name, value)
+    }
+
+    fn refreshes(&self) -> bool {
+        false
+    }
+}
+
+fn mail_login(base: &str, access: &str, expires_at_ms: Option<i64>) -> Credential {
+    Credential {
+        issuer: base.to_owned(),
+        token_endpoint: format!("{base}/token"),
+        client_id: String::from("c1"),
+        client_secret: None,
+        resources: vec![format!("{base}/mcp")],
+        scope: Some(String::from("read")),
+        access_token: Secret::new(access.to_owned()),
+        refresh_token: Some(Secret::new(String::from("r1"))),
+        expires_at_ms,
+    }
+}
+
+fn mail(base: &str, logins: Arc<dyn Store>) -> RelayConfig {
+    RelayConfig {
+        name: String::from("mail"),
+        reach: Reach::Http {
+            url: format!("{base}/mcp"),
+            auth: Auth::Login(Login {
+                name: String::from("connector:mail#1"),
+                logins,
+            }),
+        },
+    }
+}
+
+fn kept_login(kept: &Kept) -> Credential {
+    Credential::read(kept.read("connector:mail#1").expect("kept").expose()).expect("a login")
+}
+
+#[tokio::test]
+async fn a_login_about_to_end_is_refreshed_ahead_where_this_pc_refreshes() {
+    let base = signed_in_server().await;
+    let kept = Arc::new(Kept::default());
+    kept.write("connector:mail#1", &mail_login(&base, "fresh", None).text())
+        .expect("kept");
+    let mut set = RelaySet::default();
+    assert!(
+        set.connect(vec![mail(&base, Arc::clone(&kept) as Arc<dyn Store>)])
+            .await
+            .is_empty()
+    );
+    let ending = oauth::now_ms();
+    kept.write(
+        "connector:mail#1",
+        &mail_login(&base, "fresh", Some(ending)).text(),
+    )
+    .expect("kept");
+
+    set.keep_fresh().await;
+
+    assert!(
+        kept_login(&kept)
+            .expires_at_ms
+            .is_some_and(|at| at > ending + 60_000),
+        "refreshed with nothing calling the server"
+    );
+}
+
+#[tokio::test]
+async fn a_pc_that_does_not_refresh_never_spends_the_shared_refresh_token() {
+    let base = signed_in_server().await;
+    let kept = Arc::new(Kept::default());
+    kept.write("connector:mail#1", &mail_login(&base, "fresh", None).text())
+        .expect("kept");
+    let elsewhere: Arc<dyn Store> = Arc::new(Elsewhere(Arc::clone(&kept)));
+    let mut set = RelaySet::default();
+    assert!(set.connect(vec![mail(&base, elsewhere)]).await.is_empty());
+    let ending = oauth::now_ms();
+    kept.write(
+        "connector:mail#1",
+        &mail_login(&base, "stale", Some(ending)).text(),
+    )
+    .expect("kept");
+
+    set.keep_fresh().await;
+    let turned_away = set.tools()[0].call(json!({})).await;
+
+    assert!(turned_away.is_err(), "{turned_away:?}");
+    let now = kept_login(&kept);
+    assert_eq!(now.access_token.expose(), "stale");
+    assert_eq!(now.expires_at_ms, Some(ending));
+
+    kept.write("connector:mail#1", &mail_login(&base, "fresh", None).text())
+        .expect("kept");
+    assert_eq!(
+        set.tools()[0].call(json!({})).await.expect("called"),
+        "3 unread",
+        "the token the refreshing PC sends over is used at once"
+    );
+}

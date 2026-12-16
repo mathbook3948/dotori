@@ -978,3 +978,69 @@ async fn a_provider_that_stays_busy_leaves_every_fact_as_it_was() {
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn tidying_takes_facts_that_say_the_same_into_one_once_every_record_is_read() {
+    let mut setup = Setup::new();
+    let first = setup.owner("아아 좋아해").await;
+    let second = setup.owner("커피는 아이스 아메리카노로 마셔").await;
+    let fact = |text: &str, said: &str| NewFact {
+        text: text.to_owned(),
+        valid_from_ms: 0,
+        source: FactSource::Extracted,
+        about: Vec::new(),
+        mentions: Vec::new(),
+        evidence: vec![said.to_owned()],
+        style: fact_style::STYLE,
+    };
+    let old = setup
+        .memory
+        .add_fact(fact("아이스 아메리카노를 좋아한다", &first))
+        .await
+        .expect("added");
+    let kept = setup
+        .memory
+        .add_fact(fact("커피는 아이스 아메리카노로 마신다", &second))
+        .await
+        .expect("added");
+    let model = Scripted::new(|request| {
+        Ok(if request.tool.name.as_str() == tidy::TOOL {
+            let keep = if request.input.find("커피는") < request.input.find("좋아한다") {
+                ("f1", "f2")
+            } else {
+                ("f2", "f1")
+            };
+            json!({ "merges": [{ "keep": keep.0, "same": [keep.1] }] }).to_string()
+        } else {
+            json!({ "facts": [] }).to_string()
+        })
+    });
+    let extraction = setup.extraction(&model);
+
+    while extraction.step().await.expect("stepped") {}
+
+    let asked = model.asked();
+    let tidied: Vec<&TaskRequest> = asked
+        .iter()
+        .filter(|request| request.tool.name.as_str() == tidy::TOOL)
+        .collect();
+    assert!(!tidied.is_empty());
+    assert!(
+        asked
+            .iter()
+            .position(|request| request.tool.name.as_str() == tidy::TOOL)
+            > asked
+                .iter()
+                .position(|request| request.tool.name.as_str() == TOOL),
+        "records are read before facts are tidied"
+    );
+    assert!(tidied[0].input.contains("<owner>아아 좋아해</owner>"));
+    let detail = setup
+        .memory
+        .fact_detail(&kept)
+        .expect("read")
+        .expect("there");
+    assert_eq!(detail.absorbed.len(), 1);
+    assert_eq!(detail.absorbed[0].id, old);
+    assert_eq!(setup.memory.untidied_fact().await.expect("read"), None);
+}

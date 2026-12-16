@@ -20,13 +20,27 @@ fn names(given: &[&str]) -> Vec<String> {
     given.iter().map(|name| (*name).to_owned()).collect()
 }
 
+fn secrets_only(given: &[&str]) -> Uses {
+    Uses {
+        vault_names: names(given),
+        tools: Vec::new(),
+    }
+}
+
+fn with_tools(secrets: &[&str], tools: &[&str]) -> Uses {
+    Uses {
+        vault_names: names(secrets),
+        tools: names(tools),
+    }
+}
+
 #[test]
 fn leave_holds_for_the_check_and_names_it_was_given_for() {
     let folder = folder();
     let vault = Arc::new(Vault::without_keychain(&folder));
     secrets::keep(&vault, "todoist", "tok-1", &names(&["api.todoist.com"])).expect("kept");
-    let todoist = names(&["todoist"]);
-    assert_eq!(granted(&vault, &[], CHECK), Ok(true));
+    let todoist = secrets_only(&["todoist"]);
+    assert_eq!(granted(&vault, &Uses::default(), CHECK), Ok(true));
     assert_eq!(granted(&vault, &todoist, CHECK), Ok(false));
     assert!(secrets_for(&vault, &todoist, CHECK).is_err());
 
@@ -50,7 +64,7 @@ fn leave_holds_for_the_check_and_names_it_was_given_for() {
         );
     }
     assert_eq!(
-        granted(&vault, &names(&["bank", "todoist"]), CHECK),
+        granted(&vault, &secrets_only(&["bank", "todoist"]), CHECK),
         Ok(false)
     );
 
@@ -62,6 +76,97 @@ fn leave_holds_for_the_check_and_names_it_was_given_for() {
 
     keep_only(&vault, &[]).expect("cleared");
     assert_eq!(granted(&vault, &todoist, CHECK), Ok(false));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn leave_binds_the_tools_as_well_as_the_secrets_and_the_code() {
+    let folder = folder();
+    let vault = Arc::new(Vault::without_keychain(&folder));
+    let reads = with_tools(&[], &["read_desktop"]);
+    assert_eq!(granted(&vault, &reads, CHECK), Ok(false));
+    assert!(
+        secrets_for(&vault, &reads, CHECK)
+            .is_err_and(|error| error.contains("call the tools read_desktop"))
+    );
+
+    allow(&vault, &reads, CHECK).expect("allowed");
+    assert_eq!(granted(&vault, &reads, CHECK), Ok(true));
+    assert!(secrets_for(&vault, &reads, CHECK).is_ok());
+    for other in [
+        with_tools(&[], &["read_desktop", "screenshot_desktop"]),
+        with_tools(&[], &["screenshot_desktop"]),
+        with_tools(&["todoist"], &["read_desktop"]),
+        secrets_only(&["todoist"]),
+    ] {
+        assert_eq!(
+            granted(&vault, &other, CHECK),
+            Ok(false),
+            "another list asks again: {other:?}"
+        );
+    }
+    let changed = CHECK.replace("vault('todoist');", "vault('todoist'); fetch('x');");
+    assert_eq!(granted(&vault, &reads, &changed), Ok(false));
+    assert_eq!(
+        granted(&vault, &reads, &CHECK.replace("\"a\"", "\"b\"")),
+        Ok(true),
+        "the meta is not the check"
+    );
+
+    let kept = [key(&reads, CHECK)];
+    keep_only(&vault, &kept).expect("kept");
+    assert_eq!(granted(&vault, &reads, CHECK), Ok(true));
+    keep_only(&vault, &[]).expect("cleared");
+    assert_eq!(granted(&vault, &reads, CHECK), Ok(false));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn a_key_for_secrets_alone_is_the_one_leave_had_before_tools_existed() {
+    let mut hash = Sha256::new();
+    hash.update(b"todoist");
+    hash.update([0]);
+    hash.update(file::code(CHECK).as_bytes());
+    let digest: String = hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(
+        key(&secrets_only(&["todoist"]), CHECK),
+        format!("grant:{digest}")
+    );
+}
+
+#[test]
+fn a_tool_list_and_code_cannot_be_moved_across_the_line_between_them() {
+    let one = key(
+        &with_tools(&[], &["read_desktop"]),
+        "const meta = {};\nrest",
+    );
+    let two = key(&secrets_only(&[]), "const meta = {};\nread_desktop\0rest");
+    assert_ne!(one, two);
+}
+
+#[test]
+fn in_use_names_the_leave_a_routine_with_tools_alone_needs() {
+    let folder = folder();
+    let routines = Routines::new(folder.join("routines.sqlite3"), folder.join("routines"));
+    let meta = Meta::parse(&serde_json::json!({
+        "name": "desk",
+        "schedule": { "every_minutes": 5 },
+        "task": "look",
+        "tools": ["screenshot_desktop", "read_desktop", "read_desktop"],
+    }))
+    .expect("meta");
+    assert_eq!(
+        meta.tool_names,
+        names(&["read_desktop", "screenshot_desktop"])
+    );
+    let source = file::write(&meta, Some("async function check({ tools }) {}"));
+    std::fs::create_dir_all(folder.join("routines")).expect("folder");
+    std::fs::write(folder.join("routines").join("desk.js"), &source).expect("written");
+    assert_eq!(in_use(&routines), Ok(vec![key(&Uses::of(&meta), &source)]));
     let _ = std::fs::remove_dir_all(folder);
 }
 

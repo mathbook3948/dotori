@@ -42,7 +42,7 @@ Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
-Name: "{autoprograms}\dotori"; Filename: "{app}\dotori.exe"
+Name: "{autoprograms}\dotori"; Filename: "{app}\dotori.exe"; AppUserModelID: "mathbook3948.dotori"
 
 [Run]
 Filename: "{app}\dotori.exe"; Description: "{cm:LaunchProgram,dotori}"; Flags: nowait postinstall skipifsilent
@@ -52,3 +52,16 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /T /IM dotori.exe"; Flags: runhi
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "dotori"; Flags: uninsdeletevalue dontcreatekey
+
+[Code]
+// dotori renames its Start menu shortcut after the assistant and keeps the name it gave in the
+// installed apps entry, so the shortcut is found by that name.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Shown: String;
+begin
+  if (CurUninstallStep = usUninstall) and RegQueryStringValue(HKCU,
+    'Software\Microsoft\Windows\CurrentVersion\Uninstall\{D47F3C6A-64E0-4761-A130-DAF58D60D734}_is1',
+    'DisplayName', Shown) then
+    DeleteFile(ExpandConstant('{userprograms}\') + Shown + '.lnk');
+end;

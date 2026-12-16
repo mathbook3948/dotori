@@ -105,3 +105,66 @@ fn a_file_name_comes_from_the_name() {
     assert_eq!(key_for("!!!"), "routine");
     assert!(key_for(&"long ".repeat(30)).chars().count() <= 40);
 }
+
+fn with_tools(tools: Value) -> Result<Meta, String> {
+    Meta::parse(&json!({
+        "name": "desk",
+        "schedule": { "every_minutes": 5 },
+        "task": "look",
+        "tools": tools,
+    }))
+}
+
+#[test]
+fn the_tools_a_check_lists_are_deduped_and_sorted_and_read_back() {
+    let meta = with_tools(json!([
+        "screenshot_desktop",
+        " read_desktop ",
+        "read_desktop",
+        "github__list_issues"
+    ]))
+    .expect("meta");
+    assert_eq!(
+        meta.tool_names,
+        ["github__list_issues", "read_desktop", "screenshot_desktop"]
+    );
+
+    let parsed = parse(&write(&meta, Some("async function check() {}"))).expect("read");
+    assert_eq!(parsed.meta, meta);
+    assert!(
+        Meta::parse(&json!({ "name": "a", "task": "b", "schedule": { "at": "08:00" } }))
+            .expect("meta")
+            .tool_names
+            .is_empty()
+    );
+    assert!(
+        !Meta::parse(&json!({ "name": "a", "task": "b", "schedule": { "at": "08:00" } }))
+            .expect("meta")
+            .to_json()
+            .as_object()
+            .expect("object")
+            .contains_key("tools"),
+        "a routine without tools writes no list"
+    );
+}
+
+#[test]
+fn a_list_of_tools_that_is_too_long_or_names_no_tool_is_refused() {
+    let many: Vec<String> = (0..13).map(|n| format!("read_thing{n}")).collect();
+    assert!(
+        with_tools(json!(many))
+            .expect_err("too many")
+            .contains("at most"),
+    );
+    assert!(
+        with_tools(json!(["Read Desktop"]))
+            .expect_err("not a name")
+            .contains("not the name of a tool")
+    );
+    assert!(
+        with_tools(json!([1]))
+            .expect_err("not text")
+            .contains("tool's name")
+    );
+    assert!(with_tools(json!("read_desktop")).is_err());
+}

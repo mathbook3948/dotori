@@ -36,6 +36,8 @@ use serde_json::Value;
 use serde_json::json;
 
 use crate::accounts::VaultListing;
+use crate::check_tools::CheckToolbox;
+use crate::check_tools::Mode;
 use crate::confirm;
 use crate::confirm::Asking;
 use crate::extraction::Activity;
@@ -46,6 +48,7 @@ use crate::forms;
 use crate::grants;
 use crate::grants::Leave;
 use crate::grants::Opening;
+use crate::grants::Uses;
 use crate::instructions;
 use crate::instructions::Attach;
 use crate::language;
@@ -308,6 +311,8 @@ pub(crate) struct MainTools {
     pub(crate) web: Arc<dyn Web>,
     pub(crate) sites: Option<Arc<VaultListing>>,
     pub(crate) leave: Option<Arc<Leave>>,
+    /// The tools a routine's check may list and call.
+    pub(crate) checks: Arc<dyn CheckToolbox>,
     /// The chat rooms the model can read back, where chat channels run.
     pub(crate) rooms: Option<Arc<RoomReading>>,
     pub(crate) shared: Arc<dyn Toolbox>,
@@ -346,10 +351,27 @@ impl MainTools {
         Ok(format!("Kept as fact {id}."))
     }
 
+    fn listable(&self, listed: &[String]) -> Result<(), String> {
+        let listable = self.checks.listable();
+        let Some(unlisted) = listed.iter().find(|tool| !listable.contains(tool)) else {
+            return Ok(());
+        };
+        let may = if listable.is_empty() {
+            String::from("this PC has no tool a check may call")
+        } else {
+            format!("a check may call only {}", listable.join(", "))
+        };
+        Err(format!(
+            "`{unlisted}` cannot be listed in `tools`: {may}. Tools that reach the owner (except fill_login) \
+             or wait for the owner's OK are the model's alone; nothing was saved"
+        ))
+    }
+
     async fn change_routine(&self, name: &str, input: Value) -> Result<String, String> {
         self.turn.spoke()?;
         let routines = Arc::clone(&self.routines);
         let adding = name == routines::ADD;
+        let lists_tools = adding || input.get("tools").is_some();
         let now = ms(SystemTime::now());
         let draft = {
             let routines = Arc::clone(&routines);
@@ -363,26 +385,40 @@ impl MainTools {
             .await
             .map_err(|error| error.to_string())??
         };
-        let names = draft.meta.vault_names.clone();
-        let opening = if names.is_empty() {
+        if lists_tools {
+            self.listable(&draft.meta.tool_names)?;
+        }
+        let uses = Uses::of(&draft.meta);
+        let opening = if uses.is_empty() {
             Opening::Allowed(Box::new(NoSecrets))
         } else {
             let vault = self
                 .leave
                 .as_ref()
                 .map(|leave| Arc::clone(&leave.vault))
-                .ok_or("a routine here cannot open the vault; leave out `secrets`")?;
+                .ok_or("a routine here cannot ask the owner for leave; leave out `secrets` and `tools`")?;
             let source = draft.source.clone();
-            tokio::task::spawn_blocking(move || grants::opening(&vault, &names, &source))
+            tokio::task::spawn_blocking(move || grants::opening(&vault, &uses, &source))
                 .await
                 .map_err(|error| error.to_string())??
         };
         let tried = match (draft.check(), &opening) {
-            (Some(source), Opening::Allowed(secrets)) => Some(
-                routines::try_check(source, self.web.as_ref(), secrets.as_ref())
+            (Some(source), Opening::Allowed(secrets)) => {
+                let tools = self
+                    .checks
+                    .tools_for(&draft.meta.tool_names, Mode::Try)
+                    .map_err(|error| format!("{error}; nothing was saved"))?;
+                Some(
+                    routines::try_check(
+                        source,
+                        self.web.as_ref(),
+                        secrets.as_ref(),
+                        tools.as_ref(),
+                    )
                     .await
                     .map_err(|error| format!("{error}; nothing was saved"))?,
-            ),
+                )
+            }
             _ => None,
         };
         let saved = draft.clone();
@@ -414,13 +450,19 @@ impl MainTools {
             said.push('\n');
             said.push_str(&tried);
         }
-        if let (Opening::Asks(lent), Some(leave)) = (opening, &self.leave) {
-            leave.ask(name, draft.clone(), lent, Arc::clone(&self.web), routines);
+        if let (Opening::Asks(lending), Some(leave)) = (opening, &self.leave) {
+            leave.ask(
+                name,
+                draft.clone(),
+                lending,
+                Arc::clone(&self.web),
+                routines,
+            );
             said.push_str(&format!(
-                "\nIts check opens {} from the vault, so the owner sees a card to allow it, and \
-                 the check runs only once they do. You hear what came of it, with a trial of the \
-                 check, when they answer.",
-                draft.meta.vault_names.join(", ")
+                "\nIts check wants to {}, so the owner sees a card to allow it, and the check \
+                 runs only once they do. You hear what came of it, with a trial of the check, \
+                 when they answer.",
+                Uses::of(&draft.meta).said()
             ));
         }
         Ok(said)
@@ -681,13 +723,19 @@ fn routine_specs() -> [ToolSpec; 3] {
     });
     let check = json!({
         "type": "string",
-        "description": "JavaScript with `async function check({ fetch, state, now })`, run before the routine to see whether you are needed. Return a value, such as the price that crossed a line, to run the routine with it; return nothing to skip this time without waking you. `fetch(url, { method, headers, body })` reaches public addresses and gives `{ status, ok, headers, text(), json(), secret(path) }`; an object `body` is sent as JSON. `state.get(key)` and `state.set(key, value)` keep values from one run to the next, such as whether it already told the owner. `now` is a Date. `vault(name)` opens a secret `secrets` lists: `.secret()` gives a placeholder text that dotori swaps for the value only in a fetch over https to the secret's hosts, so put it in a header or body as it is, as in `headers: { Authorization: 'Bearer ' + vault('todoist').secret() }`. A linked site's login opens by its host, as `vault('www.example.com')`, and also has `.id`; `vault(host, id)` picks one of several. `vault.base64(text)` encodes text with placeholders, as for Basic auth. `res.secret('access_token')` takes a token from a JSON answer as a placeholder for that host, before `text()` or `json()`. Cookies a server sets go back to it on their own. Use it for anything a script can decide alone, so you are not woken for nothing."
+        "description": "JavaScript with `async function check({ fetch, state, now, vault, tools })`, run before the routine to see whether you are needed. Return a value, such as the price that crossed a line, to run the routine with it; return nothing to skip this time without waking you. `fetch(url, { method, headers, body })` reaches public addresses and gives `{ status, ok, headers, text(), json(), secret(path) }`; an object `body` is sent as JSON. `state.get(key)` and `state.set(key, value)` keep values from one run to the next, such as whether it already told the owner. `now` is a Date. `vault(name)` opens a secret `secrets` lists: `.secret()` gives a placeholder text that dotori swaps for the value only in a fetch over https to the secret's hosts, so put it in a header or body as it is, as in `headers: { Authorization: 'Bearer ' + vault('todoist').secret() }`. A linked site's login opens by its host, as `vault('www.example.com')`, and also has `.id`; `vault(host, id)` picks one of several. `vault.base64(text)` encodes text with placeholders, as for Basic auth. `res.secret('access_token')` takes a token from a JSON answer as a placeholder for that host, before `text()` or `json()`. Cookies a server sets go back to it on their own. `tools.<name>(input)` calls a tool `tools` lists, by the name and with the input you would give it, and gives `{ text, files, json() }`, or throws the tool's error; a call that would wait for the owner's OK fails, and a placeholder from the vault is refused in its input. `tools.fill_login({ id, password, submit })` logs in in the check's own browser tab, after `tools.read_page({ url })`, and never asks the owner: it fills only when the vault keeps one trusted account for that page (or one kept id, on a page that asks for the id alone) and otherwise throws, so use it only for a site the owner already let you log in to without asking. A check that lists tools may run 5 minutes and call 30 times. The trial run before saving runs only tools that read, and stops, passing, before the first that changes things. Use it for anything a script can decide alone, so you are not woken for nothing."
     });
     let secrets = json!({
         "type": "array",
         "items": { "type": "string" },
         "maxItems": 8,
         "description": "The names in the vault the check opens with `vault(name)`, as list_vault lists them. The owner allows them on a card before the check runs, and again when the check changes."
+    });
+    let tools = json!({
+        "type": "array",
+        "items": { "type": "string" },
+        "maxItems": 12,
+        "description": "The names of the tools the check calls as `tools.<name>(input)`, such as read_desktop or a connector's read tool. Only tools that need nobody's OK are allowed: not the ones that reach the owner in the browser, change files or run commands, or that the owner set to ask. The one exception is fill_login, which in a check never asks the owner. The owner allows them on a card before the check runs, and again when the check changes."
     });
     [
         ToolSpec {
@@ -712,7 +760,8 @@ fn routine_specs() -> [ToolSpec; 3] {
                     "deliver_to": deliver,
                     "description": { "type": "string", "maxLength": 200 },
                     "check": check,
-                    "secrets": secrets
+                    "secrets": secrets,
+                    "tools": tools
                 },
                 "required": ["name", "schedule", "task"]
             })
@@ -736,7 +785,8 @@ fn routine_specs() -> [ToolSpec; 3] {
                     "enabled": { "type": "boolean" },
                     "description": { "type": "string", "maxLength": 200 },
                     "check": check,
-                    "secrets": secrets
+                    "secrets": secrets,
+                    "tools": tools
                 },
                 "required": ["name"]
             })

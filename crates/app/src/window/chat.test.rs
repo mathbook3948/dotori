@@ -586,6 +586,7 @@ fn a_routine_asks_for_the_vault_on_a_card_the_owner_allows_with_one_press(cx: &m
             name: String::from("todoist"),
             hosts: vec![String::from("api.todoist.com")],
         }],
+        tools: vec![String::from("read_desktop")],
     };
     wired
         .updates
@@ -1898,6 +1899,7 @@ fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
                     name: String::from("todoist"),
                     hosts: vec![String::from("api.todoist.com")],
                 }],
+                tools: Vec::new(),
             },
         ),
     ] {

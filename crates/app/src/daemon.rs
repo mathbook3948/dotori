@@ -47,7 +47,6 @@ use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
 use dotori_mcp::daemon_channel::Browse;
 use dotori_mcp::daemon_channel::Browser;
-use dotori_mcp::oauth::Store;
 use dotori_mcp::relay::RelaySet;
 use serde_json::json;
 
@@ -59,6 +58,8 @@ use crate::browser_route::RunsJob;
 use crate::browser_route::write_job;
 use crate::channel_slots::ChannelSlots;
 use crate::channel_states;
+use crate::check_tools::CheckToolbox;
+use crate::check_tools::DaemonCheckToolbox;
 use crate::confirm;
 use crate::confirm::Asking;
 use crate::confirm::DecisionChannel;
@@ -306,7 +307,7 @@ pub(crate) async fn serve(
         Arc::clone(&live_model) as Arc<dyn Model>,
         Arc::clone(&routines),
     );
-    let owner: Arc<dyn Toolbox> = match &shared {
+    let owner: Arc<dyn InTab> = match &shared {
         Some(tools) => tools.owner(),
         None => Arc::new(NoTools),
     };
@@ -337,7 +338,7 @@ pub(crate) async fn serve(
         Err(_) => (settings.clone(), None),
     };
     let hidden = vault::secret_names(&relay_settings, &vault);
-    let logins: Arc<dyn Store> = Arc::clone(&vault) as Arc<dyn Store>;
+    let logins = vault::connector_logins(&vault, &store);
     let (wanted, wrong) = relay_settings.relays(vault::lookup(&vault), true, &hidden, &logins);
     let mut connected = RelaySet::default();
     let failed = connected.connect(wanted).await;
@@ -379,6 +380,27 @@ pub(crate) async fn serve(
         Arc::clone(&app),
         Arc::clone(&rooms),
     ));
+    let checks: Arc<dyn CheckToolbox> = Arc::new(DaemonCheckToolbox {
+        asking: Arc::clone(&asking),
+        desktops: Arc::clone(&desktops),
+        browser: Arc::clone(&browser),
+    });
+    {
+        let mut asked = app.splits();
+        let memory = Arc::clone(&memory);
+        tokio::spawn(async move {
+            while let Some(id) = asked.recv().await {
+                let memory = Arc::clone(&memory);
+                let split = tokio::task::spawn_blocking(move || memory.split_fact(&id)).await;
+                if let Err(error) = split
+                    .map_err(|error| error.to_string())
+                    .and_then(|split| split)
+                {
+                    eprintln!("dotori: the memory screen could not split a fact: {error}");
+                }
+            }
+        });
+    }
     {
         let mut asked = app.forgets();
         let guarded = Arc::clone(&guarded);
@@ -432,6 +454,15 @@ pub(crate) async fn serve(
     let connected = Arc::new(tokio::sync::Mutex::new(connected));
     {
         let connected = Arc::clone(&connected);
+        tokio::spawn(async move {
+            loop {
+                time::sleep(crate::tools::FRESH_LOOK).await;
+                connected.lock().await.keep_fresh().await;
+            }
+        });
+    }
+    {
+        let connected = Arc::clone(&connected);
         let guarded = Arc::clone(&guarded);
         let own = Arc::clone(&own);
         let store = store.clone();
@@ -476,7 +507,7 @@ pub(crate) async fn serve(
             tokio::spawn(async move {
                 let mut connected = connected.lock().await;
                 let hidden = vault::secret_names(&settings, &vault);
-                let logins: Arc<dyn Store> = Arc::clone(&vault) as Arc<dyn Store>;
+                let logins = vault::connector_logins(&vault, &store);
                 let (wanted, wrong) =
                     settings.relays(vault::lookup(&vault), true, &hidden, &logins);
                 let guarding = |tools: Vec<Arc<dyn Tool>>| {
@@ -539,10 +570,12 @@ pub(crate) async fn serve(
             chats: slots.all(),
             routines: Arc::clone(&routines),
         })),
+        checks: Arc::clone(&checks),
         leave: Some(Arc::new(Leave {
             vault: Arc::clone(&vault),
             forms: Arc::clone(&forms),
             asking: Arc::clone(&asking),
+            checks: Arc::clone(&checks),
             outcomes: outcomes.clone(),
         })),
         shared: Arc::new(Drafted {
@@ -886,6 +919,7 @@ pub(crate) async fn serve(
             Arc::clone(&routines),
             Arc::clone(&web),
             Arc::clone(&vault),
+            Arc::clone(&checks),
             slots.all(),
             Arc::clone(&app) as Arc<dyn AppWindow>,
             Arc::clone(&runs),

@@ -48,6 +48,7 @@ use crate::window::parts::GRAPH_ICON;
 use crate::window::parts::LIST_ICON;
 use crate::window::parts::NOTEBOOK_ICON;
 use crate::window::parts::TRASH_ICON;
+use crate::window::parts::UNDO_ICON;
 use crate::window::parts::empty_state;
 use crate::window::parts::icon_button;
 use crate::window::parts::prose;
@@ -82,6 +83,13 @@ pub(crate) struct ForgetFact {
 }
 
 impl gpui::EventEmitter<ForgetFact> for MemoryView {}
+
+/// Asks the daemon to take the fact `id` back out of the fact that absorbed it.
+pub(crate) struct SplitFact {
+    pub(crate) id: String,
+}
+
+impl gpui::EventEmitter<SplitFact> for MemoryView {}
 
 /// The memory page's list. It reads the graph in the window, beside the daemon that writes it,
 /// and loads off the drawing thread. One fact opens in place in the list.
@@ -483,13 +491,22 @@ impl MemoryView {
                     )
                     .child(tools),
             )
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .child(expanded(theme, picked, self.failed.is_some(), cx).w_full()),
-            )
+            .child(div().w_full().flex().flex_col().child(
+                expanded(theme, picked, self.failed.is_some(), self.can_forget, cx).w_full(),
+            ))
+    }
+
+    fn split(&mut self, id: &str, cx: &mut Context<Self>) {
+        for open in [self.open.get_mut(), self.picked.as_mut()]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(detail) = &mut open.detail {
+                detail.absorbed.retain(|fact| fact.id != id);
+            }
+        }
+        cx.emit(SplitFact { id: id.to_owned() });
+        cx.notify();
     }
 
     fn search(&mut self, cx: &mut Context<Self>) {
@@ -538,7 +555,7 @@ impl MemoryView {
             move |view, _, _, cx| view.choose(id.clone(), cx)
         }))
         .folds(open, |open| {
-            expanded(theme, open, self.failed.is_some(), cx)
+            expanded(theme, open, self.failed.is_some(), self.can_forget, cx)
         });
         if !self.can_forget {
             return row;
@@ -674,13 +691,22 @@ fn fact_text(open: Option<&Folded<'_, Open>>, text: &str) -> AnyElement {
         .into_any_element()
 }
 
-fn expanded(theme: &Theme, open: &Open, failed: bool, cx: &mut Context<MemoryView>) -> Div {
+fn expanded(
+    theme: &Theme,
+    open: &Open,
+    failed: bool,
+    can_split: bool,
+    cx: &mut Context<MemoryView>,
+) -> Div {
     let said = &words().memory;
     match &open.detail {
         Some(detail) => {
             let mut content = div().flex().flex_col().gap_4();
             for record in &detail.records {
                 content = content.child(evidence_block(theme, record));
+            }
+            for absorbed in &detail.absorbed {
+                content = content.child(absorbed_row(theme, absorbed, can_split, cx));
             }
             if let Some(previous) = &detail.previous {
                 content = content.child(related_row(theme, said.previous, previous, cx));
@@ -745,6 +771,70 @@ fn evidence_block(theme: &Theme, record: &Evidence) -> impl IntoElement {
                 )
                 .child(meta),
         )
+}
+
+fn absorbed_row(
+    theme: &Theme,
+    fact: &FoundFact,
+    can_split: bool,
+    cx: &mut Context<MemoryView>,
+) -> impl IntoElement {
+    let said = &words().memory;
+    let mut row = div()
+        .debug_selector({
+            let id = fact.id.clone();
+            move || format!("memory-absorbed-{id}")
+        })
+        .flex()
+        .items_start()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .rounded_lg()
+        .bg(theme.canvas)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted)
+                        .child(said.absorbed),
+                )
+                .child(
+                    div().flex().child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(theme.text)
+                            .child(prose(&fact.text)),
+                    ),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted)
+                        .child(SharedString::from(date(fact.valid_from_ms))),
+                ),
+        );
+    if can_split {
+        let id = fact.id.clone();
+        row = row.child(
+            icon_button("memory-split", UNDO_ICON, said.split, theme)
+                .in_tab_order(theme)
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.split(&id, cx);
+                })),
+        );
+    }
+    row
 }
 
 fn related_row(

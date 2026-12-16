@@ -237,14 +237,20 @@ pub(crate) struct Chat {
     /// and password.
     pub(crate) form_kept: fn(&str, bool) -> String,
     pub(crate) form_failed: &'static str,
-    /// The title of a card that asks whether a routine may use secrets from the vault, given the
-    /// routine's name.
-    pub(crate) grant_title: fn(&str) -> String,
+    /// What such a card lends, as an object a verb can take: the vault when `vault` is set, the
+    /// tools when `tools` is, or both.
+    pub(crate) grant_what: fn(vault: bool, tools: bool) -> &'static str,
+    /// The title of a card that asks whether a routine may use secrets from the vault or tools,
+    /// given the routine's name and what it lends.
+    pub(crate) grant_title: fn(&str, &str) -> String,
     /// One secret such a card names, given its name and hosts.
     pub(crate) grant_line: fn(&str, &str) -> String,
-    /// What the card says once the owner allowed it, and once they declined it.
-    pub(crate) grant_kept: fn(&str) -> String,
-    pub(crate) grant_declined: fn(&str) -> String,
+    /// The line of such a card that names the tools, given their names.
+    pub(crate) grant_tools_line: fn(&str) -> String,
+    /// What the card says once the owner allowed it, and once they declined it, given the
+    /// routine's name and what it lends.
+    pub(crate) grant_kept: fn(&str, &str) -> String,
+    pub(crate) grant_declined: fn(&str, &str) -> String,
     /// The title of a card that adds a connector, given its name.
     pub(crate) connector_title: fn(&str) -> String,
     pub(crate) connect: &'static str,
@@ -487,10 +493,16 @@ pub(crate) const KOREAN: Chat = Chat {
         }
     },
     form_failed: "금고에 맡기지 못했어요. 다시 부탁해 보세요.",
-    grant_title: |routine| format!("{routine} 루틴이 금고의 값을 써도 될까요?"),
+    grant_what: |vault, tools| match (vault, tools) {
+        (true, true) => "금고의 값과 도구를",
+        (false, true) => "도구를",
+        (_, false) => "금고의 값을",
+    },
+    grant_title: |routine, what| format!("{routine} 루틴이 {what} 써도 될까요?"),
     grant_line: |name, hosts| format!("{name}: {hosts}에만 보내요"),
-    grant_kept: |routine| format!("{routine} 루틴이 금고의 값을 쓰도록 허락했어요"),
-    grant_declined: |routine| format!("{routine} 루틴이 금고의 값을 쓰지 못하게 했어요"),
+    grant_tools_line: |tools| format!("도구: {tools}"),
+    grant_kept: |routine, what| format!("{routine} 루틴이 {what} 쓰도록 허락했어요"),
+    grant_declined: |routine, what| format!("{routine} 루틴이 {what} 쓰지 못하게 했어요"),
     connector_title: |name| format!("{name} 커넥터를 연결할까요?"),
     connect: "연결",
     connector_kept: |name| format!("{name} 커넥터를 연결했어요"),
@@ -741,10 +753,16 @@ pub(crate) const ENGLISH: Chat = Chat {
         }
     },
     form_failed: "Couldn't save it in the vault. Try asking again.",
-    grant_title: |routine| format!("Let the {routine} routine use the vault?"),
+    grant_what: |vault, tools| match (vault, tools) {
+        (true, true) => "the vault and tools",
+        (false, true) => "tools",
+        (_, false) => "the vault",
+    },
+    grant_title: |routine, what| format!("Let the {routine} routine use {what}?"),
     grant_line: |name, hosts| format!("{name}: sent only to {hosts}"),
-    grant_kept: |routine| format!("Let the {routine} routine use the vault"),
-    grant_declined: |routine| format!("Kept the vault from the {routine} routine"),
+    grant_tools_line: |tools| format!("Tools: {tools}"),
+    grant_kept: |routine, what| format!("Let the {routine} routine use {what}"),
+    grant_declined: |routine, what| format!("Kept {what} from the {routine} routine"),
     connector_title: |name| format!("Connect the {name} connector?"),
     connect: "Connect",
     connector_kept: |name| format!("Connected the {name} connector"),

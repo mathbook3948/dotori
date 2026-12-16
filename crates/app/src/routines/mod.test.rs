@@ -11,6 +11,7 @@ use dotori_connectors::channel::room::Rooms;
 use dotori_core::channel::InboxClosedError;
 use dotori_mcp::fetch::WebAnswer;
 use dotori_mcp::fetch::WebRequest;
+use dotori_mcp::routine::NoCheckTools;
 use dotori_mcp::routine::NoSecrets;
 use dotori_mcp::routine::WebFuture;
 use jiff::civil::Date;
@@ -20,6 +21,8 @@ use tokio::sync::mpsc;
 use tokio::sync::watch;
 
 use super::*;
+use crate::check_tools::CheckToolbox;
+use crate::check_tools::NoCheckToolbox;
 use crate::language::Language;
 use crate::words::speak;
 use dotori_core::message::Content;
@@ -581,6 +584,10 @@ struct Desk {
 
 impl Desk {
     fn new(prices: Vec<&'static str>) -> Self {
+        Self::with_checks(prices, Arc::new(NoCheckToolbox))
+    }
+
+    fn with_checks(prices: Vec<&'static str>, checks: Arc<dyn CheckToolbox>) -> Self {
         speak(Language::Korean);
         let routines = routines();
         let (pushed_to, pushed) = mpsc::unbounded_channel();
@@ -602,6 +609,7 @@ impl Desk {
             Arc::clone(&routines),
             Arc::new(Price(Mutex::new(prices))),
             Arc::clone(&vault),
+            checks,
             vec![telegram],
             screen,
             Arc::new(Kept(Arc::clone(&book))),
@@ -740,11 +748,101 @@ async fn a_check_opens_the_vault_only_once_the_owner_allowed_it() {
     );
 
     let source = desk.routines.source(&routine.stem).expect("source");
-    grants::allow(&desk.vault, &routine.meta.vault_names, &source).expect("allowed");
+    grants::allow(&desk.vault, &grants::Uses::of(&routine.meta), &source).expect("allowed");
     desk.again();
     desk.look().await;
     let incoming = desk.pushed.try_recv().expect("pushed");
     assert!(incoming.content.as_str().contains("\"price\": 90"));
+}
+
+struct Windows;
+
+impl CheckToolbox for Windows {
+    fn listable(&self) -> Vec<String> {
+        vec![String::from("read_desktop")]
+    }
+
+    fn open(&self, listed: &[String], mode: Mode) -> Result<Box<dyn CheckTools>, String> {
+        assert_eq!(mode, Mode::Run, "a routine's own run");
+        Ok(Box::new(Seen(listed.to_vec())))
+    }
+}
+
+struct Seen(Vec<String>);
+
+impl CheckTools for Seen {
+    fn names(&self) -> Vec<String> {
+        self.0.clone()
+    }
+
+    fn call(&self, _name: &str, _arguments: Value) -> dotori_mcp::routine::ToolFuture<'_> {
+        Box::pin(async {
+            Ok(dotori_mcp::routine::CheckAnswer {
+                text: String::from(r#"{"windows": 3}"#),
+                files: Vec::new(),
+            })
+        })
+    }
+}
+
+const SEES: &str = "async function check({ tools }) {\n  const seen = await tools.read_desktop({});\n  return { windows: seen.json().windows };\n}";
+
+fn sees() -> Value {
+    json!({
+        "name": "화면",
+        "schedule": { "every_minutes": 1 },
+        "task": "창을 알려줘",
+        "tools": ["read_desktop"],
+        "check": SEES,
+    })
+}
+
+#[tokio::test]
+async fn a_check_calls_the_tools_it_lists_only_once_the_owner_allowed_them() {
+    let mut desk = Desk::with_checks(Vec::new(), Arc::new(Windows));
+    desk.add(sees());
+
+    desk.look().await;
+    assert!(desk.pushed.try_recv().is_err());
+    let routine = desk.routines.find("화면").expect("found");
+    assert!(
+        routine.run.error.as_deref().is_some_and(
+            |error| error.contains("has not allowed") && error.contains("read_desktop")
+        ),
+        "{:?}",
+        routine.run.error
+    );
+
+    let source = desk.routines.source(&routine.stem).expect("source");
+    grants::allow(&desk.vault, &grants::Uses::of(&routine.meta), &source).expect("allowed");
+    desk.again();
+    desk.look().await;
+    let incoming = desk.pushed.try_recv().expect("pushed");
+    assert!(incoming.content.as_str().contains("\"windows\": 3"));
+}
+
+#[tokio::test]
+async fn a_check_that_lists_tools_fails_where_this_pc_has_none() {
+    let mut desk = Desk::new(Vec::new());
+    desk.add(sees());
+    let routine = desk.routines.find("화면").expect("found");
+    let source = desk.routines.source(&routine.stem).expect("source");
+    grants::allow(&desk.vault, &grants::Uses::of(&routine.meta), &source).expect("allowed");
+
+    desk.again();
+    desk.look().await;
+
+    assert!(desk.pushed.try_recv().is_err());
+    let routine = desk.routines.find("화면").expect("found");
+    assert!(
+        routine
+            .run
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("no tools for a check")),
+        "{:?}",
+        routine.run.error
+    );
 }
 
 #[tokio::test]
@@ -822,15 +920,21 @@ async fn a_routines_answer_goes_where_it_says() {
 
 #[tokio::test]
 async fn a_check_is_tried_before_it_is_saved() {
-    let tried = try_check(BELOW, &Price(Mutex::new(vec!["50"])), &NoSecrets)
-        .await
-        .expect("tried");
+    let tried = try_check(
+        BELOW,
+        &Price(Mutex::new(vec!["50"])),
+        &NoSecrets,
+        &NoCheckTools,
+    )
+    .await
+    .expect("tried");
     assert!(tried.contains("returned {\"price\":50}"));
 
     let failed = try_check(
         "async function check() { throw new Error('no'); }",
         &NoWeb,
         &NoSecrets,
+        &NoCheckTools,
     )
     .await;
     assert!(failed.expect_err("failed").contains("failed when tried"));
