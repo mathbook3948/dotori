@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- When a linked PC wakes from sleep, every PC's chat window keeps the conversation that went on meanwhile, such as replies on Discord.
+- Linked PCs need to run the same version to work together, so update every PC to 0.1.3.
+
 ## 0.1.2
 
 - Clicking the tray icon opens the chat. The menu comes up on a right click.
