@@ -1,6 +1,7 @@
 //! Starting dotori when the owner logs in, on Linux the launcher entry that lists dotori among the
-//! desktop's apps, and on Windows the name the Start menu lists it by. The start at login carries [`IN_TRAY`], so it stays in the tray, while the
-//! launcher's start carries nothing and opens a window.
+//! desktop's apps, and on Windows the name the Start menu lists it by. The start at login carries
+//! [`IN_TRAY`], so it stays in the tray, while the launcher's start carries nothing and opens a
+//! window.
 
 use std::env;
 #[cfg(not(target_os = "windows"))]
