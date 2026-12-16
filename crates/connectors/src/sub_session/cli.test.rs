@@ -183,18 +183,15 @@ fn a_long_error_keeps_its_end() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_run_returns_the_agent_answer_and_its_failures() {
-    use std::os::unix::fs::PermissionsExt;
     let folder = std::env::temp_dir().join(format!("dotori-cli-test-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("made");
     let script = folder.join("fake-claude");
-    std::fs::write(
+    dotori_testing::program(
         &script,
         "#!/bin/sh\nread first\ncase \"$first\" in\n\
          '# fail') echo broken >&2; exit 3;;\n\
          *) printf '{\"is_error\":false,\"result\":\"%s from %s\"}' \"$first\" \"$DOTORI_MCP_TOKEN\";;\nesac\n",
-    )
-    .expect("written");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("runnable");
+    );
 
     struct Fixed;
     impl McpServer for Fixed {
@@ -235,18 +232,15 @@ async fn a_run_returns_the_agent_answer_and_its_failures() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_nothing() {
-    use std::os::unix::fs::PermissionsExt;
     let folder = std::env::temp_dir().join(format!("dotori-cli-folder-{}", std::process::id()));
     let project = folder.join("project");
     let work = folder.join("dotori").join("work");
     std::fs::create_dir_all(&project).expect("made");
     let script = folder.join("fake-claude");
-    std::fs::write(
+    dotori_testing::program(
         &script,
         "#!/bin/sh\nprintf '{\"is_error\":false,\"result\":\"%s\"}' \"$(pwd)\"\n",
-    )
-    .expect("written");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("runnable");
+    );
     let runner = CliRunner {
         agent: CodingAgent::ClaudeCode,
         program: script,
@@ -288,20 +282,17 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_run_past_its_limit_ends_with_everything_it_started() {
-    use std::os::unix::fs::PermissionsExt;
     let folder = std::env::temp_dir().join(format!("dotori-cli-limit-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("made");
     let script = folder.join("slow");
     let marker = folder.join("child.pid");
-    std::fs::write(
+    dotori_testing::program(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\nsleep 30 &\necho $! > {}\nwait\n",
             marker.display()
         ),
-    )
-    .expect("written");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("runnable");
+    );
     let runner = CliRunner {
         agent: CodingAgent::ClaudeCode,
         program: script,
@@ -338,12 +329,10 @@ async fn a_run_past_its_limit_ends_with_everything_it_started() {
 #[cfg(unix)]
 #[tokio::test]
 async fn opencode_and_pi_give_their_last_text() {
-    use std::os::unix::fs::PermissionsExt;
     let folder = std::env::temp_dir().join(format!("dotori-cli-text-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("made");
     let script = folder.join("fake-agent");
-    std::fs::write(&script, "#!/bin/sh\ncat >/dev/null\nprintf '  done  \\n'\n").expect("written");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("runnable");
+    dotori_testing::program(&script, "#!/bin/sh\ncat >/dev/null\nprintf '  done  \\n'\n");
     for agent in [CodingAgent::OpenCode, CodingAgent::Pi] {
         let runner = CliRunner {
             agent,
