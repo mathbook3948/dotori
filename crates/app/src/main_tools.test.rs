@@ -84,6 +84,8 @@ fn said(id: &str, role: Role) -> Entry {
             content: Content::parse("우리 엄마 생일은 5월 3일이야. 기억해 줘").expect("non-empty"),
             audience: None,
             at: Some(UNIX_EPOCH + Duration::from_millis(1_767_225_600_000)),
+            host: None,
+            pc: None,
         },
     }
 }

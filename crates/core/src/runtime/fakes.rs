@@ -58,6 +58,7 @@ pub(crate) fn incoming(id: &str, place: &str, sender: &str, text: &str) -> Incom
         content: Content::parse(text).expect("non-empty"),
         audience: Audience::Owner,
         at: None,
+        pc: None,
     }
 }
 
@@ -158,6 +159,10 @@ impl Channel for FakeChannel {
 }
 
 impl AppWindow for FakeChannel {
+    fn host(&self) -> Option<String> {
+        Some(format!("{} PC", self.id.as_str()))
+    }
+
     fn show(&self, traffic: Traffic) -> BoxFuture<'_, Result<(), ChannelError>> {
         let _ = self.shown.send(traffic);
         Box::pin(async { Ok(()) })

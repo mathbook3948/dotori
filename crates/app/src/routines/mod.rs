@@ -1202,6 +1202,7 @@ fn incoming(routine: &Routine, slot: i64, fired: Option<&Value>) -> Option<Incom
         content,
         audience: Audience::Owner,
         at: None,
+        pc: None,
     })
 }
 

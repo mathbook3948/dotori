@@ -26,6 +26,7 @@ pub(crate) enum Event {
         channel: ChannelId,
         incoming: Incoming,
         at: SystemTime,
+        host: Option<String>,
     },
     /// `holds_words` says whether a call of the reply holds back the words beside it.
     ModelDone {

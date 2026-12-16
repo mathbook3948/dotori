@@ -179,6 +179,8 @@ pub struct Incoming {
     /// When the owner said it, if that was earlier than it arrived. The inbox stamps arrival
     /// when this is `None`.
     pub at: Option<SystemTime>,
+    /// The name of the PC the owner typed it on, for a channel that runs on the owner's PCs.
+    pub pc: Option<String>,
 }
 
 /// Who can read the room a message came from, as its channel saw it when the message arrived.
@@ -241,6 +243,10 @@ pub struct Message {
     pub audience: Option<Audience>,
     /// When dotori received it, or `None` where nothing kept the time.
     pub at: Option<SystemTime>,
+    /// The name of the PC the owner typed it on, for a channel that runs on the owner's PCs.
+    pub pc: Option<String>,
+    /// The name of the PC the main session ran on when it arrived.
+    pub host: Option<String>,
 }
 
 #[cfg(test)]

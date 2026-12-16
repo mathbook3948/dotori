@@ -82,16 +82,19 @@ enum Target {
 pub(crate) struct Route {
     target: Mutex<Target>,
     linked: Option<Linked>,
+    here: String,
     waiting: Mutex<VecDeque<Said>>,
     generation: AtomicU64,
     retries: Mutex<Option<Retries>>,
 }
 
 impl Route {
-    pub(crate) fn new(linked: Option<Linked>) -> Arc<Self> {
+    /// `here` is what the owner calls this PC.
+    pub(crate) fn new(linked: Option<Linked>, here: String) -> Arc<Self> {
         Arc::new(Self {
             target: Mutex::new(Target::Elsewhere),
             linked,
+            here,
             waiting: Mutex::new(VecDeque::new()),
             generation: AtomicU64::new(0),
             retries: Mutex::new(None),
@@ -128,9 +131,11 @@ impl Route {
             let (content, origin, at) = taken.clone();
             let incoming = match origin {
                 Some(origin) if Some(&origin) != own.as_ref() => {
+                    let pc = self.name_of(&origin);
                     app.heard_elsewhere(content, origin, at)
+                        .map(|incoming| typed_on(incoming, pc))
                 }
-                _ => Some(app.incoming(content, at)),
+                _ => Some(typed_on(app.incoming(content, at), self.here.clone())),
             };
             if let Some(incoming) = incoming
                 && inbox.push(incoming).await.is_err()
@@ -143,6 +148,12 @@ impl Route {
                 waiting.pop_front();
             }
         }
+    }
+
+    fn name_of(&self, key: &str) -> String {
+        self.linked
+            .as_ref()
+            .map_or_else(|| self.here.clone(), |linked| linked.hub.name_of(key))
     }
 
     pub(crate) fn elsewhere(&self) {
@@ -230,8 +241,9 @@ impl Route {
                 }
             }
         };
+        let pc = self.name_of(&origin);
         if let Some(incoming) = app.heard_elsewhere(content, origin, at) {
-            let _ = inbox.push(incoming).await;
+            let _ = inbox.push(typed_on(incoming, pc)).await;
         }
     }
 
@@ -258,7 +270,13 @@ impl Inbox for Route {
         };
         Box::pin(async move {
             match agent {
-                Some(inbox) => inbox.push(incoming).await,
+                Some(inbox) => {
+                    let incoming = Incoming {
+                        pc: incoming.pc.or_else(|| Some(self.here.clone())),
+                        ..incoming
+                    };
+                    inbox.push(incoming).await
+                }
                 None => {
                     self.flush();
                     Ok(())
@@ -322,6 +340,17 @@ impl AppWindow for AgentApp {
         if still_main(self.linked.as_ref()).is_ok() {
             self.app.retried();
         }
+    }
+
+    fn host(&self) -> Option<String> {
+        Some(self.route.here.clone())
+    }
+}
+
+fn typed_on(incoming: Incoming, pc: String) -> Incoming {
+    Incoming {
+        pc: Some(pc),
+        ..incoming
     }
 }
 

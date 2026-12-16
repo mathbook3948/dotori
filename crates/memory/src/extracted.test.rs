@@ -94,6 +94,29 @@ async fn unread_records_come_oldest_first_until_they_are_marked_read() {
 }
 
 #[tokio::test]
+async fn an_unread_message_names_the_pc_it_was_typed_on() {
+    let config = config();
+    said(&config, &[("a", 1_000, "owner", "이 PC는 회사 PC야")]);
+    let record = Connection::open(config.record.join("2023.sqlite3")).expect("opened");
+    record
+        .execute(
+            "INSERT INTO records (id, device, at_ms, kind, channel, place, role, text, line) \
+             VALUES ('b', 'pc', 2000, 'heard', 'app', 'main', 'owner', '집이야', ?1)",
+            [r#"{"at_ms":2000,"entry":{"kind":"heard","thread":1,"message":{"pc":"desktop-17qec5d"}}}"#],
+        )
+        .expect("inserted");
+    record
+        .execute("INSERT INTO arrived (id) VALUES ('b')", [])
+        .expect("arrived");
+    let memory = memory(config);
+
+    let unread = memory.unextracted(10).await.expect("read");
+
+    let pcs: Vec<Option<&str>> = unread.iter().map(|record| record.pc.as_deref()).collect();
+    assert_eq!(pcs, [None, Some("desktop-17qec5d")]);
+}
+
+#[tokio::test]
 async fn a_fact_rests_only_on_the_owners_words_that_are_still_in_memory() {
     let config = config();
     said(

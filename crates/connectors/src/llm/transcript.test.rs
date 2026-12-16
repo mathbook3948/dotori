@@ -51,6 +51,8 @@ fn heard(thread: u32, text: &str) -> Entry {
             content: Content::parse(text).expect("non-empty"),
             audience: None,
             at: None,
+            host: None,
+            pc: None,
         },
     }
 }
@@ -371,6 +373,29 @@ fn message_text_cannot_close_its_own_tag() {
         "<message thread=\"2\" channel=\"app\" place=\"main\" from=\"Me\" role=\"owner\">\n"
     ));
     assert_eq!(note.matches("</message>").count(), 1);
+}
+
+#[test]
+fn a_message_names_the_pc_it_was_typed_on_and_the_pc_that_heard_it() {
+    let mut typed = heard(1, "this is my work PC");
+    if let Entry::Heard { message, .. } = &mut typed {
+        message.pc = Some(String::from("Office \"7F\""));
+        message.host = Some(String::from("Home"));
+    }
+
+    let turns = build(
+        &[typed],
+        &[],
+        &Files::default(),
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+
+    assert!(notes(&turns[0])[0].starts_with(
+        "<message thread=\"1\" channel=\"app\" place=\"main\" pc=\"Office &quot;7F&quot;\" \
+         from=\"Me\" role=\"owner\" host=\"Home\">\n"
+    ));
 }
 
 #[test]

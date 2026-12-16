@@ -103,6 +103,10 @@ struct MessageForm {
     missed: Vec<MissedForm>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     audience: Option<AudienceForm>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pc: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    host: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -220,6 +224,8 @@ fn entry_form(entry: &Entry) -> EntryForm {
                         scope: scope.clone(),
                     },
                 }),
+                pc: message.pc.clone(),
+                host: message.host.clone(),
             },
         },
         Entry::Acted {
@@ -355,6 +361,8 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                     AudienceForm::Anyone { scope } => Audience::Anyone(scope),
                 }),
                 at: None,
+                pc: message.pc,
+                host: message.host,
             },
         },
         EntryForm::Acted {

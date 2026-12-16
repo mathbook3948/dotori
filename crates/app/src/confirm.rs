@@ -577,6 +577,7 @@ fn incoming(outcome: &Outcome) -> Option<Incoming> {
         content: Content::parse(outcome.text.clone()).ok()?,
         audience: Audience::Owner,
         at: None,
+        pc: None,
     })
 }
 

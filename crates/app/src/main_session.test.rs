@@ -9,14 +9,24 @@ use dotori_core::message::Content;
 use super::*;
 
 #[derive(Default)]
-struct Kept(StdMutex<Vec<String>>);
+struct Kept(StdMutex<Vec<(String, Option<String>)>>);
+
+impl Kept {
+    fn texts(&self) -> Vec<String> {
+        self.held().into_iter().map(|(text, _)| text).collect()
+    }
+
+    fn held(&self) -> Vec<(String, Option<String>)> {
+        self.0.lock().expect("unpoisoned").clone()
+    }
+}
 
 impl Inbox for Kept {
     fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
         self.0
             .lock()
             .expect("unpoisoned")
-            .push(incoming.content.as_str().to_owned());
+            .push((incoming.content.as_str().to_owned(), incoming.pc));
         Box::pin(async { Ok(()) })
     }
 }
@@ -30,12 +40,13 @@ fn said(text: &str) -> Incoming {
         content: Content::parse(text.to_owned()).expect("content"),
         audience: Audience::Owner,
         at: None,
+        pc: None,
     }
 }
 
 #[tokio::test]
 async fn words_reach_the_agent_while_it_runs_here_and_wait_otherwise() {
-    let route = Route::new(None);
+    let route = Route::new(None, String::from("집"));
     let agent = Arc::new(Kept::default());
     let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
 
@@ -47,7 +58,7 @@ async fn words_reach_the_agent_while_it_runs_here_and_wait_otherwise() {
     route.elsewhere();
     route.push(said("나중")).await.expect("kept");
 
-    assert_eq!(*agent.0.lock().expect("unpoisoned"), ["먼저", "다음"]);
+    assert_eq!(agent.texts(), ["먼저", "다음"]);
     let waiting: Vec<String> = route
         .waiting
         .lock()
@@ -79,7 +90,7 @@ impl Inbox for Slow {
 
 #[tokio::test]
 async fn words_said_while_the_waiting_ones_are_handed_over_follow_them_to_the_agent() {
-    let route = Route::new(None);
+    let route = Route::new(None, String::from("집"));
     let agent = Arc::new(Slow {
         kept: Kept::default(),
         route: Arc::clone(&route),
@@ -93,16 +104,13 @@ async fn words_said_while_the_waiting_ones_are_handed_over_follow_them_to_the_ag
         .await;
     route.push(said("나중")).await.expect("pushed");
 
-    assert_eq!(
-        *agent.kept.0.lock().expect("unpoisoned"),
-        ["먼저", "다음", "그사이", "나중"]
-    );
+    assert_eq!(agent.kept.texts(), ["먼저", "다음", "그사이", "나중"]);
     assert!(route.waiting.lock().expect("unpoisoned").is_empty());
 }
 
 #[tokio::test]
 async fn words_that_wait_keep_the_time_they_were_said() {
-    let route = Route::new(None);
+    let route = Route::new(None, String::from("집"));
     let at = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let mut early = said("먼저");
     early.at = Some(at);
@@ -117,6 +125,62 @@ async fn words_that_wait_keep_the_time_they_were_said() {
         .map(|(_, _, at)| *at)
         .collect();
     assert_eq!(kept, [Some(at)]);
+}
+
+#[tokio::test]
+async fn words_typed_here_name_this_pc_and_words_from_another_keep_theirs() {
+    let route = Route::new(None, String::from("집"));
+    let agent = Arc::new(Kept::default());
+    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    route
+        .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &app)
+        .await;
+    let mut elsewhere = said("저기서");
+    elsewhere.pc = Some(String::from("회사"));
+
+    route.push(said("여기서")).await.expect("pushed");
+    route.push(elsewhere).await.expect("pushed");
+
+    assert_eq!(
+        agent.held(),
+        [
+            (String::from("여기서"), Some(String::from("집"))),
+            (String::from("저기서"), Some(String::from("회사"))),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn words_that_waited_name_the_pc_they_were_typed_on() {
+    let route = Route::new(None, String::from("집"));
+    let agent = Arc::new(Kept::default());
+    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+
+    route.push(said("먼저")).await.expect("kept");
+    route
+        .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &app)
+        .await;
+
+    assert_eq!(
+        agent.held(),
+        [(String::from("먼저"), Some(String::from("집")))]
+    );
+}
+
+#[tokio::test]
+async fn the_main_session_names_this_pc_as_its_host() {
+    let route = Route::new(None, String::from("집"));
+    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    let app = Arc::new(app);
+    let (rooms, _screen) = RoomCards::new(Arc::clone(&app));
+    let agent = AgentApp {
+        app,
+        route,
+        rooms,
+        linked: None,
+    };
+
+    assert_eq!(agent.host().as_deref(), Some("집"));
 }
 
 #[tokio::test]
@@ -239,15 +303,16 @@ mod two_pcs {
         config: HubConfig,
         wanted: &[&str],
         mut apps: watch::Receiver<Arc<AppChannel>>,
-    ) -> Linked {
+    ) -> (Linked, Arc<Route>) {
         let (hub, mut heard) = Hub::start(config).await.expect("started");
         let own = hub.own().to_owned();
         let keeper = Keeper::start(Arc::clone(&hub), own.clone(), wanted);
         let linked = Linked { hub, keeper, own };
-        let route = Route::new(Some(linked.clone()));
+        let route = Route::new(Some(linked.clone()), linked.hub.name_of(&linked.own));
         {
             let linked = linked.clone();
             let apps = apps.clone();
+            let route = Arc::clone(&route);
             tokio::spawn(async move {
                 while let Some(heard) = heard.recv().await {
                     linked.keeper.hear(&heard);
@@ -288,12 +353,14 @@ mod two_pcs {
                 }
             });
         }
-        linked
+        (linked, route)
     }
 
     struct Pcs {
         main: Linked,
         later: Linked,
+        main_route: Arc<Route>,
+        later_route: Arc<Route>,
         main_apps: watch::Sender<Arc<AppChannel>>,
         _later_apps: watch::Sender<Arc<AppChannel>>,
         later_app: Arc<AppChannel>,
@@ -308,7 +375,7 @@ mod two_pcs {
         let main_config = config("main", false);
         let secret = later_config.keep.open_invite(now() + 600).expect("invite");
         let (later_apps, later_watch) = watch::channel(Arc::clone(&later_app));
-        let later = start(later_config.clone(), later_wants, later_watch).await;
+        let (later, later_route) = start(later_config.clone(), later_wants, later_watch).await;
         let code = Code {
             public_key: later_config.identity.public,
             secret,
@@ -329,7 +396,7 @@ mod two_pcs {
         .await
         .expect("joined");
         let (main_apps, main_watch) = watch::channel(main_app);
-        let main = start(main_config, &[MAIN_JOB], main_watch).await;
+        let (main, main_route) = start(main_config, &[MAIN_JOB], main_watch).await;
         until("both PCs agree which PC runs the main session", || {
             later.main_pc().is_some() && later.main_pc() == main.main_pc()
         })
@@ -337,6 +404,8 @@ mod two_pcs {
         Pcs {
             main,
             later,
+            main_route,
+            later_route,
             main_apps,
             _later_apps: later_apps,
             later_app,
@@ -469,6 +538,34 @@ mod two_pcs {
         })
         .await;
     }
+
+    #[tokio::test]
+    async fn words_typed_on_another_pc_reach_the_main_session_with_that_pc_named() {
+        let main_app = app();
+        let pcs = two_pcs(Arc::clone(&main_app), app(), &[]).await;
+        let agent = Arc::new(Kept::default());
+        pcs.main_route
+            .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &main_app)
+            .await;
+
+        pcs.later_route.push(said("회사에서")).await.expect("sent");
+        pcs.main_route.push(said("집에서")).await.expect("pushed");
+
+        until(
+            "the words typed on the later PC reach the main session",
+            || agent.held().len() == 2,
+        )
+        .await;
+        let mut held = agent.held();
+        held.sort();
+        assert_eq!(
+            held,
+            [
+                (String::from("집에서"), Some(String::from("main"))),
+                (String::from("회사에서"), Some(String::from("later"))),
+            ]
+        );
+    }
 }
 
 struct LetsGo {
@@ -485,7 +582,7 @@ impl Inbox for LetsGo {
 
 #[tokio::test]
 async fn words_this_pc_has_not_handed_over_when_it_lets_the_main_session_go_stay_for_the_next() {
-    let route = Route::new(None);
+    let route = Route::new(None, String::from("집"));
     let agent = Arc::new(LetsGo {
         kept: Kept::default(),
         route: Arc::clone(&route),
@@ -499,7 +596,7 @@ async fn words_this_pc_has_not_handed_over_when_it_lets_the_main_session_go_stay
         .await;
     route.push(said("나중")).await.expect("kept");
 
-    assert_eq!(*agent.kept.0.lock().expect("unpoisoned"), ["먼저"]);
+    assert_eq!(agent.kept.texts(), ["먼저"]);
     let waiting: Vec<String> = route
         .waiting
         .lock()
