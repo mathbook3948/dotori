@@ -929,6 +929,16 @@ fn not_delivered(conversation: &[Entry]) -> Vec<&str> {
         .collect()
 }
 
+fn why_not_delivered(conversation: &[Entry]) -> Vec<&str> {
+    conversation
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::DeliveryFailed { detail, .. } => Some(detail.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn words_beside_a_call_that_does_not_hold_them_go_at_once() {
     let mut h = Harness::new();
@@ -981,6 +991,7 @@ fn held_words_beside_a_failed_call_are_not_sent_and_the_model_hears_why() {
 
     assert!(h.deliveries().is_empty());
     assert_eq!(not_delivered(h.the_model_call()), vec!["Kept it"]);
+    assert_eq!(why_not_delivered(&h.state.conversation), vec![FAILED]);
 }
 
 #[test]
@@ -995,6 +1006,7 @@ fn held_words_beside_a_call_that_only_asked_the_owner_are_not_sent() {
     assert!(h.deliveries().is_empty());
     assert!(h.model_calls().is_empty(), "the card says it all");
     assert_eq!(not_delivered(&h.state.conversation), vec!["Kept it"]);
+    assert_eq!(why_not_delivered(&h.state.conversation), vec![ASKED]);
 }
 
 #[test]

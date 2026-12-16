@@ -33,6 +33,7 @@ pub(crate) struct Chat {
     /// The title of a card that waits for the owner's OK to change their instructions.
     pub(crate) asking_to_change_instructions: fn(&str) -> String,
     pub(crate) fact_field: &'static str,
+    pub(crate) fact_about_field: &'static str,
     pub(crate) pc_field: &'static str,
     pub(crate) app_field: &'static str,
     pub(crate) window_field: &'static str,
@@ -258,6 +259,7 @@ pub(crate) const KOREAN: Chat = Chat {
     asking_to_remember: |subject| format!("{subject} 이 내용을 기억해도 될지 물어요"),
     asking_to_change_instructions: |subject| format!("{subject} 지침을 바꿔도 될지 물어요"),
     fact_field: "기억할 내용",
+    fact_about_field: "관련 대상",
     pc_field: "PC",
     app_field: "앱",
     window_field: "창",
@@ -485,6 +487,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     asking_to_remember: |_| String::from("Can I remember this?"),
     asking_to_change_instructions: |_| String::from("Can I change my instructions?"),
     fact_field: "To remember",
+    fact_about_field: "About",
     pc_field: "PC",
     app_field: "App",
     window_field: "Window",

@@ -232,6 +232,7 @@ fn on_model_done(
             call_again: after == AfterReply::CallAgain,
             held,
             went: true,
+            asked: false,
         };
     } else if after == AfterReply::CallAgain {
         effects.extend(call_model(state));
@@ -369,23 +370,25 @@ fn on_tool_done(
     result: Result<ToolOutput, ToolError>,
     asked_owner: bool,
 ) -> Vec<Effect> {
-    let went_through = result.is_ok() && !asked_owner;
+    let failed = result.is_err();
     let (waiting, using) = match &mut state.phase {
         Phase::UsingTools {
             waiting,
             call_again,
             went,
+            asked,
             ..
-        } => (waiting, Some((call_again, went))),
+        } => (waiting, Some((call_again, went, asked))),
         Phase::Stopping { waiting } => (waiting, None),
         Phase::Idle | Phase::Gathering { .. } | Phase::Thinking { .. } => return Vec::new(),
     };
     let Some(call) = waiting.remove(&run) else {
         return Vec::new();
     };
-    if let Some((call_again, went)) = using {
+    if let Some((call_again, went, asked)) = using {
         *call_again |= !asked_owner;
-        *went &= went_through;
+        *went &= !failed;
+        *asked |= asked_owner;
     }
     let done = waiting.is_empty();
     state
@@ -395,9 +398,16 @@ fn on_tool_done(
         return Vec::new();
     }
     let mut effects = match &mut state.phase {
-        Phase::UsingTools { held, went, .. } => {
-            let (held, went) = (mem::take(held), *went);
-            settle(state, held, if went { Ok(()) } else { Err(HELD) })
+        Phase::UsingTools {
+            held, went, asked, ..
+        } => {
+            let held = mem::take(held);
+            let went = match (*went, *asked) {
+                (false, _) => Err(FAILED),
+                (true, true) => Err(ASKED),
+                (true, false) => Ok(()),
+            };
+            settle(state, held, went)
         }
         _ => Vec::new(),
     };
@@ -415,8 +425,10 @@ fn on_tool_done(
     effects
 }
 
-const HELD: &str = "held back until the calls beside it were done, and not every one went \
-                    through, so it may not be true";
+const FAILED: &str = "held back until the calls beside it were done, and one failed, so it may \
+                      not be true";
+const ASKED: &str = "held back until the calls beside it were done, and one waits for the \
+                     owner's answer on a card, so it may not be true yet";
 const STOPPED: &str = "held back until the calls beside it were done, and dotori stopped first";
 
 fn settle(state: &mut AgentState, held: Vec<Action>, went: Result<(), &str>) -> Vec<Effect> {

@@ -353,12 +353,16 @@ fn a_fact_or_instructions_card_shows_what_changes_in_the_owners_words() {
 
     assert_eq!(
         fact_fields,
-        [(
-            String::from("fact"),
-            String::from("회사 주소는 마곡중앙5로 22다")
-        )]
+        [
+            (
+                String::from("fact"),
+                String::from("회사 주소는 마곡중앙5로 22다")
+            ),
+            (String::from("fact_about"), String::from("회사")),
+        ]
     );
     assert_eq!(field_label("fact"), "기억할 내용");
+    assert_eq!(field_label("fact_about"), "관련 대상");
     assert_eq!(
         edit_fields,
         [(String::from("new"), String::from("답은 짧게"))]
