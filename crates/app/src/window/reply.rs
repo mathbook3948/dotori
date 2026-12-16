@@ -11,13 +11,13 @@ use gpui::SharedString;
 use gpui::Stateful;
 use gpui::div;
 use gpui::prelude::*;
+use gpui::px;
 use gpui::svg;
 
 use crate::window::identity;
 use crate::window::line::line;
 use crate::window::parts::REPLY_ICON;
 use crate::window::theme::Theme;
-use crate::window::zoom::pt;
 use crate::words::words;
 
 /// The height of a row of a line's menu.
@@ -70,8 +70,8 @@ fn said(theme: &Theme, quote: &QuoteForm) -> Div {
         .min_w_0()
         .flex()
         .flex_col()
-        .text_size(pt(12.))
-        .line_height(pt(16.))
+        .text_size(px(12.))
+        .line_height(px(16.))
         .child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)
@@ -108,8 +108,8 @@ pub(super) fn quoted(
             svg()
                 .path(REPLY_ICON)
                 .flex_none()
-                .mt(pt(1.))
-                .size(pt(ICON))
+                .mt(px(1.))
+                .size(px(ICON))
                 .text_color(theme.muted),
         )
         .child(said(theme, quote))
@@ -136,7 +136,7 @@ pub(super) fn answering(
             svg()
                 .path(REPLY_ICON)
                 .flex_none()
-                .size(pt(ICON))
+                .size(px(ICON))
                 .text_color(theme.muted),
         )
         .child(said(theme, quote))
@@ -154,7 +154,7 @@ pub(super) fn menu_row(
         .id(id)
         .debug_selector(move || id.to_owned())
         .flex_none()
-        .h(pt(MENU_ROW))
+        .h(px(MENU_ROW))
         .px_2p5()
         .flex()
         .items_center()
@@ -166,7 +166,7 @@ pub(super) fn menu_row(
             svg()
                 .path(icon)
                 .flex_none()
-                .size(pt(ICON))
+                .size(px(ICON))
                 .text_color(theme.muted),
         )
         .child(div().flex_1().min_w_0().child(line(name)))

@@ -4,7 +4,6 @@
 
 use std::cell::Cell;
 
-use crate::window::zoom::pt;
 use gpui::Bounds;
 use gpui::ListAlignment;
 use gpui::ListOffset;
@@ -13,6 +12,7 @@ use gpui::Pixels;
 use gpui::Point;
 use gpui::Size;
 use gpui::point;
+use gpui::px;
 
 const MARGIN: f32 = 800.;
 
@@ -38,7 +38,7 @@ pub(crate) struct Feed {
 impl Feed {
     pub(crate) fn new() -> Self {
         Self {
-            list: ListState::new(2, ListAlignment::Top, pt(MARGIN)),
+            list: ListState::new(2, ListAlignment::Top, px(MARGIN)),
             lines: Cell::new(0),
             card: Cell::new(false),
             to_end: Cell::new(false),
@@ -85,7 +85,7 @@ impl Feed {
         if self.to_end.take() {
             self.list.scroll_to(ListOffset {
                 item_ix: self.items(),
-                offset_in_item: pt(0.),
+                offset_in_item: px(0.),
             });
         }
     }
@@ -106,7 +106,7 @@ impl Feed {
     pub(crate) fn show_line(&self, n: usize, above: Pixels) {
         self.list.scroll_to(ListOffset {
             item_ix: n + 1,
-            offset_in_item: pt(0.),
+            offset_in_item: px(0.),
         });
         self.list.scroll_by(-above);
     }
@@ -127,7 +127,7 @@ impl Feed {
 
     pub(crate) fn set_offset(&self, offset: Point<Pixels>) {
         self.list
-            .set_offset_from_scrollbar(point(pt(0.), offset.y.min(pt(0.))));
+            .set_offset_from_scrollbar(point(px(0.), offset.y.min(px(0.))));
     }
 
     /// The box the column shows through, as it was last laid out.
@@ -137,7 +137,7 @@ impl Feed {
 
     /// Whether the column has been laid out yet.
     pub(crate) fn laid_out(&self) -> bool {
-        self.bounds().size.height > pt(0.)
+        self.bounds().size.height > px(0.)
     }
 
     /// Where item `n` is, while it is in sight or below it and measured.

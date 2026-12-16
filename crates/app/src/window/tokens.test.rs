@@ -69,12 +69,10 @@ fn the_sizes_match_design_md() {
         ("page", PAGE),
         ("picker", PICKER),
         ("field-tall", FIELD_TALL),
-        ("wide-screen", WIDE_SCREEN),
         ("settings", SETTINGS),
     ] {
         assert_eq!(token("size", key), format!("{size}px"), "size.{key}");
     }
-    assert_eq!(token("zoom", "wide"), format!("{WIDE_ZOOM}"));
     assert_eq!(token("rounded", "composer"), format!("{COMPOSER_RADIUS}px"));
     assert_eq!(token("rounded", "md"), format!("{RING_RADIUS}px"));
     assert_eq!(token("rounded", "lg"), format!("{GROUP_RADIUS}px"));
