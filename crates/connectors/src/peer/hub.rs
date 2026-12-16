@@ -1,8 +1,10 @@
 //! Keeps this PC linked to every approved PC it can reach. It listens for the others, dials those
 //! whose address it knows, keeps one line per PC, and shares the book of approved PCs. A PC with
 //! no line of its own to another still reaches it through the PCs between them, which pass the
-//! messages on, so the owner's PCs talk as one whenever their lines join them at all. Messages
-//! other than its own reach the caller as `Heard`, from the PC that said them.
+//! messages on, so the owner's PCs talk as one whenever their lines join them at all. A message
+//! passed on names the PC that said it as the PCs between tell it: every approved PC is the
+//! owner's, so each takes the others at their word. Messages other than its own reach the caller
+//! as `Heard`, from the PC that said them.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -258,9 +260,15 @@ pub struct Hub {
     shared: Mutex<Option<Book>>,
     joining: AtomicBool,
     routes: Mutex<Routes>,
-    reached: Mutex<BTreeMap<String, String>>,
+    reached: Mutex<BTreeMap<String, Way>>,
     said: AtomicU64,
     carrying: AtomicU64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Way {
+    by: String,
+    number: u64,
 }
 
 impl Hub {
@@ -345,15 +353,15 @@ impl Hub {
     }
 
     fn way_to(&self, key: &str) -> Option<String> {
-        self.reached.lock().expect("unpoisoned").get(key).cloned()
+        self.reached
+            .lock()
+            .expect("unpoisoned")
+            .get(key)
+            .map(|way| way.by.clone())
     }
 
     fn carried(&self, to: Option<&str>, message: Value, room: Option<usize>) -> Option<Arc<[u8]>> {
         let id = self.carrying.fetch_add(1, Ordering::Relaxed);
-        self.routes
-            .lock()
-            .expect("unpoisoned")
-            .first_time(&self.own, id);
         encoded(&json!({
             "kind": CARRIED,
             "from": self.own,
@@ -505,16 +513,15 @@ impl Hub {
         }
     }
 
-    /// The number of the line that leads to the PC with `key` while it is reached. A PC that
-    /// links again, or is reached by another line, gets a new number, so a caller can tell a
-    /// link that dropped and came back from one that held.
+    /// The number of the way that leads to the PC with `key` while it is reached. A PC that
+    /// links again, or is reached again after it was lost or by another line, gets a new number,
+    /// so a caller can tell a link that dropped and came back from one that held.
     pub fn line_of(&self, key: &str) -> Option<u64> {
-        let by = self.way_to(key)?;
-        self.lines
+        self.reached
             .lock()
             .expect("unpoisoned")
-            .get(&by)
-            .map(|line| line.id)
+            .get(key)
+            .map(|way| way.number)
     }
 
     fn hello(&self) -> Hello {
@@ -889,14 +896,17 @@ impl Hub {
         if to.is_none()
             && let Some(message) = encoded(&carried)
         {
-            let routes = self.routes.lock().expect("unpoisoned");
-            let passed: Vec<String> = self
+            let lines: Vec<String> = self
                 .lines
                 .lock()
                 .expect("unpoisoned")
                 .keys()
-                .filter(|key| *key != by && **key != from && !routes.links(&from, key))
                 .cloned()
+                .collect();
+            let routes = self.routes.lock().expect("unpoisoned");
+            let passed: Vec<String> = lines
+                .into_iter()
+                .filter(|key| key != by && *key != from && !routes.links(&from, key))
                 .collect();
             drop(routes);
             self.put_all(&message, |key| passed.iter().any(|passed| passed == key));
@@ -920,20 +930,28 @@ impl Hub {
 
     fn hear_routes(&self, message: &Value) {
         let mut news = false;
+        let mut outdated = false;
         for said in message
             .get("said")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
         {
-            if let Some(pc) = said.get("pc").and_then(Value::as_str)
-                && pc != self.own
-                && let Some(lines) = said_lines(pc, said)
-            {
-                news |= self.routes.lock().expect("unpoisoned").heard(lines);
+            let Some(pc) = said.get("pc").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(lines) = said_lines(pc, said) else {
+                continue;
+            };
+            if pc == self.own {
+                outdated |= self.said.fetch_max(lines.seq, Ordering::SeqCst) <= lines.seq;
+                continue;
             }
+            news |= self.routes.lock().expect("unpoisoned").heard(lines);
         }
-        if news {
+        if outdated {
+            self.lines_changed();
+        } else if news {
             self.rerouted();
         }
     }
@@ -945,49 +963,62 @@ impl Hub {
     }
 
     fn lines_changed(&self) {
-        let keys: Vec<String> = self
-            .lines
-            .lock()
-            .expect("unpoisoned")
-            .keys()
-            .cloned()
-            .collect();
-        let seq = self.said.fetch_add(1, Ordering::SeqCst) + 1;
+        let (keys, seq) = {
+            let lines = self.lines.lock().expect("unpoisoned");
+            let keys: Vec<String> = lines.keys().cloned().collect();
+            (keys, self.said.fetch_add(1, Ordering::SeqCst) + 1)
+        };
         self.rerouted();
         self.broadcast(&json!({ "kind": LINES, "seq": seq, "linked": keys }));
     }
 
     fn rerouted(&self) {
-        let lines: BTreeSet<String> = self
+        let mut reached = self.reached.lock().expect("unpoisoned");
+        let lines: BTreeMap<String, u64> = self
             .lines
             .lock()
             .expect("unpoisoned")
-            .keys()
-            .cloned()
+            .iter()
+            .map(|(key, line)| (key.clone(), line.id))
             .collect();
-        let reached = self
+        let linked: BTreeSet<String> = lines.keys().cloned().collect();
+        let found = self
             .routes
             .lock()
             .expect("unpoisoned")
-            .reached(&self.own, &lines);
-        let before = std::mem::replace(
-            &mut *self.reached.lock().expect("unpoisoned"),
-            reached.clone(),
-        );
-        for (key, by) in &reached {
-            if !before.contains_key(key) && !lines.contains(key) {
+            .reached(&self.own, &linked);
+        let now: BTreeMap<String, Way> = found
+            .into_iter()
+            .map(|(key, by)| {
+                let number = match lines.get(&key) {
+                    Some(id) if by == key => *id,
+                    _ => reached
+                        .get(&key)
+                        .filter(|way| way.by == by && !lines.contains_key(&key))
+                        .map_or_else(
+                            || self.next.fetch_add(1, Ordering::Relaxed),
+                            |way| way.number,
+                        ),
+                };
+                (key, Way { by, number })
+            })
+            .collect();
+        let before = std::mem::replace(&mut *reached, now.clone());
+        for (key, way) in &now {
+            if !before.contains_key(key) && !lines.contains_key(key) {
                 let _ = self.heard.send(Heard {
                     public_key: key.clone(),
                     device: self.device_of(key),
                     message: json!({ "kind": "linked" }),
                 });
             }
-            let via = (by != key).then(|| by.clone());
-            if before.get(key) != Some(by) || !self.seen_as(key, LinkState::Linked, via.as_ref()) {
+            let via = (way.by != *key).then(|| way.by.clone());
+            let same = before.get(key).is_some_and(|was| was.by == way.by);
+            if !same || !self.seen_as(key, LinkState::Linked, via.as_ref()) {
                 self.mark(key, LinkState::Linked, via);
             }
         }
-        for key in before.keys().filter(|key| !reached.contains_key(*key)) {
+        for key in before.keys().filter(|key| !now.contains_key(*key)) {
             self.mark(key, LinkState::Dropped, None);
         }
     }

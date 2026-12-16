@@ -641,3 +641,65 @@ async fn an_offer_to_a_pc_reached_through_another_is_left_out_without_room_and_t
 
     assert!(reaches(&middle_hub, &two));
 }
+
+#[tokio::test]
+async fn a_pc_reached_through_another_gets_a_new_number_when_it_comes_back_the_same_way() {
+    let (middle, one, two) = (pc("middle", true), pc("one", false), pc("two", false));
+    let [
+        (_middle_hub, _middle_heard),
+        (one_hub, _one_heard),
+        (two_hub, _two_heard),
+    ] = chain(&middle, &one, &two).await;
+    let two_key = hex(&two.config.identity.public);
+    let before = one_hub.line_of(&two_key).expect("reached");
+
+    two_hub.hang_up_all();
+
+    until("one reaches two again under a new number", || {
+        one_hub
+            .line_of(&two_key)
+            .is_some_and(|number| number != before)
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn lines_that_end_together_leave_every_pc_with_the_lines_there_are() {
+    let (middle, one, two) = (pc("middle", true), pc("one", false), pc("two", false));
+    let [
+        (middle_hub, _middle_heard),
+        (one_hub, _one_heard),
+        (two_hub, _two_heard),
+    ] = chain(&middle, &one, &two).await;
+    let middle_key = hex(&middle.config.identity.public);
+    let told = |hub: &Hub| {
+        hub.routes
+            .lock()
+            .expect("unpoisoned")
+            .all()
+            .into_iter()
+            .find(|lines| lines.pc == middle_key)
+            .map(|lines| lines.linked)
+    };
+
+    for _ in 0..3 {
+        middle_hub.hang_up_all();
+        until("the ends link to the middle again", || {
+            middle_hub.lines.lock().expect("unpoisoned").len() == 2
+        })
+        .await;
+    }
+
+    let there: BTreeSet<String> = middle_hub
+        .lines
+        .lock()
+        .expect("unpoisoned")
+        .keys()
+        .cloned()
+        .collect();
+    until("both ends know the middle's lines as they are", || {
+        told(&one_hub).as_ref() == Some(&there) && told(&two_hub).as_ref() == Some(&there)
+    })
+    .await;
+    assert!(reaches(&one_hub, &two) && reaches(&two_hub, &one));
+}
