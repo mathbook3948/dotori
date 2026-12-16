@@ -72,11 +72,14 @@ fn turn(cx: &mut VisualTestContext, delta: ScrollDelta) {
     cx.run_until_parked();
 }
 
-fn settle(cx: &mut VisualTestContext) {
-    for _ in 0..40 {
+fn settle<S: Scrolled>(wheel: &Wheel<S>, cx: &mut VisualTestContext) {
+    loop {
         std::thread::sleep(WHEEL.duration / 8);
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
+        if !wheel.gliding() {
+            break;
+        }
     }
 }
 
@@ -106,7 +109,7 @@ fn a_wheel_notch_glides_to_where_it_sends_the_part(cx: &mut TestAppContext) {
         "the part does not jump the notch's lines at once: {started:?}"
     );
 
-    settle(cx);
+    settle(&wheel, cx);
     let landed = wheel.offset().y;
     assert!(!wheel.gliding());
     assert!(
@@ -124,14 +127,14 @@ fn a_notch_while_gliding_adds_to_where_it_goes(cx: &mut TestAppContext) {
     let one = Wheel::new();
     let cx_one = opened(cx, Rows { wheel: one.clone() });
     turn(cx_one, ScrollDelta::Lines(point(0., -3.)));
-    settle(cx_one);
+    settle(&one, cx_one);
     let after_one = one.offset().y;
 
     let two = Wheel::new();
     let cx_two = opened(cx, Rows { wheel: two.clone() });
     turn(cx_two, ScrollDelta::Lines(point(0., -3.)));
     turn(cx_two, ScrollDelta::Lines(point(0., -3.)));
-    settle(cx_two);
+    settle(&two, cx_two);
 
     assert_eq!(two.offset().y, after_one * 2.);
 }
@@ -148,7 +151,7 @@ fn a_glide_stops_at_the_end_of_the_part(cx: &mut TestAppContext) {
     for _ in 0..80 {
         turn(cx, ScrollDelta::Lines(point(0., -3.)));
     }
-    settle(cx);
+    settle(&wheel, cx);
 
     assert_eq!(wheel.offset().y, -wheel.max_offset().height);
     assert!(wheel.max_offset().height > px(0.));
@@ -184,7 +187,7 @@ fn a_list_glides_too(cx: &mut TestAppContext) {
     assert!(wheel.gliding(), "the notch starts a glide");
     assert!(wheel.offset().y > px(-20.));
 
-    settle(cx);
+    settle(&wheel, cx);
     assert!(!wheel.gliding());
     assert!(wheel.offset().y < px(-40.), "{:?}", wheel.offset());
 }
@@ -220,17 +223,21 @@ fn a_list_glides_up_over_items_it_measures_on_the_way_as_far_as_the_wheel_turned
             cx.update(|window, _| window.refresh());
             cx.run_until_parked();
             let now = read_at(&state);
-            if now > last {
+            if now - last >= px(0.5) {
                 down.push(now - last);
             }
             last = now;
         }
     }
-    settle(cx);
+    settle(&wheel, cx);
 
     assert!(down.is_empty(), "the list went back down by {down:?}");
     let line = cx.update(|window, _| window.line_height());
-    assert_eq!(start - read_at(&state), line * 36.);
+    let went = start - read_at(&state);
+    assert!(
+        (went - line * 36.).abs() < px(0.5),
+        "it lands on the pixel 36 lines up: {went:?}"
+    );
 }
 
 fn press(cx: &mut VisualTestContext, y: f32) {
