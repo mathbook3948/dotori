@@ -26,7 +26,7 @@ use gpui::quad;
 use crate::window::theme::Theme;
 use crate::window::tokens::RING;
 use crate::window::tokens::RING_RADIUS;
-use crate::window::zoom::pt;
+use gpui::px;
 
 #[cfg(test)]
 #[path = "focus.test.rs"]
@@ -144,7 +144,7 @@ pub(crate) trait TabStopExt: InteractiveElement + ParentElement + Sized {
     /// around that, such as a window button that reaches the window's edge.
     fn in_tab_order_inset(self, theme: &Theme, inset: Edges<Pixels>) -> Self {
         let color = theme.primary;
-        let out = pt(RING);
+        let out = px(RING);
         self.tab_index(0).child(
             div()
                 .id("tab-ring")
@@ -163,9 +163,9 @@ pub(crate) trait TabStopExt: InteractiveElement + ParentElement + Sized {
                             if keyed(window) {
                                 window.paint_quad(quad(
                                     bounds,
-                                    pt(RING_RADIUS),
+                                    px(RING_RADIUS),
                                     gpui::transparent_black(),
-                                    pt(RING),
+                                    px(RING),
                                     color,
                                     BorderStyle::Solid,
                                 ));

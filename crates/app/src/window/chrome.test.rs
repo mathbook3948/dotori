@@ -117,7 +117,7 @@ fn the_window_buttons_take_presses_on_the_strip_with_no_gap_between_them(cx: &mu
     }
     for reach in bounds {
         assert_eq!(reach.top(), px(0.), "{reach:?} reaches the top edge");
-        assert_eq!(reach.size.height, pt(TOP_HEIGHT), "{reach:?}");
+        assert_eq!(reach.size.height, px(TOP_HEIGHT), "{reach:?}");
     }
 }
 
@@ -128,9 +128,9 @@ fn the_window_buttons_draw_where_they_did_whatever_they_reach(cx: &mut TestAppCo
     let close = cx.debug_bounds("close").expect("drawn");
     let maximize = cx.debug_bounds("maximize").expect("drawn");
 
-    assert_eq!(close.top(), pt(BUTTON_INSET));
-    assert_eq!(width - close.right(), pt(BUTTON_INSET));
-    assert_eq!(close.left() - maximize.right(), pt(BUTTON_GAP));
+    assert_eq!(close.top(), px(BUTTON_INSET));
+    assert_eq!(width - close.right(), px(BUTTON_INSET));
+    assert_eq!(close.left() - maximize.right(), px(BUTTON_GAP));
 }
 
 #[cfg(target_os = "windows")]
@@ -141,5 +141,5 @@ fn on_windows_the_top_edge_of_a_window_that_does_not_fill_the_screen_stays_for_r
     let cx = framed(false, cx);
     let close = cx.debug_bounds("close-reach").expect("drawn");
 
-    assert_eq!(close.top(), pt(RESIZE_MARGIN));
+    assert_eq!(close.top(), px(RESIZE_MARGIN));
 }

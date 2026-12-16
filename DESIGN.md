@@ -315,9 +315,6 @@ size:
   field-tall: 96px
   attachment: 56px
   attachment-file: 200px
-  wide-screen: 1800px
-zoom:
-  wide: 1.25
 motion:
   hover:
     duration: 120ms
@@ -410,7 +407,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 ## Layout
 
-- On a main screen at least `size.wide-screen` wide, every part of every window, words included, draws `zoom.wide` times its size, and the windows open that much larger. At their own size the parts would fill a small share of a window that fills such a screen. Lengths in the window code are points, which `pt` in `window/zoom.rs` turns into pixels at the zoom; only a width measured in pixels or a line one display pixel wide stays in pixels.
+- Every part draws at its own size on every screen. How large words read is the display scale the owner set in the system, which already grows every window on a dense or distant screen, so a wide screen gives the windows more room, never larger words. The room goes to the groupings below, which keep what belongs together side by side.
 - Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. They are `muted` icons flat on the strip that show `bubble` under the pointer. The chat window's menu is the one icon in `text`, and it sits `spacing.md` further from macOS's own buttons than the strip's other buttons do, or at the left where the window draws its own. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line. What a window button takes presses on reaches past what it draws, with no gap to the next button, and up to the window's top and side edges wherever those don't resize the window, so a press thrown into the top right corner of a window that fills the screen closes it. The strip moves the window from its top edge the same way.
 - The chat window alone shows who it is: the assistant's picture standing on the canvas with no tile behind it, centered at the top over the conversation, with its name on one line in `small` semibold on a `bubble` pill that rises `spacing.xs` over the foot of the picture. The conversation passes under them on solid `canvas` down to the foot of the pill, which then fades out over `spacing.turn`, so no text shows through the picture or the name. An empty conversation shows it alone, with no greeting in its place.
 - What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, a settings section, its name and its lists included, sits centered in its pane in a column of at most `size.page`, and each onboarding step sits in a column of `size.walk`.
