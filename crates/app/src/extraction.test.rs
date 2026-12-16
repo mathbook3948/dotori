@@ -136,6 +136,10 @@ impl Setup {
     }
 
     async fn heard(&mut self, channel: &str, text: &str) -> String {
+        self.typed(channel, text, None).await
+    }
+
+    async fn typed(&mut self, channel: &str, text: &str, pc: Option<&str>) -> String {
         let id = format!("msg{}", self.said);
         let entry = Entry::Heard {
             thread: ThreadRef::new(0),
@@ -153,6 +157,8 @@ impl Setup {
                 content: Content::parse(text).expect("non-empty"),
                 audience: None,
                 at: None,
+                host: None,
+                pc: pc.map(str::to_owned),
             },
         };
         self.keep(entry).await;
@@ -250,6 +256,31 @@ async fn a_fact_the_owner_stated_is_kept_resting_on_their_message() {
     assert!(
         !setup.extraction(&model).batch().await.expect("read"),
         "nothing left"
+    );
+}
+
+#[tokio::test]
+async fn the_owners_words_name_the_pc_they_were_typed_on() {
+    let mut setup = Setup::new();
+    setup
+        .typed("app", "이 PC는 회사 PC야", Some("desktop-17qec5d"))
+        .await;
+    let model = Scripted::answering(json!([]));
+
+    assert!(setup.extraction(&model).batch().await.expect("read"));
+
+    let asked = &model.asked()[0];
+    assert!(
+        asked.input.contains(
+            "<owner id=\"m1\" time=\"2026-01-01 00:01\" pc=\"desktop-17qec5d\">\n이 PC는 회사 PC야\n</owner>"
+        ),
+        "{}",
+        asked.input
+    );
+    assert!(
+        asked
+            .instructions
+            .contains("name the PC an <owner> line was typed on")
     );
 }
 
@@ -626,6 +657,7 @@ fn unread(n: usize, role: &str, length: usize) -> Unread {
         channel: (role == "owner").then(|| String::from("app")),
         role: Some(String::from(role)),
         text: Some("가".repeat(length)),
+        pc: None,
     }
 }
 

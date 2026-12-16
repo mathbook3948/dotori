@@ -46,6 +46,8 @@ fn sent(paths: &[&Path]) -> Vec<Entry> {
             content: Content::with_attachments("", attachments).expect("files"),
             audience: None,
             at: None,
+            host: None,
+            pc: None,
         },
     }]
 }

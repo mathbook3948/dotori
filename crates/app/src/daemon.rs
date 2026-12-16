@@ -195,17 +195,17 @@ pub(crate) async fn serve(
     live::take_settings(&home);
     let vault = Arc::new(Vault::new(&home));
     let settings_copies = Arc::new(SettingsCopies::new(home.settings()));
-    let peers = peers::start(&home, &Settings::load(&home.settings())?)
-        .await
-        .map(|(hub, heard)| {
-            let rest = take_shared(
-                heard,
-                store.clone(),
-                Arc::clone(&settings_copies),
-                Arc::clone(&vault),
-            );
-            (hub, rest)
-        });
+    let settings = Settings::load(&home.settings())?;
+    let here = peers::name(&settings);
+    let peers = peers::start(&home, &settings).await.map(|(hub, heard)| {
+        let rest = take_shared(
+            heard,
+            store.clone(),
+            Arc::clone(&settings_copies),
+            Arc::clone(&vault),
+        );
+        (hub, rest)
+    });
     let _following = Following(tokio::spawn(follow_settings(
         home.clone(),
         seen,
@@ -647,7 +647,7 @@ pub(crate) async fn serve(
     let replication = linked
         .clone()
         .map(|linked| Replication::start(linked, Arc::clone(&memory), home.graph()));
-    let route = Route::new(linked.clone());
+    let route = Route::new(linked.clone(), here);
     {
         let mut asked = app.retries();
         let route = Arc::clone(&route);

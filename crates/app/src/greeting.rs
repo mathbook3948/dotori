@@ -78,6 +78,7 @@ impl Channel for Greeting {
                     content,
                     audience: Audience::Owner,
                     at: None,
+                    pc: None,
                 };
                 if inbox.push(incoming).await.is_err() {
                     return Ok(());

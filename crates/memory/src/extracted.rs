@@ -25,6 +25,8 @@ pub struct Unread {
     /// Who spoke, such as `owner` or `assistant`.
     pub role: Option<String>,
     pub text: Option<String>,
+    /// The PC the owner typed it on, for a message from a chat window.
+    pub pc: Option<String>,
 }
 
 /// A fact extraction found, and the fact it replaces, if any.
@@ -45,7 +47,7 @@ impl Memory {
             };
             let found = graph.execute(
                 "MATCH (r:Record) WHERE r.extracted = false \
-                 RETURN r.id, r.at_ms, r.kind, r.channel, r.role, r.text \
+                 RETURN r.id, r.at_ms, r.kind, r.channel, r.role, r.text, r.pc \
                  ORDER BY r.at_ms, r.seq LIMIT $count",
                 &Parameters::from([("count", graph::count_value(count))]),
             )?;
@@ -60,6 +62,7 @@ impl Memory {
                         channel: text(&row[3]),
                         role: text(&row[4]),
                         text: text(&row[5]),
+                        pc: text(&row[6]),
                     })
                 })
                 .collect())

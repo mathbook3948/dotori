@@ -59,6 +59,7 @@ impl Harness {
             channel: app(),
             incoming,
             at: SystemTime::UNIX_EPOCH,
+            host: None,
         });
     }
 
@@ -72,6 +73,7 @@ impl Harness {
             channel: slack(),
             incoming,
             at: SystemTime::UNIX_EPOCH,
+            host: None,
         });
     }
 
@@ -184,6 +186,7 @@ impl Harness {
             content: Content::parse(text).expect("non-empty"),
             audience: Audience::Owner,
             at: None,
+            pc: None,
         }
     }
 
@@ -629,15 +632,36 @@ fn redelivered_message_is_heard_once() {
         channel: slack(),
         incoming: incoming.clone(),
         at: SystemTime::UNIX_EPOCH,
+        host: None,
     });
     h.feed(Event::Received {
         channel: slack(),
         incoming,
         at: SystemTime::UNIX_EPOCH,
+        host: None,
     });
 
     assert!(h.effects.is_empty());
     assert_eq!(heard(&h.state.conversation), vec!["ping"]);
+}
+
+#[test]
+fn a_message_keeps_the_pc_it_was_typed_on_and_the_pc_that_heard_it() {
+    let mut h = Harness::new();
+    let mut incoming = h.incoming("main", "owner", "this is my work PC");
+    incoming.pc = Some(String::from("Office"));
+    h.feed(Event::Received {
+        channel: app(),
+        incoming,
+        at: SystemTime::UNIX_EPOCH,
+        host: Some(String::from("Home")),
+    });
+
+    let Some(Entry::Heard { message, .. }) = h.state.conversation.last() else {
+        panic!("heard");
+    };
+    assert_eq!(message.pc.as_deref(), Some("Office"));
+    assert_eq!(message.host.as_deref(), Some("Home"));
 }
 
 #[test]

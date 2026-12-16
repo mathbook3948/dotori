@@ -76,6 +76,8 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                     total: 3,
                 }),
                 at: None,
+                host: Some(String::from("집")),
+                pc: Some(String::from("회사")),
             },
         },
         Entry::Acted {

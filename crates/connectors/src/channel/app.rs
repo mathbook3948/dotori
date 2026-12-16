@@ -704,6 +704,7 @@ impl Hub {
             content,
             audience: Audience::Owner,
             at,
+            pc: None,
         }
     }
 

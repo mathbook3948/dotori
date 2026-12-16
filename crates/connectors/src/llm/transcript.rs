@@ -567,12 +567,17 @@ fn note(entry: &Entry, zone: &TimeZone) -> String {
             attributes.extend([
                 ("channel", message.address.channel.as_str()),
                 ("place", message.address.place.as_str()),
-                ("from", message.sender.name.as_str()),
-                ("role", role),
             ]);
+            if let Some(pc) = &message.pc {
+                attributes.push(("pc", pc));
+            }
+            attributes.extend([("from", message.sender.name.as_str()), ("role", role)]);
             let readers = message.audience.as_ref().map(Audience::readers);
             if let Some(readers) = &readers {
                 attributes.push(("readers", readers));
+            }
+            if let Some(host) = &message.host {
+                attributes.push(("host", host));
             }
             element("message", &attributes, &body(&message.content))
         }

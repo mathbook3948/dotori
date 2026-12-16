@@ -18,6 +18,8 @@ pub(crate) struct RawRecord {
     pub(crate) sender_name: Option<String>,
     pub(crate) role: Option<String>,
     pub(crate) text: Option<String>,
+    /// The PC the owner typed a message on, for a message from a chat window.
+    pub(crate) pc: Option<String>,
 }
 
 /// Every year file of the record folder, oldest first, opened only to read.
@@ -59,7 +61,8 @@ pub(crate) fn arrived_after(
     count: i64,
 ) -> rusqlite::Result<Vec<(i64, RawRecord)>> {
     let found = year.prepare(
-        "SELECT a.seq, r.id, r.at_ms, r.kind, r.channel, r.place, r.sender_name, r.role, r.text \
+        "SELECT a.seq, r.id, r.at_ms, r.kind, r.channel, r.place, r.sender_name, r.role, r.text, \
+         json_extract(r.line, '$.entry.message.pc') \
          FROM arrived a JOIN records r ON r.id = a.id \
          WHERE a.seq > ?1 ORDER BY a.seq LIMIT ?2",
     );
@@ -77,6 +80,7 @@ pub(crate) fn arrived_after(
                         sender_name: row.get(6)?,
                         role: row.get(7)?,
                         text: row.get(8)?,
+                        pc: row.get(9)?,
                     },
                 ))
             })?

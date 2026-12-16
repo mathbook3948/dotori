@@ -50,7 +50,8 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
             channel,
             incoming,
             at,
-        } => on_received(state, channel, incoming, at),
+            host,
+        } => on_received(state, channel, incoming, at, host),
         Event::ModelDone { call, result } => on_model_done(state, call, result),
         Event::Gathered(gather) => on_gathered(state, gather),
         Event::Retry => on_retry(state),
@@ -97,6 +98,7 @@ fn on_received(
     channel: ChannelId,
     incoming: Incoming,
     at: SystemTime,
+    host: Option<String>,
 ) -> Vec<Effect> {
     if matches!(state.phase, Phase::Stopping { .. }) {
         return Vec::new();
@@ -134,6 +136,8 @@ fn on_received(
             content: incoming.content,
             audience: Some(incoming.audience),
             at: Some(at),
+            pc: incoming.pc,
+            host,
         },
     });
     effects.extend(absorb(state, Arrival::Interrupts));

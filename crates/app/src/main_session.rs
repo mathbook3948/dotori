@@ -80,15 +80,18 @@ enum Target {
 pub(crate) struct Route {
     target: Mutex<Target>,
     linked: Option<Linked>,
+    here: String,
     waiting: Mutex<VecDeque<Said>>,
     retries: Mutex<Option<Retries>>,
 }
 
 impl Route {
-    pub(crate) fn new(linked: Option<Linked>) -> Arc<Self> {
+    /// `here` is what the owner calls this PC.
+    pub(crate) fn new(linked: Option<Linked>, here: String) -> Arc<Self> {
         Arc::new(Self {
             target: Mutex::new(Target::Elsewhere),
             linked,
+            here,
             waiting: Mutex::new(VecDeque::new()),
             retries: Mutex::new(None),
         })
@@ -109,14 +112,22 @@ impl Route {
         for (content, origin, at) in waiting {
             let incoming = match origin {
                 Some(origin) if Some(&origin) != own.as_ref() => {
+                    let pc = self.name_of(&origin);
                     app.heard_elsewhere(content, origin, at)
+                        .map(|incoming| typed_on(incoming, pc))
                 }
-                _ => Some(app.incoming(content, at)),
+                _ => Some(typed_on(app.incoming(content, at), self.here.clone())),
             };
             if let Some(incoming) = incoming {
                 let _ = inbox.push(incoming).await;
             }
         }
+    }
+
+    fn name_of(&self, key: &str) -> String {
+        self.linked
+            .as_ref()
+            .map_or_else(|| self.here.clone(), |linked| linked.hub.name_of(key))
     }
 
     pub(crate) fn runs_agent(&self) -> bool {
@@ -207,6 +218,10 @@ impl Inbox for Route {
         };
         Box::pin(async move {
             if let Some(inbox) = agent {
+                let incoming = Incoming {
+                    pc: incoming.pc.or_else(|| Some(self.here.clone())),
+                    ..incoming
+                };
                 return inbox.push(incoming).await;
             }
             self.wait(incoming.content, None, incoming.at);
@@ -268,6 +283,17 @@ impl AppWindow for AgentApp {
         if still_main(self.linked.as_ref()).is_ok() {
             self.app.retried();
         }
+    }
+
+    fn host(&self) -> Option<String> {
+        Some(self.route.here.clone())
+    }
+}
+
+fn typed_on(incoming: Incoming, pc: String) -> Incoming {
+    Incoming {
+        pc: Some(pc),
+        ..incoming
     }
 }
 
@@ -372,7 +398,7 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                 .map(|ms| UNIX_EPOCH + Duration::from_millis(ms));
             if linked.runs_main() && route.runs_agent() {
                 if let Some(incoming) = app.heard_elsewhere(content, origin, at) {
-                    let _ = route.push(incoming).await;
+                    let _ = route.push(typed_on(incoming, on)).await;
                 }
             } else {
                 route.forward(content, origin, at);

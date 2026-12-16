@@ -281,6 +281,40 @@ fn other_channel_traffic_and_its_reply_are_shown_on_the_app() {
     });
 }
 
+#[test]
+fn every_message_names_the_pc_the_main_session_runs_on_as_the_app_window_says() {
+    block_on(async {
+        let (app, _app_probe) = FakeChannel::new("app");
+        let (slack, slack_probe) = FakeChannel::new("slack");
+        let slack: Arc<dyn Channel> = slack;
+        let mut ports = ports(app, vec![slack]);
+        let (hosts_tx, mut hosts) = mpsc::unbounded_channel();
+        ports.model = Arc::new(model(move |request| {
+            let host = request
+                .conversation
+                .iter()
+                .rev()
+                .find_map(|entry| match entry {
+                    Entry::Heard { message, .. } => Some(message.host.clone()),
+                    _ => None,
+                });
+            let _ = hosts_tx.send(host.flatten());
+            silence()
+        }));
+        let agent = Agent::spawn(config(Duration::from_secs(1)), ports)
+            .await
+            .expect("valid");
+
+        slack_probe
+            .say
+            .send(incoming("m1", "general", "me", "lunch?"))
+            .expect("channel alive");
+
+        assert_eq!(next(&mut hosts).await.as_deref(), Some("app PC"));
+        agent.shutdown().await;
+    });
+}
+
 fn panicking_tool_is_reported(toolbox: FnToolbox) {
     block_on(async {
         let (app, probe) = FakeChannel::new("app");
@@ -877,6 +911,8 @@ fn a_summary_in_the_record_comes_back_with_the_conversation_and_closes_nothing()
                     content: Content::parse("the blue door").expect("non-empty"),
                     audience: Some(Audience::Owner),
                     at: None,
+                    host: None,
+                    pc: None,
                 },
             }),
             record(Entry::Summarized {
@@ -940,6 +976,8 @@ fn work_cut_off_by_a_restart_is_reported_as_stopped() {
                     content: Content::parse("read it and research").expect("non-empty"),
                     audience: Some(Audience::Owner),
                     at: None,
+                    host: None,
+                    pc: None,
                 },
             }),
             record(Entry::Acted {

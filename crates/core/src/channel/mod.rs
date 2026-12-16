@@ -42,6 +42,11 @@ pub trait AppWindow: Channel {
 
     /// Core calls this when the owner's ask to try again was taken and the model is called again.
     fn retried(&self) {}
+
+    /// The name of the PC the main session runs on now, stamped on every message as it arrives.
+    fn host(&self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Debug)]

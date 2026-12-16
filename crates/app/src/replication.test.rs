@@ -215,6 +215,8 @@ fn said(text: &str) -> Record {
                 content: Content::parse(text.to_owned()).expect("text"),
                 audience: None,
                 at: None,
+                host: None,
+                pc: None,
             },
         },
     }

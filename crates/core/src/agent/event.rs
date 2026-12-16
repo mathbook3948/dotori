@@ -26,6 +26,7 @@ pub(crate) enum Event {
         channel: ChannelId,
         incoming: Incoming,
         at: SystemTime,
+        host: Option<String>,
     },
     ModelDone {
         call: CallId,

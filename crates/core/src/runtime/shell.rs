@@ -98,7 +98,12 @@ impl Shell {
         let app: Arc<dyn Channel> = ports.app;
         let mut outboxes = HashMap::new();
         for channel in std::iter::once(app).chain(ports.channels) {
-            spawn_channel(&mut tasks, Arc::clone(&channel), tx.clone());
+            spawn_channel(
+                &mut tasks,
+                Arc::clone(&channel),
+                Arc::clone(&window),
+                tx.clone(),
+            );
             let outbox = spawn_outbox(&mut senders, Arc::clone(&channel), tx.clone());
             outboxes.insert(channel.id().clone(), outbox);
         }
@@ -358,10 +363,15 @@ impl Shell {
     }
 }
 
-fn spawn_channel(tasks: &mut JoinSet<()>, channel: Arc<dyn Channel>, tx: mpsc::Sender<Event>) {
+fn spawn_channel(
+    tasks: &mut JoinSet<()>,
+    channel: Arc<dyn Channel>,
+    app: Arc<dyn AppWindow>,
+    tx: mpsc::Sender<Event>,
+) {
     tasks.spawn(async move {
         let id = channel.id().clone();
-        let inbox = Arc::new(ChannelInbox::new(id.clone(), tx.clone()));
+        let inbox = Arc::new(ChannelInbox::new(id.clone(), app, tx.clone()));
         let result = caught(|| channel.run(inbox))
             .await
             .unwrap_or_else(|detail| Err(ChannelError { detail }));
