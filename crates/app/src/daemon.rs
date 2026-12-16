@@ -500,6 +500,7 @@ pub(crate) async fn serve(
             move |id| asking.status(id),
         ));
     }
+    let main_keeper: Arc<OnceLock<Arc<Keeper>>> = Arc::default();
     let _live = Following(tokio::spawn(live::follow(Followed {
         home: home.clone(),
         vault: Arc::clone(&vault),
@@ -510,6 +511,7 @@ pub(crate) async fn serve(
         relayed_at,
         reload: Some(reload),
         memory: Some(Arc::clone(&memory)),
+        keeper: Arc::clone(&main_keeper),
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));
@@ -564,7 +566,7 @@ pub(crate) async fn serve(
         port: address.port(),
         token,
     };
-    let (records, linked, heard) = link(peers, records, &app);
+    let (records, linked, heard) = link(peers, records, &app, &main_keeper, &store);
     let screen = ScreenRelay::new(store.clone());
     if let Some(linked) = &linked {
         screen.link(linked.clone());
@@ -1163,13 +1165,17 @@ fn link(
     peers: Option<(Arc<Hub>, mpsc::UnboundedReceiver<Heard>)>,
     records: SqliteStore,
     app: &Arc<AppChannel>,
+    kept: &OnceLock<Arc<Keeper>>,
+    store: &PcStore,
 ) -> (Arc<dyn RecordStore>, Option<Linked>, Option<Hearing>) {
     let Some((hub, heard)) = peers else {
         return (Arc::new(records), None, None);
     };
     let own = hub.own().to_owned();
     let copies = Copies::start(Arc::clone(&hub), records.clone());
-    let keeper = Keeper::start(Arc::clone(&hub), own.clone(), &[MAIN_JOB, BROWSER_JOB]);
+    let keeper = Keeper::start(Arc::clone(&hub), own.clone(), &[BROWSER_JOB]);
+    let _ = kept.set(Arc::clone(&keeper));
+    keeper.want(MAIN_JOB, first_run::read(store) != FirstRun::Joined);
     let linked = Linked {
         hub,
         keeper: Arc::clone(&keeper),
