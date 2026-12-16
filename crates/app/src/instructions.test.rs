@@ -135,7 +135,7 @@ fn the_model_is_told_what_the_instructions_read_when_its_part_is_not_there() {
 }
 
 #[test]
-fn the_instructions_follow_the_system_prompt_as_the_owners_words() {
+fn the_instructions_follow_the_system_prompt_as_lasting_words_not_a_line_for_every_reply() {
     assert_eq!(attached(""), None);
     assert_eq!(attached(" \n "), None);
 
