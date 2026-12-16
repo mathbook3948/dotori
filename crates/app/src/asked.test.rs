@@ -342,19 +342,24 @@ fn a_file_card_shows_the_change_and_not_the_version_it_was_made_against() {
 }
 
 #[test]
-fn a_card_shows_no_raw_json_and_leaves_out_empty_values() {
+fn a_card_shows_no_raw_json_but_shows_a_value_that_empties_something() {
+    speak(Language::Korean);
     let (none, _) = asked_fields("notion__get_self", "{}", true);
     assert!(none.is_empty(), "{none:?}");
 
-    let input =
-        r#"{"parent":{"page_id":"p1"},"title":"Plan","tags":["a","b"],"icon":null,"children":[]}"#;
+    let input = r#"{"parent":{"page_id":"p1","due":null},"title":"Plan","tags":["a","b"],"icon":null,"children":[]}"#;
     let (fields, _) = asked_fields("notion__create_page", input, true);
     assert_eq!(
         fields,
         [
-            (String::from("parent"), String::from("page_id: p1")),
+            (
+                String::from("parent"),
+                String::from("page_id: p1\ndue: (비어 있어요)")
+            ),
             (String::from("title"), String::from("Plan")),
             (String::from("tags"), String::from("a\nb")),
+            (String::from("icon"), String::from("(비어 있어요)")),
+            (String::from("children"), String::from("(비어 있어요)")),
         ]
     );
 }
@@ -372,10 +377,10 @@ fn a_json_result_reads_as_indented_names_and_values() {
 }
 
 #[test]
-fn a_text_over_several_lines_stays_set_in_under_its_name() {
+fn a_text_over_several_lines_stays_set_in_under_its_name_and_cannot_pass_for_a_field() {
     assert_eq!(
         readable_text(r#"{"pages":[{"title":"Plan","content":"- one\n- two"}]}"#),
-        "pages\n    - title: Plan\n      content: - one\n          - two"
+        "pages\n    - title: Plan\n      content: - one\n          | - two"
     );
 }
 

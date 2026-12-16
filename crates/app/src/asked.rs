@@ -26,6 +26,7 @@ pub(crate) const SHOWN_VALUE: usize = 600;
 const INPUT: &str = "input";
 const INDENT: &str = "    ";
 const MARKED: &str = "  ";
+const GOES_ON: &str = "| ";
 const SKILL_NAME: &str = "skill_name";
 const SKILL_DESCRIPTION: &str = "skill_description";
 const SKILL_SOURCE: &str = "skill_source";
@@ -278,7 +279,7 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
         _ if skilled.is_some() => skilled.unwrap_or_default(),
         Ok(Value::Object(fields)) => fields
             .into_iter()
-            .filter(|(key, value)| !hidden.contains(&key.as_str()) && !is_empty(value))
+            .filter(|(key, _)| !hidden.contains(&key.as_str()))
             .map(|(key, value)| match (tool, key.as_str()) {
                 (ADD_FACT, "about") => (shown_key(tool, key), named(value)),
                 _ => (shown_key(tool, key), value),
@@ -286,13 +287,14 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
             .filter(|(_, value)| tool != EDIT_INSTRUCTIONS || value.as_str() != Some(""))
             .map(|(key, value)| {
                 let shown = match value {
+                    _ if is_empty(&value) => String::from(words().chat.empty_value),
                     Value::String(text) => text,
                     Value::Array(items) if items.iter().all(Value::is_string) => items
                         .iter()
                         .filter_map(Value::as_str)
                         .collect::<Vec<_>>()
                         .join("\n"),
-                    other => readable(&other),
+                    other => readable(&other, Some(words().chat.empty_value)),
                 };
                 (key, shown)
             })
@@ -315,47 +317,50 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
     (fields, cut)
 }
 
-/// `text` as a card shows it: JSON that holds an object or a list as indented lines, with
-/// `name: value` for each field, a name alone above what it holds, `- ` before each item of a
-/// list, and no empty values. Anything else stays as it is.
+/// `text` as a card shows what a tool returned: JSON that holds an object or a list as indented
+/// lines, with `name: value` for each field, a name alone above what it holds, `- ` before each
+/// item of a list, and no empty values. Anything else stays as it is.
 pub(crate) fn readable_text(text: &str) -> String {
     match serde_json::from_str::<Value>(text) {
-        Ok(value @ (Value::Object(_) | Value::Array(_))) => readable(&value),
+        Ok(value @ (Value::Object(_) | Value::Array(_))) => readable(&value, None),
         _ => text.to_owned(),
     }
 }
 
-fn readable(value: &Value) -> String {
+fn readable(value: &Value, empty: Option<&str>) -> String {
     let mut lines = Vec::new();
-    readable_lines(value, "", &mut lines);
+    readable_lines(value, "", empty, &mut lines);
     lines.join("\n")
 }
 
-fn readable_lines(value: &Value, pad: &str, lines: &mut Vec<String>) {
+fn readable_lines(value: &Value, pad: &str, empty: Option<&str>, lines: &mut Vec<String>) {
     match value {
         Value::Object(fields) => {
-            for (key, value) in fields.iter().filter(|(_, value)| !is_empty(value)) {
+            for (key, value) in fields {
                 match value {
-                    Value::Object(_) => {
-                        lines.push(format!("{pad}{key}"));
-                        readable_lines(value, &format!("{pad}{INDENT}"), lines);
+                    _ if is_empty(value) => {
+                        lines.extend(empty.map(|word| format!("{pad}{key}: {word}")));
                     }
                     Value::Array(items) if items.iter().all(|item| scalar(item).is_some()) => {
                         let items: Vec<String> = items.iter().filter_map(scalar).collect();
                         lines.push(format!("{pad}{key}: {}", items.join(", ")));
                     }
-                    Value::Array(_) => {
+                    Value::Object(_) | Value::Array(_) => {
                         lines.push(format!("{pad}{key}"));
-                        readable_lines(value, &format!("{pad}{INDENT}"), lines);
+                        readable_lines(value, &format!("{pad}{INDENT}"), empty, lines);
                     }
                     other => said(&format!("{pad}{key}: "), other, pad, lines),
                 }
             }
         }
         Value::Array(items) => {
-            for item in items.iter().filter(|item| !is_empty(item)) {
+            for item in items {
+                if is_empty(item) {
+                    lines.extend(empty.map(|word| format!("{pad}- {word}")));
+                    continue;
+                }
                 let mut held = Vec::new();
-                readable_lines(item, &format!("{pad}{MARKED}"), &mut held);
+                readable_lines(item, &format!("{pad}{MARKED}"), empty, &mut held);
                 if let Some(first) = held.first_mut() {
                     *first = format!("{pad}- {}", first.trim_start());
                 }
@@ -372,7 +377,7 @@ fn said(head: &str, value: &Value, pad: &str, lines: &mut Vec<String>) {
     };
     let mut rows = text.lines();
     lines.push(format!("{head}{}", rows.next().unwrap_or_default()));
-    lines.extend(rows.map(|row| format!("{pad}{INDENT}{row}")));
+    lines.extend(rows.map(|row| format!("{pad}{INDENT}{GOES_ON}{row}")));
 }
 
 fn scalar(value: &Value) -> Option<String> {
