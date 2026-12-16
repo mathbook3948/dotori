@@ -396,6 +396,7 @@ enum VaultEdit {
     },
     Site {
         name: String,
+        label: Entity<TextInput>,
         id: Entity<TextInput>,
         password: Entity<TextInput>,
         trusted: bool,
@@ -412,6 +413,7 @@ struct VaultForm {
 enum VaultBad {
     Hosts,
     Value,
+    Label,
     Id,
 }
 
@@ -4017,12 +4019,14 @@ impl SettingsView {
         let Some(site) = self.sites.iter().find(|site| site.name == name) else {
             return;
         };
+        let label = Self::text_field("", Some(site.site.clone()), cx);
         let id = Self::text_field(words().settings.no_id, site.id.clone(), cx);
         let password = masked_field(cx);
         let (name, trusted) = (site.name.clone(), site.trusted);
         self.edit_vault(
             VaultEdit::Site {
                 name,
+                label,
                 id,
                 password,
                 trusted,
@@ -4070,13 +4074,22 @@ impl SettingsView {
             }
             VaultEdit::Site {
                 name,
+                label,
                 id,
                 password,
                 trusted,
             } => {
-                let id = read(id);
-                match accounts::change(&self.vault, name, &id, &read(password), *trusted) {
+                let (label, id, password) = (read(label), read(id), read(password));
+                match accounts::change(&self.vault, name, &label, &id, &password, *trusted) {
                     Ok(()) | Err(Unchanged::Gone) => None,
+                    Err(Unchanged::Label) => Some((
+                        Some(VaultBad::Label),
+                        SharedString::from(if label.trim().is_empty() {
+                            String::from(said.vault_needs_name)
+                        } else {
+                            (said.name_too_long)(accounts::LONGEST_LABEL)
+                        }),
+                    )),
                     Err(Unchanged::Taken) => Some((
                         Some(VaultBad::Id),
                         SharedString::from((said.vault_id_taken)(id.trim())),
@@ -4132,6 +4145,7 @@ impl SettingsView {
                 )),
             VaultEdit::Site {
                 name,
+                label,
                 id,
                 password,
                 trusted,
@@ -4144,6 +4158,15 @@ impl SettingsView {
                     .flex()
                     .flex_col()
                     .gap_4()
+                    .child(field_ringed(
+                        theme,
+                        window,
+                        cx,
+                        said.name,
+                        [],
+                        label,
+                        form.bad == Some(VaultBad::Label),
+                    ))
                     .child(field_ringed(
                         theme,
                         window,

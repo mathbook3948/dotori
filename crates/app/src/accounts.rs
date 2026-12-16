@@ -2,7 +2,8 @@
 //! go to the linked PCs and their removal does too. A site may have several accounts, one per id.
 //! Each is kept under `site:<origin>#<random tag>`, so nothing about the id shows in the name.
 //! The model may learn which sites are linked and how many accounts each has, never an id or a
-//! password.
+//! password. A site's name is the owner's word for it and only shows: everything that finds an
+//! account goes by its origin, so the owner can rename a site without breaking a routine.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -21,6 +22,8 @@ use crate::vault::now_ms;
 
 const PREFIX: &str = "site:";
 const TAG_BYTES: usize = 8;
+/// The longest name the owner can give a site, in characters.
+pub(crate) const LONGEST_LABEL: usize = 40;
 
 /// The vault as the browser keeps accounts in it.
 #[derive(Debug)]
@@ -47,6 +50,7 @@ impl Accounts for VaultAccounts {
             None => new_name(&account.origin)?,
         };
         let account = Account {
+            site: label_of(&self.vault, &account.origin)?.unwrap_or_else(|| account.site.clone()),
             kept_ms: now_ms(),
             ..account.clone()
         };
@@ -151,13 +155,40 @@ fn kept_for(vault: &Vault, origin: &str) -> Result<Vec<(String, Account)>, Strin
         .collect())
 }
 
-/// The accounts kept for the site the owner knows by `name`, or for the host `name`.
-pub(crate) fn logins(vault: &Vault, name: &str) -> Result<Vec<Account>, String> {
+/// The accounts kept for the site at `host`.
+pub(crate) fn logins(vault: &Vault, host: &str) -> Result<Vec<Account>, String> {
     Ok(kept(vault)?
         .into_iter()
         .map(|(_, account)| account)
-        .filter(|account| account.site == name || host(&account.origin) == name)
+        .filter(|account| self::host(&account.origin) == host)
         .collect())
+}
+
+/// The hosts of the linked sites the owner calls `label`.
+pub(crate) fn hosts_named(vault: &Vault, label: &str) -> Result<Vec<String>, String> {
+    let mut hosts: Vec<String> = Vec::new();
+    for site in sites(vault)? {
+        let host = host(&site.origin);
+        if site.site == label && !hosts.contains(&host) {
+            hosts.push(host);
+        }
+    }
+    Ok(hosts)
+}
+
+/// What the owner calls the site at `origin`, if an account of it is kept: one name for all its
+/// accounts, the newest kept one's should two ever differ.
+pub(crate) fn label_of(vault: &Vault, origin: &str) -> Result<Option<String>, String> {
+    Ok(kept_for(vault, origin)?
+        .into_iter()
+        .max_by_key(|(_, account)| account.kept_ms)
+        .map(|(_, account)| account.site))
+}
+
+/// The owner's name for a site as `typed`, on one line, if it is one.
+pub(crate) fn label(typed: &str) -> Option<String> {
+    let label = one_line(typed);
+    (!label.is_empty() && label.chars().count() <= LONGEST_LABEL).then_some(label)
 }
 
 /// Every account the owner linked, by site. An account that does not open here is left out.
@@ -184,21 +215,26 @@ pub(crate) enum Unchanged {
     Gone,
     /// The site already has an account with that id.
     Taken,
+    /// The site's name is empty or longer than [`LONGEST_LABEL`].
+    Label,
     /// The vault refused it.
     Vault(String),
 }
 
 /// Changes the account kept under `name` to log in as `id`, with `password` unless the owner left
-/// it empty, and without asking when it is `trusted`. Here and on the linked PCs it stays one
-/// account: the copies kept for its old id leave the vault. Like the browser, it trusts only an
-/// account with the page it was let on, and only one account of a site at a time.
+/// it empty, and without asking when it is `trusted`, and gives its site the name `label`, which
+/// every account of the site shares. Here and on the linked PCs it stays one account: the copies
+/// kept for its old id leave the vault. Like the browser, it trusts only an account with the page
+/// it was let on, and only one account of a site at a time.
 pub(crate) fn change(
     vault: &Vault,
     name: &str,
+    label: &str,
     id: &str,
     password: &str,
     trusted: bool,
 ) -> Result<(), Unchanged> {
+    let label = self::label(label).ok_or(Unchanged::Label)?;
     let chosen = read(vault, name).ok_or(Unchanged::Gone)?;
     let id = Some(id.trim().to_owned()).filter(|id| !id.is_empty());
     let others = kept_for(vault, &chosen.origin).map_err(Unchanged::Vault)?;
@@ -211,6 +247,7 @@ pub(crate) fn change(
     }
     let password = password.trim();
     let account = Account {
+        site: label.clone(),
         id: id.clone(),
         password: if password.is_empty() {
             chosen.password.clone()
@@ -230,9 +267,10 @@ pub(crate) fn change(
         }
         if kept.id == chosen.id {
             vault.remove(&copy, now_ms()).map_err(Unchanged::Vault)?;
-        } else if account.trusted && kept.trusted {
+        } else if kept.site != label || (account.trusted && kept.trusted) {
             let kept = Account {
-                trusted: false,
+                site: label.clone(),
+                trusted: kept.trusted && !account.trusted,
                 ..kept
             };
             let text = serde_json::to_string(&kept).map_err(|error| error.to_string());
@@ -339,10 +377,10 @@ fn told_sites(sites: &[Site]) -> Option<String> {
     if sites.is_empty() {
         return None;
     }
-    let mut listed: BTreeMap<(String, &str), Vec<String>> = BTreeMap::new();
+    let mut listed: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
     for site in sites {
         listed
-            .entry((one_line(&site.site), site.origin.as_str()))
+            .entry((host(&site.origin), one_line(&site.site)))
             .or_default()
             .push(
                 site.id
@@ -352,10 +390,11 @@ fn told_sites(sites: &[Site]) -> Option<String> {
     }
     let lines: Vec<String> = listed
         .iter()
-        .map(|((site, origin), ids)| format!("- {site} ({origin}): {}", ids.join(", ")))
+        .map(|((host, site), ids)| format!("- {host} ({site}): {}", ids.join(", ")))
         .collect();
     Some(format!(
-        "Sites the owner linked, with the id of each account.\n{}",
+        "Sites the owner linked, by host, with the owner's name for each and the id of each \
+         account. A routine's check opens a site's login by its host.\n{}",
         lines.join("\n")
     ))
 }

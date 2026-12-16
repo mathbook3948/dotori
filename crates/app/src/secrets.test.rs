@@ -64,7 +64,7 @@ fn a_kept_secret_is_listed_by_name_and_hosts_replaced_by_name_and_forgotten() {
     let folder = folder();
     let vault = Vault::without_keychain(&folder);
     let api = hosts(&["api.todoist.com"]).expect("hosts");
-    assert_eq!(replaced(&vault, "todoist", false), Ok(None));
+    assert_eq!(replaced(&vault, "todoist"), Ok(None));
 
     keep(&vault, "todoist", "tok-1", &api).expect("kept");
     keep(
@@ -75,7 +75,7 @@ fn a_kept_secret_is_listed_by_name_and_hosts_replaced_by_name_and_forgotten() {
     )
     .expect("kept");
     assert_eq!(
-        replaced(&vault, "todoist", false),
+        replaced(&vault, "todoist"),
         Ok(Some(vec![String::from("todoist.com")]))
     );
     assert_eq!(
@@ -99,9 +99,18 @@ fn an_id_and_password_become_a_linked_account_of_the_one_site() {
     assert!(keep_login(&vault, "shop", "www.shop.com", "me", " ").is_err());
 
     keep_login(&vault, "shop", "www.shop.com", "me", "pw").expect("kept");
+    assert_eq!(replaced(&vault, "shop"), Ok(None));
     assert_eq!(
-        replaced(&vault, "shop", true),
+        hosts_for(&vault, "www.shop.com"),
         Ok(Some(vec![String::from("www.shop.com")]))
+    );
+    assert_eq!(hosts_for(&vault, "shop"), Ok(None));
+    assert_eq!(
+        open(&vault, "www.shop.com", None)
+            .expect("opened")
+            .id
+            .as_deref(),
+        Some("me")
     );
     let sites = crate::accounts::sites(&vault).expect("sites");
     assert_eq!(sites.len(), 1);

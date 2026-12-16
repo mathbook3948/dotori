@@ -72,10 +72,10 @@ fn a_card_names_each_secret_with_its_hosts_and_refuses_one_the_vault_lacks() {
     secrets::keep(&vault, "todoist", "tok-1", &names(&["api.todoist.com"])).expect("kept");
     secrets::keep_login(&vault, "shop", "www.shop.com", "me", "pw").expect("kept");
     assert_eq!(
-        lent(&vault, &names(&["shop", "todoist"])),
+        lent(&vault, &names(&["www.shop.com", "todoist"])),
         Ok(vec![
             Lent {
-                name: String::from("shop"),
+                name: String::from("www.shop.com"),
                 hosts: names(&["www.shop.com"]),
             },
             Lent {
@@ -85,7 +85,15 @@ fn a_card_names_each_secret_with_its_hosts_and_refuses_one_the_vault_lacks() {
         ])
     );
     assert!(lent(&vault, &names(&["bank"])).is_err_and(|error| error.contains("ask_owner_to_add")));
-    let login = secrets::open(&vault, "shop", None).expect("opened");
+    assert!(
+        lent(&vault, &names(&["shop"])).is_err_and(|error| error.contains("vault('www.shop.com')")),
+        "a routine that names the site opens nothing, and the model hears the host to use"
+    );
+    assert!(
+        secrets::open(&vault, "shop", None)
+            .is_err_and(|error| error.contains("vault('www.shop.com')"))
+    );
+    let login = secrets::open(&vault, "www.shop.com", None).expect("opened");
     assert_eq!(login.id.as_deref(), Some("me"));
     assert_eq!(login.value.expose(), "pw");
     assert_eq!(login.hosts, names(&["www.shop.com"]));

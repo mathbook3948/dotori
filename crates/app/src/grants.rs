@@ -88,11 +88,10 @@ pub(crate) fn lent(vault: &Vault, names: &[String]) -> Result<Vec<Lent>, String>
         .map(|name| {
             Ok(Lent {
                 name: name.clone(),
-                hosts: secrets::hosts_for(vault, name)?.ok_or_else(|| {
-                    Told::happened(format!("the vault keeps nothing named {name}"))
-                        .next("Ask the owner to give it with ask_owner_to_add first, or to link the site.")
-                        .text()
-                })?,
+                hosts: match secrets::hosts_for(vault, name)? {
+                    Some(hosts) => hosts,
+                    None => return Err(secrets::missing(vault, name, None)?),
+                },
             })
         })
         .collect()

@@ -5807,17 +5807,47 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
     let site = view.read_with(cx, |view, _| view.sites[0].name.clone());
     view.update(cx, |view, cx| view.edit_site(&site, cx));
     settle(cx);
-    let id = view.read_with(cx, |view, cx| {
+    let (label, id) = view.read_with(cx, |view, cx| {
         match &view.vault_form.get().expect("a form").edit {
-            VaultEdit::Site { id, password, .. } => {
+            VaultEdit::Site {
+                label,
+                id,
+                password,
+                ..
+            } => {
                 assert_eq!(password.read(cx).text(), "", "the password never shows");
-                id.read(cx).text().to_owned()
+                (
+                    label.read(cx).text().to_owned(),
+                    id.read(cx).text().to_owned(),
+                )
             }
             VaultEdit::Secret { .. } => panic!("the account's form"),
         }
     });
+    assert_eq!(label, "쿠팡");
     assert_eq!(id, "minji.example@mail.com");
+    let label_to = |view: &mut SettingsView, text: &str, cx: &mut Context<SettingsView>| {
+        if let Some(VaultForm {
+            edit: VaultEdit::Site { label, .. },
+            ..
+        }) = view.vault_form.get_mut()
+        {
+            label.update(cx, |input, cx| input.set_text(text, cx));
+        }
+    };
+    view.update(cx, |view, cx| label_to(view, "  ", cx));
+    click(cx, "vault-save");
+    assert!(view.read_with(cx, |view, _| {
+        view.vault_form
+            .get()
+            .is_some_and(|form| form.bad == Some(VaultBad::Label))
+    }));
+    assert_eq!(
+        kept.find("https://www.coupang.com").expect("read")[0].site,
+        "쿠팡"
+    );
     view.update(cx, |view, cx| {
+        label_to(view, "장보기 쿠팡", cx);
         if let Some(VaultForm {
             edit:
                 VaultEdit::Site {
@@ -5840,9 +5870,11 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
     assert_eq!(found.len(), 1, "the account is changed, not added");
     assert_eq!(found[0].id.as_deref(), Some("minji@mail.com"));
     assert_eq!(found[0].password.expose(), "new-pass");
+    assert_eq!(found[0].site, "장보기 쿠팡");
     assert!(found[0].trusted);
     let shown = view.read_with(cx, |view, _| view.sites.clone());
     assert_eq!(shown[0].id.as_deref(), Some("minji@mail.com"));
+    assert_eq!(shown[0].site, "장보기 쿠팡");
     let _ = std::fs::remove_dir_all(&root);
 }
 
