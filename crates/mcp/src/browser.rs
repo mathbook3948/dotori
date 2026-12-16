@@ -164,6 +164,42 @@ fn card_waiting() -> String {
         .text()
 }
 
+/// Whether a tool that logs in may ask the owner to pick the account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pick {
+    /// The main session's call: a card in the chat window lets the owner pick or trust an account.
+    Owner,
+    /// A routine's check, which runs with nobody at the window: the call fills only when no pick
+    /// is needed and otherwise fails at once.
+    Nobody,
+}
+
+impl Pick {
+    fn of(tab: &Tab) -> Self {
+        match tab {
+            Tab::Main => Self::Owner,
+            Tab::Run(_) => Self::Nobody,
+        }
+    }
+}
+
+fn needs_a_pick(origin: &str, trusted: &[&Account]) -> String {
+    let why = if trusted.len() > 1 {
+        "several kept accounts are marked as trusted"
+    } else {
+        "no one kept account is marked as trusted for this page"
+    };
+    Told::happened(format!(
+        "{why} on {origin}, so fill_login in a check filled nothing, and nobody is there to ask \
+         while a check runs"
+    ))
+    .next(
+        "Leave fill_login out of the check and have the routine's task call it after the check \
+         returns: then the owner picks the account, or marks one as trusted for this page.",
+    )
+    .text()
+}
+
 fn owner_holds() -> String {
     Told::happened("the owner is using the browser now")
         .next("When you asked them to with ask_owner_in_browser, their handing it back arrives on the `decision` channel: go on then.")
@@ -1271,18 +1307,25 @@ impl Browser {
         self.card.lock().expect("unpoisoned").is_some()
     }
 
-    async fn check_card(&self, id: u64, roles: &[(u64, Role)]) -> Result<Checked, String> {
+    async fn check_card(
+        &self,
+        tab: &Tab,
+        id: u64,
+        roles: &[(u64, Role)],
+    ) -> Result<Checked, String> {
         if self.owner.lock().await.is_some() {
             return Err(owner_holds());
         }
-        let (running, main) = self.open(&Tab::Main).await?;
+        let (running, main) = self.open(tab).await?;
         let _acting = main.acting.lock().await;
-        self.show(&running, &main, true).await;
+        self.show(&running, &main, *tab == Tab::Main).await;
         let page = Page {
             running: &running,
             tab: &main,
         };
-        self.settle_pending(&page).await;
+        if *tab == Tab::Main {
+            self.settle_pending(&page).await;
+        }
         let (frame, loader) = page.document().await?;
         let marked = page.marked(&loader);
         if marked.touched || marked.sealed {
@@ -1356,6 +1399,7 @@ impl Browser {
 
     async fn run_card(
         &self,
+        tab: &Tab,
         card: &Checked,
         steps: Vec<Step>,
         logs_in: bool,
@@ -1365,7 +1409,7 @@ impl Browser {
                 .next("When you asked them to with ask_owner_in_browser, their handing it back arrives on the `decision` channel: ask again then.")
                 .text());
         }
-        let (running, main) = self.open(&Tab::Main).await?;
+        let (running, main) = self.open(tab).await?;
         let _acting = main.acting.lock().await;
         self.working(true);
         let page = Page {
@@ -1560,7 +1604,7 @@ impl Browser {
         let spec = FillSpec::parse(&arguments)?;
         self.card_seen()?;
         let id = self.next_card.fetch_add(1, Ordering::SeqCst);
-        let card = self.check_card(id, &spec.roles()).await?;
+        let card = self.check_card(&Tab::Main, id, &spec.roles()).await?;
         let carried = spec
             .login()
             .and_then(|_| self.carried.lock().expect("unpoisoned").take())
@@ -1638,7 +1682,9 @@ impl Browser {
             (Some(_), None) if !link => Err(Keeping::Left),
             _ => Err(Keeping::Unoffered),
         };
-        let ran = self.run_card(&card, steps, to_keep.is_ok()).await?;
+        let ran = self
+            .run_card(&Tab::Main, &card, steps, to_keep.is_ok())
+            .await?;
         if !link && let Some(field) = spec.id_only() {
             *self.carried.lock().expect("unpoisoned") =
                 Carried::new(&card.origin, &typed(field.at), Instant::now());
@@ -1680,7 +1726,7 @@ impl Browser {
         Some((accounts, offer))
     }
 
-    async fn log_in(&self, arguments: Value) -> Result<String, String> {
+    async fn log_in(&self, tab: &Tab, pick: Pick, arguments: Value) -> Result<String, String> {
         let spec = LogInSpec::parse(&arguments)?;
         let accounts = self
             .config
@@ -1688,7 +1734,7 @@ impl Browser {
             .clone()
             .ok_or("this dotori keeps no accounts")?;
         let id = self.next_card.fetch_add(1, Ordering::SeqCst);
-        let card = self.check_card(id, &spec.roles()).await?;
+        let card = self.check_card(tab, id, &spec.roles()).await?;
         let origin = card.origin.clone();
         let kept: Vec<Account> = accounts
             .find(&origin)?
@@ -1711,18 +1757,21 @@ impl Browser {
             .text());
         }
         let Some(password) = spec.password else {
-            return self.type_id(&card, &spec, &kept).await;
+            return self.type_id(tab, &card, &spec, &kept).await;
         };
         let on_its_page = |account: &&Account| account.page.as_deref() == Some(card.path.as_str());
         let trusted: Vec<&Account> = kept.iter().filter(|account| account.trusted).collect();
         let (account, asked) = match trusted.as_slice() {
             [one] if on_its_page(one) => ((*one).clone(), false),
-            _ => match self
-                .pick_account((id, ticket_of(&arguments)), &card, &kept, &*accounts)
-                .await?
-            {
-                Ok(account) => (account, true),
-                Err(told) => return Ok(told),
+            _ => match pick {
+                Pick::Owner => match self
+                    .pick_account((id, ticket_of(&arguments)), &card, &kept, &*accounts)
+                    .await?
+                {
+                    Ok(account) => (account, true),
+                    Err(told) => return Ok(told),
+                },
+                Pick::Nobody => return Err(needs_a_pick(&origin, &trusted)),
             },
         };
         let mut steps = Vec::new();
@@ -1731,7 +1780,7 @@ impl Browser {
         }
         steps.push(Step::Type(password, account.password.clone(), true));
         steps.push(Step::Click(spec.submit));
-        let ran = self.run_card(&card, steps, false).await?;
+        let ran = self.run_card(tab, &card, steps, false).await?;
         Ok(format!(
             "{}\n\nThe page now:\n{}",
             card::logged_in(&account.site, account.id.as_deref(), asked),
@@ -1741,6 +1790,7 @@ impl Browser {
 
     async fn type_id(
         &self,
+        tab: &Tab,
         card: &Checked,
         spec: &LogInSpec,
         kept: &[Account],
@@ -1756,6 +1806,7 @@ impl Browser {
         };
         let ran = self
             .run_card(
+                tab,
                 card,
                 vec![
                     Step::Type(at, Secret::new(id.clone()), false),
@@ -3318,7 +3369,7 @@ impl BrowserTool {
         let main = tab == Tab::Main;
         let done = match self.action {
             Action::Fill => self.browser.fill(arguments).await,
-            Action::LogIn => self.browser.log_in(arguments).await,
+            Action::LogIn => self.browser.log_in(&tab, Pick::of(&tab), arguments).await,
             Action::Upload => self.browser.upload(arguments).await,
             Action::Run | Action::Read | Action::Ask => self.drive(tab, arguments).await,
         };
