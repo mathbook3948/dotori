@@ -4241,3 +4241,30 @@ async fn a_window_a_frame_from_another_site_opens_belongs_to_the_frames_tab() {
     assert_eq!(other_pages(&page).await.expect("listed"), opened);
     assert!(popup_of(&browser).is_some(), "the chat window follows it");
 }
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn the_window_stays_on_the_tab_the_owner_holds() {
+    let browser = browser();
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let run = Tab::Run(String::from("mail"));
+    let (_, other) = browser.open(&run).await.expect("a tab of its own");
+    browser.show(&running, &other, false).await;
+    browser.held.send_replace(Some(run.clone()));
+
+    browser.show_main().await;
+    browser.show(&running, &main, true).await;
+
+    assert!(
+        browser
+            .shown_tab()
+            .is_some_and(|shown| Arc::ptr_eq(&shown, &other))
+    );
+    browser.held.send_replace(None);
+    browser.show_main().await;
+    assert!(
+        browser
+            .shown_tab()
+            .is_some_and(|shown| Arc::ptr_eq(&shown, &main))
+    );
+}

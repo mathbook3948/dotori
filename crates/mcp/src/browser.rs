@@ -796,6 +796,7 @@ impl Browser {
             return Ok(());
         }
         self.held.send_replace(Some(open.tab.clone()));
+        self.show(&running, &open, true).await;
         *owner = Some((open, held));
         drop(owner);
         self.leave_owner_footprint(trail::TAKEOVER).await;
@@ -988,7 +989,6 @@ impl Browser {
                 .send("Target.closeTarget", json!({ "targetId": other }), None)
                 .await?;
         }
-
         let gone = async {
             while !other_pages(page).await?.is_empty() {
                 time::sleep(POLL).await;
@@ -1070,7 +1070,7 @@ impl Browser {
     }
 
     async fn show(&self, running: &Running, open: &Arc<OpenTab>, force: bool) {
-        let _showing = self.showing.lock().await;
+        let showing = self.showing.lock().await;
         let before = {
             let mut shown = self.shown.lock().expect("unpoisoned");
             if shown
@@ -1079,8 +1079,12 @@ impl Browser {
             {
                 return;
             }
-            let held = self.held.borrow().is_some();
-            if shown.is_some() && (held || (!force && self.pinned())) {
+            let elsewhere = self
+                .held
+                .borrow()
+                .as_ref()
+                .is_some_and(|held| *held != open.tab);
+            if shown.is_some() && (elsewhere || (!force && self.pinned())) {
                 return;
             }
             shown.replace(Shown {
@@ -1092,12 +1096,10 @@ impl Browser {
             before.tab.shown.store(false, Ordering::SeqCst);
         }
         open.shown.store(true, Ordering::SeqCst);
-        let page = Page { running, tab: open };
-        let url = page.evaluate("location.href").await.unwrap_or(Value::Null);
         let popup = open.popup.lock().expect("unpoisoned").is_some();
         let chooser = open.chooser.lock().expect("unpoisoned").clone();
         self.screen
-            .update(json!({ "url": url, "popup": popup, "picker": chooser }));
+            .update(json!({ "popup": popup, "picker": chooser }));
         if self.screen.watched() {
             if let Some(before) = before {
                 let _ = running
@@ -1116,6 +1118,13 @@ impl Browser {
             {
                 self.screen.update(json!({ "error": error }));
             }
+        }
+        drop(showing);
+        let page = Page { running, tab: open };
+        if let Ok(url) = page.evaluate("location.href").await
+            && open.shown.load(Ordering::SeqCst)
+        {
+            self.screen.update(json!({ "url": url }));
         }
     }
 
@@ -2772,7 +2781,20 @@ fn attached(
     let opener = text("openerId").and_then(|opener| tabs.of_target(&opener));
     if kind.as_deref() == Some("page") && opener.is_none() && text("openerId").is_none() {
         tabs.arrived.send_modify(|arrived| {
-            arrived.insert(target, attached);
+            arrived.insert(target.clone(), attached);
+        });
+        let cdp = Arc::clone(cdp);
+        let tabs = Arc::clone(tabs);
+        tokio::spawn(async move {
+            time::sleep(START_WAIT * 2).await;
+            if tabs
+                .arrived
+                .send_if_modified(|arrived| arrived.remove(&target).is_some())
+            {
+                let _ = cdp
+                    .send("Target.closeTarget", json!({ "targetId": target }), None)
+                    .await;
+            }
         });
         return;
     }

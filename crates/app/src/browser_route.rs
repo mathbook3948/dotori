@@ -176,7 +176,7 @@ impl BrowserRoute {
         linked: &Linked,
         pc: &str,
         call: ToolCall,
-        sub_session: Option<Tab>,
+        tab: Option<Tab>,
     ) -> Result<ToolOutput, ToolError> {
         let wait = ANSWER_WAIT + owner_wait(&call.name);
         let id = self.next.fetch_add(1, Ordering::Relaxed);
@@ -192,8 +192,8 @@ impl BrowserRoute {
                 "id": id,
                 "name": call.name,
                 "input": call.input,
-                SUB_SESSION: sub_session.is_some(),
-                TAB: sub_session,
+                SUB_SESSION: tab.is_some(),
+                TAB: tab,
             }),
         );
         let failed = |detail: String| ToolError { detail };
