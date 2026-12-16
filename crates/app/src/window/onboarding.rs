@@ -49,6 +49,7 @@ use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
 use crate::window::motion::SLIDE;
 use crate::window::motion::STEP;
+use crate::window::pages::PANE_GAP;
 use crate::window::parts::CHECK_ICON;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::FOLDER_ICON;
@@ -72,6 +73,7 @@ use crate::window::surface::hairline;
 use crate::window::theme::Theme;
 use crate::window::tokens::FEATURE;
 use crate::window::tokens::GREET_TEXT;
+use crate::window::tokens::SETTINGS;
 use crate::window::tokens::SIDEBAR;
 use crate::window::tokens::WALK;
 use crate::window::zoom::pt;
@@ -163,26 +165,45 @@ impl SettingsView {
             return shell.child(self.greeting(theme, cx));
         }
         if step == Step::Welcome {
-            return shell.child(
-                div().flex_1().min_h_0().flex().justify_center().child(
-                    div()
-                        .h_full()
-                        .w(pt(WALK))
-                        .flex()
-                        .flex_col()
-                        .child(
-                            self.wheels
-                                .scroller(("onboarding", step.position()))
-                                .flex_1()
-                                .px_6()
-                                .pt_5()
-                                .child(moving),
-                        )
-                        .child(self.walk_footer(step, theme, cx)),
-                ),
-            );
+            return shell.child(self.walk_column(step, theme, moving, cx));
         }
         shell.child(self.walk_beside(step, theme, moving, cx))
+    }
+
+    fn walk_column(
+        &mut self,
+        step: Step,
+        theme: &Theme,
+        body: impl IntoElement,
+        cx: &mut gpui::Context<Self>,
+    ) -> Div {
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .items_center()
+            .child(
+                div()
+                    .w_full()
+                    .max_w(pt(WALK + 80.))
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        self.wheels
+                            .scroller(("onboarding", step.position()))
+                            .min_h_0()
+                            .child(div().px(pt(40.)).pt(pt(28.)).child(body)),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .px(pt(16.))
+                            .child(self.walk_footer(step, theme, cx)),
+                    ),
+            )
     }
 
     fn walk_beside(
@@ -230,9 +251,15 @@ impl SettingsView {
                     )
                     .child(label)
             });
+        let column = self.walk_column(step, theme, body, cx);
         div()
             .flex_1()
             .min_h_0()
+            .w_full()
+            .max_w(pt(SETTINGS))
+            .mx_auto()
+            .pr(pt(PANE_GAP))
+            .pb(pt(PANE_GAP))
             .flex()
             .child(
                 div()
@@ -251,23 +278,9 @@ impl SettingsView {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .rounded_tl(pt(16.))
+                    .rounded(pt(16.))
                     .bg(theme.surface)
-                    .child(
-                        self.wheels
-                            .scroller(("onboarding", step.position()))
-                            .flex_1()
-                            .px(pt(40.))
-                            .pt(pt(28.))
-                            .child(div().max_w(pt(WALK)).child(body)),
-                    )
-                    .child(
-                        div().px(pt(16.)).child(
-                            div()
-                                .max_w(pt(WALK + 48.))
-                                .child(self.walk_footer(step, theme, cx)),
-                        ),
-                    ),
+                    .child(column),
             )
     }
 
@@ -512,6 +525,9 @@ impl SettingsView {
         div()
             .flex_1()
             .min_h_0()
+            .w_full()
+            .max_w(pt(SETTINGS))
+            .mx_auto()
             .flex()
             .child(
                 div()
