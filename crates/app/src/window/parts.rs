@@ -444,6 +444,7 @@ impl AssetSource for Assets {
             SharedString::new_static(PLUG_ICON),
             SharedString::new_static(PLUS_ICON),
             SharedString::new_static(CHEVRON_ICON),
+            SharedString::new_static(ARROW_DOWN_ICON),
             SharedString::new_static(CHEVRON_RIGHT_ICON),
             SharedString::new_static(CHEVRON_UP_ICON),
             SharedString::new_static(REFRESH_ICON),
@@ -550,6 +551,8 @@ pub(crate) const ZAPIER_ICON: &str = "icons/zapier.svg";
 pub(crate) const EXA_ICON: &str = "icons/exa.svg";
 /// A chevron pointing down, on a field that opens a list of choices.
 pub(crate) const CHEVRON_ICON: &str = "icons/chevron.svg";
+/// An arrow pointing down, on the button that takes the conversation to its latest line.
+pub(crate) const ARROW_DOWN_ICON: &str = "icons/arrow-down.svg";
 /// A chevron pointing right, on a row that opens another screen.
 pub(crate) const CHEVRON_RIGHT_ICON: &str = "icons/chevron-right.svg";
 /// A chevron pointing up, on a row that folds away.
@@ -609,10 +612,14 @@ pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
 pub(crate) const MENU_ICON: &str = "icons/menu.svg";
 /// An arrow turning back, for answering a line of the conversation.
 pub(crate) const REPLY_ICON: &str = "icons/reply.svg";
-const ICONS: [(&str, &str); 67] = [
+const ICONS: [(&str, &str); 68] = [
     (
         REPLY_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5 4.5 10l5 5"/><path d="M4.5 10h9a6 6 0 0 1 6 6v3"/></svg>"#,
+    ),
+    (
+        ARROW_DOWN_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg>"#,
     ),
     (
         PIN_ICON,
