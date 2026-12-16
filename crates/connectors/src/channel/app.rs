@@ -121,6 +121,9 @@ pub enum FromWindow {
     /// A window asks to offer a fact for erasing, with the owner's OK on a card. It is not the
     /// owner's words to the agent.
     ForgetFact { id: String },
+    /// The owner takes a fact back out of the fact that absorbed it, on the memory page. It is
+    /// not the owner's words to the agent.
+    SplitFact { id: String },
     /// The owner asks to call the model again after it failed.
     Retry,
     /// What the owner typed on the form card `id`, by field, or `None` when they put it off.
@@ -249,6 +252,7 @@ struct Hub {
     working: watch::Sender<bool>,
     decisions: Mutex<Option<mpsc::UnboundedSender<(u64, bool)>>>,
     forgets: Mutex<Option<mpsc::UnboundedSender<String>>>,
+    splits: Mutex<Option<mpsc::UnboundedSender<String>>>,
     retries: Mutex<Option<mpsc::UnboundedSender<()>>>,
     fills: Mutex<Option<mpsc::UnboundedSender<Filled>>>,
     turned_away: AtomicBool,
@@ -330,6 +334,7 @@ impl AppChannel {
                 working: watch::channel(false).0,
                 decisions: Mutex::new(None),
                 forgets: Mutex::new(None),
+                splits: Mutex::new(None),
                 retries: Mutex::new(None),
                 fills: Mutex::new(None),
                 turned_away: AtomicBool::new(false),
@@ -521,6 +526,18 @@ impl AppChannel {
         heard
     }
 
+    /// Facts the owner takes back out of the facts that absorbed them, from now on. Only the
+    /// last caller hears.
+    pub fn splits(&self) -> mpsc::UnboundedReceiver<String> {
+        let (splits, heard) = mpsc::unbounded_channel();
+        *self
+            .hub
+            .splits
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(splits);
+        heard
+    }
+
     /// What the owner asks to try again in the windows here, or in a chat room's card, from now
     /// on. Only the last caller hears.
     pub fn retries(&self) -> mpsc::UnboundedReceiver<()> {
@@ -664,6 +681,17 @@ impl Hub {
             .as_ref()
         {
             let _ = forgets.send(id);
+        }
+    }
+
+    fn split(&self, id: String) {
+        if let Some(splits) = self
+            .splits
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+        {
+            let _ = splits.send(id);
         }
     }
 
@@ -967,6 +995,10 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
                 }
                 Ok(FromWindow::ForgetFact { id }) => {
                     hub.forget(id);
+                    continue;
+                }
+                Ok(FromWindow::SplitFact { id }) => {
+                    hub.split(id);
                     continue;
                 }
                 Ok(FromWindow::Retry) => {

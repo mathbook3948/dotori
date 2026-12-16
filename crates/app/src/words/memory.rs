@@ -19,6 +19,10 @@ pub(crate) struct Memory {
     pub(crate) previous: &'static str,
     /// The fact that replaced this one.
     pub(crate) next: &'static str,
+    /// A fact that said the same and was taken into this one.
+    pub(crate) absorbed: &'static str,
+    /// The tooltip of the button that takes such a fact back out.
+    pub(crate) split: &'static str,
     /// The title of the modal that asks before the screen erases a fact.
     pub(crate) erase_title: &'static str,
     /// The button of that modal that erases for good.
@@ -54,6 +58,8 @@ pub(crate) const KOREAN: Memory = Memory {
     loading: "불러오는 중이에요",
     previous: "옛 기억",
     next: "새 기억",
+    absorbed: "합친 기억",
+    split: "나누기",
     erase_title: "이 기억을 지울까요?",
     erase: "지우기",
     fact_column: "기억",
@@ -92,6 +98,8 @@ pub(crate) const ENGLISH: Memory = Memory {
     loading: "Loading.",
     previous: "Replaced",
     next: "Replaced by",
+    absorbed: "Merged",
+    split: "Split",
     erase_title: "Erase this memory?",
     erase: "Erase",
     fact_column: "Memory",

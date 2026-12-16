@@ -875,10 +875,11 @@ pub(crate) fn erase_records(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Re
 /// Erases the facts `ids` and what only they held, and keeps their numbers, so a PC that wrote
 /// the graph while cut off does not put them back. Says whether any was there.
 pub(crate) fn erase_facts(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Result<bool, String> {
+    let ids = super::absorb::with_absorbed(tx, ids)?;
     let held = self::ids(
         &tx.execute(
             "MATCH (f:Fact) WHERE f.id IN $ids RETURN f.id",
-            &Parameters::from([("ids", strings(ids))]),
+            &Parameters::from([("ids", strings(&ids))]),
         )
         .map_err(fail)?,
     )?;

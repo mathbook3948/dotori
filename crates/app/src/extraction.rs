@@ -1,6 +1,7 @@
 //! Automatic extraction: on the PC that runs the main session, the records memory has not read
 //! yet become facts the owner stated, in the background and apart from the conversation. It
-//! runs when the main session writes a summary and when it has been quiet for a while.
+//! runs when the main session writes a summary and when it has been quiet for a while. Once every
+//! record is read, it tidies the facts.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -50,6 +51,7 @@ use crate::main_tools::MAX_LENGTH;
 use crate::main_tools::MAX_NAME;
 use crate::routines::ROUTINE;
 use crate::routines::Routines;
+use crate::tidy;
 
 pub(crate) const TOOL: &str = "add_facts";
 const READ_AT_ONCE: u64 = 200;
@@ -161,6 +163,7 @@ pub(crate) struct Extraction {
     narrowed: Mutex<Option<Narrowed>>,
     reword_narrowed: Mutex<Option<Narrowed>>,
     restyled: AtomicBool,
+    tidy_failed: Mutex<Option<(String, u32)>>,
 }
 
 enum Missed {
@@ -261,6 +264,7 @@ impl Extraction {
             narrowed: Mutex::default(),
             reword_narrowed: Mutex::default(),
             restyled: AtomicBool::new(false),
+            tidy_failed: Mutex::default(),
         }
     }
 
@@ -278,10 +282,105 @@ impl Extraction {
     }
 
     async fn step(&self) -> Result<bool, String> {
-        if self.reword().await? {
+        if self.reword().await? || self.batch().await? {
             return Ok(true);
         }
-        self.batch().await
+        self.tidy().await
+    }
+
+    /// Compares the next fact not compared yet with the facts nearest to it, and takes those
+    /// that say the same thing into one. Says whether there was one. A fact that fails
+    /// `TRIES_ALONE` times is counted as compared. A provider that cannot take the request at all
+    /// fails nothing.
+    pub(crate) async fn tidy(&self) -> Result<bool, String> {
+        let Some(fact) = self.memory.untidied_fact().await? else {
+            return Ok(false);
+        };
+        let near = match self
+            .memory
+            .search_facts(fact.text.clone(), tidy::NEIGHBORS + 1)
+            .await
+        {
+            Ok(found) => found.facts,
+            Err(error) => {
+                eprintln!("dotori: memory tidying finds no facts near one: {error}");
+                Vec::new()
+            }
+        };
+        let mut facts = vec![fact.clone()];
+        facts.extend(
+            near.into_iter()
+                .filter(|near| near.id != fact.id && near.valid_to_ms.is_none())
+                .take(usize::try_from(tidy::NEIGHBORS).unwrap_or(usize::MAX)),
+        );
+        let merges = if facts.len() < 2 {
+            Vec::new()
+        } else {
+            match self.ask_tidy(facts).await {
+                Ok(merges) => merges,
+                Err(Missed::Provider(error)) => return Err(error),
+                Err(Missed::Asked(error)) => {
+                    let failed = {
+                        let mut held = held(&self.tidy_failed);
+                        let failed = held
+                            .as_ref()
+                            .filter(|(id, _)| *id == fact.id)
+                            .map_or(0, |(_, failed)| *failed)
+                            + 1;
+                        *held = Some((fact.id.clone(), failed));
+                        failed
+                    };
+                    if failed < TRIES_ALONE {
+                        return Err(error);
+                    }
+                    eprintln!("dotori: memory tidying leaves a fact as it is: {error}");
+                    Vec::new()
+                }
+            }
+        };
+        self.memory.absorb_facts(vec![fact.id], merges).await?;
+        *held(&self.tidy_failed) = None;
+        Ok(true)
+    }
+
+    async fn ask_tidy(&self, facts: Vec<FoundFact>) -> Result<Vec<(String, Vec<String>)>, Missed> {
+        let ids: Vec<String> = facts.iter().map(|fact| fact.id.clone()).collect();
+        let memory = Arc::clone(&self.memory);
+        let zone = self.routines.zone();
+        let shown = tokio::task::spawn_blocking(move || {
+            facts
+                .into_iter()
+                .map(|fact| {
+                    let said = memory
+                        .fact_detail(&fact.id)?
+                        .map(|detail| {
+                            detail
+                                .records
+                                .into_iter()
+                                .filter_map(|record| record.text)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    Ok(tidy::Shown {
+                        day: day(fact.valid_from_ms, &zone),
+                        fact,
+                        said,
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()
+        })
+        .await
+        .map_err(|error| error.to_string())??;
+        let apart = self.memory.kept_apart(ids).await?;
+        let answer = self
+            .model
+            .task(TaskRequest {
+                instructions: String::from(tidy::INSTRUCTIONS),
+                input: tidy::input(&shown),
+                tool: tidy::spec(),
+            })
+            .await?;
+        Ok(tidy::decide(&answer, &shown, &apart)?)
     }
 
     /// Writes again the next facts written in an older way. Says whether there were any. After
@@ -716,7 +815,7 @@ fn entities(listed: &[Value]) -> Vec<EntityName> {
     named
 }
 
-fn held(narrowed: &Mutex<Option<Narrowed>>) -> MutexGuard<'_, Option<Narrowed>> {
+fn held<T>(narrowed: &Mutex<T>) -> MutexGuard<'_, T> {
     narrowed
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())

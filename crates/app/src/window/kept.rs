@@ -27,6 +27,7 @@ use crate::window::focus::TabStopExt;
 use crate::window::memory::ForgetFact;
 use crate::window::memory::MemoryView;
 use crate::window::memory::Shown;
+use crate::window::memory::SplitFact;
 use crate::window::modal::Modal;
 use crate::window::pages::PANE_EDGE;
 use crate::window::pages::PANE_TOP;
@@ -127,6 +128,12 @@ impl KeptView {
                 cx.observe(&memory, |_, _, cx| cx.notify()).detach();
                 cx.subscribe(&memory, |view, _, event: &ForgetFact, cx| {
                     view.ask_erase(event.id.clone(), event.text.clone(), cx);
+                })
+                .detach();
+                cx.subscribe(&memory, |view, _, event: &SplitFact, _| {
+                    let _ = view.say.send(FromWindow::SplitFact {
+                        id: event.id.clone(),
+                    });
                 })
                 .detach();
                 self.memory = Some(memory);

@@ -422,6 +422,7 @@ impl AssetSource for Assets {
             SharedString::new_static(MINIMIZE_ICON),
             SharedString::new_static(LOCK_ICON),
             SharedString::new_static(TRASH_ICON),
+            SharedString::new_static(UNDO_ICON),
             SharedString::new_static(PENCIL_ICON),
             SharedString::new_static(CHECK_ICON),
             SharedString::new_static(CLOCK_ICON),
@@ -473,6 +474,8 @@ pub(crate) const MINIMIZE_ICON: &str = "icons/minimize.svg";
 pub(crate) const LOCK_ICON: &str = "icons/lock.svg";
 /// The bin that removes a key from the vault.
 pub(crate) const TRASH_ICON: &str = "icons/trash.svg";
+/// The arrow that takes back what dotori did on its own, such as a merge of two facts.
+pub(crate) const UNDO_ICON: &str = "icons/undo.svg";
 /// The pencil over the assistant's picture that offers to change it.
 pub(crate) const PENCIL_ICON: &str = "icons/pencil.svg";
 /// The check by the chosen item of a list.
@@ -606,7 +609,11 @@ pub(crate) const SCRIPT_ICON: &str = "icons/script.svg";
 pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
 /// Two bars, for the chat window's menu.
 pub(crate) const MENU_ICON: &str = "icons/menu.svg";
-const ICONS: [(&str, &str); 66] = [
+const ICONS: [(&str, &str); 67] = [
+    (
+        UNDO_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>"#,
+    ),
     (
         PIN_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>"#,
