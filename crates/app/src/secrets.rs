@@ -188,12 +188,11 @@ pub(crate) fn open(vault: &Vault, name: &str, id: Option<&str>) -> Result<Opened
             value: account.password.clone(),
             hosts: vec![crate::accounts::host(&account.origin)],
         }),
-        [] => Err(Told::happened(format!(
-            "the vault keeps nothing named {name}{}",
-            id.map(|id| format!(" for {id}")).unwrap_or_default()
-        ))
-        .next("Ask the owner to give it with ask_owner_to_add.")
-        .text()),
+        [] => Err(missing(
+            vault,
+            name,
+            id.map(|id| format!(" for {id}")).as_deref(),
+        )?),
         several => Err(Told::happened(format!(
             "the vault keeps {} accounts for {name}",
             several.len()
@@ -208,6 +207,29 @@ pub(crate) fn open(vault: &Vault, name: &str, id: Option<&str>) -> Result<Opened
         ))
         .text()),
     }
+}
+
+/// Why the vault opens nothing for `name`, in words the model can act on: a linked site opens by
+/// its host, never by the name the owner gave it.
+pub(crate) fn missing(vault: &Vault, name: &str, account: Option<&str>) -> Result<String, String> {
+    let happened = format!(
+        "the vault keeps nothing named {name}{}",
+        account.unwrap_or_default()
+    );
+    let hosts = crate::accounts::hosts_named(vault, name)?;
+    let next = if hosts.is_empty() {
+        String::from("Ask the owner to give it with ask_owner_to_add, or to link the site.")
+    } else {
+        let opens: Vec<String> = hosts
+            .iter()
+            .map(|host| format!("vault('{host}')"))
+            .collect();
+        format!(
+            "{name} is the owner's name for a linked site, which opens by its host: change the routine to {} and list that in `secrets`.",
+            opens.join(" or ")
+        )
+    };
+    Ok(Told::happened(happened).next(next).text())
 }
 
 /// The hosts what the vault keeps under `name` goes to, if it keeps anything: a named secret's

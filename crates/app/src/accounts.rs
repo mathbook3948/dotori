@@ -164,6 +164,18 @@ pub(crate) fn logins(vault: &Vault, host: &str) -> Result<Vec<Account>, String> 
         .collect())
 }
 
+/// The hosts of the linked sites the owner calls `label`.
+pub(crate) fn hosts_named(vault: &Vault, label: &str) -> Result<Vec<String>, String> {
+    let mut hosts: Vec<String> = Vec::new();
+    for site in sites(vault)? {
+        let host = host(&site.origin);
+        if site.site == label && !hosts.contains(&host) {
+            hosts.push(host);
+        }
+    }
+    Ok(hosts)
+}
+
 /// What the owner calls the site at `origin`, if an account of it is kept: one name for all its
 /// accounts, the newest kept one's should two ever differ.
 pub(crate) fn label_of(vault: &Vault, origin: &str) -> Result<Option<String>, String> {
