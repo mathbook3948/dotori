@@ -1,7 +1,8 @@
-//! Facts that say the same thing, taken into one. The fact kept absorbs the others: they end, it
-//! rests on their records too, and it shows them. Splitting one off undoes exactly that, so a
-//! wrong merge costs nothing to take back, and the two are kept apart from then on. Facts still to
-//! be compared with their neighbors carry no `tidied` mark.
+//! Facts that say the same thing, taken into one. The fact kept absorbs the others: they end,
+//! and it shows them and rests on their records too, which are read through what it absorbed and
+//! never copied. Splitting one off undoes exactly that, so a wrong merge costs nothing to take
+//! back, and the two are kept apart from then on. Facts still to be compared with their
+//! neighbors carry no `tidied` mark.
 
 use std::sync::Arc;
 
@@ -36,7 +37,8 @@ impl Memory {
         .map_err(|error| error.to_string())?
     }
 
-    /// The pairs among the facts `ids` that the owner split apart, which are never merged again.
+    /// The pairs among the facts `ids` that must never be merged: the owner split them apart, or
+    /// split apart facts they absorbed.
     pub async fn kept_apart(
         self: &Arc<Self>,
         ids: Vec<String>,
@@ -48,8 +50,9 @@ impl Memory {
                 return Ok(Vec::new());
             };
             let found = graph.execute(
-                "MATCH (a:Fact)-[:APART]->(b:Fact) WHERE a.id IN $ids AND b.id IN $ids \
-                 RETURN a.id, b.id",
+                "MATCH (a:Fact)-[:ABSORBS*0..]->(:Fact)-[:APART]-(:Fact)<-[:ABSORBS*0..]-(b:Fact) \
+                 WHERE a.id IN $ids AND b.id IN $ids AND a.id < b.id \
+                 RETURN DISTINCT a.id, b.id",
                 &Parameters::from([("ids", graph::strings(&ids))]),
             )?;
             Ok(found
@@ -63,8 +66,7 @@ impl Memory {
     }
 
     /// Has each fact kept in `merges` absorb the facts listed with it, and marks every fact in
-    /// `tidied` as compared, in one write. Both must still hold. The absorbed facts end, and `keep` rests on
-    /// their records too.
+    /// `tidied` as compared, in one write. All must still hold, and the absorbed facts end.
     pub async fn absorb_facts(
         self: &Arc<Self>,
         tidied: Vec<String>,
@@ -92,8 +94,8 @@ impl Memory {
         .map_err(|error| error.to_string())?
     }
 
-    /// Takes the absorbed fact `id` back out of the fact that absorbed it: it holds again and
-    /// that fact no longer rests on its records. Says whether `id` was absorbed.
+    /// Takes the absorbed fact `id` back out of the fact that absorbed it: it holds again, with
+    /// what it absorbed itself. Says whether `id` was absorbed.
     pub fn split_fact(&self, id: &str) -> Result<bool, String> {
         let mut state = self.lock();
         let graph = self.writable(&mut state)?;
@@ -108,11 +110,6 @@ impl Memory {
             .rows()
             .is_empty();
         if absorbed {
-            tx.execute(
-                "MATCH (:Fact)-[e:EVIDENCE {via: $id}]->(:Record) DELETE e",
-                &id,
-            )
-            .map_err(fail)?;
             tx.execute(
                 "MATCH (k:Fact)-[link:ABSORBS]->(a:Fact {id: $id}) \
                  DELETE link SET a.valid_to_ms = NULL, a.tidied = true \
@@ -138,13 +135,6 @@ fn absorb(tx: &mut WriteTransaction<'_>, keep: &str, id: &str, at: i64) -> Resul
     if keep == id || holding.len() != 2 {
         return Err(format!("fact {keep} cannot absorb fact {id}"));
     }
-    tx.execute(
-        "MATCH (k:Fact {id: $keep}), (a:Fact {id: $id})-[:EVIDENCE]->(r:Record) \
-         WHERE NOT EXISTS { MATCH (k)-[:EVIDENCE]->(r) } \
-         INSERT (k)-[:EVIDENCE {via: $id}]->(r)",
-        &pair,
-    )
-    .map_err(fail)?;
     tx.execute(
         "MATCH (k:Fact {id: $keep}), (a:Fact {id: $id}) \
          INSERT (k)-[:ABSORBS]->(a) SET a.valid_to_ms = $at",

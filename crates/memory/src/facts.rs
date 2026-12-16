@@ -90,7 +90,7 @@ pub struct FoundFact {
     pub created_ms: i64,
     /// The names of what it is about.
     pub about: Vec<String>,
-    /// The numbers of the raw records it rests on.
+    /// The numbers of the raw records it rests on, with those of the facts it absorbed.
     pub evidence: Vec<String>,
 }
 
@@ -360,8 +360,9 @@ impl Memory {
             return Ok(Vec::new());
         };
         let found = graph.execute(
-            "MATCH (f:Fact)-[:EVIDENCE]->(r:Record) WHERE r.id IN $ids WITH DISTINCT f \
-             WHERE NOT EXISTS { MATCH (f)-[:EVIDENCE]->(o:Record) WHERE NOT o.id IN $ids } \
+            "MATCH (f:Fact)-[:ABSORBS*0..]->(:Fact)-[:EVIDENCE]->(r:Record) WHERE r.id IN $ids \
+             WITH DISTINCT f WHERE NOT EXISTS { MATCH (f)-[:ABSORBS*0..]->(:Fact)-[:EVIDENCE]->(o:Record) \
+             WHERE NOT o.id IN $ids } \
              RETURN f.id",
             &Parameters::from([("ids", graph::strings(ids))]),
         )?;
@@ -590,7 +591,7 @@ impl Graph {
         let found = self.execute(
             "MATCH (f:Fact) WHERE f.id IN $ids \
              OPTIONAL MATCH (f)-[:ABOUT]->(e:Entity) \
-             OPTIONAL MATCH (f)-[:EVIDENCE]->(r:Record) \
+             OPTIONAL MATCH (f)-[:ABSORBS*0..]->(:Fact)-[:EVIDENCE]->(r:Record) \
              RETURN f.id, f.text, f.valid_from_ms, f.valid_to_ms, f.source, f.created_ms, \
              collect(DISTINCT e.name), collect(DISTINCT r.id)",
             &Parameters::from([("ids", graph::strings(ids))]),

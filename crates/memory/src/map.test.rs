@@ -150,18 +150,22 @@ async fn an_entity_named_like_a_pc_the_owner_typed_on_is_a_pc() {
         .add_fact(fact(
             "노트북을 새로 샀다",
             &[named("thing", "노트북")],
-            &[],
+            &[named("place", "DESKTOP-7Q2")],
             "r0002",
         ))
         .await
         .expect("added");
 
     let map = memory.latest_map(10).expect("mapped");
-    let pcs: Vec<&str> = map
+    let pcs: Vec<(&str, &str)> = map
         .entities
         .iter()
         .filter(|entity| entity.pc)
-        .map(|entity| entity.name.as_str())
+        .map(|entity| (entity.kind.as_str(), entity.name.as_str()))
         .collect();
-    assert_eq!(pcs, ["DESKTOP-7Q2"]);
+    assert_eq!(
+        pcs,
+        [("thing", "DESKTOP-7Q2")],
+        "only a thing is a PC, whatever else shares its name"
+    );
 }

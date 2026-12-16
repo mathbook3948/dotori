@@ -39,11 +39,24 @@ fn a_merge_names_shown_facts_once_each() {
 }
 
 #[test]
-fn facts_the_owner_split_apart_stay_apart() {
+fn a_set_holding_two_facts_split_apart_merges_nothing() {
     let answer = r#"{"merges": [{"keep": "f1", "same": ["f2", "f3"]}]}"#;
     assert_eq!(
-        decide(answer, &shown(6), &[pair("id2", "id1")]).expect("read"),
-        [(String::from("id1"), vec![String::from("id3")])]
+        decide(answer, &shown(6), &[pair("id3", "id2")]).expect("read"),
+        []
+    );
+}
+
+#[test]
+fn facts_about_different_people_are_never_merged() {
+    let mut shown = shown(6);
+    shown[0].fact.about = vec![String::from("민수")];
+    shown[1].fact.about = vec![String::from("지수")];
+    shown[2].fact.about = vec![String::from("민수"), String::from("부산")];
+    let answer = r#"{"merges": [{"keep": "f1", "same": ["f2"]}, {"keep": "f3", "same": ["f1"]}]}"#;
+    assert_eq!(
+        decide(answer, &shown, &[]).expect("read"),
+        [(String::from("id3"), vec![String::from("id1")])]
     );
 }
 

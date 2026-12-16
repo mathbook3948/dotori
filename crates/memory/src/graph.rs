@@ -845,8 +845,9 @@ pub(crate) fn erase_records(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Re
     let ids = Parameters::from([("ids", strings(ids))]);
     let facts = tx
         .execute(
-            "MATCH (f:Fact)-[:EVIDENCE]->(r:Record) WHERE r.id IN $ids WITH DISTINCT f \
-             WHERE NOT EXISTS { MATCH (f)-[:EVIDENCE]->(o:Record) WHERE NOT o.id IN $ids } \
+            "MATCH (f:Fact)-[:ABSORBS*0..]->(:Fact)-[:EVIDENCE]->(r:Record) WHERE r.id IN $ids \
+             WITH DISTINCT f WHERE NOT EXISTS { \
+             MATCH (f)-[:ABSORBS*0..]->(:Fact)-[:EVIDENCE]->(o:Record) WHERE NOT o.id IN $ids } \
              DETACH DELETE f RETURN count(*)",
             &ids,
         )

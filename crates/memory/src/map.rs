@@ -160,7 +160,7 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
         &Parameters::from([("names", graph::strings(&names))]),
     )?)?;
     for entity in &mut map.entities {
-        entity.pc = pcs.contains(&entity.name);
+        entity.pc = entity.kind == "thing" && pcs.contains(&entity.name);
     }
     Ok(map)
 }

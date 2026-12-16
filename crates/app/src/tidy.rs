@@ -118,8 +118,9 @@ struct Item {
 }
 
 /// The merges the model asked for, as the fact kept with the facts it absorbs. A fact named
-/// twice, or not shown, is dropped, and so is a fact the owner split apart from the one kept.
-/// An answer that would absorb too many of the facts shown merges none.
+/// twice, or not shown, is dropped. A whole set is dropped when two of its facts were split apart
+/// by the owner, counting what each absorbed, or when two of them are about different people,
+/// places or things. An answer that would absorb too many of the facts shown merges none.
 pub(crate) fn decide(
     answer: &str,
     shown: &[Shown],
@@ -127,43 +128,55 @@ pub(crate) fn decide(
 ) -> Result<Vec<(String, Vec<String>)>, String> {
     let answer: Answer = serde_json::from_str(answer)
         .map_err(|error| format!("the model's merges do not read: {error}"))?;
-    let id = |handle: &str| -> Option<String> {
+    let at = |handle: &str| -> Option<&Shown> {
         handle
             .trim()
             .strip_prefix('f')
             .and_then(|n| n.parse::<usize>().ok())
             .and_then(|n| n.checked_sub(1))
             .and_then(|index| shown.get(index))
-            .map(|shown| shown.fact.id.clone())
     };
-    let is_apart = |a: &str, b: &str| {
-        apart
+    let together = |a: &Shown, b: &Shown| {
+        let (a_id, b_id) = (&a.fact.id, &b.fact.id);
+        let split = apart
             .iter()
-            .any(|(x, y)| (x == a && y == b) || (x == b && y == a))
+            .any(|(x, y)| (x == a_id && y == b_id) || (x == b_id && y == a_id));
+        let (a_about, b_about) = (&a.fact.about, &b.fact.about);
+        let apart_in_about = !a_about.is_empty()
+            && !b_about.is_empty()
+            && !a_about.iter().any(|name| b_about.contains(name));
+        !split && !apart_in_about
     };
-    let mut used: HashSet<String> = HashSet::new();
+    let mut used: HashSet<&str> = HashSet::new();
     let mut merges = Vec::new();
     for item in answer.merges {
-        let Some(keep) = id(&item.keep).filter(|keep| !used.contains(keep)) else {
+        let Some(keep) = at(&item.keep).filter(|keep| !used.contains(keep.fact.id.as_str())) else {
             continue;
         };
-        let mut same: Vec<String> = Vec::new();
+        let mut set: Vec<&Shown> = vec![keep];
         for handle in &item.same {
-            if let Some(other) = id(handle)
-                && other != keep
-                && !used.contains(&other)
-                && !same.contains(&other)
-                && !is_apart(&keep, &other)
+            if let Some(other) = at(handle)
+                && !used.contains(other.fact.id.as_str())
+                && !set.iter().any(|held| held.fact.id == other.fact.id)
             {
-                same.push(other);
+                set.push(other);
             }
         }
-        if same.is_empty() {
+        let whole = set
+            .iter()
+            .enumerate()
+            .all(|(n, a)| set[n + 1..].iter().all(|b| together(a, b)));
+        if set.len() < 2 || !whole {
             continue;
         }
-        used.insert(keep.clone());
-        used.extend(same.iter().cloned());
-        merges.push((keep, same));
+        used.extend(set.iter().map(|shown| shown.fact.id.as_str()));
+        merges.push((
+            keep.fact.id.clone(),
+            set[1..]
+                .iter()
+                .map(|shown| shown.fact.id.clone())
+                .collect::<Vec<_>>(),
+        ));
     }
     let absorbed: usize = merges.iter().map(|(_, same)| same.len()).sum();
     if absorbed > MOST_ABSORBED || (absorbed > 1 && absorbed * 2 > shown.len()) {

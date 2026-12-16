@@ -111,7 +111,8 @@ async fn splitting_undoes_the_merge_and_keeps_the_two_apart() {
             .kept_apart(vec![old.clone(), kept.clone()])
             .await
             .expect("read"),
-        [(kept, old)]
+        [(old, kept)],
+        "each pair once, the older number first"
     );
 }
 
@@ -157,5 +158,61 @@ async fn only_facts_that_still_hold_are_absorbed() {
             .absorb_facts(Vec::new(), vec![(kept.clone(), vec![kept])])
             .await
             .is_err()
+    );
+}
+
+#[tokio::test]
+async fn splitting_one_of_two_on_the_same_record_keeps_the_record() {
+    let (memory, _, kept, old) = two_said("added").await;
+    let twin = memory
+        .add_fact(fact("아아를 좋아한다", "r0001"))
+        .await
+        .expect("added");
+    memory
+        .absorb_facts(Vec::new(), vec![(kept.clone(), vec![old, twin.clone()])])
+        .await
+        .expect("absorbed");
+
+    assert!(memory.split_fact(&twin).expect("split"));
+    let detail = memory.fact_detail(&kept).expect("read").expect("there");
+    assert_eq!(detail.fact.evidence, ["r0001", "r0002"]);
+}
+
+#[tokio::test]
+async fn a_split_deep_in_merges_is_exact_and_kept_apart_from_the_top() {
+    let (memory, config, kept, old) = two_said("added").await;
+    drop(config);
+    memory
+        .absorb_facts(Vec::new(), vec![(kept.clone(), vec![old.clone()])])
+        .await
+        .expect("absorbed");
+    let top = memory
+        .add_fact(NewFact {
+            evidence: vec![String::from("r0002")],
+            ..fact("커피는 늘 아이스 아메리카노다", "r0002")
+        })
+        .await
+        .expect("added");
+    memory
+        .absorb_facts(Vec::new(), vec![(top.clone(), vec![kept.clone()])])
+        .await
+        .expect("absorbed");
+
+    assert!(memory.split_fact(&old).expect("split"));
+
+    let top_detail = memory.fact_detail(&top).expect("read").expect("there");
+    assert_eq!(top_detail.fact.evidence, ["r0002"]);
+    assert_eq!(
+        texts(&top_detail.absorbed),
+        ["커피는 아이스 아메리카노로 마신다"]
+    );
+    assert_eq!(
+        memory
+            .kept_apart(vec![old.clone(), top.clone()])
+            .await
+            .expect("read")
+            .len(),
+        1,
+        "what the top absorbed was split apart from it"
     );
 }
