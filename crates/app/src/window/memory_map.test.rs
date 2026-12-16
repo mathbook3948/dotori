@@ -422,8 +422,13 @@ fn a_subject_zoomed_far_out_draws_no_icon(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-fn turned(cx: &mut TestAppContext, delta: ScrollDelta, modifiers: Modifiers) -> (f32, f32) {
-    let (home, _, root) = seeded("map-wheel-zoom");
+fn turned(
+    cx: &mut TestAppContext,
+    name: &str,
+    delta: ScrollDelta,
+    modifiers: Modifiers,
+) -> (f32, f32) {
+    let (home, _, root) = seeded(name);
     let (view, cx) = cx.add_window_view(|_, cx| {
         let memory = shared(&home, cx);
         MapView::new(memory, cx)
@@ -447,7 +452,12 @@ fn turned(cx: &mut TestAppContext, delta: ScrollDelta, modifiers: Modifiers) -> 
 
 #[gpui::test]
 fn a_wheel_turned_away_with_ctrl_zooms_in_like_other_apps(cx: &mut TestAppContext) {
-    let (before, after) = turned(cx, ScrollDelta::Lines(point(0., 1.)), Modifiers::control());
+    let (before, after) = turned(
+        cx,
+        "map-wheel-in",
+        ScrollDelta::Lines(point(0., 1.)),
+        Modifiers::control(),
+    );
     assert!(after > before, "{before} -> {after}");
 }
 
@@ -455,6 +465,7 @@ fn a_wheel_turned_away_with_ctrl_zooms_in_like_other_apps(cx: &mut TestAppContex
 fn a_wheel_turned_toward_the_person_with_cmd_zooms_out(cx: &mut TestAppContext) {
     let (before, after) = turned(
         cx,
+        "map-wheel-out",
         ScrollDelta::Pixels(point(px(0.), px(-40.))),
         Modifiers::secondary_key(),
     );
