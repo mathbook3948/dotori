@@ -26,7 +26,7 @@ fn an_entry_is_written_into_a_new_folder_and_taken_away_again() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_desktop_entry_runs_the_program_as_one_quoted_argument() {
-    let entry = desktop_entry(Path::new("/opt/my apps/dotori")).expect("an entry");
+    let entry = desktop_entry(Path::new("/opt/my apps/dotori"), None).expect("an entry");
 
     assert!(entry.starts_with("[Desktop Entry]\n"), "{entry}");
     assert!(
@@ -38,8 +38,22 @@ fn the_desktop_entry_runs_the_program_as_one_quoted_argument() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn the_start_at_login_stays_in_the_tray_and_the_launcher_does_not() {
+    let program = Path::new("/opt/dotori");
+    let login = desktop_entry(program, Some(IN_TRAY)).expect("an entry");
+    let launcher = desktop_entry(program, None).expect("an entry");
+
+    assert!(
+        login.contains(&format!("\nExec=\"/opt/dotori\" {IN_TRAY}\n")),
+        "{login}"
+    );
+    assert!(launcher.contains("\nExec=\"/opt/dotori\"\n"), "{launcher}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn a_program_whose_path_breaks_the_line_gets_no_desktop_entry() {
-    assert!(desktop_entry(Path::new("/opt/a\nExec=other/dotori")).is_err());
+    assert!(desktop_entry(Path::new("/opt/a\nExec=other/dotori"), None).is_err());
 }
 
 #[cfg(target_os = "linux")]
@@ -61,6 +75,12 @@ fn the_launch_agent_runs_the_program_at_login_with_its_path_escaped() {
         "{agent}"
     );
     assert!(agent.contains("<key>RunAtLoad</key>\n\t<true/>"), "{agent}");
+    assert!(
+        agent.contains(&format!(
+            "</string>\n\t\t<string>{IN_TRAY}</string>\n\t</array>"
+        )),
+        "{agent}"
+    );
     assert!(
         agent.contains(&format!("<string>{AGENT}</string>")),
         "{agent}"

@@ -55,7 +55,8 @@ fn a_dock_icon_that_is_no_png_is_refused_where_macos_has_a_dock() {
 fn the_tray_loop_ticks_until_told_to_stop_and_refuses_off_the_main_thread_on_macos() {
     let ran = std::thread::spawn(|| {
         let mut ticks = 0;
-        run_tray_loop(std::time::Duration::from_millis(1), || {
+        run_tray_loop(std::time::Duration::from_millis(1), |reopened| {
+            assert!(!reopened, "nothing asked the app to open again");
             ticks += 1;
             ticks < 3
         })

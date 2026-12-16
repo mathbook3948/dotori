@@ -1,5 +1,6 @@
 //! Starting dotori when the owner logs in, and on Linux the launcher entry that lists dotori among
-//! the desktop's apps.
+//! the desktop's apps. The start at login carries [`IN_TRAY`], so it stays in the tray, while the
+//! launcher's start carries nothing and opens a window.
 
 use std::env;
 #[cfg(not(target_os = "windows"))]
@@ -11,6 +12,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use crate::pc_store::PcStore;
+use crate::tray::IN_TRAY;
 
 /// Whether this build writes itself into the OS. A development build leaves the OS as it is, so
 /// it never starts at login in place of the owner's dotori.
@@ -89,7 +91,9 @@ fn write(program: &Path, on: bool) -> Result<(), String> {
         Some(config) => config,
         None => user_folder()?.join(".config"),
     };
-    let entry = on.then(|| desktop_entry(program)).transpose()?;
+    let entry = on
+        .then(|| desktop_entry(program, Some(IN_TRAY)))
+        .transpose()?;
     place(
         &config.join("autostart").join(ENTRY),
         entry.as_deref().map(str::as_bytes),
@@ -106,7 +110,9 @@ fn list_in_launcher(program: &Path) -> Result<(), String> {
     let icon = (!packaged)
         .then(|| crate::window::app_icon::icon_png(ICON_SIDE))
         .transpose()?;
-    let entry = (!packaged).then(|| desktop_entry(program)).transpose()?;
+    let entry = (!packaged)
+        .then(|| desktop_entry(program, None))
+        .transpose()?;
     place(
         &data
             .join("icons")
@@ -135,16 +141,17 @@ fn xdg(variable: &str) -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
-fn desktop_entry(program: &Path) -> Result<String, String> {
+fn desktop_entry(program: &Path, argument: Option<&str>) -> Result<String, String> {
     let program = program.to_string_lossy();
     if program.contains(['\n', '\r']) {
         return Err(format!(
             "{program:?} has a line break, which a desktop entry cannot hold"
         ));
     }
+    let argument = argument.map_or_else(String::new, |argument| format!(" {argument}"));
     Ok(format!(
-        "[Desktop Entry]\nType=Application\nName=dotori\nExec={}\nIcon=dotori\nTerminal=false\n\
-         Categories=Utility;\nStartupWMClass=dotori\n",
+        "[Desktop Entry]\nType=Application\nName=dotori\nExec={}{argument}\nIcon=dotori\n\
+         Terminal=false\nCategories=Utility;\nStartupWMClass=dotori\n",
         exec_quoted(&program)
     ))
 }
@@ -201,7 +208,8 @@ fn launch_agent(program: &str) -> String {
          \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
          <plist version=\"1.0\">\n<dict>\n\
          \t<key>Label</key>\n\t<string>{AGENT}</string>\n\
-         \t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>{escaped}</string>\n\t</array>\n\
+         \t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>{escaped}</string>\n\
+         \t\t<string>{IN_TRAY}</string>\n\t</array>\n\
          \t<key>RunAtLoad</key>\n\t<true/>\n\
          \t<key>ProcessType</key>\n\t<string>Interactive</string>\n\
          </dict>\n</plist>\n"
@@ -221,7 +229,7 @@ fn write(program: &Path, on: bool) -> Result<(), String> {
         .create(RUN)
         .map_err(|error| format!("{RUN}: {error}"))?;
     let done = if on {
-        run.set_string(VALUE, format!("\"{}\"", program.display()))
+        run.set_string(VALUE, format!("\"{}\" {IN_TRAY}", program.display()))
     } else {
         match run.remove_value(VALUE) {
             Err(error) if error.code().0.cast_unsigned() == FILE_NOT_FOUND => Ok(()),
