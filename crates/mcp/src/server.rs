@@ -34,9 +34,11 @@ use tokio::sync::mpsc;
 use tokio::sync::watch;
 use tokio::time;
 
+use crate::Tab;
 use crate::Tool;
 
-/// The only path the server answers on.
+/// The path the server answers on for the main session. A run with a browser tab of its own,
+/// such as a sub-session, is given the path with its name after a slash.
 pub const PATH: &str = "/mcp";
 /// The stateless protocol version, which carries its version in every request.
 pub const MODERN: &str = "2026-07-28";
@@ -172,9 +174,14 @@ impl Server {
     }
 
     async fn handle(&self, request: Request<Incoming>) -> Response<Body> {
-        if request.uri().path() != PATH {
-            return plain(StatusCode::NOT_FOUND);
-        }
+        let tab = match request.uri().path().strip_prefix(PATH) {
+            Some("") => Tab::Main,
+            Some(rest) => match rest.strip_prefix('/').and_then(Tab::run) {
+                Some(tab) => tab,
+                None => return plain(StatusCode::NOT_FOUND),
+            },
+            None => return plain(StatusCode::NOT_FOUND),
+        };
         let bearer = format!("Bearer {}", self.token.expose());
         if request
             .headers()
@@ -202,7 +209,7 @@ impl Server {
             Ok(Err(_)) => return plain(StatusCode::PAYLOAD_TOO_LARGE),
             Err(_) => return plain(StatusCode::REQUEST_TIMEOUT),
         };
-        match self.reply(&body, Some(&headers)).await {
+        match self.reply(&body, Some(&headers), tab).await {
             Reply::Nothing => plain(StatusCode::ACCEPTED),
             Reply::Json(status, reply) if status == StatusCode::BAD_REQUEST && reply.is_null() => {
                 plain(status)
@@ -218,13 +225,13 @@ impl Server {
 
     /// The reply to one JSON-RPC message, or `None` for a notification or a response.
     pub async fn answer(&self, body: &[u8]) -> Option<Value> {
-        match self.reply(body, None).await {
+        match self.reply(body, None, Tab::Main).await {
             Reply::Json(_, reply) => Some(reply),
             Reply::Nothing | Reply::Listen { .. } => None,
         }
     }
 
-    async fn reply(&self, body: &[u8], headers: Option<&HeaderMap>) -> Reply {
+    async fn reply(&self, body: &[u8], headers: Option<&HeaderMap>, tab: Tab) -> Reply {
         let header = |name: &str| {
             headers.map(|headers| {
                 headers
@@ -356,7 +363,7 @@ impl Server {
                     Era::Legacy => json!({ "tools": tools }),
                 })
             }
-            (_, "tools/call") => self.call(&params).await,
+            (_, "tools/call") => self.call(&params, tab).await,
             _ => Err((NO_METHOD, format!("no method `{method}`"))),
         };
         match (era, result) {
@@ -442,7 +449,7 @@ impl Server {
             .unwrap_or_else(|_| plain(StatusCode::INTERNAL_SERVER_ERROR))
     }
 
-    async fn call(&self, params: &Value) -> Result<Value, (i64, String)> {
+    async fn call(&self, params: &Value, tab: Tab) -> Result<Value, (i64, String)> {
         let name = params
             .get("name")
             .and_then(Value::as_str)
@@ -459,7 +466,7 @@ impl Server {
             .get("arguments")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        let (text, failed) = match tool.call(arguments).await {
+        let (text, failed) = match tool.call_in(tab, arguments).await {
             Ok(text) => (text, false),
             Err(text) => (text, true),
         };
