@@ -23,14 +23,14 @@ use crate::window::identity;
 use crate::window::parts::standing;
 use crate::window::theme::Theme;
 use crate::window::tokens::DOT;
+use crate::window::tokens::MD_RADIUS;
 use crate::window::tokens::RING;
-use crate::window::tokens::RING_RADIUS;
 use crate::window::tokens::SWATCH;
 use crate::words::words;
 use gpui::px;
 
 const GAP: f32 = 4.;
-const TILE: f32 = SWATCH + 4. * RING;
+const TILE: f32 = SWATCH + 6. * RING;
 const PRESETS_IN_A_ROW: f32 = 5.;
 
 impl SettingsView {
@@ -120,7 +120,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let shown = standing(theme, character, theme.surface, SWATCH);
-        self.chooser(theme, id, RING_RADIUS + 2. * RING, shown, character, cx)
+        self.chooser(theme, id, MD_RADIUS + 2. * RING, shown, character, cx)
     }
 
     fn dot(
@@ -152,15 +152,20 @@ impl SettingsView {
                 .id(SharedString::from(id))
                 .debug_selector(move || selector.clone())
                 .p(px(RING))
-                .rounded(px(radius))
-                .when(chosen, |ring| ring.bg(theme.primary))
+                .rounded(px(radius + RING))
                 .cursor_pointer()
                 .child(
                     div()
                         .p(px(RING))
-                        .rounded(px(radius - RING))
-                        .when(chosen, |gap| gap.bg(theme.surface))
-                        .child(shown),
+                        .rounded(px(radius))
+                        .when(chosen, |ring| ring.bg(theme.primary))
+                        .child(
+                            div()
+                                .p(px(RING))
+                                .rounded(px(radius - RING))
+                                .when(chosen, |gap| gap.bg(theme.surface))
+                                .child(shown),
+                        ),
                 )
                 .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _, _, cx| view.dress(character, cx))),

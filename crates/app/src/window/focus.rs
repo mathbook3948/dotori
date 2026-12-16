@@ -7,8 +7,10 @@
 
 use std::cell::Cell;
 
+use gpui::AbsoluteLength;
 use gpui::App;
 use gpui::BorderStyle;
+use gpui::Corners;
 use gpui::FocusHandle;
 use gpui::InteractiveElement;
 use gpui::Keystroke;
@@ -19,12 +21,12 @@ use gpui::WindowId;
 use gpui::canvas;
 use gpui::div;
 use gpui::prelude::*;
+use gpui::px;
 use gpui::quad;
 
 use crate::window::theme::Theme;
+use crate::window::tokens::MD_RADIUS;
 use crate::window::tokens::RING;
-use crate::window::tokens::RING_RADIUS;
-use gpui::px;
 
 #[cfg(test)]
 #[path = "focus.test.rs"]
@@ -129,18 +131,30 @@ impl<E: InteractiveElement> FocusExt for E {}
 
 /// A control the owner can reach with Tab and press with Enter or Space. Everything in a window
 /// that takes a click is one: a guard holds every `on_click` in the windows to it.
-pub(crate) trait TabStopExt: InteractiveElement + ParentElement + Sized {
+pub(crate) trait TabStopExt: InteractiveElement + ParentElement + Styled + Sized {
     /// Puts the control in the tab order, ringed in `primary` while the keys brought the focus
-    /// to it in this window. The ring is drawn over the control's edge and takes no room, so
-    /// nothing moves when it shows. The control needs an id.
-    fn in_tab_order(self, theme: &Theme) -> Self {
+    /// to it in this window. The ring lies just inside the control's edge and follows its
+    /// corners, `rounded.md` ones when it has none, so it takes no room, nothing moves when it
+    /// shows, and whatever clips the control, such as the edge of a part that scrolls, clips
+    /// the ring with it and never the ring alone. Give the control its corners before this.
+    /// The control needs an id.
+    fn in_tab_order(mut self, theme: &Theme) -> Self {
         let color = theme.primary;
+        let set = self.style().corner_radii.clone();
+        let or_md = |corner: Option<AbsoluteLength>| corner.unwrap_or(px(MD_RADIUS).into());
+        let corners = Corners {
+            top_left: or_md(set.top_left),
+            top_right: or_md(set.top_right),
+            bottom_right: or_md(set.bottom_right),
+            bottom_left: or_md(set.bottom_left),
+        };
         self.tab_index(0).child(
             div()
                 .id("tab-ring")
+                .debug_selector(|| String::from("tab-ring"))
                 .focusable()
                 .absolute()
-                .inset(px(-RING))
+                .inset_0()
                 .invisible()
                 .in_focus(|ring| ring.visible())
                 .child(
@@ -150,7 +164,9 @@ pub(crate) trait TabStopExt: InteractiveElement + ParentElement + Sized {
                             if keyed(window) {
                                 window.paint_quad(quad(
                                     bounds,
-                                    px(RING_RADIUS),
+                                    corners
+                                        .to_pixels(window.rem_size())
+                                        .clamp_radii_for_quad_size(bounds.size),
                                     gpui::transparent_black(),
                                     px(RING),
                                     color,
@@ -165,4 +181,4 @@ pub(crate) trait TabStopExt: InteractiveElement + ParentElement + Sized {
     }
 }
 
-impl<E: InteractiveElement + ParentElement> TabStopExt for E {}
+impl<E: InteractiveElement + ParentElement + Styled> TabStopExt for E {}

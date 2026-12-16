@@ -22,6 +22,7 @@ valid:
 invalid:
   - 'fn shown() -> Div { div().absolute().right(px(-5.)) }'
   - 'fn shown() -> Div { div().absolute().top(px(-2.)) }'
+  - 'fn shown() -> Div { div().absolute().inset(px(-RING)) }'
 ---
 id: a-scroller-is-not-flex
 valid:

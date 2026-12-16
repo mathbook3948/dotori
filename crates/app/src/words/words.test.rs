@@ -82,6 +82,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (chat.skill_origin_note)("https://example.com"),
         ),
         ("chat.related_records", (chat.related_records)(2)),
+        ("chat.erase_count", (chat.erase_count)(2, 3)),
         ("chat.more_records", (chat.more_records)(3)),
         ("chat.in_browser_hint", (chat.in_browser_hint)()),
         ("chat.closed", (chat.closed)()),

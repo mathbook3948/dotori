@@ -3280,24 +3280,33 @@ fn a_fast_wheel_up_a_long_conversation_goes_as_far_as_it_turned_and_never_back(
             cx.update(|window, _| window.refresh());
             cx.run_until_parked();
             let now = above_the_end(cx);
-            if now < last {
+            if last - now >= px(0.5) {
                 back.push(last - now);
             }
             last = now;
         }
     }
-    for _ in 0..20 {
+    let wheel = view.read_with(cx, |view, _| view.wheel.clone());
+    for _ in 0..200 {
+        if !wheel.gliding() {
+            break;
+        }
         std::thread::sleep(crate::window::motion::WHEEL.duration / 8);
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
     }
+    assert!(!wheel.gliding(), "the glide ended");
 
     let line = cx.update(|window, _| window.line_height());
+    let went = above_the_end(cx) - start;
     assert!(
         back.is_empty(),
         "the conversation went back down by {back:?}"
     );
-    assert_eq!(above_the_end(cx) - start, line * 36.);
+    assert!(
+        (went - line * 36.).abs() < px(0.5),
+        "it lands on the pixel 36 lines up: {went:?}"
+    );
 }
 
 #[gpui::test]

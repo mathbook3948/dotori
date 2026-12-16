@@ -1,15 +1,52 @@
-//! Where the memory map puts its nodes: they push each other apart, the links between them pull
-//! like springs, and everything is drawn gently to the middle. The layout cools as it moves and
-//! stops when it is still, so a map nobody touches costs nothing.
+//! Where the memory map puts its nodes. The owner stands in the middle. What the owner's facts
+//! name spreads out from there branch by branch, each branch in its own slice of the circle and
+//! never wider than its ring allows, so no two drawn lines cross. What nothing links to the owner
+//! waits on an outer ring, smaller and fainter, and each fact sits close around what it is about.
+//!
+//! A branch never opens wider than its next ring can hold without its lines reaching back across
+//! the ring it came from, and a branch that would cover what is already placed moves further out
+//! along its own direction with everything beyond it, which keeps it inside its slice. Facts
+//! around a subject leave the way back toward the middle clear.
+//!
+//! The arrangement is worked out once for what is shown and the size of the view, so a map
+//! nobody touches costs nothing.
 
-const PUSH: f32 = 4000.;
-const PULL: f32 = 0.06;
-const GRAVITY: f32 = 0.006;
-const FLATTEN: f32 = 1.8;
-const GAP: f32 = 18.;
-const COOLING: f32 = 0.985;
-const COLD: f32 = 0.02;
-const STRIDE: f32 = 24.;
+use std::collections::HashMap;
+use std::collections::HashSet;
+use std::collections::VecDeque;
+use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::PI;
+use std::f32::consts::TAU;
+
+/// The size names are drawn at on a map at full size.
+pub(crate) const NAME: f32 = 13.;
+/// How much smaller the names on the outer ring are.
+pub(crate) const FAR_NAME: f32 = 11.5 / NAME;
+/// The room between a subject and its name.
+pub(crate) const NAME_GAP: f32 = 6.;
+const OWNER_RADIUS: f32 = 22.;
+const SUBJECT_RADIUS: f32 = 22.;
+const FAR_SHARE: f32 = 0.7;
+const FACT_RADIUS: f32 = 5.;
+const FACT_GAP: f32 = 6.;
+const FACT_STEP: f32 = 12.;
+const FIRST_RING: f32 = 105.;
+const RING_STEP: f32 = 72.;
+const OUTER_GAP: f32 = 80.;
+const ROOM: f32 = 26.;
+const CLEAR: f32 = 10.;
+const PUSH: f32 = 12.;
+
+/// The names on a map at `scale` are drawn this many times their full size.
+pub(crate) fn name_zoom(scale: f32) -> f32 {
+    scale.clamp(0.8, 1.4)
+}
+
+/// How much bigger than the map's scale a map drawn at `scale` draws its circles and dots, so
+/// they stay easy to see and to point at.
+pub(crate) fn body_zoom(scale: f32) -> f32 {
+    scale.max(0.55) / scale
+}
 
 /// A point on the map, in the map's own units.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -28,80 +65,457 @@ impl Spot {
     }
 }
 
+/// What the map shows, one piece per node. The owner is piece 0.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Piece {
+    Owner,
+    /// A person, place or thing, with its name's width at full size.
+    Subject {
+        name: f32,
+    },
+    /// A fact, which sits beside the piece numbered `home`.
+    Fact {
+        home: usize,
+    },
+}
+
+/// Where a subject's name goes: away from the middle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Side {
+    Above,
+    Below,
+    Left,
+    Right,
+}
+
 #[derive(Clone, Debug)]
 struct Body {
     at: Spot,
     radius: f32,
-    held: bool,
+    reach: f32,
+    side: Side,
+    far: bool,
 }
 
-#[derive(Clone, Debug)]
-struct Spring {
-    a: usize,
-    b: usize,
-    length: f32,
-}
-
-/// The bodies of the map and the springs between them.
+/// Where every node of the map is.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Layout {
     bodies: Vec<Body>,
-    springs: Vec<Spring>,
-    heat: f32,
+    names: Vec<f32>,
+    lines: HashSet<(usize, usize)>,
+    zoom: f32,
+    grow: f32,
+}
+
+fn pair(a: usize, b: usize) -> (usize, usize) {
+    (a.min(b), a.max(b))
+}
+
+fn boxes_meet(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32), gap: f32) -> bool {
+    a.0 < b.2 + gap && b.0 < a.2 + gap && a.1 < b.3 + gap && b.1 < a.3 + gap
+}
+
+fn stretch(wide: f32, tall: f32) -> (f32, f32) {
+    let aspect = (wide / tall.max(1.)).max(0.1).sqrt();
+    (
+        aspect.clamp(1., 1.6) * 1.1,
+        (1. / aspect).clamp(0.75, 1.) * 1.1,
+    )
 }
 
 impl Layout {
-    /// Adds a body of `radius` beside the body `near`, or around the middle, and says its
-    /// number. Bodies placed beside the same one fan out around it.
-    pub(crate) fn add(&mut self, radius: f32, near: Option<usize>) -> usize {
-        let n = self.bodies.len();
-        let center = near.map_or(Spot::default(), |near| self.bodies[near].at);
-        let reach = near.map_or(40. + 12. * (n as f32).sqrt(), |near| {
-            self.bodies[near].radius + radius + GAP * 3.
-        });
-        let turn = n as f32 * 2.399_963;
-        let at = Spot::new(center.x + reach * turn.cos(), center.y + reach * turn.sin());
-        self.bodies.push(Body {
-            at,
-            radius,
-            held: false,
-        });
-        n
+    /// Arranges `pieces` for a view `wide` by `tall` at full size. `ties` join the owner and
+    /// subjects that a fact names together.
+    pub(crate) fn arrange(pieces: &[Piece], ties: &[(usize, usize)], wide: f32, tall: f32) -> Self {
+        let (mut zoom, mut grow) = (1., 1.);
+        let mut layout = Self::default();
+        for _ in 0..4 {
+            layout = Self::arranged(pieces, ties, (wide, tall), zoom, grow);
+            let scale = layout.fit_scale(wide, tall);
+            let next = (name_zoom(scale) / scale, body_zoom(scale));
+            if (next.0 - zoom).abs() < 0.01 && (next.1 - grow).abs() < 0.01 {
+                break;
+            }
+            (zoom, grow) = next;
+        }
+        layout
     }
 
-    /// Keeps only the bodies `kept` marks, where they are, with the springs between them, and
-    /// says each old body's new number.
-    pub(crate) fn keep(&mut self, kept: &[bool]) -> Vec<Option<usize>> {
-        let mut numbers = Vec::with_capacity(self.bodies.len());
-        let mut next = 0;
-        for &kept in kept {
-            numbers.push(kept.then(|| {
-                next += 1;
-                next - 1
-            }));
+    fn arranged(
+        pieces: &[Piece],
+        ties: &[(usize, usize)],
+        view: (f32, f32),
+        zoom: f32,
+        grow: f32,
+    ) -> Self {
+        let (sx, sy) = stretch(view.0, view.1);
+        let mut near: HashMap<usize, Vec<usize>> = HashMap::new();
+        for &(a, b) in ties {
+            if a != b && a < pieces.len() && b < pieces.len() {
+                near.entry(a).or_default().push(b);
+                near.entry(b).or_default().push(a);
+            }
         }
-        let mut n = 0;
-        self.bodies.retain(|_| {
-            n += 1;
-            kept[n - 1]
-        });
-        self.springs = self
-            .springs
-            .iter()
-            .filter_map(|spring| {
-                Some(Spring {
-                    a: numbers[spring.a]?,
-                    b: numbers[spring.b]?,
-                    length: spring.length,
+        for list in near.values_mut() {
+            list.sort_unstable();
+            list.dedup();
+        }
+        let mut fans: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (n, piece) in pieces.iter().enumerate() {
+            if let Piece::Fact { home } = piece {
+                fans.entry(*home).or_default().push(n);
+            }
+        }
+        let fan_size = |n: usize| fans.get(&n).map_or(0, Vec::len);
+
+        let mut depth: HashMap<usize, usize> = HashMap::from([(0, 0)]);
+        let mut children: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut lines = HashSet::new();
+        let mut queue = VecDeque::from([0]);
+        while let Some(n) = queue.pop_front() {
+            let mut next = near.get(&n).cloned().unwrap_or_default();
+            next.sort_by_key(|m| (std::cmp::Reverse(fan_size(*m)), *m));
+            for m in next {
+                if depth.contains_key(&m) {
+                    continue;
+                }
+                depth.insert(m, depth[&n] + 1);
+                children.entry(n).or_default().push(m);
+                lines.insert(pair(n, m));
+                queue.push_back(m);
+            }
+        }
+
+        let mut rest: Vec<usize> = (0..pieces.len())
+            .filter(|n| matches!(pieces[*n], Piece::Subject { .. }) && !depth.contains_key(n))
+            .collect();
+        rest.sort_by_key(|n| (std::cmp::Reverse(near.get(n).map_or(0, Vec::len)), *n));
+        let mut outer = Vec::new();
+        let mut seen = HashSet::new();
+        for start in rest {
+            if !seen.insert(start) {
+                continue;
+            }
+            let mut stack = vec![start];
+            while let Some(n) = stack.pop() {
+                outer.push(n);
+                for &m in near.get(&n).into_iter().flatten().rev() {
+                    if seen.insert(m) {
+                        lines.insert(pair(n, m));
+                        stack.push(m);
+                    }
+                }
+            }
+        }
+        let far: HashSet<usize> = outer.iter().copied().collect();
+
+        let mut layout = Self {
+            bodies: pieces
+                .iter()
+                .enumerate()
+                .map(|(n, piece)| Body {
+                    at: Spot::default(),
+                    radius: grow
+                        * match piece {
+                            Piece::Owner => OWNER_RADIUS,
+                            Piece::Subject { .. } if far.contains(&n) => SUBJECT_RADIUS * FAR_SHARE,
+                            Piece::Subject { .. } => SUBJECT_RADIUS,
+                            Piece::Fact { .. } => FACT_RADIUS,
+                        },
+                    reach: 0.,
+                    side: Side::Below,
+                    far: far.contains(&n),
                 })
+                .collect(),
+            names: pieces
+                .iter()
+                .enumerate()
+                .map(|(n, piece)| match piece {
+                    Piece::Subject { name } if far.contains(&n) => name * FAR_NAME * zoom,
+                    Piece::Subject { name } => name * zoom,
+                    _ => 0.,
+                })
+                .collect(),
+            lines,
+            zoom,
+            grow,
+        };
+        for body in &mut layout.bodies {
+            body.reach = body.radius;
+        }
+        for (&home, fan) in &fans {
+            let rings = layout.fan_rings(home, fan.len());
+            layout.bodies[home].reach = layout.fan_reach(home, rings - 1) + FACT_RADIUS * grow;
+            for &fact in fan {
+                if layout.bodies[home].far {
+                    layout.bodies[fact].far = true;
+                }
+            }
+        }
+
+        let width = |layout: &Self, n: usize| {
+            (layout.names[n] + ROOM).max(2. * layout.bodies[n].reach + CLEAR)
+        };
+        let mut needs: HashMap<usize, f32> = HashMap::new();
+        let mut order: Vec<usize> = depth.keys().copied().collect();
+        order.sort_by_key(|n| std::cmp::Reverse(depth[n]));
+        for &n in &order {
+            let below: f32 = children
+                .get(&n)
+                .into_iter()
+                .flatten()
+                .map(|c| needs[c])
+                .sum();
+            needs.insert(n, width(&layout, n).max(below));
+        }
+        let total: f32 = children
+            .get(&0)
+            .into_iter()
+            .flatten()
+            .map(|c| needs[c])
+            .sum();
+        let mean = (sx + sy) / 2.;
+        let first = (total / (TAU * mean))
+            .max(FIRST_RING)
+            .max(layout.bodies[0].reach + SUBJECT_RADIUS * grow * 3.);
+        let mut polar = layout.place_branches(&children, &depth, &needs, first, RING_STEP);
+        layout.clear_branches(&children, &mut polar, (sx, sy));
+        layout.place_outer(&outer, &depth, (sx, sy), &|l, n| width(l, n));
+        layout.place_fans(&fans);
+        layout
+    }
+
+    fn ring_radius(first: f32, step: f32, depth: usize) -> f32 {
+        first + step * depth.saturating_sub(1) as f32
+    }
+
+    fn place_branches(
+        &mut self,
+        children: &HashMap<usize, Vec<usize>>,
+        depth: &HashMap<usize, usize>,
+        needs: &HashMap<usize, f32>,
+        first: f32,
+        step: f32,
+    ) -> Vec<(usize, f32, f32)> {
+        let mut polar = Vec::new();
+        let mut slices = vec![(0, -FRAC_PI_2 - PI, -FRAC_PI_2 + PI)];
+        while let Some((n, from, to)) = slices.pop() {
+            let Some(kids) = children.get(&n) else {
+                continue;
+            };
+            let (from, to) = if n == 0 {
+                (from, to)
+            } else {
+                let d = depth[&n];
+                let inner = Self::ring_radius(first, step, d);
+                let outer = Self::ring_radius(first, step, d + 1);
+                let widest = widest_opening(inner, outer);
+                let middle = (from + to) / 2.;
+                let half = ((to - from) / 2.).min(widest / 2.);
+                (middle - half, middle + half)
+            };
+            let sum: f32 = kids.iter().map(|k| needs[k]).sum::<f32>().max(1.);
+            let mut at = from;
+            for &k in kids {
+                let share = (to - from) * needs[&k] / sum;
+                let angle = at + share / 2.;
+                let r = Self::ring_radius(first, step, depth[&k]);
+                self.bodies[k].side = side_of(angle);
+                polar.push((k, angle, r));
+                slices.push((k, at, at + share));
+                at += share;
+            }
+        }
+        polar.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
+        polar
+    }
+
+    fn clear_branches(
+        &mut self,
+        children: &HashMap<usize, Vec<usize>>,
+        polar: &mut [(usize, f32, f32)],
+        (sx, sy): (f32, f32),
+    ) {
+        self.bodies[0].at = Spot::default();
+        let index: HashMap<usize, usize> = polar
+            .iter()
+            .enumerate()
+            .map(|(i, (n, _, _))| (*n, i))
+            .collect();
+        let mut done = vec![0];
+        for i in 0..polar.len() {
+            let n = polar[i].0;
+            let mut below = vec![n];
+            let mut k = 0;
+            while k < below.len() {
+                below.extend(children.get(&below[k]).into_iter().flatten().copied());
+                k += 1;
+            }
+            for _ in 0..1000 {
+                let (_, angle, r) = polar[i];
+                self.bodies[n].at = Spot::new(r * sx * angle.cos(), r * sy * angle.sin());
+                let mine = self.name_box(n);
+                if !done
+                    .iter()
+                    .any(|&m| boxes_meet(mine, self.name_box(m), CLEAR))
+                {
+                    break;
+                }
+                for m in &below {
+                    polar[index[m]].2 += PUSH;
+                }
+            }
+            done.push(n);
+        }
+    }
+
+    fn place_outer(
+        &mut self,
+        outer: &[usize],
+        depth: &HashMap<usize, usize>,
+        (sx, sy): (f32, f32),
+        width: &dyn Fn(&Self, usize) -> f32,
+    ) {
+        if outer.is_empty() {
+            return;
+        }
+        let placed: Vec<(f32, f32)> = depth
+            .keys()
+            .filter(|n| **n != 0)
+            .map(|&n| {
+                let at = self.bodies[n].at;
+                let (x, y) = (at.x / sx, at.y / sy);
+                (y.atan2(x), x.hypot(y))
             })
             .collect();
-        numbers
+        let widest = placed.iter().map(|(_, r)| *r).fold(FIRST_RING, f32::max);
+        let total: f32 = outer.iter().map(|n| width(self, *n)).sum();
+        let base = (widest * 0.8 + OUTER_GAP).max(total / (TAU * (sx + sy) / 2.));
+        let mut turned = -FRAC_PI_2;
+        let mut done: Vec<usize> = Vec::new();
+        for &n in outer {
+            let share = width(self, n) / total * TAU;
+            let angle = turned + share / 2.;
+            turned += share;
+            let mut r = placed
+                .iter()
+                .filter(|(a, _)| {
+                    let d = (a - angle).rem_euclid(TAU);
+                    d.min(TAU - d) < 0.9
+                })
+                .map(|(_, r)| r + OUTER_GAP)
+                .fold(base, f32::max);
+            self.bodies[n].side = side_of(angle);
+            loop {
+                self.bodies[n].at = Spot::new(r * sx * angle.cos(), r * sy * angle.sin());
+                let mine = self.name_box(n);
+                let hit = depth
+                    .keys()
+                    .chain(done.iter())
+                    .any(|&m| boxes_meet(mine, self.name_box(m), CLEAR));
+                if !hit || r > 100_000. {
+                    break;
+                }
+                r += PUSH;
+            }
+            done.push(n);
+        }
     }
 
-    /// Joins the bodies `a` and `b` with a spring that rests at `length`.
-    pub(crate) fn link(&mut self, a: usize, b: usize, length: f32) {
-        self.springs.push(Spring { a, b, length });
+    fn fan_rings(&self, n: usize, count: usize) -> usize {
+        let mut left = count;
+        let mut rings = 0;
+        while left > 0 {
+            left = left.saturating_sub(self.fan_room(n, rings));
+            rings += 1;
+        }
+        rings
+    }
+
+    fn fan_reach(&self, n: usize, ring: usize) -> f32 {
+        self.bodies[n].radius + (FACT_GAP + FACT_RADIUS + FACT_STEP * ring as f32) * self.grow
+    }
+
+    fn fan_room(&self, n: usize, ring: usize) -> usize {
+        let reach = self.fan_reach(n, ring);
+        if n == 0 {
+            ((TAU * reach / (FACT_STEP * self.grow)) as usize).max(1)
+        } else {
+            2 * ((FAN_ARC * reach / (FACT_STEP * self.grow)) as usize + 1)
+        }
+    }
+
+    fn place_fans(&mut self, fans: &HashMap<usize, Vec<usize>>) {
+        for (&home, fan) in fans {
+            let at = self.bodies[home].at;
+            let toward = if home == 0 {
+                -FRAC_PI_2
+            } else {
+                (-at.y).atan2(-at.x)
+            };
+            let mut ring = 0;
+            let mut k = 0;
+            let mut before = 0;
+            for &fact in fan {
+                if k >= self.fan_room(home, ring) {
+                    before += self.fan_room(home, ring);
+                    ring += 1;
+                    k = 0;
+                }
+                let reach = self.fan_reach(home, ring);
+                let angle = if home == 0 {
+                    let here = self.fan_room(home, ring).min(fan.len() - before);
+                    toward + TAU * k as f32 / here as f32
+                } else {
+                    let side = if k % 2 == 0 { 1. } else { -1. };
+                    toward + side * (FAN_START + FACT_STEP * self.grow / reach * (k / 2) as f32)
+                };
+                self.bodies[fact].at =
+                    Spot::new(at.x + reach * angle.cos(), at.y + reach * angle.sin());
+                k += 1;
+            }
+        }
+    }
+
+    fn name_box(&self, n: usize) -> (f32, f32, f32, f32) {
+        let body = &self.bodies[n];
+        let at = body.at;
+        let reach = body.reach;
+        let (mut l, mut t, mut r, mut b) = (at.x - reach, at.y - reach, at.x + reach, at.y + reach);
+        let wide = self.names[n];
+        if wide > 0. {
+            let tall = NAME * self.zoom * if body.far { FAR_NAME } else { 1. } * 1.3;
+            match body.side {
+                Side::Right => {
+                    r += NAME_GAP + wide;
+                    t = t.min(at.y - tall / 2.);
+                    b = b.max(at.y + tall / 2.);
+                }
+                Side::Left => {
+                    l -= NAME_GAP + wide;
+                    t = t.min(at.y - tall / 2.);
+                    b = b.max(at.y + tall / 2.);
+                }
+                Side::Above => {
+                    t -= NAME_GAP + tall;
+                    l = l.min(at.x - wide / 2.);
+                    r = r.max(at.x + wide / 2.);
+                }
+                Side::Below => {
+                    b += NAME_GAP + tall;
+                    l = l.min(at.x - wide / 2.);
+                    r = r.max(at.x + wide / 2.);
+                }
+            }
+        }
+        (l, t, r, b)
+    }
+
+    fn fit_scale(&self, wide: f32, tall: f32) -> f32 {
+        let Some((low, high)) = self.extent() else {
+            return 1.;
+        };
+        ((wide / (high.x - low.x).max(1.)).min(tall / (high.y - low.y).max(1.))).clamp(0.3, 1.)
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -112,117 +526,75 @@ impl Layout {
         self.bodies[body].at
     }
 
+    #[cfg(test)]
     pub(crate) fn radius(&self, body: usize) -> f32 {
         self.bodies[body].radius
     }
 
-    /// Holds `body` at `at` until it is let go: what the owner dragged stays where they put it.
-    pub(crate) fn hold(&mut self, body: usize, at: Spot) {
-        self.bodies[body].at = at;
-        self.bodies[body].held = true;
-        self.warm(0.3);
+    /// The radius of `body` on a map drawn at `scale`, in the map's units.
+    pub(crate) fn drawn_radius(&self, body: usize, scale: f32) -> f32 {
+        self.bodies[body].radius / self.grow.max(f32::EPSILON) * body_zoom(scale)
     }
 
-    /// Gives the layout at least `heat` to move with, 1 being a layout just made.
-    pub(crate) fn warm(&mut self, heat: f32) {
-        self.heat = self.heat.max(heat);
+    pub(crate) fn side(&self, body: usize) -> Side {
+        self.bodies[body].side
     }
 
-    pub(crate) fn is_still(&self) -> bool {
-        self.heat < COLD
+    /// Whether `body` waits on the outer ring, linked to nothing the owner's facts name.
+    pub(crate) fn is_far(&self, body: usize) -> bool {
+        self.bodies[body].far
     }
 
-    /// Moves every body one step and cools. Says whether the layout still moves.
-    pub(crate) fn step(&mut self) -> bool {
-        if self.is_still() {
-            return false;
-        }
-        let n = self.bodies.len();
-        let mut force = vec![Spot::default(); n];
-        for a in 0..n {
-            for b in a + 1..n {
-                let (p, q) = (self.bodies[a].at, self.bodies[b].at);
-                let (mut dx, mut dy) = (q.x - p.x, q.y - p.y);
-                if dx == 0. && dy == 0. {
-                    (dx, dy) = (0.1 * (b - a) as f32, 0.1);
-                }
-                let d2 = (dx * dx + dy * dy).max(1.);
-                let d = d2.sqrt();
-                let push = PUSH / d2;
-                let (ra, rb) = (self.bodies[a].radius, self.bodies[b].radius);
-                let room = ra + rb + GAP * (ra.min(rb) / 6.).clamp(1., 4.);
-                let shove = if d < room { (room - d) * 0.5 } else { 0. };
-                let f = push + shove;
-                force[a].x -= dx / d * f;
-                force[a].y -= dy / d * f;
-                force[b].x += dx / d * f;
-                force[b].y += dy / d * f;
-            }
-        }
-        for spring in &self.springs {
-            let (p, q) = (self.bodies[spring.a].at, self.bodies[spring.b].at);
-            let (dx, dy) = (q.x - p.x, q.y - p.y);
-            let d = dx.hypot(dy).max(0.01);
-            let f = (d - spring.length) * PULL;
-            force[spring.a].x += dx / d * f;
-            force[spring.a].y += dy / d * f;
-            force[spring.b].x -= dx / d * f;
-            force[spring.b].y -= dy / d * f;
-        }
-        let stride = STRIDE * self.heat;
-        for (body, force) in self.bodies.iter_mut().zip(force) {
-            if body.held {
-                continue;
-            }
-            let fx = force.x - body.at.x * GRAVITY;
-            let fy = force.y - body.at.y * GRAVITY * FLATTEN;
-            let size = fx.hypot(fy);
-            if size > 0. {
-                let moved = size.min(stride);
-                body.at.x += fx / size * moved;
-                body.at.y += fy / size * moved;
-            }
-        }
-        self.heat *= COOLING;
-        !self.is_still()
+    /// Whether the line between `a` and `b` is drawn before anyone points at either.
+    pub(crate) fn shows_line(&self, a: usize, b: usize) -> bool {
+        self.lines.contains(&pair(a, b))
     }
 
-    /// Steps until the layout is still, at most `steps` times.
-    pub(crate) fn settle(&mut self, steps: usize) {
-        for _ in 0..steps {
-            if !self.step() {
-                return;
-            }
+    /// Moves `body` by `x` and `y`, with `along` going with it.
+    pub(crate) fn shift(&mut self, body: usize, x: f32, y: f32, along: &[usize]) {
+        for &n in std::iter::once(&body).chain(along) {
+            let at = self.bodies[n].at;
+            self.bodies[n].at = Spot::new(at.x + x, at.y + y);
         }
     }
 
-    /// The smallest box around every body, edges included, as its two corners.
+    /// The smallest box around every body, names included, as its two corners.
     pub(crate) fn extent(&self) -> Option<(Spot, Spot)> {
-        let mut bodies = self.bodies.iter();
-        let first = bodies.next()?;
-        let corner = |body: &Body, sign: f32| {
-            Spot::new(
-                body.at.x + sign * body.radius,
-                body.at.y + sign * body.radius,
-            )
-        };
-        let (mut low, mut high) = (corner(first, -1.), corner(first, 1.));
-        for body in bodies {
-            let (l, h) = (corner(body, -1.), corner(body, 1.));
-            low = Spot::new(low.x.min(l.x), low.y.min(l.y));
-            high = Spot::new(high.x.max(h.x), high.y.max(h.y));
-        }
-        Some((low, high))
+        let mut boxes = (0..self.bodies.len()).map(|n| self.name_box(n));
+        let first = boxes.next()?;
+        let (l, t, r, b) = boxes.fold(first, |a, b| {
+            (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))
+        });
+        Some((Spot::new(l, t), Spot::new(r, b)))
     }
 
-    /// The body under `at`, the one on top when bodies overlap.
-    pub(crate) fn body_at(&self, at: Spot, slack: f32) -> Option<usize> {
-        self.bodies
-            .iter()
-            .enumerate()
+    /// The body under `at` on a map drawn at `scale`, the one on top when bodies overlap.
+    pub(crate) fn body_at(&self, at: Spot, slack: f32, scale: f32) -> Option<usize> {
+        (0..self.bodies.len())
             .rev()
-            .find(|(_, body)| body.at.distance(at) <= body.radius + slack)
-            .map(|(n, _)| n)
+            .find(|&n| self.bodies[n].at.distance(at) <= self.drawn_radius(n, scale) + slack)
+    }
+}
+
+const FAN_START: f32 = 0.45;
+const FAN_ARC: f32 = PI - 1.15;
+
+const SIDEWAYS: f32 = 2.;
+
+fn widest_opening(inner_ring: f32, outer_ring: f32) -> f32 {
+    2. * (inner_ring / outer_ring).clamp(-1., 1.).acos()
+}
+
+fn side_of(angle: f32) -> Side {
+    let (x, y) = (angle.cos(), angle.sin());
+    if x > SIDEWAYS {
+        Side::Right
+    } else if x < -SIDEWAYS {
+        Side::Left
+    } else if y < -0.2 {
+        Side::Above
+    } else {
+        Side::Below
     }
 }
 
