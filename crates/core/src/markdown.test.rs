@@ -500,3 +500,16 @@ mod properties {
         }
     }
 }
+
+#[test]
+fn a_frame_that_leaves_no_room_for_a_line_is_dropped() {
+    let measure = Measure {
+        char: char::len_utf8,
+        line: 3,
+    };
+    let text = "```abcdefgh\nxy\n```";
+
+    let cut = pieces(text, 24, measure);
+
+    assert_eq!(cut, ["```abcdefgh\nxy", "```"]);
+}
