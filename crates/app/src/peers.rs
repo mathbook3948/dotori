@@ -24,6 +24,18 @@ pub(crate) fn listen(settings: &Settings) -> Option<SocketAddr> {
     Some(SocketAddr::from(([0, 0, 0, 0], PORT)))
 }
 
+/// Lets the other PCs reach this one, or stops them, in the settings of `home`. Gives whether
+/// they could before, and the settings as they are now.
+pub(crate) fn let_reach(home: &Home, on: bool) -> Result<(bool, Settings), String> {
+    Settings::change_part(&home.settings(), "peers", |settings| {
+        let was = settings.reachable().is_some();
+        let mut peers = settings.peers.take().unwrap_or_default();
+        peers.off = !on;
+        settings.peers = Some(peers);
+        (was, settings.clone())
+    })
+}
+
 pub(crate) fn config(home: &Home, settings: &Settings) -> Result<HubConfig, String> {
     let store = PcStore::new(home);
     Ok(HubConfig {

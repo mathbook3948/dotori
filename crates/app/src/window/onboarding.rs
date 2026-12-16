@@ -682,7 +682,7 @@ impl SettingsView {
                 return;
             }
         };
-        let joined = (self.joiner)(&self.home, &self.earlier, code, addresses);
+        let joined = (self.joiner)(&self.home, code, addresses);
         for input in [&join.code, &join.address] {
             input.update(cx, |input, cx| input.set_locked(true, cx));
         }

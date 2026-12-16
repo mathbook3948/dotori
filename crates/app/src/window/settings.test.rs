@@ -1727,7 +1727,6 @@ fn a_code() -> String {
 
 fn joined_laptop(
     _: &Home,
-    _: &Settings,
     _: dotori_connectors::peer::Code,
     _: Vec<String>,
 ) -> oneshot::Receiver<Result<dotori_connectors::peer::Peer, JoinError>> {
@@ -1744,7 +1743,6 @@ fn joined_laptop(
 
 fn refused(
     _: &Home,
-    _: &Settings,
     _: dotori_connectors::peer::Code,
     _: Vec<String>,
 ) -> oneshot::Receiver<Result<dotori_connectors::peer::Peer, JoinError>> {
@@ -1757,7 +1755,6 @@ fn refused(
 
 fn kept_nowhere(
     _: &Home,
-    _: &Settings,
     _: dotori_connectors::peer::Code,
     _: Vec<String>,
 ) -> oneshot::Receiver<Result<dotori_connectors::peer::Peer, JoinError>> {
@@ -1819,7 +1816,7 @@ fn a_code_that_does_not_read_stays_on_the_join_screen_and_says_why(cx: &mut Test
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
     view.update(cx, |view, _| {
-        view.joiner = |_, _, _, _| panic!("a code that does not read joins nothing");
+        view.joiner = |_, _, _| panic!("a code that does not read joins nothing");
     });
     cx.run_until_parked();
     click(cx, "join-pc");
