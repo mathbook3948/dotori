@@ -255,6 +255,28 @@ fn a_decided_call_comes_back_as_its_card_with_what_came_of_it() {
 }
 
 #[test]
+fn a_card_from_before_the_waiting_words_changed_still_comes_back() {
+    let [acted, returned] = called(10, "a", "mail__send");
+    let returned = Record {
+        entry: Entry::ToolReturned {
+            call: ToolCallId::new("a"),
+            result: Ok(ToolOutput::from(waiting_that_named_the_buttons())),
+        },
+        ..returned
+    };
+
+    let shown = lines(&[acted, returned]);
+
+    assert!(
+        matches!(
+            shown.as_slice(),
+            [ToWindow::Ask { .. }, ToWindow::Lapsed { .. }]
+        ),
+        "{shown:?}"
+    );
+}
+
+#[test]
 fn a_card_that_still_waited_when_dotori_stopped_comes_back_lapsed() {
     let records = called(10, "a", "mail__send");
 

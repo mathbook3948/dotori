@@ -14,6 +14,7 @@ use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::message::Address;
 use dotori_core::record::Record;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 
@@ -31,6 +32,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
     let mut said: Vec<(ThreadRef, &str, usize)> = Vec::new();
     let mut called: HashMap<&ToolCallId, &ToolCall> = HashMap::new();
     let mut asked: Vec<(&ToolCallId, usize)> = Vec::new();
+    let (current, earlier) = (waiting(), waiting_that_named_the_buttons());
     for record in records {
         let at = millis(record);
         match &record.entry {
@@ -74,7 +76,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
             Entry::ToolReturned {
                 call,
                 result: Ok(returned),
-            } if returned.text == waiting() => {
+            } if returned.text == current || returned.text == earlier => {
                 let Some(asking) = called.get(call) else {
                     continue;
                 };
@@ -182,6 +184,19 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
     let mut lines: Vec<ToWindow> = lines.into_iter().flatten().collect();
     let skip = lines.len().saturating_sub(SHOWN);
     lines.split_off(skip)
+}
+
+fn waiting_that_named_the_buttons() -> String {
+    Told::happened(
+        "This waits for the owner's OK, as the owner set it or as it always does: the chat window \
+         asks with 허락 and 거절, and so does Slack, Telegram or Discord when the owner asked there.",
+    )
+    .next(
+        "The card shows the owner all of the call, so do not describe it or guess its result. \
+         What the owner decides, and the result if it ran, arrive on the `decision` channel. Do \
+         not call it again.",
+    )
+    .text()
 }
 
 fn millis(record: &Record) -> i64 {

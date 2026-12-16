@@ -32,6 +32,10 @@ pub(crate) const FORGET: &str = "remove_memory";
 pub(crate) const FACTS_SHOWN: &str = "facts_shown";
 pub(crate) const RECORDS_SHOWN: &str = "records_shown";
 pub(crate) const CARRIERS_SHOWN: &str = "carriers_shown";
+/// What a card shows of an erase it has none of those fields for, as after dotori starts again
+/// and shows the call as the model made it: how many it erases. What an erase took away is gone
+/// for good, so nothing keeps its words to show them again.
+pub(crate) const COUNTED: &str = "counted";
 const MOST: usize = 50;
 const SHOWN: usize = 300;
 

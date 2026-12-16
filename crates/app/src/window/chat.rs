@@ -1531,7 +1531,9 @@ impl ChatView {
         let skill = asked::skill_card(tool, input);
         let (fields, cut) = asked_fields(tool, input, erase || all || skill.is_some());
         let (lead, rest): (Vec<_>, Vec<_>) = fields.into_iter().partition(|(key, _)| {
-            key == dotori_connectors::tool::basic::PURPOSE || key == crate::forget::FACTS_SHOWN
+            key == dotori_connectors::tool::basic::PURPOSE
+                || key == crate::forget::FACTS_SHOWN
+                || key == crate::forget::COUNTED
         });
         let (related, rest): (Vec<_>, Vec<_>) = if erase {
             (rest, Vec::new())

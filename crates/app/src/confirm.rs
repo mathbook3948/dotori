@@ -54,16 +54,14 @@ use crate::settings::Asked;
 pub(crate) use dotori_connectors::channel::DECISION;
 /// What the model is told of a call that waits for the owner's OK.
 pub(crate) fn waiting() -> String {
-    Told::happened(
-        "This waits for the owner's OK, as the owner set it or as it always does: the chat window \
-         asks with 허락 and 거절, and so does Slack, Telegram or Discord when the owner asked there.",
-    )
-    .next(
-        "The card shows the owner all of the call, so do not describe it or guess its result. \
-         What the owner decides, and the result if it ran, arrive on the `decision` channel. Do \
-         not call it again.",
-    )
-    .text()
+    Told::happened("A card now asks the owner to allow this, where the owner is talking to you.")
+        .next(
+            "The owner already sees the card and all of the call on it, so do not mention the \
+             card, describe the call, guess its result or tell the owner where or what to press. \
+             What the owner decides, and the result if it ran, arrive on the `decision` channel. \
+             Do not call it again.",
+        )
+        .text()
 }
 pub(crate) const DECLINED: &str = "The owner declined this call, so it did not run.";
 const RUN_FOR: Duration = Duration::from_secs(120);

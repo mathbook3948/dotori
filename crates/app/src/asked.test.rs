@@ -32,6 +32,24 @@ fn a_forget_card_shows_what_goes_and_not_the_numbers() {
 }
 
 #[test]
+fn a_forget_card_without_what_goes_says_how_many_go() {
+    let input = r#"{"facts":["019c","019d"],"records":["019a"]}"#;
+
+    speak(Language::Korean);
+    let (counted, _) = asked_fields("remove_memory", input, false);
+    assert_eq!(
+        counted,
+        [(String::from("counted"), String::from("기억 2개, 기록 1개"))],
+        "the call as the model made it, as after a start, still says what it erases"
+    );
+    assert_eq!(field_label("counted"), "지울 것");
+
+    speak(Language::English);
+    let (counted, _) = asked_fields("remove_memory", r#"{"facts":["019c"]}"#, false);
+    assert_eq!(counted[0].1, "1 memory");
+}
+
+#[test]
 fn a_long_value_is_cut_until_the_whole_is_asked_for() {
     speak(Language::Korean);
     let long = "가".repeat(SHOWN_VALUE + 10);
