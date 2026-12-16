@@ -349,6 +349,41 @@ fn a_person_place_or_thing_carries_its_own_drawn_icon(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[gpui::test]
+fn the_owner_stands_in_the_middle_even_with_no_fact_about_them(cx: &mut TestAppContext) {
+    let (home, id, root) = seeded("map-owner");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    let theme = cx.update(|window, _| Theme::of(window));
+
+    view.read_with(cx, |view, _| {
+        let fact = fact_node(view, &id);
+        assert!(
+            view.edges
+                .iter()
+                .all(|edge| edge.fact != fact || edge.to != 0),
+            "the only fact is about 민수, not the owner"
+        );
+        let scene = view.scene(&theme);
+        let me = scene
+            .labels
+            .iter()
+            .find(|label| label.text.as_ref() == words().memory.me)
+            .expect("the owner is drawn");
+        assert_eq!(me.at, view.place(view.layout.at(0)));
+        assert_eq!(
+            view.layout.at(0),
+            Spot::default(),
+            "the owner holds the middle"
+        );
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn a_subject_icon_stands_out_from_its_circle_in_every_theme_and_look() {
     for (name, light, dark) in crate::window::themes::THEMES {

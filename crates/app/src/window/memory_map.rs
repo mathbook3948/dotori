@@ -719,7 +719,6 @@ impl MapView {
             let at = self.place(self.layout.at(n));
             let radius = self.layout.radius(n) * unit;
             match node {
-                Node::Owner if !self.edges.iter().any(|edge| edge.to == 0) => {}
                 Node::Owner => {
                     scene.dots.push(Dot {
                         at,
