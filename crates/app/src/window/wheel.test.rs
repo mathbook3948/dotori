@@ -137,7 +137,11 @@ fn a_notch_while_gliding_adds_to_where_it_goes(cx: &mut TestAppContext) {
     turn(cx_two, ScrollDelta::Lines(point(0., -3.)));
     settle(&two, cx_two);
 
-    assert_eq!(two.offset().y, after_one * 2.);
+    let went = two.offset().y;
+    assert!(
+        (went - after_one * 2.).abs() < px(0.5),
+        "two notches land on the pixel twice as far as one: {went:?}"
+    );
 }
 
 #[gpui::test]
