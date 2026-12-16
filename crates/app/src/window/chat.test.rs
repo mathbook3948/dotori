@@ -2805,7 +2805,10 @@ fn a_card_opened_from_the_drawer_closes_to_the_bare_conversation(cx: &mut TestAp
                 "escape" => cx.simulate_keystrokes("escape"),
                 "kept-scrim" => {
                     let scrim = cx.debug_bounds(close).expect("the scrim is drawn");
-                    cx.simulate_click(scrim.origin + point(px(4.), px(4.)), Modifiers::none());
+                    cx.simulate_click(
+                        scrim.bottom_left() + point(scrim.size.width / 2., px(-16.)),
+                        Modifiers::none(),
+                    );
                 }
                 _ => click(cx, close),
             }
