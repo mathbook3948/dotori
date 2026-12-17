@@ -3,6 +3,12 @@
 //! A row of words that wraps draws each word as its own piece, so the space between them is a
 //! gap and not a glyph. [`words`] makes that gap the width of a space in the font and size the
 //! row writes in, and [`space`] draws a box that wide, such as a selection band over the gap.
+//!
+//! Every row that wraps stands in a block of its own, which takes the row's place among its
+//! siblings: its size, margins and flex. Taffy sizes a wrapping row by its narrowest content when
+//! a flex column with no minimum width holds it in a flex row. Words have no narrowest width, so
+//! each got none, and their letters spilled down over what came after. Inside a block the row
+//! gets the whole width. [`wrapping`] is such a row for pieces other than words.
 
 use gpui::App;
 use gpui::Div;
@@ -15,6 +21,7 @@ use gpui::LayoutId;
 use gpui::Pixels;
 use gpui::Refineable;
 use gpui::SharedString;
+use gpui::Style;
 use gpui::StyleRefinement;
 use gpui::Styled;
 use gpui::TextRun;
@@ -28,7 +35,18 @@ use gpui::px;
 pub(crate) fn words() -> Spaced {
     Spaced {
         div: div().flex().flex_wrap(),
-        apply: |style, space| style.gap.width = Some(space.into()),
+        apply: Some(|style, space| style.gap.width = Some(space.into())),
+        held: true,
+    }
+}
+
+/// A row of pieces that wraps, such as chips or links, as far apart as its own gap. Style it
+/// like a `div`.
+pub(crate) fn wrapping() -> Spaced {
+    Spaced {
+        div: div().flex().flex_wrap(),
+        apply: None,
+        held: true,
     }
 }
 
@@ -36,14 +54,36 @@ pub(crate) fn words() -> Spaced {
 pub(crate) fn space() -> Spaced {
     Spaced {
         div: div(),
-        apply: |style, space| style.size.width = Some(space.into()),
+        apply: Some(|style, space| style.size.width = Some(space.into())),
+        held: false,
     }
 }
 
-/// See [`words`] and [`space`].
+/// See [`words`], [`wrapping`] and [`space`].
 pub(crate) struct Spaced {
     div: Div,
-    apply: fn(&mut StyleRefinement, Pixels),
+    apply: Option<fn(&mut StyleRefinement, Pixels)>,
+    held: bool,
+}
+
+fn holder(row: &mut StyleRefinement) -> Style {
+    let placed = StyleRefinement {
+        position: row.position.take(),
+        inset: std::mem::take(&mut row.inset),
+        size: std::mem::take(&mut row.size),
+        min_size: std::mem::take(&mut row.min_size),
+        max_size: std::mem::take(&mut row.max_size),
+        aspect_ratio: row.aspect_ratio.take(),
+        margin: std::mem::take(&mut row.margin),
+        align_self: row.align_self.take(),
+        flex_basis: row.flex_basis.take(),
+        flex_grow: row.flex_grow.take(),
+        flex_shrink: row.flex_shrink.take(),
+        ..StyleRefinement::default()
+    };
+    let mut style = Style::default();
+    style.refine(&placed);
+    style
 }
 
 impl Styled for Spaced {
@@ -67,8 +107,8 @@ impl IntoElement for Spaced {
 }
 
 impl Element for Spaced {
-    type RequestLayoutState = <Div as Element>::RequestLayoutState;
-    type PrepaintState = <Div as Element>::PrepaintState;
+    type RequestLayoutState = (Option<LayoutId>, <Div as Element>::RequestLayoutState);
+    type PrepaintState = (gpui::Bounds<Pixels>, <Div as Element>::PrepaintState);
 
     fn id(&self) -> Option<ElementId> {
         Element::id(&self.div)
@@ -85,10 +125,17 @@ impl Element for Spaced {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        let own = self.div.style().text.clone().unwrap_or_default();
-        let width = width(window, &own);
-        (self.apply)(self.div.style(), width);
-        self.div.request_layout(id, inspector_id, window, cx)
+        if let Some(apply) = self.apply {
+            let own = self.div.style().text.clone().unwrap_or_default();
+            let width = width(window, &own);
+            apply(self.div.style(), width);
+        }
+        let held = self.held.then(|| holder(self.div.style()));
+        let (row, state) = self.div.request_layout(id, inspector_id, window, cx);
+        match held {
+            Some(style) => (window.request_layout(style, [row], cx), (Some(row), state)),
+            None => (row, (None, state)),
+        }
     }
 
     fn prepaint(
@@ -96,33 +143,29 @@ impl Element for Spaced {
         id: Option<&GlobalElementId>,
         inspector_id: Option<&InspectorElementId>,
         bounds: gpui::Bounds<Pixels>,
-        request_layout: &mut Self::RequestLayoutState,
+        (row, request_layout): &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        self.div
-            .prepaint(id, inspector_id, bounds, request_layout, window, cx)
+        let bounds = row.map_or(bounds, |row| window.layout_bounds(row));
+        let state = self
+            .div
+            .prepaint(id, inspector_id, bounds, request_layout, window, cx);
+        (bounds, state)
     }
 
     fn paint(
         &mut self,
         id: Option<&GlobalElementId>,
         inspector_id: Option<&InspectorElementId>,
-        bounds: gpui::Bounds<Pixels>,
-        request_layout: &mut Self::RequestLayoutState,
-        prepaint: &mut Self::PrepaintState,
+        _: gpui::Bounds<Pixels>,
+        (_, request_layout): &mut Self::RequestLayoutState,
+        (row, prepaint): &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.div.paint(
-            id,
-            inspector_id,
-            bounds,
-            request_layout,
-            prepaint,
-            window,
-            cx,
-        );
+        self.div
+            .paint(id, inspector_id, *row, request_layout, prepaint, window, cx);
     }
 }
 
@@ -153,3 +196,7 @@ pub(crate) fn width(window: &Window, own: &gpui::TextStyleRefinement) -> Pixels 
         .round()
         .max(px(1.))
 }
+
+#[cfg(test)]
+#[path = "spaced.test.rs"]
+mod tests;
