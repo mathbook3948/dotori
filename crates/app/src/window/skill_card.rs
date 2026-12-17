@@ -1,5 +1,6 @@
 //! The body of a card that asks the owner to save, change, remove or add a skill: what would be
-//! saved, whole, so the owner decides on exactly that.
+//! saved, whole, so the owner decides on exactly that. A card that changes part of a file shows
+//! the skill's name and that part, not the description it keeps.
 
 use gpui::Div;
 use gpui::FontWeight;
@@ -82,7 +83,9 @@ pub(crate) fn skill_view(
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(prose_in(&card.name, Some(pen))),
             )
-            .child(prose_in(&card.description, Some(pen)))
+            .when(card.edit.is_none(), |head| {
+                head.child(prose_in(&card.description, Some(pen)))
+            })
             .children(card.origin.as_ref().map(|origin| {
                 div()
                     .text_xs()

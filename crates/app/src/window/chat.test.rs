@@ -3955,3 +3955,77 @@ fn the_bar_beside_a_long_conversation_takes_it_to_the_first_line(cx: &mut TestAp
         assert!(!view.wheel.held());
     });
 }
+
+#[gpui::test]
+fn a_skill_cards_long_description_reads_in_lines_as_wide_as_the_card(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let mut added: serde_json::Value =
+        serde_json::from_str(&skill_input("Open the portal.", &[])).expect("json");
+    added["description"] = serde_json::json!(
+        "Alphaword betaword gammaword deltaword epsilonword zetaword etaword thetaword iotaword \
+         kappaword lambdaword muword nuword xiword omicronword piword rhoword sigmaword."
+    );
+    added["origin"] = serde_json::json!("https://portal.example.com");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Ask {
+            id: 9,
+            tool: String::from("add_skill"),
+            input: added.to_string(),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let (first, second, last) = view.read_with(cx, |view, _| {
+        let at = |word: &str| view.selection.bounds_of(word).expect("drawn");
+        (at("Alphaword"), at("betaword"), at("sigmaword."))
+    });
+    assert_eq!(
+        first.origin.y, second.origin.y,
+        "words follow each other on a line"
+    );
+    let body = cx.debug_bounds("skill-body-9").expect("the body area");
+    assert!(
+        last.origin.y + last.size.height <= body.origin.y,
+        "the description ends above what follows: {last:?} {body:?}"
+    );
+}
+
+#[gpui::test]
+fn an_edit_card_names_the_skill_without_the_description_it_keeps(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let mut edited: serde_json::Value =
+        serde_json::from_str(&skill_input("Open the portal.", &[])).expect("json");
+    edited["edit"] = serde_json::json!({
+        "file": "SKILL.md",
+        "old": "Open the portal.",
+        "new": "Open the new portal.",
+    });
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Ask {
+            id: 10,
+            tool: String::from("edit_skill"),
+            input: edited.to_string(),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let (name, description) = view.read_with(cx, |view, _| {
+        (
+            view.selection.bounds_of("pay"),
+            view.selection.bounds_of("invoice."),
+        )
+    });
+    assert!(name.is_some(), "the card names the skill");
+    assert!(description.is_none(), "the description stays as it is");
+    assert!(cx.debug_bounds("skill-new-10").is_some());
+}

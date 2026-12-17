@@ -157,6 +157,8 @@ use crate::window::side::Keeper;
 use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;
 use crate::window::skill_card::skill_view;
+use crate::window::spaced;
+use crate::window::spaced::Spaced;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -1075,10 +1077,8 @@ impl ChatView {
         files: &[String],
         edge: Edge,
         cx: &mut Context<Self>,
-    ) -> Div {
-        div()
-            .flex()
-            .flex_wrap()
+    ) -> Spaced {
+        spaced::wrapping()
             .when(edge == Edge::End, Styled::justify_end)
             .gap_2()
             .children(files.iter().enumerate().map(|(at, file)| {
@@ -2760,7 +2760,7 @@ impl ChatView {
                             .children(keep)
                             .children(
                                 (!links.is_empty())
-                                    .then(|| div().flex().flex_wrap().gap_x_3().children(links)),
+                                    .then(|| spaced::wrapping().gap_x_3().children(links)),
                             )
                             .child(
                                 div()
@@ -3111,7 +3111,7 @@ impl ChatView {
                         ))
                     })
                     .when(!self.drafts.is_empty(), |composer| {
-                        composer.child(div().flex().flex_wrap().gap_2().p_1().children(
+                        composer.child(spaced::wrapping().gap_2().p_1().children(
                             self.drafts.iter().enumerate().map(|(at, path)| {
                                 let taken = path.clone();
                                 let view = cx.entity().downgrade();
