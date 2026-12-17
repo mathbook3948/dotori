@@ -7,6 +7,14 @@
 //! A glide keeps the distance it still has to go, never a place to go to. A list measures its items
 //! only as they come near the view, so the offset of one place grows while the part glides over
 //! items measured for the first time, and a glide aimed at an offset would land somewhere else.
+//!
+//! GPUI lets a part scroll as far as the farthest of its children reaches, and rounds each child to
+//! the screen's pixels on its own. The bar is drawn by a child of no size that comes after the
+//! others, so it lies over them. Left where it falls, below the last child, it could round a pixel
+//! lower than that child and let a part whose children fit scroll by part of a pixel and show a
+//! bar, so it is pinned where the first child starts. GPUI also adds a part's padding unrounded, so
+//! children that fit can still reach past it by less than a pixel: a part scrolls only once its
+//! children reach past it by [`ROUNDING_SLACK`] or more.
 
 use std::cell::Cell;
 use std::cell::RefCell;
@@ -54,6 +62,7 @@ use gpui::px;
 
 const BAR_INSET: f32 = 4.;
 const BAR_TRACK: f32 = 14.;
+pub(crate) const ROUNDING_SLACK: Pixels = px(1.);
 
 /// Where a scrolled part is, in the terms of a scrolled box: the offset runs from zero at the top
 /// down to minus the farthest it can go.
@@ -73,6 +82,15 @@ pub(crate) trait Scrolled: Clone + 'static {
     fn go_to(&self, at: f32);
 }
 
+fn reach(handle: &ScrollHandle) -> Pixels {
+    let farthest = ScrollHandle::max_offset(handle).height;
+    if farthest < ROUNDING_SLACK {
+        px(0.)
+    } else {
+        farthest
+    }
+}
+
 impl Scrolled for ScrollHandle {
     fn offset(&self) -> Point<Pixels> {
         ScrollHandle::offset(self)
@@ -84,15 +102,14 @@ impl Scrolled for ScrollHandle {
 
     fn scroll_by(&self, by: Pixels) -> Pixels {
         let offset = ScrollHandle::offset(self);
-        let farthest = -ScrollHandle::max_offset(self).height;
-        let y = (offset.y + by).clamp(farthest.min(px(0.)), px(0.));
+        let y = (offset.y + by).clamp(-reach(self), px(0.));
         ScrollHandle::set_offset(self, point(offset.x, y));
         y - offset.y
     }
 
     fn span(&self) -> Option<(f32, f32)> {
         let shown = ScrollHandle::bounds(self).size.height;
-        let whole = ScrollHandle::max_offset(self).height + shown;
+        let whole = reach(self) + shown;
         (whole > shown && shown > px(0.)).then(|| {
             let start = -ScrollHandle::offset(self).y / whole;
             (start, shown / whole)
@@ -101,8 +118,8 @@ impl Scrolled for ScrollHandle {
 
     fn go_to(&self, at: f32) {
         let shown = ScrollHandle::bounds(self).size.height;
-        let farthest = ScrollHandle::max_offset(self).height;
-        let y = ((farthest + shown) * at).clamp(px(0.), farthest.max(px(0.)));
+        let farthest = reach(self);
+        let y = ((farthest + shown) * at).clamp(px(0.), farthest);
         ScrollHandle::set_offset(self, point(ScrollHandle::offset(self).x, -y));
     }
 }
@@ -452,7 +469,7 @@ impl Wheels {
 /// children whatever they are. Every scrolled part is one.
 pub(crate) struct Scroller {
     part: Stateful<Div>,
-    bar: AnyElement,
+    bar: Div,
 }
 
 impl Styled for Scroller {
@@ -478,7 +495,11 @@ impl StatefulInteractiveElement for Scroller {}
 impl IntoElement for Scroller {
     type Element = Stateful<Div>;
 
-    fn into_element(self) -> Self::Element {
+    fn into_element(mut self) -> Self::Element {
+        let padding = self.part.style().padding.clone();
+        let at_first_child = self.bar.style();
+        at_first_child.inset.top = Some(padding.top.unwrap_or_default().into());
+        at_first_child.inset.left = Some(padding.left.unwrap_or_default().into());
         self.part.child(self.bar)
     }
 }
@@ -491,11 +512,7 @@ pub(crate) fn scroller(id: impl Into<ElementId>, wheel: &Wheel<ScrollHandle>) ->
             .overflow_y_scroll()
             .track_scroll(&wheel.scroll)
             .child(wheel.watch()),
-        bar: div()
-            .absolute()
-            .size_0()
-            .child(wheel.bar(Track::Part))
-            .into_any_element(),
+        bar: div().absolute().size_0().child(wheel.bar(Track::Part)),
     }
 }
 
