@@ -1,0 +1,162 @@
+//! Keeping the conversation scrolled to the newest line while the owner reads at the bottom, the
+//! way back down once they scrolled up, and the glide to a line a reply quotes.
+
+use std::time::Instant;
+
+use gpui::ClickEvent;
+use gpui::Context;
+use gpui::MouseButton;
+use gpui::Pixels;
+use gpui::SharedString;
+use gpui::div;
+use gpui::prelude::*;
+use gpui::px;
+use gpui::svg;
+
+use super::BOTTOM_GAP;
+use super::BOTTOM_SLACK;
+use super::ChatView;
+use super::Follow;
+use super::Jump;
+use super::LinkState;
+use super::SEND_SIDE;
+use super::WORKING_ROW;
+use crate::window::focus::TabStopExt;
+use crate::window::motion::FOLLOW;
+use crate::window::motion::GLIDE;
+use crate::window::parts::ARROW_DOWN_ICON;
+use crate::window::parts::ICON_BUTTON_ICON;
+use crate::window::parts::tip;
+use crate::window::surface::SurfaceExt;
+use crate::window::theme::Theme;
+use crate::words::words;
+
+impl ChatView {
+    pub(super) fn at_bottom(&self) -> bool {
+        let end = self.scroll.max_offset().height;
+        -self.scroll.offset().y >= end - px(BOTTOM_SLACK)
+    }
+
+    pub(super) fn shows_to_latest(&self) -> bool {
+        self.scroll.laid_out() && self.follow == Follow::Off && !self.at_bottom()
+    }
+
+    pub(super) fn to_latest(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .absolute()
+            .bottom_3()
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .id("to-latest")
+                    .debug_selector(|| String::from("to-latest"))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(SEND_SIDE))
+                    .rounded_full()
+                    .card(theme)
+                    .cursor_pointer()
+                    .hover(|button| button.bg(theme.bubble))
+                    .tooltip(tip(vec![SharedString::new_static(words().chat.to_latest)]))
+                    .child(
+                        svg()
+                            .path(ARROW_DOWN_ICON)
+                            .size(px(ICON_BUTTON_ICON))
+                            .text_color(theme.text),
+                    )
+                    .in_tab_order(theme)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                        view.go_to_latest(cx);
+                    })),
+            )
+    }
+
+    fn go_to_latest(&mut self, cx: &mut Context<Self>) {
+        self.go_down();
+        cx.notify();
+    }
+
+    pub(super) fn go_down(&mut self) {
+        self.wheel.stop();
+        self.jump = None;
+        self.follow = Follow::Going {
+            began: Instant::now(),
+            done: 0.0,
+        };
+    }
+
+    pub(super) fn step_follow(&mut self) -> bool {
+        if self.wheel.held() {
+            self.follow = Follow::Off;
+        }
+        match self.follow {
+            Follow::Off => {
+                if self.scroll.laid_out()
+                    && !self.wheel.gliding()
+                    && self.jump.is_none()
+                    && self.below() <= px(0.5)
+                {
+                    self.follow = Follow::Kept;
+                }
+                false
+            }
+            Follow::Kept => {
+                self.scroll.scroll_to_bottom();
+                false
+            }
+            Follow::Going { began, done } => {
+                let elapsed = began.elapsed();
+                if !FOLLOW.moving(elapsed) {
+                    self.follow = Follow::Kept;
+                    self.scroll.scroll_to_bottom();
+                    return true;
+                }
+                let now = FOLLOW.at(elapsed);
+                let left = (1.0 - now) / (1.0 - done).max(f32::EPSILON);
+                self.scroll.scroll_by(self.below() * (1.0 - left));
+                self.follow = Follow::Going { began, done: now };
+                true
+            }
+        }
+    }
+
+    pub(super) fn below(&self) -> Pixels {
+        self.scroll.max_offset().height + self.scroll.offset().y
+    }
+
+    pub(super) fn working_top(&self) -> Option<Pixels> {
+        let viewport = self.scroll.bounds();
+        let end = self.scroll.bounds_for_item(self.scroll.items() - 1)?;
+        let top = end.top() - viewport.top();
+        let lowest = viewport.size.height - px(BOTTOM_GAP + WORKING_ROW);
+        (top <= lowest + px(0.5)).then_some(top.min(lowest))
+    }
+
+    pub(super) fn shows_working(&self) -> bool {
+        self.busy
+            && matches!(self.link, LinkState::Connected)
+            && self.card.kind.is_none()
+            && !self.waits_on_the_owner()
+    }
+
+    pub(super) fn step_jump(&mut self) -> bool {
+        let Some(jump) = self.jump else {
+            return false;
+        };
+        let elapsed = jump.began.elapsed();
+        let moving = GLIDE.moving(elapsed);
+        let to = if moving {
+            jump.distance * GLIDE.at(elapsed)
+        } else {
+            jump.distance
+        };
+        self.scroll.scroll_by(to - jump.gone);
+        self.jump = moving.then_some(Jump { gone: to, ..jump });
+        moving
+    }
+}
