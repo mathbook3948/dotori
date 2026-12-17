@@ -2,11 +2,15 @@
 //! name spreads out from there branch by branch, each branch in its own slice of the circle and
 //! never wider than its ring allows, so no two drawn lines cross. What nothing links to the owner
 //! waits on an outer ring, smaller and fainter, and each fact sits close around what it is about.
+//! Things linked to each other but not to the owner stay together there: each such group is laid
+//! out around its own most linked subject the same way the owner's branches are, then moves out
+//! as one piece until it covers nothing and crosses no line already drawn.
 //!
 //! A branch never opens wider than its next ring can hold without its lines reaching back across
 //! the ring it came from, and a branch that would cover what is already placed moves further out
 //! along its own direction with everything beyond it, which keeps it inside its slice. Facts
-//! around a subject leave the way back toward the middle clear.
+//! around a subject leave the way back to the subject it hangs from clear, or its name's side
+//! when it hangs from nothing.
 //!
 //! The arrangement is worked out once for what is shown and the size of the view, so a map
 //! nobody touches costs nothing.
@@ -95,6 +99,7 @@ struct Body {
     reach: f32,
     side: Side,
     far: bool,
+    parent: Option<usize>,
 }
 
 /// Where every node of the map is.
@@ -168,45 +173,45 @@ impl Layout {
         }
         let fan_size = |n: usize| fans.get(&n).map_or(0, Vec::len);
 
-        let mut depth: HashMap<usize, usize> = HashMap::from([(0, 0)]);
-        let mut children: HashMap<usize, Vec<usize>> = HashMap::new();
         let mut lines = HashSet::new();
-        let mut queue = VecDeque::from([0]);
-        while let Some(n) = queue.pop_front() {
-            let mut next = near.get(&n).cloned().unwrap_or_default();
-            next.sort_by_key(|m| (std::cmp::Reverse(fan_size(*m)), *m));
-            for m in next {
-                if depth.contains_key(&m) {
-                    continue;
+        let mut parent: HashMap<usize, usize> = HashMap::new();
+        let mut children: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut depth: HashMap<usize, usize> = HashMap::new();
+        let mut tree = |root: usize, depth: &mut HashMap<usize, usize>| {
+            let mut members = vec![root];
+            depth.insert(root, 0);
+            let mut queue = VecDeque::from([root]);
+            while let Some(n) = queue.pop_front() {
+                let mut next = near.get(&n).cloned().unwrap_or_default();
+                next.sort_by_key(|m| (std::cmp::Reverse(fan_size(*m)), *m));
+                for m in next {
+                    if depth.contains_key(&m) {
+                        continue;
+                    }
+                    depth.insert(m, depth[&n] + 1);
+                    children.entry(n).or_default().push(m);
+                    parent.insert(m, n);
+                    lines.insert(pair(n, m));
+                    members.push(m);
+                    queue.push_back(m);
                 }
-                depth.insert(m, depth[&n] + 1);
-                children.entry(n).or_default().push(m);
-                lines.insert(pair(n, m));
-                queue.push_back(m);
             }
-        }
+            members
+        };
+        let main = tree(0, &mut depth);
 
         let mut rest: Vec<usize> = (0..pieces.len())
             .filter(|n| matches!(pieces[*n], Piece::Subject { .. }) && !depth.contains_key(n))
             .collect();
         rest.sort_by_key(|n| (std::cmp::Reverse(near.get(n).map_or(0, Vec::len)), *n));
-        let mut outer = Vec::new();
-        let mut seen = HashSet::new();
+        let mut outer_depth: HashMap<usize, usize> = HashMap::new();
+        let mut groups: Vec<Vec<usize>> = Vec::new();
         for start in rest {
-            if !seen.insert(start) {
-                continue;
-            }
-            let mut stack = vec![start];
-            while let Some(n) = stack.pop() {
-                outer.push(n);
-                for &m in near.get(&n).into_iter().flatten().rev() {
-                    if seen.insert(m) {
-                        lines.insert(pair(n, m));
-                        stack.push(m);
-                    }
-                }
+            if !outer_depth.contains_key(&start) {
+                groups.push(tree(start, &mut outer_depth));
             }
         }
+        let outer: Vec<usize> = groups.iter().flatten().copied().collect();
         let far: HashSet<usize> = outer.iter().copied().collect();
 
         let mut layout = Self {
@@ -225,6 +230,7 @@ impl Layout {
                     reach: 0.,
                     side: Side::Below,
                     far: far.contains(&n),
+                    parent: parent.get(&n).copied(),
                 })
                 .collect(),
             names: pieces
@@ -257,9 +263,13 @@ impl Layout {
             (layout.names[n] + ROOM).max(2. * layout.bodies[n].reach + CLEAR)
         };
         let mut needs: HashMap<usize, f32> = HashMap::new();
-        let mut order: Vec<usize> = depth.keys().copied().collect();
-        order.sort_by_key(|n| std::cmp::Reverse(depth[n]));
-        for &n in &order {
+        let mut order: Vec<(usize, usize)> = depth
+            .iter()
+            .chain(&outer_depth)
+            .map(|(n, d)| (*d, *n))
+            .collect();
+        order.sort_unstable_by_key(|(d, n)| (std::cmp::Reverse(*d), *n));
+        for &(_, n) in &order {
             let below: f32 = children
                 .get(&n)
                 .into_iter()
@@ -268,19 +278,32 @@ impl Layout {
                 .sum();
             needs.insert(n, width(&layout, n).max(below));
         }
-        let total: f32 = children
-            .get(&0)
-            .into_iter()
-            .flatten()
-            .map(|c| needs[c])
-            .sum();
         let mean = (sx + sy) / 2.;
-        let first = (total / (TAU * mean))
-            .max(FIRST_RING)
-            .max(layout.bodies[0].reach + SUBJECT_RADIUS * grow * 3.);
-        let mut polar = layout.place_branches(&children, &depth, &needs, first, RING_STEP);
-        layout.clear_branches(&children, &mut polar, (sx, sy));
-        layout.place_outer(&outer, &depth, (sx, sy), &|l, n| width(l, n));
+        let first_ring = |layout: &Self, root: usize, least: f32| {
+            let total: f32 = children
+                .get(&root)
+                .into_iter()
+                .flatten()
+                .map(|c| needs[c])
+                .sum();
+            (total / (TAU * mean))
+                .max(least)
+                .max(layout.bodies[root].reach + layout.bodies[root].radius * 3.)
+        };
+        let first = first_ring(&layout, 0, FIRST_RING);
+        let mut polar = layout.place_branches(0, &children, &depth, &needs, first, RING_STEP);
+        layout.clear_branches(0, &children, &mut polar, (sx, sy));
+        let lay = |layout: &mut Self, root: usize| {
+            let first = first_ring(layout, root, FIRST_RING * FAR_SHARE);
+            let step = RING_STEP * FAR_SHARE;
+            let mut polar =
+                layout.place_branches(root, &children, &outer_depth, &needs, first, step);
+            layout.clear_branches(root, &children, &mut polar, (sx, sy));
+        };
+        for group in &groups {
+            lay(&mut layout, group[0]);
+        }
+        layout.place_outer(&groups, main, (sx, sy), &lay);
         layout.place_fans(&fans);
         layout
     }
@@ -291,6 +314,7 @@ impl Layout {
 
     fn place_branches(
         &mut self,
+        root: usize,
         children: &HashMap<usize, Vec<usize>>,
         depth: &HashMap<usize, usize>,
         needs: &HashMap<usize, f32>,
@@ -298,12 +322,12 @@ impl Layout {
         step: f32,
     ) -> Vec<(usize, f32, f32)> {
         let mut polar = Vec::new();
-        let mut slices = vec![(0, -FRAC_PI_2 - PI, -FRAC_PI_2 + PI)];
+        let mut slices = vec![(root, -FRAC_PI_2 - PI, -FRAC_PI_2 + PI)];
         while let Some((n, from, to)) = slices.pop() {
             let Some(kids) = children.get(&n) else {
                 continue;
             };
-            let (from, to) = if n == 0 {
+            let (from, to) = if n == root {
                 (from, to)
             } else {
                 let d = depth[&n];
@@ -332,17 +356,18 @@ impl Layout {
 
     fn clear_branches(
         &mut self,
+        root: usize,
         children: &HashMap<usize, Vec<usize>>,
         polar: &mut [(usize, f32, f32)],
         (sx, sy): (f32, f32),
     ) {
-        self.bodies[0].at = Spot::default();
+        self.bodies[root].at = Spot::default();
         let index: HashMap<usize, usize> = polar
             .iter()
             .enumerate()
             .map(|(i, (n, _, _))| (*n, i))
             .collect();
-        let mut done = vec![0];
+        let mut done = vec![root];
         for i in 0..polar.len() {
             let n = polar[i].0;
             let mut below = vec![n];
@@ -371,55 +396,112 @@ impl Layout {
 
     fn place_outer(
         &mut self,
-        outer: &[usize],
-        depth: &HashMap<usize, usize>,
+        groups: &[Vec<usize>],
+        mut placed: Vec<usize>,
         (sx, sy): (f32, f32),
-        width: &dyn Fn(&Self, usize) -> f32,
+        lay: &dyn Fn(&mut Self, usize),
     ) {
-        if outer.is_empty() {
+        if groups.is_empty() {
             return;
         }
-        let placed: Vec<(f32, f32)> = depth
-            .keys()
+        let polar = |at: Spot| {
+            let (x, y) = (at.x / sx, at.y / sy);
+            (y.atan2(x), x.hypot(y))
+        };
+        let inner: Vec<(f32, f32)> = placed
+            .iter()
             .filter(|n| **n != 0)
-            .map(|&n| {
-                let at = self.bodies[n].at;
-                let (x, y) = (at.x / sx, at.y / sy);
-                (y.atan2(x), x.hypot(y))
-            })
+            .map(|&n| polar(self.bodies[n].at))
             .collect();
-        let widest = placed.iter().map(|(_, r)| *r).fold(FIRST_RING, f32::max);
-        let total: f32 = outer.iter().map(|n| width(self, *n)).sum();
+        let widest = inner.iter().map(|(_, r)| *r).fold(FIRST_RING, f32::max);
+        let footprint = |layout: &Self, group: &[usize]| {
+            let (l, t, r, b) = group
+                .iter()
+                .map(|&n| layout.name_box(n))
+                .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
+                .unwrap_or_default();
+            (r - l).max(b - t) + CLEAR
+        };
+        let sizes: Vec<f32> = groups.iter().map(|g| footprint(self, g)).collect();
+        let total: f32 = sizes.iter().sum();
         let base = (widest * 0.8 + OUTER_GAP).max(total / (TAU * (sx + sy) / 2.));
         let mut turned = -FRAC_PI_2;
-        let mut done: Vec<usize> = Vec::new();
-        for &n in outer {
-            let share = width(self, n) / total * TAU;
+        for (group, size) in groups.iter().zip(sizes) {
+            let share = size / total * TAU;
             let angle = turned + share / 2.;
             turned += share;
-            let mut r = placed
-                .iter()
-                .filter(|(a, _)| {
-                    let d = (a - angle).rem_euclid(TAU);
-                    d.min(TAU - d) < 0.9
-                })
-                .map(|(_, r)| r + OUTER_GAP)
-                .fold(base, f32::max);
-            self.bodies[n].side = side_of(angle);
+            let root = group[0];
+            self.bodies[root].side = side_of(angle);
+            lay(self, root);
+            let local: Vec<Spot> = group.iter().map(|&n| self.bodies[n].at).collect();
+            let mut r = base;
             loop {
-                self.bodies[n].at = Spot::new(r * sx * angle.cos(), r * sy * angle.sin());
-                let mine = self.name_box(n);
-                let hit = depth
-                    .keys()
-                    .chain(done.iter())
-                    .any(|&m| boxes_meet(mine, self.name_box(m), CLEAR));
-                if !hit || r > 100_000. {
+                let middle = Spot::new(r * sx * angle.cos(), r * sy * angle.sin());
+                for (&n, at) in group.iter().zip(&local) {
+                    self.bodies[n].at = Spot::new(middle.x + at.x, middle.y + at.y);
+                }
+                if r > 100_000. || self.sits_clear(group, &placed, &inner, &polar) {
                     break;
                 }
                 r += PUSH;
             }
-            done.push(n);
+            placed.extend(group);
         }
+    }
+
+    fn sits_clear(
+        &self,
+        group: &[usize],
+        placed: &[usize],
+        inner: &[(f32, f32)],
+        polar: &dyn Fn(Spot) -> (f32, f32),
+    ) -> bool {
+        let beyond = group.iter().all(|&n| {
+            let (angle, r) = polar(self.bodies[n].at);
+            inner.iter().all(|(a, other)| {
+                let d = (a - angle).rem_euclid(TAU);
+                d.min(TAU - d) >= 0.9 || r >= other + OUTER_GAP
+            })
+        });
+        if !beyond {
+            return false;
+        }
+        let mine: HashSet<usize> = group.iter().copied().collect();
+        let theirs: HashSet<usize> = placed.iter().copied().collect();
+        let boxes_clear = group.iter().all(|&n| {
+            let own = self.name_box(n);
+            placed
+                .iter()
+                .all(|&m| !boxes_meet(own, self.name_box(m), CLEAR))
+        });
+        if !boxes_clear {
+            return false;
+        }
+        let segment = |&(a, b): &(usize, usize)| (self.bodies[a].at, self.bodies[b].at);
+        let new: Vec<(Spot, Spot)> = self
+            .lines
+            .iter()
+            .filter(|(a, b)| mine.contains(a) && mine.contains(b))
+            .map(segment)
+            .collect();
+        let old: Vec<(Spot, Spot)> = self
+            .lines
+            .iter()
+            .filter(|(a, b)| theirs.contains(a) && theirs.contains(b))
+            .map(segment)
+            .collect();
+        let new_past_old = new.iter().all(|line| {
+            !old.iter().any(|other| segments_cross(*line, *other))
+                && placed
+                    .iter()
+                    .all(|&m| !segment_meets_box(*line, self.name_box(m)))
+        });
+        new_past_old
+            && old.iter().all(|line| {
+                group
+                    .iter()
+                    .all(|&n| !segment_meets_box(*line, self.name_box(n)))
+            })
     }
 
     fn fan_rings(&self, n: usize, count: usize) -> usize {
@@ -448,10 +530,19 @@ impl Layout {
     fn place_fans(&mut self, fans: &HashMap<usize, Vec<usize>>) {
         for (&home, fan) in fans {
             let at = self.bodies[home].at;
-            let toward = if home == 0 {
-                -FRAC_PI_2
-            } else {
-                (-at.y).atan2(-at.x)
+            let round = home == 0;
+            let toward = match self.bodies[home].parent {
+                _ if round => -FRAC_PI_2,
+                Some(parent) => {
+                    let to = self.bodies[parent].at;
+                    (to.y - at.y).atan2(to.x - at.x)
+                }
+                None => match self.bodies[home].side {
+                    Side::Above => FRAC_PI_2,
+                    Side::Below => -FRAC_PI_2,
+                    Side::Left => 0.,
+                    Side::Right => PI,
+                },
             };
             let mut ring = 0;
             let mut k = 0;
@@ -463,7 +554,7 @@ impl Layout {
                     k = 0;
                 }
                 let reach = self.fan_reach(home, ring);
-                let angle = if home == 0 {
+                let angle = if round {
                     let here = self.fan_room(home, ring).min(fan.len() - before);
                     toward + TAU * k as f32 / here as f32
                 } else {
@@ -580,6 +671,35 @@ const FAN_START: f32 = 0.45;
 const FAN_ARC: f32 = PI - 1.15;
 
 const SIDEWAYS: f32 = 2.;
+
+fn segments_cross(a: (Spot, Spot), b: (Spot, Spot)) -> bool {
+    let turn = |p: Spot, q: Spot, r: Spot| (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    let d1 = turn(b.0, b.1, a.0);
+    let d2 = turn(b.0, b.1, a.1);
+    let d3 = turn(a.0, a.1, b.0);
+    let d4 = turn(a.0, a.1, b.1);
+    d1 * d2 < 0. && d3 * d4 < 0.
+}
+
+fn segment_meets_box((from, to): (Spot, Spot), (l, t, r, b): (f32, f32, f32, f32)) -> bool {
+    let (mut low, mut high) = (0_f32, 1_f32);
+    for (start, step, least, most) in [(from.x, to.x - from.x, l, r), (from.y, to.y - from.y, t, b)]
+    {
+        if step.abs() < f32::EPSILON {
+            if start < least || start > most {
+                return false;
+            }
+            continue;
+        }
+        let (a, b) = ((least - start) / step, (most - start) / step);
+        low = low.max(a.min(b));
+        high = high.min(a.max(b));
+        if low > high {
+            return false;
+        }
+    }
+    true
+}
 
 fn widest_opening(inner_ring: f32, outer_ring: f32) -> f32 {
     2. * (inner_ring / outer_ring).clamp(-1., 1.).acos()

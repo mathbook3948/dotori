@@ -567,3 +567,121 @@ fn the_owners_pcs_gather_around_one_node_that_goes_with_the_last_pc(cx: &mut Tes
     });
     let _ = std::fs::remove_dir_all(&root);
 }
+
+fn opened_map<'a>(
+    name: &str,
+    cx: &'a mut TestAppContext,
+) -> (
+    Entity<MapView>,
+    &'a mut VisualTestContext,
+    String,
+    std::path::PathBuf,
+) {
+    let (home, id, root) = seeded(name);
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    (view, cx, id, root)
+}
+
+fn subject_node(view: &MapView, name: &str) -> usize {
+    view.nodes
+        .iter()
+        .position(|node| matches!(node, Node::Entity { name: shown, .. } if shown.as_ref() == name))
+        .expect(name)
+}
+
+#[gpui::test]
+fn a_click_on_a_subject_chooses_it_with_the_facts_shown_beside_it(cx: &mut TestAppContext) {
+    let (view, cx, id, root) = opened_map("map-subject", cx);
+    let heard = Rc::new(RefCell::new(Vec::new()));
+    let heard_at = Rc::clone(&heard);
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, chose: &ChoseEntity, _| {
+            heard_at.borrow_mut().push(chose.0.clone());
+        })
+        .detach();
+    });
+    let circle = view.read_with(cx, |view, _| {
+        view.place(view.layout.at(subject_node(view, "민수")))
+    });
+    cx.simulate_click(circle, Modifiers::none());
+    cx.run_until_parked();
+    let heard = heard.borrow();
+    let named = heard
+        .last()
+        .cloned()
+        .flatten()
+        .expect("the subject is chosen");
+    assert_eq!(named.name.as_ref(), "민수");
+    assert!(named.aliases.is_empty());
+    assert_eq!(
+        named.facts,
+        [(id.clone(), SharedString::from("민수는 부산에 살아요"))]
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_hand_that_shakes_a_little_while_clicking_still_clicks(cx: &mut TestAppContext) {
+    let (view, cx, id, root) = opened_map("map-shake", cx);
+    let (dot, at) = view.read_with(cx, |view, _| {
+        let node = fact_node(view, &id);
+        (view.place(view.layout.at(node)), view.layout.at(node))
+    });
+    let shaken = dot + point(px(2.), px(1.));
+    cx.simulate_mouse_down(dot, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(shaken, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(shaken, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.chosen_fact(), Some(id.clone()));
+        assert_eq!(view.layout.at(fact_node(view, &id)), at, "nothing moved");
+    });
+
+    let pulled = dot + point(px(40.), px(0.));
+    cx.simulate_mouse_down(dot, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(pulled, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(pulled, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_ne!(
+            view.layout.at(fact_node(view, &id)),
+            at,
+            "a real drag moves it"
+        );
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_panel_opening_beside_a_chosen_subject_keeps_the_map_and_the_subject_in_view(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, _, root) = opened_map("map-keep", cx);
+    let (subject, before) = view.read_with(cx, |view, _| {
+        let subject = subject_node(view, "민수");
+        let spots: Vec<Spot> = (0..view.layout.len()).map(|n| view.layout.at(n)).collect();
+        (subject, spots)
+    });
+    view.update(cx, |view, cx| {
+        view.following = false;
+        view.camera.middle = Spot::new(-400., -400.);
+        view.choose(Some(subject), cx);
+    });
+    cx.simulate_resize(size(px(520.), px(640.)));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        let after: Vec<Spot> = (0..view.layout.len()).map(|n| view.layout.at(n)).collect();
+        assert_eq!(after, before, "nothing is laid out again");
+        assert!(view.bounds.contains(&view.place(view.layout.at(subject))));
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}

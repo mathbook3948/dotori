@@ -536,3 +536,31 @@ fn a_name_taken_in_shows_on_the_chosen_subject_and_splits_off_at_a_click(cx: &mu
     });
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn a_chosen_subject_lists_its_facts_and_one_opens_with_a_click(cx: &mut TestAppContext) {
+    let (home, id, root) = seeded("memory-subject-facts");
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    cx.simulate_resize(gpui::size(px(1100.), px(760.)));
+    cx.run_until_parked();
+    view.update(cx, |view, cx| view.show_as(Shown::Map, cx));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        let map = view.map.clone().expect("the graph");
+        map.update(cx, |map, cx| map.choose_named("민수", cx));
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("memory-map-entity-panel").is_some());
+    let row = format!("memory-entity-fact-{id}").leak();
+    click(cx, row);
+    view.read_with(cx, |view, _| {
+        assert!(view.picked_entity.is_none());
+        assert_eq!(
+            view.picked.as_ref().map(|open| open.id.clone()),
+            Some(id.clone())
+        );
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}

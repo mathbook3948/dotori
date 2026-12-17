@@ -78,6 +78,7 @@ const DIMMED: f32 = 0.3;
 const FAR_FADE: f32 = 0.45;
 const RESHAPE_FROM: f32 = 0.2;
 const CLICK_SLACK: f32 = 4.;
+const DRAG_FROM: f32 = 4.;
 const ICON_SHARE: f32 = 1.1;
 const SMALLEST_ICON_RADIUS: f32 = 9.;
 
@@ -89,14 +90,16 @@ fn wheel_zoom(rise: f32) -> f32 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ChoseFact(pub(crate) Option<String>);
 
-/// A person, place or thing known under other names too, as the owner chose it on the graph.
+/// A person, place or thing as the owner chose it on the graph: its other names and the facts
+/// shown with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Named {
     pub(crate) name: SharedString,
     pub(crate) aliases: Vec<(String, SharedString)>,
+    pub(crate) facts: Vec<(String, SharedString)>,
 }
 
-/// Tells the memory page which entity with other names the owner chose on the graph, or that
+/// Tells the memory page which person, place or thing the owner chose on the graph, or that
 /// they chose none.
 pub(crate) struct ChoseEntity(pub(crate) Option<Named>);
 
@@ -162,8 +165,16 @@ struct Edge {
 
 #[derive(Clone, Copy, Debug)]
 enum Drag {
-    Node { node: usize, moved: bool },
-    Ground { last: Point<Pixels>, moved: bool },
+    Node {
+        node: usize,
+        from: Point<Pixels>,
+        moved: bool,
+    },
+    Ground {
+        from: Point<Pixels>,
+        last: Point<Pixels>,
+        moved: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -548,7 +559,7 @@ impl MapView {
             let (before, now) = (wide / tall, view.0 / view.1);
             (now / before - 1.).abs() < RESHAPE_FROM
         });
-        if !self.stale && same_shape {
+        if !self.stale && (same_shape || self.chosen.is_some()) {
             return;
         }
         let homes = self.homes();
@@ -629,22 +640,50 @@ impl MapView {
         self.choose(node, cx);
     }
 
+    #[cfg(test)]
+    pub(crate) fn choose_named(&mut self, name: &str, cx: &mut Context<Self>) {
+        let node = self.nodes.iter().position(
+            |node| matches!(node, Node::Entity { name: shown, .. } if shown.as_ref() == name),
+        );
+        self.choose(node, cx);
+    }
+
     fn chosen_entity(&self) -> Option<Named> {
-        match self.nodes.get(self.chosen?)? {
-            Node::Entity { name, aliases, .. } => Some(Named {
-                name: name.clone(),
-                aliases: aliases.clone(),
-            }),
-            _ => None,
-        }
+        let chosen = self.chosen?;
+        let Node::Entity { name, aliases, .. } = self.nodes.get(chosen)? else {
+            return None;
+        };
+        let mut shown: Vec<usize> = self
+            .edges
+            .iter()
+            .filter(|edge| edge.to == chosen)
+            .map(|edge| edge.fact)
+            .collect();
+        shown.sort_unstable();
+        shown.dedup();
+        let facts = shown
+            .into_iter()
+            .filter_map(|n| match &self.nodes[n] {
+                Node::Fact { id, text } => Some((id.clone(), text.clone())),
+                _ => None,
+            })
+            .collect();
+        Some(Named {
+            name: name.clone(),
+            aliases: aliases.clone(),
+            facts,
+        })
+    }
+
+    /// Chooses the fact `id` on the graph as if the owner had clicked it.
+    pub(crate) fn pick_fact(&mut self, id: &str, cx: &mut Context<Self>) {
+        let node = self.nodes_by_id.get(&fact_key(id)).copied();
+        self.choose(node, cx);
     }
 
     fn choose(&mut self, node: Option<usize>, cx: &mut Context<Self>) {
-        let node = node.filter(|node| match &self.nodes[*node] {
-            Node::Fact { .. } => true,
-            Node::Entity { aliases, .. } => !aliases.is_empty(),
-            _ => false,
-        });
+        let node = node
+            .filter(|node| matches!(self.nodes[*node], Node::Fact { .. } | Node::Entity { .. }));
         if node == self.chosen {
             return;
         }
@@ -653,6 +692,27 @@ impl MapView {
         cx.emit(ChoseFact(self.chosen_fact()));
         cx.emit(ChoseEntity(self.chosen_entity()));
         cx.notify();
+    }
+
+    fn keep_chosen_in_view(&mut self) {
+        let Some(chosen) = self.chosen else {
+            return;
+        };
+        if self.layout.len() != self.nodes.len() {
+            return;
+        }
+        let spot = self.layout.at(chosen);
+        let at = self.place(spot);
+        let inner = Bounds::new(
+            self.bounds.origin + point(px(FIT_MARGIN), px(FIT_MARGIN)),
+            size(
+                (self.bounds.size.width - px(2. * FIT_MARGIN)).max(px(1.)),
+                (self.bounds.size.height - px(2. * FIT_MARGIN)).max(px(1.)),
+            ),
+        );
+        if !inner.contains(&at) {
+            self.camera.middle = spot;
+        }
     }
 
     fn fit(&mut self) {
@@ -741,8 +801,13 @@ impl MapView {
             return;
         }
         self.drag = Some(match node {
-            Some(node) => Drag::Node { node, moved: false },
+            Some(node) => Drag::Node {
+                node,
+                from: event.position,
+                moved: false,
+            },
             None => Drag::Ground {
+                from: event.position,
                 last: event.position,
                 moved: false,
             },
@@ -751,9 +816,23 @@ impl MapView {
 
     fn moved(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         let pressed = event.pressed_button == Some(MouseButton::Left);
+        let away = |from: Point<Pixels>| {
+            let gone = event.position - from;
+            f32::from(gone.x).hypot(f32::from(gone.y)) > DRAG_FROM
+        };
         match self.drag {
-            Some(Drag::Node { node, .. }) if pressed => {
-                self.drag = Some(Drag::Node { node, moved: true });
+            Some(Drag::Node {
+                moved: false, from, ..
+            }) if pressed && !away(from) => {}
+            Some(Drag::Ground {
+                moved: false, from, ..
+            }) if pressed && !away(from) => {}
+            Some(Drag::Node { node, from, .. }) if pressed => {
+                self.drag = Some(Drag::Node {
+                    node,
+                    from,
+                    moved: true,
+                });
                 if node != 0 && self.layout.len() == self.nodes.len() {
                     let spot = self.spot(event.position);
                     let at = self.layout.at(node);
@@ -766,9 +845,10 @@ impl MapView {
                 }
                 cx.notify();
             }
-            Some(Drag::Ground { last, .. }) if pressed => {
+            Some(Drag::Ground { from, last, .. }) if pressed => {
                 let delta = event.position - last;
                 self.drag = Some(Drag::Ground {
+                    from,
                     last: event.position,
                     moved: true,
                 });
@@ -789,7 +869,9 @@ impl MapView {
 
     fn up(&mut self, cx: &mut Context<Self>) {
         match self.drag.take() {
-            Some(Drag::Node { node, moved: false }) => self.choose(Some(node), cx),
+            Some(Drag::Node {
+                node, moved: false, ..
+            }) => self.choose(Some(node), cx),
             Some(Drag::Ground { moved: false, .. }) => self.choose(None, cx),
             _ => {}
         }
@@ -867,6 +949,7 @@ impl MapView {
             }
         };
         let read_all = self.camera.scale >= READ_FACTS_FROM;
+        let named_near = self.chosen_fact().is_some();
         let unit = self.unit();
         let mut scene = Scene::default();
         let pointed = |n: usize| self.hovered == Some(n);
@@ -982,7 +1065,7 @@ impl MapView {
                         && (read_all
                             || (found && near.is_none())
                             || Some(n) == self.hovered
-                            || near.as_ref().is_some_and(|near| near[n]));
+                            || (named_near && near.as_ref().is_some_and(|near| near[n])));
                     if shows {
                         scene.labels.push(Label {
                             text: clipped(text),
@@ -1199,6 +1282,8 @@ impl Render for MapView {
             self.arrange(window);
             if self.following {
                 self.fit();
+            } else {
+                self.keep_chosen_in_view();
             }
         }
         let scene = (sized && self.layout.len() == self.nodes.len()).then(|| self.scene(&theme));
