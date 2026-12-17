@@ -439,7 +439,9 @@ mod native {
                         }
                         let started = Instant::now();
                         let mut seen = Vec::new();
-                        std::thread::sleep(Duration::from_millis(4500 + (lane * 10 + round) * 50));
+                        std::thread::sleep(Duration::from_millis(
+                            4500 + (lane * 10 + round) as u64 * 50,
+                        ));
                         loop {
                             let answer = helper.ask(&Request::Read {
                                 window: window.id.clone(),
