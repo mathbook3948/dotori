@@ -6,7 +6,7 @@ public static class DotoriWindow
     [STAThread]
     public static void Main(string[] args)
     {
-        var form = new Form { Text = args[0], Width = 420, Height = 260 };
+        var form = new Form { Text = args[0], Width = 420, Height = 360 };
         var heading = new Label { Text = "Sign in to continue", AutoSize = true, Top = 10, Left = 10 };
         var email = new TextBox { AccessibleName = "Email", Top = 40, Left = 10, Width = 300 };
         var password = new TextBox
@@ -20,7 +20,10 @@ public static class DotoriWindow
         };
         var next = new Button { Text = "Next", Top = 110, Left = 10 };
         next.Click += (sender, e) => heading.Text = "Next was pressed";
-        form.Controls.AddRange(new Control[] { heading, email, password, next });
+        var chats = new ListBox { AccessibleName = "Chats", Top = 150, Left = 10, Width = 300, Height = 60 };
+        chats.Items.AddRange(new object[] { "Book club", "Work" });
+        chats.MouseDown += (sender, e) => heading.Text = e.Clicks == 2 ? chats.SelectedItem + " was opened" : chats.SelectedItem + " got " + e.Clicks + " click";
+        form.Controls.AddRange(new Control[] { heading, email, password, next, chats });
         if (args.Length > 1)
         {
             var stall = int.Parse(args[1]);

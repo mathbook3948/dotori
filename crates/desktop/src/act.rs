@@ -80,10 +80,10 @@ fn act_on<S: Hands>(
     if node.states.secret && !matches!(action, Action::Focus) {
         return Err(Failure::Secret);
     }
-    if node.role == Role::TextField && matches!(action, Action::Press) {
+    if node.role == Role::TextField && matches!(action, Action::Press | Action::DoubleClick) {
         return Err(Failure::NoAction(String::from(
-            "a text field is never pressed, as pressing one can send what it holds; set its text \
-             or move the keyboard to it instead",
+            "a text field is never pressed or double-clicked, as pressing one can send what it \
+             holds; set its text or move the keyboard to it instead",
         )));
     }
     if node.states.disabled && !matches!(action, Action::Focus) {

@@ -392,6 +392,32 @@ mod native {
         let _ = app.wait();
     }
 
+    #[test]
+    fn the_window_reader_double_clicks_a_chat_open_in_a_native_window() {
+        let title = format!("dotori-native-open-{}", std::process::id());
+        let mut app = fixture(&title, &[]);
+        let helper = helper();
+        let window = listed(&helper, &title);
+        let summary = read(&helper, &window);
+        let opened = acted(
+            &helper,
+            &window,
+            act(
+                &helper,
+                &window,
+                numbered(&summary, "Book club"),
+                Action::DoubleClick,
+            ),
+        );
+        assert!(
+            opened.text.contains("Book club was opened"),
+            "{}",
+            opened.text
+        );
+        let _ = app.kill();
+        let _ = app.wait();
+    }
+
     #[cfg(target_os = "windows")]
     #[test]
     fn a_native_window_whose_app_does_not_answer_reads_as_busy_until_it_does() {

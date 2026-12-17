@@ -159,6 +159,9 @@ pub struct Near {
 pub enum Action {
     /// Press it as the owner would click it: a button, link, check box, tab or menu item.
     Press,
+    /// Double-click it, as to open a chat, file or row in a list that a press only selects:
+    /// through the app's own open action where it has one, and otherwise with the mouse.
+    DoubleClick,
     /// Put this text in it in place of what it holds.
     SetText(String),
     /// Move the keyboard to it.

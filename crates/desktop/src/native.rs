@@ -149,6 +149,7 @@ impl<'r> Hands for Opened<'r> {
     fn act(&mut self, element: &Element<'r>, action: &Action) -> Result<(), Failure> {
         let act = match action {
             Action::Press => Act::Press,
+            Action::DoubleClick => Act::DoubleClick,
             Action::SetText(text) => Act::SetText(text),
             Action::Focus => Act::Focus,
         };
