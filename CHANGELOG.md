@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.6
+
+- From 0.1.6 on, Update on the About page also works on Windows with a long chat. To get from 0.1.4 or 0.1.5 to 0.1.6 on Windows, run the 0.1.6 setup by hand once.
+- The settings open in the chat window instead of a window of their own.
+- Sending a message always takes the chat down to the latest line, even after reading far up.
+- The chat input no longer shows a scroll bar while its text fits, as it did at 150% display scale.
+- Password fields take plain keys, as in a browser, so an input method no longer types Hangul or other composed letters into them.
+- Closing the browser window counts as being done with it, so dotori gets the browser back right away.
+- The card that asks before acting on another app's window says what it will do in one line, without the other text around it. dotori can also double-click, so it can open a chat in KakaoTalk.
+- On Windows, a window whose app is slow to answer is no longer taken to be closed.
+- On the memory graph, people, places and things linked to each other but not to you stay together. A click on any of them lists its facts beside the graph, and a small shake of the hand while clicking still counts as a click.
+- A card to add a connector or a secret opens when you ask for one, even after dotori looked something up first.
+- A skill card's long description reads in full lines on macOS, where it showed a letter or two to a line. A card that edits a skill no longer shows its description.
+- A keyboard focus ring shows only on the control that has the focus, where opening the drawer ringed every item in it.
+- dotori's character no longer draws a shadow under its feet.
+- Reading a PDF keeps a symbol font's bullets and signs, joins a paragraph that runs from one column into the next, reads reference lists and spreadsheet columns as such, and spans table headers over the columns they head.
+
 ## 0.1.5
 
 - Linked PCs need to run the same version to work together, so update every PC to 0.1.5.
