@@ -722,3 +722,131 @@ fn an_edit_forgets_which_row_end_left_the_caret_on(cx: &mut TestAppContext) {
         "the caret starts the next row again"
     );
 }
+
+thread_local! {
+    static PLAIN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+struct Plain;
+
+impl Drop for Plain {
+    fn drop(&mut self) {
+        PLAIN.with(|plain| plain.set(plain.get() - 1));
+    }
+}
+
+fn plain_keys_counted(_: &Window) -> Option<PlainKeys> {
+    PLAIN.with(|plain| plain.set(plain.get() + 1));
+    Some(Box::new(Plain))
+}
+
+fn plain(cx: &mut gpui::VisualTestContext) -> usize {
+    cx.run_until_parked();
+    cx.update(|_, _| {});
+    PLAIN.with(std::cell::Cell::get)
+}
+
+struct Fields {
+    password: Option<Entity<TextInput>>,
+    name: Entity<TextInput>,
+}
+
+impl Render for Fields {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .w(px(240.))
+            .children(self.password.clone())
+            .child(self.name.clone())
+    }
+}
+
+#[gpui::test]
+fn a_password_field_takes_plain_keys_only_while_it_holds_the_focus(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::window::password::PasswordKeys(plain_keys_counted)));
+    let (view, cx) = cx.add_window_view(|_, cx| Fields {
+        password: Some(cx.new(|cx| TextInput::masked("", cx))),
+        name: cx.new(|cx| TextInput::new("", cx)),
+    });
+    let (password, name) = view.read_with(cx, |view, _| {
+        (view.password.clone().expect("a field"), view.name.clone())
+    });
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&password.focus_handle(cx));
+    });
+    assert_eq!(plain(cx), 1, "focused at once, before anything listened");
+    cx.update(|window, _| window.refresh());
+    assert_eq!(plain(cx), 1, "taken once however often it is drawn");
+
+    cx.update(|window, cx| window.focus(&name.focus_handle(cx)));
+    assert_eq!(plain(cx), 0, "a plain field composes again");
+    cx.update(|window, cx| window.focus(&password.focus_handle(cx)));
+    assert_eq!(plain(cx), 1);
+
+    cx.deactivate_window();
+    assert_eq!(plain(cx), 0, "another app gets its keyboard back");
+    cx.update(|window, _| window.activate_window());
+    assert_eq!(plain(cx), 1);
+
+    view.update(cx, |view, cx| {
+        view.password = None;
+        cx.notify();
+    });
+    assert_eq!(plain(cx), 0, "a closed card gives the keys back");
+    cx.update(|window, cx| window.focus(&password.focus_handle(cx)));
+    assert_eq!(plain(cx), 0, "a field out of the window takes nothing");
+}
+
+#[gpui::test]
+fn dropping_a_focused_password_field_gives_the_keys_back(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::window::password::PasswordKeys(plain_keys_counted)));
+    let (view, cx) = cx.add_window_view(|_, cx| Wide {
+        input: cx.new(|cx| TextInput::masked("", cx)),
+    });
+    let input = view.read_with(cx, |view, _| view.input.clone());
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&input.focus_handle(cx));
+    });
+    assert_eq!(plain(cx), 1);
+    drop(input);
+    view.update(cx, |view, cx| {
+        view.input = cx.new(|cx| TextInput::new("", cx));
+        cx.notify();
+    });
+    assert_eq!(plain(cx), 0);
+}
+
+#[gpui::test]
+fn a_password_field_refuses_a_composition_and_what_it_commits(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, cx| Wide {
+        input: cx.new(|cx| TextInput::masked("", cx)),
+    });
+    let input = view.read_with(cx, |view, _| view.input.clone());
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&input.focus_handle(cx));
+    });
+    cx.run_until_parked();
+    cx.simulate_input("pw");
+    input.update_in(cx, |input, window, cx| {
+        input.replace_and_mark_text_in_range(None, "ㅎ", None, window, cx);
+        input.replace_and_mark_text_in_range(None, "하", None, window, cx);
+        assert!(!input.composing());
+        input.replace_text_in_range(None, "한", window, cx);
+    });
+    assert_eq!(text(&input, cx), "pw", "nothing composed lands");
+    cx.simulate_input("1");
+    assert_eq!(text(&input, cx), "pw1", "the next plain key lands");
+
+    input.update_in(cx, |input, window, cx| {
+        input.replace_and_mark_text_in_range(None, "ㄱ", None, window, cx);
+        input.replace_and_mark_text_in_range(None, "", None, window, cx);
+        input.replace_text_in_range(None, "!", window, cx);
+    });
+    assert_eq!(
+        text(&input, cx),
+        "pw1!",
+        "a cancelled composition holds back nothing"
+    );
+}

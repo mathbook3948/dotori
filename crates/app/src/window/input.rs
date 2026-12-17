@@ -44,6 +44,7 @@ use gpui::Point;
 use gpui::ScrollHandle;
 use gpui::SharedString;
 use gpui::Style;
+use gpui::Subscription;
 use gpui::TextAlign;
 use gpui::TextRun;
 use gpui::UTF16Selection;
@@ -65,6 +66,8 @@ use crate::window::line::fitted;
 use crate::window::parts::EYE_ICON;
 use crate::window::parts::EYE_OFF_ICON;
 use crate::window::parts::tip;
+use crate::window::password::PlainKeys;
+use crate::window::password::plain_keys;
 use crate::window::theme::Theme;
 use crate::window::wheel::Wheel;
 use crate::window::wheel::scroller;
@@ -181,6 +184,9 @@ pub(crate) struct TextInput {
     grows: bool,
     masked: bool,
     revealed: bool,
+    plain_keys: Option<PlainKeys>,
+    watching: Vec<Subscription>,
+    refused: bool,
     locked: bool,
     scroll: Wheel<ScrollHandle>,
     followed: Option<(SharedString, usize, Pixels)>,
@@ -674,6 +680,9 @@ impl TextInput {
             grows: false,
             masked: false,
             revealed: false,
+            plain_keys: None,
+            watching: Vec::new(),
+            refused: false,
             locked: false,
             scroll: Wheel::new(),
             followed: None,
@@ -695,11 +704,36 @@ impl TextInput {
 
     /// A field of one line that shows a dot for each character, for a password, with an eye that
     /// shows what was typed while the field holds the focus and some text. It never hands the input method the real
-    /// text, nor copies it.
+    /// text, nor copies it. Like a browser's password field, it takes plain keys: while it holds
+    /// the focus, the OS input method that composes letters gives way where the OS allows, and a
+    /// composition that still reaches it is refused, with the text it commits.
     pub(crate) fn masked(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
         Self {
             masked: true,
             ..Self::new(placeholder, cx)
+        }
+    }
+
+    fn keep_plain_keys(&mut self, held: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.masked {
+            return;
+        }
+        if self.watching.is_empty() {
+            let focus = self.focus_handle.clone();
+            self.watching = vec![
+                cx.on_focus(&focus, window, |input, window, cx| {
+                    input.keep_plain_keys(true, window, cx)
+                }),
+                cx.on_blur(&focus, window, |input, window, cx| {
+                    input.keep_plain_keys(false, window, cx)
+                }),
+            ];
+        }
+        if !held {
+            self.plain_keys = None;
+            self.refused = false;
+        } else if self.plain_keys.is_none() {
+            self.plain_keys = plain_keys(window, cx);
         }
     }
 
@@ -906,6 +940,7 @@ impl EntityInputHandler for TextInput {
 
     fn unmark_text(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
         self.marked_range = None;
+        self.refused = false;
     }
 
     fn replace_text_in_range(
@@ -915,7 +950,7 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.locked {
+        if self.locked || std::mem::take(&mut self.refused) {
             return;
         }
         let range = range_utf16
@@ -949,6 +984,10 @@ impl EntityInputHandler for TextInput {
         cx: &mut Context<Self>,
     ) {
         if self.locked {
+            return;
+        }
+        if self.masked {
+            self.refused = !new_text.is_empty();
             return;
         }
         let range = range_utf16
@@ -1358,10 +1397,12 @@ impl Element for TextElement {
             ElementInputHandler::new(bounds, self.input.clone()),
             cx,
         );
+        let shown = focus_handle.is_focused(window) && window.is_window_active();
+        self.input
+            .update(cx, |input, cx| input.keep_plain_keys(shown, window, cx));
         let Some(shaped) = prepaint.shaped.take() else {
             return;
         };
-        let shown = focus_handle.is_focused(window) && window.is_window_active();
         let mask = ContentMask {
             bounds: Bounds::new(
                 bounds.origin - point(px(2.), Pixels::ZERO),
