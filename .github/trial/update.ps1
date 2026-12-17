@@ -16,6 +16,7 @@ Start-Process $app
 Start-Sleep 15
 Start-Process $app -ArgumentList 'window'
 Start-Process $app -ArgumentList 'settings'
+Start-Process python -ArgumentList '.github/trial/linger.py',"`"$app`"" -WindowStyle Hidden
 Start-Sleep 10
 "running:"; Show
 $updates = "$env:APPDATA\dotori\cache\updates"
@@ -25,7 +26,7 @@ Copy-Item $app "$updates\helper\dotori.exe"
 Start-Process "$updates\helper\dotori.exe" -ArgumentList 'update',"`"$app`"",'setup',"`"$updates\dotori-v0.1.5-windows-x64-setup.exe`"" -RedirectStandardError "$updates\update.log"
 python .github/trial/quit.py
 $t0 = Get-Date
-foreach ($i in 1..40) { Start-Sleep 2; "after $(((Get-Date) - $t0).TotalSeconds)s:"; Show }
+foreach ($i in 1..60) { Start-Sleep 2; "after $(((Get-Date) - $t0).TotalSeconds)s:"; Show }
 "update.log:"; Get-Content "$updates\update.log"
 "now: $(Version)"
 Get-ChildItem "$env:LOCALAPPDATA\Programs\dotori" | Format-Table Name,Length,LastWriteTime
