@@ -5,11 +5,13 @@ use gpui::AnyElement;
 use gpui::CursorStyle;
 use gpui::Decorations;
 use gpui::Div;
+use gpui::Edges;
 use gpui::MouseButton;
 use gpui::MouseDownEvent;
 use gpui::Pixels;
 use gpui::Point;
 use gpui::ResizeEdge;
+use gpui::SharedString;
 use gpui::Size;
 use gpui::Tiling;
 use gpui::Window;
@@ -35,6 +37,7 @@ const BUTTON_INSET: f32 = 8.;
 const STRIP_RESIZE_EDGE: f32 = if MAC { 0. } else { RESIZE_MARGIN };
 const TOP_LEFT: f32 = if MAC { 80. } else { BUTTON_INSET };
 const LEADING_GAP: f32 = 12.;
+const BUTTON_GAP: f32 = 8.;
 /// The height of the strip at the top of a window, with its buttons as far from the window's top
 /// as from its side.
 pub(crate) const TOP_HEIGHT: f32 =
@@ -171,6 +174,10 @@ impl Frame {
     /// from the hit test, and only while no one in the window takes the press, so the strip leaves
     /// its presses alone there and nothing behind it takes them, which also keeps what scrolls
     /// under it out of reach. Its edges stay open for resizing.
+    ///
+    /// What the strip moves the window with and its buttons take presses right up to the window's
+    /// top and side edges, wherever those don't resize it, as a window that fills the screen: a
+    /// press thrown into the screen's top right corner lands on the close button.
     pub(crate) fn strip(
         self,
         theme: &Theme,
@@ -183,62 +190,66 @@ impl Frame {
         } else {
             (Some(button), None)
         };
+        let band = self.system_resize_band();
+        let buttons = if self.bare {
+            Vec::new()
+        } else {
+            window_buttons(theme, drawn, maximized, band)
+        };
         div()
             .flex_none()
             .h(px(TOP_HEIGHT))
-            .pt(px(STRIP_RESIZE_EDGE))
-            .px(px(STRIP_RESIZE_EDGE))
+            .block_mouse_except_scroll()
+            .flex()
             .child(
                 div()
-                    .size_full()
-                    .block_mouse_except_scroll()
+                    .id("top")
+                    .flex_1()
+                    .min_w_0()
+                    .mt(band)
+                    .pt(px(STRIP_RESIZE_EDGE) - band)
+                    .pl(px(
+                        TOP_LEFT + if MAC && self.leading { LEADING_GAP } else { 0. }
+                    ))
+                    .when(buttons.is_empty(), |top| top.pr(px(BUTTON_INSET)))
                     .flex()
                     .items_center()
                     .gap_2()
-                    .pl(px(TOP_LEFT - STRIP_RESIZE_EDGE
-                        + if MAC && self.leading { LEADING_GAP } else { 0. }))
-                    .pr(px(BUTTON_INSET - STRIP_RESIZE_EDGE))
-                    .child(
-                        div()
-                            .id("top")
-                            .h_full()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .window_control_area(WindowControlArea::Drag)
-                            .when(!cfg!(target_os = "windows"), |top| {
-                                top.on_mouse_down(
-                                    MouseButton::Left,
-                                    move |event: &MouseDownEvent, window, cx| {
-                                        if event.click_count > 1 {
-                                            window.zoom_window();
-                                            cx.stop_propagation();
-                                            return;
-                                        }
-                                        let at = (event.position, window.viewport_size());
-                                        if drawn
-                                            && (maximized
-                                                || resize_edge(at.0, at.1, tiling).is_none())
-                                        {
-                                            window.start_window_move();
-                                        }
-                                    },
-                                )
-                            })
-                            .children(before)
-                            .child(div().flex_1().min_w_0().child(middle))
-                            .children(after),
-                    )
-                    .when(!self.bare, |strip| {
-                        strip.children(window_buttons(theme, drawn, maximized))
-                    }),
+                    .window_control_area(WindowControlArea::Drag)
+                    .when(!cfg!(target_os = "windows"), |top| {
+                        top.on_mouse_down(
+                            MouseButton::Left,
+                            move |event: &MouseDownEvent, window, cx| {
+                                if event.click_count > 1 {
+                                    window.zoom_window();
+                                    cx.stop_propagation();
+                                    return;
+                                }
+                                let at = (event.position, window.viewport_size());
+                                if drawn && (maximized || resize_edge(at.0, at.1, tiling).is_none())
+                                {
+                                    window.start_window_move();
+                                }
+                            },
+                        )
+                    })
+                    .children(before)
+                    .child(div().flex_1().min_w_0().child(middle))
+                    .children(after),
             )
+            .children(buttons)
+    }
+
+    fn system_resize_band(self) -> Pixels {
+        if cfg!(target_os = "windows") && !self.maximized {
+            px(RESIZE_MARGIN)
+        } else {
+            Pixels::ZERO
+        }
     }
 }
 
-fn window_buttons(theme: &Theme, drawn: bool, maximized: bool) -> Vec<AnyElement> {
+fn window_buttons(theme: &Theme, drawn: bool, maximized: bool, band: Pixels) -> Vec<AnyElement> {
     let said = &words().common;
     let buttons = [
         (
@@ -263,21 +274,51 @@ fn window_buttons(theme: &Theme, drawn: bool, maximized: bool) -> Vec<AnyElement
             )
         },
         ("close", CLOSE_ICON, said.close, WindowControlArea::Close),
-    ]
-    .into_iter();
+    ];
     let native = cfg!(target_os = "windows");
     if !native && !drawn {
         return Vec::new();
     }
+    let last = buttons.len() - 1;
+    let half = px(BUTTON_GAP / 2.);
     buttons
-        .map(|(id, icon, name, area)| {
-            let button = icon_button(id, icon, name, theme);
+        .into_iter()
+        .enumerate()
+        .map(|(at, (id, icon, name, area))| {
+            let left = if at == 0 { px(BUTTON_GAP) } else { half };
+            let right = if at == last { px(BUTTON_INSET) } else { half };
+            let group = SharedString::new_static(id);
+            let reach = format!("{id}-reach");
+            let cell = div()
+                .id(SharedString::new(reach.clone()))
+                .debug_selector(move || reach.clone())
+                .group(group.clone())
+                .flex_none()
+                .mt(band)
+                .pt(px(STRIP_RESIZE_EDGE) - band)
+                .pl(left)
+                .pr(right)
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .child(
+                    icon_button(id, icon, name, theme)
+                        .group_hover(group, |button| button.bg(theme.bubble)),
+                );
             if native {
-                return button.window_control_area(area).into_any_element();
+                return cell.window_control_area(area).into_any_element();
             }
-            button
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .in_tab_order(theme)
+            let room = px(TOP_HEIGHT - STRIP_RESIZE_EDGE - ICON_BUTTON_SIDE) / 2.;
+            cell.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .in_tab_order_inset(
+                    theme,
+                    Edges {
+                        top: px(STRIP_RESIZE_EDGE) - band + room,
+                        right,
+                        bottom: room,
+                        left,
+                    },
+                )
                 .on_click(move |_, window, _| match area {
                     WindowControlArea::Min => window.minimize_window(),
                     WindowControlArea::Max => window.zoom_window(),
@@ -307,6 +348,6 @@ fn resize_edge(at: Point<Pixels>, size: Size<Pixels>, tiling: Tiling) -> Option<
     }
 }
 
-#[cfg(all(test, target_os = "windows"))]
+#[cfg(test)]
 #[path = "chrome.test.rs"]
 mod tests;

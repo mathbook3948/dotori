@@ -15,7 +15,7 @@ rule:
 constraints:
   RECV:
     not:
-      regex: \.in_tab_order\(
+      regex: \.in_tab_order(_inset)?\(
 fix: $RECV.in_tab_order(theme).on_click($$$ARGS)
 ---
 id: a-ring-is-drawn-last
@@ -36,7 +36,7 @@ utils:
       any:
         - has:
             field: field
-            regex: ^in_tab_order$
+            regex: ^in_tab_order(_inset)?$
         - has:
             field: value
             matches: ringed
