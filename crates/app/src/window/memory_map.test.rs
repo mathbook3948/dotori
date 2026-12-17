@@ -685,3 +685,25 @@ fn a_panel_opening_beside_a_chosen_subject_keeps_the_map_and_the_subject_in_view
     });
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn a_dragged_node_keeps_where_the_hand_holds_it(cx: &mut TestAppContext) {
+    let (view, cx, _, root) = opened_map("map-hold", cx);
+    let (node, held, before) = view.read_with(cx, |view, _| {
+        let node = subject_node(view, "민수");
+        let middle = view.place(view.layout.at(node));
+        (node, middle + point(px(6.), px(0.)), view.layout.at(node))
+    });
+    let to = held + point(px(30.), px(20.));
+    cx.simulate_mouse_down(held, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        let unit = view.unit();
+        let after = view.layout.at(node);
+        assert!((after.x - before.x - 30. / unit).abs() < 0.01);
+        assert!((after.y - before.y - 20. / unit).abs() < 0.01);
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}

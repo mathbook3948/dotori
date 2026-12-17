@@ -168,6 +168,7 @@ enum Drag {
     Node {
         node: usize,
         from: Point<Pixels>,
+        last: Point<Pixels>,
         moved: bool,
     },
     Ground {
@@ -804,6 +805,7 @@ impl MapView {
             Some(node) => Drag::Node {
                 node,
                 from: event.position,
+                last: event.position,
                 moved: false,
             },
             None => Drag::Ground {
@@ -827,15 +829,17 @@ impl MapView {
             Some(Drag::Ground {
                 moved: false, from, ..
             }) if pressed && !away(from) => {}
-            Some(Drag::Node { node, from, .. }) if pressed => {
+            Some(Drag::Node {
+                node, from, last, ..
+            }) if pressed => {
                 self.drag = Some(Drag::Node {
                     node,
                     from,
+                    last: event.position,
                     moved: true,
                 });
                 if node != 0 && self.layout.len() == self.nodes.len() {
-                    let spot = self.spot(event.position);
-                    let at = self.layout.at(node);
+                    let (spot, at) = (self.spot(event.position), self.spot(last));
                     let homes = self.homes();
                     let along: Vec<usize> = (0..self.nodes.len())
                         .filter(|n| homes[*n] == Some(node))
