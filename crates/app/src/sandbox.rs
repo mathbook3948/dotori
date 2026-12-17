@@ -107,12 +107,13 @@ pub(crate) fn set_up() -> Result<(), Failure> {
     } else {
         dotori_native::command(program)
     };
-    let ended = command
-        .args(["sandbox", "install"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::inherit())
-        .status();
+    let ended = dotori_native::status(
+        command
+            .args(["sandbox", "install"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit()),
+    );
     match ended {
         Ok(status) if status.success() => Ok(()),
         Ok(status) => Err(Failure::of_exit(status.code())),
@@ -187,11 +188,12 @@ fn install() -> Result<String, (Failure, String)> {
         .map_err(|error| apparmor(format!("{PROFILE_PATH}: {error}")))?;
     let parser = program("apparmor_parser")
         .ok_or_else(|| apparmor(String::from("apparmor_parser is not there")))?;
-    let loaded = dotori_native::command(parser)
-        .args(["-r", PROFILE_PATH])
-        .stdin(Stdio::null())
-        .status()
-        .map_err(|error| apparmor(error.to_string()))?;
+    let loaded = dotori_native::status(
+        dotori_native::command(parser)
+            .args(["-r", PROFILE_PATH])
+            .stdin(Stdio::null()),
+    )
+    .map_err(|error| apparmor(error.to_string()))?;
     if !loaded.success() {
         return Err(apparmor(format!("apparmor_parser ended with {loaded}")));
     }
@@ -210,12 +212,13 @@ fn install_bubblewrap() -> Result<(), (Failure, String)> {
             String::from("no package manager dotori knows is here; install bubblewrap"),
         ));
     };
-    let installed = dotori_native::command(&manager)
-        .args(args)
-        .env("DEBIAN_FRONTEND", "noninteractive")
-        .stdin(Stdio::null())
-        .status()
-        .map_err(|error| (Failure::NoBubblewrap, error.to_string()))?;
+    let installed = dotori_native::status(
+        dotori_native::command(&manager)
+            .args(args)
+            .env("DEBIAN_FRONTEND", "noninteractive")
+            .stdin(Stdio::null()),
+    )
+    .map_err(|error| (Failure::NoBubblewrap, error.to_string()))?;
     if installed.success() {
         Ok(())
     } else {
@@ -265,11 +268,12 @@ fn owner_group() -> Result<u32, String> {
     else {
         return Ok(0);
     };
-    let found = dotori_native::command("id")
-        .args(["-g", owner.trim()])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| format!("cannot find the group of user {owner}: {error}"))?;
+    let found = dotori_native::output(
+        dotori_native::command("id")
+            .args(["-g", owner.trim()])
+            .stdin(Stdio::null()),
+    )
+    .map_err(|error| format!("cannot find the group of user {owner}: {error}"))?;
     String::from_utf8_lossy(&found.stdout)
         .trim()
         .parse()

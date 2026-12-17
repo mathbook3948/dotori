@@ -2198,8 +2198,7 @@ impl Browser {
             for hidden in &self.config.hidden_env {
                 command.env_remove(hidden);
             }
-            let mut child = command
-                .spawn()
+            let mut child = dotori_native::spawn_async(&mut command)
                 .map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
             let cdp = Arc::new(devtools(&mut child).await?);
             let started =

@@ -259,8 +259,8 @@ fn launch(arguments: &[&str]) {
         return;
     }
     dotori_native::let_any_process_come_to_front();
-    let started =
-        env::current_exe().and_then(|exe| dotori_native::command(exe).args(arguments).spawn());
+    let started = env::current_exe()
+        .and_then(|exe| dotori_native::spawn(dotori_native::command(exe).args(arguments)));
     match started {
         Ok(mut child) => {
             thread::spawn(move || child.wait());

@@ -187,6 +187,78 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
     command
 }
 
+static STARTS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+fn starts_shared() -> Option<std::sync::RwLockReadGuard<'static, ()>> {
+    cfg!(unix).then(|| {
+        STARTS
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    })
+}
+
+/// Starts `command`, made with [`command`], and returns once the program runs. No program starts
+/// while [`writing`] runs.
+pub fn spawn(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    let _start = starts_shared();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one place that starts a program, so no program starts while writing runs"
+    )]
+    command.spawn()
+}
+
+/// Runs `command` through [`spawn`] to its end, with what it prints as `command` sets it.
+pub fn status(command: &mut std::process::Command) -> std::io::Result<std::process::ExitStatus> {
+    spawn(command)?.wait()
+}
+
+/// Runs `command` through [`spawn`] to its end with nothing to read and takes what it prints.
+pub fn output(command: &mut std::process::Command) -> std::io::Result<std::process::Output> {
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    spawn(command)?.wait_with_output()
+}
+
+/// Starts `command` as [`spawn`] does, for a program awaited on the async runtime.
+pub fn spawn_async(
+    command: &mut tokio::process::Command,
+) -> std::io::Result<tokio::process::Child> {
+    let _start = starts_shared();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one place that starts a program, so no program starts while writing runs"
+    )]
+    command.spawn()
+}
+
+/// Runs `write`, which opens a file, writes it, and closes it, while no program starts. Use it
+/// for a file a program may run right after, and leave slow work such as syncing the file to
+/// disk outside it. On Unix a program that starts while the file is open for writing keeps it
+/// open in the child until that child runs, and running the file meanwhile fails with "Text
+/// file busy". Windows gives a child only the handles marked for it, so there nothing waits.
+/// `write` must not start a program itself, since that would wait for this forever.
+pub fn writing<T>(write: impl FnOnce() -> T) -> T {
+    let _written = cfg!(unix).then(|| {
+        STARTS
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    });
+    write()
+}
+
+/// Syncs the file at `path`, closed by [`writing`], to disk without holding it open for writing
+/// on Unix, so programs may start meanwhile. Windows syncs only a handle open for writing.
+pub fn sync_written(path: &std::path::Path) -> std::io::Result<()> {
+    std::fs::OpenOptions::new()
+        .read(cfg!(unix))
+        .write(!cfg!(unix))
+        .open(path)?
+        .sync_all()
+}
+
 #[cfg(target_os = "windows")]
 fn without_console(command: &mut std::process::Command) {
     use std::os::windows::process::CommandExt;

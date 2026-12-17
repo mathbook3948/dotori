@@ -70,3 +70,42 @@ fn the_tray_loop_ticks_until_told_to_stop_and_refuses_off_the_main_thread_on_mac
         assert_eq!(ran, Ok(3));
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_program_written_while_others_start_runs_at_once() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = std::env::temp_dir().join(format!("dotori-native-busy-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("made");
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let starters: Vec<_> = (0..3)
+        .map(|_| {
+            let done = std::sync::Arc::clone(&done);
+            std::thread::spawn(move || {
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    let _ = status(&mut command("true"));
+                }
+            })
+        })
+        .collect();
+    let mut busy = 0;
+    for n in 0..500 {
+        let script = folder.join(format!("script-{n}"));
+        writing(|| {
+            std::fs::write(&script, "#!/bin/sh\nexit 0\n")?;
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+        })
+        .expect("written");
+        match status(&mut command(&script)) {
+            Err(error) if error.raw_os_error() == Some(26) => busy += 1,
+            ran => assert!(ran.expect("ran").success()),
+        }
+    }
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    for starter in starters {
+        starter.join().expect("the starter ends");
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(busy, 0, "a run of a file written in writing found it busy");
+}

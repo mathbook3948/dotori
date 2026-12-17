@@ -149,8 +149,11 @@ impl Sandbox {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .kill_on_drop(true);
+        let Ok(mut child) = dotori_native::spawn_async(&mut probe) else {
+            return false;
+        };
         matches!(
-            time::timeout(PROBE, probe.status()).await,
+            time::timeout(PROBE, child.wait()).await,
             Ok(Ok(status)) if status.success()
         )
     }

@@ -178,12 +178,13 @@ fn computer_name() -> Option<String> {
     from("COMPUTERNAME")
         .or_else(|| from("HOSTNAME"))
         .or_else(|| {
-            dotori_native::command("hostname")
-                .output()
-                .ok()
-                .filter(|output| output.status.success())
-                .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-                .filter(|name| !name.is_empty())
+            dotori_native::output(
+                dotori_native::command("hostname").stdin(std::process::Stdio::null()),
+            )
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+            .filter(|name| !name.is_empty())
         })
 }
 

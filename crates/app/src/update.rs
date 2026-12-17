@@ -272,10 +272,8 @@ fn move_in(staged: &Path, folder: &Path) -> Result<(), String> {
 }
 
 fn run(command: &mut std::process::Command) -> Result<(), String> {
-    let output = command
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| error.to_string())?;
+    let output =
+        dotori_native::output(command.stdin(Stdio::null())).map_err(|error| error.to_string())?;
     if output.status.success() {
         return Ok(());
     }
@@ -309,8 +307,7 @@ fn hand_over(home: &Home, program: &Path, swap: &Swap) -> Result<Child, String> 
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log);
-    apart(&mut command)
-        .spawn()
+    dotori_native::spawn(apart(&mut command))
         .map_err(|error| format!("the update helper did not start: {error}"))
 }
 
@@ -359,12 +356,13 @@ fn settle(
 }
 
 fn start(home: &Home, program: &Path) -> Result<(), String> {
-    dotori_native::command(program)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|error| format!("dotori did not start again: {error}"))?;
+    dotori_native::spawn(
+        dotori_native::command(program)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    )
+    .map_err(|error| format!("dotori did not start again: {error}"))?;
     let until = Instant::now() + START_WAIT;
     while !Exclusive::held(&home.lock())? {
         if Instant::now() >= until {

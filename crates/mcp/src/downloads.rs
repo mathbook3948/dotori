@@ -45,9 +45,11 @@ fn keep(
     extension: &str,
     body: &[u8],
 ) -> std::io::Result<PathBuf> {
-    let (path, mut file) = kept::create(work, under, stem, extension)?;
-    if let Err(error) = file.write_all(body).and_then(|()| file.sync_all()) {
-        drop(file);
+    let (path, written) = dotori_native::writing(|| {
+        kept::create(work, under, stem, extension)
+            .map(|(path, mut file)| (path, file.write_all(body)))
+    })?;
+    if let Err(error) = written.and_then(|()| dotori_native::sync_written(&path)) {
         let _ = std::fs::remove_file(&path);
         return Err(error);
     }

@@ -198,7 +198,7 @@ impl CliRunner {
         command.args(arguments);
         let mut tries = 0;
         let mut child = loop {
-            match command.spawn() {
+            match dotori_native::spawn_async(&mut command) {
                 Ok(child) => break child,
                 Err(error)
                     if error.raw_os_error() == Some(TEXT_FILE_BUSY) && tries < BUSY_TRIES =>

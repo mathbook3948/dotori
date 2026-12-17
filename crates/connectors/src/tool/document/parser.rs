@@ -36,9 +36,13 @@ pub(crate) struct Session {
 impl Session {
     /// Starts the parser, hands it `bytes`, and waits for it to open them.
     pub(crate) fn start(parser: &Parser, format: Format, bytes: &[u8]) -> Result<Self, String> {
-        let mut child = process::capped(&parser.program, &parser.args, parser.memory, &[])
-            .spawn()
-            .map_err(|error| format!("could not start the document parser: {error}"))?;
+        let mut child = dotori_native::spawn(&mut process::capped(
+            &parser.program,
+            &parser.args,
+            parser.memory,
+            &[],
+        ))
+        .map_err(|error| format!("could not start the document parser: {error}"))?;
         let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
             let _ = child.wait();

@@ -1256,19 +1256,20 @@ impl Remote {
                 if let Some(given) = token {
                     command.env(&given.variable, given.value.expose());
                 }
-                let mut child = command
-                    .args(args)
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::null())
-                    .kill_on_drop(true)
-                    .spawn()
-                    .map_err(|error| {
-                        Unconnected::because(
-                            Trouble::Unreached,
-                            format!("cannot start {program}: {error}"),
-                        )
-                    })?;
+                let mut child = dotori_native::spawn_async(
+                    command
+                        .args(args)
+                        .stdin(Stdio::piped())
+                        .stdout(Stdio::piped())
+                        .stderr(Stdio::null())
+                        .kill_on_drop(true),
+                )
+                .map_err(|error| {
+                    Unconnected::because(
+                        Trouble::Unreached,
+                        format!("cannot start {program}: {error}"),
+                    )
+                })?;
                 let input = Arc::new(Mutex::new(
                     child.stdin.take().ok_or("the server has no input")?,
                 ));
