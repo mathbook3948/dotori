@@ -398,13 +398,32 @@ mod native {
         use std::sync::Arc;
         use std::sync::atomic::AtomicBool;
         use std::sync::atomic::Ordering;
+        let built = fixture(&format!("dotori-native-built-{}", std::process::id()), &[]);
+        let program =
+            std::env::temp_dir().join(format!("dotori-native-built-{}.exe", std::process::id()));
+        let mut built = built;
+        let _ = built.kill();
+        let _ = built.wait();
         let busy = Arc::new(AtomicBool::new(true));
+        let spinners: Vec<_> = (0..2)
+            .map(|_| {
+                let busy = Arc::clone(&busy);
+                std::thread::spawn(move || {
+                    let mut n = 0u64;
+                    while busy.load(Ordering::Relaxed) {
+                        n = n.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    }
+                    n
+                })
+            })
+            .collect();
         let actor = {
             let busy = Arc::clone(&busy);
+            let program = program.clone();
             std::thread::spawn(move || {
                 let helper = self::helper();
                 let title = format!("dotori-native-actor-{}", std::process::id());
-                let mut app = fixture(&title, &[]);
+                let mut app = Command::new(&program).arg(&title).spawn().expect("starts");
                 let window = listed(&helper, &title);
                 let mut log = String::new();
                 while busy.load(Ordering::SeqCst) {
@@ -421,17 +440,25 @@ mod native {
                 log
             })
         };
-        let threads: Vec<_> = (0..4)
+        let started_all = Instant::now();
+        let threads: Vec<_> = (0..6)
             .map(|lane| {
+                let program = program.clone();
                 std::thread::spawn(move || {
                     let helper = self::helper();
                     let mut log = String::new();
-                    for round in 0..10 {
+                    let mut round = 0;
+                    while started_all.elapsed() < Duration::from_secs(420) {
+                        round += 1;
                         let title = format!(
                             "dotori-native-measure-{}-{lane}-{round}",
                             std::process::id()
                         );
-                        let mut app = fixture(&title, &["6000"]);
+                        let mut app = Command::new(&program)
+                            .arg(&title)
+                            .arg("6000")
+                            .spawn()
+                            .expect("starts");
                         let window = listed(&helper, &title);
                         let marker = std::env::temp_dir().join(format!("{title}.stalled"));
                         while !marker.exists() {
@@ -439,9 +466,6 @@ mod native {
                         }
                         let started = Instant::now();
                         let mut seen = Vec::new();
-                        std::thread::sleep(Duration::from_millis(
-                            4500 + (lane * 10 + round) as u64 * 50,
-                        ));
                         loop {
                             let answer = helper.ask(&Request::Read {
                                 window: window.id.clone(),
@@ -456,31 +480,37 @@ mod native {
                             if kind == "read" || started.elapsed() > Duration::from_secs(30) {
                                 break;
                             }
-                            if kind != "Failed(Busy)" {
-                                std::thread::sleep(Duration::from_millis(20));
-                            }
+                            std::thread::sleep(Duration::from_millis(200));
                         }
                         let odd = seen
                             .iter()
                             .any(|line| !line.ends_with("read") && !line.ends_with("Failed(Busy)"));
-                        log.push_str(&format!(
-                            "{}lane {lane} round {round}: {}\n",
-                            if odd { "ODD " } else { "" },
-                            seen.join(" | ")
-                        ));
+                        if odd {
+                            log.push_str(&format!(
+                                "ODD lane {lane} round {round}: {}\n",
+                                seen.join(" | ")
+                            ));
+                        }
                         let _ = app.kill();
                         let _ = app.wait();
                     }
-                    log
+                    format!("{log}lane {lane}: {round} rounds\n")
                 })
             })
             .collect();
         let mut report = String::new();
         for thread in threads {
-            report.push_str(&thread.join().unwrap_or_default());
+            report.push_str(
+                &thread
+                    .join()
+                    .unwrap_or_else(|_| String::from("lane panicked\n")),
+            );
         }
         busy.store(false, Ordering::SeqCst);
         report.push_str(&actor.join().unwrap_or_default());
+        for spinner in spinners {
+            let _ = spinner.join();
+        }
         panic!("MEASURE\n{report}");
     }
 
