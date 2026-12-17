@@ -172,7 +172,7 @@ fn open(
     let (window, program) = listed
         .into_iter()
         .find(|(found, _)| found.id == id)
-        .ok_or(Failure::Other(String::from("MEASURE not listed")))?;
+        .ok_or(Failure::Gone)?;
     match blocked(&program, own) {
         Some(_) => Err(Failure::Refused),
         None => Ok((window, program)),
