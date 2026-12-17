@@ -24,9 +24,12 @@ New-Item -ItemType Directory -Force "$updates\helper" | Out-Null
 Invoke-WebRequest "$base/v0.1.5/dotori-v0.1.5-windows-x64-setup.exe" -OutFile "$updates\dotori-v0.1.5-windows-x64-setup.exe"
 Copy-Item $app "$updates\helper\dotori.exe"
 Start-Process "$updates\helper\dotori.exe" -ArgumentList 'update',"`"$app`"",'setup',"`"$updates\dotori-v0.1.5-windows-x64-setup.exe`"" -RedirectStandardError "$updates\update.log"
-python .github/trial/quit.py
+python .github/trial/quit.py "$app" close
+Start-Sleep 10
+"after closing at once:"; Show
+python .github/trial/quit.py "$app" drain
 $t0 = Get-Date
-foreach ($i in 1..60) { Start-Sleep 2; "after $(((Get-Date) - $t0).TotalSeconds)s:"; Show }
+foreach ($i in 1..10) { Start-Sleep 2; "after $(((Get-Date) - $t0).TotalSeconds)s:"; Show }
 "update.log:"; Get-Content "$updates\update.log"
 "now: $(Version)"
 Get-ChildItem "$env:LOCALAPPDATA\Programs\dotori" | Format-Table Name,Length,LastWriteTime
