@@ -186,7 +186,6 @@ pub(crate) struct TextInput {
     revealed: bool,
     plain_keys: Option<PlainKeys>,
     watching: Vec<Subscription>,
-    refused: bool,
     locked: bool,
     scroll: Wheel<ScrollHandle>,
     followed: Option<(SharedString, usize, Pixels)>,
@@ -682,7 +681,6 @@ impl TextInput {
             revealed: false,
             plain_keys: None,
             watching: Vec::new(),
-            refused: false,
             locked: false,
             scroll: Wheel::new(),
             followed: None,
@@ -704,9 +702,10 @@ impl TextInput {
 
     /// A field of one line that shows a dot for each character, for a password, with an eye that
     /// shows what was typed while the field holds the focus and some text. It never hands the input method the real
-    /// text, nor copies it. Like a browser's password field, it takes plain keys: while it holds
-    /// the focus, the OS input method that composes letters gives way where the OS allows, and a
-    /// composition that still reaches it is refused, with the text it commits.
+    /// text, nor copies it. Like a browser's password field, it takes what the keys type: while it
+    /// holds the focus, the OS input method that composes letters gives way where the OS allows,
+    /// and it refuses the letters of a script only an input method writes, such as Hangul, that
+    /// still reach it. A dead key's accent still lands.
     pub(crate) fn masked(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
         Self {
             masked: true,
@@ -731,10 +730,21 @@ impl TextInput {
         }
         if !held {
             self.plain_keys = None;
-            self.refused = false;
         } else if self.plain_keys.is_none() {
             self.plain_keys = plain_keys(window, cx);
         }
+    }
+
+    fn refuses(&mut self, text: &str) -> bool {
+        if !self.masked || !text.chars().any(written_by_input_method) {
+            return false;
+        }
+        if let Some(marked) = self.marked_range.take() {
+            self.content =
+                (self.content[..marked.start].to_owned() + &self.content[marked.end..]).into();
+            self.selected_range = marked.start..marked.start;
+        }
+        true
     }
 
     fn dotted(&self) -> bool {
@@ -940,7 +950,6 @@ impl EntityInputHandler for TextInput {
 
     fn unmark_text(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
         self.marked_range = None;
-        self.refused = false;
     }
 
     fn replace_text_in_range(
@@ -950,7 +959,7 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.locked || std::mem::take(&mut self.refused) {
+        if self.locked || self.refuses(new_text) {
             return;
         }
         let range = range_utf16
@@ -986,8 +995,7 @@ impl EntityInputHandler for TextInput {
         if self.locked {
             return;
         }
-        if self.masked {
-            self.refused = !new_text.is_empty();
+        if self.refuses(new_text) {
             return;
         }
         let range = range_utf16
@@ -1504,6 +1512,23 @@ impl Focusable for TextInput {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
     }
+}
+
+fn written_by_input_method(c: char) -> bool {
+    matches!(
+        c,
+        '\u{1100}'..='\u{11FF}'
+            | '\u{2E80}'..='\u{2FDF}'
+            | '\u{3000}'..='\u{31FF}'
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{A960}'..='\u{A97F}'
+            | '\u{AC00}'..='\u{D7FF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{FE30}'..='\u{FE4F}'
+            | '\u{FF00}'..='\u{FFEF}'
+            | '\u{20000}'..='\u{3FFFF}'
+    )
 }
 
 fn utf16_to_byte(text: &str, offset: usize) -> usize {

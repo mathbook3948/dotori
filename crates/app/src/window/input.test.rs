@@ -818,7 +818,9 @@ fn dropping_a_focused_password_field_gives_the_keys_back(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn a_password_field_refuses_a_composition_and_what_it_commits(cx: &mut TestAppContext) {
+fn a_password_field_takes_dead_keys_and_refuses_what_an_input_method_writes(
+    cx: &mut TestAppContext,
+) {
     let (view, cx) = cx.add_window_view(|_, cx| Wide {
         input: cx.new(|cx| TextInput::masked("", cx)),
     });
@@ -830,23 +832,34 @@ fn a_password_field_refuses_a_composition_and_what_it_commits(cx: &mut TestAppCo
     cx.run_until_parked();
     cx.simulate_input("pw");
     input.update_in(cx, |input, window, cx| {
+        input.replace_and_mark_text_in_range(None, "^", None, window, cx);
+        input.replace_text_in_range(None, "ê", window, cx);
+        input.replace_and_mark_text_in_range(None, "'", None, window, cx);
+        input.replace_text_in_range(None, "'", window, cx);
+        input.replace_text_in_range(None, "s", window, cx);
+    });
+    assert_eq!(
+        text(&input, cx),
+        "pwê's",
+        "dead keys land as on any keyboard"
+    );
+
+    input.update_in(cx, |input, window, cx| {
         input.replace_and_mark_text_in_range(None, "ㅎ", None, window, cx);
         input.replace_and_mark_text_in_range(None, "하", None, window, cx);
         assert!(!input.composing());
         input.replace_text_in_range(None, "한", window, cx);
-    });
-    assert_eq!(text(&input, cx), "pw", "nothing composed lands");
-    cx.simulate_input("1");
-    assert_eq!(text(&input, cx), "pw1", "the next plain key lands");
-
-    input.update_in(cx, |input, window, cx| {
-        input.replace_and_mark_text_in_range(None, "ㄱ", None, window, cx);
-        input.replace_and_mark_text_in_range(None, "", None, window, cx);
-        input.replace_text_in_range(None, "!", window, cx);
+        input.replace_and_mark_text_in_range(None, "k", None, window, cx);
+        input.replace_and_mark_text_in_range(None, "か", None, window, cx);
+        assert!(!input.composing(), "kana took back the romaji it grew from");
+        input.replace_text_in_range(None, "漢字", window, cx);
+        input.replace_text_in_range(None, "！", window, cx);
     });
     assert_eq!(
         text(&input, cx),
-        "pw1!",
-        "a cancelled composition holds back nothing"
+        "pwê's",
+        "nothing an input method writes lands"
     );
+    cx.simulate_input("1");
+    assert_eq!(text(&input, cx), "pwê's1");
 }
