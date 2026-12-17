@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.5
+
+- Linked PCs need to run the same version to work together, so update every PC to 0.1.5.
+- Starting dotori yourself opens the chat. Starting at login keeps it in the tray, and starting it again while it runs opens the chat.
+- A right click on a chat line offers Reply and Copy. A reply shows the line it answers, and a click on that goes back to it.
+- Every part that scrolls shows a bar you can drag, and a round button takes a chat you scrolled up back to the latest line.
+- The mouse wheel scrolls a long chat evenly, without jumps.
+- Windows follow the display scale set in the system and no longer zoom in on wide screens.
+- dotori tidies memory in the background: facts that say the same thing are kept as one. The memory page shows what each fact took in and can split them apart again.
+- A person, place or thing known under two names becomes one.
+- The memory graph spreads out from you, so its first lines never cross, and your PCs gather around one node. The wheel zooms the graph the same way as a map.
+- Erasing or splitting on the memory page works on every linked PC.
+- A connector added on one PC shows on every linked PC.
+- dotori no longer takes the PC it is running on to be its own. With more than one PC linked, it says which PC's screen it reads or uses.
+- A routine's check can call the tools dotori uses in the chat, including filling a saved login.
+- On Windows the Start menu, the taskbar, and the installed apps list show the assistant's name.
+- On a maximized Windows window, a press in the screen's top right corner closes it.
+- After a restart, an erase card says how many memories and records it took away, and dotori no longer tells you which card button to press.
+- The keyboard focus ring is no longer cut off at the edge of a list.
+- Reading a PDF keeps tables with merged cells whole, follows columns, captions, and indented paragraphs in a better order, and shows form check boxes.
+- A script dotori writes and runs right away no longer fails with "Text file busy".
+
 ## 0.1.4
 
 - From 0.1.4 on, Update on the About page downloads the new version, quits dotori, puts the new version in place and starts it again, so nothing has to be replaced by hand. The button fills up as the download goes.

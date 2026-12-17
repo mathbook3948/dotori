@@ -1968,7 +1968,7 @@ dependencies = [
 
 [[package]]
 name = "dotori"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305 0.10.1",
@@ -2007,7 +2007,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-connectors"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "dotori-core",
@@ -2037,7 +2037,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "proptest",
  "tokio",
@@ -2045,7 +2045,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-desktop"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "atspi-common",
  "atspi-proxies",
@@ -2060,7 +2060,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-document"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "docxleaf",
  "pdfleaf",
@@ -2069,7 +2069,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-mcp"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "dotori-core",
@@ -2099,7 +2099,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-memory"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "dotori-native",
  "dotori-secret",
@@ -2119,7 +2119,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-native"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "block2",
  "libmimalloc-sys",
@@ -2136,7 +2136,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-secret"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -2144,7 +2144,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-testing"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "dotori-native",
 ]
@@ -5415,9 +5415,9 @@ dependencies = [
 
 [[package]]
 name = "pdfleaf"
-version = "0.1.7"
+version = "0.1.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "50652c8678c9901ca21f182514de6e09121f7dd1e5a7eb3071c0f633b83a6f16"
+checksum = "fc564cc65bfa4ff3b9da32b4c35dc25bb46e3f8c144d352c37cc237eed0fe4ce"
 dependencies = [
  "miniz_oxide 0.8.9",
 ]
@@ -9745,7 +9745,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.4"
+version = "0.1.5"
 
 [[package]]
 name = "y4m"
