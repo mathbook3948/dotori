@@ -434,9 +434,7 @@ mod windows_desktop {
 
     const CALL_TIMEOUT_MS: u32 = 2000;
     const SHOWN_DEPTH: usize = 64;
-    const RAISED: std::time::Duration = std::time::Duration::from_millis(250);
-    const COVERED: &str = "another window or element covers it on screen, so it cannot be \
-                           double-clicked";
+    const COVERED: &str = "another part of its window covers it, so it cannot be double-clicked";
     const LEFT_BUTTON: usize = 0x0001;
     const PW_RENDERFULLCONTENT: u32 = 2;
     const TITLE: usize = 512;
@@ -1067,17 +1065,10 @@ mod windows_desktop {
                     x: rect.left + (rect.right - rect.left) / 2,
                     y: rect.top + (rect.bottom - rect.top) / 2,
                 };
-                if GetAncestor(WindowFromPoint(point), GA_ROOT) != self.window {
-                    let _ = self
-                        .automation
-                        .ElementFromHandle(self.window)
-                        .and_then(|window| window.SetFocus());
-                    std::thread::sleep(RAISED);
-                    if GetAncestor(WindowFromPoint(point), GA_ROOT) != self.window {
-                        return Err(Unread::NoAction(String::from(COVERED)));
-                    }
-                }
                 let walker = self.automation.RawViewWalker().map_err(failed)?;
+                if GetAncestor(WindowFromPoint(point), GA_ROOT) != self.window {
+                    return self.inside_ancestors(&walker, element, point);
+                }
                 let mut shown = self.automation.ElementFromPoint(point).ok();
                 for _ in 0..SHOWN_DEPTH {
                     let Some(at) = shown else {
@@ -1092,6 +1083,41 @@ mod windows_desktop {
                         return Ok(point);
                     }
                     shown = walker.GetParentElement(&at).ok();
+                }
+            }
+            Err(Unread::NoAction(String::from(COVERED)))
+        }
+
+        fn inside_ancestors(
+            &self,
+            walker: &IUIAutomationTreeWalker,
+            element: &IUIAutomationElement,
+            point: POINT,
+        ) -> Result<POINT, Unread> {
+            // ast-grep-ignore
+            // SAFETY: `element`, each ancestor and the walker are live and used only here.
+            unsafe {
+                if element.CurrentIsOffscreen().map_err(acting)?.as_bool() {
+                    return Err(Unread::NoAction(String::from(COVERED)));
+                }
+                let mut at = walker.GetParentElement(element).ok();
+                for _ in 0..SHOWN_DEPTH {
+                    let Some(ancestor) = at else {
+                        break;
+                    };
+                    let rect = ancestor.CurrentBoundingRectangle().map_err(acting)?;
+                    let sized = rect.right > rect.left && rect.bottom > rect.top;
+                    let inside = point.x >= rect.left
+                        && point.x < rect.right
+                        && point.y >= rect.top
+                        && point.y < rect.bottom;
+                    if sized && !inside {
+                        return Err(Unread::NoAction(String::from(COVERED)));
+                    }
+                    if ancestor.CurrentNativeWindowHandle().map_err(acting)? == self.window {
+                        return Ok(point);
+                    }
+                    at = walker.GetParentElement(&ancestor).ok();
                 }
             }
             Err(Unread::NoAction(String::from(COVERED)))
