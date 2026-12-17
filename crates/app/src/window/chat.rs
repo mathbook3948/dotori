@@ -12,6 +12,7 @@ use dotori_connectors::channel::app::ToWindow;
 use dotori_connectors::channel::form;
 use dotori_connectors::channel::naming::RoomName;
 use dotori_connectors::channel::naming::Thread;
+use dotori_connectors::quote::QuoteForm;
 use dotori_core::llm::Failure;
 use dotori_mcp::browser::OWNER_TOOLS;
 use dotori_mcp::card::Shown;
@@ -33,6 +34,7 @@ use gpui::Hsla;
 use gpui::Image;
 use gpui::ImageSource;
 use gpui::KeyBinding;
+use gpui::KeyDownEvent;
 use gpui::ListState;
 use gpui::MouseButton;
 use gpui::MouseDownEvent;
@@ -40,6 +42,7 @@ use gpui::MouseMoveEvent;
 use gpui::MouseUpEvent;
 use gpui::ObjectFit;
 use gpui::Pixels;
+use gpui::Point;
 use gpui::RenderImage;
 use gpui::Rgba;
 use gpui::ScrollWheelEvent;
@@ -51,6 +54,8 @@ use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::WindowHandle;
+use gpui::anchored;
+use gpui::deferred;
 use gpui::div;
 use gpui::img;
 use gpui::linear_color_stop;
@@ -103,6 +108,7 @@ use crate::window::kept::OpenSettings;
 use crate::window::line::line;
 use crate::window::motion::FOLLOW;
 use crate::window::motion::Fold;
+use crate::window::motion::GLIDE;
 use crate::window::motion::HOVER;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
@@ -110,13 +116,16 @@ use crate::window::parts::ARROW_DOWN_ICON;
 use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
 use crate::window::parts::CLOCK_ICON;
+use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::COPIED_FOR;
+use crate::window::parts::COPY_ICON;
 use crate::window::parts::Copied;
 use crate::window::parts::DECLINED_ICON;
 use crate::window::parts::ERROR_ICON;
 use crate::window::parts::ICON_BUTTON_ICON;
 use crate::window::parts::MONO;
 use crate::window::parts::PLUS_ICON;
+use crate::window::parts::REPLY_ICON;
 use crate::window::parts::RESULT_ICON;
 use crate::window::parts::SETTINGS_ICON;
 use crate::window::parts::channel_icon;
@@ -132,6 +141,7 @@ use crate::window::parts::tip;
 use crate::window::parts::typeface;
 use crate::window::pick;
 use crate::window::pick::Ask;
+use crate::window::reply;
 use crate::window::rich::REPLY_PAD;
 use crate::window::rich::rich;
 use crate::window::screen::CardShown;
@@ -183,6 +193,7 @@ const SEND_SIDE: f32 = 34.;
 const PREVIEW_EVERY: Duration = Duration::from_millis(500);
 pub(super) const EDGE: f32 = 20.;
 const BOTTOM_GAP: f32 = 4.;
+const COMPOSER_INSET: f32 = 6.;
 const WORKING_ROW: f32 = 40.;
 const HEAD_TOP: f32 = 8.;
 const NAME_LINE: f32 = 18.;
@@ -262,6 +273,17 @@ pub(crate) struct ChatView {
     pub(super) settings: Option<Entity<SettingsView>>,
     kept: Option<Entity<KeptView>>,
     showing: Showing,
+    menu: Option<(usize, Point<Pixels>)>,
+    menu_focus: FocusHandle,
+    replying: Option<QuoteForm>,
+    jump: Option<Jump>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Jump {
+    began: Instant,
+    distance: Pixels,
+    gone: Pixels,
 }
 
 /// What the chat window shows: the conversation, a page it turned to, or a card over it.
@@ -644,6 +666,10 @@ impl ChatView {
             settings: None,
             kept: None,
             showing: Showing::Chat,
+            menu: None,
+            menu_focus: cx.focus_handle(),
+            replying: None,
+            jump: None,
         }
     }
 
@@ -672,6 +698,8 @@ impl ChatView {
                 self.live = false;
                 self.entered.clear();
                 self.follow = None;
+                self.menu = None;
+                self.jump = None;
                 self.busy = false;
                 self.link = LinkState::Connected;
                 return;
@@ -888,12 +916,13 @@ impl ChatView {
             }
         });
         if let Some(text) = text {
+            let quote = self.replying.take();
             let files = self
                 .drafts
                 .drain(..)
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect();
-            let _ = self.say.send(FromWindow::Say { text, files });
+            let _ = self.say.send(FromWindow::Say { text, files, quote });
             self.put_off_cards(cx);
             cx.notify();
         }
@@ -1102,6 +1131,146 @@ impl ChatView {
         cx.notify();
     }
 
+    fn open_menu(
+        &mut self,
+        n: usize,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.menu = Some((n, at));
+        window.focus(&self.menu_focus);
+        cx.notify();
+    }
+
+    fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu.take().is_some() {
+            window.focus(&self.input.focus_handle(cx));
+            cx.notify();
+        }
+    }
+
+    fn reply_to(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.replying = self.lines.get(n).and_then(reply::quote_of);
+        self.close_menu(window, cx);
+    }
+
+    fn stop_replying(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.replying = None;
+        window.focus(&self.input.focus_handle(cx));
+        cx.notify();
+    }
+
+    fn go_to_quoted(&mut self, quote: &QuoteForm, cx: &mut Context<Self>) {
+        let Some(n) = reply::quoted_line(&self.lines, quote) else {
+            return;
+        };
+        self.follow = None;
+        self.wheel.stop();
+        let above = px(HEAD + TURN_SPACE);
+        let shown = self.scroll.bounds();
+        match self.scroll.bounds_for_item(n + 1) {
+            Some(line) => {
+                self.jump = Some(Jump {
+                    began: Instant::now(),
+                    distance: line.top() - shown.top() - above,
+                    gone: px(0.),
+                });
+            }
+            None => {
+                self.jump = None;
+                self.scroll.show_line(n, above);
+            }
+        }
+        cx.notify();
+    }
+
+    fn step_jump(&mut self) -> bool {
+        let Some(jump) = self.jump else {
+            return false;
+        };
+        let elapsed = jump.began.elapsed();
+        let moving = GLIDE.moving(elapsed);
+        let to = if moving {
+            jump.distance * GLIDE.at(elapsed)
+        } else {
+            jump.distance
+        };
+        self.scroll.scroll_by(to - jump.gone);
+        self.jump = moving.then_some(Jump { gone: to, ..jump });
+        moving
+    }
+
+    fn line_menu(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let (n, at) = self.menu?;
+        let copied = match self.lines.get(n)? {
+            ToWindow::Owner { text, .. } | ToWindow::Reply { text, .. } => text.clone(),
+            _ => return None,
+        };
+        Some(
+            deferred(
+                anchored()
+                    .position(at)
+                    .snap_to_window_with_margin(px(EDGE))
+                    .child(
+                        div()
+                            .id("line-menu")
+                            .debug_selector(|| String::from("line-menu"))
+                            .occlude()
+                            .track_focus(&self.menu_focus)
+                            .w(px(reply::MENU_WIDTH))
+                            .p(px(reply::MENU_EDGE))
+                            .flex()
+                            .flex_col()
+                            .rounded_lg()
+                            .card(theme)
+                            .text_color(theme.text)
+                            .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+                                if event.keystroke.key == "escape" {
+                                    view.close_menu(window, cx);
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .on_mouse_down_out(cx.listener(
+                                |view, _: &MouseDownEvent, window, cx| view.close_menu(window, cx),
+                            ))
+                            .child(
+                                reply::menu_row(
+                                    theme,
+                                    "menu-reply",
+                                    REPLY_ICON,
+                                    words().chat.reply,
+                                )
+                                .in_tab_order(theme)
+                                .on_click(cx.listener(
+                                    move |view, _: &ClickEvent, window, cx| {
+                                        view.reply_to(n, window, cx);
+                                    },
+                                )),
+                            )
+                            .when(!copied.trim().is_empty(), |menu| {
+                                menu.child(
+                                    reply::menu_row(
+                                        theme,
+                                        "menu-copy",
+                                        COPY_ICON,
+                                        words().common.copy,
+                                    )
+                                    .in_tab_order(theme)
+                                    .on_click(cx.listener(
+                                        move |view, _: &ClickEvent, window, cx| {
+                                            view.close_menu(window, cx);
+                                            view.copy(n, copied.clone(), cx);
+                                        },
+                                    )),
+                                )
+                            }),
+                    ),
+            )
+            .with_priority(1),
+        )
+    }
+
     fn pane(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         self.selection.begin(theme.selection.into());
         let pane = div()
@@ -1117,6 +1286,10 @@ impl ChatView {
             )
             .on_scroll_wheel(cx.listener(|view, _: &ScrollWheelEvent, _, cx| {
                 view.follow = None;
+                view.jump = None;
+                if view.menu.take().is_some() {
+                    cx.notify();
+                }
                 if view.shows_working() {
                     cx.notify();
                 }
@@ -1318,12 +1491,24 @@ impl ChatView {
                     edge: Edge::Start,
                 }),
             ),
-            ToWindow::Owner { text, files, .. } => (
+            ToWindow::Owner {
+                text, files, quote, ..
+            } => (
                 div()
                     .flex()
                     .flex_col()
                     .items_end()
                     .gap_2()
+                    .when_some(quote.clone(), |line, quote| {
+                        line.child(
+                            reply::quoted(theme, format!("quoted-{n}"), &quote)
+                                .max_w(relative(0.8))
+                                .in_tab_order(theme)
+                                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                                    view.go_to_quoted(&quote, cx);
+                                })),
+                        )
+                    })
                     .when(!files.is_empty(), |line| {
                         line.child(
                             self.sent_chips(theme, n, files, Edge::End, cx)
@@ -1424,6 +1609,15 @@ impl ChatView {
                 )
                 .id(("line", n))
                 .debug_selector(move || format!("line-{n}"))
+                .when(reply::quote_of(event).is_some(), |line| {
+                    line.on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |view, event: &MouseDownEvent, window, cx| {
+                            view.open_menu(n, event.position, window, cx);
+                            cx.stop_propagation();
+                        }),
+                    )
+                })
                 .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
                     if *hovered {
                         view.hovered = Some(n);
@@ -2884,8 +3078,7 @@ impl ChatView {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .px_1p5()
-                    .py_1p5()
+                    .p(px(COMPOSER_INSET))
                     .rounded(px(COMPOSER_RADIUS) - px(width))
                     .card(theme)
                     .cursor_text()
@@ -2899,6 +3092,25 @@ impl ChatView {
                             }
                         }),
                     )
+                    .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+                        if event.keystroke.key == "escape" && view.replying.is_some() {
+                            view.stop_replying(window, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .when_some(self.replying.as_ref(), |composer, quote| {
+                        composer.child(reply::answering(
+                            theme,
+                            quote,
+                            px(COMPOSER_RADIUS - COMPOSER_INSET) - px(width),
+                            icon_button("reply-off", CLOSE_ICON, words().chat.reply_off, theme)
+                                .in_tab_order(theme)
+                                .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    view.stop_replying(window, cx);
+                                })),
+                        ))
+                    })
                     .when(!self.drafts.is_empty(), |composer| {
                         composer.child(div().flex().flex_wrap().gap_2().p_1().children(
                             self.drafts.iter().enumerate().map(|(at, path)| {
@@ -3015,12 +3227,13 @@ impl Render for ChatView {
         self.entered
             .retain(|_, at| MESSAGE_ENTER.moving(at.elapsed()));
         let following = self.step_follow();
+        let jumping = self.step_jump();
         let unfolding = self
             .unfolded
             .values()
             .chain(self.failure_open.as_ref().map(|(_, at)| at))
             .any(|at| MESSAGE_ENTER.moving(at.elapsed()));
-        if following || unfolding || !self.entered.is_empty() {
+        if following || jumping || unfolding || !self.entered.is_empty() {
             window.request_animation_frame();
         }
         let frame = Frame::of(window);
@@ -3189,7 +3402,8 @@ impl Render for ChatView {
                 cx.listener(|view, _: &MouseUpEvent, _, _| view.selection.release()),
             )
             .children(strip)
-            .child(body);
+            .child(body)
+            .children(self.line_menu(&theme, cx));
         frame.resizable(root).into_any_element()
     }
 }

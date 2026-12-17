@@ -4,6 +4,8 @@ use gpui::Modifiers;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
 
+use dotori_connectors::quote::SpeakerForm;
+
 use super::*;
 use crate::language::Language;
 use crate::words::of;
@@ -179,6 +181,7 @@ fn enter_sends_what_the_owner_typed_and_clears_the_field(cx: &mut TestAppContext
     assert_eq!(
         wired.said.try_recv().ok(),
         Some(FromWindow::Say {
+            quote: None,
             files: Vec::new(),
             text: String::from("안녕")
         })
@@ -630,6 +633,7 @@ fn a_routine_asks_for_the_vault_on_a_card_the_owner_allows_with_one_press(cx: &m
 
 fn owner(text: &str) -> Update {
     Update::Event(ToWindow::Owner {
+        quote: None,
         files: Vec::new(),
         text: text.to_owned(),
         at: 0,
@@ -1100,6 +1104,7 @@ fn the_time_under_a_message_stays_on_the_messages_side(cx: &mut TestAppContext) 
     for update in [
         Update::Connected,
         Update::Event(ToWindow::Owner {
+            quote: None,
             files: Vec::new(),
             text: String::from("안녕"),
             at,
@@ -1857,6 +1862,7 @@ fn a_card_that_shows_while_the_owner_writes_leaves_the_composer_to_them_and_is_p
     assert_eq!(
         wired.said.try_recv().ok(),
         Some(FromWindow::Say {
+            quote: None,
             files: Vec::new(),
             text: String::from("내일 일정도 알려 줘")
         })
@@ -1914,6 +1920,7 @@ fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
     assert_eq!(
         wired.said.try_recv().ok(),
         Some(FromWindow::Say {
+            quote: None,
             text: String::from("그걸 너가 해야지"),
             files: Vec::new(),
         })
@@ -3406,6 +3413,7 @@ fn files_the_owner_drops_go_with_the_message_and_alone_are_enough_to_send(cx: &m
     assert_eq!(
         wired.said.try_recv().ok(),
         Some(FromWindow::Say {
+            quote: None,
             text: String::new(),
             files: vec![
                 report.to_string_lossy().into_owned(),
@@ -3445,6 +3453,7 @@ fn a_sent_file_that_is_gone_is_told_apart(cx: &mut TestAppContext) {
     wired
         .updates
         .send(Update::Event(ToWindow::Owner {
+            quote: None,
             text: String::from("이거 봐 줘"),
             files: vec![
                 kept.to_string_lossy().into_owned(),
@@ -3662,6 +3671,132 @@ fn a_connector_result_in_json_reads_as_names_and_values_but_a_commands_output_st
         came("run_shell", ran).body,
         "{\"page\":{\"id\":\"p1\",\"title\":\"Plan\"}}"
     );
+}
+
+fn right_click(cx: &mut VisualTestContext, selector: &'static str) {
+    let bounds = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_mouse_down(bounds.center(), MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(bounds.center(), MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_right_click_answers_dotoris_reply_and_the_message_carries_it(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    for update in [
+        Update::Connected,
+        owner("내일 일정 알려 줘"),
+        reply("9시에 회의가 있어요"),
+        Update::Event(ToWindow::Live),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+
+    right_click(cx, "line-1");
+    view.read_with(cx, |view, _| assert_eq!(view.menu.map(|(n, _)| n), Some(1)));
+    click(cx, "menu-reply");
+    let quote = QuoteForm::new(SpeakerForm::Dotori, "9시에 회의가 있어요", 0);
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.menu, None);
+        assert_eq!(view.replying.as_ref(), Some(&quote));
+    });
+
+    type_and_send(&view, cx, "30분 늦춰 줘");
+
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Say {
+            text: String::from("30분 늦춰 줘"),
+            files: Vec::new(),
+            quote: Some(quote),
+        })
+    );
+    view.read_with(cx, |view, _| assert_eq!(view.replying, None));
+}
+
+#[gpui::test]
+fn the_owner_answers_their_own_message_and_can_stop_answering(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    for update in [
+        Update::Connected,
+        owner("우유 사기"),
+        Update::Event(ToWindow::Traffic {
+            channel: String::from("slack"),
+            place: String::from("C1"),
+            who: String::from("민아"),
+            text: String::from("안녕"),
+            at: 0,
+        }),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+
+    right_click(cx, "line-1");
+    view.read_with(cx, |view, _| {
+        assert_eq!(
+            view.menu, None,
+            "another channel's line is not answered here"
+        );
+    });
+
+    right_click(cx, "line-0");
+    click(cx, "menu-reply");
+    view.read_with(cx, |view, _| {
+        assert_eq!(
+            view.replying,
+            Some(QuoteForm::new(SpeakerForm::Owner, "우유 사기", 0))
+        );
+    });
+    click(cx, "reply-off");
+    view.read_with(cx, |view, _| assert_eq!(view.replying, None));
+
+    right_click(cx, "line-0");
+    click(cx, "menu-reply");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| assert_eq!(view.replying, None));
+
+    type_and_send(&view, cx, "두 개");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Say {
+            text: String::from("두 개"),
+            files: Vec::new(),
+            quote: None,
+        })
+    );
+}
+
+#[gpui::test]
+fn a_message_shows_what_it_answers_and_leads_back_to_it(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    let quote = QuoteForm::new(SpeakerForm::Dotori, "9시에 회의가 있어요", 0);
+    for update in [
+        Update::Connected,
+        reply("9시에 회의가 있어요"),
+        Update::Event(ToWindow::Owner {
+            text: String::from("30분 늦춰 줘"),
+            files: Vec::new(),
+            quote: Some(quote.clone()),
+            at: 0,
+        }),
+        Update::Event(ToWindow::Live),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+
+    click(cx, "quoted-1");
+    view.read_with(cx, |view, _| {
+        assert!(
+            view.jump.is_some(),
+            "the conversation glides to the line it answers"
+        );
+    });
 }
 
 #[gpui::test]

@@ -16,6 +16,8 @@ use dotori_connectors::channel::app::Hello;
 use dotori_connectors::channel::app::ToWindow;
 use dotori_connectors::channel::form::Closed;
 use dotori_connectors::channel::form::Form;
+use dotori_connectors::quote::QuoteForm;
+use dotori_connectors::quote::SpeakerForm;
 use dotori_core::llm::Failure;
 use dotori_secret::Secret;
 use serde_json::Value;
@@ -116,6 +118,7 @@ impl Window {
 
     async fn say(&mut self, text: &str) {
         self.send(&FromWindow::Say {
+            quote: None,
             files: Vec::new(),
             text: text.to_owned(),
         })
@@ -1080,5 +1083,26 @@ async fn two_pcs_linked_only_through_a_third_see_each_others_conversation() {
         |event| matches!(event, ToWindow::Reply { text, .. } if text == model::OTHER).then_some(()),
     )
     .await;
+    let quote = QuoteForm::new(SpeakerForm::Dotori, model::OTHER, 0);
+    here.send(&FromWindow::Say {
+        text: String::from("그거 다시"),
+        files: Vec::new(),
+        quote: Some(quote.clone()),
+    })
+    .await;
+    let shown = there
+        .until(
+            "the answer typed on the other end, with the line it answers",
+            |event| match event {
+                ToWindow::Owner {
+                    text,
+                    quote: Some(shown),
+                    ..
+                } if text == "그거 다시" => Some(shown.clone()),
+                _ => None,
+            },
+        )
+        .await;
+    assert_eq!(shown, quote);
     drop(running);
 }
