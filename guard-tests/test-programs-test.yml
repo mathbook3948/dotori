@@ -1,0 +1,10 @@
+id: tests-write-programs-through-dotori-testing
+valid:
+  - 'fn made() { dotori_testing::program(&agent, "#!/bin/sh\nexit 0\n"); }'
+  - 'fn private() { std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o600)).expect("private"); }'
+  - 'fn shared() { std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).expect("shared"); }'
+invalid:
+  - 'fn made() { std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("runnable"); }'
+  - 'fn made() { std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755); }'
+  - 'fn made() { permissions.set_mode(0o700); }'
+  - 'fn made() { std::fs::OpenOptions::new().write(true).mode(0o751).open(&path); }'

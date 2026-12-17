@@ -449,3 +449,90 @@ fn a_merged_fact_shows_under_the_one_kept_and_splits_off_at_a_click(cx: &mut Tes
     });
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn a_name_taken_in_shows_on_the_chosen_subject_and_splits_off_at_a_click(cx: &mut TestAppContext) {
+    let (home, _, root) = seeded("alias");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let (kept, alias) = runtime.block_on(async {
+        let writer = Memory::new(MemoryConfig {
+            record: home.record(),
+            graph: home.graph(),
+            dictionaries: home.dictionaries(),
+            embedding: None,
+            follows: false,
+            read_only: false,
+        });
+        writer
+            .add_fact(NewFact {
+                text: String::from("민수 씨는 개를 키워요"),
+                valid_from_ms: 1_000,
+                source: FactSource::Told,
+                about: vec![EntityName {
+                    kind: String::from("person"),
+                    name: String::from("민수 씨"),
+                }],
+                mentions: Vec::new(),
+                evidence: vec![String::from("r0001")],
+                style: 0,
+            })
+            .await
+            .expect("added");
+        let map = writer.latest_map(10).expect("mapped");
+        let id = |name: &str| {
+            map.entities
+                .iter()
+                .find(|entity| entity.name == name)
+                .map(|entity| entity.id.clone())
+                .expect(name)
+        };
+        let (kept, other) = (id("민수"), id("민수 씨"));
+        writer
+            .join_entities(Vec::new(), vec![(kept.clone(), vec![other])])
+            .await
+            .expect("joined");
+        let map = writer.latest_map(10).expect("mapped");
+        let alias = map
+            .entities
+            .iter()
+            .find(|entity| entity.id == kept)
+            .map(|entity| entity.aliases[0].0.clone())
+            .expect("the alias");
+        (kept, alias)
+    });
+    drop(runtime);
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    cx.simulate_resize(gpui::size(px(1100.), px(760.)));
+    cx.run_until_parked();
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let heard_at = std::rc::Rc::clone(&heard);
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, event: &SplitAlias, _| {
+            *heard_at.borrow_mut() = Some(event.id.clone());
+        })
+        .detach();
+    });
+    view.update(cx, |view, cx| view.show_as(Shown::Map, cx));
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        let map = view.map.clone().expect("the graph");
+        map.update(cx, |map, cx| map.choose_entity(&kept, cx));
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("memory-map-entity-panel").is_some());
+    assert!(
+        cx.debug_bounds(format!("memory-alias-{alias}").leak())
+            .is_some()
+    );
+
+    click(cx, "memory-split-alias");
+    assert_eq!(heard.borrow().as_deref(), Some(alias.as_str()));
+    view.read_with(cx, |view, _| {
+        let named = view.picked_entity.as_ref().expect("still chosen");
+        assert!(named.aliases.is_empty(), "the split name leaves at once");
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}

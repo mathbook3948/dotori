@@ -55,6 +55,7 @@ use tokio::task::JoinSet;
 use tokio::time;
 
 use crate::llm::failure::FailureForm;
+use crate::quote::QuoteForm;
 
 /// The channel id of the app. Everyone who reaches it is the owner.
 pub const APP: &str = "app";
@@ -107,14 +108,26 @@ pub fn build() -> &'static str {
 }
 
 /// What a window sends after its hello, one JSON object per line.
+/// What the owner splits apart on the memory page, by its number.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Split {
+    /// A fact out of the fact that absorbed it.
+    Fact(String),
+    /// Another name out of the entity it was joined to.
+    Alias(String),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FromWindow {
-    /// `files` are absolute paths on this PC, sent with the text.
+    /// `files` are absolute paths on this PC, sent with the text. `quote` is the earlier line
+    /// the owner answers, when they picked one.
     Say {
         text: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quote: Option<QuoteForm>,
     },
     /// The owner allows (`ok`) or declines a call dotori asked about.
     Decide { id: u64, ok: bool },
@@ -124,6 +137,9 @@ pub enum FromWindow {
     /// The owner takes a fact back out of the fact that absorbed it, on the memory page. It is
     /// not the owner's words to the agent.
     SplitFact { id: String },
+    /// The owner splits another name back off into the person, place or thing it was, on the
+    /// memory page. It is not the owner's words to the agent.
+    SplitAlias { id: String },
     /// The owner asks to call the model again after it failed.
     Retry,
     /// What the owner typed on the form card `id`, by field, or `None` when they put it off.
@@ -143,11 +159,14 @@ pub enum FromWindow {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ToWindow {
-    /// What the owner wrote in some window, and the paths of the files sent with it.
+    /// What the owner wrote in some window, the paths of the files sent with it, and the
+    /// earlier line it answers.
     Owner {
         text: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quote: Option<QuoteForm>,
         #[serde(default)]
         at: i64,
     },
@@ -252,7 +271,7 @@ struct Hub {
     working: watch::Sender<bool>,
     decisions: Mutex<Option<mpsc::UnboundedSender<(u64, bool)>>>,
     forgets: Mutex<Option<mpsc::UnboundedSender<String>>>,
-    splits: Mutex<Option<mpsc::UnboundedSender<String>>>,
+    splits: Mutex<Option<mpsc::UnboundedSender<Split>>>,
     retries: Mutex<Option<mpsc::UnboundedSender<()>>>,
     fills: Mutex<Option<mpsc::UnboundedSender<Filled>>>,
     turned_away: AtomicBool,
@@ -526,9 +545,8 @@ impl AppChannel {
         heard
     }
 
-    /// Facts the owner takes back out of the facts that absorbed them, from now on. Only the
-    /// last caller hears.
-    pub fn splits(&self) -> mpsc::UnboundedReceiver<String> {
+    /// What the owner splits apart on the memory page, from now on. Only the last caller hears.
+    pub fn splits(&self) -> mpsc::UnboundedReceiver<Split> {
         let (splits, heard) = mpsc::unbounded_channel();
         *self
             .hub
@@ -684,14 +702,14 @@ impl Hub {
         }
     }
 
-    fn split(&self, id: String) {
+    fn split(&self, split: Split) {
         if let Some(splits) = self
             .splits
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .as_ref()
         {
-            let _ = splits.send(id);
+            let _ = splits.send(split);
         }
     }
 
@@ -987,8 +1005,8 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
     };
     let receiving = async {
         while let Ok(true) = next_line(&mut reader, &mut line).await {
-            let (text, files) = match serde_json::from_slice::<FromWindow>(&line) {
-                Ok(FromWindow::Say { text, files }) => (text, files),
+            let (text, files, quote) = match serde_json::from_slice::<FromWindow>(&line) {
+                Ok(FromWindow::Say { text, files, quote }) => (text, files, quote),
                 Ok(FromWindow::Decide { id, ok }) => {
                     hub.decide(id, ok);
                     continue;
@@ -998,7 +1016,11 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
                     continue;
                 }
                 Ok(FromWindow::SplitFact { id }) => {
-                    hub.split(id);
+                    hub.split(Split::Fact(id));
+                    continue;
+                }
+                Ok(FromWindow::SplitAlias { id }) => {
+                    hub.split(Split::Alias(id));
                     continue;
                 }
                 Ok(FromWindow::Retry) => {
@@ -1018,6 +1040,7 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
             let Ok(content) = Content::with_attachments(text, described(files).await) else {
                 continue;
             };
+            let content = content.quoting(quote.map(QuoteForm::into_quote));
             hub.publish(&owner_line(&content));
             if inbox
                 .push(hub.incoming(content, Some(SystemTime::now())))
@@ -1134,6 +1157,7 @@ fn owner_line(content: &Content) -> ToWindow {
             .iter()
             .map(|attachment| attachment.path.clone())
             .collect(),
+        quote: content.quote().map(QuoteForm::of),
         at: now_ms(),
     }
 }

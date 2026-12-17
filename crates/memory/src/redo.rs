@@ -1,9 +1,11 @@
 //! What a PC wrote to its graph that is lost when it takes the writer's graph in its place, after
 //! both wrote while cut off from each other. The facts the owner told it and the facts it erased
-//! are kept in a file beside the graph until the PC that writes the graph makes them again. Facts
-//! extraction found are left out, since that PC reads their records again.
+//! are kept in a file beside the graph until the PC that writes the graph makes them again, and so
+//! are the facts and entities the owner split apart. Facts extraction found are left out, since
+//! that PC reads their records again.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
@@ -37,13 +39,22 @@ pub enum Redo {
     },
     /// Erases a fact.
     Erase { id: String },
+    /// Takes the fact `id` back out of the fact `keep`, and keeps the two apart, as the owner
+    /// split them.
+    SplitFact { keep: String, id: String },
+    /// Splits the entity `entity` back off the entity `keep`, and keeps the two apart, as the
+    /// owner split them.
+    SplitEntity { keep: String, entity: String },
 }
 
 impl Redo {
-    /// The number of the fact it writes.
-    pub fn id(&self) -> &str {
+    /// What tells this write from the others: the number of the fact it puts or erases, or the
+    /// pair it keeps apart.
+    pub fn id(&self) -> String {
         match self {
-            Self::Put { id, .. } | Self::Erase { id } => id,
+            Self::Put { id, .. } | Self::Erase { id } => id.clone(),
+            Self::SplitFact { keep, id } => format!("apart:{keep}:{id}"),
+            Self::SplitEntity { keep, entity } => format!("apart:{keep}:{entity}"),
         }
     }
 }
@@ -60,7 +71,7 @@ impl Memory {
     /// Keeps the writes another PC owes, to make them while this PC writes the graph or to pass
     /// them on to the PC that does. Gives the numbers of the writes kept.
     pub fn take_redo(&self, redo: Vec<Redo>) -> Result<Vec<String>, String> {
-        let ids = redo.iter().map(|redo| redo.id().to_owned()).collect();
+        let ids = redo.iter().map(Redo::id).collect();
         let state = self.lock();
         self.owe(redo)?;
         drop(state);
@@ -72,7 +83,7 @@ impl Memory {
     pub fn drop_redo(&self, ids: &[String]) -> Result<(), String> {
         let _state = self.lock();
         let mut owed = self.owed()?;
-        owed.retain(|redo| !ids.iter().any(|id| id == redo.id()));
+        owed.retain(|redo| !ids.contains(&redo.id()));
         self.keep_owed(&owed)
     }
 
@@ -94,6 +105,21 @@ impl Memory {
             let (id, mut fact, created_ms) = match redo {
                 Redo::Erase { id } => {
                     erasing.push(id);
+                    continue;
+                }
+                Redo::SplitFact { keep, id } => {
+                    let arriving = waiting.iter().any(|waits| {
+                        matches!(waits, Redo::Put { id: put, .. } if *put == keep || *put == id)
+                    });
+                    if arriving {
+                        waiting.push(Redo::SplitFact { keep, id });
+                    } else {
+                        super::absorb::keep_apart(&mut tx, &keep, &id)?;
+                    }
+                    continue;
+                }
+                Redo::SplitEntity { keep, entity } => {
+                    super::alias::keep_entities_apart(&mut tx, &keep, &entity)?;
                     continue;
                 }
                 Redo::Put {
@@ -150,7 +176,13 @@ impl Memory {
     /// Keeps the writes of `before`, from the graph this PC just gave up, that the graph now in
     /// its place lacks.
     pub(crate) fn owe_lacking(&self, before: Vec<Redo>, graph: &Graph) -> Result<(), String> {
-        let ids: Vec<String> = before.iter().map(|redo| redo.id().to_owned()).collect();
+        let ids: Vec<String> = before
+            .iter()
+            .filter_map(|redo| match redo {
+                Redo::Put { id, .. } | Redo::Erase { id } => Some(id.clone()),
+                _ => None,
+            })
+            .collect();
         let found = |label: &str| {
             graph
                 .execute(
@@ -161,12 +193,16 @@ impl Memory {
         };
         let held = found("Fact")?;
         let erased = found("ErasedFact")?;
+        let apart = graph.apart()?;
         self.owe(
             before
                 .into_iter()
                 .filter(|redo| match redo {
                     Redo::Put { id, .. } => !held.contains(id) && !erased.contains(id),
                     Redo::Erase { id } => held.contains(id),
+                    Redo::SplitFact { .. } | Redo::SplitEntity { .. } => {
+                        !apart.contains(&redo.id())
+                    }
                 })
                 .collect(),
         )
@@ -292,6 +328,33 @@ impl Graph {
                 .into_iter()
                 .map(|id| Redo::Erase { id }),
         );
+        written.extend(self.splits()?);
         Ok(written)
+    }
+
+    fn splits(&self) -> Result<Vec<Redo>, String> {
+        let pairs = |query: &str| -> Result<Vec<(String, String)>, String> {
+            Ok(self
+                .execute(query, &Parameters::new())?
+                .rows()
+                .iter()
+                .filter_map(|row| Some((text(&row[0])?, text(&row[1])?)))
+                .collect())
+        };
+        let facts = pairs("MATCH (k:Fact)-[:APART]->(a:Fact) RETURN k.id, a.id")?;
+        let entities = pairs("MATCH (p:Apart) RETURN p.a, p.b")?;
+        Ok(facts
+            .into_iter()
+            .map(|(keep, id)| Redo::SplitFact { keep, id })
+            .chain(
+                entities
+                    .into_iter()
+                    .map(|(keep, entity)| Redo::SplitEntity { keep, entity }),
+            )
+            .collect())
+    }
+
+    fn apart(&self) -> Result<HashSet<String>, String> {
+        Ok(self.splits()?.iter().map(Redo::id).collect())
     }
 }

@@ -81,6 +81,7 @@ impl Window {
 
     async fn say(&mut self, text: &str) {
         let line = serde_json::to_string(&FromWindow::Say {
+            quote: None,
             files: Vec::new(),
             text: text.to_owned(),
         })
@@ -112,7 +113,14 @@ impl Window {
 
 fn untimed(line: ToWindow) -> ToWindow {
     match line {
-        ToWindow::Owner { text, files, .. } => ToWindow::Owner { text, files, at: 0 },
+        ToWindow::Owner {
+            text, files, quote, ..
+        } => ToWindow::Owner {
+            text,
+            files,
+            quote,
+            at: 0,
+        },
         ToWindow::Reply { text, .. } => ToWindow::Reply {
             files: Vec::new(),
             text,
@@ -152,6 +160,7 @@ async fn what_the_owner_writes_reaches_the_inbox_and_every_window() {
     assert_eq!(incoming.place.as_str(), MAIN);
     assert_eq!(incoming.sender_id.as_str(), OWNER);
     let echo = ToWindow::Owner {
+        quote: None,
         text: String::from("hello"),
         files: Vec::new(),
         at: 0,
@@ -453,6 +462,7 @@ async fn a_line_keeps_the_time_it_was_first_shown_and_an_old_line_has_none() {
     assert_eq!(
         window.next().await,
         Some(ToWindow::Owner {
+            quote: None,
             text: String::from("from an older dotori"),
             files: Vec::new(),
             at: 0,
@@ -470,6 +480,7 @@ async fn lines_from_before_a_start_come_first_and_stay_on_this_pc() {
         .expect("delivered");
     channel.show_earlier(&[
         ToWindow::Owner {
+            quote: None,
             text: String::from("yesterday"),
             files: Vec::new(),
             at: 1,
@@ -485,6 +496,7 @@ async fn lines_from_before_a_start_come_first_and_stay_on_this_pc() {
     assert_eq!(
         window.next().await,
         Some(ToWindow::Owner {
+            quote: None,
             text: String::from("yesterday"),
             files: Vec::new(),
             at: 1,
@@ -1046,7 +1058,7 @@ async fn a_window_splits_a_fact_without_saying_it_to_the_agent() {
         .await
         .expect("in time")
         .expect("asked");
-    assert_eq!(id, "0194");
+    assert_eq!(id, Split::Fact(String::from("0194")));
     assert!(
         time::timeout(Duration::from_millis(100), inbox.recv())
             .await

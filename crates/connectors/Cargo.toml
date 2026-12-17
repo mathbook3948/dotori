@@ -39,6 +39,7 @@ rustix = { version = "1.1.6", features = ["fs"] }
 
 [dev-dependencies]
 dotori-mcp = { path = "../mcp" }
+dotori-testing = { path = "../testing" }
 tokio = { version = "1.54.1", features = ["rt", "macros", "net", "io-util", "time"] }
 
 [lints]

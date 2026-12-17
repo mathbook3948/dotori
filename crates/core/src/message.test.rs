@@ -49,3 +49,31 @@ fn pictures_are_told_by_their_first_bytes() {
         assert_eq!(ImageFormat::sniff(head), format, "{head:?}");
     }
 }
+
+#[test]
+fn a_quote_keeps_only_the_start_of_long_words() {
+    let long = "가".repeat(Quote::KEPT + 50);
+    let quote = Quote::new(Speaker::Assistant, &long, None);
+    assert_eq!(quote.text().chars().count(), Quote::KEPT + 1);
+    assert!(quote.text().ends_with('…'));
+    let again = Quote::new(Speaker::Assistant, quote.text(), None);
+    assert_eq!(again, quote);
+}
+
+#[test]
+fn a_short_quote_is_kept_whole() {
+    let quote = Quote::new(Speaker::Owner, "  내일 몇 시야?\n", None);
+    assert_eq!(quote.text(), "내일 몇 시야?");
+    assert_eq!(quote.by(), Speaker::Owner);
+}
+
+#[test]
+fn the_text_of_split_content_keeps_its_quote() {
+    let quote = Quote::new(Speaker::Assistant, "earlier", None);
+    let content = Content::with_attachments("that one", vec![file("/a.txt")])
+        .expect("content")
+        .quoting(Some(quote.clone()));
+    let (text, files) = content.split();
+    assert_eq!(text.expect("text").quote(), Some(&quote));
+    assert_eq!(files.expect("files").quote(), None);
+}

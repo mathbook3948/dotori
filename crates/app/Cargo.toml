@@ -52,6 +52,7 @@ embed-resource = "3.0.12"
 resvg = { version = "0.45.1", default-features = false }
 
 [dev-dependencies]
+dotori-testing = { path = "../testing" }
 gpui = { version = "0.2.2", features = ["test-support"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 

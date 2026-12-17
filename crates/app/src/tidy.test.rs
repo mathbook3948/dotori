@@ -79,3 +79,33 @@ fn the_input_shows_each_fact_with_the_owners_words() {
         )
     );
 }
+
+fn cards(n: usize) -> Vec<EntityCard> {
+    (1..=n)
+        .map(|n| EntityCard {
+            id: format!("e-id{n}"),
+            kind: String::from("person"),
+            name: format!("이름 {n}"),
+            aliases: vec![format!("별명 {n}")],
+            facts: vec![format!("사실 {n}")],
+        })
+        .collect()
+}
+
+#[test]
+fn entities_join_by_their_shown_ids_and_stay_apart_once_split() {
+    let answer =
+        r#"{"same": [{"keep": "e1", "same": ["e2", "f1"]}, {"keep": "e3", "same": ["e4", "e5"]}]}"#;
+    assert_eq!(
+        decide_entities(answer, &cards(10), &[pair("e-id4", "e-id5")]).expect("read"),
+        [(String::from("e-id1"), vec![String::from("e-id2")])]
+    );
+}
+
+#[test]
+fn the_entity_input_shows_every_name_and_a_few_facts() {
+    let input = entity_input(&cards(1));
+    assert!(input.contains(
+        "<entity id=\"e1\" kind=\"person\" names=\"이름 1, 별명 1\">\n<fact>사실 1</fact>"
+    ));
+}

@@ -1443,20 +1443,13 @@ impl Site {
     fn chrome_after(&self, prelude: &str) -> PathBuf {
         let real = std::env::var("DOTORI_TEST_CHROME").expect("DOTORI_TEST_CHROME");
         let wrapper = self.folder.join("chrome.sh");
-        std::fs::write(
+        dotori_testing::program(
             &wrapper,
-            format!(
+            &format!(
                 "#!/bin/sh\n{prelude}exec '{real}' --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}' --ignore-certificate-errors --no-proxy-server \"$@\"\n",
                 port = self.port
             ),
-        )
-        .expect("a wrapper");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755))
-                .expect("runnable");
-        }
+        );
         wrapper
     }
 }

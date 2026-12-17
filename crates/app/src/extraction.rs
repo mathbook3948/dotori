@@ -17,6 +17,7 @@ use dotori_core::llm::ModelError;
 use dotori_core::llm::TaskRequest;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
+use dotori_memory::EntityCard;
 use dotori_memory::EntityName;
 use dotori_memory::Extracted;
 use dotori_memory::FactSource;
@@ -282,10 +283,10 @@ impl Extraction {
     }
 
     async fn step(&self) -> Result<bool, String> {
-        if self.reword().await? || self.batch().await? {
+        if self.reword().await? || self.batch().await? || self.tidy().await? {
             return Ok(true);
         }
-        self.tidy().await
+        self.tidy_entities().await
     }
 
     /// Compares the next fact not compared yet with the facts nearest to it, and takes those
@@ -320,17 +321,7 @@ impl Extraction {
                 Ok(merges) => merges,
                 Err(Missed::Provider(error)) => return Err(error),
                 Err(Missed::Asked(error)) => {
-                    let failed = {
-                        let mut held = held(&self.tidy_failed);
-                        let failed = held
-                            .as_ref()
-                            .filter(|(id, _)| *id == fact.id)
-                            .map_or(0, |(_, failed)| *failed)
-                            + 1;
-                        *held = Some((fact.id.clone(), failed));
-                        failed
-                    };
-                    if failed < TRIES_ALONE {
+                    if self.tidy_failed_again(&fact.id) < TRIES_ALONE {
                         return Err(error);
                     }
                     eprintln!("dotori: memory tidying leaves a fact as it is: {error}");
@@ -341,6 +332,82 @@ impl Extraction {
         self.memory.absorb_facts(vec![fact.id], merges).await?;
         *held(&self.tidy_failed) = None;
         Ok(true)
+    }
+
+    /// Compares the next person, place or thing not compared yet with the others of its kind
+    /// that facts near its own name, and joins one known under two names. Says whether there was
+    /// one. It fails like [`Self::tidy`].
+    pub(crate) async fn tidy_entities(&self) -> Result<bool, String> {
+        let Some(entity) = self.memory.untidied_entity().await? else {
+            return Ok(false);
+        };
+        let mut near: Vec<String> = Vec::new();
+        for said in std::iter::once(&entity.name).chain(&entity.facts) {
+            match self
+                .memory
+                .search_facts(said.clone(), tidy::NEIGHBORS)
+                .await
+            {
+                Ok(found) => near.extend(found.facts.into_iter().map(|fact| fact.id)),
+                Err(error) => {
+                    eprintln!("dotori: memory tidying finds no facts near an entity: {error}");
+                }
+            }
+        }
+        let mut shown = vec![entity.clone()];
+        shown.extend(
+            self.memory
+                .entities_named_in(near, entity.kind.clone(), entity.id.clone())
+                .await?
+                .into_iter()
+                .take(usize::try_from(tidy::NEIGHBORS).unwrap_or(usize::MAX)),
+        );
+        let joins = if shown.len() < 2 {
+            Vec::new()
+        } else {
+            match self.ask_tidy_entities(&shown).await {
+                Ok(joins) => joins,
+                Err(Missed::Provider(error)) => return Err(error),
+                Err(Missed::Asked(error)) => {
+                    if self.tidy_failed_again(&entity.id) < TRIES_ALONE {
+                        return Err(error);
+                    }
+                    eprintln!("dotori: memory tidying leaves an entity as it is: {error}");
+                    Vec::new()
+                }
+            }
+        };
+        self.memory.join_entities(vec![entity.id], joins).await?;
+        *held(&self.tidy_failed) = None;
+        Ok(true)
+    }
+
+    async fn ask_tidy_entities(
+        &self,
+        shown: &[EntityCard],
+    ) -> Result<Vec<(String, Vec<String>)>, Missed> {
+        let ids = shown.iter().map(|shown| shown.id.clone()).collect();
+        let apart = self.memory.entities_kept_apart(ids).await?;
+        let answer = self
+            .model
+            .task(TaskRequest {
+                instructions: String::from(tidy::ENTITY_INSTRUCTIONS),
+                input: tidy::entity_input(shown),
+                tool: tidy::entity_spec(),
+            })
+            .await?;
+        Ok(tidy::decide_entities(&answer, shown, &apart)?)
+    }
+
+    fn tidy_failed_again(&self, id: &str) -> u32 {
+        let mut held = held(&self.tidy_failed);
+        let failed = held
+            .as_ref()
+            .filter(|(failed_id, _)| failed_id == id)
+            .map_or(0, |(_, failed)| *failed)
+            + 1;
+        *held = Some((id.to_owned(), failed));
+        failed
     }
 
     async fn ask_tidy(&self, facts: Vec<FoundFact>) -> Result<Vec<(String, Vec<String>)>, Missed> {

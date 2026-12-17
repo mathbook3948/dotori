@@ -102,6 +102,21 @@ impl Feed {
         self.to_end.set(true);
     }
 
+    /// Scrolls so line `n` starts `above` below the top of the view.
+    pub(crate) fn show_line(&self, n: usize, above: Pixels) {
+        self.list.scroll_to(ListOffset {
+            item_ix: n + 1,
+            offset_in_item: px(0.),
+        });
+        self.list.scroll_by(-above);
+    }
+
+    /// Scrolls down by `distance`, or up when it is negative, from the item in sight at the top,
+    /// so items above that are measured since do not move where it lands.
+    pub(crate) fn scroll_by(&self, distance: Pixels) {
+        self.list.scroll_by(distance);
+    }
+
     pub(crate) fn offset(&self) -> Point<Pixels> {
         self.list.scroll_px_offset_for_scrollbar()
     }

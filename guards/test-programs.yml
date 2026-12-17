@@ -1,0 +1,22 @@
+id: tests-write-programs-through-dotori-testing
+language: rust
+severity: error
+message: A test makes a program it runs with `dotori_testing::program`, not by marking a file it wrote executable.
+note: |
+  A thread that starts a program while this process holds the file open for writing keeps
+  that file open in its child until the child runs, and running the file then fails with
+  "Text file busy". `dotori_testing::program` writes the file from a child process instead.
+files:
+  - crates/*/src/**/*.test.rs
+  - crates/*/tests/**/*.rs
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: mode$
+  all:
+    - has:
+        field: arguments
+        has:
+          kind: integer_literal
+          regex: ^0o[0-7]*[1357][0-7]{0,2}$

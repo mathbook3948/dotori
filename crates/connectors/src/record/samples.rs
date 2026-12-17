@@ -18,8 +18,10 @@ use dotori_core::message::ImageFormat;
 use dotori_core::message::Message;
 use dotori_core::message::Missed;
 use dotori_core::message::Place;
+use dotori_core::message::Quote;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
+use dotori_core::message::Speaker;
 use dotori_core::record::Record;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
@@ -70,7 +72,12 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                         reason: String::from("Telegram lets bots fetch files only up to 20 MB"),
                     }],
                 )
-                .expect("non-empty"),
+                .expect("non-empty")
+                .quoting(Some(Quote::new(
+                    Speaker::Assistant,
+                    "내일 9시에 \"회의\"가 있어요",
+                    Some(UNIX_EPOCH + Duration::from_millis(1_699_999_999_000)),
+                ))),
                 audience: Some(Audience::People {
                     some: vec![String::from("민아")],
                     total: 3,

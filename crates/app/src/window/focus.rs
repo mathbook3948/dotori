@@ -11,10 +11,12 @@ use gpui::AbsoluteLength;
 use gpui::App;
 use gpui::BorderStyle;
 use gpui::Corners;
+use gpui::Edges;
 use gpui::FocusHandle;
 use gpui::InteractiveElement;
 use gpui::Keystroke;
 use gpui::ParentElement;
+use gpui::Pixels;
 use gpui::Styled;
 use gpui::Window;
 use gpui::WindowId;
@@ -138,7 +140,14 @@ pub(crate) trait TabStopExt: InteractiveElement + ParentElement + Styled + Sized
     /// shows, and whatever clips the control, such as the edge of a part that scrolls, clips
     /// the ring with it and never the ring alone. Give the control its corners before this.
     /// The control needs an id.
-    fn in_tab_order(mut self, theme: &Theme) -> Self {
+    fn in_tab_order(self, theme: &Theme) -> Self {
+        self.in_tab_order_inset(theme, Edges::default())
+    }
+
+    /// Puts the control in the tab order like [`TabStopExt::in_tab_order`], with the ring
+    /// `inset` in from the control's edges: just inside what it draws, when it takes presses on
+    /// room around that, such as a window button that reaches the window's edge.
+    fn in_tab_order_inset(mut self, theme: &Theme, inset: Edges<Pixels>) -> Self {
         let color = theme.primary;
         let set = self.style().corner_radii.clone();
         let or_md = |corner: Option<AbsoluteLength>| corner.unwrap_or(px(MD_RADIUS).into());
@@ -154,7 +163,10 @@ pub(crate) trait TabStopExt: InteractiveElement + ParentElement + Styled + Sized
                 .debug_selector(|| String::from("tab-ring"))
                 .focusable()
                 .absolute()
-                .inset_0()
+                .top(inset.top)
+                .right(inset.right)
+                .bottom(inset.bottom)
+                .left(inset.left)
                 .invisible()
                 .in_focus(|ring| ring.visible())
                 .child(

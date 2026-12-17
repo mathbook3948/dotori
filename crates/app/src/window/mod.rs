@@ -28,6 +28,7 @@ mod pcs;
 mod pick;
 mod pinned;
 mod place;
+mod reply;
 mod rich;
 mod routines;
 mod sandbox;

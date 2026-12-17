@@ -1980,6 +1980,7 @@ dependencies = [
  "dotori-memory",
  "dotori-native",
  "dotori-secret",
+ "dotori-testing",
  "embed-resource",
  "getrandom 0.4.3",
  "gpui",
@@ -2015,6 +2016,7 @@ dependencies = [
  "dotori-mcp",
  "dotori-native",
  "dotori-secret",
+ "dotori-testing",
  "futures-util",
  "getrandom 0.4.3",
  "image",
@@ -2074,6 +2076,7 @@ dependencies = [
  "dotori-document",
  "dotori-native",
  "dotori-secret",
+ "dotori-testing",
  "futures-util",
  "getrandom 0.4.3",
  "htmd",
@@ -2137,6 +2140,13 @@ version = "0.1.4"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "dotori-testing"
+version = "0.1.4"
+dependencies = [
+ "dotori-native",
 ]
 
 [[package]]
