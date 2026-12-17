@@ -1058,7 +1058,7 @@ async fn a_window_splits_a_fact_without_saying_it_to_the_agent() {
         .await
         .expect("in time")
         .expect("asked");
-    assert_eq!(id, "0194");
+    assert_eq!(id, Split::Fact(String::from("0194")));
     assert!(
         time::timeout(Duration::from_millis(100), inbox.recv())
             .await

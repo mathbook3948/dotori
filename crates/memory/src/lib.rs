@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod absorb;
+mod alias;
 mod analyzer;
 mod chunks;
 mod dictionary;
@@ -30,6 +31,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+pub use alias::EntityCard;
 use analyzer::Analyzer;
 use embedding::Embedder;
 pub use embedding::Embedding;

@@ -512,6 +512,7 @@ fn the_owners_pcs_gather_around_one_node_that_goes_with_the_last_pc(cx: &mut Tes
         kind: String::from("thing"),
         name: name.to_owned(),
         pc: true,
+        aliases: Vec::new(),
     };
     let fact = |id: &str| dotori_memory::MapFact {
         id: id.to_owned(),

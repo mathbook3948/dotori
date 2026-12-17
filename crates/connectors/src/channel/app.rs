@@ -108,6 +108,15 @@ pub fn build() -> &'static str {
 }
 
 /// What a window sends after its hello, one JSON object per line.
+/// What the owner splits apart on the memory page, by its number.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Split {
+    /// A fact out of the fact that absorbed it.
+    Fact(String),
+    /// Another name out of the entity it was joined to.
+    Alias(String),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FromWindow {
@@ -128,6 +137,9 @@ pub enum FromWindow {
     /// The owner takes a fact back out of the fact that absorbed it, on the memory page. It is
     /// not the owner's words to the agent.
     SplitFact { id: String },
+    /// The owner splits another name back off into the person, place or thing it was, on the
+    /// memory page. It is not the owner's words to the agent.
+    SplitAlias { id: String },
     /// The owner asks to call the model again after it failed.
     Retry,
     /// What the owner typed on the form card `id`, by field, or `None` when they put it off.
@@ -259,7 +271,7 @@ struct Hub {
     working: watch::Sender<bool>,
     decisions: Mutex<Option<mpsc::UnboundedSender<(u64, bool)>>>,
     forgets: Mutex<Option<mpsc::UnboundedSender<String>>>,
-    splits: Mutex<Option<mpsc::UnboundedSender<String>>>,
+    splits: Mutex<Option<mpsc::UnboundedSender<Split>>>,
     retries: Mutex<Option<mpsc::UnboundedSender<()>>>,
     fills: Mutex<Option<mpsc::UnboundedSender<Filled>>>,
     turned_away: AtomicBool,
@@ -533,9 +545,8 @@ impl AppChannel {
         heard
     }
 
-    /// Facts the owner takes back out of the facts that absorbed them, from now on. Only the
-    /// last caller hears.
-    pub fn splits(&self) -> mpsc::UnboundedReceiver<String> {
+    /// What the owner splits apart on the memory page, from now on. Only the last caller hears.
+    pub fn splits(&self) -> mpsc::UnboundedReceiver<Split> {
         let (splits, heard) = mpsc::unbounded_channel();
         *self
             .hub
@@ -691,14 +702,14 @@ impl Hub {
         }
     }
 
-    fn split(&self, id: String) {
+    fn split(&self, split: Split) {
         if let Some(splits) = self
             .splits
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .as_ref()
         {
-            let _ = splits.send(id);
+            let _ = splits.send(split);
         }
     }
 
@@ -1005,7 +1016,11 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
                     continue;
                 }
                 Ok(FromWindow::SplitFact { id }) => {
-                    hub.split(id);
+                    hub.split(Split::Fact(id));
+                    continue;
+                }
+                Ok(FromWindow::SplitAlias { id }) => {
+                    hub.split(Split::Alias(id));
                     continue;
                 }
                 Ok(FromWindow::Retry) => {

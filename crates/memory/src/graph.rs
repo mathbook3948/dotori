@@ -905,7 +905,15 @@ pub(crate) fn erase_facts(tx: &mut WriteTransaction<'_>, ids: &[String]) -> Resu
 pub(crate) fn erase_orphans(tx: &mut WriteTransaction<'_>) -> Result<(), String> {
     tx.execute(
         "MATCH (e:Entity) WHERE NOT EXISTS { MATCH (:Fact)-->(e) } \
-         OPTIONAL MATCH (a:Alias)-[:ALIAS_OF]->(e) DETACH DELETE a, e",
+         OPTIONAL MATCH (a:Alias)-[:ALIAS_OF*1..]->(e) DETACH DELETE a, e",
+        &Parameters::new(),
+    )
+    .map_err(fail)?;
+    tx.execute(
+        "MATCH (p:Apart) WHERE NOT (EXISTS { MATCH (e:Entity) WHERE e.id = p.a } \
+         OR EXISTS { MATCH (a:Alias) WHERE a.entity = p.a }) \
+         OR NOT (EXISTS { MATCH (e:Entity) WHERE e.id = p.b } \
+         OR EXISTS { MATCH (a:Alias) WHERE a.entity = p.b }) DELETE p",
         &Parameters::new(),
     )
     .map_err(fail)?;

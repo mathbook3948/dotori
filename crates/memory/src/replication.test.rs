@@ -543,3 +543,87 @@ async fn a_pc_that_follows_in_an_older_graph_format_takes_the_writers_upgrade() 
         ["새 사실", "옛 사실"]
     );
 }
+
+fn person(name: &str) -> super::super::EntityName {
+    super::super::EntityName {
+        kind: String::from("person"),
+        name: name.to_owned(),
+    }
+}
+
+#[tokio::test]
+async fn what_a_losing_writer_split_apart_is_split_again_by_the_writer() {
+    let a_config = config();
+    said_as(&a_config, "r1", "같이 들은 말");
+    let a = memory(a_config.clone());
+    a.lead("a").expect("leads");
+    let kept = a
+        .add_fact(fact("커피는 아이스로 마신다", "r1"))
+        .await
+        .expect("added");
+    let absorbed = a
+        .add_fact(fact("아이스 커피를 마신다", "r1"))
+        .await
+        .expect("added");
+    a.absorb_facts(Vec::new(), vec![(kept.clone(), vec![absorbed.clone()])])
+        .await
+        .expect("absorbed");
+    let about = |text: &str, name: &str| {
+        let mut told = fact(text, "r1");
+        told.about = vec![person(name)];
+        told
+    };
+    a.add_fact(about("어머니는 부산에 산다", "어머니"))
+        .await
+        .expect("added");
+    a.add_fact(about("엄마는 산책한다", "엄마"))
+        .await
+        .expect("added");
+    let entity = |memory: &Memory, name: &str| {
+        memory
+            .latest_map(10)
+            .expect("mapped")
+            .entities
+            .into_iter()
+            .find(|entity| entity.name == name)
+            .map(|entity| entity.id)
+            .expect(name)
+    };
+    let (mother, mom) = (entity(&a, "어머니"), entity(&a, "엄마"));
+    a.join_entities(Vec::new(), vec![(mother.clone(), vec![mom.clone()])])
+        .await
+        .expect("joined");
+    let b_config = following(config());
+    said_as(&b_config, "r1", "같이 들은 말");
+    let b = memory(b_config.clone());
+    sync(&a, &b, &b_config, "b");
+
+    b.lead("b").expect("b also leads while cut off");
+    assert!(b.split_fact(&absorbed).expect("split"));
+    let alias = ids(&b, "MATCH (a:Alias) RETURN a.id");
+    assert!(b.split_alias(&alias[0]).expect("split"));
+
+    b.follow(&[]).expect("b steps down");
+    assert!(sync(&a, &b, &b_config, "b"), "b takes a's whole graph");
+    let owed = b.redo_owed(10).expect("owed");
+    assert_eq!(owed.len(), 2, "both splits are owed: {owed:?}");
+    let taken = a.take_redo(owed).expect("taken");
+    b.drop_redo(&taken).expect("dropped");
+    filled(&a).await;
+
+    assert_eq!(
+        a.kept_apart(vec![kept.clone(), absorbed.clone()])
+            .await
+            .expect("read"),
+        [(kept.clone().min(absorbed.clone()), kept.max(absorbed))]
+    );
+    assert!(ids(&a, "MATCH (:Fact)-[:ABSORBS]->(f:Fact) RETURN f.id").is_empty());
+    assert!(ids(&a, "MATCH (a:Alias) RETURN a.id").is_empty());
+    assert_eq!(
+        a.entities_kept_apart(vec![mother.clone(), mom.clone()])
+            .await
+            .expect("read"),
+        [(mother.clone().min(mom.clone()), mother.max(mom))]
+    );
+    assert!(a.redo_owed(10).expect("owed").is_empty());
+}

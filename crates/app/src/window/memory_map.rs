@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use dotori_memory::MapEntity;
 use dotori_memory::Memory;
 use dotori_memory::MemoryMap;
 use dotori_memory::Naming;
@@ -88,6 +89,17 @@ fn wheel_zoom(rise: f32) -> f32 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ChoseFact(pub(crate) Option<String>);
 
+/// A person, place or thing known under other names too, as the owner chose it on the graph.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Named {
+    pub(crate) name: SharedString,
+    pub(crate) aliases: Vec<(String, SharedString)>,
+}
+
+/// Tells the memory page which entity with other names the owner chose on the graph, or that
+/// they chose none.
+pub(crate) struct ChoseEntity(pub(crate) Option<Named>);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Person,
@@ -133,6 +145,7 @@ enum Node {
         kind: Kind,
         name: SharedString,
         pc: bool,
+        aliases: Vec<(String, SharedString)>,
     },
     Fact {
         id: String,
@@ -192,6 +205,7 @@ pub(crate) struct MapView {
 }
 
 impl EventEmitter<ChoseFact> for MapView {}
+impl EventEmitter<ChoseEntity> for MapView {}
 
 impl MapView {
     pub(crate) fn new(memory: Arc<Memory>, cx: &mut Context<Self>) -> Self {
@@ -254,16 +268,13 @@ impl MapView {
         cx.spawn(async move |view, cx| {
             let loaded = cx
                 .background_spawn(async move {
-                    let still: HashSet<String> = if shown.is_empty() {
-                        HashSet::new()
+                    let held = if shown.is_empty() {
+                        MemoryMap::default()
                     } else {
-                        memory
-                            .map_of(&shown)?
-                            .facts
-                            .into_iter()
-                            .map(|fact| fact.id)
-                            .collect()
+                        memory.map_of(&shown)?
                     };
+                    let still: HashSet<String> =
+                        held.facts.iter().map(|fact| fact.id.clone()).collect();
                     let gone: HashSet<String> =
                         shown.into_iter().filter(|id| !still.contains(id)).collect();
                     let (found, map) = match &query {
@@ -290,7 +301,7 @@ impl MapView {
                         }
                         None => (None, memory.latest_map(latest)?),
                     };
-                    Ok::<_, String>((gone, found, map))
+                    Ok::<_, String>((gone, held, found, map))
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
@@ -298,13 +309,18 @@ impl MapView {
                     return;
                 }
                 match loaded {
-                    Ok((gone, found, map)) => {
+                    Ok((mut gone, held, found, map)) => {
                         view.found = found;
                         if fresh {
                             view.reset();
-                        } else {
-                            view.drop_gone(&gone);
+                            view.take(map, cx);
+                            return;
                         }
+                        view.rename(held.entities.iter().chain(&map.entities));
+                        let retied = view.retied(&held);
+                        gone.extend(retied.iter().cloned());
+                        view.drop_gone(&gone);
+                        view.take(only(held, &retied), cx);
                         view.take(map, cx);
                     }
                     Err(error) => eprintln!("dotori: memory map: {error}"),
@@ -312,6 +328,47 @@ impl MapView {
             });
         })
         .detach();
+    }
+
+    fn rename<'a>(&mut self, entities: impl Iterator<Item = &'a MapEntity>) {
+        for entity in entities {
+            let Some(&n) = self.nodes_by_id.get(&entity_key(&entity.id)) else {
+                continue;
+            };
+            if let Node::Entity { name, aliases, .. } = &mut self.nodes[n] {
+                *name = SharedString::from(entity.name.clone());
+                *aliases = aliases_of(entity);
+            }
+        }
+    }
+
+    fn retied(&self, held: &MemoryMap) -> HashSet<String> {
+        let tied = |fact: usize| -> HashSet<(String, Naming)> {
+            self.edges
+                .iter()
+                .filter(|edge| edge.fact == fact)
+                .filter_map(|edge| match &self.nodes[edge.to] {
+                    Node::Entity { id, .. } => Some((id.clone(), edge.naming)),
+                    _ => None,
+                })
+                .collect()
+        };
+        held.facts
+            .iter()
+            .filter(|fact| {
+                let Some(&n) = self.nodes_by_id.get(&fact_key(&fact.id)) else {
+                    return false;
+                };
+                let named: HashSet<(String, Naming)> = held
+                    .links
+                    .iter()
+                    .filter(|link| link.fact == fact.id)
+                    .map(|link| (link.entity.clone(), link.naming))
+                    .collect();
+                named != tied(n)
+            })
+            .map(|fact| fact.id.clone())
+            .collect()
     }
 
     fn expand(&mut self, node: usize, cx: &mut Context<Self>) {
@@ -418,6 +475,7 @@ impl MapView {
                 kind: Kind::named(&entity.kind),
                 name: SharedString::from(entity.name.clone()),
                 pc: entity.pc,
+                aliases: aliases_of(entity),
             });
             if entity.pc && !self.nodes.iter().any(|node| matches!(node, Node::Pcs)) {
                 self.nodes.push(Node::Pcs);
@@ -565,14 +623,35 @@ impl MapView {
         cx.notify();
     }
 
+    #[cfg(test)]
+    pub(crate) fn choose_entity(&mut self, id: &str, cx: &mut Context<Self>) {
+        let node = self.nodes_by_id.get(&entity_key(id)).copied();
+        self.choose(node, cx);
+    }
+
+    fn chosen_entity(&self) -> Option<Named> {
+        match self.nodes.get(self.chosen?)? {
+            Node::Entity { name, aliases, .. } => Some(Named {
+                name: name.clone(),
+                aliases: aliases.clone(),
+            }),
+            _ => None,
+        }
+    }
+
     fn choose(&mut self, node: Option<usize>, cx: &mut Context<Self>) {
-        let node = node.filter(|node| matches!(self.nodes[*node], Node::Fact { .. }));
+        let node = node.filter(|node| match &self.nodes[*node] {
+            Node::Fact { .. } => true,
+            Node::Entity { aliases, .. } => !aliases.is_empty(),
+            _ => false,
+        });
         if node == self.chosen {
             return;
         }
         self.chosen = node;
         self.wanted = self.chosen_fact();
         cx.emit(ChoseFact(self.chosen_fact()));
+        cx.emit(ChoseEntity(self.chosen_entity()));
         cx.notify();
     }
 
@@ -643,6 +722,9 @@ impl MapView {
         for edge in &self.edges {
             if edge.fact == chosen {
                 near[edge.to] = true;
+            }
+            if edge.to == chosen {
+                near[edge.fact] = true;
             }
         }
         Some(near)
@@ -939,6 +1021,35 @@ fn name_width(window: &Window, name: &SharedString, font: gpui::Font) -> Pixels 
 
 fn fact_key(id: &str) -> String {
     format!("f:{id}")
+}
+
+fn aliases_of(entity: &MapEntity) -> Vec<(String, SharedString)> {
+    entity
+        .aliases
+        .iter()
+        .map(|(id, name)| (id.clone(), SharedString::from(name.clone())))
+        .collect()
+}
+
+fn only(map: MemoryMap, ids: &HashSet<String>) -> MemoryMap {
+    let links: Vec<_> = map
+        .links
+        .into_iter()
+        .filter(|link| ids.contains(&link.fact))
+        .collect();
+    MemoryMap {
+        facts: map
+            .facts
+            .into_iter()
+            .filter(|fact| ids.contains(&fact.id))
+            .collect(),
+        entities: map
+            .entities
+            .into_iter()
+            .filter(|entity| links.iter().any(|link| link.entity == entity.id))
+            .collect(),
+        links,
+    }
 }
 
 fn entity_key(id: &str) -> String {

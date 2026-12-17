@@ -39,8 +39,10 @@ use crate::window::fold::Folding;
 use crate::window::fold::measured;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
+use crate::window::memory_map::ChoseEntity;
 use crate::window::memory_map::ChoseFact;
 use crate::window::memory_map::MapView;
+use crate::window::memory_map::Named;
 use crate::window::pages::SearchField;
 use crate::window::pages::search_field;
 use crate::window::parts::CLOSE_ICON;
@@ -91,6 +93,13 @@ pub(crate) struct SplitFact {
 
 impl gpui::EventEmitter<SplitFact> for MemoryView {}
 
+/// Asks the daemon to split the alias `id` back off into the entity it was.
+pub(crate) struct SplitAlias {
+    pub(crate) id: String,
+}
+
+impl gpui::EventEmitter<SplitAlias> for MemoryView {}
+
 /// The memory page's list. It reads the graph in the window, beside the daemon that writes it,
 /// and loads off the drawing thread. One fact opens in place in the list.
 pub(crate) struct MemoryView {
@@ -110,6 +119,7 @@ pub(crate) struct MemoryView {
     as_shown: Shown,
     map: Option<Entity<MapView>>,
     picked: Option<Open>,
+    picked_entity: Option<Named>,
     _refresh: Task<()>,
 }
 
@@ -192,6 +202,7 @@ impl MemoryView {
             as_shown: Shown::default(),
             map: None,
             picked: None,
+            picked_entity: None,
             _refresh: refresh,
         };
         if let Some((_, words)) = asked.split_once('?') {
@@ -349,6 +360,11 @@ impl MemoryView {
                 view.pick(chose.0.clone(), cx);
             })
             .detach();
+            cx.subscribe(&map, |view, _, chose: &ChoseEntity, cx| {
+                view.picked_entity = chose.0.clone();
+                cx.notify();
+            })
+            .detach();
             self.map = Some(map);
         }
         self.reload(cx);
@@ -435,6 +451,107 @@ impl MemoryView {
                     .as_ref()
                     .map(|picked| self.panel(theme, picked, cx)),
             )
+            .children(
+                self.picked_entity
+                    .as_ref()
+                    .map(|named| self.entity_panel(theme, named, cx)),
+            )
+    }
+
+    fn entity_panel(&self, theme: &Theme, named: &Named, cx: &mut Context<Self>) -> Div {
+        let said = &words().memory;
+        let close = icon_button(
+            "memory-map-close-entity",
+            CLOSE_ICON,
+            said.close_fact,
+            theme,
+        )
+        .in_tab_order(theme)
+        .on_click(cx.listener(|view, _, _, cx| {
+            if let Some(map) = &view.map {
+                map.update(cx, |map, cx| map.choose_fact(None, cx));
+            }
+            view.picked_entity = None;
+            cx.notify();
+        }));
+        let mut names = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .px_3()
+            .py_2()
+            .rounded_lg()
+            .bg(theme.canvas)
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.muted)
+                    .child(said.alias),
+            );
+        for (id, name) in &named.aliases {
+            let mut row = div()
+                .debug_selector({
+                    let selector = format!("memory-alias-{id}");
+                    move || selector.clone()
+                })
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(theme.text)
+                        .child(prose(name)),
+                );
+            if self.can_forget {
+                let id = id.clone();
+                row = row.child(
+                    icon_button("memory-split-alias", UNDO_ICON, said.split, theme)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.split_alias(&id, cx);
+                        })),
+                );
+            }
+            names = names.child(row);
+        }
+        div()
+            .debug_selector(|| "memory-map-entity-panel".to_owned())
+            .flex_none()
+            .w(px(PANEL))
+            .h_full()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_2()
+                    .child(
+                        div().flex().flex_col().flex_1().min_w_0().pt_1().child(
+                            div()
+                                .text_size(px(15.))
+                                .line_height(px(LINE))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(prose(&named.name)),
+                        ),
+                    )
+                    .child(close),
+            )
+            .child(names)
+    }
+
+    fn split_alias(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(named) = &mut self.picked_entity {
+            named.aliases.retain(|(alias, _)| alias != id);
+        }
+        cx.emit(SplitAlias { id: id.to_owned() });
+        cx.notify();
     }
 
     fn panel(&self, theme: &Theme, picked: &Open, cx: &mut Context<Self>) -> Div {
@@ -780,11 +897,36 @@ fn absorbed_row(
     cx: &mut Context<MemoryView>,
 ) -> impl IntoElement {
     let said = &words().memory;
-    let mut row = div()
-        .debug_selector({
-            let id = fact.id.clone();
-            move || format!("memory-absorbed-{id}")
-        })
+    let row = taken_row(
+        theme,
+        format!("memory-absorbed-{}", fact.id),
+        said.absorbed,
+        &fact.text,
+        Some(date(fact.valid_from_ms)),
+    );
+    if !can_split {
+        return row;
+    }
+    let id = fact.id.clone();
+    row.child(
+        icon_button("memory-split", UNDO_ICON, said.split, theme)
+            .in_tab_order(theme)
+            .on_click(cx.listener(move |view, _, _, cx| {
+                cx.stop_propagation();
+                view.split(&id, cx);
+            })),
+    )
+}
+
+fn taken_row(
+    theme: &Theme,
+    selector: String,
+    label: &'static str,
+    text: &str,
+    when: Option<String>,
+) -> Div {
+    div()
+        .debug_selector(move || selector.clone())
         .flex()
         .items_start()
         .gap_2()
@@ -804,7 +946,7 @@ fn absorbed_row(
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.muted)
-                        .child(said.absorbed),
+                        .child(label),
                 )
                 .child(
                     div().flex().child(
@@ -813,28 +955,16 @@ fn absorbed_row(
                             .min_w_0()
                             .text_xs()
                             .text_color(theme.text)
-                            .child(prose(&fact.text)),
+                            .child(prose(text)),
                     ),
                 )
-                .child(
+                .children(when.map(|when| {
                     div()
                         .text_xs()
                         .text_color(theme.muted)
-                        .child(SharedString::from(date(fact.valid_from_ms))),
-                ),
-        );
-    if can_split {
-        let id = fact.id.clone();
-        row = row.child(
-            icon_button("memory-split", UNDO_ICON, said.split, theme)
-                .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    cx.stop_propagation();
-                    view.split(&id, cx);
+                        .child(SharedString::from(when))
                 })),
-        );
-    }
-    row
+        )
 }
 
 fn related_row(

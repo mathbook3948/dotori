@@ -27,6 +27,7 @@ use crate::window::focus::TabStopExt;
 use crate::window::memory::ForgetFact;
 use crate::window::memory::MemoryView;
 use crate::window::memory::Shown;
+use crate::window::memory::SplitAlias;
 use crate::window::memory::SplitFact;
 use crate::window::modal::Modal;
 use crate::window::pages::PANE_EDGE;
@@ -132,6 +133,12 @@ impl KeptView {
                 .detach();
                 cx.subscribe(&memory, |view, _, event: &SplitFact, _| {
                     let _ = view.say.send(FromWindow::SplitFact {
+                        id: event.id.clone(),
+                    });
+                })
+                .detach();
+                cx.subscribe(&memory, |view, _, event: &SplitAlias, _| {
+                    let _ = view.say.send(FromWindow::SplitAlias {
                         id: event.id.clone(),
                     });
                 })

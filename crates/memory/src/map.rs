@@ -26,10 +26,12 @@ pub struct MapEntity {
     pub name: String,
     /// Named like a PC the owner typed on.
     pub pc: bool,
+    /// Its other names, each by the alias's number, oldest first.
+    pub aliases: Vec<(String, String)>,
 }
 
 /// How a fact names an entity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Naming {
     /// The fact is about it.
     About,
@@ -141,6 +143,7 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
                     kind,
                     name,
                     pc: false,
+                    aliases: Vec::new(),
                 });
             }
             map.links.push(MapLink {
@@ -159,8 +162,24 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
         "UNWIND $names AS name MATCH (r:Record {pc: name}) RETURN DISTINCT r.pc",
         &Parameters::from([("names", graph::strings(&names))]),
     )?)?;
+    let ids: Vec<String> = map
+        .entities
+        .iter()
+        .map(|entity| entity.id.clone())
+        .collect();
+    let aliases = graph.execute(
+        "MATCH (a:Alias)-[:ALIAS_OF*1..]->(e:Entity) WHERE e.id IN $ids \
+         RETURN e.id, a.id, a.name ORDER BY a.id",
+        &Parameters::from([("ids", graph::strings(&ids))]),
+    )?;
     for entity in &mut map.entities {
         entity.pc = entity.kind == "thing" && pcs.contains(&entity.name);
+        entity.aliases = aliases
+            .rows()
+            .iter()
+            .filter(|row| text(&row[0]).as_deref() == Some(entity.id.as_str()))
+            .filter_map(|row| Some((text(&row[1])?, text(&row[2])?)))
+            .collect();
     }
     Ok(map)
 }
