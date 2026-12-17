@@ -434,7 +434,9 @@ mod windows_desktop {
 
     const CALL_TIMEOUT_MS: u32 = 2000;
     const SHOWN_DEPTH: usize = 64;
-    const COVERED: &str = "another part of its window covers it, so it cannot be double-clicked";
+    const RAISED: std::time::Duration = std::time::Duration::from_millis(250);
+    const COVERED: &str = "another window or element covers it on screen, so it cannot be \
+                           double-clicked";
     const LEFT_BUTTON: usize = 0x0001;
     const PW_RENDERFULLCONTENT: u32 = 2;
     const TITLE: usize = 512;
@@ -1066,7 +1068,14 @@ mod windows_desktop {
                     y: rect.top + (rect.bottom - rect.top) / 2,
                 };
                 if GetAncestor(WindowFromPoint(point), GA_ROOT) != self.window {
-                    return Ok(point);
+                    let _ = self
+                        .automation
+                        .ElementFromHandle(self.window)
+                        .and_then(|window| window.SetFocus());
+                    std::thread::sleep(RAISED);
+                    if GetAncestor(WindowFromPoint(point), GA_ROOT) != self.window {
+                        return Err(Unread::NoAction(String::from(COVERED)));
+                    }
                 }
                 let walker = self.automation.RawViewWalker().map_err(failed)?;
                 let mut shown = self.automation.ElementFromPoint(point).ok();
