@@ -230,7 +230,7 @@ mod unix {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("made");
         let agent = root.join("opencode");
-        std::fs::write(
+        dotori_testing::program(
             &agent,
             concat!(
                 "#!/bin/sh\n",
@@ -239,11 +239,7 @@ mod unix {
                 "  models) printf 'opencode-go/a\\nopencode-go/b\\nopencode-go/a\\n';;\n",
                 "esac\n",
             ),
-        )
-        .expect("written");
-        let mut permissions = std::fs::metadata(&agent).expect("there").permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
-        std::fs::set_permissions(&agent, permissions).expect("executable");
+        );
 
         let status = open_code(&agent, None, &[], String::from("2.0"));
         assert_eq!(
@@ -277,11 +273,7 @@ mod unix {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("made");
         let agent = root.join("opencode");
-        std::fs::write(&agent, "#!/bin/sh\necho 'No authenticated integrations'\n")
-            .expect("written");
-        let mut permissions = std::fs::metadata(&agent).expect("there").permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
-        std::fs::set_permissions(&agent, permissions).expect("executable");
+        dotori_testing::program(&agent, "#!/bin/sh\necho 'No authenticated integrations'\n");
         assert_eq!(
             open_code(&agent, None, &[], String::from("2.0")),
             Status::SignedOut {
@@ -297,7 +289,7 @@ mod unix {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("made");
         let agent = root.join("pi");
-        std::fs::write(
+        dotori_testing::program(
             &agent,
             concat!(
                 "#!/bin/sh\n",
@@ -305,11 +297,7 @@ mod unix {
                 "printf 'vllm      qwen3.6-35b  128K     16.4K    no        no\\n'\n",
                 "printf 'openai    gpt-5.6-sol  200K     32K      yes       yes\\n'\n",
             ),
-        )
-        .expect("written");
-        let mut permissions = std::fs::metadata(&agent).expect("there").permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
-        std::fs::set_permissions(&agent, permissions).expect("executable");
+        );
 
         assert_eq!(
             pi_models(agent, None, &[]),
@@ -333,7 +321,7 @@ mod unix {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("made");
         let agent = root.join("claude");
-        std::fs::write(
+        dotori_testing::program(
             &agent,
             concat!(
                 "#!/bin/sh\n",
@@ -343,11 +331,7 @@ mod unix {
                 "\"response\":{\"models\":[{\"value\":\"opus\",\"displayName\":\"Opus 5.5\"}]}}}'\n",
                 "sleep 30\n",
             ),
-        )
-        .expect("written");
-        let mut permissions = std::fs::metadata(&agent).expect("there").permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
-        std::fs::set_permissions(&agent, permissions).expect("executable");
+        );
 
         let started = Instant::now();
         let models = claude_models(agent, None, &[]);
