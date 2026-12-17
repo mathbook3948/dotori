@@ -3,6 +3,7 @@
 ## 0.1.6
 
 - From 0.1.6 on, Update on the About page also works on Windows with a long chat. To get from 0.1.4 or 0.1.5 to 0.1.6 on Windows, run the 0.1.6 setup by hand once.
+- dotori finds Claude Code and other coding agents wherever your shell finds them, also when opened from the Dock, the Start menu or a launcher. A runner that is not installed says so in plain words.
 - The settings open in the chat window instead of a window of their own.
 - Sending a message always takes the chat down to the latest line, even after reading far up.
 - The chat input no longer shows a scroll bar while its text fits, as it did at 150% display scale.
@@ -15,7 +16,7 @@
 - A skill card's long description reads in full lines on macOS, where it showed a letter or two to a line. A card that edits a skill no longer shows its description.
 - A keyboard focus ring shows only on the control that has the focus, where opening the drawer ringed every item in it.
 - dotori's character no longer draws a shadow under its feet.
-- Reading a PDF keeps a symbol font's bullets and signs, joins a paragraph that runs from one column into the next, reads reference lists and spreadsheet columns as such, and spans table headers over the columns they head.
+- Reading a PDF keeps a symbol font's bullets and signs, joins a paragraph that runs from one column into the next, reads reference lists, numbered lists and spreadsheet columns as such, writes quotations as block quotes, and spans table headers over the columns they head.
 
 ## 0.1.5
 
