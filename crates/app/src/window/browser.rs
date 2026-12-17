@@ -50,7 +50,7 @@ impl Render for BrowserWindow {
 }
 
 /// Shows the browser window, opening it if it is not open, and hands the browser to the owner
-/// when `take` is set. Closing the window gives the browser back to dotori.
+/// when `take` is set. The window going away, however it closes, tells dotori the owner is done.
 pub(crate) fn show(
     open: Option<WindowHandle<BrowserWindow>>,
     screen: &Entity<ScreenView>,
@@ -84,15 +84,6 @@ pub(crate) fn show(
     };
     let screen = screen.clone();
     cx.open_window(options, |window, cx| {
-        let closing = screen.clone();
-        window.on_window_should_close(cx, move |_, cx| {
-            let closing = closing.clone();
-            cx.spawn(async move |cx| {
-                let _ = closing.update(cx, |screen, cx| screen.hand_back(cx));
-            })
-            .detach();
-            true
-        });
         if take {
             screen.update(cx, |screen, cx| screen.take_over(window, cx));
         }
@@ -100,6 +91,10 @@ pub(crate) fn show(
         cx.new(|cx| {
             cx.observe_window_appearance(window, |_, _, cx| cx.notify())
                 .detach();
+            cx.on_release(|closed: &mut BrowserWindow, cx| {
+                closed.screen.read(cx).window_closed();
+            })
+            .detach();
             BrowserWindow {
                 screen,
                 title: Title::new(browser_title),

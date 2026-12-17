@@ -507,12 +507,18 @@ impl ScreenView {
         cx.notify();
     }
 
-    /// Gives the browser back to dotori if the owner has it.
-    pub(crate) fn hand_back(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.mode, Mode::Owner | Mode::Waiting) {
-            self.say(json!({ "kind": "give" }));
-            cx.notify();
+    /// Tells dotori the owner is done with the browser's window, however it closed: the browser
+    /// goes back when they hold it or are taking it, and the ask the window was opened for ends.
+    pub(crate) fn window_closed(&self) {
+        let ask = self.asked.as_ref().map(|(ask, _)| *ask);
+        if !matches!(self.mode, Mode::Owner | Mode::Waiting) && ask.is_none() {
+            return;
         }
+        let mut give = json!({ "kind": "give" });
+        if let Some(ask) = ask {
+            give["ask"] = json!(ask);
+        }
+        self.say(give);
     }
 
     fn apply(&mut self, item: Seen, cx: &mut Context<Self>) {
@@ -1132,8 +1138,7 @@ impl ScreenView {
         self.take_over(window, cx);
     }
 
-    fn done(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
-        self.hand_back(cx);
+    fn done(&mut self, _: &ClickEvent, window: &mut Window, _: &mut Context<Self>) {
         window.remove_window();
     }
 

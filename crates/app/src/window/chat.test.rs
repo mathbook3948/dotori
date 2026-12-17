@@ -1629,6 +1629,12 @@ fn asks(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> &'static str {
     })
 }
 
+fn told_browser(wired: &mut Wired) -> Vec<serde_json::Value> {
+    std::iter::from_fn(|| wired.browser.try_recv().ok())
+        .filter(|told| told["kind"] != "size")
+        .collect()
+}
+
 fn browser_state(
     view: &Entity<ChatView>,
     cx: &mut VisualTestContext,
@@ -1687,6 +1693,95 @@ fn the_browser_asks_with_a_card_and_opens_in_a_window_of_its_own(cx: &mut TestAp
         asks(&view, cx),
         "nothing",
         "closing the window ends the card"
+    );
+    assert_eq!(
+        told_browser(&mut wired),
+        [serde_json::json!({"kind": "give"})],
+        "and gives the browser back, whatever closed it"
+    );
+}
+
+#[gpui::test]
+fn closing_the_window_before_the_browser_is_the_owners_ends_the_ask(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    browser_state(
+        &view,
+        cx,
+        &wired,
+        serde_json::json!({"mode": "agent", "ask": 4, "asked": "캡차를 풀어 주세요"}),
+    );
+    click(cx, "browser-open");
+    assert_eq!(
+        wired.browser.try_recv().ok(),
+        Some(serde_json::json!({"kind": "take"}))
+    );
+    browser_state(
+        &view,
+        cx,
+        &wired,
+        serde_json::json!({"mode": "waiting", "ask": 4, "asked": "캡차를 풀어 주세요"}),
+    );
+
+    let browser = view
+        .read_with(cx, |view, _| view.browser)
+        .expect("a window");
+    let _ = cx.update(|_, cx| browser.update(cx, |_, window, _| window.remove_window()));
+    cx.run_until_parked();
+
+    assert_eq!(
+        told_browser(&mut wired),
+        [serde_json::json!({"kind": "give", "ask": 4})],
+        "dotori hears once that the owner is done with this ask"
+    );
+}
+
+fn hand_over(cx: &mut TestAppContext) -> (Entity<ChatView>, &mut VisualTestContext, Wired) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    browser_state(
+        &view,
+        cx,
+        &wired,
+        serde_json::json!({"mode": "agent", "ask": 2, "asked": "로그인해 주세요"}),
+    );
+    click(cx, "browser-open");
+    assert_eq!(
+        wired.browser.try_recv().ok(),
+        Some(serde_json::json!({"kind": "take"}))
+    );
+    browser_state(&view, cx, &wired, serde_json::json!({"mode": "owner"}));
+    (view, cx, wired)
+}
+
+#[gpui::test]
+fn done_in_the_chat_gives_the_browser_back_once(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = hand_over(cx);
+
+    click(cx, "browser-done");
+
+    assert_eq!(asks(&view, cx), "nothing");
+    assert_eq!(
+        told_browser(&mut wired),
+        [serde_json::json!({"kind": "give"})]
+    );
+}
+
+#[gpui::test]
+fn done_in_the_browser_window_gives_the_browser_back_once(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = hand_over(cx);
+    let browser = view
+        .read_with(cx, |view, _| view.browser)
+        .expect("a window");
+    let mut shown = VisualTestContext::from_window(browser.into(), cx);
+    shown.run_until_parked();
+
+    click(&mut shown, "done");
+
+    assert_eq!(asks(&view, cx), "nothing");
+    assert_eq!(
+        told_browser(&mut wired),
+        [serde_json::json!({"kind": "give"})]
     );
 }
 
