@@ -108,16 +108,16 @@ pub enum Unread {
 }
 
 /// What to do to an element of another app's window, through the accessibility API, and never
-/// through the keyboard. Only a double-click uses the mouse, where the app has no open action
+/// through the keyboard. Only a double-click goes another way, where the app has no open action
 /// for the element that stands for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act<'a> {
     /// Press it as a click would.
     Press,
-    /// Open it as a double-click would: through `AXOpen` on macOS where the element has it, and
-    /// otherwise by clicking twice with the mouse at its middle, once nothing else shows there.
-    /// Windows has no open action that stands for one: an item's default action may only select
-    /// it.
+    /// Open it as a double-click would. On Windows the clicks go as messages to the window at the
+    /// element's middle alone, which moves no pointer and reaches no other app; an item's default
+    /// action may only select it. On macOS `AXOpen` opens it where the element has it, and
+    /// otherwise the mouse clicks twice at its middle, once nothing else shows there.
     DoubleClick,
     /// Put this text in it in place of what it holds.
     SetText(&'a str),
@@ -310,6 +310,7 @@ mod windows_desktop {
     use windows::Win32::Foundation::LPARAM;
     use windows::Win32::Foundation::POINT;
     use windows::Win32::Foundation::RECT;
+    use windows::Win32::Foundation::WPARAM;
     use windows::Win32::Graphics::Dwm::DWMWA_CLOAKED;
     use windows::Win32::Graphics::Dwm::DwmGetWindowAttribute;
     use windows::Win32::Graphics::Gdi::BI_RGB;
@@ -323,6 +324,7 @@ mod windows_desktop {
     use windows::Win32::Graphics::Gdi::GetDC;
     use windows::Win32::Graphics::Gdi::GetDIBits;
     use windows::Win32::Graphics::Gdi::ReleaseDC;
+    use windows::Win32::Graphics::Gdi::ScreenToClient;
     use windows::Win32::Graphics::Gdi::SelectObject;
     use windows::Win32::Storage::FileSystem::GetFileVersionInfoSizeW;
     use windows::Win32::Storage::FileSystem::GetFileVersionInfoW;
@@ -381,27 +383,19 @@ mod windows_desktop {
     use windows::Win32::UI::Accessibility::UIA_ValuePatternId;
     use windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
     use windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext;
-    use windows::Win32::UI::Input::KeyboardAndMouse::INPUT;
-    use windows::Win32::UI::Input::KeyboardAndMouse::INPUT_0;
-    use windows::Win32::UI::Input::KeyboardAndMouse::INPUT_MOUSE;
-    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS;
-    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_ABSOLUTE;
-    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_LEFTDOWN;
-    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_LEFTUP;
-    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_MOVE;
-    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_RIGHTDOWN;
-    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_RIGHTUP;
-    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_VIRTUALDESK;
-    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEINPUT;
-    use windows::Win32::UI::Input::KeyboardAndMouse::SendInput;
+    use windows::Win32::UI::WindowsAndMessaging::CS_DBLCLKS;
+    use windows::Win32::UI::WindowsAndMessaging::CWP_SKIPDISABLED;
+    use windows::Win32::UI::WindowsAndMessaging::CWP_SKIPINVISIBLE;
+    use windows::Win32::UI::WindowsAndMessaging::CWP_SKIPTRANSPARENT;
+    use windows::Win32::UI::WindowsAndMessaging::ChildWindowFromPointEx;
     use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
     use windows::Win32::UI::WindowsAndMessaging::GA_ROOT;
+    use windows::Win32::UI::WindowsAndMessaging::GCL_STYLE;
     use windows::Win32::UI::WindowsAndMessaging::GW_OWNER;
     use windows::Win32::UI::WindowsAndMessaging::GWL_EXSTYLE;
     use windows::Win32::UI::WindowsAndMessaging::GetAncestor;
-    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    use windows::Win32::UI::WindowsAndMessaging::GetClassLongPtrW;
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-    use windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
     use windows::Win32::UI::WindowsAndMessaging::GetWindow;
     use windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW;
     use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
@@ -410,14 +404,13 @@ mod windows_desktop {
     use windows::Win32::UI::WindowsAndMessaging::IsIconic;
     use windows::Win32::UI::WindowsAndMessaging::IsWindow;
     use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
-    use windows::Win32::UI::WindowsAndMessaging::SM_CXVIRTUALSCREEN;
-    use windows::Win32::UI::WindowsAndMessaging::SM_CYVIRTUALSCREEN;
-    use windows::Win32::UI::WindowsAndMessaging::SM_SWAPBUTTON;
-    use windows::Win32::UI::WindowsAndMessaging::SM_XVIRTUALSCREEN;
-    use windows::Win32::UI::WindowsAndMessaging::SM_YVIRTUALSCREEN;
+    use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
     use windows::Win32::UI::WindowsAndMessaging::SW_RESTORE;
-    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
     use windows::Win32::UI::WindowsAndMessaging::ShowWindow;
+    use windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONDBLCLK;
+    use windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONDOWN;
+    use windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONUP;
+    use windows::Win32::UI::WindowsAndMessaging::WM_MOUSEMOVE;
     use windows::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW;
     use windows::Win32::UI::WindowsAndMessaging::WindowFromPoint;
     use windows::core::BOOL;
@@ -437,8 +430,8 @@ mod windows_desktop {
 
     const CALL_TIMEOUT_MS: u32 = 2000;
     const SHOWN_DEPTH: usize = 64;
-    const COVERED: &str = "another window or element covers it on screen, so it cannot be \
-                           double-clicked; the owner can bring its window to the front";
+    const COVERED: &str = "another part of its window covers it, so it cannot be double-clicked";
+    const LEFT_BUTTON: usize = 0x0001;
     const PW_RENDERFULLCONTENT: u32 = 2;
     const TITLE: usize = 512;
 
@@ -794,52 +787,47 @@ mod windows_desktop {
         }
     }
 
-    fn click_twice(point: POINT) -> Result<(), Unread> {
+    fn double_click_at(root: HWND, point: POINT) -> Result<(), Unread> {
         // ast-grep-ignore
-        // SAFETY: the calls take plain numbers and a live POINT to fill, and SendInput takes inputs built here, each the size it is told.
+        // SAFETY: `root` is the live window this reader opened, every handle below is one Windows gave for a window inside it, and each POINT is a live value the call fills.
         unsafe {
-            let mut before = POINT::default();
-            let had = GetCursorPos(&raw mut before).is_ok();
-            let left = GetSystemMetrics(SM_XVIRTUALSCREEN);
-            let top = GetSystemMetrics(SM_YVIRTUALSCREEN);
-            let width = i64::from(GetSystemMetrics(SM_CXVIRTUALSCREEN).max(2) - 1);
-            let height = i64::from(GetSystemMetrics(SM_CYVIRTUALSCREEN).max(2) - 1);
-            let (down, up) = if GetSystemMetrics(SM_SWAPBUTTON) == 0 {
-                (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP)
-            } else {
-                (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP)
-            };
-            let mouse = |flags: MOUSE_EVENT_FLAGS, at: POINT| INPUT {
-                r#type: INPUT_MOUSE,
-                Anonymous: INPUT_0 {
-                    mi: MOUSEINPUT {
-                        dx: i32::try_from(i64::from(at.x - left) * 65535 / width).unwrap_or(0),
-                        dy: i32::try_from(i64::from(at.y - top) * 65535 / height).unwrap_or(0),
-                        mouseData: 0,
-                        dwFlags: flags
-                            | MOUSEEVENTF_MOVE
-                            | MOUSEEVENTF_ABSOLUTE
-                            | MOUSEEVENTF_VIRTUALDESK,
-                        time: 0,
-                        dwExtraInfo: 0,
-                    },
-                },
-            };
-            let mut inputs = vec![
-                mouse(MOUSE_EVENT_FLAGS(0), point),
-                mouse(down, point),
-                mouse(up, point),
-                mouse(down, point),
-                mouse(up, point),
-            ];
-            if had {
-                inputs.push(mouse(MOUSE_EVENT_FLAGS(0), before));
+            let mut target = root;
+            for _ in 0..SHOWN_DEPTH {
+                let mut inside = point;
+                if !ScreenToClient(target, &raw mut inside).as_bool() {
+                    break;
+                }
+                let child = ChildWindowFromPointEx(
+                    target,
+                    inside,
+                    CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT,
+                );
+                if child.is_invalid() || child == target {
+                    break;
+                }
+                target = child;
             }
-            let size = i32::try_from(size_of::<INPUT>()).unwrap_or(i32::MAX);
-            if usize::try_from(SendInput(&inputs, size)).ok() != Some(inputs.len()) {
-                return Err(Unread::Failed(String::from(
-                    "Windows did not take the clicks",
-                )));
+            let mut inside = point;
+            if !ScreenToClient(target, &raw mut inside).as_bool() {
+                return Err(Unread::Gone);
+            }
+            let at = LPARAM(
+                ((isize::from(inside.y as i16) & 0xFFFF) << 16)
+                    | (isize::from(inside.x as i16) & 0xFFFF),
+            );
+            let second = if GetClassLongPtrW(target, GCL_STYLE) & CS_DBLCLKS.0 as usize != 0 {
+                WM_LBUTTONDBLCLK
+            } else {
+                WM_LBUTTONDOWN
+            };
+            for (message, buttons) in [
+                (WM_MOUSEMOVE, 0),
+                (WM_LBUTTONDOWN, LEFT_BUTTON),
+                (WM_LBUTTONUP, 0),
+                (second, LEFT_BUTTON),
+                (WM_LBUTTONUP, 0),
+            ] {
+                PostMessageW(Some(target), message, WPARAM(buttons), at).map_err(failed)?;
             }
         }
         Ok(())
@@ -1041,7 +1029,7 @@ mod windows_desktop {
         }
 
         fn double_click(&self, element: &IUIAutomationElement) -> Result<(), Unread> {
-            click_twice(self.shown_at(element)?)
+            double_click_at(self.window, self.shown_at(element)?)
         }
 
         fn shown_at(&self, element: &IUIAutomationElement) -> Result<POINT, Unread> {
@@ -1051,7 +1039,6 @@ mod windows_desktop {
                 if IsIconic(self.window).as_bool() {
                     let _ = ShowWindow(self.window, SW_RESTORE);
                 }
-                let _ = SetForegroundWindow(self.window);
                 let rect = element.CurrentBoundingRectangle().map_err(acting)?;
                 if rect.right <= rect.left || rect.bottom <= rect.top {
                     return Err(Unread::NoAction(String::from(
@@ -1063,7 +1050,7 @@ mod windows_desktop {
                     y: rect.top + (rect.bottom - rect.top) / 2,
                 };
                 if GetAncestor(WindowFromPoint(point), GA_ROOT) != self.window {
-                    return Err(Unread::NoAction(String::from(COVERED)));
+                    return Ok(point);
                 }
                 let walker = self.automation.RawViewWalker().map_err(failed)?;
                 let mut shown = self.automation.ElementFromPoint(point).ok();
