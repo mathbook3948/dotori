@@ -114,10 +114,10 @@ pub enum Unread {
 pub enum Act<'a> {
     /// Press it as a click would.
     Press,
-    /// Open it as a double-click would. On Windows the clicks go as messages to the window at the
-    /// element's middle alone, which moves no pointer and reaches no other app; an item's default
-    /// action may only select it. On macOS `AXOpen` opens it where the element has it, and
-    /// otherwise the mouse clicks twice at its middle, once nothing else shows there.
+    /// Open it as a double-click would, at the element's middle, sent to its app alone so no
+    /// pointer moves and no other app gets the clicks: as window messages on Windows, where an
+    /// item's default action may only select it, and as mouse events to the app's process on
+    /// macOS, where `AXOpen` opens it instead when the element has it.
     DoubleClick,
     /// Put this text in it in place of what it holds.
     SetText(&'a str),
@@ -1201,7 +1201,6 @@ mod macos_desktop {
     use objc2::AllocAnyThread as _;
     use objc2::rc::Retained;
 
-    use objc2_app_kit::NSApplicationActivationOptions;
     use objc2_app_kit::NSApplicationActivationPolicy;
     use objc2_app_kit::NSRunningApplication;
     use objc2_app_kit::NSWorkspace;
@@ -1229,14 +1228,12 @@ mod macos_desktop {
     use objc2_core_graphics::CGContext;
     use objc2_core_graphics::CGEvent;
     use objc2_core_graphics::CGEventField;
-    use objc2_core_graphics::CGEventTapLocation;
     use objc2_core_graphics::CGEventType;
     use objc2_core_graphics::CGImage;
     use objc2_core_graphics::CGImageAlphaInfo;
     use objc2_core_graphics::CGMouseButton;
     use objc2_core_graphics::CGPreflightScreenCaptureAccess;
     use objc2_core_graphics::CGRequestScreenCaptureAccess;
-    use objc2_core_graphics::CGWarpMouseCursorPosition;
     use objc2_foundation::NSError;
     use objc2_screen_capture_kit::SCContentFilter;
     use objc2_screen_capture_kit::SCScreenshotManager;
@@ -1258,9 +1255,7 @@ mod macos_desktop {
     const SECURE_FIELD: &str = "AXSecureTextField";
     const MENU_ITEMS: [&str; 2] = ["AXMenuItem", "AXMenuBarItem"];
     const SHOWN_DEPTH: usize = 64;
-    const RAISED: Duration = Duration::from_millis(200);
-    const COVERED: &str = "another window or element covers it on screen, so it cannot be \
-                           double-clicked; the owner can bring its window to the front";
+    const COVERED: &str = "another part of its window covers it, so it cannot be double-clicked";
 
     unsafe extern "C-unwind" {
         fn _AXUIElementGetWindow(element: &AXUIElement, window: *mut u32) -> AXError;
@@ -1742,27 +1737,26 @@ mod macos_desktop {
                 Act::DoubleClick => match perform(element, "AXOpen") {
                     AXError::Success => Ok(()),
                     AXError::CannotComplete => Err(Unread::Unanswered),
-                    _ => click_twice(shown_at(element)?),
+                    _ => {
+                        let (pid, window, point) = shown_at(element)?;
+                        click_twice(pid, window, point)
+                    }
                 },
             }
         }
     }
 
-    fn shown_at(element: &AXUIElement) -> Result<CGPoint, Unread> {
+    fn shown_at(element: &AXUIElement) -> Result<(i32, u32, CGPoint), Unread> {
         let mut pid: i32 = 0;
         // ast-grep-ignore
         // SAFETY: `pid` is a live number the call fills.
-        if unsafe { element.pid(NonNull::from(&mut pid)) } == AXError::Success
-            && let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
-        {
-            app.activateWithOptions(NSApplicationActivationOptions::empty());
+        if unsafe { element.pid(NonNull::from(&mut pid)) } != AXError::Success {
+            return Err(Unread::Gone);
         }
-        if let Some(window) =
-            attribute(element, "AXWindow")?.and_then(|window| window.downcast::<AXUIElement>().ok())
-        {
-            let _ = perform(&window, "AXRaise");
-        }
-        std::thread::sleep(RAISED);
+        let window = attribute(element, "AXWindow")?
+            .and_then(|window| window.downcast::<AXUIElement>().ok())
+            .and_then(|window| number(&window))
+            .ok_or(Unread::Gone)?;
         let (Some(origin), Some(size)) = (
             ax_value::<CGPoint>(element, "AXPosition", AXValueType::CGPoint)?,
             ax_value::<CGSize>(element, "AXSize", AXValueType::CGSize)?,
@@ -1780,9 +1774,7 @@ mod macos_desktop {
             x: origin.x + size.width / 2.0,
             y: origin.y + size.height / 2.0,
         };
-        // ast-grep-ignore
-        // SAFETY: the system-wide element is made here and lives through the call below.
-        let system = unsafe { AXUIElement::new_system_wide() };
+        let app = app_element(pid);
         let mut found: *const AXUIElement = std::ptr::null();
         #[expect(
             clippy::cast_possible_truncation,
@@ -1791,11 +1783,7 @@ mod macos_desktop {
         // ast-grep-ignore
         // SAFETY: `found` is a live pointer the call fills with an element it retained for us, or leaves null.
         let error = unsafe {
-            system.copy_element_at_position(
-                point.x as f32,
-                point.y as f32,
-                NonNull::from(&mut found),
-            )
+            app.copy_element_at_position(point.x as f32, point.y as f32, NonNull::from(&mut found))
         };
         if error == AXError::CannotComplete {
             return Err(Unread::Busy);
@@ -1810,7 +1798,7 @@ mod macos_desktop {
                 break;
             };
             if *at == *element {
-                return Ok(point);
+                return Ok((pid, window, point));
             }
             shown = attribute(&at, "AXParent")?
                 .and_then(|parent| parent.downcast::<AXUIElement>().ok());
@@ -1835,8 +1823,7 @@ mod macos_desktop {
         Ok(filled.then_some(read))
     }
 
-    fn click_twice(point: CGPoint) -> Result<(), Unread> {
-        let before = CGEvent::new(None).map(|event| CGEvent::location(Some(&event)));
+    fn click_twice(pid: i32, window: u32, point: CGPoint) -> Result<(), Unread> {
         for click in [1, 2] {
             for kind in [CGEventType::LeftMouseDown, CGEventType::LeftMouseUp] {
                 let event = CGEvent::new_mouse_event(None, kind, point, CGMouseButton::Left)
@@ -1846,11 +1833,14 @@ mod macos_desktop {
                     CGEventField::MouseEventClickState,
                     click,
                 );
-                CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
+                for field in [
+                    CGEventField::MouseEventWindowUnderMousePointer,
+                    CGEventField::MouseEventWindowUnderMousePointerThatCanHandleThisEvent,
+                ] {
+                    CGEvent::set_integer_value_field(Some(&event), field, i64::from(window));
+                }
+                CGEvent::post_to_pid(pid, Some(&event));
             }
-        }
-        if let Some(before) = before {
-            let _ = CGWarpMouseCursorPosition(before);
         }
         Ok(())
     }
