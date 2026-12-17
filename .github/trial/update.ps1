@@ -7,8 +7,8 @@ $app = "$env:LOCALAPPDATA\Programs\dotori\dotori.exe"
 function Version { Start-Process $app -ArgumentList '--version' -Wait -RedirectStandardOutput "$work\v.txt" -NoNewWindow; Get-Content "$work\v.txt" }
 function Show { Get-CimInstance Win32_Process -Filter "Name='dotori.exe'" | Format-Table ProcessId,ParentProcessId,CommandLine -AutoSize -Wrap | Out-String -Width 300 }
 "installed: $(Version)"
-Start-Process $app -ArgumentList '--tray'
-Start-Sleep 20
+Start-Process $app
+Start-Sleep 25
 "running:"; Show
 $updates = "$env:APPDATA\dotori\cache\updates"
 New-Item -ItemType Directory -Force "$updates\helper" | Out-Null
