@@ -18,6 +18,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use dotori_core::clock::now_ms;
 use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
@@ -299,8 +300,8 @@ impl Hub {
             joining: AtomicBool::new(false),
             routes: Mutex::new(Routes::default()),
             reached: Mutex::new(BTreeMap::new()),
-            said: AtomicU64::new(now_ms()),
-            carrying: AtomicU64::new(now_ms() << 20),
+            said: AtomicU64::new(now_ms().cast_unsigned()),
+            carrying: AtomicU64::new(now_ms().cast_unsigned() << 20),
         });
         let _ = hub.write_seen();
         if let Some(address) = hub.config.listen {
@@ -1082,14 +1083,6 @@ fn said_lines(pc: &str, said: &Value) -> Option<Lines> {
             .map(str::to_owned)
             .collect(),
     })
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| {
-            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-        })
 }
 
 fn random_or_zero() -> u64 {

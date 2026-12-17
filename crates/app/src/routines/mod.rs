@@ -64,6 +64,7 @@ pub(crate) use crate::routines::file::Meta;
 use crate::vault::Vault;
 use crate::words::words;
 use dotori_connectors::versioned;
+use dotori_core::clock::now_ms;
 
 /// The channel routines speak on.
 pub(crate) const ROUTINE: &str = "routine";
@@ -1344,10 +1345,6 @@ pub(crate) async fn share(routines: Arc<Routines>, hub: Arc<Hub>) {
             sent = Some(copy);
         }
     }
-}
-
-fn now_ms() -> i64 {
-    Timestamp::now().as_millisecond()
 }
 
 fn canonical(name: &str) -> Option<String> {

@@ -7,6 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_core::clock::now_ms;
 use dotori_core::llm::Model;
 use dotori_core::llm::TaskRequest;
 use dotori_core::tool::ToolName;
@@ -15,7 +16,6 @@ use dotori_mcp::skills;
 use dotori_mcp::skills::Entry;
 use dotori_mcp::skills::MAIN;
 use dotori_mcp::skills::Skill;
-use dotori_mcp::trail::now_ms;
 use serde::Deserialize;
 use serde_json::json;
 use tokio::time;

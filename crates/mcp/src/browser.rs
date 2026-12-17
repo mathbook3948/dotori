@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_core::clock::now_ms;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolName;
 use dotori_secret::Secret;
@@ -1226,13 +1227,6 @@ pub(crate) fn settable(cookie: &Value) -> Value {
     Value::Object(kept)
 }
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
-}
-
 fn fetch(install: Arc<std::sync::Mutex<Install>>, downloads: PathBuf) {
     if tokio::runtime::Handle::try_current().is_err() {
         *install.lock().expect("unpoisoned") =
@@ -1627,7 +1621,7 @@ impl Footing<'_> {
         });
         self.browser.leave(&Footprint {
             origin: origin.to_owned(),
-            at_ms: trail::now_ms(),
+            at_ms: now_ms(),
             tool: self.tool.to_owned(),
             input,
             ok,

@@ -5,6 +5,7 @@
 use std::net::IpAddr;
 use std::path::Path;
 
+use dotori_core::clock::now_ms;
 use dotori_mcp::fetch::Url;
 use dotori_mcp::oauth;
 use dotori_mcp::oauth::Credential;
@@ -13,7 +14,6 @@ use dotori_secret::Secret;
 use crate::settings::RelaySettings;
 use crate::settings::Settings;
 use crate::vault::Vault;
-use crate::vault::now_ms;
 
 /// A connector the owner is adding, with what it signs in with.
 pub(crate) struct Draft {

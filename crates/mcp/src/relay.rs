@@ -16,6 +16,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use base64::Engine as _;
+use dotori_core::clock::now_ms;
 use dotori_core::tool::ToolName;
 use dotori_secret::Secret;
 use reqwest::header::ACCEPT;
@@ -104,7 +105,7 @@ impl Login {
 
     async fn bearer(&self, refresh_now: bool) -> Option<String> {
         let kept = self.kept()?;
-        if !(refresh_now || kept.due(oauth::now_ms()))
+        if !(refresh_now || kept.due(now_ms()))
             || kept.refresh_token.is_none()
             || !self.logins.refreshes()
         {
@@ -115,7 +116,7 @@ impl Login {
         if latest.access_token != kept.access_token {
             return Some(latest.access_token.into_inner());
         }
-        match oauth::refresh(&latest, oauth::now_ms()).await {
+        match oauth::refresh(&latest, now_ms()).await {
             Ok(fresh) => {
                 if let Err(error) = self.logins.write(&self.name, &fresh.text()) {
                     eprintln!(

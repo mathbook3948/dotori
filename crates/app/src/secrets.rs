@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use dotori_core::clock::now_ms;
 use dotori_core::tool::Told;
 use dotori_mcp::card::Account;
 use dotori_mcp::card::Accounts;
@@ -14,7 +15,6 @@ use serde::Serialize;
 
 use crate::accounts::VaultAccounts;
 use crate::vault::Vault;
-use crate::vault::now_ms;
 use crate::words::words;
 
 const PREFIX: &str = "secret:";

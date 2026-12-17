@@ -4,8 +4,7 @@
 //! browser already let the model see is kept, and a code or address that holds a hidden value
 //! is not.
 
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
+use dotori_core::clock::now_ms;
 
 /// The tool name of a footprint for the owner taking the browser over.
 pub const TAKEOVER: &str = "owner_takeover";
@@ -61,13 +60,4 @@ pub fn clipped(text: &str) -> String {
         end -= 1;
     }
     text[..end].to_owned()
-}
-
-/// Now, in milliseconds since the Unix epoch.
-pub fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| {
-            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-        })
 }

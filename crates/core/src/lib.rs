@@ -4,6 +4,7 @@ use std::pin::Pin;
 
 pub mod carried;
 pub mod channel;
+pub mod clock;
 pub mod conversation;
 pub mod id;
 pub mod llm;

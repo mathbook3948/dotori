@@ -1,9 +1,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 
+use dotori_core::clock::now_ms;
 use gpui::Context;
 use gpui::FontWeight;
 use gpui::SharedString;
@@ -256,13 +255,6 @@ pub(crate) fn brand(deliver: Deliver) -> &'static str {
         Deliver::Discord => "Discord",
         Deliver::Slack => "Slack",
     }
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
 }
 
 impl Render for RoutinesView {

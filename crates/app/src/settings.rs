@@ -7,8 +7,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 
 use dotori_connectors::channel::card::Cards;
 use dotori_connectors::channel::discord::DiscordChannel;
@@ -55,6 +53,7 @@ use crate::words::words;
 use dotori_connectors::versioned;
 use dotori_connectors::versioned::bump;
 use dotori_connectors::versioned::immediate;
+use dotori_core::clock::now_ms;
 
 const VERSION: i64 = 1;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS parts (\
@@ -1647,14 +1646,6 @@ fn unchosen(name: &str, value: Option<&Value>) -> bool {
         || Settings::default()
             .parts()
             .is_ok_and(|defaults| defaults.get(name) == value)
-}
-
-/// The time now, in milliseconds since the Unix epoch.
-pub(crate) fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

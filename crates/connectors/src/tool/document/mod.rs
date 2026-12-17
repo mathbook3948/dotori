@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use dotori_core::clock::now_ms;
 use dotori_document::Format;
 use serde::Deserialize;
 use serde_json::Value;
@@ -144,7 +145,7 @@ impl Documents {
             session: None,
             count: None,
             parsed: BTreeMap::new(),
-            now_ms: pages::now_ms(),
+            now_ms: now_ms(),
             kept: false,
         };
         let read = match &input.find {
