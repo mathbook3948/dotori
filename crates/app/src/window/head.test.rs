@@ -15,7 +15,6 @@ fn apart(a: Pose, b: Pose) -> f32 {
         a.look - b.look,
         a.look_down - b.look_down,
         (a.open - b.open) * 50.,
-        (a.ground - b.ground) * 100.,
     ]
     .into_iter()
     .map(f32::abs)
@@ -84,15 +83,13 @@ fn at_work_it_hops_sways_and_rocks_in_turn() {
     );
     let rocking = busy(HOPS + SWAYS + ROCK * 1.25);
     assert!(rocking.tilt > 6. && rocking.dx > 12., "{rocking:?}");
-    assert_eq!(busy(0.).ground, 1., "it works over its shadow");
 }
 
 #[test]
 fn at_work_it_moves_from_one_motion_to_the_next_without_a_jump() {
     never_jumps(busy, 2., BUSY.duration);
     for seam in [0., HOPS, HOPS + SWAYS] {
-        let mut standing = busy(seam);
-        standing.ground = 0.;
+        let standing = busy(seam);
         assert!(apart(standing, REST) < 1e-3, "{seam}s: {standing:?}");
     }
 }
