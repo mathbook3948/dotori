@@ -44,6 +44,7 @@ use gpui::Point;
 use gpui::ScrollHandle;
 use gpui::SharedString;
 use gpui::Style;
+use gpui::Subscription;
 use gpui::TextAlign;
 use gpui::TextRun;
 use gpui::UTF16Selection;
@@ -65,6 +66,8 @@ use crate::window::line::fitted;
 use crate::window::parts::EYE_ICON;
 use crate::window::parts::EYE_OFF_ICON;
 use crate::window::parts::tip;
+use crate::window::password::PlainKeys;
+use crate::window::password::plain_keys;
 use crate::window::theme::Theme;
 use crate::window::wheel::Wheel;
 use crate::window::wheel::scroller;
@@ -181,6 +184,8 @@ pub(crate) struct TextInput {
     grows: bool,
     masked: bool,
     revealed: bool,
+    plain_keys: Option<PlainKeys>,
+    watching: Vec<Subscription>,
     locked: bool,
     scroll: Wheel<ScrollHandle>,
     followed: Option<(SharedString, usize, Pixels)>,
@@ -674,6 +679,8 @@ impl TextInput {
             grows: false,
             masked: false,
             revealed: false,
+            plain_keys: None,
+            watching: Vec::new(),
             locked: false,
             scroll: Wheel::new(),
             followed: None,
@@ -695,12 +702,49 @@ impl TextInput {
 
     /// A field of one line that shows a dot for each character, for a password, with an eye that
     /// shows what was typed while the field holds the focus and some text. It never hands the input method the real
-    /// text, nor copies it.
+    /// text, nor copies it. Like a browser's password field, it takes what the keys type: while it
+    /// holds the focus, the OS input method that composes letters gives way where the OS allows,
+    /// and it refuses the letters of a script only an input method writes, such as Hangul, that
+    /// still reach it. A dead key's accent still lands.
     pub(crate) fn masked(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
         Self {
             masked: true,
             ..Self::new(placeholder, cx)
         }
+    }
+
+    fn keep_plain_keys(&mut self, held: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.masked {
+            return;
+        }
+        if self.watching.is_empty() {
+            let focus = self.focus_handle.clone();
+            self.watching = vec![
+                cx.on_focus(&focus, window, |input, window, cx| {
+                    input.keep_plain_keys(true, window, cx)
+                }),
+                cx.on_blur(&focus, window, |input, window, cx| {
+                    input.keep_plain_keys(false, window, cx)
+                }),
+            ];
+        }
+        if !held {
+            self.plain_keys = None;
+        } else if self.plain_keys.is_none() {
+            self.plain_keys = plain_keys(window, cx);
+        }
+    }
+
+    fn refuses(&mut self, text: &str) -> bool {
+        if !self.masked || !text.chars().any(written_by_input_method) {
+            return false;
+        }
+        if let Some(marked) = self.marked_range.take() {
+            self.content =
+                (self.content[..marked.start].to_owned() + &self.content[marked.end..]).into();
+            self.selected_range = marked.start..marked.start;
+        }
+        true
     }
 
     fn dotted(&self) -> bool {
@@ -915,7 +959,7 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.locked {
+        if self.locked || self.refuses(new_text) {
             return;
         }
         let range = range_utf16
@@ -949,6 +993,9 @@ impl EntityInputHandler for TextInput {
         cx: &mut Context<Self>,
     ) {
         if self.locked {
+            return;
+        }
+        if self.refuses(new_text) {
             return;
         }
         let range = range_utf16
@@ -1358,10 +1405,12 @@ impl Element for TextElement {
             ElementInputHandler::new(bounds, self.input.clone()),
             cx,
         );
+        let shown = focus_handle.is_focused(window) && window.is_window_active();
+        self.input
+            .update(cx, |input, cx| input.keep_plain_keys(shown, window, cx));
         let Some(shaped) = prepaint.shaped.take() else {
             return;
         };
-        let shown = focus_handle.is_focused(window) && window.is_window_active();
         let mask = ContentMask {
             bounds: Bounds::new(
                 bounds.origin - point(px(2.), Pixels::ZERO),
@@ -1463,6 +1512,23 @@ impl Focusable for TextInput {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
     }
+}
+
+fn written_by_input_method(c: char) -> bool {
+    matches!(
+        c,
+        '\u{1100}'..='\u{11FF}'
+            | '\u{2E80}'..='\u{2FDF}'
+            | '\u{3000}'..='\u{31FF}'
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{A960}'..='\u{A97F}'
+            | '\u{AC00}'..='\u{D7FF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{FE30}'..='\u{FE4F}'
+            | '\u{FF00}'..='\u{FFEF}'
+            | '\u{20000}'..='\u{3FFFF}'
+    )
 }
 
 fn utf16_to_byte(text: &str, offset: usize) -> usize {
