@@ -399,6 +399,9 @@ mod native {
         let mut report = String::new();
         for round in 0..10 {
             let title = format!("dotori-native-measure-{}-{round}", std::process::id());
+            let other_title = format!("{title}-other");
+            let other_app = fixture(&other_title, &[]);
+            let other = listed(&helper, &other_title);
             let mut app = fixture(&title, &["6000"]);
             let window = listed(&helper, &title);
             let marker = std::env::temp_dir().join(format!("{title}.stalled"));
@@ -410,11 +413,9 @@ mod native {
             let busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
             let other = {
                 let busy = std::sync::Arc::clone(&busy);
-                let other_title = format!("{title}-other");
+                let mut other_app = other_app;
                 std::thread::spawn(move || {
                     let helper = helper();
-                    let mut other_app = fixture(&other_title, &[]);
-                    let other = listed(&helper, &other_title);
                     let mut log = String::new();
                     while busy.load(std::sync::atomic::Ordering::SeqCst) {
                         let summary = read(&helper, &other);
@@ -435,7 +436,10 @@ mod native {
                 let listed_now = match helper.ask(&Request::List) {
                     Answer::Windows(windows) => windows
                         .iter()
-                        .filter(|found| found.title.contains(&title) || found.pid == window.pid)
+                        .filter(|found| {
+                            (found.title.contains(&title) && !found.title.ends_with("-other"))
+                                || found.pid == window.pid
+                        })
                         .map(|found| format!("{}:{}", found.id, found.title))
                         .collect::<Vec<_>>()
                         .join(","),
