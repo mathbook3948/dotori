@@ -111,8 +111,8 @@ const UNSEEN_AT: f32 = -20_000.;
 const WINDOW_LOCK_WAIT: Duration = Duration::from_millis(200);
 const PLACE_SETTLES: Duration = Duration::from_millis(500);
 
-/// Which window to show. Every window runs in one process apart from the daemon, which ends with
-/// its last window, so closing them all frees everything GPUI held.
+/// What a launch asks to see. The settings are a page of the chat window, so asking for them
+/// shows the chat window on that page rather than a window of their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Which {
     Chat,
@@ -135,6 +135,31 @@ impl Which {
         [Self::Chat, Self::Settings, Self::Onboarding]
             .into_iter()
             .find(|which| which.name() == name)
+    }
+
+    fn window(self) -> Kind {
+        match self {
+            Self::Chat | Self::Settings => Kind::Chat,
+            Self::Onboarding => Kind::Onboarding,
+        }
+    }
+}
+
+/// A window this process holds, at most one of each. Every window runs in one process apart from
+/// the daemon, which ends with its last window, so closing them all frees everything GPUI held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Kind {
+    Chat,
+    Onboarding,
+}
+
+impl Kind {
+    /// The name its place is kept under.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Chat => "chat",
+            Self::Onboarding => "onboarding",
+        }
     }
 }
 
@@ -258,7 +283,7 @@ fn take_or_hand_over(home: &Home, which: Which) -> Result<Option<Exclusive>, Str
 
 struct Windows {
     home: Home,
-    open: HashMap<Which, AnyWindowHandle>,
+    open: HashMap<Kind, AnyWindowHandle>,
     dress: fn(&Window),
     closing: bool,
     places: Places,
@@ -297,9 +322,15 @@ impl Windows {
             return Ok(Shown::Closing);
         }
         let unseen = std::env::var_os(UNSEEN_VARIABLE).is_some();
-        let raised = self.open.get(&which).is_some_and(|handle| {
+        let kind = which.window();
+        let raised = self.open.get(&kind).is_some_and(|handle| {
             handle
-                .update(cx, |_, window, cx| {
+                .update(cx, |root, window, cx| {
+                    if which == Which::Settings
+                        && let Ok(chat) = root.downcast::<ChatView>()
+                    {
+                        chat.update(cx, |chat, cx| chat.open_settings(None, window, cx));
+                    }
                     window.activate_window();
                     if !unseen {
                         cx.activate(true);
@@ -312,9 +343,9 @@ impl Windows {
         }
         let handle = self.open_window(which, unseen, cx)?;
         if !unseen && let Ok(bounds) = handle.update(cx, |_, window, _| window.window_bounds()) {
-            self.places.opened(which, bounds);
+            self.places.opened(kind, bounds);
         }
-        self.open.insert(which, handle);
+        self.open.insert(kind, handle);
         if !unseen {
             cx.activate(true);
         }
@@ -329,16 +360,17 @@ impl Windows {
     ) -> Result<AnyWindowHandle, String> {
         let home = self.home.clone();
         let dress = self.dress;
-        let title = match which {
-            Which::Chat | Which::Settings => identity::name(),
-            Which::Onboarding => (words().common.onboarding_title)(),
+        let kind = which.window();
+        let title = match kind {
+            Kind::Chat => identity::name(),
+            Kind::Onboarding => (words().common.onboarding_title)(),
         };
         let opens_as = size(px(WINDOW.0), px(WINDOW.1));
         let kept = if unseen {
             None
         } else {
             let screens: Vec<_> = cx.displays().iter().map(|screen| screen.bounds()).collect();
-            self.places.opening(which, &screens)
+            self.places.opening(kind, &screens)
         };
         let bounds = match kept {
             Some(kept) => kept,
@@ -363,19 +395,19 @@ impl Windows {
             app_id: Some(String::from("dotori")),
             ..WindowOptions::default()
         };
-        let opened = match which {
-            Which::Chat | Which::Settings => cx
+        let opened = match kind {
+            Kind::Chat => cx
                 .open_window(options, |window, cx| {
                     let view = cx.new(|cx| {
                         chat_view(home, link::open, which == Which::Settings, window, cx)
                     });
                     window.focus(&view.read(cx).focus_handle(cx));
-                    follow_place(which, unseen, maximized, &view, window, cx);
+                    follow_place(kind, unseen, maximized, &view, window, cx);
                     dress(window);
                     view
                 })
                 .map(AnyWindowHandle::from),
-            Which::Onboarding => {
+            Kind::Onboarding => {
                 let settings = crate::settings::Settings::load(&home.settings())?;
                 let home_lock = home.lock();
                 cx.open_window(options, |window, cx| {
@@ -390,7 +422,7 @@ impl Windows {
                         true
                     });
                     window.focus(&view.read(cx).focus_handle(cx));
-                    follow_place(which, unseen, maximized, &view, window, cx);
+                    follow_place(kind, unseen, maximized, &view, window, cx);
                     dress(window);
                     view
                 })
@@ -432,7 +464,7 @@ pub(crate) fn turn_to_chat(window: &mut Window, cx: &mut App) {
         window.remove_window();
         return;
     }
-    if cx.global::<Windows>().open.contains_key(&Which::Chat) {
+    if cx.global::<Windows>().open.contains_key(&Kind::Chat) {
         show(Which::Chat, cx);
         window.remove_window();
         return;
@@ -452,14 +484,14 @@ pub(crate) fn turn_to_chat(window: &mut Window, cx: &mut App) {
 fn swap_to_chat(reached: (Link, link::Update), window: &mut Window, cx: &mut App) {
     let handle = window.window_handle();
     let swap = cx.update_global(|windows: &mut Windows, _| {
-        if windows.open.get(&Which::Onboarding) != Some(&handle) {
+        if windows.open.get(&Kind::Onboarding) != Some(&handle) {
             return None;
         }
-        if windows.open.contains_key(&Which::Chat) {
+        if windows.open.contains_key(&Kind::Chat) {
             return Some(false);
         }
-        windows.open.remove(&Which::Onboarding);
-        windows.places.closed(Which::Onboarding);
+        windows.open.remove(&Kind::Onboarding);
+        windows.places.closed(Kind::Onboarding);
         Some(true)
     });
     match swap {
@@ -482,14 +514,14 @@ fn swap_to_chat(reached: (Link, link::Update), window: &mut Window, cx: &mut App
     window.focus(&view.read(cx).focus_handle(cx));
     let bounds = window.window_bounds();
     cx.update_global(|windows: &mut Windows, _| {
-        windows.places.moved(Which::Chat, bounds);
-        windows.open.insert(Which::Chat, handle);
+        windows.places.moved(Kind::Chat, bounds);
+        windows.open.insert(Kind::Chat, handle);
     });
-    follow_place(Which::Chat, false, false, &view, window, cx);
+    follow_place(Kind::Chat, false, false, &view, window, cx);
 }
 
 fn follow_place<V: 'static>(
-    which: Which,
+    which: Kind,
     unseen: bool,
     maximized: bool,
     view: &Entity<V>,
@@ -511,7 +543,7 @@ fn follow_place<V: 'static>(
     });
 }
 
-fn moved(which: Which, bounds: WindowBounds, cx: &mut App) {
+fn moved(which: Kind, bounds: WindowBounds, cx: &mut App) {
     if !cx.has_global::<Windows>() {
         return;
     }
