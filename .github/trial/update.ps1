@@ -14,6 +14,9 @@ Start-Sleep 2
 python .github/trial/done.py
 Start-Process $app
 Start-Sleep 15
+Start-Process $app -ArgumentList 'window'
+Start-Process $app -ArgumentList 'settings'
+Start-Sleep 10
 "running:"; Show
 $updates = "$env:APPDATA\dotori\cache\updates"
 New-Item -ItemType Directory -Force "$updates\helper" | Out-Null
@@ -21,7 +24,8 @@ Invoke-WebRequest "$base/v0.1.5/dotori-v0.1.5-windows-x64-setup.exe" -OutFile "$
 Copy-Item $app "$updates\helper\dotori.exe"
 Start-Process "$updates\helper\dotori.exe" -ArgumentList 'update',"`"$app`"",'setup',"`"$updates\dotori-v0.1.5-windows-x64-setup.exe`"" -RedirectStandardError "$updates\update.log"
 python .github/trial/quit.py
-foreach ($i in 1..12) { Start-Sleep 5; "after $($i*5)s:"; Show }
+$t0 = Get-Date
+foreach ($i in 1..40) { Start-Sleep 2; "after $(((Get-Date) - $t0).TotalSeconds)s:"; Show }
 "update.log:"; Get-Content "$updates\update.log"
 "now: $(Version)"
 Get-ChildItem "$env:LOCALAPPDATA\Programs\dotori" | Format-Table Name,Length,LastWriteTime
