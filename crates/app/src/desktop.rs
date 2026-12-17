@@ -34,6 +34,7 @@ use dotori_desktop::Budget;
 use dotori_desktop::Failure;
 use dotori_desktop::Format;
 use dotori_desktop::Request;
+use dotori_desktop::Role;
 use dotori_desktop::Shot;
 use dotori_desktop::Summary;
 use dotori_desktop::Target;
@@ -178,7 +179,16 @@ pub(crate) struct Bound {
 impl Bound {
     fn presses_irreversibly(&self) -> bool {
         matches!(self.action, Action::Press | Action::DoubleClick)
-            && irreversible(&self.target.label)
+            && !is_row(self.target.role)
+            && irreversible(&self.called)
+    }
+
+    fn shown(&self) -> String {
+        if self.presses_irreversibly() {
+            self.called.trim().to_owned()
+        } else {
+            clipped(&self.called)
+        }
     }
 }
 
@@ -414,7 +424,7 @@ impl Desktops {
                     input.element
                 )
             })?;
-        let called = called(&target.label, input.name.as_deref())?;
+        let called = called(target.role, &target.label, input.name.as_deref())?;
         Ok(Bound {
             at,
             window: reading.window.clone(),
@@ -498,7 +508,7 @@ impl Desktops {
             return Err(format!(
                 "\"{}\" sends, deletes, pays or otherwise cannot be taken back, so a check never \
                  presses it. Leave it to the routine's task, where the owner is asked",
-                bound.target.label
+                bound.called
             ));
         }
         self.act(&bound, false).await
@@ -519,11 +529,7 @@ impl Desktops {
             &bound.window.app
         };
         let place = (chat.act_in)(pc.as_deref(), app);
-        let called = if bound.presses_irreversibly() {
-            clipped(&bound.target.label)
-        } else {
-            bound.called.clone()
-        };
+        let called = bound.shown();
         let line = match &bound.action {
             Action::Press => (chat.act_press)(&place, &called),
             Action::DoubleClick => (chat.act_double_click)(&place, &called),
@@ -733,27 +739,44 @@ pub(crate) fn irreversible(label: &str) -> bool {
     })
 }
 
-/// What the owner's card calls an element with `label`: `name` when the model gave one, which
-/// must be the label or one of its pieces word for word, or else the label, shortened when long.
-/// A list row often reads as everything it shows, such as a chat's kind, name, member count and
-/// last message, and the card names only the part that tells the owner which row it is.
-pub(crate) fn called(label: &str, name: Option<&str>) -> Result<String, String> {
-    let Some(name) = name.map(str::trim).filter(|name| !name.is_empty()) else {
-        return Ok(clipped(label));
-    };
+/// What the owner's card calls an element with `role` and `label`. A row of a list, tree or
+/// table reads as everything it shows, such as a chat's kind, name, member count and last
+/// message, so it is called by the piece of its label the model names, word for word, and never
+/// by the rest. Any other element is called by its whole label, so no piece can leave out what
+/// it does. Pressing or opening a row selects or opens what it names and sends nothing, so a
+/// row never counts as a control that cannot be taken back, whatever its last message says.
+pub(crate) fn called(role: Role, label: &str, name: Option<&str>) -> Result<String, String> {
+    let label = label.trim();
+    let name = name.map(str::trim).filter(|name| !name.is_empty());
+    if !is_row(role) {
+        return match name {
+            Some(name) if name != label => Err(format!(
+                "`name` names only a row of a list, tree or table by a piece of its label; \
+                 leave it out for a {}",
+                role.label()
+            )),
+            _ => Ok(label.to_owned()),
+        };
+    }
     let pieces: Vec<&str> = pieces(label).collect();
-    if name == label.trim() || pieces.contains(&name) {
+    if let Some(name) = name
+        && (name == label || pieces.contains(&name))
+    {
         return Ok(name.to_owned());
     }
     Err(format!(
-        "`name` must be the element's label or one piece of it, word for word, as split at \
-         commas and line breaks: {}",
+        "a row of a list, tree or table needs `name`: its label or the one piece of it, word for \
+         word, that tells the owner which row it is, out of these: {}",
         pieces
             .iter()
             .map(|piece| format!("\"{}\"", clipped(piece)))
             .collect::<Vec<_>>()
             .join(", ")
     ))
+}
+
+fn is_row(role: Role) -> bool {
+    matches!(role, Role::ListItem | Role::TreeItem | Role::Cell)
 }
 
 fn pieces(label: &str) -> impl Iterator<Item = &str> {
@@ -920,7 +943,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     "element": { "type": "integer", "minimum": 1, "description": "The [n] of the element in the latest reading of the window." },
                     "action": { "type": "string", "enum": ["press", "double_click", "set_text", "focus"] },
                     "text": { "type": "string", "description": "The text to put in, only with set_text." },
-                    "name": { "type": "string", "description": "The element's label, or the one piece of it that tells the owner which element it is, word for word as the reading shows it between commas, such as a chat's name out of a row that also lists its last message. Without it the card shows the label cut short." }
+                    "name": { "type": "string", "description": "Required for a row of a list, tree or table, and only for one: the one piece of its label that tells the owner which row it is, word for word as the reading shows it between commas, such as a chat's name out of a row that also lists its last message." }
                 },
                 "required": ["window", "element", "action"]
             })

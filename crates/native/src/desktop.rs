@@ -108,15 +108,16 @@ pub enum Unread {
 }
 
 /// What to do to an element of another app's window, through the accessibility API, and never
-/// through the keyboard. Only a double-click on an element whose app has no open action for it
-/// uses the mouse.
+/// through the keyboard. Only a double-click uses the mouse, where the app has no open action
+/// for the element that stands for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act<'a> {
     /// Press it as a click would.
     Press,
-    /// Open it as a double-click would: through the app's own open action where the element has
-    /// one, and otherwise by clicking twice with the mouse at its middle, once nothing else shows
-    /// there.
+    /// Open it as a double-click would: through `AXOpen` on macOS where the element has it, and
+    /// otherwise by clicking twice with the mouse at its middle, once nothing else shows there.
+    /// Windows has no open action that stands for one: an item's default action may only select
+    /// it.
     DoubleClick,
     /// Put this text in it in place of what it holds.
     SetText(&'a str),
@@ -435,15 +436,6 @@ mod windows_desktop {
     use super::Unread;
 
     const CALL_TIMEOUT_MS: u32 = 2000;
-    const OPENS: [&str; 7] = [
-        "double click",
-        "double-click",
-        "doubleclick",
-        "open",
-        "두 번 클릭",
-        "더블 클릭",
-        "열기",
-    ];
     const SHOWN_DEPTH: usize = 64;
     const COVERED: &str = "another window or element covers it on screen, so it cannot be \
                            double-clicked; the owner can bring its window to the front";
@@ -1049,23 +1041,6 @@ mod windows_desktop {
         }
 
         fn double_click(&self, element: &IUIAutomationElement) -> Result<(), Unread> {
-            // ast-grep-ignore
-            // SAFETY: `element` is a live element, and the pattern asked of it is used only here.
-            unsafe {
-                if let Some(legacy) = answered(
-                    element.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
-                        UIA_LegacyIAccessiblePatternId,
-                    ),
-                )? {
-                    let default = legacy
-                        .CurrentDefaultAction()
-                        .map(|action| action.to_string().to_lowercase())
-                        .unwrap_or_default();
-                    if OPENS.iter().any(|open| default.contains(open)) {
-                        return legacy.DoDefaultAction().map_err(acting);
-                    }
-                }
-            }
             click_twice(self.shown_at(element)?)
         }
 

@@ -1078,21 +1078,62 @@ async fn the_card_names_a_chat_row_by_the_piece_the_model_names_and_never_shows_
 }
 
 #[test]
-fn the_card_calls_an_element_by_its_label_or_a_piece_of_it_and_cuts_a_long_label() {
-    assert_eq!(called("Stop", None).expect("named"), "Stop");
+fn the_card_calls_a_row_by_a_piece_of_its_label_and_any_other_element_by_its_whole_label() {
     assert_eq!(
-        called(CHAT_ROW, Some(" Book club ")).expect("a piece"),
+        called(Role::ListItem, CHAT_ROW, Some(" Book club ")).expect("a piece"),
         "Book club"
     );
     assert_eq!(
-        called(CHAT_ROW, Some(CHAT_ROW)).expect("the whole label"),
+        called(Role::ListItem, CHAT_ROW, Some(CHAT_ROW)).expect("the whole label"),
         CHAT_ROW
     );
     assert!(
-        called("Delete account", Some("account")).is_err(),
+        called(Role::ListItem, CHAT_ROW, Some("Book")).is_err(),
         "a part of a piece is no piece"
     );
-    let cut = called(CHAT_ROW, None).expect("cut");
-    assert!(cut.ends_with('…'), "{cut}");
-    assert!(cut.chars().count() <= SHOWN_LABEL + 1, "{cut}");
+    let unnamed = called(Role::ListItem, CHAT_ROW, None).expect_err("a row needs a name");
+    assert!(unnamed.contains("\"Book club\""), "{unnamed}");
+
+    assert_eq!(called(Role::Button, "Stop", None).expect("named"), "Stop");
+    assert!(
+        called(Role::Button, "Delete, account", Some("account")).is_err(),
+        "a button is never named by a piece that leaves out what it does"
+    );
+}
+
+fn bound(role: Role, label: &str, name: Option<&str>) -> Bound {
+    Bound {
+        at: None,
+        window: window("1", "KakaoTalk", "KakaoTalk"),
+        target: Target {
+            role,
+            ..button(0, label)
+        },
+        action: Action::DoubleClick,
+        called: called(role, label, name).expect("called"),
+    }
+}
+
+#[test]
+fn a_row_whose_last_message_says_pay_or_send_opens_without_showing_that_message() {
+    let row = "Card company, [Web발신] 신한카드 승인 300,000원 일시불 결제 완료, 14:02";
+    for action in [Action::Press, Action::DoubleClick] {
+        let opening = Bound {
+            action,
+            ..bound(Role::ListItem, row, Some("Card company"))
+        };
+        assert!(
+            !opening.presses_irreversibly(),
+            "opening a chat sends nothing, whatever it last said"
+        );
+        assert!(!opening.shown().contains("300,000"), "{}", opening.shown());
+    }
+}
+
+#[test]
+fn an_irreversible_press_shows_the_whole_label_with_the_word_that_makes_it_so() {
+    let label = "This will permanently remove every file in the shared folder, delete";
+    let pressing = bound(Role::Button, label, None);
+    assert!(pressing.presses_irreversibly());
+    assert_eq!(pressing.shown(), label);
 }

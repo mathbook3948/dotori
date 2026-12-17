@@ -38,9 +38,14 @@ function run(argv) {
       "mouseDown:": {
         types: ["void", ["id"]],
         implementation: function (event) {
-          if (event.clickCount === 2) {
-            heading.stringValue = "Book club was opened";
-          }
+          const clicks = Number(event.clickCount);
+          heading.stringValue = clicks === 2 ? "Book club was opened" : `Book club got ${clicks} click`;
+        },
+      },
+      "acceptsFirstMouse:": {
+        types: ["bool", ["id"]],
+        implementation: function () {
+          return true;
         },
       },
     },

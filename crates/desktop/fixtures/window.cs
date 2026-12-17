@@ -22,6 +22,7 @@ public static class DotoriWindow
         next.Click += (sender, e) => heading.Text = "Next was pressed";
         var chats = new ListBox { AccessibleName = "Chats", Top = 150, Left = 10, Width = 300, Height = 60 };
         chats.Items.AddRange(new object[] { "Book club", "Work" });
+        chats.MouseDown += (sender, e) => heading.Text = chats.SelectedItem + " got " + e.Clicks + " click";
         chats.DoubleClick += (sender, e) => heading.Text = chats.SelectedItem + " was opened";
         form.Controls.AddRange(new Control[] { heading, email, password, next, chats });
         if (args.Length > 1)
