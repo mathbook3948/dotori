@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use gpui::Modifiers;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
+use gpui::point;
 
 use dotori_connectors::quote::SpeakerForm;
 
@@ -1573,8 +1574,9 @@ fn dotori_starting_work_keeps_a_long_conversation_at_its_end(cx: &mut TestAppCon
     let settled = view.read_with(cx, |view, _| view.working_top());
     view.update(cx, |view, _| {
         let end = view.scroll.max_offset().height;
-        let offset = view.scroll.offset();
-        view.scroll.set_offset(point(offset.x, -(end + px(400.))));
+        view.scroll
+            .list()
+            .set_offset_from_scrollbar(point(px(0.), -(end + px(400.))));
     });
     view.read_with(cx, |view, _| {
         assert_eq!(
@@ -3859,4 +3861,118 @@ fn the_bar_beside_a_long_conversation_takes_it_to_the_first_line(cx: &mut TestAp
         assert_eq!(view.scroll.list().logical_scroll_top().item_ix, 0);
         assert!(!view.wheel.held());
     });
+}
+
+fn settle(cx: &mut VisualTestContext, motion: crate::window::motion::Motion) {
+    for _ in 0..20 {
+        std::thread::sleep(motion.duration / 8);
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+}
+
+fn wheel_up(view: &Entity<ChatView>, cx: &mut VisualTestContext, notches: usize) {
+    let center = view.read_with(cx, |view, _| view.scroll.bounds().center());
+    for _ in 0..notches {
+        cx.simulate_event(ScrollWheelEvent {
+            position: center,
+            delta: gpui::ScrollDelta::Lines(point(0., 3.)),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+    }
+    settle(cx, crate::window::motion::WHEEL);
+}
+
+#[gpui::test]
+fn sending_takes_a_conversation_read_far_up_to_the_latest_line(cx: &mut TestAppContext) {
+    let (view, cx, wired) = long_conversation(200, cx);
+    wheel_up(&view, cx, 60);
+    assert!(view.read_with(cx, |view, _| view.shows_to_latest()));
+
+    type_and_send(&view, cx, "새 질문");
+    assert!(
+        view.read_with(cx, |view, _| !view.shows_to_latest()),
+        "the conversation sets off down at the press, before dotori shows the line"
+    );
+    wired.updates.send(owner("새 질문")).expect("sent");
+    wired.updates.send(reply("새 답이에요")).expect("sent");
+    cx.run_until_parked();
+    settle(cx, crate::window::motion::FOLLOW);
+
+    view.read_with(cx, |view, _| {
+        assert!(
+            view.at_bottom(),
+            "the owner sees what they sent and its answer"
+        );
+        assert_eq!(view.follow, Follow::Kept);
+    });
+}
+
+#[gpui::test]
+fn a_finger_resting_on_the_trackpad_does_not_stop_the_way_down(cx: &mut TestAppContext) {
+    let (view, cx, wired) = long_conversation(200, cx);
+    wheel_up(&view, cx, 60);
+
+    type_and_send(&view, cx, "새 질문");
+    wired.updates.send(owner("새 질문")).expect("sent");
+    cx.run_until_parked();
+    let center = view.read_with(cx, |view, _| view.scroll.bounds().center());
+    for phase in [gpui::TouchPhase::Started, gpui::TouchPhase::Ended] {
+        cx.simulate_event(ScrollWheelEvent {
+            position: center,
+            delta: gpui::ScrollDelta::Pixels(point(px(0.), px(0.))),
+            touch_phase: phase,
+            ..Default::default()
+        });
+        cx.run_until_parked();
+    }
+    settle(cx, crate::window::motion::FOLLOW);
+
+    view.read_with(cx, |view, _| assert!(view.at_bottom()));
+}
+
+#[gpui::test]
+fn the_latest_line_stays_in_sight_while_dotori_answers_at_length(cx: &mut TestAppContext) {
+    let (view, cx, wired) = long_conversation(20, cx);
+    wheel_up(&view, cx, 10);
+    type_and_send(&view, cx, "길게 설명해 줘");
+    wired.updates.send(owner("길게 설명해 줘")).expect("sent");
+    cx.run_until_parked();
+    for n in 0..6 {
+        wired
+            .updates
+            .send(reply(&format!(
+                "{n}번째 문단이에요.\n\n{}",
+                "긴 문장이에요. ".repeat(60)
+            )))
+            .expect("sent");
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    settle(cx, crate::window::motion::FOLLOW);
+
+    view.read_with(cx, |view, _| assert!(view.at_bottom()));
+}
+
+#[gpui::test]
+fn scrolling_up_leaves_the_owner_where_they_read_as_lines_come(cx: &mut TestAppContext) {
+    let (view, cx, wired) = long_conversation(20, cx);
+    view.read_with(cx, |view, _| assert_eq!(view.follow, Follow::Kept));
+    wheel_up(&view, cx, 6);
+    let top = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            let top = view.scroll.list().logical_scroll_top();
+            (top.item_ix, top.offset_in_item)
+        })
+    };
+    let read = top(cx);
+
+    wired.updates.send(reply("새 소식이에요")).expect("sent");
+    cx.run_until_parked();
+    settle(cx, crate::window::motion::FOLLOW);
+
+    assert_eq!(top(cx), read);
+    assert!(view.read_with(cx, |view, _| view.shows_to_latest()));
 }

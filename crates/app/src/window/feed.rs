@@ -11,7 +11,6 @@ use gpui::ListState;
 use gpui::Pixels;
 use gpui::Point;
 use gpui::Size;
-use gpui::point;
 use gpui::px;
 
 const MARGIN: f32 = 800.;
@@ -123,11 +122,6 @@ impl Feed {
 
     pub(crate) fn max_offset(&self) -> Size<Pixels> {
         self.list.max_offset_for_scrollbar()
-    }
-
-    pub(crate) fn set_offset(&self, offset: Point<Pixels>) {
-        self.list
-            .set_offset_from_scrollbar(point(px(0.), offset.y.min(px(0.))));
     }
 
     /// The box the column shows through, as it was last laid out.
