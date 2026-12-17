@@ -1,0 +1,184 @@
+//! The menu a right click on a line opens: copying the line and answering it, and going to the
+//! line a reply quotes.
+
+use std::time::Instant;
+
+use dotori_connectors::channel::app::ToWindow;
+use dotori_connectors::quote::QuoteForm;
+use gpui::ClickEvent;
+use gpui::ClipboardItem;
+use gpui::Context;
+use gpui::Focusable;
+use gpui::KeyDownEvent;
+use gpui::MouseDownEvent;
+use gpui::Pixels;
+use gpui::Point;
+use gpui::Window;
+use gpui::anchored;
+use gpui::deferred;
+use gpui::div;
+use gpui::prelude::*;
+use gpui::px;
+
+use super::ChatView;
+use super::EDGE;
+use super::Follow;
+use super::HEAD;
+use super::Jump;
+use super::TURN_SPACE;
+use crate::window::focus::TabStopExt;
+use crate::window::parts::COPIED_FOR;
+use crate::window::parts::COPY_ICON;
+use crate::window::parts::REPLY_ICON;
+use crate::window::reply;
+use crate::window::surface::SurfaceExt;
+use crate::window::theme::Theme;
+use crate::words::words;
+
+impl ChatView {
+    pub(super) fn copy(&mut self, n: usize, text: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.copied = Some(n);
+        self.turned = Some(n);
+        self.leaving.remove(&n);
+        self._uncopy = Some(cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(COPIED_FOR).await;
+            let _ = view.update(cx, |view, cx| {
+                if view.copied == Some(n) {
+                    view.copied = None;
+                    view.let_go(n, cx);
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(super) fn open_menu(
+        &mut self,
+        n: usize,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.menu = Some((n, at));
+        window.focus(&self.menu_focus);
+        cx.notify();
+    }
+
+    fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu.take().is_some() {
+            window.focus(&self.input.focus_handle(cx));
+            cx.notify();
+        }
+    }
+
+    fn reply_to(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.replying = self.lines.get(n).and_then(reply::quote_of);
+        self.close_menu(window, cx);
+    }
+
+    pub(super) fn stop_replying(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.replying = None;
+        window.focus(&self.input.focus_handle(cx));
+        cx.notify();
+    }
+
+    pub(super) fn go_to_quoted(&mut self, quote: &QuoteForm, cx: &mut Context<Self>) {
+        let Some(n) = reply::quoted_line(&self.lines, quote) else {
+            return;
+        };
+        self.follow = Follow::Off;
+        self.wheel.stop();
+        let above = px(HEAD + TURN_SPACE);
+        let shown = self.scroll.bounds();
+        match self.scroll.bounds_for_item(n + 1) {
+            Some(line) => {
+                self.jump = Some(Jump {
+                    began: Instant::now(),
+                    distance: line.top() - shown.top() - above,
+                    gone: px(0.),
+                });
+            }
+            None => {
+                self.jump = None;
+                self.scroll.show_line(n, above);
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn line_menu(
+        &self,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        let (n, at) = self.menu?;
+        let copied = match self.lines.get(n)? {
+            ToWindow::Owner { text, .. } | ToWindow::Reply { text, .. } => text.clone(),
+            _ => return None,
+        };
+        Some(
+            deferred(
+                anchored()
+                    .position(at)
+                    .snap_to_window_with_margin(px(EDGE))
+                    .child(
+                        div()
+                            .id("line-menu")
+                            .debug_selector(|| String::from("line-menu"))
+                            .occlude()
+                            .track_focus(&self.menu_focus)
+                            .w(px(reply::MENU_WIDTH))
+                            .p(px(reply::MENU_EDGE))
+                            .flex()
+                            .flex_col()
+                            .rounded_lg()
+                            .card(theme)
+                            .text_color(theme.text)
+                            .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+                                if event.keystroke.key == "escape" {
+                                    view.close_menu(window, cx);
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .on_mouse_down_out(cx.listener(
+                                |view, _: &MouseDownEvent, window, cx| view.close_menu(window, cx),
+                            ))
+                            .child(
+                                reply::menu_row(
+                                    theme,
+                                    "menu-reply",
+                                    REPLY_ICON,
+                                    words().chat.reply,
+                                )
+                                .in_tab_order(theme)
+                                .on_click(cx.listener(
+                                    move |view, _: &ClickEvent, window, cx| {
+                                        view.reply_to(n, window, cx);
+                                    },
+                                )),
+                            )
+                            .when(!copied.trim().is_empty(), |menu| {
+                                menu.child(
+                                    reply::menu_row(
+                                        theme,
+                                        "menu-copy",
+                                        COPY_ICON,
+                                        words().common.copy,
+                                    )
+                                    .in_tab_order(theme)
+                                    .on_click(cx.listener(
+                                        move |view, _: &ClickEvent, window, cx| {
+                                            view.close_menu(window, cx);
+                                            view.copy(n, copied.clone(), cx);
+                                        },
+                                    )),
+                                )
+                            }),
+                    ),
+            )
+            .with_priority(1),
+        )
+    }
+}

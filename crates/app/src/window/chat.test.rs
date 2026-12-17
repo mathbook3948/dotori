@@ -10,6 +10,7 @@ use gpui::point;
 use super::page_card::BrowserAsk;
 use super::*;
 use crate::language::Language;
+use crate::window::parts::COPIED_FOR;
 use crate::window::screen::CardShown;
 use crate::words::of;
 use crate::words::speak;

@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
-use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,7 +29,6 @@ use gpui::FocusHandle;
 use gpui::Focusable;
 use gpui::FontWeight;
 use gpui::Hsla;
-use gpui::Image;
 use gpui::KeyBinding;
 use gpui::KeyDownEvent;
 use gpui::ListState;
@@ -51,8 +49,6 @@ use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::WindowHandle;
-use gpui::anchored;
-use gpui::deferred;
 use gpui::div;
 use gpui::linear_color_stop;
 use gpui::linear_gradient;
@@ -95,24 +91,17 @@ use crate::window::kept::Kept;
 use crate::window::kept::KeptView;
 use crate::window::kept::OpenSettings;
 use crate::window::line::line;
-use crate::window::motion::FOLLOW;
 use crate::window::motion::Fold;
-use crate::window::motion::GLIDE;
 use crate::window::motion::HOVER;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
-use crate::window::parts::ARROW_DOWN_ICON;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::CLOSE_ICON;
-use crate::window::parts::COPIED_FOR;
-use crate::window::parts::COPY_ICON;
 use crate::window::parts::Copied;
 use crate::window::parts::DECLINED_ICON;
 use crate::window::parts::ERROR_ICON;
-use crate::window::parts::ICON_BUTTON_ICON;
 use crate::window::parts::MONO;
 use crate::window::parts::PLUS_ICON;
-use crate::window::parts::REPLY_ICON;
 use crate::window::parts::RESULT_ICON;
 use crate::window::parts::SETTINGS_ICON;
 use crate::window::parts::channel_icon;
@@ -124,10 +113,7 @@ use crate::window::parts::outcome;
 use crate::window::parts::prose;
 use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
-use crate::window::parts::tip;
 use crate::window::parts::typeface;
-use crate::window::pick;
-use crate::window::pick::Ask;
 use crate::window::reply;
 use crate::window::rich::REPLY_PAD;
 use crate::window::rich::rich;
@@ -143,7 +129,6 @@ use crate::window::side::Keeper;
 use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;
 use crate::window::spaced;
-use crate::window::spaced::Spaced;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -769,118 +754,6 @@ impl ChatView {
         self.lines.push(event);
     }
 
-    fn at_bottom(&self) -> bool {
-        let end = self.scroll.max_offset().height;
-        -self.scroll.offset().y >= end - px(BOTTOM_SLACK)
-    }
-
-    fn shows_to_latest(&self) -> bool {
-        self.scroll.laid_out() && self.follow == Follow::Off && !self.at_bottom()
-    }
-
-    fn to_latest(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .absolute()
-            .bottom_3()
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .child(
-                div()
-                    .id("to-latest")
-                    .debug_selector(|| String::from("to-latest"))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(SEND_SIDE))
-                    .rounded_full()
-                    .card(theme)
-                    .cursor_pointer()
-                    .hover(|button| button.bg(theme.bubble))
-                    .tooltip(tip(vec![SharedString::new_static(words().chat.to_latest)]))
-                    .child(
-                        svg()
-                            .path(ARROW_DOWN_ICON)
-                            .size(px(ICON_BUTTON_ICON))
-                            .text_color(theme.text),
-                    )
-                    .in_tab_order(theme)
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
-                        view.go_to_latest(cx);
-                    })),
-            )
-    }
-
-    fn go_to_latest(&mut self, cx: &mut Context<Self>) {
-        self.go_down();
-        cx.notify();
-    }
-
-    fn go_down(&mut self) {
-        self.wheel.stop();
-        self.jump = None;
-        self.follow = Follow::Going {
-            began: Instant::now(),
-            done: 0.0,
-        };
-    }
-
-    fn step_follow(&mut self) -> bool {
-        if self.wheel.held() {
-            self.follow = Follow::Off;
-        }
-        match self.follow {
-            Follow::Off => {
-                if self.scroll.laid_out()
-                    && !self.wheel.gliding()
-                    && self.jump.is_none()
-                    && self.below() <= px(0.5)
-                {
-                    self.follow = Follow::Kept;
-                }
-                false
-            }
-            Follow::Kept => {
-                self.scroll.scroll_to_bottom();
-                false
-            }
-            Follow::Going { began, done } => {
-                let elapsed = began.elapsed();
-                if !FOLLOW.moving(elapsed) {
-                    self.follow = Follow::Kept;
-                    self.scroll.scroll_to_bottom();
-                    return true;
-                }
-                let now = FOLLOW.at(elapsed);
-                let left = (1.0 - now) / (1.0 - done).max(f32::EPSILON);
-                self.scroll.scroll_by(self.below() * (1.0 - left));
-                self.follow = Follow::Going { began, done: now };
-                true
-            }
-        }
-    }
-
-    fn below(&self) -> Pixels {
-        self.scroll.max_offset().height + self.scroll.offset().y
-    }
-
-    fn working_top(&self) -> Option<Pixels> {
-        let viewport = self.scroll.bounds();
-        let end = self.scroll.bounds_for_item(self.scroll.items() - 1)?;
-        let top = end.top() - viewport.top();
-        let lowest = viewport.size.height - px(BOTTOM_GAP + WORKING_ROW);
-        (top <= lowest + px(0.5)).then_some(top.min(lowest))
-    }
-
-    fn shows_working(&self) -> bool {
-        self.busy
-            && matches!(self.link, LinkState::Connected)
-            && self.card.kind.is_none()
-            && !self.waits_on_the_owner()
-    }
-
     fn failure_card(&self) -> Option<usize> {
         let last = self.lines.len().checked_sub(1)?;
         matches!(self.lines[last], ToWindow::ModelFailed { .. }).then_some(last)
@@ -941,180 +814,6 @@ impl ChatView {
         }
     }
 
-    fn attach(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
-        cx.spawn(async move |view, cx| {
-            let paths = cx
-                .background_spawn(async move { attach::sendable(paths) })
-                .await;
-            let _ = view.update(cx, |view, cx| {
-                for path in paths {
-                    if !view.drafts.contains(&path) {
-                        view.drafts.push(path);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn choose_files(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let chosen = pick::files(
-            Ask {
-                title: None,
-                near: None,
-                many: true,
-            },
-            Some(window),
-        );
-        cx.spawn(async move |view, cx| {
-            let paths = chosen.await;
-            if !paths.is_empty() {
-                let _ = view.update(cx, |view, cx| view.attach(paths, cx));
-            }
-        })
-        .detach();
-    }
-
-    fn keep_pasted(&mut self, picture: Image, cx: &mut Context<Self>) {
-        let Some(work) = self.home.as_ref().map(Home::work) else {
-            return;
-        };
-        cx.spawn(async move |view, cx| {
-            let kept = cx
-                .background_spawn(async move {
-                    dotori_mcp::downloads::pasted(
-                        &work,
-                        attach::extension(picture.format()),
-                        picture.bytes(),
-                    )
-                })
-                .await;
-            if let Ok(path) = kept {
-                let _ = view.update(cx, |view, cx| view.attach(vec![path], cx));
-            }
-        })
-        .detach();
-    }
-
-    fn take_off(&mut self, path: &Path, cx: &mut Context<Self>) {
-        self.drafts.retain(|draft| draft != path);
-        cx.notify();
-    }
-
-    fn look_at_sent(&mut self, cx: &mut Context<Self>) {
-        let from = self.looked_at.min(self.lines.len());
-        self.looked_at = self.lines.len();
-        let unseen: Vec<PathBuf> = self.lines[from..]
-            .iter()
-            .filter_map(|line| match line {
-                ToWindow::Owner { files, .. } | ToWindow::Reply { files, .. } => Some(files),
-                _ => None,
-            })
-            .flatten()
-            .map(PathBuf::from)
-            .filter(|path| !self.sent_files.contains_key(path))
-            .collect();
-        if unseen.is_empty() {
-            return;
-        }
-        for path in &unseen {
-            self.sent_files.insert(path.clone(), true);
-        }
-        cx.spawn(async move |view, cx| {
-            let there = cx
-                .background_spawn(async move {
-                    unseen
-                        .into_iter()
-                        .map(|path| {
-                            let there = path.is_file();
-                            (path, there)
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .await;
-            let _ = view.update(cx, |view, cx| {
-                view.sent_files.extend(there);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn load_thumbs(&mut self, cx: &mut Context<Self>) {
-        let wanted: Vec<PathBuf> = self
-            .drafts
-            .iter()
-            .chain(
-                self.sent_files
-                    .iter()
-                    .filter(|(_, there)| **there)
-                    .map(|(path, _)| path),
-            )
-            .filter(|path| attach::is_picture(path) && !self.thumbs.contains_key(*path))
-            .cloned()
-            .collect();
-        for path in wanted {
-            self.thumbs.insert(path.clone(), attach::Thumb::Loading);
-            cx.spawn(async move |view, cx| {
-                let read = path.clone();
-                let thumb = cx
-                    .background_spawn(async move { attach::thumbnail(&read) })
-                    .await;
-                let _ = view.update(cx, |view, cx| {
-                    view.thumbs.insert(
-                        path,
-                        thumb.map_or(attach::Thumb::Unreadable, attach::Thumb::Ready),
-                    );
-                    cx.notify();
-                });
-            })
-            .detach();
-        }
-    }
-
-    fn shown(&self, path: &Path) -> attach::Shown {
-        if attach::is_picture(path) {
-            attach::Thumb::shown(self.thumbs.get(path))
-        } else {
-            attach::Shown::File
-        }
-    }
-
-    fn sent_chips(
-        &self,
-        theme: &Theme,
-        n: usize,
-        files: &[String],
-        edge: Edge,
-        cx: &mut Context<Self>,
-    ) -> Spaced {
-        spaced::wrapping()
-            .when(edge == Edge::End, Styled::justify_end)
-            .gap_2()
-            .children(files.iter().enumerate().map(|(at, file)| {
-                let path = PathBuf::from(file);
-                let there = self.sent_files.get(&path).copied().unwrap_or(true);
-                let shown = if there {
-                    self.shown(&path)
-                } else {
-                    attach::Shown::Gone
-                };
-                attach::chip(
-                    ElementId::from(SharedString::from(format!("sent-{n}-{at}"))),
-                    &path,
-                    shown,
-                    theme,
-                    None,
-                )
-                .when(there, |chip| {
-                    chip.cursor_pointer().in_tab_order(theme).on_click(
-                        cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_with_system(&path)),
-                    )
-                })
-            }))
-    }
-
     fn put_off_cards(&mut self, cx: &mut Context<Self>) {
         self.screen.update(cx, |screen, cx| {
             screen.card_later(cx);
@@ -1122,164 +821,6 @@ impl ChatView {
         });
         self.put_off_forms(cx);
         self.screen_changed(cx);
-    }
-
-    fn copy(&mut self, n: usize, text: String, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.copied = Some(n);
-        self.turned = Some(n);
-        self.leaving.remove(&n);
-        self._uncopy = Some(cx.spawn(async move |view, cx| {
-            cx.background_executor().timer(COPIED_FOR).await;
-            let _ = view.update(cx, |view, cx| {
-                if view.copied == Some(n) {
-                    view.copied = None;
-                    view.let_go(n, cx);
-                    cx.notify();
-                }
-            });
-        }));
-        cx.notify();
-    }
-
-    fn open_menu(
-        &mut self,
-        n: usize,
-        at: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.menu = Some((n, at));
-        window.focus(&self.menu_focus);
-        cx.notify();
-    }
-
-    fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu.take().is_some() {
-            window.focus(&self.input.focus_handle(cx));
-            cx.notify();
-        }
-    }
-
-    fn reply_to(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.replying = self.lines.get(n).and_then(reply::quote_of);
-        self.close_menu(window, cx);
-    }
-
-    fn stop_replying(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.replying = None;
-        window.focus(&self.input.focus_handle(cx));
-        cx.notify();
-    }
-
-    fn go_to_quoted(&mut self, quote: &QuoteForm, cx: &mut Context<Self>) {
-        let Some(n) = reply::quoted_line(&self.lines, quote) else {
-            return;
-        };
-        self.follow = Follow::Off;
-        self.wheel.stop();
-        let above = px(HEAD + TURN_SPACE);
-        let shown = self.scroll.bounds();
-        match self.scroll.bounds_for_item(n + 1) {
-            Some(line) => {
-                self.jump = Some(Jump {
-                    began: Instant::now(),
-                    distance: line.top() - shown.top() - above,
-                    gone: px(0.),
-                });
-            }
-            None => {
-                self.jump = None;
-                self.scroll.show_line(n, above);
-            }
-        }
-        cx.notify();
-    }
-
-    fn step_jump(&mut self) -> bool {
-        let Some(jump) = self.jump else {
-            return false;
-        };
-        let elapsed = jump.began.elapsed();
-        let moving = GLIDE.moving(elapsed);
-        let to = if moving {
-            jump.distance * GLIDE.at(elapsed)
-        } else {
-            jump.distance
-        };
-        self.scroll.scroll_by(to - jump.gone);
-        self.jump = moving.then_some(Jump { gone: to, ..jump });
-        moving
-    }
-
-    fn line_menu(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let (n, at) = self.menu?;
-        let copied = match self.lines.get(n)? {
-            ToWindow::Owner { text, .. } | ToWindow::Reply { text, .. } => text.clone(),
-            _ => return None,
-        };
-        Some(
-            deferred(
-                anchored()
-                    .position(at)
-                    .snap_to_window_with_margin(px(EDGE))
-                    .child(
-                        div()
-                            .id("line-menu")
-                            .debug_selector(|| String::from("line-menu"))
-                            .occlude()
-                            .track_focus(&self.menu_focus)
-                            .w(px(reply::MENU_WIDTH))
-                            .p(px(reply::MENU_EDGE))
-                            .flex()
-                            .flex_col()
-                            .rounded_lg()
-                            .card(theme)
-                            .text_color(theme.text)
-                            .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
-                                if event.keystroke.key == "escape" {
-                                    view.close_menu(window, cx);
-                                    cx.stop_propagation();
-                                }
-                            }))
-                            .on_mouse_down_out(cx.listener(
-                                |view, _: &MouseDownEvent, window, cx| view.close_menu(window, cx),
-                            ))
-                            .child(
-                                reply::menu_row(
-                                    theme,
-                                    "menu-reply",
-                                    REPLY_ICON,
-                                    words().chat.reply,
-                                )
-                                .in_tab_order(theme)
-                                .on_click(cx.listener(
-                                    move |view, _: &ClickEvent, window, cx| {
-                                        view.reply_to(n, window, cx);
-                                    },
-                                )),
-                            )
-                            .when(!copied.trim().is_empty(), |menu| {
-                                menu.child(
-                                    reply::menu_row(
-                                        theme,
-                                        "menu-copy",
-                                        COPY_ICON,
-                                        words().common.copy,
-                                    )
-                                    .in_tab_order(theme)
-                                    .on_click(cx.listener(
-                                        move |view, _: &ClickEvent, window, cx| {
-                                            view.close_menu(window, cx);
-                                            view.copy(n, copied.clone(), cx);
-                                        },
-                                    )),
-                                )
-                            }),
-                    ),
-            )
-            .with_priority(1),
-        )
     }
 
     fn pane(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -2782,7 +2323,10 @@ fn said_at(channel: &str, room: Option<&RoomName>) -> String {
 }
 
 mod ask_card;
+mod files;
+mod follow;
 mod form_card;
+mod line_menu;
 mod page_card;
 
 #[cfg(test)]
