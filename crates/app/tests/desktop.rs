@@ -415,7 +415,7 @@ mod native {
                 let busy = std::sync::Arc::clone(&busy);
                 let mut other_app = other_app;
                 std::thread::spawn(move || {
-                    let helper = helper();
+                    let helper = self::helper();
                     let mut log = String::new();
                     while busy.load(std::sync::atomic::Ordering::SeqCst) {
                         let summary = read(&helper, &other);
