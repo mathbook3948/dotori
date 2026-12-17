@@ -32,7 +32,9 @@ const WINDOWS: usize = 8;
 pub enum Ask {
     Watch(bool),
     Take,
-    Give,
+    /// The owner is done with the browser: it comes back when they hold it, and otherwise the
+    /// ask their window was opened for ends, when it names one.
+    Give(Option<u64>),
     Input(Value),
 }
 
@@ -287,7 +289,7 @@ pub(crate) fn ask_of(line: &str) -> Option<Ask> {
     let value: Value = serde_json::from_str(line).ok()?;
     match value.get("kind").and_then(Value::as_str)? {
         "take" => Some(Ask::Take),
-        "give" => Some(Ask::Give),
+        "give" => Some(Ask::Give(value.get("ask").and_then(Value::as_u64))),
         "mouse" | "wheel" | "key" | "text" | "compose" | "pick" | "auth" | "fill" | "size" => {
             Some(Ask::Input(value))
         }

@@ -2253,7 +2253,6 @@ impl ChatView {
     }
 
     fn close_browser(&mut self, cx: &mut Context<Self>) {
-        self.screen.update(cx, |screen, cx| screen.hand_back(cx));
         if let Some(open) = self.browser.take() {
             let _ = open.update(cx, |_, window, _| window.remove_window());
         }
