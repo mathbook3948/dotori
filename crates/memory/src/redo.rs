@@ -1,8 +1,10 @@
-//! What a PC wrote to its graph that is lost when it takes the writer's graph in its place, after
-//! both wrote while cut off from each other. The facts the owner told it and the facts it erased
-//! are kept in a file beside the graph until the PC that writes the graph makes them again, and so
-//! are the facts and entities the owner split apart. Facts extraction found are left out, since
-//! that PC reads their records again.
+//! Writes a PC owes the PC that writes the graph. An edit the owner makes on the memory page of a
+//! PC that does not write the graph is one: erasing a fact, or splitting a fact or an entity back
+//! apart. So is what a PC wrote to its graph that is lost when it takes the writer's graph in its
+//! place, after both wrote while cut off from each other: the facts the owner told it, the facts
+//! it erased, and the facts and entities the owner split apart. Facts extraction found are left
+//! out, since that PC reads their records again. The writes are kept in a file beside the graph
+//! until the PC that writes the graph makes them, and every PC then takes them with its graph.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -48,11 +50,12 @@ pub enum Redo {
 }
 
 impl Redo {
-    /// What tells this write from the others: the number of the fact it puts or erases, or the
-    /// pair it keeps apart.
+    /// What tells this write from the others, so that taking one write never lets go of
+    /// another: what it does with the fact it puts or erases, or the pair it keeps apart.
     pub fn id(&self) -> String {
         match self {
-            Self::Put { id, .. } | Self::Erase { id } => id.clone(),
+            Self::Put { id, .. } => format!("put:{id}"),
+            Self::Erase { id } => format!("erase:{id}"),
             Self::SplitFact { keep, id } => format!("apart:{keep}:{id}"),
             Self::SplitEntity { keep, entity } => format!("apart:{keep}:{entity}"),
         }
@@ -75,8 +78,31 @@ impl Memory {
         let state = self.lock();
         self.owe(redo)?;
         drop(state);
-        self.wake_fill.notify_one();
         Ok(ids)
+    }
+
+    /// Done once this PC owes the PC that writes the graph a write it did not owe before, to
+    /// pass it on without waiting.
+    pub async fn owing(&self) {
+        self.owes.notified().await;
+    }
+
+    /// This PC's copy of the graph, to read what an edit the owner makes here changes, when
+    /// another PC writes the graph, so the edit is owed to that PC. `None`
+    /// when this PC writes the graph and makes the edit itself.
+    pub(crate) fn elsewhere<'a>(&self, state: &'a mut State) -> Result<Option<&'a Graph>, String> {
+        if self.config.read_only {
+            return Err(String::from("memory is only read here"));
+        }
+        if self.writes(&state.part) {
+            return Ok(None);
+        }
+        self.open(state)?;
+        state
+            .graph
+            .as_ref()
+            .map(Some)
+            .ok_or_else(|| String::from("the memory graph is not open"))
     }
 
     /// Lets go of the writes numbered `ids`, which the PC that writes the graph took.
@@ -114,7 +140,19 @@ impl Memory {
                     if arriving {
                         waiting.push(Redo::SplitFact { keep, id });
                     } else {
-                        super::absorb::keep_apart(&mut tx, &keep, &id)?;
+                        let mut keeps = graph::ids(
+                            &tx.execute(
+                                "MATCH (k:Fact)-[:ABSORBS]->(:Fact {id: $id}) RETURN k.id",
+                                &Parameters::from([("id", id.as_str())]),
+                            )
+                            .map_err(fail)?,
+                        )?;
+                        if !keeps.contains(&keep) {
+                            keeps.push(keep);
+                        }
+                        for keep in &keeps {
+                            super::absorb::keep_apart(&mut tx, keep, &id)?;
+                        }
                     }
                     continue;
                 }
@@ -218,17 +256,28 @@ impl Memory {
         Ok(false)
     }
 
-    fn owe(&self, redo: Vec<Redo>) -> Result<(), String> {
+    pub(crate) fn owe(&self, redo: Vec<Redo>) -> Result<(), String> {
         if redo.is_empty() {
             return Ok(());
         }
         let mut owed = self.owed()?;
+        let mut new = false;
         for redo in redo {
-            if !owed.iter().any(|known| known.id() == redo.id()) {
+            if let Redo::Erase { id } = &redo {
+                owed.retain(|known| !matches!(known, Redo::Put { id: put, .. } if put == id));
+            }
+            let id = redo.id();
+            if !owed.iter().any(|known| known.id() == id) {
                 owed.push(redo);
+                new = true;
             }
         }
-        self.keep_owed(&owed)
+        self.keep_owed(&owed)?;
+        if new {
+            self.owes.notify_one();
+            self.wake_fill.notify_one();
+        }
+        Ok(())
     }
 
     fn owed(&self) -> Result<Vec<Redo>, String> {

@@ -168,7 +168,8 @@ async fn a_pc_that_follows_takes_the_writers_records_facts_and_vectors_and_finds
         "its own raw record stays out of a graph it only follows"
     );
     assert!(copy.add_fact(fact("다른 사실", "r0002")).await.is_err());
-    assert!(copy.erase_fact("none").is_err());
+    assert!(!copy.erase_fact("none").expect("nothing there to pass on"));
+    assert!(copy.redo_owed(10).expect("owed").is_empty());
     assert!(copy.keep_extracted(Vec::new(), Vec::new()).await.is_err());
     assert!(copy.drop_forgotten().is_ok());
 
@@ -626,4 +627,219 @@ async fn what_a_losing_writer_split_apart_is_split_again_by_the_writer() {
         [(mother.clone().min(mom.clone()), mother.max(mom))]
     );
     assert!(a.redo_owed(10).expect("owed").is_empty());
+}
+
+#[tokio::test]
+async fn what_the_owner_erases_and_splits_on_a_pc_that_follows_is_made_by_the_writer() {
+    let a_config = config();
+    said_as(&a_config, "r1", "같이 들은 말");
+    let a = memory(a_config.clone());
+    a.lead("a").expect("leads");
+    let kept = a
+        .add_fact(fact("커피는 아이스로 마신다", "r1"))
+        .await
+        .expect("added");
+    let absorbed = a
+        .add_fact(fact("아이스 커피를 마신다", "r1"))
+        .await
+        .expect("added");
+    let erased = a
+        .add_fact(fact("주말에 부산 간다", "r1"))
+        .await
+        .expect("added");
+    a.absorb_facts(Vec::new(), vec![(kept.clone(), vec![absorbed.clone()])])
+        .await
+        .expect("absorbed");
+    let about = |text: &str, name: &str| {
+        let mut told = fact(text, "r1");
+        told.about = vec![person(name)];
+        told
+    };
+    a.add_fact(about("어머니는 부산에 산다", "어머니"))
+        .await
+        .expect("added");
+    a.add_fact(about("엄마는 산책한다", "엄마"))
+        .await
+        .expect("added");
+    let entity = |memory: &Memory, name: &str| {
+        memory
+            .latest_map(10)
+            .expect("mapped")
+            .entities
+            .into_iter()
+            .find(|entity| entity.name == name)
+            .map(|entity| entity.id)
+            .expect(name)
+    };
+    let (mother, mom) = (entity(&a, "어머니"), entity(&a, "엄마"));
+    a.join_entities(Vec::new(), vec![(mother.clone(), vec![mom.clone()])])
+        .await
+        .expect("joined");
+    let b_config = following(config());
+    said_as(&b_config, "r1", "같이 들은 말");
+    let b = memory(b_config.clone());
+    sync(&a, &b, &b_config, "b");
+    assert!(!b.leads());
+
+    assert!(b.erase_fact(&erased).expect("passed on"));
+    assert!(b.split_fact(&absorbed).expect("passed on"));
+    let alias = ids(&b, "MATCH (a:Alias) RETURN a.id");
+    assert!(b.split_alias(&alias[0]).expect("passed on"));
+    assert!(!b.erase_fact("없는 사실").expect("nothing to erase"));
+    assert!(!b.split_fact(&kept).expect("nothing to split"));
+    assert!(!b.split_alias("없는 별칭").expect("nothing to split"));
+    assert!(
+        !ids(&b, "MATCH (f:Fact) RETURN f.id").is_empty() && !alias.is_empty(),
+        "the copy waits for the writer's graph"
+    );
+
+    let owed = b.redo_owed(10).expect("owed");
+    assert_eq!(
+        owed,
+        [
+            Redo::Erase { id: erased.clone() },
+            Redo::SplitFact {
+                keep: kept.clone(),
+                id: absorbed.clone(),
+            },
+            Redo::SplitEntity {
+                keep: mother.clone(),
+                entity: mom.clone(),
+            },
+        ]
+    );
+    let taken = a.take_redo(owed).expect("taken");
+    b.drop_redo(&taken).expect("dropped");
+    filled(&a).await;
+    assert!(a.redo_owed(10).expect("owed").is_empty());
+    sync(&a, &b, &b_config, "b");
+
+    for pc in [&a, &b] {
+        assert!(
+            ids(
+                pc,
+                &format!("MATCH (f:Fact {{id: '{erased}'}}) RETURN f.id")
+            )
+            .is_empty()
+        );
+        assert!(ids(pc, "MATCH (:Fact)-[:ABSORBS]->(f:Fact) RETURN f.id").is_empty());
+        assert!(ids(pc, "MATCH (a:Alias) RETURN a.id").is_empty());
+    }
+    assert_eq!(
+        b.kept_apart(vec![kept.clone(), absorbed.clone()])
+            .await
+            .expect("read"),
+        [(kept.clone().min(absorbed.clone()), kept.max(absorbed))]
+    );
+    assert_eq!(
+        b.entities_kept_apart(vec![mother.clone(), mom.clone()])
+            .await
+            .expect("read"),
+        [(mother.clone().min(mom.clone()), mother.max(mom))]
+    );
+}
+
+#[tokio::test]
+async fn an_erase_owed_after_a_put_of_the_same_fact_takes_its_place() {
+    let config = config();
+    said_as(&config, "r1", "들은 말");
+    let a = memory(config);
+    a.lead("a").expect("leads");
+    let id = a.add_fact(fact("한 사실", "r1")).await.expect("added");
+    let put = Redo::Put {
+        id: id.clone(),
+        fact: fact("한 사실", "r1"),
+        created_ms: 1,
+    };
+    a.follow(&[]).expect("follows");
+    a.take_redo(vec![put]).expect("owed");
+    assert!(a.erase_fact(&id).expect("passed on"));
+    assert_eq!(
+        a.redo_owed(10).expect("owed"),
+        [Redo::Erase { id: id.clone() }]
+    );
+}
+
+#[tokio::test]
+async fn memory_only_read_refuses_the_owners_edits() {
+    let config = config();
+    said_as(&config, "r1", "들은 말");
+    let a = memory(config.clone());
+    a.lead("a").expect("leads");
+    let id = a.add_fact(fact("한 사실", "r1")).await.expect("added");
+    let reader = Memory::read_only(MemoryConfig {
+        read_only: true,
+        ..config
+    });
+    assert!(reader.erase_fact(&id).is_err());
+    assert!(reader.split_fact(&id).is_err());
+    assert!(reader.split_alias(&id).is_err());
+    assert!(reader.redo_owed(10).expect("owed").is_empty());
+}
+
+#[tokio::test]
+async fn an_erase_owed_while_a_put_of_it_is_on_its_way_outlives_the_puts_answer() {
+    let a_config = config();
+    said_as(&a_config, "r1", "같이 들은 말");
+    let a = memory(a_config.clone());
+    a.lead("a").expect("leads");
+    let x = a
+        .add_fact(fact("주말에 부산 간다", "r1"))
+        .await
+        .expect("added");
+    let b_config = following(config());
+    said_as(&b_config, "r1", "같이 들은 말");
+    let b = memory(b_config.clone());
+    sync(&a, &b, &b_config, "b");
+    b.take_redo(vec![Redo::Put {
+        id: x.clone(),
+        fact: fact("주말에 부산 간다", "r1"),
+        created_ms: 1,
+    }])
+    .expect("owed");
+    let sent = b.redo_owed(10).expect("owed");
+
+    assert!(b.erase_fact(&x).expect("passed on"));
+    let taken = a.take_redo(sent).expect("taken");
+    b.drop_redo(&taken).expect("dropped");
+
+    assert_eq!(b.redo_owed(10).expect("owed"), [Redo::Erase { id: x }]);
+}
+
+#[tokio::test]
+async fn a_split_from_a_pc_that_follows_takes_the_fact_out_of_whatever_absorbs_it_now() {
+    let a_config = config();
+    said_as(&a_config, "r1", "같이 들은 말");
+    let a = memory(a_config.clone());
+    a.lead("a").expect("leads");
+    let first = a
+        .add_fact(fact("커피는 아이스로 마신다", "r1"))
+        .await
+        .expect("added");
+    let second = a
+        .add_fact(fact("커피는 차갑게 마신다", "r1"))
+        .await
+        .expect("added");
+    let absorbed = a
+        .add_fact(fact("아이스 커피를 마신다", "r1"))
+        .await
+        .expect("added");
+    a.absorb_facts(Vec::new(), vec![(first.clone(), vec![absorbed.clone()])])
+        .await
+        .expect("absorbed");
+    let b_config = following(config());
+    said_as(&b_config, "r1", "같이 들은 말");
+    let b = memory(b_config.clone());
+    sync(&a, &b, &b_config, "b");
+    assert!(a.split_fact(&absorbed).expect("split"));
+    a.absorb_facts(Vec::new(), vec![(second.clone(), vec![absorbed.clone()])])
+        .await
+        .expect("absorbed again");
+
+    assert!(b.split_fact(&absorbed).expect("passed on"));
+    let taken = a.take_redo(b.redo_owed(10).expect("owed")).expect("taken");
+    b.drop_redo(&taken).expect("dropped");
+    filled(&a).await;
+
+    assert!(ids(&a, "MATCH (:Fact)-[:ABSORBS]->(f:Fact) RETURN f.id").is_empty());
 }

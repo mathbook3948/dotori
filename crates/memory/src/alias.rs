@@ -13,6 +13,7 @@ use rhizodb::Value;
 use rhizodb::WriteTransaction;
 
 use super::Memory;
+use super::Redo;
 use super::graph;
 use super::graph::Graph;
 use super::graph::fail;
@@ -159,9 +160,25 @@ impl Memory {
     }
 
     /// Splits the alias `id` back off into the entity it was, with the facts that named it then.
-    /// Says whether there was such an alias.
+    /// Says whether there was such an alias. On a PC that does not write the graph, the split
+    /// goes to the PC that does, and comes back with its graph.
     pub fn split_alias(&self, id: &str) -> Result<bool, String> {
         let mut state = self.lock();
+        if let Some(copy) = self.elsewhere(&mut state)? {
+            let found = copy.execute(
+                "MATCH (a:Alias {id: $id})-[:ALIAS_OF*1..]->(k:Entity) RETURN k.id, a.entity",
+                &Parameters::from([("id", id)]),
+            )?;
+            let pair = found
+                .rows()
+                .first()
+                .and_then(|row| Some((text(&row[0])?, text(&row[1])?)));
+            let split = pair.is_some();
+            if let Some((keep, entity)) = pair {
+                self.owe(vec![Redo::SplitEntity { keep, entity }])?;
+            }
+            return Ok(split);
+        }
         let graph = self.writable(&mut state)?;
         let mut tx = graph.begin_write()?;
         let split = split_alias_in(&mut tx, id)?;

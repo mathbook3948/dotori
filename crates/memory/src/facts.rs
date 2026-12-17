@@ -14,6 +14,7 @@ use super::CANDIDATES;
 use super::Meaning;
 use super::Memory;
 use super::NO_WORDS;
+use super::Redo;
 use super::SHOWN;
 use super::State;
 use super::embedding::Embedder;
@@ -473,9 +474,23 @@ impl Memory {
     }
 
     /// Erases the fact `id`. The records it rests on stay, and a fact it replaced stays ended.
-    /// Says whether there was such a fact.
+    /// Says whether there was such a fact. On a PC that does not write the graph, the erase goes
+    /// to the PC that does, and leaves this PC's copy with its graph.
     pub fn erase_fact(&self, id: &str) -> Result<bool, String> {
         let mut state = self.lock();
+        if let Some(copy) = self.elsewhere(&mut state)? {
+            let held = !copy
+                .execute(
+                    "MATCH (f:Fact {id: $id}) RETURN f.id",
+                    &Parameters::from([("id", id)]),
+                )?
+                .rows()
+                .is_empty();
+            if held {
+                self.owe(vec![Redo::Erase { id: id.to_owned() }])?;
+            }
+            return Ok(held);
+        }
         let graph = self.writable(&mut state)?;
         let mut tx = graph.begin_write()?;
         let erased = graph::erase_facts(&mut tx, &[id.to_owned()])?;
