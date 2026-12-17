@@ -80,6 +80,11 @@ pub struct Hello {
     pub token: Secret<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build: Option<String>,
+    /// The connection only asks dotori to quit, as an update does before it puts the new
+    /// version in place. It gets no lines a window would, only [`ToWindow::Quitting`] once
+    /// dotori quits, so it can wait for that answer without leaving lines unread.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quit: bool,
 }
 
 /// The daemon's first line to a window that named its build: the build the daemon runs.
@@ -147,8 +152,6 @@ pub enum FromWindow {
         id: u64,
         values: Option<BTreeMap<String, Secret<String>>>,
     },
-    /// The owner asks dotori to quit, as an update does before it puts the new version in place.
-    Quit,
 }
 
 /// What the daemon sends to every window, one JSON object per line.
@@ -945,6 +948,12 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
             return;
         }
     }
+    if hello.quit {
+        hub.quit_asked.send_replace(true);
+        quits(&mut quitting).await;
+        say_quitting(&mut write).await;
+        return;
+    }
     let mut still = time::interval_at(time::Instant::now() + gate.still, gate.still);
     still.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
     let mut browser = hub.browser.subscribe();
@@ -1029,10 +1038,6 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
                 }
                 Ok(FromWindow::Fill { id, values }) => {
                     hub.fill((id, values));
-                    continue;
-                }
-                Ok(FromWindow::Quit) => {
-                    hub.quit_asked.send_replace(true);
                     continue;
                 }
                 Err(_) => continue,
