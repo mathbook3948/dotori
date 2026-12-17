@@ -6,9 +6,13 @@ note: |
   A thread that starts a program while this process holds the file open for writing keeps
   that file open in its child until the child runs, and running the file then fails with
   "Text file busy". `dotori_testing::program` writes the file from a child process instead.
+  The native crate's tests are left out: they check that `dotori_native::writing` makes a
+  file written in this process safe to run at once, which only a file written here can show.
 files:
   - crates/*/src/**/*.test.rs
   - crates/*/tests/**/*.rs
+ignores:
+  - crates/native/src/lib.test.rs
 rule:
   kind: call_expression
   has:

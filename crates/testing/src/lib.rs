@@ -15,12 +15,13 @@ pub fn program(path: &std::path::Path, script: &str) {
     #[cfg(unix)]
     {
         use std::io::Write;
-        let mut writer = dotori_native::command("sh")
-            .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
-            .arg(path)
-            .stdin(std::process::Stdio::piped())
-            .spawn()
-            .expect("sh starts");
+        let mut writer = dotori_native::spawn(
+            dotori_native::command("sh")
+                .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+                .arg(path)
+                .stdin(std::process::Stdio::piped()),
+        )
+        .expect("sh starts");
         writer
             .stdin
             .take()
