@@ -217,6 +217,15 @@ fn windows_closed_told() -> String {
     .text()
 }
 
+fn closed_before_taken_told() -> String {
+    Told::happened(
+        "The owner closed the browser window before the browser was theirs, so nothing was done \
+         there.",
+    )
+    .next("Read the page, and ask them in the chat if it is unclear.")
+    .text()
+}
+
 fn put_off_told() -> String {
     Told::happened("The owner put this off without taking the browser, so nothing was done there.")
         .next("Do not ask them again until they ask you to; go on with what they say in the chat.")
@@ -327,7 +336,7 @@ pub struct Browser {
     gave: watch::Sender<u64>,
     handed: watch::Sender<(u64, Back)>,
     asked: watch::Sender<u64>,
-    put_off: watch::Sender<u64>,
+    left: watch::Sender<(u64, Left)>,
     locked: std::sync::Mutex<HashSet<String>>,
     card: std::sync::Mutex<Option<Waiting>>,
     next_card: AtomicU64,
@@ -341,6 +350,12 @@ pub struct Browser {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Back {
     Given,
+    Closed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Left {
+    Later,
     Closed,
 }
 
@@ -704,7 +719,7 @@ impl Browser {
             gave: watch::Sender::new(0),
             handed: watch::Sender::new((0, Back::Given)),
             asked: watch::Sender::new(0),
-            put_off: watch::Sender::new(0),
+            left: watch::Sender::new((0, Left::Later)),
             locked: std::sync::Mutex::default(),
             card: std::sync::Mutex::new(None),
             next_card: AtomicU64::new(card_start()),
@@ -746,9 +761,13 @@ impl Browser {
                     }
                     Ok(())
                 }
-                Ask::Give => {
+                Ask::Give(ask) => {
                     self.gave.send_modify(|gave| *gave += 1);
-                    self.give_back(Back::Given).await;
+                    if !self.give_back(Back::Given).await
+                        && let Some(ask) = ask
+                    {
+                        self.left.send_replace((ask, Left::Closed));
+                    }
                     self.screen.update(json!({ "mode": "idle", "error": null }));
                     Ok(())
                 }
@@ -760,7 +779,7 @@ impl Browser {
                         && input.get("later").and_then(Value::as_bool) == Some(true) =>
                 {
                     if let Some(ask) = input.get("id").and_then(Value::as_u64) {
-                        self.put_off.send_replace(ask);
+                        self.left.send_replace((ask, Left::Later));
                     }
                     Ok(())
                 }
@@ -1041,7 +1060,7 @@ impl Browser {
         let ask = *asked.borrow_and_update();
         let mut handed = self.handed.subscribe();
         let (since, _) = *handed.borrow_and_update();
-        let mut put_off = self.put_off.subscribe();
+        let mut left = self.left.subscribe();
         self.asking.store(ask, Ordering::SeqCst);
         self.show_main().await;
         self.screen.update(json!({ "asked": reason, "ask": ask }));
@@ -1066,9 +1085,12 @@ impl Browser {
                 }
             },
             _ = asked.wait_for(|now| *now != ask) => String::from(ASKED_AGAIN),
-            _ = put_off.wait_for(|off| *off == ask) => {
+            how = left.wait_for(|(left, _)| *left == ask) => {
                 self.screen.update(json!({ "asked": null }));
-                put_off_told()
+                match how.map(|how| how.1) {
+                    Ok(Left::Closed) => closed_before_taken_told(),
+                    _ => put_off_told(),
+                }
             }
         };
         let _ = self

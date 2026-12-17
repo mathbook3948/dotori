@@ -10,7 +10,7 @@ use gpui::size;
 
 use crate::pc_store::PcStore;
 use crate::pc_store::WindowPlace;
-use crate::window::Which;
+use crate::window::Kind;
 
 const GRIP: f32 = 40.;
 const SHOWN: f32 = 120.;
@@ -19,8 +19,8 @@ const SHOWN: f32 = 120.;
 /// store has not been told yet. Each window is kept apart under its own name.
 pub(crate) struct Places {
     store: PcStore,
-    now: HashMap<Which, WindowPlace>,
-    unsaved: HashSet<Which>,
+    now: HashMap<Kind, WindowPlace>,
+    unsaved: HashSet<Kind>,
 }
 
 impl Places {
@@ -36,7 +36,7 @@ impl Places {
     /// shows it any more, or nothing when it was never left anywhere.
     pub(crate) fn opening(
         &mut self,
-        which: Which,
+        which: Kind,
         screens: &[Bounds<Pixels>],
     ) -> Option<WindowBounds> {
         let kept = self
@@ -56,7 +56,7 @@ impl Places {
     }
 
     /// Notes where `which` stands as it opened, unless it opened where it was left.
-    pub(crate) fn opened(&mut self, which: Which, bounds: WindowBounds) {
+    pub(crate) fn opened(&mut self, which: Kind, bounds: WindowBounds) {
         if let WindowBounds::Windowed(bounds) = bounds {
             self.now.entry(which).or_insert(place_of(bounds, false));
         }
@@ -65,7 +65,7 @@ impl Places {
     /// Notes that `which` now stands at `bounds`, and says whether that changed what it keeps.
     /// A maximized window keeps the bounds it had before, since not every platform tells the
     /// bounds it goes back to, and a full screen one keeps all it had.
-    pub(crate) fn moved(&mut self, which: Which, bounds: WindowBounds) -> bool {
+    pub(crate) fn moved(&mut self, which: Kind, bounds: WindowBounds) -> bool {
         let before = self.now.get(&which).copied();
         let place = match bounds {
             WindowBounds::Windowed(bounds) => place_of(bounds, false),
@@ -84,7 +84,7 @@ impl Places {
     }
 
     /// Tells the store where `which` stands, if it moved since the store was last told.
-    pub(crate) fn save(&mut self, which: Which) {
+    pub(crate) fn save(&mut self, which: Kind) {
         if !self.unsaved.remove(&which) {
             return;
         }
@@ -96,14 +96,14 @@ impl Places {
     }
 
     /// Tells the store where `which` stands as it closes, and forgets it until it opens again.
-    pub(crate) fn closed(&mut self, which: Which) {
+    pub(crate) fn closed(&mut self, which: Kind) {
         self.save(which);
         self.now.remove(&which);
     }
 
     /// Tells the store where every window that moved stands.
     pub(crate) fn save_all(&mut self) {
-        let moved: Vec<Which> = self.unsaved.iter().copied().collect();
+        let moved: Vec<Kind> = self.unsaved.iter().copied().collect();
         for which in moved {
             self.save(which);
         }

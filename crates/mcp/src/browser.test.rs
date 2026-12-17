@@ -575,7 +575,7 @@ async fn asking_the_owner_ends_when_they_hand_back_the_browser_they_took() {
         browser.screen.state.lock().expect("unpoisoned")["asked"],
         "Log in to the bank"
     );
-    asks.send(Ask::Give).expect("sent");
+    asks.send(Ask::Give(None)).expect("sent");
     assert!(
         time::timeout(Duration::from_millis(200), &mut asked)
             .await
@@ -583,13 +583,101 @@ async fn asking_the_owner_ends_when_they_hand_back_the_browser_they_took() {
         "a browser the owner never took is not handed back"
     );
     *browser.owner.lock().await = Some(held_tab().await);
-    asks.send(Ask::Give).expect("sent");
+    asks.send(Ask::Give(None)).expect("sent");
 
     let said = time::timeout(Duration::from_secs(5), asked)
         .await
         .expect("in time")
         .expect("asked");
     assert_eq!(said, handed_back_told());
+}
+
+#[tokio::test]
+async fn closing_the_window_before_the_browser_is_the_owners_ends_that_ask() {
+    let (screen, _) = Screen::new();
+    let (asks, heard) = mpsc::unbounded_channel();
+    let browser = Browser::with_screen(config(), screen, heard);
+    let tools = browser.owner_tools();
+    let asked = tools[0].call(json!({ "reason": "Pass the picture check" }));
+    tokio::pin!(asked);
+    assert!(
+        time::timeout(Duration::from_millis(100), &mut asked)
+            .await
+            .is_err()
+    );
+    let ask = browser.screen.state.lock().expect("unpoisoned")["ask"]
+        .as_u64()
+        .expect("numbered");
+
+    asks.send(Ask::Give(Some(ask + 1))).expect("sent");
+    assert!(
+        time::timeout(Duration::from_millis(200), &mut asked)
+            .await
+            .is_err(),
+        "a window opened for another ask leaves this one"
+    );
+
+    asks.send(Ask::Give(Some(ask))).expect("sent");
+
+    let said = time::timeout(Duration::from_secs(5), asked)
+        .await
+        .expect("in time")
+        .expect("asked");
+    assert_eq!(said, closed_before_taken_told());
+    assert!(browser.screen.state.lock().expect("unpoisoned")["asked"].is_null());
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn closing_the_window_while_the_browser_is_still_coming_ends_the_ask_and_the_taking() {
+    let (screen, _) = Screen::new();
+    let (asks, heard) = mpsc::unbounded_channel();
+    let browser = Browser::with_screen(config(), screen, heard);
+    let state = |browser: &Browser, name: &str| {
+        browser.screen.state.lock().expect("unpoisoned")[name].clone()
+    };
+    let (_, main) = browser.open(&Tab::Main).await.expect("running");
+    let busy = Arc::clone(&main.acting).lock_owned().await;
+    let tools = browser.owner_tools();
+    let asked = tools[0].call(json!({ "reason": "Pass the picture check" }));
+    tokio::pin!(asked);
+    assert!(
+        time::timeout(Duration::from_millis(200), &mut asked)
+            .await
+            .is_err()
+    );
+    let ask = state(&browser, "ask").as_u64().expect("numbered");
+    asks.send(Ask::Take).expect("sent");
+    for _ in 0..100 {
+        if state(&browser, "mode") == "waiting" {
+            break;
+        }
+        time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(state(&browser, "mode"), "waiting");
+
+    asks.send(Ask::Give(Some(ask))).expect("sent");
+
+    let said = time::timeout(Duration::from_secs(5), asked)
+        .await
+        .expect("in time")
+        .expect("asked");
+    assert_eq!(said, closed_before_taken_told());
+    drop(busy);
+    for _ in 0..100 {
+        if !browser.taking.load(Ordering::SeqCst) {
+            break;
+        }
+        time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!browser.taking.load(Ordering::SeqCst));
+    assert!(
+        browser.owner.lock().await.is_none(),
+        "the browser stays dotori's"
+    );
+    assert_eq!(state(&browser, "mode"), "idle");
+    assert!(state(&browser, "asked").is_null());
+    let _ = std::fs::remove_dir_all(used_profile(&browser));
 }
 
 #[tokio::test]
@@ -1145,7 +1233,7 @@ async fn giving_the_browser_back_while_waiting_leaves_it_with_the_agent() {
         time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(mode(&browser), "waiting");
-    asks.send(Ask::Give).expect("sent");
+    asks.send(Ask::Give(None)).expect("sent");
     time::sleep(Duration::from_millis(200)).await;
     drop(acting);
     time::sleep(Duration::from_secs(3)).await;
@@ -1227,7 +1315,7 @@ async fn the_page_fills_the_owners_window_at_its_last_size_until_they_give_it_ba
     }
     assert_eq!(seen, json!([900, 600, 2]));
 
-    asks.send(Ask::Give).expect("sent");
+    asks.send(Ask::Give(None)).expect("sent");
     for _ in 0..50 {
         seen = laid_out(&browser).await;
         if seen == before {

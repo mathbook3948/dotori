@@ -349,3 +349,45 @@ fn a_bar_lies_over_children_that_reach_the_edge(cx: &mut TestAppContext) {
     assert!(wheel.held(), "the rows under the bar do not take the press");
     assert_eq!(wheel.offset().y, -wheel.max_offset().height);
 }
+
+struct Fitting {
+    wheels: Vec<Wheel<ScrollHandle>>,
+}
+
+impl Render for Fitting {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .children(self.wheels.iter().enumerate().map(|(n, wheel)| {
+                let tall = 10. + n as f32 * 0.13;
+                scroller(("fitting", n), wheel)
+                    .max_h(px(100.))
+                    .when(n % 2 == 1, |part| part.py(px(tall / 7.)))
+                    .child(div().h(px(tall)))
+            }))
+    }
+}
+
+#[gpui::test]
+fn a_part_whose_children_fit_does_not_scroll_and_shows_no_bar(cx: &mut TestAppContext) {
+    let wheels: Vec<_> = (0..24).map(|_| Wheel::new()).collect();
+    let _ = opened(
+        cx,
+        Fitting {
+            wheels: wheels.clone(),
+        },
+    );
+
+    for (n, wheel) in wheels.iter().enumerate() {
+        if n % 2 == 0 {
+            assert_eq!(
+                wheel.max_offset().height,
+                px(0.),
+                "part {n} without padding at {:?} reaches past its children",
+                wheel.bounds()
+            );
+        }
+        assert_eq!(wheel.span(), None, "part {n} shows a bar");
+        assert_eq!(wheel.scroll_by(px(-50.)), px(0.), "part {n} scrolls");
+    }
+}

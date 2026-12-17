@@ -111,12 +111,12 @@ fn a_maximized_window_keeps_the_bounds_it_had_before_and_whether_it_is_maximized
     let before = screen(200., 100., 1000., 700.);
     let full = screen(0., 0., 1920., 1080.);
 
-    places.opened(Which::Chat, WindowBounds::Windowed(before));
-    assert!(places.moved(Which::Chat, WindowBounds::Maximized(full)));
-    places.closed(Which::Chat);
+    places.opened(Kind::Chat, WindowBounds::Windowed(before));
+    assert!(places.moved(Kind::Chat, WindowBounds::Maximized(full)));
+    places.closed(Kind::Chat);
 
     assert_eq!(
-        places.opening(Which::Chat, &[full]),
+        places.opening(Kind::Chat, &[full]),
         Some(WindowBounds::Maximized(before))
     );
 }
@@ -128,13 +128,13 @@ fn a_full_screen_window_keeps_what_it_had_before() {
     let before = screen(200., 100., 1000., 700.);
     let full = screen(0., 0., 1920., 1080.);
 
-    places.opened(Which::Chat, WindowBounds::Windowed(before));
-    assert!(places.moved(Which::Chat, WindowBounds::Windowed(before.dilate(px(10.)))));
-    assert!(!places.moved(Which::Chat, WindowBounds::Fullscreen(full)));
-    places.closed(Which::Chat);
+    places.opened(Kind::Chat, WindowBounds::Windowed(before));
+    assert!(places.moved(Kind::Chat, WindowBounds::Windowed(before.dilate(px(10.)))));
+    assert!(!places.moved(Kind::Chat, WindowBounds::Fullscreen(full)));
+    places.closed(Kind::Chat);
 
     assert_eq!(
-        places.opening(Which::Chat, &[full]),
+        places.opening(Kind::Chat, &[full]),
         Some(WindowBounds::Windowed(before.dilate(px(10.))))
     );
 }
@@ -146,11 +146,11 @@ fn only_a_window_that_moved_is_written_and_each_under_its_own_name() {
     let full = screen(0., 0., 1920., 1080.);
     let chat = screen(40., 40., 900., 640.);
 
-    places.opened(Which::Chat, WindowBounds::Windowed(full));
-    places.opened(Which::Settings, WindowBounds::Windowed(full));
-    assert!(places.moved(Which::Chat, WindowBounds::Windowed(chat)));
+    places.opened(Kind::Chat, WindowBounds::Windowed(full));
+    places.opened(Kind::Onboarding, WindowBounds::Windowed(full));
+    assert!(places.moved(Kind::Chat, WindowBounds::Windowed(chat)));
     assert!(
-        !places.moved(Which::Chat, WindowBounds::Windowed(chat)),
+        !places.moved(Kind::Chat, WindowBounds::Windowed(chat)),
         "the same place again"
     );
     places.save_all();
@@ -160,7 +160,6 @@ fn only_a_window_that_moved_is_written_and_each_under_its_own_name() {
         store.window_place("chat").expect("read"),
         Some(place_of(chat, false))
     );
-    assert_eq!(store.window_place("settings").expect("read"), None);
     assert_eq!(store.window_place("onboarding").expect("read"), None);
 }
 
@@ -169,17 +168,13 @@ fn a_window_opens_where_it_was_left_even_when_a_screen_since_moved() {
     let scratch = Scratch::new();
     scratch
         .store()
-        .keep_window_place("settings", window(2500., 300., 900., 640.))
+        .keep_window_place("onboarding", window(2500., 300., 900., 640.))
         .expect("kept");
     let mut places = Places::new(scratch.store());
 
     assert_eq!(
-        places.opening(Which::Settings, &[screen(0., 0., 1920., 1080.)]),
+        places.opening(Kind::Onboarding, &[screen(0., 0., 1920., 1080.)]),
         Some(WindowBounds::Windowed(screen(1020., 300., 900., 640.)))
     );
-    assert_eq!(
-        places.opening(Which::Chat, &[]),
-        None,
-        "never left anywhere"
-    );
+    assert_eq!(places.opening(Kind::Chat, &[]), None, "never left anywhere");
 }

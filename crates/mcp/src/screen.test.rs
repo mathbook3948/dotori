@@ -97,7 +97,11 @@ async fn a_window_without_the_token_gets_nothing() {
 
 #[test]
 fn only_known_asks_are_taken() {
-    assert_eq!(ask_of(r#"{"kind":"give"}"#), Some(Ask::Give));
+    assert_eq!(ask_of(r#"{"kind":"give"}"#), Some(Ask::Give(None)));
+    assert_eq!(
+        ask_of(r#"{"kind":"give","ask":4}"#),
+        Some(Ask::Give(Some(4)))
+    );
     assert!(matches!(
         ask_of(r#"{"kind":"auth","username":"owner","password":"secret"}"#),
         Some(Ask::Input(_))
