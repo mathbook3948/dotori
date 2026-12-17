@@ -2,7 +2,10 @@
 //! the order they are drawn: every text field, and everything that takes a click, which
 //! [`TabStopExt::in_tab_order`] marks. Something that takes the keys for itself, such as the
 //! browser screen while the owner drives it, stops the key before it gets here. A control shows
-//! a ring only while the keys brought the focus to it in that window, so a click leaves none.
+//! a ring only while the keys brought the focus to it in that window, so a click leaves none,
+//! and only while it holds the focus itself. A ring is drawn inside a focused element, so what
+//! holds the focus around controls, such as the drawer or a window's root, would ring them all;
+//! it is no tab stop, and only a focused tab stop shows its ring.
 //! Which window the keys last moved in is kept on the thread that draws, as GPUI keeps its app.
 
 use std::cell::Cell;
@@ -51,6 +54,15 @@ fn set_keyed(window: &Window, by_keys: bool) {
             keyed.set(None);
         }
     });
+}
+
+fn rings(window: &Window, cx: &App) -> bool {
+    keyed(window) && window.focused(cx).is_some_and(|focused| focused.tab_stop)
+}
+
+#[cfg(test)]
+thread_local! {
+    static RUNG: Cell<usize> = const { Cell::new(0) };
 }
 
 fn way(stroke: &Keystroke) -> Option<fn(&mut Window)> {
@@ -172,8 +184,10 @@ pub(crate) trait TabStopExt: InteractiveElement + ParentElement + Styled + Sized
                 .child(
                     canvas(
                         |_, _, _| {},
-                        move |bounds, (), window, _| {
-                            if keyed(window) {
+                        move |bounds, (), window, cx| {
+                            if rings(window, cx) {
+                                #[cfg(test)]
+                                RUNG.with(|rung| rung.set(rung.get() + 1));
                                 window.paint_quad(quad(
                                     bounds,
                                     corners
