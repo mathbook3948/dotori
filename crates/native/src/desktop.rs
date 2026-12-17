@@ -707,7 +707,7 @@ mod windows_desktop {
             // ast-grep-ignore
             // SAFETY: IsWindow takes any value and only answers whether it names a live window.
             if !unsafe { IsWindow(Some(window)) }.as_bool() {
-                return Err(Unread::Gone);
+                return Err(Unread::Failed(String::from("MEASURE not a window")));
             }
             // ast-grep-ignore
             // SAFETY: COM starts once on this thread, and Com ends it when the reader drops.
@@ -785,8 +785,14 @@ mod windows_desktop {
             // ast-grep-ignore
             // SAFETY: `element` is a live element built with this reader's cache, read from its cache.
             unsafe {
-                let kind = element.CachedControlType().map_err(|_| Unread::Gone)?.0;
-                let name = element.CachedName().map_err(|_| Unread::Gone)?.to_string();
+                let kind = element
+                    .CachedControlType()
+                    .map_err(|e| Unread::Failed(format!("MEASURE kind {:#x}", e.code().0)))?
+                    .0;
+                let name = element
+                    .CachedName()
+                    .map_err(|e| Unread::Failed(format!("MEASURE name {:#x}", e.code().0)))?
+                    .to_string();
                 let secret = element
                     .CachedIsPassword()
                     .map_or(true, |secret| secret.as_bool());

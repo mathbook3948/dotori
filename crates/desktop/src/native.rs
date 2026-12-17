@@ -108,7 +108,9 @@ impl Desktop for Native {
     fn read(&mut self, id: &str, budget: Budget) -> Result<(Node, Vec<Limit>), Failure> {
         let mut clock = Wall::start();
         let reader = Reader::open(id).map_err(failure)?;
-        let root = reader.root().ok_or(Failure::Gone)?;
+        let root = reader
+            .root()
+            .ok_or(Failure::Other(String::from("MEASURE no root")))?;
         let mut source = Opened(&reader);
         walk::read(&mut source, &root, budget, &mut clock)
     }

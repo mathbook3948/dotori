@@ -394,83 +394,90 @@ mod native {
 
     #[cfg(target_os = "windows")]
     #[test]
-    fn measure_stalled_timeline() {
-        let helper = helper();
-        let mut report = String::new();
-        for round in 0..10 {
-            let title = format!("dotori-native-measure-{}-{round}", std::process::id());
-            let other_title = format!("{title}-other");
-            let other_app = fixture(&other_title, &[]);
-            let other = listed(&helper, &other_title);
-            let mut app = fixture(&title, &["6000"]);
-            let window = listed(&helper, &title);
-            let marker = std::env::temp_dir().join(format!("{title}.stalled"));
-            while !marker.exists() {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            let started = Instant::now();
-            report.push_str(&format!("round {round} id {}\n", window.id));
-            let busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-            let other = {
-                let busy = std::sync::Arc::clone(&busy);
-                let mut other_app = other_app;
+    fn measure_stalled_in_parallel() {
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicBool;
+        use std::sync::atomic::Ordering;
+        let busy = Arc::new(AtomicBool::new(true));
+        let actor = {
+            let busy = Arc::clone(&busy);
+            std::thread::spawn(move || {
+                let helper = self::helper();
+                let title = format!("dotori-native-actor-{}", std::process::id());
+                let mut app = fixture(&title, &[]);
+                let window = listed(&helper, &title);
+                let mut log = String::new();
+                while busy.load(Ordering::SeqCst) {
+                    let summary = read(&helper, &window);
+                    for (label, action) in [("Email", Action::Focus), ("Next", Action::Press)] {
+                        let answer = act(&helper, &window, numbered(&summary, label), action);
+                        if !matches!(answer, Answer::Acted { .. }) {
+                            log.push_str(&format!("actor {label}: {answer:?}\n"));
+                        }
+                    }
+                }
+                let _ = app.kill();
+                let _ = app.wait();
+                log
+            })
+        };
+        let threads: Vec<_> = (0..4)
+            .map(|lane| {
                 std::thread::spawn(move || {
                     let helper = self::helper();
                     let mut log = String::new();
-                    while busy.load(std::sync::atomic::Ordering::SeqCst) {
-                        let summary = read(&helper, &other);
-                        for (label, action) in [("Email", Action::Focus), ("Next", Action::Press)] {
-                            let answer = act(&helper, &other, numbered(&summary, label), action);
-                            if !matches!(answer, Answer::Acted { .. }) {
-                                log.push_str(&format!("    other {label}: {answer:?}\n"));
+                    for round in 0..8 {
+                        let title = format!(
+                            "dotori-native-measure-{}-{lane}-{round}",
+                            std::process::id()
+                        );
+                        let mut app = fixture(&title, &["6000"]);
+                        let window = listed(&helper, &title);
+                        let marker = std::env::temp_dir().join(format!("{title}.stalled"));
+                        while !marker.exists() {
+                            std::thread::sleep(Duration::from_millis(20));
+                        }
+                        let started = Instant::now();
+                        let mut seen = Vec::new();
+                        loop {
+                            let answer = helper.ask(&Request::Read {
+                                window: window.id.clone(),
+                                budget: Budget::MOST,
+                            });
+                            let at = started.elapsed().as_millis();
+                            let kind = match answer {
+                                Answer::Read { .. } => String::from("read"),
+                                other => format!("{other:?}"),
+                            };
+                            seen.push(format!("{at}ms {kind}"));
+                            if kind == "read" || started.elapsed() > Duration::from_secs(30) {
+                                break;
+                            }
+                            if kind != "Failed(Busy)" {
+                                std::thread::sleep(Duration::from_millis(200));
                             }
                         }
+                        let odd = seen
+                            .iter()
+                            .any(|line| !line.ends_with("read") && !line.ends_with("Failed(Busy)"));
+                        log.push_str(&format!(
+                            "{}lane {lane} round {round}: {}\n",
+                            if odd { "ODD " } else { "" },
+                            seen.join(" | ")
+                        ));
+                        let _ = app.kill();
+                        let _ = app.wait();
                     }
-                    let _ = other_app.kill();
-                    let _ = other_app.wait();
                     log
                 })
-            };
-            let mut last = String::new();
-            while started.elapsed() < Duration::from_secs(10) {
-                let listed_now = match helper.ask(&Request::List) {
-                    Answer::Windows(windows) => windows
-                        .iter()
-                        .filter(|found| {
-                            (found.title.contains(&title) && !found.title.ends_with("-other"))
-                                || found.pid == window.pid
-                        })
-                        .map(|found| format!("{}:{}", found.id, found.title))
-                        .collect::<Vec<_>>()
-                        .join(","),
-                    other => format!("{other:?}"),
-                };
-                let at = started.elapsed().as_millis();
-                let answer = match helper.ask(&Request::Read {
-                    window: window.id.clone(),
-                    budget: Budget::MOST,
-                }) {
-                    Answer::Read { .. } => String::from("read"),
-                    other => format!("{other:?}"),
-                };
-                let now = format!("listed[{listed_now}] {answer}");
-                if now != last {
-                    report.push_str(&format!(
-                        "  {at}ms..{}ms {now}\n",
-                        started.elapsed().as_millis()
-                    ));
-                    last = now;
-                }
-                if answer == "read" && started.elapsed() > Duration::from_secs(7) {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            busy.store(false, std::sync::atomic::Ordering::SeqCst);
-            report.push_str(&other.join().unwrap_or_default());
-            let _ = app.kill();
-            let _ = app.wait();
+            })
+            .collect();
+        let mut report = String::new();
+        for thread in threads {
+            report.push_str(&thread.join().unwrap_or_default());
         }
+        busy.store(false, Ordering::SeqCst);
+        report.push_str(&actor.join().unwrap_or_default());
         panic!("MEASURE\n{report}");
     }
 
