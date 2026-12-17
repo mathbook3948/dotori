@@ -397,7 +397,7 @@ mod native {
     fn measure_stalled_timeline() {
         let helper = helper();
         let mut report = String::new();
-        for round in 0..12 {
+        for round in 0..10 {
             let title = format!("dotori-native-measure-{}-{round}", std::process::id());
             let mut app = fixture(&title, &["6000"]);
             let window = listed(&helper, &title);
@@ -407,6 +407,29 @@ mod native {
             }
             let started = Instant::now();
             report.push_str(&format!("round {round} id {}\n", window.id));
+            let busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let other = {
+                let busy = std::sync::Arc::clone(&busy);
+                let other_title = format!("{title}-other");
+                std::thread::spawn(move || {
+                    let helper = helper();
+                    let mut other_app = fixture(&other_title, &[]);
+                    let other = listed(&helper, &other_title);
+                    let mut log = String::new();
+                    while busy.load(std::sync::atomic::Ordering::SeqCst) {
+                        let summary = read(&helper, &other);
+                        for (label, action) in [("Email", Action::Focus), ("Next", Action::Press)] {
+                            let answer = act(&helper, &other, numbered(&summary, label), action);
+                            if !matches!(answer, Answer::Acted { .. }) {
+                                log.push_str(&format!("    other {label}: {answer:?}\n"));
+                            }
+                        }
+                    }
+                    let _ = other_app.kill();
+                    let _ = other_app.wait();
+                    log
+                })
+            };
             let mut last = String::new();
             while started.elapsed() < Duration::from_secs(10) {
                 let listed_now = match helper.ask(&Request::List) {
@@ -439,6 +462,8 @@ mod native {
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }
+            busy.store(false, std::sync::atomic::Ordering::SeqCst);
+            report.push_str(&other.join().unwrap_or_default());
             let _ = app.kill();
             let _ = app.wait();
         }
