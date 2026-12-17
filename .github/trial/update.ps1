@@ -8,7 +8,12 @@ function Version { Start-Process $app -ArgumentList '--version' -Wait -RedirectS
 function Show { Get-CimInstance Win32_Process -Filter "Name='dotori.exe'" | Format-Table ProcessId,ParentProcessId,CommandLine -AutoSize -Wrap | Out-String -Width 300 }
 "installed: $(Version)"
 Start-Process $app
-Start-Sleep 25
+Start-Sleep 15
+Get-Process dotori | Stop-Process -Force
+Start-Sleep 2
+python .github/trial/done.py
+Start-Process $app
+Start-Sleep 15
 "running:"; Show
 $updates = "$env:APPDATA\dotori\cache\updates"
 New-Item -ItemType Directory -Force "$updates\helper" | Out-Null
