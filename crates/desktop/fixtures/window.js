@@ -31,31 +31,18 @@ function run(argv) {
   const pressed = $.DotoriPress.alloc.init;
   const next = $.NSButton.buttonWithTitleTargetAction("Next", pressed, "pressed:");
   next.frame = $.NSMakeRect(20, 60, 100, 32);
-  ObjC.registerSubclass({
-    name: "DotoriChat",
-    superclass: "NSButton",
-    methods: {
-      "mouseDown:": {
-        types: ["void", ["id"]],
-        implementation: function (event) {
-          const clicks = Number(event.clickCount);
-          heading.stringValue = clicks === 2 ? "Book club was opened" : `Book club got ${clicks} click`;
-        },
-      },
-      "acceptsFirstMouse:": {
-        types: ["bool", ["id"]],
-        implementation: function () {
-          return true;
-        },
-      },
-    },
-  });
-  const chat = $.DotoriChat.alloc.initWithFrame($.NSMakeRect(20, 16, 200, 32));
+  const chat = $.NSButton.alloc.initWithFrame($.NSMakeRect(20, 16, 200, 32));
   chat.title = "Book club";
   [heading, email, password, next, chat].forEach((view) => window.contentView.addSubview(view));
   $.NSEvent.addLocalMonitorForEventsMatchingMaskHandler($.NSEventMaskLeftMouseDown, (event) => {
-    if (!heading.stringValue.js.startsWith("Book club")) {
-      heading.stringValue = `The window got ${Number(event.clickCount)} click`;
+    const clicks = Number(event.clickCount);
+    const at = chat.convertPointFromView(event.locationInWindow, $());
+    const size = chat.bounds.size;
+    const on = at.x >= 0 && at.y >= 0 && at.x <= size.width && at.y <= size.height;
+    if (on && clicks === 2) {
+      heading.stringValue = "Book club was opened";
+    } else if (!heading.stringValue.js.endsWith("opened")) {
+      heading.stringValue = `${on ? "Book club" : "The window"} got ${clicks} click at ${Math.round(at.x)},${Math.round(at.y)}`;
     }
     return event;
   });
