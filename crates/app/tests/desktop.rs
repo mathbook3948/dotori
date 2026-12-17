@@ -426,7 +426,7 @@ mod native {
                 std::thread::spawn(move || {
                     let helper = self::helper();
                     let mut log = String::new();
-                    for round in 0..8 {
+                    for round in 0..10 {
                         let title = format!(
                             "dotori-native-measure-{}-{lane}-{round}",
                             std::process::id()
@@ -439,6 +439,7 @@ mod native {
                         }
                         let started = Instant::now();
                         let mut seen = Vec::new();
+                        std::thread::sleep(Duration::from_millis(4500 + (lane * 10 + round) * 50));
                         loop {
                             let answer = helper.ask(&Request::Read {
                                 window: window.id.clone(),
@@ -454,7 +455,7 @@ mod native {
                                 break;
                             }
                             if kind != "Failed(Busy)" {
-                                std::thread::sleep(Duration::from_millis(200));
+                                std::thread::sleep(Duration::from_millis(20));
                             }
                         }
                         let odd = seen
