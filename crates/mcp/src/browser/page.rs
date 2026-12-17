@@ -1,0 +1,458 @@
+//! One page of the browser as the tools see it, and what keeps a page on the site it signs in to.
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use reqwest::Url;
+use serde_json::Value;
+use serde_json::json;
+use tokio::time;
+
+use super::OpenTab;
+use super::POLL;
+use super::Running;
+use super::SETTLE;
+use super::metrics;
+use super::screencast;
+use super::sealed;
+use crate::cdp::Cdp;
+use crate::fetch;
+use crate::screen::Screen;
+
+/// One page of the browser, for the tools and for scripts.
+pub(crate) struct Page<'a> {
+    pub(super) running: &'a Running,
+    pub(super) tab: &'a OpenTab,
+}
+
+impl Page<'_> {
+    /// Shows the chat window where the agent points, when it shows this tab.
+    pub(crate) fn pointer(&self, x: f64, y: f64) {
+        if self.tab.shown.load(Ordering::SeqCst) {
+            self.running.screen.pointer(x, y);
+        }
+    }
+
+    pub(crate) async fn send(&self, method: &str, params: Value) -> Result<Value, String> {
+        self.running
+            .cdp
+            .send(method, params, Some(&self.tab.session))
+            .await
+    }
+
+    pub(super) async fn world(&self, fresh: bool) -> Result<i64, String> {
+        let mut world = self.tab.world.lock().await;
+        if let Some(context) = *world
+            && !fresh
+        {
+            return Ok(context);
+        }
+        let made = self
+            .send(
+                "Page.createIsolatedWorld",
+                json!({ "frameId": self.tab.frame, "worldName": WORLD }),
+            )
+            .await?;
+        let context = made
+            .get("executionContextId")
+            .and_then(Value::as_i64)
+            .ok_or("the browser made no world for dotori's scripts")?;
+        *world = Some(context);
+        Ok(context)
+    }
+
+    pub(crate) async fn evaluate(&self, expression: &str) -> Result<Value, String> {
+        self.evaluate_in(expression, true).await
+    }
+
+    /// Runs the model's code once in dotori's world, never again in a world made after the
+    /// page moved on.
+    pub(crate) async fn evaluate_once(&self, expression: &str) -> Result<Value, String> {
+        self.evaluate_in(expression, false).await
+    }
+
+    async fn evaluate_in(&self, expression: &str, retry: bool) -> Result<Value, String> {
+        let mut fresh = false;
+        let reply = loop {
+            let context = self.world(fresh).await?;
+            let sent = self
+                .send(
+                    "Runtime.evaluate",
+                    json!({
+                        "expression": expression,
+                        "returnByValue": true,
+                        "awaitPromise": true,
+                        "contextId": context
+                    }),
+                )
+                .await;
+            match sent {
+                Err(error) if retry && !fresh && error.contains("context") => fresh = true,
+                sent => break sent?,
+            }
+        };
+        if let Some(details) = reply.get("exceptionDetails") {
+            let shown = details
+                .pointer("/exception/description")
+                .or_else(|| details.get("text"))
+                .and_then(Value::as_str)
+                .unwrap_or("the page script failed");
+            return Err(shown.to_owned());
+        }
+        Ok(reply
+            .pointer("/result/value")
+            .cloned()
+            .unwrap_or(Value::Null))
+    }
+
+    pub(crate) async fn go(&self, url: &str) -> Result<(), String> {
+        let reply = self.send("Page.navigate", json!({ "url": url })).await?;
+        if let Some(error) = reply.get("errorText").and_then(Value::as_str) {
+            return Err(format!("could not open {url}: {error}"));
+        }
+        self.settle().await
+    }
+
+    pub(crate) async fn settle(&self) -> Result<(), String> {
+        time::sleep(SETTLE).await;
+        self.loaded().await;
+        Ok(())
+    }
+
+    pub(super) async fn loaded(&self) {
+        let ready = async {
+            loop {
+                if self
+                    .evaluate("document.readyState")
+                    .await
+                    .ok()
+                    .as_ref()
+                    .and_then(Value::as_str)
+                    == Some("complete")
+                {
+                    return;
+                }
+                time::sleep(POLL).await;
+            }
+        };
+        let _ = time::timeout(LOAD_WAIT, ready).await;
+    }
+
+    pub(super) async fn left(&self, loader: &str, wait: Duration) -> bool {
+        let mut shown = self.tab.loader.subscribe();
+        let gone = shown.wait_for(|now| now.as_deref().is_some_and(|now| now != loader));
+        time::timeout(wait, gone)
+            .await
+            .is_ok_and(|seen| seen.is_ok())
+    }
+
+    pub(crate) async fn guard(&self) -> Result<(), String> {
+        let at = self.evaluate("location.href").await?;
+        let at = at.as_str().unwrap_or_default();
+        if at == "about:blank" || at.starts_with("data:") {
+            return Ok(());
+        }
+        let refused = match Url::parse(at) {
+            Ok(url) => fetch::allowed(&url).err(),
+            Err(error) => Some(error.to_string()),
+        };
+        let Some(refused) = refused else {
+            return Ok(());
+        };
+        let _ = self
+            .send("Page.navigate", json!({ "url": "about:blank" }))
+            .await;
+        Err(format!(
+            "the page went to {at}, which is refused: {refused}"
+        ))
+    }
+
+    /// The main frame and the loader id of the document it shows now.
+    pub(crate) async fn document(&self) -> Result<(String, String), String> {
+        let tree = self.send("Page.getFrameTree", json!({})).await?;
+        let text = |key: &str| {
+            tree.pointer(&format!("/frameTree/frame/{key}"))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| String::from("the page has no frame"))
+        };
+        Ok((text("id")?, text("loaderId")?))
+    }
+
+    /// Marks the document shown now as one the model's code ran in, before and after the model's
+    /// code runs in it. A document dotori typed the owner's words into takes no model code at all.
+    pub(crate) async fn touch(&self) -> Result<(), String> {
+        let loader = self.unsealed().await?;
+        self.mark(loader);
+        Ok(())
+    }
+
+    pub(super) fn mark(&self, loader: String) {
+        self.tab
+            .marks
+            .lock()
+            .expect("unpoisoned")
+            .touched
+            .insert(loader);
+    }
+
+    /// Refuses the model's actions on a document dotori typed the owner's words into. Clicks,
+    /// keys and reads leave no code behind, so they do not mark the document.
+    pub(crate) async fn unsealed(&self) -> Result<String, String> {
+        let (_, loader) = self.document().await?;
+        if self.marked(&loader).sealed {
+            return Err(sealed());
+        }
+        Ok(loader)
+    }
+
+    pub(super) fn marked(&self, loader: &str) -> Marked {
+        let marks = self.tab.marks.lock().expect("unpoisoned");
+        Marked {
+            touched: marks.touched.contains(loader),
+            sealed: marks.sealed.contains(loader),
+            stopped: marks.stopped.contains(loader),
+        }
+    }
+
+    pub(super) async fn press_at(&self, point: &Value) -> Result<(), String> {
+        let x = point.get("x").and_then(Value::as_f64).unwrap_or(0.0);
+        let y = point.get("y").and_then(Value::as_f64).unwrap_or(0.0);
+        self.pointer(x, y);
+        self.send(
+            "Input.dispatchMouseEvent",
+            json!({ "type": "mouseMoved", "x": x, "y": y }),
+        )
+        .await?;
+        for kind in ["mousePressed", "mouseReleased"] {
+            self.send(
+                "Input.dispatchMouseEvent",
+                json!({ "type": kind, "x": x, "y": y, "button": "left", "clickCount": 1 }),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn resolve(&self, node: i64, context: i64) -> Result<String, String> {
+        let resolved = self
+            .send(
+                "DOM.resolveNode",
+                json!({ "backendNodeId": node, "executionContextId": context }),
+            )
+            .await?;
+        resolved
+            .pointer("/object/objectId")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| String::from("the element is gone"))
+    }
+
+    pub(super) async fn call_in(
+        &self,
+        context: i64,
+        function: &str,
+        arguments: Vec<Value>,
+    ) -> Result<Value, String> {
+        let reply = self
+            .send(
+                "Runtime.callFunctionOn",
+                json!({
+                    "functionDeclaration": function,
+                    "executionContextId": context,
+                    "arguments": arguments,
+                    "returnByValue": true,
+                    "awaitPromise": true
+                }),
+            )
+            .await?;
+        if let Some(details) = reply.get("exceptionDetails") {
+            let shown = details
+                .pointer("/exception/description")
+                .or_else(|| details.get("text"))
+                .and_then(Value::as_str)
+                .unwrap_or("the page script failed");
+            return Err(shown.to_owned());
+        }
+        Ok(reply
+            .pointer("/result/value")
+            .cloned()
+            .unwrap_or(Value::Null))
+    }
+
+    async fn read(&self, fresh: bool) -> Result<Value, String> {
+        let (_, loader) = self.document().await?;
+        let typed = self
+            .tab
+            .marks
+            .lock()
+            .expect("unpoisoned")
+            .typed
+            .get(&loader)
+            .cloned()
+            .unwrap_or_default();
+        let context = self.world(fresh).await?;
+        let mut arguments = Vec::new();
+        for node in typed {
+            if let Ok(object) = self.resolve(node, context).await {
+                arguments.push(json!({ "objectId": object }));
+            }
+        }
+        self.call_in(context, SNAPSHOT, arguments).await
+    }
+
+    pub(crate) async fn snapshot(&self) -> Result<String, String> {
+        let mut tries = 0;
+        loop {
+            match self.read(tries > 0).await {
+                Ok(Value::String(text)) => return Ok(text),
+                Ok(_) => return Err(String::from("the page could not be read")),
+                Err(error) if tries < 2 && error.contains("context") => {
+                    tries += 1;
+                    self.settle().await?;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+}
+
+pub(super) async fn in_world(cdp: &Cdp, session: &str, expression: &str) -> Result<Value, String> {
+    let tree = cdp
+        .send("Page.getFrameTree", json!({}), Some(session))
+        .await?;
+    let frame = tree
+        .pointer("/frameTree/frame/id")
+        .and_then(Value::as_str)
+        .ok_or("the page has no frame")?;
+    let world = cdp
+        .send(
+            "Page.createIsolatedWorld",
+            json!({ "frameId": frame, "worldName": WORLD }),
+            Some(session),
+        )
+        .await?;
+    let context = world
+        .get("executionContextId")
+        .and_then(Value::as_i64)
+        .ok_or("the browser made no world for dotori's scripts")?;
+    let reply = cdp
+        .send(
+            "Runtime.evaluate",
+            json!({ "expression": expression, "returnByValue": true, "contextId": context }),
+            Some(session),
+        )
+        .await?;
+    Ok(reply
+        .pointer("/result/value")
+        .cloned()
+        .unwrap_or(Value::Null))
+}
+
+pub(super) async fn guard_documents(cdp: &Cdp, session: &str) -> Result<(), String> {
+    cdp.send(
+        "Fetch.enable",
+        json!({
+            "patterns": [{ "resourceType": "Document", "requestStage": "Request" }],
+            "handleAuthRequests": true,
+        }),
+        Some(session),
+    )
+    .await?;
+    cdp.send(
+        "Target.setAutoAttach",
+        json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true }),
+        Some(session),
+    )
+    .await?;
+    Ok(())
+}
+
+pub(super) const OUTSIDE_SIGN_IN: &str =
+    "['IdentityCredential', 'DigitalCredential'].filter((name) => name in globalThis)";
+
+pub(super) async fn close_account_choosers(cdp: &Cdp, session: &str) -> Result<(), String> {
+    cdp.send(
+        "FedCm.enable",
+        json!({ "disableRejectionDelay": true }),
+        Some(session),
+    )
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn keep_sign_in_in_page(cdp: &Cdp, session: &str) -> Result<(), String> {
+    close_account_choosers(cdp, session).await?;
+    cdp.send(
+        "WebAuthn.enable",
+        json!({ "enableUI": false }),
+        Some(session),
+    )
+    .await?;
+    cdp.send(
+        "WebAuthn.addVirtualAuthenticator",
+        json!({ "options": {
+            "protocol": "ctap2",
+            "ctap2Version": "ctap2_1",
+            "transport": "usb",
+            "hasResidentKey": true,
+            "hasUserVerification": true,
+            "isUserConsenting": false,
+        } }),
+        Some(session),
+    )
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn follow_popup(
+    cdp: &Arc<Cdp>,
+    screen: &Screen,
+    open: &OpenTab,
+    target: String,
+    session: String,
+    agent: Option<&Value>,
+) -> Result<(), String> {
+    let page = |method: &'static str, params: Value| cdp.send(method, params, Some(&session));
+    guard_documents(cdp, &session).await?;
+    keep_sign_in_in_page(cdp, &session).await?;
+    page("Runtime.runIfWaitingForDebugger", json!({})).await?;
+    if let Some(agent) = agent {
+        page("Emulation.setUserAgentOverride", agent.clone()).await?;
+    }
+    page("Page.enable", json!({})).await?;
+    page(
+        "Page.setInterceptFileChooserDialog",
+        json!({ "enabled": true }),
+    )
+    .await?;
+    *open.popup.lock().expect("unpoisoned") = Some((target, session.clone()));
+    open.chooser.lock().expect("unpoisoned").take();
+    if !open.shown.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    screen.update(json!({ "popup": true, "picker": null }));
+    if let Some(fit) = screen.fit() {
+        page("Emulation.setDeviceMetricsOverride", metrics(fit)).await?;
+    }
+    if screen.watched() {
+        let _ = cdp
+            .send("Page.stopScreencast", json!({}), Some(&open.session))
+            .await;
+        page("Page.startScreencast", screencast(screen.fit())).await?;
+    }
+    Ok(())
+}
+
+const LOAD_WAIT: Duration = Duration::from_secs(20);
+
+const SNAPSHOT: &str = include_str!("snapshot.js");
+
+const WORLD: &str = "dotori";
+
+pub(super) struct Marked {
+    pub(super) touched: bool,
+    pub(super) sealed: bool,
+    pub(super) stopped: bool,
+}
