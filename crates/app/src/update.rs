@@ -91,7 +91,7 @@ impl Swap {
         match self {
             Self::Bundle { staged, bundle } => trade(staged, bundle),
             Self::Files { staged, folder } => move_in(staged, folder),
-            Self::Package { package } => run(dotori_native::command("pkexec")
+            Self::Package { package } => run(dotori_native::command("/usr/bin/pkexec")
                 .args(["apt-get", "install", "--yes"])
                 .arg(package)),
             Self::Setup { setup } => run(dotori_native::command(setup).args([

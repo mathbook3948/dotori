@@ -101,7 +101,7 @@ pub(crate) fn set_up() -> Result<(), Failure> {
         return Err(Failure::UnsafePlace);
     }
     let mut command = if needs_admin() {
-        let mut command = dotori_native::command("pkexec");
+        let mut command = dotori_native::command("/usr/bin/pkexec");
         command.arg(program);
         command
     } else {

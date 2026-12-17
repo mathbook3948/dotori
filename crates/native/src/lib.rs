@@ -188,14 +188,14 @@ pub fn let_any_process_come_to_front() {
 /// no difference.
 #[must_use]
 pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
-    let (program, path) = programs::placed(program.as_ref());
+    let (program, path, (read, yes)) = programs::placed(program.as_ref());
     #[expect(
         clippy::disallowed_methods,
         reason = "the one place that makes a command, and it keeps the console window closed"
     )]
     let mut command = std::process::Command::new(program);
     if let Some(path) = path {
-        command.env("PATH", path);
+        command.env("PATH", path).env(read, yes);
     }
     without_console(&mut command);
     command

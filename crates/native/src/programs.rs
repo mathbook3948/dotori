@@ -14,6 +14,9 @@
 //! output open. The install folders are looked at each time, since an installer may make one
 //! after dotori started.
 //!
+//! A program dotori starts is told the shell was read, so a dotori it starts, such as the window
+//! process, takes the `PATH` it was given instead of opening the owner's shell again.
+//!
 //! A dotori that runs as root, as `dotori sandbox install` does, looks only in the folders it was
 //! given, since the owner's folders are theirs to write and root must not run what is there.
 
@@ -29,6 +32,9 @@ use std::time::Duration;
 const SHELL_WAIT: Duration = Duration::from_secs(5);
 #[cfg(unix)]
 const MARK: &str = "__dotori_search_path__";
+
+const WINDOWS_RUNNABLE: [&str; 4] = [".exe", ".cmd", ".bat", ".com"];
+const READ_MARK: &str = "DOTORI_SEARCH_PATH_READ";
 
 static SHELL_FOLDERS: OnceLock<Vec<PathBuf>> = OnceLock::new();
 
@@ -78,15 +84,18 @@ pub fn find_program(name: impl AsRef<OsStr>) -> Option<PathBuf> {
 }
 
 /// What [`crate::command`] runs for `program`: the program [`find_program`] finds, or `program`
-/// itself when it finds none, and the `PATH` to run it with.
-pub(crate) fn placed(program: &OsStr) -> (OsString, Option<OsString>) {
+/// itself when it finds none, the `PATH` to run it with, and the variable that tells it the
+/// shell was read.
+pub(crate) fn placed(
+    program: &OsStr,
+) -> (OsString, Option<OsString>, (&'static str, &'static str)) {
     let folders = search_folders();
     let name = Path::new(program);
     let found = bare(name)
         .then(|| find_in(name, &folders))
         .flatten()
         .map_or_else(|| program.to_owned(), PathBuf::into_os_string);
-    (found, std::env::join_paths(&folders).ok())
+    (found, std::env::join_paths(&folders).ok(), (READ_MARK, "1"))
 }
 
 fn bare(name: &Path) -> bool {
@@ -95,8 +104,13 @@ fn bare(name: &Path) -> bool {
 }
 
 fn find_in(name: &Path, folders: &[PathBuf]) -> Option<PathBuf> {
-    let names: Vec<OsString> = if cfg!(windows) && name.extension().is_none() {
-        [".exe", ".cmd", ".bat", ".com"]
+    let runnable = name.extension().is_some_and(|extension| {
+        WINDOWS_RUNNABLE
+            .iter()
+            .any(|known| extension.eq_ignore_ascii_case(&known[1..]))
+    });
+    let names: Vec<OsString> = if cfg!(windows) && !runnable {
+        WINDOWS_RUNNABLE
             .iter()
             .map(|suffix| {
                 let mut named = name.as_os_str().to_owned();
@@ -111,8 +125,21 @@ fn find_in(name: &Path, folders: &[PathBuf]) -> Option<PathBuf> {
         names
             .iter()
             .map(|name| folder.join(name))
-            .find(|candidate| candidate.is_file())
+            .find(|candidate| runs(candidate))
     })
+}
+
+fn runs(candidate: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(candidate)
+            .is_ok_and(|found| found.is_file() && found.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        candidate.is_file()
+    }
 }
 
 fn merged(shell: &[PathBuf], given: &[PathBuf], installs: &[PathBuf]) -> Vec<PathBuf> {
@@ -169,6 +196,9 @@ fn install_folders() -> Vec<PathBuf> {
 
 fn shell_folders() -> &'static [PathBuf] {
     SHELL_FOLDERS.get_or_init(|| {
+        if std::env::var_os(READ_MARK).is_some() {
+            return Vec::new();
+        }
         #[cfg(unix)]
         {
             let shell = std::env::var_os("SHELL")

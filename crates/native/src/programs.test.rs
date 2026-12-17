@@ -29,8 +29,8 @@ fn a_program_is_found_in_the_first_folder_that_has_it() {
     let first = folder("first");
     let second = folder("second");
     let file = if cfg!(windows) { "agent.cmd" } else { "agent" };
-    std::fs::write(first.join(file), "").expect("written");
-    std::fs::write(second.join(file), "").expect("written");
+    dotori_testing::program(&first.join(file), "");
+    dotori_testing::program(&second.join(file), "");
     std::fs::create_dir_all(empty.join(if cfg!(windows) { "tool.exe" } else { "tool" }))
         .expect("made");
     let folders = [empty.clone(), first.clone(), second];
@@ -115,5 +115,34 @@ fn a_shell_that_never_answers_is_ended() {
         started.elapsed() < Duration::from_secs(5),
         "took {:?}",
         started.elapsed()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_run_is_passed_over_as_a_shell_does() {
+    let first = folder("unrunnable");
+    let second = folder("runnable");
+    std::fs::write(first.join("agent"), "").expect("written");
+    dotori_testing::program(&second.join("agent"), "");
+    assert_eq!(
+        find_in(Path::new("agent"), &[first, second.clone()]),
+        Some(second.join("agent"))
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_dotted_name_still_finds_its_exe() {
+    let folder = folder("dotted");
+    std::fs::write(folder.join("python3.11.exe"), "").expect("written");
+    std::fs::write(folder.join("tool.cmd"), "").expect("written");
+    assert_eq!(
+        find_in(Path::new("python3.11"), std::slice::from_ref(&folder)),
+        Some(folder.join("python3.11.exe"))
+    );
+    assert_eq!(
+        find_in(Path::new("tool.cmd"), std::slice::from_ref(&folder)),
+        Some(folder.join("tool.cmd"))
     );
 }
