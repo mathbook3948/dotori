@@ -53,6 +53,12 @@ function run(argv) {
   const chat = $.DotoriChat.alloc.initWithFrame($.NSMakeRect(20, 16, 200, 32));
   chat.title = "Book club";
   [heading, email, password, next, chat].forEach((view) => window.contentView.addSubview(view));
+  $.NSEvent.addLocalMonitorForEventsMatchingMaskHandler($.NSEventMaskLeftMouseDown, (event) => {
+    if (!heading.stringValue.js.startsWith("Book club")) {
+      heading.stringValue = `The window got ${Number(event.clickCount)} click`;
+    }
+    return event;
+  });
   window.makeKeyAndOrderFront(null);
   app.activateIgnoringOtherApps(true);
   app.run;
