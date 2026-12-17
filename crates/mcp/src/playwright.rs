@@ -10,7 +10,7 @@ use serde_json::Value as Json;
 use serde_json::json;
 use tokio::time;
 
-use crate::browser::Page;
+use crate::browser::page::Page;
 use crate::fetch;
 use crate::script::value::BoxFuture;
 use crate::script::value::Host;

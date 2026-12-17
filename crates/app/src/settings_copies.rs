@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use dotori_connectors::peer::hub::Heard;
+use dotori_core::clock::now_ms;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -31,7 +32,6 @@ use crate::settings::TelegramSettings;
 use crate::settings::UNCHOSEN_MS;
 use crate::settings::connector_of_time;
 use crate::settings::connector_time;
-use crate::settings::now_ms;
 
 const LOOK_EVERY: Duration = Duration::from_secs(5);
 const FUTURE_TAKEN: i64 = 24 * 60 * 60 * 1000;

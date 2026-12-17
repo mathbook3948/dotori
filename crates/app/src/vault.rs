@@ -19,8 +19,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 
 use chacha20poly1305::KeyInit;
 use chacha20poly1305::XChaCha20Poly1305;
@@ -47,6 +45,7 @@ use crate::settings::Settings;
 use dotori_connectors::versioned;
 use dotori_connectors::versioned::bump;
 use dotori_connectors::versioned::immediate;
+use dotori_core::clock::now_ms;
 
 const VERSION: i64 = 1;
 const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
@@ -777,14 +776,6 @@ pub(crate) async fn share(vault: Arc<Vault>, linked: Linked) {
             Err(error) => eprintln!("dotori: the vault was not shared: {error}"),
         }
     }
-}
-
-/// The time now, in milliseconds since the Unix epoch.
-pub(crate) fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

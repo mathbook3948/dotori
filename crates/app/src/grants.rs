@@ -8,6 +8,7 @@ use std::sync::Arc;
 use dotori_connectors::channel::form::Closed;
 use dotori_connectors::channel::form::Form;
 use dotori_connectors::channel::form::Lent;
+use dotori_core::clock::now_ms;
 use dotori_core::tool::Told;
 use dotori_mcp::routine::NoSecrets;
 use dotori_mcp::routine::Opened;
@@ -31,7 +32,6 @@ use crate::routines::Routines;
 use crate::routines::file;
 use crate::secrets;
 use crate::vault::Vault;
-use crate::vault::now_ms;
 
 const PREFIX: &str = "grant:";
 const WITH_TOOLS: u8 = 1;

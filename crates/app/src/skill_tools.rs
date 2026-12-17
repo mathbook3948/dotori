@@ -11,6 +11,7 @@
 use std::sync::Arc;
 
 use dotori_core::BoxFuture;
+use dotori_core::clock::now_ms;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
@@ -36,7 +37,6 @@ use crate::skill_import::Source;
 use crate::skill_secrets;
 use crate::skills::Skills;
 use crate::vault::Vault;
-use crate::vault::now_ms;
 
 pub(crate) const ADD: &str = "add_skill";
 pub(crate) const EDIT: &str = "edit_skill";

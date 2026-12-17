@@ -4,6 +4,7 @@
 use std::thread;
 use std::time::Duration;
 
+use dotori_core::clock::now_ms;
 use dotori_mcp::oauth;
 use dotori_mcp::oauth::Credential;
 use dotori_mcp::oauth::NotStarted;
@@ -56,7 +57,7 @@ pub(crate) fn run<V: 'static>(
         .await?;
         let _ = open_url.send(started.authorize_url.clone());
         started
-            .finish(WAIT, oauth::now_ms())
+            .finish(WAIT, now_ms())
             .await
             .map_err(NotStarted::Failed)
     };

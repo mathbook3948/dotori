@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use dotori_core::clock::now_ms;
 use gpui::App;
 use gpui::ClickEvent;
 use gpui::Context;
@@ -30,7 +31,6 @@ use crate::pc_store::PcStore;
 use crate::routines::Routines;
 use crate::settings::Settings;
 use crate::settings::WindowSettings;
-use crate::vault::now_ms;
 use crate::window::focus::TabStopExt;
 use crate::window::form;
 use crate::window::input::TextInput;

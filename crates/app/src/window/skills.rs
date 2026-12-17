@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_core::clock::now_ms;
 use dotori_mcp::skills;
 use dotori_mcp::skills::Broken;
 use dotori_mcp::skills::Entry;
@@ -39,7 +40,6 @@ use crate::site_icons::Source;
 use crate::skill_secrets;
 use crate::skills::Skills;
 use crate::vault::Vault;
-use crate::vault::now_ms;
 use crate::window::focus::TabStopExt;
 use crate::window::fold::Folding;
 use crate::window::input::Cancel;

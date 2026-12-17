@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
+use dotori_core::clock::now_ms;
 use dotori_core::llm::CheckError;
 use gpui::AnyElement;
 use gpui::App;
@@ -42,7 +43,6 @@ use crate::provider_status::Status as ProviderStatus;
 use crate::settings::Provider;
 use crate::settings::RunnerKind;
 use crate::settings::new_provider_id;
-use crate::vault::now_ms;
 use crate::window::focus::TabStopExt;
 use crate::window::fold::Folded;
 use crate::window::form;

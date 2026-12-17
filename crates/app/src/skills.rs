@@ -21,12 +21,12 @@ use std::time::Duration;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::versioned;
+use dotori_core::clock::now_ms;
 use dotori_mcp::skills;
 use dotori_mcp::skills::Entry;
 use dotori_mcp::skills::Refusal;
 use dotori_mcp::skills::Skill;
 use dotori_mcp::skills::Trouble;
-use jiff::Timestamp;
 use rusqlite::Connection;
 use rusqlite::params;
 use serde::Deserialize;
@@ -520,10 +520,6 @@ fn install(folder: &Path, skill: &Skill) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&incoming);
     let _ = std::fs::remove_dir_all(&aside);
     swapped
-}
-
-fn now_ms() -> i64 {
-    Timestamp::now().as_millisecond()
 }
 
 /// Takes what another PC says about the skills. Says whether it was about them.

@@ -1,3 +1,4 @@
+use dotori_core::clock::now_ms;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use tokio::io::AsyncReadExt;
@@ -1648,7 +1649,7 @@ async fn a_login_about_to_end_is_refreshed_ahead_where_this_pc_refreshes() {
             .await
             .is_empty()
     );
-    let ending = oauth::now_ms();
+    let ending = now_ms();
     kept.write(
         "connector:mail#1",
         &mail_login(&base, "fresh", Some(ending)).text(),
@@ -1674,7 +1675,7 @@ async fn a_pc_that_does_not_refresh_never_spends_the_shared_refresh_token() {
     let elsewhere: Arc<dyn Store> = Arc::new(Elsewhere(Arc::clone(&kept)));
     let mut set = RelaySet::default();
     assert!(set.connect(vec![mail(&base, elsewhere)]).await.is_empty());
-    let ending = oauth::now_ms();
+    let ending = now_ms();
     kept.write(
         "connector:mail#1",
         &mail_login(&base, "stale", Some(ending)).text(),

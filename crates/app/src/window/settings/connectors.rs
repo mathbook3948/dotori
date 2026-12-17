@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use dotori_core::clock::now_ms;
 use dotori_mcp::oauth;
 use dotori_mcp::oauth::Credential;
 use dotori_mcp::oauth::NotStarted;
@@ -46,7 +47,6 @@ use crate::settings::Settings;
 use crate::site_icons;
 use crate::site_icons::Kept;
 use crate::site_icons::Source;
-use crate::vault::now_ms;
 use crate::window::focus::TabStopExt;
 use crate::window::fold::Folded;
 use crate::window::form;

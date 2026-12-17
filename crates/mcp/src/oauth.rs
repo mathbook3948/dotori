@@ -98,15 +98,6 @@ pub fn challenge(header: &str) -> Option<Challenge> {
     Some(found)
 }
 
-/// Milliseconds since the Unix epoch, as logins count time.
-pub fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| {
-            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-        })
-}
-
 /// A login to one or several servers of one authorization server, kept as JSON.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Credential {

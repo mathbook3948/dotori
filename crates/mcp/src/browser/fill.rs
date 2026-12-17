@@ -1,0 +1,970 @@
+//! The cards that fill a page's fields: asking the owner for the values, logging in with an
+//! account the vault keeps, and checking what the page did once the fields were filled.
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+use std::time::Instant;
+
+use dotori_core::tool::Told;
+use dotori_secret::Secret;
+use reqwest::Url;
+use serde_json::Value;
+use serde_json::json;
+use tokio::sync::oneshot;
+use tokio::time;
+
+use super::Browser;
+use super::CARD_WAIT;
+use super::FILL_JS;
+use super::Login;
+use super::Pending;
+use super::Pick;
+use super::SHOWN;
+use super::Waiting;
+use super::files::fresh_world;
+use super::files::node_of;
+use super::other_pages;
+use super::owner_holds;
+use super::page::Page;
+use super::page::in_world;
+use super::touched;
+use crate::Tab;
+use crate::card;
+use crate::card::Account;
+use crate::card::Accounts;
+use crate::card::Answer;
+use crate::card::Carried;
+use crate::card::FillSpec;
+use crate::card::Keeping;
+use crate::card::LogInSpec;
+use crate::card::Offer;
+use crate::card::Role;
+use crate::cdp::Cdp;
+use crate::fetch;
+use crate::playwright::key_events;
+
+impl Browser {
+    pub(super) fn card_waits(&self) -> bool {
+        self.card.lock().expect("unpoisoned").is_some()
+    }
+
+    async fn check_card(
+        &self,
+        tab: &Tab,
+        id: u64,
+        roles: &[(u64, Role)],
+    ) -> Result<Checked, String> {
+        if self.owner.lock().await.is_some() {
+            return Err(owner_holds());
+        }
+        let (running, main) = self.open(tab).await?;
+        let _acting = main.acting.lock().await;
+        self.show(&running, &main, *tab == Tab::Main).await;
+        let page = Page {
+            running: &running,
+            tab: &main,
+        };
+        if *tab == Tab::Main {
+            self.settle_pending(&page).await;
+        }
+        let (frame, loader) = page.document().await?;
+        let marked = page.marked(&loader);
+        if marked.touched || marked.sealed {
+            self.close_others(&page).await?;
+            return Err(touched());
+        }
+        let refs = page.world(false).await?;
+        let mut nodes = Vec::new();
+        for (at, _) in roles {
+            nodes.push((*at, node_of(&page, refs, *at).await?));
+        }
+        let checked = check_in_world(&page, &frame, id, roles, &nodes).await?;
+        let text = |key: &str| {
+            checked
+                .get(key)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| String::from("the page gave no origin"))
+        };
+        let origin = text("origin")?;
+        if !card::keepable(&origin) {
+            return Err(format!(
+                "this page is at {origin}, and dotori shows cards and fills logins only on https pages. Nothing was shown to the owner."
+            ));
+        }
+        let ticked = checked
+            .get("checks")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|check| Some((check.get("ref")?.as_u64()?, check.get("on")?.as_bool()?)))
+            .collect();
+        if self.close_others(&page).await? {
+            page.mark(page.document().await?.1);
+            return Err(touched());
+        }
+        Ok(Checked {
+            origin,
+            host: text("host")?,
+            path: text("path").unwrap_or_default(),
+            url: text("href")?,
+            ticked,
+            account: checked
+                .get("account")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            loader,
+            roles: roles.to_vec(),
+            nodes,
+        })
+    }
+
+    async fn wait_card(&self, id: u64, shown: Value) -> Waited {
+        let (answer, answered) = oneshot::channel();
+        *self.card.lock().expect("unpoisoned") = Some(Waiting { id, answer });
+        self.show_main().await;
+        self.screen.update(json!({ "card": shown }));
+        let waited = match time::timeout(CARD_WAIT, answered).await {
+            Ok(Ok(answer)) => Waited::Answer(answer),
+            Ok(Err(_)) => Waited::Replaced,
+            Err(_) => Waited::Lapsed,
+        };
+        let mut card = self.card.lock().expect("unpoisoned");
+        if card.as_ref().is_some_and(|waiting| waiting.id == id) {
+            *card = None;
+            self.screen.update(json!({ "card": null }));
+        }
+        waited
+    }
+
+    async fn run_card(
+        &self,
+        tab: &Tab,
+        card: &Checked,
+        steps: Vec<Step>,
+        logs_in: bool,
+    ) -> Result<Ran, String> {
+        if self.owner.lock().await.is_some() {
+            return Err(Told::happened("the owner is using the browser now, so dotori filled nothing")
+                .next("When you asked them to with ask_owner_in_browser, their handing it back arrives on the `decision` channel: ask again then.")
+                .text());
+        }
+        let (running, main) = self.open(tab).await?;
+        let _acting = main.acting.lock().await;
+        self.working(true);
+        let page = Page {
+            running: &running,
+            tab: &main,
+        };
+        let mut typed = Vec::new();
+        let done = self.steps(&page, card, steps, &mut typed).await;
+        let login = if logs_in && !typed.is_empty() && done.is_ok() {
+            Some(after_button(&look(&page).await, &card.loader, &card.url))
+        } else {
+            None
+        };
+        let cleared = if typed.is_empty() {
+            Ok(())
+        } else {
+            clear_typed(&page, card, &typed).await
+        };
+        let shown = match (cleared, page.guard().await) {
+            (Err(error), _) | (_, Err(error)) => Err(error),
+            (Ok(()), Ok(())) => page.snapshot().await,
+        };
+        let still = !typed.is_empty()
+            && page
+                .document()
+                .await
+                .is_ok_and(|(_, loader)| loader == card.loader);
+        let stored = self.stored_secrets(&page).await;
+        let stopped = page.marked(&card.loader).stopped;
+        self.working(false);
+        if stopped {
+            return Err(String::from(IN_ADDRESS));
+        }
+        done?;
+        let shown = self.released(&shown?, &stored)?;
+        let shown = fetch::window(&shown, 0, SHOWN);
+        Ok(Ran {
+            page: if still {
+                format!("{shown}\n\n{}", still_sealed())
+            } else {
+                shown
+            },
+            login,
+        })
+    }
+
+    async fn steps(
+        &self,
+        page: &Page<'_>,
+        card: &Checked,
+        steps: Vec<Step>,
+        typed: &mut Vec<i64>,
+    ) -> Result<(), String> {
+        let (frame, loader) = page.document().await?;
+        if loader != card.loader {
+            return Err(String::from(CHANGED));
+        }
+        if page.marked(&loader).touched {
+            return Err(touched());
+        }
+        let again = check_in_world(page, &frame, 0, &card.roles, &card.nodes)
+            .await
+            .map_err(|error| format!("{error}. {CHANGED}"))?;
+        if again.get("origin").and_then(Value::as_str) != Some(card.origin.as_str()) {
+            return Err(String::from(CHANGED));
+        }
+        let world = fresh_world(page, &frame).await?;
+        let mut plain = Vec::new();
+        if steps.iter().any(|step| matches!(step, Step::Type(..))) {
+            page.call_in(
+                world,
+                FILL_JS,
+                vec![json!({ "value": "remember" }), json!({})],
+            )
+            .await?;
+        }
+        let node = |at: u64| {
+            card.nodes
+                .iter()
+                .find(|(each, _)| *each == at)
+                .map(|(_, node)| *node)
+                .ok_or_else(|| String::from(CHANGED))
+        };
+        let on = |command: &'static str, at: u64, arg: Value| async move {
+            let object = page
+                .resolve(node(at)?, world)
+                .await
+                .map_err(|_| String::from(CHANGED))?;
+            let done = page
+                .call_in(
+                    world,
+                    FILL_JS,
+                    vec![
+                        json!({ "value": command }),
+                        json!({ "value": arg }),
+                        json!({ "objectId": object }),
+                    ],
+                )
+                .await?;
+            if done.get("error").is_some() {
+                return Err(String::from(CHANGED));
+            }
+            Ok(done)
+        };
+        let click = |at: u64| async move { page.press_at(&on("at", at, Value::Null).await?).await };
+        for step in steps {
+            match step {
+                Step::Type(at, value, secret) => {
+                    if value.expose().is_empty() {
+                        continue;
+                    }
+                    if !other_pages(page).await?.is_empty() {
+                        return Err(String::from(OTHER_WINDOW));
+                    }
+                    let focused = on("focus", at, Value::Null).await?;
+                    if focused.get("focused").and_then(Value::as_bool) != Some(true) {
+                        return Err(format!(
+                            "the cursor did not land in [{at}], so dotori typed nothing there and stopped"
+                        ));
+                    }
+                    if secret {
+                        self.hidden
+                            .lock()
+                            .expect("unpoisoned")
+                            .add(value.expose(), &card.origin);
+                        let mut marks = page.tab.marks.lock().expect("unpoisoned");
+                        marks.sealed.insert(loader.clone());
+                        marks
+                            .typed
+                            .entry(loader.clone())
+                            .or_default()
+                            .push(node(at)?);
+                        drop(marks);
+                        typed.push(node(at)?);
+                    } else {
+                        plain.push(node(at)?);
+                    }
+                    for event in key_events("Delete")? {
+                        page.send("Input.dispatchKeyEvent", event).await?;
+                    }
+                    let still = on("focused", at, Value::Null).await?;
+                    if still.get("focused").and_then(Value::as_bool) != Some(true)
+                        || page.document().await?.1 != loader
+                    {
+                        return Err(format!(
+                            "the cursor left [{at}] or the page moved, so dotori typed nothing there and stopped"
+                        ));
+                    }
+                    page.send("Input.insertText", json!({ "text": value.expose() }))
+                        .await?;
+                    let landed = on("landed", at, json!(value.expose())).await?;
+                    if landed.get("landed").and_then(Value::as_bool) != Some(true) {
+                        return Err(format!(
+                            "the page did not take what was typed into [{at}], so dotori stopped"
+                        ));
+                    }
+                }
+                Step::Set(at, on_now) => {
+                    let now = on("checked", at, Value::Null).await?;
+                    if now.get("checked").and_then(Value::as_bool) != Some(on_now) {
+                        click(at).await?;
+                    }
+                }
+                Step::Click(at) => click(at).await?,
+            }
+        }
+        if typed.is_empty() {
+            time::sleep(PRESS_PAUSE).await;
+            return page.settle().await;
+        }
+        if page.left(&loader, SEAL_WAIT).await {
+            page.loaded().await;
+            return Ok(());
+        }
+        if page.document().await?.1 == loader {
+            let changed = changed_nodes(page, world).await.unwrap_or_default();
+            let mut marks = page.tab.marks.lock().expect("unpoisoned");
+            let kept = marks.typed.entry(loader.clone()).or_default();
+            for node in changed.into_iter().filter(|node| !plain.contains(node)) {
+                if !kept.contains(&node) {
+                    kept.push(node);
+                }
+                if !typed.contains(&node) {
+                    typed.push(node);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) async fn fill(&self, arguments: Value) -> Result<String, String> {
+        let spec = FillSpec::parse(&arguments)?;
+        self.card_seen()?;
+        let id = self.next_card.fetch_add(1, Ordering::SeqCst);
+        let card = self.check_card(&Tab::Main, id, &spec.roles()).await?;
+        let carried = spec
+            .login()
+            .and_then(|_| self.carried.lock().expect("unpoisoned").take())
+            .and_then(|carried| carried.to(&card.origin, Instant::now()));
+        let offer = self.offer(&spec, &card.origin, card.account.clone().or(carried));
+        let mut shown = spec.shown(
+            id,
+            &card.host,
+            &card.ticked,
+            offer.as_ref().map(|(_, offer)| offer),
+        );
+        shown["ticket"] = ticket_of(&arguments);
+        let (at, values, checks, keep) = match self.wait_card(id, shown).await {
+            Waited::Answer(Answer::Press {
+                at,
+                values,
+                checks,
+                keep,
+            }) => (at, values, checks, keep),
+            Waited::Answer(_) => return Ok(card::closed(&spec.title, false)),
+            Waited::Lapsed => return Ok(card::closed(&spec.title, true)),
+            Waited::Replaced => {
+                return Err(String::from(
+                    "a newer card took this card's place before the owner answered",
+                ));
+            }
+        };
+        let link = at != spec.submit.at;
+        if link && !spec.links.iter().any(|named| named.at == at) {
+            return Err(String::from(
+                "the window pressed an element the card does not have, so dotori filled nothing",
+            ));
+        }
+        if !link
+            && let Some(refused) = spec
+                .too_long(&values)
+                .or_else(|| keep.as_ref().and_then(card::Keep::too_long))
+        {
+            return Err(refused);
+        }
+        let typed = |at: u64| {
+            values
+                .iter()
+                .find(|(field, _)| *field == at)
+                .map(|(_, value)| value.clone())
+                .unwrap_or_default()
+        };
+        let mut steps = Vec::new();
+        let mut filled = Vec::new();
+        let mut set = Vec::new();
+        if !link {
+            for field in &spec.fields {
+                let value = typed(field.at);
+                if !value.is_empty() {
+                    filled.push(field.at);
+                }
+                steps.push(Step::Type(
+                    field.at,
+                    Secret::new(value),
+                    field.kind != card::Kind::Text,
+                ));
+            }
+            for check in &spec.checks {
+                if let Some((_, on)) = checks.iter().find(|(at, _)| *at == check.at) {
+                    steps.push(Step::Set(check.at, *on));
+                    set.push((check.at, *on));
+                }
+            }
+        }
+        steps.push(Step::Click(at));
+        let to_keep = match (offer, keep) {
+            (Some((accounts, _)), Some(keep)) if !link => account_of(&spec, &card, typed, &keep)
+                .map(|account| (accounts, account))
+                .map_err(Keeping::Failed),
+            (Some(_), None) if !link => Err(Keeping::Left),
+            _ => Err(Keeping::Unoffered),
+        };
+        let ran = self
+            .run_card(&Tab::Main, &card, steps, to_keep.is_ok())
+            .await?;
+        if !link && let Some(field) = spec.id_only() {
+            *self.carried.lock().expect("unpoisoned") =
+                Carried::new(&card.origin, &typed(field.at), Instant::now());
+        }
+        let keeping = match to_keep {
+            Err(keeping) => keeping,
+            Ok((accounts, account)) => match ran.login {
+                Some(Login::Past) => match accounts.keep(&account) {
+                    Ok(()) => Keeping::Kept(account.site),
+                    Err(error) => Keeping::Failed(error),
+                },
+                Some(Login::Asks) => Keeping::Refused(account.site),
+                Some(Login::Left | Login::Stays) | None => {
+                    self.hold(Pending {
+                        accounts,
+                        account,
+                        origin: card.origin.clone(),
+                        at: Instant::now(),
+                    });
+                    Keeping::Waiting
+                }
+            },
+        };
+        let told = card::pressed(&spec, at, &filled, &set, &keeping);
+        Ok(format!("{told}\n\nThe page now:\n{}", ran.page))
+    }
+
+    fn offer(
+        &self,
+        spec: &FillSpec,
+        origin: &str,
+        known: Option<String>,
+    ) -> Option<(Arc<dyn Accounts>, Offer)> {
+        let accounts = self.config.accounts.clone()?;
+        spec.login()?;
+        accounts.room(origin).ok()?;
+        let kept = accounts.find(origin).ok()?;
+        let offer = Offer::of(spec, &kept, known)?;
+        Some((accounts, offer))
+    }
+
+    pub(super) async fn log_in(
+        &self,
+        tab: &Tab,
+        pick: Pick,
+        arguments: Value,
+    ) -> Result<String, String> {
+        let spec = LogInSpec::parse(&arguments)?;
+        let accounts = self
+            .config
+            .accounts
+            .clone()
+            .ok_or("this dotori keeps no accounts")?;
+        let id = self.next_card.fetch_add(1, Ordering::SeqCst);
+        let card = self.check_card(tab, id, &spec.roles()).await?;
+        let origin = card.origin.clone();
+        let kept: Vec<Account> = accounts
+            .find(&origin)?
+            .into_iter()
+            .filter(|account| account.origin == origin)
+            .filter(|account| spec.id.is_none() || account.id.is_some())
+            .filter(|account| {
+                spec.account.is_none() || account.id.as_deref() == spec.account.as_deref()
+            })
+            .collect();
+        if kept.is_empty() {
+            return Err(Told::happened(format!(
+                "the vault keeps no account for {origin} that fits these fields{}, so nothing was filled",
+                spec.account
+                    .as_deref()
+                    .map(|id| format!(" with the id {id}"))
+                    .unwrap_or_default()
+            ))
+            .next("To link one, show the owner a login card with ask_owner_to_fill.")
+            .text());
+        }
+        let Some(password) = spec.password else {
+            return self.type_id(tab, &card, &spec, &kept).await;
+        };
+        let on_its_page = |account: &&Account| account.page.as_deref() == Some(card.path.as_str());
+        let trusted: Vec<&Account> = kept.iter().filter(|account| account.trusted).collect();
+        let (account, asked) = match trusted.as_slice() {
+            [one] if on_its_page(one) => ((*one).clone(), false),
+            _ => match pick {
+                Pick::Owner => match self
+                    .pick_account((id, ticket_of(&arguments)), &card, &kept, &*accounts)
+                    .await?
+                {
+                    Ok(account) => (account, true),
+                    Err(told) => return Ok(told),
+                },
+                Pick::Nobody => return Err(needs_a_pick(&origin, &trusted)),
+            },
+        };
+        let mut steps = Vec::new();
+        if let (Some(at), Some(id)) = (spec.id, account.id.clone()) {
+            steps.push(Step::Type(at, Secret::new(id), false));
+        }
+        steps.push(Step::Type(password, account.password.clone(), true));
+        steps.push(Step::Click(spec.submit));
+        let ran = self.run_card(tab, &card, steps, false).await?;
+        Ok(format!(
+            "{}\n\nThe page now:\n{}",
+            card::logged_in(&account.site, account.id.as_deref(), asked),
+            ran.page
+        ))
+    }
+
+    async fn type_id(
+        &self,
+        tab: &Tab,
+        card: &Checked,
+        spec: &LogInSpec,
+        kept: &[Account],
+    ) -> Result<String, String> {
+        let [account] = kept else {
+            return Err(format!(
+                "the vault keeps several accounts for {}; give `account`, the id the owner wants, so nothing was filled",
+                card.origin
+            ));
+        };
+        let (Some(at), Some(id)) = (spec.id, account.id.clone()) else {
+            return Err(String::from("the kept account has no id to type"));
+        };
+        let ran = self
+            .run_card(
+                tab,
+                card,
+                vec![
+                    Step::Type(at, Secret::new(id.clone()), false),
+                    Step::Click(spec.submit),
+                ],
+                false,
+            )
+            .await?;
+        Ok(format!(
+            "{}\n\nThe page now:\n{}",
+            card::typed_id(&account.site, &id),
+            ran.page
+        ))
+    }
+
+    async fn pick_account(
+        &self,
+        (id, ticket): (u64, Value),
+        card: &Checked,
+        kept: &[Account],
+        accounts: &dyn Accounts,
+    ) -> Result<Result<Account, String>, String> {
+        self.card_seen()?;
+        let site = kept
+            .first()
+            .map(|account| account.site.clone())
+            .unwrap_or_default();
+        let shown = json!({
+            "id": id,
+            "kind": "log_in",
+            "ticket": ticket,
+            "site": site,
+            "accounts": kept
+                .iter()
+                .map(|account| account.id.as_deref().map(card::shortened))
+                .collect::<Vec<_>>(),
+            "ids": kept
+                .iter()
+                .map(|account| account.id.as_deref())
+                .collect::<Vec<_>>(),
+            "host": card.host,
+            "path": card.path,
+        });
+        let (trust, picked) = match self.wait_card(id, shown).await {
+            Waited::Answer(Answer::Allow { trust, account }) => (trust, account),
+            Waited::Answer(_) => return Ok(Err(card::declined(&site))),
+            Waited::Lapsed => return Ok(Err(card::closed(&format!("{site} 로그인"), true))),
+            Waited::Replaced => {
+                return Err(String::from(
+                    "a newer card took this card's place before the owner answered",
+                ));
+            }
+        };
+        let mut account = kept
+            .get(picked)
+            .cloned()
+            .ok_or("the window picked an account the card does not have")?;
+        let now = accounts.find(&card.origin)?;
+        if !now.contains(&account) {
+            return Err(String::from(
+                "the account changed or was unlinked while the owner was asked, so nothing was filled; ask again if it is still wanted",
+            ));
+        }
+        if trust {
+            for mut other in now
+                .into_iter()
+                .filter(|other| other.trusted && *other != account)
+            {
+                other.trusted = false;
+                accounts.keep(&other)?;
+            }
+            account.trusted = true;
+            account.page = Some(card.path.clone());
+            accounts.keep(&account)?;
+        }
+        Ok(Ok(account))
+    }
+
+    pub(super) async fn pick(&self, cdp: &Cdp, session: &str, input: &Value) -> Result<(), String> {
+        let picker = self.screen.state.lock().expect("unpoisoned")["picker"].clone();
+        self.screen.update(json!({ "picker": null }));
+        if let Some(open) = self.shown_tab() {
+            open.chooser.lock().expect("unpoisoned").take();
+        }
+        if input.get("cancel").and_then(Value::as_bool) == Some(true) || picker.is_null() {
+            return Ok(());
+        }
+        match picker.get("kind").and_then(Value::as_str) {
+            Some("files") => {
+                let files = input.get("files").cloned().unwrap_or_else(|| json!([]));
+                let node = picker.get("node").cloned().unwrap_or(Value::Null);
+                let at = picker
+                    .get("session")
+                    .and_then(Value::as_str)
+                    .unwrap_or(session);
+                cdp.send(
+                    "DOM.setFileInputFiles",
+                    json!({ "files": files, "backendNodeId": node }),
+                    Some(at),
+                )
+                .await
+                .map(drop)
+            }
+            Some("select" | "value") => {
+                let x = picker.get("x").and_then(Value::as_f64).unwrap_or(0.0);
+                let y = picker.get("y").and_then(Value::as_f64).unwrap_or(0.0);
+                let chosen = input.get("value").cloned().unwrap_or(Value::Null);
+                in_world(cdp, session, &format!("({CHOOSE})({x}, {y}, {chosen})"))
+                    .await
+                    .map(drop)
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+async fn check_in_world(
+    page: &Page<'_>,
+    frame: &str,
+    id: u64,
+    roles: &[(u64, Role)],
+    nodes: &[(u64, i64)],
+) -> Result<Value, String> {
+    let world = fresh_world(page, frame).await?;
+    let mut arguments = vec![
+        json!({ "value": "check" }),
+        json!({ "value": {
+            "card": id,
+            "roles": roles
+                .iter()
+                .map(|(at, role)| json!({ "ref": at, "role": role }))
+                .collect::<Vec<_>>(),
+        } }),
+    ];
+    for (at, node) in nodes {
+        let object = page
+            .resolve(*node, world)
+            .await
+            .map_err(|_| format!("[{at}] is not on the page now; read the page again"))?;
+        arguments.push(json!({ "objectId": object }));
+    }
+    let checked = page.call_in(world, FILL_JS, arguments).await?;
+    match checked.get("error").and_then(Value::as_str) {
+        Some(error) => Err(format!("{error}. Nothing was shown to the owner.")),
+        None => Ok(checked),
+    }
+}
+
+async fn clear_typed(page: &Page<'_>, card: &Checked, typed: &[i64]) -> Result<(), String> {
+    let (frame, loader) = page.document().await?;
+    if loader != card.loader {
+        return Ok(());
+    }
+    let cleared = async {
+        let world = fresh_world(page, &frame).await?;
+        for node in typed {
+            if let Ok(object) = page.resolve(*node, world).await {
+                page.call_in(
+                    world,
+                    FILL_JS,
+                    vec![
+                        json!({ "value": "clear" }),
+                        json!({}),
+                        json!({ "objectId": object }),
+                    ],
+                )
+                .await?;
+            }
+        }
+        Ok::<(), String>(())
+    };
+    if cleared.await.is_ok() {
+        return Ok(());
+    }
+    let _ = page
+        .send("Page.navigate", json!({ "url": "about:blank" }))
+        .await;
+    Err(String::from(
+        "dotori could not clear what it typed, so it left the page or keeps it closed to code; open it again",
+    ))
+}
+
+pub(super) async fn look(page: &Page<'_>) -> Looked {
+    let loader = page.document().await.ok().map(|(_, loader)| loader);
+    let now = page.evaluate(ASKS_PASSWORD).await.unwrap_or_default();
+    let href = now
+        .get("href")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    Looked {
+        origin: Url::parse(&href)
+            .ok()
+            .map(|url| url.origin().ascii_serialization()),
+        href,
+        loader,
+        asks: now.get("asks").and_then(Value::as_bool),
+    }
+}
+
+pub(super) fn after_button(looked: &Looked, loader: &str, url: &str) -> Login {
+    let moved = looked.loader.as_deref().is_some_and(|now| now != loader) || looked.href != url;
+    match (looked.asks, moved) {
+        (Some(true), true) => Login::Asks,
+        (Some(false), true) if looked.origin.as_deref().is_some_and(card::keepable) => Login::Past,
+        _ => Login::Stays,
+    }
+}
+
+pub(super) fn settled(looked: &Looked, origin: &str) -> Login {
+    match looked.asks {
+        _ if looked.origin.as_deref() != Some(origin) => Login::Left,
+        Some(false) => Login::Past,
+        Some(true) => Login::Asks,
+        None => Login::Left,
+    }
+}
+
+async fn changed_nodes(page: &Page<'_>, world: i64) -> Result<Vec<i64>, String> {
+    let reply = page
+        .send(
+            "Runtime.callFunctionOn",
+            json!({
+                "functionDeclaration": FILL_JS,
+                "executionContextId": world,
+                "arguments": [{ "value": "changed" }, {}],
+                "returnByValue": false
+            }),
+        )
+        .await?;
+    let list = reply
+        .pointer("/result/objectId")
+        .and_then(Value::as_str)
+        .ok_or("the page gave no list")?
+        .to_owned();
+    let properties = page
+        .send(
+            "Runtime.getProperties",
+            json!({ "objectId": list, "ownProperties": true }),
+        )
+        .await?;
+    let mut nodes = Vec::new();
+    for property in properties
+        .get("result")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        let is_index = property
+            .get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|name| name.parse::<usize>().is_ok());
+        let Some(object) = property.pointer("/value/objectId").and_then(Value::as_str) else {
+            continue;
+        };
+        if !is_index {
+            continue;
+        }
+        let described = page
+            .send("DOM.describeNode", json!({ "objectId": object }))
+            .await?;
+        if let Some(node) = described
+            .pointer("/node/backendNodeId")
+            .and_then(Value::as_i64)
+        {
+            nodes.push(node);
+        }
+    }
+    let _ = page
+        .send("Runtime.releaseObject", json!({ "objectId": list }))
+        .await;
+    Ok(nodes)
+}
+
+fn account_of(
+    spec: &FillSpec,
+    card: &Checked,
+    typed: impl Fn(u64) -> String,
+    keep: &card::Keep,
+) -> Result<card::Account, String> {
+    let (id_field, secret) = spec.login().ok_or("the card is not a login")?;
+    let password = typed(secret.at);
+    if password.trim().is_empty() {
+        return Err(String::from("the owner left the password empty"));
+    }
+    let id = match id_field {
+        Some(field) => Some((Some(field.label.clone()), typed(field.at))),
+        None => keep
+            .id
+            .clone()
+            .filter(|id| !id.trim().is_empty())
+            .map(|id| (None, id)),
+    };
+    if id.as_ref().is_some_and(|(_, id)| id.trim().is_empty()) {
+        return Err(String::from("the owner left the id empty"));
+    }
+    Ok(card::Account {
+        site: spec.site.clone().unwrap_or_else(|| card.host.clone()),
+        origin: card.origin.clone(),
+        id_label: id.as_ref().and_then(|(label, _)| label.clone()),
+        id: id.map(|(_, id)| id.trim().to_owned()),
+        password_label: secret.label.clone(),
+        password: Secret::new(password),
+        trusted: false,
+        page: Some(card.path.clone()),
+        kept_ms: 0,
+    })
+}
+
+pub(super) fn card_start() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX / 2))
+        .unwrap_or(0)
+        .saturating_mul(1000)
+}
+
+const ASKS_PASSWORD: &str = "({ href: location.href, asks: Array.from(document.querySelectorAll('input[type=password]')).some((el) => { const style = getComputedStyle(el); const rect = el.getBoundingClientRect(); return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0; }) })";
+
+const PRESS_PAUSE: Duration = Duration::from_millis(150);
+
+pub(super) const SEAL_WAIT: Duration = Duration::from_secs(2);
+
+const CHANGED: &str = "the page changed since the card was shown, so dotori stopped; read the page \
+                       and show the owner a new card";
+
+const OTHER_WINDOW: &str = "another window of the browser opened since the card was shown, so \
+                            dotori typed nothing; read the page and show the owner the card again";
+
+const IN_ADDRESS: &str = "the page tried to open an address holding the password or code, so dotori \
+                          stopped it in the browser before it was sent and cleared what it typed. \
+                          This site's form cannot be filled by a card or fill_login; tell the owner \
+                          that it would send the password in the address, so dotori does not log \
+                          in there.";
+
+fn still_sealed() -> String {
+    Told::happened("dotori typed into this page, so no code runs on it until it loads again")
+        .next("read_page with its `url` loads it again.")
+        .text()
+}
+
+fn needs_a_pick(origin: &str, trusted: &[&Account]) -> String {
+    let why = if trusted.len() > 1 {
+        "several kept accounts are marked as trusted"
+    } else {
+        "no one kept account is marked as trusted for this page"
+    };
+    Told::happened(format!(
+        "{why} on {origin}, so the login in a check filled nothing, and nobody is there to ask while \
+         a check runs"
+    ))
+    .next(
+        "Leave fill_login out of the check and have the routine's task call it after the check \
+         returns: then the owner picks the account, or marks one as trusted for this page.",
+    )
+    .text()
+}
+
+enum Waited {
+    Answer(Answer),
+    Lapsed,
+    Replaced,
+}
+
+struct Checked {
+    origin: String,
+    host: String,
+    path: String,
+    url: String,
+    ticked: Vec<(u64, bool)>,
+    account: Option<String>,
+    loader: String,
+    roles: Vec<(u64, Role)>,
+    nodes: Vec<(u64, i64)>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Looked {
+    pub(super) origin: Option<String>,
+    pub(super) href: String,
+    pub(super) loader: Option<String>,
+    pub(super) asks: Option<bool>,
+}
+
+struct Ran {
+    page: String,
+    login: Option<Login>,
+}
+
+enum Step {
+    Type(u64, Secret<String>, bool),
+    Set(u64, bool),
+    Click(u64),
+}
+
+pub(super) const CHOOSE: &str = "(x, y, chosen) => {
+  const el = document.elementFromPoint(x, y);
+  const select = el && el.closest('select');
+  const input = el && el.closest('input');
+  if (select && typeof chosen === 'number') select.selectedIndex = chosen;
+  else if (input && typeof chosen === 'string') input.value = chosen;
+  else return false;
+  const target = select || input;
+  target.dispatchEvent(new Event('input', { bubbles: true }));
+  target.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+}";
+
+fn ticket_of(arguments: &Value) -> Value {
+    arguments
+        .get("ticket")
+        .and_then(Value::as_u64)
+        .map_or(Value::Null, Value::from)
+}

@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 
+use dotori_core::clock::now_ms;
 use dotori_core::tool::Told;
 use dotori_mcp::card::Account;
 use dotori_mcp::card::Accounts;
@@ -18,7 +19,6 @@ use crate::secrets;
 use crate::secrets::Named;
 use crate::vault::MAX_NAME;
 use crate::vault::Vault;
-use crate::vault::now_ms;
 
 const PREFIX: &str = "site:";
 const TAG_BYTES: usize = 8;

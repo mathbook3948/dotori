@@ -3,6 +3,7 @@ use std::future;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
+use dotori_core::clock::now_ms;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::oneshot;
@@ -292,7 +293,7 @@ async fn a_daemon_in_first_run_starts_with_the_model_and_key_another_pc_sends_at
     );
     let other_vault = Vault::without_keychain(&other.root);
     other_vault
-        .set(key, "sk-from-the-other-pc", vault::now_ms())
+        .set(key, "sk-from-the-other-pc", now_ms())
         .expect("kept there");
     let home = home_needing_a_key("joined");
     first_run::write(&PcStore::new(&home), FirstRun::At(Step::Welcome)).expect("first run");
