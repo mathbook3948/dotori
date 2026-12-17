@@ -62,6 +62,7 @@ impl Window {
             Hello {
                 token: Secret::new(token.to_owned()),
                 build: None,
+                quit: false,
             },
         )
         .await
@@ -261,6 +262,7 @@ async fn a_window_that_names_its_build_is_welcomed_with_the_daemons_first() {
         Hello {
             token: Secret::new(String::from("secret")),
             build: Some(build().to_owned()),
+            quit: false,
         },
     )
     .await;
@@ -295,6 +297,7 @@ async fn a_window_of_another_build_is_told_the_daemons_and_hung_up_on() {
         Hello {
             token: Secret::new(String::from("secret")),
             build: Some(String::from("another")),
+            quit: false,
         },
     )
     .await;
@@ -664,21 +667,67 @@ async fn a_window_asks_to_try_again_without_saying_it_to_the_agent() {
 }
 
 #[tokio::test]
-async fn a_window_asks_dotori_to_quit_without_saying_it_to_the_agent() {
+async fn an_ask_to_quit_is_answered_once_dotori_quits_and_never_reaches_the_agent() {
     let (channel, address, mut inbox) = start().await;
     let asked = channel.quit_asked();
-    let mut window = Window::open(address, "secret").await;
-    let line = serde_json::to_string(&FromWindow::Quit).expect("json");
-    assert_eq!(line, r#"{"kind":"quit"}"#);
-
-    send(&mut window.write, &line).await.expect("sent");
+    let mut asking = Window::greet(
+        address,
+        Hello {
+            token: Secret::new(String::from("secret")),
+            build: None,
+            quit: true,
+        },
+    )
+    .await;
 
     time::timeout(WAIT, asked).await.expect("asked in time");
+    let quitting = tokio::spawn({
+        let channel = Arc::clone(&channel);
+        async move { channel.quit().await }
+    });
+
+    assert_eq!(asking.next_raw().await, Some(ToWindow::Quitting));
+    assert_eq!(asking.next_raw().await, None);
+    time::timeout(WAIT, quitting)
+        .await
+        .expect("quit in time")
+        .expect("quit");
     assert!(
         time::timeout(Duration::from_millis(100), inbox.recv())
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn an_ask_to_quit_gets_no_backlog_however_long_it_is() {
+    let (channel, address, _inbox) = start().await;
+    let long = "x".repeat(2000);
+    let earlier: Vec<ToWindow> = (0..BACKLOG as i64)
+        .map(|at| ToWindow::Reply {
+            files: Vec::new(),
+            text: long.clone(),
+            at,
+        })
+        .collect();
+    channel.show_earlier(&earlier);
+    let asked = channel.quit_asked();
+    let mut asking = Window::greet(
+        address,
+        Hello {
+            token: Secret::new(String::from("secret")),
+            build: None,
+            quit: true,
+        },
+    )
+    .await;
+
+    time::timeout(WAIT, asked).await.expect("asked in time");
+    tokio::spawn({
+        let channel = Arc::clone(&channel);
+        async move { channel.quit().await }
+    });
+    assert_eq!(asking.next_raw().await, Some(ToWindow::Quitting));
 }
 
 #[tokio::test]

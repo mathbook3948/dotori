@@ -21,9 +21,11 @@ use crate::pc_store::PcStore;
 
 const RETRY: Duration = Duration::from_secs(2);
 const WELCOME_WAIT: Duration = Duration::from_secs(5);
+const QUIT_WAIT: Duration = Duration::from_secs(30);
 const QUIET: Duration = STILL.saturating_mul(3);
 const NOT_RUNNING: &str = "dotori is not running";
 const SILENT: &str = "dotori is not reachable: it stopped answering";
+const DID_NOT_QUIT: &str = "dotori did not take the ask to quit";
 /// Why the link is down when the daemon runs another build than the window, as when dotori was
 /// rebuilt or updated while it ran.
 pub(crate) const OTHER_BUILD: &str = "dotori runs another build";
@@ -201,6 +203,7 @@ async fn session(
     let hello = Hello {
         token: door.token,
         build: Some(String::from(build)),
+        quit: false,
     };
     let hello = serde_json::to_string(&hello).map_err(|error| error.to_string())?;
     line(&mut write, &hello).await?;
@@ -251,7 +254,8 @@ async fn session(
 }
 
 /// Asks the running dotori to quit over a connection of its own, as an update does once the new
-/// version waits to go in. Fails when dotori is not running or runs another build.
+/// version waits to go in, and waits until dotori says it quits. Fails when dotori is not
+/// running, runs another build, or does not take the ask in time.
 pub(crate) async fn ask_to_quit(home: &Home) -> Result<(), String> {
     if !Exclusive::held(&home.lock())? {
         return Err(String::from(NOT_RUNNING));
@@ -266,13 +270,15 @@ pub(crate) async fn ask_to_quit(home: &Home) -> Result<(), String> {
     let hello = Hello {
         token: door.token,
         build: Some(String::from(build())),
+        quit: true,
     };
     line(
         &mut write,
         &serde_json::to_string(&hello).map_err(|error| error.to_string())?,
     )
     .await?;
-    let first = time::timeout(WELCOME_WAIT, BufReader::new(read).lines().next_line())
+    let mut answers = BufReader::new(read).lines();
+    let first = time::timeout(WELCOME_WAIT, answers.next_line())
         .await
         .map_err(|_| String::from(SILENT))?
         .map_err(|error| format!("dotori is not reachable: {error}"))?
@@ -281,15 +287,15 @@ pub(crate) async fn ask_to_quit(home: &Home) -> Result<(), String> {
         Ok(welcome) if welcome.build == build() => {}
         _ => return Err(String::from(OTHER_BUILD)),
     }
-    line(
-        &mut write,
-        &serde_json::to_string(&FromWindow::Quit).map_err(|error| error.to_string())?,
-    )
-    .await?;
-    write
-        .shutdown()
+    let answer = time::timeout(QUIT_WAIT, answers.next_line())
         .await
-        .map_err(|error| format!("dotori is not reachable: {error}"))
+        .map_err(|_| String::from(DID_NOT_QUIT))?
+        .map_err(|error| format!("dotori is not reachable: {error}"))?
+        .unwrap_or_default();
+    match serde_json::from_str::<ToWindow>(&answer) {
+        Ok(ToWindow::Quitting) => Ok(()),
+        _ => Err(String::from(DID_NOT_QUIT)),
+    }
 }
 
 enum Heard {

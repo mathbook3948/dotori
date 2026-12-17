@@ -83,6 +83,15 @@ struct Window {
 
 impl Window {
     async fn open(home: &Path) -> Self {
+        Self::greet(home, false).await
+    }
+
+    /// A connection that only asks dotori to quit, as an update does.
+    async fn ask_to_quit(home: &Path) -> Self {
+        Self::greet(home, true).await
+    }
+
+    async fn greet(home: &Path, quit: bool) -> Self {
         let store = home.join("pc.sqlite3");
         let stream = time::timeout(WAIT, async {
             loop {
@@ -103,7 +112,13 @@ impl Window {
             write,
         };
         let token = Secret::new(token);
-        window.send(&Hello { token, build: None }).await;
+        window
+            .send(&Hello {
+                token,
+                build: None,
+                quit,
+            })
+            .await;
         window
     }
 
@@ -757,7 +772,7 @@ async fn a_stopping_dotori_tells_the_window_before_hanging_up() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_window_that_asks_dotori_to_quit_ends_it() {
+async fn an_ask_to_quit_ends_dotori_and_closes_its_windows() {
     let model = model::start(Script {
         command: String::from("echo e2e"),
         purpose: String::from("확인 문구를 출력해요"),
@@ -779,13 +794,19 @@ async fn a_window_that_asks_dotori_to_quit_ends_it() {
         })
         .await;
 
-    window.send(&FromWindow::Quit).await;
+    let mut asking = Window::ask_to_quit(&home).await;
 
+    asking
+        .until("word that dotori quits", |event| {
+            matches!(event, ToWindow::Quitting).then_some(())
+        })
+        .await;
     window
         .until("word that dotori quits", |event| {
             matches!(event, ToWindow::Quitting).then_some(())
         })
         .await;
+    drop(asking);
     drop(window);
     let ended = time::timeout(WAIT, async {
         loop {

@@ -250,3 +250,43 @@ fn a_long_chain_still_does_not_cross_itself_or_cover_names() {
         }
     }
 }
+
+#[test]
+fn what_is_linked_away_from_the_owner_stays_together() {
+    let mut pieces = vec![Piece::Owner];
+    pieces.extend((1..=8).map(|_| Piece::Subject { name: 90. }));
+    pieces.extend([1, 1, 2, 5, 5].map(|home| Piece::Fact { home }));
+    let ties = vec![(0, 1), (0, 2), (0, 3), (0, 4), (5, 6), (5, 7), (5, 8)];
+    let layout = Layout::arrange(&pieces, &ties, WIDE, TALL);
+    let hub = layout.at(5);
+    let reach = [6, 7, 8]
+        .iter()
+        .map(|n| layout.at(*n).distance(hub))
+        .fold(0., f32::max);
+    let span = [1, 2, 3, 4]
+        .iter()
+        .map(|n| layout.at(*n).distance(layout.at(0)))
+        .fold(0., f32::max);
+    assert!(reach < span, "{reach} against {span}");
+    for n in 5..=8 {
+        assert!(layout.is_far(n));
+    }
+    let lines: Vec<(Spot, Spot)> = ties
+        .iter()
+        .map(|&(a, b)| (layout.at(a), layout.at(b)))
+        .collect();
+    for a in 0..lines.len() {
+        for b in a + 1..lines.len() {
+            assert!(!segments_cross(lines[a], lines[b]));
+        }
+    }
+    for a in 0..pieces.len() {
+        for b in a + 1..pieces.len() {
+            if matches!(pieces[a], Piece::Subject { .. } | Piece::Owner)
+                && matches!(pieces[b], Piece::Subject { .. })
+            {
+                assert!(!boxes_meet(layout.name_box(a), layout.name_box(b), 0.));
+            }
+        }
+    }
+}
