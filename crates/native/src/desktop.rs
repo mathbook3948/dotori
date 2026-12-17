@@ -302,6 +302,8 @@ mod windows_desktop {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Foundation::LPARAM;
     use windows::Win32::Foundation::RECT;
+    use windows::Win32::Foundation::RPC_E_CALL_REJECTED;
+    use windows::Win32::Foundation::RPC_E_SERVERCALL_RETRYLATER;
     use windows::Win32::Graphics::Dwm::DWMWA_CLOAKED;
     use windows::Win32::Graphics::Dwm::DwmGetWindowAttribute;
     use windows::Win32::Graphics::Gdi::BI_RGB;
@@ -379,6 +381,7 @@ mod windows_desktop {
     use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
     use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
     use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    use windows::Win32::UI::WindowsAndMessaging::IsHungAppWindow;
     use windows::Win32::UI::WindowsAndMessaging::IsIconic;
     use windows::Win32::UI::WindowsAndMessaging::IsWindow;
     use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
@@ -407,6 +410,24 @@ mod windows_desktop {
 
     fn timed_out(error: &windows::core::Error) -> bool {
         error.code().0.cast_unsigned() == UIA_E_TIMEOUT
+    }
+
+    fn unopened(window: HWND, error: &windows::core::Error) -> Unread {
+        let code = error.code();
+        // ast-grep-ignore
+        // SAFETY: IsWindow takes any value and only answers whether it names a live window.
+        let exists = unsafe { IsWindow(Some(window)) }.as_bool();
+        // ast-grep-ignore
+        // SAFETY: IsHungAppWindow takes any handle and only answers.
+        let hung = exists && unsafe { IsHungAppWindow(window) }.as_bool();
+        let turned_away = code == RPC_E_CALL_REJECTED || code == RPC_E_SERVERCALL_RETRYLATER;
+        if !exists {
+            Unread::Gone
+        } else if timed_out(error) || turned_away || hung {
+            Unread::Busy
+        } else {
+            Unread::Failed(format!("{} ({:#010x})", error.message(), code.0))
+        }
     }
 
     fn acting(error: windows::core::Error) -> Unread {
@@ -707,7 +728,7 @@ mod windows_desktop {
             // ast-grep-ignore
             // SAFETY: IsWindow takes any value and only answers whether it names a live window.
             if !unsafe { IsWindow(Some(window)) }.as_bool() {
-                return Err(Unread::Failed(String::from("MEASURE not a window")));
+                return Err(Unread::Gone);
             }
             // ast-grep-ignore
             // SAFETY: COM starts once on this thread, and Com ends it when the reader drops.
@@ -753,17 +774,7 @@ mod windows_desktop {
                 let walker = automation.ControlViewWalker().map_err(failed)?;
                 let root = automation
                     .ElementFromHandleBuildCache(window, &cache)
-                    .map_err(|error| {
-                        if timed_out(&error) {
-                            Unread::Busy
-                        } else {
-                            Unread::Failed(format!(
-                                "MEASURE root {:#x} {}",
-                                error.code().0,
-                                error.message()
-                            ))
-                        }
-                    })?;
+                    .map_err(|error| unopened(window, &error))?;
                 (cache, walker, root)
             };
             Ok((
@@ -785,14 +796,8 @@ mod windows_desktop {
             // ast-grep-ignore
             // SAFETY: `element` is a live element built with this reader's cache, read from its cache.
             unsafe {
-                let kind = element
-                    .CachedControlType()
-                    .map_err(|e| Unread::Failed(format!("MEASURE kind {:#x}", e.code().0)))?
-                    .0;
-                let name = element
-                    .CachedName()
-                    .map_err(|e| Unread::Failed(format!("MEASURE name {:#x}", e.code().0)))?
-                    .to_string();
+                let kind = element.CachedControlType().map_err(|_| Unread::Gone)?.0;
+                let name = element.CachedName().map_err(|_| Unread::Gone)?.to_string();
                 let secret = element
                     .CachedIsPassword()
                     .map_or(true, |secret| secret.as_bool());
