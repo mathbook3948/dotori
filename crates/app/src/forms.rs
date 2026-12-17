@@ -72,8 +72,8 @@ impl Forms {
             name: ToolName::own(ADD),
             description: String::from(
                 "Shows the owner a card in the chat window to add something to dotori that only \
-                 they may give. Call it only right after the owner asked for it, or asked for \
-                 something that needs it.\n\
+                 they may give. Call it only when the owner asked for it, or asked for something \
+                 that needs it.\n\
                  - `secret`: a secret that routine checks send with `vault(name)`: an API token, \
                  or an id and password with `login`. The owner types it on the card and it goes \
                  to the vault: you never see it. Name it as the owner knows the service, such as \
