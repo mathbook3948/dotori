@@ -846,7 +846,11 @@ impl ChatView {
         }
         match self.follow {
             Follow::Off => {
-                if self.scroll.laid_out() && !self.wheel.gliding() && self.below() <= px(0.5) {
+                if self.scroll.laid_out()
+                    && !self.wheel.gliding()
+                    && self.jump.is_none()
+                    && self.below() <= px(0.5)
+                {
                     self.follow = Follow::Kept;
                 }
                 false

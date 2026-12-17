@@ -3976,3 +3976,57 @@ fn scrolling_up_leaves_the_owner_where_they_read_as_lines_come(cx: &mut TestAppC
     assert_eq!(top(cx), read);
     assert!(view.read_with(cx, |view, _| view.shows_to_latest()));
 }
+
+#[gpui::test]
+fn a_quote_pressed_at_the_latest_line_glides_up_to_the_line_it_answers(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    let quote = QuoteForm::new(SpeakerForm::Dotori, "9시에 회의가 있어요", 0);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(reply("9시에 회의가 있어요"))
+        .expect("sent");
+    for n in 0..3 {
+        wired
+            .updates
+            .send(owner(&format!("질문 {n}")))
+            .expect("sent");
+        wired
+            .updates
+            .send(reply(&format!(
+                "답 {n}\n\n- 하나\n- 둘\n\n여러 단어가 있는 문단이에요."
+            )))
+            .expect("sent");
+    }
+    for update in [
+        Update::Event(ToWindow::Owner {
+            text: String::from("30분 늦춰 줘"),
+            files: Vec::new(),
+            quote: Some(quote),
+            at: 0,
+        }),
+        Update::Event(ToWindow::Live),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.scroll.max_offset().height > px(0.));
+        assert!(view.at_bottom());
+        assert!(
+            view.scroll.bounds_for_item(1).is_some(),
+            "measured near the view"
+        );
+    });
+
+    click(cx, "quoted-7");
+    settle(cx, crate::window::motion::GLIDE);
+
+    view.read_with(cx, |view, _| {
+        assert!(!view.at_bottom(), "the conversation left the latest line");
+        assert!(
+            view.scroll.bounds_for_item(1).is_some(),
+            "the line it answers is in sight"
+        );
+    });
+}
