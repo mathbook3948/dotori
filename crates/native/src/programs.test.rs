@@ -8,6 +8,7 @@ fn folder(name: &str) -> PathBuf {
     folder
 }
 
+#[cfg(unix)]
 #[test]
 fn the_path_is_read_past_what_the_startup_files_print() {
     let said = format!("Welcome back!\n{MARK}\n/opt/tools/bin:/usr/bin\n");

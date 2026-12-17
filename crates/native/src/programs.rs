@@ -27,7 +27,7 @@ use std::time::Duration;
 
 #[cfg(unix)]
 const SHELL_WAIT: Duration = Duration::from_secs(5);
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 const MARK: &str = "__dotori_search_path__";
 
 static SHELL_FOLDERS: OnceLock<Vec<PathBuf>> = OnceLock::new();
@@ -243,7 +243,7 @@ fn read_shell(shell: &Path, wait: Duration) -> Result<Vec<PathBuf>, String> {
         .ok_or_else(|| String::from("it printed no PATH"))
 }
 
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 fn path_after_mark(said: impl std::io::BufRead) -> Option<Vec<PathBuf>> {
     let mut lines = said.lines().map_while(Result::ok);
     lines.find(|line| line.trim() == MARK)?;
