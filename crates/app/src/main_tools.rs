@@ -1,6 +1,7 @@
 //! The main session's own tools: memory the owner asks for, the owner's instructions, routines,
 //! and linked sites. Only the main session has them, and what changes memory, instructions or
-//! routines runs only right after the owner spoke.
+//! routines runs only right after the owner spoke. A card that asks the owner to add something
+//! opens at any point of the owner's turn, since the owner answers it themselves.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -154,26 +155,32 @@ impl OwnerTurn {
             .map(|turn| turn.spoke)
             .ok_or_else(|| {
                 String::from(
-                    "only the owner can change memory, instructions and routines, or ask for a \
-                     vault card, right after they ask and before any tool or sub-session result; \
-                     ask the owner to say it again",
+                    "only the owner can change memory, instructions and routines, right after \
+                     they ask and before any tool or sub-session result",
                 )
             })
+    }
+
+    fn owners(&self) -> Result<(), String> {
+        self.held().as_ref().map(drop).ok_or_else(|| {
+            String::from(
+                "this card opens only in the owner's turn, not on a routine's run or after \
+                 someone else spoke",
+            )
+        })
     }
 }
 
 fn owner_turn(conversation: &[Entry]) -> Option<(&Message, bool)> {
-    let last = conversation
-        .iter()
-        .rposition(|entry| matches!(entry, Entry::Heard { .. }))?;
+    let last = conversation.iter().rposition(|entry| match entry {
+        Entry::Heard { message, .. } => message.address.channel.as_str() != confirm::DECISION,
+        _ => false,
+    })?;
     let Entry::Heard { message, .. } = &conversation[last] else {
         return None;
     };
     let channel = message.address.channel.as_str();
-    if message.sender.role != Role::Owner
-        || channel == confirm::DECISION
-        || channel == routines::ROUTINE
-    {
+    if message.sender.role != Role::Owner || channel == routines::ROUTINE {
         return None;
     }
     let since = &conversation[last + 1..];
@@ -197,7 +204,7 @@ fn owner_turn(conversation: &[Entry]) -> Option<(&Message, bool)> {
         .collect();
     let outside = !since.iter().all(|entry| match entry {
         Entry::ToolReturned { call, .. } => own.contains(&call.as_str()),
-        Entry::SubSessionReturned { .. } => false,
+        Entry::SubSessionReturned { .. } | Entry::Heard { .. } => false,
         _ => true,
     });
     Some((message, outside))
@@ -632,7 +639,7 @@ impl Toolbox for MainTools {
             return Box::pin(async move { asking.ask(call, Arc::new(allowed)).await });
         }
         if OWNER_TURN_TOOLS.contains(&call.name.as_str()) {
-            if let Err(detail) = self.turn.spoke() {
+            if let Err(detail) = self.turn.owners() {
                 return Box::pin(async { Err(ToolError { detail }) });
             }
             return self.shared.run(call);
