@@ -923,8 +923,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                  through the app's accessibility interface, never the mouse or the keyboard. \
                  double_click opens what a press only selects, such as a chat, file or row in a \
                  list: it uses the app's own open action where there is one, and otherwise \
-                 sends a double-click at the element's middle to its app alone, moving no \
-                 pointer. set_text puts `text` in place of what the field \
+                 double-clicks the element's middle, on macOS with the mouse once the element \
+                 shows with no other window over it. set_text puts `text` in place of what the field \
                  holds, in any language. `name` is what the owner's card calls the element. The \
                  first act on a window asks the owner on a card, and what the owner decides \
                  arrives later; once allowed, acts on that window run at once until 30 minutes \
