@@ -79,8 +79,8 @@ use crate::settings::TelegramForm;
 use crate::settings::optional_key;
 use crate::site_icons;
 use crate::site_icons::Source;
-use crate::vault;
 use crate::vault::Vault;
+use crate::vault::lookup;
 use crate::vault::now_ms;
 use crate::window::Title;
 use crate::window::focus::FocusExt;
@@ -2486,7 +2486,7 @@ fn check_model(
             .map_err(|error| unbuilt(error.to_string()))
             .and_then(|runtime| {
                 let vault = Vault::new(&home);
-                let saved = vault::lookup(&vault);
+                let saved = lookup(&vault);
                 let key = |name: &str| match &typed {
                     Some((typed_name, value)) if typed_name == name => Some(value.clone()),
                     _ => saved(name),
@@ -2585,46 +2585,25 @@ fn segment(theme: &Theme, id: String, label: SharedString, chosen: bool) -> gpui
         .child(label)
 }
 
-#[path = "providers.rs"]
-mod providers;
-
-#[path = "vault_section.rs"]
-mod vault_section;
-
-#[path = "connectors.rs"]
+mod about;
 mod connectors;
-
-#[path = "messengers.rs"]
-mod messengers;
-
-#[path = "about_section.rs"]
-mod about_section;
-
-#[path = "general.rs"]
 mod general;
-
-#[path = "onboarding.rs"]
-mod onboarding;
-
-#[path = "instructions.rs"]
 mod instructions;
-
-#[path = "picker.rs"]
+mod messengers;
+mod onboarding;
 mod picker;
-
-#[path = "wardrobe.rs"]
+mod providers;
+mod search;
+mod vault;
 mod wardrobe;
 
-#[path = "search.rs"]
-mod search;
-
-use about_section::ASK_RELEASES;
-use about_section::AskReleases;
-use about_section::INSTALL;
-use about_section::Install;
-use about_section::Newer;
-use about_section::OPEN_FILE;
-use about_section::OpenFile;
+use about::ASK_RELEASES;
+use about::AskReleases;
+use about::INSTALL;
+use about::Install;
+use about::Newer;
+use about::OPEN_FILE;
+use about::OpenFile;
 use connectors::ConnectorBad;
 use connectors::ConnectorForm;
 use connectors::ConnectorLogin;
@@ -2637,8 +2616,8 @@ use providers::ProviderForm;
 use providers::ReadModels;
 use providers::RunnerModels;
 use providers::check_failed;
-use vault_section::VaultForm;
-use vault_section::vault_failed;
+use vault::VaultForm;
+use vault::vault_failed;
 
 #[cfg(test)]
 #[path = "settings.test.rs"]

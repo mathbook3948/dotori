@@ -9,7 +9,7 @@ files:
   - crates/app/src/window/**/*.rs
 ignores:
   - crates/app/src/window/**/*.test.rs
-  - crates/app/src/window/picker.rs
+  - crates/app/src/window/settings/picker.rs
   - crates/app/src/window/identity.rs
 rule:
   any:

@@ -2781,14 +2781,9 @@ fn said_at(channel: &str, room: Option<&RoomName>) -> String {
     }
 }
 
-#[path = "ask_card.rs"]
 mod ask_card;
-
-#[path = "page_card.rs"]
-mod page_card;
-
-#[path = "form_card.rs"]
 mod form_card;
+mod page_card;
 
 #[cfg(test)]
 #[path = "chat.test.rs"]

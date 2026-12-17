@@ -17,9 +17,9 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::sync::mpsc;
 
-use super::about_section::Fetch;
-use super::about_section::Newer;
-use super::about_section::filled;
+use super::about::Fetch;
+use super::about::Newer;
+use super::about::filled;
 use super::connectors::ConnectorBad;
 use super::connectors::presets_left;
 use super::general::LOGIN_SWITCH;
@@ -27,9 +27,9 @@ use super::general::browser_file;
 use super::providers::Signing;
 use super::providers::plan_beside;
 use super::providers::provider_key;
-use super::vault_section::VaultBad;
-use super::vault_section::VaultEdit;
-use super::vault_section::VaultForm;
+use super::vault::VaultBad;
+use super::vault::VaultEdit;
+use super::vault::VaultForm;
 use super::*;
 use crate::connector_add;
 use crate::language;
@@ -3782,7 +3782,7 @@ fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
     assert_eq!(saved.mcp[0].token_name, None);
     let kept = Arc::new(Vault::without_keychain(&root));
     let logins: Arc<dyn dotori_mcp::oauth::Store> = Arc::clone(&kept) as _;
-    let (relayed, _) = saved.relays(vault::lookup(&kept), false, &[], &logins);
+    let (relayed, _) = saved.relays(crate::vault::lookup(&kept), false, &[], &logins);
     assert_eq!(
         relayed[0].reach,
         Reach::Http {

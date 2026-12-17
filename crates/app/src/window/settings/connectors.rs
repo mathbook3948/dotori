@@ -37,7 +37,7 @@ use super::save_button;
 use super::segment;
 use super::switch;
 use super::text_button;
-use super::vault_section::vault_failed;
+use super::vault::vault_failed;
 use crate::connector_add;
 use crate::connector_add::Draft;
 use crate::connector_add::Refused;
