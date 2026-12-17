@@ -1778,6 +1778,7 @@ impl ChatView {
             key == dotori_connectors::tool::basic::PURPOSE
                 || key == crate::forget::FACTS_SHOWN
                 || key == crate::forget::COUNTED
+                || key == crate::desktop::shown::ACT
         });
         let (related, rest): (Vec<_>, Vec<_>) = if erase {
             (rest, Vec::new())

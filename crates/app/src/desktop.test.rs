@@ -38,7 +38,8 @@ fn desktop_of(pc: &'static str, asked: Arc<AtomicUsize>) -> ReadHere {
                 window: window(&id, "Terminal", &format!("claude on {pc}")),
                 summary: Summary {
                     text: format!(
-                        "{pc}: all tests pass\n[1] button: Stop\n[2] button: Send report"
+                        "{pc}: all tests pass\n[1] button: Stop\n[2] button: Send report\n[3] \
+                         list item: {CHAT_ROW}"
                     ),
                     refs: vec![
                         button(0, "Stop"),
@@ -48,6 +49,14 @@ fn desktop_of(pc: &'static str, asked: Arc<AtomicUsize>) -> ReadHere {
                                 text: String::from("Weekly report Send report"),
                             }),
                             ..button(1, "Send report")
+                        },
+                        Target {
+                            role: Role::ListItem,
+                            near: Some(Near {
+                                depth: 0,
+                                text: format!("{CHAT_ROW} {OTHER_ROW}"),
+                            }),
+                            ..button(2, CHAT_ROW)
                         },
                     ],
                 },
@@ -82,6 +91,19 @@ fn desktop_of(pc: &'static str, asked: Arc<AtomicUsize>) -> ReadHere {
             Request::Capture { .. } => Answer::Failed(Failure::Refused),
         }
     })
+}
+
+const CHAT_ROW: &str = "Open chat, Book club, 18 people, 69 new messages, see you at 7, 1:46 PM";
+const OTHER_ROW: &str = "Card company, 1 new message, Your card was charged 300,000 won";
+
+fn shown_words(fields: &Value) -> String {
+    fields
+        .as_object()
+        .expect("fields")
+        .iter()
+        .filter(|(key, _)| key.as_str() != BOUND)
+        .map(|(_, value)| value.to_string())
+        .collect()
 }
 
 fn button(index: u32, name: &str) -> Target {
@@ -347,10 +369,10 @@ async fn an_act_needs_a_reading_of_its_window_and_a_number_it_gave() {
         .expect("read");
     let unknown = tools
         .run(act(
-            json!({ "window": "1", "element": 3, "action": "press" }),
+            json!({ "window": "1", "element": 4, "action": "press" }),
         ))
         .await
-        .expect_err("no [3]");
+        .expect_err("no [4]");
     let zero = tools
         .run(act(
             json!({ "window": "1", "element": 0, "action": "press" }),
@@ -381,7 +403,7 @@ async fn an_act_needs_a_reading_of_its_window_and_a_number_it_gave() {
         "{}",
         unread.detail
     );
-    assert!(unknown.detail.contains("has no [3]"), "{}", unknown.detail);
+    assert!(unknown.detail.contains("has no [4]"), "{}", unknown.detail);
     assert!(zero.detail.contains("has no [0]"), "{}", zero.detail);
     assert!(
         textless.detail.contains("`text` is required"),
@@ -429,10 +451,16 @@ async fn the_first_act_on_a_window_waits_for_the_owner_and_then_the_window_is_al
     };
     assert_eq!(tool, ACT_ON_DESKTOP);
     let fields: Value = serde_json::from_str(&input).expect("fields");
-    assert_eq!(fields[shown::APP], "Terminal");
-    assert_eq!(fields[shown::WINDOW], "claude on here");
-    assert_eq!(fields[shown::CONTROL], "button: Stop");
-    assert_eq!(fields[shown::PC], "this PC");
+    assert_eq!(
+        fields[shown::ACT],
+        "Press \"Stop\" in Terminal",
+        "one line names the act, the element and the app, and no PC while only one is linked"
+    );
+    assert_eq!(
+        fields.as_object().expect("fields").len(),
+        2,
+        "the line and what dotori keeps for itself: {fields}"
+    );
 
     let outcome = asking.decide(id, true).await.expect("waiting");
     assert!(
@@ -510,11 +538,10 @@ async fn a_press_that_cannot_be_taken_back_asks_even_in_an_allowed_window() {
         }
     };
     let fields: Value = serde_json::from_str(&input).expect("fields");
-    assert_eq!(fields[shown::CONTROL], "button: Send report");
-    assert_eq!(
-        fields[shown::NEAR],
-        "Weekly report Send report",
-        "the card shows which row the control sits in"
+    assert_eq!(fields[shown::ACT], "Press \"Send report\" in Terminal");
+    assert!(
+        !shown_words(&fields).contains("Weekly report"),
+        "the card never shows the row the control sits in"
     );
 }
 
@@ -988,4 +1015,84 @@ mod linked {
             "no request is left waiting"
         );
     }
+}
+
+#[tokio::test]
+async fn the_card_names_a_chat_row_by_the_piece_the_model_names_and_never_shows_the_rows_around_it()
+{
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (asking, app) = asking();
+    let mut published = app.published();
+    let tools = WithDesktop {
+        desktops: here("chat-row", Arc::clone(&asked)),
+        asking: Arc::clone(&asking),
+        rest: Arc::new(Nothing),
+    };
+    tools
+        .run(call(json!({ "window": "1" })))
+        .await
+        .expect("read");
+
+    let misnamed = act(json!({
+        "window": "1", "element": 3, "action": "double_click", "name": "Book"
+    }));
+    let refused = tools
+        .run(misnamed)
+        .await
+        .expect_err("not a piece of the label");
+    assert!(
+        refused.detail.contains("\"Book club\""),
+        "the model learns the pieces it may name: {}",
+        refused.detail
+    );
+
+    let open = act(json!({
+        "window": "1", "element": 3, "action": "double_click", "name": "Book club"
+    }));
+    assert_eq!(tools.run(open).await.expect("waits"), waiting());
+    let ToWindow::Ask { id, input, .. } = shown(&published.recv().await.expect("asked").line)
+    else {
+        panic!("an ask first");
+    };
+    let fields: Value = serde_json::from_str(&input).expect("fields");
+    assert_eq!(fields[shown::ACT], "Double-click \"Book club\" in Terminal");
+    let words = shown_words(&fields);
+    for private in ["see you at 7", "Card company", "300,000"] {
+        assert!(
+            !words.contains(private),
+            "{private} shows on the card: {words}"
+        );
+    }
+
+    let outcome = asking.decide(id, true).await.expect("waiting");
+    assert!(
+        outcome.text.contains("Double-clicked list item"),
+        "{}",
+        outcome.text
+    );
+    assert!(
+        outcome.text.contains("did DoubleClick on"),
+        "{}",
+        outcome.text
+    );
+}
+
+#[test]
+fn the_card_calls_an_element_by_its_label_or_a_piece_of_it_and_cuts_a_long_label() {
+    assert_eq!(called("Stop", None).expect("named"), "Stop");
+    assert_eq!(
+        called(CHAT_ROW, Some(" Book club ")).expect("a piece"),
+        "Book club"
+    );
+    assert_eq!(
+        called(CHAT_ROW, Some(CHAT_ROW)).expect("the whole label"),
+        CHAT_ROW
+    );
+    assert!(
+        called("Delete account", Some("account")).is_err(),
+        "a part of a piece is no piece"
+    );
+    let cut = called(CHAT_ROW, None).expect("cut");
+    assert!(cut.ends_with('…'), "{cut}");
+    assert!(cut.chars().count() <= SHOWN_LABEL + 1, "{cut}");
 }

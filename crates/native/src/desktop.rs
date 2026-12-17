@@ -107,12 +107,17 @@ pub enum Unread {
     Failed(String),
 }
 
-/// What to do to an element of another app's window, through the accessibility API alone and
-/// never through the keyboard or the mouse.
+/// What to do to an element of another app's window, through the accessibility API, and never
+/// through the keyboard. Only a double-click on an element whose app has no open action for it
+/// uses the mouse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act<'a> {
     /// Press it as a click would.
     Press,
+    /// Open it as a double-click would: through the app's own open action where the element has
+    /// one, and otherwise by clicking twice with the mouse at its middle, once nothing else shows
+    /// there.
+    DoubleClick,
     /// Put this text in it in place of what it holds.
     SetText(&'a str),
     /// Move the keyboard to it.
@@ -295,12 +300,14 @@ impl Reader {
 
 #[cfg(target_os = "windows")]
 mod windows_desktop {
+    use std::os::windows::ffi::OsStrExt as _;
     use std::path::PathBuf;
     use std::sync::Once;
 
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Foundation::LPARAM;
+    use windows::Win32::Foundation::POINT;
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Dwm::DWMWA_CLOAKED;
     use windows::Win32::Graphics::Dwm::DwmGetWindowAttribute;
@@ -316,6 +323,9 @@ mod windows_desktop {
     use windows::Win32::Graphics::Gdi::GetDIBits;
     use windows::Win32::Graphics::Gdi::ReleaseDC;
     use windows::Win32::Graphics::Gdi::SelectObject;
+    use windows::Win32::Storage::FileSystem::GetFileVersionInfoSizeW;
+    use windows::Win32::Storage::FileSystem::GetFileVersionInfoW;
+    use windows::Win32::Storage::FileSystem::VerQueryValueW;
     use windows::Win32::Storage::Xps::PRINT_WINDOW_FLAGS;
     use windows::Win32::Storage::Xps::PrintWindow;
     use windows::Win32::System::Com::CLSCTX_INPROC_SERVER;
@@ -370,10 +380,27 @@ mod windows_desktop {
     use windows::Win32::UI::Accessibility::UIA_ValuePatternId;
     use windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
     use windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext;
+    use windows::Win32::UI::Input::KeyboardAndMouse::INPUT;
+    use windows::Win32::UI::Input::KeyboardAndMouse::INPUT_0;
+    use windows::Win32::UI::Input::KeyboardAndMouse::INPUT_MOUSE;
+    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS;
+    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_ABSOLUTE;
+    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_LEFTDOWN;
+    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_LEFTUP;
+    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_MOVE;
+    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_RIGHTDOWN;
+    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_RIGHTUP;
+    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_VIRTUALDESK;
+    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEINPUT;
+    use windows::Win32::UI::Input::KeyboardAndMouse::SendInput;
     use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
+    use windows::Win32::UI::WindowsAndMessaging::GA_ROOT;
     use windows::Win32::UI::WindowsAndMessaging::GW_OWNER;
     use windows::Win32::UI::WindowsAndMessaging::GWL_EXSTYLE;
+    use windows::Win32::UI::WindowsAndMessaging::GetAncestor;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    use windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
     use windows::Win32::UI::WindowsAndMessaging::GetWindow;
     use windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW;
     use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
@@ -382,10 +409,20 @@ mod windows_desktop {
     use windows::Win32::UI::WindowsAndMessaging::IsIconic;
     use windows::Win32::UI::WindowsAndMessaging::IsWindow;
     use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+    use windows::Win32::UI::WindowsAndMessaging::SM_CXVIRTUALSCREEN;
+    use windows::Win32::UI::WindowsAndMessaging::SM_CYVIRTUALSCREEN;
+    use windows::Win32::UI::WindowsAndMessaging::SM_SWAPBUTTON;
+    use windows::Win32::UI::WindowsAndMessaging::SM_XVIRTUALSCREEN;
+    use windows::Win32::UI::WindowsAndMessaging::SM_YVIRTUALSCREEN;
+    use windows::Win32::UI::WindowsAndMessaging::SW_RESTORE;
+    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+    use windows::Win32::UI::WindowsAndMessaging::ShowWindow;
     use windows::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW;
+    use windows::Win32::UI::WindowsAndMessaging::WindowFromPoint;
     use windows::core::BOOL;
     use windows::core::BSTR;
     use windows::core::Interface;
+    use windows::core::PCWSTR;
     use windows::core::PWSTR;
 
     use super::Act;
@@ -398,6 +435,18 @@ mod windows_desktop {
     use super::Unread;
 
     const CALL_TIMEOUT_MS: u32 = 2000;
+    const OPENS: [&str; 7] = [
+        "double click",
+        "double-click",
+        "doubleclick",
+        "open",
+        "두 번 클릭",
+        "더블 클릭",
+        "열기",
+    ];
+    const SHOWN_DEPTH: usize = 64;
+    const COVERED: &str = "another window or element covers it on screen, so it cannot be \
+                           double-clicked; the owner can bring its window to the front";
     const PW_RENDERFULLCONTENT: u32 = 2;
     const TITLE: usize = 512;
 
@@ -507,8 +556,12 @@ mod windows_desktop {
                 let executable = executable(pid);
                 let app = executable
                     .as_ref()
-                    .and_then(|path| path.file_stem())
-                    .map(|stem| stem.to_string_lossy().into_owned())
+                    .and_then(|path| {
+                        described(path).or_else(|| {
+                            path.file_stem()
+                                .map(|stem| stem.to_string_lossy().into_owned())
+                        })
+                    })
                     .unwrap_or_default();
                 Some(FoundWindow {
                     id: (window.0 as isize).to_string(),
@@ -561,6 +614,64 @@ mod windows_desktop {
         let length = unsafe { GetWindowTextW(window, &mut text) };
         let length = usize::try_from(length).ok().filter(|length| *length > 0)?;
         Some(String::from_utf16_lossy(&text[..length.min(TITLE)]))
+    }
+
+    fn described(program: &std::path::Path) -> Option<String> {
+        let wide: Vec<u16> = program
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let path = PCWSTR(wide.as_ptr());
+        // ast-grep-ignore
+        // SAFETY: `path` points at a live, nul-ended wide string.
+        let size = unsafe { GetFileVersionInfoSizeW(path, None) };
+        if size == 0 {
+            return None;
+        }
+        let mut block = vec![0u8; usize::try_from(size).ok()?];
+        // ast-grep-ignore
+        // SAFETY: `block` holds `size` bytes, which the call fills at most.
+        unsafe { GetFileVersionInfoW(path, None, size, block.as_mut_ptr().cast()) }.ok()?;
+        let query = |name: &str| -> Option<(*const u8, u32)> {
+            let name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+            let mut found: *mut std::ffi::c_void = std::ptr::null_mut();
+            let mut length = 0u32;
+            // ast-grep-ignore
+            // SAFETY: `block` is the version information read above, and the call points `found` into it.
+            let ok = unsafe {
+                VerQueryValueW(
+                    block.as_ptr().cast(),
+                    PCWSTR(name.as_ptr()),
+                    &raw mut found,
+                    &raw mut length,
+                )
+            };
+            (ok.as_bool() && !found.is_null() && length > 0)
+                .then_some((found.cast_const().cast(), length))
+        };
+        let (languages, bytes) = query("\\VarFileInfo\\Translation")?;
+        if bytes < 4 {
+            return None;
+        }
+        // ast-grep-ignore
+        // SAFETY: the translation table holds at least one pair of 16-bit numbers inside `block`.
+        let (language, page) = unsafe {
+            (
+                languages.cast::<u16>().read_unaligned(),
+                languages.cast::<u16>().add(1).read_unaligned(),
+            )
+        };
+        let (text, units) = query(&format!(
+            "\\StringFileInfo\\{language:04x}{page:04x}\\FileDescription"
+        ))?;
+        // ast-grep-ignore
+        // SAFETY: the description is `units` wide characters inside `block`, which lives here.
+        let described =
+            unsafe { std::slice::from_raw_parts(text.cast::<u16>(), usize::try_from(units).ok()?) };
+        let described = String::from_utf16_lossy(described);
+        let described = described.trim_end_matches('\0').trim();
+        (!described.is_empty()).then(|| described.to_owned())
     }
 
     fn executable(pid: u32) -> Option<PathBuf> {
@@ -691,9 +802,61 @@ mod windows_desktop {
         }
     }
 
+    fn click_twice(point: POINT) -> Result<(), Unread> {
+        // ast-grep-ignore
+        // SAFETY: the calls take plain numbers and a live POINT to fill, and SendInput takes inputs built here, each the size it is told.
+        unsafe {
+            let mut before = POINT::default();
+            let had = GetCursorPos(&raw mut before).is_ok();
+            let left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            let top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            let width = i64::from(GetSystemMetrics(SM_CXVIRTUALSCREEN).max(2) - 1);
+            let height = i64::from(GetSystemMetrics(SM_CYVIRTUALSCREEN).max(2) - 1);
+            let (down, up) = if GetSystemMetrics(SM_SWAPBUTTON) == 0 {
+                (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP)
+            } else {
+                (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP)
+            };
+            let mouse = |flags: MOUSE_EVENT_FLAGS, at: POINT| INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 {
+                    mi: MOUSEINPUT {
+                        dx: i32::try_from(i64::from(at.x - left) * 65535 / width).unwrap_or(0),
+                        dy: i32::try_from(i64::from(at.y - top) * 65535 / height).unwrap_or(0),
+                        mouseData: 0,
+                        dwFlags: flags
+                            | MOUSEEVENTF_MOVE
+                            | MOUSEEVENTF_ABSOLUTE
+                            | MOUSEEVENTF_VIRTUALDESK,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            };
+            let mut inputs = vec![
+                mouse(MOUSE_EVENT_FLAGS(0), point),
+                mouse(down, point),
+                mouse(up, point),
+                mouse(down, point),
+                mouse(up, point),
+            ];
+            if had {
+                inputs.push(mouse(MOUSE_EVENT_FLAGS(0), before));
+            }
+            let size = i32::try_from(size_of::<INPUT>()).unwrap_or(i32::MAX);
+            if usize::try_from(SendInput(&inputs, size)).ok() != Some(inputs.len()) {
+                return Err(Unread::Failed(String::from(
+                    "Windows did not take the clicks",
+                )));
+            }
+        }
+        Ok(())
+    }
+
     #[derive(Debug)]
     pub(super) struct Reader {
-        _automation: IUIAutomation,
+        automation: IUIAutomation,
+        window: HWND,
         cache: IUIAutomationCacheRequest,
         walker: IUIAutomationTreeWalker,
         _com: Com,
@@ -764,7 +927,8 @@ mod windows_desktop {
             };
             Ok((
                 Self {
-                    _automation: automation,
+                    automation,
+                    window,
                     cache,
                     walker,
                     _com: com,
@@ -879,8 +1043,71 @@ mod windows_desktop {
                         value.SetValue(&BSTR::from(text)).map_err(acting)
                     }
                     Act::Press => press(element),
+                    Act::DoubleClick => self.double_click(element),
                 }
             }
+        }
+
+        fn double_click(&self, element: &IUIAutomationElement) -> Result<(), Unread> {
+            // ast-grep-ignore
+            // SAFETY: `element` is a live element, and the pattern asked of it is used only here.
+            unsafe {
+                if let Some(legacy) = answered(
+                    element.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                        UIA_LegacyIAccessiblePatternId,
+                    ),
+                )? {
+                    let default = legacy
+                        .CurrentDefaultAction()
+                        .map(|action| action.to_string().to_lowercase())
+                        .unwrap_or_default();
+                    if OPENS.iter().any(|open| default.contains(open)) {
+                        return legacy.DoDefaultAction().map_err(acting);
+                    }
+                }
+            }
+            click_twice(self.shown_at(element)?)
+        }
+
+        fn shown_at(&self, element: &IUIAutomationElement) -> Result<POINT, Unread> {
+            // ast-grep-ignore
+            // SAFETY: `self.window` is the window this reader opened, and every element and walker below is live and used only here.
+            unsafe {
+                if IsIconic(self.window).as_bool() {
+                    let _ = ShowWindow(self.window, SW_RESTORE);
+                }
+                let _ = SetForegroundWindow(self.window);
+                let rect = element.CurrentBoundingRectangle().map_err(acting)?;
+                if rect.right <= rect.left || rect.bottom <= rect.top {
+                    return Err(Unread::NoAction(String::from(
+                        "the element does not show on screen, so it cannot be double-clicked",
+                    )));
+                }
+                let point = POINT {
+                    x: rect.left + (rect.right - rect.left) / 2,
+                    y: rect.top + (rect.bottom - rect.top) / 2,
+                };
+                if GetAncestor(WindowFromPoint(point), GA_ROOT) != self.window {
+                    return Err(Unread::NoAction(String::from(COVERED)));
+                }
+                let walker = self.automation.RawViewWalker().map_err(failed)?;
+                let mut shown = self.automation.ElementFromPoint(point).ok();
+                for _ in 0..SHOWN_DEPTH {
+                    let Some(at) = shown else {
+                        break;
+                    };
+                    if self
+                        .automation
+                        .CompareElements(element, &at)
+                        .map_err(failed)?
+                        .as_bool()
+                    {
+                        return Ok(point);
+                    }
+                    shown = walker.GetParentElement(&at).ok();
+                }
+            }
+            Err(Unread::NoAction(String::from(COVERED)))
         }
 
         pub(super) fn children(
@@ -1012,6 +1239,7 @@ mod macos_desktop {
     use objc2::AllocAnyThread as _;
     use objc2::rc::Retained;
 
+    use objc2_app_kit::NSApplicationActivationOptions;
     use objc2_app_kit::NSApplicationActivationPolicy;
     use objc2_app_kit::NSRunningApplication;
     use objc2_app_kit::NSWorkspace;
@@ -1037,10 +1265,16 @@ mod macos_desktop {
     use objc2_core_graphics::CGBitmapContextCreate;
     use objc2_core_graphics::CGColorSpace;
     use objc2_core_graphics::CGContext;
+    use objc2_core_graphics::CGEvent;
+    use objc2_core_graphics::CGEventField;
+    use objc2_core_graphics::CGEventTapLocation;
+    use objc2_core_graphics::CGEventType;
     use objc2_core_graphics::CGImage;
     use objc2_core_graphics::CGImageAlphaInfo;
+    use objc2_core_graphics::CGMouseButton;
     use objc2_core_graphics::CGPreflightScreenCaptureAccess;
     use objc2_core_graphics::CGRequestScreenCaptureAccess;
+    use objc2_core_graphics::CGWarpMouseCursorPosition;
     use objc2_foundation::NSError;
     use objc2_screen_capture_kit::SCContentFilter;
     use objc2_screen_capture_kit::SCScreenshotManager;
@@ -1061,6 +1295,10 @@ mod macos_desktop {
     const CAPTURE_WAIT: Duration = Duration::from_secs(10);
     const SECURE_FIELD: &str = "AXSecureTextField";
     const MENU_ITEMS: [&str; 2] = ["AXMenuItem", "AXMenuBarItem"];
+    const SHOWN_DEPTH: usize = 64;
+    const RAISED: Duration = Duration::from_millis(200);
+    const COVERED: &str = "another window or element covers it on screen, so it cannot be \
+                           double-clicked; the owner can bring its window to the front";
 
     unsafe extern "C-unwind" {
         fn _AXUIElementGetWindow(element: &AXUIElement, window: *mut u32) -> AXError;
@@ -1539,8 +1777,120 @@ mod macos_desktop {
                 }
                 Act::Focus => set(element, "AXFocused", CFBoolean::new(true))
                     .map_err(|error| refused("focus", error)),
+                Act::DoubleClick => match perform(element, "AXOpen") {
+                    AXError::Success => Ok(()),
+                    AXError::CannotComplete => Err(Unread::Unanswered),
+                    _ => click_twice(shown_at(element)?),
+                },
             }
         }
+    }
+
+    fn shown_at(element: &AXUIElement) -> Result<CGPoint, Unread> {
+        let mut pid: i32 = 0;
+        // ast-grep-ignore
+        // SAFETY: `pid` is a live number the call fills.
+        if unsafe { element.pid(NonNull::from(&mut pid)) } == AXError::Success
+            && let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+        {
+            app.activateWithOptions(NSApplicationActivationOptions::empty());
+        }
+        if let Some(window) =
+            attribute(element, "AXWindow")?.and_then(|window| window.downcast::<AXUIElement>().ok())
+        {
+            let _ = perform(&window, "AXRaise");
+        }
+        std::thread::sleep(RAISED);
+        let (Some(origin), Some(size)) = (
+            ax_value::<CGPoint>(element, "AXPosition", AXValueType::CGPoint)?,
+            ax_value::<CGSize>(element, "AXSize", AXValueType::CGSize)?,
+        ) else {
+            return Err(Unread::NoAction(String::from(
+                "the element does not tell where it shows, so it cannot be double-clicked",
+            )));
+        };
+        if size.width < 1.0 || size.height < 1.0 {
+            return Err(Unread::NoAction(String::from(
+                "the element does not show on screen, so it cannot be double-clicked",
+            )));
+        }
+        let point = CGPoint {
+            x: origin.x + size.width / 2.0,
+            y: origin.y + size.height / 2.0,
+        };
+        // ast-grep-ignore
+        // SAFETY: the system-wide element is made here and lives through the call below.
+        let system = unsafe { AXUIElement::new_system_wide() };
+        let mut found: *const AXUIElement = std::ptr::null();
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "screen points fit a float, as the call takes them"
+        )]
+        // ast-grep-ignore
+        // SAFETY: `found` is a live pointer the call fills with an element it retained for us, or leaves null.
+        let error = unsafe {
+            system.copy_element_at_position(
+                point.x as f32,
+                point.y as f32,
+                NonNull::from(&mut found),
+            )
+        };
+        if error == AXError::CannotComplete {
+            return Err(Unread::Busy);
+        }
+        // ast-grep-ignore
+        // SAFETY: on success the element is one whose one retain is ours.
+        let mut shown = NonNull::new(found.cast_mut())
+            .filter(|_| error == AXError::Success)
+            .map(|found| unsafe { CFRetained::from_raw(found) });
+        for _ in 0..SHOWN_DEPTH {
+            let Some(at) = shown else {
+                break;
+            };
+            if *at == *element {
+                return Ok(point);
+            }
+            shown = attribute(&at, "AXParent")?
+                .and_then(|parent| parent.downcast::<AXUIElement>().ok());
+        }
+        Err(Unread::NoAction(String::from(COVERED)))
+    }
+
+    fn ax_value<T: Default>(
+        element: &AXUIElement,
+        name: &str,
+        kind: AXValueType,
+    ) -> Result<Option<T>, Unread> {
+        let Some(value) =
+            attribute(element, name)?.and_then(|value| value.downcast::<AXValue>().ok())
+        else {
+            return Ok(None);
+        };
+        let mut read = T::default();
+        // ast-grep-ignore
+        // SAFETY: `read` is a live value of the type `kind` names, which the call fills.
+        let filled = unsafe { value.value(kind, NonNull::from(&mut read).cast()) };
+        Ok(filled.then_some(read))
+    }
+
+    fn click_twice(point: CGPoint) -> Result<(), Unread> {
+        let before = CGEvent::new(None).map(|event| CGEvent::location(Some(&event)));
+        for click in [1, 2] {
+            for kind in [CGEventType::LeftMouseDown, CGEventType::LeftMouseUp] {
+                let event = CGEvent::new_mouse_event(None, kind, point, CGMouseButton::Left)
+                    .ok_or_else(|| Unread::Failed(String::from("macOS made no click")))?;
+                CGEvent::set_integer_value_field(
+                    Some(&event),
+                    CGEventField::MouseEventClickState,
+                    click,
+                );
+                CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
+            }
+        }
+        if let Some(before) = before {
+            let _ = CGWarpMouseCursorPosition(before);
+        }
+        Ok(())
     }
 
     fn perform(element: &AXUIElement, action: &str) -> AXError {

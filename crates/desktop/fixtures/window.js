@@ -4,14 +4,14 @@ function run(argv) {
   const app = $.NSApplication.sharedApplication;
   app.setActivationPolicy($.NSApplicationActivationPolicyRegular);
   const window = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(
-    $.NSMakeRect(200, 200, 420, 240),
+    $.NSMakeRect(200, 200, 420, 300),
     $.NSWindowStyleMaskTitled | $.NSWindowStyleMaskClosable,
     $.NSBackingStoreBuffered,
     false,
   );
   window.title = argv[0];
   const heading = $.NSTextField.labelWithString("Sign in to continue");
-  heading.frame = $.NSMakeRect(20, 190, 380, 24);
+  heading.frame = $.NSMakeRect(20, 250, 380, 24);
   const email = $.NSTextField.alloc.initWithFrame($.NSMakeRect(20, 150, 300, 24));
   email.setAccessibilityLabel("Email");
   const password = $.NSSecureTextField.alloc.initWithFrame($.NSMakeRect(20, 110, 300, 24));
@@ -31,7 +31,23 @@ function run(argv) {
   const pressed = $.DotoriPress.alloc.init;
   const next = $.NSButton.buttonWithTitleTargetAction("Next", pressed, "pressed:");
   next.frame = $.NSMakeRect(20, 60, 100, 32);
-  [heading, email, password, next].forEach((view) => window.contentView.addSubview(view));
+  ObjC.registerSubclass({
+    name: "DotoriChat",
+    superclass: "NSButton",
+    methods: {
+      "mouseDown:": {
+        types: ["void", ["id"]],
+        implementation: function (event) {
+          if (event.clickCount === 2) {
+            heading.stringValue = "Book club was opened";
+          }
+        },
+      },
+    },
+  });
+  const chat = $.DotoriChat.alloc.initWithFrame($.NSMakeRect(20, 16, 200, 32));
+  chat.title = "Book club";
+  [heading, email, password, next, chat].forEach((view) => window.contentView.addSubview(view));
   window.makeKeyAndOrderFront(null);
   app.activateIgnoringOtherApps(true);
   app.run;

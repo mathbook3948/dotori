@@ -41,6 +41,13 @@ const REGISTRY: &str = "org.a11y.atspi.Registry";
 const ROOT: &str = "/org/a11y/atspi/accessible/root";
 const CALL_TIMEOUT: Duration = Duration::from_secs(2);
 const PRESSES: [&str; 6] = ["click", "press", "activate", "toggle", "jump", "open"];
+const OPENS: [&str; 5] = [
+    "open",
+    "double click",
+    "double-click",
+    "doubleclick",
+    "activate",
+];
 
 /// The windows on a Linux desktop, read through AT-SPI on the accessibility bus.
 #[derive(Default)]
@@ -288,23 +295,14 @@ impl Hands for Tree {
             let _ = component.scroll_to(atspi_common::ScrollType::Anywhere);
         }
         let done = match action {
-            Action::Press => {
-                let pressing = proxy(ActionProxyBlocking::builder(&self.bus), name, path)
-                    .ok_or_else(|| no_action("the element cannot be pressed"))?;
-                let names: Vec<String> = pressing
-                    .get_actions()
-                    .map_err(|error| failed("its actions", &error))?
-                    .into_iter()
-                    .map(|action| action.name.to_lowercase())
-                    .collect();
-                let index = PRESSES
-                    .iter()
-                    .find_map(|press| names.iter().position(|name| name == press))
-                    .ok_or_else(|| no_action("the element cannot be pressed"))?;
-                pressing
-                    .do_action(i32::try_from(index).unwrap_or(i32::MAX))
-                    .map_err(|error| failed("the press", &error))?
-            }
+            Action::Press => self.perform(name, path, &PRESSES, "the element cannot be pressed")?,
+            Action::DoubleClick => self.perform(
+                name,
+                path,
+                &OPENS,
+                "the app offers no way to open the element, and on Linux dotori never clicks \
+                 with the mouse",
+            )?,
             Action::SetText(text) => {
                 proxy(EditableTextProxyBlocking::builder(&self.bus), name, path)
                     .ok_or_else(|| no_action("the element takes no text"))?
@@ -321,6 +319,32 @@ impl Hands for Tree {
         } else {
             Err(no_action("the app did not do it"))
         }
+    }
+}
+
+impl Tree {
+    fn perform(
+        &self,
+        name: &str,
+        path: &str,
+        wanted: &[&str],
+        none: &str,
+    ) -> Result<bool, Failure> {
+        let acting = proxy(ActionProxyBlocking::builder(&self.bus), name, path)
+            .ok_or_else(|| no_action(none))?;
+        let names: Vec<String> = acting
+            .get_actions()
+            .map_err(|error| failed("its actions", &error))?
+            .into_iter()
+            .map(|action| action.name.to_lowercase())
+            .collect();
+        let index = wanted
+            .iter()
+            .find_map(|want| names.iter().position(|name| name == want))
+            .ok_or_else(|| no_action(none))?;
+        acting
+            .do_action(i32::try_from(index).unwrap_or(i32::MAX))
+            .map_err(|error| failed("the action", &error))
     }
 }
 

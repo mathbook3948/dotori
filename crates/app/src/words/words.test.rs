@@ -69,6 +69,23 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ),
         ("chat.asking_to_upload", (chat.asking_to_upload)("Dotori")),
         ("chat.asking_to_act", (chat.asking_to_act)("Dotori")),
+        ("chat.act_in", (chat.act_in)(Some("Laptop"), "KakaoTalk")),
+        (
+            "chat.act_press",
+            (chat.act_press)(&(chat.act_in)(None, "KakaoTalk"), "Family"),
+        ),
+        (
+            "chat.act_double_click",
+            (chat.act_double_click)(&(chat.act_in)(None, "KakaoTalk"), "Family"),
+        ),
+        (
+            "chat.act_set_text",
+            (chat.act_set_text)(&(chat.act_in)(None, "KakaoTalk"), "Message"),
+        ),
+        (
+            "chat.act_focus",
+            (chat.act_focus)(&(chat.act_in)(None, "KakaoTalk"), "Message"),
+        ),
         (
             "chat.asking_to_remember",
             (chat.asking_to_remember)("Dotori"),
