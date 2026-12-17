@@ -1,17 +1,11 @@
-use crate::link::Link;
-use crate::link::Update;
-use crate::pc_store::Relayer;
-use crate::screen_link::ScreenLink;
-use crate::settings::ANTHROPIC_KEY;
-use crate::settings::EMBEDDING_KEY;
-use crate::settings::MODEL_KEY;
-use crate::settings::MemorySettings;
-use crate::settings::OPENAI_KEY;
-use crate::settings::local_model;
-use crate::vault::Shown;
-use crate::window::chat::ChatView;
+use std::sync::atomic::Ordering;
+
 use dotori_connectors::peer::hub::JoinError;
 use dotori_connectors::peer::hub::Keep;
+use dotori_mcp::oauth;
+use dotori_mcp::oauth::Credential;
+use dotori_mcp::oauth::NotStarted;
+use dotori_mcp::oauth::Snag;
 use dotori_mcp::relay::Auth;
 use dotori_mcp::relay::Reach;
 use dotori_mcp::relay::Trouble;
@@ -23,8 +17,46 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::sync::mpsc;
 
+use super::about::Fetch;
+use super::about::Newer;
+use super::about::filled;
+use super::connectors::ConnectorBad;
+use super::connectors::presets_left;
+use super::general::LOGIN_SWITCH;
+use super::general::browser_file;
+use super::providers::Signing;
+use super::providers::plan_beside;
+use super::providers::provider_key;
+use super::vault::VaultBad;
+use super::vault::VaultEdit;
+use super::vault::VaultForm;
 use super::*;
+use crate::connector_add;
+use crate::language;
+use crate::language::Language;
+use crate::link::Link;
+use crate::link::Update;
+use crate::pc_store::Relayer;
+use crate::releases::Installer;
+use crate::releases::Release;
+use crate::releases::Unfetched;
+use crate::screen_link::ScreenLink;
+use crate::settings::ANTHROPIC_KEY;
+use crate::settings::EMBEDDING_KEY;
+use crate::settings::MODEL_KEY;
+use crate::settings::MemorySettings;
+use crate::settings::OPENAI_KEY;
+use crate::settings::RunnerKind;
+use crate::settings::local_model;
+use crate::update::Updated;
+use crate::vault::Shown;
+use crate::window::chat::ChatView;
 use crate::window::sandbox::Work;
+use crate::window::skeleton::Awaited;
+use crate::window::table::Mark;
+use crate::window::theme::Look;
+use crate::window::tokens::CHOICE;
+use crate::words::connectors::PRESETS;
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
     let bounds = cx
@@ -3750,7 +3782,7 @@ fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
     assert_eq!(saved.mcp[0].token_name, None);
     let kept = Arc::new(Vault::without_keychain(&root));
     let logins: Arc<dyn dotori_mcp::oauth::Store> = Arc::clone(&kept) as _;
-    let (relayed, _) = saved.relays(vault::lookup(&kept), false, &[], &logins);
+    let (relayed, _) = saved.relays(crate::vault::lookup(&kept), false, &[], &logins);
     assert_eq!(
         relayed[0].reach,
         Reach::Http {
