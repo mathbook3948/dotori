@@ -864,8 +864,6 @@ impl ChatView {
                 }
                 let now = FOLLOW.at(elapsed);
                 let left = (1.0 - now) / (1.0 - done).max(f32::EPSILON);
-                // Items measured for the first time on the way move the end, so the distance
-                // left is measured anew each frame.
                 self.scroll.scroll_by(self.below() * (1.0 - left));
                 self.follow = Follow::Going { began, done: now };
                 true
