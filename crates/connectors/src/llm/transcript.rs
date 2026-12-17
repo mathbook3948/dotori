@@ -15,7 +15,9 @@ use dotori_core::llm::ModelTrace;
 use dotori_core::message::Attachment;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
+use dotori_core::message::Quote;
 use dotori_core::message::Role;
+use dotori_core::message::Speaker;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::tool::ToolCallId;
 use jiff::Timestamp;
@@ -579,7 +581,11 @@ fn note(entry: &Entry, zone: &TimeZone) -> String {
             if let Some(host) = &message.host {
                 attributes.push(("host", host));
             }
-            element("message", &attributes, &body(&message.content))
+            let mut inner = body(&message.content);
+            if let Some(quote) = message.content.quote() {
+                inner = format!("{}\n{inner}", replying_to(quote, zone));
+            }
+            element("message", &attributes, &inner)
         }
         Entry::SubSessionReturned { spec, outcome } => {
             let (status, text) = sub_session_result(outcome);
@@ -625,6 +631,19 @@ fn note(entry: &Entry, zone: &TimeZone) -> String {
             String::new()
         }
     }
+}
+
+fn replying_to(quote: &Quote, zone: &TimeZone) -> String {
+    let from = match quote.by() {
+        Speaker::Owner => "owner",
+        Speaker::Assistant => "you",
+    };
+    let time = quote.at().and_then(|at| local_time(at, zone));
+    let mut attributes = vec![("from", from)];
+    if let Some(time) = &time {
+        attributes.push(("time", time));
+    }
+    tagged("replying_to", &attributes, quote.text())
 }
 
 fn sub_session_result(outcome: &SubSessionOutcome) -> (&'static str, &str) {

@@ -388,3 +388,57 @@ async fn a_fact_that_names_a_joined_name_goes_with_it_when_split() {
     );
     assert_eq!(named_by(&map, "어머니"), ["어머니 생신은 5월 14일이다"]);
 }
+
+#[tokio::test]
+async fn a_fact_both_names_shared_goes_back_with_the_inner_name() {
+    let (memory, mother, mom) = mother_twice().await;
+    memory
+        .add_fact(fact("어머님은 꽃을 좋아한다", person("어머님"), Vec::new()))
+        .await
+        .expect("added");
+    let mut both = fact("엄마와 어머님은 같이 산다", person("엄마"), Vec::new());
+    both.about.push(person("어머님"));
+    memory.add_fact(both).await.expect("added");
+    let map = memory.latest_map(10).expect("mapped");
+    let other = map
+        .entities
+        .iter()
+        .find(|entity| entity.name == "어머님")
+        .map(|entity| entity.id.clone())
+        .expect("어머님");
+    memory
+        .join_entities(Vec::new(), vec![(mother.clone(), vec![mom])])
+        .await
+        .expect("joined");
+    memory
+        .join_entities(Vec::new(), vec![(other, vec![mother])])
+        .await
+        .expect("joined");
+
+    assert!(
+        memory
+            .split_alias(&alias_named(&memory, "엄마"))
+            .expect("split")
+    );
+    let map = memory.latest_map(10).expect("mapped");
+    assert_eq!(
+        named_by(&map, "엄마"),
+        [
+            "민지는 엄마와 통화했다",
+            "엄마는 부산에 산다",
+            "엄마와 어머님은 같이 산다"
+        ]
+    );
+
+    assert!(
+        memory
+            .split_alias(&alias_named(&memory, "어머니"))
+            .expect("split")
+    );
+    let map = memory.latest_map(10).expect("mapped");
+    assert_eq!(named_by(&map, "어머니"), ["어머니 생신은 5월 14일이다"]);
+    assert_eq!(
+        named_by(&map, "어머님"),
+        ["어머님은 꽃을 좋아한다", "엄마와 어머님은 같이 산다"]
+    );
+}

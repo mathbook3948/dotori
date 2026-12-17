@@ -34,6 +34,7 @@ pub struct Content {
     text: String,
     attachments: Vec<Attachment>,
     missed: Vec<Missed>,
+    quote: Option<Quote>,
 }
 
 impl Content {
@@ -63,7 +64,13 @@ impl Content {
             text,
             attachments,
             missed,
+            quote: None,
         })
+    }
+
+    /// The same words, answering the earlier message `quote` names.
+    pub fn quoting(self, quote: Option<Quote>) -> Self {
+        Self { quote, ..self }
     }
 
     pub fn as_str(&self) -> &str {
@@ -78,6 +85,11 @@ impl Content {
         &self.missed
     }
 
+    /// The earlier message these words answer, when the owner picked one.
+    pub fn quote(&self) -> Option<&Quote> {
+        self.quote.as_ref()
+    }
+
     /// The text alone and the files alone, each when there is any, so each is delivered and
     /// fails on its own.
     pub fn split(self) -> (Option<Content>, Option<Content>) {
@@ -85,13 +97,57 @@ impl Content {
             text: String::new(),
             attachments: self.attachments,
             missed: Vec::new(),
+            quote: None,
         });
         let text = (!self.text.trim().is_empty()).then(|| Content {
             text: self.text,
             attachments: Vec::new(),
             missed: Vec::new(),
+            quote: self.quote,
         });
         (text, files)
+    }
+}
+
+/// An earlier message that new words answer: who said it, when, and how it began. Only its first
+/// [`Quote::KEPT`] characters are kept, enough to tell which message it was.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Quote {
+    by: Speaker,
+    text: String,
+    at: Option<SystemTime>,
+}
+
+/// Who said a quoted message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Speaker {
+    Owner,
+    Assistant,
+}
+
+impl Quote {
+    /// How many characters of the quoted words are kept.
+    pub const KEPT: usize = 300;
+
+    pub fn new(by: Speaker, text: &str, at: Option<SystemTime>) -> Self {
+        let text = text.trim();
+        let text = match text.char_indices().nth(Self::KEPT) {
+            Some((end, _)) => format!("{}…", text[..end].trim_end()),
+            None => text.to_owned(),
+        };
+        Self { by, text, at }
+    }
+
+    pub fn by(&self) -> Speaker {
+        self.by
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn at(&self) -> Option<SystemTime> {
+        self.at
     }
 }
 

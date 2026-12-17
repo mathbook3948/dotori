@@ -55,6 +55,7 @@ use tokio::task::JoinSet;
 use tokio::time;
 
 use crate::llm::failure::FailureForm;
+use crate::quote::QuoteForm;
 
 /// The channel id of the app. Everyone who reaches it is the owner.
 pub const APP: &str = "app";
@@ -119,11 +120,14 @@ pub enum Split {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FromWindow {
-    /// `files` are absolute paths on this PC, sent with the text.
+    /// `files` are absolute paths on this PC, sent with the text. `quote` is the earlier line
+    /// the owner answers, when they picked one.
     Say {
         text: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quote: Option<QuoteForm>,
     },
     /// The owner allows (`ok`) or declines a call dotori asked about.
     Decide { id: u64, ok: bool },
@@ -155,11 +159,14 @@ pub enum FromWindow {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ToWindow {
-    /// What the owner wrote in some window, and the paths of the files sent with it.
+    /// What the owner wrote in some window, the paths of the files sent with it, and the
+    /// earlier line it answers.
     Owner {
         text: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quote: Option<QuoteForm>,
         #[serde(default)]
         at: i64,
     },
@@ -998,8 +1005,8 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
     };
     let receiving = async {
         while let Ok(true) = next_line(&mut reader, &mut line).await {
-            let (text, files) = match serde_json::from_slice::<FromWindow>(&line) {
-                Ok(FromWindow::Say { text, files }) => (text, files),
+            let (text, files, quote) = match serde_json::from_slice::<FromWindow>(&line) {
+                Ok(FromWindow::Say { text, files, quote }) => (text, files, quote),
                 Ok(FromWindow::Decide { id, ok }) => {
                     hub.decide(id, ok);
                     continue;
@@ -1033,6 +1040,7 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
             let Ok(content) = Content::with_attachments(text, described(files).await) else {
                 continue;
             };
+            let content = content.quoting(quote.map(QuoteForm::into_quote));
             hub.publish(&owner_line(&content));
             if inbox
                 .push(hub.incoming(content, Some(SystemTime::now())))
@@ -1149,6 +1157,7 @@ fn owner_line(content: &Content) -> ToWindow {
             .iter()
             .map(|attachment| attachment.path.clone())
             .collect(),
+        quote: content.quote().map(QuoteForm::of),
         at: now_ms(),
     }
 }

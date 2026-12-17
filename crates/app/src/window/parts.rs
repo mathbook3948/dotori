@@ -457,6 +457,7 @@ impl AssetSource for Assets {
             SharedString::new_static(SPINNER_ICON),
             SharedString::new_static(PLUS_ICON),
             SharedString::new_static(MENU_ICON),
+            SharedString::new_static(REPLY_ICON),
             SharedString::new_static(MINUS_ICON),
             SharedString::new_static(LIST_ICON),
             SharedString::new_static(GRAPH_ICON),
@@ -612,7 +613,13 @@ pub(crate) const SCRIPT_ICON: &str = "icons/script.svg";
 pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
 /// Two bars, for the chat window's menu.
 pub(crate) const MENU_ICON: &str = "icons/menu.svg";
-const ICONS: [(&str, &str); 68] = [
+/// An arrow turning back, for answering a line of the conversation.
+pub(crate) const REPLY_ICON: &str = "icons/reply.svg";
+const ICONS: [(&str, &str); 69] = [
+    (
+        REPLY_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5 4.5 10l5 5"/><path d="M4.5 10h9a6 6 0 0 1 6 6v3"/></svg>"#,
+    ),
     (
         UNDO_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>"#,
