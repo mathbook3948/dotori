@@ -1,5 +1,6 @@
 use gpui::Context;
 use gpui::Entity;
+use gpui::FocusHandle;
 use gpui::Focusable;
 use gpui::IntoElement;
 use gpui::KeyUpEvent;
@@ -148,4 +149,58 @@ fn the_ring_lies_inside_its_control(cx: &mut TestAppContext) {
     let control = cx.debug_bounds("press").unwrap();
     let ring = cx.debug_bounds("tab-ring").unwrap();
     assert_eq!(ring, control);
+}
+
+struct Drawer {
+    holder: FocusHandle,
+}
+
+impl Render for Drawer {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::of(window);
+        div()
+            .keyboard_root()
+            .track_focus(&self.holder)
+            .holds_tabs(&self.holder)
+            .children(["first", "second", "third"].map(|id| {
+                div()
+                    .id(id)
+                    .debug_selector(move || String::from(id))
+                    .child(id)
+                    .in_tab_order(&theme)
+                    .on_click(|_, _, _| {})
+            }))
+    }
+}
+
+fn rings_drawn(cx: &mut VisualTestContext) -> usize {
+    RUNG.with(|rung| rung.set(0));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    RUNG.with(Cell::get)
+}
+
+#[gpui::test]
+fn what_holds_the_focus_around_controls_rings_none_of_them(cx: &mut TestAppContext) {
+    cx.update(install);
+    let (view, cx) = cx.add_window_view(|_, cx| Drawer {
+        holder: cx.focus_handle(),
+    });
+    cx.update(|window, cx| {
+        window.activate_window();
+        set_keyed(window, true);
+        window.focus(&view.read(cx).holder);
+    });
+    cx.run_until_parked();
+
+    assert_eq!(
+        rings_drawn(cx),
+        0,
+        "the keys brought the focus to no control"
+    );
+
+    cx.simulate_keystrokes("tab");
+    assert_eq!(rings_drawn(cx), 1, "only the control Tab reached");
+    cx.simulate_keystrokes("tab");
+    assert_eq!(rings_drawn(cx), 1);
 }

@@ -21,6 +21,8 @@ use crate::window::figure::paint;
 use crate::window::focus::TabStopExt;
 use crate::window::identity;
 use crate::window::parts::standing;
+use crate::window::spaced;
+use crate::window::spaced::Spaced;
 use crate::window::theme::Theme;
 use crate::window::tokens::DOT;
 use crate::window::tokens::MD_RADIUS;
@@ -63,13 +65,11 @@ impl SettingsView {
             )
     }
 
-    fn wardrobe_lines(&self, theme: &Theme, cx: &mut Context<Self>) -> Vec<(&'static str, Div)> {
+    fn wardrobe_lines(&self, theme: &Theme, cx: &mut Context<Self>) -> Vec<(&'static str, Spaced)> {
         let worn = identity::character();
         let said = &words().settings;
         let line = |choices: Vec<Div>| {
-            div()
-                .flex()
-                .flex_wrap()
+            spaced::wrapping()
                 .gap(px(GAP))
                 .children(choices.into_iter().map(|choice| choice.flex_none()))
         };

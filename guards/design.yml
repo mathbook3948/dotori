@@ -160,3 +160,20 @@ rule:
             regex: '^div\(\)'
     - regex: '\.flex_(none|shrink_0)\(\)[^;]*\.m[lrtbxy]?\(px\(-([^()]|\([^()]*\))*\)\)$'
     - regex: '\.m[lrtbxy]?\(px\(-[^;]*\.flex_(none|shrink_0)\(\)$'
+---
+id: a-wrapping-row-stands-in-a-block
+language: rust
+severity: error
+message: Make a row that wraps with `spaced::words()` for words or `spaced::wrapping()` for other pieces, never with `.flex_wrap()`.
+note: |
+  The layout sizes a wrapping row by its narrowest content when a flex column with no minimum
+  width holds it in a flex row. Words that may shrink have no narrowest width, so each got
+  none and its letters spilled down over the parts below. The rows from window/spaced.rs stand
+  in a block of their own, which gives them the whole width.
+files:
+  - crates/app/src/window/**/*.rs
+ignores:
+  - crates/app/src/window/spaced.rs
+  - crates/app/src/window/**/*.test.rs
+rule:
+  pattern: $X.flex_wrap()

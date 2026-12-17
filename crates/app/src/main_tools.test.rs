@@ -224,36 +224,58 @@ async fn memory_cannot_change_after_someone_else_or_a_tool_spoke_last() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+fn on(channel: &str, role: Role) -> Entry {
+    let mut entry = heard(role);
+    if let Entry::Heard { message, .. } = &mut entry {
+        message.address.channel = ChannelId::parse(channel).expect("valid");
+    }
+    entry
+}
+
 #[tokio::test]
-async fn a_vault_card_opens_only_right_after_the_owner_asked() {
+async fn a_vault_card_opens_anywhere_in_the_owners_turn_and_nowhere_else() {
     let folder = folder();
     let tools = tools(&folder, Arc::new(Nothing));
-    let ask = json!({ "what": "secret", "name": "github", "hosts": ["api.github.com"] });
+    let ask =
+        json!({ "what": "connector", "name": "ownwork", "address": "https://example.com/mcp" });
 
     for conversation in [
-        vec![heard(Role::Owner), acted("fetch_url", "w"), returned("w")],
         vec![heard(Role::Owner), said("x", Role::Other)],
+        vec![heard(Role::Owner), on(routines::ROUTINE, Role::Owner)],
+        vec![on(confirm::DECISION, Role::Owner)],
         Vec::new(),
     ] {
         tools.turn.heard(&conversation);
         let refused = tools
             .run(call(forms::ADD, ask.clone()))
             .await
-            .expect_err("no card after a page or someone else");
+            .expect_err("no card outside the owner's turn");
         assert!(
-            refused.detail.contains("only the owner"),
+            refused.detail.contains("owner's turn"),
             "{}",
             refused.detail
         );
+        assert!(!refused.detail.contains("again"), "{}", refused.detail);
     }
 
-    tools.turn.heard(&[heard(Role::Owner)]);
-    let shown = tools
-        .run(call(forms::ADD, ask))
-        .await
-        .expect("the card opens")
-        .text;
-    assert_eq!(shown, format!("shared {}", forms::ADD));
+    for conversation in [
+        vec![heard(Role::Owner)],
+        vec![heard(Role::Owner), acted("fetch_url", "w"), returned("w")],
+        vec![
+            heard(Role::Owner),
+            acted("ownwork_read", "w"),
+            returned("w"),
+            on(confirm::DECISION, Role::Owner),
+        ],
+    ] {
+        tools.turn.heard(&conversation);
+        let shown = tools
+            .run(call(forms::ADD, ask.clone()))
+            .await
+            .expect("the card opens")
+            .text;
+        assert_eq!(shown, format!("shared {}", forms::ADD));
+    }
     assert!(asked(&[
         heard(Role::Owner),
         acted(forms::ADD, "f"),
@@ -427,24 +449,19 @@ fn a_summary_is_not_the_owners_message_and_closes_nothing() {
 }
 
 #[test]
-fn what_came_of_a_call_the_owner_allowed_does_not_open_memory() {
-    let mut from_decision = heard(Role::Owner);
-    if let Entry::Heard { message, .. } = &mut from_decision {
-        message.address.channel = ChannelId::parse(confirm::DECISION).expect("valid");
-    }
+fn what_came_of_a_call_the_owner_allowed_is_an_outside_result_in_the_same_turn() {
+    let from_decision = on(confirm::DECISION, Role::Owner);
 
     assert!(asked(&[heard(Role::Owner)]));
-    assert!(!asked(&[heard(Role::Owner), from_decision]));
+    assert!(!asked(&[heard(Role::Owner), from_decision.clone()]));
+    assert!(owner_turn(&[heard(Role::Owner), from_decision.clone()]).is_some());
+    assert!(owner_turn(std::slice::from_ref(&from_decision)).is_none());
+    assert!(owner_turn(&[heard(Role::Owner), from_decision, said("x", Role::Other)]).is_none());
 }
 
 #[test]
 fn a_routine_that_runs_does_not_open_memory() {
-    let mut from_routine = heard(Role::Owner);
-    if let Entry::Heard { message, .. } = &mut from_routine {
-        message.address.channel = ChannelId::parse(routines::ROUTINE).expect("valid");
-    }
-
-    assert!(!asked(&[from_routine]));
+    assert!(!asked(&[on(routines::ROUTINE, Role::Owner)]));
 }
 
 #[tokio::test]
@@ -1245,6 +1262,22 @@ async fn a_fact_asked_for_before_a_search_is_kept_once_the_owner_allows_it_on_a_
     assert_eq!(found.facts.len(), 1);
     assert_eq!(found.facts[0].evidence, [record]);
     assert_eq!(found.facts[0].valid_from_ms, 1_767_225_600_000);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn a_fact_asked_for_before_an_allowed_call_goes_on_a_card() {
+    let folder = folder();
+    let granting = granting(&folder);
+    granting.tools.turn.heard(&[
+        heard(Role::Owner),
+        acted("ownwork_read", "w"),
+        returned("w"),
+        on(confirm::DECISION, Role::Owner),
+    ]);
+    let fact = call(ADD_FACT, json!({ "text": "1월 휴가는 21일부터다" }));
+
+    assert!(granting.tools.waits_for_owner(&fact));
     let _ = std::fs::remove_dir_all(folder);
 }
 
