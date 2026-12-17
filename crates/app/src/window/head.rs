@@ -7,7 +7,6 @@ use std::time::Duration;
 use std::time::Instant;
 
 use gpui::Context;
-use gpui::Div;
 use gpui::Render;
 use gpui::Rgba;
 use gpui::Subscription;
@@ -152,7 +151,6 @@ impl Render for Head {
             .flex_none()
             .relative()
             .size(px(self.size))
-            .child(shadow(&theme, pose, self.size))
             .child(figure::figure(
                 character,
                 &theme,
@@ -161,22 +159,6 @@ impl Render for Head {
                 moves,
             ))
     }
-}
-
-fn shadow(theme: &Theme, pose: Pose, size: f32) -> Div {
-    let unit = size / 512.;
-    let raised = (pose.lift / 82.).clamp(0., 0.65);
-    let kept = 1. - raised;
-    let (width, height) = (274. * unit * kept * pose.sx, 47.5 * unit * kept);
-    let center = 256. + pose.dx;
-    div()
-        .absolute()
-        .left(px(center * unit - width / 2.))
-        .top(px(453.5 * unit - height / 2.))
-        .w(px(width))
-        .h(px(height))
-        .rounded_full()
-        .bg(gpui::Hsla::from(theme.text).opacity(0.1 * kept * pose.ground))
 }
 
 /// Where each piece of the character is, in the units of its 512 square.
@@ -193,7 +175,6 @@ pub(crate) struct Pose {
     pub(crate) look: f32,
     pub(crate) look_down: f32,
     pub(crate) open: f32,
-    pub(crate) ground: f32,
 }
 
 /// The character standing still with its eyes open.
@@ -209,7 +190,6 @@ pub(crate) const REST: Pose = Pose {
     look: 0.,
     look_down: 0.,
     open: 1.,
-    ground: 0.,
 };
 
 impl Pose {
@@ -228,7 +208,6 @@ impl Pose {
             look: at(self.look, to.look),
             look_down: at(self.look_down, to.look_down),
             open: at(self.open, to.open),
-            ground: at(self.ground, to.ground),
         }
     }
 
@@ -310,9 +289,7 @@ pub(crate) fn busy(seconds: f32) -> Pose {
         (rock(t - HOPS - SWAYS), t - HOPS - SWAYS, ROCKS)
     };
     let eased = |x: f32| BUSY.curve.ease(x);
-    let mut pose = REST.toward(moved, eased(at / EASE).min(eased((length - at) / EASE)));
-    pose.ground = 1.;
-    pose
+    REST.toward(moved, eased(at / EASE).min(eased((length - at) / EASE)))
 }
 
 const HOP: f32 = 1.0;
