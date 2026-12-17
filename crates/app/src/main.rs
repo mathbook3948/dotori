@@ -148,6 +148,7 @@ fn main() -> ExitCode {
         Ok(home) => home,
         Err(error) => return fail(&error),
     };
+    dotori_native::read_search_path_soon();
     let result = match command.as_deref() {
         #[cfg(debug_assertions)]
         None if env::var_os("DOTORI_TEST_WITHOUT_TRAY").is_some() => on_runtime(daemon::run(home)),

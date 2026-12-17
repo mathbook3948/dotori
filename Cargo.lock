@@ -2122,6 +2122,8 @@ name = "dotori-native"
 version = "0.1.6"
 dependencies = [
  "block2",
+ "dotori-testing",
+ "libc",
  "libmimalloc-sys",
  "objc2",
  "objc2-app-kit",

@@ -79,21 +79,9 @@ impl CodingAgent {
         }
     }
 
-    /// The agent's command found through `PATH`, including the `.cmd` shims npm installs on
-    /// Windows.
+    /// The agent's command, found where dotori finds every program it starts.
     pub fn find(self) -> Option<PathBuf> {
-        let suffixes: &[&str] = if cfg!(windows) {
-            &[".exe", ".cmd", ""]
-        } else {
-            &[""]
-        };
-        let paths = std::env::var_os("PATH")?;
-        std::env::split_paths(&paths).find_map(|folder| {
-            suffixes.iter().find_map(|suffix| {
-                let candidate = folder.join(format!("{}{suffix}", self.program()));
-                candidate.is_file().then_some(candidate)
-            })
-        })
+        dotori_native::find_program(self.program())
     }
 }
 

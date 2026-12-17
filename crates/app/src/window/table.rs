@@ -26,6 +26,7 @@ use crate::window::line::line;
 use crate::window::parts::CHEVRON_ICON;
 use crate::window::parts::CHEVRON_RIGHT_ICON;
 use crate::window::parts::CHEVRON_UP_ICON;
+use crate::window::parts::PLUS_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::tip;
 use crate::window::skeleton::Awaited;
@@ -65,6 +66,8 @@ pub(crate) enum Mark {
     Icon(&'static str),
     Letter(String),
     Reading,
+    /// The plus of the row that adds a thing, quieter than the things' own marks.
+    Add,
 }
 
 impl Mark {
@@ -166,6 +169,7 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
     let removable = rows.iter().any(|row| row.remove.is_some());
     let opening = rows.iter().any(|row| row.open.is_some());
     let header = line_up(
+        None,
         columns,
         columns.iter().map(|column| {
             div()
@@ -202,6 +206,7 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
                 .into_any_element()
         });
         let cells = line_up(
+            Some(&row.key),
             columns,
             row.cells.into_iter(),
             removable.then(|| remove.unwrap_or_else(|| div().into_any_element())),
@@ -248,31 +253,84 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
 }
 
 fn line_up(
+    key: Option<&SharedString>,
     columns: &[Column],
     cells: impl Iterator<Item = AnyElement>,
     remove: Option<AnyElement>,
     fold: Option<AnyElement>,
 ) -> Div {
+    let lead = key.map(|key| format!("{key}-lead"));
     div()
         .flex()
         .items_center()
         .gap_4()
         .px_4()
-        .children(columns.iter().zip(cells).map(|(column, cell)| {
-            let slot = div().flex().items_center().min_w_0();
-            match column.width {
-                Width::Share(share) => slot.flex_none().w(relative(share)),
-                Width::Rest => slot.flex_1(),
-                Width::Fixed(points) => slot.flex_none().w(px(points)),
-            }
-            .child(cell)
-        }))
+        .children(
+            columns
+                .iter()
+                .zip(cells)
+                .enumerate()
+                .map(|(at, (column, cell))| {
+                    let slot = div().flex().items_center().min_w_0();
+                    let slot = match (at, &lead) {
+                        (0, Some(lead)) => {
+                            let lead = lead.clone();
+                            slot.debug_selector(move || lead.clone())
+                        }
+                        _ => slot,
+                    };
+                    match column.width {
+                        Width::Share(share) => slot.flex_none().w(relative(share)),
+                        Width::Rest => slot.flex_1(),
+                        Width::Fixed(points) => slot.flex_none().w(px(points)),
+                    }
+                    .child(cell)
+                }),
+        )
         .children(
             [remove, fold]
                 .into_iter()
                 .flatten()
                 .map(|end| div().flex_none().w(px(BUTTON)).child(end)),
         )
+}
+
+/// The row under a table, or alone on its card, that adds a thing: the plus in the tile where
+/// the rows put their marks and `label` where they put their names, lined up with them. It is
+/// keyed `key`, and a click on it, or Enter, calls `open`.
+pub(crate) fn add_row(
+    theme: &Theme,
+    key: &'static str,
+    label: &'static str,
+    open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let key = SharedString::new_static(key);
+    let cell = div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .items_center()
+        .gap_3()
+        .child(mark_tile(theme, &Mark::Add))
+        .child(
+            div()
+                .text_size(px(14.))
+                .text_color(theme.muted)
+                .child(line(label)),
+        )
+        .into_any_element();
+    let rest = [Column {
+        name: "",
+        width: Width::Rest,
+    }];
+    line_up(Some(&key), &rest, std::iter::once(cell), None, None)
+        .py_2p5()
+        .id(key.clone())
+        .debug_selector(move || key.to_string())
+        .cursor_pointer()
+        .hover(|row| row.bg(theme.bubble))
+        .in_tab_order(theme)
+        .on_click(open)
 }
 
 /// The cell that opens a row: the mark, the name on one line, and under it one `muted` line,
@@ -361,6 +419,12 @@ pub(crate) fn mark_tile(theme: &Theme, mark: &Mark) -> Div {
         Mark::Icon(icon) => {
             tile.child(svg().path(*icon).size(px(MARK / 2.)).text_color(theme.text))
         }
+        Mark::Add => tile.child(
+            svg()
+                .path(PLUS_ICON)
+                .size(px(MARK * 0.44))
+                .text_color(theme.muted),
+        ),
         Mark::Letter(letter) => tile.child(
             div()
                 .text_size(px(15.))

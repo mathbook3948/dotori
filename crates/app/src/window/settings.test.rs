@@ -573,6 +573,41 @@ fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_row_that_adds_a_runner_lines_up_with_the_runners(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "providers-add-row",
+        json!({
+            "sub_sessions": {
+                "providers": [
+                    {
+                        "id": "0192f0c8-0000-7000-8000-000000000001",
+                        "label": "Pi",
+                        "kind": "pi"
+                    }
+                ]
+            }
+        }),
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (_view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    let runner = cx
+        .debug_bounds("provider-0-lead")
+        .expect("the runner is drawn");
+    let add = cx
+        .debug_bounds("provider-add-lead")
+        .expect("the add row is drawn");
+    assert_eq!(
+        add.origin.x, runner.origin.x,
+        "the plus sits where the runners' marks sit"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_runner_whose_state_is_not_read_yet_shows_a_spinner(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home(
         "providers-spinner",

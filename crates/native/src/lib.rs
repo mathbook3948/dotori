@@ -6,6 +6,11 @@
 
 pub mod desktop;
 mod password;
+mod programs;
+
+pub use programs::find_program;
+pub use programs::read_search_path_soon;
+pub use programs::search_folders;
 
 pub use password::PasswordTyping;
 
@@ -176,16 +181,22 @@ pub fn let_any_process_come_to_front() {
     }
 }
 
-/// A command that runs `program` the way dotori starts every other program: on Windows without
-/// a console window of its own, since dotori is a windowed program with no console for it to
-/// share. A program that writes nothing to a console, such as a browser, shows no difference.
+/// A command that runs `program` the way dotori starts every other program: found by
+/// [`find_program`] when it names no folder, with [`search_folders`] as its `PATH`, and on
+/// Windows without a console window of its own, since dotori is a windowed program with no
+/// console for it to share. A program that writes nothing to a console, such as a browser, shows
+/// no difference.
 #[must_use]
 pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    let (program, path, (read, yes)) = programs::placed(program.as_ref());
     #[expect(
         clippy::disallowed_methods,
         reason = "the one place that makes a command, and it keeps the console window closed"
     )]
     let mut command = std::process::Command::new(program);
+    if let Some(path) = path {
+        command.env("PATH", path).env(read, yes);
+    }
     without_console(&mut command);
     command
 }
