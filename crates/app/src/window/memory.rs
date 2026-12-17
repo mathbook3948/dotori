@@ -60,6 +60,7 @@ use crate::window::table::Row;
 use crate::window::table::Width;
 use crate::window::table::table;
 use crate::window::theme::Theme;
+use crate::window::wheel::Wheels;
 use crate::words::words;
 
 const LIST: u64 = 60;
@@ -120,6 +121,7 @@ pub(crate) struct MemoryView {
     map: Option<Entity<MapView>>,
     picked: Option<Open>,
     picked_entity: Option<Named>,
+    wheels: Wheels,
     _refresh: Task<()>,
 }
 
@@ -203,6 +205,7 @@ impl MemoryView {
             map: None,
             picked: None,
             picked_entity: None,
+            wheels: Wheels::default(),
             _refresh: refresh,
         };
         if let Some((_, words)) = asked.split_once('?') {
@@ -474,22 +477,25 @@ impl MemoryView {
             view.picked_entity = None;
             cx.notify();
         }));
-        let mut names = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .px_3()
-            .py_2()
-            .rounded_lg()
-            .bg(theme.canvas)
-            .child(
-                div()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.muted)
-                    .child(said.alias),
-            );
+        let boxed = |title: &'static str| {
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px_3()
+                .py_2()
+                .rounded_lg()
+                .bg(theme.canvas)
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted)
+                        .child(title),
+                )
+        };
+        let mut names = boxed(said.alias);
         for (id, name) in &named.aliases {
             let mut row = div()
                 .debug_selector({
@@ -519,6 +525,37 @@ impl MemoryView {
             }
             names = names.child(row);
         }
+        let mut facts = boxed(said.fact_column);
+        for (id, text) in &named.facts {
+            let picked = id.clone();
+            facts = facts.child(
+                div()
+                    .id(SharedString::from(format!("memory-entity-fact-{id}")))
+                    .debug_selector({
+                        let selector = format!("memory-entity-fact-{id}");
+                        move || selector.clone()
+                    })
+                    .flex()
+                    .py_0p5()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(|row| row.bg(theme.bubble))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(theme.text)
+                            .child(prose(text)),
+                    )
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        if let Some(map) = &view.map {
+                            map.update(cx, |map, cx| map.pick_fact(&picked, cx));
+                        }
+                    })),
+            );
+        }
         div()
             .debug_selector(|| "memory-map-entity-panel".to_owned())
             .flex_none()
@@ -543,7 +580,16 @@ impl MemoryView {
                     )
                     .child(close),
             )
-            .child(names)
+            .when(!named.aliases.is_empty(), |panel| panel.child(names))
+            .when(!named.facts.is_empty(), |panel| {
+                panel.child(
+                    self.wheels
+                        .scroller("memory-entity-facts")
+                        .flex_1()
+                        .min_h_0()
+                        .child(facts),
+                )
+            })
     }
 
     fn split_alias(&mut self, id: &str, cx: &mut Context<Self>) {

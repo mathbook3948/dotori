@@ -5,6 +5,9 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod desktop;
+mod password;
+
+pub use password::PasswordTyping;
 
 use std::time::Duration;
 
