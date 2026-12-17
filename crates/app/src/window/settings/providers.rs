@@ -38,6 +38,7 @@ use crate::home::Home;
 use crate::provider_status;
 use crate::provider_status::Account as ProviderAccount;
 use crate::provider_status::Login;
+use crate::provider_status::LoginTrouble;
 use crate::provider_status::Seen as LoginSeen;
 use crate::provider_status::Status as ProviderStatus;
 use crate::settings::Provider;
@@ -54,7 +55,6 @@ use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::CODEX_ICON;
 use crate::window::parts::OPENCODE_ICON;
 use crate::window::parts::PI_ICON;
-use crate::window::parts::PLUS_ICON;
 use crate::window::parts::REFRESH_ICON;
 use crate::window::parts::TRASH_ICON;
 use crate::window::parts::Value;
@@ -68,6 +68,8 @@ use crate::window::table::Column;
 use crate::window::table::Mark;
 use crate::window::table::Row;
 use crate::window::table::Width;
+use crate::window::table::add_row;
+use crate::window::table::mark_tile;
 use crate::window::table::table;
 use crate::window::theme::Theme;
 use crate::words::facts;
@@ -228,7 +230,7 @@ impl SettingsView {
                 rows,
             )
         } else {
-            form::card(theme).p_1().flex().flex_col()
+            form::card(theme).flex().flex_col().overflow_hidden()
         };
         let mine = mine
             .children(
@@ -345,9 +347,9 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap_3()
-            .px_2()
+            .px_4()
             .py_2p5()
-            .child(provider_tile(theme, form.kind, 30.))
+            .child(mark_tile(theme, &Mark::Icon(provider_icon(form.kind))))
             .child(
                 div()
                     .flex()
@@ -448,44 +450,15 @@ impl SettingsView {
         div()
             .relative()
             .when(divided, |block| block.border_t_1().border_color(theme.line))
-            .child(
-                div()
-                    .id("provider-add")
-                    .debug_selector(|| String::from("provider-add"))
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .px_2()
-                    .py_2p5()
-                    .rounded_lg()
-                    .cursor_pointer()
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .hover(|row| row.bg(theme.bubble))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .justify_center()
-                            .size(px(30.))
-                            .rounded_lg()
-                            .bg(theme.bubble)
-                            .child(
-                                svg()
-                                    .path(PLUS_ICON)
-                                    .flex_none()
-                                    .size(px(14.))
-                                    .text_color(theme.muted),
-                            ),
-                    )
-                    .child(words.provider_add)
-                    .in_tab_order(theme)
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.open_picker = Some("provider-add");
-                        cx.notify();
-                    })),
-            )
+            .child(add_row(
+                theme,
+                "provider-add",
+                words.provider_add,
+                cx.listener(|view, _, _, cx| {
+                    view.open_picker = Some("provider-add");
+                    cx.notify();
+                }),
+            ))
             .child(self.drawn.note("provider-add"))
             .children(menu)
             .into_any_element()
@@ -545,7 +518,6 @@ impl SettingsView {
         fields
             .children(
                 form.note
-                    .clone()
                     .map(|note| div().text_xs().text_color(theme.danger).child(note)),
             )
             .child(
@@ -1012,9 +984,7 @@ impl SettingsView {
         });
         if label.is_empty() || duplicate {
             if let Some(form) = self.provider_form.get_mut() {
-                form.note = Some(SharedString::new_static(
-                    words().settings.provider_label_problem,
-                ));
+                form.note = Some(words().settings.provider_label_problem);
                 form.bad_label = true;
             }
             cx.notify();
@@ -1415,12 +1385,16 @@ impl SettingsView {
                 }
                 self.poll_login(kind, program, id, cx);
             }
-            Err(error) => {
+            Err(trouble) => {
                 if let Some(id) = &id {
                     provider_status::abandon(&self.home, id);
                 }
                 if let Some(form) = self.provider_form.get_mut() {
-                    form.note = Some(SharedString::from(error));
+                    let words = &words().settings;
+                    form.note = Some(match trouble {
+                        LoginTrouble::Missing => words.account_login_missing,
+                        LoginTrouble::Failed => words.account_login_unstarted,
+                    });
                 }
             }
         }
@@ -1466,7 +1440,7 @@ impl SettingsView {
                 input.update(cx, |input, cx| input.set_text("", cx));
                 form.note = None;
             }
-            Err(error) => form.note = Some(SharedString::from(error)),
+            Err(_) => form.note = Some(words().settings.account_code_failed),
         }
         cx.notify();
     }
@@ -1538,9 +1512,7 @@ impl SettingsView {
                 } else {
                     form.give_up_login(&view.home);
                     form.status = ProviderStatus::Checking;
-                    form.note = Some(SharedString::new_static(
-                        words().settings.account_login_failed,
-                    ));
+                    form.note = Some(words().settings.account_login_failed);
                 }
                 cx.notify();
                 if matches!(status, ProviderStatus::Ready { .. }) {
@@ -1576,7 +1548,9 @@ pub(super) struct ProviderForm {
     seen: LoginSeen,
     login: Option<Login>,
     code: Option<Entity<TextInput>>,
-    pub(super) note: Option<SharedString>,
+    /// What went wrong, in words from [`words`] only, so no program's own message reaches the
+    /// owner.
+    pub(super) note: Option<&'static str>,
     pub(super) bad_label: bool,
     pub(super) signing: Option<Signing>,
 }
@@ -1716,23 +1690,6 @@ fn provider_about(kind: RunnerKind) -> &'static str {
         RunnerKind::OpenCode => words.runner_about_opencode,
         RunnerKind::Pi => words.runner_about_pi,
     }
-}
-
-fn provider_tile(theme: &Theme, kind: RunnerKind, side: f32) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(side))
-        .rounded_lg()
-        .bg(theme.bubble)
-        .child(
-            svg()
-                .path(provider_icon(kind))
-                .size(px(side / 2.))
-                .text_color(theme.text),
-        )
 }
 
 fn account_state_line(

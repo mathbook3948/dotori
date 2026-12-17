@@ -124,11 +124,9 @@ fn edge() -> Vec<PathBuf> {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn on_path(names: &[&str]) -> Vec<PathBuf> {
-    let Some(path) = std::env::var_os("PATH") else {
-        return Vec::new();
-    };
-    std::env::split_paths(&path)
-        .flat_map(|folder| names.iter().map(move |name| folder.join(name)))
+    names
+        .iter()
+        .filter_map(dotori_native::find_program)
         .collect()
 }
 

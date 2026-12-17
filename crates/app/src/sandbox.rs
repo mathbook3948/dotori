@@ -293,6 +293,10 @@ fn owned_program(_path: &Path, _group: u32) -> std::io::Result<()> {
 }
 
 fn program(name: &str) -> Option<PathBuf> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "runs as root, so it trusts only the PATH root was given and the system folders"
+    )]
     std::env::var_os("PATH")
         .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
         .unwrap_or_default()

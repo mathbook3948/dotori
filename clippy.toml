@@ -1,4 +1,5 @@
 disallowed-methods = [
+    { path = "std::env::split_paths", reason = "find programs with dotori_native::find_program, which also looks where the login shell and the installers put them" },
     { path = "std::process::Command::new", reason = "start programs with dotori_native::command, which opens no console window on Windows" },
     { path = "tokio::process::Command::new", reason = "wrap dotori_native::command with tokio::process::Command::from, which opens no console window on Windows" },
     { path = "std::process::Command::spawn", reason = "start programs with dotori_native::spawn, so after_starts can wait for it" },
