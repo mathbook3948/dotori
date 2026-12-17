@@ -757,7 +757,11 @@ mod windows_desktop {
                         if timed_out(&error) {
                             Unread::Busy
                         } else {
-                            Unread::Gone
+                            Unread::Failed(format!(
+                                "MEASURE root {:#x} {}",
+                                error.code().0,
+                                error.message()
+                            ))
                         }
                     })?;
                 (cache, walker, root)

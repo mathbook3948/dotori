@@ -394,6 +394,59 @@ mod native {
 
     #[cfg(target_os = "windows")]
     #[test]
+    fn measure_stalled_timeline() {
+        let helper = helper();
+        let mut report = String::new();
+        for round in 0..12 {
+            let title = format!("dotori-native-measure-{}-{round}", std::process::id());
+            let mut app = fixture(&title, &["6000"]);
+            let window = listed(&helper, &title);
+            let marker = std::env::temp_dir().join(format!("{title}.stalled"));
+            while !marker.exists() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let started = Instant::now();
+            report.push_str(&format!("round {round} id {}\n", window.id));
+            let mut last = String::new();
+            while started.elapsed() < Duration::from_secs(10) {
+                let listed_now = match helper.ask(&Request::List) {
+                    Answer::Windows(windows) => windows
+                        .iter()
+                        .filter(|found| found.title.contains(&title) || found.pid == window.pid)
+                        .map(|found| format!("{}:{}", found.id, found.title))
+                        .collect::<Vec<_>>()
+                        .join(","),
+                    other => format!("{other:?}"),
+                };
+                let at = started.elapsed().as_millis();
+                let answer = match helper.ask(&Request::Read {
+                    window: window.id.clone(),
+                    budget: Budget::MOST,
+                }) {
+                    Answer::Read { .. } => String::from("read"),
+                    other => format!("{other:?}"),
+                };
+                let now = format!("listed[{listed_now}] {answer}");
+                if now != last {
+                    report.push_str(&format!(
+                        "  {at}ms..{}ms {now}\n",
+                        started.elapsed().as_millis()
+                    ));
+                    last = now;
+                }
+                if answer == "read" && started.elapsed() > Duration::from_secs(7) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            let _ = app.kill();
+            let _ = app.wait();
+        }
+        panic!("MEASURE\n{report}");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
     fn a_native_window_whose_app_does_not_answer_reads_as_busy_until_it_does() {
         let title = format!("dotori-native-stalled-{}", std::process::id());
         let mut app = fixture(&title, &["6000"]);
