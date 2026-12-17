@@ -61,7 +61,6 @@ use gpui::img;
 use gpui::linear_color_stop;
 use gpui::linear_gradient;
 use gpui::list;
-use gpui::point;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::relative;
@@ -243,7 +242,7 @@ pub(crate) struct ChatView {
     failure_open: Option<(usize, Instant)>,
     live: bool,
     entered: HashMap<usize, Instant>,
-    follow: Option<(Instant, f32)>,
+    follow: Follow,
     busy: bool,
     working_shown: bool,
     rows: Entity<Rows>,
@@ -277,6 +276,13 @@ pub(crate) struct ChatView {
     menu_focus: FocusHandle,
     replying: Option<QuoteForm>,
     jump: Option<Jump>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Follow {
+    Off,
+    Going { began: Instant, done: f32 },
+    Kept,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -636,7 +642,7 @@ impl ChatView {
             failure_open: None,
             live: false,
             entered: HashMap::new(),
-            follow: None,
+            follow: Follow::Kept,
             busy: false,
             working_shown: false,
             rows,
@@ -697,7 +703,7 @@ impl ChatView {
                 self.rooms.clear();
                 self.live = false;
                 self.entered.clear();
-                self.follow = None;
+                self.follow = Follow::Kept;
                 self.menu = None;
                 self.jump = None;
                 self.busy = false;
@@ -739,10 +745,7 @@ impl ChatView {
             } => {
                 self.rooms.insert((channel, place), room);
             }
-            ToWindow::Live => {
-                self.live = true;
-                self.scroll.scroll_to_bottom();
-            }
+            ToWindow::Live => self.live = true,
             ToWindow::Working { busy } => self.busy = busy,
             event => self.show(event),
         }
@@ -766,7 +769,6 @@ impl ChatView {
         }
         if !self.live {
             self.lines.push(event);
-            self.scroll.scroll_to_bottom();
             return;
         }
         let now = Instant::now();
@@ -774,8 +776,8 @@ impl ChatView {
         if !owner {
             self.entered.insert(self.lines.len(), now);
         }
-        if owner || self.follow.is_some() || self.at_bottom() {
-            self.follow = Some((now, 0.0));
+        if owner || self.follow != Follow::Off || self.at_bottom() {
+            self.go_down();
         }
         self.lines.push(event);
     }
@@ -786,7 +788,7 @@ impl ChatView {
     }
 
     fn shows_to_latest(&self) -> bool {
-        self.scroll.laid_out() && self.follow.is_none() && !self.at_bottom()
+        self.scroll.laid_out() && self.follow == Follow::Off && !self.at_bottom()
     }
 
     fn to_latest(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -825,33 +827,56 @@ impl ChatView {
     }
 
     fn go_to_latest(&mut self, cx: &mut Context<Self>) {
-        self.wheel.stop();
-        self.follow = Some((Instant::now(), 0.0));
+        self.go_down();
         cx.notify();
     }
 
-    fn step_follow(&mut self) -> bool {
-        let Some((at, done)) = self.follow else {
-            return false;
+    fn go_down(&mut self) {
+        self.wheel.stop();
+        self.jump = None;
+        self.follow = Follow::Going {
+            began: Instant::now(),
+            done: 0.0,
         };
-        if self.wheel.gliding() {
-            self.follow = None;
-            return false;
+    }
+
+    fn step_follow(&mut self) -> bool {
+        if self.wheel.held() {
+            self.follow = Follow::Off;
         }
-        let elapsed = at.elapsed();
-        if !FOLLOW.moving(elapsed) {
-            self.follow = None;
-            self.scroll.scroll_to_bottom();
-            return true;
+        match self.follow {
+            Follow::Off => {
+                if self.scroll.laid_out()
+                    && !self.wheel.gliding()
+                    && self.jump.is_none()
+                    && self.below() <= px(0.5)
+                {
+                    self.follow = Follow::Kept;
+                }
+                false
+            }
+            Follow::Kept => {
+                self.scroll.scroll_to_bottom();
+                false
+            }
+            Follow::Going { began, done } => {
+                let elapsed = began.elapsed();
+                if !FOLLOW.moving(elapsed) {
+                    self.follow = Follow::Kept;
+                    self.scroll.scroll_to_bottom();
+                    return true;
+                }
+                let now = FOLLOW.at(elapsed);
+                let left = (1.0 - now) / (1.0 - done).max(f32::EPSILON);
+                self.scroll.scroll_by(self.below() * (1.0 - left));
+                self.follow = Follow::Going { began, done: now };
+                true
+            }
         }
-        let now = FOLLOW.at(elapsed);
-        let left = (1.0 - now) / (1.0 - done).max(f32::EPSILON);
-        let to = -self.scroll.max_offset().height;
-        let offset = self.scroll.offset();
-        self.scroll
-            .set_offset(point(offset.x, to + (offset.y - to) * left));
-        self.follow = Some((at, now));
-        true
+    }
+
+    fn below(&self) -> Pixels {
+        self.scroll.max_offset().height + self.scroll.offset().y
     }
 
     fn working_top(&self) -> Option<Pixels> {
@@ -923,6 +948,7 @@ impl ChatView {
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect();
             let _ = self.say.send(FromWindow::Say { text, files, quote });
+            self.go_down();
             self.put_off_cards(cx);
             cx.notify();
         }
@@ -1165,7 +1191,7 @@ impl ChatView {
         let Some(n) = reply::quoted_line(&self.lines, quote) else {
             return;
         };
-        self.follow = None;
+        self.follow = Follow::Off;
         self.wheel.stop();
         let above = px(HEAD + TURN_SPACE);
         let shown = self.scroll.bounds();
@@ -1284,9 +1310,14 @@ impl ChatView {
                     cx.notify();
                 }),
             )
-            .on_scroll_wheel(cx.listener(|view, _: &ScrollWheelEvent, _, cx| {
-                view.follow = None;
-                view.jump = None;
+            .on_scroll_wheel(cx.listener(|view, event: &ScrollWheelEvent, window, cx| {
+                let moved = event.delta.pixel_delta(window.line_height()).y;
+                if moved > px(0.) {
+                    view.follow = Follow::Off;
+                }
+                if moved != px(0.) {
+                    view.jump = None;
+                }
                 if view.menu.take().is_some() {
                     cx.notify();
                 }
@@ -2270,8 +2301,8 @@ impl ChatView {
             _ => None,
         };
         if key != self.card {
-            if key.kind.is_some() && self.at_bottom() {
-                self.follow = Some((Instant::now(), 0.0));
+            if key.kind.is_some() && (self.follow != Follow::Off || self.at_bottom()) {
+                self.go_down();
             }
             self.focus_card = key.kind == Some("card") && !self.writing(cx);
             self.card = key;
@@ -3271,7 +3302,8 @@ impl Render for ChatView {
         }
         let working = self.shows_working();
         if working && !self.working_shown {
-            if self.follow.is_none() && self.at_bottom() {
+            if self.follow == Follow::Off && self.at_bottom() {
+                self.follow = Follow::Kept;
                 self.scroll.scroll_to_bottom();
             }
             window.request_animation_frame();
