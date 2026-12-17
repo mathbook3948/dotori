@@ -394,11 +394,14 @@ impl Login {
     }
 
     /// Gives the agent the code the owner read from the browser.
-    pub(crate) fn enter(&mut self, code: &str) -> Result<(), String> {
-        let input = self.input.as_mut().ok_or("the agent asks for no code")?;
+    pub(crate) fn enter(&mut self, code: &str) -> Result<(), LoginTrouble> {
+        let input = self.input.as_mut().ok_or(LoginTrouble::Failed)?;
         writeln!(input, "{}", code.trim())
             .and_then(|()| input.flush())
-            .map_err(|error| format!("cannot give the agent the code: {error}"))
+            .map_err(|error| {
+                eprintln!("dotori: cannot give the agent the code: {error}");
+                LoginTrouble::Failed
+            })
     }
 
     pub(crate) fn finished(&mut self) -> Option<ExitStatus> {
@@ -446,6 +449,15 @@ fn signal_group(id: u32, force: bool) {
     );
 }
 
+/// Why a sign-in did not start or a code did not reach the agent. What went wrong in detail goes
+/// to the log, since the owner can act only on whether the agent is installed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LoginTrouble {
+    /// The agent's program is not where dotori looks for it.
+    Missing,
+    Failed,
+}
+
 /// Starts signing `account` in to `kind` without a terminal of its own. The variables in `hidden`
 /// never reach the agent.
 pub(crate) fn start(
@@ -453,26 +465,22 @@ pub(crate) fn start(
     typed: Option<&Path>,
     account: Option<&Path>,
     hidden: &[String],
-) -> Result<Login, String> {
+) -> Result<Login, LoginTrouble> {
     let agent = agent(kind);
     let program = program(agent, typed);
     let arguments: &[&str] = match kind {
         RunnerKind::ClaudeCode => &["auth", "login"],
         RunnerKind::Codex => &["login", "--device-auth"],
-        RunnerKind::OpenCode => {
-            return Err(String::from(
-                "opencode signs in with `opencode auth login` in a terminal",
-            ));
-        }
-        RunnerKind::Pi => {
-            return Err(String::from(
-                "pi signs in with `pi auth login` in a terminal",
-            ));
+        RunnerKind::OpenCode | RunnerKind::Pi => {
+            eprintln!("dotori: {} signs in only in a terminal", agent.program());
+            return Err(LoginTrouble::Failed);
         }
     };
     if let Some(account) = account {
-        std::fs::create_dir_all(account)
-            .map_err(|error| format!("cannot make {}: {error}", account.display()))?;
+        std::fs::create_dir_all(account).map_err(|error| {
+            eprintln!("dotori: cannot make {}: {error}", account.display());
+            LoginTrouble::Failed
+        })?;
     }
     let mut command = account_command(kind, &program, account, hidden);
     command
@@ -481,8 +489,14 @@ pub(crate) fn start(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     detach(&mut command);
-    let mut child = dotori_native::spawn(&mut command)
-        .map_err(|error| format!("cannot start {}: {error}", program.display()))?;
+    let mut child = dotori_native::spawn(&mut command).map_err(|error| {
+        eprintln!("dotori: cannot start {}: {error}", program.display());
+        if error.kind() == std::io::ErrorKind::NotFound {
+            LoginTrouble::Missing
+        } else {
+            LoginTrouble::Failed
+        }
+    })?;
     let id = child.id();
     let input = child.stdin.take();
     let seen = Arc::new(Mutex::new(Seen::default()));

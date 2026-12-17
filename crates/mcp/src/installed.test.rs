@@ -69,8 +69,17 @@ fn each_browser_is_looked_for_where_it_is_installed() {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        assert!(chrome().iter().any(|path| path.ends_with("google-chrome")));
-        assert!(edge().iter().any(|path| path.ends_with("microsoft-edge")));
+        let named = |path: &PathBuf, names: &[&str]| names.iter().any(|name| path.ends_with(name));
+        assert!(
+            chrome()
+                .iter()
+                .all(|path| named(path, &["google-chrome", "google-chrome-stable", "chrome"]))
+        );
+        assert!(
+            edge()
+                .iter()
+                .all(|path| named(path, &["microsoft-edge", "microsoft-edge-stable", "msedge"]))
+        );
         assert!(chrome().contains(&PathBuf::from("/opt/google/chrome/chrome")));
         assert!(edge().contains(&PathBuf::from("/opt/microsoft/msedge/msedge")));
     }
