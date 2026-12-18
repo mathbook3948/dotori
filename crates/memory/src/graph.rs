@@ -1013,6 +1013,20 @@ pub(crate) fn optional(value: Option<&str>) -> Value {
     value.map_or(Value::Null, Value::from)
 }
 
+macro_rules! live {
+    () => {
+        "f.valid_to_ms IS NULL AND NOT coalesce(f.ends_ms <= $now, false)"
+    };
+}
+pub(crate) use live;
+
+/// The parameter `$now` that the condition `live!()` reads: a fact holds while it has not
+/// ended and the day it held until has not passed, even before
+/// [`super::Memory::end_passed_facts`] ends it. Every read of the facts that hold uses it.
+pub(crate) fn now() -> (&'static str, Value) {
+    ("now", Value::from(super::facts::now_ms()))
+}
+
 pub(crate) fn strings(values: &[String]) -> Value {
     Value::List(
         values

@@ -44,8 +44,13 @@ const NOW: &str = "MATCH (e:Entity {id: $id}) RETURN e.id \
      UNION MATCH (:Alias {entity: $id})-[:ALIAS_OF*1..]->(e:Entity) RETURN e.id";
 
 impl Memory {
-    /// The names of the groups, in name order.
-    pub async fn group_names(self: &Arc<Self>) -> Result<Vec<String>, String> {
+    /// The names of the groups whose members the facts `facts` name, most named first, a few at
+    /// most. Tidying finds those facts by meaning, so an entity is shown the groups near it
+    /// however many groups there are.
+    pub async fn group_names_near(
+        self: &Arc<Self>,
+        facts: Vec<String>,
+    ) -> Result<Vec<String>, String> {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
@@ -53,8 +58,13 @@ impl Memory {
                 return Ok(Vec::new());
             };
             graph::ids(&graph.execute(
-                "MATCH (g:Group) RETURN g.name ORDER BY g.name LIMIT $count",
-                &Parameters::from([("count", Value::from(MOST_GROUPS))]),
+                "MATCH (f:Fact)-->(:Entity)-[:IN_GROUP]->(g:Group) WHERE f.id IN $facts \
+                 WITH g.name AS name, count(DISTINCT f) AS named \
+                 ORDER BY named DESC, name LIMIT $count RETURN name",
+                &Parameters::from([
+                    ("facts", graph::strings(&facts)),
+                    ("count", Value::from(MOST_GROUPS)),
+                ]),
             )?)
         })
         .await
@@ -74,9 +84,10 @@ impl Memory {
     }
 
     /// The groups that could be `except` under another name, a few at most: first those that
-    /// share members with it, most shared first, then those whose name holds a word of its
-    /// names, then those whose members the facts `facts` name, most named first. Tidying finds
-    /// those facts by meaning, so like groups meet however many groups there are.
+    /// share members with it, most shared first, then those whose members the facts `facts`
+    /// name, most named first, then those with a name that holds a word of its names, whatever
+    /// the case. Tidying finds those facts by meaning, so like groups meet however many groups
+    /// there are.
     pub async fn groups_near(
         self: &Arc<Self>,
         except: String,
@@ -95,7 +106,7 @@ impl Memory {
                         .flat_map(|name| {
                             name.split_whitespace()
                                 .filter(|word| word.chars().count() >= MIN_WORD)
-                                .map(str::to_owned)
+                                .map(str::to_lowercase)
                                 .collect::<Vec<_>>()
                         })
                         .collect()
@@ -114,12 +125,6 @@ impl Memory {
                  RETURN id",
                 &parameters,
             )?)?;
-            let worded = graph::ids(&graph.execute(
-                "UNWIND $words AS word MATCH (g:Group) \
-                 WHERE g.id <> $except AND g.name CONTAINS word \
-                 RETURN DISTINCT g.id ORDER BY g.id LIMIT $count",
-                &parameters,
-            )?)?;
             let named = graph::ids(&graph.execute(
                 "MATCH (f:Fact)-->(:Entity)-[:IN_GROUP]->(g:Group) \
                  WHERE f.id IN $facts AND g.id <> $except \
@@ -127,7 +132,15 @@ impl Memory {
                  LIMIT $count RETURN id",
                 &parameters,
             )?)?;
-            for id in worded.into_iter().chain(named) {
+            let mut worded = graph::ids(&graph.execute(
+                "UNWIND $words AS word MATCH (g:Group) \
+                 WHERE g.id <> $except AND toLower(g.name) CONTAINS word RETURN g.id \
+                 UNION UNWIND $words AS word MATCH (n:GroupName)-[:NAME_OF*1..]->(g:Group) \
+                 WHERE g.id <> $except AND toLower(n.name) CONTAINS word RETURN g.id",
+                &parameters,
+            )?)?;
+            worded.sort();
+            for id in named.into_iter().chain(worded) {
                 if !near.contains(&id) {
                     near.push(id);
                 }
