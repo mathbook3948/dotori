@@ -32,10 +32,7 @@ impl Browser {
         let (running, main) = self.open(&Tab::Main).await?;
         let _acting = main.acting.lock().await;
         self.show(&running, &main, false).await;
-        let page = Page {
-            running: &running,
-            tab: &main,
-        };
+        let page = Page::new(&running, &main);
         self.locked_here(&page).await?;
         self.settle_pending(&page).await;
         let href = page.evaluate("location.href").await?;
@@ -108,7 +105,7 @@ impl Browser {
         let session = chosen
             .get("session")
             .and_then(Value::as_str)
-            .unwrap_or(&page.tab.session);
+            .unwrap_or(&page.window.session);
         let tree = page
             .running
             .cdp

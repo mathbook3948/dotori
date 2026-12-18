@@ -35,6 +35,7 @@ use objc2_core_graphics::CGColorSpace;
 use objc2_core_graphics::CGContext;
 use objc2_core_graphics::CGEvent;
 use objc2_core_graphics::CGEventField;
+use objc2_core_graphics::CGEventFlags;
 use objc2_core_graphics::CGEventSource;
 use objc2_core_graphics::CGEventSourceStateID;
 use objc2_core_graphics::CGEventTapLocation;
@@ -55,6 +56,7 @@ use super::Act;
 use super::ElementInfo;
 use super::Ends;
 use super::FoundWindow;
+use super::Key;
 use super::Kind;
 use super::Pixels;
 use super::Text;
@@ -547,6 +549,7 @@ impl Reader {
             }
             Act::Focus => set(element, "AXFocused", CFBoolean::new(true))
                 .map_err(|error| refused("focus", error)),
+            Act::PressKey(key) => press_key(element, key),
             Act::DoubleClick => match perform(element, "AXOpen") {
                 AXError::Success => Ok(()),
                 AXError::CannotComplete => Err(Unread::Unanswered),
@@ -556,7 +559,52 @@ impl Reader {
     }
 }
 
-fn shown_at(element: &AXUIElement) -> Result<CGPoint, Unread> {
+fn press_key(element: &AXUIElement, key: Key) -> Result<(), Unread> {
+    let pid = raise(element)?;
+    let _ = set(element, "AXFocused", CFBoolean::new(true));
+    let app = app_element(pid);
+    if flag(&app, "AXFrontmost")? != Some(true) {
+        return Err(Unread::NoAction(String::from(
+            "the app could not be brought to the front, so no key was pressed",
+        )));
+    }
+    let focused = attribute(&app, "AXFocusedUIElement")?
+        .and_then(|focused| focused.downcast::<AXUIElement>().ok());
+    if focused.is_none_or(|focused| *focused != *element) {
+        return Err(Unread::NoAction(String::from(
+            "the keyboard stayed on another element of the window, so no key was pressed",
+        )));
+    }
+    let code = key_code(key);
+    for down in [true, false] {
+        let event = CGEvent::new_keyboard_event(None, code, down)
+            .ok_or_else(|| Unread::Failed(String::from("macOS made no key event")))?;
+        CGEvent::set_flags(Some(&event), CGEventFlags(0));
+        CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
+    }
+    Ok(())
+}
+
+fn key_code(key: Key) -> u16 {
+    match key {
+        Key::Enter => 36,
+        Key::Tab => 48,
+        Key::Escape => 53,
+        Key::Backspace => 51,
+        Key::Delete => 117,
+        Key::Space => 49,
+        Key::Up => 126,
+        Key::Down => 125,
+        Key::Left => 123,
+        Key::Right => 124,
+        Key::Home => 115,
+        Key::End => 119,
+        Key::PageUp => 116,
+        Key::PageDown => 121,
+    }
+}
+
+fn raise(element: &AXUIElement) -> Result<i32, Unread> {
     let mut pid: i32 = 0;
     // ast-grep-ignore
     // SAFETY: `pid` is a live number the call fills.
@@ -571,6 +619,11 @@ fn shown_at(element: &AXUIElement) -> Result<CGPoint, Unread> {
         let _ = perform(&window, "AXRaise");
     }
     std::thread::sleep(RAISED);
+    Ok(pid)
+}
+
+fn shown_at(element: &AXUIElement) -> Result<CGPoint, Unread> {
+    raise(element)?;
     let (Some(origin), Some(size)) = (
         ax_value::<CGPoint>(element, "AXPosition", AXValueType::CGPoint)?,
         ax_value::<CGSize>(element, "AXSize", AXValueType::CGSize)?,

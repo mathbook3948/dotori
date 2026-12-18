@@ -46,6 +46,7 @@ use model::Tree;
 use summary::summarize;
 
 pub use model::Action;
+pub use model::Key;
 pub use model::Near;
 pub use model::Role;
 pub use model::Step;

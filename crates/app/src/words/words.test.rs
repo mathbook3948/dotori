@@ -79,6 +79,10 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (chat.act_double_click)(&(chat.act_in)(None, "KakaoTalk"), "Family"),
         ),
         (
+            "chat.act_key",
+            (chat.act_key)(&(chat.act_in)(None, "KakaoTalk"), "Message", "Enter"),
+        ),
+        (
             "chat.act_set_text",
             (chat.act_set_text)(&(chat.act_in)(None, "KakaoTalk"), "Message"),
         ),

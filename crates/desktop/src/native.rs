@@ -7,6 +7,7 @@ use dotori_native::desktop::Act;
 use dotori_native::desktop::Element;
 use dotori_native::desktop::ElementInfo;
 use dotori_native::desktop::Ends;
+use dotori_native::desktop::Key as NativeKey;
 use dotori_native::desktop::Kind;
 use dotori_native::desktop::Pixels;
 use dotori_native::desktop::Reader;
@@ -16,6 +17,7 @@ use crate::Desktop;
 use crate::act;
 use crate::blocked::Program;
 use crate::model::Action;
+use crate::model::Key;
 use crate::model::Limit;
 use crate::model::Node;
 use crate::model::Role;
@@ -160,8 +162,28 @@ impl<'r> Hands for Opened<'r> {
             Action::DoubleClick => Act::DoubleClick,
             Action::SetText(text) => Act::SetText(text),
             Action::Focus => Act::Focus,
+            Action::PressKey(key) => Act::PressKey(native_key(*key)),
         };
         self.0.act(element, act).map_err(failure)
+    }
+}
+
+fn native_key(key: Key) -> NativeKey {
+    match key {
+        Key::Enter => NativeKey::Enter,
+        Key::Tab => NativeKey::Tab,
+        Key::Escape => NativeKey::Escape,
+        Key::Backspace => NativeKey::Backspace,
+        Key::Delete => NativeKey::Delete,
+        Key::Space => NativeKey::Space,
+        Key::Up => NativeKey::Up,
+        Key::Down => NativeKey::Down,
+        Key::Left => NativeKey::Left,
+        Key::Right => NativeKey::Right,
+        Key::Home => NativeKey::Home,
+        Key::End => NativeKey::End,
+        Key::PageUp => NativeKey::PageUp,
+        Key::PageDown => NativeKey::PageDown,
     }
 }
 

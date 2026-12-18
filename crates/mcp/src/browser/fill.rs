@@ -61,10 +61,10 @@ impl Browser {
         let (running, main) = self.open(tab).await?;
         let _acting = main.acting.lock().await;
         self.show(&running, &main, *tab == Tab::Main).await;
-        let page = Page {
-            running: &running,
-            tab: &main,
-        };
+        if main.has_popup() {
+            return Err(String::from(IN_POPUP));
+        }
+        let page = Page::own(&running, &main);
         if *tab == Tab::Main {
             self.settle_pending(&page).await;
         }
@@ -154,10 +154,7 @@ impl Browser {
         let (running, main) = self.open(tab).await?;
         let _acting = main.acting.lock().await;
         self.working(true);
-        let page = Page {
-            running: &running,
-            tab: &main,
-        };
+        let page = Page::own(&running, &main);
         let mut typed = Vec::new();
         let done = self.steps(&page, card, steps, &mut typed).await;
         let login = if logs_in && !typed.is_empty() && done.is_ok() {
@@ -882,6 +879,12 @@ const CHANGED: &str = "the page changed since the card was shown, so dotori stop
 
 const OTHER_WINDOW: &str = "another window of the browser opened since the card was shown, so \
                             dotori typed nothing; read the page and show the owner the card again";
+
+pub(super) const IN_POPUP: &str = "a window the page opened is open, and your tools act on it. dotori shows \
+                        no card and fills no login in such a window, since the page that opened \
+                        it can reach into it. Nothing was shown to the owner. Type what the window \
+                        asks with run_in_browser, or ask the owner with ask_owner_in_browser for a \
+                        password or a code.";
 
 const IN_ADDRESS: &str = "the page tried to open an address holding the password or code, so dotori \
                           stopped it in the browser before it was sent and cleared what it typed. \

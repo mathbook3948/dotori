@@ -126,6 +126,28 @@ pub enum Act<'a> {
     SetText(&'a str),
     /// Move the keyboard to it.
     Focus,
+    /// Move the keyboard to it and press this key once. The key goes only once the element's
+    /// window is the one the keyboard types into, and is never sent anywhere else.
+    PressKey(Key),
+}
+
+/// A key pressed on its own, with no other key held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    Enter,
+    Tab,
+    Escape,
+    Backspace,
+    Delete,
+    Space,
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
 }
 
 /// The windows on this PC that a person could switch to, in front-to-back order where the
