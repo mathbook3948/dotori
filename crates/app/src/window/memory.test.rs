@@ -760,6 +760,103 @@ fn a_chosen_subjects_groups_show_and_one_leaves_at_a_click(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn a_chosen_group_shows_its_other_names_and_members_and_splits_a_name_at_a_click(
+    cx: &mut TestAppContext,
+) {
+    let (home, _, root) = seeded("group-names");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let (member, name) = runtime.block_on(async {
+        let writer = Memory::new(MemoryConfig {
+            record: home.record(),
+            graph: home.graph(),
+            dictionaries: home.dictionaries(),
+            embedding: None,
+            follows: false,
+            read_only: false,
+        });
+        let map = writer.latest_map(10).expect("mapped");
+        let member = map
+            .entities
+            .iter()
+            .find(|entity| entity.name == "민수")
+            .map(|entity| entity.id.clone())
+            .expect("민수");
+        for group in ["동창", "고등학교 동창"] {
+            writer
+                .tidy_entities(
+                    1,
+                    Vec::new(),
+                    dotori_memory::EntityTidying {
+                        joins: Vec::new(),
+                        groups: vec![(member.clone(), String::from(group))],
+                    },
+                )
+                .await
+                .expect("grouped");
+        }
+        let map = writer.latest_map(10).expect("mapped");
+        let id = |name: &str| {
+            map.groups
+                .iter()
+                .find(|group| group.name == name)
+                .map(|group| group.id.clone())
+                .expect(name)
+        };
+        let (kept, other) = (id("동창"), id("고등학교 동창"));
+        writer
+            .join_groups(1, Vec::new(), vec![(kept, vec![other])])
+            .await
+            .expect("joined");
+        let map = writer.latest_map(10).expect("mapped");
+        (member, map.groups[0].names[0].0.clone())
+    });
+    drop(runtime);
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    cx.simulate_resize(gpui::size(px(1100.), px(760.)));
+    cx.run_until_parked();
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let heard_at = std::rc::Rc::clone(&heard);
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, event: &SplitGroupName, _| {
+            *heard_at.borrow_mut() = Some(event.id.clone());
+        })
+        .detach();
+    });
+    view.update(cx, |view, cx| view.show_as(Shown::Map, cx));
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        let map = view.map.clone().expect("the graph");
+        map.update(cx, |map, cx| map.choose_group("동창", cx));
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("memory-map-group-panel").is_some());
+    assert!(
+        cx.debug_bounds(format!("memory-group-name-{name}").leak())
+            .is_some()
+    );
+
+    click(cx, "memory-split-group-name");
+    assert_eq!(heard.borrow().as_deref(), Some(name.as_str()));
+    view.read_with(cx, |view, _| {
+        let group = view.picked_group.as_ref().expect("still chosen");
+        assert!(group.names.is_empty(), "the split name leaves at once");
+    });
+
+    click(cx, format!("memory-group-member-{member}").leak());
+    view.read_with(cx, |view, _| {
+        assert!(view.picked_group.is_none());
+        assert_eq!(
+            view.picked_entity.as_ref().map(|named| named.id.clone()),
+            Some(member.clone())
+        );
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_chosen_subject_lists_its_facts_and_one_opens_with_a_click(cx: &mut TestAppContext) {
     let (home, id, root) = seeded("memory-subject-facts");
     let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
