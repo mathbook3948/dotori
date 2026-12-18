@@ -185,6 +185,9 @@ pub(crate) struct Settings {
     pub(crate) window: Option<WindowSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) assistant: Option<AssistantSettings>,
+    /// The apps on this PC that dotori acts on without asking. They stay with this PC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) desktop: Option<crate::desktop_apps::DesktopSettings>,
     /// The rules the owner wants the assistant to always keep, in the owner's own words, shared
     /// by every PC.
     #[serde(

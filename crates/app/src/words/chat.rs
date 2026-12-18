@@ -14,6 +14,7 @@ pub(crate) struct Chat {
     pub(crate) expired: &'static str,
     pub(crate) decline: &'static str,
     pub(crate) allow: &'static str,
+    pub(crate) allow_app: &'static str,
     /// The title of a card that waits for the owner's OK, naming the assistant where the language
     /// needs it.
     pub(crate) asking: fn(&str) -> String,
@@ -268,6 +269,7 @@ pub(crate) const KOREAN: Chat = Chat {
     expired: "이제 할 수 없어요. 다시 부탁해 보세요.",
     decline: "거절",
     allow: "허락",
+    allow_app: "이 앱은 묻지 않기",
     asking: |subject| format!("{subject} 이 일을 해도 될지 물어요"),
     asking_to_erase: |subject| format!("{subject} 이 기억을 지워도 될지 물어요"),
     asking_to_add_skill: |subject| format!("{subject} 이 스킬을 만들어도 될지 물어요"),
@@ -517,6 +519,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     expired: "I can't do this anymore. Ask me again.",
     decline: "Decline",
     allow: "Allow",
+    allow_app: "Don't ask for this app",
     asking: |_| String::from("Can I do this?"),
     asking_to_erase: |_| String::from("Can I erase this memory?"),
     asking_to_add_skill: |_| String::from("Can I save this skill?"),

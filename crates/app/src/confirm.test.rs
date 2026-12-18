@@ -163,7 +163,21 @@ fn a_decision_passed_on_by_another_pc_reads_back() {
 
     assert_eq!(
         heard(&from(json!({ "kind": "decide", "id": 7, "ok": true }))),
-        Some((7, true))
+        Some(Decision {
+            id: 7,
+            ok: true,
+            app_wide: false
+        })
+    );
+    assert_eq!(
+        heard(&from(
+            json!({ "kind": "decide", "id": 7, "ok": true, "app_wide": true })
+        )),
+        Some(Decision {
+            id: 7,
+            ok: true,
+            app_wide: true
+        })
     );
     assert_eq!(heard(&from(json!({ "kind": "decide", "id": 7 }))), None);
     assert_eq!(heard(&from(json!({ "kind": "notes" }))), None);

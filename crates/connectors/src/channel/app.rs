@@ -137,8 +137,14 @@ pub enum FromWindow {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quote: Option<QuoteForm>,
     },
-    /// The owner allows (`ok`) or declines a call dotori asked about.
-    Decide { id: u64, ok: bool },
+    /// The owner allows (`ok`) or declines a call dotori asked about. With `app_wide`, the owner
+    /// also lets dotori act on that app from now on without asking.
+    Decide {
+        id: u64,
+        ok: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        app_wide: bool,
+    },
     /// A window asks to offer a fact for erasing, with the owner's OK on a card. It is not the
     /// owner's words to the agent.
     ForgetFact { id: String },
@@ -271,6 +277,16 @@ pub struct AppChannel {
     hub: Arc<Hub>,
 }
 
+/// What the owner decided about the call `id`: allowed (`ok`) or declined, and with `app_wide`,
+/// allowed along with every later act on the same app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Decision {
+    pub id: u64,
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub app_wide: bool,
+}
+
 #[derive(Debug)]
 struct Hub {
     shown: Mutex<Shown>,
@@ -278,7 +294,7 @@ struct Hub {
     next_id: AtomicU64,
     browser: watch::Sender<Option<String>>,
     working: watch::Sender<bool>,
-    decisions: Mutex<Option<mpsc::UnboundedSender<(u64, bool)>>>,
+    decisions: Mutex<Option<mpsc::UnboundedSender<Decision>>>,
     forgets: Mutex<Option<mpsc::UnboundedSender<String>>>,
     splits: Mutex<Option<mpsc::UnboundedSender<Split>>>,
     retries: Mutex<Option<mpsc::UnboundedSender<()>>>,
@@ -529,11 +545,15 @@ impl AppChannel {
     /// Takes what the owner decided about the call `id` somewhere other than a window here, such
     /// as a chat room's card, as if they decided it in a window.
     pub fn decide(&self, id: u64, ok: bool) {
-        self.hub.decide(id, ok);
+        self.hub.decide(Decision {
+            id,
+            ok,
+            app_wide: false,
+        });
     }
 
     /// What the owner decides in the windows here, from now on. Only the last caller hears.
-    pub fn decisions(&self) -> mpsc::UnboundedReceiver<(u64, bool)> {
+    pub fn decisions(&self) -> mpsc::UnboundedReceiver<Decision> {
         let (decisions, heard) = mpsc::unbounded_channel();
         *self
             .hub
@@ -744,14 +764,14 @@ impl Hub {
         }
     }
 
-    fn decide(&self, id: u64, ok: bool) {
+    fn decide(&self, decision: Decision) {
         if let Some(decisions) = self
             .decisions
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .as_ref()
         {
-            let _ = decisions.send((id, ok));
+            let _ = decisions.send(decision);
         }
     }
 
@@ -1022,8 +1042,8 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
         while let Ok(true) = next_line(&mut reader, &mut line).await {
             let (text, files, quote) = match serde_json::from_slice::<FromWindow>(&line) {
                 Ok(FromWindow::Say { text, files, quote }) => (text, files, quote),
-                Ok(FromWindow::Decide { id, ok }) => {
-                    hub.decide(id, ok);
+                Ok(FromWindow::Decide { id, ok, app_wide }) => {
+                    hub.decide(Decision { id, ok, app_wide });
                     continue;
                 }
                 Ok(FromWindow::ForgetFact { id }) => {

@@ -16,6 +16,7 @@ use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
 use dotori_connectors::channel::app::AppChannel;
+use dotori_connectors::channel::app::Decision;
 use dotori_connectors::peer::hub::Heard;
 use dotori_core::BoxFuture;
 use dotori_core::channel::Channel;
@@ -53,6 +54,11 @@ use crate::room_cards::RoomCards;
 use crate::settings::Asked;
 
 pub(crate) use dotori_connectors::channel::DECISION;
+
+/// What an allowed call's input carries when the owner also let dotori act on its app from now
+/// on without asking.
+pub(crate) const APP_WIDE: &str = "app_wide";
+
 /// What a call that now waits for the owner's OK returns: marked as waiting, with what the model
 /// is told of it.
 pub(crate) fn waiting() -> ToolOutput {
@@ -298,10 +304,23 @@ impl Asking {
         }
     }
 
-    /// Runs or drops the call `id` as the owner decided, and says what came of it. A call decided
-    /// already, as by a second click, gives `None`. A call this dotori never asked about, as one
-    /// from before it started again, is shown to have lapsed.
+    /// Runs or drops the call `id` as the owner decided, as [`Asking::settle`] does.
+    #[cfg(test)]
     pub(crate) async fn decide(&self, id: u64, ok: bool) -> Option<Outcome> {
+        self.settle(Decision {
+            id,
+            ok,
+            app_wide: false,
+        })
+        .await
+    }
+
+    /// Runs or drops the call as `decision` says, and says what came of it. A call decided
+    /// already, as by a second click, gives `None`. A call this dotori never asked about, as one
+    /// from before it started again, is shown to have lapsed. A call allowed `app_wide` runs
+    /// with [`APP_WIDE`] set in its input, for the toolbox that runs it to keep.
+    pub(crate) async fn settle(&self, decision: Decision) -> Option<Outcome> {
+        let Decision { id, ok, app_wide } = decision;
         let call = {
             let mut waiting = self
                 .waiting
@@ -318,7 +337,7 @@ impl Asking {
             decided.insert(id, call.is_some().then_some(ok));
             call
         };
-        let Some((call, runs)) = call else {
+        let Some((mut call, runs)) = call else {
             self.app.lapsed(id);
             return Some(Outcome {
                 id,
@@ -342,6 +361,10 @@ impl Asking {
                 tool,
                 text,
             });
+        }
+        if app_wide && let Ok(Value::Object(mut input)) = serde_json::from_str(&call.input) {
+            input.insert(String::from(APP_WIDE), Value::Bool(true));
+            call.input = Value::Object(input).to_string();
         }
         let text = match time::timeout(RUN_FOR, runs.run(call)).await {
             Ok(Ok(output)) => format!(
@@ -524,33 +547,44 @@ pub(crate) async fn decided(
     asking: &Asking,
     outcomes: &mpsc::UnboundedSender<Outcome>,
     linked: Option<&Linked>,
-    (id, ok): (u64, bool),
+    decision: Decision,
     passed_on: bool,
 ) {
     if let Some(linked) = linked
         && !linked.runs_main()
     {
         if !passed_on && let Some(main) = linked.main_pc() {
-            linked
-                .hub
-                .send(&main, json!({ "kind": "decide", "id": id, "ok": ok }));
+            linked.hub.send(
+                &main,
+                json!({
+                    "kind": "decide",
+                    "id": decision.id,
+                    "ok": decision.ok,
+                    "app_wide": decision.app_wide,
+                }),
+            );
         }
         return;
     }
-    if let Some(outcome) = asking.decide(id, ok).await {
+    if let Some(outcome) = asking.settle(decision).await {
         let _ = outcomes.send(outcome);
     }
 }
 
 /// A decision another PC passed on, if `heard` is one.
-pub(crate) fn heard(heard: &Heard) -> Option<(u64, bool)> {
+pub(crate) fn heard(heard: &Heard) -> Option<Decision> {
     if heard.message.get("kind").and_then(Value::as_str) != Some("decide") {
         return None;
     }
-    Some((
-        heard.message.get("id").and_then(Value::as_u64)?,
-        heard.message.get("ok").and_then(Value::as_bool)?,
-    ))
+    Some(Decision {
+        id: heard.message.get("id").and_then(Value::as_u64)?,
+        ok: heard.message.get("ok").and_then(Value::as_bool)?,
+        app_wide: heard
+            .message
+            .get("app_wide")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    })
 }
 
 /// Hands what came of each decided call to the main session, as data on a channel of its own

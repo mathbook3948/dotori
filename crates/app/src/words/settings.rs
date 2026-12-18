@@ -329,6 +329,15 @@ pub(crate) struct Settings {
     pub(crate) login_asks: &'static str,
     /// The tooltip of the button that unlinks a site's account.
     pub(crate) unlink: &'static str,
+    /// The group of the apps on this PC that dotori acts on without asking.
+    pub(crate) apps_title: &'static str,
+    pub(crate) apps_empty: &'static str,
+    /// The names of that table's columns: the app, and the switch that lets sends go too.
+    pub(crate) app_column: &'static str,
+    pub(crate) sends_column: &'static str,
+    /// The tooltip of the button that takes an app off the table.
+    pub(crate) app_remove: &'static str,
+    pub(crate) apps_failed: &'static str,
     /// What a token the owner gave by name is, and the fact under it: it goes only to the
     /// hosts its row names.
     pub(crate) token: &'static str,
@@ -634,6 +643,12 @@ pub(crate) const KOREAN: Settings = Settings {
     logs_in_alone: "묻지 않고 로그인해요",
     login_asks: "로그인할 때마다 물어봐요",
     unlink: "연동 해제",
+    apps_title: "허가한 앱",
+    apps_empty: "묻지 않고 다루는 앱이 없어요",
+    app_column: "앱",
+    sends_column: "보내기도 묻지 않기",
+    app_remove: "빼기",
+    apps_failed: "허가한 앱을 바꾸지 못했어요",
     token: "토큰",
     token_sent: "적힌 주소에만 보내요",
     forget: "지우기",
@@ -944,6 +959,12 @@ pub(crate) const ENGLISH: Settings = Settings {
     logs_in_alone: "Logs in on its own",
     login_asks: "Asks each time",
     unlink: "Unlink",
+    apps_title: "Allowed apps",
+    apps_empty: "No app is used without asking.",
+    app_column: "App",
+    sends_column: "Send without asking",
+    app_remove: "Remove",
+    apps_failed: "Couldn't change the allowed apps.",
     token: "Token",
     token_sent: "Sent only to these hosts",
     forget: "Forget",
