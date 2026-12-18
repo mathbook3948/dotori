@@ -42,6 +42,7 @@ use objc2_core_graphics::CGEventTapLocation;
 use objc2_core_graphics::CGEventType;
 use objc2_core_graphics::CGImage;
 use objc2_core_graphics::CGImageAlphaInfo;
+use objc2_core_graphics::CGMainDisplayID;
 use objc2_core_graphics::CGMouseButton;
 use objc2_core_graphics::CGPreflightScreenCaptureAccess;
 use objc2_core_graphics::CGRequestScreenCaptureAccess;
@@ -317,6 +318,7 @@ fn on_screen<T: Send + 'static>(
         CGRequestScreenCaptureAccess();
         return Err(Unread::ScreenNotAllowed);
     }
+    open_window_server_connection();
     let (sender, answer) = mpsc::channel();
     let listed = RcBlock::new(
         move |content: *mut SCShareableContent, error: *mut NSError| {
@@ -358,6 +360,10 @@ fn framed(window: &SCWindow) -> Frame {
         width: frame.size.width.round().max(0.0) as u32,
         height: frame.size.height.round().max(0.0) as u32,
     }
+}
+
+fn open_window_server_connection() {
+    let _ = CGMainDisplayID();
 }
 
 fn numbered(content: &SCShareableContent, number: u32) -> Option<Retained<SCWindow>> {
