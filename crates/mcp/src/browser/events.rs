@@ -12,7 +12,6 @@ use tokio::time;
 
 use super::START_WAIT;
 use super::SharedChallenges;
-use super::Tabs;
 use super::answer_auth;
 use super::page::OUTSIDE_SIGN_IN;
 use super::page::close_account_choosers;
@@ -20,6 +19,7 @@ use super::page::follow_popup;
 use super::page::guard_documents;
 use super::page::in_world;
 use super::screencast;
+use super::tabs::Tabs;
 use crate::card::Hidden;
 use crate::cdp::Cdp;
 use crate::fetch;
