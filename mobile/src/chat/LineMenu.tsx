@@ -5,7 +5,7 @@ import type { ComponentProps } from "react";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import Animated from "react-native-reanimated";
 import type { Quote } from "../link/link";
-import { palettes, spacing, type Scheme } from "../theme";
+import { palettes, placed, spacing, type Scheme } from "../theme";
 import { done } from "../feel";
 import { words } from "../words";
 import { GLASS, ICON, MENU_ROW, MENU_WIDTH, moving, type Sheet } from "./look";
@@ -79,14 +79,12 @@ export function LineMenu({
     ? Math.max(spacing.lg, frame.x + frame.width - MENU_WIDTH)
     : Math.min(frame.x, width - spacing.lg - MENU_WIDTH);
 
-  const lifted = owner
-    ? { left: frame.x, top: frame.y, width: frame.width }
-    : {
-        left: Math.max(spacing.sm, frame.x - spacing.md),
-        top: frame.y,
-        width: frame.width + spacing.md * 2,
-      };
-  const placed = { left, top };
+  const lifted = placed({
+    left: owner ? frame.x : Math.max(spacing.sm, frame.x - spacing.md),
+    top: frame.y,
+    width: owner ? frame.width : frame.width + spacing.md * 2,
+  });
+  const menuAt = placed({ left, top });
 
   return (
     <View testID="line-menu" style={styles.overlay}>
@@ -103,7 +101,7 @@ export function LineMenu({
       >
         <Said line={line} styles={styles} onQuote={onQuote} />
       </Animated.View>
-      <Animated.View style={[styles.menuPlace, moving.menu, placed]}>
+      <Animated.View style={[styles.menuPlace, moving.menu, menuAt]}>
         <GlassView
           glassEffectStyle="regular"
           style={[styles.menu, GLASS ? null : styles.solidMenu]}

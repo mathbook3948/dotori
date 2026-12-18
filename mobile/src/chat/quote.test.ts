@@ -14,6 +14,8 @@ test("a quote keeps the first words of a long line, as the PC does", () => {
     at: 3,
   });
   expect(quoteOf(line("1", " short ", 3)).text).toBe("short");
+  expect(quoteOf(line("1", "\u0085a\u00a0b\u0085", 3)).text).toBe("a\u00a0b");
+  expect(quoteOf(line("1", "\ufeffa\ufeff", 3)).text).toBe("\ufeffa\ufeff");
 });
 
 test("a quote finds the last line it was made from", () => {

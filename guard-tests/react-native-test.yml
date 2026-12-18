@@ -74,3 +74,55 @@ invalid:
   - 'await fetch("https://example.com");'
   - 'const socket = new WebSocket(url);'
   - 'const request = new XMLHttpRequest();'
+---
+id: motion-and-gestures-from-the-allowed-list
+valid:
+  - 'import Animated, { css, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";'
+  - 'import { GestureDetector, useCompetingGestures, useLongPressGesture, usePanGesture } from "react-native-gesture-handler";'
+  - 'import { KeyboardAvoidingView, KeyboardProvider } from "react-native-keyboard-controller";'
+invalid:
+  - 'import { useAnimatedReaction } from "react-native-reanimated";'
+  - 'import { useFrameCallback } from "react-native-reanimated";'
+  - 'import { runOnJS } from "react-native-reanimated";'
+  - 'import { withDelay } from "react-native-reanimated";'
+  - 'import { useSharedValue as useReaction } from "react-native-worklets";'
+  - 'import { scheduleOnRN } from "react-native-worklets";'
+  - 'import "react-native-worklets";'
+  - 'import * as Reanimated from "react-native-reanimated";'
+  - 'import { useKeyboardHandler } from "react-native-keyboard-controller";'
+  - 'import { KeyboardEvents } from "react-native-keyboard-controller";'
+  - 'import Handler from "react-native-gesture-handler";'
+  - 'import { Gesture } from "react-native-gesture-handler";'
+---
+id: animations-end-silently
+valid:
+  - 'pull.set(withTiming(0, { duration: 180 }));'
+  - 'pull.set(withSpring(0));'
+invalid:
+  - 'pull.set(withTiming(0, { duration: 180 }, () => chat.letGo()));'
+  - 'pull.set(withSpring(0, undefined, done));'
+  - 'pull.set(withTiming(0, undefined, function () { tick(); }));'
+---
+id: no-shared-value-writes-while-rendering
+valid:
+  - "function Line() {\n  const pull = useSharedValue(0);\n  const pan = usePanGesture({ onUpdate(event) { pull.set(event.translationX); } });\n  return <View />;\n}"
+  - "function Line() {\n  const pull = useSharedValue(0);\n  function reset() {\n    pull.set(0);\n  }\n  return <Pressable onPress={reset} />;\n}"
+  - "function Line() {\n  return <Pressable onPress={() => pull.set(0)} />;\n}"
+invalid:
+  - "function Line() {\n  const pull = useSharedValue(0);\n  pull.set(1);\n  return <View />;\n}"
+  - "function Line({ open }) {\n  const shown = useSharedValue(0);\n  if (open) {\n    shown.set(withTiming(1));\n  }\n  return <View />;\n}"
+---
+id: styles-come-from-sheets
+valid:
+  - '<View style={styles.row} />'
+  - '<View style={[styles.row, ready ? styles.on : null]} />'
+  - '<Pressable style={empty ? styles.off : styles.send} />'
+  - '<View style={[styles.place, placed({ left, top })]} />'
+  - "function Line() {\n  const sliding = useAnimatedStyle(() => ({ opacity: 1 }));\n  return <Animated.View style={[styles.row, sliding]} />;\n}"
+  - "function Menu() {\n  const at = placed({ left: 1 });\n  return <View style={[styles.menu, at]} />;\n}"
+invalid:
+  - "function Menu() {\n  const at = { left: 1, padding: 3 };\n  return <View style={[styles.menu, at]} />;\n}"
+  - "function Menu() {\n  const at = { left: 1 };\n  return <View style={at} />;\n}"
+  - '<View style={[styles.row, ready ? highlight : null]} />'
+  - '<View style={look(scheme)} />'
+  - '<TextInput placeholderStyle={custom} />'

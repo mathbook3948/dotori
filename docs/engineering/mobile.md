@@ -65,6 +65,10 @@
 - 진동은 `src/feel.ts`로만 내고, 웹에서는 내지 않는다.
 - 유리 표면은 `expo-glass-effect`의 `GlassView`로 그리고, Liquid Glass가 없는 곳에서는 테마 색을 칠한다.
 - 움직임은 Reanimated의 CSS 애니메이션과 공유 값으로 그린다.
+- Reanimated, 제스처, 키보드 라이브러리에서는 `guards/react-native.yml`이 허용한 API만 가져오고, worklets는 직접 쓰지 않는다.
+- 값이 바뀔 때나 매 프레임 도는 훅, 애니메이션이 끝날 때 부르는 콜백은 쓰지 않는다.
+- 공유 값은 처리기 안에서만 쓴다.
+- `style`에는 시트의 스타일, `useAnimatedStyle` 결과, 실행 중에 잰 위치를 담는 `placed(...)`만 넘긴다.
 - CI는 모바일 앱, 가드, `DESIGN.md`, `mise.toml`, 폰이 쓰는 Rust 연결 코드가 바뀐 PR에서만 모바일 검사를 돌린다.
 
 ## 미정

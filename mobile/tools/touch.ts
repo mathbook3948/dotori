@@ -10,10 +10,15 @@ async function shown(page: Page, id: string): Promise<Locator[]> {
   const placed = await Promise.all(
     found.map(async (locator) => ({
       locator,
-      y: (await locator.boundingBox())?.y ?? 0,
+      box: await locator.boundingBox(),
     })),
   );
-  return placed.toSorted((a, b) => a.y - b.y).map((place) => place.locator);
+  return placed
+    .flatMap(({ locator, box }) =>
+      box === null ? [] : [{ locator, y: box.y }],
+    )
+    .toSorted((a, b) => a.y - b.y)
+    .map((place) => place.locator);
 }
 
 export async function said(page: Page): Promise<string[]> {

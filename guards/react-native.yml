@@ -162,3 +162,179 @@ files:
 rule:
   kind: identifier
   regex: ^(fetch|XMLHttpRequest|WebSocket|EventSource)$
+---
+id: motion-and-gestures-from-the-allowed-list
+language: tsx
+severity: error
+message: 'Import only the motion, gesture, and keyboard APIs this rule allows. The others run code when a value changes, on every frame, or on the UI thread, which is an effect.'
+note: |
+  - react-native-reanimated: the default `Animated`, `css`, `Easing`, `useSharedValue`,
+    `useAnimatedStyle`, `useDerivedValue`, `withTiming`, `withSpring`.
+  - react-native-gesture-handler: `GestureDetector`, `GestureHandlerRootView`, and the
+    `use...Gesture` and `use...Gestures` hooks.
+  - react-native-keyboard-controller: `KeyboardProvider`, `KeyboardAvoidingView`,
+    `KeyboardStickyView`, `KeyboardAwareScrollView`.
+  - react-native-worklets: nothing.
+  - To react to a change, act in the handler that made it. To listen to the keyboard, use a store.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  any:
+    - kind: namespace_import
+      inside:
+        stopBy: end
+        kind: import_statement
+        has:
+          field: source
+          regex: ^["'](react-native-reanimated|react-native-gesture-handler|react-native-keyboard-controller|react-native-worklets)(/.*)?["']$
+    - kind: import_specifier
+      inside:
+        stopBy: end
+        kind: import_statement
+        has:
+          field: source
+          regex: ^["']react-native-reanimated(/.*)?["']$
+      not:
+        has:
+          field: name
+          regex: ^(css|Easing|useSharedValue|useAnimatedStyle|useDerivedValue|withTiming|withSpring)$
+    - kind: import_specifier
+      inside:
+        stopBy: end
+        kind: import_statement
+        has:
+          field: source
+          regex: ^["']react-native-gesture-handler(/.*)?["']$
+      not:
+        has:
+          field: name
+          regex: ^(GestureDetector|GestureHandlerRootView|use(Pan|LongPress|Tap|Fling)Gesture|use(Competing|Exclusive|Simultaneous)Gestures)$
+    - kind: import_specifier
+      inside:
+        stopBy: end
+        kind: import_statement
+        has:
+          field: source
+          regex: ^["']react-native-keyboard-controller(/.*)?["']$
+      not:
+        has:
+          field: name
+          regex: ^(KeyboardProvider|KeyboardAvoidingView|KeyboardStickyView|KeyboardAwareScrollView)$
+    - kind: import_clause
+      inside:
+        kind: import_statement
+        has:
+          field: source
+          regex: ^["'](react-native-gesture-handler|react-native-keyboard-controller|react-native-worklets)(/.*)?["']$
+      has:
+        kind: identifier
+    - kind: import_statement
+      has:
+        field: source
+        regex: ^["']react-native-worklets(/.*)?["']$
+---
+id: animations-end-silently
+language: tsx
+severity: error
+message: 'Do not pass a callback to an animation. A function run when an animation ends is a timer in a component. Act in the handler that started it.'
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  any:
+    - kind: call_expression
+      all:
+        - has:
+            field: function
+            regex: ^with(Timing|Spring)$
+        - has:
+            field: arguments
+            has:
+              nthChild: 3
+    - kind: call_expression
+      all:
+        - has:
+            field: function
+            regex: ^with[A-Z]\w*$
+        - has:
+            field: arguments
+            has:
+              any:
+                - kind: arrow_function
+                - kind: function_expression
+---
+id: no-shared-value-writes-while-rendering
+language: tsx
+severity: error
+message: 'Write a shared value (`.set(...)`) only in a handler. A write in the body of a component runs on every render.'
+files:
+  - mobile/**/*.tsx
+rule:
+  kind: call_expression
+  has:
+    field: function
+    kind: member_expression
+    has:
+      field: property
+      regex: ^set$
+  not:
+    inside:
+      stopBy: end
+      any:
+        - kind: arrow_function
+        - kind: function_expression
+        - kind: method_definition
+        - kind: function_declaration
+          inside:
+            stopBy: end
+            kind: function_declaration
+---
+id: styles-come-from-sheets
+language: tsx
+severity: error
+message: 'A style prop takes styles from a sheet (`styles.x`), a `useAnimatedStyle` result, or `placed(...)` from src/theme.ts for a position measured at run time.'
+note: An object held in a variable is a new object on every render, like one written in the prop, and it skips the theme guards.
+files:
+  - mobile/**/*.tsx
+rule:
+  all:
+    - any:
+        - kind: identifier
+        - kind: call_expression
+    - any:
+        - inside:
+            kind: jsx_expression
+        - inside:
+            kind: array
+        - inside:
+            kind: ternary_expression
+            field: consequence
+        - inside:
+            kind: ternary_expression
+            field: alternative
+    - inside:
+        stopBy:
+          kind: jsx_attribute
+        kind: jsx_attribute
+        has:
+          kind: property_identifier
+          regex: ^(style|\w+Style)$
+    - not:
+        regex: ^(null|undefined)$
+    - not:
+        kind: call_expression
+        has:
+          field: function
+          regex: ^placed$
+    - not:
+        kind: identifier
+        pattern: $NAME
+        inside:
+          stopBy: end
+          kind: program
+          has:
+            stopBy: end
+            any:
+              - pattern: const $NAME = useAnimatedStyle($$$)
+              - pattern: const $NAME = placed($$$)

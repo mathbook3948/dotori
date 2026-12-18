@@ -2,11 +2,14 @@ import type { Line, Quote } from "../link/link";
 
 export const QUOTE_KEPT = 300;
 
+const EDGE_SPACE = /^\p{White_Space}+|\p{White_Space}+$/gu;
+const END_SPACE = /\p{White_Space}+$/u;
+
 export function quoteOf(line: Line): Quote {
-  const said = [...line.text.trim()];
+  const said = [...line.text.replace(EDGE_SPACE, "")];
   const text =
     said.length > QUOTE_KEPT
-      ? `${said.slice(0, QUOTE_KEPT).join("").trimEnd()}…`
+      ? `${said.slice(0, QUOTE_KEPT).join("").replace(END_SPACE, "")}…`
       : said.join("");
   return { by: line.speaker, text, at: line.at };
 }
