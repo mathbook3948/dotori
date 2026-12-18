@@ -33,14 +33,12 @@ use super::Doing;
 use super::Effect;
 use super::OFFERS_APP;
 use super::Place;
+use super::UNCHANGED;
 use super::called;
 use super::key_name;
 use super::shown;
 
 const ALLOWED_FOR: Duration = Duration::from_secs(30 * 60);
-pub(super) const UNCHANGED: &str = "The window reads the same as before, so the act may have done nothing \
-                         that shows: do not do it again or take it as done, and read the window, \
-                         or take a picture of it, to see why. The window reads as below.";
 
 fn allowance(bound: &Bound) -> Allowance {
     (

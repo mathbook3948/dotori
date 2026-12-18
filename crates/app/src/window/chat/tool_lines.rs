@@ -11,7 +11,6 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 
-use crate::asked;
 use crate::window::hug::Edge;
 use crate::window::parts::CLOCK_ICON;
 use crate::window::parts::DECLINED_ICON;
@@ -24,7 +23,9 @@ use crate::window::theme::Theme;
 use crate::window::when::Mark;
 use crate::words::words;
 
+use super::Came;
 use super::ROW_ICON;
+use super::came;
 
 pub(super) fn decided_row(
     theme: &Theme,
@@ -84,62 +85,7 @@ pub(crate) enum Tone {
     Quiet,
 }
 
-pub(super) struct Came {
-    pub(super) status: Option<(SharedString, Tone)>,
-    pub(super) body: String,
-    pub(super) streams: Vec<(&'static str, String)>,
-}
-
-impl Came {
-    pub(super) fn copied(&self) -> String {
-        self.streams
-            .iter()
-            .map(|(_, output)| output.as_str())
-            .chain((!self.body.trim().is_empty()).then_some(self.body.as_str()))
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-}
-
-pub(super) fn came(tool: &str, text: &str) -> Came {
-    let (status, body) = decision_shown(text);
-    let body = if !asked::shows_output(tool) {
-        String::new()
-    } else if tool == "run_shell" {
-        body
-    } else {
-        asked::readable_text(&body)
-    };
-    let came = match &status {
-        Some((_, tone)) if tool == "run_shell" => match shell_shown(*tone == Tone::Ok, &body) {
-            Some(shell) => Came {
-                status: Some(shell.status),
-                body: String::new(),
-                streams: shell.streams,
-            },
-            None => Came {
-                status,
-                body,
-                streams: Vec::new(),
-            },
-        },
-        _ => Came {
-            status,
-            body,
-            streams: Vec::new(),
-        },
-    };
-    match came.status {
-        Some((_, Tone::Danger)) => Came {
-            status: came.status,
-            body: String::new(),
-            streams: Vec::new(),
-        },
-        _ => came,
-    }
-}
-
-pub(super) fn decided_heading(came: &Came) -> (&'static str, SharedString, Tone) {
+fn decided_heading(came: &Came) -> (&'static str, SharedString, Tone) {
     match &came.status {
         Some((said, Tone::Quiet)) => (DECLINED_ICON, said.clone(), Tone::Quiet),
         Some((said, Tone::Warn)) => (CLOCK_ICON, said.clone(), Tone::Warn),
@@ -379,3 +325,7 @@ fn counted<'a>(text: &'a str, head: &str) -> Option<(&'a str, &'a str)> {
         .map_or(rest.len(), |(at, _)| at);
     (rest.chars().count() >= count).then(|| (&rest[..end], &rest[end..]))
 }
+
+#[cfg(test)]
+#[path = "tool_lines.test.rs"]
+mod tests;

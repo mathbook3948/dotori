@@ -54,6 +54,7 @@ use gpui::svg;
 use jiff::tz::TimeZone;
 use tokio::sync::mpsc;
 
+use crate::asked;
 use crate::home::Home;
 use crate::link;
 use crate::link::Link;
@@ -113,6 +114,9 @@ use crate::words::words;
 use form_card::FormCard;
 use jiff::civil::Date;
 use page_card::CardKey;
+use tool_lines::Tone;
+use tool_lines::decision_shown;
+use tool_lines::shell_shown;
 
 const BOTTOM_SLACK: f32 = 8.;
 const TURN_SPACE: f32 = 36.;
@@ -1157,6 +1161,61 @@ fn head(picture: Entity<Head>, theme: &Theme) -> Div {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(line(identity::name())),
         )
+}
+
+struct Came {
+    status: Option<(SharedString, Tone)>,
+    body: String,
+    streams: Vec<(&'static str, String)>,
+}
+
+impl Came {
+    fn copied(&self) -> String {
+        self.streams
+            .iter()
+            .map(|(_, output)| output.as_str())
+            .chain((!self.body.trim().is_empty()).then_some(self.body.as_str()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+fn came(tool: &str, text: &str) -> Came {
+    let (status, body) = decision_shown(text);
+    let body = if !asked::shows_output(tool) {
+        String::new()
+    } else if tool == "run_shell" {
+        body
+    } else {
+        asked::readable_text(&body)
+    };
+    let came = match &status {
+        Some((_, tone)) if tool == "run_shell" => match shell_shown(*tone == Tone::Ok, &body) {
+            Some(shell) => Came {
+                status: Some(shell.status),
+                body: String::new(),
+                streams: shell.streams,
+            },
+            None => Came {
+                status,
+                body,
+                streams: Vec::new(),
+            },
+        },
+        _ => Came {
+            status,
+            body,
+            streams: Vec::new(),
+        },
+    };
+    match came.status {
+        Some((_, Tone::Danger)) => Came {
+            status: came.status,
+            body: String::new(),
+            streams: Vec::new(),
+        },
+        _ => came,
+    }
 }
 
 mod ask_card;

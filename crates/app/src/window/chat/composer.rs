@@ -42,7 +42,7 @@ impl ChatView {
         self.send(cx);
     }
 
-    pub(super) fn send(&mut self, cx: &mut Context<Self>) {
+    fn send(&mut self, cx: &mut Context<Self>) {
         if !matches!(self.link, LinkState::Connected) {
             return;
         }

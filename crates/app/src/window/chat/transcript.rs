@@ -63,10 +63,10 @@ use super::META_BUTTON;
 use super::META_TOP;
 use super::TURN_SPACE;
 use super::WORKING_ROW;
+use super::came;
 use super::entering;
 use super::form_card;
 use super::tool_lines::Hover;
-use super::tool_lines::came;
 use super::tool_lines::decided_row;
 use super::tool_lines::failure_line;
 
@@ -100,7 +100,7 @@ fn written(text: &str, writer: Writer, theme: &Theme, pen: &Pen) -> Div {
     }
 }
 
-pub(super) fn turn(body: impl IntoElement, meta: Option<AnyElement>, edge: Edge) -> Div {
+fn turn(body: impl IntoElement, meta: Option<AnyElement>, edge: Edge) -> Div {
     div().w_full().flex().flex_col().child(body).child(
         div()
             .flex()
@@ -138,7 +138,7 @@ fn channel_name(channel: &str) -> String {
     }
 }
 
-pub(super) fn said_at(channel: &str, room: Option<&RoomName>) -> String {
+fn said_at(channel: &str, room: Option<&RoomName>) -> String {
     let app = channel_name(channel);
     let (group, name, thread) = match room {
         None => return app,
@@ -291,7 +291,7 @@ impl ChatView {
         .detach();
     }
 
-    pub(super) fn line(
+    fn line(
         &self,
         theme: &Theme,
         n: usize,
@@ -664,3 +664,7 @@ impl ChatView {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "transcript.test.rs"]
+mod tests;
