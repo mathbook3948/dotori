@@ -42,7 +42,7 @@ use super::super::fields::inline_field;
 use super::super::fields::text_button;
 use super::ProviderForm;
 use super::plan_beside;
-use super::provider_state_text;
+use super::rows::provider_state_text;
 
 pub(in crate::window::settings) struct Signing {
     pub(in crate::window::settings) previous: Option<String>,
