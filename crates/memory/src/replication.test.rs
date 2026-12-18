@@ -989,3 +989,85 @@ async fn taking_an_entity_out_of_a_group_on_a_pc_that_follows_reaches_the_writer
         "a graph that loses its place still owes what the owner took out"
     );
 }
+
+#[tokio::test]
+async fn splitting_a_group_name_on_a_pc_that_follows_reaches_the_writer() {
+    let a_config = config();
+    said_as(&a_config, "r1", "엄마랑 아빠");
+    let a = memory(a_config.clone());
+    a.lead("a").expect("leads");
+    for (text, name) in [
+        ("엄마는 부산에 산다", "엄마"),
+        ("아빠는 낚시를 한다", "아빠"),
+    ] {
+        let mut told = fact(text, "r1");
+        told.about = vec![person(name)];
+        a.add_fact(told).await.expect("added");
+    }
+    let entity = |memory: &Memory, name: &str| {
+        memory
+            .latest_map(10)
+            .expect("mapped")
+            .entities
+            .into_iter()
+            .find(|entity| entity.name == name)
+            .map(|entity| entity.id)
+            .expect(name)
+    };
+    let (mom, dad) = (entity(&a, "엄마"), entity(&a, "아빠"));
+    a.tidy_entities(
+        1,
+        Vec::new(),
+        super::super::EntityTidying {
+            joins: Vec::new(),
+            groups: vec![
+                (mom, String::from("가족")),
+                (dad, String::from("우리 가족")),
+            ],
+        },
+    )
+    .await
+    .expect("grouped");
+    let groups = |memory: &Memory| {
+        let mut held: Vec<(String, String)> = rows(memory, "MATCH (g:Group) RETURN g.name, g.id")
+            .iter()
+            .filter_map(|row| Some((graph::text(&row[0])?, graph::text(&row[1])?)))
+            .collect();
+        held.sort();
+        held
+    };
+    let found = groups(&a);
+    let (family, ours) = (found[0].1.clone(), found[1].1.clone());
+    a.join_groups(1, Vec::new(), vec![(family.clone(), vec![ours.clone()])])
+        .await
+        .expect("joined");
+    let b_config = following(config());
+    said_as(&b_config, "r1", "엄마랑 아빠");
+    let b = memory(b_config.clone());
+    sync(&a, &b, &b_config, "b");
+    assert!(!b.leads());
+
+    let name = ids(&b, "MATCH (n:GroupName) RETURN n.id");
+    assert!(b.split_group_name(&name[0]).expect("passed on"));
+    assert!(!b.split_group_name("없는 이름").expect("nothing to split"));
+    let owed = b.redo_owed(10).expect("owed");
+    assert_eq!(
+        owed,
+        [Redo::SplitGroup {
+            keep: family.clone(),
+            group: ours.clone(),
+        }]
+    );
+    let taken = a.take_redo(owed).expect("taken");
+    b.drop_redo(&taken).expect("dropped");
+    filled(&a).await;
+
+    assert_eq!(groups(&a).len(), 2);
+    assert_eq!(
+        a.groups_kept_apart(vec![family.clone(), ours.clone()])
+            .await
+            .expect("read"),
+        [(family.clone().min(ours.clone()), family.max(ours))]
+    );
+    assert!(a.redo_owed(10).expect("owed").is_empty());
+}

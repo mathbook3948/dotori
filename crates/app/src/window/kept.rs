@@ -30,6 +30,7 @@ use crate::window::memory::MemoryView;
 use crate::window::memory::Shown;
 use crate::window::memory::SplitAlias;
 use crate::window::memory::SplitFact;
+use crate::window::memory::SplitGroupName;
 use crate::window::modal::Modal;
 use crate::window::pages::PANE_EDGE;
 use crate::window::pages::PANE_TOP;
@@ -140,6 +141,12 @@ impl KeptView {
                 .detach();
                 cx.subscribe(&memory, |view, _, event: &SplitAlias, _| {
                     let _ = view.say.send(FromWindow::SplitAlias {
+                        id: event.id.clone(),
+                    });
+                })
+                .detach();
+                cx.subscribe(&memory, |view, _, event: &SplitGroupName, _| {
+                    let _ = view.say.send(FromWindow::SplitGroupName {
                         id: event.id.clone(),
                     });
                 })

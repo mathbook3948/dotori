@@ -292,3 +292,38 @@ fn only_the_fact_compared_passes_however_many_plans_are_shown_with_it() {
         ["id1"]
     );
 }
+
+fn group_cards(n: usize) -> Vec<GroupCard> {
+    (1..=n)
+        .map(|n| GroupCard {
+            id: format!("g-id{n}"),
+            name: format!("그룹 {n}"),
+            names: vec![format!("다른 그룹 {n}")],
+            members: vec![format!("사람 {n}"), String::from("<누구>")],
+        })
+        .collect()
+}
+
+#[test]
+fn groups_join_by_their_shown_ids_and_stay_apart_once_split() {
+    let answer =
+        r#"{"same": [{"keep": "g1", "same": ["g2", "e3"]}, {"keep": "g3", "same": ["g4"]}]}"#;
+    assert_eq!(
+        decide_groups(answer, &group_cards(10), &[pair("g-id3", "g-id4")]).expect("read"),
+        [(String::from("g-id1"), vec![String::from("g-id2")])]
+    );
+    let many = r#"{"same": [{"keep": "g1", "same": ["g2", "g3"]}]}"#;
+    assert!(
+        decide_groups(many, &group_cards(3), &[])
+            .expect("read")
+            .is_empty()
+    );
+}
+
+#[test]
+fn the_group_input_shows_every_name_and_a_few_members() {
+    assert_eq!(
+        group_input(&group_cards(1)),
+        "<groups>\n<group id=\"g1\" names=\"그룹 1, 다른 그룹 1\" members=\"사람 1, &lt;누구&gt;\"/>\n</groups>"
+    );
+}

@@ -23,6 +23,7 @@ use dotori_memory::EntityTidying;
 use dotori_memory::Extracted;
 use dotori_memory::FactSource;
 use dotori_memory::FoundFact;
+use dotori_memory::GroupCard;
 use dotori_memory::Memory;
 use dotori_memory::NewFact;
 use dotori_memory::OldFact;
@@ -291,7 +292,58 @@ impl Extraction {
         if self.reword().await? || self.batch().await? || self.tidy().await? {
             return Ok(true);
         }
-        self.tidy_entities().await
+        if self.tidy_entities().await? {
+            return Ok(true);
+        }
+        self.tidy_groups().await
+    }
+
+    /// Compares the next group not compared yet with the other groups, and joins one known under
+    /// two names. A group with no other is marked compared without asking. Says whether there
+    /// was one. It fails like [`Self::tidy`].
+    pub(crate) async fn tidy_groups(&self) -> Result<bool, String> {
+        let Some(group) = self.memory.untidied_group(tidy::GROUP_ROUND).await? else {
+            return Ok(false);
+        };
+        let mut shown = vec![group.clone()];
+        shown.extend(self.memory.other_groups(group.id.clone()).await?);
+        let joins = if shown.len() < 2 {
+            Vec::new()
+        } else {
+            match self.ask_tidy_groups(&shown).await {
+                Ok(joins) => joins,
+                Err(Missed::Provider(error)) => return Err(error),
+                Err(Missed::Asked(error)) => {
+                    if self.tidy_failed_again(&group.id) < TRIES_ALONE {
+                        return Err(error);
+                    }
+                    eprintln!("dotori: memory tidying leaves a group as it is: {error}");
+                    Vec::new()
+                }
+            }
+        };
+        self.memory
+            .join_groups(tidy::GROUP_ROUND, vec![group.id], joins)
+            .await?;
+        *held(&self.tidy_failed) = None;
+        Ok(true)
+    }
+
+    async fn ask_tidy_groups(
+        &self,
+        shown: &[GroupCard],
+    ) -> Result<Vec<(String, Vec<String>)>, Missed> {
+        let ids = shown.iter().map(|shown| shown.id.clone()).collect();
+        let apart = self.memory.groups_kept_apart(ids).await?;
+        let answer = self
+            .model
+            .task(TaskRequest {
+                instructions: String::from(tidy::GROUP_INSTRUCTIONS),
+                input: tidy::group_input(shown),
+                tool: tidy::group_spec(),
+            })
+            .await?;
+        Ok(tidy::decide_groups(&answer, shown, &apart)?)
     }
 
     /// Compares the next fact not compared yet with the facts nearest to it, takes those that
