@@ -65,6 +65,7 @@ const SECURE_FIELD: &str = "AXSecureTextField";
 const MENU_ITEMS: [&str; 2] = ["AXMenuItem", "AXMenuBarItem"];
 const SHOWN_DEPTH: usize = 64;
 const RAISED: Duration = Duration::from_millis(250);
+const CLICKED: Duration = Duration::from_millis(150);
 const COVERED: &str = "another window or element covers it on screen, so it cannot be \
                        clicked; the owner can bring its window to the front";
 
@@ -634,6 +635,7 @@ fn click(point: CGPoint, times: i64) -> Result<(), Unread> {
             CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
         }
     }
+    std::thread::sleep(CLICKED);
     if let Some(before) = before {
         let _ = CGWarpMouseCursorPosition(before);
     }

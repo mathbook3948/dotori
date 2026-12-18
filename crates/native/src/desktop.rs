@@ -110,12 +110,13 @@ pub enum Unread {
 /// What to do to an element of another app's window, through the accessibility API, and never
 /// through the keyboard. A press or double-click the app gives no sure way to do there clicks the
 /// element's middle with the real pointer instead, once nothing else shows at that spot, and puts
-/// the pointer back.
+/// the pointer back once the app has taken the clicks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act<'a> {
-    /// Press it as a click would. On Windows an element the app answers for only through its own
-    /// Active Accessibility object is clicked whenever it shows, since such an object may answer
-    /// an action without doing it.
+    /// Press it as a click would. On Windows an element served through the MSAA proxy, which
+    /// self-drawn controls and many standard ones are, is clicked whenever it shows, since its
+    /// app's object may answer an action without doing it; covered or off screen, it is pressed
+    /// through its accessibility actions instead.
     Press,
     /// Open it as a double-click would. On macOS `AXOpen` opens it where the element has it, and
     /// otherwise the app and window come to the front before the clicks. On Windows no other

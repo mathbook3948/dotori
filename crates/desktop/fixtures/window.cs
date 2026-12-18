@@ -24,7 +24,7 @@ public static class DotoriWindow
         chats.Items.AddRange(new object[] { "Book club", "Work" });
         chats.MouseDown += (sender, e) => heading.Text = e.Clicks == 2 ? chats.SelectedItem + " was opened" : chats.SelectedItem + " got " + e.Clicks + " click";
         var send = new Drawn { Text = "Send", Top = 220, Left = 10, Width = 80, Height = 28 };
-        send.MouseClick += (sender, e) => heading.Text = "Send was clicked";
+        send.Clicked += (sender, e) => heading.Text = "Send was clicked";
         form.Controls.AddRange(new Control[] { heading, email, password, next, chats, send });
         if (args.Length > 1)
         {
@@ -43,9 +43,22 @@ public static class DotoriWindow
 }
 
 // A button an app draws itself, as KakaoTalk does: its accessibility object reads as a button
-// and answers the default action without doing anything, so only a real click reaches it.
+// and answers the default action without doing anything, so only a real click reaches it. Like
+// many such buttons it takes the click when the button goes up only while the pointer is still
+// over it, read from where the pointer is then rather than from the message.
 public class Drawn : Control
 {
+    public event EventHandler Clicked;
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (Clicked != null && ClientRectangle.Contains(PointToClient(Control.MousePosition)))
+        {
+            Clicked(this, EventArgs.Empty);
+        }
+    }
+
     protected override AccessibleObject CreateAccessibilityInstance()
     {
         return new Quiet(this);
