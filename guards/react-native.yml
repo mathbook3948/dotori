@@ -258,6 +258,15 @@ files:
   - mobile/**/*.tsx
 rule:
   any:
+    - kind: identifier
+      regex: ^with(Timing|Spring)$
+      not:
+        any:
+          - inside:
+              kind: call_expression
+              field: function
+          - inside:
+              kind: import_specifier
     - kind: call_expression
       all:
         - has:
@@ -325,6 +334,12 @@ rule:
               has:
                 field: name
                 regex: ^[A-Z]
+          - any:
+              - kind: arrow_function
+              - kind: function_expression
+              - kind: function_declaration
+            inside:
+              kind: export_statement
 ---
 id: styles-come-from-sheets
 language: tsx

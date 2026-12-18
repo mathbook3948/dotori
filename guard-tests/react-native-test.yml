@@ -106,6 +106,7 @@ valid:
 invalid:
   - 'pull.set(withTiming(0, { duration: 180 }, () => chat.letGo()));'
   - 'pull.set(withSpring(0, undefined, done));'
+  - "const go = withTiming;\ngo(1, cfg, done);"
   - 'pull.set(withTiming(0, undefined, function () { tick(); }));'
 ---
 id: no-shared-value-writes-while-rendering
@@ -117,6 +118,7 @@ valid:
 invalid:
   - "function Line() {\n  const pull = useSharedValue(0);\n  pull.set(1);\n  return <View />;\n}"
   - "function Line() {\n  const look = useAnimatedStyle(() => {\n    other.set(pull.get());\n    return {};\n  });\n  return <View />;\n}"
+  - "export default function () {\n  pull.set(1);\n  return <View />;\n}"
   - "const Line = () => {\n  pull.set(1);\n  return <View />;\n};"
   - "export const Line = function () {\n  pull.set(1);\n  return <View />;\n};"
   - "function Line({ open }) {\n  const shown = useSharedValue(0);\n  if (open) {\n    shown.set(withTiming(1));\n  }\n  return <View />;\n}"
