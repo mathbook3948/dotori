@@ -26,6 +26,7 @@ use dotori_memory::Memory;
 use dotori_memory::NewFact;
 use dotori_memory::OldFact;
 use dotori_memory::Reworded;
+use dotori_memory::Tidying;
 use dotori_memory::Unread;
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -283,6 +284,9 @@ impl Extraction {
     }
 
     async fn step(&self) -> Result<bool, String> {
+        self.memory
+            .end_passed_facts(dotori_core::clock::now_ms())
+            .await?;
         if self.reword().await? || self.batch().await? || self.tidy().await? {
             return Ok(true);
         }
@@ -290,10 +294,10 @@ impl Extraction {
     }
 
     /// Compares the next fact not compared yet with the facts nearest to it, takes those that
-    /// say the same thing into one, and ends those a newer one changed. Says whether there was
-    /// one. A fact that fails
-    /// `TRIES_ALONE` times is counted as compared. A provider that cannot take the request at all
-    /// fails nothing.
+    /// say the same thing into one, ends those a newer one changed, and dates those that hold only
+    /// until a set day. A fact with no neighbor is asked about alone, for its day. Says whether
+    /// there was one. A fact that fails `TRIES_ALONE` times is counted as compared. A provider
+    /// that cannot take the request at all fails nothing.
     pub(crate) async fn tidy(&self) -> Result<bool, String> {
         let Some(fact) = self.memory.untidied_fact(tidy::ROUND).await? else {
             return Ok(false);
@@ -315,23 +319,19 @@ impl Extraction {
                 .filter(|near| near.id != fact.id && near.valid_to_ms.is_none())
                 .take(usize::try_from(tidy::NEIGHBORS).unwrap_or(usize::MAX)),
         );
-        let tidying = if facts.len() < 2 {
-            tidy::Tidying::default()
-        } else {
-            match self.ask_tidy(facts).await {
-                Ok(tidying) => tidying,
-                Err(Missed::Provider(error)) => return Err(error),
-                Err(Missed::Asked(error)) => {
-                    if self.tidy_failed_again(&fact.id) < TRIES_ALONE {
-                        return Err(error);
-                    }
-                    eprintln!("dotori: memory tidying leaves a fact as it is: {error}");
-                    tidy::Tidying::default()
+        let tidying = match self.ask_tidy(facts).await {
+            Ok(tidying) => tidying,
+            Err(Missed::Provider(error)) => return Err(error),
+            Err(Missed::Asked(error)) => {
+                if self.tidy_failed_again(&fact.id) < TRIES_ALONE {
+                    return Err(error);
                 }
+                eprintln!("dotori: memory tidying leaves a fact as it is: {error}");
+                Tidying::default()
             }
         };
         self.memory
-            .tidy_facts(tidy::ROUND, vec![fact.id], tidying.merges, tidying.changes)
+            .tidy_facts(tidy::ROUND, vec![fact.id], tidying)
             .await?;
         *held(&self.tidy_failed) = None;
         Ok(true)
@@ -413,10 +413,11 @@ impl Extraction {
         failed
     }
 
-    async fn ask_tidy(&self, facts: Vec<FoundFact>) -> Result<tidy::Tidying, Missed> {
+    async fn ask_tidy(&self, facts: Vec<FoundFact>) -> Result<Tidying, Missed> {
         let ids: Vec<String> = facts.iter().map(|fact| fact.id.clone()).collect();
         let memory = Arc::clone(&self.memory);
         let zone = self.routines.zone();
+        let days = zone.clone();
         let shown = tokio::task::spawn_blocking(move || {
             facts
                 .into_iter()
@@ -450,7 +451,7 @@ impl Extraction {
                 tool: tidy::spec(),
             })
             .await?;
-        Ok(tidy::decide(&answer, &shown, &apart)?)
+        Ok(tidy::decide(&answer, &shown, &apart, &days)?)
     }
 
     /// Writes again the next facts written in an older way. Says whether there were any. After

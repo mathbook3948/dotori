@@ -641,3 +641,42 @@ async fn a_reader_without_an_embedding_finds_facts_by_words() {
             .is_err_and(|error| error.contains("no words")),
     );
 }
+
+#[tokio::test]
+async fn a_fact_whose_time_passed_is_not_nearest_before_it_is_ended() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("민지"), Some("내일 미팅은 3시에 해요"))],
+    );
+    let memory = embedded(config, embedding_api(false).await);
+    while memory.fill_once().await.expect("filled") {}
+    let lunch = memory
+        .add_fact(fact("점심은 김밥", 1, &["r0001"]))
+        .await
+        .expect("added");
+    let meeting = memory
+        .add_fact(fact("민지와 내일 미팅", 1, &["r0001"]))
+        .await
+        .expect("added");
+    memory
+        .tidy_facts(
+            1,
+            Vec::new(),
+            super::super::Tidying {
+                passes: vec![(meeting, 2)],
+                ..super::super::Tidying::default()
+            },
+        )
+        .await
+        .expect("tidied");
+
+    let nearest: Vec<String> = memory
+        .nearest_facts(String::from("meeting"), 5)
+        .await
+        .expect("searched")
+        .into_iter()
+        .map(|fact| fact.id)
+        .collect();
+    assert_eq!(nearest, [lunch]);
+}
