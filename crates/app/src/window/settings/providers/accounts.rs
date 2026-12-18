@@ -38,8 +38,8 @@ use crate::words::facts;
 use crate::words::words;
 
 use super::super::SettingsView;
-use super::super::inline_field;
-use super::super::text_button;
+use super::super::fields::inline_field;
+use super::super::fields::text_button;
 use super::ProviderForm;
 use super::plan_beside;
 use super::provider_state_text;

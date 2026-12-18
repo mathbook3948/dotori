@@ -17,7 +17,7 @@ use gpui::div;
 use gpui::prelude::*;
 
 use super::SettingsView;
-use super::inline_field;
+use super::fields::inline_field;
 use crate::instructions;
 use crate::instructions::MAX_LENGTH;
 use crate::instructions::Refused;
