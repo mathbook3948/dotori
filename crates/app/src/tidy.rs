@@ -68,8 +68,9 @@ and `same` are the others in the set.
 - `changes`: for each fact a newer one changed, `older` is the fact that no longer holds and \
 `newer` is the fact that changed it. The newer fact became true on or after the day the older \
 one did.
-- `passes`: for each fact that passes, `fact` is its id and `last_day` is the last day it \
-holds, as YYYY-MM-DD. Work out a day said in relative words from the day the fact became true.
+- `passes`: only f1, the fact being compared, can pass. If it does, give one item with `fact` \
+as f1 and `last_day` as the last day it holds, as YYYY-MM-DD. Work out a day said in relative \
+words from the day the fact became true.
 - Put each fact in one set at most, and end each older fact once. A newer fact may change \
 more than one.
 - When there is nothing to merge, change or pass, call `list_tidying` with empty lists.";
@@ -258,11 +259,12 @@ struct Pass {
 /// whole set is dropped when two of its facts were split apart by the owner, counting what each
 /// absorbed, or when two of them are about different people, places or things. A change is
 /// dropped for the same reasons, when its newer fact became true before its older one, and when
-/// a fact it names is merged or ends in another change. A newer fact may end several. A fact
-/// passes at the start of the day after its last day in `zone`, and is dropped when it is merged
-/// or ended here, named twice, or its last day does not read or comes before the day it became
-/// true. An answer that would end too many of the facts shown, merged, changed or passing, does
-/// nothing.
+/// a fact it names is merged or ends in another change. A newer fact may end several. Only the
+/// first fact shown, the one compared, may pass: each fact gets its own turn, so a crowd of
+/// plans shown together never holds any of them back. It passes at the start of the day after
+/// its last day in `zone`, unless it is merged or ended here or its last day does not read or
+/// comes before the day it became true. An answer that would merge or change too many of the
+/// facts shown does nothing; a pass ends nothing at once and is not counted.
 pub(crate) fn decide(
     answer: &str,
     shown: &[Shown],
@@ -294,27 +296,26 @@ pub(crate) fn decide(
         newers.insert(id(newer).as_str());
         changes.push((id(newer).clone(), id(older).clone()));
     }
-    let mut passes: Vec<(String, i64)> = Vec::new();
-    for pass in answer.passes {
-        let Some(fact) = at(shown, 'f', &pass.fact) else {
-            continue;
-        };
-        let Some(until) = day_after(&pass.last_day, zone) else {
-            continue;
-        };
-        if used.contains(id(fact).as_str())
-            || passes.iter().any(|(held, _)| held == id(fact))
-            || until <= fact.fact.valid_from_ms
-        {
-            continue;
-        }
-        passes.push((id(fact).clone(), until));
-    }
-    let ended =
-        merges.iter().map(|(_, same)| same.len()).sum::<usize>() + changes.len() + passes.len();
+    let ended = merges.iter().map(|(_, same)| same.len()).sum::<usize>() + changes.len();
     if too_many(ended, shown.len()) {
         return Ok(Tidying::default());
     }
+    let passes: Vec<(String, i64)> = shown
+        .first()
+        .filter(|compared| !used.contains(id(compared).as_str()))
+        .and_then(|compared| {
+            answer
+                .passes
+                .iter()
+                .filter(|pass| {
+                    at(shown, 'f', &pass.fact).is_some_and(|fact| id(fact) == id(compared))
+                })
+                .find_map(|pass| day_after(&pass.last_day, zone))
+                .filter(|until| *until > compared.fact.valid_from_ms)
+                .map(|until| (id(compared).clone(), until))
+        })
+        .into_iter()
+        .collect();
     Ok(Tidying {
         merges,
         changes,

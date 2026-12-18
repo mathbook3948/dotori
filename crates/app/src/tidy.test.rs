@@ -204,9 +204,9 @@ fn the_entity_input_shows_every_name_and_a_few_facts() {
 #[test]
 fn a_fact_passes_at_the_start_of_the_day_after_its_last_day() {
     let zone = TimeZone::get("Asia/Seoul").expect("a zone");
-    let answer = r#"{"passes": [{"fact": "f2", "last_day": "2026-12-20"},
-        {"fact": "f2", "last_day": "2026-12-21"}, {"fact": "f3", "last_day": "someday"},
-        {"fact": "f9", "last_day": "2026-12-20"}]}"#;
+    let answer = r#"{"passes": [{"fact": "f9", "last_day": "2026-12-19"},
+        {"fact": "f1", "last_day": "someday"}, {"fact": "f1", "last_day": "2026-12-20"},
+        {"fact": "f1", "last_day": "2026-12-21"}]}"#;
     let until = "2026-12-21T00:00:00+09:00[Asia/Seoul]"
         .parse::<jiff::ZonedDateTime>()
         .expect("a time")
@@ -214,25 +214,40 @@ fn a_fact_passes_at_the_start_of_the_day_after_its_last_day() {
         .as_millisecond();
     assert_eq!(
         decide(answer, &dated(6), &[], &zone).expect("read").passes,
-        [(String::from("id2"), until)]
+        [(String::from("id1"), until)]
     );
 }
 
 #[test]
 fn a_fact_does_not_pass_before_it_became_true_or_while_merged() {
     let mut shown = dated(6);
-    shown[1].fact.valid_from_ms = 2_000_000_000_000;
-    let before = r#"{"passes": [{"fact": "f2", "last_day": "2026-12-20"}]}"#;
+    shown[0].fact.valid_from_ms = 2_000_000_000_000;
+    let before = r#"{"passes": [{"fact": "f1", "last_day": "2026-12-20"}]}"#;
     assert_eq!(
         decide(before, &shown, &[], &TimeZone::UTC).expect("read"),
         Tidying::default()
     );
-    let merged = r#"{"merges": [{"keep": "f1", "same": ["f3"]}],
-        "passes": [{"fact": "f3", "last_day": "2026-12-20"}]}"#;
+    let merged = r#"{"merges": [{"keep": "f3", "same": ["f1"]}],
+        "passes": [{"fact": "f1", "last_day": "2026-12-20"}]}"#;
     assert_eq!(
         decide(merged, &dated(6), &[], &TimeZone::UTC)
             .expect("read")
             .passes,
         []
+    );
+}
+
+#[test]
+fn only_the_fact_compared_passes_however_many_plans_are_shown_with_it() {
+    let answer = r#"{"passes": [{"fact": "f1", "last_day": "2026-12-20"},
+        {"fact": "f2", "last_day": "2026-12-20"}, {"fact": "f3", "last_day": "2026-12-20"},
+        {"fact": "f4", "last_day": "2026-12-20"}, {"fact": "f5", "last_day": "2026-12-20"},
+        {"fact": "f6", "last_day": "2026-12-20"}]}"#;
+    let passes = decide(answer, &dated(6), &[], &TimeZone::UTC)
+        .expect("read")
+        .passes;
+    assert_eq!(
+        passes.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+        ["id1"]
     );
 }
