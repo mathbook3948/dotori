@@ -1,5 +1,3 @@
-import { Stack } from "expo-router";
+import { Shell } from "../src/Shell";
 
-export default function Layout() {
-  return <Stack screenOptions={{ headerShown: false }} />;
-}
+export default Shell;

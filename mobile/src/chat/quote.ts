@@ -1,0 +1,24 @@
+import type { Line, Quote } from "../link/link";
+
+export const QUOTE_KEPT = 300;
+
+export function quoteOf(line: Line): Quote {
+  const said = [...line.text.trim()];
+  const text =
+    said.length > QUOTE_KEPT
+      ? `${said.slice(0, QUOTE_KEPT).join("").trimEnd()}…`
+      : said.join("");
+  return { by: line.speaker, text, at: line.at };
+}
+
+export function quotedLine(
+  lines: readonly Line[],
+  quote: Quote,
+): Line | undefined {
+  return lines.findLast((line) => {
+    const made = quoteOf(line);
+    return (
+      made.by === quote.by && made.text === quote.text && made.at === quote.at
+    );
+  });
+}

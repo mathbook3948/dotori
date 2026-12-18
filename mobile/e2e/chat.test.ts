@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Locator, Page } from "playwright";
 import { build, start, type Web } from "../tools/web";
+import { hold, said, say, swipe } from "../tools/touch";
 
 let web: Web | null = null;
 
@@ -8,6 +10,34 @@ async function opened(scheme: "light" | "dark") {
     throw new Error("the web build did not start");
   }
   return await web.open("/", { scheme, scale: 1 });
+}
+
+function saying(page: Page, text: string) {
+  return page.getByTestId("line").filter({
+    has: page.getByTestId("said").getByText(text, { exact: true }),
+  });
+}
+
+async function inView(page: Page, line: Locator) {
+  const box = await line.boundingBox();
+  const height = page.viewportSize()?.height ?? 0;
+  return box !== null && box.y >= 0 && box.y + box.height <= height;
+}
+
+async function soon(check: () => Promise<boolean>) {
+  for (let tries = 0; tries < 40; tries += 1) {
+    if (await check()) {
+      return true;
+    }
+    await Bun.sleep(50);
+  }
+  return false;
+}
+
+async function talked(page: Page, ...lines: string[]) {
+  for (const line of lines) {
+    await say(page, line);
+  }
 }
 
 beforeAll(async () => {
@@ -19,25 +49,87 @@ afterAll(async () => {
   await web?.close();
 });
 
-test("a sent line shows at once and the answer follows", async () => {
+test("a sent line shows at once and the answer follows below it", async () => {
   const page = await opened("light");
   await page.getByTestId("composer").fill("안녕");
   await page.getByTestId("send").click();
   await expect(page.getByTestId("composer").inputValue()).resolves.toBe("");
   await page.getByTestId("line").nth(1).waitFor();
-  expect(await page.getByTestId("line").allInnerTexts()).toEqual([
-    "안녕",
-    "안녕?",
-  ]);
+  expect(await said(page)).toEqual(["안녕", "안녕?"]);
 });
 
-test("enter sends, and blank words are not sent", async () => {
+test("blank words cannot be sent", async () => {
   const page = await opened("dark");
-  const composer = page.getByTestId("composer");
-  await composer.fill("   ");
-  await composer.press("Enter");
-  await composer.fill("hi");
-  await composer.press("Enter");
-  await page.getByTestId("line").nth(1).waitFor();
-  expect(await page.getByTestId("line").allInnerTexts()).toEqual(["hi", "hi?"]);
+  await page.getByTestId("composer").fill("   ");
+  expect(await page.getByTestId("send").isDisabled()).toBe(true);
+  await page.getByTestId("composer").fill("hi");
+  expect(await page.getByTestId("send").isDisabled()).toBe(false);
+});
+
+test("pulling a line to the left answers it, and the answer carries its quote", async () => {
+  const page = await opened("light");
+  await talked(page, "점심 뭐 먹지");
+  await swipe(page, 1);
+  await page.getByTestId("replying").waitFor();
+  expect(await page.getByTestId("replying").innerText()).toContain(
+    "점심 뭐 먹지?",
+  );
+  await say(page, "김밥");
+  expect(await page.getByTestId("replying").count()).toBe(0);
+  const answer = saying(page, "김밥");
+  expect(await answer.getByTestId("quote").innerText()).toContain(
+    "점심 뭐 먹지?",
+  );
+});
+
+test("a short pull does not answer the line", async () => {
+  const page = await opened("light");
+  await talked(page, "hi");
+  await swipe(page, 1, 20);
+  expect(await page.getByTestId("replying").count()).toBe(0);
+});
+
+test("the answer to a line can be dropped before sending", async () => {
+  const page = await opened("dark");
+  await talked(page, "hi");
+  await swipe(page, 0);
+  await page.getByTestId("reply-off").click();
+  expect(await page.getByTestId("replying").count()).toBe(0);
+});
+
+test("holding a line opens its menu, and the menu answers it", async () => {
+  const page = await opened("light");
+  await talked(page, "hello");
+  await hold(page, 1);
+  await page.getByTestId("line-menu").waitFor();
+  await page.getByTestId("menu-reply").click();
+  expect(await page.getByTestId("line-menu").count()).toBe(0);
+  expect(await page.getByTestId("replying").innerText()).toContain("hello?");
+});
+
+test("the menu copies the line and closes on a tap outside", async () => {
+  const page = await opened("light");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await talked(page, "copy me");
+  await hold(page, 0);
+  await page.getByTestId("menu-copy").click();
+  expect(await page.getByTestId("line-menu").count()).toBe(0);
+  await expect(
+    page.evaluate(() => navigator.clipboard.readText()),
+  ).resolves.toBe("copy me");
+  await hold(page, 0);
+  await page.getByTestId("scrim").click({ position: { x: 10, y: 10 } });
+  expect(await page.getByTestId("line-menu").count()).toBe(0);
+});
+
+test("a quote leads back to the line it answers", async () => {
+  const page = await opened("light");
+  await talked(page, "first", "long ".repeat(400));
+  await swipe(page, 1);
+  await page.getByTestId("to-latest").click();
+  await say(page, "answer");
+  const quoted = saying(page, "first?");
+  expect(await inView(page, quoted)).toBe(false);
+  await saying(page, "answer").getByTestId("quote").click();
+  expect(await soon(() => inView(page, quoted))).toBe(true);
 });

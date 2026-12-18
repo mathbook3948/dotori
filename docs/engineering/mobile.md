@@ -59,7 +59,12 @@
 - 바인딩은 커밋하지 않고 `mobile/ffi/`에 만든다.
 - `native/` 테스트는 bun에서 Node용 바인딩으로 실제 Rust 라이브러리를 불러, 테스트용 PC에 합류하고 말을 주고받는다.
 - `mise run mobile-native`가 라이브러리와 바인딩을 만들고 이 테스트를 돌린다.
-- 에이전트는 `mise run mobile-shot`으로 밝기, 배율, 보낼 말을 골라 화면을 찍는다.
+- 에이전트는 `mise run mobile-shot`으로 밝기, 배율, 보낼 말, 밀 줄, 꾹 누를 줄, 입력칸 글을 골라 화면을 찍는다.
+- e2e와 `mobile-shot`은 `tools/touch.ts`로 말풍선 밀기와 꾹 누르기를 마우스로 한다.
+- 제스처는 `react-native-gesture-handler`의 훅으로 만들고, 처리기는 JS 스레드에서 돌린다.
+- 진동은 `src/feel.ts`로만 내고, 웹에서는 내지 않는다.
+- 유리 표면은 `expo-glass-effect`의 `GlassView`로 그리고, Liquid Glass가 없는 곳에서는 테마 색을 칠한다.
+- 움직임은 Reanimated의 CSS 애니메이션과 공유 값으로 그린다.
 - CI는 모바일 앱, 가드, `DESIGN.md`, `mise.toml`, 폰이 쓰는 Rust 연결 코드가 바뀐 PR에서만 모바일 검사를 돌린다.
 
 ## 미정

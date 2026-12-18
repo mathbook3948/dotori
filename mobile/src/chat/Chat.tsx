@@ -1,124 +1,106 @@
-import { useState, useSyncExternalStore } from "react";
+import { Ionicons } from "@expo/vector-icons";
+import { useRef, useState, useSyncExternalStore } from "react";
 import {
   FlatList,
   Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
-import type { Line } from "../link/link";
-import {
-  palettes,
-  rounded,
-  spacing,
-  typography,
-  useScheme,
-  type Scheme,
-} from "../theme";
+import type { Line, Quote } from "../link/link";
+import { palettes, useScheme } from "../theme";
 import { words } from "../words";
+import { ChatLine } from "./ChatLine";
+import { Composer } from "./Composer";
+import { LineMenu } from "./LineMenu";
+import { AWAY_FROM_LATEST, ICON, sheets } from "./look";
+import { quotedLine } from "./quote";
 import { chat } from ".";
 
 export function Chat() {
-  const { lines } = useSyncExternalStore(chat.subscribe, chat.snapshot);
-  const [draft, setDraft] = useState("");
+  const { lines, replying, held } = useSyncExternalStore(
+    chat.subscribe,
+    chat.snapshot,
+  );
   const scheme = useScheme();
   const styles = sheets[scheme];
+  const list = useRef<FlatList<Line>>(null);
+  const [away, setAway] = useState(false);
+  const shown = lines.toReversed();
 
-  function send() {
-    if (chat.say(draft)) {
-      setDraft("");
+  function scrolled(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    setAway(event.nativeEvent.contentOffset.y > AWAY_FROM_LATEST);
+  }
+
+  function toLatest() {
+    list.current?.scrollToOffset({ offset: 0, animated: true });
+  }
+
+  function toQuoted(quote: Quote) {
+    const target = quotedLine(lines, quote);
+    const index = shown.findIndex((line) => line.id === target?.id);
+    if (index >= 0) {
+      list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
     }
   }
 
   return (
     <SafeAreaView testID="screen" style={styles.screen}>
-      <FlatList
-        data={lines}
-        keyExtractor={(line) => line.id}
-        renderItem={({ item }) => <ChatLine line={item} styles={styles} />}
-        contentContainerStyle={styles.lines}
-      />
-      <View style={styles.composer}>
-        <TextInput
-          testID="composer"
-          style={styles.input}
-          value={draft}
-          onChangeText={setDraft}
-          onSubmitEditing={send}
-          placeholder={words.message}
-          placeholderTextColor={palettes[scheme].muted}
+      <KeyboardAvoidingView behavior="padding" style={styles.screen}>
+        <View style={styles.lineArea}>
+          <FlatList
+            ref={list}
+            inverted
+            data={shown}
+            keyExtractor={(line) => line.id}
+            renderItem={({ item }) => (
+              <ChatLine
+                line={item}
+                styles={styles}
+                scheme={scheme}
+                onQuote={toQuoted}
+              />
+            )}
+            onScroll={scrolled}
+            scrollEventThrottle={64}
+            onScrollToIndexFailed={(failed) =>
+              list.current?.scrollToOffset({
+                offset: failed.averageItemLength * failed.index,
+                animated: true,
+              })
+            }
+            keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.lines}
+          />
+          {away ? (
+            <Pressable
+              testID="to-latest"
+              accessibilityRole="button"
+              accessibilityLabel={words.toLatest}
+              onPress={toLatest}
+              style={styles.toLatest}
+            >
+              <Ionicons
+                name="chevron-down"
+                size={ICON}
+                color={palettes[scheme].text}
+              />
+            </Pressable>
+          ) : null}
+        </View>
+        <Composer replying={replying} styles={styles} scheme={scheme} />
+      </KeyboardAvoidingView>
+      {held === null ? null : (
+        <LineMenu
+          held={held}
+          styles={styles}
+          scheme={scheme}
+          onQuote={toQuoted}
         />
-        <Pressable
-          testID="send"
-          accessibilityRole="button"
-          onPress={send}
-          style={styles.send}
-        >
-          <Text style={styles.sendText}>{words.send}</Text>
-        </Pressable>
-      </View>
+      )}
     </SafeAreaView>
   );
 }
-
-function ChatLine({
-  line,
-  styles,
-}: {
-  readonly line: Line;
-  readonly styles: Sheet;
-}) {
-  return (
-    <View
-      testID="line"
-      style={line.speaker === "owner" ? styles.ownerLine : styles.assistantLine}
-    >
-      <Text style={styles.lineText}>{line.text}</Text>
-    </View>
-  );
-}
-
-type Sheet = ReturnType<typeof sheet>;
-
-function sheet(scheme: Scheme) {
-  const palette = palettes[scheme];
-  return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: palette.canvas },
-    lines: { padding: spacing.lg, gap: spacing.md },
-    ownerLine: {
-      alignSelf: "flex-end",
-      maxWidth: "80%",
-      backgroundColor: palette.bubble,
-      borderRadius: rounded.xl,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-    },
-    assistantLine: { alignSelf: "flex-start", maxWidth: "90%" },
-    lineText: { color: palette.text, ...typography.body },
-    composer: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.sm,
-      margin: spacing.md,
-      paddingLeft: spacing.lg,
-      paddingRight: spacing.xs,
-      paddingVertical: spacing.xs,
-      borderRadius: rounded.composer,
-      borderWidth: 1,
-      borderColor: palette.line,
-      backgroundColor: palette.surface,
-    },
-    input: { flex: 1, color: palette.text, ...typography.body },
-    send: {
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.sm,
-      borderRadius: rounded.full,
-      backgroundColor: palette.primary,
-    },
-    sendText: { color: palette.surface, ...typography.title },
-  });
-}
-
-const sheets = { light: sheet("light"), dark: sheet("dark") };
