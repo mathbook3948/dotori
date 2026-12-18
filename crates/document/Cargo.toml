@@ -3,7 +3,7 @@ name = "dotori-document"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "How dotori tells what a file is, where it keeps the files the model reads, and the parser process that turns PDF and DOCX documents into Markdown"
+description = "How dotori tells what a file is, where it keeps the files the model reads, and the parser process that turns PDF, Word, and Hangul documents into Markdown"
 rust-version.workspace = true
 repository.workspace = true
 readme.workspace = true
@@ -13,6 +13,7 @@ publish = false
 
 [dependencies]
 docxleaf = "0.2.4"
+hwpleaf = "0.1.0"
 pdfleaf = "0.1.17"
 
 [dev-dependencies]

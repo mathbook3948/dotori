@@ -234,6 +234,43 @@ async fn a_doc_is_read_whole_like_a_docx() {
 }
 
 #[tokio::test]
+async fn an_hwp_and_an_hwpx_are_read_whole() {
+    let place = Place::new();
+    place
+        .with("hello.hwp", &fixture("hello.hwp"))
+        .with("sample.hwpx", &fixture("sample.hwpx"));
+    let tools = place.reader(dotori());
+    let hwp = ask(&tools, json!({ "path": "hello.hwp" }))
+        .await
+        .expect("read");
+    assert_eq!(
+        hwp,
+        "--- 1쪽 ---\n안녕하세요.\n\n이것은 샘플입니다.\n(the end; 1 page in all)\n"
+    );
+    let hwpx = ask(&tools, json!({ "path": "sample.hwpx" }))
+        .await
+        .expect("read");
+    assert!(hwpx.contains("우리는 *수학* 이다."), "{hwpx}");
+}
+
+#[tokio::test]
+async fn an_hwp_3_document_is_named_and_not_parsed() {
+    let place = Place::new();
+    place.with(
+        "old.hwp",
+        b"HWP Document File V3.00 \x1A\x01\x02\x03\x04\x05",
+    );
+    let refused = ask(&place.reader(dotori()), json!({ "path": "old.hwp" }))
+        .await
+        .expect_err("refused");
+    assert!(
+        refused.contains("is an HWP 3 document, and only PDF, DOCX, DOC, HWP, or HWPX documents"),
+        "{refused}"
+    );
+    assert!(!place.cache().exists());
+}
+
+#[tokio::test]
 async fn a_document_without_text_says_so() {
     let place = Place::new();
     place.with("blank.pdf", &fixture("blank.pdf"));

@@ -11,6 +11,9 @@ const MARKER_END: &str = " -->";
 const DOCX_PART: u64 = 128 * 1024 * 1024;
 const DOCX_TOTAL: u64 = 256 * 1024 * 1024;
 const DOCX_TREE: u64 = 512 * 1024 * 1024;
+const HWP_STREAM: u64 = 128 * 1024 * 1024;
+const HWP_TOTAL: u64 = 256 * 1024 * 1024;
+const HWP_MEMORY: u64 = 512 * 1024 * 1024;
 
 enum Opened {
     Pdf(Box<pdfleaf::Document>),
@@ -53,6 +56,16 @@ fn open(format: Format, bytes: Vec<u8>) -> Result<Opened, String> {
             limits.max_tree_bytes = DOCX_TREE;
             let options = docxleaf::Options::default().limits(limits);
             docxleaf::to_markdown_with(&bytes, &options)
+                .map(|markdown| Opened::Pages(pages(&markdown)))
+                .map_err(|error| error.to_string())
+        }
+        Format::Hwp | Format::Hwpx => {
+            let mut limits = hwpleaf::Limits::default();
+            limits.max_stream_bytes = HWP_STREAM;
+            limits.max_total_bytes = HWP_TOTAL;
+            limits.max_memory_bytes = HWP_MEMORY;
+            let options = hwpleaf::Options::default().limits(limits);
+            hwpleaf::to_markdown_with(&bytes, &options)
                 .map(|markdown| Opened::Pages(pages(&markdown)))
                 .map_err(|error| error.to_string())
         }

@@ -22,6 +22,7 @@ use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
+use dotori_document::Format;
 use dotori_document::Kind;
 use dotori_document::MAX_FILE;
 use serde::Deserialize;
@@ -180,16 +181,18 @@ impl Files {
             Kind::Document(format) => format,
             Kind::Other(what) => {
                 return Err(Told::happened(format!(
-                    "{shown} is {what}, and only PDF, DOCX and DOC documents read this way"
+                    "{shown} is {what}, and only {} documents read this way",
+                    Format::listed()
                 ))
                 .text());
             }
             Kind::Unknown => {
-                return Err(
-                    Told::happened(format!("{shown} is not a PDF, DOCX, or DOC document"))
-                        .next(format!("Read a text file with {READ_FILE}."))
-                        .text(),
-                );
+                return Err(Told::happened(format!(
+                    "{shown} is not a {} document",
+                    Format::listed()
+                ))
+                .next(format!("Read a text file with {READ_FILE}."))
+                .text());
             }
         };
         if meta.len() > MAX_FILE {

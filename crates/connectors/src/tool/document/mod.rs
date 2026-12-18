@@ -1,4 +1,4 @@
-//! `read_document`: reads a PDF, DOCX, or DOC file as Markdown, by lines like `read_file`,
+//! `read_document`: reads a PDF, Word, or Hangul file as Markdown, by lines like `read_file`,
 //! with a marker where each page starts, or finds the lines that match a pattern. A parser process
 //! parses only the pages a read needs, and the document cache keeps each parsed page.
 
@@ -92,11 +92,11 @@ impl ReadDocument {
     #[must_use]
     pub fn description(folder: &str) -> String {
         format!(
-            "Read a PDF or Word (DOCX or DOC) document as Markdown, such as a file fetch_url saved \
-             or one the owner sent. Lines are counted from the first line of `page`, and a \
-             `--- N쪽 ---` line marks where each page starts. With `find`, it returns the lines \
-             that match instead, as `N쪽 L줄: text`, so you can read around one with `page` N and \
-             `offset` L. Use an absolute path; a relative one starts in {folder}."
+            "Read a PDF, Word (DOCX or DOC), or Hangul (HWP or HWPX) document as Markdown, such as \
+             a file fetch_url saved or one the owner sent. Lines are counted from the first line \
+             of `page`, and a `--- N쪽 ---` line marks where each page starts. With `find`, it \
+             returns the lines that match instead, as `N쪽 L줄: text`, so you can read around one \
+             with `page` N and `offset` L. Use an absolute path; a relative one starts in {folder}."
         )
     }
 

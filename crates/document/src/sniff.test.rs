@@ -47,6 +47,28 @@ fn a_docx_is_known_by_its_word_parts_whatever_comes_first() {
 }
 
 #[test]
+fn an_hwpx_is_known_by_its_mimetype_or_its_contents_folder() {
+    assert_eq!(
+        kind(include_bytes!("../fixtures/sample.hwpx")),
+        Kind::Document(Format::Hwpx)
+    );
+    assert_eq!(
+        kind(&zipped(&[
+            ("mimetype", b"application/hwp+zip"),
+            ("Contents/section0.xml", b"")
+        ])),
+        Kind::Document(Format::Hwpx)
+    );
+    assert_eq!(
+        kind(&zipped(&[
+            ("Contents/section0.xml", b""),
+            ("mimetype", b"application/hwp+zip")
+        ])),
+        Kind::Document(Format::Hwpx)
+    );
+}
+
+#[test]
 fn other_office_and_zip_files_are_named_but_not_read() {
     assert_eq!(
         kind(&zipped(&[("xl/workbook.xml", b"")])),
@@ -55,13 +77,6 @@ fn other_office_and_zip_files_are_named_but_not_read() {
     assert_eq!(
         kind(&zipped(&[("ppt/presentation.xml", b"")])),
         Kind::Other("a PowerPoint presentation (PPTX)")
-    );
-    assert_eq!(
-        kind(&zipped(&[
-            ("mimetype", b"application/hwp+zip"),
-            ("Contents/section0.xml", b"")
-        ])),
-        Kind::Other("an HWPX document")
     );
     assert_eq!(
         kind(&zipped(&[("mimetype", b"application/epub+zip")])),
@@ -85,6 +100,10 @@ fn an_ole_file_is_told_from_its_streams() {
     assert_eq!(
         kind(include_bytes!("../fixtures/pages.doc")),
         Kind::Document(Format::Doc)
+    );
+    assert_eq!(
+        kind(include_bytes!("../fixtures/hello.hwp")),
+        Kind::Document(Format::Hwp)
     );
     assert_eq!(
         kind(include_bytes!("../fixtures/sheet.xls")),
@@ -113,6 +132,10 @@ fn images_and_programs_are_named_and_text_is_unknown() {
     assert_eq!(kind(b"\xFF\xD8\xFF\xE0"), Kind::Other("a JPEG image"));
     assert_eq!(kind(b"RIFF\0\0\0\0WEBPVP8 "), Kind::Other("a WebP image"));
     assert_eq!(kind(b"\x7FELF\x02"), Kind::Other("a program"));
+    assert_eq!(
+        kind(b"HWP Document File V3.00 \x1A\x01\x02\x03\x04\x05"),
+        Kind::Other("an HWP 3 document")
+    );
     assert_eq!(kind(b"hello, world\n"), Kind::Unknown);
     assert_eq!(kind(b""), Kind::Unknown);
 }
