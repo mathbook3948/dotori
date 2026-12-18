@@ -143,24 +143,6 @@ invalid:
   - 'globalThis.setTimeout(flush, 1);'
   - 'const later = timers["setTimeout"];'
 ---
-id: no-callback-refs
-valid:
-  - 'function Field() { const input = useRef(null); return <TextInput ref={input} />; }'
-invalid:
-  - '<View ref={(node) => { const stop = watch(node); return () => stop(); }} />'
-  - '<View ref={function (node) { keep(node); }} />'
-  - '<View ref={merge(a, b)} />'
----
-id: no-props-copied-into-state
-valid:
-  - 'function Counter({ initialCount }: Props) { const [count] = useState(initialCount); return count; }'
-  - 'function Counter() { const [count] = useState(0); return count; }'
-  - 'function Counter(props: Props) { const [count] = useState(props.initialCount); return count; }'
-invalid:
-  - 'function Counter(props: Props) { const [count] = useState(props.count); return count; }'
-  - 'function Counter({ count }: Props) { const [value] = useState(count); return value; }'
-  - 'const Counter = ({ count }: Props) => { const [value] = useState(count); return value; };'
----
 id: no-mutating-array-methods
 valid:
   - 'setItems([...items, item]);'
@@ -179,4 +161,77 @@ invalid:
   - 'globalThis["fetch"](url);'
   - 'window.setTimeout(flush, 1);'
   - 'const react = require("react");'
+  - 'eval(source);'
+  - 'const run = new Function("return 1");'
   - 'const module = await import("./later");'
+---
+id: refs-come-from-use-ref
+valid:
+  - 'function Field() { const input = useRef<TextInput>(null); return <TextInput ref={input} />; }'
+invalid:
+  - '<View ref={(node) => { const stop = watch(node); return () => stop(); }} />'
+  - 'function Row() { function attach(node: View) { watch(node); } return <View ref={attach} />; }'
+  - 'function Row({ target }: Props) { return <View ref={target} />; }'
+  - '<View ref={merge(a, b)} />'
+---
+id: no-spread-props
+valid:
+  - '<Row id={item.id} label={item.label} />'
+invalid:
+  - '<Row {...props} />'
+  - '<View {...{ ref: attach }} />'
+---
+id: subscriptions-come-from-stores
+valid:
+  - 'function Chat() { const { lines } = useSyncExternalStore(chat.subscribe, chat.snapshot); return null; }'
+invalid:
+  - 'function Chat() { const state = useSyncExternalStore((tell) => AppState.addEventListener("change", tell).remove, read); return null; }'
+  - 'function Chat() { Keyboard.addListener("keyboardDidShow", lift); return null; }'
+  - 'function Chat() { const lines = useSyncExternalStore(listen, read); return null; }'
+---
+id: stores-hold-no-hooks
+valid:
+  - 'export function chatStore(link: Link) { return { snapshot: () => chat }; }'
+invalid:
+  - 'export function useTicker() { setInterval(tick, 1000); }'
+  - 'export const useLines = () => useSyncExternalStore(chat.subscribe, chat.snapshot);'
+---
+id: list-callbacks-take-one-item
+valid:
+  - 'items.map((item) => <Row key={item.id} />);'
+  - 'const pairs = items.map((item) => [item.id, item.name]);'
+invalid:
+  - 'items.map((item, i) => <Row key={items[i]?.id} />);'
+  - 'const pairs = items.map((item, index) => [item, index]);'
+  - 'Array.from(items, (item) => <Row key={item.id} />);'
+---
+id: state-starts-from-a-constant
+valid:
+  - 'const [count] = useState(0);'
+  - 'const [draft, setDraft] = useState("");'
+  - 'const [open] = useState(false);'
+  - 'const [items] = useState<string[]>([]);'
+  - 'const [count] = useState(initialCount);'
+  - 'const [count] = useState(props.initialCount);'
+  - 'const [mode] = useState(DEFAULT_MODE);'
+  - 'const [state] = useReducer(reduce, { count: 0 });'
+  - 'const [n] = useState(-1);'
+invalid:
+  - 'const [count] = useState(props.count);'
+  - 'const [value] = useState(count);'
+  - 'const [value] = useState(() => props.value);'
+  - 'const [value] = useState(props.value ?? "");'
+  - 'const [value] = useState(`${props.value}`);'
+  - 'const [value] = useState([props.value]);'
+  - 'const [state] = useReducer(reduce, props.start);'
+---
+id: jsx-choices-fall-back-to-null
+valid:
+  - '<View>{open ? <Panel /> : null}</View>'
+  - '<View>{open ? <Panel /> : <Closed />}</View>'
+  - '<Text>{done ? words.done : words.waiting}</Text>'
+  - '<View>{a ? <A /> : b ? <B /> : null}</View>'
+invalid:
+  - '<View>{n ? <Badge /> : n}</View>'
+  - '<View>{open ? <Panel /> : ""}</View>'
+  - '<View>{open ? count : (<Closed />)}</View>'

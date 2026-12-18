@@ -333,10 +333,10 @@ rule:
             kind: export_statement
 
 ---
-id: no-callback-refs
+id: refs-come-from-use-ref
 language: tsx
 severity: error
-message: Pass a ref made by `useRef` to `ref`. A function passed as a ref runs on mount and can return a cleanup, which is an effect.
+message: Pass `ref` a ref that this component made with `useRef`. A function passed as a ref runs on mount and can return a cleanup, which is an effect.
 files:
   - mobile/**/*.tsx
 rule:
@@ -345,44 +345,182 @@ rule:
     - has:
         kind: property_identifier
         regex: ^ref$
-    - has:
-        kind: jsx_expression
-        has:
-          any:
-            - kind: arrow_function
-            - kind: function_expression
-            - kind: call_expression
+    - not:
+        all:
+          - has:
+              kind: jsx_expression
+              has:
+                kind: identifier
+                pattern: $REF
+          - inside:
+              stopBy: end
+              any:
+                - kind: function_declaration
+                - kind: arrow_function
+                - kind: function_expression
+              has:
+                stopBy: end
+                kind: variable_declarator
+                all:
+                  - has:
+                      field: name
+                      pattern: $REF
+                  - has:
+                      field: value
+                      kind: call_expression
+                      regex: ^useRef\b
 ---
-id: no-props-copied-into-state
+id: no-spread-props
 language: tsx
 severity: error
-message: Do not start state from a prop. Read the prop while rendering, or name it `initial...` when it only seeds the state.
-note: To reset the state when the prop changes, give the component a `key`.
+message: Write each prop out. A spread hides which props, refs, and keys an element gets from the guards and from the reader.
+files:
+  - mobile/**/*.tsx
+rule:
+  kind: jsx_expression
+  has:
+    kind: spread_element
+---
+id: subscriptions-come-from-stores
+language: tsx
+severity: error
+message: A subscription is an effect. Subscribe through a store's `subscribe` (`useSyncExternalStore(store.subscribe, store.snapshot)`), and add listeners only inside a store or the link.
+files:
+  - mobile/app/**
+  - mobile/src/**
+ignores:
+  - mobile/src/**/store.ts
+  - mobile/src/**/*.test.ts
+  - mobile/src/link/**
+rule:
+  any:
+    - kind: property_identifier
+      regex: ^(addEventListener|addListener|removeEventListener|removeListener|subscribe)$
+      not:
+        inside:
+          stopBy: end
+          kind: arguments
+          inside:
+            kind: call_expression
+            has:
+              field: function
+              regex: ^useSyncExternalStore$
+    - all:
+        - kind: call_expression
+        - has:
+            field: function
+            regex: ^useSyncExternalStore$
+        - not:
+            has:
+              field: arguments
+              has:
+                nthChild: 1
+                kind: member_expression
+                has:
+                  field: property
+                  regex: ^subscribe$
+---
+id: stores-hold-no-hooks
+language: tsx
+severity: error
+message: A store or the link runs outside React. Keep hooks in components and in hook files.
+files:
+  - mobile/src/**/store.ts
+  - mobile/src/link/**
+rule:
+  any:
+    - kind: function_declaration
+      has:
+        field: name
+        regex: ^use[A-Z]
+    - kind: variable_declarator
+      has:
+        field: name
+        regex: ^use[A-Z]
+    - kind: call_expression
+      has:
+        field: function
+        regex: ^use[A-Z]
+---
+id: list-callbacks-take-one-item
+language: tsx
+severity: error
+message: A list callback that draws JSX takes only the item, so its key cannot come from the position.
+files:
+  - mobile/**/*.tsx
+rule:
+  any:
+    - kind: call_expression
+      all:
+        - has:
+            field: function
+            kind: member_expression
+            has:
+              field: property
+              regex: ^(map|flatMap)$
+        - has:
+            field: arguments
+            has:
+              any:
+                - kind: arrow_function
+                - kind: function_expression
+              has:
+                field: parameters
+                has:
+                  nthChild: 2
+                  kind: required_parameter
+    - pattern: Array.from($ITEMS, $DRAW)
+---
+id: state-starts-from-a-constant
+language: tsx
+severity: error
+message: Start state from a constant or from a prop named `initial...`. State copied from a prop goes stale when the prop changes; read the prop while rendering instead.
+note: To reset the state when an item changes, give the component a `key`.
 files:
   - mobile/**/*.tsx
   - mobile/**/*.ts
-rule:
-  any:
-    - pattern: useState(props.$NAME)
-    - pattern: useReducer($R, props.$NAME)
-    - all:
-        - pattern: useState($NAME)
-        - inside:
+utils:
+  constant:
+    any:
+      - kind: number
+      - kind: "true"
+      - kind: "false"
+      - kind: "null"
+      - kind: "undefined"
+      - kind: string
+      - kind: template_string
+        not:
+          has:
+            kind: template_substitution
+      - kind: identifier
+        regex: ^(initial[A-Z]\w*|[A-Z][A-Z0-9_]*)$
+      - kind: member_expression
+        has:
+          field: property
+          regex: ^initial[A-Z]
+      - kind: unary_expression
+        has:
+          kind: number
+      - any:
+          - kind: array
+          - kind: object
+        not:
+          has:
             stopBy: end
             any:
-              - kind: function_declaration
-              - kind: arrow_function
-              - kind: function_expression
-            has:
-              field: parameters
-              has:
-                stopBy: end
-                kind: shorthand_property_identifier_pattern
-                pattern: $NAME
+              - kind: identifier
+              - kind: member_expression
+              - kind: call_expression
+              - kind: shorthand_property_identifier
+rule:
+  any:
+    - pattern: useState($INIT)
+    - pattern: useReducer($REDUCER, $INIT)
+    - pattern: useReducer($REDUCER, $INIT, $START)
 constraints:
-  NAME:
+  INIT:
     not:
-      regex: ^initial
+      matches: constant
 ---
 id: no-mutating-array-methods
 language: tsx
@@ -407,15 +545,59 @@ rule:
 id: no-globals-or-require
 language: tsx
 severity: error
-message: Import what the app uses by name. Reaching through `globalThis`, `window`, `global`, `require`, or `import()` hides it from the guards.
+message: Import what the app uses by name. Reaching through `globalThis`, `window`, `global`, `require`, `import()`, `eval`, or `Function` hides it from the guards.
 files:
   - mobile/app/**
   - mobile/src/**
 rule:
   any:
     - kind: identifier
-      regex: ^(globalThis|window|global|self|require)$
+      regex: ^(globalThis|window|global|self|require|eval|Function)$
     - kind: call_expression
       has:
         field: function
         kind: import
+
+---
+id: jsx-choices-fall-back-to-null
+language: tsx
+severity: error
+message: 'When a choice in JSX draws an element, its other side is another element or `null`. A number or a string there is drawn outside a <Text> and crashes.'
+files:
+  - mobile/**/*.tsx
+utils:
+  element:
+    any:
+      - kind: jsx_element
+      - kind: jsx_self_closing_element
+      - kind: parenthesized_expression
+        has:
+          any:
+            - kind: jsx_element
+            - kind: jsx_self_closing_element
+  allowed:
+    any:
+      - matches: element
+      - kind: "null"
+      - kind: ternary_expression
+rule:
+  kind: ternary_expression
+  inside:
+    kind: jsx_expression
+  all:
+    - any:
+        - has:
+            field: consequence
+            matches: element
+        - has:
+            field: alternative
+            matches: element
+    - any:
+        - has:
+            field: consequence
+            not:
+              matches: allowed
+        - has:
+            field: alternative
+            not:
+              matches: allowed
