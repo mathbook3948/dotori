@@ -33,9 +33,11 @@ function run(argv) {
   next.frame = $.NSMakeRect(20, 60, 100, 32);
   const chat = $.NSButton.alloc.initWithFrame($.NSMakeRect(20, 16, 200, 32));
   chat.title = "Book club";
-  const spot = $.NSView.alloc.initWithFrame($.NSMakeRect(300, 60, 80, 32));
-  spot.wantsLayer = true;
-  spot.layer.backgroundColor = $.NSColor.magentaColor.CGColor;
+  const spot = $.NSBox.alloc.initWithFrame($.NSMakeRect(300, 60, 80, 32));
+  spot.boxType = $.NSBoxCustom;
+  spot.titlePosition = $.NSNoTitle;
+  spot.borderWidth = 0;
+  spot.fillColor = $.NSColor.magentaColor;
   [heading, email, password, next, chat, spot].forEach((view) => window.contentView.addSubview(view));
   $.NSEvent.addLocalMonitorForEventsMatchingMaskHandler($.NSEventMaskLeftMouseDown, (event) => {
     const clicks = Number(event.clickCount);
