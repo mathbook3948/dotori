@@ -5,7 +5,7 @@
 
 English | [한국어](README.ko.md)
 
-A personal assistant that lives in your tray.
+A personal assistant that remembers what you tell it and gets things done for you.
 
 Talk to it in its chat window or from Slack, Telegram, or Discord, and it picks up the same conversation. It remembers what you tell it, gets things done on your PC and the web, and asks before anything that touches your files or other people.
 
