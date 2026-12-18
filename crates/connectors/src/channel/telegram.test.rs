@@ -1,16 +1,22 @@
+use std::path::PathBuf;
 use std::time::Duration;
 
 use dotori_core::channel::InboxClosedError;
+use dotori_core::message::Content;
+use dotori_core::message::Incoming;
 use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::time;
 
-use super::*;
 use crate::attachment;
+use crate::channel::card::Card;
+use crate::channel::card::Cards;
 use crate::llm::mock;
-use dotori_core::message::Content;
-use dotori_core::message::Incoming;
-use std::path::PathBuf;
+
+use super::messages::Arrived;
+use super::messages::Clicked;
+use super::messages::keyboard;
+use super::*;
 
 const OWNER: i64 = 42;
 const WAIT: Duration = Duration::from_secs(5);
