@@ -43,9 +43,7 @@ use crate::window::select::Pen;
 use crate::window::spaced;
 use crate::window::spaced::Spaced;
 use crate::window::surface::SurfaceExt;
-use crate::window::theme::Logo;
 use crate::window::theme::Theme;
-use crate::window::themes::LOGO;
 use crate::window::tokens::TOOLTIP;
 use crate::words::Bit;
 use crate::words::Linked;
@@ -895,22 +893,6 @@ const ICONS: [(&str, &str); 69] = [
 ];
 const GEAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>"#;
 
-/// The acorn in its light colors, `height` pixels tall, as an SVG.
-pub(crate) fn acorn_svg(height: f32) -> String {
-    acorn_in(LOGO.0, height)
-}
-
-fn acorn_in(colors: Logo, height: f32) -> String {
-    ACORN
-        .replace(
-            "{width}",
-            &format!("{}", height * ACORN_WIDTH / ACORN_HEIGHT),
-        )
-        .replace("{height}", &format!("{height}"))
-        .replace("{cap}", &css(colors.cap))
-        .replace("{nut}", &css(colors.nut))
-}
-
 pub(crate) fn css(color: Rgba) -> String {
     let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
     format!(
@@ -920,10 +902,6 @@ pub(crate) fn css(color: Rgba) -> String {
         channel(color.b)
     )
 }
-
-const ACORN_WIDTH: f32 = 176.;
-const ACORN_HEIGHT: f32 = 196.;
-const ACORN: &str = include_str!("acorn.svg");
 
 /// A `caption` line that leads somewhere else in the settings: the words before the link, the
 /// link in `text` underlined, and the words after. `id` names the link for tests.
