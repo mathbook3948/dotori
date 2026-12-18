@@ -263,7 +263,7 @@ impl Model for MainModel {
     fn complete(&self, request: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
         self.activity.moved();
         self.turn.heard(&request.conversation);
-        self.heed.asked();
+        self.heed.asked(&request.conversation);
         Box::pin(async move {
             let request = self.dressed(request).await;
             let mut reply = self.model.complete(request).await;

@@ -111,9 +111,9 @@ impl Route {
         let _ = self.heed.set(heed);
     }
 
-    fn spoke(&self) {
+    fn spoke(&self, incoming: &Incoming) {
         if let Some(heed) = self.heed.get() {
-            heed.spoke();
+            heed.spoke(incoming.id.as_str());
         }
     }
 
@@ -246,7 +246,6 @@ impl Route {
         origin: String,
         at: Option<SystemTime>,
     ) {
-        self.spoke();
         let inbox = {
             let target = self.target.lock().expect("unpoisoned");
             match &*target {
@@ -261,6 +260,7 @@ impl Route {
         };
         let pc = self.name_of(&origin);
         if let Some(incoming) = app.heard_elsewhere(content, origin, at) {
+            self.spoke(&incoming);
             let _ = inbox.push(typed_on(incoming, pc)).await;
         }
     }
@@ -276,7 +276,6 @@ impl Route {
 
 impl Inbox for Route {
     fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
-        self.spoke();
         let agent = {
             let target = self.target.lock().expect("unpoisoned");
             match &*target {
@@ -290,6 +289,7 @@ impl Inbox for Route {
         Box::pin(async move {
             match agent {
                 Some(inbox) => {
+                    self.spoke(&incoming);
                     let incoming = Incoming {
                         pc: incoming.pc.or_else(|| Some(self.here.clone())),
                         ..incoming
@@ -415,7 +415,7 @@ struct Heeded {
 
 impl Inbox for Heeded {
     fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
-        self.heed.spoke();
+        self.heed.spoke(incoming.id.as_str());
         self.inbox.push(incoming)
     }
 }

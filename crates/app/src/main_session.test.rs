@@ -608,13 +608,22 @@ async fn words_this_pc_has_not_handed_over_when_it_lets_the_main_session_go_stay
 }
 
 #[tokio::test]
-async fn words_the_owner_says_tell_the_heed_wherever_they_go() {
+async fn words_the_owner_says_to_the_agent_here_tell_the_heed() {
     let route = Route::new(None, String::from("집"));
     let heed = Arc::new(Heed::default());
     route.heeded_by(Arc::clone(&heed));
-    heed.asked();
+    let agent = Arc::new(Kept::default());
+    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
 
-    route.push(said("멈춰")).await.expect("kept");
+    route.push(said("먼저")).await.expect("kept");
+    assert!(
+        !heed.spoke_since(),
+        "words that wait for the main session elsewhere stop nothing here"
+    );
+    route
+        .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &app)
+        .await;
+    route.push(said("멈춰")).await.expect("pushed");
 
     assert!(heed.spoke_since());
 }

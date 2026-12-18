@@ -1204,31 +1204,60 @@ async fn an_act_that_changes_nothing_says_so_and_the_same_act_asks_the_owner_bef
     assert!(!tools.waits_for_owner(&focus), "another act does not");
 }
 
+fn owner_said(id: &str) -> Entry {
+    Entry::Heard {
+        thread: dotori_core::conversation::ThreadRef::new(0),
+        message: dotori_core::message::Message {
+            id: dotori_core::id::ExternalMessageId::new(id),
+            address: dotori_core::message::Address {
+                channel: dotori_core::id::ChannelId::parse("app").expect("valid"),
+                place: dotori_core::message::Place::new("main"),
+            },
+            sender: dotori_core::message::Sender {
+                id: dotori_core::id::ExternalUserId::new("owner"),
+                name: String::from("Yuno"),
+                role: dotori_core::message::Role::Owner,
+            },
+            content: dotori_core::message::Content::parse("stop").expect("words"),
+            audience: None,
+            at: None,
+            host: None,
+            pc: None,
+        },
+    }
+}
+
 #[tokio::test]
-async fn an_act_asked_for_before_the_owner_spoke_again_is_not_done() {
+async fn an_act_asked_for_before_the_model_read_the_owner_s_new_words_is_not_done() {
     let (tools, _) = allowed_notes("heed").await;
     let heed = tools.desktops.heed();
-    heed.asked();
-    heed.spoke();
-    let failed = tools
-        .run(act(
-            json!({ "window": "5", "element": 1, "action": "focus" }),
-        ))
-        .await
-        .expect_err("not done");
+    let focus = || act(json!({ "window": "5", "element": 1, "action": "focus" }));
+    heed.spoke("m1");
+    heed.asked(&[owner_said("m0")]);
+    let failed = tools.run(focus()).await.expect_err("not done");
     assert!(
         failed.detail.contains("said something new"),
         "{}",
         failed.detail
     );
 
-    heed.asked();
+    heed.asked(&[owner_said("m0"), owner_said("m1")]);
     tools
-        .run(act(
-            json!({ "window": "5", "element": 1, "action": "focus" }),
-        ))
+        .run(focus())
         .await
-        .expect("done once the model saw what the owner said");
+        .expect("done once the model read what the owner said");
+}
+
+#[test]
+fn words_count_as_read_once_a_request_holds_them_or_words_said_after_them() {
+    let heed = Heed::default();
+    heed.spoke("m1");
+    heed.spoke("m2");
+    heed.spoke("m3");
+    heed.asked(&[owner_said("m2")]);
+    assert!(heed.spoke_since(), "m3 is not read yet");
+    heed.asked(&[owner_said("m3")]);
+    assert!(!heed.spoke_since());
 }
 
 #[tokio::test]
