@@ -27,18 +27,20 @@
 - 스토어는 첫 구독자가 오면 연결을 열고, 마지막 구독자가 떠나면 닫는다.
 - 리스너를 붙이는 일은 스토어와 링크에서만 하고, 스토어와 링크에는 훅을 두지 않는다.
 - 타이머는 스토어(`src/**/store.ts`)와 링크(`src/link/`)에서만 건다.
-- `ref`에는 그 컴포넌트가 `useRef`로 만든 ref만 넘긴다.
+- `ref`에는 그 컴포넌트가 `useRef`로 만든 ref나 받은 `ref` prop만 넘긴다.
+- 요소는 JSX로만 만들고 `createElement`와 `cloneElement`를 쓰지 않는다.
 - JSX에서 props를 펼쳐 넘기지 않는다.
-- 상태는 상수나 이름이 `initial`로 시작하는 prop으로만 시작한다.
+- 상태는 상수, 이름이 `initial`로 시작하는 prop, 아무것도 읽지 않는 지연 초기화로만 시작한다.
 - React Compiler를 켜고, 컴파일러가 거절한 코드는 빌드와 `checks/compiler.ts`가 실패시킨다.
 - 그래서 조건 안의 훅, 그리는 중 상태 바꾸기, 그리는 중 ref 읽기, props 바꾸기가 막힌다.
 - 컴파일러를 끄는 `"use no memo"`, 손으로 하는 `useMemo`, `useCallback`, `memo`는 쓰지 않는다.
 - 컴포넌트는 파일 맨 위에 함수로 선언한다.
 - 클래스, `forwardRef`, `FC`는 쓰지 않는다.
-- 목록의 `key`와 `keyExtractor`는 항목의 `id`만 쓴다.
+- 목록의 `key`와 `keyExtractor`는 항목 자신의 `id`만 쓴다.
 - 목록 콜백은 그 자리에 쓰고, 항목 하나만 받고, 돌려주는 JSX 맨 바깥에 `key`를 단다.
 - 배열은 제자리에서 바꾸지 않고 새로 만든다.
 - JSX를 `&&`, `||`, `??`로 고르지 않고, 요소를 고르는 삼항식의 다른 쪽은 요소나 `null`이다.
+- `Text` 밖의 `{...}` 자식은 JSX, JSX를 고르는 삼항식, 목록의 `.map`, `children`만 된다.
 - 긴 목록은 `FlatList`로 그리고, `ScrollView` 안에서 `.map`으로 그리지 않는다.
 - 누르는 것은 `Pressable`, 화면 크기는 `useWindowDimensions`로 다룬다.
 - 주인이 읽는 문구는 `src/words.ts`의 한국어와 영어 표에만 쓰고, JSX에는 글자를 직접 쓰지 않는다.

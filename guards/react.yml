@@ -162,9 +162,13 @@ rule:
           kind: jsx_expression
           has:
             kind: member_expression
-            has:
-              field: property
-              regex: ^id$
+            all:
+              - has:
+                  field: object
+                  kind: identifier
+              - has:
+                  field: property
+                  regex: ^id$
 ---
 id: key-extractors-return-ids
 language: tsx
@@ -336,7 +340,7 @@ rule:
 id: refs-come-from-use-ref
 language: tsx
 severity: error
-message: Pass `ref` a ref that this component made with `useRef`. A function passed as a ref runs on mount and can return a cleanup, which is an effect.
+message: Pass `ref` a ref that this component made with `useRef`, or the `ref` prop it was given. A function passed as a ref runs on mount and can return a cleanup, which is an effect.
 files:
   - mobile/**/*.tsx
 rule:
@@ -345,6 +349,25 @@ rule:
     - has:
         kind: property_identifier
         regex: ^ref$
+    - not:
+        all:
+          - has:
+              kind: jsx_expression
+              has:
+                kind: identifier
+                regex: ^ref$
+          - inside:
+              stopBy: end
+              any:
+                - kind: function_declaration
+                - kind: arrow_function
+                - kind: function_expression
+              has:
+                field: parameters
+                has:
+                  stopBy: end
+                  kind: shorthand_property_identifier_pattern
+                  regex: ^ref$
     - not:
         all:
           - has:
@@ -395,7 +418,7 @@ ignores:
 rule:
   any:
     - kind: property_identifier
-      regex: ^(addEventListener|addListener|removeEventListener|removeListener|subscribe)$
+      regex: ^(addEventListener|addListener|removeEventListener|removeListener|subscribe|on|once|off|listen|watch)$
       not:
         inside:
           stopBy: end
@@ -501,6 +524,19 @@ utils:
       - kind: unary_expression
         has:
           kind: number
+      - kind: arrow_function
+        has:
+          field: parameters
+          not:
+            has:
+              kind: required_parameter
+        not:
+          has:
+            stopBy: end
+            any:
+              - kind: identifier
+                regex: ^[a-z_$]
+              - kind: this
       - any:
           - kind: array
           - kind: object
@@ -517,6 +553,8 @@ rule:
     - pattern: useState($INIT)
     - pattern: useReducer($REDUCER, $INIT)
     - pattern: useReducer($REDUCER, $INIT, $START)
+    - pattern: useActionState($ACTION, $INIT)
+    - pattern: useActionState($ACTION, $INIT, $LINK)
 constraints:
   INIT:
     not:
@@ -601,3 +639,58 @@ rule:
             field: alternative
             not:
               matches: allowed
+
+---
+id: no-create-element
+language: tsx
+severity: error
+message: Write elements as JSX. `createElement` and `cloneElement` skip every JSX guard.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  any:
+    - kind: identifier
+    - kind: property_identifier
+  regex: ^(createElement|cloneElement)$
+---
+id: values-are-drawn-inside-text
+language: tsx
+severity: error
+message: 'Put a value in a <Text>. Outside one, React Native crashes on a string or a number. A {...} child of any other element is JSX, a JSX choice, a `.map` of a list, or `children`.'
+files:
+  - mobile/**/*.tsx
+rule:
+  kind: jsx_expression
+  inside:
+    kind: jsx_element
+    has:
+      field: open_tag
+      has:
+        field: name
+        not:
+          regex: Text$
+  not:
+    any:
+      - has:
+          any:
+            - kind: jsx_element
+            - kind: jsx_self_closing_element
+            - kind: ternary_expression
+            - kind: comment
+            - kind: identifier
+              regex: ^children$
+            - kind: member_expression
+              regex: \.children$
+            - kind: parenthesized_expression
+              has:
+                any:
+                  - kind: jsx_element
+                  - kind: jsx_self_closing_element
+            - kind: call_expression
+              has:
+                field: function
+                kind: member_expression
+                has:
+                  field: property
+                  regex: ^(map|flatMap)$

@@ -99,6 +99,7 @@ invalid:
   - '<Row key={items.indexOf(item)} />'
   - '<Row key={item.name} />'
   - '<Row key="first" />'
+  - '<Row key={item.group.id} />'
 ---
 id: key-extractors-return-ids
 valid:
@@ -167,6 +168,7 @@ invalid:
 ---
 id: refs-come-from-use-ref
 valid:
+  - 'function Field({ ref }: { ref: Ref<TextInput> }) { return <TextInput ref={ref} />; }'
   - 'function Field() { const input = useRef<TextInput>(null); return <TextInput ref={input} />; }'
 invalid:
   - '<View ref={(node) => { const stop = watch(node); return () => stop(); }} />'
@@ -188,6 +190,7 @@ invalid:
   - 'function Chat() { const state = useSyncExternalStore((tell) => AppState.addEventListener("change", tell).remove, read); return null; }'
   - 'function Chat() { Keyboard.addListener("keyboardDidShow", lift); return null; }'
   - 'function Chat() { const lines = useSyncExternalStore(listen, read); return null; }'
+  - 'function Chat() { bus.on("line", add); return null; }'
 ---
 id: stores-hold-no-hooks
 valid:
@@ -216,7 +219,12 @@ valid:
   - 'const [mode] = useState(DEFAULT_MODE);'
   - 'const [state] = useReducer(reduce, { count: 0 });'
   - 'const [n] = useState(-1);'
+  - 'const [seen] = useState(() => new Set<string>());'
+  - 'const [rows] = useState(() => new Map());'
 invalid:
+  - 'const [rows] = useState(() => new Map(props.rows));'
+  - 'const [rows] = useState((start) => start);'
+  - 'const [state, act] = useActionState(save, props.value);'
   - 'const [count] = useState(props.count);'
   - 'const [value] = useState(count);'
   - 'const [value] = useState(() => props.value);'
@@ -235,3 +243,26 @@ invalid:
   - '<View>{n ? <Badge /> : n}</View>'
   - '<View>{open ? <Panel /> : ""}</View>'
   - '<View>{open ? count : (<Closed />)}</View>'
+---
+id: no-create-element
+valid:
+  - '<View />'
+invalid:
+  - 'createElement(View, { ref: attach });'
+  - 'React.cloneElement(child, { key: 1 });'
+---
+id: values-are-drawn-inside-text
+valid:
+  - '<Text>{props.count}{line.text}</Text>'
+  - '<Animated.Text>{count}</Animated.Text>'
+  - '<View>{open ? <Panel /> : null}</View>'
+  - '<View>{lines.map((line) => <Row key={line.id} />)}</View>'
+  - '<View>{children}</View>'
+  - '<View>{props.children}</View>'
+  - '<View>{(<Row />)}</View>'
+  - '<View style={styles.row} testID={line.id} />'
+invalid:
+  - '<View>{props.count}</View>'
+  - '<View>{props.count}{props.name}</View>'
+  - '<Pressable>{words.send}</Pressable>'
+  - '<View>{`${count}`}</View>'
