@@ -1,3 +1,4 @@
+use dotori_mcp::skills::Trouble;
 use gpui::Modifiers;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
