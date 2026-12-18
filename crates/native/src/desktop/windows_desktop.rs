@@ -244,7 +244,12 @@ const CANCEL: i32 = 0x03;
 
 pub(super) fn held() -> bool {
     KEYS.filter(|key| *key != CANCEL && !GAMEPAD.contains(key))
-        .any(|key| unsafe { GetAsyncKeyState(key) } < 0)
+        .any(|key| {
+            // ast-grep-ignore
+            // SAFETY: GetAsyncKeyState takes any key code and only reads whether it is down.
+            let state = unsafe { GetAsyncKeyState(key) };
+            state < 0
+        })
 }
 
 pub(super) fn windows() -> Result<Vec<FoundWindow>, Unread> {
