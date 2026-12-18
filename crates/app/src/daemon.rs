@@ -396,6 +396,7 @@ pub(crate) async fn serve(
                     Split::Fact(id) => memory.split_fact(&id),
                     Split::Alias(id) => memory.split_alias(&id),
                     Split::Group { entity, group } => memory.leave_group(&entity, &group),
+                    Split::GroupName(id) => memory.split_group_name(&id),
                 })
                 .await;
                 if let Err(error) = split

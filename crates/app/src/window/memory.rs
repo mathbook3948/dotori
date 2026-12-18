@@ -39,8 +39,11 @@ use crate::window::fold::Folding;
 use crate::window::fold::measured;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
+use crate::window::line::line;
 use crate::window::memory_map::ChoseEntity;
 use crate::window::memory_map::ChoseFact;
+use crate::window::memory_map::ChoseGroup;
+use crate::window::memory_map::GroupPicked;
 use crate::window::memory_map::MapView;
 use crate::window::memory_map::Named;
 use crate::window::pages::SearchField;
@@ -109,6 +112,13 @@ pub(crate) struct LeaveGroup {
 
 impl gpui::EventEmitter<LeaveGroup> for MemoryView {}
 
+/// Asks the daemon to split the other name `id` of a group back off into the group it was.
+pub(crate) struct SplitGroupName {
+    pub(crate) id: String,
+}
+
+impl gpui::EventEmitter<SplitGroupName> for MemoryView {}
+
 /// The memory page's list. It reads the graph in the window, beside the daemon that writes it,
 /// and loads off the drawing thread. One fact opens in place in the list.
 pub(crate) struct MemoryView {
@@ -129,6 +139,7 @@ pub(crate) struct MemoryView {
     map: Option<Entity<MapView>>,
     picked: Option<Open>,
     picked_entity: Option<Named>,
+    picked_group: Option<GroupPicked>,
     wheels: Wheels,
     _refresh: Task<()>,
 }
@@ -213,6 +224,7 @@ impl MemoryView {
             map: None,
             picked: None,
             picked_entity: None,
+            picked_group: None,
             wheels: Wheels::default(),
             _refresh: refresh,
         };
@@ -376,6 +388,11 @@ impl MemoryView {
                 cx.notify();
             })
             .detach();
+            cx.subscribe(&map, |view, _, chose: &ChoseGroup, cx| {
+                view.picked_group = chose.0.clone();
+                cx.notify();
+            })
+            .detach();
             self.map = Some(map);
         }
         self.reload(cx);
@@ -467,6 +484,108 @@ impl MemoryView {
                     .as_ref()
                     .map(|named| self.entity_panel(theme, named, cx)),
             )
+            .children(
+                self.picked_group
+                    .as_ref()
+                    .map(|group| self.group_panel(theme, group, cx)),
+            )
+    }
+
+    fn group_panel(&self, theme: &Theme, group: &GroupPicked, cx: &mut Context<Self>) -> Div {
+        let said = &words().memory;
+        let close = icon_button("memory-map-close-group", CLOSE_ICON, said.close_fact, theme)
+            .in_tab_order(theme)
+            .on_click(cx.listener(|view, _, _, cx| {
+                if let Some(map) = &view.map {
+                    map.update(cx, |map, cx| map.choose_fact(None, cx));
+                }
+                view.picked_group = None;
+                cx.notify();
+            }));
+        let mut names = boxed(theme, said.alias);
+        for (id, name) in &group.names {
+            let mut row = div()
+                .debug_selector({
+                    let selector = format!("memory-group-name-{id}");
+                    move || selector.clone()
+                })
+                .w_full()
+                .flex()
+                .items_center()
+                .items_center()
+                .gap_2()
+                .child(name_line(theme, name.clone()));
+            if self.can_forget {
+                let id = id.clone();
+                row = row.child(
+                    icon_button("memory-split-group-name", UNDO_ICON, said.split, theme)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.split_group_name(&id, cx);
+                        })),
+                );
+            }
+            names = names.child(row);
+        }
+        let mut members = boxed(theme, said.members);
+        for (id, name) in &group.members {
+            let picked = id.clone();
+            members = members.child(
+                div()
+                    .id(SharedString::from(format!("memory-group-member-{id}")))
+                    .debug_selector({
+                        let selector = format!("memory-group-member-{id}");
+                        move || selector.clone()
+                    })
+                    .w_full()
+                    .flex()
+                    .py_0p5()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(|row| row.bg(theme.bubble))
+                    .child(name_line(theme, name.clone()))
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        if let Some(map) = &view.map {
+                            map.update(cx, |map, cx| map.choose_entity(&picked, cx));
+                        }
+                    })),
+            );
+        }
+        div()
+            .debug_selector(|| "memory-map-group-panel".to_owned())
+            .flex_none()
+            .w(px(PANEL))
+            .h_full()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_2()
+                    .child(
+                        div().flex().flex_col().flex_1().min_w_0().pt_1().child(
+                            div()
+                                .text_size(px(15.))
+                                .line_height(px(LINE))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(prose(&group.name)),
+                        ),
+                    )
+                    .child(close),
+            )
+            .when(!group.names.is_empty(), |panel| panel.child(names))
+            .when(!group.members.is_empty(), |panel| panel.child(members))
+    }
+
+    fn split_group_name(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(group) = &mut self.picked_group {
+            group.names.retain(|(name, _)| name != id);
+        }
+        cx.emit(SplitGroupName { id: id.to_owned() });
+        cx.notify();
     }
 
     fn entity_panel(&self, theme: &Theme, named: &Named, cx: &mut Context<Self>) -> Div {
@@ -485,42 +604,18 @@ impl MemoryView {
             view.picked_entity = None;
             cx.notify();
         }));
-        let boxed = |title: &'static str| {
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .px_3()
-                .py_2()
-                .rounded_lg()
-                .bg(theme.canvas)
-                .child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.muted)
-                        .child(title),
-                )
-        };
-        let mut names = boxed(said.alias);
+        let mut names = boxed(theme, said.alias);
         for (id, name) in &named.aliases {
             let mut row = div()
                 .debug_selector({
                     let selector = format!("memory-alias-{id}");
                     move || selector.clone()
                 })
+                .w_full()
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_xs()
-                        .text_color(theme.text)
-                        .child(prose(name)),
-                );
+                .child(name_line(theme, name.clone()));
             if self.can_forget {
                 let id = id.clone();
                 row = row.child(
@@ -533,24 +628,18 @@ impl MemoryView {
             }
             names = names.child(row);
         }
-        let mut groups = boxed(said.groups);
+        let mut groups = boxed(theme, said.groups);
         for group in &named.groups {
             let mut row = div()
                 .debug_selector({
                     let selector = format!("memory-group-{group}");
                     move || selector.clone()
                 })
+                .w_full()
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_xs()
-                        .text_color(theme.text)
-                        .child(prose(group)),
-                );
+                .child(name_line(theme, group.clone()));
             if self.can_forget {
                 let (entity, group) = (named.id.clone(), group.to_string());
                 row = row.child(
@@ -563,7 +652,7 @@ impl MemoryView {
             }
             groups = groups.child(row);
         }
-        let mut facts = boxed(said.fact_column);
+        let mut facts = boxed(theme, said.fact_column);
         for (id, text) in &named.facts {
             let picked = id.clone();
             facts = facts.child(
@@ -1205,6 +1294,35 @@ fn stamp_with(at_ms: i64, format: &str) -> String {
                 .to_string()
         })
         .unwrap_or_default()
+}
+
+fn name_line(theme: &Theme, name: SharedString) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .text_xs()
+        .text_color(theme.text)
+        .child(line(name))
+}
+
+fn boxed(theme: &Theme, title: &'static str) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .px_3()
+        .py_2()
+        .rounded_lg()
+        .bg(theme.canvas)
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.muted)
+                .child(title),
+        )
 }
 
 #[cfg(test)]
