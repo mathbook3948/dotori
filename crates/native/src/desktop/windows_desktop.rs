@@ -146,6 +146,7 @@ use super::Act;
 use super::ElementInfo;
 use super::Ends;
 use super::FoundWindow;
+use super::Frame;
 use super::Key;
 use super::Kind;
 use super::Pixels;
@@ -607,7 +608,49 @@ pub(super) fn capture(id: &str) -> Result<Pixels, Unread> {
         width,
         height,
         rgba: bgra,
+        frame: framed(rect),
     })
+}
+
+fn framed(rect: RECT) -> Frame {
+    Frame {
+        x: rect.left,
+        y: rect.top,
+        width: u32::try_from(rect.right.saturating_sub(rect.left)).unwrap_or(0),
+        height: u32::try_from(rect.bottom.saturating_sub(rect.top)).unwrap_or(0),
+    }
+}
+
+fn shown(id: &str) -> Result<HWND, Unread> {
+    in_real_pixels();
+    let handle: isize = id.parse().map_err(|_| Unread::Gone)?;
+    let window = HWND(handle as *mut _);
+    // ast-grep-ignore
+    // SAFETY: IsWindow takes any value and only answers whether it names a live window.
+    if !unsafe { IsWindow(Some(window)) }.as_bool() {
+        return Err(Unread::Gone);
+    }
+    // ast-grep-ignore
+    // SAFETY: IsIconic takes any handle and only answers.
+    if unsafe { IsIconic(window) }.as_bool() {
+        return Err(Unread::NoAction(String::from(
+            "the window is minimized, so nothing of it shows to click",
+        )));
+    }
+    Ok(window)
+}
+
+pub(super) fn frame(id: &str) -> Result<Frame, Unread> {
+    let window = shown(id)?;
+    let mut rect = RECT::default();
+    // ast-grep-ignore
+    // SAFETY: `rect` is a live RECT the call fills.
+    unsafe { GetWindowRect(window, &raw mut rect) }.map_err(failed)?;
+    Ok(framed(rect))
+}
+
+pub(super) fn click_on(id: &str, x: i32, y: i32, times: usize) -> Result<(), Unread> {
+    click_at(shown(id)?, POINT { x, y }, times)
 }
 
 #[derive(Debug)]

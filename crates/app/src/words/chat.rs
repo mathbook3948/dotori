@@ -48,6 +48,9 @@ pub(crate) struct Chat {
     pub(crate) act_set_text: fn(&str, &str) -> String,
     pub(crate) act_focus: fn(&str, &str) -> String,
     pub(crate) act_key: fn(&str, &str, &str) -> String,
+    /// What a click at the point marked in the window's picture does, given where.
+    pub(crate) act_spot: fn(&str) -> String,
+    pub(crate) act_spot_double: fn(&str) -> String,
     pub(crate) skill_name_field: &'static str,
     pub(crate) skill_description_field: &'static str,
     pub(crate) skill_source_field: &'static str,
@@ -163,6 +166,8 @@ pub(crate) struct Chat {
     /// What a card in a chat room says once the given owner allowed it (`true`) or declined it.
     pub(crate) decided_by: fn(&str, bool) -> String,
     pub(crate) sent_by_dm: &'static str,
+    /// Said on a chat room card for a click at a marked point, which the room cannot show.
+    pub(crate) spot_in_window: &'static str,
     /// The title of a card that says the model could not answer.
     pub(crate) no_answer: &'static str,
     pub(crate) retry: &'static str,
@@ -294,6 +299,8 @@ pub(crate) const KOREAN: Chat = Chat {
     act_set_text: |place, called| format!("{place} '{called}'에 글 넣기"),
     act_focus: |place, called| format!("{place} '{called}'에 커서 옮기기"),
     act_key: |place, called, key| format!("{place} '{called}'에서 {key} 키 누르기"),
+    act_spot: |place| format!("{place} 사진에 표시한 곳 누르기"),
+    act_spot_double: |place| format!("{place} 사진에 표시한 곳 두 번 누르기"),
     skill_name_field: "이름",
     skill_description_field: "설명",
     skill_source_field: "가져올 곳",
@@ -414,6 +421,7 @@ pub(crate) const KOREAN: Chat = Chat {
         }
     },
     sent_by_dm: "확인할 일을 DM으로 보냈어요",
+    spot_in_window: "누를 곳은 대화창에서 사진으로 보고 허락해 주세요",
     no_answer: "답하지 못했어요",
     retry: "다시 해 보기",
     open_settings: "설정 열기",
@@ -545,6 +553,8 @@ pub(crate) const ENGLISH: Chat = Chat {
     act_set_text: |place, called| format!("Type in \"{called}\" {place}"),
     act_focus: |place, called| format!("Move the cursor to \"{called}\" {place}"),
     act_key: |place, called, key| format!("Press {key} in \"{called}\" {place}"),
+    act_spot: |place| format!("Click the marked spot {place}"),
+    act_spot_double: |place| format!("Double-click the marked spot {place}"),
     skill_name_field: "Name",
     skill_description_field: "Description",
     skill_source_field: "From",
@@ -662,6 +672,7 @@ pub(crate) const ENGLISH: Chat = Chat {
         }
     },
     sent_by_dm: "I sent you a DM to check.",
+    spot_in_window: "See where it clicks in the chat window, and allow it there.",
     no_answer: "I couldn't answer",
     retry: "Try again",
     open_settings: "Open settings",

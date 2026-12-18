@@ -1,16 +1,22 @@
 //! The cards in the conversation that ask the owner before a tool runs, and the card that says a
 //! turn failed and what the owner can do about it.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use dotori_connectors::channel::app::FromWindow;
+use dotori_connectors::channel::app::ToWindow;
 use dotori_core::llm::Failure;
 use gpui::ClickEvent;
 use gpui::Context;
 use gpui::Div;
 use gpui::FontWeight;
+use gpui::ImageSource;
+use gpui::ObjectFit;
+use gpui::RenderImage;
 use gpui::SharedString;
 use gpui::div;
+use gpui::img;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
@@ -25,6 +31,7 @@ use crate::asked;
 use crate::asked::asked_fields;
 use crate::asked::field_label;
 use crate::asked::is_own;
+use crate::window::attach::Thumb;
 use crate::window::focus::TabStopExt;
 use crate::window::identity::Particle;
 use crate::window::identity::called;
@@ -37,12 +44,79 @@ use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
 use crate::window::select::Pen;
 use crate::window::settings::Part;
+use crate::window::skeleton;
 use crate::window::skill_card::skill_view;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::words::words;
 
 impl ChatView {
+    pub(super) fn load_spots(&mut self, cx: &mut Context<Self>) {
+        let from = self.spots_looked.min(self.lines.len());
+        self.spots_looked = self.lines.len();
+        let wanted: Vec<(u64, String)> = self.lines[from..]
+            .iter()
+            .filter_map(|line| match line {
+                ToWindow::Ask {
+                    id, tool, input, ..
+                } if tool == crate::desktop::ACT_ON_DESKTOP && !self.spots.contains_key(id) => {
+                    serde_json::from_str::<serde_json::Value>(input)
+                        .ok()?
+                        .get(crate::desktop::shown::SPOT)?
+                        .as_str()
+                        .map(|spot| (*id, spot.to_owned()))
+                }
+                _ => None,
+            })
+            .collect();
+        for (id, spot) in wanted {
+            self.spots.insert(id, Thumb::Loading);
+            cx.spawn(async move |view, cx| {
+                let picture = cx
+                    .background_spawn(async move { spot_picture(&spot) })
+                    .await;
+                let _ = view.update(cx, |view, cx| {
+                    view.spots
+                        .insert(id, picture.map_or(Thumb::Unreadable, Thumb::Ready));
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
+    fn spot_view(&self, theme: &Theme, id: u64) -> Option<gpui::AnyElement> {
+        let (width, height) = crate::desktop_spot::SHOWN;
+        match self.spots.get(&id)? {
+            Thumb::Ready(picture) => {
+                let size = picture.size(0);
+                Some(
+                    img(ImageSource::Render(Arc::clone(picture)))
+                        .debug_selector(move || format!("spot-{id}"))
+                        .w(px(size.width.0 as f32))
+                        .h(px(size.height.0 as f32))
+                        .max_w_full()
+                        .object_fit(ObjectFit::Contain)
+                        .rounded_lg()
+                        .into_any_element(),
+                )
+            }
+            Thumb::Loading => Some(
+                skeleton::breathing(
+                    ("spot-loading", id),
+                    div()
+                        .w(px(width as f32))
+                        .h(px(height as f32))
+                        .max_w_full()
+                        .rounded_lg()
+                        .bg(theme.selection),
+                )
+                .into_any_element(),
+            ),
+            Thumb::Unreadable => None,
+        }
+    }
+
     pub(super) fn ask_card(
         &self,
         theme: &Theme,
@@ -361,6 +435,7 @@ impl ChatView {
                             lead.iter()
                                 .map(|(_, value)| div().child(prose_in(value, Some(pen)))),
                         )
+                        .children(self.spot_view(theme, id))
                         .when(!rest.is_empty(), |body| {
                             body.child(
                                 div()
@@ -555,6 +630,14 @@ enum Remedy {
 }
 
 const RECORDS_FIRST: usize = 5;
+
+fn spot_picture(encoded: &str) -> Option<Arc<RenderImage>> {
+    let mut part = crate::desktop_spot::unmarked(encoded)?;
+    for pixel in part.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(part)])))
+}
 
 fn record_parts(line: &str) -> (Option<&str>, &str) {
     let stamp = line.get(..16).filter(|stamp| {
