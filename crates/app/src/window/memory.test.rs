@@ -8,6 +8,7 @@ use gpui::Focusable;
 use gpui::Modifiers;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
+use gpui::px;
 use rusqlite::Connection;
 use rusqlite::params;
 
