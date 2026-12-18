@@ -117,6 +117,10 @@ impl Desktop for Native {
         dotori_native::desktop::capture(&window.id).map_err(failure)
     }
 
+    fn owner_using(&mut self) -> bool {
+        dotori_native::desktop::owner_using()
+    }
+
     fn act(&mut self, id: &str, target: &Target, action: &Action) -> Result<(), Failure> {
         let reader = Reader::open(id).map_err(failure)?;
         let root = reader.root().ok_or(Failure::Gone)?;

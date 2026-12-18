@@ -637,7 +637,10 @@ async fn an_element_that_changed_since_the_reading_fails_with_the_reason() {
         .expect("bound");
     bound.window.id = String::from("2");
 
-    let changed = desktops.act(&bound, true).await.expect_err("changed");
+    let changed = desktops
+        .act(&bound, true, false)
+        .await
+        .expect_err("changed");
 
     assert_eq!(changed, Failure::Changed.describe());
 }
@@ -1136,4 +1139,151 @@ fn an_irreversible_press_shows_the_whole_label_with_the_word_that_makes_it_so() 
     let pressing = bound(Role::Button, label, None);
     assert!(pressing.presses_irreversibly());
     assert_eq!(pressing.shown(), label);
+}
+
+fn still_desktop(acting: Arc<AtomicUsize>, most: Arc<AtomicUsize>) -> ReadHere {
+    Arc::new(move |request| {
+        let notes = window("5", "Notes", "groceries");
+        let summary = Summary {
+            text: String::from("milk\n[1] button: Bold"),
+            refs: vec![button(0, "Bold")],
+        };
+        match request {
+            Request::Read { .. } => Answer::Read {
+                window: notes,
+                summary,
+            },
+            Request::Act { .. } => {
+                let now = acting.fetch_add(1, Ordering::SeqCst) + 1;
+                most.fetch_max(now, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(50));
+                acting.fetch_sub(1, Ordering::SeqCst);
+                Answer::Acted {
+                    window: notes,
+                    summary,
+                }
+            }
+            _ => Answer::Failed(Failure::Gone),
+        }
+    })
+}
+
+async fn allowed_notes(name: &str) -> (WithDesktop, Arc<AtomicUsize>) {
+    let most = Arc::new(AtomicUsize::new(0));
+    let desktops = Desktops::new(
+        still_desktop(Arc::new(AtomicUsize::new(0)), Arc::clone(&most)),
+        work(name),
+    );
+    let tools = tools(desktops);
+    tools
+        .run(call(json!({ "window": "5" })))
+        .await
+        .expect("read");
+    let bold = tools
+        .desktops
+        .bind(&json!({ "window": "5", "element": 1, "action": "press" }).to_string())
+        .expect("bound");
+    tools.desktops.allow(&bold);
+    (tools, most)
+}
+
+#[tokio::test]
+async fn an_act_that_changes_nothing_says_so_and_the_same_act_asks_the_owner_before_it_runs_again()
+{
+    let (tools, _) = allowed_notes("unchanged").await;
+    let bold = act(json!({ "window": "5", "element": 1, "action": "press" }));
+    assert!(!tools.waits_for_owner(&bold), "the window is allowed");
+
+    let ran = tools.run(bold.clone()).await.expect("ran").text;
+    assert!(ran.contains(UNCHANGED), "{ran}");
+    assert!(
+        tools.waits_for_owner(&bold),
+        "the same act again waits for the owner"
+    );
+    let focus = act(json!({ "window": "5", "element": 1, "action": "focus" }));
+    assert!(!tools.waits_for_owner(&focus), "another act does not");
+}
+
+fn owner_said(id: &str) -> Entry {
+    Entry::Heard {
+        thread: dotori_core::conversation::ThreadRef::new(0),
+        message: dotori_core::message::Message {
+            id: dotori_core::id::ExternalMessageId::new(id),
+            address: dotori_core::message::Address {
+                channel: dotori_core::id::ChannelId::parse("app").expect("valid"),
+                place: dotori_core::message::Place::new("main"),
+            },
+            sender: dotori_core::message::Sender {
+                id: dotori_core::id::ExternalUserId::new("owner"),
+                name: String::from("Yuno"),
+                role: dotori_core::message::Role::Owner,
+            },
+            content: dotori_core::message::Content::parse("stop").expect("words"),
+            audience: None,
+            at: None,
+            host: None,
+            pc: None,
+        },
+    }
+}
+
+#[tokio::test]
+async fn an_act_asked_for_before_the_model_read_the_owner_s_new_words_is_not_done() {
+    let (tools, _) = allowed_notes("heed").await;
+    let heed = tools.desktops.heed();
+    let focus = || act(json!({ "window": "5", "element": 1, "action": "focus" }));
+    heed.spoke("m1");
+    heed.asked(&[owner_said("m0")]);
+    let failed = tools.run(focus()).await.expect_err("not done");
+    assert!(
+        failed.detail.contains("said something new"),
+        "{}",
+        failed.detail
+    );
+
+    heed.asked(&[owner_said("m0"), owner_said("m1")]);
+    tools
+        .run(focus())
+        .await
+        .expect("done once the model read what the owner said");
+}
+
+#[test]
+fn words_count_as_read_once_a_request_holds_them_or_words_said_after_them() {
+    let heed = Heed::default();
+    heed.spoke("m1");
+    heed.spoke("m2");
+    heed.spoke("m3");
+    heed.asked(&[owner_said("m2")]);
+    assert!(heed.spoke_since(), "m3 is not read yet");
+    heed.asked(&[owner_said("m3")]);
+    assert!(!heed.spoke_since());
+}
+
+#[tokio::test]
+async fn acts_asked_for_at_once_run_one_at_a_time() {
+    let (tools, most) = allowed_notes("one-at-a-time").await;
+    let (focus, press) = tokio::join!(
+        tools.run(act(
+            json!({ "window": "5", "element": 1, "action": "focus" })
+        )),
+        tools.run(act(
+            json!({ "window": "5", "element": 1, "action": "press" })
+        )),
+    );
+    focus.expect("focused");
+    press.expect("pressed");
+    assert_eq!(most.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn the_same_act_asked_for_twice_at_once_runs_once_when_it_changed_nothing() {
+    let (tools, _) = allowed_notes("twice").await;
+    let focus = || act(json!({ "window": "5", "element": 1, "action": "focus" }));
+    let (one, other) = tokio::join!(tools.run(focus()), tools.run(focus()));
+    one.expect("the first");
+    assert!(
+        other.is_err_and(|failed| failed.detail.contains("changed nothing")),
+        "the second is not done"
+    );
 }

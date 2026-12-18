@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use std::future;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -44,6 +45,7 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
 
+use crate::desktop::Heed;
 use crate::room_cards::RoomCards;
 
 pub(crate) const MAIN_JOB: &str = "main";
@@ -87,6 +89,7 @@ pub(crate) struct Route {
     waiting: Mutex<VecDeque<Said>>,
     generation: AtomicU64,
     retries: Mutex<Option<Retries>>,
+    heed: OnceLock<Arc<Heed>>,
 }
 
 impl Route {
@@ -99,7 +102,19 @@ impl Route {
             waiting: Mutex::new(VecDeque::new()),
             generation: AtomicU64::new(0),
             retries: Mutex::new(None),
+            heed: OnceLock::new(),
         })
+    }
+
+    /// Tells `heed` each time the owner says something here.
+    pub(crate) fn heeded_by(&self, heed: Arc<Heed>) {
+        let _ = self.heed.set(heed);
+    }
+
+    fn spoke(&self, incoming: &Incoming) {
+        if let Some(heed) = self.heed.get() {
+            heed.spoke(incoming.id.as_str());
+        }
     }
 
     /// Hands the words that waited to the agent, oldest first, and then sends it every word as
@@ -245,6 +260,7 @@ impl Route {
         };
         let pc = self.name_of(&origin);
         if let Some(incoming) = app.heard_elsewhere(content, origin, at) {
+            self.spoke(&incoming);
             let _ = inbox.push(typed_on(incoming, pc)).await;
         }
     }
@@ -273,6 +289,7 @@ impl Inbox for Route {
         Box::pin(async move {
             match agent {
                 Some(inbox) => {
+                    self.spoke(&incoming);
                     let incoming = Incoming {
                         pc: incoming.pc.or_else(|| Some(self.here.clone())),
                         ..incoming
@@ -360,6 +377,8 @@ fn typed_on(incoming: Incoming, pc: String) -> Incoming {
 pub(crate) struct Fenced {
     pub(crate) channel: Arc<dyn Channel>,
     pub(crate) linked: Option<Linked>,
+    /// Told each time the owner says something here, for a chat room the owner talks in.
+    pub(crate) heed: Option<Arc<Heed>>,
 }
 
 impl Channel for Fenced {
@@ -368,7 +387,13 @@ impl Channel for Fenced {
     }
 
     fn run(&self, inbox: Arc<dyn Inbox>) -> BoxFuture<'_, Result<(), ChannelError>> {
-        self.channel.run(inbox)
+        match &self.heed {
+            Some(heed) => self.channel.run(Arc::new(Heeded {
+                inbox,
+                heed: Arc::clone(heed),
+            })),
+            None => self.channel.run(inbox),
+        }
     }
 
     fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
@@ -380,6 +405,18 @@ impl Channel for Fenced {
 
     fn private_place(&self) -> Place {
         self.channel.private_place()
+    }
+}
+
+struct Heeded {
+    inbox: Arc<dyn Inbox>,
+    heed: Arc<Heed>,
+}
+
+impl Inbox for Heeded {
+    fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
+        self.heed.spoke(incoming.id.as_str());
+        self.inbox.push(incoming)
     }
 }
 

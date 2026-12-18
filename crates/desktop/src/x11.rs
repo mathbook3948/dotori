@@ -7,6 +7,7 @@ use x11rb::protocol::xproto::AtomEnum;
 use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::protocol::xproto::ImageFormat;
 use x11rb::protocol::xproto::ImageOrder;
+use x11rb::protocol::xproto::KeyButMask;
 use x11rb::protocol::xproto::MapState;
 use x11rb::protocol::xproto::Window as Xid;
 use x11rb::rust_connection::RustConnection;
@@ -14,6 +15,8 @@ use x11rb::rust_connection::RustConnection;
 use crate::protocol::Failure;
 
 const DEPTH: usize = 3;
+const KEY_LOOKS: u32 = 10;
+const KEY_LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(15);
 const NEAR: i32 = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +40,36 @@ pub(crate) fn capture(
     let found = clients(&connection, root, pid).map_err(x_failed)?;
     let window = choose(found, title, extents)?;
     grab(&connection, window)
+}
+
+/// Whether a key or a mouse button is held down on the X display at any of a few looks over a
+/// short while, as when the owner is typing or dragging. A display that cannot be reached tells
+/// nothing.
+pub(crate) fn held() -> bool {
+    let Ok((connection, screen)) = RustConnection::connect(None) else {
+        return false;
+    };
+    let root = connection.setup().roots[screen].root;
+    (0..KEY_LOOKS).any(|look| {
+        if look > 0 {
+            std::thread::sleep(KEY_LOOK_EVERY);
+        }
+        let keys = connection
+            .query_keymap()
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .is_some_and(|keymap| keymap.keys.iter().any(|keys| *keys != 0));
+        let buttons = connection
+            .query_pointer(root)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .is_some_and(|pointer| {
+                pointer
+                    .mask
+                    .intersects(KeyButMask::BUTTON1 | KeyButMask::BUTTON2 | KeyButMask::BUTTON3)
+            });
+        keys || buttons
+    })
 }
 
 pub(crate) fn choose(

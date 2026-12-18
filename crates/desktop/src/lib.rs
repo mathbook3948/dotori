@@ -92,6 +92,10 @@ pub(crate) trait Desktop {
 
     fn capture(&mut self, window: &Window) -> Result<Pixels, Failure>;
 
+    /// Whether the owner is typing or holding a mouse button on this PC now, as far as it can
+    /// tell.
+    fn owner_using(&mut self) -> bool;
+
     /// Does `action` to the element `target` names in the window with `id`, and waits a moment
     /// for the app to show what it did.
     fn act(&mut self, id: &str, target: &Target, action: &Action) -> Result<(), Failure>;
@@ -151,6 +155,9 @@ fn answer(desktop: &mut impl Desktop, own: Option<&Path>, request: Request) -> A
             }
             if terminal(&program) {
                 return Err(Failure::ReadOnly);
+            }
+            if desktop.owner_using() {
+                return Err(Failure::OwnerUsing);
             }
             desktop.act(&window.id, &target, &action)?;
             let (window, summary) =

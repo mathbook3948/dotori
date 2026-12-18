@@ -41,6 +41,7 @@ use crate::check_tools::CheckToolbox;
 use crate::check_tools::Mode;
 use crate::confirm;
 use crate::confirm::Asking;
+use crate::desktop::Heed;
 use crate::extraction::Activity;
 use crate::fact_style;
 use crate::fact_style::owner_unnamed;
@@ -245,6 +246,7 @@ pub(crate) struct MainModel {
     pub(crate) routines: Arc<Routines>,
     pub(crate) activity: Arc<Activity>,
     pub(crate) fleet: Arc<Fleet>,
+    pub(crate) heed: Arc<Heed>,
 }
 
 impl MainModel {
@@ -261,6 +263,7 @@ impl Model for MainModel {
     fn complete(&self, request: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
         self.activity.moved();
         self.turn.heard(&request.conversation);
+        self.heed.asked(&request.conversation);
         Box::pin(async move {
             let request = self.dressed(request).await;
             let mut reply = self.model.complete(request).await;

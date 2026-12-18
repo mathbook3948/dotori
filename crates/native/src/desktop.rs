@@ -146,6 +146,37 @@ pub fn windows() -> Result<Vec<FoundWindow>, Unread> {
     }
 }
 
+#[cfg(target_os = "macos")]
+const TYPED_LATELY: f64 = 1.0;
+
+#[cfg(target_os = "windows")]
+const WATCHED: (std::time::Duration, u32) = (std::time::Duration::from_millis(15), 10);
+
+/// Whether the owner is using this PC now, so an act could land between their keystrokes or in
+/// the middle of a drag: a key or a mouse button is held down at any of a few looks over a short
+/// while, or on macOS a key went down within the last second. Elsewhere it cannot tell here.
+#[must_use]
+pub fn owner_using() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        let (every, looks) = WATCHED;
+        (0..looks).any(|look| {
+            if look > 0 {
+                std::thread::sleep(every);
+            }
+            windows_desktop::held()
+        })
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_desktop::seconds_since_key() < TYPED_LATELY || macos_desktop::button_held()
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        false
+    }
+}
+
 /// A picture of a window: four bytes a pixel, in red, green, blue and alpha order, row by row
 /// from the top.
 #[derive(Clone, Debug, PartialEq, Eq)]
