@@ -1564,7 +1564,7 @@ async fn a_reveal_waits_for_a_window_here_while_only_a_phone_is_open() {
     let home = home_with_phones().await;
     let phone = Phone::new();
     phone.join(&home).await;
-    let mut away = phone.open(&home).await.expect("opened");
+    let away = phone.open(&home).await.expect("opened");
     assert_eq!(
         time::timeout(WAIT, away.next()).await.expect("in time"),
         Some(ToWindow::Working { busy: false })
@@ -1592,5 +1592,5 @@ async fn a_reveal_waits_for_a_window_here_while_only_a_phone_is_open() {
         .deliver(Place::new(MAIN), Content::parse("after").expect("words"))
         .await
         .expect("delivered");
-    assert_eq!(heard(&mut away).await, reply("after").map(untimed));
+    assert_eq!(heard(&away).await, reply("after").map(untimed));
 }
