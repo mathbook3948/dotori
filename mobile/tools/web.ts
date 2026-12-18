@@ -1,8 +1,28 @@
 import { $ } from "bun";
 import { chromium, type Browser, type Page } from "playwright";
+import { FONT } from "../src/font";
 
 const root = new URL("..", import.meta.url).pathname;
 const dist = `${root}dist`;
+const fonts = new URL("../../crates/app/fonts/", import.meta.url).pathname;
+
+const FACES = [
+  { weight: 400, file: "KakaoSmallSans-Regular.ttf" },
+  { weight: 700, file: "KakaoSmallSans-Bold.ttf" },
+]
+  .map(
+    ({ weight, file }) =>
+      `@font-face{font-family:"${FONT}";font-weight:${weight};src:url("/fonts/${file}")}`,
+  )
+  .join("");
+
+async function page(file: Bun.BunFile): Promise<Response> {
+  const html = await file.text();
+  return new Response(
+    html.replace("</head>", `<style>${FACES}</style></head>`),
+    { headers: { "content-type": "text/html" } },
+  );
+}
 
 export const PHONE = { width: 393, height: 852 } as const;
 
@@ -22,15 +42,20 @@ function serve() {
     port: 0,
     async fetch(request) {
       const path = new URL(request.url).pathname;
+      if (path.startsWith("/fonts/")) {
+        return new Response(
+          Bun.file(`${fonts}${path.slice("/fonts/".length)}`),
+        );
+      }
       const file = Bun.file(`${dist}${path}`);
       const html = Bun.file(`${dist}${path.replace(/\/$/, "")}.html`);
       if (path !== "/" && (await file.exists())) {
         return new Response(file);
       }
       if (await html.exists()) {
-        return new Response(html);
+        return await page(html);
       }
-      return new Response(Bun.file(`${dist}/index.html`));
+      return await page(Bun.file(`${dist}/index.html`));
     },
   });
 }

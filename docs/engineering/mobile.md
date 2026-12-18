@@ -46,6 +46,9 @@
 - 주인이 읽는 문구는 `src/words.ts`의 한국어와 영어 표에만 쓰고, JSX에는 글자를 직접 쓰지 않는다.
 - 색, 간격, 모서리, 글자 크기는 `DESIGN.md`에서 만든 `src/theme.gen.ts`에서만 가져온다.
 - `DESIGN.md`를 바꾸면 `mise run design`이 창 테마와 함께 이 파일도 다시 쓰고, `mise run mobile`이 낡은 파일을 잡는다.
+- 글꼴은 창과 같은 `crates/app/fonts`의 Kakao Small Sans를 `expo-font` 플러그인으로 앱에 넣고, 웹 빌드에는 `tools/web.ts`가 같은 파일을 내준다.
+- 글자 스타일은 `src/theme.ts`의 `typography`에서 가져오고, 거기에 글꼴과 합자 끄기가 들어 있다.
+- 그림자는 `src/ink.ts`의 `soft`로 만들고, 창의 두 겹 그림자와 같은 값을 쓴다.
 - 스타일은 `StyleSheet.create`로 만들고, 밝은 모양과 어두운 모양의 시트를 미리 만들어 고른다.
 - 앱은 `src/link`의 링크로만 PC와 말하고, `fetch`나 WebSocket을 직접 열지 않는다.
 - 앱 코드는 `globalThis`, `window`, `require`, `import()`, `eval`을 쓰지 않는다.

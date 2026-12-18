@@ -1,7 +1,41 @@
 import { tokens } from "./theme.gen";
 
-type Palette =
-  typeof tokens.colors.acorn.light | typeof tokens.colors.acorn.dark;
+type Palette = { readonly text: string; readonly surface: string };
+
+const SHADE = tokens.colors.acorn.light.text;
+
+const NEAR = { light: 0.05, dark: 0.35 } as const;
+const FAR = { light: 0.05, dark: 0.25 } as const;
+
+function alpha(strength: number): string {
+  return Math.round(strength * 255)
+    .toString(16)
+    .padStart(2, "0");
+}
+
+export type Shade = {
+  readonly offsetX: number;
+  readonly offsetY: number;
+  readonly blurRadius: number;
+  readonly color: string;
+};
+
+export function soft(look: "light" | "dark", lift: number): Shade[] {
+  return [
+    {
+      offsetX: 0,
+      offsetY: 1,
+      blurRadius: 2,
+      color: `${SHADE}${alpha(NEAR[look])}`,
+    },
+    {
+      offsetX: 0,
+      offsetY: 4 * lift,
+      blurRadius: 14 * lift,
+      color: `${SHADE}${alpha(FAR[look])}`,
+    },
+  ];
+}
 
 function channel(hex: string, at: number): number {
   const value = Number.parseInt(hex.slice(at, at + 2), 16) / 255;

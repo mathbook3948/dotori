@@ -79,11 +79,7 @@ export function LineMenu({
     ? Math.max(spacing.lg, frame.x + frame.width - MENU_WIDTH)
     : Math.min(frame.x, width - spacing.lg - MENU_WIDTH);
 
-  const lifted = placed({
-    left: owner ? frame.x : Math.max(spacing.sm, frame.x - spacing.md),
-    top: frame.y,
-    width: owner ? frame.width : frame.width + spacing.md * 2,
-  });
+  const lifted = placed({ left: frame.x, top: frame.y, width: frame.width });
   const menuAt = placed({ left, top });
 
   return (
@@ -94,7 +90,7 @@ export function LineMenu({
       <Animated.View
         style={[
           styles.lifted,
-          owner ? styles.ownerBubble : styles.liftedAssistant,
+          owner ? styles.ownerBubble : styles.assistantBubble,
           moving.lifted,
           lifted,
         ]}

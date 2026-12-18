@@ -20,6 +20,7 @@ export function Words({
   return (
     <Text
       testID="said"
+      lineBreakStrategyIOS="hangul-word"
       style={line.speaker === "owner" ? styles.ownerText : styles.lineText}
     >
       {line.text}
@@ -71,7 +72,11 @@ export function QuoteText({
         <Text style={styles.quoteBy} numberOfLines={1}>
           {SPEAKERS[quote.by]}
         </Text>
-        <Text style={styles.quoteText} numberOfLines={2}>
+        <Text
+          style={styles.quoteText}
+          numberOfLines={2}
+          lineBreakStrategyIOS="hangul-word"
+        >
           {quote.text}
         </Text>
       </View>

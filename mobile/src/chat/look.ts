@@ -4,6 +4,7 @@ import { css } from "react-native-reanimated";
 import {
   inkOn,
   palettes,
+  soft,
   rounded,
   spacing,
   typography,
@@ -20,6 +21,7 @@ export const PULL_TO_REPLY = 64;
 export const MENU_WIDTH = 220;
 export const MENU_ROW = 44;
 export const AWAY_FROM_LATEST = 240;
+export const FOLLOW_SLACK = 48;
 
 const fadeIn = css.keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
 
@@ -56,6 +58,8 @@ export const moving = css.create({
 
 function sheet(scheme: Scheme) {
   const palette = palettes[scheme];
+  const rim =
+    scheme === "dark" ? { borderTopWidth: 1, borderTopColor: palette.rim } : {};
   const bubble = {
     borderRadius: rounded.xl,
     paddingHorizontal: spacing.md,
@@ -71,14 +75,18 @@ function sheet(scheme: Scheme) {
       paddingVertical: spacing.xs,
     },
     ownerSide: { maxWidth: "80%", alignItems: "flex-end", gap: spacing.xs },
-    assistantSide: { maxWidth: "90%", alignItems: "flex-start" },
+    assistantSide: { maxWidth: "85%", alignItems: "flex-start" },
     assistantRow: {
       flexDirection: "row",
       justifyContent: "flex-start",
       paddingVertical: spacing.xs,
     },
     ownerBubble: { ...bubble, backgroundColor: palette.primary },
-    assistantBubble: { ...bubble, paddingHorizontal: 0 },
+    assistantBubble: {
+      ...bubble,
+      backgroundColor: palette.surface,
+      boxShadow: soft(scheme, 1),
+    },
     replyMark: {
       position: "absolute",
       right: 0,
@@ -120,9 +128,9 @@ function sheet(scheme: Scheme) {
       paddingBottom: spacing.sm,
     },
     composer: {
+      ...rim,
       borderRadius: rounded.composer,
-      borderWidth: 1,
-      borderColor: palette.line,
+      boxShadow: soft(scheme, 1.6),
       paddingLeft: spacing.lg,
       paddingRight: spacing.xs,
       paddingVertical: spacing.xs,
@@ -179,18 +187,13 @@ function sheet(scheme: Scheme) {
     overlay: { ...StyleSheet.absoluteFill },
     scrim: { ...StyleSheet.absoluteFill, backgroundColor: palette.scrim },
     lifted: { position: "absolute" },
-    liftedAssistant: {
-      ...bubble,
-      backgroundColor: palette.raised,
-    },
     menuPlace: { position: "absolute" },
     menu: {
       width: MENU_WIDTH,
       paddingVertical: spacing.xs,
+      ...rim,
       borderRadius: rounded.lg,
-      borderWidth: 1,
-      borderColor: palette.line,
-      overflow: "hidden",
+      boxShadow: soft(scheme, 1),
     },
     solidMenu: { backgroundColor: palette.raised },
     menuItem: {

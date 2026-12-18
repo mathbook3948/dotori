@@ -15,7 +15,7 @@ import { words } from "../words";
 import { ChatLine } from "./ChatLine";
 import { Composer } from "./Composer";
 import { LineMenu } from "./LineMenu";
-import { AWAY_FROM_LATEST, ICON, sheets } from "./look";
+import { AWAY_FROM_LATEST, FOLLOW_SLACK, ICON, sheets } from "./look";
 import { quotedLine } from "./quote";
 import { chat } from ".";
 
@@ -27,21 +27,33 @@ export function Chat() {
   const scheme = useScheme();
   const styles = sheets[scheme];
   const list = useRef<FlatList<Line>>(null);
+  const following = useRef(true);
   const [away, setAway] = useState(false);
-  const shown = lines.toReversed();
 
   function scrolled(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    setAway(event.nativeEvent.contentOffset.y > AWAY_FROM_LATEST);
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    const left =
+      contentSize.height - layoutMeasurement.height - contentOffset.y;
+    following.current = left <= FOLLOW_SLACK;
+    setAway(left > AWAY_FROM_LATEST);
+  }
+
+  function grew() {
+    if (following.current) {
+      list.current?.scrollToEnd({ animated: true });
+    }
   }
 
   function toLatest() {
-    list.current?.scrollToOffset({ offset: 0, animated: true });
+    following.current = true;
+    list.current?.scrollToEnd({ animated: true });
   }
 
   function toQuoted(quote: Quote) {
     const target = quotedLine(lines, quote);
-    const index = shown.findIndex((line) => line.id === target?.id);
+    const index = lines.findIndex((line) => line.id === target?.id);
     if (index >= 0) {
+      following.current = false;
       list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
     }
   }
@@ -52,8 +64,7 @@ export function Chat() {
         <View style={styles.lineArea}>
           <FlatList
             ref={list}
-            inverted
-            data={shown}
+            data={lines}
             keyExtractor={(line) => line.id}
             renderItem={({ item }) => (
               <ChatLine
@@ -64,6 +75,7 @@ export function Chat() {
               />
             )}
             onScroll={scrolled}
+            onContentSizeChange={grew}
             scrollEventThrottle={64}
             onScrollToIndexFailed={(failed) =>
               list.current?.scrollToOffset({
