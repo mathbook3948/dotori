@@ -74,8 +74,14 @@ pub enum FromWindow {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quote: Option<QuoteForm>,
     },
-    /// The owner allows (`ok`) or declines a call dotori asked about.
-    Decide { id: u64, ok: bool },
+    /// The owner allows (`ok`) or declines a call dotori asked about. With `app_wide`, the owner
+    /// also lets dotori act on that app from now on without asking.
+    Decide {
+        id: u64,
+        ok: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        app_wide: bool,
+    },
     /// A window asks to offer a fact for erasing, with the owner's OK on a card. It is not the
     /// owner's words to the agent.
     ForgetFact { id: String },

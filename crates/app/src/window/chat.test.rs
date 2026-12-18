@@ -216,6 +216,43 @@ fn nothing_is_sent_before_the_window_reaches_dotori(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_owner_lets_an_app_from_a_desktop_card_that_offers_it(cx: &mut TestAppContext) {
+    let (_, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for (id, offers) in [(7, true), (8, false)] {
+        wired
+            .updates
+            .send(Update::Event(ToWindow::Ask {
+                id,
+                tool: String::from(crate::desktop::ACT_ON_DESKTOP),
+                input: serde_json::json!({
+                    crate::desktop::shown::ACT: "KakaoTalk에서 '보내기' 누르기",
+                    crate::desktop::OFFERS_APP: offers,
+                })
+                .to_string(),
+                at: 0,
+            }))
+            .expect("sent");
+    }
+    cx.run_until_parked();
+
+    click(cx, "allow-app-7");
+
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Decide {
+            id: 7,
+            ok: true,
+            app_wide: true
+        })
+    );
+    assert!(
+        cx.debug_bounds("allow-app-8").is_none(),
+        "a card for an app let already offers no more"
+    );
+}
+
+#[gpui::test]
 fn the_owner_allows_or_declines_a_call_from_its_card(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
@@ -237,11 +274,19 @@ fn the_owner_allows_or_declines_a_call_from_its_card(cx: &mut TestAppContext) {
 
     assert_eq!(
         wired.said.try_recv().ok(),
-        Some(FromWindow::Decide { id: 7, ok: true })
+        Some(FromWindow::Decide {
+            id: 7,
+            ok: true,
+            app_wide: false
+        })
     );
     assert_eq!(
         wired.said.try_recv().ok(),
-        Some(FromWindow::Decide { id: 8, ok: false })
+        Some(FromWindow::Decide {
+            id: 8,
+            ok: false,
+            app_wide: false
+        })
     );
     wired
         .updates

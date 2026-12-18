@@ -431,12 +431,12 @@ impl Extraction {
         let mut shown = vec![entity.clone()];
         shown.extend(
             self.memory
-                .entities_named_in(near, entity.kind.clone(), entity.id.clone())
+                .entities_named_in(near.clone(), entity.kind.clone(), entity.id.clone())
                 .await?
                 .into_iter()
                 .take(usize::try_from(tidy::NEIGHBORS).unwrap_or(usize::MAX)),
         );
-        let tidying = match self.ask_tidy_entities(&shown).await {
+        let tidying = match self.ask_tidy_entities(&shown, near).await {
             Ok(tidying) => tidying,
             Err(Missed::Provider(error)) => return Err(error),
             Err(Missed::Asked(error)) => {
@@ -454,10 +454,18 @@ impl Extraction {
         Ok(true)
     }
 
-    async fn ask_tidy_entities(&self, shown: &[EntityCard]) -> Result<EntityTidying, Missed> {
+    async fn ask_tidy_entities(
+        &self,
+        shown: &[EntityCard],
+        near: Vec<String>,
+    ) -> Result<EntityTidying, Missed> {
         let ids = shown.iter().map(|shown| shown.id.clone()).collect();
         let apart = self.memory.entities_kept_apart(ids).await?;
-        let groups = self.memory.group_names().await?;
+        let names = shown
+            .iter()
+            .flat_map(|shown| std::iter::once(shown.name.clone()).chain(shown.aliases.clone()))
+            .collect();
+        let groups = self.memory.group_names_near(near, names).await?;
         let answer = self
             .model
             .task(TaskRequest {

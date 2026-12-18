@@ -338,7 +338,10 @@ async fn the_owners_press_decides_as_a_window_would_and_the_card_says_who() {
     let decided = time::timeout(WAIT, decisions.recv())
         .await
         .expect("in time");
-    assert_eq!(decided, Some((7, true)));
+    assert_eq!(
+        decided.map(|decided| (decided.id, decided.ok)),
+        Some((7, true))
+    );
     desk.app.decided(7, true);
 
     let (posted, kept, said) = desk.settled().await;
@@ -366,7 +369,8 @@ async fn the_first_answer_wins_and_a_second_press_is_ignored() {
     assert_eq!(
         time::timeout(WAIT, decisions.recv())
             .await
-            .expect("in time"),
+            .expect("in time")
+            .map(|decided| (decided.id, decided.ok)),
         Some((7, false))
     );
 
@@ -717,7 +721,8 @@ async fn a_shared_room_gets_only_a_pointer_and_the_card_goes_to_the_owners_direc
     assert_eq!(
         time::timeout(WAIT, decisions.recv())
             .await
-            .expect("in time"),
+            .expect("in time")
+            .map(|decided| (decided.id, decided.ok)),
         Some((7, true))
     );
     desk.app.decided(7, true);

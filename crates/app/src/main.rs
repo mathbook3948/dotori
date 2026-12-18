@@ -22,6 +22,7 @@ mod connector_add;
 mod connector_states;
 mod daemon;
 mod desktop;
+mod desktop_apps;
 mod document;
 mod door;
 mod episode;

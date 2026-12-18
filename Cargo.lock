@@ -6425,9 +6425,9 @@ dependencies = [
 
 [[package]]
 name = "rhizodb"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d2c2706e3e6cc1dfd1c536c0a480ce85b640c6907113b1e785fee71ba08fd7f"
+checksum = "73ace51070d992acd1b067e9a26531fe163e3d76b817d0d16f2e86fe6275cffc"
 dependencies = [
  "crc32fast",
  "jiff 0.2.46",
@@ -6438,6 +6438,7 @@ dependencies = [
  "regex-syntax",
  "rhizodb-shm",
  "rustix 1.1.6",
+ "self_cell",
  "triomphe",
  "twox-hash",
  "unicode-normalization",
@@ -6446,9 +6447,9 @@ dependencies = [
 
 [[package]]
 name = "rhizodb-shm"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b58e660def12ab5aa0a629b81ace632ef537392118106eba1adff4f4e2483d42"
+checksum = "bdc041b97e69a7301ea2e55e94147a124b97878441541789814202a01eb1a2bd"
 dependencies = [
  "libc",
  "memmap2",

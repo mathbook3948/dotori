@@ -196,7 +196,12 @@ impl Window {
     }
 
     async fn decide(&mut self, id: u64, ok: bool) {
-        self.send(&FromWindow::Decide { id, ok }).await;
+        self.send(&FromWindow::Decide {
+            id,
+            ok,
+            app_wide: false,
+        })
+        .await;
         self.until("the decision shown", |event| match event {
             ToWindow::Decided {
                 id: decided,

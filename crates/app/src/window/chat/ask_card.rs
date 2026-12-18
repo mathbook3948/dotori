@@ -81,7 +81,14 @@ impl ChatView {
         } else {
             theme.surface
         };
-        let button = |key: &'static str, label: &'static str, ok: bool, cx: &mut Context<Self>| {
+        let offers_app = tool == crate::desktop::ACT_ON_DESKTOP
+            && serde_json::from_str::<serde_json::Value>(input).is_ok_and(|input| {
+                input.get(crate::desktop::OFFERS_APP) == Some(&serde_json::Value::Bool(true))
+            });
+        let button = |key: &'static str,
+                      label: &'static str,
+                      (ok, app_wide): (bool, bool),
+                      cx: &mut Context<Self>| {
             div()
                 .id(SharedString::from(format!("{key}-{id}")))
                 .debug_selector(|| format!("{key}-{id}"))
@@ -90,13 +97,13 @@ impl ChatView {
                 .py_1p5()
                 .rounded_md()
                 .cursor_pointer()
-                .when(ok, |button| {
+                .when(ok && !app_wide, |button| {
                     button
                         .main_button(theme)
                         .font_weight(FontWeight::SEMIBOLD)
                         .hover(|button| button.opacity(0.9))
                 })
-                .when(!ok, |button| {
+                .when(!ok || app_wide, |button| {
                     button
                         .bg(theme.surface)
                         .text_color(theme.text)
@@ -107,7 +114,7 @@ impl ChatView {
                 .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                     if view.clicked.insert(id) {
-                        let _ = view.say.send(FromWindow::Decide { id, ok });
+                        let _ = view.say.send(FromWindow::Decide { id, ok, app_wide });
                     }
                     cx.notify();
                 }))
@@ -184,8 +191,16 @@ impl ChatView {
                     .items_center()
                     .gap_2()
                     .child(div().flex_1().min_w_0().children(toggle))
-                    .child(button("decline", words().chat.decline, false, cx))
-                    .child(button("allow", words().chat.allow, true, cx)),
+                    .child(button("decline", words().chat.decline, (false, false), cx))
+                    .when(offers_app, |row| {
+                        row.child(button(
+                            "allow-app",
+                            words().chat.allow_app,
+                            (true, true),
+                            cx,
+                        ))
+                    })
+                    .child(button("allow", words().chat.allow, (true, false), cx)),
             ),
         };
         div().flex().child(

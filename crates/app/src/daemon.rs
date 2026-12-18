@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use tokio::time;
 
 use dotori_connectors::channel::app::AppChannel;
+use dotori_connectors::channel::app::Decision;
 use dotori_connectors::channel::app::Split;
 use dotori_connectors::peer::copies::Announced;
 use dotori_connectors::peer::copies::Copies;
@@ -255,7 +256,7 @@ pub(crate) async fn serve(
     };
     let handoff = Arc::new(Handoff::default());
     let fleet = Arc::new(Fleet::default());
-    let desktops = Desktops::new(Desktops::helper(), home.work());
+    let desktops = Desktops::new(Desktops::helper(), home.work(), home.settings());
     let build_sub_sessions = {
         let home = home.clone();
         let shared = shared.clone();
@@ -710,7 +711,7 @@ pub(crate) async fn serve(
             }
         });
     }
-    let (decide_tx, mut decisions) = mpsc::unbounded_channel::<((u64, bool), bool)>();
+    let (decide_tx, mut decisions) = mpsc::unbounded_channel::<(Decision, bool)>();
     {
         let mut clicked = app.decisions();
         let decide_tx = decide_tx.clone();
