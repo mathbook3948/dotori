@@ -255,10 +255,7 @@ async fn described(files: Vec<String>) -> Vec<Attachment> {
     .unwrap_or_default()
 }
 
-pub(super) async fn next_line(
-    reader: &mut BufReader<OwnedReadHalf>,
-    line: &mut Vec<u8>,
-) -> io::Result<bool> {
+async fn next_line(reader: &mut BufReader<OwnedReadHalf>, line: &mut Vec<u8>) -> io::Result<bool> {
     line.clear();
     let read = (&mut *reader)
         .take(MAX_LINE + 1)
