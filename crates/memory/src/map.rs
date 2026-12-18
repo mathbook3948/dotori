@@ -33,6 +33,15 @@ pub struct MapEntity {
     pub groups: Vec<String>,
 }
 
+/// A group the entities on the map are in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MapGroup {
+    pub id: String,
+    pub name: String,
+    /// Its other names, each by the name's number, oldest first.
+    pub names: Vec<(String, String)>,
+}
+
 /// How a fact names an entity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Naming {
@@ -56,6 +65,7 @@ pub struct MemoryMap {
     pub facts: Vec<MapFact>,
     pub entities: Vec<MapEntity>,
     pub links: Vec<MapLink>,
+    pub groups: Vec<MapGroup>,
 }
 
 impl Memory {
@@ -178,9 +188,35 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
     )?;
     let groups = graph.execute(
         "MATCH (e:Entity)-[:IN_GROUP]->(g:Group) WHERE e.id IN $ids \
-         RETURN e.id, g.name ORDER BY g.name",
+         RETURN e.id, g.name, g.id ORDER BY g.name",
         &Parameters::from([("ids", graph::strings(&ids))]),
     )?;
+    for row in groups.rows() {
+        let (Some(id), Some(name)) = (text(&row[2]), text(&row[1])) else {
+            continue;
+        };
+        if !map.groups.iter().any(|group| group.id == id) {
+            map.groups.push(MapGroup {
+                id,
+                name,
+                names: Vec::new(),
+            });
+        }
+    }
+    let group_ids: Vec<String> = map.groups.iter().map(|group| group.id.clone()).collect();
+    let names = graph.execute(
+        "MATCH (n:GroupName)-[:NAME_OF*1..]->(g:Group) WHERE g.id IN $ids \
+         RETURN g.id, n.id, n.name ORDER BY n.id",
+        &Parameters::from([("ids", graph::strings(&group_ids))]),
+    )?;
+    for group in &mut map.groups {
+        group.names = names
+            .rows()
+            .iter()
+            .filter(|row| text(&row[0]).as_deref() == Some(group.id.as_str()))
+            .filter_map(|row| Some((text(&row[1])?, text(&row[2])?)))
+            .collect();
+    }
     for entity in &mut map.entities {
         entity.groups = groups
             .rows()

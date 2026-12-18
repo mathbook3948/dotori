@@ -1,3 +1,7 @@
+use gpui::Modifiers;
+
+use super::owner_input::bits;
+use super::owner_input::dom_key;
 use super::*;
 
 #[test]

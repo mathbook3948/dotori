@@ -263,6 +263,7 @@ fn a_fact_no_longer_in_memory_leaves_with_nothing_else_moved(cx: &mut TestAppCon
                     entity: minsu,
                     naming: Naming::About,
                 }],
+                groups: Vec::new(),
             },
             cx,
         );
@@ -530,6 +531,7 @@ fn the_owners_pcs_gather_around_one_node_that_goes_with_the_last_pc(cx: &mut Tes
                 facts: vec![fact("on-desk"), fact("on-laptop")],
                 entities: vec![pc("desk", "DESKTOP-7Q2"), pc("laptop", "MacBook")],
                 links: vec![about("on-desk", "desk"), about("on-laptop", "laptop")],
+                groups: Vec::new(),
             },
             cx,
         );
@@ -608,15 +610,16 @@ fn a_group_gathers_its_members_and_goes_with_the_last_of_them(cx: &mut TestAppCo
                     about("on-dad", "dad"),
                     about("on-friend", "friend"),
                 ],
+                groups: Vec::new(),
             },
             cx,
         );
     });
     cx.run_until_parked();
     let group = |view: &MapView, name: &str| {
-        view.nodes
-            .iter()
-            .position(|node| matches!(node, Node::Group { name: shown } if shown.as_ref() == name))
+        view.nodes.iter().position(
+            |node| matches!(node, Node::Group { name: shown, .. } if shown.as_ref() == name),
+        )
     };
     view.read_with(cx, |view, _| {
         let entity = |id: &str| view.nodes_by_id[&entity_key(id)];
@@ -634,6 +637,39 @@ fn a_group_gathers_its_members_and_goes_with_the_last_of_them(cx: &mut TestAppCo
             assert!(ties.contains(&expected), "{expected:?} in {ties:?}");
         }
         assert_eq!(ties.len(), 5, "no one else joins a group");
+    });
+
+    let told = Rc::new(RefCell::new(None));
+    let told_at = Rc::clone(&told);
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, chose: &ChoseGroup, _| {
+            *told_at.borrow_mut() = chose.0.clone();
+        })
+        .detach();
+    });
+    view.update(cx, |view, cx| view.choose_group("가족", cx));
+    view.update(cx, |view, cx| {
+        view.rename([person("dad", "아빠", &["낚시 모임"])].iter());
+        view.take(MemoryMap::default(), cx);
+    });
+    let members = |told: &Option<GroupPicked>| {
+        told.as_ref().map(|group| {
+            group
+                .members
+                .iter()
+                .map(|(id, _)| id.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(
+        members(&told.borrow()),
+        Some(vec![String::from("mom")]),
+        "the chosen group's panel hears who is left in it"
+    );
+    view.update(cx, |view, cx| {
+        view.rename([person("dad", "아빠", &["가족", "낚시 모임"])].iter());
+        view.take(MemoryMap::default(), cx);
+        view.choose_fact(None, cx);
     });
 
     view.update(cx, |view, _| {

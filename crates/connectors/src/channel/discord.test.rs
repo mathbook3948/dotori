@@ -1,18 +1,44 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use dotori_core::channel::InboxClosedError;
+use dotori_core::message::Content;
+use dotori_core::message::Incoming;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::time;
+use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 
-use super::*;
+use crate::channel::card;
+use crate::channel::card::Card;
+use crate::channel::card::Cards;
+use crate::channel::card::Posted;
+use crate::channel::link;
+use crate::channel::naming::RoomName;
 use crate::channel::naming::Thread;
+use crate::channel::room::Rooms;
+use crate::channel::room::Speaker;
 use crate::llm::mock;
-use dotori_core::message::Content;
-use dotori_core::message::Incoming;
+
+use super::gateway::CONTENT_INTENT;
+use super::gateway::INTENTS;
+use super::messages::Bot;
+use super::messages::DISCORD_EPOCH_MS;
+use super::messages::PIECE;
+use super::messages::ROW;
+use super::messages::ROWS;
+use super::messages::Sent;
+use super::messages::card_message;
+use super::messages::clicked;
+use super::messages::read;
+use super::messages::spoken;
+use super::rooms::SOME_OF_SERVER;
+use super::rooms::everyone_sees;
+use super::rooms::server_rooms;
+use super::*;
 
 const WAIT: Duration = Duration::from_secs(5);
 const OWNER: &str = "111";
