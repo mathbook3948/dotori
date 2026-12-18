@@ -1,0 +1,129 @@
+import { Ionicons } from "@expo/vector-icons";
+import { setStringAsync } from "expo-clipboard";
+import { GlassView } from "expo-glass-effect";
+import type { ComponentProps } from "react";
+import { Pressable, Text, View, useWindowDimensions } from "react-native";
+import Animated from "react-native-reanimated";
+import type { Quote } from "../link/link";
+import { palettes, placed, spacing, type Scheme } from "../theme";
+import { done } from "../feel";
+import { words } from "../words";
+import { GLASS, ICON, MENU_ROW, MENU_WIDTH, moving, type Sheet } from "./look";
+import { Said } from "./Said";
+import type { Held } from "./store";
+import { chat } from ".";
+
+type Icon = ComponentProps<typeof Ionicons>["name"];
+
+type Item = {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: Icon;
+  readonly act: () => void;
+};
+
+export function LineMenu({
+  held,
+  styles,
+  scheme,
+  onQuote,
+}: {
+  readonly held: Held;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+  readonly onQuote: (quote: Quote) => void;
+}) {
+  const { line, frame } = held;
+  const { width, height } = useWindowDimensions();
+  const quote = line.quote;
+  const owner = line.speaker === "owner";
+
+  const items: readonly Item[] = [
+    {
+      id: "reply",
+      label: words.reply,
+      icon: "arrow-undo-outline",
+      act: () => chat.reply(line),
+    },
+    {
+      id: "copy",
+      label: words.copy,
+      icon: "copy-outline",
+      act: () => {
+        chat.letGo();
+        void setStringAsync(line.text).then(done);
+      },
+    },
+    ...(quote === null
+      ? []
+      : [
+          {
+            id: "quoted",
+            label: words.toQuoted,
+            icon: "return-up-back-outline" as const,
+            act: () => {
+              chat.letGo();
+              onQuote(quote);
+            },
+          },
+        ]),
+  ];
+
+  const tall = items.length * MENU_ROW + spacing.sm;
+  const below = frame.y + frame.height + spacing.md;
+  const top =
+    below + tall <= height - spacing.xl
+      ? below
+      : Math.max(spacing.xl, frame.y - spacing.md - tall);
+  const left = owner
+    ? Math.max(spacing.lg, frame.x + frame.width - MENU_WIDTH)
+    : Math.min(frame.x, width - spacing.lg - MENU_WIDTH);
+
+  const lifted = placed({
+    left: owner ? frame.x : Math.max(spacing.sm, frame.x - spacing.md),
+    top: frame.y,
+    width: owner ? frame.width : frame.width + spacing.md * 2,
+  });
+  const menuAt = placed({ left, top });
+
+  return (
+    <View testID="line-menu" style={styles.overlay}>
+      <Animated.View style={[styles.scrim, moving.scrim]}>
+        <Pressable testID="scrim" style={styles.overlay} onPress={chat.letGo} />
+      </Animated.View>
+      <Animated.View
+        style={[
+          styles.lifted,
+          owner ? styles.ownerBubble : styles.liftedAssistant,
+          moving.lifted,
+          lifted,
+        ]}
+      >
+        <Said line={line} styles={styles} onQuote={onQuote} />
+      </Animated.View>
+      <Animated.View style={[styles.menuPlace, moving.menu, menuAt]}>
+        <GlassView
+          glassEffectStyle="regular"
+          style={[styles.menu, GLASS ? null : styles.solidMenu]}
+        >
+          {items.map((item) => (
+            <Pressable
+              key={item.id}
+              testID={`menu-${item.id}`}
+              accessibilityRole="menuitem"
+              onPress={item.act}
+              style={styles.menuItem}
+            >
+              <Text style={styles.menuText}>{item.label}</Text>
+              <Ionicons
+                name={item.icon}
+                size={ICON}
+                color={palettes[scheme].text}
+              />
+            </Pressable>
+          ))}
+        </GlassView>
+      </Animated.View>
+    </View>
+  );
+}

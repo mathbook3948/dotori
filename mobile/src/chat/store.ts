@@ -1,25 +1,45 @@
 import type { Line, Link } from "../link/link";
+import { quoteOf } from "./quote";
+
+export type Frame = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
+
+export type Held = { readonly line: Line; readonly frame: Frame };
 
 export type Chat = {
   readonly lines: readonly Line[];
+  readonly replying: Line | null;
+  readonly held: Held | null;
 };
 
 export type ChatStore = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly snapshot: () => Chat;
   readonly say: (text: string) => boolean;
+  readonly reply: (line: Line) => void;
+  readonly stopReplying: () => void;
+  readonly hold: (line: Line, frame: Frame) => void;
+  readonly letGo: () => void;
 };
 
 export function chatStore(link: Link): ChatStore {
-  let chat: Chat = { lines: [] };
+  let chat: Chat = { lines: [], replying: null, held: null };
   const listeners = new Set<() => void>();
   let close: (() => void) | null = null;
 
-  function receive(line: Line) {
-    chat = { lines: [...chat.lines, line] };
+  function change(next: Chat) {
+    chat = next;
     for (const listener of listeners) {
       listener();
     }
+  }
+
+  function receive(line: Line) {
+    change({ ...chat, lines: [...chat.lines, line] });
   }
 
   return {
@@ -40,7 +60,30 @@ export function chatStore(link: Link): ChatStore {
       if (said === "") {
         return false;
       }
-      return link.say(said);
+      const quote = chat.replying === null ? null : quoteOf(chat.replying);
+      if (!link.say(said, quote)) {
+        return false;
+      }
+      if (chat.replying !== null) {
+        change({ ...chat, replying: null });
+      }
+      return true;
+    },
+    reply(line) {
+      change({ ...chat, replying: line, held: null });
+    },
+    stopReplying() {
+      if (chat.replying !== null) {
+        change({ ...chat, replying: null });
+      }
+    },
+    hold(line, frame) {
+      change({ ...chat, held: { line, frame } });
+    },
+    letGo() {
+      if (chat.held !== null) {
+        change({ ...chat, held: null });
+      }
     },
   };
 }

@@ -49,6 +49,7 @@ mod main_session;
 mod main_tools;
 mod memory_cli;
 mod memory_search;
+mod notices;
 mod pc_store;
 mod peers;
 mod provider_status;

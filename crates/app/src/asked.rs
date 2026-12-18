@@ -2,6 +2,7 @@
 
 use dotori_connectors::tool::basic::PURPOSE;
 use dotori_connectors::tool::basic::VERSION;
+use dotori_link::form::Form;
 
 use crate::desktop::ACT_ON_DESKTOP;
 use crate::desktop::HIDDEN as ACT_HIDDEN;
@@ -454,6 +455,25 @@ pub(crate) fn title(tool: &str, subject: &str) -> String {
         ADD_FACT => (chat.asking_to_remember)(subject),
         EDIT_INSTRUCTIONS => (chat.asking_to_change_instructions)(subject),
         _ => (chat.asking)(subject),
+    }
+}
+
+/// The title of a card that asks the owner to type, or to allow, something dotori keeps.
+pub(crate) fn form_title(form: &Form) -> String {
+    match form {
+        Form::Secret { name, login, .. } => (words().chat.form_title)(name, *login),
+        Form::Grant { routine, .. } => (words().chat.grant_title)(routine, &form_lends(form)),
+        Form::Connector { name, .. } => (words().chat.connector_title)(name),
+    }
+}
+
+/// What a routine's grant lends, in the words its card uses, or nothing for any other card.
+pub(crate) fn form_lends(form: &Form) -> String {
+    match form {
+        Form::Grant { secrets, tools, .. } => {
+            (words().chat.grant_what)(!secrets.is_empty(), !tools.is_empty()).to_owned()
+        }
+        _ => String::new(),
     }
 }
 

@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test";
-import type { Link, LinkEvent } from "../link/link";
+import type { Line, Link, LinkEvent, Quote } from "../link/link";
 import { fakeLink } from "../link/fake";
 import { chatStore } from "./store";
 
+function line(id: string, speaker: Line["speaker"], text: string): Line {
+  return { id, speaker, text, at: Number(id), quote: null };
+}
+
 function recordingLink() {
-  const said: string[] = [];
+  const said: [string, Quote | null][] = [];
   let receiver: ((event: LinkEvent) => void) | null = null;
   let opened = 0;
   const link: Link = {
@@ -15,8 +19,8 @@ function recordingLink() {
         receiver = null;
       };
     },
-    say(text) {
-      said.push(text);
+    say(text, quote) {
+      said.push([text, quote]);
       return true;
     },
     close() {
@@ -55,7 +59,7 @@ test("lines from the link reach listeners as a new snapshot", () => {
   const before = store.snapshot();
   fake.send({
     kind: "line",
-    line: { id: "1", speaker: "assistant", text: "hi" },
+    line: line("1", "assistant", "hi"),
   });
   expect(heard).toBe(1);
   expect(store.snapshot()).not.toBe(before);
@@ -72,7 +76,7 @@ test("saying sends trimmed words and refuses blank ones", () => {
   const store = chatStore(fake.link);
   expect(store.say("  hello  ")).toBe(true);
   expect(store.say("   ")).toBe(false);
-  expect(fake.said).toEqual(["hello"]);
+  expect(fake.said).toEqual([["hello", null]]);
 });
 
 test("the fake link echoes the owner and answers after a delay", async () => {
@@ -87,4 +91,44 @@ test("the fake link echoes the owner and answers after a delay", async () => {
     ["owner", "hello"],
     ["assistant", "hello?"],
   ]);
+});
+
+test("a reply carries the quote of the line it answers, then the composer lets it go", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link);
+  const answered = line("7", "assistant", "ready?");
+  store.reply(answered);
+  expect(store.snapshot().replying).toBe(answered);
+  expect(store.say("yes")).toBe(true);
+  expect(fake.said).toEqual([
+    ["yes", { by: "assistant", text: "ready?", at: 7 }],
+  ]);
+  expect(store.snapshot().replying).toBeNull();
+});
+
+test("a reply that the link refuses stays in the composer", () => {
+  const store = chatStore({
+    open: () => () => {},
+    say: () => false,
+    close: () => {},
+  });
+  store.reply(line("1", "owner", "hi"));
+  expect(store.say("again")).toBe(false);
+  expect(store.snapshot().replying?.id).toBe("1");
+});
+
+test("holding a line opens its menu, and replying or letting go closes it", () => {
+  const store = chatStore(recordingLink().link);
+  const held = line("1", "owner", "hi");
+  const frame = { x: 1, y: 2, width: 3, height: 4 };
+  store.hold(held, frame);
+  expect(store.snapshot().held).toEqual({ line: held, frame });
+  store.letGo();
+  expect(store.snapshot().held).toBeNull();
+  store.hold(held, frame);
+  store.reply(held);
+  expect(store.snapshot().held).toBeNull();
+  expect(store.snapshot().replying).toBe(held);
+  store.stopReplying();
+  expect(store.snapshot().replying).toBeNull();
 });

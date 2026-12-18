@@ -16,6 +16,8 @@ use dotori_secret::Secret;
 
 use super::page_card::card_field;
 use super::*;
+use crate::asked::form_lends as lends;
+use crate::asked::form_title as title;
 use crate::window::parts::PLUG_ICON;
 use crate::window::parts::Value;
 use crate::window::parts::outcome;
@@ -86,23 +88,6 @@ impl FormCard {
 
     fn title(&self) -> String {
         title(&self.form)
-    }
-}
-
-fn title(form: &Form) -> String {
-    match form {
-        Form::Secret { name, login, .. } => (words().chat.form_title)(name, *login),
-        Form::Grant { routine, .. } => (words().chat.grant_title)(routine, &lends(form)),
-        Form::Connector { name, .. } => (words().chat.connector_title)(name),
-    }
-}
-
-fn lends(form: &Form) -> String {
-    match form {
-        Form::Grant { secrets, tools, .. } => {
-            (words().chat.grant_what)(!secrets.is_empty(), !tools.is_empty()).to_owned()
-        }
-        _ => String::new(),
     }
 }
 

@@ -59,7 +59,16 @@
 - 바인딩은 커밋하지 않고 `mobile/ffi/`에 만든다.
 - `native/` 테스트는 bun에서 Node용 바인딩으로 실제 Rust 라이브러리를 불러, 테스트용 PC에 합류하고 말을 주고받는다.
 - `mise run mobile-native`가 라이브러리와 바인딩을 만들고 이 테스트를 돌린다.
-- 에이전트는 `mise run mobile-shot`으로 밝기, 배율, 보낼 말을 골라 화면을 찍는다.
+- 에이전트는 `mise run mobile-shot`으로 밝기, 배율, 보낼 말, 밀 줄, 꾹 누를 줄, 입력칸 글을 골라 화면을 찍는다.
+- e2e와 `mobile-shot`은 `tools/touch.ts`로 말풍선 밀기와 꾹 누르기를 마우스로 한다.
+- 제스처는 `react-native-gesture-handler`의 훅으로 만들고, 처리기는 JS 스레드에서 돌린다.
+- 진동은 `src/feel.ts`로만 내고, 웹에서는 내지 않는다.
+- 유리 표면은 `expo-glass-effect`의 `GlassView`로 그리고, Liquid Glass가 없는 곳에서는 테마 색을 칠한다.
+- 움직임은 Reanimated의 CSS 애니메이션과 공유 값으로 그린다.
+- Reanimated, 제스처, 키보드 라이브러리에서는 `guards/react-native.yml`이 허용한 API만 제 이름으로 가져오고, 다시 내보내지 않으며, worklets는 직접 쓰지 않는다.
+- 값이 바뀔 때나 매 프레임 도는 훅, 애니메이션이 끝날 때 부르는 콜백은 쓰지 않는다.
+- 공유 값은 처리기 안에서만 쓰고, 그리는 중이나 `useAnimatedStyle` 안에서는 쓰지 않는다.
+- `style`에는 시트의 스타일(`styles.x`, `moving.x`), `useAnimatedStyle` 결과, 실행 중에 잰 위치를 담는 `placed(...)`만 넘긴다.
 - CI는 모바일 앱, 가드, `DESIGN.md`, `mise.toml`, 폰이 쓰는 Rust 연결 코드가 바뀐 PR에서만 모바일 검사를 돌린다.
 
 ## 미정

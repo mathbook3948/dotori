@@ -81,7 +81,7 @@ run = [
 ]
 
 [tasks.mobile-shot]
-description = "Screenshot a mobile screen: mise run mobile-shot -- [route] [--scheme dark] [--scale 2] [--say words]..."
+description = "Screenshot a mobile screen: mise run mobile-shot -- [route] [--scheme dark] [--scale 2] [--say words]... [--swipe n] [--draft words] [--hold n]"
 dir = "mobile"
 run = "bun tools/shot.ts"
 
