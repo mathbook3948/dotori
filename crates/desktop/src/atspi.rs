@@ -183,6 +183,10 @@ impl Desktop for Atspi {
         x11::capture(window.pid, &window.title, extents)
     }
 
+    fn owner_using(&mut self) -> bool {
+        std::env::var_os("DISPLAY").is_some_and(|name| !name.is_empty()) && x11::held()
+    }
+
     fn act(&mut self, id: &str, target: &Target, action: &Action) -> Result<(), Failure> {
         let bus = self.bus()?;
         let at = id.find('/').ok_or(Failure::Gone)?;

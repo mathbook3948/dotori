@@ -82,6 +82,7 @@ use windows::Win32::UI::Accessibility::UIA_ToggleToggleStatePropertyId;
 use windows::Win32::UI::Accessibility::UIA_ValuePatternId;
 use windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
 use windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext;
+use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::CS_DBLCLKS;
 use windows::Win32::UI::WindowsAndMessaging::CWP_SKIPDISABLED;
 use windows::Win32::UI::WindowsAndMessaging::CWP_SKIPINVISIBLE;
@@ -235,6 +236,15 @@ fn in_real_pixels() {
         let _ =
             unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     });
+}
+
+const KEYS: std::ops::RangeInclusive<i32> = 0x01..=0xFE;
+const GAMEPAD: std::ops::RangeInclusive<i32> = 0xC3..=0xDA;
+const CANCEL: i32 = 0x03;
+
+pub(super) fn held() -> bool {
+    KEYS.filter(|key| *key != CANCEL && !GAMEPAD.contains(key))
+        .any(|key| unsafe { GetAsyncKeyState(key) } < 0)
 }
 
 pub(super) fn windows() -> Result<Vec<FoundWindow>, Unread> {

@@ -8,6 +8,7 @@ struct Fake {
     windows: Vec<(Window, Program)>,
     read: Vec<String>,
     busy: bool,
+    typing: bool,
 }
 
 const SHOWN: [u8; 4] = [10, 200, 30, 255];
@@ -39,6 +40,10 @@ impl Desktop for Fake {
         self.read
             .push(format!("{action:?} {} in {id}", target.label));
         Ok(())
+    }
+
+    fn owner_using(&mut self) -> bool {
+        self.typing
     }
 
     fn capture(&mut self, window: &Window) -> Result<Pixels, Failure> {
@@ -89,6 +94,7 @@ fn desktop() -> Fake {
         ],
         read: Vec::new(),
         busy: false,
+        typing: false,
     }
 }
 
@@ -287,6 +293,17 @@ fn a_window_whose_app_does_not_answer_after_an_action_may_have_taken_it() {
         Answer::Failed(Failure::Unanswered)
     );
     assert_eq!(desktop.read, ["Press Save in 4", "4"]);
+}
+
+#[test]
+fn nothing_is_done_while_the_owner_uses_the_pc() {
+    let mut desktop = desktop();
+    desktop.typing = true;
+    assert_eq!(
+        answer(&mut desktop, own(), act_on("4")),
+        Answer::Failed(Failure::OwnerUsing)
+    );
+    assert!(desktop.read.is_empty());
 }
 
 #[test]

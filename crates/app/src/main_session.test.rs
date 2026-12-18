@@ -606,3 +606,15 @@ async fn words_this_pc_has_not_handed_over_when_it_lets_the_main_session_go_stay
         .collect();
     assert_eq!(waiting, ["다음", "나중"]);
 }
+
+#[tokio::test]
+async fn words_the_owner_says_tell_the_heed_wherever_they_go() {
+    let route = Route::new(None, String::from("집"));
+    let heed = Arc::new(Heed::default());
+    route.heeded_by(Arc::clone(&heed));
+    heed.asked();
+
+    route.push(said("멈춰")).await.expect("kept");
+
+    assert!(heed.spoke_since());
+}

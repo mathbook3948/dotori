@@ -94,6 +94,9 @@ pub enum Failure {
     /// The app did not answer in time, as when it is busy or still starting, so the window was
     /// not read and nothing was done to it.
     Busy,
+    /// The owner was typing or holding a mouse button on the PC, so nothing was done, as the act
+    /// could land between their keystrokes or in the middle of a drag.
+    OwnerUsing,
     /// Something else went wrong, and what.
     Other(String),
 }
@@ -145,6 +148,11 @@ impl Failure {
             Self::Busy => String::from(
                 "the app did not answer in time, as when it is busy or still starting, so nothing \
                  was read or done; ask again in a moment",
+            ),
+            Self::OwnerUsing => String::from(
+                "the owner was typing or holding a mouse button on this PC, so nothing was done; \
+                 the owner may be doing it themselves, so read what they said, or ask, before \
+                 trying again",
             ),
             Self::Other(why) => why.clone(),
         }

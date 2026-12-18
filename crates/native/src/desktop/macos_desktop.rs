@@ -35,6 +35,8 @@ use objc2_core_graphics::CGColorSpace;
 use objc2_core_graphics::CGContext;
 use objc2_core_graphics::CGEvent;
 use objc2_core_graphics::CGEventField;
+use objc2_core_graphics::CGEventSource;
+use objc2_core_graphics::CGEventSourceStateID;
 use objc2_core_graphics::CGEventTapLocation;
 use objc2_core_graphics::CGEventType;
 use objc2_core_graphics::CGImage;
@@ -224,6 +226,23 @@ fn hold_every_call() {
     // ast-grep-ignore
     // SAFETY: `everything` is a live element and the timeout a plain number of seconds.
     let _ = unsafe { everything.set_messaging_timeout(CALL_TIMEOUT_SECONDS) };
+}
+
+pub(super) fn button_held() -> bool {
+    [
+        CGMouseButton::Left,
+        CGMouseButton::Right,
+        CGMouseButton::Center,
+    ]
+    .into_iter()
+    .any(|button| CGEventSource::button_state(CGEventSourceStateID::HIDSystemState, button))
+}
+
+pub(super) fn seconds_since_key() -> f64 {
+    CGEventSource::seconds_since_last_event_type(
+        CGEventSourceStateID::HIDSystemState,
+        CGEventType::KeyDown,
+    )
 }
 
 pub(super) fn windows() -> Result<Vec<FoundWindow>, Unread> {

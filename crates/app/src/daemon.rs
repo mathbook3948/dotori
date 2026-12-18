@@ -301,6 +301,7 @@ pub(crate) async fn serve(
         routines: Arc::clone(&routines),
         activity: Arc::clone(&activity),
         fleet: Arc::clone(&fleet),
+        heed: desktops.heed(),
     });
     let site_model = Arc::clone(&live_model) as Arc<dyn Model>;
     let extraction = Extraction::new(
@@ -698,6 +699,7 @@ pub(crate) async fn serve(
         .clone()
         .map(|linked| Replication::start(linked, Arc::clone(&memory), home.graph()));
     let route = Route::new(linked.clone(), here);
+    route.heeded_by(desktops.heed());
     {
         let mut asked = app.retries();
         let route = Arc::clone(&route);
@@ -918,34 +920,41 @@ pub(crate) async fn serve(
                 continue;
             }
         }
-        let mut channels: Vec<Arc<dyn Channel>> = slots
+        let mut channels: Vec<(Arc<dyn Channel>, bool)> = slots
             .all()
             .into_iter()
-            .map(|chat| chat as Arc<dyn Channel>)
+            .map(|chat| (chat as Arc<dyn Channel>, true))
             .collect();
-        channels.push(Arc::new(RoutineChannel::new(
-            Arc::clone(&routines),
-            Arc::clone(&web),
-            Arc::clone(&vault),
-            Arc::clone(&checks),
-            slots.all(),
-            Arc::clone(&app) as Arc<dyn AppWindow>,
-            Arc::clone(&runs),
-        )) as Arc<dyn Channel>);
-        channels.push(Arc::clone(&decision) as Arc<dyn Channel>);
+        channels.push((
+            Arc::new(RoutineChannel::new(
+                Arc::clone(&routines),
+                Arc::clone(&web),
+                Arc::clone(&vault),
+                Arc::clone(&checks),
+                slots.all(),
+                Arc::clone(&app) as Arc<dyn AppWindow>,
+                Arc::clone(&runs),
+            )) as Arc<dyn Channel>,
+            false,
+        ));
+        channels.push((Arc::clone(&decision) as Arc<dyn Channel>, false));
         let joined = linked
             .as_ref()
             .is_some_and(|linked| !linked.hub.approved().is_empty());
         if greeting::is_new(records.as_ref(), joined).await {
             let language = language::current().english_name();
-            channels.push(Arc::new(Greeting::new(&identity::name(), language)) as Arc<dyn Channel>);
+            channels.push((
+                Arc::new(Greeting::new(&identity::name(), language)) as Arc<dyn Channel>,
+                false,
+            ));
         }
         let channels = channels
             .into_iter()
-            .map(|channel| {
+            .map(|(channel, owner_talks)| {
                 Arc::new(Fenced {
                     channel,
                     linked: linked.clone(),
+                    heed: owner_talks.then(|| desktops.heed()),
                 }) as Arc<dyn Channel>
             })
             .collect();
