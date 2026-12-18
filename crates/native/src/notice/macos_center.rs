@@ -1,3 +1,9 @@
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc;
+use std::time::Duration;
+
 use block2::DynBlock;
 use block2::RcBlock;
 use objc2::AnyThread;
@@ -23,6 +29,8 @@ use objc2_user_notifications::UNUserNotificationCenter;
 use objc2_user_notifications::UNUserNotificationCenterDelegate;
 
 use super::Clicked;
+
+const ASKING_FOR: Duration = Duration::from_secs(120);
 
 struct Hearing {
     clicked: Clicked,
@@ -72,9 +80,17 @@ impl Delegate {
     }
 }
 
+fn described(error: *mut NSError) -> Option<String> {
+    // ast-grep-ignore
+    // SAFETY: a completion handler gets either null or an error that lives through the call.
+    let error = unsafe { error.as_ref() }?;
+    Some(error.localizedDescription().to_string())
+}
+
 pub(super) struct Center {
     center: Retained<UNUserNotificationCenter>,
     _delegate: Retained<Delegate>,
+    failed: Arc<AtomicBool>,
 }
 
 // ast-grep-ignore
@@ -95,14 +111,34 @@ impl Center {
         let center = UNUserNotificationCenter::currentNotificationCenter();
         let delegate = Delegate::new(clicked);
         center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-        let asked = RcBlock::new(|_: Bool, _: *mut NSError| {});
+        let (answers, answered) = mpsc::channel();
+        let asked = RcBlock::new(move |granted: Bool, error: *mut NSError| {
+            let _ = answers.send((granted.as_bool(), described(error)));
+        });
         center.requestAuthorizationWithOptions_completionHandler(
             UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
             &asked,
         );
+        match answered.recv_timeout(ASKING_FOR) {
+            Ok((true, _)) => {}
+            Ok((false, Some(why))) => {
+                return Err(format!("macOS did not allow notifications: {why}"));
+            }
+            Ok((false, None)) => {
+                return Err(String::from(
+                    "notifications are not allowed for dotori in the system settings",
+                ));
+            }
+            Err(_) => {
+                return Err(String::from(
+                    "macOS did not answer whether dotori may show notifications",
+                ));
+            }
+        }
         Ok(Self {
             center,
             _delegate: delegate,
+            failed: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -115,8 +151,16 @@ impl Center {
             &content,
             None,
         );
+        let failed = Arc::clone(&self.failed);
+        let added = RcBlock::new(move |error: *mut NSError| {
+            if let Some(why) = described(error)
+                && !failed.swap(true, Ordering::Relaxed)
+            {
+                eprintln!("dotori: macOS did not show a notification: {why}");
+            }
+        });
         self.center
-            .addNotificationRequest_withCompletionHandler(&request, None);
+            .addNotificationRequest_withCompletionHandler(&request, Some(&added));
         Ok(())
     }
 

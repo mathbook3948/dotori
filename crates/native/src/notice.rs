@@ -77,6 +77,16 @@ impl Notifier {
         Platform::new(app_id, app_name, Arc::new(clicked)).map(|platform| Self { platform })
     }
 
+    #[cfg(all(test, target_os = "linux"))]
+    fn on_bus(
+        address: &str,
+        app_name: &str,
+        clicked: impl Fn(String) + Send + Sync + 'static,
+    ) -> Result<Self, String> {
+        let app_name = plain_name(app_name, "the app name")?;
+        Platform::at(address, app_name, Arc::new(clicked)).map(|platform| Self { platform })
+    }
+
     /// Shows a notification tagged `tag`, in place of the one with that tag if it is still shown.
     /// A title or body too long for a notification is cut.
     pub fn show(&self, tag: &str, title: &str, body: &str) -> Result<(), String> {

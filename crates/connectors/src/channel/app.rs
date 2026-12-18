@@ -123,7 +123,13 @@ struct Hub {
     watching: Mutex<HashSet<u64>>,
     watched: watch::Sender<bool>,
     next_window: AtomicU64,
-    revealed: Mutex<Option<Revealed>>,
+    reveals: Mutex<Reveals>,
+}
+
+#[derive(Debug, Default)]
+struct Reveals {
+    windows: HashSet<u64>,
+    held: Option<Revealed>,
 }
 
 #[derive(Debug)]
@@ -217,7 +223,7 @@ impl AppChannel {
                 watching: Mutex::new(HashSet::new()),
                 watched: watch::channel(false).0,
                 next_window: AtomicU64::new(0),
-                revealed: Mutex::new(None),
+                reveals: Mutex::new(Reveals::default()),
             }),
         };
         Ok((channel, address))
@@ -236,20 +242,23 @@ impl AppChannel {
         self.hub.watched.subscribe()
     }
 
-    /// Brings every window here to `at` now, and a window that connects within a short while
-    /// once it is caught up. It is not kept in the conversation and no other PC hears it.
+    /// Brings every window here to `at` once. With a window connected it is sent to them now.
+    /// With none, the first window that connects within a short while takes it once it is
+    /// caught up, so a window that comes later, or the same one again, is not moved. It is not
+    /// kept in the conversation and no other PC hears it.
     pub fn reveal(&self, at: Spot) {
         let Ok(line) = serde_json::to_string(&ToWindow::Reveal { at }) else {
             return;
         };
-        *self
-            .hub
-            .revealed
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Revealed {
-            line: line.clone(),
-            until: Instant::now() + self.reveal_for,
-        });
+        let mut reveals = self.hub.reveals();
+        if reveals.windows.is_empty() {
+            reveals.held = Some(Revealed {
+                line,
+                until: Instant::now() + self.reveal_for,
+            });
+            return;
+        }
+        reveals.held = None;
         let seq = self.hub.held().seq;
         let _ = self.hub.live.send(Published {
             line,
@@ -710,10 +719,27 @@ impl Hub {
         });
     }
 
-    fn join(&self) -> (Vec<String>, broadcast::Receiver<Published>) {
+    fn reveals(&self) -> std::sync::MutexGuard<'_, Reveals> {
+        self.reveals
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn join(&self, window: u64) -> (Vec<String>, broadcast::Receiver<Published>, Option<String>) {
+        let mut reveals = self.reveals();
+        reveals.windows.insert(window);
+        let revealed = reveals
+            .held
+            .take()
+            .filter(|revealed| Instant::now() < revealed.until)
+            .map(|revealed| revealed.line);
         let shown = self.held();
         let first = shown.rooms.values().chain(&shown.lines).cloned().collect();
-        (first, self.live.subscribe())
+        (first, self.live.subscribe(), revealed)
+    }
+
+    fn leave(&self, window: u64) {
+        self.reveals().windows.remove(&window);
     }
 
     fn message_id(&self) -> ExternalMessageId {

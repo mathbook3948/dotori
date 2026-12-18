@@ -1478,10 +1478,75 @@ async fn a_reveal_nobody_heard_in_time_is_let_go() {
         Some(ToWindow::Working { busy: false })
     );
     assert_eq!(window.next_raw().await, Some(ToWindow::Live));
-    channel.reveal(Spot::End);
+    channel.reveal(Spot::Ask { id: 1 });
     assert_eq!(
         window.next_raw().await,
+        Some(ToWindow::Reveal {
+            at: Spot::Ask { id: 1 }
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_reveal_a_window_took_is_not_heard_by_the_next_window() {
+    let (channel, address, _inbox) = start().await;
+    channel.reveal(Spot::Form { id: 3 });
+    let mut first = Window::open(address, "secret").await;
+    assert_eq!(
+        first.next_raw().await,
+        Some(ToWindow::Working { busy: false })
+    );
+    assert_eq!(first.next_raw().await, Some(ToWindow::Live));
+    assert_eq!(
+        first.next_raw().await,
+        Some(ToWindow::Reveal {
+            at: Spot::Form { id: 3 }
+        })
+    );
+
+    let mut second = Window::open(address, "secret").await;
+
+    assert_eq!(
+        second.next_raw().await,
+        Some(ToWindow::Working { busy: false })
+    );
+    assert_eq!(second.next_raw().await, Some(ToWindow::Live));
+    assert!(
+        time::timeout(Duration::from_millis(200), second.lines.next_line())
+            .await
+            .is_err(),
+        "a second window is not moved by a reveal that was taken"
+    );
+}
+
+#[tokio::test]
+async fn a_reveal_sent_to_an_open_window_is_not_held_for_one_that_connects_later() {
+    let (channel, address, _inbox) = start().await;
+    let mut open = Window::open(address, "secret").await;
+    assert_eq!(
+        open.next_raw().await,
+        Some(ToWindow::Working { busy: false })
+    );
+    assert_eq!(open.next_raw().await, Some(ToWindow::Live));
+    channel.reveal(Spot::End);
+    assert_eq!(
+        open.next_raw().await,
         Some(ToWindow::Reveal { at: Spot::End })
+    );
+    drop(open);
+
+    let mut later = Window::open(address, "secret").await;
+
+    assert_eq!(
+        later.next_raw().await,
+        Some(ToWindow::Working { busy: false })
+    );
+    assert_eq!(later.next_raw().await, Some(ToWindow::Live));
+    assert!(
+        time::timeout(Duration::from_millis(200), later.lines.next_line())
+            .await
+            .is_err(),
+        "a reveal an open window heard is not repeated to a window that connects later"
     );
 }
 

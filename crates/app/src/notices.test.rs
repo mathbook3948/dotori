@@ -1,8 +1,16 @@
 use std::sync::Mutex;
 
+use dotori_core::BoxFuture;
+use dotori_core::channel::Channel;
+use dotori_core::channel::Inbox;
+use dotori_core::channel::InboxClosedError;
 use dotori_core::llm::Failure;
+use dotori_core::message::Incoming;
 use dotori_link::form::Closed;
 use dotori_link::form::Form;
+use dotori_link::window::Hello;
+use tokio::io::AsyncBufReadExt;
+use tokio::io::AsyncWriteExt;
 use tokio::sync::broadcast::error::TryRecvError;
 
 use super::*;
@@ -270,9 +278,44 @@ fn a_topic_reads_back_from_its_tag() {
     assert_eq!(Topic::parse("other:1"), None);
 }
 
-#[test]
-fn a_click_opens_the_window_at_what_the_notification_was_about() {
-    let (app, _) = AppChannel::bind(dotori_secret::Secret::new(String::from("t"))).expect("bound");
+struct Nobody;
+
+impl Inbox for Nobody {
+    fn push(&self, _: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[tokio::test]
+async fn a_click_opens_the_window_at_what_the_notification_was_about() {
+    let (app, address) =
+        AppChannel::bind(dotori_secret::Secret::new(String::from("t"))).expect("bound");
+    let app = Arc::new(app);
+    let running = Arc::clone(&app);
+    tokio::spawn(async move {
+        let _ = running.run(Arc::new(Nobody)).await;
+    });
+    let stream = tokio::net::TcpStream::connect(address)
+        .await
+        .expect("connected");
+    let (read, mut write) = stream.into_split();
+    let hello = serde_json::to_string(&Hello {
+        token: dotori_secret::Secret::new(String::from("t")),
+        build: None,
+        quit: false,
+    })
+    .expect("json");
+    write
+        .write_all(format!("{hello}\n").as_bytes())
+        .await
+        .expect("sent");
+    let mut lines = tokio::io::BufReader::new(read).lines();
+    loop {
+        let line = lines.next_line().await.expect("read").expect("a line");
+        if matches!(serde_json::from_str(&line), Ok(ToWindow::Live)) {
+            break;
+        }
+    }
     let mut published = app.published();
     let revealed = |published: &mut tokio::sync::broadcast::Receiver<_>| match published.try_recv()
     {

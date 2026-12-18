@@ -6,7 +6,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use std::time::Instant;
 use std::time::SystemTime;
 
 use dotori_core::channel::Inbox;
@@ -205,9 +204,10 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     let mut working = hub.working.subscribe();
     let mut again = hub.again.subscribe();
     again.mark_unchanged();
+    let window = watching.window;
     let joining = Arc::clone(&hub);
     let sending = async move {
-        let mut live = catch_up(&joining, &mut write, &mut browser, &mut working).await?;
+        let mut live = catch_up(&joining, window, &mut write, &mut browser, &mut working).await?;
         loop {
             tokio::select! {
                 biased;
@@ -223,7 +223,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     if let Ok(line) = serde_json::to_string(&ToWindow::Again) {
                         write.send(&line).await?;
                     }
-                    live = catch_up(&joining, &mut write, &mut browser, &mut working).await?;
+                    live = catch_up(&joining, window, &mut write, &mut browser, &mut working).await?;
                 }
                 published = live.recv() => match published {
                     Ok(published) => write.send(&published.line).await?,
@@ -339,6 +339,7 @@ impl Watching {
 impl Drop for Watching {
     fn drop(&mut self) {
         self.hub.watch(self.window, false);
+        self.hub.leave(self.window);
     }
 }
 
@@ -360,11 +361,12 @@ async fn cut_off(cut: &mut watch::Receiver<bool>) {
 
 async fn catch_up(
     hub: &Hub,
+    window: u64,
     write: &mut Out,
     browser: &mut watch::Receiver<Option<String>>,
     working: &mut watch::Receiver<bool>,
 ) -> io::Result<broadcast::Receiver<Published>> {
-    let (backlog, live) = hub.join();
+    let (backlog, live, revealed) = hub.join(window);
     for line in backlog {
         write.send(&line).await?;
     }
@@ -379,13 +381,6 @@ async fn catch_up(
     if let Ok(line) = serde_json::to_string(&ToWindow::Live) {
         write.send(&line).await?;
     }
-    let revealed = hub
-        .revealed
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .as_ref()
-        .filter(|revealed| Instant::now() < revealed.until)
-        .map(|revealed| revealed.line.clone());
     if let Some(line) = revealed {
         write.send(&line).await?;
     }
