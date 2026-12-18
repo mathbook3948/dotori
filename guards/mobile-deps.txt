@@ -1,0 +1,16 @@
+@babel/core
+@expo/metro-runtime
+@types/bun
+@types/react
+babel-plugin-react-compiler
+expo
+expo-constants
+expo-linking
+expo-router
+playwright
+react
+react-dom
+react-native
+react-native-safe-area-context
+react-native-screens
+react-native-web

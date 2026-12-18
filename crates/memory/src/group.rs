@@ -44,17 +44,37 @@ const NOW: &str = "MATCH (e:Entity {id: $id}) RETURN e.id \
      UNION MATCH (:Alias {entity: $id})-[:ALIAS_OF*1..]->(e:Entity) RETURN e.id";
 
 impl Memory {
-    /// The names of the groups, in name order.
-    pub async fn group_names(self: &Arc<Self>) -> Result<Vec<String>, String> {
+    /// The names of the groups near an entity named `names`, a few at most: those whose members
+    /// the facts `facts` name, most named first, then those with a name that holds a word of
+    /// `names`, whatever the case. Tidying finds those facts by meaning, so an entity is shown
+    /// the groups near it however many groups there are.
+    pub async fn group_names_near(
+        self: &Arc<Self>,
+        facts: Vec<String>,
+        names: Vec<String>,
+    ) -> Result<Vec<String>, String> {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
             let Some(graph) = memory.caught_up(&mut state)? else {
                 return Ok(Vec::new());
             };
+            let parameters = Parameters::from([
+                ("facts", graph::strings(&facts)),
+                ("words", graph::strings(&words_in(names))),
+                ("except", Value::from("")),
+                ("count", Value::from(MOST_GROUPS)),
+            ]);
+            let named = graph::ids(&graph.execute(
+                "MATCH (f:Fact)-->(:Entity)-[:IN_GROUP]->(g:Group) WHERE f.id IN $facts \
+                 WITH g.id AS id, count(DISTINCT f) AS named \
+                 ORDER BY named DESC, id LIMIT $count RETURN id",
+                &parameters,
+            )?)?;
+            let ids = joined(named, worded(graph, &parameters)?, MOST_GROUPS);
             graph::ids(&graph.execute(
-                "MATCH (g:Group) RETURN g.name ORDER BY g.name LIMIT $count",
-                &Parameters::from([("count", Value::from(MOST_GROUPS))]),
+                "UNWIND $ids AS id MATCH (g:Group {id: id}) RETURN g.name",
+                &Parameters::from([("ids", graph::strings(&ids))]),
             )?)
         })
         .await
@@ -74,9 +94,10 @@ impl Memory {
     }
 
     /// The groups that could be `except` under another name, a few at most: first those that
-    /// share members with it, most shared first, then those whose name holds a word of its
-    /// names, then those whose members the facts `facts` name, most named first. Tidying finds
-    /// those facts by meaning, so like groups meet however many groups there are.
+    /// share members with it, most shared first, then those whose members the facts `facts`
+    /// name, most named first, then those with a name that holds a word of its names, whatever
+    /// the case. Tidying finds those facts by meaning, so like groups meet however many groups
+    /// there are.
     pub async fn groups_near(
         self: &Arc<Self>,
         except: String,
@@ -88,36 +109,22 @@ impl Memory {
             let Some(graph) = memory.caught_up(&mut state)? else {
                 return Ok(Vec::new());
             };
-            let words: Vec<String> = group_card(graph, &except)?
-                .map(|card| {
-                    std::iter::once(card.name)
-                        .chain(card.names)
-                        .flat_map(|name| {
-                            name.split_whitespace()
-                                .filter(|word| word.chars().count() >= MIN_WORD)
-                                .map(str::to_owned)
-                                .collect::<Vec<_>>()
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
+            let words = words_in(
+                group_card(graph, &except)?
+                    .map(|card| std::iter::once(card.name).chain(card.names).collect())
+                    .unwrap_or_else(Vec::new),
+            );
             let parameters = Parameters::from([
                 ("words", graph::strings(&words)),
                 ("except", Value::from(except)),
                 ("facts", graph::strings(&facts)),
                 ("count", Value::from(MOST_COMPARED)),
             ]);
-            let mut near = graph::ids(&graph.execute(
+            let near = graph::ids(&graph.execute(
                 "MATCH (:Group {id: $except})<-[:IN_GROUP]-(:Entity)-[:IN_GROUP]->(g:Group) \
                  WHERE g.id <> $except \
                  WITH g.id AS id, count(*) AS shared ORDER BY shared DESC, id LIMIT $count \
                  RETURN id",
-                &parameters,
-            )?)?;
-            let worded = graph::ids(&graph.execute(
-                "UNWIND $words AS word MATCH (g:Group) \
-                 WHERE g.id <> $except AND g.name CONTAINS word \
-                 RETURN DISTINCT g.id ORDER BY g.id LIMIT $count",
                 &parameters,
             )?)?;
             let named = graph::ids(&graph.execute(
@@ -127,12 +134,11 @@ impl Memory {
                  LIMIT $count RETURN id",
                 &parameters,
             )?)?;
-            for id in worded.into_iter().chain(named) {
-                if !near.contains(&id) {
-                    near.push(id);
-                }
-            }
-            near.truncate(usize::try_from(MOST_COMPARED).unwrap_or(usize::MAX));
+            let near = joined(
+                joined(near, named, MOST_COMPARED),
+                worded(graph, &parameters)?,
+                MOST_COMPARED,
+            );
             near.iter()
                 .filter_map(|id| group_card(graph, id).transpose())
                 .collect()
@@ -639,6 +645,37 @@ pub(crate) fn keep_groups_apart(
     )
     .map_err(fail)?;
     Ok(())
+}
+
+fn words_in(names: Vec<String>) -> Vec<String> {
+    names
+        .iter()
+        .flat_map(|name| name.split_whitespace())
+        .filter(|word| word.chars().count() >= MIN_WORD)
+        .map(str::to_lowercase)
+        .collect()
+}
+
+fn worded(graph: &Graph, parameters: &Parameters) -> Result<Vec<String>, String> {
+    let mut ids = graph::ids(&graph.execute(
+        "UNWIND $words AS word MATCH (g:Group) \
+         WHERE g.id <> $except AND toLower(g.name) CONTAINS word RETURN g.id \
+         UNION UNWIND $words AS word MATCH (n:GroupName)-[:NAME_OF*1..]->(g:Group) \
+         WHERE g.id <> $except AND toLower(n.name) CONTAINS word RETURN g.id",
+        parameters,
+    )?)?;
+    ids.sort();
+    Ok(ids)
+}
+
+fn joined(mut first: Vec<String>, then: Vec<String>, most: i64) -> Vec<String> {
+    for id in then {
+        if !first.contains(&id) {
+            first.push(id);
+        }
+    }
+    first.truncate(usize::try_from(most).unwrap_or(usize::MAX));
+    first
 }
 
 fn group_card(graph: &Graph, id: &str) -> Result<Option<GroupCard>, String> {

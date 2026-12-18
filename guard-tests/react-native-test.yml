@@ -1,0 +1,76 @@
+id: words-come-from-words
+valid:
+  - '<Text>{words.send}</Text>'
+  - '<TextInput placeholder={words.message} testID="composer" />'
+  - "<View>\n  <Text />\n</View>"
+  - '<Text>{line.text}</Text>'
+  - '<View>{lines.map((line) => <Row key={line.id} testID="row" />)}</View>'
+  - '<Text>{`${count}`}</Text>'
+invalid:
+  - '<Text>Send</Text>'
+  - '<View>보내기</View>'
+  - '<TextInput placeholder="Message" />'
+  - '<Pressable accessibilityLabel={"Send"} />'
+  - '<Image alt={`photo`} />'
+  - '<Text>{"hello"}</Text>'
+  - '<Text>{`hi ${name}`}</Text>'
+  - '<Text>{done ? "끝" : words.waiting}</Text>'
+---
+id: no-touchables
+valid:
+  - 'import { Pressable } from "react-native";'
+invalid:
+  - 'import { TouchableOpacity } from "react-native";'
+  - '<RN.TouchableHighlight />'
+---
+id: no-dimensions
+valid:
+  - 'const { width } = useWindowDimensions();'
+invalid:
+  - 'const { width } = Dimensions.get("window");'
+  - 'import { Dimensions } from "react-native";'
+---
+id: no-inline-styles
+valid:
+  - '<View style={styles.row} />'
+  - '<View style={[styles.row, styles.selected]} />'
+  - '<FlatList contentContainerStyle={styles.lines} />'
+invalid:
+  - '<View style={{ flex: 1 }} />'
+  - '<View style={[styles.row, { opacity: 0.5 }]} />'
+  - '<FlatList contentContainerStyle={{ padding: spacing.lg }} />'
+---
+id: colors-come-from-the-theme
+valid:
+  - 'const sheet = { color: palette.text };'
+  - 'const tag = "#general";'
+invalid:
+  - 'const sheet = { color: "#FFF" };'
+  - 'const shade = "rgba(0, 0, 0, 0.5)";'
+  - 'const sheet = { backgroundColor: "white" };'
+  - 'const shade = `#${hex}`;'
+---
+id: sizes-come-from-the-theme
+valid:
+  - 'const sheet = { padding: spacing.lg, borderRadius: rounded.full };'
+  - 'const sheet = { margin: 0, borderWidth: 1, flex: 1 };'
+invalid:
+  - 'const sheet = { padding: 12 };'
+  - 'const sheet = { marginTop: -4 };'
+  - 'const sheet = { fontSize: 14, lineHeight: 21 };'
+  - 'const sheet = { borderTopLeftRadius: 8 };'
+---
+id: no-mapped-scroll-views
+valid:
+  - '<ScrollView><Header /></ScrollView>'
+  - '<FlatList data={items} renderItem={({ item }) => <Row item={item} />} />'
+invalid:
+  - '<ScrollView>{items.map((item) => <Row key={item.id} item={item} />)}</ScrollView>'
+---
+id: no-network-calls
+valid:
+  - 'link.say(text);'
+invalid:
+  - 'await fetch("https://example.com");'
+  - 'const socket = new WebSocket(url);'
+  - 'const request = new XMLHttpRequest();'

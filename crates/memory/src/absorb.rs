@@ -170,7 +170,7 @@ impl Memory {
     /// PC that does, and comes back with its graph.
     pub fn split_fact(&self, id: &str) -> Result<bool, String> {
         let mut state = self.lock();
-        let at = Parameters::from([("id", id)]);
+        let at = Parameters::from([("id", Value::from(id)), graph::now()]);
         if let Some(copy) = self.elsewhere(&mut state)? {
             let keep = graph::ids(&copy.execute(TAKERS, &at)?)?;
             let passed = !copy.execute(ENDED_BY_TIME, &at)?.rows().is_empty();
@@ -207,12 +207,14 @@ const PASSED: &str =
     "MATCH (f:Fact) WHERE f.valid_to_ms IS NULL AND f.ends_ms <= $now RETURN f.id LIMIT 1";
 
 /// The fact `$id` if it ended because its time passed.
-pub(crate) const ENDED_BY_TIME: &str = "MATCH (f:Fact {id: $id}) WHERE f.ends_ms IS NOT NULL AND f.valid_to_ms = f.ends_ms RETURN f.id";
+/// One whose time passed before [`Memory::end_passed_facts`] ended it counts too. It reads `$now`.
+pub(crate) const ENDED_BY_TIME: &str = "MATCH (f:Fact {id: $id}) WHERE f.ends_ms IS NOT NULL \
+     AND coalesce(f.valid_to_ms = f.ends_ms, f.ends_ms <= $now) RETURN f.id";
 
 /// Has the fact `id` hold again if it ended because its time passed, and never end by time
 /// again. Says whether it had ended so.
 pub(crate) fn keep_lasting(tx: &mut WriteTransaction<'_>, id: &str) -> Result<bool, String> {
-    let at = Parameters::from([("id", id)]);
+    let at = Parameters::from([("id", Value::from(id)), graph::now()]);
     let passed = !tx
         .execute(ENDED_BY_TIME, &at)
         .map_err(fail)?
