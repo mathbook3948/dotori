@@ -1,0 +1,187 @@
+use std::time::Duration;
+
+use dotori_connectors::channel::app::AppChannel;
+use dotori_connectors::peer::hub::Hub;
+use dotori_connectors::peer::hub::HubConfig;
+use dotori_connectors::peer::hub::Keep;
+use dotori_connectors::peer::hub::KeptInMemory;
+use dotori_core::BoxFuture;
+use dotori_core::channel::Channel;
+use dotori_core::channel::Inbox;
+use dotori_core::channel::InboxClosedError;
+use dotori_core::clock::now_ms;
+use dotori_core::message::Incoming;
+use dotori_secret::Secret;
+use serde_json::Value;
+use serde_json::json;
+use tokio::sync::mpsc;
+use tokio::time;
+
+use super::*;
+
+const WAIT: Duration = Duration::from_secs(5);
+
+struct Collect(mpsc::UnboundedSender<Incoming>);
+
+impl Inbox for Collect {
+    fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
+        let _ = self.0.send(incoming);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+struct Pc {
+    hub: Arc<Hub>,
+    keep: Arc<KeptInMemory>,
+    identity: Identity,
+    inbox: mpsc::UnboundedReceiver<Incoming>,
+}
+
+async fn pc() -> Pc {
+    let (channel, _) = AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
+    let keep = Arc::new(KeptInMemory::default());
+    let identity = Identity::generate().expect("key");
+    let (hub, _heard) = Hub::start(HubConfig {
+        identity: identity.clone(),
+        device: String::from("desk"),
+        name: String::from("Desk"),
+        address: None,
+        listen: Some("127.0.0.1:0".parse().expect("address")),
+        keep: Arc::clone(&keep) as Arc<dyn Keep>,
+    })
+    .await
+    .expect("started");
+    channel.serve_windows(hub.windows().expect("windows"));
+    let (tx, inbox) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let _ = channel.run(Arc::new(Collect(tx))).await;
+    });
+    Pc {
+        hub,
+        keep,
+        identity,
+        inbox,
+    }
+}
+
+impl Pc {
+    fn address(&self) -> String {
+        self.hub.listening().expect("listening").to_string()
+    }
+
+    fn code(&self, addresses: Vec<String>) -> String {
+        let until = u64::try_from(now_ms() / 1000).expect("after 1970") + 600;
+        Code {
+            public_key: self.identity.public,
+            secret: self.keep.open_invite(until).expect("invite"),
+            addresses,
+        }
+        .write()
+        .expose()
+        .clone()
+    }
+}
+
+fn phone() -> Device {
+    Device {
+        key: new_device_key().expect("key"),
+        device: String::from("phone-1"),
+        name: String::from("Phone"),
+    }
+}
+
+async fn heard(line: &WindowLine) -> Value {
+    loop {
+        let next = time::timeout(WAIT, line.next())
+            .await
+            .expect("in time")
+            .expect("a line");
+        let next: Value = serde_json::from_str(&next).expect("json");
+        if !matches!(next["kind"].as_str(), Some("live" | "working")) {
+            return next;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_phone_joins_by_code_then_talks_to_the_pc_in_window_lines() {
+    let mut pc = pc().await;
+    let phone = phone();
+    let unreachable = String::from("127.0.0.1:9");
+    let code = pc.code(vec![unreachable.clone(), pc.address()]);
+
+    assert_eq!(
+        code_addresses(code.clone()).expect("read"),
+        vec![unreachable, pc.address()]
+    );
+    let joined = join(phone.clone(), code).await.expect("joined");
+
+    assert_eq!(
+        joined,
+        JoinedPc {
+            public_key: hex(&pc.identity.public),
+            device: String::from("desk"),
+            name: String::from("Desk"),
+            address: pc.address(),
+        }
+    );
+    let line = open(phone, joined.public_key, joined.address)
+        .await
+        .expect("opened");
+    let said = json!({"kind": "say", "text": "hi from the phone"}).to_string();
+    assert!(line.say(said));
+    let incoming = time::timeout(WAIT, pc.inbox.recv())
+        .await
+        .expect("in time")
+        .expect("pushed");
+    assert_eq!(incoming.content.as_str(), "hi from the phone");
+    let echo = heard(&line).await;
+    assert_eq!(echo["kind"], "owner");
+    assert_eq!(echo["text"], "hi from the phone");
+    assert!(!line.say(String::from("{\"kind\":\"no such thing\"}")));
+    let waiting = {
+        let line = Arc::clone(&line);
+        tokio::spawn(async move { line.next().await })
+    };
+    line.close();
+    let ended = time::timeout(WAIT, waiting).await.expect("in time");
+    assert_eq!(ended.expect("joined"), None);
+    assert!(!line.say(json!({"kind": "say", "text": "after closing"}).to_string()));
+}
+
+#[tokio::test]
+async fn unreadable_keys_and_codes_are_named() {
+    let pc = pc().await;
+    let mut phone = phone();
+
+    assert_eq!(
+        code_addresses(String::from("dotori://nothing")),
+        Err(LinkError::Unreadable {
+            what: String::from("code")
+        })
+    );
+    let wrong_pc = open(phone.clone(), String::from("zz"), pc.address()).await;
+    assert_eq!(
+        wrong_pc.err(),
+        Some(LinkError::Unreadable {
+            what: String::from("PC key")
+        })
+    );
+    phone.key = DeviceKey(Secret::new(String::from("not a key")));
+    let joined = join(phone, pc.code(vec![pc.address()])).await;
+    assert_eq!(
+        joined,
+        Err(LinkError::Unreadable {
+            what: String::from("device key")
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_phone_that_never_joined_is_refused() {
+    let pc = pc().await;
+
+    let opened = open(phone(), hex(&pc.identity.public), pc.address()).await;
+
+    assert!(matches!(opened, Err(LinkError::Refused { .. })));
+}

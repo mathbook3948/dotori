@@ -2,6 +2,8 @@
 @expo/metro-runtime
 @types/bun
 @types/react
+@ubjs/core
+@ubjs/node
 babel-plugin-react-compiler
 expo
 expo-constants
@@ -14,3 +16,4 @@ react-native
 react-native-safe-area-context
 react-native-screens
 react-native-web
+uniffi-bindgen-react-native

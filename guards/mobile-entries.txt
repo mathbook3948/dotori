@@ -5,6 +5,7 @@ babel.config.js
 bun.lock
 checks
 e2e
+native
 package.json
 src
 tools

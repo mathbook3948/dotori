@@ -18,6 +18,12 @@ exceptions = [
     { name = "dwrote", allow = ["MPL-2.0"] },
     { name = "ksni", allow = ["Unlicense"] },
     { name = "option-ext", allow = ["MPL-2.0"] },
+    { name = "uniffi", allow = ["MPL-2.0"] },
+    { name = "uniffi_core", allow = ["MPL-2.0"] },
+    { name = "uniffi_internal_macros", allow = ["MPL-2.0"] },
+    { name = "uniffi_macros", allow = ["MPL-2.0"] },
+    { name = "uniffi_meta", allow = ["MPL-2.0"] },
+    { name = "uniffi_pipeline", allow = ["MPL-2.0"] },
 ]
 
 [advisories]

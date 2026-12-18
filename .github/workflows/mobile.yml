@@ -5,6 +5,15 @@ on:
     branches: [main]
     paths:
       - mobile/**
+      - crates/core/**
+      - crates/secret/**
+      - crates/link/**
+      - crates/mobile-ffi/**
+      - crates/connectors/src/peer/**
+      - crates/connectors/src/channel/app.rs
+      - crates/connectors/src/channel/app/**
+      - Cargo.toml
+      - Cargo.lock
       - guards/**
       - DESIGN.md
       - mise.toml
@@ -13,6 +22,15 @@ on:
   pull_request:
     paths:
       - mobile/**
+      - crates/core/**
+      - crates/secret/**
+      - crates/link/**
+      - crates/mobile-ffi/**
+      - crates/connectors/src/peer/**
+      - crates/connectors/src/channel/app.rs
+      - crates/connectors/src/channel/app/**
+      - Cargo.toml
+      - Cargo.lock
       - guards/**
       - DESIGN.md
       - mise.toml
@@ -40,3 +58,14 @@ jobs:
       - run: bunx playwright install --with-deps chromium
         working-directory: mobile
       - run: mise run mobile-e2e
+
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          install_args: rust bun
+      - run: mise run mobile-native

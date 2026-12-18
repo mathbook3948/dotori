@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use tokio::net::TcpStream;
+use tokio::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio::time;
 
@@ -56,7 +57,7 @@ pub async fn join(
 #[derive(Debug)]
 pub struct Window {
     outbox: Outbox,
-    heard: mpsc::UnboundedReceiver<Value>,
+    heard: Mutex<mpsc::UnboundedReceiver<Value>>,
     carrying: tokio::task::JoinHandle<Result<(), String>>,
 }
 
@@ -82,7 +83,7 @@ pub async fn open(
     let carrying = tokio::spawn(line.carry(outgoing, heard));
     Ok(Window {
         outbox,
-        heard: hearing,
+        heard: Mutex::new(hearing),
         carrying,
     })
 }
@@ -94,11 +95,17 @@ impl Window {
             .is_ok_and(|said| self.outbox.put(Arc::from(said.into_boxed_slice())))
     }
 
+    /// Ends the line at once. A caller waiting on [`Window::next`] gets `None`.
+    pub fn close(&self) {
+        self.outbox.hang_up();
+    }
+
     /// The next line the PC sends, or `None` once the line is gone. A line this build does not
-    /// know is passed over.
-    pub async fn next(&mut self) -> Option<ToWindow> {
+    /// know is passed over. Lines go to one caller at a time, in order.
+    pub async fn next(&self) -> Option<ToWindow> {
+        let mut heard = self.heard.lock().await;
         loop {
-            if let Ok(line) = serde_json::from_value(self.heard.recv().await?) {
+            if let Ok(line) = serde_json::from_value(heard.recv().await?) {
                 return Some(line);
             }
         }
