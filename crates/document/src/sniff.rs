@@ -16,6 +16,7 @@ const ZIP_CENTRAL_LEN: usize = 46;
 const ZIP_DIRECTORY: u64 = 4 * 1024 * 1024;
 const ZIP_MIMETYPE: usize = 100;
 const OLE: &[u8] = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1";
+const HWPX_MIMETYPE: &[u8] = b"application/hwp+zip";
 const OLE_FAT_IN_HEADER: usize = 109;
 const OLE_END: u32 = 0xFFFF_FFFE;
 const OLE_ENTRY: usize = 128;
@@ -77,6 +78,7 @@ fn magic(head: &[u8]) -> Kind {
         (4, b"ftyp", "a video or audio file"),
         (0, b"ID3", "an MP3 audio file"),
         (0, b"{\\rtf", "an RTF document"),
+        (0, b"HWP Document File V3", "an HWP 3 document"),
         (0, b"\x1F\x8B", "a gzip archive"),
         (0, b"7z\xBC\xAF\x27\x1C", "a 7-Zip archive"),
         (0, b"Rar!\x1A\x07", "a RAR archive"),
@@ -106,7 +108,7 @@ fn zip<R: Read + Seek>(from: &mut R, head: &[u8]) -> io::Result<Kind> {
     } else if inside(b"ppt/") {
         Kind::Other("a PowerPoint presentation (PPTX)")
     } else if inside(b"Contents/") && names.iter().any(|name| name.as_slice() == b"mimetype") {
-        Kind::Other("an HWPX document")
+        Kind::Document(Format::Hwpx)
     } else {
         Kind::Other("a ZIP archive")
     })
@@ -122,8 +124,10 @@ fn zip_mimetype(head: &[u8]) -> Option<Kind> {
     }
     let start = 30 + name_len + extra_len;
     let mime = head.get(start..start + stored)?;
+    if mime == HWPX_MIMETYPE {
+        return Some(Kind::Document(Format::Hwpx));
+    }
     let name = match mime {
-        b"application/hwp+zip" => "an HWPX document",
         b"application/epub+zip" => "an EPUB e-book",
         b"application/vnd.oasis.opendocument.text" => "an OpenDocument text document (ODT)",
         b"application/vnd.oasis.opendocument.spreadsheet" => "an OpenDocument spreadsheet (ODS)",
@@ -181,7 +185,7 @@ fn ole<R: Read + Seek>(from: &mut R, head: &[u8]) -> io::Result<Kind> {
     };
     let has = |wanted: &str| names.iter().any(|name| name == wanted);
     Ok(if has("FileHeader") && has("DocInfo") {
-        Kind::Other("an HWP document")
+        Kind::Document(Format::Hwp)
     } else if has("EncryptedPackage") {
         Kind::Other("a password-protected Office document")
     } else if has("WordDocument") {

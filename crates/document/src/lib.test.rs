@@ -15,17 +15,23 @@ fn the_parser_versions_kept_with_cached_pages_are_the_ones_built_in() {
     assert_eq!(
         PARSERS,
         format!(
-            "pdfleaf {}, docxleaf {}",
+            "pdfleaf {}, docxleaf {}, hwpleaf {}",
             version("pdfleaf"),
-            version("docxleaf")
+            version("docxleaf"),
+            version("hwpleaf")
         )
     );
 }
 
 #[test]
 fn each_format_has_its_own_code() {
-    for format in [Format::Pdf, Format::Docx, Format::Doc] {
+    for format in Format::ALL {
         assert_eq!(Format::from_code(format.code()), Some(format));
     }
-    assert_eq!(Format::from_code(b'x'), None);
+    assert_eq!(Format::from_code(b'z'), None);
+}
+
+#[test]
+fn the_formats_are_listed_by_name() {
+    assert_eq!(Format::listed(), "PDF, DOCX, DOC, HWP, or HWPX");
 }

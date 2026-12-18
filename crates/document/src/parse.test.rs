@@ -57,6 +57,26 @@ fn a_docx_splits_into_the_pages_its_file_records() {
 }
 
 #[test]
+fn an_hwp_and_an_hwpx_are_read_whole() {
+    let answers = served(Format::Hwp, include_bytes!("../fixtures/hello.hwp"), &[1]);
+    assert_eq!(answers[0], Answer::Opened(1));
+    assert_eq!(
+        answers[1],
+        Answer::Page(String::from("안녕하세요.\n\n이것은 샘플입니다."))
+    );
+    let answers = served(
+        Format::Hwpx,
+        include_bytes!("../fixtures/sample.hwpx"),
+        &[1],
+    );
+    assert_eq!(answers[0], Answer::Opened(1));
+    let Answer::Page(page) = &answers[1] else {
+        panic!("not a page: {answers:?}");
+    };
+    assert!(page.contains("우리는 *수학* 이다."), "{page}");
+}
+
+#[test]
 fn a_page_past_the_end_fails_and_the_next_still_answers() {
     let answers = served(
         Format::Docx,
