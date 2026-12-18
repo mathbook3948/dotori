@@ -34,6 +34,8 @@ pub(crate) struct Memory {
     pub(crate) groups: &'static str,
     /// The tooltip of the button that takes it out of one.
     pub(crate) leave_group: &'static str,
+    /// The people, places and things in a group.
+    pub(crate) members: &'static str,
     /// The title of the modal that asks before the screen erases a fact.
     pub(crate) erase_title: &'static str,
     /// The button of that modal that erases for good.
@@ -76,6 +78,7 @@ pub(crate) const KOREAN: Memory = Memory {
     alias: "다른 이름",
     groups: "그룹",
     leave_group: "빼기",
+    members: "구성원",
     erase_title: "이 기억을 지울까요?",
     erase: "지우기",
     fact_column: "기억",
@@ -121,6 +124,7 @@ pub(crate) const ENGLISH: Memory = Memory {
     alias: "Also called",
     groups: "Groups",
     leave_group: "Remove",
+    members: "Members",
     erase_title: "Erase this memory?",
     erase: "Erase",
     fact_column: "Memory",

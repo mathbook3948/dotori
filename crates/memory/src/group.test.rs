@@ -201,3 +201,244 @@ async fn a_split_off_entity_is_compared_again() {
         Some(String::from("엄마"))
     );
 }
+
+fn group_id(memory: &Memory, name: &str) -> String {
+    let found = rows(memory, "MATCH (g:Group) RETURN g.id, g.name");
+    found
+        .iter()
+        .find(|row| graph::text(&row[1]).as_deref() == Some(name))
+        .and_then(|row| graph::text(&row[0]))
+        .expect(name)
+}
+
+fn name_id(memory: &Memory, name: &str) -> String {
+    let found = rows(memory, "MATCH (n:GroupName) RETURN n.id, n.name");
+    found
+        .iter()
+        .find(|row| graph::text(&row[1]).as_deref() == Some(name))
+        .and_then(|row| graph::text(&row[0]))
+        .expect(name)
+}
+
+async fn two_families() -> (Arc<Memory>, String, String, String) {
+    let (memory, mother, mom, father) = family().await;
+    for (entity, name) in [
+        (&mother, "가족"),
+        (&father, "우리 가족"),
+        (&mom, "우리 가족"),
+    ] {
+        memory
+            .tidy_entities(1, Vec::new(), grouped(entity, name))
+            .await
+            .expect("grouped");
+    }
+    memory
+        .tidy_entities(1, Vec::new(), grouped(&mom, "가족"))
+        .await
+        .expect("grouped");
+    (memory, mother, mom, father)
+}
+
+#[tokio::test]
+async fn a_group_joined_into_another_takes_its_members_and_its_name_leads_there() {
+    let (memory, _, _, _) = two_families().await;
+    let (family, ours) = (group_id(&memory, "가족"), group_id(&memory, "우리 가족"));
+    memory
+        .join_groups(1, vec![ours.clone()], vec![(family.clone(), vec![ours])])
+        .await
+        .expect("joined");
+
+    assert_eq!(groups_of(&memory, "어머니"), ["가족"]);
+    assert_eq!(groups_of(&memory, "엄마"), ["가족"]);
+    assert_eq!(groups_of(&memory, "아빠"), ["가족"]);
+    assert_eq!(memory.group_names().await.expect("read"), ["가족"]);
+    let map = memory.latest_map(10).expect("mapped");
+    assert_eq!(map.groups.len(), 1);
+    assert_eq!(map.groups[0].names[0].1, "우리 가족");
+
+    let kept = group_id(&memory, "가족");
+    let card = memory.untidied_group(2).await.expect("read").expect("one");
+    assert_eq!(card.id, kept);
+    assert_eq!(card.names, ["우리 가족"]);
+}
+
+#[tokio::test]
+async fn splitting_a_group_name_brings_back_exactly_its_members_and_keeps_them_apart() {
+    let (memory, _, _, father) = two_families().await;
+    let (family, ours) = (group_id(&memory, "가족"), group_id(&memory, "우리 가족"));
+    memory
+        .join_groups(1, Vec::new(), vec![(family.clone(), vec![ours.clone()])])
+        .await
+        .expect("joined");
+    memory
+        .tidy_entities(1, Vec::new(), grouped(&father, "우리 가족"))
+        .await
+        .expect("grouped again by the other name");
+
+    assert!(
+        memory
+            .split_group_name(&name_id(&memory, "우리 가족"))
+            .expect("split")
+    );
+    assert_eq!(groups_of(&memory, "어머니"), ["가족"]);
+    assert_eq!(groups_of(&memory, "엄마"), ["가족", "우리 가족"]);
+    assert_eq!(groups_of(&memory, "아빠"), ["우리 가족"]);
+    assert_eq!(group_id(&memory, "우리 가족"), ours);
+    assert_eq!(
+        memory
+            .groups_kept_apart(vec![family.clone(), ours.clone()])
+            .await
+            .expect("read"),
+        [(family.clone().min(ours.clone()), family.max(ours))]
+    );
+    assert!(rows(&memory, "MATCH (n:GroupName) RETURN n.id").is_empty());
+}
+
+#[tokio::test]
+async fn names_joined_twice_split_back_in_any_order() {
+    let (memory, mother, _, father) = family().await;
+    for (entity, name) in [(&mother, "가족"), (&father, "우리 가족")] {
+        memory
+            .tidy_entities(1, Vec::new(), grouped(entity, name))
+            .await
+            .expect("grouped");
+    }
+    let found = rows(&memory, "MATCH (e:Entity {name: '엄마'}) RETURN e.id");
+    let mom = graph::text(&found[0][0]).expect("mom");
+    memory
+        .tidy_entities(1, Vec::new(), grouped(&mom, "식구"))
+        .await
+        .expect("grouped");
+    let (family, ours, folks) = (
+        group_id(&memory, "가족"),
+        group_id(&memory, "우리 가족"),
+        group_id(&memory, "식구"),
+    );
+    memory
+        .join_groups(1, Vec::new(), vec![(ours.clone(), vec![folks])])
+        .await
+        .expect("joined");
+    memory
+        .join_groups(1, Vec::new(), vec![(family, vec![ours])])
+        .await
+        .expect("joined");
+    assert_eq!(groups_of(&memory, "엄마"), ["가족"]);
+
+    assert!(
+        memory
+            .split_group_name(&name_id(&memory, "우리 가족"))
+            .expect("split")
+    );
+    assert_eq!(groups_of(&memory, "어머니"), ["가족"]);
+    assert_eq!(groups_of(&memory, "아빠"), ["우리 가족"]);
+    assert_eq!(groups_of(&memory, "엄마"), ["우리 가족"]);
+    assert!(
+        memory
+            .split_group_name(&name_id(&memory, "식구"))
+            .expect("split")
+    );
+    assert_eq!(groups_of(&memory, "엄마"), ["식구"]);
+    assert_eq!(groups_of(&memory, "아빠"), ["우리 가족"]);
+}
+
+#[tokio::test]
+async fn an_entity_kept_out_of_the_group_kept_stays_out_and_comes_back_with_a_split() {
+    let (memory, mother, _, father) = family().await;
+    for (entity, name) in [(&mother, "가족"), (&father, "우리 가족")] {
+        memory
+            .tidy_entities(1, Vec::new(), grouped(entity, name))
+            .await
+            .expect("grouped");
+    }
+    memory
+        .tidy_entities(1, Vec::new(), grouped(&father, "가족"))
+        .await
+        .expect("grouped");
+    assert!(memory.leave_group(&father, "가족").expect("left"));
+    let (family, ours) = (group_id(&memory, "가족"), group_id(&memory, "우리 가족"));
+    memory
+        .join_groups(1, Vec::new(), vec![(family, vec![ours])])
+        .await
+        .expect("joined");
+    assert!(groups_of(&memory, "아빠").is_empty());
+    memory
+        .tidy_entities(2, Vec::new(), grouped(&father, "우리 가족"))
+        .await
+        .expect("grouped by the other name");
+    assert!(groups_of(&memory, "아빠").is_empty());
+
+    assert!(
+        memory
+            .split_group_name(&name_id(&memory, "우리 가족"))
+            .expect("split")
+    );
+    assert_eq!(groups_of(&memory, "아빠"), ["우리 가족"]);
+}
+
+#[tokio::test]
+async fn a_group_emptied_by_leaving_goes_with_its_names() {
+    let (memory, mother, _, father) = family().await;
+    for (entity, name) in [(&mother, "가족"), (&father, "우리 가족")] {
+        memory
+            .tidy_entities(1, Vec::new(), grouped(entity, name))
+            .await
+            .expect("grouped");
+    }
+    let (family, ours) = (group_id(&memory, "가족"), group_id(&memory, "우리 가족"));
+    memory
+        .join_groups(1, Vec::new(), vec![(family, vec![ours])])
+        .await
+        .expect("joined");
+    assert!(memory.leave_group(&mother, "가족").expect("left"));
+    assert!(memory.leave_group(&father, "가족").expect("left"));
+    assert!(rows(&memory, "MATCH (g:Group) RETURN g.id").is_empty());
+    assert!(rows(&memory, "MATCH (n:GroupName) RETURN n.id").is_empty());
+}
+
+#[tokio::test]
+async fn groups_near_one_share_members_then_a_word_then_its_facts_however_many_there_are() {
+    let (memory, mother, mom, father) = family().await;
+    for n in 0..25 {
+        memory
+            .tidy_entities(1, Vec::new(), grouped(&mother, &format!("a{n:02}")))
+            .await
+            .expect("grouped");
+    }
+    for (entity, name) in [
+        (&mom, "가족"),
+        (&mom, "우리 가족"),
+        (&mother, "가족 모임"),
+        (&father, "우리 집"),
+    ] {
+        memory
+            .tidy_entities(1, Vec::new(), grouped(entity, name))
+            .await
+            .expect("grouped");
+    }
+    let map = memory.latest_map(10).expect("mapped");
+    let group = |name: &str| {
+        map.groups
+            .iter()
+            .find(|group| group.name == name)
+            .map(|group| group.id.clone())
+            .expect(name)
+    };
+    let fishing = map
+        .facts
+        .iter()
+        .find(|fact| fact.text == "아빠는 낚시를 좋아한다")
+        .map(|fact| fact.id.clone())
+        .expect("the fact");
+
+    let near = memory
+        .groups_near(group("가족"), vec![fishing])
+        .await
+        .expect("found");
+    let names: Vec<&str> = near.iter().map(|card| card.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["우리 가족", "가족 모임", "우리 집"],
+        "a shared member first, then a shared word, then a group the facts name, past 25 others \
+         before them by name"
+    );
+}

@@ -31,7 +31,7 @@ pub(crate) const LINK: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
 const JOIN: &str = "Noise_IKpsk1_25519_ChaChaPoly_BLAKE2s";
 pub(crate) const PROLOGUE: &[u8] = b"dotori peers";
 /// The version of what PCs say to each other. Two PCs link only when theirs is the same.
-pub const PROTOCOL: u32 = 7;
+pub const PROTOCOL: u32 = 8;
 const FRAME: usize = 65535;
 const TAG: usize = 16;
 const PIECE: usize = FRAME - TAG - 1;

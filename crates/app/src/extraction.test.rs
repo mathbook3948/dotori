@@ -1201,3 +1201,77 @@ async fn tidying_joins_one_person_known_under_two_names_and_puts_it_in_a_group()
         None
     );
 }
+
+#[tokio::test]
+async fn tidying_joins_a_group_known_under_two_names() {
+    let mut setup = Setup::new();
+    let said = setup.owner("엄마는 부산 사셔. 아빠는 낚시 가").await;
+    let about = |name: &str| NewFact {
+        text: format!("{name} 이야기"),
+        valid_from_ms: 0,
+        source: FactSource::Extracted,
+        about: vec![EntityName {
+            kind: String::from("person"),
+            name: name.to_owned(),
+        }],
+        mentions: Vec::new(),
+        evidence: vec![said.clone()],
+        style: fact_style::STYLE,
+    };
+    setup.memory.add_fact(about("엄마")).await.expect("added");
+    setup.memory.add_fact(about("아빠")).await.expect("added");
+    let model = Scripted::new(|request| {
+        Ok(match request.tool.name.as_str() {
+            tidy::ENTITY_TOOL => {
+                let group = if request
+                    .input
+                    .contains("<entity id=\"e1\" kind=\"person\" names=\"엄마\"")
+                {
+                    "가족"
+                } else {
+                    "우리 가족"
+                };
+                json!({ "same": [], "groups": [{ "entity": "e1", "group": group }] })
+            }
+            tidy::GROUP_TOOL => {
+                let first_is_ours =
+                    request.input.find("\"우리 가족\"") < request.input.find("\"가족\"");
+                let (keep, same) = if first_is_ours {
+                    ("g2", "g1")
+                } else {
+                    ("g1", "g2")
+                };
+                json!({ "same": [{ "keep": keep, "same": [same] }] })
+            }
+            _ => json!({ "facts": [], "merges": [] }),
+        }
+        .to_string())
+    });
+    let extraction = setup.extraction(&model);
+
+    while extraction.step().await.expect("stepped") {}
+
+    let map = setup.memory.latest_map(10).expect("mapped");
+    for entity in &map.entities {
+        assert_eq!(entity.groups, ["가족"], "{}", entity.name);
+    }
+    assert_eq!(map.groups.len(), 1);
+    assert_eq!(map.groups[0].names[0].1, "우리 가족");
+    assert_eq!(
+        setup
+            .memory
+            .untidied_group(tidy::GROUP_ROUND)
+            .await
+            .expect("read"),
+        None
+    );
+    let asked = model.asked();
+    assert_eq!(
+        asked
+            .iter()
+            .filter(|request| request.tool.name.as_str() == tidy::GROUP_TOOL)
+            .count(),
+        1,
+        "the group kept is alone once the other joined it"
+    );
+}

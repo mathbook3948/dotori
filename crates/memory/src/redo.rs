@@ -53,6 +53,9 @@ pub enum Redo {
     /// Takes the entity `entity` out of the group named `group`, and keeps it out, as the owner
     /// took it out.
     LeaveGroup { entity: String, group: String },
+    /// Splits the group `group` back off the group `keep`, and keeps the two apart, as the owner
+    /// split them.
+    SplitGroup { keep: String, group: String },
 }
 
 impl Redo {
@@ -66,6 +69,7 @@ impl Redo {
             Self::SplitEntity { keep, entity } => format!("apart:{keep}:{entity}"),
             Self::KeepFact { id } => format!("lasting:{id}"),
             Self::LeaveGroup { entity, group } => format!("outside:{entity}:{group}"),
+            Self::SplitGroup { keep, group } => format!("groups-apart:{keep}:{group}"),
         }
     }
 }
@@ -172,6 +176,10 @@ impl Memory {
                     super::group::leave(&mut tx, &entity, &group)?;
                     continue;
                 }
+                Redo::SplitGroup { keep, group } => {
+                    super::group::keep_groups_apart(&mut tx, &keep, &group)?;
+                    continue;
+                }
                 Redo::KeepFact { id } => {
                     let arriving = waiting
                         .iter()
@@ -264,7 +272,8 @@ impl Memory {
                     Redo::SplitFact { .. }
                     | Redo::SplitEntity { .. }
                     | Redo::KeepFact { .. }
-                    | Redo::LeaveGroup { .. } => !apart.contains(&redo.id()),
+                    | Redo::LeaveGroup { .. }
+                    | Redo::SplitGroup { .. } => !apart.contains(&redo.id()),
                 })
                 .collect(),
         )
@@ -417,6 +426,7 @@ impl Graph {
         let facts = pairs("MATCH (k:Fact)-[:APART]->(a:Fact) RETURN k.id, a.id")?;
         let entities = pairs("MATCH (p:Apart) RETURN p.a, p.b")?;
         let outside = pairs("MATCH (o:Outside) RETURN o.entity, o.name")?;
+        let groups = pairs("MATCH (p:GroupApart) RETURN p.a, p.b")?;
         let lasting = graph::ids(&self.execute(
             "MATCH (f:Fact) WHERE f.lasting = true RETURN f.id",
             &Parameters::new(),
@@ -434,6 +444,11 @@ impl Graph {
                 outside
                     .into_iter()
                     .map(|(entity, group)| Redo::LeaveGroup { entity, group }),
+            )
+            .chain(
+                groups
+                    .into_iter()
+                    .map(|(keep, group)| Redo::SplitGroup { keep, group }),
             )
             .collect())
     }

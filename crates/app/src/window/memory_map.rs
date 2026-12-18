@@ -105,6 +105,17 @@ pub(crate) struct Named {
 /// they chose none.
 pub(crate) struct ChoseEntity(pub(crate) Option<Named>);
 
+/// A group as the owner chose it on the graph: its other names and its members shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GroupPicked {
+    pub(crate) name: SharedString,
+    pub(crate) names: Vec<(String, SharedString)>,
+    pub(crate) members: Vec<(String, SharedString)>,
+}
+
+/// Tells the memory page which group the owner chose on the graph, or that they chose none.
+pub(crate) struct ChoseGroup(pub(crate) Option<GroupPicked>);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Person,
@@ -147,6 +158,7 @@ enum Node {
     Pcs,
     Group {
         name: SharedString,
+        names: Vec<(String, SharedString)>,
     },
     Entity {
         id: String,
@@ -220,10 +232,12 @@ pub(crate) struct MapView {
     arranged_for: Option<(f32, f32)>,
     latest: u64,
     found: Option<HashSet<String>>,
+    group_names: HashMap<SharedString, Vec<(String, SharedString)>>,
 }
 
 impl EventEmitter<ChoseFact> for MapView {}
 impl EventEmitter<ChoseEntity> for MapView {}
+impl EventEmitter<ChoseGroup> for MapView {}
 
 impl MapView {
     pub(crate) fn new(memory: Arc<Memory>, cx: &mut Context<Self>) -> Self {
@@ -247,6 +261,7 @@ impl MapView {
             arranged_for: None,
             latest: LATEST,
             found: None,
+            group_names: HashMap::new(),
         };
         view.reset();
         view.load(None, cx);
@@ -461,7 +476,7 @@ impl MapView {
         for (n, node) in self.nodes.iter().enumerate() {
             match node {
                 Node::Pcs => kept[n] = any_pc,
-                Node::Group { name } => kept[n] = grouped.contains(name),
+                Node::Group { name, .. } => kept[n] = grouped.contains(name),
                 _ => {}
             }
         }
@@ -505,6 +520,25 @@ impl MapView {
 
     fn take(&mut self, map: MemoryMap, cx: &mut Context<Self>) {
         let mut added = false;
+        for group in &map.groups {
+            let name = SharedString::from(group.name.clone());
+            let names: Vec<(String, SharedString)> = group
+                .names
+                .iter()
+                .map(|(id, name)| (id.clone(), SharedString::from(name.clone())))
+                .collect();
+            for node in &mut self.nodes {
+                if let Node::Group {
+                    name: shown,
+                    names: held,
+                } = node
+                    && *shown == name
+                {
+                    held.clone_from(&names);
+                }
+            }
+            self.group_names.insert(name, names);
+        }
         for entity in &map.entities {
             let key = entity_key(&entity.id);
             if self.nodes_by_id.contains_key(&key) || self.nodes.len() >= MOST {
@@ -570,6 +604,7 @@ impl MapView {
         if added {
             self.stale = true;
         }
+        self.retell_chosen(cx);
         cx.notify();
     }
 
@@ -591,7 +626,8 @@ impl MapView {
                 continue;
             }
             self.nodes_by_id.insert(key, self.nodes.len());
-            self.nodes.push(Node::Group { name });
+            let names = self.group_names.get(&name).cloned().unwrap_or_default();
+            self.nodes.push(Node::Group { name, names });
             added = true;
         }
         added
@@ -628,7 +664,7 @@ impl MapView {
             .map(|(n, node)| match node {
                 Node::Owner => Piece::Owner,
                 Node::Pcs => Piece::Subject { name: 0. },
-                Node::Group { name } | Node::Entity { name, .. } => Piece::Subject {
+                Node::Group { name, .. } | Node::Entity { name, .. } => Piece::Subject {
                     name: f32::from(name_width(window, name, font.clone())),
                 },
                 Node::Fact { .. } => Piece::Fact {
@@ -679,7 +715,7 @@ impl MapView {
     fn group_ties(&self) -> Vec<(usize, usize)> {
         let mut ties = Vec::new();
         for (g, node) in self.nodes.iter().enumerate() {
-            let Node::Group { name } = node else {
+            let Node::Group { name, .. } = node else {
                 continue;
             };
             ties.push((0, g));
@@ -708,6 +744,12 @@ impl MapView {
     }
 
     #[cfg(test)]
+    pub(crate) fn choose_group(&mut self, name: &str, cx: &mut Context<Self>) {
+        let node = self.nodes_by_id.get(&group_key(name)).copied();
+        self.choose(node, cx);
+    }
+
+    /// Chooses the person, place or thing `id` on the graph as if the owner had clicked it.
     pub(crate) fn choose_entity(&mut self, id: &str, cx: &mut Context<Self>) {
         let node = self.nodes_by_id.get(&entity_key(id)).copied();
         self.choose(node, cx);
@@ -757,6 +799,39 @@ impl MapView {
         })
     }
 
+    fn chosen_group(&self) -> Option<GroupPicked> {
+        let chosen = self.chosen?;
+        let Node::Group { name, names } = self.nodes.get(chosen)? else {
+            return None;
+        };
+        let members = self
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                Node::Entity {
+                    id,
+                    name: member,
+                    groups,
+                    ..
+                } if groups.contains(name) => Some((id.clone(), member.clone())),
+                _ => None,
+            })
+            .collect();
+        Some(GroupPicked {
+            name: name.clone(),
+            names: names.clone(),
+            members,
+        })
+    }
+
+    fn retell_chosen(&self, cx: &mut Context<Self>) {
+        match self.chosen.and_then(|chosen| self.nodes.get(chosen)) {
+            Some(Node::Entity { .. }) => cx.emit(ChoseEntity(self.chosen_entity())),
+            Some(Node::Group { .. }) => cx.emit(ChoseGroup(self.chosen_group())),
+            _ => {}
+        }
+    }
+
     /// Chooses the fact `id` on the graph as if the owner had clicked it.
     pub(crate) fn pick_fact(&mut self, id: &str, cx: &mut Context<Self>) {
         let node = self.nodes_by_id.get(&fact_key(id)).copied();
@@ -764,8 +839,12 @@ impl MapView {
     }
 
     fn choose(&mut self, node: Option<usize>, cx: &mut Context<Self>) {
-        let node = node
-            .filter(|node| matches!(self.nodes[*node], Node::Fact { .. } | Node::Entity { .. }));
+        let node = node.filter(|node| {
+            matches!(
+                self.nodes[*node],
+                Node::Fact { .. } | Node::Entity { .. } | Node::Group { .. }
+            )
+        });
         if node == self.chosen {
             return;
         }
@@ -773,6 +852,7 @@ impl MapView {
         self.wanted = self.chosen_fact();
         cx.emit(ChoseFact(self.chosen_fact()));
         cx.emit(ChoseEntity(self.chosen_entity()));
+        cx.emit(ChoseGroup(self.chosen_group()));
         cx.notify();
     }
 
@@ -1105,7 +1185,7 @@ impl MapView {
                         bold: true,
                     });
                 }
-                Node::Group { name } | Node::Entity { name, .. } => {
+                Node::Group { name, .. } | Node::Entity { name, .. } => {
                     scene.dots.push(match node {
                         Node::Entity { kind, pc, .. } => Dot {
                             at,
@@ -1238,6 +1318,7 @@ fn only(map: MemoryMap, ids: &HashSet<String>) -> MemoryMap {
             .filter(|entity| links.iter().any(|link| link.entity == entity.id))
             .collect(),
         links,
+        groups: map.groups,
     }
 }
 

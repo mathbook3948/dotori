@@ -918,13 +918,22 @@ pub(crate) fn erase_orphans(tx: &mut WriteTransaction<'_>) -> Result<(), String>
     )
     .map_err(fail)?;
     tx.execute(
-        "MATCH (g:Group) WHERE NOT EXISTS { MATCH (:Entity)-[:IN_GROUP]->(g) } DELETE g",
+        "MATCH (g:Group) WHERE NOT EXISTS { MATCH (:Entity)-[:IN_GROUP]->(g) } \
+         OPTIONAL MATCH (n:GroupName)-[:NAME_OF*1..]->(g) DETACH DELETE n, g",
         &Parameters::new(),
     )
     .map_err(fail)?;
     tx.execute(
         "MATCH (o:Outside) WHERE NOT (EXISTS { MATCH (e:Entity) WHERE e.id = o.entity } \
          OR EXISTS { MATCH (a:Alias) WHERE a.entity = o.entity }) DELETE o",
+        &Parameters::new(),
+    )
+    .map_err(fail)?;
+    tx.execute(
+        "MATCH (p:GroupApart) WHERE NOT (EXISTS { MATCH (g:Group) WHERE g.id = p.a } \
+         OR EXISTS { MATCH (n:GroupName) WHERE n.group = p.a }) \
+         OR NOT (EXISTS { MATCH (g:Group) WHERE g.id = p.b } \
+         OR EXISTS { MATCH (n:GroupName) WHERE n.group = p.b }) DELETE p",
         &Parameters::new(),
     )
     .map_err(fail)?;
