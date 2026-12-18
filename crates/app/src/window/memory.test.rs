@@ -760,7 +760,7 @@ fn a_chosen_subjects_groups_show_and_one_leaves_at_a_click(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn a_chosen_group_shows_its_other_names_and_members_and_splits_a_name_at_a_click(
+fn a_chosen_group_shows_its_other_names_and_members_and_lets_either_go_at_a_click(
     cx: &mut TestAppContext,
 ) {
     let (home, _, root) = seeded("group-names");
@@ -768,7 +768,7 @@ fn a_chosen_group_shows_its_other_names_and_members_and_splits_a_name_at_a_click
         .enable_all()
         .build()
         .expect("a runtime");
-    let (member, name) = runtime.block_on(async {
+    let (member, other, name) = runtime.block_on(async {
         let writer = Memory::new(MemoryConfig {
             record: home.record(),
             graph: home.graph(),
@@ -777,21 +777,42 @@ fn a_chosen_group_shows_its_other_names_and_members_and_splits_a_name_at_a_click
             follows: false,
             read_only: false,
         });
+        writer
+            .add_fact(NewFact {
+                text: String::from("서연은 판교에 다녀요"),
+                valid_from_ms: 2_000,
+                source: FactSource::Told,
+                about: vec![EntityName {
+                    kind: String::from("person"),
+                    name: String::from("서연"),
+                }],
+                mentions: Vec::new(),
+                evidence: vec![String::from("r0001")],
+                style: 0,
+            })
+            .await
+            .expect("added");
         let map = writer.latest_map(10).expect("mapped");
-        let member = map
-            .entities
-            .iter()
-            .find(|entity| entity.name == "민수")
-            .map(|entity| entity.id.clone())
-            .expect("민수");
-        for group in ["동창", "고등학교 동창"] {
+        let id = |name: &str| {
+            map.entities
+                .iter()
+                .find(|entity| entity.name == name)
+                .map(|entity| entity.id.clone())
+                .expect(name)
+        };
+        let (member, other) = (id("민수"), id("서연"));
+        for (entity, group) in [
+            (&member, "동창"),
+            (&member, "고등학교 동창"),
+            (&other, "동창"),
+        ] {
             writer
                 .tidy_entities(
                     1,
                     Vec::new(),
                     dotori_memory::EntityTidying {
                         joins: Vec::new(),
-                        groups: vec![(member.clone(), String::from(group))],
+                        groups: vec![(entity.clone(), String::from(group))],
                     },
                 )
                 .await
@@ -805,13 +826,13 @@ fn a_chosen_group_shows_its_other_names_and_members_and_splits_a_name_at_a_click
                 .map(|group| group.id.clone())
                 .expect(name)
         };
-        let (kept, other) = (id("동창"), id("고등학교 동창"));
+        let (kept, taken) = (id("동창"), id("고등학교 동창"));
         writer
-            .join_groups(1, Vec::new(), vec![(kept, vec![other])])
+            .join_groups(1, Vec::new(), vec![(kept, vec![taken])])
             .await
             .expect("joined");
         let map = writer.latest_map(10).expect("mapped");
-        (member, map.groups[0].names[0].0.clone())
+        (member, other, map.groups[0].names[0].0.clone())
     });
     drop(runtime);
     let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
@@ -852,6 +873,38 @@ fn a_chosen_group_shows_its_other_names_and_members_and_splits_a_name_at_a_click
             view.picked_entity.as_ref().map(|named| named.id.clone()),
             Some(member.clone())
         );
+    });
+
+    let left = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let left_at = std::rc::Rc::clone(&left);
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, event: &LeaveGroup, _| {
+            *left_at.borrow_mut() = Some((event.entity.clone(), event.group.clone()));
+        })
+        .detach();
+    });
+    view.update(cx, |view, cx| {
+        let map = view.map.clone().expect("the graph");
+        map.update(cx, |map, cx| map.choose_group("동창", cx));
+    });
+    cx.run_until_parked();
+    let row = cx
+        .debug_bounds(format!("memory-group-member-{other}").leak())
+        .expect("the other member is drawn");
+    cx.simulate_click(
+        gpui::point(row.right() + px(22.), row.center().y),
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+    assert_eq!(
+        left.borrow().clone(),
+        Some((other.clone(), String::from("동창"))),
+        "each row's icon lets its own member go"
+    );
+    view.read_with(cx, |view, _| {
+        let group = view.picked_group.as_ref().expect("still chosen");
+        let left: Vec<&str> = group.members.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(left, [member.as_str()], "the member leaves at once");
     });
     let _ = std::fs::remove_dir_all(&root);
 }
