@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use dotori_connectors::peer::Identity;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::hub::HubConfig;
 use dotori_connectors::peer::hub::KeptInMemory;
+use dotori_link::Identity;
 
 use super::*;
 

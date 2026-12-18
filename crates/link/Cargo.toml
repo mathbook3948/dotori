@@ -1,0 +1,26 @@
+[package]
+name = "dotori-link"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "How dotori talks across a link: the Noise wire between the owner's devices, and the lines a chat window sends and hears"
+rust-version.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[dependencies]
+dotori-core = { path = "../core" }
+dotori-secret = { path = "../secret" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+snow = "0.10.3"
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "time", "net", "io-util", "sync", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["rt", "macros", "net", "io-util", "time"] }
+
+[lints]
+workspace = true

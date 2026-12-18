@@ -1,7 +1,7 @@
 //! When each line of the conversation was said, as the owner reads it: a line between days, and
 //! the time of each line, which shows while the pointer rests on it.
 
-use dotori_connectors::channel::app::ToWindow;
+use dotori_link::window::ToWindow;
 use jiff::Timestamp;
 use jiff::ZonedDateTime;
 use jiff::civil::Date;

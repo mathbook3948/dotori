@@ -24,13 +24,13 @@ use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolOutput;
+use dotori_link::failure::FailureForm;
+use dotori_link::quote::QuoteForm;
 use serde::Deserialize;
 use serde::Serialize;
 
 use crate::attachment::AttachmentForm;
 use crate::attachment::MissedForm;
-use crate::llm::failure::FailureForm;
-use crate::quote::QuoteForm;
 
 /// One record as a line of the file. Field names are the file format, so they never change.
 #[derive(Serialize, Deserialize)]

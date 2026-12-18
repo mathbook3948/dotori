@@ -7,12 +7,12 @@ use dotori_core::BoxFuture;
 use dotori_core::channel::ChannelError;
 use dotori_core::message::Audience;
 use dotori_core::message::Place;
+use dotori_link::room::RoomName;
 use reqwest::Method;
 use serde_json::Value;
 use serde_json::json;
 use tokio::time;
 
-use crate::channel::naming::RoomName;
 use crate::channel::room;
 use crate::channel::room::Listed;
 use crate::channel::room::Page;

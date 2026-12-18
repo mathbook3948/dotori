@@ -6,12 +6,12 @@ use std::time::Duration;
 use std::time::Instant;
 
 use dotori_connectors::channel::DECISION;
-use dotori_connectors::channel::app::FromWindow;
-use dotori_connectors::channel::app::ToWindow;
-use dotori_connectors::channel::form;
-use dotori_connectors::channel::naming::RoomName;
-use dotori_connectors::channel::naming::Thread;
-use dotori_connectors::quote::QuoteForm;
+use dotori_link::form;
+use dotori_link::quote::QuoteForm;
+use dotori_link::room::RoomName;
+use dotori_link::room::Thread;
+use dotori_link::window::FromWindow;
+use dotori_link::window::ToWindow;
 use dotori_mcp::browser::OWNER_TOOLS;
 use dotori_mcp::card::Shown;
 use gpui::AnimationExt;

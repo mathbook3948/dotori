@@ -16,7 +16,6 @@ use std::time::Duration;
 
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Published;
-use dotori_connectors::channel::app::ToWindow;
 use dotori_connectors::channel::card;
 use dotori_connectors::channel::card::Button;
 use dotori_connectors::channel::card::Card;
@@ -27,6 +26,7 @@ use dotori_core::llm::Failure;
 use dotori_core::message::Audience;
 use dotori_core::message::Place;
 use dotori_core::tool::Origin;
+use dotori_link::window::ToWindow;
 use dotori_mcp::card::Shown;
 use serde_json::Value;
 use serde_json::json;

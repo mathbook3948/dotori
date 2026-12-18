@@ -11,14 +11,14 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use dotori_connectors::channel::app::FromWindow;
-use dotori_connectors::channel::app::Hello;
-use dotori_connectors::channel::app::ToWindow;
-use dotori_connectors::channel::form::Closed;
-use dotori_connectors::channel::form::Form;
-use dotori_connectors::quote::QuoteForm;
-use dotori_connectors::quote::SpeakerForm;
 use dotori_core::llm::Failure;
+use dotori_link::form::Closed;
+use dotori_link::form::Form;
+use dotori_link::quote::QuoteForm;
+use dotori_link::quote::SpeakerForm;
+use dotori_link::window::FromWindow;
+use dotori_link::window::Hello;
+use dotori_link::window::ToWindow;
 use dotori_secret::Secret;
 use serde_json::Value;
 use tokio::io::AsyncBufReadExt;
@@ -910,14 +910,14 @@ static LISTENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Joins the PC at `first` from the PC at `later`, as the greeting's link does: `first` hands
 /// out a code, and `later` takes it and keeps `first` among its PCs.
 async fn join_from(first: &Path, later: &Path) {
-    use dotori_connectors::peer::Code;
-    use dotori_connectors::peer::Identity;
     use dotori_connectors::peer::Invite;
-    use dotori_connectors::peer::PORT;
     use dotori_connectors::peer::hub::KeptInMemory;
     use dotori_connectors::peer::hub::join;
     use dotori_connectors::peer::now;
-    use dotori_connectors::peer::wire::Hello;
+    use dotori_link::Code;
+    use dotori_link::Identity;
+    use dotori_link::PORT;
+    use dotori_link::wire::Hello;
 
     let inviting = Identity::read(&until_kept(first, "peer_key").await).expect("a key pair");
     let (invite, secret) = Invite::new(now() + 600).expect("an invite");

@@ -1,14 +1,14 @@
 use std::path::PathBuf;
 
-use dotori_connectors::peer::Code;
-use dotori_connectors::peer::Identity;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::hub::HubConfig;
 use dotori_connectors::peer::hub::KeptInMemory;
 use dotori_connectors::peer::hub::join;
 use dotori_connectors::peer::lease::Keeper;
 use dotori_connectors::peer::now;
-use dotori_connectors::peer::wire::Hello;
+use dotori_link::Code;
+use dotori_link::Identity;
+use dotori_link::wire::Hello;
 
 use super::*;
 use crate::home::Home;

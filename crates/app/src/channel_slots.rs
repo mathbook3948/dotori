@@ -13,7 +13,6 @@ use dotori_connectors::channel::card::Press;
 use dotori_connectors::channel::discord::DISCORD;
 use dotori_connectors::channel::link;
 use dotori_connectors::channel::link::Link;
-use dotori_connectors::channel::naming::RoomName;
 use dotori_connectors::channel::room::Listed;
 use dotori_connectors::channel::room::Page;
 use dotori_connectors::channel::room::Rooms;
@@ -26,6 +25,7 @@ use dotori_core::channel::Inbox;
 use dotori_core::id::ChannelId;
 use dotori_core::message::Content;
 use dotori_core::message::Place;
+use dotori_link::room::RoomName;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
 

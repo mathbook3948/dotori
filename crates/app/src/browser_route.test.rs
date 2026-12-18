@@ -126,15 +126,15 @@ async fn an_answer_from_the_browsers_pc_reaches_the_call_waiting_for_it() {
 mod linked {
     use std::path::PathBuf;
 
-    use dotori_connectors::peer::Code;
-    use dotori_connectors::peer::Identity;
-    use dotori_connectors::peer::hex;
     use dotori_connectors::peer::hub::Hub;
     use dotori_connectors::peer::hub::HubConfig;
     use dotori_connectors::peer::hub::join;
     use dotori_connectors::peer::lease::Keeper;
     use dotori_connectors::peer::now;
-    use dotori_connectors::peer::wire::Hello;
+    use dotori_link::Code;
+    use dotori_link::Identity;
+    use dotori_link::hex;
+    use dotori_link::wire::Hello;
 
     use super::*;
 

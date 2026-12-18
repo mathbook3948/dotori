@@ -3,8 +3,8 @@
 
 use std::time::Instant;
 
-use dotori_connectors::channel::app::FromWindow;
 use dotori_core::llm::Failure;
+use dotori_link::window::FromWindow;
 use gpui::ClickEvent;
 use gpui::Context;
 use gpui::Div;

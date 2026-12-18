@@ -2,13 +2,13 @@ use std::path::Path;
 use std::sync::atomic::AtomicUsize;
 
 use dotori_connectors::channel::app::AppChannel;
-use dotori_connectors::channel::app::ToWindow;
 use dotori_core::message::ImageFormat;
 use dotori_desktop::Near;
 use dotori_desktop::Role;
 use dotori_desktop::Shot;
 use dotori_desktop::Step;
 use dotori_desktop::Summary;
+use dotori_link::window::ToWindow;
 use dotori_secret::Secret;
 
 use super::*;
@@ -685,15 +685,15 @@ fn presses_that_cannot_be_taken_back_are_told_by_their_words() {
 mod linked {
     use std::path::PathBuf;
 
-    use dotori_connectors::peer::Code;
-    use dotori_connectors::peer::Identity;
     use dotori_connectors::peer::Peer;
     use dotori_connectors::peer::hub::Hub;
     use dotori_connectors::peer::hub::HubConfig;
     use dotori_connectors::peer::hub::join;
     use dotori_connectors::peer::lease::Keeper;
     use dotori_connectors::peer::now;
-    use dotori_connectors::peer::wire::Hello;
+    use dotori_link::Code;
+    use dotori_link::Identity;
+    use dotori_link::wire::Hello;
 
     use super::*;
 

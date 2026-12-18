@@ -4,6 +4,7 @@
 use dotori_core::BoxFuture;
 use dotori_core::channel::ChannelError;
 use dotori_core::message::Place;
+use dotori_link::room::RoomName;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -15,7 +16,6 @@ use crate::channel::card::Cards;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::link::Link;
-use crate::channel::naming::RoomName;
 
 use super::OWNER_DIRECT;
 use super::PIECE;

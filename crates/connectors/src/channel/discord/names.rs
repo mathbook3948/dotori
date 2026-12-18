@@ -3,11 +3,11 @@
 
 use std::time::Duration;
 
+use dotori_link::room::RoomName;
+use dotori_link::room::Thread;
 use serde_json::Value;
 
 use crate::channel::naming::Kept;
-use crate::channel::naming::RoomName;
-use crate::channel::naming::Thread;
 
 const FRESH: Duration = Duration::from_secs(10 * 60);
 const VOICE: u64 = 2;

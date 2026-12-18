@@ -1,7 +1,7 @@
 use std::sync::atomic::AtomicUsize;
 
-use dotori_connectors::channel::app::ToWindow;
 use dotori_core::tool::ToolCallId;
+use dotori_link::window::ToWindow;
 use dotori_secret::Secret;
 
 use dotori_core::tool::ToolName;

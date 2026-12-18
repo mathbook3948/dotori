@@ -1976,6 +1976,7 @@ dependencies = [
  "dotori-core",
  "dotori-desktop",
  "dotori-document",
+ "dotori-link",
  "dotori-mcp",
  "dotori-memory",
  "dotori-native",
@@ -2013,6 +2014,7 @@ dependencies = [
  "dotori-core",
  "dotori-desktop",
  "dotori-document",
+ "dotori-link",
  "dotori-mcp",
  "dotori-native",
  "dotori-secret",
@@ -2066,6 +2068,18 @@ dependencies = [
  "hwpleaf",
  "pdfleaf",
  "zip",
+]
+
+[[package]]
+name = "dotori-link"
+version = "0.1.6"
+dependencies = [
+ "dotori-core",
+ "dotori-secret",
+ "serde",
+ "serde_json",
+ "snow",
+ "tokio",
 ]
 
 [[package]]

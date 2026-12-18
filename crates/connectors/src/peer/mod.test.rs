@@ -11,19 +11,6 @@ fn peer(key: &str, since: u64) -> Peer {
 }
 
 #[test]
-fn a_key_pair_reads_back_from_what_it_wrote() {
-    let made = Identity::generate().expect("made");
-
-    let kept = Identity::read(made.written().expose()).expect("read");
-
-    assert_eq!(made.public, kept.public);
-    assert_eq!(made.private_key(), kept.private_key());
-    assert_ne!(&made.public, made.private_key());
-    assert!(!format!("{made:?}").contains(&format!("{:?}", made.private_key())));
-    assert!(Identity::read("not a key").is_none());
-}
-
-#[test]
 fn the_later_of_an_approval_and_a_removal_wins() {
     let mut book = Book::default();
     assert!(book.approve(peer("a", 10)));
@@ -79,63 +66,11 @@ fn a_moved_pc_keeps_its_last_known_address_when_it_names_none() {
 }
 
 #[test]
-fn a_code_reads_back_with_several_addresses_one_or_none() {
-    let code = Code {
-        public_key: [7; KEY],
-        secret: Secret::new([9; SECRET]),
-        addresses: vec![
-            String::from("100.101.102.103:47820"),
-            String::from("192.168.0.5:47820"),
-        ],
-    };
-    let written = code.write().into_inner();
-    assert!(written.starts_with("dotori://100.101.102.103:47820,192.168.0.5:47820#"));
-    assert_eq!(Code::read(&format!(" {written}\n")), Some(code.clone()));
-    let one = Code {
-        addresses: vec![String::from("laptop.tail.ts.net:47820")],
-        ..code.clone()
-    };
-    assert_eq!(Code::read(one.write().expose()), Some(one));
-    let bare = Code {
-        addresses: Vec::new(),
-        ..code
-    };
-    assert_eq!(Code::read(bare.write().expose()), Some(bare));
-    assert_eq!(Code::read(written.trim_start_matches("dotori://")), None);
-    assert_eq!(Code::read("dotori://10.0.0.1:1#short"), None);
-    assert_eq!(Code::read("short"), None);
-    assert_eq!(Code::read("not base64!"), None);
-}
-
-#[test]
-fn an_invite_and_a_code_keep_their_secret_out_of_debug_output() {
-    let invite = Invite {
-        secret: Secret::new(String::from("0badc0ffee0badc0ffee0badc0ffee00")),
-        until: 100,
-    };
-    assert!(!format!("{invite:?}").contains("0badc0ffee"));
-    let code = Code {
-        public_key: [7; KEY],
-        secret: Secret::new([9; SECRET]),
-        addresses: Vec::new(),
-    };
-    assert_eq!(format!("{:?}", code.secret), "***");
-    assert!(format!("{code:?}").contains("secret: ***"));
-}
-
-#[test]
 fn an_invite_is_good_only_until_its_time() {
     let (invite, secret) = Invite::new(100).expect("made");
 
     assert_eq!(invite.open(99), Some(secret));
     assert_eq!(invite.open(100), None);
-}
-
-#[test]
-fn hex_reads_back() {
-    assert_eq!(unhex(&hex(&[0, 1, 254, 255])), Some(vec![0, 1, 254, 255]));
-    assert_eq!(unhex("abc"), None);
-    assert_eq!(unhex("zz"), None);
 }
 
 #[test]
@@ -165,4 +100,13 @@ fn an_older_or_equal_copy_does_not_change_a_known_pc() {
         book.find("a").and_then(|peer| peer.address.as_deref()),
         Some("new:1")
     );
+}
+
+#[test]
+fn an_invite_keeps_its_secret_out_of_debug_output() {
+    let invite = Invite {
+        secret: Secret::new(String::from("0badc0ffee0badc0ffee0badc0ffee00")),
+        until: 100,
+    };
+    assert!(!format!("{invite:?}").contains("0badc0ffee"));
 }

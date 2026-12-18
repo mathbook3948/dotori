@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
-use dotori_connectors::channel::app::ToWindow;
 use dotori_core::BoxFuture;
 use dotori_core::channel::Channel;
 use dotori_core::channel::ChannelError;
@@ -20,6 +19,7 @@ use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
 use dotori_core::record::RecordStore;
+use dotori_link::window::ToWindow;
 
 /// The channel the note comes in on, and the thread the greeting goes to.
 pub(crate) const GREETING: &str = "greeting";

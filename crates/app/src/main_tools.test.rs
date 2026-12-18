@@ -871,13 +871,13 @@ fn granting(folder: &Path) -> Granting {
 }
 
 impl Granting {
-    async fn card(&mut self) -> (u64, dotori_connectors::channel::form::Form) {
+    async fn card(&mut self) -> (u64, dotori_link::form::Form) {
         loop {
             let published = tokio::time::timeout(Duration::from_secs(5), self.lines.recv())
                 .await
                 .expect("in time")
                 .expect("published");
-            if let Ok(dotori_connectors::channel::app::ToWindow::Form { id, form, .. }) =
+            if let Ok(dotori_link::window::ToWindow::Form { id, form, .. }) =
                 serde_json::from_str(&published.line)
             {
                 return (id, form);
@@ -891,7 +891,7 @@ impl Granting {
                 .await
                 .expect("in time")
                 .expect("published");
-            if let Ok(dotori_connectors::channel::app::ToWindow::Ask {
+            if let Ok(dotori_link::window::ToWindow::Ask {
                 id, tool, input, ..
             }) = serde_json::from_str(&published.line)
             {
@@ -940,9 +940,9 @@ async fn a_routine_that_opens_the_vault_asks_the_owner_first_and_runs_its_check_
     let (id, form) = granting.card().await;
     assert_eq!(
         form,
-        dotori_connectors::channel::form::Form::Grant {
+        dotori_link::form::Form::Grant {
             routine: String::from("가격"),
-            secrets: vec![dotori_connectors::channel::form::Lent {
+            secrets: vec![dotori_link::form::Lent {
                 name: String::from("quotes"),
                 hosts: vec![String::from("api.quotes.example")],
             }],
@@ -1086,7 +1086,7 @@ async fn a_routine_with_tools_asks_the_owner_first_and_its_trial_stops_before_wh
     let (id, form) = granting.card().await;
     assert_eq!(
         form,
-        dotori_connectors::channel::form::Form::Grant {
+        dotori_link::form::Form::Grant {
             routine: String::from("화면 보기"),
             secrets: Vec::new(),
             tools: vec![String::from("notes__add"), String::from("read_desktop")],
@@ -1140,7 +1140,7 @@ async fn a_routine_with_tools_asks_the_owner_first_and_its_trial_stops_before_wh
         .expect("edited");
     let (_, again) = granting.card().await;
     assert!(
-        matches!(&again, dotori_connectors::channel::form::Form::Grant { tools, .. } if tools == &[String::from("read_desktop")]),
+        matches!(&again, dotori_link::form::Form::Grant { tools, .. } if tools == &[String::from("read_desktop")]),
         "another list asks again: {again:?}"
     );
     let _ = std::fs::remove_dir_all(folder);

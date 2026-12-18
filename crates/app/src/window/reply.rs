@@ -1,9 +1,9 @@
 //! Answering one line of the conversation: the menu a right click on a line opens, the line being
 //! answered above the composer, and the line a sent message answers, shown above that message.
 
-use dotori_connectors::channel::app::ToWindow;
-use dotori_connectors::quote::QuoteForm;
-use dotori_connectors::quote::SpeakerForm;
+use dotori_link::quote::QuoteForm;
+use dotori_link::quote::SpeakerForm;
+use dotori_link::window::ToWindow;
 use gpui::Div;
 use gpui::FontWeight;
 use gpui::Pixels;

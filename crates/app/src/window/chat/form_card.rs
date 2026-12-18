@@ -6,14 +6,13 @@
 
 use std::collections::BTreeMap;
 
-use dotori_connectors::channel::form::Closed;
-use dotori_connectors::channel::form::Entry;
-use dotori_connectors::channel::form::Form;
+use dotori_link::form;
+use dotori_link::form::Closed;
+use dotori_link::form::Entry;
+use dotori_link::form::Form;
 use dotori_mcp::oauth::Credential;
 use dotori_mcp::oauth::NotStarted;
 use dotori_secret::Secret;
-
-use dotori_connectors::channel::form;
 
 use super::page_card::card_field;
 use super::*;

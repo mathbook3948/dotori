@@ -191,13 +191,13 @@ mod linked {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::peer::Code;
-    use crate::peer::Identity;
     use crate::peer::hub::HubConfig;
     use crate::peer::hub::KeptInMemory;
     use crate::peer::hub::join;
     use crate::peer::now;
-    use crate::peer::wire::Hello;
+    use dotori_link::Code;
+    use dotori_link::Identity;
+    use dotori_link::wire::Hello;
 
     fn config(name: &str, listen: bool) -> (PathBuf, HubConfig) {
         let folder =

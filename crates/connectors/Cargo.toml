@@ -15,6 +15,7 @@ publish = false
 dotori-core = { path = "../core" }
 dotori-desktop = { path = "../desktop" }
 dotori-document = { path = "../document" }
+dotori-link = { path = "../link" }
 dotori-native = { path = "../native" }
 dotori-secret = { path = "../secret" }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
@@ -28,7 +29,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 regex = "1.13.2"
 sha2 = "0.11"
-snow = "0.10.3"
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "time", "net", "io-util", "sync", "macros", "process", "fs"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "native-tls"] }
 unicode-width = "0.2.3"
@@ -40,6 +40,7 @@ rustix = { version = "1.1.6", features = ["fs"] }
 [dev-dependencies]
 dotori-mcp = { path = "../mcp" }
 dotori-testing = { path = "../testing" }
+snow = "0.10.3"
 tokio = { version = "1.54.1", features = ["rt", "macros", "net", "io-util", "time"] }
 
 [lints]

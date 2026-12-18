@@ -5,11 +5,11 @@
 
 use std::sync::Arc;
 
-use dotori_connectors::channel::form::Closed;
-use dotori_connectors::channel::form::Form;
-use dotori_connectors::channel::form::Lent;
 use dotori_core::clock::now_ms;
 use dotori_core::tool::Told;
+use dotori_link::form::Closed;
+use dotori_link::form::Form;
+use dotori_link::form::Lent;
 use dotori_mcp::routine::NoSecrets;
 use dotori_mcp::routine::Opened;
 use dotori_mcp::routine::Secrets;

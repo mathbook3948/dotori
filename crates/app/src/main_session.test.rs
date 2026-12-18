@@ -217,7 +217,7 @@ async fn a_pc_that_does_not_run_the_main_session_calls_no_tool() {
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("folder");
     let config = dotori_connectors::peer::hub::HubConfig {
-        identity: dotori_connectors::peer::Identity::generate().expect("key"),
+        identity: dotori_link::Identity::generate().expect("key"),
         device: String::from("here"),
         name: String::from("here"),
         address: None,
@@ -250,14 +250,14 @@ async fn a_pc_that_does_not_run_the_main_session_calls_no_tool() {
 }
 
 mod two_pcs {
-    use dotori_connectors::channel::app::ToWindow;
-    use dotori_connectors::peer::Code;
-    use dotori_connectors::peer::Identity;
     use dotori_connectors::peer::hub::HubConfig;
     use dotori_connectors::peer::hub::KeptInMemory;
     use dotori_connectors::peer::hub::join;
     use dotori_connectors::peer::now;
-    use dotori_connectors::peer::wire::Hello;
+    use dotori_link::Code;
+    use dotori_link::Identity;
+    use dotori_link::window::ToWindow;
+    use dotori_link::wire::Hello;
     use dotori_secret::Secret;
     use tokio::sync::watch;
     use tokio::time;

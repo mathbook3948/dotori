@@ -422,10 +422,16 @@ fn a_line_taken_out_of_the_hub_hangs_up_and_takes_no_more() {
 async fn dial_naming_no_protocol(stream: TcpStream, from: &Pc, to: &Pc) {
     use tokio::io::AsyncReadExt;
     use tokio::io::AsyncWriteExt;
+    let written = from.config.identity.written();
+    let private_key = written
+        .expose()
+        .split_once(':')
+        .and_then(|(private, _)| unhex(private))
+        .expect("written key");
     let mut handshake = snow::Builder::new(wire::LINK.parse().expect("pattern"))
         .prologue(wire::PROLOGUE)
         .expect("prologue")
-        .local_private_key(from.config.identity.private_key())
+        .local_private_key(&private_key)
         .expect("key")
         .remote_public_key(&to.config.identity.public)
         .expect("their key")

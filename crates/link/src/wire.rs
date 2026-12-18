@@ -23,21 +23,24 @@ use tokio::sync::Notify;
 use tokio::sync::mpsc;
 use tokio::time;
 
-use crate::peer::Identity;
-use crate::peer::KEY;
-use crate::peer::SECRET;
+use crate::Identity;
+use crate::KEY;
+use crate::SECRET;
 
-pub(crate) const LINK: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
+/// The Noise pattern between devices that already know each other.
+pub const LINK: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
 const JOIN: &str = "Noise_IKpsk1_25519_ChaChaPoly_BLAKE2s";
-pub(crate) const PROLOGUE: &[u8] = b"dotori peers";
+/// What both sides mix into every handshake, so a handshake meant for something else fails.
+pub const PROLOGUE: &[u8] = b"dotori peers";
 /// The version of what PCs say to each other. Two PCs link only when theirs is the same.
 pub const PROTOCOL: u32 = 8;
 const FRAME: usize = 65535;
 const TAG: usize = 16;
 const PIECE: usize = FRAME - TAG - 1;
 const MESSAGE_LONGEST: usize = 64 * 1024 * 1024;
-pub(crate) const QUEUE_COUNT: usize = 4096;
-pub(crate) const QUEUE_BYTES: usize = 2 * MESSAGE_LONGEST;
+/// How many messages wait for one line before the line is hung up.
+pub const QUEUE_COUNT: usize = 4096;
+const QUEUE_BYTES: usize = 2 * MESSAGE_LONGEST;
 const PING_MESSAGE: &[u8] = br#"{"kind":"ping"}"#;
 const HANDSHAKE_WAIT: Duration = Duration::from_secs(10);
 const PING: Duration = Duration::from_secs(15);

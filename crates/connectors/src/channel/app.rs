@@ -7,13 +7,11 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 
 use dotori_core::BoxFuture;
 use dotori_core::channel::AppWindow;
@@ -32,14 +30,21 @@ use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
 use dotori_core::tool::Origin;
+use dotori_link::form::Closed;
+use dotori_link::form::Form;
+use dotori_link::quote::QuoteForm;
+use dotori_link::room::RoomName;
+use dotori_link::window::FromWindow;
+use dotori_link::window::Hello;
+use dotori_link::window::STILL;
+use dotori_link::window::ToWindow;
+use dotori_link::window::Welcome;
+use dotori_link::window::build;
 use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 
 use crate::attachment;
-use crate::channel::form::Closed;
-use crate::channel::form::Form;
-use crate::channel::naming::RoomName;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
@@ -55,9 +60,6 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time;
 
-use crate::llm::failure::FailureForm;
-use crate::quote::QuoteForm;
-
 /// The channel id of the app. Everyone who reaches it is the owner.
 pub const APP: &str = "app";
 /// The only place in the app. Every window shows the same conversation.
@@ -69,51 +71,6 @@ const MAX_LINE: u64 = 256 * 1024;
 const HELLO_WAIT: Duration = Duration::from_secs(5);
 const WINDOWS: usize = 32;
 const ACCEPT_PAUSE: Duration = Duration::from_millis(50);
-/// How often the daemon tells each window again whether it is working, so a window that hears
-/// nothing for a few of these knows the link is dead even while the connection stays open.
-pub const STILL: Duration = Duration::from_secs(15);
-
-/// The first line a window sends. Without the right token the daemon hangs up. A window that
-/// names its `build` is answered with a [`Welcome`] before anything else, and hung up on after
-/// it when the daemon runs another build.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Hello {
-    pub token: Secret<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub build: Option<String>,
-    /// The connection only asks dotori to quit, as an update does before it puts the new
-    /// version in place. It gets no lines a window would, only [`ToWindow::Quitting`] once
-    /// dotori quits, so it can wait for that answer without leaving lines unread.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub quit: bool,
-}
-
-/// The daemon's first line to a window that named its build: the build the daemon runs.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Welcome {
-    pub build: String,
-}
-
-/// The build of dotori this process runs: the size and change time its program file had when
-/// this was first asked, so a program rebuilt since then reads as another build. Ask it as the
-/// process starts.
-pub fn build() -> &'static str {
-    static BUILD: OnceLock<String> = OnceLock::new();
-    BUILD.get_or_init(|| {
-        let file = std::env::current_exe().and_then(std::fs::metadata);
-        let Ok(file) = file else {
-            return String::new();
-        };
-        let changed = file
-            .modified()
-            .ok()
-            .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
-            .map_or(0, |since| since.as_nanos());
-        format!("{}-{changed}", file.len())
-    })
-}
-
-/// What a window sends after its hello, one JSON object per line.
 /// What the owner splits apart on the memory page, by its number.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Split {
@@ -125,142 +82,6 @@ pub enum Split {
     Group { entity: String, group: String },
     /// Another name of a group out of the group it was joined to.
     GroupName(String),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum FromWindow {
-    /// `files` are absolute paths on this PC, sent with the text. `quote` is the earlier line
-    /// the owner answers, when they picked one.
-    Say {
-        text: String,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        files: Vec<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        quote: Option<QuoteForm>,
-    },
-    /// The owner allows (`ok`) or declines a call dotori asked about.
-    Decide { id: u64, ok: bool },
-    /// A window asks to offer a fact for erasing, with the owner's OK on a card. It is not the
-    /// owner's words to the agent.
-    ForgetFact { id: String },
-    /// The owner takes a fact back out of the fact that absorbed it, on the memory page. It is
-    /// not the owner's words to the agent.
-    SplitFact { id: String },
-    /// The owner splits another name back off into the person, place or thing it was, on the
-    /// memory page. It is not the owner's words to the agent.
-    SplitAlias { id: String },
-    /// The owner takes a person, place or thing out of a group, on the memory page. It is not
-    /// the owner's words to the agent.
-    LeaveGroup { entity: String, group: String },
-    /// The owner splits another name of a group back off into the group it was, on the memory
-    /// page. It is not the owner's words to the agent.
-    SplitGroupName { id: String },
-    /// The owner asks to call the model again after it failed.
-    Retry,
-    /// What the owner typed on the form card `id`, by field, or `None` when they put it off.
-    Fill {
-        id: u64,
-        values: Option<BTreeMap<String, Secret<String>>>,
-    },
-}
-
-/// What the daemon sends to every window, one JSON object per line.
-/// A window that connects first gets the recent backlog, then everything live.
-/// A window that falls too far behind is hung up on, so it reconnects and reads the backlog.
-/// The lines of the conversation carry `at`, when the first PC showed them, in milliseconds since
-/// the Unix epoch, or 0 from a dotori that did not say.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ToWindow {
-    /// What the owner wrote in some window, the paths of the files sent with it, and the
-    /// earlier line it answers.
-    Owner {
-        text: String,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        files: Vec<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        quote: Option<QuoteForm>,
-        #[serde(default)]
-        at: i64,
-    },
-    /// What dotori answered in the app, and the paths of the files it sent with it.
-    Reply {
-        text: String,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        files: Vec<String>,
-        #[serde(default)]
-        at: i64,
-    },
-    /// What the chat app calls the place of the lines of `channel` at `place` now, or `None`
-    /// when it cannot tell. Sent once a place is looked up and again when its name changes, and
-    /// a window keeps the last one per place. Every window that connects gets them before the
-    /// backlog. Another PC passes them over, as its own daemon names the places for its windows.
-    Named {
-        channel: String,
-        place: String,
-        room: Option<RoomName>,
-    },
-    /// A message or reply on another channel, such as Slack.
-    Traffic {
-        channel: String,
-        place: String,
-        who: String,
-        text: String,
-        #[serde(default)]
-        at: i64,
-    },
-    /// dotori wants to call a tool that acts toward other people, and waits for the owner.
-    Ask {
-        id: u64,
-        tool: String,
-        input: String,
-        #[serde(default)]
-        at: i64,
-    },
-    /// The owner allowed or declined what dotori asked about.
-    Decided { id: u64, ok: bool },
-    /// What dotori asked about no longer waits, so the owner's answer came too late.
-    Lapsed { id: u64 },
-    /// What came of the call `id` once the owner decided, as the main session hears it on the
-    /// decision channel, so the card can show it.
-    Ran { id: u64, text: String },
-    /// Which of the owner's PCs holds the browser now. Sent only while PCs are linked, and never
-    /// kept in the conversation.
-    BrowserAt { pc: String, here: bool },
-    /// Everything before this came from the backlog, and what follows happens now. Sent once to
-    /// each window, so it can let new lines move in without moving the history.
-    Live,
-    /// Whether dotori is at work now, thinking or running tools. Sent to a window when it
-    /// connects, whenever it changes, and again every [`STILL`], and never kept in the
-    /// conversation.
-    Working { busy: bool },
-    /// The model could not answer. The owner can try again until something comes after it.
-    ModelFailed {
-        #[serde(with = "FailureForm")]
-        failure: Failure,
-        detail: String,
-        #[serde(default)]
-        at: i64,
-    },
-    /// The owner's ask to try again was taken, so the model is called again.
-    Retried,
-    /// dotori asks the owner to type something it keeps, on a card. What they type goes back
-    /// with [`FromWindow::Fill`].
-    Form {
-        id: u64,
-        form: Form,
-        #[serde(default)]
-        at: i64,
-    },
-    /// The form card `id` no longer waits, and how it ended.
-    FormClosed { id: u64, closed: Closed },
-    /// Everything shown so far is dropped, and the backlog follows again, as when this PC took
-    /// the conversation from the PC that runs the main session.
-    Again,
-    /// dotori is quitting, so the window closes now instead of waiting to reconnect. The last
-    /// line a window hears, never kept in the conversation.
-    Quitting,
 }
 
 /// The app channel on the daemon's side. Windows connect over local TCP and prove themselves
