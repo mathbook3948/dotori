@@ -2,6 +2,7 @@
 rust = { version = "1.100.0", components = "rustfmt,clippy" }
 ast-grep = "0.51.3"
 cargo-deny = "0.22.0"
+bun = "1.4.5"
 
 [hooks]
 postinstall = "git config core.hooksPath .githooks"
@@ -41,9 +42,40 @@ description = "Regenerate the docs index"
 run = "cargo run --quiet --package xtask -- docs-write"
 
 [tasks.design]
-description = "Write the window themes from DESIGN.md"
-run = "cargo run --quiet --package xtask -- design-write"
+description = "Write the window and mobile themes from DESIGN.md"
+run = [
+  "cargo run --quiet --package xtask -- design-write",
+  "mise run mobile-theme",
+]
 
 [tasks.secret-words]
 description = "Write the secret-name regexes in guards/secrets.yml from guards/secret-words.txt"
 run = "cargo run --quiet --package xtask -- secret-words-write"
+
+[tasks.mobile]
+description = "The mobile app's checks: lockfile, format, types, layout, the React Compiler, the theme, and unit tests"
+dir = "mobile"
+run = [
+  "bun install --frozen-lockfile",
+  "bun fmt --check",
+  "bun check",
+  "bun checks/tidy.ts",
+  "bun checks/compiler.ts",
+  "bun tools/theme.ts --check",
+  "bun test ./src ./checks",
+]
+
+[tasks.mobile-e2e]
+description = "The mobile app's e2e tests, on its web build in Chromium at phone size"
+dir = "mobile"
+run = "bun test ./e2e"
+
+[tasks.mobile-shot]
+description = "Screenshot a mobile screen: mise run mobile-shot -- [route] [--scheme dark] [--scale 2] [--say words]..."
+dir = "mobile"
+run = "bun tools/shot.ts"
+
+[tasks.mobile-theme]
+description = "Write mobile/src/theme.gen.ts from DESIGN.md"
+dir = "mobile"
+run = "bun tools/theme.ts"

@@ -543,26 +543,54 @@ fn passing(id: &str, until: i64) -> Tidying {
 #[tokio::test]
 async fn a_fact_ends_once_its_time_passes_and_not_before() {
     let (memory, plan) = planned("added").await;
+    let until = now_ms() + 86_400_000;
     memory
-        .tidy_facts(1, vec![plan.clone()], passing(&plan, 9_000))
+        .tidy_facts(1, vec![plan.clone()], passing(&plan, until))
         .await
         .expect("tidied");
 
-    assert!(!memory.end_passed_facts(8_999).await.expect("swept"));
+    assert!(!memory.end_passed_facts(until - 1).await.expect("swept"));
     let before = memory.fact_detail(&plan).expect("read").expect("there");
     assert_eq!(before.fact.valid_to_ms, None);
     assert!(!before.passed);
 
-    assert!(memory.end_passed_facts(9_000).await.expect("swept"));
-    assert!(!memory.end_passed_facts(20_000).await.expect("swept"));
+    assert!(memory.end_passed_facts(until).await.expect("swept"));
+    assert!(!memory.end_passed_facts(until + 1).await.expect("swept"));
     let after = memory.fact_detail(&plan).expect("read").expect("there");
-    assert_eq!(after.fact.valid_to_ms, Some(9_000));
+    assert_eq!(after.fact.valid_to_ms, Some(until));
     assert!(after.passed);
     assert_eq!(
         texts(&memory.latest_facts(10).expect("listed")),
         ["12월 20일에 치과에 간다"],
         "a fact that passed stays in the list"
     );
+}
+
+#[tokio::test]
+async fn a_fact_whose_time_passed_reads_as_ended_before_it_is_swept() {
+    let (memory, plan) = planned("added").await;
+    memory
+        .tidy_facts(1, vec![plan.clone()], passing(&plan, 9_000))
+        .await
+        .expect("tidied");
+
+    let detail = memory.fact_detail(&plan).expect("read").expect("there");
+    assert_eq!(detail.fact.valid_to_ms, Some(9_000));
+    assert!(detail.passed, "it can be kept already");
+    assert!(memory.latest_map(10).expect("mapped").facts.is_empty());
+    assert!(
+        memory
+            .map_of(std::slice::from_ref(&plan))
+            .expect("mapped")
+            .facts
+            .is_empty()
+    );
+    assert_eq!(memory.overview().expect("counted").live_facts, 0);
+
+    assert!(memory.split_fact(&plan).expect("kept"));
+    let kept = memory.fact_detail(&plan).expect("read").expect("there");
+    assert_eq!(kept.fact.valid_to_ms, None);
+    assert_eq!(memory.overview().expect("counted").live_facts, 1);
 }
 
 #[tokio::test]
@@ -605,4 +633,24 @@ async fn a_fact_gets_no_end_before_it_became_true_or_once_it_ended() {
         .await
         .expect("tidied");
     assert!(!memory.end_passed_facts(20_000).await.expect("swept"));
+}
+
+#[tokio::test]
+async fn a_fact_said_again_after_its_day_passed_is_kept_as_a_new_one() {
+    let (memory, plan) = planned("added").await;
+    memory
+        .tidy_facts(1, vec![plan.clone()], passing(&plan, 9_000))
+        .await
+        .expect("tidied");
+
+    let again = memory
+        .add_fact(NewFact {
+            valid_from_ms: 10_000,
+            ..fact("12월 20일에 치과에 간다", "r0001")
+        })
+        .await
+        .expect("added");
+    assert_ne!(again, plan, "the passed fact does not stand in for it");
+    memory.end_passed_facts(now_ms()).await.expect("swept");
+    assert_eq!(memory.overview().expect("counted").live_facts, 1);
 }

@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "dotori",
+    "slug": "dotori",
+    "scheme": "dotori",
+    "userInterfaceStyle": "automatic",
+    "plugins": ["expo-router"],
+    "experiments": {
+      "reactCompiler": true,
+      "typedRoutes": true
+    }
+  }
+}

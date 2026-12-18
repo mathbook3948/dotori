@@ -72,20 +72,27 @@ impl Memory {
     /// The `limit` facts learned most recently that still hold, newest first, on a map.
     pub fn latest_map(&self, limit: u64) -> Result<MemoryMap, String> {
         self.map_from(
-            "MATCH (f:Fact) WHERE f.valid_to_ms IS NULL \
-             RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count",
-            Parameters::from([("count", graph::count_value(limit))]),
+            concat!(
+                "MATCH (f:Fact) WHERE ",
+                graph::live!(),
+                " RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count"
+            ),
+            Parameters::from([("count", graph::count_value(limit)), graph::now()]),
         )
     }
 
     /// The `limit` newest facts that still hold and name the entity `id`, on a map.
     pub fn map_around(&self, id: &str, limit: u64) -> Result<MemoryMap, String> {
         self.map_from(
-            "MATCH (f:Fact)-->(e:Entity {id: $id}) WHERE f.valid_to_ms IS NULL \
-             WITH DISTINCT f RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count",
+            concat!(
+                "MATCH (f:Fact)-->(e:Entity {id: $id}) WHERE ",
+                graph::live!(),
+                " WITH DISTINCT f RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count"
+            ),
             Parameters::from([
                 ("id", rhizodb::Value::from(id)),
                 ("count", graph::count_value(limit)),
+                graph::now(),
             ]),
         )
     }
@@ -93,8 +100,12 @@ impl Memory {
     /// The facts numbered `ids` that still hold, in that order, on a map.
     pub fn map_of(&self, ids: &[String]) -> Result<MemoryMap, String> {
         self.map_from(
-            "UNWIND $ids AS id MATCH (f:Fact {id: id}) WHERE f.valid_to_ms IS NULL RETURN f.id",
-            Parameters::from([("ids", graph::strings(ids))]),
+            concat!(
+                "UNWIND $ids AS id MATCH (f:Fact {id: id}) WHERE ",
+                graph::live!(),
+                " RETURN f.id"
+            ),
+            Parameters::from([("ids", graph::strings(ids)), graph::now()]),
         )
     }
 
