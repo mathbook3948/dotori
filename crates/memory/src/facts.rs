@@ -745,8 +745,12 @@ pub(crate) fn put_in(
     if old.is_none()
         && let Some(same) = graph::ids(
             &tx.execute(
-                "MATCH (f:Fact {text: $text}) WHERE f.valid_to_ms IS NULL RETURN f.id LIMIT 1",
-                &Parameters::from([("text", fact.text.as_str())]),
+                concat!(
+                    "MATCH (f:Fact {text: $text}) WHERE ",
+                    graph::live!(),
+                    " RETURN f.id LIMIT 1"
+                ),
+                &Parameters::from([("text", Value::from(fact.text.as_str())), graph::now()]),
             )
             .map_err(fail)?,
         )?

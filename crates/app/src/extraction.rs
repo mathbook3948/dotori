@@ -461,7 +461,11 @@ impl Extraction {
     ) -> Result<EntityTidying, Missed> {
         let ids = shown.iter().map(|shown| shown.id.clone()).collect();
         let apart = self.memory.entities_kept_apart(ids).await?;
-        let groups = self.memory.group_names_near(near).await?;
+        let names = shown
+            .iter()
+            .flat_map(|shown| std::iter::once(shown.name.clone()).chain(shown.aliases.clone()))
+            .collect();
+        let groups = self.memory.group_names_near(near, names).await?;
         let answer = self
             .model
             .task(TaskRequest {

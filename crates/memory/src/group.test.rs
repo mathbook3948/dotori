@@ -453,7 +453,7 @@ async fn groups_near_one_share_members_then_its_facts_then_a_word_however_many_t
 }
 
 #[tokio::test]
-async fn an_entity_is_shown_the_groups_its_near_facts_name_most_named_first() {
+async fn an_entity_is_shown_the_groups_its_near_facts_name_then_those_its_words_name() {
     let (memory, mother, mom, father) = family().await;
     for (entity, name) in [(&mom, "가족"), (&father, "가족"), (&mother, "산책 모임")] {
         memory
@@ -469,15 +469,19 @@ async fn an_entity_is_shown_the_groups_its_near_facts_name_most_named_first() {
         .map(|fact| fact.id)
         .collect();
     assert_eq!(
-        memory.group_names_near(facts).await.expect("read"),
+        memory
+            .group_names_near(facts, Vec::new())
+            .await
+            .expect("read"),
         ["가족", "산책 모임"]
     );
-    assert!(
+    assert_eq!(
         memory
-            .group_names_near(Vec::new())
+            .group_names_near(Vec::new(), vec![String::from("산책 친구")])
             .await
-            .expect("read")
-            .is_empty()
+            .expect("read"),
+        ["산책 모임"],
+        "with no fact near, a word of its name still finds a group"
     );
 }
 

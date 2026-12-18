@@ -634,3 +634,23 @@ async fn a_fact_gets_no_end_before_it_became_true_or_once_it_ended() {
         .expect("tidied");
     assert!(!memory.end_passed_facts(20_000).await.expect("swept"));
 }
+
+#[tokio::test]
+async fn a_fact_said_again_after_its_day_passed_is_kept_as_a_new_one() {
+    let (memory, plan) = planned("added").await;
+    memory
+        .tidy_facts(1, vec![plan.clone()], passing(&plan, 9_000))
+        .await
+        .expect("tidied");
+
+    let again = memory
+        .add_fact(NewFact {
+            valid_from_ms: 10_000,
+            ..fact("12월 20일에 치과에 간다", "r0001")
+        })
+        .await
+        .expect("added");
+    assert_ne!(again, plan, "the passed fact does not stand in for it");
+    memory.end_passed_facts(now_ms()).await.expect("swept");
+    assert_eq!(memory.overview().expect("counted").live_facts, 1);
+}
