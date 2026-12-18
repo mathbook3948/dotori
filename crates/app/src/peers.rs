@@ -79,6 +79,7 @@ pub(crate) fn hello(home: &Home, settings: &Settings) -> Result<Hello, String> {
         device: config.device,
         name: config.name,
         address: config.address,
+        window: false,
     })
 }
 

@@ -38,6 +38,10 @@ pub struct Peer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
     pub since: u64,
+    /// The device is a chat window, such as a phone, that joined with a code. It opens lines to
+    /// a PC only as a window and is never dialed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub window: bool,
 }
 
 /// A PC the owner took away, and when.

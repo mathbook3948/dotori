@@ -251,6 +251,7 @@ mod linked {
             device: String::from("a"),
             name: String::from("a"),
             address: None,
+            window: false,
         };
         let address = b.hub.listening().expect("listening").to_string();
         join(
@@ -378,6 +379,7 @@ mod linked {
             device: String::from("slow-a"),
             name: String::from("slow-a"),
             address: None,
+            window: false,
         };
         let address = b.hub.listening().expect("listening").to_string();
         join(
@@ -437,6 +439,7 @@ mod linked {
             device: format!("{name}-a"),
             name: format!("{name}-a"),
             address: None,
+            window: false,
         };
         let address = b.hub.listening().expect("listening").to_string();
         join(

@@ -23,12 +23,14 @@ use dotori_link::KEY;
 use dotori_link::hex;
 use dotori_link::wire;
 use dotori_link::wire::Hello;
+use dotori_link::wire::Line;
 use dotori_link::wire::Outbox;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::mpsc;
+use tokio::sync::watch;
 
 use crate::peer::Book;
 use crate::peer::route::Routes;
@@ -152,6 +154,17 @@ pub struct Hub {
     reached: Mutex<BTreeMap<String, Way>>,
     said: AtomicU64,
     carrying: AtomicU64,
+    windows: mpsc::UnboundedSender<Window>,
+    unserved: Mutex<Option<mpsc::UnboundedReceiver<Window>>>,
+    cuts: Mutex<Vec<(String, watch::Sender<bool>)>>,
+}
+
+/// A line an approved window, such as a phone, opened to this PC. `cut` turns true once the owner
+/// takes the window away, so whoever serves the line ends it.
+#[derive(Debug)]
+pub struct Window {
+    pub line: Line,
+    pub cut: watch::Receiver<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -172,6 +185,7 @@ impl Hub {
             }
         }
         let (heard, hearing) = mpsc::unbounded_channel();
+        let (windows, unserved) = mpsc::unbounded_channel();
         let hub = Arc::new(Self {
             own: hex(&config.identity.public),
             address: Mutex::new(config.address.clone()),
@@ -190,6 +204,9 @@ impl Hub {
             reached: Mutex::new(BTreeMap::new()),
             said: AtomicU64::new(now_ms().cast_unsigned()),
             carrying: AtomicU64::new(now_ms().cast_unsigned() << 20),
+            windows,
+            unserved: Mutex::new(Some(unserved)),
+            cuts: Mutex::new(Vec::new()),
         });
         let _ = hub.write_seen();
         if let Some(address) = hub.config.listen {
@@ -197,6 +214,41 @@ impl Hub {
         }
         tokio::spawn(Arc::clone(&hub).dial_all());
         Ok((hub, hearing))
+    }
+
+    /// The lines that approved windows, such as phones, open to this PC, for the app channel to
+    /// serve. Only the first call gets them; until then such lines are hung up.
+    pub fn windows(&self) -> Option<mpsc::UnboundedReceiver<Window>> {
+        self.unserved.lock().expect("unpoisoned").take()
+    }
+
+    fn open_window(self: &Arc<Self>, line: Line) {
+        if self.unserved.lock().expect("unpoisoned").is_some() {
+            return;
+        }
+        let key = hex(&line.public_key);
+        let (cutting, cut) = watch::channel(false);
+        let mut cuts = self.cuts.lock().expect("unpoisoned");
+        cuts.retain(|(_, cutting)| !cutting.is_closed());
+        cuts.push((key.clone(), cutting.clone()));
+        drop(cuts);
+        if self.windows.send(Window { line, cut }).is_err() {
+            return;
+        }
+        self.mark(&key, LinkState::Linked, None);
+        let hub = Arc::clone(self);
+        tokio::spawn(async move {
+            cutting.closed().await;
+            let open = hub
+                .cuts
+                .lock()
+                .expect("unpoisoned")
+                .iter()
+                .any(|(other, cutting)| *other == key && !cutting.is_closed());
+            if !open {
+                hub.mark(&key, LinkState::Dropped, None);
+            }
+        });
     }
 
     /// Queues `message` for the PC with `key` without waiting, and says whether it was queued. It
@@ -309,11 +361,13 @@ impl Hub {
         &self.own
     }
 
-    /// The keys of every PC the owner approved, linked now or not.
+    /// The keys of every PC the owner approved, linked now or not. Windows on other devices are
+    /// left out, as they never link with the PCs.
     pub fn approved(&self) -> Vec<String> {
         self.book()
             .peers
             .into_iter()
+            .filter(|peer| !peer.window)
             .map(|peer| peer.public_key)
             .filter(|key| *key != self.own)
             .collect()
@@ -391,6 +445,7 @@ impl Hub {
             device: self.config.device.clone(),
             name: self.config.name.clone(),
             address: self.address.lock().expect("unpoisoned").clone(),
+            window: false,
         }
     }
 
@@ -461,6 +516,16 @@ impl Hub {
             .lock()
             .expect("unpoisoned")
             .retain(|key, _| book.find(key).is_some());
+        self.cuts
+            .lock()
+            .expect("unpoisoned")
+            .retain(|(key, cutting)| {
+                if book.find(key).is_some() {
+                    return !cutting.is_closed();
+                }
+                cutting.send_replace(true);
+                false
+            });
     }
 }
 

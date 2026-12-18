@@ -34,6 +34,7 @@ fn hello(pc: &Pc) -> Hello {
         device: pc.config.device.clone(),
         name: pc.config.name.clone(),
         address: pc.config.address.clone(),
+        window: false,
     }
 }
 
@@ -239,6 +240,7 @@ fn approve(keep: &dyn Keep, other: &Pc, address: Option<String>) {
             public_key: hex(&other.config.identity.public),
             address: address.clone(),
             since: now(),
+            window: false,
         })
     })
     .expect("saved");

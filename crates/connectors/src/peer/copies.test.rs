@@ -110,6 +110,7 @@ async fn linked_pcs_catch_up_and_then_copy_each_new_record() {
         device: String::from("b"),
         name: String::from("b"),
         address: None,
+        window: false,
     };
     let address = a_hub.listening().expect("listening").to_string();
     join(
@@ -164,6 +165,7 @@ async fn what_one_pc_forgets_the_other_forgets_too_and_never_takes_back() {
         device: String::from("forget-b"),
         name: String::from("forget-b"),
         address: None,
+        window: false,
     };
     let address = a_hub.listening().expect("listening").to_string();
     join(

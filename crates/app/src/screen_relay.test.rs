@@ -239,6 +239,7 @@ async fn browser_on_b(name: &str) -> TwoPcs {
         device: format!("{name}-a"),
         name: format!("{name}-a"),
         address: None,
+        window: false,
     };
     let address = b.hub.listening().expect("listening").to_string();
     join(

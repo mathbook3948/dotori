@@ -33,7 +33,7 @@ const JOIN: &str = "Noise_IKpsk1_25519_ChaChaPoly_BLAKE2s";
 /// What both sides mix into every handshake, so a handshake meant for something else fails.
 pub const PROLOGUE: &[u8] = b"dotori peers";
 /// The version of what PCs say to each other. Two PCs link only when theirs is the same.
-pub const PROTOCOL: u32 = 8;
+pub const PROTOCOL: u32 = 9;
 const FRAME: usize = 65535;
 const TAG: usize = 16;
 const PIECE: usize = FRAME - TAG - 1;
@@ -63,6 +63,10 @@ pub struct Hello {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// The device is a chat window, such as a phone, not a PC. It talks to the PC it dials as one
+    /// of that PC's windows and takes no part in what the PCs share among themselves.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub window: bool,
 }
 
 #[derive(Serialize)]

@@ -121,6 +121,7 @@ const LINKS: [(&str, Link); 8] = [
 
 const PEER_KEY: &str = "peer_key";
 const VIA: &str = "via:";
+const WINDOW: &str = "window:";
 const FIRST_RUN: &str = "first_run";
 const START_AT_LOGIN: &str = "start_at_login";
 const LOGINS_TAKEN: &str = "logins_taken_ms";
@@ -712,9 +713,21 @@ impl PcStore {
                     name: row.get(2)?,
                     address: row.get(3)?,
                     since: seconds(row.get(4)?),
+                    window: false,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut peers = peers;
+        let mut windows = connection.prepare("SELECT key FROM kept WHERE key LIKE ?1")?;
+        for window in windows.query_map([format!("{WINDOW}%")], |row| row.get::<_, String>(0))? {
+            let window = window?;
+            if let Some(peer) = window
+                .strip_prefix(WINDOW)
+                .and_then(|key| peers.iter_mut().find(|peer| peer.public_key == key))
+            {
+                peer.window = true;
+            }
+        }
         let mut removed = connection
             .prepare("SELECT key, removed_ms FROM removed_peers ORDER BY removed_ms, key")?;
         let removed = removed
@@ -730,6 +743,8 @@ impl PcStore {
 
     fn write_book(connection: &Connection, book: &Book) -> rusqlite::Result<()> {
         connection.execute_batch("DELETE FROM peers; DELETE FROM removed_peers;")?;
+        connection.execute("DELETE FROM kept WHERE key LIKE ?1", [format!("{WINDOW}%")])?;
+        let mut window = connection.prepare("INSERT INTO kept (key, value) VALUES (?1, '')")?;
         let mut peer = connection.prepare(
             "INSERT INTO peers (key, device, name, address, since_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
         )?;
@@ -741,6 +756,9 @@ impl PcStore {
                 kept.address,
                 ms(kept.since)
             ])?;
+            if kept.window {
+                window.execute([format!("{WINDOW}{}", kept.public_key)])?;
+            }
         }
         let mut removed =
             connection.prepare("INSERT INTO removed_peers (key, removed_ms) VALUES (?1, ?2)")?;

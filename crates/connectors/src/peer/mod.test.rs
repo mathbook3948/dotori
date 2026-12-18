@@ -7,6 +7,7 @@ fn peer(key: &str, since: u64) -> Peer {
         public_key: key.to_owned(),
         address: None,
         since,
+        window: false,
     }
 }
 
@@ -56,6 +57,7 @@ fn a_moved_pc_keeps_its_last_known_address_when_it_names_none() {
         device: String::from("pc-a"),
         name: String::new(),
         address: address.map(str::to_owned),
+        window: false,
     };
     assert!(!book.moved("a", &hello(None)));
     assert!(book.moved("a", &hello(Some("10.0.0.2:1"))));

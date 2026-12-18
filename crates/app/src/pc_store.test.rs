@@ -156,6 +156,7 @@ fn the_book_of_pcs_reads_back_as_edited() {
         public_key: String::from("bb"),
         address: Some(String::from("100.64.0.2:47820")),
         since: 1_700_000_000,
+        window: false,
     };
 
     let edited = store
@@ -171,6 +172,32 @@ fn the_book_of_pcs_reads_back_as_edited() {
     assert_eq!(book.peers, vec![peer]);
     assert_eq!(book.removed[0].public_key, "cc");
     assert_eq!(book.removed[0].at, 1_700_000_100);
+}
+
+#[test]
+fn a_phone_in_the_book_reads_back_as_a_window_until_removed() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let phone = Peer {
+        device: String::from("phone"),
+        name: String::from("Phone"),
+        public_key: String::from("dd"),
+        address: None,
+        since: 1_700_000_000,
+        window: true,
+    };
+
+    store
+        .edit_book(&mut |book| book.approve(phone.clone()))
+        .expect("edited");
+
+    assert_eq!(store.book().expect("read").peers, vec![phone]);
+    store
+        .edit_book(&mut |book| book.remove("dd", 1_700_000_100))
+        .expect("edited");
+    let kept = scratch.store();
+    assert!(kept.book().expect("read").peers.is_empty());
+    assert_eq!(kept.kept("window:dd").expect("read"), None);
 }
 
 #[test]

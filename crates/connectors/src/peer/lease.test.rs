@@ -267,6 +267,7 @@ mod linked {
             device: String::from("b"),
             name: String::from("b"),
             address: None,
+            window: false,
         };
         let address = a_hub.listening().expect("listening").to_string();
         join(
