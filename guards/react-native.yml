@@ -169,12 +169,13 @@ severity: error
 message: 'Import only the motion, gesture, and keyboard APIs this rule allows. The others run code when a value changes, on every frame, or on the UI thread, which is an effect.'
 note: |
   - react-native-reanimated: the default `Animated`, `css`, `Easing`, `useSharedValue`,
-    `useAnimatedStyle`, `useDerivedValue`, `withTiming`, `withSpring`.
+    `useAnimatedStyle`, `withTiming`, `withSpring`, each under its own name.
   - react-native-gesture-handler: `GestureDetector`, `GestureHandlerRootView`, and the
     `use...Gesture` and `use...Gestures` hooks.
   - react-native-keyboard-controller: `KeyboardProvider`, `KeyboardAvoidingView`,
     `KeyboardStickyView`, `KeyboardAwareScrollView`.
   - react-native-worklets: nothing.
+  - Re-exporting any of them from another file is refused too.
   - To react to a change, act in the handler that made it. To listen to the keyboard, use a store.
 files:
   - mobile/**/*.ts
@@ -198,7 +199,7 @@ rule:
       not:
         has:
           field: name
-          regex: ^(css|Easing|useSharedValue|useAnimatedStyle|useDerivedValue|withTiming|withSpring)$
+          regex: ^(css|Easing|useSharedValue|useAnimatedStyle|withTiming|withSpring)$
     - kind: import_specifier
       inside:
         stopBy: end
@@ -233,6 +234,20 @@ rule:
       has:
         field: source
         regex: ^["']react-native-worklets(/.*)?["']$
+    - kind: export_statement
+      has:
+        field: source
+        regex: ^["'](react-native-reanimated|react-native-gesture-handler|react-native-keyboard-controller|react-native-worklets)(/.*)?["']$
+    - kind: import_specifier
+      has:
+        field: alias
+        kind: identifier
+      inside:
+        stopBy: end
+        kind: import_statement
+        has:
+          field: source
+          regex: ^["'](react-native-reanimated|react-native-gesture-handler|react-native-keyboard-controller)(/.*)?["']$
 ---
 id: animations-end-silently
 language: tsx
@@ -267,7 +282,7 @@ rule:
 id: no-shared-value-writes-while-rendering
 language: tsx
 severity: error
-message: 'Write a shared value (`.set(...)`) only in a handler. A write in the body of a component runs on every render.'
+message: 'Write a shared value (`.set(...)`) only in a handler. A write in the body of a component runs on every render, and one in `useAnimatedStyle` on every change.'
 files:
   - mobile/**/*.tsx
 rule:
@@ -278,22 +293,43 @@ rule:
     has:
       field: property
       regex: ^set$
-  not:
-    inside:
-      stopBy: end
-      any:
-        - kind: arrow_function
-        - kind: function_expression
-        - kind: method_definition
-        - kind: function_declaration
-          inside:
-            stopBy: end
-            kind: function_declaration
+  any:
+    - inside:
+        stopBy: end
+        kind: call_expression
+        has:
+          field: function
+          regex: ^useAnimatedStyle$
+    - inside:
+        stopBy:
+          any:
+            - kind: arrow_function
+            - kind: function_expression
+            - kind: method_definition
+            - kind: function_declaration
+        any:
+          - kind: function_declaration
+            not:
+              inside:
+                stopBy: end
+                any:
+                  - kind: arrow_function
+                  - kind: function_expression
+                  - kind: method_definition
+                  - kind: function_declaration
+          - any:
+              - kind: arrow_function
+              - kind: function_expression
+            inside:
+              kind: variable_declarator
+              has:
+                field: name
+                regex: ^[A-Z]
 ---
 id: styles-come-from-sheets
 language: tsx
 severity: error
-message: 'A style prop takes styles from a sheet (`styles.x`), a `useAnimatedStyle` result, or `placed(...)` from src/theme.ts for a position measured at run time.'
+message: 'A style prop takes styles from a sheet (`styles.x`, `moving.x`), a `useAnimatedStyle` result, or `placed(...)` from src/theme.ts for a position measured at run time.'
 note: An object held in a variable is a new object on every render, like one written in the prop, and it skips the theme guards.
 files:
   - mobile/**/*.tsx
@@ -302,6 +338,7 @@ rule:
     - any:
         - kind: identifier
         - kind: call_expression
+        - kind: member_expression
     - any:
         - inside:
             kind: jsx_expression
@@ -322,6 +359,9 @@ rule:
           regex: ^(style|\w+Style)$
     - not:
         regex: ^(null|undefined)$
+    - not:
+        kind: member_expression
+        regex: ^(styles|moving)\.\w+$
     - not:
         kind: call_expression
         has:
