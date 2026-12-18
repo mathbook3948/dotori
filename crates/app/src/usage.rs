@@ -1,8 +1,10 @@
-//! The tokens the models used, counted by the hour for each PC, model and kind of work, and
-//! summed for the settings page. Each PC counts only the calls it made itself, so every row has
-//! one writer and its counts only grow. Linked PCs send each other their rows: a PC sends all it
-//! holds to a PC that links, and its own rows again whenever they grow. A row taken from another
-//! PC keeps the larger of each count, so rows that cross on the way still end up the same.
+//! The tokens the models used, counted by the hour for each counter, model and kind of work, and
+//! summed for the settings page. A counter is one usage file: it gets a random id when it is made
+//! and counts only the calls of the PC it is on, so every row has one writer and its counts only
+//! grow. A PC whose file is lost starts a new counter, and its old rows come back from the other
+//! PCs under the old id. Linked PCs send each other their rows: a PC sends all it holds to a PC
+//! that links, and its own rows again whenever they grow. A row taken from another PC keeps the
+//! larger of each count, so rows that cross on the way still end up the same.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -30,26 +32,25 @@ use tokio::sync::Notify;
 use tokio::time;
 
 use crate::home::Home;
-use crate::pc_store::PcStore;
 
 const VERSION: i64 = 1;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS usage (\
-    device TEXT NOT NULL, hour_ms INTEGER NOT NULL, model TEXT NOT NULL, work TEXT NOT NULL, \
+    counter INTEGER NOT NULL, hour_ms INTEGER NOT NULL, model TEXT NOT NULL, work TEXT NOT NULL, \
     calls INTEGER NOT NULL, input_tokens INTEGER NOT NULL, cache_read_tokens INTEGER NOT NULL, \
     cache_write_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, seq INTEGER NOT NULL, \
-    PRIMARY KEY (device, hour_ms, model, work)) WITHOUT ROWID; \
+    PRIMARY KEY (counter, hour_ms, model, work)) WITHOUT ROWID; \
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL)";
-const COLUMNS: &str = "device, hour_ms, model, work, calls, input_tokens, cache_read_tokens, \
+const COLUMNS: &str = "counter, hour_ms, model, work, calls, input_tokens, cache_read_tokens, \
     cache_write_tokens, output_tokens";
 const HOUR_MS: i64 = 60 * 60 * 1000;
 const KIND: &str = "usage";
 const BATCH: usize = 500;
 const SEND_EVERY: Duration = Duration::from_secs(60);
 
-/// What one PC's calls to one model for one kind of work used in one hour.
+/// What one counter's calls to one model for one kind of work used in one hour.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Row {
-    pub(crate) device: String,
+    pub(crate) counter: i64,
     pub(crate) hour_ms: i64,
     pub(crate) model: String,
     pub(crate) work: String,
@@ -76,24 +77,22 @@ impl Row {
 #[derive(Debug)]
 pub(crate) struct Usage {
     path: PathBuf,
-    device: String,
     connection: Mutex<Option<Connection>>,
     grew: Notify,
 }
 
 impl Usage {
-    pub(crate) fn new(path: PathBuf, device: String) -> Arc<Self> {
+    pub(crate) fn new(path: PathBuf) -> Arc<Self> {
         Arc::new(Self {
             path,
-            device,
             connection: Mutex::new(None),
             grew: Notify::new(),
         })
     }
 
-    /// The usage file of the PC `home` is on, counting under that PC's name.
-    pub(crate) fn of(home: &Home) -> Result<Arc<Self>, String> {
-        Ok(Self::new(home.usage(), PcStore::new(home).device()?))
+    /// The usage file of the PC `home` is on.
+    pub(crate) fn of(home: &Home) -> Arc<Self> {
+        Self::new(home.usage())
     }
 
     fn with<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
@@ -102,7 +101,17 @@ impl Usage {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if held.is_none() {
-            *held = Some(versioned::open(&self.path, "", SCHEMA, VERSION)?);
+            let opened = versioned::open(&self.path, "", SCHEMA, VERSION)?;
+            let counter = getrandom::u64()
+                .map_err(|error| format!("no random source: {error}"))?
+                .cast_signed();
+            opened
+                .execute(
+                    "INSERT OR IGNORE INTO meta (key, value) VALUES ('counter', ?1)",
+                    [counter],
+                )
+                .map_err(|error| format!("{}: {error}", self.path.display()))?;
+            *held = Some(opened);
         }
         let opened = held.as_ref().ok_or("no connection")?;
         let done = work(opened).map_err(|error| format!("{}: {error}", self.path.display()));
@@ -124,11 +133,16 @@ impl Usage {
         self.with(|connection| {
             versioned::immediate(connection, |connection| {
                 connection.execute(
-                    "INSERT INTO usage (device, hour_ms, model, work, calls, input_tokens, \
+                    "INSERT INTO meta (key, value) VALUES ('seq', 1) \
+                     ON CONFLICT (key) DO UPDATE SET value = meta.value + 1",
+                    [],
+                )?;
+                connection.execute(
+                    "INSERT INTO usage (counter, hour_ms, model, work, calls, input_tokens, \
                      cache_read_tokens, cache_write_tokens, output_tokens, seq) \
-                     VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?8, \
-                     (SELECT coalesce(max(seq), 0) + 1 FROM usage)) \
-                     ON CONFLICT (device, hour_ms, model, work) DO UPDATE SET \
+                     VALUES ((SELECT value FROM meta WHERE key = 'counter'), ?1, ?2, ?3, 1, \
+                     ?4, ?5, ?6, ?7, (SELECT value FROM meta WHERE key = 'seq')) \
+                     ON CONFLICT (counter, hour_ms, model, work) DO UPDATE SET \
                      calls = calls + 1, \
                      input_tokens = input_tokens + excluded.input_tokens, \
                      cache_read_tokens = cache_read_tokens + excluded.cache_read_tokens, \
@@ -136,7 +150,6 @@ impl Usage {
                      output_tokens = output_tokens + excluded.output_tokens, \
                      seq = excluded.seq",
                     params![
-                        self.device,
                         hour_ms,
                         model,
                         work.name(),
@@ -152,7 +165,7 @@ impl Usage {
         Ok(())
     }
 
-    /// The rows from `since_ms` on, of every PC.
+    /// The rows from `since_ms` on, of every counter.
     pub(crate) fn since(&self, since_ms: i64) -> Result<Vec<Row>, String> {
         self.rows(
             &format!("SELECT {COLUMNS} FROM usage WHERE hour_ms >= ?1"),
@@ -162,17 +175,22 @@ impl Usage {
 
     fn grown_after(&self, seq: i64) -> Result<(Vec<Row>, i64), String> {
         let rows = self.rows(
-            &format!("SELECT {COLUMNS} FROM usage WHERE device = ?1 AND seq > ?2"),
-            params![self.device, seq],
+            &format!(
+                "SELECT {COLUMNS} FROM usage WHERE seq > ?1 \
+                 AND counter = (SELECT value FROM meta WHERE key = 'counter')"
+            ),
+            [seq],
         )?;
         Ok((rows, self.last_seq()?))
     }
 
     fn last_seq(&self) -> Result<i64, String> {
         self.with(|connection| {
-            connection.query_row("SELECT coalesce(max(seq), 0) FROM usage", [], |row| {
-                row.get(0)
-            })
+            connection.query_row(
+                "SELECT coalesce((SELECT value FROM meta WHERE key = 'seq'), 0)",
+                [],
+                |row| row.get(0),
+            )
         })
     }
 
@@ -181,7 +199,7 @@ impl Usage {
             let mut statement = connection.prepare(sql)?;
             let rows = statement.query_map(values, |row| {
                 Ok(Row {
-                    device: row.get(0)?,
+                    counter: row.get(0)?,
                     hour_ms: row.get(1)?,
                     model: row.get(2)?,
                     work: row.get(3)?,
@@ -196,16 +214,15 @@ impl Usage {
         })
     }
 
-    /// Takes rows another PC sent, keeping the larger of each count. This PC's own rows are
-    /// taken too, so a PC whose file was lost gets its past back from the others.
+    /// Takes rows another PC sent, keeping the larger of each count.
     pub(crate) fn take(&self, rows: &[Row]) -> Result<(), String> {
         self.with(|connection| {
             versioned::immediate(connection, |connection| {
                 let mut statement = connection.prepare(
-                    "INSERT INTO usage (device, hour_ms, model, work, calls, input_tokens, \
+                    "INSERT INTO usage (counter, hour_ms, model, work, calls, input_tokens, \
                      cache_read_tokens, cache_write_tokens, output_tokens, seq) \
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0) \
-                     ON CONFLICT (device, hour_ms, model, work) DO UPDATE SET \
+                     ON CONFLICT (counter, hour_ms, model, work) DO UPDATE SET \
                      calls = max(calls, excluded.calls), \
                      input_tokens = max(input_tokens, excluded.input_tokens), \
                      cache_read_tokens = max(cache_read_tokens, excluded.cache_read_tokens), \
@@ -214,7 +231,7 @@ impl Usage {
                 )?;
                 for row in rows {
                     statement.execute(params![
-                        row.device,
+                        row.counter,
                         row.hour_ms,
                         row.model,
                         row.work,
@@ -235,10 +252,23 @@ fn count(tokens: u64) -> i64 {
     i64::try_from(tokens).unwrap_or(i64::MAX)
 }
 
-impl Meter for Usage {
+/// Counts the model calls into a usage file, writing off the async workers.
+#[derive(Debug)]
+pub(crate) struct Counting(pub(crate) Arc<Usage>);
+
+impl Meter for Counting {
     fn count(&self, model: &str, work: Work, tokens: Tokens) {
-        if let Err(error) = self.add(now_ms(), model, work, tokens) {
-            eprintln!("dotori: a model call's tokens were not counted: {error}");
+        let at_ms = now_ms();
+        let usage = Arc::clone(&self.0);
+        let model = model.to_owned();
+        let write = move || {
+            if let Err(error) = usage.add(at_ms, &model, work, tokens) {
+                eprintln!("dotori: a model call's tokens were not counted: {error}");
+            }
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => drop(runtime.spawn_blocking(write)),
+            Err(_) => write(),
         }
     }
 }

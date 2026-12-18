@@ -6333,7 +6333,7 @@ fn a_release_without_this_pc_s_installer_opens_its_page(cx: &mut TestAppContext)
 #[gpui::test]
 fn the_usage_section_sums_what_this_pc_counted_over_the_chosen_span(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("usage-section", json!({}));
-    let usage = crate::usage::Usage::of(&home).expect("usage");
+    let usage = crate::usage::Usage::of(&home);
     let now = dotori_core::clock::now_ms();
     let tokens = dotori_core::llm::Tokens {
         input: 10,

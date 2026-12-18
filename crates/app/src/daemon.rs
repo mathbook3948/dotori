@@ -202,12 +202,8 @@ pub(crate) async fn serve(
     let vault = Arc::new(Vault::new(&home));
     let settings_copies = Arc::new(SettingsCopies::new(home.settings()));
     let settings = Settings::load(&home.settings())?;
-    let usage = Usage::of(&home)
-        .inspect_err(|error| {
-            eprintln!("dotori: the tokens the models use are not counted: {error}")
-        })
-        .ok();
-    let meter = usage.clone().map(|usage| usage as Arc<dyn Meter>);
+    let usage = Usage::of(&home);
+    let meter = Some(Arc::new(usage::Counting(Arc::clone(&usage))) as Arc<dyn Meter>);
     let here = peers::name(&settings);
     let peers = peers::start(&home, &settings).await.map(|(hub, heard)| {
         let rest = take_shared(
@@ -777,9 +773,7 @@ pub(crate) async fn serve(
             Arc::clone(&linked.hub),
         ));
         tokio::spawn(skills::share(Arc::clone(&skills), Arc::clone(&linked.hub)));
-        if let Some(usage) = &usage {
-            tokio::spawn(usage::share(Arc::clone(usage), Arc::clone(&linked.hub)));
-        }
+        tokio::spawn(usage::share(Arc::clone(&usage), Arc::clone(&linked.hub)));
         let (words_tx, mut words) = mpsc::unbounded_channel::<Heard>();
         {
             let linked = linked.clone();
@@ -814,7 +808,7 @@ pub(crate) async fn serve(
         let vault = Arc::clone(&vault);
         let routines = Arc::clone(&routines);
         let skills = Arc::clone(&skills);
-        let usage = usage.clone();
+        let usage = Arc::clone(&usage);
         let handoff = Arc::clone(&handoff);
         let fleet = Arc::clone(&fleet);
         let desktops = Arc::clone(&desktops);
@@ -864,10 +858,7 @@ pub(crate) async fn serve(
                 if skills::hear(&skills, &linked.hub, &heard) {
                     continue;
                 }
-                if usage
-                    .as_ref()
-                    .is_some_and(|usage| usage::hear(usage, &linked.hub, &heard))
-                {
+                if usage::hear(&usage, &linked.hub, &heard) {
                     continue;
                 }
                 if copies.hear(&heard).await {

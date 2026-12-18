@@ -53,7 +53,7 @@ impl SettingsView {
     pub(super) fn read_usage(&mut self) {
         let zone = Routines::of(&self.home).zone();
         let span = self.usage_span;
-        let read = Usage::of(&self.home).and_then(|kept| kept.since(usage::since_ms(span, &zone)));
+        let read = Usage::of(&self.home).since(usage::since_ms(span, &zone));
         self.usage = match read {
             Ok(rows) => Shown::Read(usage::report(
                 &rows,

@@ -7,11 +7,11 @@ use super::*;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
-fn kept(device: &str) -> Arc<Usage> {
+fn kept() -> Arc<Usage> {
     let n = NEXT.fetch_add(1, Ordering::SeqCst);
     let folder = std::env::temp_dir().join(format!("dotori-usage-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
-    Usage::new(folder.join("usage.sqlite3"), device.to_owned())
+    Usage::new(folder.join("usage.sqlite3"))
 }
 
 fn tokens(input: u64, cache_read: u64, cache_write: u64, output: u64) -> Tokens {
@@ -34,10 +34,10 @@ fn ms(at: &ZonedDateTime) -> i64 {
     at.timestamp().as_millisecond()
 }
 
-fn row(device: &str, at: &ZonedDateTime, model: &str, work: Work, sum: Sum) -> Row {
+fn row(counter: i64, at: &ZonedDateTime, model: &str, work: Work, sum: Sum) -> Row {
     let at = ms(at);
     Row {
-        device: device.to_owned(),
+        counter,
         hour_ms: at - at.rem_euclid(HOUR_MS),
         model: model.to_owned(),
         work: work.name().to_owned(),
@@ -60,7 +60,7 @@ fn sum(input: u64, output: u64) -> Sum {
 
 #[test]
 fn calls_in_one_hour_add_up_and_other_hours_stay_apart() {
-    let usage = kept("pc-a");
+    let usage = kept();
     let at = ms(&seoul(10, 5));
     usage
         .add(at, "claude-sonnet-5-5", Work::Reply, tokens(10, 900, 50, 5))
@@ -101,8 +101,8 @@ fn calls_in_one_hour_add_up_and_other_hours_stay_apart() {
 
 #[test]
 fn rows_from_another_pc_keep_the_larger_counts_however_they_arrive() {
-    let here = kept("pc-a");
-    let there = kept("pc-b");
+    let here = kept();
+    let there = kept();
     let at = ms(&seoul(9, 0));
     there
         .add(at, "gpt-6", Work::Task, tokens(5, 0, 0, 1))
@@ -121,15 +121,41 @@ fn rows_from_another_pc_keep_the_larger_counts_however_they_arrive() {
 }
 
 #[test]
+fn a_pc_whose_file_was_lost_counts_apart_from_the_past_it_gets_back() {
+    let lost = kept();
+    let at = ms(&seoul(9, 0));
+    lost.add(at, "m", Work::Reply, tokens(100, 0, 0, 10))
+        .expect("counted");
+    let past = lost.since(i64::MIN).expect("rows");
+    let fresh = kept();
+    fresh
+        .add(at, "m", Work::Reply, tokens(1, 0, 0, 1))
+        .expect("counted");
+
+    fresh.take(&past).expect("taken");
+    let (grown, _) = fresh.grown_after(0).expect("grown");
+    let report = report(
+        &fresh.since(i64::MIN).expect("rows"),
+        Span::All,
+        &seoul(12, 0),
+    );
+
+    assert_eq!(report.total.calls, 2);
+    assert_eq!(report.total.input, 101);
+    assert_eq!(grown.len(), 1);
+    assert_ne!(grown[0].counter, past[0].counter);
+}
+
+#[test]
 fn only_this_pcs_rows_that_grew_go_out_again() {
-    let usage = kept("pc-a");
+    let usage = kept();
     let at = ms(&seoul(9, 0));
     usage
         .add(at, "m", Work::Reply, tokens(1, 0, 0, 1))
         .expect("counted");
     let (first, sent) = usage.grown_after(0).expect("grown");
     usage
-        .take(&[row("pc-b", &seoul(9, 0), "m", Work::Reply, sum(4, 4))])
+        .take(&[row(2, &seoul(9, 0), "m", Work::Reply, sum(4, 4))])
         .expect("taken");
     let (nothing, _) = usage.grown_after(sent).expect("grown");
     usage
@@ -141,18 +167,18 @@ fn only_this_pcs_rows_that_grew_go_out_again() {
     assert!(nothing.is_empty());
     assert_eq!(next.len(), 1);
     assert_eq!(next[0].work, "summary");
-    assert_eq!(next[0].device, "pc-a");
+    assert_eq!(next[0].counter, first[0].counter);
 }
 
 #[test]
 fn today_sums_every_pc_by_model_and_work_with_a_bar_for_each_hour_so_far() {
     let now = seoul(15, 30);
     let rows = [
-        row("pc-a", &seoul(9, 10), "small", Work::Task, sum(10, 1)),
-        row("pc-b", &seoul(9, 40), "big", Work::Reply, sum(100, 20)),
-        row("pc-a", &seoul(15, 5), "big", Work::Reply, sum(50, 5)),
+        row(1, &seoul(9, 10), "small", Work::Task, sum(10, 1)),
+        row(2, &seoul(9, 40), "big", Work::Reply, sum(100, 20)),
+        row(1, &seoul(15, 5), "big", Work::Reply, sum(50, 5)),
         row(
-            "pc-a",
+            1,
             &seoul(0, 0)
                 .checked_sub(jiff::Span::new().hours(1))
                 .expect("a time"),
@@ -196,8 +222,8 @@ fn a_week_has_a_bar_for_each_of_its_seven_days_in_the_owners_zone() {
         .checked_sub(jiff::Span::new().days(6))
         .expect("a time");
     let rows = [
-        row("pc-a", &six_days_ago, "m", Work::Reply, sum(7, 0)),
-        row("pc-a", &seoul(7, 0), "m", Work::Reply, sum(3, 0)),
+        row(1, &six_days_ago, "m", Work::Reply, sum(7, 0)),
+        row(1, &seoul(7, 0), "m", Work::Reply, sum(3, 0)),
     ];
 
     let report = report(&rows, Span::Week, &now);
@@ -215,7 +241,7 @@ fn all_starts_at_the_month_of_the_first_row() {
         .at(12, 0, 0, 0)
         .in_tz("Asia/Seoul")
         .expect("a time");
-    let rows = [row("pc-a", &first, "m", Work::Reply, sum(1, 1))];
+    let rows = [row(1, &first, "m", Work::Reply, sum(1, 1))];
 
     let report = report(&rows, Span::All, &now);
 
