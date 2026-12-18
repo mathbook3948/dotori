@@ -885,6 +885,44 @@ fn the_graph_fits_the_view_again_when_new_things_rearrange_it(cx: &mut TestAppCo
             view.following,
             "a graph laid out anew is fitted, not seen through the old camera"
         );
+        for n in 0..view.nodes.len() {
+            let at = view.place(view.layout.at(n));
+            assert!(view.bounds.contains(&at), "node {n} at {at:?} is in view");
+        }
+    });
+
+    let steered = view.update(cx, |view, cx| {
+        view.zoom_by(1.5, view.bounds.center());
+        view.take(
+            MemoryMap {
+                facts: vec![dotori_memory::MapFact {
+                    id: String::from("on-teacher"),
+                    text: String::from("김 선생님은 수학을 가르친다"),
+                }],
+                entities: vec![dotori_memory::MapEntity {
+                    id: String::from("teacher"),
+                    kind: String::from("person"),
+                    name: String::from("김 선생님"),
+                    pc: false,
+                    aliases: Vec::new(),
+                    groups: Vec::new(),
+                }],
+                links: vec![dotori_memory::MapLink {
+                    fact: String::from("on-teacher"),
+                    entity: String::from("teacher"),
+                    naming: Naming::About,
+                }],
+                groups: Vec::new(),
+            },
+            cx,
+        );
+        view.camera.scale
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(!view.following, "a camera the owner moved stays theirs");
+        assert!((view.camera.scale - steered).abs() < f32::EPSILON);
     });
     let _ = std::fs::remove_dir_all(&root);
 }

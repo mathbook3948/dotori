@@ -181,6 +181,7 @@ pub(crate) struct MapView {
     layout: Layout,
     camera: Camera,
     following: bool,
+    steered: bool,
     chosen: Option<usize>,
     wanted: Option<String>,
     hovered: Option<usize>,
@@ -210,6 +211,7 @@ impl MapView {
             layout: Layout::default(),
             camera: Camera::default(),
             following: true,
+            steered: false,
             chosen: None,
             wanted: None,
             hovered: None,
@@ -406,7 +408,7 @@ impl Render for MapView {
         let theme = Theme::of(window);
         let sized = self.bounds.size.width > Pixels::ZERO;
         if sized {
-            if self.arrange(window) {
+            if self.arrange(window) && !self.steered {
                 self.following = true;
             }
             if self.following {

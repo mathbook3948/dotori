@@ -63,6 +63,7 @@ impl MapView {
     }
 
     pub(super) fn fit(&mut self) {
+        self.steered = false;
         if self.layout.len() != self.nodes.len() {
             return;
         }
@@ -80,8 +81,9 @@ impl MapView {
         };
     }
 
-    fn zoom_by(&mut self, factor: f32, around: Point<Pixels>) {
+    pub(super) fn zoom_by(&mut self, factor: f32, around: Point<Pixels>) {
         self.following = false;
+        self.steered = true;
         let before = self.spot(around);
         self.camera.scale = (self.camera.scale * factor).clamp(LEAST_SCALE, MOST_SCALE);
         let after = self.spot(around);
@@ -195,6 +197,7 @@ impl MapView {
                 let unit = self.unit();
                 self.camera.middle.x -= f32::from(delta.x) / unit;
                 self.camera.middle.y -= f32::from(delta.y) / unit;
+                self.steered = true;
                 cx.notify();
             }
             _ => {
@@ -226,6 +229,7 @@ impl MapView {
             let unit = self.unit();
             self.camera.middle.x -= f32::from(delta.x) / unit;
             self.camera.middle.y -= f32::from(delta.y) / unit;
+            self.steered = true;
         }
         cx.stop_propagation();
         cx.notify();
