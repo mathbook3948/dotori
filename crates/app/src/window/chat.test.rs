@@ -14,6 +14,7 @@ use super::tool_lines::decision_shown;
 use super::tool_lines::shell_shown;
 use super::*;
 use crate::language::Language;
+use crate::link::Update;
 use crate::window::motion::HOVER;
 use crate::window::parts::COPIED_FOR;
 use crate::window::screen::CardShown;
