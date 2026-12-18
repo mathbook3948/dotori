@@ -1,5 +1,8 @@
 import { parseArgs } from "node:util";
+import { hold, say, swipe } from "./touch";
 import { build, start, type Scheme } from "./web";
+
+const SETTLE_MS = 400;
 
 const { values, positionals } = parseArgs({
   args: Bun.argv.slice(2),
@@ -8,6 +11,9 @@ const { values, positionals } = parseArgs({
     scheme: { type: "string", default: "light" },
     scale: { type: "string", default: "1" },
     say: { type: "string", multiple: true, default: [] },
+    swipe: { type: "string" },
+    draft: { type: "string" },
+    hold: { type: "string" },
     out: { type: "string" },
     "no-build": { type: "boolean", default: false },
   },
@@ -23,15 +29,19 @@ if (!values["no-build"]) {
 }
 const web = await start();
 const page = await web.open(route, { scheme, scale: Number(values.scale) });
-const composer = page.getByTestId("composer");
-for (const [index, words] of values.say.entries()) {
-  await composer.fill(words);
-  await composer.press("Enter");
-  await page
-    .getByTestId("line")
-    .nth(index * 2 + 1)
-    .waitFor();
+for (const words of values.say) {
+  await say(page, words);
 }
+if (values.swipe !== undefined) {
+  await swipe(page, Number(values.swipe));
+}
+if (values.draft !== undefined) {
+  await page.getByTestId("composer").fill(values.draft);
+}
+if (values.hold !== undefined) {
+  await hold(page, Number(values.hold));
+}
+await page.waitForTimeout(SETTLE_MS);
 await page.screenshot({ path: out });
 await web.close();
 process.stdout.write(`${out}\n`);

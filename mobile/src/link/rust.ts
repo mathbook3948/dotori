@@ -1,4 +1,4 @@
-import type { Line, Link, LinkEvent } from "./link";
+import type { Line, Link, LinkEvent, Quote, Speaker } from "./link";
 
 export type WindowLine = {
   readonly say: (line: string) => boolean;
@@ -6,23 +6,69 @@ export type WindowLine = {
   readonly close: () => void;
 };
 
-const SPEAKERS: ReadonlyMap<string, Line["speaker"]> = new Map([
+const SPEAKERS: ReadonlyMap<unknown, Speaker> = new Map([
   ["owner", "owner"],
   ["reply", "assistant"],
 ]);
+
+const QUOTED: ReadonlyMap<unknown, Speaker> = new Map([
+  ["owner", "owner"],
+  ["dotori", "assistant"],
+]);
+
+const QUOTING: Readonly<Record<Speaker, string>> = {
+  owner: "owner",
+  assistant: "dotori",
+};
+
+function field(said: object, name: string): unknown {
+  return name in said ? Reflect.get(said, name) : null;
+}
+
+function time(at: unknown): number {
+  return typeof at === "number" && Number.isFinite(at) ? at : 0;
+}
+
+function heardQuote(quote: unknown): Quote | null {
+  if (typeof quote !== "object" || quote === null) {
+    return null;
+  }
+  const by = QUOTED.get(field(quote, "by"));
+  const text = field(quote, "text");
+  if (by === undefined || typeof text !== "string") {
+    return null;
+  }
+  return { by, text, at: time(field(quote, "at")) };
+}
 
 export function heardLine(heard: string, id: string): Line | null {
   const said: unknown = JSON.parse(heard);
   if (typeof said !== "object" || said === null) {
     return null;
   }
-  const kind = "kind" in said ? said.kind : null;
-  const text = "text" in said ? said.text : null;
-  const speaker = typeof kind === "string" ? SPEAKERS.get(kind) : undefined;
+  const speaker = SPEAKERS.get(field(said, "kind"));
+  const text = field(said, "text");
   if (speaker === undefined || typeof text !== "string") {
     return null;
   }
-  return { id, speaker, text };
+  return {
+    id,
+    speaker,
+    text,
+    at: time(field(said, "at")),
+    quote: heardQuote(field(said, "quote")),
+  };
+}
+
+export function sayLine(text: string, quote: Quote | null): string {
+  if (quote === null) {
+    return JSON.stringify({ kind: "say", text });
+  }
+  return JSON.stringify({
+    kind: "say",
+    text,
+    quote: { by: QUOTING[quote.by], text: quote.text, at: quote.at },
+  });
 }
 
 export function rustLink(line: WindowLine): Link {
@@ -55,8 +101,8 @@ export function rustLink(line: WindowLine): Link {
         receivers.delete(receive);
       };
     },
-    say(text) {
-      return line.say(JSON.stringify({ kind: "say", text }));
+    say(text, quote) {
+      return line.say(sayLine(text, quote));
     },
     close() {
       receivers.clear();
