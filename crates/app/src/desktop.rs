@@ -926,7 +926,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                  chat, file or row in a list: it uses the app's own open action where there is \
                  one, and otherwise, on Windows and macOS, double-clicks the element's middle. A mouse \
                  click needs the element to show with no other window over it; the click brings \
-                 the window forward, and the pointer goes back where it was. set_text puts `text` in place of what the field \
+                 the window forward, and the pointer stays there. set_text puts `text` in place of what the field \
                  holds, in any language. `name` is what the owner's card calls the element. The \
                  first act on a window asks the owner on a card, and what the owner decides \
                  arrives later; once allowed, acts on that window run at once until 30 minutes \

@@ -1,8 +1,6 @@
 use std::os::windows::ffi::OsStrExt as _;
 use std::path::PathBuf;
 use std::sync::Once;
-use std::time::Duration;
-use std::time::Instant;
 
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::Foundation::HWND;
@@ -37,11 +35,8 @@ use windows::Win32::System::Com::CoInitializeEx;
 use windows::Win32::System::Com::CoUninitialize;
 use windows::Win32::System::Threading::OpenProcess;
 use windows::Win32::System::Threading::PROCESS_NAME_WIN32;
-use windows::Win32::System::Threading::PROCESS_QUERY_INFORMATION;
 use windows::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION;
-use windows::Win32::System::Threading::PROCESS_SYNCHRONIZE;
 use windows::Win32::System::Threading::QueryFullProcessImageNameW;
-use windows::Win32::System::Threading::WaitForInputIdle;
 use windows::Win32::UI::Accessibility::CUIAutomation8;
 use windows::Win32::UI::Accessibility::ExpandCollapseState_Collapsed;
 use windows::Win32::UI::Accessibility::ExpandCollapseState_Expanded;
@@ -101,7 +96,6 @@ use windows::Win32::UI::WindowsAndMessaging::GA_ROOT;
 use windows::Win32::UI::WindowsAndMessaging::GW_OWNER;
 use windows::Win32::UI::WindowsAndMessaging::GWL_EXSTYLE;
 use windows::Win32::UI::WindowsAndMessaging::GetAncestor;
-use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 use windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
 use windows::Win32::UI::WindowsAndMessaging::GetWindow;
@@ -142,8 +136,6 @@ const COVERED: &str =
     "another window or another part of its window covers it, so it cannot be clicked";
 const MSAA_PROXY: &str = "MSAA Proxy";
 const ABSOLUTE_SPAN: i64 = 65_535;
-const CLICK_WAIT: Duration = Duration::from_millis(1000);
-const CLICK_POLL: Duration = Duration::from_millis(30);
 const PW_RENDERFULLCONTENT: u32 = 2;
 const TITLE: usize = 512;
 
@@ -537,8 +529,6 @@ fn click_at(root: HWND, point: POINT, times: usize) -> Result<(), Unread> {
         if GetAncestor(WindowFromPoint(point), GA_ROOT) != root {
             return Err(Unread::NoAction(String::from(COVERED)));
         }
-        let mut before = POINT::default();
-        let back = GetCursorPos(&raw mut before).is_ok().then_some(before);
         let screen = (
             GetSystemMetrics(SM_XVIRTUALSCREEN),
             GetSystemMetrics(SM_YVIRTUALSCREEN),
@@ -551,12 +541,6 @@ fn click_at(root: HWND, point: POINT, times: usize) -> Result<(), Unread> {
             clicks.push(pointer(point, screen, MOUSEEVENTF_LEFTUP));
         }
         let sent = send(&clicks);
-        if sent == clicks.len() {
-            handled(root, point);
-        }
-        if let Some(back) = back {
-            send(&[pointer(back, screen, MOUSEEVENTF_MOVE)]);
-        }
         if sent == clicks.len() {
             Ok(())
         } else {
@@ -573,42 +557,6 @@ fn send(inputs: &[INPUT]) -> usize {
     // ast-grep-ignore
     // SAFETY: `inputs` is a live slice of mouse inputs, each of the size given.
     unsafe { SendInput(inputs, size) as usize }
-}
-
-fn handled(root: HWND, point: POINT) {
-    let started = Instant::now();
-    loop {
-        let mut now = POINT::default();
-        // ast-grep-ignore
-        // SAFETY: `now` is a live POINT the call fills.
-        let there = unsafe { GetCursorPos(&raw mut now) }.is_ok()
-            && (now.x - point.x).abs() <= 1
-            && (now.y - point.y).abs() <= 1;
-        if there || started.elapsed() > CLICK_WAIT {
-            break;
-        }
-        std::thread::sleep(CLICK_POLL);
-    }
-    std::thread::sleep(CLICK_POLL);
-    let mut pid = 0;
-    // ast-grep-ignore
-    // SAFETY: `root` is a live window, and `pid` a live number the call fills.
-    unsafe { GetWindowThreadProcessId(root, Some(&raw mut pid)) };
-    // ast-grep-ignore
-    // SAFETY: OpenProcess takes any id and gives a handle only to wait on, closed below.
-    let Ok(process) =
-        (unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SYNCHRONIZE, false, pid) })
-    else {
-        std::thread::sleep(CLICK_WAIT);
-        return;
-    };
-    let wait = u32::try_from(CLICK_WAIT.as_millis()).unwrap_or(u32::MAX);
-    // ast-grep-ignore
-    // SAFETY: `process` is a live handle with the rights the wait needs, closed right after.
-    unsafe {
-        WaitForInputIdle(process, wait);
-        let _ = CloseHandle(process);
-    }
 }
 
 fn pointer(at: POINT, screen: (i32, i32, i32, i32), button: MOUSE_EVENT_FLAGS) -> INPUT {

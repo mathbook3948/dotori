@@ -42,7 +42,6 @@ use objc2_core_graphics::CGImageAlphaInfo;
 use objc2_core_graphics::CGMouseButton;
 use objc2_core_graphics::CGPreflightScreenCaptureAccess;
 use objc2_core_graphics::CGRequestScreenCaptureAccess;
-use objc2_core_graphics::CGWarpMouseCursorPosition;
 use objc2_foundation::NSError;
 use objc2_screen_capture_kit::SCContentFilter;
 use objc2_screen_capture_kit::SCScreenshotManager;
@@ -65,7 +64,6 @@ const SECURE_FIELD: &str = "AXSecureTextField";
 const MENU_ITEMS: [&str; 2] = ["AXMenuItem", "AXMenuBarItem"];
 const SHOWN_DEPTH: usize = 64;
 const RAISED: Duration = Duration::from_millis(250);
-const CLICKED: Duration = Duration::from_millis(150);
 const COVERED: &str = "another window or element covers it on screen, so it cannot be \
                        clicked; the owner can bring its window to the front";
 
@@ -622,7 +620,6 @@ fn ax_value<T: Default>(
 }
 
 fn click(point: CGPoint, times: i64) -> Result<(), Unread> {
-    let before = CGEvent::new(None).map(|event| CGEvent::location(Some(&event)));
     for click in 1..=times {
         for kind in [CGEventType::LeftMouseDown, CGEventType::LeftMouseUp] {
             let event = CGEvent::new_mouse_event(None, kind, point, CGMouseButton::Left)
@@ -634,10 +631,6 @@ fn click(point: CGPoint, times: i64) -> Result<(), Unread> {
             );
             CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
         }
-    }
-    std::thread::sleep(CLICKED);
-    if let Some(before) = before {
-        let _ = CGWarpMouseCursorPosition(before);
     }
     Ok(())
 }

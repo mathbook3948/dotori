@@ -109,8 +109,8 @@ pub enum Unread {
 
 /// What to do to an element of another app's window, through the accessibility API, and never
 /// through the keyboard. A press or double-click the app gives no sure way to do there clicks the
-/// element's middle with the real pointer instead, once nothing else shows at that spot, and puts
-/// the pointer back once the app has taken the clicks.
+/// element's middle with the real pointer instead, once nothing else shows at that spot. The
+/// pointer stays there, as after the owner's own click.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act<'a> {
     /// Press it as a click would. On Windows an element served through the MSAA proxy, which
