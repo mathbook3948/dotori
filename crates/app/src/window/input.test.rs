@@ -5,6 +5,9 @@ use gpui::px;
 
 use super::keys::keymap;
 use super::*;
+use gpui::MouseDownEvent;
+use gpui::MouseUpEvent;
+use gpui::point;
 
 struct Narrow {
     input: Entity<TextInput>,

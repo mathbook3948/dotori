@@ -14,8 +14,6 @@ use std::ops::Range;
 use gpui::Action;
 use gpui::App;
 use gpui::Bounds;
-use gpui::ClipboardEntry;
-use gpui::ClipboardItem;
 use gpui::Context;
 use gpui::CursorStyle;
 use gpui::EntityInputHandler;
@@ -24,19 +22,13 @@ use gpui::FocusHandle;
 use gpui::Focusable;
 use gpui::Image;
 use gpui::MouseButton;
-use gpui::MouseDownEvent;
-use gpui::MouseMoveEvent;
-use gpui::MouseUpEvent;
 use gpui::Pixels;
-use gpui::Point;
 use gpui::ScrollHandle;
 use gpui::SharedString;
 use gpui::Subscription;
-use gpui::UTF16Selection;
 use gpui::Window;
 use gpui::actions;
 use gpui::div;
-use gpui::point;
 use gpui::prelude::*;
 use gpui::svg;
 use unicode_segmentation::UnicodeSegmentation;
@@ -54,6 +46,7 @@ use crate::words::words;
 use element::Shaped;
 use element::TextElement;
 use gpui::px;
+use ime::written_by_input_method;
 
 #[cfg(test)]
 pub(crate) use keys::Keys;
@@ -192,99 +185,6 @@ pub(crate) struct PastedPicture(pub(crate) Image);
 impl EventEmitter<PastedPicture> for TextInput {}
 
 impl TextInput {
-    fn snapshot(&self) -> Snapshot {
-        Snapshot {
-            content: self.content.clone(),
-            selected_range: self.selected_range.clone(),
-            selection_reversed: self.selection_reversed,
-        }
-    }
-
-    fn restore(&mut self, snapshot: Snapshot, cx: &mut Context<Self>) {
-        self.content = snapshot.content;
-        self.selected_range = snapshot.selected_range;
-        self.selection_reversed = snapshot.selection_reversed;
-        self.marked_range = None;
-        self.held = Held::default();
-        self.run = None;
-        cx.notify();
-    }
-
-    fn record(&mut self, range: &Range<usize>, new_text: &str) {
-        let change = if new_text.is_empty() {
-            Change::Deleting
-        } else {
-            Change::Typing
-        };
-        let word_starts = new_text.starts_with(char::is_whitespace)
-            && !self.content[..range.start].ends_with(char::is_whitespace);
-        let continues = match (change, self.run) {
-            (Change::Typing, Some((Change::Typing, at))) => {
-                range.is_empty() && range.start == at && !word_starts
-            }
-            (Change::Deleting, Some((Change::Deleting, at))) => {
-                range.start == at || range.end == at
-            }
-            _ => false,
-        };
-        if !continues {
-            self.undo.push(self.snapshot());
-            if self.undo.len() > MAX_UNDO {
-                self.undo.remove(0);
-            }
-        }
-        self.redo.clear();
-        self.run = Some((change, range.start + new_text.len()));
-    }
-
-    fn undo(&mut self, _: &Undo, _: &mut Window, cx: &mut Context<Self>) {
-        if self.locked || self.marked_range.is_some() {
-            return;
-        }
-        if let Some(before) = self.undo.pop() {
-            self.redo.push(self.snapshot());
-            self.restore(before, cx);
-        }
-    }
-
-    fn redo(&mut self, _: &Redo, _: &mut Window, cx: &mut Context<Self>) {
-        if self.locked || self.marked_range.is_some() {
-            return;
-        }
-        if let Some(after) = self.redo.pop() {
-            self.undo.push(self.snapshot());
-            self.restore(after, cx);
-        }
-    }
-
-    fn up(&mut self, _: &Up, _: &mut Window, cx: &mut Context<Self>) {
-        let (to, column) = self.vertical(-1.);
-        self.move_to(to.0, cx);
-        self.lean(to);
-        self.held.column = column;
-    }
-
-    fn down(&mut self, _: &Down, _: &mut Window, cx: &mut Context<Self>) {
-        let (to, column) = self.vertical(1.);
-        self.move_to(to.0, cx);
-        self.lean(to);
-        self.held.column = column;
-    }
-
-    fn select_up(&mut self, _: &SelectUp, _: &mut Window, cx: &mut Context<Self>) {
-        let (to, column) = self.vertical(-1.);
-        self.select_to(to.0, cx);
-        self.lean(to);
-        self.held.column = column;
-    }
-
-    fn select_down(&mut self, _: &SelectDown, _: &mut Window, cx: &mut Context<Self>) {
-        let (to, column) = self.vertical(1.);
-        self.select_to(to.0, cx);
-        self.lean(to);
-        self.held.column = column;
-    }
-
     fn newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
         self.line_break(window, cx);
     }
@@ -296,270 +196,11 @@ impl TextInput {
         }
     }
 
-    fn vertical(&self, rows: f32) -> ((usize, Lean), Option<Pixels>) {
-        let Some(shaped) = self.last_layout.as_ref() else {
-            let cursor = self.cursor_offset();
-            return ((cursor, self.lean_at(cursor)), None);
-        };
-        let cursor = self.cursor_offset();
-        let at = shaped.position(self.shown(cursor), self.lean_at(cursor));
-        let x = self.held.column.unwrap_or(at.x);
-        let y = at.y + shaped.line_height * (rows + 0.5);
-        let to = if y < Pixels::ZERO {
-            (0, Lean::Down)
-        } else if y >= shaped.height() {
-            (self.content.len(), Lean::Down)
-        } else {
-            let (index, lean) = shaped.index(point(x, y));
-            (self.within(self.hidden(index)), lean)
-        };
-        (to, Some(x))
-    }
-
     fn lean_at(&self, offset: usize) -> Lean {
         if self.held.leaning == Some(offset) {
             Lean::Up
         } else {
             Lean::Down
-        }
-    }
-
-    fn lean(&mut self, (offset, lean): (usize, Lean)) {
-        self.held.leaning = (lean == Lean::Up).then_some(offset);
-    }
-
-    fn within(&self, index: usize) -> usize {
-        let mut index = index.min(self.content.len());
-        while !self.content.is_char_boundary(index) {
-            index -= 1;
-        }
-        index
-    }
-
-    fn follow(&self, shaped: &Shaped, bounds: Bounds<Pixels>) -> bool {
-        let view = self.scroll.bounds();
-        if view.size.height <= Pixels::ZERO {
-            return false;
-        }
-        let at = self.cursor_offset();
-        let cursor = bounds.top() + shaped.position(self.shown(at), self.lean_at(at)).y;
-        let mut offset = self.scroll.offset();
-        if cursor < view.top() {
-            offset.y += view.top() - cursor;
-        } else if cursor + shaped.line_height > view.bottom() {
-            offset.y -= cursor + shaped.line_height - view.bottom();
-        }
-        self.scroll.set_offset(offset);
-        true
-    }
-
-    fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(0, cx);
-        self.select_to(self.content.len(), cx)
-    }
-
-    fn moved(&mut self, Move(motion): &Move, _: &mut Window, cx: &mut Context<Self>) {
-        if self.composing() {
-            return;
-        }
-        let Motion(unit, reach) = *motion;
-        let to = if self.selected_range.is_empty() {
-            self.reach(self.cursor_offset(), *motion)
-        } else {
-            let edge = match reach {
-                Reach::Back => self.selected_range.start,
-                Reach::Forward => self.selected_range.end,
-            };
-            if unit == Unit::Grapheme {
-                (edge, Lean::Down)
-            } else {
-                self.reach(edge, *motion)
-            }
-        };
-        self.move_to(to.0, cx);
-        self.lean(to);
-    }
-
-    fn select(&mut self, Select(motion): &Select, _: &mut Window, cx: &mut Context<Self>) {
-        if self.composing() {
-            return;
-        }
-        let to = self.reach(self.cursor_offset(), *motion);
-        self.select_to(to.0, cx);
-        self.lean(to);
-    }
-
-    fn erase(&mut self, Erase(motion): &Erase, window: &mut Window, cx: &mut Context<Self>) {
-        if self.composing() {
-            return;
-        }
-        self.take_out(*motion, window, cx);
-    }
-
-    fn kill(&mut self, _: &Kill, window: &mut Window, cx: &mut Context<Self>) {
-        if self.locked || self.composing() {
-            return;
-        }
-        let gone = self.take_out(Motion(Unit::Paragraph, Reach::Forward), window, cx);
-        if !gone.is_empty() && !self.masked {
-            self.killed = gone;
-        }
-    }
-
-    fn yank(&mut self, _: &Yank, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.killed.is_empty() && !self.composing() {
-            let killed = self.killed.clone();
-            self.run = None;
-            self.replace_text_in_range(None, &killed, window, cx);
-            self.run = None;
-        }
-    }
-
-    fn take_out(&mut self, motion: Motion, window: &mut Window, cx: &mut Context<Self>) -> String {
-        let range = if self.selected_range.is_empty() {
-            let at = self.cursor_offset();
-            let mut to = self.reach(at, motion).0;
-            if to == at {
-                to = self.reach(at, Motion(Unit::Grapheme, motion.1)).0;
-            }
-            at.min(to)..at.max(to)
-        } else {
-            self.selected_range.clone()
-        };
-        let gone = self.content[range.clone()].to_owned();
-        self.replace_text_in_range(Some(self.range_to_utf16(&range)), "", window, cx);
-        gone
-    }
-
-    fn reach(&self, from: usize, Motion(unit, reach): Motion) -> (usize, Lean) {
-        let to = match (unit, reach) {
-            (Unit::Row, _) => return self.row_edge(from, reach),
-            (Unit::Grapheme, Reach::Back) => self.previous_boundary(from),
-            (Unit::Grapheme, Reach::Forward) => self.next_boundary(from),
-            (Unit::Word, _) if self.masked => return self.reach(from, Motion(Unit::Text, reach)),
-            (Unit::Word, _) => word_edge(&self.content, from, reach),
-            (Unit::Paragraph, _) => paragraph_edge(&self.content, from, reach),
-            (Unit::ParagraphOver, _) => {
-                let stepped = self.reach(from, Motion(Unit::Grapheme, reach)).0;
-                paragraph_edge(&self.content, stepped, reach)
-            }
-            (Unit::Text, Reach::Back) => 0,
-            (Unit::Text, Reach::Forward) => self.content.len(),
-        };
-        (to, Lean::Down)
-    }
-
-    fn row_edge(&self, from: usize, reach: Reach) -> (usize, Lean) {
-        let Some(shaped) = self
-            .last_layout
-            .as_ref()
-            .filter(|_| !self.content.is_empty())
-        else {
-            return (paragraph_edge(&self.content, from, reach), Lean::Down);
-        };
-        let y = shaped.position(self.shown(from), self.lean_at(from)).y + shaped.line_height * 0.5;
-        let x = match reach {
-            Reach::Back => Pixels::ZERO,
-            Reach::Forward => Pixels::MAX,
-        };
-        let (edge, lean) = shaped.index(point(x, y));
-        (self.within(self.hidden(edge)), lean)
-    }
-
-    fn select_range(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
-        self.held = Held::default();
-        self.selected_range = range;
-        self.selection_reversed = false;
-        cx.notify()
-    }
-
-    fn on_mouse_down(
-        &mut self,
-        event: &MouseDownEvent,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let place = self.index_for_mouse_position(event.position);
-        let at = place.0;
-        self.is_selecting = event.click_count == 1;
-        match event.click_count {
-            2 if self.masked => self.select_range(0..self.content.len(), cx),
-            2 => self.select_range(word_at(&self.content, at), cx),
-            3.. => self.select_range(
-                paragraph_edge(&self.content, at, Reach::Back)
-                    ..paragraph_edge(&self.content, at, Reach::Forward),
-                cx,
-            ),
-            _ if event.modifiers.shift => {
-                self.select_to(at, cx);
-                self.lean(place);
-            }
-            _ => {
-                self.move_to(at, cx);
-                self.lean(place);
-            }
-        }
-    }
-
-    fn on_mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, _: &mut Context<Self>) {
-        self.is_selecting = false;
-    }
-
-    fn on_mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.is_selecting {
-            let place = self.index_for_mouse_position(event.position);
-            self.select_to(place.0, cx);
-            self.lean(place);
-        }
-    }
-
-    fn show_character_palette(
-        &mut self,
-        _: &ShowCharacterPalette,
-        window: &mut Window,
-        _: &mut Context<Self>,
-    ) {
-        window.show_character_palette();
-    }
-
-    fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(item) = cx.read_from_clipboard() else {
-            return;
-        };
-        let picture = item.entries().iter().find_map(|entry| match entry {
-            ClipboardEntry::Image(picture) if self.pictures => Some(picture.clone()),
-            _ => None,
-        });
-        if let Some(picture) = picture {
-            cx.emit(PastedPicture(picture));
-            return;
-        }
-        if let Some(text) = item.text() {
-            let text = text.replace("\r\n", "\n");
-            let text = if self.multiline {
-                text
-            } else {
-                text.replace('\n', " ")
-            };
-            self.run = None;
-            self.replace_text_in_range(None, &text, window, cx);
-            self.run = None;
-        }
-    }
-
-    fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() && !self.masked {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.content[self.selected_range.clone()].to_string(),
-            ));
-        }
-    }
-    fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() && !self.masked {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.content[self.selected_range.clone()].to_string(),
-            ));
-            self.replace_text_in_range(None, "", window, cx)
         }
     }
 
@@ -577,61 +218,8 @@ impl TextInput {
         }
     }
 
-    fn index_for_mouse_position(&self, position: Point<Pixels>) -> (usize, Lean) {
-        let (Some(bounds), Some(shaped)) = (self.last_bounds.as_ref(), self.last_layout.as_ref())
-        else {
-            return (0, Lean::Down);
-        };
-        if self.content.is_empty() || position.y < bounds.top() {
-            return (0, Lean::Down);
-        }
-        if position.y > bounds.bottom() {
-            return (self.content.len(), Lean::Down);
-        }
-        let (index, lean) =
-            shaped.index(position - bounds.origin + point(self.shift, Pixels::ZERO));
-        (self.within(self.hidden(index)), lean)
-    }
-
-    fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
-        self.held = Held::default();
-        if self.selection_reversed {
-            self.selected_range.start = offset
-        } else {
-            self.selected_range.end = offset
-        };
-        if self.selected_range.end < self.selected_range.start {
-            self.selection_reversed = !self.selection_reversed;
-            self.selected_range = self.selected_range.end..self.selected_range.start;
-        }
-        cx.notify()
-    }
-
-    fn offset_from_utf16(&self, offset: usize) -> usize {
-        utf16_to_byte(&self.content, offset)
-    }
-
-    fn offset_to_utf16(&self, offset: usize) -> usize {
-        let mut utf16_offset = 0;
-        let mut utf8_count = 0;
-
-        for ch in self.content.chars() {
-            if utf8_count >= offset {
-                break;
-            }
-            utf8_count += ch.len_utf8();
-            utf16_offset += ch.len_utf16();
-        }
-
-        utf16_offset
-    }
-
     fn range_to_utf16(&self, range: &Range<usize>) -> Range<usize> {
         self.offset_to_utf16(range.start)..self.offset_to_utf16(range.end)
-    }
-
-    fn range_from_utf16(&self, range_utf16: &Range<usize>) -> Range<usize> {
-        self.offset_from_utf16(range_utf16.start)..self.offset_from_utf16(range_utf16.end)
     }
 
     fn previous_boundary(&self, offset: usize) -> usize {
@@ -892,163 +480,6 @@ impl TextInput {
     }
 }
 
-impl EntityInputHandler for TextInput {
-    fn text_for_range(
-        &mut self,
-        range_utf16: Range<usize>,
-        actual_range: &mut Option<Range<usize>>,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Option<String> {
-        let range = self.range_from_utf16(&range_utf16);
-        actual_range.replace(self.range_to_utf16(&range));
-        if self.masked {
-            return Some(
-                self.content[range]
-                    .chars()
-                    .flat_map(|c| std::iter::repeat_n(DOT, c.len_utf16()))
-                    .collect(),
-            );
-        }
-        Some(self.content[range].to_string())
-    }
-
-    fn selected_text_range(
-        &mut self,
-        _ignore_disabled_input: bool,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Option<UTF16Selection> {
-        Some(UTF16Selection {
-            range: self.range_to_utf16(&self.selected_range),
-            reversed: self.selection_reversed,
-        })
-    }
-
-    fn marked_text_range(
-        &self,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Option<Range<usize>> {
-        self.marked_range
-            .as_ref()
-            .map(|range| self.range_to_utf16(range))
-    }
-
-    fn unmark_text(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
-        self.marked_range = None;
-    }
-
-    fn replace_text_in_range(
-        &mut self,
-        range_utf16: Option<Range<usize>>,
-        new_text: &str,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.locked || self.refuses(new_text) {
-            return;
-        }
-        let range = range_utf16
-            .as_ref()
-            .map(|range_utf16| self.range_from_utf16(range_utf16))
-            .or(self.marked_range.clone())
-            .unwrap_or(self.selected_range.clone());
-
-        if self.marked_range.is_some() {
-            self.run = Some((Change::Typing, range.start + new_text.len()));
-        } else if range.is_empty() && new_text.is_empty() {
-            return;
-        } else {
-            self.record(&range, new_text);
-        }
-        self.held = Held::default();
-        self.content =
-            (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
-                .into();
-        self.selected_range = range.start + new_text.len()..range.start + new_text.len();
-        self.marked_range.take();
-        cx.notify();
-    }
-
-    fn replace_and_mark_text_in_range(
-        &mut self,
-        range_utf16: Option<Range<usize>>,
-        new_text: &str,
-        new_selected_range_utf16: Option<Range<usize>>,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.locked {
-            return;
-        }
-        if self.refuses(new_text) {
-            return;
-        }
-        let range = range_utf16
-            .as_ref()
-            .map(|range_utf16| self.range_from_utf16(range_utf16))
-            .or(self.marked_range.clone())
-            .unwrap_or(self.selected_range.clone());
-
-        if self.marked_range.is_none() && !new_text.is_empty() {
-            self.record(&range, new_text);
-        }
-        self.held = Held::default();
-        self.content =
-            (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
-                .into();
-        if !new_text.is_empty() {
-            self.marked_range = Some(range.start..range.start + new_text.len());
-        } else {
-            self.marked_range = None;
-        }
-        self.selected_range = new_selected_range_utf16
-            .as_ref()
-            .map(|range_utf16| {
-                let start = utf16_to_byte(new_text, range_utf16.start);
-                let end = utf16_to_byte(new_text, range_utf16.end);
-                range.start + start..range.start + end
-            })
-            .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
-
-        cx.notify();
-    }
-
-    fn bounds_for_range(
-        &mut self,
-        range_utf16: Range<usize>,
-        bounds: Bounds<Pixels>,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Option<Bounds<Pixels>> {
-        let shaped = self.last_layout.as_ref()?;
-        let range = self.range_from_utf16(&range_utf16);
-        let start = shaped.position(self.shown(range.start), self.lean_at(range.start));
-        let end = if range.is_empty() {
-            start
-        } else {
-            shaped.position(self.shown(range.end), Lean::Up)
-        };
-        let origin = bounds.origin - point(self.shift, Pixels::ZERO);
-        Some(Bounds::from_corners(
-            origin + start,
-            origin + point(end.x.max(start.x), start.y + shaped.line_height),
-        ))
-    }
-
-    fn character_index_for_point(
-        &mut self,
-        point: gpui::Point<Pixels>,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Option<usize> {
-        let inside = self.last_bounds?.localize(&point)? + gpui::point(self.shift, Pixels::ZERO);
-        let shaped = self.last_layout.as_ref()?;
-        Some(self.offset_to_utf16(self.within(self.hidden(shaped.index(inside).0))))
-    }
-}
-
 impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let held = self.focus_handle.is_focused(window) && window.is_window_active();
@@ -1103,68 +534,13 @@ impl Focusable for TextInput {
     }
 }
 
-fn written_by_input_method(c: char) -> bool {
-    matches!(
-        c,
-        '\u{1100}'..='\u{11FF}'
-            | '\u{2E80}'..='\u{2FDF}'
-            | '\u{3000}'..='\u{31FF}'
-            | '\u{3400}'..='\u{4DBF}'
-            | '\u{4E00}'..='\u{9FFF}'
-            | '\u{A960}'..='\u{A97F}'
-            | '\u{AC00}'..='\u{D7FF}'
-            | '\u{F900}'..='\u{FAFF}'
-            | '\u{FE30}'..='\u{FE4F}'
-            | '\u{FF00}'..='\u{FFEF}'
-            | '\u{20000}'..='\u{3FFFF}'
-    )
-}
-
-fn utf16_to_byte(text: &str, offset: usize) -> usize {
-    let mut utf8_offset = 0;
-    let mut utf16_count = 0;
-    for ch in text.chars() {
-        if utf16_count >= offset {
-            break;
-        }
-        utf16_count += ch.len_utf16();
-        utf8_offset += ch.len_utf8();
-    }
-    utf8_offset
-}
-
-fn word_edge(text: &str, from: usize, reach: Reach) -> usize {
-    let words = text
-        .split_word_bound_indices()
-        .filter(|(_, piece)| piece.chars().any(char::is_alphanumeric));
-    match reach {
-        Reach::Back => words
-            .rev()
-            .find(|(at, _)| *at < from)
-            .map_or(0, |(at, _)| at),
-        Reach::Forward => words
-            .map(|(at, word)| at + word.len())
-            .find(|end| *end > from)
-            .unwrap_or(text.len()),
-    }
-}
-
-fn word_at(text: &str, at: usize) -> Range<usize> {
-    text.split_word_bound_indices()
-        .map(|(start, piece)| start..start + piece.len())
-        .find(|piece| at < piece.end || piece.end == text.len())
-        .unwrap_or(0..0)
-}
-
-fn paragraph_edge(text: &str, from: usize, reach: Reach) -> usize {
-    match reach {
-        Reach::Back => text[..from].rfind('\n').map_or(0, |at| at + 1),
-        Reach::Forward => text[from..].find('\n').map_or(text.len(), |at| from + at),
-    }
-}
-
+mod caret;
+mod clipboard;
 mod element;
+mod history;
+mod ime;
 mod keys;
+mod mouse;
 
 #[cfg(test)]
 #[path = "input.test.rs"]
