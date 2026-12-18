@@ -917,6 +917,17 @@ pub(crate) fn erase_orphans(tx: &mut WriteTransaction<'_>) -> Result<(), String>
         &Parameters::new(),
     )
     .map_err(fail)?;
+    tx.execute(
+        "MATCH (g:Group) WHERE NOT EXISTS { MATCH (:Entity)-[:IN_GROUP]->(g) } DELETE g",
+        &Parameters::new(),
+    )
+    .map_err(fail)?;
+    tx.execute(
+        "MATCH (o:Outside) WHERE NOT (EXISTS { MATCH (e:Entity) WHERE e.id = o.entity } \
+         OR EXISTS { MATCH (a:Alias) WHERE a.entity = o.entity }) DELETE o",
+        &Parameters::new(),
+    )
+    .map_err(fail)?;
     Ok(())
 }
 

@@ -2,6 +2,7 @@ use super::super::EntityName;
 use super::super::FactSource;
 use super::super::NewFact;
 use super::super::tests::config;
+use super::super::tests::joined;
 use super::super::tests::memory;
 use super::super::tests::record;
 use super::*;
@@ -81,12 +82,16 @@ fn named_by(map: &super::super::MemoryMap, name: &str) -> Vec<String> {
 #[tokio::test]
 async fn a_joined_entity_becomes_an_alias_that_later_facts_join_too() {
     let (memory, mother, mom) = mother_twice().await;
-    let first = memory.untidied_entity().await.expect("read").expect("one");
+    let first = memory.untidied_entity(1).await.expect("read").expect("one");
     assert_eq!(first.name, "어머니");
     assert_eq!(first.facts, ["어머니 생신은 5월 14일이다"]);
 
     memory
-        .join_entities(vec![mother.clone()], vec![(mother.clone(), vec![mom])])
+        .tidy_entities(
+            1,
+            vec![mother.clone()],
+            joined(vec![(mother.clone(), vec![mom])]),
+        )
         .await
         .expect("joined");
 
@@ -126,7 +131,11 @@ async fn a_joined_entity_becomes_an_alias_that_later_facts_join_too() {
 async fn splitting_an_alias_brings_back_the_entity_and_keeps_the_two_apart() {
     let (memory, mother, mom) = mother_twice().await;
     memory
-        .join_entities(Vec::new(), vec![(mother.clone(), vec![mom.clone()])])
+        .tidy_entities(
+            1,
+            Vec::new(),
+            joined(vec![(mother.clone(), vec![mom.clone()])]),
+        )
         .await
         .expect("joined");
     let alias = memory
@@ -187,7 +196,7 @@ async fn only_entities_of_one_kind_are_joined() {
         .id;
     assert!(
         memory
-            .join_entities(Vec::new(), vec![(mother, vec![busan])])
+            .tidy_entities(1, Vec::new(), joined(vec![(mother, vec![busan])]))
             .await
             .is_err()
     );
@@ -208,7 +217,11 @@ async fn names_split_apart_stay_apart_after_the_one_kept_is_joined_into_another(
         .map(|entity| entity.id.clone())
         .expect("어머님");
     memory
-        .join_entities(Vec::new(), vec![(mother.clone(), vec![mom.clone()])])
+        .tidy_entities(
+            1,
+            Vec::new(),
+            joined(vec![(mother.clone(), vec![mom.clone()])]),
+        )
         .await
         .expect("joined");
     let alias = memory
@@ -223,7 +236,11 @@ async fn names_split_apart_stay_apart_after_the_one_kept_is_joined_into_another(
         .clone();
     assert!(memory.split_alias(&alias).expect("split"));
     memory
-        .join_entities(Vec::new(), vec![(other.clone(), vec![mother.clone()])])
+        .tidy_entities(
+            1,
+            Vec::new(),
+            joined(vec![(other.clone(), vec![mother.clone()])]),
+        )
         .await
         .expect("joined");
 
@@ -253,11 +270,19 @@ async fn joined_twice() -> (Arc<Memory>, [String; 3]) {
         .map(|entity| entity.id.clone())
         .expect("어머님");
     memory
-        .join_entities(Vec::new(), vec![(mother.clone(), vec![mom.clone()])])
+        .tidy_entities(
+            1,
+            Vec::new(),
+            joined(vec![(mother.clone(), vec![mom.clone()])]),
+        )
         .await
         .expect("joined");
     memory
-        .join_entities(Vec::new(), vec![(other.clone(), vec![mother.clone()])])
+        .tidy_entities(
+            1,
+            Vec::new(),
+            joined(vec![(other.clone(), vec![mother.clone()])]),
+        )
         .await
         .expect("joined");
     (memory, [other, mother, mom])
@@ -362,7 +387,7 @@ async fn a_name_joined_twice_splits_back_exactly_outer_first() {
 async fn a_fact_that_names_a_joined_name_goes_with_it_when_split() {
     let (memory, mother, mom) = mother_twice().await;
     memory
-        .join_entities(Vec::new(), vec![(mother.clone(), vec![mom])])
+        .tidy_entities(1, Vec::new(), joined(vec![(mother.clone(), vec![mom])]))
         .await
         .expect("joined");
     memory
@@ -407,11 +432,11 @@ async fn a_fact_both_names_shared_goes_back_with_the_inner_name() {
         .map(|entity| entity.id.clone())
         .expect("어머님");
     memory
-        .join_entities(Vec::new(), vec![(mother.clone(), vec![mom])])
+        .tidy_entities(1, Vec::new(), joined(vec![(mother.clone(), vec![mom])]))
         .await
         .expect("joined");
     memory
-        .join_entities(Vec::new(), vec![(other, vec![mother])])
+        .tidy_entities(1, Vec::new(), joined(vec![(other, vec![mother])]))
         .await
         .expect("joined");
 

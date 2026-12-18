@@ -178,6 +178,7 @@ fn cards(n: usize) -> Vec<EntityCard> {
             kind: String::from("person"),
             name: format!("이름 {n}"),
             aliases: vec![format!("별명 {n}")],
+            groups: Vec::new(),
             facts: vec![format!("사실 {n}")],
         })
         .collect()
@@ -188,17 +189,57 @@ fn entities_join_by_their_shown_ids_and_stay_apart_once_split() {
     let answer =
         r#"{"same": [{"keep": "e1", "same": ["e2", "f1"]}, {"keep": "e3", "same": ["e4", "e5"]}]}"#;
     assert_eq!(
-        decide_entities(answer, &cards(10), &[pair("e-id4", "e-id5")]).expect("read"),
+        decide_entities(answer, &cards(10), &[pair("e-id4", "e-id5")])
+            .expect("read")
+            .joins,
         [(String::from("e-id1"), vec![String::from("e-id2")])]
     );
 }
 
 #[test]
-fn the_entity_input_shows_every_name_and_a_few_facts() {
-    let input = entity_input(&cards(1));
+fn the_entity_input_shows_every_name_its_groups_a_few_facts_and_the_groups_known() {
+    let mut shown = cards(1);
+    shown[0].groups = vec![String::from("가족"), String::from("동창")];
+    let input = entity_input(&shown, &[String::from("가족"), String::from("<회사>")]);
     assert!(input.contains(
-        "<entity id=\"e1\" kind=\"person\" names=\"이름 1, 별명 1\">\n<fact>사실 1</fact>"
+        "<entity id=\"e1\" kind=\"person\" names=\"이름 1, 별명 1\" groups=\"가족, 동창\">\n<fact>사실 1</fact>"
     ));
+    assert!(
+        input.ends_with("<groups>\n<group>가족</group>\n<group>&lt;회사&gt;</group>\n</groups>")
+    );
+}
+
+#[test]
+fn only_the_entity_compared_joins_a_few_named_groups_once_each() {
+    let long = "가".repeat(41);
+    let answer = format!(
+        r#"{{"same": [], "groups": [{{"entity": "e2", "group": "가족"}},
+        {{"entity": "e1", "group": " 가족 "}}, {{"entity": "e1", "group": "가족"}},
+        {{"entity": "e1", "group": ""}}, {{"entity": "e1", "group": "{long}"}},
+        {{"entity": "e1", "group": "동창"}}, {{"entity": "e1", "group": "회사"}},
+        {{"entity": "e1", "group": "동호회"}}]}}"#
+    );
+    let named = |name: &str| (String::from("e-id1"), String::from(name));
+    assert_eq!(
+        decide_entities(&answer, &cards(3), &[]).expect("read"),
+        EntityTidying {
+            joins: Vec::new(),
+            groups: vec![named("가족"), named("동창"), named("회사")],
+        }
+    );
+}
+
+#[test]
+fn groups_hold_even_when_an_answer_joins_too_many() {
+    let answer = r#"{"same": [{"keep": "e1", "same": ["e2", "e3"]}],
+        "groups": [{"entity": "e1", "group": "가족"}]}"#;
+    assert_eq!(
+        decide_entities(answer, &cards(3), &[]).expect("read"),
+        EntityTidying {
+            joins: Vec::new(),
+            groups: vec![(String::from("e-id1"), String::from("가족"))],
+        }
+    );
 }
 
 #[test]

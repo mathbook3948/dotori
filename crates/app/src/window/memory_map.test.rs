@@ -513,6 +513,7 @@ fn the_owners_pcs_gather_around_one_node_that_goes_with_the_last_pc(cx: &mut Tes
         name: name.to_owned(),
         pc: true,
         aliases: Vec::new(),
+        groups: Vec::new(),
     };
     let fact = |id: &str| dotori_memory::MapFact {
         id: id.to_owned(),
@@ -564,6 +565,92 @@ fn the_owners_pcs_gather_around_one_node_that_goes_with_the_last_pc(cx: &mut Tes
     view.read_with(cx, |view, _| {
         assert!(!view.nodes.iter().any(|node| matches!(node, Node::Pcs)));
         assert!(view.pc_ties().is_empty());
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_group_gathers_its_members_and_goes_with_the_last_of_them(cx: &mut TestAppContext) {
+    let (home, _, root) = seeded("map-groups");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.run_until_parked();
+    let person = |id: &str, name: &str, groups: &[&str]| dotori_memory::MapEntity {
+        id: id.to_owned(),
+        kind: String::from("person"),
+        name: name.to_owned(),
+        pc: false,
+        aliases: Vec::new(),
+        groups: groups.iter().map(|group| (*group).to_owned()).collect(),
+    };
+    let fact = |id: &str| dotori_memory::MapFact {
+        id: id.to_owned(),
+        text: String::from("부산에 산다"),
+    };
+    let about = |fact: &str, entity: &str| dotori_memory::MapLink {
+        fact: fact.to_owned(),
+        entity: entity.to_owned(),
+        naming: Naming::About,
+    };
+    view.update(cx, |view, cx| {
+        view.take(
+            MemoryMap {
+                facts: vec![fact("on-mom"), fact("on-dad"), fact("on-friend")],
+                entities: vec![
+                    person("mom", "엄마", &["가족"]),
+                    person("dad", "아빠", &["가족", "낚시 모임"]),
+                    person("friend", "민수", &[]),
+                ],
+                links: vec![
+                    about("on-mom", "mom"),
+                    about("on-dad", "dad"),
+                    about("on-friend", "friend"),
+                ],
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let group = |view: &MapView, name: &str| {
+        view.nodes
+            .iter()
+            .position(|node| matches!(node, Node::Group { name: shown } if shown.as_ref() == name))
+    };
+    view.read_with(cx, |view, _| {
+        let entity = |id: &str| view.nodes_by_id[&entity_key(id)];
+        let family = group(view, "가족").expect("the family");
+        let fishing = group(view, "낚시 모임").expect("the club");
+        let tie = |a: usize, b: usize| (a.min(b), a.max(b));
+        let ties = view.group_ties();
+        for expected in [
+            (0, family),
+            tie(family, entity("mom")),
+            tie(family, entity("dad")),
+            (0, fishing),
+            tie(fishing, entity("dad")),
+        ] {
+            assert!(ties.contains(&expected), "{expected:?} in {ties:?}");
+        }
+        assert_eq!(ties.len(), 5, "no one else joins a group");
+    });
+
+    view.update(cx, |view, _| {
+        view.drop_gone(&HashSet::from([String::from("on-dad")]));
+    });
+    view.read_with(cx, |view, _| {
+        assert!(group(view, "가족").is_some(), "mom is still in it");
+        assert!(group(view, "낚시 모임").is_none());
+    });
+    view.update(cx, |view, cx| {
+        view.rename([person("mom", "엄마", &[])].iter());
+        view.drop_gone(&HashSet::new());
+        view.take(MemoryMap::default(), cx);
+    });
+    view.read_with(cx, |view, _| {
+        assert!(group(view, "가족").is_none(), "the last member left");
+        assert!(view.group_ties().is_empty());
     });
     let _ = std::fs::remove_dir_all(&root);
 }

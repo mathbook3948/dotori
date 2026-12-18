@@ -25,6 +25,7 @@ use crate::home::Home;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
 use crate::window::memory::ForgetFact;
+use crate::window::memory::LeaveGroup;
 use crate::window::memory::MemoryView;
 use crate::window::memory::Shown;
 use crate::window::memory::SplitAlias;
@@ -140,6 +141,13 @@ impl KeptView {
                 cx.subscribe(&memory, |view, _, event: &SplitAlias, _| {
                     let _ = view.say.send(FromWindow::SplitAlias {
                         id: event.id.clone(),
+                    });
+                })
+                .detach();
+                cx.subscribe(&memory, |view, _, event: &LeaveGroup, _| {
+                    let _ = view.say.send(FromWindow::LeaveGroup {
+                        entity: event.entity.clone(),
+                        group: event.group.clone(),
                     });
                 })
                 .detach();

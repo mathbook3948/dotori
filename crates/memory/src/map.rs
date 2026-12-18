@@ -1,7 +1,8 @@
 //! The memory as a map: facts that still hold, the people, places and things they name, and
 //! which fact names which. A fact that names nothing is about the owner, who is never an
 //! entity, so the map leaves the owner to whoever draws it. An entity named the way the raw
-//! record names one of the owner's PCs is marked as a PC, so whoever draws it can gather them.
+//! record names one of the owner's PCs is marked as a PC, so whoever draws it can gather them,
+//! and each entity carries the groups it is in.
 
 use rhizodb::Parameters;
 
@@ -28,6 +29,8 @@ pub struct MapEntity {
     pub pc: bool,
     /// Its other names, each by the alias's number, oldest first.
     pub aliases: Vec<(String, String)>,
+    /// The groups it is in, by name, in name order.
+    pub groups: Vec<String>,
 }
 
 /// How a fact names an entity.
@@ -144,6 +147,7 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
                     name,
                     pc: false,
                     aliases: Vec::new(),
+                    groups: Vec::new(),
                 });
             }
             map.links.push(MapLink {
@@ -172,7 +176,18 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
          RETURN e.id, a.id, a.name ORDER BY a.id",
         &Parameters::from([("ids", graph::strings(&ids))]),
     )?;
+    let groups = graph.execute(
+        "MATCH (e:Entity)-[:IN_GROUP]->(g:Group) WHERE e.id IN $ids \
+         RETURN e.id, g.name ORDER BY g.name",
+        &Parameters::from([("ids", graph::strings(&ids))]),
+    )?;
     for entity in &mut map.entities {
+        entity.groups = groups
+            .rows()
+            .iter()
+            .filter(|row| text(&row[0]).as_deref() == Some(entity.id.as_str()))
+            .filter_map(|row| text(&row[1]))
+            .collect();
         entity.pc = entity.kind == "thing" && pcs.contains(&entity.name);
         entity.aliases = aliases
             .rows()
