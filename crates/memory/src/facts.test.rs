@@ -533,18 +533,23 @@ async fn the_viewer_lists_newest_facts_with_evidence_and_neighbors() {
     assert_eq!(detail.records[0].record, "r0002");
     assert_eq!(detail.records[0].channel.as_deref(), Some("slack"));
     assert_eq!(
-        detail.previous.as_ref().map(|found| found.id.as_str()),
-        Some(old.as_str())
+        detail
+            .previous
+            .iter()
+            .map(|found| found.fact.id.as_str())
+            .collect::<Vec<_>>(),
+        [old.as_str()]
     );
+    assert!(!detail.previous[0].by_tidying);
     assert!(detail.next.is_none());
 
     let older = memory
         .fact_detail(&old)
         .expect("read")
         .expect("the old fact");
-    assert!(older.previous.is_none());
+    assert!(older.previous.is_empty());
     assert_eq!(
-        older.next.as_ref().map(|found| found.id.as_str()),
+        older.next.as_ref().map(|found| found.fact.id.as_str()),
         Some(new.as_str())
     );
     assert_eq!(memory.fact_detail("none").expect("read"), None);

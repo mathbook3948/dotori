@@ -90,7 +90,8 @@ fn detailed(detail: &FactDetail) -> String {
             let _ = writeln!(out, "    {}", evidence(record));
         }
     }
-    if let Some(previous) = &detail.previous {
+    for previous in &detail.previous {
+        let previous = &previous.fact;
         let _ = writeln!(
             out,
             "  replaced: {} since {}: {}",
@@ -100,6 +101,7 @@ fn detailed(detail: &FactDetail) -> String {
         );
     }
     if let Some(next) = &detail.next {
+        let next = &next.fact;
         let _ = writeln!(
             out,
             "  replaced by: {} since {}: {}",

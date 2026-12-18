@@ -1,6 +1,7 @@
 use super::super::EntityName;
 use super::super::FactSource;
 use super::super::NewFact;
+use super::super::Replaced;
 use super::super::tests::config;
 use super::super::tests::forget_in_record;
 use super::super::tests::memory;
@@ -297,12 +298,21 @@ async fn a_fact_a_newer_one_changed_ends_when_the_newer_one_became_true() {
 
     let ended = memory.fact_detail(&old).expect("read").expect("there");
     assert_eq!(ended.fact.valid_to_ms, Some(5_000));
-    assert_eq!(ended.next.map(|next| next.id), Some(new.clone()));
-    assert!(ended.next_by_tidying);
+    assert_eq!(
+        ended.next,
+        Some(Replaced {
+            fact: memory
+                .facts(std::slice::from_ref(&new))
+                .expect("read")
+                .remove(0),
+            by_tidying: true,
+        })
+    );
     let newer = memory.fact_detail(&new).expect("read").expect("there");
-    assert_eq!(newer.previous.map(|previous| previous.id), Some(old));
-    assert!(newer.previous_by_tidying);
-    assert!(!newer.next_by_tidying);
+    assert_eq!(newer.previous.len(), 1);
+    assert_eq!(newer.previous[0].fact.id, old);
+    assert!(newer.previous[0].by_tidying);
+    assert_eq!(newer.next, None);
     assert_eq!(
         texts(&memory.latest_facts(10).expect("listed")),
         ["부산에 산다", "서울에 산다"],
@@ -330,7 +340,7 @@ async fn splitting_a_fact_tidying_ended_brings_it_back_and_keeps_the_two_apart()
             .expect("read")
             .expect("there")
             .previous,
-        None
+        []
     );
     assert_eq!(
         memory
@@ -359,12 +369,12 @@ async fn a_fact_the_owner_replaced_is_not_split_off() {
 
     assert!(!memory.split_fact(&new).expect("asked"));
     let detail = memory.fact_detail(&newest).expect("read").expect("there");
-    assert!(!detail.previous_by_tidying);
-    assert!(detail.previous.is_some());
+    assert_eq!(detail.previous.len(), 1);
+    assert!(!detail.previous[0].by_tidying);
 }
 
 #[tokio::test]
-async fn tidying_ends_no_fact_for_an_older_one_or_one_that_replaced_another() {
+async fn tidying_ends_no_fact_for_an_older_one_and_a_fact_may_end_several() {
     let (memory, new, old) = moved("added").await;
     assert!(
         memory
@@ -380,6 +390,16 @@ async fn tidying_ends_no_fact_for_an_older_one_or_one_that_replaced_another() {
             .is_err()
     );
 
+    let replaced = memory
+        .supersede_fact(
+            old.clone(),
+            NewFact {
+                valid_from_ms: 3_000,
+                ..fact("대구에 산다", "r0002")
+            },
+        )
+        .await
+        .expect("replaced");
     let third = memory
         .add_fact(NewFact {
             valid_from_ms: 500,
@@ -388,23 +408,32 @@ async fn tidying_ends_no_fact_for_an_older_one_or_one_that_replaced_another() {
         .await
         .expect("added");
     memory
-        .tidy_facts(1, Vec::new(), Vec::new(), vec![(new.clone(), old.clone())])
-        .await
-        .expect("ended");
-    memory
         .tidy_facts(
             1,
             Vec::new(),
             Vec::new(),
-            vec![(new.clone(), third.clone())],
+            vec![
+                (replaced.clone(), third.clone()),
+                (new.clone(), replaced.clone()),
+            ],
         )
         .await
-        .expect("left alone");
-    let third = memory.fact_detail(&third).expect("read").expect("there");
+        .expect("ended");
+
+    let detail = memory.fact_detail(&replaced).expect("read").expect("there");
+    let mut previous: Vec<(&str, bool)> = detail
+        .previous
+        .iter()
+        .map(|previous| (previous.fact.id.as_str(), previous.by_tidying))
+        .collect();
+    previous.sort_unstable();
+    let mut wanted = vec![(old.as_str(), false), (third.as_str(), true)];
+    wanted.sort_unstable();
     assert_eq!(
-        third.fact.valid_to_ms, None,
-        "a fact replaces one at most, so it ends no second one"
+        previous, wanted,
+        "a fact the owner's words made replace one still ends another that tidying finds"
     );
+    assert_eq!(detail.fact.valid_to_ms, Some(5_000));
 }
 
 #[tokio::test]

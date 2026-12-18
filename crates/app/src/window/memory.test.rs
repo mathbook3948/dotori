@@ -524,7 +524,7 @@ fn a_fact_tidying_ended_shows_on_the_newer_one_and_comes_back_at_a_click(cx: &mu
             .get()
             .expect("still open, not moved to the older fact");
         assert_eq!(open.id, newer);
-        assert_eq!(open.detail.as_ref().expect("loaded").previous, None);
+        assert_eq!(open.detail.as_ref().expect("loaded").previous, []);
     });
     let _ = std::fs::remove_dir_all(&root);
 }

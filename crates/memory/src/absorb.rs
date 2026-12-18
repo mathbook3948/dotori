@@ -72,8 +72,8 @@ impl Memory {
     /// Has each fact kept in `merges` absorb the facts listed with it, ends each older fact in
     /// `changes` for the newer one that changed it, and marks every fact in `tidied` as compared
     /// in the tidying round `round`, all in one write. Every fact named must still hold, and an
-    /// older fact must not have become true after the newer one. A newer fact that replaced
-    /// another already ends none, so a fact replaces one at most.
+    /// older fact must not have become true after the newer one. A newer fact may end more than
+    /// one.
     pub async fn tidy_facts(
         self: &Arc<Self>,
         round: i64,
@@ -197,23 +197,16 @@ fn absorb(tx: &mut WriteTransaction<'_>, keep: &str, id: &str, at: i64) -> Resul
 
 fn end(tx: &mut WriteTransaction<'_>, newer: &str, older: &str) -> Result<(), String> {
     let pair = Parameters::from([("newer", Value::from(newer)), ("older", Value::from(older))]);
-    let found = tx
+    let holding = tx
         .execute(
             "MATCH (n:Fact {id: $newer}), (o:Fact {id: $older}) \
              WHERE n.valid_to_ms IS NULL AND o.valid_to_ms IS NULL \
-             AND o.valid_from_ms <= n.valid_from_ms \
-             RETURN EXISTS { MATCH (n)-[:SUPERSEDES]->(:Fact) }",
+             AND o.valid_from_ms <= n.valid_from_ms RETURN n.id",
             &pair,
         )
         .map_err(fail)?;
-    let Some(replaced) = found.rows().first() else {
+    if newer == older || holding.rows().is_empty() {
         return Err(format!("fact {newer} cannot end fact {older}"));
-    };
-    if newer == older {
-        return Err(format!("fact {newer} cannot end itself"));
-    }
-    if replaced[0] == Value::from(true) {
-        return Ok(());
     }
     tx.execute(
         "MATCH (n:Fact {id: $newer}), (o:Fact {id: $older}) \

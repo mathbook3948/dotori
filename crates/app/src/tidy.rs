@@ -58,7 +58,8 @@ and `same` are the others in the set.
 - `changes`: for each fact a newer one changed, `older` is the fact that no longer holds and \
 `newer` is the fact that changed it. The newer fact became true on or after the day the older \
 one did.
-- Put each fact in one set or one change at most.
+- Put each fact in one set at most, and end each older fact once. A newer fact may change \
+more than one.
 - When there is nothing to merge or change, call `list_merges_and_changes` with empty lists.";
 
 pub(crate) const ENTITY_INSTRUCTIONS: &str = "You keep the long-term memory of dotori, the \
@@ -231,7 +232,8 @@ pub(crate) struct Tidying {
 /// What the model asked for, as [`Tidying`]. A fact named twice, or not shown, is dropped. A
 /// whole set is dropped when two of its facts were split apart by the owner, counting what each
 /// absorbed, or when two of them are about different people, places or things. A change is
-/// dropped for the same reasons, and when its newer fact became true before its older one. An
+/// dropped for the same reasons, when its newer fact became true before its older one, and when
+/// a fact it names is merged or ends in another change. A newer fact may end several. An
 /// answer that would end too many of the facts shown, merged or changed, does nothing.
 pub(crate) fn decide(
     answer: &str,
@@ -241,6 +243,7 @@ pub(crate) fn decide(
     let answer = read(answer)?;
     let mut used = HashSet::new();
     let merges = sets(answer.merges, 'f', shown, id, alike, apart, &mut used);
+    let mut newers = HashSet::new();
     let mut changes = Vec::new();
     for change in answer.changes {
         let (Some(older), Some(newer)) =
@@ -251,13 +254,15 @@ pub(crate) fn decide(
         if id(older) == id(newer)
             || used.contains(id(older).as_str())
             || used.contains(id(newer).as_str())
+            || newers.contains(id(older).as_str())
             || split(apart, id(older), id(newer))
             || !alike(older, newer)
             || newer.fact.valid_from_ms < older.fact.valid_from_ms
         {
             continue;
         }
-        used.extend([id(older).as_str(), id(newer).as_str()]);
+        used.insert(id(older).as_str());
+        newers.insert(id(newer).as_str());
         changes.push((id(newer).clone(), id(older).clone()));
     }
     let ended = merges.iter().map(|(_, same)| same.len()).sum::<usize>() + changes.len();

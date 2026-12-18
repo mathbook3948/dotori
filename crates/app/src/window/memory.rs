@@ -666,12 +666,11 @@ impl MemoryView {
         {
             if let Some(detail) = &mut open.detail {
                 detail.absorbed.retain(|fact| fact.id != id);
-                if detail.previous_by_tidying
-                    && detail.previous.as_ref().is_some_and(|fact| fact.id == id)
+                detail
+                    .previous
+                    .retain(|previous| !(previous.by_tidying && previous.fact.id == id));
+                if detail.fact.id == id && detail.next.as_ref().is_some_and(|next| next.by_tidying)
                 {
-                    detail.previous = None;
-                }
-                if detail.next_by_tidying && detail.fact.id == id {
                     detail.next = None;
                     detail.fact.valid_to_ms = None;
                 }
@@ -880,13 +879,14 @@ fn expanded(
             for absorbed in &detail.absorbed {
                 content = content.child(absorbed_row(theme, absorbed, can_split, cx));
             }
-            if let Some(previous) = &detail.previous {
-                let undo = (can_split && detail.previous_by_tidying).then(|| previous.id.clone());
-                content = content.child(related_row(theme, said.previous, previous, undo, cx));
+            for previous in &detail.previous {
+                let undo = (can_split && previous.by_tidying).then(|| previous.fact.id.clone());
+                content =
+                    content.child(related_row(theme, said.previous, &previous.fact, undo, cx));
             }
             if let Some(next) = &detail.next {
-                let undo = (can_split && detail.next_by_tidying).then(|| detail.fact.id.clone());
-                content = content.child(related_row(theme, said.next, next, undo, cx));
+                let undo = (can_split && next.by_tidying).then(|| detail.fact.id.clone());
+                content = content.child(related_row(theme, said.next, &next.fact, undo, cx));
             }
             content
         }

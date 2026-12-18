@@ -116,13 +116,24 @@ fn a_change_is_dropped_when_backwards_split_apart_about_others_or_named_twice() 
         Tidying::default()
     );
     let twice = r#"{"merges": [{"keep": "f1", "same": ["f2"]}],
-        "changes": [{"older": "f2", "newer": "f4"}, {"older": "f5", "newer": "f5"}]}"#;
+        "changes": [{"older": "f2", "newer": "f4"}, {"older": "f5", "newer": "f5"},
+            {"older": "f3", "newer": "f6"}, {"older": "f6", "newer": "f6"}]}"#;
     assert_eq!(
         decide(twice, &dated(6), &[]).expect("read"),
         Tidying {
             merges: vec![(String::from("id1"), vec![String::from("id2")])],
-            changes: Vec::new(),
+            changes: vec![pair("id6", "id3")],
         }
+    );
+}
+
+#[test]
+fn a_newer_fact_may_end_several_but_an_older_one_ends_once() {
+    let answer = r#"{"changes": [{"older": "f1", "newer": "f5"}, {"older": "f2", "newer": "f5"},
+        {"older": "f1", "newer": "f6"}, {"older": "f5", "newer": "f6"}]}"#;
+    assert_eq!(
+        decide(answer, &dated(8), &[]).expect("read").changes,
+        [pair("id5", "id1"), pair("id5", "id2")]
     );
 }
 

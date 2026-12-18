@@ -1094,8 +1094,9 @@ async fn tidying_ends_a_fact_the_owner_later_changed() {
         .expect("read")
         .expect("there");
     assert_eq!(ended.fact.valid_to_ms, Some(2_000));
-    assert_eq!(ended.next.map(|next| next.id), Some(new));
-    assert!(ended.next_by_tidying);
+    let next = ended.next.expect("replaced");
+    assert_eq!(next.fact.id, new);
+    assert!(next.by_tidying);
 }
 
 #[tokio::test]
