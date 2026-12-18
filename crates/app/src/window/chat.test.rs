@@ -2,16 +2,27 @@ use std::collections::BTreeMap;
 
 use dotori_core::llm::Failure;
 use dotori_link::quote::SpeakerForm;
+use dotori_link::room::Thread;
 use gpui::Modifiers;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
 use gpui::point;
 
 use super::page_card::BrowserAsk;
+use super::tool_lines::Tone;
+use super::tool_lines::came;
+use super::tool_lines::decided_heading;
+use super::tool_lines::decision_shown;
+use super::tool_lines::shell_shown;
+use super::transcript::said_at;
 use super::*;
 use crate::language::Language;
+use crate::window::motion::HOVER;
 use crate::window::parts::COPIED_FOR;
+use crate::window::parts::ERROR_ICON;
+use crate::window::parts::RESULT_ICON;
 use crate::window::screen::CardShown;
+use crate::window::skeleton::Awaited;
 use crate::words::of;
 use crate::words::speak;
 
