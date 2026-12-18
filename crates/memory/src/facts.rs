@@ -146,6 +146,11 @@ pub struct FactDetail {
     pub previous: Option<FoundFact>,
     /// The fact that replaced this one, if it ended.
     pub next: Option<FoundFact>,
+    /// Whether tidying, not the owner's words, ended the fact this one replaced, so the owner
+    /// may split the two apart again.
+    pub previous_by_tidying: bool,
+    /// Whether tidying, not the owner's words, ended this fact for the one that replaced it.
+    pub next_by_tidying: bool,
     /// The facts that said the same and were taken into this one, newest first.
     pub absorbed: Vec<FoundFact>,
 }
@@ -427,6 +432,20 @@ impl Memory {
             "MATCH (n:Fact)-[:SUPERSEDES]->(f:Fact {id: $id}) RETURN n.id",
             id,
         )?;
+        let by_tidying = |query: &str| -> Result<bool, String> {
+            Ok(!graph
+                .execute(query, &Parameters::from([("id", id)]))?
+                .rows()
+                .is_empty())
+        };
+        let previous_by_tidying = by_tidying(
+            "MATCH (:Fact {id: $id})-[link:SUPERSEDES]->(:Fact) \
+             WHERE link.tidying = true RETURN link",
+        )?;
+        let next_by_tidying = by_tidying(
+            "MATCH (:Fact)-[link:SUPERSEDES]->(:Fact {id: $id}) \
+             WHERE link.tidying = true RETURN link",
+        )?;
         let absorbed = graph::ids(&graph.execute(
             "MATCH (:Fact {id: $id})-[:ABSORBS]->(a:Fact) \
              RETURN a.id ORDER BY a.created_ms DESC, a.id DESC",
@@ -437,6 +456,8 @@ impl Memory {
             records,
             previous,
             next,
+            previous_by_tidying,
+            next_by_tidying,
             absorbed: graph.found_facts(&absorbed)?,
         }))
     }

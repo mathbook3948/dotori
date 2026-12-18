@@ -56,15 +56,17 @@ async fn two_said(name: &str) -> (Arc<Memory>, super::super::MemoryConfig, Strin
 async fn an_absorbed_fact_leaves_the_list_and_search_and_shows_under_the_one_kept() {
     let (memory, _, kept, old) = two_said("added").await;
     assert_eq!(
-        memory.untidied_fact().await.expect("read").map(|f| f.id),
+        memory.untidied_fact(1).await.expect("read").map(|f| f.id),
         Some(old.clone()),
         "the fact learned first is compared first"
     );
 
     memory
-        .absorb_facts(
+        .tidy_facts(
+            1,
             vec![kept.clone(), old.clone()],
             vec![(kept.clone(), vec![old.clone()])],
+            Vec::new(),
         )
         .await
         .expect("absorbed");
@@ -85,7 +87,7 @@ async fn an_absorbed_fact_leaves_the_list_and_search_and_shows_under_the_one_kep
         "the fact kept rests on what the absorbed one rested on"
     );
     assert!(detail.absorbed[0].valid_to_ms.is_some());
-    assert_eq!(memory.untidied_fact().await.expect("read"), None);
+    assert_eq!(memory.untidied_fact(1).await.expect("read"), None);
     assert_eq!(memory.overview().expect("read").facts, 1);
 }
 
@@ -93,7 +95,12 @@ async fn an_absorbed_fact_leaves_the_list_and_search_and_shows_under_the_one_kep
 async fn splitting_undoes_the_merge_and_keeps_the_two_apart() {
     let (memory, _, kept, old) = two_said("added").await;
     memory
-        .absorb_facts(Vec::new(), vec![(kept.clone(), vec![old.clone()])])
+        .tidy_facts(
+            1,
+            Vec::new(),
+            vec![(kept.clone(), vec![old.clone()])],
+            Vec::new(),
+        )
         .await
         .expect("absorbed");
 
@@ -120,7 +127,12 @@ async fn splitting_undoes_the_merge_and_keeps_the_two_apart() {
 async fn erasing_the_fact_kept_erases_what_it_absorbed_and_its_records_keep_it() {
     let (memory, config, kept, old) = two_said("added").await;
     memory
-        .absorb_facts(Vec::new(), vec![(kept.clone(), vec![old.clone()])])
+        .tidy_facts(
+            1,
+            Vec::new(),
+            vec![(kept.clone(), vec![old.clone()])],
+            Vec::new(),
+        )
         .await
         .expect("absorbed");
 
@@ -144,18 +156,28 @@ async fn erasing_the_fact_kept_erases_what_it_absorbed_and_its_records_keep_it()
 async fn only_facts_that_still_hold_are_absorbed() {
     let (memory, _, kept, old) = two_said("added").await;
     memory
-        .absorb_facts(Vec::new(), vec![(kept.clone(), vec![old.clone()])])
+        .tidy_facts(
+            1,
+            Vec::new(),
+            vec![(kept.clone(), vec![old.clone()])],
+            Vec::new(),
+        )
         .await
         .expect("absorbed");
     assert!(
         memory
-            .absorb_facts(Vec::new(), vec![(old.clone(), vec![kept.clone()])])
+            .tidy_facts(
+                1,
+                Vec::new(),
+                vec![(old.clone(), vec![kept.clone()])],
+                Vec::new()
+            )
             .await
             .is_err()
     );
     assert!(
         memory
-            .absorb_facts(Vec::new(), vec![(kept.clone(), vec![kept])])
+            .tidy_facts(1, Vec::new(), vec![(kept.clone(), vec![kept])], Vec::new())
             .await
             .is_err()
     );
@@ -169,7 +191,12 @@ async fn splitting_one_of_two_on_the_same_record_keeps_the_record() {
         .await
         .expect("added");
     memory
-        .absorb_facts(Vec::new(), vec![(kept.clone(), vec![old, twin.clone()])])
+        .tidy_facts(
+            1,
+            Vec::new(),
+            vec![(kept.clone(), vec![old, twin.clone()])],
+            Vec::new(),
+        )
         .await
         .expect("absorbed");
 
@@ -183,7 +210,12 @@ async fn a_split_deep_in_merges_is_exact_and_kept_apart_from_the_top() {
     let (memory, config, kept, old) = two_said("added").await;
     drop(config);
     memory
-        .absorb_facts(Vec::new(), vec![(kept.clone(), vec![old.clone()])])
+        .tidy_facts(
+            1,
+            Vec::new(),
+            vec![(kept.clone(), vec![old.clone()])],
+            Vec::new(),
+        )
         .await
         .expect("absorbed");
     let top = memory
@@ -194,7 +226,12 @@ async fn a_split_deep_in_merges_is_exact_and_kept_apart_from_the_top() {
         .await
         .expect("added");
     memory
-        .absorb_facts(Vec::new(), vec![(top.clone(), vec![kept.clone()])])
+        .tidy_facts(
+            1,
+            Vec::new(),
+            vec![(top.clone(), vec![kept.clone()])],
+            Vec::new(),
+        )
         .await
         .expect("absorbed");
 
@@ -214,5 +251,181 @@ async fn a_split_deep_in_merges_is_exact_and_kept_apart_from_the_top() {
             .len(),
         1,
         "what the top absorbed was split apart from it"
+    );
+}
+
+async fn moved(name: &str) -> (Arc<Memory>, String, String) {
+    let config = config();
+    record(
+        &config,
+        &[
+            ("heard", Some("owner"), Some("나 서울 살아")),
+            ("heard", Some("owner"), Some("부산으로 이사했어")),
+        ],
+    );
+    let memory = memory(config);
+    let old = memory
+        .add_fact(NewFact {
+            valid_from_ms: 1_000,
+            ..fact("서울에 산다", "r0001")
+        })
+        .await
+        .expect(name);
+    let new = memory
+        .add_fact(NewFact {
+            valid_from_ms: 5_000,
+            ..fact("부산에 산다", "r0002")
+        })
+        .await
+        .expect(name);
+    (memory, new, old)
+}
+
+#[tokio::test]
+async fn a_fact_a_newer_one_changed_ends_when_the_newer_one_became_true() {
+    let (memory, new, old) = moved("added").await;
+
+    memory
+        .tidy_facts(
+            1,
+            vec![new.clone()],
+            Vec::new(),
+            vec![(new.clone(), old.clone())],
+        )
+        .await
+        .expect("ended");
+
+    let ended = memory.fact_detail(&old).expect("read").expect("there");
+    assert_eq!(ended.fact.valid_to_ms, Some(5_000));
+    assert_eq!(ended.next.map(|next| next.id), Some(new.clone()));
+    assert!(ended.next_by_tidying);
+    let newer = memory.fact_detail(&new).expect("read").expect("there");
+    assert_eq!(newer.previous.map(|previous| previous.id), Some(old));
+    assert!(newer.previous_by_tidying);
+    assert!(!newer.next_by_tidying);
+    assert_eq!(
+        texts(&memory.latest_facts(10).expect("listed")),
+        ["부산에 산다", "서울에 산다"],
+        "a fact that ended stays in the list, as one the owner's words replaced"
+    );
+}
+
+#[tokio::test]
+async fn splitting_a_fact_tidying_ended_brings_it_back_and_keeps_the_two_apart() {
+    let (memory, new, old) = moved("added").await;
+    memory
+        .tidy_facts(1, Vec::new(), Vec::new(), vec![(new.clone(), old.clone())])
+        .await
+        .expect("ended");
+
+    assert!(memory.split_fact(&old).expect("split"));
+    assert!(!memory.split_fact(&old).expect("split already"));
+
+    let back = memory.fact_detail(&old).expect("read").expect("there");
+    assert_eq!(back.fact.valid_to_ms, None);
+    assert_eq!(back.next, None);
+    assert_eq!(
+        memory
+            .fact_detail(&new)
+            .expect("read")
+            .expect("there")
+            .previous,
+        None
+    );
+    assert_eq!(
+        memory
+            .kept_apart(vec![old.clone(), new.clone()])
+            .await
+            .expect("read")
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_fact_the_owner_replaced_is_not_split_off() {
+    let (memory, new, old) = moved("added").await;
+    let newest = memory
+        .supersede_fact(
+            new.clone(),
+            NewFact {
+                valid_from_ms: 9_000,
+                ..fact("대구에 산다", "r0002")
+            },
+        )
+        .await
+        .expect("replaced");
+    drop(old);
+
+    assert!(!memory.split_fact(&new).expect("asked"));
+    let detail = memory.fact_detail(&newest).expect("read").expect("there");
+    assert!(!detail.previous_by_tidying);
+    assert!(detail.previous.is_some());
+}
+
+#[tokio::test]
+async fn tidying_ends_no_fact_for_an_older_one_or_one_that_replaced_another() {
+    let (memory, new, old) = moved("added").await;
+    assert!(
+        memory
+            .tidy_facts(1, Vec::new(), Vec::new(), vec![(old.clone(), new.clone())])
+            .await
+            .is_err(),
+        "a fact that became true earlier does not end a later one"
+    );
+    assert!(
+        memory
+            .tidy_facts(1, Vec::new(), Vec::new(), vec![(new.clone(), new.clone())])
+            .await
+            .is_err()
+    );
+
+    let third = memory
+        .add_fact(NewFact {
+            valid_from_ms: 500,
+            ..fact("인천에 산다", "r0001")
+        })
+        .await
+        .expect("added");
+    memory
+        .tidy_facts(1, Vec::new(), Vec::new(), vec![(new.clone(), old.clone())])
+        .await
+        .expect("ended");
+    memory
+        .tidy_facts(
+            1,
+            Vec::new(),
+            Vec::new(),
+            vec![(new.clone(), third.clone())],
+        )
+        .await
+        .expect("left alone");
+    let third = memory.fact_detail(&third).expect("read").expect("there");
+    assert_eq!(
+        third.fact.valid_to_ms, None,
+        "a fact replaces one at most, so it ends no second one"
+    );
+}
+
+#[tokio::test]
+async fn every_fact_is_compared_again_in_a_new_round() {
+    let (memory, new, old) = moved("added").await;
+    memory
+        .tidy_facts(1, vec![old.clone(), new.clone()], Vec::new(), Vec::new())
+        .await
+        .expect("compared");
+    assert_eq!(memory.untidied_fact(1).await.expect("read"), None);
+
+    assert_eq!(
+        memory.untidied_fact(2).await.expect("read").map(|f| f.id),
+        Some(old.clone())
+    );
+    memory
+        .tidy_facts(2, vec![old], Vec::new(), Vec::new())
+        .await
+        .expect("compared");
+    assert_eq!(
+        memory.untidied_fact(2).await.expect("read").map(|f| f.id),
+        Some(new)
     );
 }

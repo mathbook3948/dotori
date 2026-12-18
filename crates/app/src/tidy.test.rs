@@ -33,7 +33,7 @@ fn a_merge_names_shown_facts_once_each() {
         {"keep": "f3", "same": ["f1"]}
     ]}"#;
     assert_eq!(
-        decide(answer, &shown(6), &[]).expect("read"),
+        decide(answer, &shown(6), &[]).expect("read").merges,
         [(String::from("id1"), vec![String::from("id2")])]
     );
 }
@@ -43,7 +43,7 @@ fn a_set_holding_two_facts_split_apart_merges_nothing() {
     let answer = r#"{"merges": [{"keep": "f1", "same": ["f2", "f3"]}]}"#;
     assert_eq!(
         decide(answer, &shown(6), &[pair("id3", "id2")]).expect("read"),
-        []
+        Tidying::default()
     );
 }
 
@@ -55,7 +55,7 @@ fn facts_about_different_people_are_never_merged() {
     shown[2].fact.about = vec![String::from("민수"), String::from("부산")];
     let answer = r#"{"merges": [{"keep": "f1", "same": ["f2"]}, {"keep": "f3", "same": ["f1"]}]}"#;
     assert_eq!(
-        decide(answer, &shown, &[]).expect("read"),
+        decide(answer, &shown, &[]).expect("read").merges,
         [(String::from("id3"), vec![String::from("id1")])]
     );
 }
@@ -63,11 +63,77 @@ fn facts_about_different_people_are_never_merged() {
 #[test]
 fn an_answer_that_merges_away_too_many_merges_none() {
     let four = r#"{"merges": [{"keep": "f1", "same": ["f2", "f3", "f4", "f5"]}]}"#;
-    assert_eq!(decide(four, &shown(7), &[]).expect("read"), []);
+    assert_eq!(
+        decide(four, &shown(7), &[]).expect("read"),
+        Tidying::default()
+    );
     let most_shown = r#"{"merges": [{"keep": "f1", "same": ["f2", "f3"]}]}"#;
-    assert_eq!(decide(most_shown, &shown(3), &[]).expect("read"), []);
+    assert_eq!(
+        decide(most_shown, &shown(3), &[]).expect("read"),
+        Tidying::default()
+    );
     let one = r#"{"merges": [{"keep": "f1", "same": ["f2"]}]}"#;
-    assert_eq!(decide(one, &shown(2), &[]).expect("read").len(), 1);
+    assert_eq!(decide(one, &shown(2), &[]).expect("read").merges.len(), 1);
+}
+
+fn dated(n: usize) -> Vec<Shown> {
+    let mut shown = shown(n);
+    for (day, shown) in shown.iter_mut().enumerate() {
+        shown.fact.valid_from_ms = i64::try_from(day).expect("small") * 1_000;
+    }
+    shown
+}
+
+#[test]
+fn a_newer_fact_ends_the_older_one_it_changed() {
+    let answer = r#"{"merges": [], "changes": [{"older": "f1", "newer": "f3"}]}"#;
+    assert_eq!(
+        decide(answer, &dated(6), &[]).expect("read"),
+        Tidying {
+            merges: Vec::new(),
+            changes: vec![pair("id3", "id1")],
+        }
+    );
+}
+
+#[test]
+fn a_change_is_dropped_when_backwards_split_apart_about_others_or_named_twice() {
+    let backwards = r#"{"changes": [{"older": "f3", "newer": "f1"}]}"#;
+    assert_eq!(
+        decide(backwards, &dated(6), &[]).expect("read"),
+        Tidying::default()
+    );
+    let split = r#"{"changes": [{"older": "f1", "newer": "f3"}]}"#;
+    assert_eq!(
+        decide(split, &dated(6), &[pair("id3", "id1")]).expect("read"),
+        Tidying::default()
+    );
+    let mut others = dated(6);
+    others[0].fact.about = vec![String::from("민수")];
+    others[2].fact.about = vec![String::from("지수")];
+    assert_eq!(
+        decide(split, &others, &[]).expect("read"),
+        Tidying::default()
+    );
+    let twice = r#"{"merges": [{"keep": "f1", "same": ["f2"]}],
+        "changes": [{"older": "f2", "newer": "f4"}, {"older": "f5", "newer": "f5"}]}"#;
+    assert_eq!(
+        decide(twice, &dated(6), &[]).expect("read"),
+        Tidying {
+            merges: vec![(String::from("id1"), vec![String::from("id2")])],
+            changes: Vec::new(),
+        }
+    );
+}
+
+#[test]
+fn merges_and_changes_count_together_against_ending_too_many() {
+    let answer = r#"{"merges": [{"keep": "f1", "same": ["f2", "f3"]}],
+        "changes": [{"older": "f4", "newer": "f5"}, {"older": "f6", "newer": "f7"}]}"#;
+    assert_eq!(
+        decide(answer, &dated(9), &[]).expect("read"),
+        Tidying::default()
+    );
 }
 
 #[test]

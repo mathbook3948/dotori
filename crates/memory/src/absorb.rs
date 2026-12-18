@@ -1,8 +1,10 @@
-//! Facts that say the same thing, taken into one. The fact kept absorbs the others: they end,
-//! and it shows them and rests on their records too, which are read through what it absorbed and
-//! never copied. Splitting one off undoes exactly that, so a wrong merge costs nothing to take
-//! back, and the two are kept apart from then on. Facts still to be compared with their
-//! neighbors carry no `tidied` mark.
+//! Facts that say the same thing, taken into one, and facts a newer one changed, ended. The fact
+//! kept absorbs the others: they end, and it shows them and rests on their records too, which
+//! are read through what it absorbed and never copied. A fact tidying ended is replaced as
+//! extraction replaces one, with a link that says tidying made it. Splitting one off undoes
+//! exactly either, so a wrong tidy costs nothing to take back, and the two are kept apart from
+//! then on. Facts carry in `tidied` the round of tidying that last compared them with their
+//! neighbors.
 
 use std::sync::Arc;
 
@@ -19,8 +21,8 @@ use super::graph::fail;
 
 impl Memory {
     /// The fact still holding that was learned first and is not yet compared with its
-    /// neighbors.
-    pub async fn untidied_fact(self: &Arc<Self>) -> Result<Option<FoundFact>, String> {
+    /// neighbors in the tidying round `round`.
+    pub async fn untidied_fact(self: &Arc<Self>, round: i64) -> Result<Option<FoundFact>, String> {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
@@ -28,9 +30,10 @@ impl Memory {
                 return Ok(None);
             };
             let found = graph.execute(
-                "MATCH (f:Fact) WHERE f.valid_to_ms IS NULL AND f.tidied IS NULL \
+                "MATCH (f:Fact) WHERE f.valid_to_ms IS NULL \
+                 AND NOT coalesce(f.tidied = $round, false) \
                  RETURN f.id ORDER BY f.created_ms, f.id LIMIT 1",
-                &Parameters::new(),
+                &Parameters::from([("round", round)]),
             )?;
             Ok(graph.found_facts(&graph::ids(&found)?)?.pop())
         })
@@ -38,8 +41,8 @@ impl Memory {
         .map_err(|error| error.to_string())?
     }
 
-    /// The pairs among the facts `ids` that must never be merged: the owner split them apart, or
-    /// split apart facts they absorbed.
+    /// The pairs among the facts `ids` that tidying must never merge or end one for the other:
+    /// the owner split them apart, or split apart facts they absorbed.
     pub async fn kept_apart(
         self: &Arc<Self>,
         ids: Vec<String>,
@@ -66,12 +69,17 @@ impl Memory {
         .map_err(|error| error.to_string())?
     }
 
-    /// Has each fact kept in `merges` absorb the facts listed with it, and marks every fact in
-    /// `tidied` as compared, in one write. All must still hold, and the absorbed facts end.
-    pub async fn absorb_facts(
+    /// Has each fact kept in `merges` absorb the facts listed with it, ends each older fact in
+    /// `changes` for the newer one that changed it, and marks every fact in `tidied` as compared
+    /// in the tidying round `round`, all in one write. Every fact named must still hold, and an
+    /// older fact must not have become true after the newer one. A newer fact that replaced
+    /// another already ends none, so a fact replaces one at most.
+    pub async fn tidy_facts(
         self: &Arc<Self>,
+        round: i64,
         tidied: Vec<String>,
         merges: Vec<(String, Vec<String>)>,
+        changes: Vec<(String, String)>,
     ) -> Result<(), String> {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
@@ -84,9 +92,15 @@ impl Memory {
                     absorb(&mut tx, keep, id, at)?;
                 }
             }
+            for (newer, older) in &changes {
+                end(&mut tx, newer, older)?;
+            }
             tx.execute(
-                "UNWIND $ids AS id MATCH (f:Fact {id: id}) SET f.tidied = true",
-                &Parameters::from([("ids", graph::strings(&tidied))]),
+                "UNWIND $ids AS id MATCH (f:Fact {id: id}) SET f.tidied = $round",
+                &Parameters::from([
+                    ("ids", graph::strings(&tidied)),
+                    ("round", Value::from(round)),
+                ]),
             )
             .map_err(fail)?;
             tx.commit().map_err(fail)
@@ -95,16 +109,14 @@ impl Memory {
         .map_err(|error| error.to_string())?
     }
 
-    /// Takes the absorbed fact `id` back out of the fact that absorbed it: it holds again, with
-    /// what it absorbed itself. Says whether `id` was absorbed. On a PC that does not write the
-    /// graph, the split goes to the PC that does, and comes back with its graph.
+    /// Takes the fact `id` back out of the fact that absorbed it, or that tidying ended it for:
+    /// it holds again, with what it absorbed itself. Says whether there was one. On a PC that
+    /// does not write the graph, the split goes to the PC that does, and comes back with its
+    /// graph.
     pub fn split_fact(&self, id: &str) -> Result<bool, String> {
         let mut state = self.lock();
         if let Some(copy) = self.elsewhere(&mut state)? {
-            let keep = graph::ids(&copy.execute(
-                "MATCH (k:Fact)-[:ABSORBS]->(:Fact {id: $id}) RETURN k.id",
-                &Parameters::from([("id", id)]),
-            )?)?;
+            let keep = graph::ids(&copy.execute(TAKERS, &Parameters::from([("id", id)]))?)?;
             let split = !keep.is_empty();
             self.owe(
                 keep.into_iter()
@@ -119,11 +131,8 @@ impl Memory {
         let graph = self.writable(&mut state)?;
         let mut tx = graph.begin_write()?;
         let keep = graph::ids(
-            &tx.execute(
-                "MATCH (k:Fact)-[:ABSORBS]->(:Fact {id: $id}) RETURN k.id",
-                &Parameters::from([("id", id)]),
-            )
-            .map_err(fail)?,
+            &tx.execute(TAKERS, &Parameters::from([("id", id)]))
+                .map_err(fail)?,
         )?;
         for keep in &keep {
             keep_apart(&mut tx, keep, id)?;
@@ -133,8 +142,14 @@ impl Memory {
     }
 }
 
-/// Takes the fact `id` back out of the fact `keep` if `keep` absorbed it, and keeps the two apart
-/// from then on.
+/// The facts that took the fact `$id` in: the one that absorbed it, or the one tidying ended it
+/// for.
+pub(crate) const TAKERS: &str = "MATCH (k:Fact)-[:ABSORBS]->(:Fact {id: $id}) RETURN k.id \
+     UNION MATCH (k:Fact)-[link:SUPERSEDES]->(:Fact {id: $id}) WHERE link.tidying = true \
+     RETURN k.id";
+
+/// Takes the fact `id` back out of the fact `keep` if `keep` absorbed it or tidying ended it for
+/// `keep`, and keeps the two apart from then on.
 pub(crate) fn keep_apart(
     tx: &mut WriteTransaction<'_>,
     keep: &str,
@@ -143,7 +158,10 @@ pub(crate) fn keep_apart(
     let pair = Parameters::from([("keep", keep), ("id", id)]);
     for query in [
         "MATCH (k:Fact {id: $keep})-[link:ABSORBS]->(a:Fact {id: $id}) \
-         DELETE link SET a.valid_to_ms = NULL, a.tidied = true",
+         DELETE link SET a.valid_to_ms = NULL, a.tidied = k.tidied",
+        "MATCH (k:Fact {id: $keep})-[link:SUPERSEDES]->(a:Fact {id: $id}) \
+         WHERE link.tidying = true \
+         DELETE link SET a.valid_to_ms = NULL, a.tidied = k.tidied",
         "MATCH (k:Fact {id: $keep}), (a:Fact {id: $id}) \
          WHERE NOT EXISTS { MATCH (k)-[:APART]->(a) } INSERT (k)-[:APART]->(a)",
     ] {
@@ -172,6 +190,35 @@ fn absorb(tx: &mut WriteTransaction<'_>, keep: &str, id: &str, at: i64) -> Resul
             ("id", Value::from(id)),
             ("at", Value::from(at)),
         ]),
+    )
+    .map_err(fail)?;
+    Ok(())
+}
+
+fn end(tx: &mut WriteTransaction<'_>, newer: &str, older: &str) -> Result<(), String> {
+    let pair = Parameters::from([("newer", Value::from(newer)), ("older", Value::from(older))]);
+    let found = tx
+        .execute(
+            "MATCH (n:Fact {id: $newer}), (o:Fact {id: $older}) \
+             WHERE n.valid_to_ms IS NULL AND o.valid_to_ms IS NULL \
+             AND o.valid_from_ms <= n.valid_from_ms \
+             RETURN EXISTS { MATCH (n)-[:SUPERSEDES]->(:Fact) }",
+            &pair,
+        )
+        .map_err(fail)?;
+    let Some(replaced) = found.rows().first() else {
+        return Err(format!("fact {newer} cannot end fact {older}"));
+    };
+    if newer == older {
+        return Err(format!("fact {newer} cannot end itself"));
+    }
+    if replaced[0] == Value::from(true) {
+        return Ok(());
+    }
+    tx.execute(
+        "MATCH (n:Fact {id: $newer}), (o:Fact {id: $older}) \
+         INSERT (n)-[:SUPERSEDES {tidying: true}]->(o) SET o.valid_to_ms = n.valid_from_ms",
+        &pair,
     )
     .map_err(fail)?;
     Ok(())

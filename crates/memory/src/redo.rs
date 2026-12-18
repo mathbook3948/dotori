@@ -142,7 +142,7 @@ impl Memory {
                     } else {
                         let mut keeps = graph::ids(
                             &tx.execute(
-                                "MATCH (k:Fact)-[:ABSORBS]->(:Fact {id: $id}) RETURN k.id",
+                                super::absorb::TAKERS,
                                 &Parameters::from([("id", id.as_str())]),
                             )
                             .map_err(fail)?,

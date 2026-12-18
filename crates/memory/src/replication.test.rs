@@ -566,9 +566,14 @@ async fn what_a_losing_writer_split_apart_is_split_again_by_the_writer() {
         .add_fact(fact("아이스 커피를 마신다", "r1"))
         .await
         .expect("added");
-    a.absorb_facts(Vec::new(), vec![(kept.clone(), vec![absorbed.clone()])])
-        .await
-        .expect("absorbed");
+    a.tidy_facts(
+        1,
+        Vec::new(),
+        vec![(kept.clone(), vec![absorbed.clone()])],
+        Vec::new(),
+    )
+    .await
+    .expect("absorbed");
     let about = |text: &str, name: &str| {
         let mut told = fact(text, "r1");
         told.about = vec![person(name)];
@@ -647,9 +652,14 @@ async fn what_the_owner_erases_and_splits_on_a_pc_that_follows_is_made_by_the_wr
         .add_fact(fact("주말에 부산 간다", "r1"))
         .await
         .expect("added");
-    a.absorb_facts(Vec::new(), vec![(kept.clone(), vec![absorbed.clone()])])
-        .await
-        .expect("absorbed");
+    a.tidy_facts(
+        1,
+        Vec::new(),
+        vec![(kept.clone(), vec![absorbed.clone()])],
+        Vec::new(),
+    )
+    .await
+    .expect("absorbed");
     let about = |text: &str, name: &str| {
         let mut told = fact(text, "r1");
         told.about = vec![person(name)];
@@ -824,17 +834,27 @@ async fn a_split_from_a_pc_that_follows_takes_the_fact_out_of_whatever_absorbs_i
         .add_fact(fact("아이스 커피를 마신다", "r1"))
         .await
         .expect("added");
-    a.absorb_facts(Vec::new(), vec![(first.clone(), vec![absorbed.clone()])])
-        .await
-        .expect("absorbed");
+    a.tidy_facts(
+        1,
+        Vec::new(),
+        vec![(first.clone(), vec![absorbed.clone()])],
+        Vec::new(),
+    )
+    .await
+    .expect("absorbed");
     let b_config = following(config());
     said_as(&b_config, "r1", "같이 들은 말");
     let b = memory(b_config.clone());
     sync(&a, &b, &b_config, "b");
     assert!(a.split_fact(&absorbed).expect("split"));
-    a.absorb_facts(Vec::new(), vec![(second.clone(), vec![absorbed.clone()])])
-        .await
-        .expect("absorbed again");
+    a.tidy_facts(
+        1,
+        Vec::new(),
+        vec![(second.clone(), vec![absorbed.clone()])],
+        Vec::new(),
+    )
+    .await
+    .expect("absorbed again");
 
     assert!(b.split_fact(&absorbed).expect("passed on"));
     let taken = a.take_redo(b.redo_owed(10).expect("owed")).expect("taken");
