@@ -16,6 +16,7 @@ use super::metrics;
 use super::screencast;
 use super::sealed;
 use super::tabs::OpenTab;
+use super::tabs::Window;
 use crate::cdp::Cdp;
 use crate::fetch;
 use crate::screen::Screen;
@@ -24,6 +25,38 @@ use crate::screen::Screen;
 pub(crate) struct Page<'a> {
     pub(super) running: &'a Running,
     pub(super) tab: &'a OpenTab,
+    /// The window of the tab this page acts on, fixed when the page is made.
+    pub(super) window: Arc<Window>,
+}
+
+impl<'a> Page<'a> {
+    /// The window the tab shows now: the newest window its page opened, or the page itself.
+    pub(super) fn new(running: &'a Running, tab: &'a OpenTab) -> Self {
+        Self {
+            running,
+            tab,
+            window: tab.window(),
+        }
+    }
+
+    /// The tab's own page, even while a window it opened is open.
+    pub(super) fn own(running: &'a Running, tab: &'a OpenTab) -> Self {
+        Self {
+            running,
+            tab,
+            window: Arc::clone(&tab.own),
+        }
+    }
+
+    /// Whether this page is a window that the tab's page opened.
+    pub(super) fn in_popup(&self) -> bool {
+        !Arc::ptr_eq(&self.window, &self.tab.own)
+    }
+
+    /// Whether this page is a window the tab's page opened that has closed since.
+    pub(crate) fn closed(&self) -> bool {
+        *self.window.gone.borrow()
+    }
 }
 
 impl Page<'_> {
@@ -35,14 +68,22 @@ impl Page<'_> {
     }
 
     pub(crate) async fn send(&self, method: &str, params: Value) -> Result<Value, String> {
-        self.running
+        let mut gone = self.window.gone.subscribe();
+        if *gone.borrow_and_update() {
+            return Err(String::from(WINDOW_CLOSED));
+        }
+        let sent = self
+            .running
             .cdp
-            .send(method, params, Some(&self.tab.session))
-            .await
+            .send(method, params, Some(&self.window.session));
+        tokio::select! {
+            sent = sent => sent,
+            _ = gone.wait_for(|gone| *gone) => Err(String::from(WINDOW_CLOSED)),
+        }
     }
 
     pub(super) async fn world(&self, fresh: bool) -> Result<i64, String> {
-        let mut world = self.tab.world.lock().await;
+        let mut world = self.window.world.lock().await;
         if let Some(context) = *world
             && !fresh
         {
@@ -51,7 +92,7 @@ impl Page<'_> {
         let made = self
             .send(
                 "Page.createIsolatedWorld",
-                json!({ "frameId": self.tab.frame, "worldName": WORLD }),
+                json!({ "frameId": self.window.frame, "worldName": WORLD }),
             )
             .await?;
         let context = made
@@ -123,6 +164,9 @@ impl Page<'_> {
     pub(super) async fn loaded(&self) {
         let ready = async {
             loop {
+                if self.closed() {
+                    return;
+                }
                 if self
                     .evaluate("document.readyState")
                     .await
@@ -140,7 +184,7 @@ impl Page<'_> {
     }
 
     pub(super) async fn left(&self, loader: &str, wait: Duration) -> bool {
-        let mut shown = self.tab.loader.subscribe();
+        let mut shown = self.window.loader.subscribe();
         let gone = shown.wait_for(|now| now.as_deref().is_some_and(|now| now != loader));
         time::timeout(wait, gone)
             .await
@@ -427,7 +471,29 @@ pub(super) async fn follow_popup(
         json!({ "enabled": true }),
     )
     .await?;
-    *open.popup.lock().expect("unpoisoned") = Some((target, session.clone()));
+    let main_frame_named_after_target = target.clone();
+    let window = Arc::new(Window::new(
+        target,
+        session.clone(),
+        main_frame_named_after_target,
+    ));
+    open.popups
+        .lock()
+        .expect("unpoisoned")
+        .push(Arc::clone(&window));
+    let tree = page("Page.getFrameTree", json!({})).await?;
+    if let Some(loader) = tree
+        .pointer("/frameTree/frame/loaderId")
+        .and_then(Value::as_str)
+    {
+        window.loader.send_if_modified(|now| {
+            let unknown = now.is_none();
+            if unknown {
+                *now = Some(loader.to_owned());
+            }
+            unknown
+        });
+    }
     open.chooser.lock().expect("unpoisoned").take();
     if !open.shown.load(Ordering::SeqCst) {
         return Ok(());
@@ -438,12 +504,15 @@ pub(super) async fn follow_popup(
     }
     if screen.watched() {
         let _ = cdp
-            .send("Page.stopScreencast", json!({}), Some(&open.session))
+            .send("Page.stopScreencast", json!({}), Some(&open.own.session))
             .await;
         page("Page.startScreencast", screencast(screen.fit())).await?;
     }
     Ok(())
 }
+
+const WINDOW_CLOSED: &str = "this window closed, so the rest of the code did nothing; your next \
+                             browser tool acts on the window that opened it";
 
 const LOAD_WAIT: Duration = Duration::from_secs(20);
 

@@ -67,22 +67,20 @@ pub(super) async fn watch(
                 tabs.arrived
                     .send_if_modified(|arrived| arrived.remove(gone).is_some());
                 let back = tabs.gone(gone).filter(|open| {
-                    let mut popup = open.popup.lock().expect("unpoisoned");
-                    let closed = popup.as_ref().is_some_and(|(target, _)| target == gone);
-                    if closed {
-                        *popup = None;
+                    let newest = open.popup_closed(gone);
+                    if newest {
                         open.chooser.lock().expect("unpoisoned").take();
                     }
-                    closed && open.shown.load(Ordering::SeqCst)
+                    newest && open.shown.load(Ordering::SeqCst)
                 });
                 if let Some(open) = back {
-                    screen.update(json!({ "popup": false, "picker": null }));
+                    screen.update(json!({ "popup": open.has_popup(), "picker": null }));
                     if screen.watched() {
                         let _ = cdp
                             .send(
                                 "Page.startScreencast",
                                 screencast(screen.fit()),
-                                Some(&open.session),
+                                Some(&open.session_shown()),
                             )
                             .await;
                     }
@@ -136,19 +134,23 @@ pub(super) async fn watch(
                         }
                     }
                 }
-                let page = open.filter(|open| Some(open.session.as_str()) == session);
-                if let Some(open) = &page
+                let window = open
+                    .as_ref()
+                    .zip(session)
+                    .and_then(|(open, session)| open.window_of(session));
+                if let Some(window) = &window
                     && let Some(loader) = params.pointer("/frame/loaderId").and_then(Value::as_str)
                 {
-                    open.loader.send_replace(Some(loader.to_owned()));
+                    window.loader.send_replace(Some(loader.to_owned()));
                 }
+                let page = open.filter(|open| Some(open.own.session.as_str()) == session);
                 if !outside_checked
                     && let Some(open) = &page
                     && params.pointer("/frame/secureContextType") == Some(&json!("Secure"))
                 {
                     outside_checked = true;
                     let cdp = Arc::clone(&cdp);
-                    let page = open.session.clone();
+                    let page = open.own.session.clone();
                     tokio::spawn(async move {
                         if let Ok(outside) = in_world(&cdp, &page, OUTSIDE_SIGN_IN).await
                             && outside.as_array().is_some_and(|names| !names.is_empty())
@@ -216,9 +218,19 @@ pub(super) async fn watch(
                     .found_in_address(url)
                     .is_empty();
                 if secret && let Some(open) = tabs.of_session(session) {
-                    open.mark_current(|marks, current| {
-                        marks.stopped.insert(current);
-                    });
+                    let window = session.and_then(|session| open.window_of(session));
+                    match window.and_then(|window| window.loader.borrow().clone()) {
+                        Some(loader) => {
+                            open.marks
+                                .lock()
+                                .expect("unpoisoned")
+                                .stopped
+                                .insert(loader);
+                        }
+                        None => open.mark_current(|marks, current| {
+                            marks.stopped.insert(current);
+                        }),
+                    }
                 }
                 Some(match document_allowed(url) {
                     Ok(()) if secret => (

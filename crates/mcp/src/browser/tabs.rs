@@ -15,17 +15,39 @@ use crate::Tab;
 
 use super::TAB_IDLE;
 
-/// One page of the browser that a run drives, with the windows it opened.
-pub(crate) struct OpenTab {
-    pub(super) tab: Tab,
+/// One window of the browser: a tab's own page, or a window that page opened.
+pub(crate) struct Window {
     pub(super) target: String,
     pub(super) session: String,
     pub(super) frame: String,
     pub(super) world: Mutex<Option<i64>>,
-    pub(super) marks: std::sync::Mutex<Marks>,
     pub(super) loader: watch::Sender<Option<String>>,
+    /// Turns true once a window the page opened has closed.
+    pub(super) gone: watch::Sender<bool>,
+}
+
+impl Window {
+    pub(super) fn new(target: String, session: String, frame: String) -> Self {
+        Self {
+            target,
+            session,
+            frame,
+            world: Mutex::new(None),
+            loader: watch::Sender::new(None),
+            gone: watch::Sender::new(false),
+        }
+    }
+}
+
+/// One page of the browser that a run drives, with the windows it opened.
+pub(crate) struct OpenTab {
+    pub(super) tab: Tab,
+    pub(super) own: Arc<Window>,
+    pub(super) marks: std::sync::Mutex<Marks>,
     pub(super) acting: Arc<Mutex<()>>,
-    pub(super) popup: std::sync::Mutex<Option<(String, String)>>,
+    /// The windows the page opened that are still open, oldest first. The newest is the one
+    /// the tools and the owner's screen act on.
+    pub(super) popups: std::sync::Mutex<Vec<Arc<Window>>>,
     pub(super) chooser: std::sync::Mutex<Option<Value>>,
     pub(super) shown: AtomicBool,
     pub(super) used: std::sync::Mutex<Instant>,
@@ -35,14 +57,10 @@ impl OpenTab {
     pub(super) fn new(tab: Tab, target: String, session: String, frame: String) -> Self {
         Self {
             tab,
-            target,
-            session,
-            frame,
-            world: Mutex::new(None),
+            own: Arc::new(Window::new(target, session, frame)),
             marks: std::sync::Mutex::default(),
-            loader: watch::Sender::new(None),
             acting: Arc::new(Mutex::new(())),
-            popup: std::sync::Mutex::new(None),
+            popups: std::sync::Mutex::default(),
             chooser: std::sync::Mutex::new(None),
             shown: AtomicBool::new(false),
             used: std::sync::Mutex::new(Instant::now()),
@@ -53,16 +71,53 @@ impl OpenTab {
         *self.used.lock().expect("unpoisoned") = Instant::now();
     }
 
-    pub(super) fn session_shown(&self) -> String {
-        self.popup
+    /// The window the tools and the owner's screen act on: the newest window the page opened,
+    /// or the page itself once every such window has closed.
+    pub(super) fn window(&self) -> Arc<Window> {
+        self.popups
             .lock()
             .expect("unpoisoned")
-            .as_ref()
-            .map_or_else(|| self.session.clone(), |(_, session)| session.clone())
+            .last()
+            .map_or_else(|| Arc::clone(&self.own), Arc::clone)
+    }
+
+    pub(super) fn has_popup(&self) -> bool {
+        !self.popups.lock().expect("unpoisoned").is_empty()
+    }
+
+    pub(super) fn session_shown(&self) -> String {
+        self.window().session.clone()
+    }
+
+    /// The window of this tab that `session` drives, its own page or one it opened.
+    pub(super) fn window_of(&self, session: &str) -> Option<Arc<Window>> {
+        if self.own.session == session {
+            return Some(Arc::clone(&self.own));
+        }
+        self.popups
+            .lock()
+            .expect("unpoisoned")
+            .iter()
+            .find(|window| window.session == session)
+            .cloned()
+    }
+
+    /// Forgets the window `target` once it closed, and tells whether it was the one shown.
+    pub(super) fn popup_closed(&self, target: &str) -> bool {
+        let mut popups = self.popups.lock().expect("unpoisoned");
+        let newest = popups.last().is_some_and(|window| window.target == target);
+        popups.retain(|window| {
+            let closed = window.target == target;
+            if closed {
+                window.gone.send_replace(true);
+            }
+            !closed
+        });
+        newest
     }
 
     fn current(&self) -> Option<String> {
-        self.loader.borrow().clone()
+        self.window().loader.borrow().clone()
     }
 
     pub(super) fn mark_current(&self, mark: impl FnOnce(&mut Marks, String)) {
@@ -129,10 +184,10 @@ impl Tabs {
         found.by_tab.insert(open.tab.clone(), Arc::clone(open));
         found
             .by_target
-            .insert(open.target.clone(), Arc::clone(open));
+            .insert(open.own.target.clone(), Arc::clone(open));
         found
             .by_session
-            .insert(open.session.clone(), Arc::clone(open));
+            .insert(open.own.session.clone(), Arc::clone(open));
     }
 
     pub(super) fn join(&self, open: &Arc<OpenTab>, target: &str, session: &str) {
@@ -146,7 +201,7 @@ impl Tabs {
     pub(super) fn gone(&self, target: &str) -> Option<Arc<OpenTab>> {
         let mut found = self.found.lock().expect("unpoisoned");
         let open = found.by_target.remove(target)?;
-        if open.target == target {
+        if open.own.target == target {
             found.by_tab.remove(&open.tab);
             found.by_target.retain(|_, each| !Arc::ptr_eq(each, &open));
             found.by_session.retain(|_, each| !Arc::ptr_eq(each, &open));
