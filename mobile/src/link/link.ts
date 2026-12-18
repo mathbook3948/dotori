@@ -10,5 +10,6 @@ export type LinkEvent = { readonly kind: "line"; readonly line: Line };
 
 export type Link = {
   readonly open: (receive: (event: LinkEvent) => void) => () => void;
-  readonly say: (text: string) => void;
+  readonly say: (text: string) => boolean;
+  readonly close: () => void;
 };

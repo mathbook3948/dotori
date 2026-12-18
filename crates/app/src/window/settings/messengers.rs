@@ -11,8 +11,8 @@ use gpui::prelude::*;
 use gpui::px;
 
 use super::SettingsView;
-use super::field_ringed;
-use super::switch;
+use super::fields::field_ringed;
+use super::fields::switch;
 use crate::window::focus::TabStopExt;
 use crate::window::form;
 use crate::window::parts::linked;

@@ -15,7 +15,13 @@ function recordingLink() {
         receiver = null;
       };
     },
-    say: (text) => said.push(text),
+    say(text) {
+      said.push(text);
+      return true;
+    },
+    close() {
+      receiver = null;
+    },
   };
   return {
     link,

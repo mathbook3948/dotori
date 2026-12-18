@@ -9,7 +9,7 @@ use gpui::prelude::*;
 
 use super::Note;
 use super::SettingsView;
-use super::switch;
+use super::fields::switch;
 use crate::desktop_apps;
 use crate::settings::Settings;
 use crate::window::focus::TabStopExt;
