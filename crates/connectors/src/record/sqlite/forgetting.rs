@@ -75,7 +75,7 @@ fn tombstoned(book: &mut Book, folder: &Path, id: &str) -> Result<Option<i64>, R
     Ok(None)
 }
 
-pub(super) fn carrying(
+fn carrying(
     book: &mut Book,
     folder: &Path,
     ids: &[String],
