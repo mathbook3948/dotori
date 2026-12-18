@@ -845,8 +845,13 @@ async fn a_run_writes_older_facts_again_before_it_reads_records() {
         .expect("ran");
 
     let asked = model.asked();
-    assert_eq!(asked.len(), 3, "rewording, the records, then tidying");
+    assert_eq!(
+        asked.len(),
+        4,
+        "rewording, the records, tidying the fact, then its one entity alone"
+    );
     assert_eq!(asked[2].tool.name.as_str(), tidy::TOOL);
+    assert_eq!(asked[3].tool.name.as_str(), tidy::ENTITY_TOOL);
     assert_ne!(asked[0].tool.name, TOOL);
     assert!(
         asked[0]
@@ -1138,7 +1143,7 @@ async fn a_plan_tidying_dated_ends_once_its_day_passed() {
 }
 
 #[tokio::test]
-async fn tidying_joins_one_person_known_under_two_names() {
+async fn tidying_joins_one_person_known_under_two_names_and_puts_it_in_a_group() {
     let mut setup = Setup::new();
     let said = setup
         .owner("엄마 생신은 5월 14일이야. 어머니는 부산 사셔")
@@ -1165,7 +1170,11 @@ async fn tidying_joins_one_person_known_under_two_names() {
             } else {
                 ("e1", "e2")
             };
-            json!({ "same": [{ "keep": keep, "same": [same] }] }).to_string()
+            json!({
+                "same": [{ "keep": keep, "same": [same] }],
+                "groups": [{ "entity": "e1", "group": "가족" }]
+            })
+            .to_string()
         } else {
             json!({ "facts": [], "merges": [] }).to_string()
         })
@@ -1182,5 +1191,13 @@ async fn tidying_joins_one_person_known_under_two_names() {
         .collect();
     assert_eq!(names, ["어머니"]);
     assert_eq!(map.entities[0].aliases[0].1, "엄마");
-    assert_eq!(setup.memory.untidied_entity().await.expect("read"), None);
+    assert_eq!(map.entities[0].groups, ["가족"]);
+    assert_eq!(
+        setup
+            .memory
+            .untidied_entity(tidy::ENTITY_ROUND)
+            .await
+            .expect("read"),
+        None
+    );
 }

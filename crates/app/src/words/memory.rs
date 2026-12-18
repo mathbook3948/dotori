@@ -30,6 +30,10 @@ pub(crate) struct Memory {
     pub(crate) last_day: &'static str,
     /// Another name of a person, place or thing that was taken into it.
     pub(crate) alias: &'static str,
+    /// The groups a person, place or thing is in, such as the owner's family.
+    pub(crate) groups: &'static str,
+    /// The tooltip of the button that takes it out of one.
+    pub(crate) leave_group: &'static str,
     /// The title of the modal that asks before the screen erases a fact.
     pub(crate) erase_title: &'static str,
     /// The button of that modal that erases for good.
@@ -70,6 +74,8 @@ pub(crate) const KOREAN: Memory = Memory {
     undo_change: "되돌리기",
     last_day: "마지막 날",
     alias: "다른 이름",
+    groups: "그룹",
+    leave_group: "빼기",
     erase_title: "이 기억을 지울까요?",
     erase: "지우기",
     fact_column: "기억",
@@ -113,6 +119,8 @@ pub(crate) const ENGLISH: Memory = Memory {
     undo_change: "Undo",
     last_day: "Last day",
     alias: "Also called",
+    groups: "Groups",
+    leave_group: "Remove",
     erase_title: "Erase this memory?",
     erase: "Erase",
     fact_column: "Memory",

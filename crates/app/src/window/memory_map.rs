@@ -94,8 +94,10 @@ pub(crate) struct ChoseFact(pub(crate) Option<String>);
 /// shown with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Named {
+    pub(crate) id: String,
     pub(crate) name: SharedString,
     pub(crate) aliases: Vec<(String, SharedString)>,
+    pub(crate) groups: Vec<SharedString>,
     pub(crate) facts: Vec<(String, SharedString)>,
 }
 
@@ -143,12 +145,16 @@ impl Kind {
 enum Node {
     Owner,
     Pcs,
+    Group {
+        name: SharedString,
+    },
     Entity {
         id: String,
         kind: Kind,
         name: SharedString,
         pc: bool,
         aliases: Vec<(String, SharedString)>,
+        groups: Vec<SharedString>,
     },
     Fact {
         id: String,
@@ -347,9 +353,20 @@ impl MapView {
             let Some(&n) = self.nodes_by_id.get(&entity_key(&entity.id)) else {
                 continue;
             };
-            if let Node::Entity { name, aliases, .. } = &mut self.nodes[n] {
+            if let Node::Entity {
+                name,
+                aliases,
+                groups,
+                ..
+            } = &mut self.nodes[n]
+            {
                 *name = SharedString::from(entity.name.clone());
                 *aliases = aliases_of(entity);
+                let now = groups_of(entity);
+                if *groups != now {
+                    *groups = now;
+                    self.stale = true;
+                }
             }
         }
     }
@@ -415,9 +432,6 @@ impl MapView {
                 _ => true,
             })
             .collect();
-        if kept.iter().all(|kept| *kept) {
-            return;
-        }
         let named: HashSet<usize> = self
             .edges
             .iter()
@@ -434,10 +448,25 @@ impl MapView {
             .iter()
             .enumerate()
             .any(|(n, node)| kept[n] && matches!(node, Node::Entity { pc: true, .. }));
+        let grouped: HashSet<SharedString> = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(n, _)| kept[*n])
+            .flat_map(|(_, node)| match node {
+                Node::Entity { groups, .. } => groups.clone(),
+                _ => Vec::new(),
+            })
+            .collect();
         for (n, node) in self.nodes.iter().enumerate() {
-            if matches!(node, Node::Pcs) {
-                kept[n] = any_pc;
+            match node {
+                Node::Pcs => kept[n] = any_pc,
+                Node::Group { name } => kept[n] = grouped.contains(name),
+                _ => {}
             }
+        }
+        if kept.iter().all(|kept| *kept) {
+            return;
         }
         let mut numbers = Vec::with_capacity(kept.len());
         let mut next = 0;
@@ -488,6 +517,7 @@ impl MapView {
                 name: SharedString::from(entity.name.clone()),
                 pc: entity.pc,
                 aliases: aliases_of(entity),
+                groups: groups_of(entity),
             });
             if entity.pc && !self.nodes.iter().any(|node| matches!(node, Node::Pcs)) {
                 self.nodes.push(Node::Pcs);
@@ -531,6 +561,7 @@ impl MapView {
             }
             added = true;
         }
+        added |= self.gather_groups();
         if self.chosen.is_none()
             && let Some(wanted) = &self.wanted
         {
@@ -540,6 +571,30 @@ impl MapView {
             self.stale = true;
         }
         cx.notify();
+    }
+
+    fn gather_groups(&mut self) -> bool {
+        let mut named: Vec<SharedString> = Vec::new();
+        for node in &self.nodes {
+            if let Node::Entity { groups, .. } = node {
+                for group in groups {
+                    if !named.contains(group) {
+                        named.push(group.clone());
+                    }
+                }
+            }
+        }
+        let mut added = false;
+        for name in named {
+            let key = group_key(&name);
+            if self.nodes_by_id.contains_key(&key) || self.nodes.len() >= MOST {
+                continue;
+            }
+            self.nodes_by_id.insert(key, self.nodes.len());
+            self.nodes.push(Node::Group { name });
+            added = true;
+        }
+        added
     }
 
     fn homes(&self) -> Vec<Option<usize>> {
@@ -573,7 +628,7 @@ impl MapView {
             .map(|(n, node)| match node {
                 Node::Owner => Piece::Owner,
                 Node::Pcs => Piece::Subject { name: 0. },
-                Node::Entity { name, .. } => Piece::Subject {
+                Node::Group { name } | Node::Entity { name, .. } => Piece::Subject {
                     name: f32::from(name_width(window, name, font.clone())),
                 },
                 Node::Fact { .. } => Piece::Fact {
@@ -602,6 +657,7 @@ impl MapView {
             }
         }
         ties.extend(self.pc_ties());
+        ties.extend(self.group_ties());
         ties.sort_unstable();
         ties.dedup();
         self.layout = Layout::arrange(&pieces, &ties, view.0, view.1);
@@ -618,6 +674,22 @@ impl MapView {
             matches!(node, Node::Entity { pc: true, .. }).then_some((pcs.min(n), pcs.max(n)))
         });
         std::iter::once((0, pcs)).chain(pcs_tied).collect()
+    }
+
+    fn group_ties(&self) -> Vec<(usize, usize)> {
+        let mut ties = Vec::new();
+        for (g, node) in self.nodes.iter().enumerate() {
+            let Node::Group { name } = node else {
+                continue;
+            };
+            ties.push((0, g));
+            for (n, member) in self.nodes.iter().enumerate() {
+                if matches!(member, Node::Entity { groups, .. } if groups.contains(name)) {
+                    ties.push((g.min(n), g.max(n)));
+                }
+            }
+        }
+        ties
     }
 
     /// The fact the owner chose, if one is.
@@ -651,7 +723,14 @@ impl MapView {
 
     fn chosen_entity(&self) -> Option<Named> {
         let chosen = self.chosen?;
-        let Node::Entity { name, aliases, .. } = self.nodes.get(chosen)? else {
+        let Node::Entity {
+            id,
+            name,
+            aliases,
+            groups,
+            ..
+        } = self.nodes.get(chosen)?
+        else {
             return None;
         };
         let mut shown: Vec<usize> = self
@@ -670,8 +749,10 @@ impl MapView {
             })
             .collect();
         Some(Named {
+            id: id.clone(),
             name: name.clone(),
             aliases: aliases.clone(),
+            groups: groups.clone(),
             facts,
         })
     }
@@ -1024,14 +1105,23 @@ impl MapView {
                         bold: true,
                     });
                 }
-                Node::Entity { kind, name, pc, .. } => {
-                    scene.dots.push(Dot {
-                        at,
-                        radius,
-                        fill: fade(kind.ink(theme), n),
-                        ring: None,
-                        icon: (radius >= SMALLEST_ICON_RADIUS)
-                            .then(|| (kind.icon(*pc), fade(theme.on(kind.ink(theme)), n))),
+                Node::Group { name } | Node::Entity { name, .. } => {
+                    scene.dots.push(match node {
+                        Node::Entity { kind, pc, .. } => Dot {
+                            at,
+                            radius,
+                            fill: fade(kind.ink(theme), n),
+                            ring: None,
+                            icon: (radius >= SMALLEST_ICON_RADIUS)
+                                .then(|| (kind.icon(*pc), fade(theme.on(kind.ink(theme)), n))),
+                        },
+                        _ => Dot {
+                            at,
+                            radius,
+                            fill: fade(theme.surface, n),
+                            ring: Some(fade(theme.muted, n)),
+                            icon: None,
+                        },
                     });
                     let far = self.layout.is_far(n);
                     let gap = px(radius + NAME_GAP * unit);
@@ -1108,6 +1198,18 @@ fn name_width(window: &Window, name: &SharedString, font: gpui::Font) -> Pixels 
 
 fn fact_key(id: &str) -> String {
     format!("f:{id}")
+}
+
+fn group_key(name: &str) -> String {
+    format!("g:{name}")
+}
+
+fn groups_of(entity: &MapEntity) -> Vec<SharedString> {
+    entity
+        .groups
+        .iter()
+        .map(|name| SharedString::from(name.clone()))
+        .collect()
 }
 
 fn aliases_of(entity: &MapEntity) -> Vec<(String, SharedString)> {

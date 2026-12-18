@@ -61,6 +61,13 @@ pub(super) fn memory(config: MemoryConfig) -> Arc<Memory> {
     Memory::make(config, None)
 }
 
+pub(super) fn joined(joins: Vec<(String, Vec<String>)>) -> EntityTidying {
+    EntityTidying {
+        joins,
+        groups: Vec::new(),
+    }
+}
+
 pub(super) fn rows(memory: &Memory, query: &str) -> Vec<Vec<rhizodb::Value>> {
     let state = memory.lock();
     let graph = state.graph.as_ref().expect("an open graph");

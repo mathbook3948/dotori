@@ -13,6 +13,7 @@ mod eval;
 mod extracted;
 mod facts;
 mod graph;
+mod group;
 mod local;
 mod map;
 mod raw;
@@ -33,6 +34,7 @@ use std::time::Duration;
 
 pub use absorb::Tidying;
 pub use alias::EntityCard;
+pub use alias::EntityTidying;
 use analyzer::Analyzer;
 use embedding::Embedder;
 pub use embedding::Embedding;

@@ -395,13 +395,16 @@ pub(crate) async fn serve(
                 let split = tokio::task::spawn_blocking(move || match asked {
                     Split::Fact(id) => memory.split_fact(&id),
                     Split::Alias(id) => memory.split_alias(&id),
+                    Split::Group { entity, group } => memory.leave_group(&entity, &group),
                 })
                 .await;
                 if let Err(error) = split
                     .map_err(|error| error.to_string())
                     .and_then(|split| split)
                 {
-                    eprintln!("dotori: the memory screen could not split a fact: {error}");
+                    eprintln!(
+                        "dotori: the memory screen could not take back what tidying did: {error}"
+                    );
                 }
             }
         });

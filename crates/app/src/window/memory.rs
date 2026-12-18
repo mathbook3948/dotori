@@ -101,6 +101,14 @@ pub(crate) struct SplitAlias {
 
 impl gpui::EventEmitter<SplitAlias> for MemoryView {}
 
+/// Asks the daemon to take the entity `entity` out of the group named `group`.
+pub(crate) struct LeaveGroup {
+    pub(crate) entity: String,
+    pub(crate) group: String,
+}
+
+impl gpui::EventEmitter<LeaveGroup> for MemoryView {}
+
 /// The memory page's list. It reads the graph in the window, beside the daemon that writes it,
 /// and loads off the drawing thread. One fact opens in place in the list.
 pub(crate) struct MemoryView {
@@ -525,6 +533,36 @@ impl MemoryView {
             }
             names = names.child(row);
         }
+        let mut groups = boxed(said.groups);
+        for group in &named.groups {
+            let mut row = div()
+                .debug_selector({
+                    let selector = format!("memory-group-{group}");
+                    move || selector.clone()
+                })
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(theme.text)
+                        .child(prose(group)),
+                );
+            if self.can_forget {
+                let (entity, group) = (named.id.clone(), group.to_string());
+                row = row.child(
+                    icon_button("memory-leave-group", UNDO_ICON, said.leave_group, theme)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.leave_group(&entity, &group, cx);
+                        })),
+                );
+            }
+            groups = groups.child(row);
+        }
         let mut facts = boxed(said.fact_column);
         for (id, text) in &named.facts {
             let picked = id.clone();
@@ -581,6 +619,7 @@ impl MemoryView {
                     .child(close),
             )
             .when(!named.aliases.is_empty(), |panel| panel.child(names))
+            .when(!named.groups.is_empty(), |panel| panel.child(groups))
             .when(!named.facts.is_empty(), |panel| {
                 panel.child(
                     self.wheels
@@ -590,6 +629,17 @@ impl MemoryView {
                         .child(facts),
                 )
             })
+    }
+
+    fn leave_group(&mut self, entity: &str, group: &str, cx: &mut Context<Self>) {
+        if let Some(named) = &mut self.picked_entity {
+            named.groups.retain(|held| held.as_ref() != group);
+        }
+        cx.emit(LeaveGroup {
+            entity: entity.to_owned(),
+            group: group.to_owned(),
+        });
+        cx.notify();
     }
 
     fn split_alias(&mut self, id: &str, cx: &mut Context<Self>) {

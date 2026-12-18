@@ -14,6 +14,7 @@ use super::super::tests::config;
 use super::super::tests::embedded;
 use super::super::tests::embedding_api;
 use super::super::tests::forget_in_record;
+use super::super::tests::joined;
 use super::super::tests::memory;
 use super::super::tests::record;
 use super::super::tests::rows;
@@ -599,9 +600,13 @@ async fn what_a_losing_writer_split_apart_is_split_again_by_the_writer() {
             .expect(name)
     };
     let (mother, mom) = (entity(&a, "어머니"), entity(&a, "엄마"));
-    a.join_entities(Vec::new(), vec![(mother.clone(), vec![mom.clone()])])
-        .await
-        .expect("joined");
+    a.tidy_entities(
+        1,
+        Vec::new(),
+        joined(vec![(mother.clone(), vec![mom.clone()])]),
+    )
+    .await
+    .expect("joined");
     let b_config = following(config());
     said_as(&b_config, "r1", "같이 들은 말");
     let b = memory(b_config.clone());
@@ -687,9 +692,13 @@ async fn what_the_owner_erases_and_splits_on_a_pc_that_follows_is_made_by_the_wr
             .expect(name)
     };
     let (mother, mom) = (entity(&a, "어머니"), entity(&a, "엄마"));
-    a.join_entities(Vec::new(), vec![(mother.clone(), vec![mom.clone()])])
-        .await
-        .expect("joined");
+    a.tidy_entities(
+        1,
+        Vec::new(),
+        joined(vec![(mother.clone(), vec![mom.clone()])]),
+    )
+    .await
+    .expect("joined");
     let b_config = following(config());
     said_as(&b_config, "r1", "같이 들은 말");
     let b = memory(b_config.clone());
@@ -908,4 +917,75 @@ async fn keeping_a_passed_fact_on_a_pc_that_follows_reaches_the_writer() {
     let kept = a.fact_detail(&plan).expect("read").expect("there");
     assert_eq!(kept.fact.valid_to_ms, None);
     assert!(!kept.passed);
+}
+
+#[tokio::test]
+async fn taking_an_entity_out_of_a_group_on_a_pc_that_follows_reaches_the_writer() {
+    let a_config = config();
+    said_as(&a_config, "r1", "엄마는 부산에 살아");
+    let a = memory(a_config.clone());
+    a.lead("a").expect("leads");
+    let mut told = fact("엄마는 부산에 산다", "r1");
+    told.about = vec![person("엄마")];
+    a.add_fact(told).await.expect("added");
+    let groups = |memory: &Memory| {
+        memory
+            .latest_map(10)
+            .expect("mapped")
+            .entities
+            .into_iter()
+            .map(|entity| (entity.id, entity.groups))
+            .next()
+            .expect("an entity")
+    };
+    let (mom, _) = groups(&a);
+    a.tidy_entities(
+        1,
+        Vec::new(),
+        super::super::EntityTidying {
+            joins: Vec::new(),
+            groups: vec![(mom.clone(), String::from("가족"))],
+        },
+    )
+    .await
+    .expect("tidied");
+    let b_config = following(config());
+    said_as(&b_config, "r1", "엄마는 부산에 살아");
+    let b = memory(b_config.clone());
+    sync(&a, &b, &b_config, "b");
+    assert!(!b.leads());
+
+    assert!(b.leave_group(&mom, "가족").expect("passed on"));
+    assert!(!b.leave_group(&mom, "동창").expect("never in it"));
+    let owed = b.redo_owed(10).expect("owed");
+    assert_eq!(
+        owed,
+        [Redo::LeaveGroup {
+            entity: mom.clone(),
+            group: String::from("가족"),
+        }]
+    );
+    let taken = a.take_redo(owed).expect("taken");
+    b.drop_redo(&taken).expect("dropped");
+    filled(&a).await;
+
+    assert_eq!(groups(&a), (mom.clone(), Vec::new()));
+    assert_eq!(
+        ids(&a, "MATCH (o:Outside) RETURN o.entity"),
+        std::slice::from_ref(&mom)
+    );
+    let state = a.lock();
+    assert!(
+        state
+            .graph
+            .as_ref()
+            .expect("an open graph")
+            .written()
+            .expect("read")
+            .contains(&Redo::LeaveGroup {
+                entity: mom,
+                group: String::from("가족"),
+            }),
+        "a graph that loses its place still owes what the owner took out"
+    );
 }

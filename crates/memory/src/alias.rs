@@ -3,7 +3,8 @@
 //! later join it too. Each fact the kept entity took carries the alias it came by, and the
 //! other's own aliases hang under its alias, so splitting any alias off, in any order, gives back
 //! exactly the facts and names that came by it, and the two are kept apart from then on. Since a joined entity is gone, what
-//! was split apart is held by the ids the two had, which aliases keep, not by an edge.
+//! was split apart is held by the ids the two had, which aliases keep, not by an edge. An entity
+//! split back off is compared again, so it finds its own groups.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -29,15 +30,31 @@ pub struct EntityCard {
     pub kind: String,
     pub name: String,
     pub aliases: Vec<String>,
+    /// The groups it is in, by name.
+    pub groups: Vec<String>,
     pub facts: Vec<String>,
 }
 
+/// What tidying does with the entities it compared.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EntityTidying {
+    /// The entities kept, each with the entities it takes in.
+    pub joins: Vec<(String, Vec<String>)>,
+    /// The entities that belong in a group, each with the group's name.
+    pub groups: Vec<(String, String)>,
+}
+
 impl Memory {
-    /// The entity made first that is not yet compared with the others of its kind.
-    pub async fn untidied_entity(self: &Arc<Self>) -> Result<Option<EntityCard>, String> {
+    /// The entity made first that is not yet compared with the others of its kind in the
+    /// tidying round `round`.
+    pub async fn untidied_entity(
+        self: &Arc<Self>,
+        round: i64,
+    ) -> Result<Option<EntityCard>, String> {
         self.cards(
-            "MATCH (e:Entity) WHERE e.tidied IS NULL RETURN e.id ORDER BY e.id LIMIT 1",
-            Parameters::new(),
+            "MATCH (e:Entity) WHERE NOT coalesce(e.tidied = $round, false) \
+             RETURN e.id ORDER BY e.id LIMIT 1",
+            Parameters::from([("round", Value::from(round))]),
         )
         .await
         .map(|mut cards| cards.pop())
@@ -131,26 +148,36 @@ impl Memory {
         .map_err(|error| error.to_string())?
     }
 
-    /// Has each entity kept in `joins` take in the entities listed with it, and marks every
-    /// entity in `tidied` as compared, in one write. Joined entities must be of one kind.
-    pub async fn join_entities(
+    /// Has each entity kept in `tidying` take in the entities listed with it, puts entities in
+    /// their groups, and marks every entity in `tidied` as compared in the tidying round `round`,
+    /// in one write. Joined entities must be of one kind. An entity joined into another brings
+    /// its groups along, and one put in a group after it was joined puts the entity it joined.
+    /// An entity the owner took out of a group stays out.
+    pub async fn tidy_entities(
         self: &Arc<Self>,
+        round: i64,
         tidied: Vec<String>,
-        joins: Vec<(String, Vec<String>)>,
+        tidying: EntityTidying,
     ) -> Result<(), String> {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
             let graph = memory.writable(&mut state)?;
             let mut tx = graph.begin_write()?;
-            for (keep, others) in &joins {
+            for (keep, others) in &tidying.joins {
                 for other in others {
                     join(&mut tx, keep, other)?;
                 }
             }
+            for (entity, name) in &tidying.groups {
+                super::group::enter(&mut tx, entity, name)?;
+            }
             tx.execute(
-                "UNWIND $ids AS id MATCH (e:Entity {id: id}) SET e.tidied = true",
-                &Parameters::from([("ids", graph::strings(&tidied))]),
+                "UNWIND $ids AS id MATCH (e:Entity {id: id}) SET e.tidied = $round",
+                &Parameters::from([
+                    ("ids", graph::strings(&tidied)),
+                    ("round", Value::from(round)),
+                ]),
             )
             .map_err(fail)?;
             tx.commit().map_err(fail)
@@ -227,7 +254,7 @@ fn split_alias_in(tx: &mut WriteTransaction<'_>, id: &str) -> Result<bool, Strin
     )?;
     under.push(id.to_owned());
     tx.execute(
-        "INSERT (:Entity {id: $entity, kind: $kind, name: $name, tidied: true})",
+        "INSERT (:Entity {id: $entity, kind: $kind, name: $name})",
         &Parameters::from([
             ("entity", entity.as_str()),
             ("kind", kind.as_str()),
@@ -364,6 +391,10 @@ fn card(graph: &Graph, id: &str) -> Result<Option<EntityCard>, String> {
         &one,
     )?)?;
     aliases.sort();
+    let groups = graph::ids(&graph.execute(
+        "MATCH (:Entity {id: $id})-[:IN_GROUP]->(g:Group) RETURN g.name ORDER BY g.name",
+        &one,
+    )?)?;
     let facts = graph::ids(&graph.execute(
         "MATCH (f:Fact)-->(:Entity {id: $id}) WHERE f.valid_to_ms IS NULL \
          WITH DISTINCT f RETURN f.text ORDER BY f.created_ms DESC LIMIT $count",
@@ -374,6 +405,7 @@ fn card(graph: &Graph, id: &str) -> Result<Option<EntityCard>, String> {
         kind,
         name,
         aliases,
+        groups,
         facts,
     }))
 }
@@ -440,6 +472,7 @@ fn join(tx: &mut WriteTransaction<'_>, keep: &str, other: &str) -> Result<(), St
             }
         }
     }
+    super::group::take_groups(tx, keep, other)?;
     tx.execute(
         "MATCH (a:Alias {id: $alias}), (o:Entity {id: $other}) \
          SET a.shared = $shared DETACH DELETE o",

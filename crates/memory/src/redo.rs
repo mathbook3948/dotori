@@ -50,6 +50,9 @@ pub enum Redo {
     /// Has the fact `id` hold again after its time passed, and never end by time again, as the
     /// owner kept it.
     KeepFact { id: String },
+    /// Takes the entity `entity` out of the group named `group`, and keeps it out, as the owner
+    /// took it out.
+    LeaveGroup { entity: String, group: String },
 }
 
 impl Redo {
@@ -62,6 +65,7 @@ impl Redo {
             Self::SplitFact { keep, id } => format!("apart:{keep}:{id}"),
             Self::SplitEntity { keep, entity } => format!("apart:{keep}:{entity}"),
             Self::KeepFact { id } => format!("lasting:{id}"),
+            Self::LeaveGroup { entity, group } => format!("outside:{entity}:{group}"),
         }
     }
 }
@@ -164,6 +168,10 @@ impl Memory {
                     super::alias::keep_entities_apart(&mut tx, &keep, &entity)?;
                     continue;
                 }
+                Redo::LeaveGroup { entity, group } => {
+                    super::group::leave(&mut tx, &entity, &group)?;
+                    continue;
+                }
                 Redo::KeepFact { id } => {
                     let arriving = waiting
                         .iter()
@@ -253,9 +261,10 @@ impl Memory {
                 .filter(|redo| match redo {
                     Redo::Put { id, .. } => !held.contains(id) && !erased.contains(id),
                     Redo::Erase { id } => held.contains(id),
-                    Redo::SplitFact { .. } | Redo::SplitEntity { .. } | Redo::KeepFact { .. } => {
-                        !apart.contains(&redo.id())
-                    }
+                    Redo::SplitFact { .. }
+                    | Redo::SplitEntity { .. }
+                    | Redo::KeepFact { .. }
+                    | Redo::LeaveGroup { .. } => !apart.contains(&redo.id()),
                 })
                 .collect(),
         )
@@ -407,6 +416,7 @@ impl Graph {
         };
         let facts = pairs("MATCH (k:Fact)-[:APART]->(a:Fact) RETURN k.id, a.id")?;
         let entities = pairs("MATCH (p:Apart) RETURN p.a, p.b")?;
+        let outside = pairs("MATCH (o:Outside) RETURN o.entity, o.name")?;
         let lasting = graph::ids(&self.execute(
             "MATCH (f:Fact) WHERE f.lasting = true RETURN f.id",
             &Parameters::new(),
@@ -420,6 +430,11 @@ impl Graph {
                     .map(|(keep, entity)| Redo::SplitEntity { keep, entity }),
             )
             .chain(lasting.into_iter().map(|id| Redo::KeepFact { id }))
+            .chain(
+                outside
+                    .into_iter()
+                    .map(|(entity, group)| Redo::LeaveGroup { entity, group }),
+            )
             .collect())
     }
 

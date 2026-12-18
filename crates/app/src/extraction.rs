@@ -19,6 +19,7 @@ use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_memory::EntityCard;
 use dotori_memory::EntityName;
+use dotori_memory::EntityTidying;
 use dotori_memory::Extracted;
 use dotori_memory::FactSource;
 use dotori_memory::FoundFact;
@@ -338,10 +339,11 @@ impl Extraction {
     }
 
     /// Compares the next person, place or thing not compared yet with the others of its kind
-    /// that facts near its own name, and joins one known under two names. Says whether there was
-    /// one. It fails like [`Self::tidy`].
+    /// that facts near its own name, joins one known under two names, and puts it in the groups
+    /// it belongs to. One with no neighbor is asked about alone, for its groups. Says whether
+    /// there was one. It fails like [`Self::tidy`].
     pub(crate) async fn tidy_entities(&self) -> Result<bool, String> {
-        let Some(entity) = self.memory.untidied_entity().await? else {
+        let Some(entity) = self.memory.untidied_entity(tidy::ENTITY_ROUND).await? else {
             return Ok(false);
         };
         let mut near: Vec<String> = Vec::new();
@@ -365,37 +367,33 @@ impl Extraction {
                 .into_iter()
                 .take(usize::try_from(tidy::NEIGHBORS).unwrap_or(usize::MAX)),
         );
-        let joins = if shown.len() < 2 {
-            Vec::new()
-        } else {
-            match self.ask_tidy_entities(&shown).await {
-                Ok(joins) => joins,
-                Err(Missed::Provider(error)) => return Err(error),
-                Err(Missed::Asked(error)) => {
-                    if self.tidy_failed_again(&entity.id) < TRIES_ALONE {
-                        return Err(error);
-                    }
-                    eprintln!("dotori: memory tidying leaves an entity as it is: {error}");
-                    Vec::new()
+        let tidying = match self.ask_tidy_entities(&shown).await {
+            Ok(tidying) => tidying,
+            Err(Missed::Provider(error)) => return Err(error),
+            Err(Missed::Asked(error)) => {
+                if self.tidy_failed_again(&entity.id) < TRIES_ALONE {
+                    return Err(error);
                 }
+                eprintln!("dotori: memory tidying leaves an entity as it is: {error}");
+                EntityTidying::default()
             }
         };
-        self.memory.join_entities(vec![entity.id], joins).await?;
+        self.memory
+            .tidy_entities(tidy::ENTITY_ROUND, vec![entity.id], tidying)
+            .await?;
         *held(&self.tidy_failed) = None;
         Ok(true)
     }
 
-    async fn ask_tidy_entities(
-        &self,
-        shown: &[EntityCard],
-    ) -> Result<Vec<(String, Vec<String>)>, Missed> {
+    async fn ask_tidy_entities(&self, shown: &[EntityCard]) -> Result<EntityTidying, Missed> {
         let ids = shown.iter().map(|shown| shown.id.clone()).collect();
         let apart = self.memory.entities_kept_apart(ids).await?;
+        let groups = self.memory.group_names().await?;
         let answer = self
             .model
             .task(TaskRequest {
                 instructions: String::from(tidy::ENTITY_INSTRUCTIONS),
-                input: tidy::entity_input(shown),
+                input: tidy::entity_input(shown, &groups),
                 tool: tidy::entity_spec(),
             })
             .await?;

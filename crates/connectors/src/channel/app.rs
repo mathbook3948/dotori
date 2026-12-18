@@ -121,6 +121,8 @@ pub enum Split {
     Fact(String),
     /// Another name out of the entity it was joined to.
     Alias(String),
+    /// A person, place or thing, by its id, out of the group named so.
+    Group { entity: String, group: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +148,9 @@ pub enum FromWindow {
     /// The owner splits another name back off into the person, place or thing it was, on the
     /// memory page. It is not the owner's words to the agent.
     SplitAlias { id: String },
+    /// The owner takes a person, place or thing out of a group, on the memory page. It is not
+    /// the owner's words to the agent.
+    LeaveGroup { entity: String, group: String },
     /// The owner asks to call the model again after it failed.
     Retry,
     /// What the owner typed on the form card `id`, by field, or `None` when they put it off.
@@ -1031,6 +1036,10 @@ async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbo
                 }
                 Ok(FromWindow::SplitAlias { id }) => {
                     hub.split(Split::Alias(id));
+                    continue;
+                }
+                Ok(FromWindow::LeaveGroup { entity, group }) => {
+                    hub.split(Split::Group { entity, group });
                     continue;
                 }
                 Ok(FromWindow::Retry) => {
