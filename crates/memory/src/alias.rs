@@ -377,7 +377,11 @@ pub(crate) fn keep_entities_apart(
 }
 
 fn card(graph: &Graph, id: &str) -> Result<Option<EntityCard>, String> {
-    let one = Parameters::from([("id", Value::from(id)), ("count", Value::from(FACTS_SHOWN))]);
+    let one = Parameters::from([
+        ("id", Value::from(id)),
+        ("count", Value::from(FACTS_SHOWN)),
+        graph::now(),
+    ]);
     let found = graph.execute("MATCH (e:Entity {id: $id}) RETURN e.kind, e.name", &one)?;
     let Some((kind, name)) = found
         .rows()
@@ -396,8 +400,11 @@ fn card(graph: &Graph, id: &str) -> Result<Option<EntityCard>, String> {
         &one,
     )?)?;
     let facts = graph::ids(&graph.execute(
-        "MATCH (f:Fact)-->(:Entity {id: $id}) WHERE f.valid_to_ms IS NULL \
-         WITH DISTINCT f RETURN f.text ORDER BY f.created_ms DESC LIMIT $count",
+        concat!(
+            "MATCH (f:Fact)-->(:Entity {id: $id}) WHERE ",
+            graph::live!(),
+            " WITH DISTINCT f RETURN f.text ORDER BY f.created_ms DESC LIMIT $count"
+        ),
         &one,
     )?)?;
     Ok(Some(EntityCard {

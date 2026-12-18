@@ -85,7 +85,8 @@ pub struct FoundFact {
     pub id: String,
     pub text: String,
     pub valid_from_ms: i64,
-    /// When it stopped being true, once a newer fact replaced it.
+    /// When it stopped being true: once a newer fact replaced it, or the day it held until
+    /// passed.
     pub valid_to_ms: Option<i64>,
     pub source: FactSource,
     pub created_ms: i64,
@@ -311,14 +312,15 @@ impl Memory {
                 return Ok(Vec::new());
             };
             let mut ids = graph.live_facts_by_meaning(&meaning.model, &wanted)?;
-            let passed = graph::ids(&graph.execute(
-                "MATCH (f:Fact) WHERE f.id IN $ids AND f.ends_ms <= $now RETURN f.id",
-                &Parameters::from([
-                    ("ids", graph::strings(&ids)),
-                    ("now", Value::from(now_ms())),
-                ]),
+            let holding = graph::ids(&graph.execute(
+                concat!(
+                    "MATCH (f:Fact) WHERE f.id IN $ids AND ",
+                    graph::live!(),
+                    " RETURN f.id"
+                ),
+                &Parameters::from([("ids", graph::strings(&ids)), graph::now()]),
             )?)?;
-            ids.retain(|id| !passed.contains(id));
+            ids.retain(|id| holding.contains(id));
             ids.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
             graph.found_facts(&ids)
         })
@@ -455,7 +457,7 @@ impl Memory {
         let passed = !graph
             .execute(
                 super::absorb::ENDED_BY_TIME,
-                &Parameters::from([("id", id)]),
+                &Parameters::from([("id", Value::from(id)), graph::now()]),
             )?
             .rows()
             .is_empty();
@@ -481,7 +483,7 @@ impl Memory {
             return Ok(MemoryOverview::default());
         };
         let count = |query: &str| -> Result<u64, String> {
-            let found = graph.execute(query, &Parameters::new())?;
+            let found = graph.execute(query, &Parameters::from([graph::now()]))?;
             Ok(found
                 .rows()
                 .first()
@@ -495,7 +497,11 @@ impl Memory {
                 "MATCH (f:Fact) WHERE NOT EXISTS { MATCH (:Fact)-[:ABSORBS]->(f) } \
                  RETURN count(*)",
             )?,
-            live_facts: count("MATCH (f:Fact) WHERE f.valid_to_ms IS NULL RETURN count(*)")?,
+            live_facts: count(concat!(
+                "MATCH (f:Fact) WHERE ",
+                graph::live!(),
+                " RETURN count(*)"
+            ))?,
             records: count("MATCH (r:Record) RETURN count(*)")?,
             unread_records: count(
                 "MATCH (r:Record) WHERE coalesce(r.extracted, false) = false RETURN count(*)",
@@ -649,12 +655,13 @@ impl Graph {
     }
 
     pub(crate) fn found_facts(&self, ids: &[String]) -> Result<Vec<FoundFact>, String> {
+        let now = now_ms();
         let found = self.execute(
             "MATCH (f:Fact) WHERE f.id IN $ids \
              OPTIONAL MATCH (f)-[:ABOUT]->(e:Entity) \
              OPTIONAL MATCH (f)-[:ABSORBS*0..]->(:Fact)-[:EVIDENCE]->(r:Record) \
              RETURN f.id, f.text, f.valid_from_ms, f.valid_to_ms, f.source, f.created_ms, \
-             collect(DISTINCT e.name), collect(DISTINCT r.id)",
+             collect(DISTINCT e.name), collect(DISTINCT r.id), f.ends_ms",
             &Parameters::from([("ids", graph::strings(ids))]),
         )?;
         let listed = |value: &Value| -> Vec<String> {
@@ -673,7 +680,7 @@ impl Graph {
                     id: text(&row[0])?,
                     text: text(&row[1])?,
                     valid_from_ms: int(&row[2])?,
-                    valid_to_ms: int(&row[3]),
+                    valid_to_ms: int(&row[3]).or_else(|| int(&row[8]).filter(|ends| *ends <= now)),
                     source: FactSource::named(&text(&row[4])?)?,
                     created_ms: int(&row[5])?,
                     about: listed(&row[6]),
@@ -738,8 +745,12 @@ pub(crate) fn put_in(
     if old.is_none()
         && let Some(same) = graph::ids(
             &tx.execute(
-                "MATCH (f:Fact {text: $text}) WHERE f.valid_to_ms IS NULL RETURN f.id LIMIT 1",
-                &Parameters::from([("text", fact.text.as_str())]),
+                concat!(
+                    "MATCH (f:Fact {text: $text}) WHERE ",
+                    graph::live!(),
+                    " RETURN f.id LIMIT 1"
+                ),
+                &Parameters::from([("text", Value::from(fact.text.as_str())), graph::now()]),
             )
             .map_err(fail)?,
         )?

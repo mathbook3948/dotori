@@ -60,6 +60,15 @@ fn grouped(entity: &str, name: &str) -> EntityTidying {
     }
 }
 
+fn group_names(memory: &Memory) -> Vec<String> {
+    let mut names: Vec<String> = rows(memory, "MATCH (g:Group) RETURN g.name")
+        .iter()
+        .filter_map(|row| text(&row[0]))
+        .collect();
+    names.sort();
+    names
+}
+
 fn groups_of(memory: &Memory, name: &str) -> Vec<String> {
     memory
         .latest_map(10)
@@ -86,7 +95,7 @@ async fn tidying_puts_entities_in_one_group_by_its_name() {
     assert_eq!(groups_of(&memory, "어머니"), ["가족"]);
     assert_eq!(groups_of(&memory, "아빠"), ["가족"]);
     assert!(groups_of(&memory, "엄마").is_empty());
-    assert_eq!(memory.group_names().await.expect("read"), ["가족"]);
+    assert_eq!(group_names(&memory), ["가족"]);
     assert_eq!(rows(&memory, "MATCH (g:Group) RETURN g.id").len(), 1);
     assert_eq!(
         memory
@@ -109,7 +118,7 @@ async fn an_entity_taken_out_of_a_group_stays_out_and_an_empty_group_is_gone() {
     assert!(memory.leave_group(&mother, "가족").expect("left"));
     assert!(!memory.leave_group(&mother, "가족").expect("already out"));
     assert!(groups_of(&memory, "어머니").is_empty());
-    assert!(memory.group_names().await.expect("read").is_empty());
+    assert!(group_names(&memory).is_empty());
 
     memory
         .tidy_entities(2, Vec::new(), grouped(&mother, "가족"))
@@ -251,7 +260,7 @@ async fn a_group_joined_into_another_takes_its_members_and_its_name_leads_there(
     assert_eq!(groups_of(&memory, "어머니"), ["가족"]);
     assert_eq!(groups_of(&memory, "엄마"), ["가족"]);
     assert_eq!(groups_of(&memory, "아빠"), ["가족"]);
-    assert_eq!(memory.group_names().await.expect("read"), ["가족"]);
+    assert_eq!(group_names(&memory), ["가족"]);
     let map = memory.latest_map(10).expect("mapped");
     assert_eq!(map.groups.len(), 1);
     assert_eq!(map.groups[0].names[0].1, "우리 가족");
@@ -396,7 +405,7 @@ async fn a_group_emptied_by_leaving_goes_with_its_names() {
 }
 
 #[tokio::test]
-async fn groups_near_one_share_members_then_a_word_then_its_facts_however_many_there_are() {
+async fn groups_near_one_share_members_then_its_facts_then_a_word_however_many_there_are() {
     let (memory, mother, mom, father) = family().await;
     for n in 0..25 {
         memory
@@ -437,8 +446,69 @@ async fn groups_near_one_share_members_then_a_word_then_its_facts_however_many_t
     let names: Vec<&str> = near.iter().map(|card| card.name.as_str()).collect();
     assert_eq!(
         names,
-        ["우리 가족", "가족 모임", "우리 집"],
-        "a shared member first, then a shared word, then a group the facts name, past 25 others \
+        ["우리 가족", "우리 집", "가족 모임"],
+        "a shared member first, then a group the facts name, then a shared word, past 25 others \
          before them by name"
     );
+}
+
+#[tokio::test]
+async fn an_entity_is_shown_the_groups_its_near_facts_name_then_those_its_words_name() {
+    let (memory, mother, mom, father) = family().await;
+    for (entity, name) in [(&mom, "가족"), (&father, "가족"), (&mother, "산책 모임")] {
+        memory
+            .tidy_entities(1, Vec::new(), grouped(entity, name))
+            .await
+            .expect("grouped");
+    }
+    let facts: Vec<String> = memory
+        .latest_map(10)
+        .expect("mapped")
+        .facts
+        .into_iter()
+        .map(|fact| fact.id)
+        .collect();
+    assert_eq!(
+        memory
+            .group_names_near(facts, Vec::new())
+            .await
+            .expect("read"),
+        ["가족", "산책 모임"]
+    );
+    assert_eq!(
+        memory
+            .group_names_near(Vec::new(), vec![String::from("산책 친구")])
+            .await
+            .expect("read"),
+        ["산책 모임"],
+        "with no fact near, a word of its name still finds a group"
+    );
+}
+
+#[tokio::test]
+async fn a_word_meets_another_name_of_a_group_whatever_the_case() {
+    let (memory, mother, mom, father) = family().await;
+    for (entity, name) in [(&mom, "Team"), (&father, "축구"), (&mother, "TEAM B")] {
+        memory
+            .tidy_entities(1, Vec::new(), grouped(entity, name))
+            .await
+            .expect("grouped");
+    }
+    let map = memory.latest_map(10).expect("mapped");
+    let group = |name: &str| {
+        map.groups
+            .iter()
+            .find(|group| group.name == name)
+            .map(|group| group.id.clone())
+            .expect(name)
+    };
+    let (team, football) = (group("Team"), group("축구"));
+    memory
+        .join_groups(1, Vec::new(), vec![(football, vec![group("TEAM B")])])
+        .await
+        .expect("joined");
+
+    let near = memory.groups_near(team, Vec::new()).await.expect("found");
+    let names: Vec<&str> = near.iter().map(|card| card.name.as_str()).collect();
+    assert_eq!(names, ["축구"]);
 }
