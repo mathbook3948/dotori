@@ -274,7 +274,7 @@ mod native {
             .args(["-NoProfile", "-NonInteractive", "-Command"])
             .arg(format!(
                 "Add-Type -OutputAssembly '{}' -OutputType WindowsApplication \
-                 -ReferencedAssemblies System.Windows.Forms,System.Drawing -Path '{FIXTURES}/window.cs'",
+                 -ReferencedAssemblies System.Windows.Forms,System.Drawing,Accessibility -Path '{FIXTURES}/window.cs'",
                 program.display()
             ))
             .status()
