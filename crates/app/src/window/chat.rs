@@ -45,8 +45,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::WindowHandle;
 use gpui::div;
-use gpui::linear_color_stop;
-use gpui::linear_gradient;
 use gpui::list;
 use gpui::prelude::*;
 use gpui::px;
@@ -58,9 +56,7 @@ use crate::asked;
 use crate::home::Home;
 use crate::link;
 use crate::link::Link;
-use crate::link::Update;
 use crate::screen_link::ScreenLink;
-use crate::settings::Settings;
 use crate::window::Title;
 use crate::window::attach;
 use crate::window::browser::BrowserWindow;
@@ -70,29 +66,21 @@ use crate::window::feed::Feed;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
 use crate::window::head::Head;
-use crate::window::identity;
 use crate::window::input::Copy;
-use crate::window::input::PastedPicture;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::kept::Kept;
 use crate::window::kept::KeptView;
-use crate::window::kept::OpenSettings;
-use crate::window::line::line;
 use crate::window::motion::Fold;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
 use crate::window::parts::Copied;
-use crate::window::parts::SETTINGS_ICON;
-use crate::window::parts::icon_button;
 use crate::window::parts::lock;
 use crate::window::parts::prose;
 use crate::window::parts::thinking;
 use crate::window::parts::typeface;
 use crate::window::screen::ScreenView;
 use crate::window::select::Selection;
-use crate::window::settings::BackToChat;
-use crate::window::settings::Part;
 use crate::window::settings::SettingsView;
 use crate::window::side;
 use crate::window::side::Held;
@@ -112,6 +100,8 @@ use crate::window::when::marks;
 use crate::window::when::today;
 use crate::words::words;
 use form_card::FormCard;
+use header::cover;
+use header::head;
 use jiff::civil::Date;
 use page_card::CardKey;
 use tool_lines::Tone;
@@ -308,392 +298,6 @@ impl ChatView {
             view.open_kept(Kept::Skills, window, cx);
         }
         view
-    }
-
-    fn show_side(&mut self, shown: bool, cx: &mut Context<Self>) {
-        if shown == self.glancing.is_some() {
-            return;
-        }
-        let keeper = self.keeper.clone().filter(|_| shown);
-        self.glancing = keeper.map(|keeper| {
-            cx.spawn(async move |view, cx| {
-                loop {
-                    let keeper = keeper.clone();
-                    let read = cx.background_spawn(async move { keeper.read() }).await;
-                    let kept = view.update(cx, |view, cx| {
-                        if view.held != read {
-                            view.held = read;
-                            cx.notify();
-                        }
-                    });
-                    if kept.is_err() {
-                        return;
-                    }
-                    cx.background_executor().timer(GLANCE_EVERY).await;
-                }
-            })
-        });
-    }
-
-    /// Shows the settings in this window, at `part` when one is named.
-    pub(crate) fn open_settings(
-        &mut self,
-        part: Option<Part>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.showing != Showing::Settings {
-            self.settings = None;
-        }
-        if self.settings.is_none() {
-            let Some(home) = self.home.clone() else {
-                return;
-            };
-            let settings = match Settings::load(&home.settings()) {
-                Ok(settings) => settings,
-                Err(error) => {
-                    eprintln!("dotori: the settings cannot be read: {error}");
-                    return;
-                }
-            };
-            let view = cx.new(|cx| SettingsView::new(home, settings, window, cx));
-            cx.subscribe(&view, |chat, _, _: &BackToChat, cx| chat.back_to_chat(cx))
-                .detach();
-            self.settings = Some(view);
-        }
-        if let (Some(settings), Some(part)) = (&self.settings, part) {
-            settings.update(cx, |settings, cx| settings.go_to(part, cx));
-        }
-        self.turn_to(Showing::Settings, cx);
-    }
-
-    /// Shows the memory, the routines or the skills in this window.
-    pub(crate) fn open_kept(&mut self, page: Kept, window: &mut Window, cx: &mut Context<Self>) {
-        match &self.kept {
-            Some(kept) => kept.update(cx, |kept, cx| kept.open(page, cx)),
-            None => {
-                let Some(home) = self.home.clone() else {
-                    return;
-                };
-                let say = self.say.clone();
-                let view = cx.new(|cx| KeptView::new(home, say, page, cx));
-                cx.subscribe(&view, |chat, _, _: &BackToChat, cx| chat.back_to_chat(cx))
-                    .detach();
-                cx.subscribe_in(
-                    &view,
-                    window,
-                    |chat, _, event: &OpenSettings, window, cx| {
-                        chat.open_settings(Some(event.0), window, cx)
-                    },
-                )
-                .detach();
-                self.kept = Some(view);
-            }
-        }
-        self.turn_to(Showing::Kept, cx);
-    }
-
-    fn page(&self) -> Option<Div> {
-        let settings = self
-            .settings
-            .clone()
-            .filter(|_| self.showing == Showing::Settings)?;
-        Some(div().flex_1().min_h_0().child(settings))
-    }
-
-    fn kept_card(&self) -> Option<Div> {
-        let kept = self
-            .kept
-            .clone()
-            .filter(|_| self.showing == Showing::Kept)?;
-        Some(div().absolute().inset_0().child(kept))
-    }
-
-    fn back_to_chat(&mut self, cx: &mut Context<Self>) {
-        self.turn_to(Showing::Chat, cx);
-        if std::mem::take(&mut self.drawer_behind) {
-            self.drawer = Some(Fold::open(Instant::now()));
-            self.focus_drawer = true;
-        } else {
-            self.focus_composer = true;
-        }
-    }
-
-    fn turn_to(&mut self, showing: Showing, cx: &mut Context<Self>) {
-        if self.showing == Showing::Settings && showing != Showing::Settings {
-            self.keep_settings(cx);
-        }
-        if self.showing == Showing::Chat && showing != Showing::Chat {
-            self.drawer_behind =
-                showing.returns_to_drawer() && self.drawer.is_some_and(|drawer| drawer.opens());
-        }
-        self.showing = showing;
-        if showing != Showing::Chat {
-            self.drawer = None;
-        }
-        if let Some(kept) = &self.kept {
-            kept.update(cx, |kept, cx| {
-                kept.set_visible(showing == Showing::Kept, cx)
-            });
-        }
-        cx.notify();
-    }
-
-    fn keep_settings(&self, cx: &mut App) {
-        if let Some(settings) = &self.settings {
-            settings.update(cx, |settings, cx| settings.save_all(cx));
-        }
-    }
-
-    fn shows_buttons(&self) -> bool {
-        !matches!(self.link, LinkState::Opening | LinkState::Starting)
-            || self.showing != Showing::Chat
-    }
-
-    fn settings_button(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        div().when(self.showing == Showing::Chat, |strip| {
-            strip.child(
-                icon_button("settings", SETTINGS_ICON, words().common.settings, theme)
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .in_tab_order(theme)
-                    .on_click(
-                        cx.listener(|view, _, window, cx| view.open_settings(None, window, cx)),
-                    ),
-            )
-        })
-    }
-
-    /// Opens the drawer from where it is now.
-    pub(crate) fn open_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let now = Instant::now();
-        match &mut self.drawer {
-            Some(drawer) => drawer.turn(true, now),
-            None => self.drawer = Some(Fold::opening(now)),
-        }
-        window.focus(&self.drawer_focus);
-        cx.notify();
-    }
-
-    /// Closes the drawer from where it is now and gives the composer its focus back.
-    pub(crate) fn shut_drawer(&mut self, cx: &mut Context<Self>) {
-        if let Some(drawer) = &mut self.drawer {
-            drawer.turn(false, Instant::now());
-            self.focus_composer = true;
-            cx.notify();
-        }
-    }
-
-    fn drawer_shown(&mut self, window: &mut Window, now: Instant) -> Option<f32> {
-        let drawer = self.drawer?;
-        if drawer.shut(now) {
-            self.drawer = None;
-            return None;
-        }
-        if drawer.moving(now) {
-            drawer.seen(now);
-            window.request_animation_frame();
-        }
-        Some(drawer.shown_at(now))
-    }
-
-    fn talking(link: Link, screen: ScreenLink, cx: &mut Context<Self>) -> Self {
-        let Link { mut updates, say } = link;
-        let screen = cx.new(|cx| ScreenView::new(screen, cx));
-        let scroll = Feed::new();
-        let wheel = Wheel::over(scroll.list());
-        cx.observe(&screen, |view, _, cx| view.screen_changed(cx))
-            .detach();
-        let input = cx.new(|cx| TextInput::multiline(words().chat.welcome, cx).taking_pictures());
-        let pasted = cx.subscribe(&input, |view, _, pasted: &PastedPicture, cx| {
-            view.keep_pasted(pasted.0.clone(), cx)
-        });
-        let closed = cx.entity().downgrade();
-        cx.on_window_closed(move |cx| {
-            let closed = closed.clone();
-            cx.spawn(async move |cx| {
-                let _ = closed.update(cx, |view, cx| view.screen_changed(cx));
-            })
-            .detach();
-        })
-        .detach();
-        let chat = cx.entity();
-        let rows = cx.new(|cx| {
-            cx.observe(&chat, |_, _, cx| cx.notify()).detach();
-            Rows {
-                chat: chat.downgrade(),
-            }
-        });
-        let working = cx.new(|_| WorkingView);
-        let head = cx.new(|_| Head::new(PICTURE, |theme| theme.canvas));
-        let loading = cx.new(|_| Head::new(PICTURE, |theme| theme.canvas));
-        cx.on_app_quit(|chat, cx| {
-            chat.keep_settings(cx);
-            async {}
-        })
-        .detach();
-        cx.on_release(|chat, cx| chat.keep_settings(cx)).detach();
-        let pump = cx.spawn(async move |view, cx| {
-            while let Some(update) = updates.recv().await {
-                if update == Update::Gone {
-                    let _ = cx.update(|cx| cx.quit());
-                    return;
-                }
-                let applied = view.update(cx, |view, cx| {
-                    view.apply(update, cx);
-                    cx.notify();
-                });
-                if applied.is_err() {
-                    return;
-                }
-            }
-        });
-        Self {
-            keeper: None,
-            held: Held::default(),
-            glancing: None,
-            drawer: None,
-            drawer_focus: cx.focus_handle(),
-            lines: Vec::new(),
-            screen,
-            link: LinkState::Opening,
-            browser_at: None,
-            rooms: HashMap::new(),
-            input,
-            say,
-            scroll,
-            wheel,
-            wheels: Wheels::default(),
-            marks: Vec::new(),
-            marked: None,
-            zone: TimeZone::system(),
-            copied: None,
-            form_copied: Copied::default(),
-            hovered: None,
-            leaving: HashMap::new(),
-            turned: None,
-            decided: HashMap::new(),
-            ran: HashMap::new(),
-            forms: HashMap::new(),
-            came: HashSet::new(),
-            selection: Selection::default(),
-            clicked: HashSet::new(),
-            whole: HashSet::new(),
-            unfolded: HashMap::new(),
-            failure_open: None,
-            live: false,
-            entered: HashMap::new(),
-            follow: Follow::Kept,
-            busy: false,
-            working_shown: false,
-            rows,
-            working,
-            head,
-            loading,
-            browser: None,
-            card: CardKey::default(),
-            card_picture: None,
-            preview_at: None,
-            preview_pending: false,
-            preview: None,
-            focus_card: false,
-            focus_composer: false,
-            focus_drawer: false,
-            drawer_behind: false,
-            keys: cx.focus_handle(),
-            _uncopy: None,
-            title: Title::new(identity::name),
-            _pump: pump,
-            _pasted: pasted,
-            drafts: Vec::new(),
-            sent_files: HashMap::new(),
-            looked_at: 0,
-            thumbs: HashMap::new(),
-            spots: HashMap::new(),
-            spots_looked: 0,
-            home: None,
-            settings: None,
-            kept: None,
-            showing: Showing::Chat,
-            menu: None,
-            menu_focus: cx.focus_handle(),
-            replying: None,
-            jump: None,
-            watched_sent: None,
-        }
-    }
-
-    pub(super) fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
-        let event = match update {
-            Update::Connected => {
-                self.lines.clear();
-                self.selection.forget();
-                self.scroll.forget();
-                self.marked = None;
-                self.looked_at = 0;
-                self.sent_files.clear();
-                self.forms.clear();
-                self.came.clear();
-                self.copied = None;
-                self.hovered = None;
-                self.leaving.clear();
-                self.turned = None;
-                self.decided.clear();
-                self.clicked.clear();
-                self.whole.clear();
-                self.unfolded.clear();
-                self.failure_open = None;
-                self.browser_at = None;
-                self.rooms.clear();
-                self.live = false;
-                self.entered.clear();
-                self.follow = Follow::Kept;
-                self.menu = None;
-                self.jump = None;
-                self.busy = false;
-                self.watched_sent = None;
-                self.link = LinkState::Connected;
-                return;
-            }
-            Update::Down(reason) => {
-                self.link = LinkState::after_down(reason);
-                self.busy = false;
-                return;
-            }
-            Update::Gone => return,
-            Update::Event(event) => event,
-        };
-        match event {
-            ToWindow::Decided { id, ok } => {
-                self.decided.insert(id, Some(ok));
-            }
-            ToWindow::Lapsed { id } => {
-                self.decided.insert(id, None);
-            }
-            ToWindow::Ran { id, text } => {
-                self.ran.insert(id, text);
-            }
-            ToWindow::FormClosed { id, closed } => {
-                if let Some(card) = self.forms.get_mut(&id) {
-                    card.close(closed);
-                }
-            }
-            ToWindow::Form { id, ref form, .. } => {
-                self.forms.insert(id, FormCard::new(form.clone(), cx));
-                self.show(event);
-            }
-            ToWindow::BrowserAt { pc, here } => self.browser_at = Some((pc, here)),
-            ToWindow::Named {
-                channel,
-                place,
-                room,
-            } => {
-                self.rooms.insert((channel, place), room);
-            }
-            ToWindow::Live => self.live = true,
-            ToWindow::Reveal { at } => self.reveal(at, cx),
-            ToWindow::Working { busy } => self.busy = busy,
-            event => self.show(event),
-        }
     }
 
     fn show(&mut self, event: ToWindow) {
@@ -1122,54 +726,6 @@ impl Render for WorkingView {
     }
 }
 
-fn cover(canvas: Hsla) -> Div {
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .right_0()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .debug_selector(|| String::from("cover"))
-                .h(px(HEAD))
-                .bg(canvas),
-        )
-        .child(div().h(px(TURN_SPACE)).bg(linear_gradient(
-            180.,
-            linear_color_stop(canvas, 0.),
-            linear_color_stop(canvas.opacity(0.), 1.),
-        )))
-}
-
-fn head(picture: Entity<Head>, theme: &Theme) -> Div {
-    div()
-        .debug_selector(|| String::from("head"))
-        .absolute()
-        .top(px(HEAD_TOP))
-        .left_0()
-        .right_0()
-        .flex()
-        .flex_col()
-        .items_center()
-        .child(picture)
-        .child(
-            div()
-                .debug_selector(|| String::from("head-name"))
-                .mt(px(-NAME_OVER))
-                .max_w(px(COLUMN - 2. * EDGE))
-                .py(px(NAME_PAD.0))
-                .px(px(NAME_PAD.1))
-                .rounded_full()
-                .bg(theme.bubble)
-                .text_size(px(13.))
-                .line_height(px(NAME_LINE))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(line(identity::name())),
-        )
-}
-
 struct Came {
     status: Option<(SharedString, Tone)>,
     body: String,
@@ -1227,11 +783,14 @@ fn came(tool: &str, text: &str) -> Came {
 
 mod ask_card;
 mod composer;
+mod events;
 mod files;
 mod follow;
 mod form_card;
+mod header;
 mod line_menu;
 mod page_card;
+mod pages;
 mod tool_lines;
 mod transcript;
 mod watch;
