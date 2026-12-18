@@ -1,15 +1,21 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use dotori_memory::MemoryMap;
 use gpui::AssetSource;
 use gpui::Modifiers;
 use gpui::ScrollDelta;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
+use gpui::point;
+use gpui::px;
+use gpui::size;
 
+use super::pointer::LEAST_SCALE;
 use super::*;
 use crate::window::memory::shared;
 use crate::window::memory::tests::seeded;
+use crate::words::words;
 
 fn fact_node(view: &MapView, id: &str) -> usize {
     view.nodes_by_id[&fact_key(id)]
