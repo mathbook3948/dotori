@@ -1,4 +1,6 @@
+use super::erasing::erase_records;
 use super::*;
+use crate::chunks;
 
 fn raw(id: &str, kind: &str, text: Option<&str>) -> RawRecord {
     RawRecord {

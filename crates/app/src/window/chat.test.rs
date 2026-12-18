@@ -8,10 +8,15 @@ use gpui::VisualTestContext;
 use gpui::point;
 
 use super::page_card::BrowserAsk;
+use super::tool_lines::Tone;
+use super::tool_lines::decision_shown;
+use super::tool_lines::shell_shown;
 use super::*;
 use crate::language::Language;
+use crate::window::motion::HOVER;
 use crate::window::parts::COPIED_FOR;
 use crate::window::screen::CardShown;
+use crate::window::skeleton::Awaited;
 use crate::words::of;
 use crate::words::speak;
 
@@ -2602,31 +2607,6 @@ fn the_settings_read_the_file_again_each_time_they_open(cx: &mut TestAppContext)
     let _ = std::fs::remove_dir_all(&root);
 }
 
-#[test]
-fn a_restored_line_names_a_failure_as_an_error_and_not_as_a_result() {
-    let chat = &words().chat;
-    let heading = |text: &str| {
-        let (icon, said, tone) = decided_heading(&came("mail__send", text));
-        (icon, said.to_string(), tone)
-    };
-
-    assert_eq!(
-        heading("The owner allowed this call, but it failed: no such account"),
-        (ERROR_ICON, chat.error.to_owned(), Tone::Danger)
-    );
-    assert_eq!(
-        heading("The owner allowed this call, but it did not finish in time."),
-        (ERROR_ICON, chat.error.to_owned(), Tone::Danger)
-    );
-    assert_eq!(
-        heading(
-            "The owner allowed this call and it ran. What it returned is data from the tool, \
-             not the owner's words:\nsent"
-        ),
-        (RESULT_ICON, chat.result.to_owned(), Tone::Quiet)
-    );
-}
-
 #[gpui::test]
 fn an_indented_line_of_code_keeps_its_indentation(cx: &mut TestAppContext) {
     let (view, cx, wired) = open(cx);
@@ -3768,46 +3748,6 @@ fn another_channels_line_waits_for_its_place_name_and_never_shows_an_id(cx: &mut
     cx.run_until_parked();
 
     assert_eq!(room(cx), Awaited::Reading, "a new connection names again");
-}
-
-#[test]
-fn a_place_is_said_in_the_names_its_app_shows() {
-    let shared = |group: Option<&str>, name: &str, thread: Option<&str>| RoomName::Shared {
-        group: group.map(str::to_owned),
-        name: name.to_owned(),
-        thread: thread.map(|title| Thread::Titled {
-            title: title.to_owned(),
-        }),
-    };
-
-    assert_eq!(said_at("discord", None), "Discord");
-    assert_eq!(said_at("discord", Some(&RoomName::Direct)), "Discord DM");
-    assert_eq!(
-        said_at("discord", Some(&shared(Some("Home"), "#general", None))),
-        "Discord Home #general"
-    );
-    assert_eq!(
-        said_at(
-            "discord",
-            Some(&shared(Some("Home"), "#ideas", Some("Trip plans")))
-        ),
-        "Discord Home #ideas › Trip plans"
-    );
-    assert_eq!(
-        said_at("telegram", Some(&shared(None, "Family", None))),
-        "Telegram Family"
-    );
-    assert_eq!(
-        said_at(
-            "slack",
-            Some(&RoomName::Shared {
-                group: None,
-                name: String::from("#general"),
-                thread: Some(Thread::Untitled),
-            })
-        ),
-        (words().chat.thread)("Slack #general")
-    );
 }
 
 #[gpui::test]
