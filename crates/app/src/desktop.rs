@@ -826,6 +826,12 @@ impl Desktops {
                 window,
                 program,
                 spot: *spot,
+                around: self.around(bound, spot).ok_or_else(|| {
+                    String::from(
+                        "the window's picture this click aims in is no longer kept, so nothing \
+                         was clicked; take a new picture and aim in it",
+                    )
+                })?,
                 times: if bound.action == Action::DoubleClick {
                     2
                 } else {
@@ -901,7 +907,7 @@ impl Desktops {
         self.act(&bound, false, false).await
     }
 
-    fn card(&self, call: ToolCall, bound: &Bound) -> ToolCall {
+    fn card(&self, call: ToolCall, bound: &Bound) -> Result<ToolCall, String> {
         let chat = &words().chat;
         let pc = (!self.others().is_empty())
             .then(|| {
@@ -928,9 +934,13 @@ impl Desktops {
         };
         let mut fields = serde_json::Map::new();
         fields.insert(String::from(shown::ACT), Value::from(line));
-        if let Aim::Spot(spot) = &bound.aim
-            && let Some(marked) = self.marked(bound, spot)
-        {
+        if let Aim::Spot(spot) = &bound.aim {
+            let marked = self.marked(bound, spot).ok_or_else(|| {
+                String::from(
+                    "the window's picture cannot be shown to the owner, so the click was not \
+                     asked for; take a new picture and aim in it",
+                )
+            })?;
             fields.insert(String::from(shown::SPOT), Value::from(marked));
         }
         if let Action::SetText(text) = &bound.action {
@@ -946,20 +956,38 @@ impl Desktops {
         {
             fields.insert(String::from(OFFERS_APP), Value::Bool(true));
         }
-        ToolCall {
+        Ok(ToolCall {
             input: Value::Object(fields).to_string(),
             ..call
-        }
+        })
     }
 
-    fn marked(&self, bound: &Bound, spot: &Spot) -> Option<String> {
+    fn aimed_in<T>(
+        &self,
+        bound: &Bound,
+        spot: &Spot,
+        then: impl FnOnce(&Shot) -> Option<T>,
+    ) -> Option<T> {
         let pictures = self.pictures.lock().expect("unpoisoned");
         let pictured = pictures.iter().find(|pictured| {
             pictured.at == bound.at
                 && pictured.window.id == bound.window.id
                 && pictured.picture.frame == spot.frame
+                && (pictured.picture.width, pictured.picture.height) == (spot.width, spot.height)
         })?;
-        crate::desktop_spot::marked(&pictured.picture, spot.x, spot.y)
+        then(&pictured.picture)
+    }
+
+    fn marked(&self, bound: &Bound, spot: &Spot) -> Option<String> {
+        self.aimed_in(bound, spot, |picture| {
+            crate::desktop_spot::marked(picture, spot.x, spot.y)
+        })
+    }
+
+    fn around(&self, bound: &Bound, spot: &Spot) -> Option<dotori_desktop::Around> {
+        self.aimed_in(bound, spot, |picture| {
+            dotori_desktop::around(picture, spot.x, spot.y)
+        })
     }
 
     async fn ask_there(
@@ -1576,7 +1604,10 @@ impl Toolbox for WithDesktop {
                 Err(detail) => return Box::pin(async { Err(ToolError { detail }) }),
             };
             if self.desktops.asks(&bound) {
-                let card = self.desktops.card(call, &bound);
+                let card = match self.desktops.card(call, &bound) {
+                    Ok(card) => card,
+                    Err(detail) => return Box::pin(async { Err(ToolError { detail }) }),
+                };
                 let allowed = Arc::new(Allowed {
                     desktops: Arc::clone(&self.desktops),
                 });

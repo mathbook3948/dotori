@@ -133,3 +133,81 @@ fn pixels_that_do_not_fill_the_size_are_refused() {
     pixels.rgba.truncate(12);
     assert!(matches!(shot(pixels), Err(Failure::Other(_))));
 }
+
+fn around_of(pixels: &RgbImage) -> Shot {
+    Shot {
+        format: Format::Png,
+        width: pixels.width(),
+        height: pixels.height(),
+        bytes: png(pixels).expect("encodes"),
+        frame: Frame::default(),
+    }
+}
+
+fn fresh(pixels: &RgbImage) -> Pixels {
+    Pixels {
+        width: pixels.width(),
+        height: pixels.height(),
+        rgba: DynamicImage::ImageRgb8(pixels.clone())
+            .into_rgba8()
+            .into_raw(),
+        frame: dotori_native::desktop::Frame::default(),
+    }
+}
+
+fn spot_in(picture: &Shot, x: u32, y: u32) -> Spot {
+    Spot {
+        frame: picture.frame,
+        width: picture.width,
+        height: picture.height,
+        x,
+        y,
+    }
+}
+
+#[test]
+fn the_part_around_a_point_stays_inside_the_picture() {
+    let pixels = RgbImage::from_pixel(1000, 600, image::Rgb([90, 160, 210]));
+    let picture = around_of(&pixels);
+    let middle = around(&picture, 500, 300).expect("around");
+    assert_eq!((middle.left, middle.top), (320, 190));
+    let corner = around(&picture, 995, 2).expect("around");
+    assert_eq!((corner.left, corner.top), (1000 - AROUND.0, 0));
+    assert_eq!(around(&picture, 1000, 2), None);
+}
+
+#[test]
+fn a_caret_blinking_is_no_change_but_a_scrolled_list_is() {
+    let mut pixels = RgbImage::from_pixel(800, 500, image::Rgb([250, 250, 250]));
+    for row in (0..500).step_by(40) {
+        for y in row..row + 20 {
+            for x in 100..700 {
+                pixels.put_pixel(x, y, image::Rgb([30, 30, 30]));
+            }
+        }
+    }
+    let picture = around_of(&pixels);
+    let spot = spot_in(&picture, 400, 250);
+    let seen = around(&picture, 400, 250).expect("around");
+    assert!(!redrawn(fresh(&pixels), &spot, &seen).expect("compared"));
+
+    let mut caret = pixels.clone();
+    for y in 240..258 {
+        caret.put_pixel(402, y, image::Rgb([0, 0, 0]));
+    }
+    assert!(!redrawn(fresh(&caret), &spot, &seen).expect("compared"));
+
+    let mut scrolled = RgbImage::from_pixel(800, 500, image::Rgb([250, 250, 250]));
+    image::imageops::overlay(&mut scrolled, &pixels, 0, 20);
+    assert!(redrawn(fresh(&scrolled), &spot, &seen).expect("compared"));
+}
+
+#[test]
+fn a_fresh_picture_taken_larger_is_scaled_to_the_picture_aimed_in() {
+    let pixels = RgbImage::from_pixel(600, 400, image::Rgb([90, 160, 210]));
+    let picture = around_of(&pixels);
+    let spot = spot_in(&picture, 300, 200);
+    let seen = around(&picture, 300, 200).expect("around");
+    let larger = RgbImage::from_pixel(1200, 800, image::Rgb([90, 160, 210]));
+    assert!(!redrawn(fresh(&larger), &spot, &seen).expect("compared"));
+}

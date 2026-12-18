@@ -383,11 +383,30 @@ fn a_window_now_shown_by_another_program_or_by_one_unknown_is_never_acted_on() {
     assert!(desktop.read.is_empty());
 }
 
+fn shown_around(color: [u8; 3]) -> Around {
+    let part = image::RgbImage::from_pixel(AROUND.0, AROUND.1, image::Rgb(color));
+    let mut png = Vec::new();
+    image::ImageEncoder::write_image(
+        image::codecs::png::PngEncoder::new(&mut png),
+        &part,
+        AROUND.0,
+        AROUND.1,
+        image::ExtendedColorType::Rgb8,
+    )
+    .expect("encodes");
+    Around {
+        left: 570,
+        top: 0,
+        png,
+    }
+}
+
 fn click_on(id: &str, spot: Spot, times: u8) -> Request {
     Request::Click {
         window: id.to_owned(),
         program: path_of("Notes").to_owned(),
         spot,
+        around: shown_around([SHOWN[0], SHOWN[1], SHOWN[2]]),
         times,
         budget: Budget::MOST,
     }
@@ -408,7 +427,36 @@ fn a_click_in_a_picture_lands_where_the_point_shows_on_screen() {
     let mut desktop = desktop();
     let answer = answer(&mut desktop, own(), click_on("4", spot(750, 0), 2));
     assert!(matches!(answer, Answer::Acted { .. }), "{answer:?}");
-    assert_eq!(desktop.read, ["2 click at 1601,51 in 4", "4"]);
+    assert_eq!(desktop.read, ["4", "2 click at 1601,51 in 4", "4"]);
+}
+
+#[test]
+fn a_click_is_never_done_once_the_window_shows_something_else_around_the_point() {
+    let mut desktop = desktop();
+    let Request::Click {
+        window,
+        program,
+        spot,
+        times,
+        budget,
+        ..
+    } = click_on("4", spot(750, 0), 1)
+    else {
+        unreachable!();
+    };
+    let redrawn = Request::Click {
+        window,
+        program,
+        spot,
+        around: shown_around([200, 30, 10]),
+        times,
+        budget,
+    };
+    assert_eq!(
+        answer(&mut desktop, own(), redrawn),
+        Answer::Failed(Failure::Redrawn)
+    );
+    assert_eq!(desktop.read, ["4"], "only the fresh picture was taken");
 }
 
 #[test]
@@ -441,6 +489,7 @@ fn a_click_keeps_every_check_an_act_has() {
         window: String::from("1"),
         program: path_of("Terminal").to_owned(),
         spot: spot(10, 10),
+        around: shown_around([0, 0, 0]),
         times: 1,
         budget: Budget::MOST,
     };

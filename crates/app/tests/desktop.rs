@@ -512,6 +512,7 @@ mod native {
             x: u32::try_from(x / count).expect("fits"),
             y: u32::try_from(y / count).expect("fits"),
         };
+        let around = dotori_desktop::around(&picture, spot.x, spot.y).expect("around");
         let clicked = acted(
             &helper,
             &window,
@@ -521,6 +522,7 @@ mod native {
                     window: window.id.clone(),
                     program: window.program.clone(),
                     spot,
+                    around: around.clone(),
                     times: 1,
                     budget: Budget::MOST,
                 },
@@ -545,6 +547,7 @@ mod native {
                     window: window.id.clone(),
                     program: window.program.clone(),
                     spot: moved,
+                    around,
                     times: 1,
                     budget: Budget::MOST,
                 },

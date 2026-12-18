@@ -54,11 +54,14 @@ pub use model::Spot;
 pub use model::Step;
 pub use model::Target;
 pub use model::Window;
+pub use picture::AROUND;
+pub use picture::Around;
 pub use picture::Format;
 pub use picture::LONG_EDGE;
 pub use picture::MOST_BYTES;
 pub use picture::MOST_TOKENS;
 pub use picture::Shot;
+pub use picture::around;
 pub use picture::fit;
 pub use picture::tokens;
 pub use protocol::Answer;
@@ -168,6 +171,7 @@ fn answer(desktop: &mut impl Desktop, own: Option<&Path>, request: Request) -> A
             window,
             program,
             spot,
+            around,
             times,
             budget,
         } => actable(desktop, listed, &window, &program, own).and_then(|window| {
@@ -179,6 +183,9 @@ fn answer(desktop: &mut impl Desktop, own: Option<&Path>, request: Request) -> A
                     "the point is outside the window's picture, so nothing was clicked",
                 ))
             })?;
+            if picture::redrawn(desktop.capture(&window)?, &spot, &around)? {
+                return Err(Failure::Redrawn);
+            }
             desktop.click(&window, at, usize::from(times.clamp(1, 2)))?;
             reread(desktop, window, budget)
         }),

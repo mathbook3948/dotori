@@ -166,6 +166,8 @@ pub(crate) struct Chat {
     /// What a card in a chat room says once the given owner allowed it (`true`) or declined it.
     pub(crate) decided_by: fn(&str, bool) -> String,
     pub(crate) sent_by_dm: &'static str,
+    /// Said on a chat room card for a click at a marked point, which the room cannot show.
+    pub(crate) spot_in_window: &'static str,
     /// The title of a card that says the model could not answer.
     pub(crate) no_answer: &'static str,
     pub(crate) retry: &'static str,
@@ -419,6 +421,7 @@ pub(crate) const KOREAN: Chat = Chat {
         }
     },
     sent_by_dm: "확인할 일을 DM으로 보냈어요",
+    spot_in_window: "누를 곳은 대화창에서 사진으로 보고 허락해 주세요",
     no_answer: "답하지 못했어요",
     retry: "다시 해 보기",
     open_settings: "설정 열기",
@@ -669,6 +672,7 @@ pub(crate) const ENGLISH: Chat = Chat {
         }
     },
     sent_by_dm: "I sent you a DM to check.",
+    spot_in_window: "See where it clicks in the chat window, and allow it there.",
     no_answer: "I couldn't answer",
     retry: "Try again",
     open_settings: "Open settings",

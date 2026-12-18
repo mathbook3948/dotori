@@ -82,14 +82,16 @@ fn desktop_of(pc: &'static str, asked: Arc<AtomicUsize>) -> ReadHere {
             Request::Click {
                 window: id,
                 spot,
+                around,
                 times,
                 ..
             } if id == "1" && spot.frame == FRAME => Answer::Acted {
                 window: window(&id, "Terminal", &format!("claude on {pc}")),
                 summary: Summary {
                     text: format!(
-                        "{pc}: clicked {times} times at {},{}\n[1] button: Start",
-                        spot.x, spot.y
+                        "{pc}: clicked {times} times at {},{} checked from {},{}\n[1] button: \
+                         Start",
+                        spot.x, spot.y, around.left, around.top
                     ),
                     refs: vec![button(0, "Start")],
                 },
@@ -592,7 +594,8 @@ async fn the_owner_lets_an_app_on_the_card_and_its_other_windows_go_without_aski
     );
     let bound = tools.desktops.bind(&elsewhere.input).expect("bound");
     let card: Value =
-        serde_json::from_str(&tools.desktops.card(elsewhere, &bound).input).expect("card");
+        serde_json::from_str(&tools.desktops.card(elsewhere, &bound).expect("card").input)
+            .expect("card");
     assert_eq!(card.get(OFFERS_APP), None, "the app is let already");
     let send = act(json!({ "window": "3", "element": 2, "action": "press" }));
     assert!(tools.waits_for_owner(&send), "a send still asks");
@@ -1659,7 +1662,8 @@ async fn press_key_takes_a_key_and_only_it_does() {
     let bound = tools.desktops.bind(&enter.input).expect("bound");
     assert_eq!(bound.action, Action::PressKey(Key::Enter));
     let card: Value =
-        serde_json::from_str(&tools.desktops.card(enter, &bound).input).expect("card");
+        serde_json::from_str(&tools.desktops.card(enter, &bound).expect("card").input)
+            .expect("card");
     assert_eq!(card[shown::ACT], "Press Enter in \"Bold\" in Notes");
     for (input, refused) in [
         (
@@ -1773,7 +1777,9 @@ async fn a_click_at_a_point_of_the_latest_picture_always_shows_the_owner_where_i
         outcome.text
     );
     assert!(
-        outcome.text.contains("clicked 1 times at 150,100"),
+        outcome
+            .text
+            .contains("clicked 1 times at 150,100 checked from 0,0"),
         "{}",
         outcome.text
     );
@@ -1783,6 +1789,30 @@ async fn a_click_at_a_point_of_the_latest_picture_always_shows_the_owner_where_i
         .bind(&again.input)
         .expect_err("the act made the picture old");
     assert!(stale.contains("screenshot_desktop first"), "{stale}");
+}
+
+#[tokio::test]
+async fn a_click_whose_picture_is_no_longer_kept_is_never_asked_for() {
+    let tools = tools(pictured_here("spot-gone", Arc::default()));
+    tools
+        .run(screenshot(json!({ "window": "1" })))
+        .await
+        .expect("pictured");
+    let click = act(json!({ "window": "1", "x": 150, "y": 100, "action": "press" }));
+    let bound = tools.desktops.bind(&click.input).expect("bound");
+    tools.desktops.unlooked(None, "1");
+
+    let refused = tools
+        .desktops
+        .card(click.clone(), &bound)
+        .expect_err("no picture to show");
+    assert!(refused.contains("take a new picture"), "{refused}");
+    let failed = tools
+        .desktops
+        .act(&bound, false, false)
+        .await
+        .expect_err("not clicked");
+    assert!(failed.contains("take a new picture"), "{failed}");
 }
 
 #[tokio::test]
