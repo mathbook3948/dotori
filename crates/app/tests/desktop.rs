@@ -229,6 +229,7 @@ mod native {
     use dotori_desktop::Answer;
     use dotori_desktop::Budget;
     use dotori_desktop::Failure;
+    use dotori_desktop::Key;
     use dotori_desktop::Request;
     use dotori_desktop::Summary;
     use dotori_desktop::Target;
@@ -412,6 +413,42 @@ mod native {
             &helper,
             &window,
             act(&helper, &window, numbered(&pressed, "Email"), Action::Focus),
+        );
+    }
+
+    #[test]
+    fn the_window_reader_presses_enter_in_a_native_text_field() {
+        let title = format!("dotori-native-key-{}", std::process::id());
+        let _app = fixture(&title, &[]);
+        let helper = helper();
+        let window = listed(&helper, &title);
+        let summary = read(&helper, &window);
+        let typed = acted(
+            &helper,
+            &window,
+            act(
+                &helper,
+                &window,
+                numbered(&summary, "Email"),
+                Action::SetText(String::from("안녕")),
+            ),
+        );
+
+        let entered = acted(
+            &helper,
+            &window,
+            act(
+                &helper,
+                &window,
+                numbered(&typed, "Email"),
+                Action::PressKey(Key::Enter),
+            ),
+        );
+
+        assert!(
+            entered.text.contains("Enter was pressed in 안녕"),
+            "{}",
+            entered.text
         );
     }
 

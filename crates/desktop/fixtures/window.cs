@@ -18,6 +18,13 @@ public static class DotoriWindow
             Left = 10,
             Width = 300,
         };
+        email.KeyDown += (sender, e) =>
+        {
+            if (e.KeyCode == Keys.Enter)
+            {
+                heading.Text = "Enter was pressed in " + email.Text;
+            }
+        };
         var next = new Button { Text = "Next", Top = 110, Left = 10 };
         next.Click += (sender, e) => heading.Text = "Next was pressed";
         var chats = new ListBox { AccessibleName = "Chats", Top = 150, Left = 10, Width = 300, Height = 60 };

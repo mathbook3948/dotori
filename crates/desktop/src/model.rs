@@ -166,4 +166,27 @@ pub enum Action {
     SetText(String),
     /// Move the keyboard to it.
     Focus,
+    /// Move the keyboard to it and press this key once, with no other key held.
+    PressKey(Key),
+}
+
+/// A key pressed on its own. Keys held together, such as Ctrl with another, are left out, since
+/// they reach commands an element does not show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Key {
+    Enter,
+    Tab,
+    Escape,
+    Backspace,
+    Delete,
+    Space,
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
 }

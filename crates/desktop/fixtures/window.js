@@ -46,6 +46,12 @@ function run(argv) {
     }
     return event;
   });
+  $.NSEvent.addLocalMonitorForEventsMatchingMaskHandler($.NSEventMaskKeyDown, (event) => {
+    if (Number(event.keyCode) === 36 && window.firstResponder.isKindOfClass($.NSText)) {
+      heading.stringValue = `Enter was pressed in ${email.stringValue.js}`;
+    }
+    return event;
+  });
   window.makeKeyAndOrderFront(null);
   app.activateIgnoringOtherApps(true);
   app.run;
