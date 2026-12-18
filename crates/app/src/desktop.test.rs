@@ -5,6 +5,7 @@ use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Decision;
 use dotori_connectors::channel::app::ToWindow;
 use dotori_core::message::ImageFormat;
+use dotori_desktop::Frame;
 use dotori_desktop::Near;
 use dotori_desktop::Role;
 use dotori_desktop::Shot;
@@ -78,6 +79,22 @@ fn desktop_of(pc: &'static str, asked: Arc<AtomicUsize>) -> ReadHere {
                 },
             },
             Request::Act { .. } => Answer::Failed(Failure::Changed),
+            Request::Click {
+                window: id,
+                spot,
+                times,
+                ..
+            } if id == "1" && spot.frame == FRAME => Answer::Acted {
+                window: window(&id, "Terminal", &format!("claude on {pc}")),
+                summary: Summary {
+                    text: format!(
+                        "{pc}: clicked {times} times at {},{}\n[1] button: Start",
+                        spot.x, spot.y
+                    ),
+                    refs: vec![button(0, "Start")],
+                },
+            },
+            Request::Click { .. } => Answer::Failed(Failure::Moved),
             Request::Read { window: id, .. } if id == "2" => Answer::Failed(Failure::Refused),
             Request::Read { .. } => Answer::Failed(Failure::Gone),
             Request::Capture { window: id } if id == "1" => Answer::Captured {
@@ -87,12 +104,20 @@ fn desktop_of(pc: &'static str, asked: Arc<AtomicUsize>) -> ReadHere {
                     width: 300,
                     height: 200,
                     bytes: pixels_on(pc),
+                    frame: FRAME,
                 },
             },
             Request::Capture { .. } => Answer::Failed(Failure::Refused),
         }
     })
 }
+
+const FRAME: Frame = Frame {
+    x: 10,
+    y: 20,
+    width: 600,
+    height: 400,
+};
 
 const CHAT_ROW: &str = "Open chat, Book club, 18 people, 69 new messages, see you at 7, 1:46 PM";
 const OTHER_ROW: &str = "Card company, 1 new message, Your card was charged 300,000 won";
@@ -1315,10 +1340,10 @@ fn bound(role: Role, label: &str, name: Option<&str>) -> Bound {
     Bound {
         at: None,
         window: window("1", "KakaoTalk", "KakaoTalk"),
-        target: Target {
+        aim: Aim::Element(Target {
             role,
             ..button(0, label)
-        },
+        }),
         action: Action::DoubleClick,
         called: called(role, label, name).expect("called"),
         declared: None,
@@ -1649,4 +1674,148 @@ async fn press_key_takes_a_key_and_only_it_does() {
         let failed = tools.desktops.bind(&act(input).input).expect_err("refused");
         assert!(failed.contains(refused), "{failed}");
     }
+}
+
+fn picture(width: u32, height: u32) -> Vec<u8> {
+    let pixels = image::RgbImage::from_pixel(width, height, image::Rgb([90, 160, 210]));
+    let mut bytes = Vec::new();
+    image::ImageEncoder::write_image(
+        image::codecs::png::PngEncoder::new(&mut bytes),
+        &pixels,
+        width,
+        height,
+        image::ExtendedColorType::Rgb8,
+    )
+    .expect("encodes");
+    bytes
+}
+
+fn pictured_here(name: &str, asked: Arc<AtomicUsize>) -> Arc<Desktops> {
+    let inner = desktop_of("here", asked);
+    let work = work(name);
+    let settings = work.join("settings.sqlite3");
+    Desktops::new(
+        Arc::new(move |request| match request {
+            Request::Capture { window: id } if id == "1" => Answer::Captured {
+                window: window("1", "Terminal", "claude on here"),
+                picture: Shot {
+                    format: Format::Png,
+                    width: 300,
+                    height: 200,
+                    bytes: picture(300, 200),
+                    frame: FRAME,
+                },
+            },
+            request => inner(request),
+        }),
+        work,
+        settings,
+    )
+}
+
+#[tokio::test]
+async fn a_click_at_a_point_of_the_latest_picture_always_shows_the_owner_where_it_lands() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (asking, app) = asking();
+    let mut published = app.published();
+    let desktops = pictured_here("spot", Arc::clone(&asked));
+    desktop_apps::allow(&desktops.settings, "/apps/Terminal", "Terminal").expect("allowed");
+    let tools = WithDesktop {
+        desktops,
+        asking: Arc::clone(&asking),
+        rest: Arc::new(Nothing),
+    };
+    let click = act(json!({ "window": "1", "x": 150, "y": 100, "action": "press" }));
+    let unpictured = tools
+        .desktops
+        .bind(&click.input)
+        .expect_err("no picture yet");
+    assert!(
+        unpictured.contains("screenshot_desktop first"),
+        "{unpictured}"
+    );
+
+    tools
+        .run(screenshot(json!({ "window": "1" })))
+        .await
+        .expect("pictured");
+    assert!(
+        tools.waits_for_owner(&click),
+        "a click by place asks even in an app the owner let go"
+    );
+    assert_eq!(tools.run(click).await.expect("waits"), waiting());
+    let ToWindow::Ask { id, input, .. } = shown(&published.recv().await.expect("asked").line)
+    else {
+        panic!("an ask first");
+    };
+    let fields: Value = serde_json::from_str(&input).expect("fields");
+    assert_eq!(fields[shown::ACT], "Click the marked spot in Terminal");
+    assert_eq!(
+        fields.get(OFFERS_APP),
+        None,
+        "a click by place never lets the app"
+    );
+    let part = crate::desktop_spot::unmarked(fields[shown::SPOT].as_str().expect("a picture"))
+        .expect("the part around the point");
+    assert_eq!(part.dimensions(), (300, 200), "a small picture shows whole");
+    assert_eq!(
+        shown_words(&fields),
+        "\"Click the marked spot in Terminal\"",
+        "the picture is drawn, never shown as words"
+    );
+
+    let outcome = asking.decide(id, true).await.expect("waiting");
+    assert!(
+        outcome
+            .text
+            .contains("Clicked the point (150, 100) of the picture"),
+        "{}",
+        outcome.text
+    );
+    assert!(
+        outcome.text.contains("clicked 1 times at 150,100"),
+        "{}",
+        outcome.text
+    );
+    let again = act(json!({ "window": "1", "x": 150, "y": 100, "action": "double_click" }));
+    let stale = tools
+        .desktops
+        .bind(&again.input)
+        .expect_err("the act made the picture old");
+    assert!(stale.contains("screenshot_desktop first"), "{stale}");
+}
+
+#[tokio::test]
+async fn a_click_by_place_takes_only_a_press_or_double_click_inside_the_picture() {
+    let tools = tools(pictured_here("spot-input", Arc::default()));
+    tools
+        .run(screenshot(json!({ "window": "1" })))
+        .await
+        .expect("pictured");
+    for (input, refused) in [
+        (
+            json!({ "window": "1", "x": 300, "y": 10, "action": "press" }),
+            "outside the window's latest picture",
+        ),
+        (
+            json!({ "window": "1", "x": 10, "y": 10, "action": "set_text", "text": "hi" }),
+            "only press or double_click",
+        ),
+        (
+            json!({ "window": "1", "x": 10, "y": 10, "element": 1, "action": "press" }),
+            "never both",
+        ),
+        (
+            json!({ "window": "1", "x": 10, "action": "press" }),
+            "`element` is required",
+        ),
+    ] {
+        let failed = tools.desktops.bind(&act(input).input).expect_err("refused");
+        assert!(failed.contains(refused), "{failed}");
+    }
+    let bound = tools
+        .desktops
+        .bind(&act(json!({ "window": "1", "x": 10, "y": 10, "action": "double_click" })).input)
+        .expect("bound");
+    assert!(bound.held_back(), "a routine's check never clicks by place");
 }

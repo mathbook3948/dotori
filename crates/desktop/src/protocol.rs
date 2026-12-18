@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::model::Action;
+use crate::model::Spot;
 use crate::model::Target;
 use crate::model::Window;
 use crate::picture::Shot;
@@ -32,6 +33,16 @@ pub enum Request {
         program: String,
         target: Target,
         action: Action,
+        budget: Budget,
+    },
+    /// Click `times` times, once or twice, at `spot` in a picture of the window with this id,
+    /// shown by `program`, only while the window sits where it did in the picture, then read the
+    /// window again within `budget`.
+    Click {
+        window: String,
+        program: String,
+        spot: Spot,
+        times: u8,
         budget: Budget,
     },
 }
@@ -100,6 +111,9 @@ pub enum Failure {
     /// The owner was typing or holding a mouse button on the PC, so nothing was done, as the act
     /// could land between their keystrokes or in the middle of a drag.
     OwnerUsing,
+    /// The window moved or changed size since the picture a click was aimed in, so nothing was
+    /// clicked.
+    Moved,
     /// Something else went wrong, and what.
     Other(String),
 }
@@ -161,6 +175,10 @@ impl Failure {
                 "the owner was typing or holding a mouse button on this PC, so nothing was done; \
                  the owner may be doing it themselves, so read what they said, or ask, before \
                  trying again",
+            ),
+            Self::Moved => String::from(
+                "the window moved or changed size since its picture was taken, so nothing was \
+                 clicked; take a new picture and aim in it",
             ),
             Self::Other(why) => why.clone(),
         }

@@ -15,6 +15,7 @@ use serde::Deserializer;
 use serde::Serialize;
 use serde::Serializer;
 
+use crate::model::Frame;
 use crate::protocol::Failure;
 
 /// The longest side of a picture, in pixels.
@@ -48,6 +49,8 @@ pub struct Shot {
     pub height: u32,
     #[serde(serialize_with = "to_base64", deserialize_with = "from_base64")]
     pub bytes: Vec<u8>,
+    /// Where the window sat on screen as the picture was taken.
+    pub frame: Frame,
 }
 
 /// The tokens a picture of `width` by `height` pixels costs.
@@ -89,7 +92,9 @@ pub(crate) fn shot(pixels: Pixels) -> Result<Shot, Failure> {
         width,
         height,
         rgba,
+        frame,
     } = pixels;
+    let frame = Frame::from(frame);
     let image = RgbaImage::from_raw(width, height, rgba).ok_or_else(|| {
         Failure::Other(String::from(
             "the window's picture does not hold as many pixels as its size",
@@ -108,6 +113,7 @@ pub(crate) fn shot(pixels: Pixels) -> Result<Shot, Failure> {
         width: across,
         height: down,
         bytes: png,
+        frame,
     };
     for quality in QUALITIES {
         let jpeg = jpeg(&image, quality)?;

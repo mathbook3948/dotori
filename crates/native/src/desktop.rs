@@ -222,6 +222,18 @@ pub struct Pixels {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    /// Where the window sat on screen as the picture was taken.
+    pub frame: Frame,
+}
+
+/// Where a window sits on screen, in the units a click takes there: pixels on Windows and X11,
+/// points on macOS, from the top left of the main display.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Frame {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// The most pixels a picture of a window may hold, so a huge window cannot use up the memory of
@@ -247,6 +259,42 @@ pub fn capture(id: &str) -> Result<Pixels, Unread> {
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         let _ = id;
+        Err(Unread::Unsupported)
+    }
+}
+
+/// Where the window with `id`, as [`windows`] gave it, sits on screen now.
+pub fn frame(id: &str) -> Result<Frame, Unread> {
+    #[cfg(target_os = "windows")]
+    {
+        windows_desktop::frame(id)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_desktop::frame(id)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = id;
+        Err(Unread::Unsupported)
+    }
+}
+
+/// Clicks `times` times with the mouse at the point `x`, `y` on screen, in the units of
+/// [`Frame`], only where the window with `id` is what shows at that point. On macOS the window
+/// is brought to the front first.
+pub fn click_at(id: &str, x: i32, y: i32, times: usize) -> Result<(), Unread> {
+    #[cfg(target_os = "windows")]
+    {
+        windows_desktop::click_on(id, x, y, times)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_desktop::click_on(id, x, y, times)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = (id, x, y, times);
         Err(Unread::Unsupported)
     }
 }

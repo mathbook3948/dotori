@@ -231,6 +231,7 @@ mod native {
     use dotori_desktop::Failure;
     use dotori_desktop::Key;
     use dotori_desktop::Request;
+    use dotori_desktop::Spot;
     use dotori_desktop::Summary;
     use dotori_desktop::Target;
     use dotori_desktop::Window;
@@ -473,6 +474,82 @@ mod native {
             opened.text.contains("Book club was opened"),
             "{}",
             opened.text
+        );
+    }
+
+    #[test]
+    fn the_window_reader_clicks_a_point_of_a_native_window_picture() {
+        let title = format!("dotori-native-spot-{}", std::process::id());
+        let _app = fixture(&title, &[]);
+        let helper = helper();
+        let window = listed(&helper, &title);
+        let picture = match answered(
+            &helper,
+            &Request::Capture {
+                window: window.id.clone(),
+            },
+        ) {
+            Answer::Captured { picture, .. } => picture,
+            other => panic!("not a picture: {other:?}"),
+        };
+        let pixels = image::load_from_memory(&picture.bytes)
+            .expect("decodes")
+            .into_rgb8();
+        let magenta: Vec<(u32, u32)> = pixels
+            .enumerate_pixels()
+            .filter(|(_, _, pixel)| pixel.0[0] > 200 && pixel.0[1] < 90 && pixel.0[2] > 200)
+            .map(|(x, y, _)| (x, y))
+            .collect();
+        assert!(!magenta.is_empty(), "the spot shows in the picture");
+        let count = magenta.len() as u64;
+        let (x, y) = magenta.iter().fold((0u64, 0u64), |(x, y), (across, down)| {
+            (x + u64::from(*across), y + u64::from(*down))
+        });
+        let spot = Spot {
+            frame: picture.frame,
+            width: picture.width,
+            height: picture.height,
+            x: u32::try_from(x / count).expect("fits"),
+            y: u32::try_from(y / count).expect("fits"),
+        };
+        let clicked = acted(
+            &helper,
+            &window,
+            answered(
+                &helper,
+                &Request::Click {
+                    window: window.id.clone(),
+                    program: window.program.clone(),
+                    spot,
+                    times: 1,
+                    budget: Budget::MOST,
+                },
+            ),
+        );
+        assert!(
+            clicked.text.contains("The spot got 1 click"),
+            "{}",
+            clicked.text
+        );
+        let moved = Spot {
+            frame: dotori_desktop::Frame {
+                x: picture.frame.x + 7,
+                ..picture.frame
+            },
+            ..spot
+        };
+        assert_eq!(
+            answered(
+                &helper,
+                &Request::Click {
+                    window: window.id.clone(),
+                    program: window.program.clone(),
+                    spot: moved,
+                    times: 1,
+                    budget: Budget::MOST,
+                },
+            ),
+            Answer::Failed(Failure::Moved)
         );
     }
 

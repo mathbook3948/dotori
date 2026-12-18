@@ -56,6 +56,7 @@ use super::Act;
 use super::ElementInfo;
 use super::Ends;
 use super::FoundWindow;
+use super::Frame;
 use super::Key;
 use super::Kind;
 use super::Pixels;
@@ -293,6 +294,20 @@ pub(super) fn windows() -> Result<Vec<FoundWindow>, Unread> {
 }
 
 pub(super) fn capture(id: &str) -> Result<Pixels, Unread> {
+    on_screen(id, "the window's picture", shoot)
+}
+
+pub(super) fn frame(id: &str) -> Result<Frame, Unread> {
+    on_screen(id, "where the window is", |window, sender| {
+        let _ = sender.send(Ok(framed(window)));
+    })
+}
+
+fn on_screen<T: Send + 'static>(
+    id: &str,
+    what: &'static str,
+    then: fn(&SCWindow, Sender<Result<T, Unread>>),
+) -> Result<T, Unread> {
     let (_, number) = id.split_once(':').ok_or(Unread::Gone)?;
     let number: u32 = number.parse().map_err(|_| Unread::Gone)?;
     if !objc2::available!(macos = 14.0) {
@@ -312,7 +327,7 @@ pub(super) fn capture(id: &str) -> Result<Pixels, Unread> {
                 return;
             };
             match numbered(content, number) {
-                Some(window) => shoot(&window, sender.clone()),
+                Some(window) => then(&window, sender.clone()),
                 None => {
                     let _ = sender.send(Err(Unread::Gone));
                 }
@@ -323,10 +338,26 @@ pub(super) fn capture(id: &str) -> Result<Pixels, Unread> {
     // SAFETY: the block is a live completion handler that ScreenCaptureKit copies before returning.
     unsafe { SCShareableContent::getShareableContentWithCompletionHandler(&listed) };
     answer.recv_timeout(CAPTURE_WAIT).unwrap_or_else(|_| {
-        Err(Unread::Failed(String::from(
-            "macOS did not hand over the window's picture in time",
+        Err(Unread::Failed(format!(
+            "macOS did not hand over {what} in time"
         )))
     })
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a window's place and size in points fit 32 bits"
+)]
+fn framed(window: &SCWindow) -> Frame {
+    // ast-grep-ignore
+    // SAFETY: the window is a live SCWindow, and its frame a plain property.
+    let frame = unsafe { window.frame() };
+    Frame {
+        x: frame.origin.x.round() as i32,
+        y: frame.origin.y.round() as i32,
+        width: frame.size.width.round().max(0.0) as u32,
+        height: frame.size.height.round().max(0.0) as u32,
+    }
 }
 
 fn numbered(content: &SCShareableContent, number: u32) -> Option<Retained<SCWindow>> {
@@ -341,6 +372,7 @@ fn numbered(content: &SCShareableContent, number: u32) -> Option<Retained<SCWind
 }
 
 fn shoot(window: &SCWindow, sender: Sender<Result<Pixels, Unread>>) {
+    let frame = framed(window);
     // ast-grep-ignore
     // SAFETY: the filter is made from a freshly allocated object and a live window.
     let filter = unsafe {
@@ -374,7 +406,7 @@ fn shoot(window: &SCWindow, sender: Sender<Result<Pixels, Unread>>) {
         // ast-grep-ignore
         // SAFETY: ScreenCaptureKit hands either a live image or null, alive for this call.
         let picture = match unsafe { image.as_ref() } {
-            Some(image) => drawn(image),
+            Some(image) => drawn(image, frame),
             None => Err(failed_with(
                 "macOS did not take the window's picture",
                 error,
@@ -402,7 +434,7 @@ fn failed_with(what: &str, error: *mut NSError) -> Unread {
     }
 }
 
-fn drawn(image: &CGImage) -> Result<Pixels, Unread> {
+fn drawn(image: &CGImage, frame: Frame) -> Result<Pixels, Unread> {
     let (width, height) = super::held(
         CGImage::width(Some(image)) as u64,
         CGImage::height(Some(image)) as u64,
@@ -435,6 +467,7 @@ fn drawn(image: &CGImage) -> Result<Pixels, Unread> {
         width,
         height,
         rgba,
+        frame,
     })
 }
 
@@ -604,6 +637,28 @@ fn key_code(key: Key) -> u16 {
     }
 }
 
+pub(super) fn click_on(id: &str, x: i32, y: i32, times: usize) -> Result<(), Unread> {
+    let (_, window) = Reader::open(id)?;
+    let mut pid: i32 = 0;
+    // ast-grep-ignore
+    // SAFETY: `pid` is a live number the call fills.
+    if unsafe { window.pid(NonNull::from(&mut pid)) } != AXError::Success {
+        return Err(Unread::Gone);
+    }
+    let _ = set(&app_element(pid), "AXFrontmost", CFBoolean::new(true));
+    let _ = set(&window, "AXMain", CFBoolean::new(true));
+    let _ = perform(&window, "AXRaise");
+    std::thread::sleep(RAISED);
+    let point = CGPoint {
+        x: f64::from(x),
+        y: f64::from(y),
+    };
+    if !shows(&window, point)? {
+        return Err(Unread::NoAction(String::from(COVERED)));
+    }
+    click(point, i64::try_from(times).unwrap_or(1))
+}
+
 fn raise(element: &AXUIElement) -> Result<i32, Unread> {
     let mut pid: i32 = 0;
     // ast-grep-ignore
@@ -641,6 +696,14 @@ fn shown_at(element: &AXUIElement) -> Result<CGPoint, Unread> {
         x: origin.x + size.width / 2.0,
         y: origin.y + size.height / 2.0,
     };
+    if shows(element, point)? {
+        Ok(point)
+    } else {
+        Err(Unread::NoAction(String::from(COVERED)))
+    }
+}
+
+fn shows(element: &AXUIElement, point: CGPoint) -> Result<bool, Unread> {
     // ast-grep-ignore
     // SAFETY: the system-wide element is made here and lives through the call below.
     let system = unsafe { AXUIElement::new_system_wide() };
@@ -667,12 +730,12 @@ fn shown_at(element: &AXUIElement) -> Result<CGPoint, Unread> {
             break;
         };
         if *at == *element {
-            return Ok(point);
+            return Ok(true);
         }
         shown =
             attribute(&at, "AXParent")?.and_then(|parent| parent.downcast::<AXUIElement>().ok());
     }
-    Err(Unread::NoAction(String::from(COVERED)))
+    Ok(false)
 }
 
 fn ax_value<T: Default>(

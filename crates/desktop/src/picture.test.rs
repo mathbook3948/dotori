@@ -68,6 +68,7 @@ fn noise(width: u32, height: u32) -> Pixels {
         width,
         height,
         rgba,
+        frame: dotori_native::desktop::Frame::default(),
     }
 }
 
@@ -76,6 +77,7 @@ fn flat(width: u32, height: u32) -> Pixels {
         width,
         height,
         rgba: [250, 250, 250, 255].repeat(width as usize * height as usize),
+        frame: dotori_native::desktop::Frame::default(),
     }
 }
 
