@@ -10,6 +10,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+use std::time::Instant;
 use std::time::SystemTime;
 
 use dotori_core::BoxFuture;
@@ -33,6 +34,7 @@ use dotori_link::form::Form;
 use dotori_link::quote::QuoteForm;
 use dotori_link::room::RoomName;
 use dotori_link::window::STILL;
+use dotori_link::window::Spot;
 use dotori_link::window::ToWindow;
 use dotori_link::window::build;
 use dotori_secret::Secret;
@@ -61,6 +63,7 @@ const OWNER: &str = "owner";
 const BACKLOG: usize = 500;
 const LIVE: usize = 1024;
 const WINDOWS: usize = 32;
+const REVEAL_FOR: Duration = Duration::from_secs(30);
 const ACCEPT_PAUSE: Duration = Duration::from_millis(50);
 
 /// What the owner splits apart on the memory page, by its number.
@@ -85,6 +88,7 @@ pub struct AppChannel {
     token: Secret<String>,
     build: String,
     still: Duration,
+    reveal_for: Duration,
     listener: Mutex<Option<std::net::TcpListener>>,
     windows: Mutex<Option<mpsc::UnboundedReceiver<Window>>>,
     hub: Arc<Hub>,
@@ -116,6 +120,16 @@ struct Hub {
     again: watch::Sender<u64>,
     quitting: watch::Sender<bool>,
     quit_asked: watch::Sender<bool>,
+    watching: Mutex<HashSet<u64>>,
+    watched: watch::Sender<bool>,
+    next_window: AtomicU64,
+    revealed: Mutex<Option<Revealed>>,
+}
+
+#[derive(Debug)]
+struct Revealed {
+    line: String,
+    until: Instant,
 }
 
 #[derive(Debug, Default)]
@@ -182,6 +196,7 @@ impl AppChannel {
             token,
             build: build().to_owned(),
             still: STILL,
+            reveal_for: REVEAL_FOR,
             listener: Mutex::new(Some(listener)),
             windows: Mutex::new(None),
             hub: Arc::new(Hub {
@@ -199,6 +214,10 @@ impl AppChannel {
                 again: watch::channel(0).0,
                 quitting: watch::channel(false).0,
                 quit_asked: watch::channel(false).0,
+                watching: Mutex::new(HashSet::new()),
+                watched: watch::channel(false).0,
+                next_window: AtomicU64::new(0),
+                revealed: Mutex::new(None),
             }),
         };
         Ok((channel, address))
@@ -209,6 +228,34 @@ impl AppChannel {
     /// Every line windows are shown from now on, for showing them on the other PCs too.
     pub fn published(&self) -> broadcast::Receiver<Published> {
         self.hub.live.subscribe()
+    }
+
+    /// Whether the owner can see the conversation in some window here, from now on. A window
+    /// that disconnects does not count.
+    pub fn watched(&self) -> watch::Receiver<bool> {
+        self.hub.watched.subscribe()
+    }
+
+    /// Brings every window here to `at` now, and a window that connects within a short while
+    /// once it is caught up. It is not kept in the conversation and no other PC hears it.
+    pub fn reveal(&self, at: Spot) {
+        let Ok(line) = serde_json::to_string(&ToWindow::Reveal { at }) else {
+            return;
+        };
+        *self
+            .hub
+            .revealed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Revealed {
+            line: line.clone(),
+            until: Instant::now() + self.reveal_for,
+        });
+        let seq = self.hub.held().seq;
+        let _ = self.hub.live.send(Published {
+            line,
+            origin: None,
+            seq,
+        });
     }
 
     /// Whether dotori is at work, as windows are told it, from now on. The main session's PC
@@ -254,6 +301,7 @@ impl AppChannel {
                     | ToWindow::Live
                     | ToWindow::Working { .. }
                     | ToWindow::Named { .. }
+                    | ToWindow::Reveal { .. }
                     | ToWindow::Again
             )
         });
@@ -616,6 +664,19 @@ impl Hub {
             at,
             pc: None,
         }
+    }
+
+    fn watch(&self, window: u64, watched: bool) {
+        let mut watching = self
+            .watching
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if watched {
+            watching.insert(window);
+        } else {
+            watching.remove(&window);
+        }
+        self.watched.send_replace(!watching.is_empty());
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, Shown> {

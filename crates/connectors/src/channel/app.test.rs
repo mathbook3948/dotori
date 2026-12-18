@@ -1361,3 +1361,135 @@ async fn a_phone_that_links_as_a_pc_is_hung_up_on() {
     assert!(ended.is_ok(), "the line stayed up");
     assert!(home.pc.linked().is_empty());
 }
+
+async fn say_watched(window: &mut Window, watched: bool) {
+    let line = serde_json::to_string(&FromWindow::Watched { watched }).expect("json");
+    send(&mut window.write, &line).await.expect("sent");
+}
+
+async fn becomes(watched: &mut watch::Receiver<bool>, now: bool) {
+    time::timeout(WAIT, watched.wait_for(|watched| *watched == now))
+        .await
+        .expect("in time")
+        .expect("open");
+}
+
+#[tokio::test]
+async fn the_owner_watches_while_any_window_says_it_shows_the_conversation() {
+    let (channel, address, mut inbox) = start().await;
+    let mut watched = channel.watched();
+    assert!(!*watched.borrow());
+    let mut first = Window::open(address, "secret").await;
+    let mut second = Window::open(address, "secret").await;
+
+    say_watched(&mut first, true).await;
+    becomes(&mut watched, true).await;
+    say_watched(&mut second, true).await;
+    say_watched(&mut first, false).await;
+    time::sleep(Duration::from_millis(100)).await;
+    assert!(*watched.borrow(), "the other window still shows it");
+
+    say_watched(&mut second, false).await;
+    becomes(&mut watched, false).await;
+    assert!(
+        time::timeout(Duration::from_millis(100), inbox.recv())
+            .await
+            .is_err(),
+        "watching is not the owner's words"
+    );
+}
+
+#[tokio::test]
+async fn a_window_that_hangs_up_is_no_longer_watched() {
+    let (channel, address, _inbox) = start().await;
+    let mut watched = channel.watched();
+    let mut window = Window::open(address, "secret").await;
+    say_watched(&mut window, true).await;
+    becomes(&mut watched, true).await;
+
+    drop(window);
+
+    becomes(&mut watched, false).await;
+}
+
+#[tokio::test]
+async fn a_reveal_reaches_open_windows_and_is_not_kept_in_the_conversation() {
+    let (channel, address, _inbox) = start().await;
+    let mut window = Window::open(address, "secret").await;
+    assert_eq!(
+        window.next_raw().await,
+        Some(ToWindow::Working { busy: false })
+    );
+    assert_eq!(window.next_raw().await, Some(ToWindow::Live));
+
+    channel.reveal(Spot::Ask { id: 7 });
+
+    assert_eq!(
+        window.next_raw().await,
+        Some(ToWindow::Reveal {
+            at: Spot::Ask { id: 7 }
+        })
+    );
+    assert!(channel.backlog().lines.is_empty());
+}
+
+#[tokio::test]
+async fn a_window_that_connects_soon_after_a_reveal_hears_it_once_caught_up() {
+    let (channel, address, _inbox) = start().await;
+    channel
+        .deliver(Place::new(MAIN), Content::parse("hi").expect("words"))
+        .await
+        .expect("delivered");
+    channel.reveal(Spot::Form { id: 3 });
+
+    let mut window = Window::open(address, "secret").await;
+
+    assert_eq!(window.next_untimed().await, reply("hi").map(untimed));
+    assert_eq!(
+        window.next_raw().await,
+        Some(ToWindow::Working { busy: false })
+    );
+    assert_eq!(window.next_raw().await, Some(ToWindow::Live));
+    assert_eq!(
+        window.next_raw().await,
+        Some(ToWindow::Reveal {
+            at: Spot::Form { id: 3 }
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_reveal_nobody_heard_in_time_is_let_go() {
+    let (mut channel, address) =
+        AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
+    channel.reveal_for = Duration::ZERO;
+    let channel = Arc::new(channel);
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let running = Arc::clone(&channel);
+    tokio::spawn(async move {
+        let _ = running.run(Arc::new(Collect(tx))).await;
+    });
+    channel.reveal(Spot::End);
+
+    let mut window = Window::open(address, "secret").await;
+
+    assert_eq!(
+        window.next_raw().await,
+        Some(ToWindow::Working { busy: false })
+    );
+    assert_eq!(window.next_raw().await, Some(ToWindow::Live));
+    channel.reveal(Spot::End);
+    assert_eq!(
+        window.next_raw().await,
+        Some(ToWindow::Reveal { at: Spot::End })
+    );
+}
+
+#[tokio::test]
+async fn a_reveal_never_goes_to_other_pcs_windows() {
+    let (channel, _address, _inbox) = start().await;
+    let line = serde_json::to_string(&ToWindow::Reveal { at: Spot::End }).expect("json");
+
+    assert_eq!(channel.show_line(&line, "other", "r1", 1), Followed::Passed);
+    assert!(channel.backlog().lines.is_empty());
+}

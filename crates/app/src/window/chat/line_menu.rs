@@ -85,9 +85,12 @@ impl ChatView {
     }
 
     pub(super) fn go_to_quoted(&mut self, quote: &QuoteForm, cx: &mut Context<Self>) {
-        let Some(n) = reply::quoted_line(&self.lines, quote) else {
-            return;
-        };
+        if let Some(n) = reply::quoted_line(&self.lines, quote) {
+            self.go_to_line(n, cx);
+        }
+    }
+
+    pub(super) fn go_to_line(&mut self, n: usize, cx: &mut Context<Self>) {
         self.follow = Follow::Off;
         self.wheel.stop();
         let above = px(HEAD + TURN_SPACE);

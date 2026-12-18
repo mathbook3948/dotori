@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+use std::time::Instant;
 use std::time::SystemTime;
 
 use dotori_core::channel::Inbox;
@@ -197,6 +198,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
         mut cut,
     } = talk;
     let mut quitting = hub.quitting.subscribe();
+    let watching = Watching::new(Arc::clone(&hub));
     let mut still = time::interval_at(time::Instant::now() + every, every);
     still.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
     let mut browser = hub.browser.subscribe();
@@ -292,6 +294,10 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     hub.fill((id, values));
                     continue;
                 }
+                Some(FromWindow::Watched { watched }) => {
+                    watching.set(watched);
+                    continue;
+                }
                 None => continue,
             };
             let Ok(content) = Content::with_attachments(text, described(files).await) else {
@@ -311,6 +317,28 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     tokio::select! {
         _ = sending => {}
         () = receiving => {}
+    }
+}
+
+struct Watching {
+    hub: Arc<Hub>,
+    window: u64,
+}
+
+impl Watching {
+    fn new(hub: Arc<Hub>) -> Self {
+        let window = hub.next_window.fetch_add(1, Ordering::Relaxed);
+        Self { hub, window }
+    }
+
+    fn set(&self, watched: bool) {
+        self.hub.watch(self.window, watched);
+    }
+}
+
+impl Drop for Watching {
+    fn drop(&mut self) {
+        self.hub.watch(self.window, false);
     }
 }
 
@@ -349,6 +377,16 @@ async fn catch_up(
         write.send(&line).await?;
     }
     if let Ok(line) = serde_json::to_string(&ToWindow::Live) {
+        write.send(&line).await?;
+    }
+    let revealed = hub
+        .revealed
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        .filter(|revealed| Instant::now() < revealed.until)
+        .map(|revealed| revealed.line.clone());
+    if let Some(line) = revealed {
         write.send(&line).await?;
     }
     Ok(live)

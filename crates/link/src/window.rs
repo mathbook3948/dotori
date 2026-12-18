@@ -104,6 +104,22 @@ pub enum FromWindow {
         id: u64,
         values: Option<BTreeMap<String, Secret<String>>>,
     },
+    /// Whether the owner can see the conversation in this window now: it is in front and shows
+    /// the conversation. Sent whenever it changes and again after each connect. It is not the
+    /// owner's words to the agent.
+    Watched { watched: bool },
+}
+
+/// Where in the conversation a window brings the owner to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Spot {
+    /// The card that asks the owner to allow the call `id`.
+    Ask { id: u64 },
+    /// The card that asks the owner to type something, by its id.
+    Form { id: u64 },
+    /// The newest line.
+    End,
 }
 
 /// What the daemon sends to every window, one JSON object per line.
@@ -199,6 +215,10 @@ pub enum ToWindow {
     /// Everything shown so far is dropped, and the backlog follows again, as when this PC took
     /// the conversation from the PC that runs the main session.
     Again,
+    /// The owner asks to see `at`, as by clicking a notification about it. The window turns to
+    /// the conversation and scrolls there. Never kept in the conversation, and a window that
+    /// connects soon after hears it once it is caught up.
+    Reveal { at: Spot },
     /// dotori is quitting, so the window closes now instead of waiting to reconnect. The last
     /// line a window hears, never kept in the conversation.
     Quitting,

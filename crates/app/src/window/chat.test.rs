@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use dotori_core::llm::Failure;
 use dotori_link::quote::SpeakerForm;
+use dotori_link::window::Spot;
 use gpui::Modifiers;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
@@ -101,9 +102,32 @@ fn a_shell_result_splits_into_how_it_ended_and_what_it_printed() {
     assert!(shell_shown(true, "sent to team@example.com").is_none());
 }
 
+struct Said(mpsc::UnboundedReceiver<FromWindow>);
+
+impl Said {
+    fn try_recv(&mut self) -> Result<FromWindow, mpsc::error::TryRecvError> {
+        loop {
+            match self.0.try_recv()? {
+                FromWindow::Watched { .. } => continue,
+                said => return Ok(said),
+            }
+        }
+    }
+
+    fn watched(&mut self) -> Vec<bool> {
+        let mut said = Vec::new();
+        while let Ok(line) = self.0.try_recv() {
+            if let FromWindow::Watched { watched } = line {
+                said.push(watched);
+            }
+        }
+        said
+    }
+}
+
 struct Wired {
     updates: mpsc::UnboundedSender<Update>,
-    said: mpsc::UnboundedReceiver<FromWindow>,
+    said: Said,
     shown: mpsc::UnboundedSender<crate::screen_link::Seen>,
     browser: mpsc::UnboundedReceiver<serde_json::Value>,
 }
@@ -133,7 +157,7 @@ fn open(cx: &mut TestAppContext) -> (Entity<ChatView>, &mut VisualTestContext, W
         cx,
         Wired {
             updates: updates_tx,
-            said,
+            said: Said(said),
             shown,
             browser,
         },
@@ -2447,14 +2471,28 @@ fn open_at_home<'a>(
     &'a mut VisualTestContext,
     std::path::PathBuf,
 ) {
+    let (view, cx, root, wired) = open_at_home_wired(cx, name);
+    std::mem::forget(wired);
+    (view, cx, root)
+}
+
+fn open_at_home_wired<'a>(
+    cx: &'a mut TestAppContext,
+    name: &str,
+) -> (
+    Entity<ChatView>,
+    &'a mut VisualTestContext,
+    std::path::PathBuf,
+    Wired,
+) {
     let root = std::env::temp_dir().join(format!("dotori-chat-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
     let home = Home { root: root.clone() };
     let (updates_tx, updates) = mpsc::unbounded_channel();
-    let (say, _said) = mpsc::unbounded_channel();
-    let (_shown, seen) = mpsc::unbounded_channel();
-    let (send, _browser) = mpsc::unbounded_channel();
+    let (say, said) = mpsc::unbounded_channel();
+    let (shown, seen) = mpsc::unbounded_channel();
+    let (send, browser) = mpsc::unbounded_channel();
     let (view, cx) = cx.add_window_view(|window, cx| {
         ChatView::new(
             Link { updates, say },
@@ -2466,9 +2504,14 @@ fn open_at_home<'a>(
         )
     });
     let _ = updates_tx.send(Update::Connected);
-    std::mem::forget(updates_tx);
     cx.run_until_parked();
-    (view, cx, root)
+    let wired = Wired {
+        updates: updates_tx,
+        said: Said(said),
+        shown,
+        browser,
+    };
+    (view, cx, root, wired)
 }
 
 #[gpui::test]
@@ -2510,7 +2553,7 @@ struct AtHome<'a> {
     cx: &'a mut VisualTestContext,
     root: std::path::PathBuf,
     updates: mpsc::UnboundedSender<Update>,
-    said: mpsc::UnboundedReceiver<FromWindow>,
+    said: Said,
 }
 
 fn wired_at_home<'a>(cx: &'a mut TestAppContext, name: &str) -> AtHome<'a> {
@@ -2547,7 +2590,7 @@ fn wired_in<'a>(cx: &'a mut TestAppContext, home: Home, root: std::path::PathBuf
         cx,
         root,
         updates,
-        said,
+        said: Said(said),
     }
 }
 
@@ -4306,4 +4349,134 @@ fn a_quote_pressed_at_the_latest_line_glides_up_to_the_line_it_answers(cx: &mut 
             "the line it answers is in sight"
         );
     });
+}
+
+fn ask_card_then_a_long_conversation(
+    cx: &mut TestAppContext,
+) -> (Entity<ChatView>, &mut VisualTestContext, Wired) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Ask {
+            id: 5,
+            tool: String::from("send_email"),
+            input: String::from(r#"{"to":"team@example.com"}"#),
+            at: 0,
+        }))
+        .expect("sent");
+    for n in 0..20 {
+        wired
+            .updates
+            .send(reply(&format!(
+                "답 {n}\n\n- 하나 **굵은** 말\n- 둘 `코드`\n\n여러 단어가 있는 문단이에요."
+            )))
+            .expect("sent");
+    }
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live))
+        .expect("sent");
+    cx.run_until_parked();
+    (view, cx, wired)
+}
+
+fn reveal(wired: &Wired, at: Spot) {
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Reveal { at }))
+        .expect("sent");
+}
+
+#[gpui::test]
+fn a_reveal_scrolls_to_the_card_it_names_and_then_to_the_end(cx: &mut TestAppContext) {
+    let (view, cx, wired) = ask_card_then_a_long_conversation(cx);
+    view.read_with(cx, |view, _| {
+        assert!(view.at_bottom());
+        assert!(
+            view.scroll.bounds_for_item(1).is_none(),
+            "the card is far above"
+        );
+    });
+
+    reveal(&wired, Spot::Ask { id: 5 });
+    cx.run_until_parked();
+    settle(cx, crate::window::motion::GLIDE);
+
+    view.read_with(cx, |view, _| {
+        assert!(!view.at_bottom(), "the conversation left the latest line");
+        assert!(
+            view.scroll.bounds_for_item(1).is_some(),
+            "the card is in sight"
+        );
+    });
+
+    reveal(&wired, Spot::End);
+    cx.run_until_parked();
+    settle(cx, crate::window::motion::FOLLOW);
+
+    view.read_with(cx, |view, _| assert!(view.at_bottom()));
+}
+
+#[gpui::test]
+fn a_reveal_of_a_card_that_is_not_there_goes_to_the_end(cx: &mut TestAppContext) {
+    let (view, cx, wired) = ask_card_then_a_long_conversation(cx);
+    wheel_up(&view, cx, 40);
+    view.read_with(cx, |view, _| assert!(!view.at_bottom()));
+
+    reveal(&wired, Spot::Form { id: 99 });
+    cx.run_until_parked();
+    settle(cx, crate::window::motion::FOLLOW);
+
+    view.read_with(cx, |view, _| assert!(view.at_bottom()));
+}
+
+#[gpui::test]
+fn a_reveal_turns_a_window_on_settings_back_to_the_conversation(cx: &mut TestAppContext) {
+    let (view, cx, _, wired) = open_at_home_wired(cx, "reveal-settings");
+    open_settings(cx);
+    view.read_with(cx, |view, _| assert_eq!(view.showing, Showing::Settings));
+
+    reveal(&wired, Spot::End);
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| assert_eq!(view.showing, Showing::Chat));
+}
+
+#[gpui::test]
+fn the_window_says_whether_the_owner_can_see_the_conversation(cx: &mut TestAppContext) {
+    let (_, cx, _, mut wired) = open_at_home_wired(cx, "watched");
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    assert_eq!(
+        wired.said.watched(),
+        [false, true],
+        "told at once, then again once in front"
+    );
+
+    open_settings(cx);
+    assert_eq!(
+        wired.said.watched(),
+        [false],
+        "settings are not the conversation"
+    );
+
+    click(cx, "back-to-chat");
+    assert_eq!(wired.said.watched(), [true]);
+
+    cx.deactivate_window();
+    cx.run_until_parked();
+    assert_eq!(wired.said.watched(), [false], "another window is in front");
+
+    wired
+        .updates
+        .send(Update::Down(String::from("gone")))
+        .expect("sent");
+    wired.updates.send(Update::Connected).expect("sent");
+    cx.run_until_parked();
+    assert_eq!(
+        wired.said.watched(),
+        [false],
+        "said again after a reconnect"
+    );
 }

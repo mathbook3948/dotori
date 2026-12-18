@@ -250,6 +250,7 @@ pub(crate) struct ChatView {
     menu_focus: FocusHandle,
     replying: Option<QuoteForm>,
     jump: Option<Jump>,
+    watched_sent: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -324,6 +325,8 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut view = Self::talking(link, screen, cx);
+        cx.observe_window_activation(window, |_, _, cx| cx.notify())
+            .detach();
         view.keeper = home.as_ref().map(|home| Keeper::of(home, cx));
         view.home = home;
         if settings_first {
@@ -652,6 +655,7 @@ impl ChatView {
             menu_focus: cx.focus_handle(),
             replying: None,
             jump: None,
+            watched_sent: None,
         }
     }
 
@@ -683,6 +687,7 @@ impl ChatView {
                 self.menu = None;
                 self.jump = None;
                 self.busy = false;
+                self.watched_sent = None;
                 self.link = LinkState::Connected;
                 return;
             }
@@ -722,6 +727,7 @@ impl ChatView {
                 self.rooms.insert((channel, place), room);
             }
             ToWindow::Live => self.live = true,
+            ToWindow::Reveal { at } => self.reveal(at, cx),
             ToWindow::Working { busy } => self.busy = busy,
             event => self.show(event),
         }
@@ -1018,6 +1024,7 @@ impl ChatView {
             | ToWindow::Retried
             | ToWindow::FormClosed { .. }
             | ToWindow::Again
+            | ToWindow::Reveal { .. }
             | ToWindow::Quitting => {
                 return None;
             }
@@ -1585,6 +1592,7 @@ impl Focusable for ChatView {
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.title.keep(window);
+        self.report_watch(window);
         if self.focus_composer && self.showing == Showing::Chat {
             self.focus_composer = false;
             window.focus(&self.input.focus_handle(cx));
@@ -2333,6 +2341,7 @@ mod follow;
 mod form_card;
 mod line_menu;
 mod page_card;
+mod watch;
 
 #[cfg(test)]
 #[path = "chat.test.rs"]
