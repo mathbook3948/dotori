@@ -1223,7 +1223,7 @@ fn now_secs() -> u64 {
     u64::try_from(now_ms() / 1000).expect("after 1970")
 }
 
-async fn heard(phone: &mut away::Window) -> Option<ToWindow> {
+async fn heard(phone: &away::Window) -> Option<ToWindow> {
     loop {
         match time::timeout(WAIT, phone.next()).await.expect("in time")? {
             ToWindow::Live | ToWindow::Working { .. } => continue,
@@ -1251,9 +1251,9 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
         .deliver(Place::new(MAIN), Content::parse("earlier").expect("words"))
         .await
         .expect("delivered");
-    let mut window = phone.open(&home).await.expect("opened");
+    let window = phone.open(&home).await.expect("opened");
     assert_eq!(
-        heard(&mut window).await,
+        heard(&window).await,
         Some(ToWindow::Reply {
             files: Vec::new(),
             text: String::from("earlier"),
@@ -1288,7 +1288,7 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
         files: Vec::new(),
         at: 0,
     };
-    assert_eq!(heard(&mut window).await, Some(echo.clone()));
+    assert_eq!(heard(&window).await, Some(echo.clone()));
     assert_eq!(desk.next_untimed().await, Some(echo));
     assert!(home.pc.linked().is_empty());
     let key = hex(&phone.identity.public);
@@ -1318,7 +1318,7 @@ async fn a_phone_the_owner_takes_away_is_cut_off() {
     let home = home_with_phones().await;
     let phone = Phone::new();
     phone.join(&home).await;
-    let mut window = phone.open(&home).await.expect("opened");
+    let window = phone.open(&home).await.expect("opened");
     assert_eq!(
         time::timeout(WAIT, window.next()).await.expect("in time"),
         Some(ToWindow::Working { busy: false })

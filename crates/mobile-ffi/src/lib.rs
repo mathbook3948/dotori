@@ -1,0 +1,178 @@
+//! What the dotori phone app calls in Rust. The phone joins the owner's PCs with an invite code,
+//! then opens a line to one PC and talks to it as one of that PC's chat windows. Window lines
+//! cross as JSON text, the same lines a chat window on a PC reads and writes.
+
+use std::sync::Arc;
+
+use dotori_link::Code;
+use dotori_link::Identity;
+use dotori_link::KEY;
+use dotori_link::away;
+use dotori_link::hex;
+use dotori_link::unhex;
+use dotori_link::window::FromWindow;
+use dotori_link::wire::Hello;
+use dotori_link::wire::Refused;
+use dotori_secret::Secret;
+
+uniffi::setup_scaffolding!();
+
+/// Why a call into the link failed.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Error)]
+pub enum LinkError {
+    /// The text given is not what it should be: a device key, a code or a PC's key.
+    Unreadable { what: String },
+    /// The PC runs another version of dotori.
+    OtherVersion,
+    /// The PC was not reached, or it refused.
+    Refused { reason: String },
+}
+
+impl std::fmt::Display for LinkError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unreadable { what } => write!(formatter, "not a {what}"),
+            Self::OtherVersion => formatter.write_str("the PC runs another version of dotori"),
+            Self::Refused { reason } => formatter.write_str(reason),
+        }
+    }
+}
+
+impl std::error::Error for LinkError {}
+
+impl From<Refused> for LinkError {
+    fn from(refused: Refused) -> Self {
+        match refused {
+            Refused::OtherVersion { .. } => Self::OtherVersion,
+            Refused::Failed(reason) => Self::Refused { reason },
+        }
+    }
+}
+
+/// This phone's key pair as text, to keep where only the owner can read it.
+#[derive(Clone, Debug)]
+pub struct DeviceKey(Secret<String>);
+
+uniffi::custom_type!(DeviceKey, String, {
+    lower: |key| key.0.expose().clone(),
+    try_lift: |text| Ok(DeviceKey(Secret::new(text))),
+});
+
+/// How this phone is known to the PCs: its key pair, its device id and the name the owner sees.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Device {
+    pub key: DeviceKey,
+    pub device: String,
+    pub name: String,
+}
+
+/// The PC a phone joined, and the address that reached it.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct JoinedPc {
+    pub public_key: String,
+    pub device: String,
+    pub name: String,
+    pub address: String,
+}
+
+/// A new key pair for this phone.
+#[uniffi::export]
+pub fn new_device_key() -> Result<DeviceKey, LinkError> {
+    Identity::generate()
+        .map(|identity| DeviceKey(identity.written()))
+        .map_err(|reason| LinkError::Refused { reason })
+}
+
+/// The addresses an invite code leads to, to show before joining.
+#[uniffi::export]
+pub fn code_addresses(code: String) -> Result<Vec<String>, LinkError> {
+    read_code(&code).map(|code| code.addresses)
+}
+
+/// Joins the owner's PCs with the invite `code`, trying the addresses it carries in turn. The
+/// PC that handed it out approves this phone as a window.
+#[uniffi::export(async_runtime = "tokio")]
+pub async fn join(device: Device, code: String) -> Result<JoinedPc, LinkError> {
+    let identity = read_key(&device.key)?;
+    let code = read_code(&code)?;
+    let mut failed = LinkError::Refused {
+        reason: String::from("the code names no address"),
+    };
+    for address in &code.addresses {
+        match away::join(&identity, &hello(&device), &code, address).await {
+            Ok(joined) => {
+                return Ok(JoinedPc {
+                    public_key: hex(&joined.public_key),
+                    device: joined.hello.device,
+                    name: joined.hello.name,
+                    address: address.clone(),
+                });
+            }
+            Err(refused) => failed = refused.into(),
+        }
+    }
+    Err(failed)
+}
+
+/// Opens a line to the PC with `pc_key` at `address`, which approved this phone.
+#[uniffi::export(async_runtime = "tokio")]
+pub async fn open(
+    device: Device,
+    pc_key: String,
+    address: String,
+) -> Result<Arc<WindowLine>, LinkError> {
+    let identity = read_key(&device.key)?;
+    let pc = unhex(&pc_key)
+        .and_then(|key| <[u8; KEY]>::try_from(key).ok())
+        .ok_or_else(|| LinkError::Unreadable {
+            what: String::from("PC key"),
+        })?;
+    let window = away::open(&identity, &hello(&device), &pc, &address).await?;
+    Ok(Arc::new(WindowLine { window }))
+}
+
+/// An open line from this phone to one PC.
+#[derive(Debug, uniffi::Object)]
+pub struct WindowLine {
+    window: away::Window,
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl WindowLine {
+    /// Sends `line`, a message a chat window sends, as JSON. Says whether it was sent: false
+    /// when it is not such a message or the line is gone.
+    pub fn say(&self, line: String) -> bool {
+        serde_json::from_str::<FromWindow>(&line).is_ok_and(|said| self.window.say(&said))
+    }
+
+    /// The next line the PC sends a chat window, as JSON, or nothing once the line is gone.
+    pub async fn next(&self) -> Option<String> {
+        let line = self.window.next().await?;
+        serde_json::to_string(&line).ok()
+    }
+}
+
+fn hello(device: &Device) -> Hello {
+    Hello {
+        device: device.device.clone(),
+        name: device.name.clone(),
+        address: None,
+        window: true,
+    }
+}
+
+fn read_key(key: &DeviceKey) -> Result<Identity, LinkError> {
+    Identity::read(key.0.expose()).ok_or_else(|| LinkError::Unreadable {
+        what: String::from("device key"),
+    })
+}
+
+fn read_code(code: &str) -> Result<Code, LinkError> {
+    Code::read(code).ok_or_else(|| LinkError::Unreadable {
+        what: String::from("code"),
+    })
+}
+
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;

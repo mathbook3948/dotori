@@ -70,6 +70,16 @@ description = "The mobile app's e2e tests, on its web build in Chromium at phone
 dir = "mobile"
 run = "bun test ./e2e"
 
+[tasks.mobile-native]
+description = "The phone's Rust link, called from bun through its generated bindings, against a test PC"
+dir = "mobile"
+run = [
+  "bun install --frozen-lockfile",
+  "bun tools/ffi.ts",
+  "bun check native/*.ts",
+  "bun test ./native",
+]
+
 [tasks.mobile-shot]
 description = "Screenshot a mobile screen: mise run mobile-shot -- [route] [--scheme dark] [--scale 2] [--say words]..."
 dir = "mobile"

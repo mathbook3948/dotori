@@ -15,7 +15,7 @@
 - ESLint, Prettier, Biome, Jest, Vitest는 들이지 않는다.
 - `package.json`에는 `scripts`를 두지 않는다.
 - 할 일은 `mise.toml`에 둔다.
-- `app/`, `src/`, `checks/`, `tools/`, `e2e/`에는 `.ts`와 `.tsx` 파일만 둔다.
+- `app/`, `src/`, `checks/`, `tools/`, `e2e/`, `native/`에는 `.ts`와 `.tsx` 파일만 둔다.
 - 쓸 수 있는 패키지는 `guards/mobile-deps.txt`에 적은 것뿐이다.
 - `mobile/` 바로 아래에 둘 수 있는 것은 `guards/mobile-entries.txt`에 적은 것뿐이다.
 - `any`, `as const`가 아닌 `as` 변환, `!` 단언, enum, 주석은 쓰지 않는다.
@@ -53,8 +53,13 @@
 - 단위 테스트는 스토어와 로직을 `bun test`로 확인한다.
 - e2e 테스트는 웹 빌드를 Playwright의 Chromium에서 폰 크기로 열어 `bun test ./e2e`로 돌린다.
 - e2e가 누를 요소에는 `testID`를 붙인다.
+- 폰이 PC와 말하는 코드는 Rust의 `crates/mobile-ffi`에 두고, 앱은 UniFFI가 만든 바인딩으로 부른다.
+- 앱의 TypeScript는 창이 주고받는 말을 JSON 그대로 받고, 그 모양은 Rust 쪽 하나에서만 정한다.
+- 바인딩은 커밋하지 않고 `mobile/ffi/`에 만든다.
+- `native/` 테스트는 bun에서 Node용 바인딩으로 실제 Rust 라이브러리를 불러, 테스트용 PC에 합류하고 말을 주고받는다.
+- `mise run mobile-native`가 라이브러리와 바인딩을 만들고 이 테스트를 돌린다.
 - 에이전트는 `mise run mobile-shot`으로 밝기, 배율, 보낼 말을 골라 화면을 찍는다.
-- CI는 모바일 앱, 가드, `DESIGN.md`, `mise.toml`이 바뀐 PR에서만 모바일 검사를 돌린다.
+- CI는 모바일 앱, 가드, `DESIGN.md`, `mise.toml`, 폰이 쓰는 Rust 연결 코드가 바뀐 PR에서만 모바일 검사를 돌린다.
 
 ## 미정
 

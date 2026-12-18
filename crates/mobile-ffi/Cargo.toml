@@ -1,0 +1,30 @@
+[package]
+name = "dotori-mobile-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What the dotori phone app calls in Rust: joining the owner's PCs and talking to one as a chat window"
+rust-version.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[dependencies]
+dotori-link = { path = "../link" }
+dotori-secret = { path = "../secret" }
+serde_json = "1"
+tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "sync"] }
+uniffi = { version = "=0.31.2", features = ["tokio"] }
+
+[dev-dependencies]
+dotori-connectors = { path = "../connectors" }
+dotori-core = { path = "../core" }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "io-std", "io-util"] }
+
+[lints]
+workspace = true

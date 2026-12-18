@@ -62,7 +62,14 @@ export function strayEntries(
     );
 }
 
-const SOURCE_FOLDERS = new Set(["app", "src", "checks", "tools", "e2e"]);
+const SOURCE_FOLDERS = new Set([
+  "app",
+  "src",
+  "checks",
+  "tools",
+  "e2e",
+  "native",
+]);
 
 export function foreignSources(paths: readonly string[]): string[] {
   return paths
