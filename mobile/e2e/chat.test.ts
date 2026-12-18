@@ -1,18 +1,26 @@
-import { afterEach, beforeAll, expect, test } from "bun:test";
-import { build, open, type App } from "../tools/web";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { build, start, type Web } from "../tools/web";
 
-let app: App | null = null;
+let web: Web | null = null;
 
-beforeAll(build, 120_000);
+async function opened(scheme: "light" | "dark") {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  return await web.open("/", { scheme, scale: 1 });
+}
 
-afterEach(async () => {
-  await app?.close();
-  app = null;
+beforeAll(async () => {
+  await build();
+  web = await start();
+}, 180_000);
+
+afterAll(async () => {
+  await web?.close();
 });
 
 test("a sent line shows at once and the answer follows", async () => {
-  app = await open("/", { scheme: "light", scale: 1 });
-  const { page } = app;
+  const page = await opened("light");
   await page.getByTestId("composer").fill("안녕");
   await page.getByTestId("send").click();
   await expect(page.getByTestId("composer").inputValue()).resolves.toBe("");
@@ -24,8 +32,7 @@ test("a sent line shows at once and the answer follows", async () => {
 });
 
 test("enter sends, and blank words are not sent", async () => {
-  app = await open("/", { scheme: "dark", scale: 1 });
-  const { page } = app;
+  const page = await opened("dark");
   const composer = page.getByTestId("composer");
   await composer.fill("   ");
   await composer.press("Enter");

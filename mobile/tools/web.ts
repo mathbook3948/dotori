@@ -6,6 +6,8 @@ const dist = `${root}dist`;
 
 export const PHONE = { width: 393, height: 852 } as const;
 
+export const STEP_TIMEOUT_MS = 10_000;
+
 export type Scheme = "light" | "dark";
 
 export async function build(): Promise<void> {
@@ -33,29 +35,33 @@ function serve() {
   });
 }
 
-export type App = {
-  readonly page: Page;
+export type Web = {
+  readonly open: (
+    route: string,
+    look: { readonly scheme: Scheme; readonly scale: number },
+  ) => Promise<Page>;
   readonly close: () => Promise<void>;
 };
 
-export async function open(
-  route: string,
-  { scheme, scale }: { readonly scheme: Scheme; readonly scale: number },
-): Promise<App> {
+export async function start(): Promise<Web> {
   const server = serve();
   const browser: Browser = await chromium.launch();
-  const page = await browser.newPage({
-    viewport: PHONE,
-    deviceScaleFactor: scale,
-    colorScheme: scheme,
-    locale: "ko-KR",
-    hasTouch: true,
-    isMobile: true,
-  });
-  await page.goto(new URL(route, server.url).href);
-  await page.getByTestId("composer").waitFor();
   return {
-    page,
+    async open(route, { scheme, scale }) {
+      const context = await browser.newContext({
+        viewport: PHONE,
+        deviceScaleFactor: scale,
+        colorScheme: scheme,
+        locale: "ko-KR",
+        hasTouch: true,
+        isMobile: true,
+      });
+      context.setDefaultTimeout(STEP_TIMEOUT_MS);
+      const page = await context.newPage();
+      await page.goto(new URL(route, server.url).href);
+      await page.getByTestId("composer").waitFor();
+      return page;
+    },
     async close() {
       await browser.close();
       await server.stop(true);

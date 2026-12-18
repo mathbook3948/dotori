@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { build, open, type Scheme } from "./web";
+import { build, start, type Scheme } from "./web";
 
 const { values, positionals } = parseArgs({
   args: Bun.argv.slice(2),
@@ -21,16 +21,17 @@ const out =
 if (!values["no-build"]) {
   await build();
 }
-const app = await open(route, { scheme, scale: Number(values.scale) });
-const composer = app.page.getByTestId("composer");
+const web = await start();
+const page = await web.open(route, { scheme, scale: Number(values.scale) });
+const composer = page.getByTestId("composer");
 for (const [index, words] of values.say.entries()) {
   await composer.fill(words);
   await composer.press("Enter");
-  await app.page
+  await page
     .getByTestId("line")
     .nth(index * 2 + 1)
     .waitFor();
 }
-await app.page.screenshot({ path: out });
-await app.close();
+await page.screenshot({ path: out });
+await web.close();
 process.stdout.write(`${out}\n`);
