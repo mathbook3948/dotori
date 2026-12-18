@@ -1,0 +1,97 @@
+import { Ionicons } from "@expo/vector-icons";
+import { getStringAsync } from "expo-clipboard";
+import { useRouter } from "expo-router";
+import { useState, useSyncExternalStore } from "react";
+import { Pressable, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { SafeAreaView } from "react-native-safe-area-context";
+import type { JoinFailure } from "../link/pairing";
+import { done, tap } from "../feel";
+import { palettes, useScheme } from "../theme";
+import { words } from "../words";
+import { ICON, sheets } from "./look";
+import { connection } from ".";
+
+const FAILURES: Readonly<Record<JoinFailure, string>> = {
+  unreadable: words.unreadable,
+  "other-version": words.otherVersion,
+  refused: words.refused,
+  failed: words.joinFailed,
+};
+
+export function Connect() {
+  const { joining, failure } = useSyncExternalStore(
+    connection.subscribe,
+    connection.snapshot,
+  );
+  const router = useRouter();
+  const scheme = useScheme();
+  const styles = sheets[scheme];
+  const palette = palettes[scheme];
+  const [code, setCode] = useState("");
+  const off = joining || code.trim() === "";
+
+  async function join() {
+    tap();
+    if (await connection.join(code)) {
+      done();
+      router.replace("/");
+    }
+  }
+
+  async function paste() {
+    setCode(await getStringAsync());
+  }
+
+  return (
+    <SafeAreaView testID="screen" style={styles.screen}>
+      <KeyboardAvoidingView behavior="padding" style={styles.page}>
+        <Text style={styles.title}>{words.connectTitle}</Text>
+        <View style={failure === null ? styles.field : styles.fieldWrong}>
+          <TextInput
+            testID="code"
+            style={styles.input}
+            value={code}
+            onChangeText={setCode}
+            placeholder={words.code}
+            placeholderTextColor={palette.muted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!joining}
+          />
+          <Pressable
+            testID="paste"
+            accessibilityRole="button"
+            accessibilityLabel={words.paste}
+            onPress={paste}
+            disabled={joining}
+            style={styles.iconButton}
+          >
+            <Ionicons
+              name="clipboard-outline"
+              size={ICON}
+              color={palette.muted}
+            />
+          </Pressable>
+        </View>
+        {failure === null ? null : (
+          <Text testID="failure" style={styles.failure}>
+            {FAILURES[failure]}
+          </Text>
+        )}
+        <Pressable
+          testID="join"
+          accessibilityRole="button"
+          accessibilityState={{ disabled: off }}
+          disabled={off}
+          onPress={join}
+          style={off ? styles.joinOff : styles.join}
+        >
+          <Text style={off ? styles.joinTextOff : styles.joinText}>
+            {joining ? words.joining : words.join}
+          </Text>
+        </Pressable>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}

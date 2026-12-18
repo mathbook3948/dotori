@@ -1,4 +1,5 @@
 import type { Line, Link, LinkEvent, Quote } from "./link";
+import type { Pairing, Pc } from "./pairing";
 
 export const REPLY_DELAY_MS = 300;
 
@@ -39,5 +40,37 @@ export function fakeLink(): Link {
     close() {
       receivers.clear();
     },
+  };
+}
+
+export const FAKE_PC: Pc = {
+  key: "fake-pc",
+  name: "PC",
+  address: "127.0.0.1:0",
+};
+
+const READABLE = /^[\w+/=-]{16,}$/;
+
+export function fakePairing(): Pairing {
+  let kept: Pc | null = FAKE_PC;
+
+  function soon<T>(value: T): Promise<T> {
+    return new Promise((done) => setTimeout(() => done(value), REPLY_DELAY_MS));
+  }
+
+  return {
+    kept: () => Promise.resolve(kept),
+    keep(pc) {
+      kept = pc;
+      return Promise.resolve();
+    },
+    join(code) {
+      return soon(
+        READABLE.test(code)
+          ? { kind: "joined", pc: FAKE_PC }
+          : { kind: "failed", why: "unreadable" },
+      );
+    },
+    open: () => Promise.resolve(fakeLink()),
   };
 }

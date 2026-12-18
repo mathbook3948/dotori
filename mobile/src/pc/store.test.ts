@@ -1,0 +1,220 @@
+import { expect, test } from "bun:test";
+import type { Link, LinkEvent } from "../link/link";
+import type { Joined, Pairing, Pc } from "../link/pairing";
+import { connectionStore } from "./store";
+
+const PC: Pc = { key: "k", name: "PC", address: "a:1" };
+const SHORT = [5];
+
+function testLink() {
+  let receive: ((event: LinkEvent) => void) | null = null;
+  let heard = false;
+  const said: string[] = [];
+  let closed = false;
+  const link: Link = {
+    open(hear) {
+      receive = hear;
+      heard = true;
+      return () => {
+        receive = null;
+      };
+    },
+    say(text) {
+      said.push(text);
+      return true;
+    },
+    close() {
+      closed = true;
+    },
+  };
+  return {
+    link,
+    said,
+    closed: () => closed,
+    live: () => heard && receive !== null && !closed,
+    send: (event: LinkEvent) => receive?.(event),
+  };
+}
+
+function testPairing(
+  kept: Pc | null,
+  joined: Joined = { kind: "joined", pc: PC },
+  joinMs = 0,
+) {
+  const links: ReturnType<typeof testLink>[] = [];
+  let keep: Pc | null = kept;
+  let refuse = 0;
+  const pairing: Pairing = {
+    kept: () => Promise.resolve(keep),
+    keep(pc) {
+      keep = pc;
+      return Promise.resolve();
+    },
+    join: () => Bun.sleep(joinMs).then(() => joined),
+    open() {
+      if (refuse > 0) {
+        refuse -= 1;
+        return Promise.resolve(null);
+      }
+      const made = testLink();
+      links.push(made);
+      return Promise.resolve(made.link);
+    },
+  };
+  return {
+    pairing,
+    links,
+    kept: () => keep,
+    refuseNext: (times: number) => {
+      refuse = times;
+    },
+  };
+}
+
+async function until(check: () => boolean) {
+  for (let tries = 0; tries < 100 && !check(); tries += 1) {
+    await Bun.sleep(2);
+  }
+  expect(check()).toBe(true);
+}
+
+test("a phone with no PC kept waits to be paired", async () => {
+  const store = connectionStore(testPairing(null).pairing, SHORT);
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "unpaired");
+});
+
+test("a kept PC is opened, and the chat talks through it", async () => {
+  const fake = testPairing(PC);
+  const store = connectionStore(fake.pairing, SHORT);
+  const heard: LinkEvent[] = [];
+  store.link.open((event) => heard.push(event));
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  expect(store.link.say("hi", null)).toBe(true);
+  expect(fake.links[0]?.said).toEqual(["hi"]);
+  const line = {
+    id: "1",
+    speaker: "owner",
+    text: "hi",
+    at: 1,
+    quote: null,
+  } as const;
+  fake.links[0]?.send({ kind: "line", line });
+  expect(heard).toEqual([{ kind: "again" }, { kind: "line", line }]);
+});
+
+test("words are refused while no PC is open", () => {
+  const store = connectionStore(testPairing(null).pairing, SHORT);
+  expect(store.link.say("hi", null)).toBe(false);
+});
+
+test("a dropped line is opened again, after a refusal too", async () => {
+  const fake = testPairing(PC);
+  const store = connectionStore(fake.pairing, SHORT);
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  fake.refuseNext(1);
+  fake.links[0]?.send({ kind: "closed" });
+  expect(store.snapshot().phase).toBe("lost");
+  expect(fake.links[0]?.closed()).toBe(true);
+  await until(() => store.snapshot().phase === "open");
+  expect(fake.links).toHaveLength(2);
+});
+
+test("a code that joins keeps the PC and opens it", async () => {
+  const fake = testPairing(null);
+  const store = connectionStore(fake.pairing, SHORT);
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "unpaired");
+  expect(await store.join("  code  ")).toBe(true);
+  expect(fake.kept()).toEqual(PC);
+  expect(store.snapshot()).toEqual({
+    phase: "open",
+    pc: PC,
+    joining: false,
+    failure: null,
+  });
+});
+
+test("a code that fails says why and leaves the phone as it was", async () => {
+  const store = connectionStore(
+    testPairing(null, { kind: "failed", why: "unreadable" }).pairing,
+    SHORT,
+  );
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "unpaired");
+  expect(await store.join("x")).toBe(false);
+  expect(await store.join("   ")).toBe(false);
+  expect(store.snapshot()).toEqual({
+    phase: "unpaired",
+    pc: null,
+    joining: false,
+    failure: "unreadable",
+  });
+});
+
+test("the last listener leaving closes the line and stops trying", async () => {
+  const fake = testPairing(PC);
+  const store = connectionStore(fake.pairing, SHORT);
+  const leave = store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  leave();
+  expect(fake.links[0]?.closed()).toBe(true);
+  expect(store.link.say("hi", null)).toBe(false);
+  await Bun.sleep(20);
+  expect(fake.links).toHaveLength(1);
+});
+
+test("joining while a retry waits leaves one live link", async () => {
+  const fake = testPairing(PC);
+  const store = connectionStore(fake.pairing, [20]);
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  fake.links[0]?.send({ kind: "closed" });
+  expect(store.snapshot().phase).toBe("lost");
+  expect(await store.join("code")).toBe(true);
+  await Bun.sleep(40);
+  expect(fake.links.filter((made) => made.live())).toHaveLength(1);
+});
+
+test("a failed join while reconnecting leaves the link's own phase", async () => {
+  const fake = testPairing(PC, { kind: "failed", why: "refused" }, 30);
+  const store = connectionStore(fake.pairing, SHORT);
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  fake.links[0]?.send({ kind: "closed" });
+  const joining = store.join("code");
+  await until(() => store.snapshot().phase === "open");
+  expect(store.snapshot().joining).toBe(true);
+  expect(await joining).toBe(false);
+  expect(store.snapshot()).toEqual({
+    phase: "open",
+    pc: PC,
+    joining: false,
+    failure: "refused",
+  });
+});
+
+test("staying away and back opens one link", async () => {
+  const fake = testPairing(PC);
+  const store = connectionStore(fake.pairing, SHORT);
+  const leave = store.subscribe(() => {});
+  leave();
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  await Bun.sleep(20);
+  expect(fake.links.filter((made) => made.live())).toHaveLength(1);
+});
+
+test("a reopened link starts the chat over before its backlog", async () => {
+  const fake = testPairing(PC);
+  const store = connectionStore(fake.pairing, SHORT);
+  const heard: LinkEvent[] = [];
+  store.link.open((event) => heard.push(event));
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  fake.links[0]?.send({ kind: "closed" });
+  await until(() => fake.links.length === 2);
+  expect(heard).toEqual([{ kind: "again" }, { kind: "again" }]);
+});

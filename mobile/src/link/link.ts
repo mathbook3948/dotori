@@ -14,7 +14,10 @@ export type Line = {
   readonly quote: Quote | null;
 };
 
-export type LinkEvent = { readonly kind: "line"; readonly line: Line };
+export type LinkEvent =
+  | { readonly kind: "line"; readonly line: Line }
+  | { readonly kind: "again" }
+  | { readonly kind: "closed" };
 
 export type Link = {
   readonly open: (receive: (event: LinkEvent) => void) => () => void;

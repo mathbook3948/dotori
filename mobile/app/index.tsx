@@ -1,3 +1,3 @@
-import { Chat } from "../src/chat/Chat";
+import { Home } from "../src/Home";
 
-export default Chat;
+export default Home;

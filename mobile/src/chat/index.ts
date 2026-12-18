@@ -1,4 +1,4 @@
-import { link } from "../link";
+import { connection } from "../pc";
 import { chatStore } from "./store";
 
-export const chat = chatStore(link);
+export const chat = chatStore(connection.link);

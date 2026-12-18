@@ -26,8 +26,10 @@ export type ChatStore = {
   readonly letGo: () => void;
 };
 
+const EMPTY: Chat = { lines: [], replying: null, held: null };
+
 export function chatStore(link: Link): ChatStore {
-  let chat: Chat = { lines: [], replying: null, held: null };
+  let chat = EMPTY;
   const listeners = new Set<() => void>();
   let close: (() => void) | null = null;
 
@@ -45,7 +47,13 @@ export function chatStore(link: Link): ChatStore {
   return {
     subscribe(listener) {
       listeners.add(listener);
-      close ??= link.open((event) => receive(event.line));
+      close ??= link.open((event) => {
+        if (event.kind === "line") {
+          receive(event.line);
+        } else if (event.kind === "again") {
+          change({ ...EMPTY, replying: chat.replying });
+        }
+      });
       return () => {
         listeners.delete(listener);
         if (listeners.size === 0 && close !== null) {
