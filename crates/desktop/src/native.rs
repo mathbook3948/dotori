@@ -17,6 +17,7 @@ use crate::Desktop;
 use crate::act;
 use crate::blocked::Program;
 use crate::model::Action;
+use crate::model::Frame;
 use crate::model::Key;
 use crate::model::Limit;
 use crate::model::Node;
@@ -131,6 +132,18 @@ impl Desktop for Native {
         let reader = Reader::open(id).map_err(failure)?;
         let root = reader.root().ok_or(Failure::Gone)?;
         act::act(&mut Opened(&reader), &root, target, action)?;
+        std::thread::sleep(act::AFTER);
+        Ok(())
+    }
+
+    fn frame(&mut self, window: &Window) -> Result<Frame, Failure> {
+        dotori_native::desktop::frame(&window.id)
+            .map(Frame::from)
+            .map_err(failure)
+    }
+
+    fn click(&mut self, window: &Window, at: (i32, i32), times: usize) -> Result<(), Failure> {
+        dotori_native::desktop::click_at(&window.id, at.0, at.1, times).map_err(failure)?;
         std::thread::sleep(act::AFTER);
         Ok(())
     }

@@ -26,6 +26,7 @@ use super::*;
 use crate::language::Language;
 use crate::window::identity;
 use crate::words::speak;
+use crate::words::words;
 use dotori_core::message::Content;
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -239,6 +240,37 @@ async fn a_call_asked_in_a_chat_room_goes_there_as_the_window_shows_it() {
     assert!(card.notes.is_empty(), "no note about the sandbox");
     assert_eq!(labels(&card), ["거절", "허락"]);
     assert!(card.buttons[1].primary);
+}
+
+#[tokio::test]
+async fn a_click_at_a_marked_point_is_allowed_only_in_the_window_that_shows_the_picture() {
+    let mut desk = Desk::new();
+
+    desk.cards.ask(
+        from("slack"),
+        7,
+        crate::desktop::ACT_ON_DESKTOP,
+        &json!({
+            crate::desktop::shown::ACT: "KakaoTalk에서 사진에 표시한 곳 누르기",
+            crate::desktop::shown::SPOT: "/9j/",
+        })
+        .to_string(),
+    );
+
+    let (_, card) = desk.posted().await;
+    assert_eq!(
+        card.rows,
+        [(
+            String::from("할 일"),
+            String::from("KakaoTalk에서 사진에 표시한 곳 누르기")
+        )],
+        "the picture never goes as words"
+    );
+    assert_eq!(card.notes, [words().chat.spot_in_window]);
+    assert!(
+        labels(&card).is_empty(),
+        "the room has no picture to allow by"
+    );
 }
 
 #[tokio::test]

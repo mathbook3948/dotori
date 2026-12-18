@@ -38,6 +38,7 @@ use dotori_desktop::Key;
 use dotori_desktop::Request;
 use dotori_desktop::Role;
 use dotori_desktop::Shot;
+use dotori_desktop::Spot;
 use dotori_desktop::Summary;
 use dotori_desktop::Target;
 use dotori_desktop::Window;
@@ -74,6 +75,7 @@ const BOUND: &str = "bound";
 /// without asking.
 pub(crate) const OFFERS_APP: &str = "offers_app";
 const KEPT_UNREAD: usize = 64;
+const KEPT_PICTURES: usize = 4;
 const UNCHANGED: &str = "The window reads the same as before, so the act may have done nothing \
                          that shows: do not do it again or take it as done, and read the window, \
                          or take a picture of it, to see why. The window reads as below.";
@@ -85,12 +87,15 @@ const UNCHANGED: &str = "The window reads the same as before, so the act may hav
 pub(crate) mod shown {
     pub(crate) const ACT: &str = "desktop_act";
     pub(crate) const TEXT: &str = "desktop_text";
+    /// The part of the window's picture around the point a click aims at, with the point marked,
+    /// as a JPEG in base64.
+    pub(crate) const SPOT: &str = "desktop_spot";
 }
 
 const SHOWN_LABEL: usize = 40;
 
 /// The fields of that card that only dotori reads.
-pub(crate) const HIDDEN: [&str; 2] = [BOUND, OFFERS_APP];
+pub(crate) const HIDDEN: [&str; 3] = [BOUND, OFFERS_APP, shown::SPOT];
 
 /// What a step causes that cannot be taken back, from the least costly to the most. A step
 /// that causes one asks the owner even in a window the owner allowed.
@@ -197,6 +202,20 @@ struct Reading {
     leave: Option<Leave>,
 }
 
+struct Pictured {
+    at: Option<String>,
+    window: Window,
+    picture: Shot,
+}
+
+/// What an act aims at: an element a reading numbered, or a point in a picture of the window.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Aim {
+    Element(Target),
+    Spot(Spot),
+}
+
 /// Whether the owner said anything the model has not read yet. Acts the model asked for before it
 /// read the owner's new words are not done, so the owner can stop them by saying so. Words count
 /// as read once a request to the model holds them, or holds words the owner said after them, so
@@ -239,7 +258,7 @@ impl Heed {
 pub(crate) struct Bound {
     at: Option<String>,
     window: Window,
-    target: Target,
+    aim: Aim,
     action: Action,
     called: String,
     #[serde(default)]
@@ -250,34 +269,45 @@ pub(crate) struct Bound {
 
 impl Bound {
     fn effect(&self) -> Option<Effect> {
+        let Some(role) = self.role() else {
+            return self.declared;
+        };
         let keyed = match self.action {
-            Action::PressKey(Key::Enter) if typed_in(self.target.role) => Some(Effect::Send),
-            Action::PressKey(Key::Delete | Key::Backspace)
-                if self.target.role != Role::TextField =>
-            {
+            Action::PressKey(Key::Enter) if typed_in(role) => Some(Effect::Send),
+            Action::PressKey(Key::Delete | Key::Backspace) if role != Role::TextField => {
                 Some(Effect::Delete)
             }
             _ => None,
         };
-        let named = (self.presses() && !is_row(self.target.role))
+        let named = (self.presses() && !is_row(role))
             .then(|| effect_of(&self.called))
             .flatten();
         named.max(keyed).max(self.declared)
     }
 
+    fn role(&self) -> Option<Role> {
+        match &self.aim {
+            Aim::Element(target) => Some(target.role),
+            Aim::Spot(_) => None,
+        }
+    }
+
     fn presses(&self) -> bool {
+        let Some(role) = self.role() else {
+            return false;
+        };
         match self.action {
             Action::Press | Action::DoubleClick => true,
-            Action::PressKey(Key::Enter) => pressed_by_itself(self.target.role),
-            Action::PressKey(Key::Space) => {
-                pressed_by_itself(self.target.role) || ticked(self.target.role)
-            }
+            Action::PressKey(Key::Enter) => pressed_by_itself(role),
+            Action::PressKey(Key::Space) => pressed_by_itself(role) || ticked(role),
             _ => false,
         }
     }
 
     fn unsure(&self) -> bool {
-        let role = self.target.role;
+        let Some(role) = self.role() else {
+            return true;
+        };
         match self.action {
             Action::PressKey(Key::Enter) => !pressed_by_itself(role) && !typed_in(role),
             Action::PressKey(Key::Space) => {
@@ -288,7 +318,9 @@ impl Bound {
     }
 
     fn unnamed(&self) -> bool {
-        self.presses() && !is_row(self.target.role) && words_of(&self.called).is_empty()
+        self.presses()
+            && self.role().is_some_and(|role| !is_row(role))
+            && words_of(&self.called).is_empty()
     }
 
     fn held_back(&self) -> bool {
@@ -322,6 +354,7 @@ pub(crate) struct Desktops {
     next: AtomicU64,
     wait: Duration,
     readings: Mutex<VecDeque<Reading>>,
+    pictures: Mutex<VecDeque<Pictured>>,
     allowed: Mutex<HashMap<Allowance, Instant>>,
     heed: Arc<Heed>,
     hand: tokio::sync::Mutex<()>,
@@ -354,6 +387,7 @@ impl Desktops {
             next: AtomicU64::new(1),
             wait: ANSWER_WAIT,
             readings: Mutex::new(VecDeque::new()),
+            pictures: Mutex::new(VecDeque::new()),
             allowed: Mutex::new(HashMap::new()),
             heed: Arc::new(Heed::default()),
             hand: tokio::sync::Mutex::new(()),
@@ -595,6 +629,24 @@ impl Desktops {
             (_, Some(_)) => return Err(String::from("`text` goes only with set_text")),
         };
         let at = self.place(input.pc.as_deref())?.at();
+        match (input.element, input.x, input.y) {
+            (None, Some(x), Some(y)) => {
+                return self.bind_spot(at, &input.window, (x, y), action, declared);
+            }
+            (Some(_), None, None) => {}
+            (Some(_), _, _) => {
+                return Err(String::from(
+                    "give either `element` or `x` and `y`, never both",
+                ));
+            }
+            _ => {
+                return Err(String::from(
+                    "`element` is required, or `x` and `y` to click a point in the window's \
+                     latest picture",
+                ));
+            }
+        }
+        let element = input.element.unwrap_or_default();
         let readings = self.readings.lock().expect("unpoisoned");
         let reading = readings
             .iter()
@@ -605,26 +657,86 @@ impl Desktops {
                      the latest reading",
                 )
             })?;
-        let target = usize::try_from(input.element)
+        let target = usize::try_from(element)
             .ok()
             .and_then(|element| element.checked_sub(1))
             .and_then(|index| reading.refs.get(index))
-            .ok_or_else(|| {
-                format!(
-                    "the latest reading of this window has no [{}]",
-                    input.element
-                )
-            })?;
+            .ok_or_else(|| format!("the latest reading of this window has no [{element}]"))?;
         let called = called(target.role, &target.label, input.name.as_deref())?;
         Ok(Bound {
             at,
             window: reading.window.clone(),
-            target: target.clone(),
+            aim: Aim::Element(target.clone()),
             action,
             called,
             declared,
             leave: reading.leave,
         })
+    }
+
+    fn bind_spot(
+        &self,
+        at: Option<String>,
+        window: &str,
+        (x, y): (u32, u32),
+        action: Action,
+        declared: Option<Effect>,
+    ) -> Result<Bound, String> {
+        if !matches!(action, Action::Press | Action::DoubleClick) {
+            return Err(String::from(
+                "a point in a picture takes only press or double_click",
+            ));
+        }
+        let pictures = self.pictures.lock().expect("unpoisoned");
+        let pictured = pictures
+            .iter()
+            .find(|pictured| pictured.at == at && pictured.window.id == window)
+            .ok_or_else(|| {
+                String::from(
+                    "take a picture of this window with screenshot_desktop first; `x` and `y` are \
+                     a point in its latest picture, taken after the last act on the window",
+                )
+            })?;
+        let picture = &pictured.picture;
+        if x >= picture.width || y >= picture.height {
+            return Err(format!(
+                "({x}, {y}) is outside the window's latest picture, which is {} by {} pixels",
+                picture.width, picture.height
+            ));
+        }
+        Ok(Bound {
+            at,
+            window: pictured.window.clone(),
+            aim: Aim::Spot(Spot {
+                frame: picture.frame,
+                width: picture.width,
+                height: picture.height,
+                x,
+                y,
+            }),
+            action,
+            called: String::new(),
+            declared,
+            leave: None,
+        })
+    }
+
+    fn looked(&self, at: Option<String>, window: &Window, picture: Shot) {
+        let mut pictures = self.pictures.lock().expect("unpoisoned");
+        pictures.retain(|pictured| !(pictured.at == at && pictured.window.id == window.id));
+        pictures.push_front(Pictured {
+            at,
+            window: window.clone(),
+            picture,
+        });
+        pictures.truncate(KEPT_PICTURES);
+    }
+
+    fn unlooked(&self, at: Option<&str>, window: &str) {
+        self.pictures
+            .lock()
+            .expect("unpoisoned")
+            .retain(|pictured| !(pictured.at.as_deref() == at && pictured.window.id == window));
     }
 
     /// Whether `bound` waits for the owner: the first act on a window of an app the owner has
@@ -701,40 +813,67 @@ impl Desktops {
         needs: Option<Leave>,
     ) -> Result<(ToolOutput, bool), String> {
         let place = self.place_at(bound.at.as_deref())?;
-        let request = Request::Act {
-            window: bound.window.id.clone(),
-            program: bound.window.program.clone(),
-            target: bound.target.clone(),
-            action: bound.action.clone(),
-            budget: Budget::MOST,
+        let (window, program) = (bound.window.id.clone(), bound.window.program.clone());
+        let request = match &bound.aim {
+            Aim::Element(target) => Request::Act {
+                window,
+                program,
+                target: target.clone(),
+                action: bound.action.clone(),
+                budget: Budget::MOST,
+            },
+            Aim::Spot(spot) => Request::Click {
+                window,
+                program,
+                spot: *spot,
+                around: self.around(bound, spot).ok_or_else(|| {
+                    String::from(
+                        "the window's picture this click aims in is no longer kept, so nothing \
+                         was clicked; take a new picture and aim in it",
+                    )
+                })?,
+                times: if bound.action == Action::DoubleClick {
+                    2
+                } else {
+                    1
+                },
+                budget: Budget::MOST,
+            },
         };
         let (pc, answer, leave) = self.ask(place, request, needs).await?;
+        if matches!(
+            answer,
+            Answer::Acted { .. } | Answer::Failed(Failure::Unanswered | Failure::Other(_))
+        ) {
+            self.unlooked(bound.at.as_deref(), &bound.window.id);
+        }
         match answer {
             Answer::Acted { window, summary } => {
                 if allows {
                     self.allow(bound);
                 }
                 let unchanged = self.saw(bound.at.clone(), &window, &summary, leave);
-                let done = match bound.action {
-                    Action::Press => "Pressed",
-                    Action::DoubleClick => "Double-clicked",
-                    Action::SetText(_) => "Set the text of",
-                    Action::Focus => "Moved the keyboard to",
-                    Action::PressKey(_) => "Pressed a key in",
+                let done = match (&bound.aim, &bound.action) {
+                    (Aim::Spot(_), Action::Press) => "Clicked",
+                    (_, Action::Press) => "Pressed",
+                    (_, Action::DoubleClick) => "Double-clicked",
+                    (_, Action::SetText(_)) => "Set the text of",
+                    (_, Action::Focus) => "Moved the keyboard to",
+                    (_, Action::PressKey(_)) => "Pressed a key in",
                 };
                 let seen = if unchanged {
                     UNCHANGED
                 } else {
                     "The window now reads as below, numbered afresh."
                 };
+                let what = match &bound.aim {
+                    Aim::Element(target) => format!("{} \"{}\"", target.role.label(), target.label),
+                    Aim::Spot(spot) => format!("the point ({}, {}) of the picture", spot.x, spot.y),
+                };
                 let output = ToolOutput::from(format!(
-                    "{done} {} \"{}\" in window \"{}\" of {} on {pc}. {seen} {DATA} Elements the \
+                    "{done} {what} in window \"{}\" of {} on {pc}. {seen} {DATA} Elements the \
                      owner can act on are numbered [n].\n\n{}",
-                    bound.target.role.label(),
-                    bound.target.label,
-                    window.title,
-                    window.app,
-                    summary.text
+                    window.title, window.app, summary.text
                 ));
                 Ok((output, unchanged))
             }
@@ -754,7 +893,8 @@ impl Desktops {
         if bound.held_back() {
             return Err(String::from(
                 "this act may send, run, delete or pay for something, which cannot be taken back, \
-                 or presses a control with no words to tell, so a check never does it. Leave it \
+                 or presses a control with no words to tell, or clicks a point in a picture, so a \
+                 check never does it. Leave it \
                  to the routine's task, where the owner is asked",
             ));
         }
@@ -767,7 +907,7 @@ impl Desktops {
         self.act(&bound, false, false).await
     }
 
-    fn card(&self, call: ToolCall, bound: &Bound) -> ToolCall {
+    fn card(&self, call: ToolCall, bound: &Bound) -> Result<ToolCall, String> {
         let chat = &words().chat;
         let pc = (!self.others().is_empty())
             .then(|| {
@@ -783,15 +923,26 @@ impl Desktops {
         };
         let place = (chat.act_in)(pc.as_deref(), app);
         let called = bound.shown();
-        let line = match &bound.action {
-            Action::Press => (chat.act_press)(&place, &called),
-            Action::DoubleClick => (chat.act_double_click)(&place, &called),
-            Action::SetText(_) => (chat.act_set_text)(&place, &called),
-            Action::Focus => (chat.act_focus)(&place, &called),
-            Action::PressKey(key) => (chat.act_key)(&place, &called, key_name(*key)),
+        let line = match (&bound.aim, &bound.action) {
+            (Aim::Spot(_), Action::DoubleClick) => (chat.act_spot_double)(&place),
+            (Aim::Spot(_), _) => (chat.act_spot)(&place),
+            (_, Action::Press) => (chat.act_press)(&place, &called),
+            (_, Action::DoubleClick) => (chat.act_double_click)(&place, &called),
+            (_, Action::SetText(_)) => (chat.act_set_text)(&place, &called),
+            (_, Action::Focus) => (chat.act_focus)(&place, &called),
+            (_, Action::PressKey(key)) => (chat.act_key)(&place, &called, key_name(*key)),
         };
         let mut fields = serde_json::Map::new();
         fields.insert(String::from(shown::ACT), Value::from(line));
+        if let Aim::Spot(spot) = &bound.aim {
+            let marked = self.marked(bound, spot).ok_or_else(|| {
+                String::from(
+                    "the window's picture cannot be shown to the owner, so the click was not \
+                     asked for; take a new picture and aim in it",
+                )
+            })?;
+            fields.insert(String::from(shown::SPOT), Value::from(marked));
+        }
         if let Action::SetText(text) = &bound.action {
             fields.insert(String::from(shown::TEXT), Value::from(text.clone()));
         }
@@ -799,13 +950,44 @@ impl Desktops {
             String::from(BOUND),
             serde_json::to_value(bound).unwrap_or(Value::Null),
         );
-        if bound.leave.is_none() && !bound.window.program.is_empty() {
+        if bound.leave.is_none()
+            && !bound.window.program.is_empty()
+            && matches!(bound.aim, Aim::Element(_))
+        {
             fields.insert(String::from(OFFERS_APP), Value::Bool(true));
         }
-        ToolCall {
+        Ok(ToolCall {
             input: Value::Object(fields).to_string(),
             ..call
-        }
+        })
+    }
+
+    fn aimed_in<T>(
+        &self,
+        bound: &Bound,
+        spot: &Spot,
+        then: impl FnOnce(&Shot) -> Option<T>,
+    ) -> Option<T> {
+        let pictures = self.pictures.lock().expect("unpoisoned");
+        let pictured = pictures.iter().find(|pictured| {
+            pictured.at == bound.at
+                && pictured.window.id == bound.window.id
+                && pictured.picture.frame == spot.frame
+                && (pictured.picture.width, pictured.picture.height) == (spot.width, spot.height)
+        })?;
+        then(&pictured.picture)
+    }
+
+    fn marked(&self, bound: &Bound, spot: &Spot) -> Option<String> {
+        self.aimed_in(bound, spot, |picture| {
+            crate::desktop_spot::marked(picture, spot.x, spot.y)
+        })
+    }
+
+    fn around(&self, bound: &Bound, spot: &Spot) -> Option<dotori_desktop::Around> {
+        self.aimed_in(bound, spot, |picture| {
+            dotori_desktop::around(picture, spot.x, spot.y)
+        })
     }
 
     async fn ask_there(
@@ -1009,6 +1191,7 @@ impl Desktops {
                 )))
             }
             Answer::Captured { window, picture } => {
+                self.looked(at, &window, picture.clone());
                 let kept = self.keep(picture).await?;
                 Ok(ToolOutput {
                     text: format!(
@@ -1219,7 +1402,12 @@ struct ActInput {
     #[serde(default)]
     pc: Option<String>,
     window: String,
-    element: u32,
+    #[serde(default)]
+    element: Option<u32>,
+    #[serde(default)]
+    x: Option<u32>,
+    #[serde(default)]
+    y: Option<u32>,
     action: Doing,
     #[serde(default)]
     text: Option<String>,
@@ -1296,7 +1484,13 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                  once, with no other key held, such as enter in a chat's message field after \
                  set_text; the key is pressed only once the element's window takes the keyboard, \
                  and on Windows a text field or row is clicked first to bring its window forward. \
-                 `name` is what the owner's card calls the element. The first act on a window \
+                 `name` is what the owner's card calls the element. When the reading shows no \
+                 element for what you need, as in an app that draws its own controls, take a \
+                 picture with screenshot_desktop and give `x` and `y`, a point in that latest \
+                 picture in its own pixels, in place of `element`: only press and double_click \
+                 take a point, the owner is shown where it lands on a card every time, and \
+                 the click is not done once the window moved. After any act, take a new picture \
+                 before aiming at a point again. The first act on a window \
                  asks the owner on a card, and what the owner decides arrives later; once \
                  allowed, acts on that window run at once until 30 minutes pass without one, and \
                  in an app the owner allowed, acts on every window run at once. Acts with an \
@@ -1318,13 +1512,15 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     "pc": { "type": "string", "description": "The PC's name, as messages and read_desktop name it. Leave it out only while no other PC is linked." },
                     "window": { "type": "string", "description": "A window's id from read_desktop's list." },
                     "element": { "type": "integer", "minimum": 1, "description": "The [n] of the element in the latest reading of the window." },
+                    "x": { "type": "integer", "minimum": 0, "description": "Only in place of `element`, with `y`: how many pixels from the left of the window's latest picture to click." },
+                    "y": { "type": "integer", "minimum": 0, "description": "Only in place of `element`, with `x`: how many pixels from the top of the window's latest picture to click." },
                     "action": { "type": "string", "enum": ["press", "double_click", "set_text", "focus", "press_key"] },
                     "key": { "type": "string", "enum": ["enter", "tab", "escape", "backspace", "delete", "space", "up", "down", "left", "right", "home", "end", "page_up", "page_down"], "description": "The key to press, only with press_key." },
                     "text": { "type": "string", "description": "The text to put in, only with set_text." },
                     "effect": { "type": "string", "enum": ["none", "send", "run", "delete", "pay"], "description": "What the act causes that cannot be taken back: send (sends, posts or shares to other people), run (runs, installs, approves, merges, deploys or signs), delete (deletes, empties, overwrites or throws away unsaved work), pay (pays, buys, orders or moves money), or none. Say what the act really causes in the app, whatever the control is called; when unsure, name the effect rather than none." },
                     "name": { "type": "string", "description": "Required for a row of a list, tree or table, and only for one: the one piece of its label that tells the owner which row it is, word for word as the reading shows it between commas, such as a chat's name out of a row that also lists its last message." }
                 },
-                "required": ["window", "element", "action", "effect"]
+                "required": ["window", "action", "effect"]
             })
             .to_string(),
         },
@@ -1408,7 +1604,10 @@ impl Toolbox for WithDesktop {
                 Err(detail) => return Box::pin(async { Err(ToolError { detail }) }),
             };
             if self.desktops.asks(&bound) {
-                let card = self.desktops.card(call, &bound);
+                let card = match self.desktops.card(call, &bound) {
+                    Ok(card) => card,
+                    Err(detail) => return Box::pin(async { Err(ToolError { detail }) }),
+                };
                 let allowed = Arc::new(Allowed {
                     desktops: Arc::clone(&self.desktops),
                 });

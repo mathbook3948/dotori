@@ -46,17 +46,22 @@ use model::Tree;
 use summary::summarize;
 
 pub use model::Action;
+pub use model::Frame;
 pub use model::Key;
 pub use model::Near;
 pub use model::Role;
+pub use model::Spot;
 pub use model::Step;
 pub use model::Target;
 pub use model::Window;
+pub use picture::AROUND;
+pub use picture::Around;
 pub use picture::Format;
 pub use picture::LONG_EDGE;
 pub use picture::MOST_BYTES;
 pub use picture::MOST_TOKENS;
 pub use picture::Shot;
+pub use picture::around;
 pub use picture::fit;
 pub use picture::tokens;
 pub use protocol::Answer;
@@ -104,6 +109,13 @@ pub(crate) trait Desktop {
     /// Does `action` to the element `target` names in the window with `id`, and waits a moment
     /// for the app to show what it did.
     fn act(&mut self, id: &str, target: &Target, action: &Action) -> Result<(), Failure>;
+
+    /// Where `window` sits on screen now.
+    fn frame(&mut self, window: &Window) -> Result<Frame, Failure>;
+
+    /// Clicks `times` times at the point `at` on screen, where `window` shows, and waits a moment
+    /// for the app to show what it did.
+    fn click(&mut self, window: &Window, at: (i32, i32), times: usize) -> Result<(), Failure>;
 }
 
 /// Serves one request as the helper process: reads it from `input` and writes the answer to
@@ -147,36 +159,73 @@ fn answer(desktop: &mut impl Desktop, own: Option<&Path>, request: Request) -> A
         }),
         Request::Act {
             window,
-            program: shown_by,
+            program,
             target,
             action,
             budget,
-        } => open(listed, &window, own).and_then(|(window, program)| {
-            if window.program.is_empty() {
-                return Err(Failure::Unidentified);
-            }
-            if window.program != shown_by {
-                return Err(Failure::Gone);
-            }
-            if terminal(&program) {
-                return Err(Failure::ReadOnly);
-            }
-            if desktop.runs_above(&window) {
-                return Err(Failure::Elevated);
-            }
-            if desktop.owner_using() {
-                return Err(Failure::OwnerUsing);
-            }
+        } => actable(desktop, listed, &window, &program, own).and_then(|window| {
             desktop.act(&window.id, &target, &action)?;
-            let (window, summary) =
-                read(desktop, window, budget.held()).map_err(|failure| match failure {
-                    Failure::Busy => Failure::Unanswered,
-                    failure => failure,
-                })?;
-            Ok(Answer::Acted { window, summary })
+            reread(desktop, window, budget)
+        }),
+        Request::Click {
+            window,
+            program,
+            spot,
+            around,
+            times,
+            budget,
+        } => actable(desktop, listed, &window, &program, own).and_then(|window| {
+            if desktop.frame(&window)? != spot.frame {
+                return Err(Failure::Moved);
+            }
+            let at = spot.on_screen().ok_or_else(|| {
+                Failure::NoAction(String::from(
+                    "the point is outside the window's picture, so nothing was clicked",
+                ))
+            })?;
+            if picture::redrawn(desktop.capture(&window)?, &spot, &around)? {
+                return Err(Failure::Redrawn);
+            }
+            desktop.click(&window, at, usize::from(times.clamp(1, 2)))?;
+            reread(desktop, window, budget)
         }),
     };
     answered.unwrap_or_else(Answer::Failed)
+}
+
+fn actable(
+    desktop: &mut impl Desktop,
+    listed: Vec<(Window, Program)>,
+    id: &str,
+    shown_by: &str,
+    own: Option<&Path>,
+) -> Result<Window, Failure> {
+    let (window, program) = open(listed, id, own)?;
+    if window.program.is_empty() {
+        return Err(Failure::Unidentified);
+    }
+    if window.program != shown_by {
+        return Err(Failure::Gone);
+    }
+    if terminal(&program) {
+        return Err(Failure::ReadOnly);
+    }
+    if desktop.runs_above(&window) {
+        return Err(Failure::Elevated);
+    }
+    if desktop.owner_using() {
+        return Err(Failure::OwnerUsing);
+    }
+    Ok(window)
+}
+
+fn reread(desktop: &mut impl Desktop, window: Window, budget: Budget) -> Result<Answer, Failure> {
+    let (window, summary) =
+        read(desktop, window, budget.held()).map_err(|failure| match failure {
+            Failure::Busy => Failure::Unanswered,
+            failure => failure,
+        })?;
+    Ok(Answer::Acted { window, summary })
 }
 
 fn open(

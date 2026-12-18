@@ -179,11 +179,20 @@ impl RoomCards {
                     .map(|(key, value)| (asked::field_label(&key).to_owned(), value)),
             )
             .collect();
-        let notes = Vec::new();
-        let choices = [(words().chat.decline, false), (words().chat.allow, true)]
-            .into_iter()
-            .map(|(label, ok)| (button(label, ok), Answer::Call { id, ok }))
-            .collect();
+        let spot = tool == crate::desktop::ACT_ON_DESKTOP
+            && serde_json::from_str::<Value>(input)
+                .is_ok_and(|input| input.get(crate::desktop::shown::SPOT).is_some());
+        let (notes, choices) = if spot {
+            (vec![String::from(words().chat.spot_in_window)], Vec::new())
+        } else {
+            (
+                Vec::new(),
+                [(words().chat.decline, false), (words().chat.allow, true)]
+                    .into_iter()
+                    .map(|(label, ok)| (button(label, ok), Answer::Call { id, ok }))
+                    .collect(),
+            )
+        };
         let face = (
             asked::title(tool, &called(Particle::Subject)),
             rows,

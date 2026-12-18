@@ -240,6 +240,8 @@ pub(crate) struct ChatView {
     sent_files: HashMap<PathBuf, bool>,
     looked_at: usize,
     thumbs: HashMap<PathBuf, attach::Thumb>,
+    spots: HashMap<u64, attach::Thumb>,
+    spots_looked: usize,
     home: Option<Home>,
     pub(super) settings: Option<Entity<SettingsView>>,
     kept: Option<Entity<KeptView>>,
@@ -640,6 +642,8 @@ impl ChatView {
             sent_files: HashMap::new(),
             looked_at: 0,
             thumbs: HashMap::new(),
+            spots: HashMap::new(),
+            spots_looked: 0,
             home: None,
             settings: None,
             kept: None,
@@ -1592,6 +1596,7 @@ impl Render for ChatView {
         let theme = Theme::of(window);
         self.look_at_sent(cx);
         self.load_thumbs(cx);
+        self.load_spots(cx);
         self.entered
             .retain(|_, at| MESSAGE_ENTER.moving(at.elapsed()));
         let following = self.step_follow();

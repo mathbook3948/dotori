@@ -25,6 +25,7 @@ use crate::Desktop;
 use crate::act;
 use crate::blocked::Program;
 use crate::model::Action;
+use crate::model::Frame;
 use crate::model::Key;
 use crate::model::Limit;
 use crate::model::Node;
@@ -194,6 +195,17 @@ impl Desktop for Atspi {
 
     fn owner_using(&mut self) -> bool {
         std::env::var_os("DISPLAY").is_some_and(|name| !name.is_empty()) && x11::held()
+    }
+
+    fn frame(&mut self, _window: &Window) -> Result<Frame, Failure> {
+        Err(Failure::NoAction(String::from(
+            "on Linux dotori never moves the mouse, so it clicks only numbered elements; read the \
+             window and act on an element instead",
+        )))
+    }
+
+    fn click(&mut self, window: &Window, _at: (i32, i32), _times: usize) -> Result<(), Failure> {
+        self.frame(window).map(|_| ())
     }
 
     fn act(&mut self, id: &str, target: &Target, action: &Action) -> Result<(), Failure> {

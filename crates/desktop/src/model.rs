@@ -154,6 +154,61 @@ pub struct Near {
     pub text: String,
 }
 
+/// Where a window sat on screen, in the units a click takes there: pixels on Windows and X11,
+/// points on macOS, from the top left of the main display.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Frame {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl From<dotori_native::desktop::Frame> for Frame {
+    fn from(frame: dotori_native::desktop::Frame) -> Self {
+        Self {
+            x: frame.x,
+            y: frame.y,
+            width: frame.width,
+            height: frame.height,
+        }
+    }
+}
+
+/// A point in a picture of a window, with where the window sat as the picture was taken and the
+/// picture's size, so the point maps to the screen only while the window has not moved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Spot {
+    pub frame: Frame,
+    pub width: u32,
+    pub height: u32,
+    pub x: u32,
+    pub y: u32,
+}
+
+impl Spot {
+    /// The point on screen, or none when it falls outside the picture.
+    #[must_use]
+    pub fn on_screen(&self) -> Option<(i32, i32)> {
+        if self.x >= self.width || self.y >= self.height {
+            return None;
+        }
+        let across = |at: u32, picture: u32, shown: u32, from: i32| {
+            let scaled = (f64::from(at) + 0.5) * f64::from(shown) / f64::from(picture);
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "a point inside the window's frame fits its 32 bits"
+            )]
+            let scaled = scaled.floor() as i32;
+            from.saturating_add(scaled)
+        };
+        Some((
+            across(self.x, self.width, self.frame.width, self.frame.x),
+            across(self.y, self.height, self.frame.height, self.frame.y),
+        ))
+    }
+}
+
 /// What to do to an element of another app's window.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Action {

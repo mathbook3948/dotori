@@ -23,6 +23,7 @@ use gpui::Entity;
 use gpui::FontWeight;
 use gpui::Global;
 use gpui::SharedString;
+use gpui::Stateful;
 use gpui::Task;
 use gpui::Window;
 use gpui::div;
@@ -504,17 +505,7 @@ impl MemoryView {
             }));
         let mut names = boxed(theme, said.alias);
         for (id, name) in &group.names {
-            let mut row = div()
-                .debug_selector({
-                    let selector = format!("memory-group-name-{id}");
-                    move || selector.clone()
-                })
-                .w_full()
-                .flex()
-                .items_center()
-                .items_center()
-                .gap_2()
-                .child(name_line(theme, name.clone()));
+            let mut row = name_row(theme, format!("memory-group-name-{id}"), name.clone());
             if self.can_forget {
                 let id = id.clone();
                 row = row.child(
@@ -530,27 +521,45 @@ impl MemoryView {
         let mut members = boxed(theme, said.members);
         for (id, name) in &group.members {
             let picked = id.clone();
-            members = members.child(
-                div()
-                    .id(SharedString::from(format!("memory-group-member-{id}")))
-                    .debug_selector({
-                        let selector = format!("memory-group-member-{id}");
-                        move || selector.clone()
-                    })
-                    .w_full()
-                    .flex()
-                    .py_0p5()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .hover(|row| row.bg(theme.bubble))
-                    .child(name_line(theme, name.clone()))
-                    .in_tab_order(theme)
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if let Some(map) = &view.map {
-                            map.update(cx, |map, cx| map.choose_entity(&picked, cx));
-                        }
-                    })),
-            );
+            let mut row = div()
+                .id(SharedString::from(format!("memory-group-member-row-{id}")))
+                .w_full()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .id(SharedString::from(format!("memory-group-member-{id}")))
+                        .debug_selector({
+                            let selector = format!("memory-group-member-{id}");
+                            move || selector.clone()
+                        })
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .py_0p5()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .hover(|row| row.bg(theme.bubble))
+                        .child(name_line(theme, name.clone()))
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if let Some(map) = &view.map {
+                                map.update(cx, |map, cx| map.choose_entity(&picked, cx));
+                            }
+                        })),
+                );
+            if self.can_forget {
+                let (entity, group) = (id.clone(), group.name.to_string());
+                row = row.child(
+                    icon_button("memory-group-leave", UNDO_ICON, said.leave_group, theme)
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.leave_group(&entity, &group, cx);
+                        })),
+                );
+            }
+            members = members.child(row);
         }
         div()
             .debug_selector(|| "memory-map-group-panel".to_owned())
@@ -606,16 +615,7 @@ impl MemoryView {
         }));
         let mut names = boxed(theme, said.alias);
         for (id, name) in &named.aliases {
-            let mut row = div()
-                .debug_selector({
-                    let selector = format!("memory-alias-{id}");
-                    move || selector.clone()
-                })
-                .w_full()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(name_line(theme, name.clone()));
+            let mut row = name_row(theme, format!("memory-alias-{id}"), name.clone());
             if self.can_forget {
                 let id = id.clone();
                 row = row.child(
@@ -630,16 +630,7 @@ impl MemoryView {
         }
         let mut groups = boxed(theme, said.groups);
         for group in &named.groups {
-            let mut row = div()
-                .debug_selector({
-                    let selector = format!("memory-group-{group}");
-                    move || selector.clone()
-                })
-                .w_full()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(name_line(theme, group.clone()));
+            let mut row = name_row(theme, format!("memory-group-{group}"), group.clone());
             if self.can_forget {
                 let (entity, group) = (named.id.clone(), group.to_string());
                 row = row.child(
@@ -723,6 +714,11 @@ impl MemoryView {
     fn leave_group(&mut self, entity: &str, group: &str, cx: &mut Context<Self>) {
         if let Some(named) = &mut self.picked_entity {
             named.groups.retain(|held| held.as_ref() != group);
+        }
+        if let Some(picked) = &mut self.picked_group
+            && picked.name.as_ref() == group
+        {
+            picked.members.retain(|(member, _)| member != entity);
         }
         cx.emit(LeaveGroup {
             entity: entity.to_owned(),
@@ -1158,8 +1154,9 @@ fn taken_row(
     label: &'static str,
     text: &str,
     when: Option<String>,
-) -> Div {
+) -> Stateful<Div> {
     div()
+        .id(SharedString::from(selector.clone()))
         .debug_selector(move || selector.clone())
         .flex()
         .items_start()
@@ -1294,6 +1291,17 @@ fn stamp_with(at_ms: i64, format: &str) -> String {
                 .to_string()
         })
         .unwrap_or_default()
+}
+
+fn name_row(theme: &Theme, selector: String, name: SharedString) -> Stateful<Div> {
+    div()
+        .id(SharedString::from(selector.clone()))
+        .debug_selector(move || selector.clone())
+        .w_full()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(name_line(theme, name))
 }
 
 fn name_line(theme: &Theme, name: SharedString) -> Div {

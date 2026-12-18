@@ -32,7 +32,9 @@ public static class DotoriWindow
         chats.MouseDown += (sender, e) => heading.Text = e.Clicks == 2 ? chats.SelectedItem + " was opened" : chats.SelectedItem + " got " + e.Clicks + " click";
         var send = new Drawn { Text = "Send", Top = 220, Left = 10, Width = 80, Height = 28 };
         send.Clicked += (sender, e) => heading.Text = "Send was clicked";
-        form.Controls.AddRange(new Control[] { heading, email, password, next, chats, send });
+        var spot = new Panel { BackColor = System.Drawing.Color.Magenta, Top = 220, Left = 200, Width = 60, Height = 28 };
+        spot.MouseDown += (sender, e) => heading.Text = "The spot got " + e.Clicks + " click";
+        form.Controls.AddRange(new Control[] { heading, email, password, next, chats, send, spot });
         if (args.Length > 1)
         {
             var stall = int.Parse(args[1]);

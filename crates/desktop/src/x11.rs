@@ -1,3 +1,4 @@
+use dotori_native::desktop::Frame;
 use dotori_native::desktop::MOST_PIXELS;
 use dotori_native::desktop::Pixels;
 use x11rb::connection::Connection;
@@ -275,6 +276,7 @@ fn grab(connection: &RustConnection, window: Xid) -> Result<Pixels, Failure> {
         width,
         height,
         rgba,
+        frame: Frame::default(),
     })
 }
 

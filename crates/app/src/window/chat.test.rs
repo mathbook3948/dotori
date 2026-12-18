@@ -253,6 +253,58 @@ fn the_owner_lets_an_app_from_a_desktop_card_that_offers_it(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_card_for_a_click_by_place_draws_the_marked_part_of_the_picture(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let pixels = image::RgbImage::from_pixel(120, 80, image::Rgb([90, 160, 210]));
+    let mut png = Vec::new();
+    image::ImageEncoder::write_image(
+        image::codecs::png::PngEncoder::new(&mut png),
+        &pixels,
+        120,
+        80,
+        image::ExtendedColorType::Rgb8,
+    )
+    .expect("encodes");
+    let picture = dotori_desktop::Shot {
+        format: dotori_desktop::Format::Png,
+        width: 120,
+        height: 80,
+        bytes: png,
+        frame: dotori_desktop::Frame::default(),
+    };
+    let marked = crate::desktop_spot::marked(&picture, 60, 40).expect("marked");
+    for (id, spot) in [(9, marked.as_str()), (10, "not a picture")] {
+        wired
+            .updates
+            .send(Update::Event(ToWindow::Ask {
+                id,
+                tool: String::from(crate::desktop::ACT_ON_DESKTOP),
+                input: serde_json::json!({
+                    crate::desktop::shown::ACT: "KakaoTalk에서 사진에 표시한 곳 누르기",
+                    crate::desktop::shown::SPOT: spot,
+                })
+                .to_string(),
+                at: 0,
+            }))
+            .expect("sent");
+    }
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        let Some(attach::Thumb::Ready(drawn)) = view.spots.get(&9) else {
+            panic!("the part is drawn");
+        };
+        assert_eq!((drawn.size(0).width.0, drawn.size(0).height.0), (120, 80));
+        assert!(
+            matches!(view.spots.get(&10), Some(attach::Thumb::Unreadable)),
+            "what is not a picture draws nothing"
+        );
+    });
+    assert!(cx.debug_bounds("spot-9").is_some());
+}
+
+#[gpui::test]
 fn the_owner_allows_or_declines_a_call_from_its_card(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
