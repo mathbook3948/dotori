@@ -891,8 +891,13 @@ fn the_graph_fits_the_view_again_when_new_things_rearrange_it(cx: &mut TestAppCo
         }
     });
 
+    let zoom = cx.debug_bounds("map-zoom-in").expect("the zoom button");
+    cx.simulate_click(zoom.center(), Modifiers::none());
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.chosen.is_some(), "zooming keeps what is chosen");
+    });
     let steered = view.update(cx, |view, cx| {
-        view.zoom_by(1.5, view.bounds.center());
         view.take(
             MemoryMap {
                 facts: vec![dotori_memory::MapFact {
@@ -923,6 +928,41 @@ fn the_graph_fits_the_view_again_when_new_things_rearrange_it(cx: &mut TestAppCo
     view.read_with(cx, |view, _| {
         assert!(!view.following, "a camera the owner moved stays theirs");
         assert!((view.camera.scale - steered).abs() < f32::EPSILON);
+    });
+
+    view.update(cx, |view, cx| {
+        view.choose_fact(None, cx);
+        view.take(
+            MemoryMap {
+                facts: vec![dotori_memory::MapFact {
+                    id: String::from("on-cousin"),
+                    text: String::from("사촌은 대전에 산다"),
+                }],
+                entities: vec![dotori_memory::MapEntity {
+                    id: String::from("cousin"),
+                    kind: String::from("person"),
+                    name: String::from("사촌"),
+                    pc: false,
+                    aliases: Vec::new(),
+                    groups: Vec::new(),
+                }],
+                links: vec![dotori_memory::MapLink {
+                    fact: String::from("on-cousin"),
+                    entity: String::from("cousin"),
+                    naming: Naming::About,
+                }],
+                groups: Vec::new(),
+            },
+            cx,
+        );
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(
+            view.following,
+            "with nothing chosen to keep in view, a moved camera is fitted again"
+        );
     });
     let _ = std::fs::remove_dir_all(&root);
 }

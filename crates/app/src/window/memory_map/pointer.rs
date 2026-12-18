@@ -81,7 +81,7 @@ impl MapView {
         };
     }
 
-    pub(super) fn zoom_by(&mut self, factor: f32, around: Point<Pixels>) {
+    fn zoom_by(&mut self, factor: f32, around: Point<Pixels>) {
         self.following = false;
         self.steered = true;
         let before = self.spot(around);
@@ -248,6 +248,7 @@ impl MapView {
             .rounded_lg()
             .bg(theme.surface)
             .shadow_sm()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 icon_button("map-zoom-in", PLUS_ICON, said.zoom_in, theme)
                     .in_tab_order(theme)
