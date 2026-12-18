@@ -9,6 +9,9 @@ use std::collections::HashMap;
 use crate::oauth::Credential;
 use crate::oauth::Store;
 
+use super::messages::Failure;
+use super::messages::ICON_SRC_LONGEST;
+use super::messages::header_value;
 use super::*;
 
 const FAKE: &str = r#"
