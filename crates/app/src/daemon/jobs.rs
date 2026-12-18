@@ -1,0 +1,63 @@
+//! Following who holds a job among the linked PCs: the main session and the shared browser.
+
+use std::sync::Arc;
+
+use dotori_connectors::channel::app::AppChannel;
+use tokio::sync::watch;
+
+use crate::main_session;
+use crate::main_session::Linked;
+use crate::main_session::Route;
+use crate::pc_store::PcStore;
+
+use super::BROWSER_JOB;
+use super::write_job;
+
+/// Writes down whether this PC holds the shared browser, each time that changes.
+pub(super) async fn write_browser_holder(linked: Linked, jobs: PcStore) {
+    let Some(mut holder) = linked.keeper.watch(BROWSER_JOB) else {
+        return;
+    };
+    loop {
+        let holds = holder.borrow_and_update().as_deref() == Some(linked.own.as_str());
+        write_job(&jobs, BROWSER_JOB, holds);
+        if holder.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Tells the windows whether this PC answers, each time the main session moves.
+pub(super) async fn follow_main(
+    linked: Linked,
+    mut holder: watch::Receiver<Option<String>>,
+    route: Arc<Route>,
+    app: Arc<AppChannel>,
+) {
+    loop {
+        let answering = holder.borrow_and_update().as_deref() == Some(linked.own.as_str());
+        app.answering(answering);
+        main_session::ask_backlog(&linked, &app);
+        if holder.changed().await.is_err() {
+            return;
+        }
+        route.flush();
+        app.answerer_changed();
+    }
+}
+
+/// Tells the windows which PC holds the shared browser, each time that changes.
+pub(super) async fn show_browser_holder(
+    linked: Linked,
+    mut holder: Option<watch::Receiver<Option<String>>>,
+    app: Arc<AppChannel>,
+) {
+    while let Some(holder) = holder.as_mut() {
+        if holder.changed().await.is_err() {
+            return;
+        }
+        let now = holder.borrow_and_update().clone();
+        let key = now.unwrap_or_else(|| linked.own.clone());
+        app.browser_at(linked.hub.name_of(&key), key == linked.own);
+    }
+}

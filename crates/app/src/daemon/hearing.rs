@@ -2,11 +2,13 @@
 //! part takes it.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Decision;
 use dotori_connectors::peer::copies::Copies;
 use dotori_connectors::peer::hub::Heard;
+use dotori_memory::Memory;
 use tokio::sync::mpsc;
 use tokio::time;
 
@@ -35,6 +37,8 @@ use crate::usage;
 use crate::usage::Usage;
 use crate::vault;
 use crate::vault::Vault;
+
+const FLUSH_EVERY: Duration = Duration::from_secs(2);
 
 /// The parts that take messages from other PCs, in the order they are asked.
 pub(super) struct Hearers {
@@ -132,9 +136,24 @@ pub(super) async fn pass_on(
 
 /// Sends what the route holds for other PCs every so often.
 pub(super) async fn flush_every(route: Arc<Route>) {
-    let mut every = time::interval(super::FLUSH_EVERY);
+    let mut every = time::interval(FLUSH_EVERY);
     loop {
         every.tick().await;
         route.flush();
+    }
+}
+
+/// Drops from memory what another PC forgot, each time one does.
+pub(super) async fn drop_forgotten(copies: Arc<Copies>, memory: Arc<Memory>) {
+    loop {
+        copies.forgotten_elsewhere().await;
+        let memory = Arc::clone(&memory);
+        match tokio::task::spawn_blocking(move || memory.drop_forgotten()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => eprintln!(
+                "dotori: memory keeps what another PC forgot until the next search: {error}"
+            ),
+            Err(error) => eprintln!("dotori: {error}"),
+        }
     }
 }
