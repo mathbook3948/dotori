@@ -92,6 +92,7 @@ export function sayLine(text: string, quote: Quote | null): string {
 export function rustLink(line: WindowLine): Link {
   const receivers = new Set<(event: LinkEvent) => void>();
   let count = 0;
+  let reading = false;
 
   async function hear() {
     for (
@@ -115,11 +116,13 @@ export function rustLink(line: WindowLine): Link {
     }
   }
 
-  void hear();
-
   return {
     open(receive) {
       receivers.add(receive);
+      if (!reading) {
+        reading = true;
+        void hear();
+      }
       return () => {
         receivers.delete(receive);
       };

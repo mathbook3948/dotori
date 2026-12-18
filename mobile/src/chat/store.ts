@@ -51,7 +51,7 @@ export function chatStore(link: Link): ChatStore {
         if (event.kind === "line") {
           receive(event.line);
         } else if (event.kind === "again") {
-          change(EMPTY);
+          change({ ...EMPTY, replying: chat.replying });
         }
       });
       return () => {

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { join, newDeviceKey, open } from "../ffi/index";
 import { PC } from "../ffi/pc";
-import type { LinkEvent } from "../src/link/link";
+import type { Line } from "../src/link/link";
 import { rustLink } from "../src/link/rust";
 import { quoteOf } from "../src/chat/quote";
 
@@ -38,14 +38,15 @@ test(
     const joined = await join(device, code);
     const line = await open(device, joined.publicKey, joined.address);
     const link = rustLink(line);
-    const heard: LinkEvent[] = [];
+    const heard: Line[] = [];
     let wanted = 1;
     let heardEnough = () => {};
     link.open((event) => {
-      heard.push(event);
-      if (
-        heard.filter((one) => one.line.speaker === "assistant").length >= wanted
-      ) {
+      if (event.kind !== "line") {
+        return;
+      }
+      heard.push(event.line);
+      if (heard.filter((one) => one.speaker === "assistant").length >= wanted) {
         heardEnough();
       }
     });
@@ -59,7 +60,7 @@ test(
     const first = replied(1);
     link.say("hello from bun", null);
     await first;
-    const answer = heard[1]?.line;
+    const answer = heard[1];
     if (answer === undefined) {
       throw new Error("the PC did not answer");
     }
@@ -67,16 +68,14 @@ test(
     link.say("and again", quoteOf(answer));
     await second;
 
-    expect(heard.map((event) => [event.line.speaker, event.line.text])).toEqual(
-      [
-        ["owner", "hello from bun"],
-        ["assistant", "re: hello from bun"],
-        ["owner", "and again"],
-        ["assistant", "re: and again"],
-      ],
-    );
+    expect(heard.map((one) => [one.speaker, one.text])).toEqual([
+      ["owner", "hello from bun"],
+      ["assistant", "re: hello from bun"],
+      ["owner", "and again"],
+      ["assistant", "re: and again"],
+    ]);
     expect(answer.at).toBeGreaterThan(0);
-    expect(heard[2]?.line.quote).toEqual({
+    expect(heard[2]?.quote).toEqual({
       by: "assistant",
       text: "re: hello from bun",
       at: answer.at,

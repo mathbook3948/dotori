@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
-import { heardEvent, heardLine, sayLine } from "./rust";
+import type { LinkEvent } from "./link";
+import { heardEvent, heardLine, rustLink, sayLine } from "./rust";
 
 test("the owner's words and the assistant's replies become lines", () => {
   expect(
@@ -58,4 +59,18 @@ test("the PC starting over reads as again, and other window news is passed", () 
     kind: "line",
     line: { id: "3", speaker: "assistant", text: "hi", at: 0, quote: null },
   });
+});
+
+test("lines wait for the first listener instead of being dropped", async () => {
+  const waiting = ['{"kind":"reply","text":"early","files":[]}'];
+  const link = rustLink({
+    say: () => true,
+    next: () => Promise.resolve(waiting.shift()),
+    close: () => {},
+  });
+  await Bun.sleep(5);
+  const heard: LinkEvent[] = [];
+  link.open((event) => heard.push(event));
+  await Bun.sleep(5);
+  expect(heard.map((event) => event.kind)).toEqual(["line", "closed"]);
 });

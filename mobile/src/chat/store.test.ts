@@ -133,7 +133,7 @@ test("holding a line opens its menu, and replying or letting go closes it", () =
   expect(store.snapshot().replying).toBeNull();
 });
 
-test("the PC sending everything again replaces the lines", () => {
+test("the PC sending everything again replaces the lines and keeps the reply", () => {
   const fake = recordingLink();
   const store = chatStore(fake.link);
   store.subscribe(() => {});
@@ -142,5 +142,5 @@ test("the PC sending everything again replaces the lines", () => {
   store.reply(hi);
   fake.send({ kind: "again" });
   fake.send({ kind: "line", line: hi });
-  expect(store.snapshot()).toEqual({ lines: [hi], replying: null, held: null });
+  expect(store.snapshot()).toEqual({ lines: [hi], replying: hi, held: null });
 });
