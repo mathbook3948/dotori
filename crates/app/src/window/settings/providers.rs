@@ -19,12 +19,12 @@ use gpui::svg;
 
 use super::PROVIDER;
 use super::SettingsView;
-use super::field;
-use super::field_ringed;
+use super::fields::field;
+use super::fields::field_ringed;
+use super::fields::segment;
+use super::fields::text_button;
 use super::picker;
 use super::picker::Sits;
-use super::segment;
-use super::text_button;
 use crate::home::Home;
 use crate::provider_status;
 use crate::provider_status::Account as ProviderAccount;

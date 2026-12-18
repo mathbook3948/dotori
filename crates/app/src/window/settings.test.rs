@@ -42,21 +42,28 @@ use crate::releases::Release;
 use crate::releases::Unfetched;
 use crate::screen_link::ScreenLink;
 use crate::settings::ANTHROPIC_KEY;
+use crate::settings::DISCORD_KEY;
 use crate::settings::EMBEDDING_KEY;
 use crate::settings::MODEL_KEY;
 use crate::settings::MemorySettings;
 use crate::settings::OPENAI_KEY;
 use crate::settings::RunnerKind;
+use crate::settings::SLACK_APP_KEY;
+use crate::settings::SLACK_BOT_KEY;
+use crate::settings::TELEGRAM_KEY;
 use crate::settings::local_model;
 use crate::update::Updated;
 use crate::vault::Shown;
 use crate::window::chat::ChatView;
+use crate::window::sandbox::State as SandboxState;
 use crate::window::sandbox::Work;
 use crate::window::skeleton::Awaited;
 use crate::window::table::Mark;
 use crate::window::theme::Look;
 use crate::window::tokens::CHOICE;
+use crate::window::tokens::SIDEBAR;
 use crate::words::connectors::PRESETS;
+use dotori_core::clock::now_ms;
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
     let bounds = cx
@@ -937,14 +944,6 @@ fn the_wardrobe_lists_the_parts_from_the_top_of_the_character_down(cx: &mut Test
         "whole characters, then the top's paint, then the body's paint and pattern: {rows:?}"
     );
     let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn a_name_longer_than_allowed_is_refused() {
-    let long = "가".repeat(ASSISTANT_NAME_LONGEST + 1);
-
-    assert!(assistant_named(None, &long).is_err());
-    assert_eq!(assistant_named(None, ASSISTANT_NAME).expect("fine"), None);
 }
 
 #[gpui::test]

@@ -18,12 +18,12 @@ use gpui::px;
 use gpui::relative;
 
 use super::Note;
-use super::SEGMENT_PADDING;
-use super::SEGMENT_TEXT;
 use super::SettingsView;
-use super::field_box;
-use super::segment;
-use super::switch;
+use super::fields::SEGMENT_PADDING;
+use super::fields::SEGMENT_TEXT;
+use super::fields::field_box;
+use super::fields::segment;
+use super::fields::switch;
 use crate::autostart;
 use crate::language;
 use crate::language::Language;

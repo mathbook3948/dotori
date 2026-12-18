@@ -15,8 +15,8 @@ use crate::window::skeleton::Awaited;
 use crate::window::table::Mark;
 use crate::words::connectors::PRESETS;
 
-use super::super::Section;
 use super::super::SettingsView;
+use super::super::sections::Section;
 use super::origin_of;
 
 impl SettingsView {

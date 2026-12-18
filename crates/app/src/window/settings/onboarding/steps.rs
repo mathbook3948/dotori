@@ -31,8 +31,8 @@ use crate::words::words;
 
 use super::super::Note;
 use super::super::SettingsView;
+use super::super::fields::switch;
 use super::super::messengers::guide;
-use super::super::switch;
 use super::CARD;
 use super::Ground;
 use super::arriving;
@@ -66,7 +66,7 @@ impl SettingsView {
                         cx: &mut gpui::Context<Self>| {
             (
                 label.into(),
-                super::super::segment(
+                super::super::fields::segment(
                     theme,
                     id.to_owned(),
                     SharedString::new_static(label),
