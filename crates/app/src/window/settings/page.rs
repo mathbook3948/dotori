@@ -46,7 +46,7 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let head = self.named_head(theme, cx);
+        let head = self.named_head(theme, window, cx);
         if self.section == Section::Connectors && self.picks_connector() {
             return searched(
                 head,
@@ -56,7 +56,7 @@ impl SettingsView {
         head
     }
 
-    fn named_head(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    fn named_head(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
         if self.section == Section::About {
             return div();
@@ -107,9 +107,14 @@ impl SettingsView {
                             .on_click(cx.listener(|view, _, window, cx| {
                                 view.pick_connector(window, cx);
                             }))
+                            .into_any_element()
                     }),
                 )
             }
+            Section::Usage => (
+                None,
+                Some(self.usage_action(theme, window, cx).into_any_element()),
+            ),
             _ => (None, None),
         };
         page_head(self.section.label(), about, action)
@@ -159,6 +164,7 @@ impl SettingsView {
                     Part::Apps => self.apps_card(theme, cx).into_any_element(),
                     Part::Vault => self.vault_card(theme, window, cx).into_any_element(),
                     Part::About => self.about_card(theme, cx).into_any_element(),
+                    Part::Usage => self.usage_card(theme).into_any_element(),
                 };
                 div()
                     .debug_selector(move || part.id().to_owned())

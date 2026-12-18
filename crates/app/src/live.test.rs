@@ -198,6 +198,7 @@ fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) 
         })),
         memory: None,
         keeper: Arc::default(),
+        meter: None,
     }
 }
 

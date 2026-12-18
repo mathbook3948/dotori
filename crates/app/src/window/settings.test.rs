@@ -1996,6 +1996,7 @@ fn the_list_opens_one_section_at_a_time(cx: &mut TestAppContext) {
             Section::General => "section-general",
             Section::Model => "section-model",
             Section::SubSessions => "section-sub-sessions",
+            Section::Usage => "section-usage",
             Section::Messengers => "section-messengers",
             Section::Connectors => "section-connectors",
             Section::Vault => "section-vault",
@@ -6326,5 +6327,58 @@ fn a_release_without_this_pc_s_installer_opens_its_page(cx: &mut TestAppContext)
         view.read_with(cx, |view, _| view.newer.clone()),
         Newer::Out(newer_release(false), Fetch::Ready)
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_usage_section_sums_what_this_pc_counted_over_the_chosen_span(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("usage-section", json!({}));
+    let usage = crate::usage::Usage::of(&home).expect("usage");
+    let now = dotori_core::clock::now_ms();
+    let tokens = dotori_core::llm::Tokens {
+        input: 10,
+        cache_read: 200,
+        cache_write: 30,
+        output: 4,
+    };
+    usage
+        .add(
+            now,
+            "claude-sonnet-5-5",
+            dotori_core::llm::Work::Reply,
+            tokens,
+        )
+        .expect("counted");
+    usage
+        .add(
+            now - 60 * 24 * 60 * 60 * 1000,
+            "claude-haiku-5-5",
+            dotori_core::llm::Work::Task,
+            tokens,
+        )
+        .expect("counted");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-usage");
+    let today = view.read_with(cx, |view, _| view.usage.clone());
+    view.update(cx, |view, cx| {
+        view.show_span(Span::All);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let all = view.read_with(cx, |view, _| view.usage.clone());
+
+    let models = |shown: &usage::Shown| match shown {
+        usage::Shown::Read(report) => report
+            .models
+            .iter()
+            .map(|(model, sum)| (model.clone(), sum.tokens()))
+            .collect::<Vec<_>>(),
+        other => panic!("not read: {other:?}"),
+    };
+    assert_eq!(models(&today), [(String::from("claude-sonnet-5-5"), 244)]);
+    assert_eq!(models(&all).len(), 2);
     let _ = std::fs::remove_dir_all(&root);
 }

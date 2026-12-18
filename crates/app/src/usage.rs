@@ -1,0 +1,452 @@
+//! The tokens the models used, counted by the hour for each PC, model and kind of work, and
+//! summed for the settings page. Each PC counts only the calls it made itself, so every row has
+//! one writer and its counts only grow. Linked PCs send each other their rows: a PC sends all it
+//! holds to a PC that links, and its own rows again whenever they grow. A row taken from another
+//! PC keeps the larger of each count, so rows that cross on the way still end up the same.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use dotori_connectors::peer::hub::Heard;
+use dotori_connectors::peer::hub::Hub;
+use dotori_connectors::versioned;
+use dotori_core::clock::now_ms;
+use dotori_core::llm::Meter;
+use dotori_core::llm::Tokens;
+use dotori_core::llm::Work;
+use jiff::Timestamp;
+use jiff::ZonedDateTime;
+use jiff::tz::TimeZone;
+use rusqlite::Connection;
+use rusqlite::params;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::Value;
+use serde_json::json;
+use tokio::sync::Notify;
+use tokio::time;
+
+use crate::home::Home;
+use crate::pc_store::PcStore;
+
+const VERSION: i64 = 1;
+const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS usage (\
+    device TEXT NOT NULL, hour_ms INTEGER NOT NULL, model TEXT NOT NULL, work TEXT NOT NULL, \
+    calls INTEGER NOT NULL, input_tokens INTEGER NOT NULL, cache_read_tokens INTEGER NOT NULL, \
+    cache_write_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, seq INTEGER NOT NULL, \
+    PRIMARY KEY (device, hour_ms, model, work)) WITHOUT ROWID; \
+    CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL)";
+const COLUMNS: &str = "device, hour_ms, model, work, calls, input_tokens, cache_read_tokens, \
+    cache_write_tokens, output_tokens";
+const HOUR_MS: i64 = 60 * 60 * 1000;
+const KIND: &str = "usage";
+const BATCH: usize = 500;
+const SEND_EVERY: Duration = Duration::from_secs(60);
+
+/// What one PC's calls to one model for one kind of work used in one hour.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Row {
+    pub(crate) device: String,
+    pub(crate) hour_ms: i64,
+    pub(crate) model: String,
+    pub(crate) work: String,
+    pub(crate) calls: u64,
+    pub(crate) input: u64,
+    pub(crate) cache_read: u64,
+    pub(crate) cache_write: u64,
+    pub(crate) output: u64,
+}
+
+impl Row {
+    fn sum(&self) -> Sum {
+        Sum {
+            calls: self.calls,
+            input: self.input,
+            cache_read: self.cache_read,
+            cache_write: self.cache_write,
+            output: self.output,
+        }
+    }
+}
+
+/// The usage file of this PC, which also holds the rows the other PCs sent.
+#[derive(Debug)]
+pub(crate) struct Usage {
+    path: PathBuf,
+    device: String,
+    connection: Mutex<Option<Connection>>,
+    grew: Notify,
+}
+
+impl Usage {
+    pub(crate) fn new(path: PathBuf, device: String) -> Arc<Self> {
+        Arc::new(Self {
+            path,
+            device,
+            connection: Mutex::new(None),
+            grew: Notify::new(),
+        })
+    }
+
+    /// The usage file of the PC `home` is on, counting under that PC's name.
+    pub(crate) fn of(home: &Home) -> Result<Arc<Self>, String> {
+        Ok(Self::new(home.usage(), PcStore::new(home).device()?))
+    }
+
+    fn with<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
+        let mut held = self
+            .connection
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if held.is_none() {
+            *held = Some(versioned::open(&self.path, "", SCHEMA, VERSION)?);
+        }
+        let opened = held.as_ref().ok_or("no connection")?;
+        let done = work(opened).map_err(|error| format!("{}: {error}", self.path.display()));
+        if done.is_err() {
+            *held = None;
+        }
+        done
+    }
+
+    /// Counts one call this PC made at `at_ms`.
+    pub(crate) fn add(
+        &self,
+        at_ms: i64,
+        model: &str,
+        work: Work,
+        tokens: Tokens,
+    ) -> Result<(), String> {
+        let hour_ms = at_ms - at_ms.rem_euclid(HOUR_MS);
+        self.with(|connection| {
+            versioned::immediate(connection, |connection| {
+                connection.execute(
+                    "INSERT INTO usage (device, hour_ms, model, work, calls, input_tokens, \
+                     cache_read_tokens, cache_write_tokens, output_tokens, seq) \
+                     VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?8, \
+                     (SELECT coalesce(max(seq), 0) + 1 FROM usage)) \
+                     ON CONFLICT (device, hour_ms, model, work) DO UPDATE SET \
+                     calls = calls + 1, \
+                     input_tokens = input_tokens + excluded.input_tokens, \
+                     cache_read_tokens = cache_read_tokens + excluded.cache_read_tokens, \
+                     cache_write_tokens = cache_write_tokens + excluded.cache_write_tokens, \
+                     output_tokens = output_tokens + excluded.output_tokens, \
+                     seq = excluded.seq",
+                    params![
+                        self.device,
+                        hour_ms,
+                        model,
+                        work.name(),
+                        count(tokens.input),
+                        count(tokens.cache_read),
+                        count(tokens.cache_write),
+                        count(tokens.output),
+                    ],
+                )
+            })
+        })?;
+        self.grew.notify_one();
+        Ok(())
+    }
+
+    /// The rows from `since_ms` on, of every PC.
+    pub(crate) fn since(&self, since_ms: i64) -> Result<Vec<Row>, String> {
+        self.rows(
+            &format!("SELECT {COLUMNS} FROM usage WHERE hour_ms >= ?1"),
+            [since_ms],
+        )
+    }
+
+    fn grown_after(&self, seq: i64) -> Result<(Vec<Row>, i64), String> {
+        let rows = self.rows(
+            &format!("SELECT {COLUMNS} FROM usage WHERE device = ?1 AND seq > ?2"),
+            params![self.device, seq],
+        )?;
+        Ok((rows, self.last_seq()?))
+    }
+
+    fn last_seq(&self) -> Result<i64, String> {
+        self.with(|connection| {
+            connection.query_row("SELECT coalesce(max(seq), 0) FROM usage", [], |row| {
+                row.get(0)
+            })
+        })
+    }
+
+    fn rows(&self, sql: &str, values: impl rusqlite::Params) -> Result<Vec<Row>, String> {
+        self.with(|connection| {
+            let mut statement = connection.prepare(sql)?;
+            let rows = statement.query_map(values, |row| {
+                Ok(Row {
+                    device: row.get(0)?,
+                    hour_ms: row.get(1)?,
+                    model: row.get(2)?,
+                    work: row.get(3)?,
+                    calls: row.get::<_, i64>(4)?.unsigned_abs(),
+                    input: row.get::<_, i64>(5)?.unsigned_abs(),
+                    cache_read: row.get::<_, i64>(6)?.unsigned_abs(),
+                    cache_write: row.get::<_, i64>(7)?.unsigned_abs(),
+                    output: row.get::<_, i64>(8)?.unsigned_abs(),
+                })
+            })?;
+            rows.collect()
+        })
+    }
+
+    /// Takes rows another PC sent, keeping the larger of each count. This PC's own rows are
+    /// taken too, so a PC whose file was lost gets its past back from the others.
+    pub(crate) fn take(&self, rows: &[Row]) -> Result<(), String> {
+        self.with(|connection| {
+            versioned::immediate(connection, |connection| {
+                let mut statement = connection.prepare(
+                    "INSERT INTO usage (device, hour_ms, model, work, calls, input_tokens, \
+                     cache_read_tokens, cache_write_tokens, output_tokens, seq) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0) \
+                     ON CONFLICT (device, hour_ms, model, work) DO UPDATE SET \
+                     calls = max(calls, excluded.calls), \
+                     input_tokens = max(input_tokens, excluded.input_tokens), \
+                     cache_read_tokens = max(cache_read_tokens, excluded.cache_read_tokens), \
+                     cache_write_tokens = max(cache_write_tokens, excluded.cache_write_tokens), \
+                     output_tokens = max(output_tokens, excluded.output_tokens)",
+                )?;
+                for row in rows {
+                    statement.execute(params![
+                        row.device,
+                        row.hour_ms,
+                        row.model,
+                        row.work,
+                        count(row.calls),
+                        count(row.input),
+                        count(row.cache_read),
+                        count(row.cache_write),
+                        count(row.output),
+                    ])?;
+                }
+                Ok(())
+            })
+        })
+    }
+}
+
+fn count(tokens: u64) -> i64 {
+    i64::try_from(tokens).unwrap_or(i64::MAX)
+}
+
+impl Meter for Usage {
+    fn count(&self, model: &str, work: Work, tokens: Tokens) {
+        if let Err(error) = self.add(now_ms(), model, work, tokens) {
+            eprintln!("dotori: a model call's tokens were not counted: {error}");
+        }
+    }
+}
+
+fn send_rows(rows: &[Row], mut send: impl FnMut(Value)) {
+    for batch in rows.chunks(BATCH) {
+        send(json!({ "kind": KIND, "rows": batch }));
+    }
+}
+
+/// Takes what another PC says about the usage. Says whether it was about it.
+pub(crate) fn hear(usage: &Usage, hub: &Hub, heard: &Heard) -> bool {
+    match heard.message.get("kind").and_then(Value::as_str) {
+        Some("linked") => {
+            match usage.since(i64::MIN) {
+                Ok(rows) => send_rows(&rows, |message| {
+                    hub.send(&heard.public_key, message);
+                }),
+                Err(error) => eprintln!("dotori: the usage was not sent: {error}"),
+            }
+            false
+        }
+        Some(KIND) => {
+            let rows = heard
+                .message
+                .get("rows")
+                .and_then(|rows| serde_json::from_value::<Vec<Row>>(rows.clone()).ok());
+            match rows.map(|rows| usage.take(&rows)) {
+                Some(Ok(())) => {}
+                Some(Err(error)) => eprintln!(
+                    "dotori: the usage from {} was not kept: {error}",
+                    heard.device
+                ),
+                None => eprintln!("dotori: the usage from {} did not read", heard.device),
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Sends this PC's rows to every linked PC soon after they grow.
+pub(crate) async fn share(usage: Arc<Usage>, hub: Arc<Hub>) {
+    let mut sent = usage.last_seq().unwrap_or(0);
+    loop {
+        usage.grew.notified().await;
+        time::sleep(SEND_EVERY).await;
+        match usage.grown_after(sent) {
+            Ok((rows, last)) => {
+                send_rows(&rows, |message| hub.broadcast(&message));
+                sent = last;
+            }
+            Err(error) => eprintln!("dotori: the usage was not sent: {error}"),
+        }
+    }
+}
+
+/// The span of time the settings page sums.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Span {
+    #[default]
+    Today,
+    Week,
+    Month,
+    All,
+}
+
+impl Span {
+    pub(crate) const ALL: [Self; 4] = [Self::Today, Self::Week, Self::Month, Self::All];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Today => "today",
+            Self::Week => "week",
+            Self::Month => "month",
+            Self::All => "all",
+        }
+    }
+}
+
+/// Counts summed over many rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Sum {
+    pub(crate) calls: u64,
+    pub(crate) input: u64,
+    pub(crate) cache_read: u64,
+    pub(crate) cache_write: u64,
+    pub(crate) output: u64,
+}
+
+impl Sum {
+    fn add(&mut self, other: Sum) {
+        self.calls += other.calls;
+        self.input += other.input;
+        self.cache_read += other.cache_read;
+        self.cache_write += other.cache_write;
+        self.output += other.output;
+    }
+
+    /// Every token, read, written or cached.
+    pub(crate) fn tokens(self) -> u64 {
+        self.input + self.cache_read + self.cache_write + self.output
+    }
+}
+
+/// One bar of the chart: the hour, day or month it covers, and its tokens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Bar {
+    pub(crate) start: ZonedDateTime,
+    pub(crate) tokens: u64,
+}
+
+/// What the settings page shows for a span.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Report {
+    pub(crate) total: Sum,
+    /// Each model, the most tokens first.
+    pub(crate) models: Vec<(String, Sum)>,
+    /// Each kind of work that used any token, in the order of [`Work::ALL`].
+    pub(crate) works: Vec<(Work, Sum)>,
+    /// Hours for today, days for a week or a month, and months since the first row for all.
+    pub(crate) bars: Vec<Bar>,
+}
+
+fn start(span: Span, now: &ZonedDateTime, rows: &[Row]) -> Result<ZonedDateTime, jiff::Error> {
+    let today = now.start_of_day()?;
+    Ok(match span {
+        Span::Today => today,
+        Span::Week => today.checked_sub(jiff::Span::new().days(6))?,
+        Span::Month => today.checked_sub(jiff::Span::new().days(29))?,
+        Span::All => {
+            let first = rows
+                .iter()
+                .map(|row| row.hour_ms)
+                .min()
+                .map_or(Ok(now.clone()), |ms| {
+                    Timestamp::from_millisecond(ms)
+                        .map(|at| at.to_zoned_datetime(now.time_zone().clone()))
+                })?;
+            first.first_of_month()?.start_of_day()?
+        }
+    })
+}
+
+/// The first millisecond that `span` sums, for reading only the rows it needs.
+pub(crate) fn since_ms(span: Span, zone: &TimeZone) -> i64 {
+    let now = ZonedDateTime::now().with_time_zone(zone.clone());
+    match span {
+        Span::All => i64::MIN,
+        span => start(span, &now, &[]).map_or(i64::MIN, |start| start.timestamp().as_millisecond()),
+    }
+}
+
+/// Sums `rows` over `span`, which ends at `now`.
+pub(crate) fn report(rows: &[Row], span: Span, now: &ZonedDateTime) -> Report {
+    let Ok(start) = start(span, now, rows) else {
+        return Report::default();
+    };
+    let step = match span {
+        Span::Today => jiff::Span::new().hours(1),
+        Span::Week | Span::Month => jiff::Span::new().days(1),
+        Span::All => jiff::Span::new().months(1),
+    };
+    let mut bars = Vec::new();
+    let mut at = start.clone();
+    while at <= *now {
+        bars.push(Bar {
+            start: at.clone(),
+            tokens: 0,
+        });
+        match at.checked_add(step) {
+            Ok(next) => at = next,
+            Err(_) => break,
+        }
+    }
+    let starts: Vec<i64> = bars
+        .iter()
+        .map(|bar| bar.start.timestamp().as_millisecond())
+        .collect();
+    let from = start.timestamp().as_millisecond();
+    let mut total = Sum::default();
+    let mut models: BTreeMap<&str, Sum> = BTreeMap::new();
+    let mut works: BTreeMap<Work, Sum> = BTreeMap::new();
+    for row in rows.iter().filter(|row| row.hour_ms >= from) {
+        let sum = row.sum();
+        total.add(sum);
+        models.entry(&row.model).or_default().add(sum);
+        if let Some(work) = Work::named(&row.work) {
+            works.entry(work).or_default().add(sum);
+        }
+        let at = starts.partition_point(|start| *start <= row.hour_ms);
+        if let Some(bar) = at.checked_sub(1).and_then(|at| bars.get_mut(at)) {
+            bar.tokens += sum.tokens();
+        }
+    }
+    let mut models: Vec<(String, Sum)> = models
+        .into_iter()
+        .map(|(model, sum)| (model.to_owned(), sum))
+        .collect();
+    models.sort_by(|a, b| b.1.tokens().cmp(&a.1.tokens()).then(a.0.cmp(&b.0)));
+    Report {
+        total,
+        models,
+        works: works.into_iter().collect(),
+        bars,
+    }
+}
+
+#[cfg(test)]
+#[path = "usage.test.rs"]
+mod tests;

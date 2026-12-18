@@ -81,6 +81,7 @@ mod tidy;
 mod tools;
 mod tray;
 mod update;
+mod usage;
 mod vault;
 mod window;
 mod words;

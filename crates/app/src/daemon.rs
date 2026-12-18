@@ -33,6 +33,7 @@ use dotori_core::channel::AppWindow;
 use dotori_core::channel::Channel;
 use dotori_core::channel::Inbox;
 use dotori_core::conversation::Entry;
+use dotori_core::llm::Meter;
 use dotori_core::llm::Model;
 use dotori_core::record::RecordStore;
 use dotori_core::runtime::Agent;
@@ -143,6 +144,8 @@ use crate::skill_tools::Shelf;
 use crate::skills;
 use crate::skills::Skills;
 use crate::tools;
+use crate::usage;
+use crate::usage::Usage;
 use crate::vault;
 use crate::vault::Vault;
 use crate::window::identity;
@@ -199,6 +202,12 @@ pub(crate) async fn serve(
     let vault = Arc::new(Vault::new(&home));
     let settings_copies = Arc::new(SettingsCopies::new(home.settings()));
     let settings = Settings::load(&home.settings())?;
+    let usage = Usage::of(&home)
+        .inspect_err(|error| {
+            eprintln!("dotori: the tokens the models use are not counted: {error}")
+        })
+        .ok();
+    let meter = usage.clone().map(|usage| usage as Arc<dyn Meter>);
     let here = peers::name(&settings);
     let peers = peers::start(&home, &settings).await.map(|(hub, heard)| {
         let rest = take_shared(
@@ -217,7 +226,8 @@ pub(crate) async fn serve(
     let mut stop = std::pin::pin!(stop);
     let mut quit = std::pin::pin!(quit);
     let (settings, model) =
-        match model_when_set_up(&home, &vault, onboard, &mut stop, &mut quit).await? {
+        match model_when_set_up(&home, &vault, meter.clone(), onboard, &mut stop, &mut quit).await?
+        {
             Keyed::Ready(settings, model) => (*settings, model),
             Keyed::Stopped(stopped) => return stopped,
         };
@@ -564,6 +574,7 @@ pub(crate) async fn serve(
         reload: Some(reload),
         memory: Some(Arc::clone(&memory)),
         keeper: Arc::clone(&main_keeper),
+        meter,
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));
@@ -766,6 +777,9 @@ pub(crate) async fn serve(
             Arc::clone(&linked.hub),
         ));
         tokio::spawn(skills::share(Arc::clone(&skills), Arc::clone(&linked.hub)));
+        if let Some(usage) = &usage {
+            tokio::spawn(usage::share(Arc::clone(usage), Arc::clone(&linked.hub)));
+        }
         let (words_tx, mut words) = mpsc::unbounded_channel::<Heard>();
         {
             let linked = linked.clone();
@@ -800,6 +814,7 @@ pub(crate) async fn serve(
         let vault = Arc::clone(&vault);
         let routines = Arc::clone(&routines);
         let skills = Arc::clone(&skills);
+        let usage = usage.clone();
         let handoff = Arc::clone(&handoff);
         let fleet = Arc::clone(&fleet);
         let desktops = Arc::clone(&desktops);
@@ -847,6 +862,12 @@ pub(crate) async fn serve(
                     continue;
                 }
                 if skills::hear(&skills, &linked.hub, &heard) {
+                    continue;
+                }
+                if usage
+                    .as_ref()
+                    .is_some_and(|usage| usage::hear(usage, &linked.hub, &heard))
+                {
                     continue;
                 }
                 if copies.hear(&heard).await {
@@ -1139,6 +1160,7 @@ enum Keyed {
 async fn model_when_set_up(
     home: &Home,
     vault: &Vault,
+    meter: Option<Arc<dyn Meter>>,
     onboard: Option<impl FnOnce()>,
     stop: &mut (impl Future<Output = Result<(), String>> + Unpin),
     quit: &mut (impl Future<Output = ()> + Unpin),
@@ -1148,7 +1170,7 @@ async fn model_when_set_up(
     let mut told = false;
     loop {
         let settings = Settings::load(&home.settings())?;
-        let model = match settings.model(vault::lookup(vault)) {
+        let model = match settings.counted_model(vault::lookup(vault), meter.clone()) {
             Ok(model) => Ok(model),
             Err(missing @ ModelError::MissingKey { .. }) => Err(missing),
             Err(error) => return Err(error.to_string()),

@@ -82,6 +82,11 @@ impl Home {
         self.data().join("routines.sqlite3")
     }
 
+    /// The tokens the models used, counted by the hour.
+    pub(crate) fn usage(&self) -> PathBuf {
+        self.data().join("usage.sqlite3")
+    }
+
     /// The routines' files, one for each routine the owner asked dotori to do at set times.
     pub(crate) fn routine_files(&self) -> PathBuf {
         self.data().join("routines")

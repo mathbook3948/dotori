@@ -533,3 +533,50 @@ fn a_picture_the_owner_sent_goes_as_an_input_image_after_the_message() {
         json!({ "type": "input_image", "image_url": "data:image/png;base64,AAAA" })
     );
 }
+
+#[test]
+fn the_cached_input_is_counted_apart_from_the_fresh_input() {
+    let tokens = tokens(
+        r#"{"output":[],"usage":{"input_tokens":1000,"input_tokens_details":{"cached_tokens":900},"output_tokens":20}}"#,
+    );
+
+    assert_eq!(
+        tokens,
+        Some(Tokens {
+            input: 100,
+            cache_read: 900,
+            cache_write: 0,
+            output: 20,
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_task_counts_its_tokens_as_a_task() {
+    let reply = r#"{"status":"completed","output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"add_facts","arguments":"{\"facts\":[]}","status":"completed"}],"usage":{"input_tokens":30,"output_tokens":4}}"#;
+    let (base_url, _requests) = mock::serve(vec![(200, reply)]).await;
+    let kept = Arc::new(mock::Kept::default());
+    let mut config = config();
+    config.base_url = format!("{base_url}/v1");
+    config.meter = Some(Arc::clone(&kept) as Arc<dyn Meter>);
+    let model = config.model.clone();
+
+    OpenAi::new(config)
+        .expect("client")
+        .task(task_request())
+        .await
+        .expect("answer");
+
+    assert_eq!(
+        kept.counts(),
+        vec![(
+            model,
+            Work::Task,
+            Tokens {
+                input: 30,
+                output: 4,
+                ..Tokens::default()
+            }
+        )]
+    );
+}

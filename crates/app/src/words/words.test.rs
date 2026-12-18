@@ -405,6 +405,11 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ),
     ];
     said.push(("skills.files", (skills.files)(3)));
+    let usage = &words.usage;
+    said.push(("usage.hour", (usage.hour)(9)));
+    said.push(("usage.day", (usage.day)(date(2026, 12, 24))));
+    said.push(("usage.month_of", (usage.month_of)(date(2026, 12, 24))));
+    said.push(("usage.tokens", (usage.tokens)(1_234_567)));
     said.push(("skills.about", (skills.about)()));
     let kinds = [
         SkillTrouble::Changed,
@@ -778,4 +783,12 @@ fn a_korean_string_of_one_sentence_has_no_period_and_one_of_several_ends_each() 
         "a lone sentence ends without a period, and every sentence of several ends with one:\n{}",
         wrong.join("\n")
     );
+}
+
+#[test]
+fn token_counts_are_grouped_by_thousands() {
+    assert_eq!(super::usage::grouped(0), "0");
+    assert_eq!(super::usage::grouped(999), "999");
+    assert_eq!(super::usage::grouped(1_000), "1,000");
+    assert_eq!(super::usage::grouped(79_202_757), "79,202,757");
 }
