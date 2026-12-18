@@ -215,7 +215,10 @@ impl BrowserTool {
         self.browser.working(false);
         match &shown {
             Err(_) if broken => self.browser.forget().await,
-            Err(error) if error.contains("not found") && !page.in_popup() => {
+            Err(error) if error.contains("not found") && page.in_popup() => {
+                own.popup_closed(&page.window.target);
+            }
+            Err(error) if error.contains("not found") => {
                 running.tabs.gone(&own.own.target);
                 let _ = running
                     .cdp

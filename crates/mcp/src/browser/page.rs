@@ -16,6 +16,7 @@ use super::metrics;
 use super::screencast;
 use super::sealed;
 use super::tabs::OpenTab;
+use super::tabs::Tabs;
 use super::tabs::Window;
 use crate::cdp::Cdp;
 use crate::fetch;
@@ -453,7 +454,7 @@ pub(super) async fn keep_sign_in_in_page(cdp: &Cdp, session: &str) -> Result<(),
 pub(super) async fn follow_popup(
     cdp: &Arc<Cdp>,
     screen: &Screen,
-    open: &OpenTab,
+    (open, tabs): (&OpenTab, &Tabs),
     target: String,
     session: String,
     agent: Option<&Value>,
@@ -471,16 +472,10 @@ pub(super) async fn follow_popup(
         json!({ "enabled": true }),
     )
     .await?;
-    let main_frame_named_after_target = target.clone();
-    let window = Arc::new(Window::new(
-        target,
-        session.clone(),
-        main_frame_named_after_target,
-    ));
-    open.popups
-        .lock()
-        .expect("unpoisoned")
-        .push(Arc::clone(&window));
+    let window = Arc::new(Window::popup(target, session.clone()));
+    if !open.popup_opened(tabs, Arc::clone(&window)) {
+        return Ok(());
+    }
     let tree = page("Page.getFrameTree", json!({})).await?;
     if let Some(loader) = tree
         .pointer("/frameTree/frame/loaderId")

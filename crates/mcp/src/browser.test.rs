@@ -29,6 +29,8 @@ use super::owner::put_off_told;
 use super::owner::windows_closed_told;
 use super::page::Page;
 use super::page::in_world;
+use super::tabs::Tabs;
+use super::tabs::Window;
 use super::tool::POPUP_NOTE;
 use super::tool::chooser;
 use super::tool::crossed;
@@ -4603,4 +4605,29 @@ async fn the_tools_act_in_a_window_the_page_opens_until_it_closes() {
         window.browser.screen.state.lock().expect("unpoisoned")["popup"],
         false
     );
+}
+
+#[test]
+fn a_window_that_closed_before_dotori_followed_it_is_never_acted_on() {
+    let tabs = Tabs::default();
+    let main = Arc::new(OpenTab::new(
+        Tab::Main,
+        String::from("page"),
+        String::from("page-session"),
+        String::from("page"),
+    ));
+    tabs.add(&main);
+    tabs.join(&main, "popup", "popup-session");
+
+    let gone = tabs.gone("popup").expect("the popup was the tab's");
+    assert!(!gone.popup_closed("popup"), "nothing was followed yet");
+    let late = Arc::new(Window::popup(
+        String::from("popup"),
+        String::from("popup-session"),
+    ));
+    assert!(!main.popup_opened(&tabs, Arc::clone(&late)));
+
+    assert!(!main.has_popup());
+    assert!(Arc::ptr_eq(&main.window(), &main.own));
+    assert!(*late.gone.borrow());
 }

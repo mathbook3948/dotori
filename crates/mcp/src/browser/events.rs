@@ -309,11 +309,19 @@ fn attached(
     }
     let cdp = Arc::clone(cdp);
     let screen = Arc::clone(screen);
+    let tabs = Arc::clone(tabs);
     tokio::spawn(async move {
         match (kind.as_deref(), owner) {
             (Some("page"), Some(open)) => {
-                if let Err(error) =
-                    follow_popup(&cdp, &screen, &open, target, attached, agent.as_ref()).await
+                if let Err(error) = follow_popup(
+                    &cdp,
+                    &screen,
+                    (&open, &tabs),
+                    target,
+                    attached,
+                    agent.as_ref(),
+                )
+                .await
                 {
                     screen.update(json!({ "error": error }));
                 }

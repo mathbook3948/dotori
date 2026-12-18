@@ -37,6 +37,12 @@ impl Window {
             gone: watch::Sender::new(false),
         }
     }
+
+    /// A window a page opened, whose main frame Chrome names after its target.
+    pub(super) fn popup(target: String, session: String) -> Self {
+        let frame = target.clone();
+        Self::new(target, session, frame)
+    }
 }
 
 /// One page of the browser that a run drives, with the windows it opened.
@@ -100,6 +106,20 @@ impl OpenTab {
             .iter()
             .find(|window| window.session == session)
             .cloned()
+    }
+
+    /// Puts `window` on top of the windows the page opened, unless it closed before it got
+    /// here. Holding the windows while asking `tabs` orders this against [`Self::popup_closed`],
+    /// which runs after the target leaves `tabs`.
+    pub(super) fn popup_opened(&self, tabs: &Tabs, window: Arc<Window>) -> bool {
+        let mut popups = self.popups.lock().expect("unpoisoned");
+        let open = tabs.of_target(&window.target).is_some();
+        if open {
+            popups.push(window);
+        } else {
+            window.gone.send_replace(true);
+        }
+        open
     }
 
     /// Forgets the window `target` once it closed, and tells whether it was the one shown.
