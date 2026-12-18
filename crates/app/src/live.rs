@@ -22,6 +22,7 @@ use dotori_connectors::peer::lease::Keeper;
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
 use dotori_core::llm::CheckError;
+use dotori_core::llm::Meter;
 use dotori_core::llm::Model;
 use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
@@ -151,6 +152,8 @@ pub(crate) struct Followed {
     pub(crate) reload: Option<Arc<dyn Fn(Settings) + Send + Sync>>,
     pub(crate) memory: Option<Arc<Memory>>,
     pub(crate) keeper: Arc<OnceLock<Arc<Keeper>>>,
+    /// Where the model counts the tokens of its calls.
+    pub(crate) meter: Option<Arc<dyn Meter>>,
 }
 
 /// Applies the settings and the vault at once, then looks at them every second and applies
@@ -201,7 +204,7 @@ fn apply(followed: &Followed, settings: &Settings, reload: bool) {
             unbuilt(error.to_string())
         })
     };
-    let made = settings.model(vault::lookup(&followed.vault));
+    let made = settings.counted_model(vault::lookup(&followed.vault), followed.meter.clone());
     let joining = still_joining(&followed.home, made.is_ok());
     if let Some(keeper) = followed.keeper.get() {
         keeper.want(MAIN_JOB, !joining);

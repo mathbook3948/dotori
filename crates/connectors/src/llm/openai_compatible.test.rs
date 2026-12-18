@@ -842,3 +842,47 @@ fn a_picture_the_owner_sent_goes_as_an_image_url_part_after_the_message() {
         json!({ "type": "image_url", "image_url": { "url": "data:image/png;base64,AAAA" } })
     );
 }
+
+#[test]
+fn the_cached_and_cache_written_input_are_counted_apart_from_the_fresh_input() {
+    let tokens = tokens(
+        r#"{"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":12,"prompt_tokens_details":{"cached_tokens":600,"cache_write_tokens":300}}}"#,
+    );
+
+    assert_eq!(
+        tokens,
+        Some(Tokens {
+            input: 100,
+            cache_read: 600,
+            cache_write: 300,
+            output: 12,
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_reply_counts_its_tokens_on_the_meter() {
+    let (base_url, _requests) = mock::serve(vec![(200, CACHED_REPLY)]).await;
+    let kept = Arc::new(mock::Kept::default());
+    let mut config = OpenAiCompatibleConfig::new(base_url, "qwen");
+    config.meter = Some(Arc::clone(&kept) as Arc<dyn Meter>);
+
+    OpenAiCompatible::new(config)
+        .expect("client")
+        .complete(request(vec![heard("hi")]))
+        .await
+        .expect("reply");
+
+    assert_eq!(
+        kept.counts(),
+        vec![(
+            String::from("qwen"),
+            Work::Reply,
+            Tokens {
+                input: 100,
+                cache_write: 900,
+                ..Tokens::default()
+            }
+        )]
+    );
+}

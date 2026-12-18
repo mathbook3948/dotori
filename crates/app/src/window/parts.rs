@@ -429,6 +429,7 @@ impl AssetSource for Assets {
             SharedString::new_static(SLIDERS_ICON),
             SharedString::new_static(INFO_ICON),
             SharedString::new_static(CHIP_ICON),
+            SharedString::new_static(BARS_ICON),
             SharedString::new_static(BUBBLE_ICON),
             SharedString::new_static(RUNNER_ICON),
             SharedString::new_static(CLAUDE_ICON),
@@ -490,6 +491,8 @@ pub(crate) const FOLDER_ICON: &str = "icons/folder.svg";
 pub(crate) const SLIDERS_ICON: &str = "icons/sliders.svg";
 /// A chip, for the model the assistant thinks with.
 pub(crate) const CHIP_ICON: &str = "icons/chip.svg";
+/// Bars of a chart, for how much the models used.
+pub(crate) const BARS_ICON: &str = "icons/bars.svg";
 /// A speech bubble, for the other places to talk.
 pub(crate) const BUBBLE_ICON: &str = "icons/bubble.svg";
 /// A branch, for the runner that takes sub-sessions.
@@ -613,7 +616,11 @@ pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
 pub(crate) const MENU_ICON: &str = "icons/menu.svg";
 /// An arrow turning back, for answering a line of the conversation.
 pub(crate) const REPLY_ICON: &str = "icons/reply.svg";
-const ICONS: [(&str, &str); 69] = [
+const ICONS: [(&str, &str); 70] = [
+    (
+        BARS_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M7 16v-4M12 16V6M17 16v-7"/></svg>"#,
+    ),
     (
         REPLY_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5 4.5 10l5 5"/><path d="M4.5 10h9a6 6 0 0 1 6 6v3"/></svg>"#,

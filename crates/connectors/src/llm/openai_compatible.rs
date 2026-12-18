@@ -7,6 +7,7 @@ use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
 use dotori_core::llm::CheckError;
 use dotori_core::llm::Failure;
+use dotori_core::llm::Meter;
 use dotori_core::llm::Model;
 use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
@@ -14,6 +15,8 @@ use dotori_core::llm::ModelRequest;
 use dotori_core::llm::ModelTrace;
 use dotori_core::llm::SummaryRequest;
 use dotori_core::llm::TaskRequest;
+use dotori_core::llm::Tokens;
+use dotori_core::llm::Work;
 use dotori_secret::Secret;
 use reqwest::Client;
 use serde::Deserialize;
@@ -57,6 +60,8 @@ pub struct OpenAiCompatibleConfig {
     /// The model's context window in tokens. `None` carries the default amount of conversation.
     pub context_window: Option<u32>,
     pub system: String,
+    /// Where the tokens of each answered call are counted. `None` counts nothing.
+    pub meter: Option<Arc<dyn Meter>>,
 }
 
 impl OpenAiCompatibleConfig {
@@ -68,6 +73,7 @@ impl OpenAiCompatibleConfig {
             max_tokens: None,
             context_window: None,
             system: String::from(DEFAULT_SYSTEM),
+            meter: None,
         }
     }
 }
@@ -142,11 +148,12 @@ impl OpenAiCompatible {
 
     async fn post_with(
         &self,
+        work: Work,
         write: impl Fn(Extras) -> Result<String, ModelError>,
     ) -> Result<String, ModelError> {
         let mut extras = self.extras();
         loop {
-            let answer = self.post(write(extras)?).await;
+            let answer = self.post(work, write(extras)?).await;
             if let Ok(text) = &answer
                 && shows_a_cache(text)
             {
@@ -171,7 +178,9 @@ impl OpenAiCompatible {
         let files = files::look(&request.conversation).await;
         parse(
             &self
-                .post_with(|extras| body(&self.config, &request, &files, extras))
+                .post_with(Work::Reply, |extras| {
+                    body(&self.config, &request, &files, extras)
+                })
                 .await?,
         )
     }
@@ -179,7 +188,9 @@ impl OpenAiCompatible {
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
         let files = files::look_branch(&request).await;
         let answer = self
-            .post_with(|extras| summary_body(&self.config, &request, &files, extras))
+            .post_with(Work::Summary, |extras| {
+                summary_body(&self.config, &request, &files, extras)
+            })
             .await?;
         if request.branch.is_some()
             && let Some(line) = cache_line(&answer)
@@ -191,17 +202,19 @@ impl OpenAiCompatible {
 
     async fn task_answer(&self, request: TaskRequest) -> Result<String, ModelError> {
         parse_task(
-            &self.post(task_body(&self.config, &request)?).await?,
+            &self
+                .post(Work::Task, task_body(&self.config, &request)?)
+                .await?,
             request.tool.name.as_str(),
         )
     }
 
-    async fn post(&self, body: String) -> Result<String, ModelError> {
+    async fn post(&self, work: Work, body: String) -> Result<String, ModelError> {
         let url = format!(
             "{}/chat/completions",
             self.config.base_url.trim_end_matches('/')
         );
-        http::send(PROVIDER, self.retry, || {
+        let answer = http::send(PROVIDER, self.retry, || {
             let builder = self
                 .client
                 .post(&url)
@@ -212,7 +225,13 @@ impl OpenAiCompatible {
                 None => builder,
             }
         })
-        .await
+        .await?;
+        if let Some(meter) = &self.config.meter
+            && let Some(tokens) = tokens(&answer)
+        {
+            meter.count(&self.config.model, work, tokens);
+        }
+        Ok(answer)
     }
 }
 
@@ -503,6 +522,8 @@ struct Usage {
     #[serde(default)]
     prompt_tokens: u64,
     prompt_tokens_details: Option<PromptDetails>,
+    #[serde(default)]
+    completion_tokens: u64,
 }
 
 #[derive(Deserialize)]
@@ -520,14 +541,28 @@ fn shows_a_cache(text: &str) -> bool {
         .is_some_and(|details| details.cached_tokens > 0 || details.cache_write_tokens > 0)
 }
 
-fn cache_line(text: &str) -> Option<String> {
+fn tokens(text: &str) -> Option<Tokens> {
     let usage = serde_json::from_str::<Counted>(text).ok()?.usage;
-    let cached = usage
-        .prompt_tokens_details
-        .map_or(0, |details| details.cached_tokens);
+    let (cache_read, cache_write) = usage.prompt_tokens_details.map_or((0, 0), |details| {
+        (details.cached_tokens, details.cache_write_tokens)
+    });
+    Some(Tokens {
+        input: usage
+            .prompt_tokens
+            .saturating_sub(cache_read)
+            .saturating_sub(cache_write),
+        cache_read,
+        cache_write,
+        output: usage.completion_tokens,
+    })
+}
+
+fn cache_line(text: &str) -> Option<String> {
+    let tokens = tokens(text)?;
     Some(format!(
-        "{PROVIDER} summary read {cached} of {} input tokens from the cache",
-        usage.prompt_tokens
+        "{PROVIDER} summary read {} of {} input tokens from the cache",
+        tokens.cache_read,
+        tokens.input + tokens.cache_read + tokens.cache_write
     ))
 }
 

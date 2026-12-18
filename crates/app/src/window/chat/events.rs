@@ -1,0 +1,238 @@
+//! Wiring the chat to its link and applying each update the daemon sends.
+
+use std::collections::HashMap;
+use std::collections::HashSet;
+
+use dotori_link::window::ToWindow;
+use gpui::Context;
+use gpui::prelude::*;
+use jiff::tz::TimeZone;
+
+use crate::link::Link;
+use crate::link::Update;
+use crate::screen_link::ScreenLink;
+use crate::window::Title;
+use crate::window::feed::Feed;
+use crate::window::head::Head;
+use crate::window::identity;
+use crate::window::input::PastedPicture;
+use crate::window::input::TextInput;
+use crate::window::parts::Copied;
+use crate::window::screen::ScreenView;
+use crate::window::select::Selection;
+use crate::window::side::Held;
+use crate::window::tokens::PICTURE;
+use crate::window::wheel::Wheel;
+use crate::window::wheel::Wheels;
+use crate::words::words;
+
+use super::ChatView;
+use super::Follow;
+use super::LinkState;
+use super::Rows;
+use super::Showing;
+use super::WorkingView;
+use super::form_card::FormCard;
+use super::page_card::CardKey;
+
+impl ChatView {
+    pub(super) fn talking(link: Link, screen: ScreenLink, cx: &mut Context<Self>) -> Self {
+        let Link { mut updates, say } = link;
+        let screen = cx.new(|cx| ScreenView::new(screen, cx));
+        let scroll = Feed::new();
+        let wheel = Wheel::over(scroll.list());
+        cx.observe(&screen, |view, _, cx| view.screen_changed(cx))
+            .detach();
+        let input = cx.new(|cx| TextInput::multiline(words().chat.welcome, cx).taking_pictures());
+        let pasted = cx.subscribe(&input, |view, _, pasted: &PastedPicture, cx| {
+            view.keep_pasted(pasted.0.clone(), cx)
+        });
+        let closed = cx.entity().downgrade();
+        cx.on_window_closed(move |cx| {
+            let closed = closed.clone();
+            cx.spawn(async move |cx| {
+                let _ = closed.update(cx, |view, cx| view.screen_changed(cx));
+            })
+            .detach();
+        })
+        .detach();
+        let chat = cx.entity();
+        let rows = cx.new(|cx| {
+            cx.observe(&chat, |_, _, cx| cx.notify()).detach();
+            Rows {
+                chat: chat.downgrade(),
+            }
+        });
+        let working = cx.new(|_| WorkingView);
+        let head = cx.new(|_| Head::new(PICTURE, |theme| theme.canvas));
+        let loading = cx.new(|_| Head::new(PICTURE, |theme| theme.canvas));
+        cx.on_app_quit(|chat, cx| {
+            chat.keep_settings(cx);
+            async {}
+        })
+        .detach();
+        cx.on_release(|chat, cx| chat.keep_settings(cx)).detach();
+        let pump = cx.spawn(async move |view, cx| {
+            while let Some(update) = updates.recv().await {
+                if update == Update::Gone {
+                    let _ = cx.update(|cx| cx.quit());
+                    return;
+                }
+                let applied = view.update(cx, |view, cx| {
+                    view.apply(update, cx);
+                    cx.notify();
+                });
+                if applied.is_err() {
+                    return;
+                }
+            }
+        });
+        Self {
+            keeper: None,
+            held: Held::default(),
+            glancing: None,
+            drawer: None,
+            drawer_focus: cx.focus_handle(),
+            lines: Vec::new(),
+            screen,
+            link: LinkState::Opening,
+            browser_at: None,
+            rooms: HashMap::new(),
+            input,
+            say,
+            scroll,
+            wheel,
+            wheels: Wheels::default(),
+            marks: Vec::new(),
+            marked: None,
+            zone: TimeZone::system(),
+            copied: None,
+            form_copied: Copied::default(),
+            hovered: None,
+            leaving: HashMap::new(),
+            turned: None,
+            decided: HashMap::new(),
+            ran: HashMap::new(),
+            forms: HashMap::new(),
+            came: HashSet::new(),
+            selection: Selection::default(),
+            clicked: HashSet::new(),
+            whole: HashSet::new(),
+            unfolded: HashMap::new(),
+            failure_open: None,
+            live: false,
+            entered: HashMap::new(),
+            follow: Follow::Kept,
+            busy: false,
+            working_shown: false,
+            rows,
+            working,
+            head,
+            loading,
+            browser: None,
+            card: CardKey::default(),
+            card_picture: None,
+            preview_at: None,
+            preview_pending: false,
+            preview: None,
+            focus_card: false,
+            focus_composer: false,
+            focus_drawer: false,
+            drawer_behind: false,
+            keys: cx.focus_handle(),
+            _uncopy: None,
+            title: Title::new(identity::name),
+            _pump: pump,
+            _pasted: pasted,
+            drafts: Vec::new(),
+            sent_files: HashMap::new(),
+            looked_at: 0,
+            thumbs: HashMap::new(),
+            spots: HashMap::new(),
+            spots_looked: 0,
+            home: None,
+            settings: None,
+            kept: None,
+            showing: Showing::Chat,
+            menu: None,
+            menu_focus: cx.focus_handle(),
+            replying: None,
+            jump: None,
+            watched_sent: None,
+        }
+    }
+
+    pub(in crate::window) fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
+        let event = match update {
+            Update::Connected => {
+                self.lines.clear();
+                self.selection.forget();
+                self.scroll.forget();
+                self.marked = None;
+                self.looked_at = 0;
+                self.sent_files.clear();
+                self.forms.clear();
+                self.came.clear();
+                self.copied = None;
+                self.hovered = None;
+                self.leaving.clear();
+                self.turned = None;
+                self.decided.clear();
+                self.clicked.clear();
+                self.whole.clear();
+                self.unfolded.clear();
+                self.failure_open = None;
+                self.browser_at = None;
+                self.rooms.clear();
+                self.live = false;
+                self.entered.clear();
+                self.follow = Follow::Kept;
+                self.menu = None;
+                self.jump = None;
+                self.busy = false;
+                self.watched_sent = None;
+                self.link = LinkState::Connected;
+                return;
+            }
+            Update::Down(reason) => {
+                self.link = LinkState::after_down(reason);
+                self.busy = false;
+                return;
+            }
+            Update::Gone => return,
+            Update::Event(event) => event,
+        };
+        match event {
+            ToWindow::Decided { id, ok } => {
+                self.decided.insert(id, Some(ok));
+            }
+            ToWindow::Lapsed { id } => {
+                self.decided.insert(id, None);
+            }
+            ToWindow::Ran { id, text } => {
+                self.ran.insert(id, text);
+            }
+            ToWindow::FormClosed { id, closed } => {
+                if let Some(card) = self.forms.get_mut(&id) {
+                    card.close(closed);
+                }
+            }
+            ToWindow::Form { id, ref form, .. } => {
+                self.forms.insert(id, FormCard::new(form.clone(), cx));
+                self.show(event);
+            }
+            ToWindow::BrowserAt { pc, here } => self.browser_at = Some((pc, here)),
+            ToWindow::Named {
+                channel,
+                place,
+                room,
+            } => {
+                self.rooms.insert((channel, place), room);
+            }
+            ToWindow::Live => self.live = true,
+            ToWindow::Reveal { at } => self.reveal(at, cx),
+            ToWindow::Working { busy } => self.busy = busy,
+            event => self.show(event),
+        }
+    }
+}

@@ -828,3 +828,78 @@ fn a_haiku_model_is_asked_without_fallbacks_in_every_kind_of_request() {
         assert!(body.get("fallbacks").is_none());
     }
 }
+
+#[tokio::test]
+async fn each_answered_call_counts_its_tokens_once_under_its_work() {
+    let overloaded =
+        r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#;
+    let summary = r#"{"content":[{"type":"text","text":"sum"}],"stop_reason":"end_turn","usage":{"input_tokens":7,"cache_read_input_tokens":900,"cache_creation_input_tokens":40,"output_tokens":3}}"#;
+    let (base_url, _requests) =
+        mock::serve(vec![(529, overloaded), (200, TOOL_REPLY), (200, summary)]).await;
+    let kept = Arc::new(mock::Kept::default());
+    let mut config = AnthropicConfig::new("sk-test");
+    config.base_url = base_url;
+    config.meter = Some(Arc::clone(&kept) as Arc<dyn Meter>);
+    let mut connector = Anthropic::new(config).expect("client");
+    connector.retry = Retry {
+        attempts: 3,
+        first_wait: Duration::from_millis(10),
+        max_wait: Duration::from_millis(10),
+    };
+
+    connector
+        .complete(request(vec![heard("hi")]))
+        .await
+        .expect("reply");
+    connector
+        .summarize(SummaryRequest {
+            previous: None,
+            conversation: vec![heard("hi")],
+            time_zone: None,
+            branch: None,
+        })
+        .await
+        .expect("summary");
+
+    assert_eq!(
+        kept.counts(),
+        vec![
+            (
+                String::from(DEFAULT_MODEL),
+                Work::Reply,
+                Tokens {
+                    input: 10,
+                    output: 5,
+                    ..Tokens::default()
+                }
+            ),
+            (
+                String::from(DEFAULT_MODEL),
+                Work::Summary,
+                Tokens {
+                    input: 7,
+                    cache_read: 900,
+                    cache_write: 40,
+                    output: 3,
+                }
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_refused_call_counts_nothing() {
+    let bad = r#"{"type":"error","error":{"type":"invalid_request_error","message":"no"}}"#;
+    let (base_url, _requests) = mock::serve(vec![(400, bad)]).await;
+    let kept = Arc::new(mock::Kept::default());
+    let mut config = AnthropicConfig::new("sk-test");
+    config.base_url = base_url;
+    config.meter = Some(Arc::clone(&kept) as Arc<dyn Meter>);
+
+    let _ = Anthropic::new(config)
+        .expect("client")
+        .complete(request(vec![heard("hi")]))
+        .await;
+
+    assert!(kept.counts().is_empty());
+}

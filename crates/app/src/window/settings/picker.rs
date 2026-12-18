@@ -13,8 +13,10 @@ use gpui::Window;
 use gpui::prelude::*;
 
 use super::SettingsView;
+use super::usage::span_label;
 use crate::language::Language;
 use crate::provider_status;
+use crate::usage::Span;
 use crate::window::input::TextInput;
 use crate::window::skeleton::Awaited;
 use crate::window::theme::Theme;
@@ -109,6 +111,7 @@ struct Picker {
 
 pub(super) const LANGUAGE_PICKER: &str = "language-picker";
 pub(super) const ZONE_PICKER: &str = "zone-picker";
+pub(super) const SPAN_PICKER: &str = "usage-span-picker";
 pub(super) const RUNNER_MODEL_PICKER: &str = "runner-model-picker";
 
 fn zone_names() -> &'static [String] {
@@ -403,6 +406,37 @@ impl SettingsView {
         }
     }
 
+    fn span_picks(&self) -> Picker {
+        let picks: Vec<Pick> = Span::ALL
+            .iter()
+            .map(|span| Pick {
+                value: span.name().to_owned(),
+                label: SharedString::new_static(span_label(*span)),
+                default: false,
+            })
+            .collect();
+        Picker {
+            id: SPAN_PICKER,
+            sits: Sits::Settings,
+            shown: SharedString::new_static(span_label(self.usage_span)).into(),
+            chosen: self.usage_span.name().to_owned(),
+            picks,
+            searchable: false,
+            prefix: None,
+            input: None,
+        }
+    }
+
+    pub(super) fn span_picker(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let picker = self.span_picks();
+        self.picker(theme, window, cx, picker, Sits::Settings)
+    }
+
     fn zone_picks(&self) -> Picker {
         let system = jiff::tz::TimeZone::system().iana_name().map(str::to_owned);
         let follow = match &system {
@@ -508,6 +542,7 @@ impl SettingsView {
             RUNNER_MODEL_PICKER => Some(self.runner_model_picks(cx)),
             LANGUAGE_PICKER => Some(self.language_picks()),
             ZONE_PICKER => Some(self.zone_picks()),
+            SPAN_PICKER => Some(self.span_picks()),
             _ => None,
         }
     }
@@ -598,6 +633,11 @@ impl SettingsView {
                 }
             }
             ZONE_PICKER => self.set_zone((!value.is_empty()).then_some(value), cx),
+            SPAN_PICKER => {
+                if let Some(span) = Span::ALL.into_iter().find(|span| span.name() == value) {
+                    self.show_span(span);
+                }
+            }
             RUNNER_MODEL_PICKER => {
                 if let Some(form) = self.provider_form.get() {
                     form.model
