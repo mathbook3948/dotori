@@ -14,9 +14,9 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 
+use crate::window::icons::REPLY_ICON;
 use crate::window::identity;
 use crate::window::line::line;
-use crate::window::parts::REPLY_ICON;
 use crate::window::theme::Theme;
 use crate::words::words;
 

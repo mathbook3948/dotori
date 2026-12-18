@@ -12,11 +12,11 @@ use gpui::prelude::*;
 
 use crate::settings::Settings;
 use crate::window::focus::TabStopExt;
+use crate::window::icons::SETTINGS_ICON;
 use crate::window::kept::Kept;
 use crate::window::kept::KeptView;
 use crate::window::kept::OpenSettings;
 use crate::window::motion::Fold;
-use crate::window::parts::SETTINGS_ICON;
 use crate::window::parts::icon_button;
 use crate::window::settings::BackToChat;
 use crate::window::settings::Part;

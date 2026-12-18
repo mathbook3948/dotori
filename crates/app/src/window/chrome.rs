@@ -21,11 +21,11 @@ use gpui::point;
 use gpui::prelude::*;
 
 use crate::window::focus::TabStopExt;
-use crate::window::parts::CLOSE_ICON;
+use crate::window::icons::CLOSE_ICON;
+use crate::window::icons::MAXIMIZE_ICON;
+use crate::window::icons::MINIMIZE_ICON;
+use crate::window::icons::RESTORE_ICON;
 use crate::window::parts::ICON_BUTTON_SIDE;
-use crate::window::parts::MAXIMIZE_ICON;
-use crate::window::parts::MINIMIZE_ICON;
-use crate::window::parts::RESTORE_ICON;
 use crate::window::parts::icon_button;
 use crate::window::theme::Theme;
 use crate::words::words;

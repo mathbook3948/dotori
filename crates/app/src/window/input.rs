@@ -33,9 +33,9 @@ use gpui::prelude::*;
 use gpui::svg;
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::window::icons::EYE_ICON;
+use crate::window::icons::EYE_OFF_ICON;
 use crate::window::line::Elide;
-use crate::window::parts::EYE_ICON;
-use crate::window::parts::EYE_OFF_ICON;
 use crate::window::parts::tip;
 use crate::window::password::PlainKeys;
 use crate::window::password::plain_keys;

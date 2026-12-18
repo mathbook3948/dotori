@@ -31,12 +31,12 @@ use gpui::canvas;
 use gpui::div;
 use gpui::prelude::*;
 
+use crate::window::icons::BOX_ICON;
+use crate::window::icons::PERSON_ICON;
+use crate::window::icons::PIN_ICON;
+use crate::window::icons::SCREEN_ICON;
 use crate::window::map_layout::Layout;
 use crate::window::map_layout::Spot;
-use crate::window::parts::BOX_ICON;
-use crate::window::parts::PERSON_ICON;
-use crate::window::parts::PIN_ICON;
-use crate::window::parts::SCREEN_ICON;
 use crate::window::theme::Theme;
 use scene::paint;
 

@@ -22,12 +22,12 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::window::focus::TabStopExt;
 use crate::window::fold::Folded;
+use crate::window::icons::CHEVRON_ICON;
+use crate::window::icons::CHEVRON_RIGHT_ICON;
+use crate::window::icons::CHEVRON_UP_ICON;
+use crate::window::icons::PLUS_ICON;
+use crate::window::icons::TRASH_ICON;
 use crate::window::line::line;
-use crate::window::parts::CHEVRON_ICON;
-use crate::window::parts::CHEVRON_RIGHT_ICON;
-use crate::window::parts::CHEVRON_UP_ICON;
-use crate::window::parts::PLUS_ICON;
-use crate::window::parts::TRASH_ICON;
 use crate::window::parts::tip;
 use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;

@@ -18,7 +18,7 @@ use super::page_card::card_field;
 use super::*;
 use crate::asked::form_lends as lends;
 use crate::asked::form_title as title;
-use crate::window::parts::PLUG_ICON;
+use crate::window::icons::PLUG_ICON;
 use crate::window::parts::Value;
 use crate::window::parts::outcome;
 use crate::window::parts::short_url;

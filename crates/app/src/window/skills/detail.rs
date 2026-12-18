@@ -14,14 +14,14 @@ use gpui::px;
 
 use crate::accounts;
 use crate::window::focus::TabStopExt;
+use crate::window::icons::CHECK_ICON;
+use crate::window::icons::CLOSE_ICON;
+use crate::window::icons::COPY_ICON;
+use crate::window::icons::PENCIL_ICON;
 use crate::window::line::Elide;
 use crate::window::line::line;
-use crate::window::parts::CHECK_ICON;
-use crate::window::parts::CLOSE_ICON;
 use crate::window::parts::COPIED_FOR;
-use crate::window::parts::COPY_ICON;
 use crate::window::parts::MONO;
-use crate::window::parts::PENCIL_ICON;
 use crate::window::parts::icon_button;
 use crate::window::parts::prose_in;
 use crate::window::pinned::pinned;

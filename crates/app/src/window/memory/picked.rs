@@ -12,12 +12,12 @@ use gpui::prelude::*;
 use gpui::px;
 
 use crate::window::focus::TabStopExt;
+use crate::window::icons::CLOSE_ICON;
+use crate::window::icons::UNDO_ICON;
 use crate::window::line::line;
 use crate::window::memory_map::GroupPicked;
 use crate::window::memory_map::MapView;
 use crate::window::memory_map::Named;
-use crate::window::parts::CLOSE_ICON;
-use crate::window::parts::UNDO_ICON;
 use crate::window::parts::icon_button;
 use crate::window::parts::prose;
 use crate::window::theme::Theme;

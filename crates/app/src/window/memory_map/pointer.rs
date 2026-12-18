@@ -17,10 +17,10 @@ use gpui::px;
 use gpui::size;
 
 use crate::window::focus::TabStopExt;
+use crate::window::icons::FIT_ICON;
+use crate::window::icons::MINUS_ICON;
+use crate::window::icons::PLUS_ICON;
 use crate::window::map_layout::Spot;
-use crate::window::parts::FIT_ICON;
-use crate::window::parts::MINUS_ICON;
-use crate::window::parts::PLUS_ICON;
 use crate::window::parts::icon_button;
 use crate::window::theme::Theme;
 use crate::words::words;

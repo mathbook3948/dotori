@@ -16,9 +16,9 @@ use gpui::px;
 
 use crate::window::attach;
 use crate::window::focus::TabStopExt;
+use crate::window::icons::CLOSE_ICON;
+use crate::window::icons::PLUS_ICON;
 use crate::window::input::Submit;
-use crate::window::parts::CLOSE_ICON;
-use crate::window::parts::PLUS_ICON;
 use crate::window::parts::glyph_button;
 use crate::window::parts::icon_button;
 use crate::window::reply;
