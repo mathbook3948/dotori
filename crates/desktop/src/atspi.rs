@@ -9,6 +9,8 @@ use atspi_proxies::accessible::AccessibleProxyBlocking;
 use atspi_proxies::action::ActionProxyBlocking;
 use atspi_proxies::bus::BusProxyBlocking;
 use atspi_proxies::component::ComponentProxyBlocking;
+use atspi_proxies::device_event_controller::DeviceEventControllerProxyBlocking;
+use atspi_proxies::device_event_controller::KeySynthType;
 use atspi_proxies::editable_text::EditableTextProxyBlocking;
 use atspi_proxies::text::TextProxyBlocking;
 use atspi_proxies::value::ValueProxyBlocking;
@@ -23,6 +25,7 @@ use crate::Desktop;
 use crate::act;
 use crate::blocked::Program;
 use crate::model::Action;
+use crate::model::Key;
 use crate::model::Limit;
 use crate::model::Node;
 use crate::model::Role;
@@ -40,6 +43,7 @@ use crate::x11;
 const REGISTRY: &str = "org.a11y.atspi.Registry";
 const ROOT: &str = "/org/a11y/atspi/accessible/root";
 const CALL_TIMEOUT: Duration = Duration::from_secs(2);
+const KEY_SETTLE: Duration = Duration::from_millis(150);
 const PRESSES: [&str; 6] = ["click", "press", "activate", "toggle", "jump", "open"];
 const OPENS: [&str; 5] = [
     "open",
@@ -321,6 +325,7 @@ impl Hands for Tree {
                 .ok_or_else(|| no_action("the element cannot take the keyboard"))?
                 .grab_focus()
                 .map_err(|error| failed("the focus", &error))?,
+            Action::PressKey(key) => self.press_key(name, path, *key)?,
         };
         if done {
             Ok(())
@@ -331,6 +336,27 @@ impl Hands for Tree {
 }
 
 impl Tree {
+    fn press_key(&self, name: &str, path: &str, key: Key) -> Result<bool, Failure> {
+        let _ = proxy(ComponentProxyBlocking::builder(&self.bus), name, path)
+            .ok_or_else(|| no_action("the element cannot take the keyboard"))?
+            .grab_focus();
+        std::thread::sleep(KEY_SETTLE);
+        let states = proxy(AccessibleProxyBlocking::builder(&self.bus), name, path)
+            .and_then(|element| element.get_state().ok())
+            .unwrap_or_default();
+        if !states.contains(State::Focused) {
+            return Err(no_action(
+                "the keyboard could not be moved to the element, as when its window is behind \
+                 another, so no key was pressed",
+            ));
+        }
+        DeviceEventControllerProxyBlocking::new(&self.bus)
+            .map_err(|error| failed("the keyboard", &error))?
+            .generate_keyboard_event(key_sym(key), "", KeySynthType::Sym)
+            .map_err(|error| failed("the key", &error))?;
+        Ok(true)
+    }
+
     fn perform(
         &self,
         name: &str,
@@ -353,6 +379,25 @@ impl Tree {
         acting
             .do_action(i32::try_from(index).unwrap_or(i32::MAX))
             .map_err(|error| failed("the action", &error))
+    }
+}
+
+fn key_sym(key: Key) -> i32 {
+    match key {
+        Key::Enter => 0xff0d,
+        Key::Tab => 0xff09,
+        Key::Escape => 0xff1b,
+        Key::Backspace => 0xff08,
+        Key::Delete => 0xffff,
+        Key::Space => 0x20,
+        Key::Up => 0xff52,
+        Key::Down => 0xff54,
+        Key::Left => 0xff51,
+        Key::Right => 0xff53,
+        Key::Home => 0xff50,
+        Key::End => 0xff57,
+        Key::PageUp => 0xff55,
+        Key::PageDown => 0xff56,
     }
 }
 

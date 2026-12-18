@@ -1581,3 +1581,57 @@ async fn an_act_without_an_effect_is_refused() {
         .expect_err("refused");
     assert!(failed.detail.contains("effect"), "{}", failed.detail);
 }
+
+#[test]
+fn a_key_counts_as_what_it_does_where_it_is_pressed() {
+    let keyed = |role: Role, label: &str, key: Key| Bound {
+        action: Action::PressKey(key),
+        ..bound(role, label, is_row(role).then_some(label))
+    };
+    assert_eq!(
+        keyed(Role::TextField, "Message", Key::Enter).effect(),
+        Some(Effect::Send),
+        "enter in a text field sends"
+    );
+    assert_eq!(
+        keyed(Role::TextField, "Message", Key::Backspace).effect(),
+        None
+    );
+    assert_eq!(
+        keyed(Role::ListItem, "report.pdf", Key::Delete).effect(),
+        Some(Effect::Delete),
+        "delete on a file deletes it"
+    );
+    assert_eq!(
+        keyed(Role::Button, "Pay now", Key::Space).effect(),
+        Some(Effect::Pay),
+        "space on a button presses it"
+    );
+    assert_eq!(keyed(Role::ListItem, "Book club", Key::Down).effect(), None);
+    assert!(keyed(Role::Button, "", Key::Enter).held_back());
+    assert!(!keyed(Role::Button, "", Key::Tab).held_back());
+}
+
+#[tokio::test]
+async fn press_key_takes_a_key_and_only_it_does() {
+    let (tools, _) = allowed_notes("keys").await;
+    let enter = act(json!({ "window": "5", "element": 1, "action": "press_key", "key": "enter" }));
+    let bound = tools.desktops.bind(&enter.input).expect("bound");
+    assert_eq!(bound.action, Action::PressKey(Key::Enter));
+    let card: Value =
+        serde_json::from_str(&tools.desktops.card(enter, &bound).input).expect("card");
+    assert_eq!(card[shown::ACT], "Press Enter in \"Bold\" in Notes");
+    for (input, refused) in [
+        (
+            json!({ "window": "5", "element": 1, "action": "press_key" }),
+            "`key` is required",
+        ),
+        (
+            json!({ "window": "5", "element": 1, "action": "press", "key": "enter" }),
+            "`key` goes only with press_key",
+        ),
+    ] {
+        let failed = tools.desktops.bind(&act(input).input).expect_err("refused");
+        assert!(failed.contains(refused), "{failed}");
+    }
+}

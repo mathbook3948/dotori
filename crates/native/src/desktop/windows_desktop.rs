@@ -69,6 +69,8 @@ use windows::Win32::UI::Accessibility::TextUnit_Character;
 use windows::Win32::UI::Accessibility::ToggleState_Off;
 use windows::Win32::UI::Accessibility::ToggleState_On;
 use windows::Win32::UI::Accessibility::UIA_ControlTypePropertyId;
+use windows::Win32::UI::Accessibility::UIA_CustomControlTypeId;
+use windows::Win32::UI::Accessibility::UIA_DataItemControlTypeId;
 use windows::Win32::UI::Accessibility::UIA_DocumentControlTypeId;
 use windows::Win32::UI::Accessibility::UIA_E_TIMEOUT;
 use windows::Win32::UI::Accessibility::UIA_EditControlTypeId;
@@ -79,20 +81,28 @@ use windows::Win32::UI::Accessibility::UIA_InvokePatternId;
 use windows::Win32::UI::Accessibility::UIA_IsEnabledPropertyId;
 use windows::Win32::UI::Accessibility::UIA_IsPasswordPropertyId;
 use windows::Win32::UI::Accessibility::UIA_LegacyIAccessiblePatternId;
+use windows::Win32::UI::Accessibility::UIA_ListItemControlTypeId;
 use windows::Win32::UI::Accessibility::UIA_NamePropertyId;
+use windows::Win32::UI::Accessibility::UIA_PaneControlTypeId;
 use windows::Win32::UI::Accessibility::UIA_ScrollItemPatternId;
 use windows::Win32::UI::Accessibility::UIA_SelectionItemIsSelectedPropertyId;
 use windows::Win32::UI::Accessibility::UIA_SelectionItemPatternId;
 use windows::Win32::UI::Accessibility::UIA_TextPatternId;
 use windows::Win32::UI::Accessibility::UIA_TogglePatternId;
 use windows::Win32::UI::Accessibility::UIA_ToggleToggleStatePropertyId;
+use windows::Win32::UI::Accessibility::UIA_TreeItemControlTypeId;
 use windows::Win32::UI::Accessibility::UIA_ValuePatternId;
 use windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
 use windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::Input::KeyboardAndMouse::INPUT;
 use windows::Win32::UI::Input::KeyboardAndMouse::INPUT_0;
+use windows::Win32::UI::Input::KeyboardAndMouse::INPUT_KEYBOARD;
 use windows::Win32::UI::Input::KeyboardAndMouse::INPUT_MOUSE;
+use windows::Win32::UI::Input::KeyboardAndMouse::KEYBD_EVENT_FLAGS;
+use windows::Win32::UI::Input::KeyboardAndMouse::KEYBDINPUT;
+use windows::Win32::UI::Input::KeyboardAndMouse::KEYEVENTF_EXTENDEDKEY;
+use windows::Win32::UI::Input::KeyboardAndMouse::KEYEVENTF_KEYUP;
 use windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS;
 use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_ABSOLUTE;
 use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_LEFTDOWN;
@@ -101,6 +111,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_MOVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_VIRTUALDESK;
 use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEINPUT;
 use windows::Win32::UI::Input::KeyboardAndMouse::SendInput;
+use windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY;
 use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
 use windows::Win32::UI::WindowsAndMessaging::GA_ROOT;
 use windows::Win32::UI::WindowsAndMessaging::GW_OWNER;
@@ -135,6 +146,7 @@ use super::Act;
 use super::ElementInfo;
 use super::Ends;
 use super::FoundWindow;
+use super::Key;
 use super::Kind;
 use super::Pixels;
 use super::Text;
@@ -146,6 +158,7 @@ const COVERED: &str =
     "another window or another part of its window covers it, so it cannot be clicked";
 const MSAA_PROXY: &str = "MSAA Proxy";
 const ABSOLUTE_SPAN: i64 = 65_535;
+const KEY_SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
 const PW_RENDERFULLCONTENT: u32 = 2;
 const TITLE: usize = 512;
 
@@ -639,10 +652,45 @@ fn click_at(root: HWND, point: POINT, times: usize) -> Result<(), Unread> {
     }
 }
 
+fn virtual_key(key: Key) -> (VIRTUAL_KEY, bool) {
+    let (code, extended) = match key {
+        Key::Enter => (0x0D, false),
+        Key::Tab => (0x09, false),
+        Key::Escape => (0x1B, false),
+        Key::Backspace => (0x08, false),
+        Key::Delete => (0x2E, true),
+        Key::Space => (0x20, false),
+        Key::Up => (0x26, true),
+        Key::Down => (0x28, true),
+        Key::Left => (0x25, true),
+        Key::Right => (0x27, true),
+        Key::Home => (0x24, true),
+        Key::End => (0x23, true),
+        Key::PageUp => (0x21, true),
+        Key::PageDown => (0x22, true),
+    };
+    (VIRTUAL_KEY(code), extended)
+}
+
+fn keystroke(code: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: code,
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }
+}
+
 fn send(inputs: &[INPUT]) -> usize {
     let size = i32::try_from(size_of::<INPUT>()).unwrap_or(i32::MAX);
     // ast-grep-ignore
-    // SAFETY: `inputs` is a live slice of mouse inputs, each of the size given.
+    // SAFETY: `inputs` is a live slice of mouse or key inputs, each of the size given.
     unsafe { SendInput(inputs, size) as usize }
 }
 
@@ -826,6 +874,7 @@ impl Reader {
             }
             match act {
                 Act::Focus => element.SetFocus().map_err(acting),
+                Act::PressKey(key) => self.press_key(element, key),
                 Act::SetText(text) => {
                     let value = answered(
                         element
@@ -864,6 +913,62 @@ impl Reader {
                 Act::DoubleClick => self.click(element, 2),
             }
         }
+    }
+
+    fn press_key(&self, element: &IUIAutomationElement, key: Key) -> Result<(), Unread> {
+        // ast-grep-ignore
+        // SAFETY: `element` is a live element of this reader, used only here.
+        let clickable = unsafe { element.CurrentControlType() }.is_ok_and(|kind| {
+            [
+                UIA_EditControlTypeId,
+                UIA_DocumentControlTypeId,
+                UIA_ListItemControlTypeId,
+                UIA_TreeItemControlTypeId,
+                UIA_DataItemControlTypeId,
+                UIA_CustomControlTypeId,
+                UIA_PaneControlTypeId,
+            ]
+            .contains(&kind)
+        });
+        if self.types_here() {
+            // ast-grep-ignore
+            // SAFETY: as above.
+            let _ = unsafe { element.SetFocus() };
+        } else if clickable {
+            self.click(element, 1)?;
+            std::thread::sleep(KEY_SETTLE);
+        }
+        if !self.types_here() {
+            return Err(Unread::NoAction(String::from(
+                "the keyboard could not be moved to this window, as Windows keeps the window \
+                 behind another, so no key was pressed",
+            )));
+        }
+        let (code, extended) = virtual_key(key);
+        let flags = if extended {
+            KEYEVENTF_EXTENDEDKEY
+        } else {
+            KEYBD_EVENT_FLAGS(0)
+        };
+        let strokes = [
+            keystroke(code, flags),
+            keystroke(code, flags | KEYEVENTF_KEYUP),
+        ];
+        let sent = send(&strokes);
+        if sent == strokes.len() {
+            Ok(())
+        } else {
+            Err(Unread::Failed(format!(
+                "Windows took {sent} of {} key events",
+                strokes.len()
+            )))
+        }
+    }
+
+    fn types_here(&self) -> bool {
+        // ast-grep-ignore
+        // SAFETY: GetForegroundWindow takes nothing, and GetAncestor takes the handle it gave.
+        unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) == self.window }
     }
 
     fn click(&self, element: &IUIAutomationElement, times: usize) -> Result<(), Unread> {
