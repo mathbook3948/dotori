@@ -389,7 +389,7 @@ fn a_merged_fact_shows_under_the_one_kept_and_splits_off_at_a_click(cx: &mut Tes
         .enable_all()
         .build()
         .expect("a runtime");
-    let absorbed = runtime.block_on(async {
+    let (absorbed, also) = runtime.block_on(async {
         let writer = Memory::new(MemoryConfig {
             record: home.record(),
             graph: home.graph(),
@@ -398,30 +398,35 @@ fn a_merged_fact_shows_under_the_one_kept_and_splits_off_at_a_click(cx: &mut Tes
             follows: false,
             read_only: false,
         });
-        let absorbed = writer
-            .add_fact(NewFact {
-                text: String::from("민수는 부산 산다"),
-                valid_from_ms: 1_000,
-                source: FactSource::Extracted,
-                about: Vec::new(),
-                mentions: Vec::new(),
-                evidence: vec![String::from("r0001")],
-                style: 0,
-            })
-            .await
-            .expect("added");
+        let mut taken = Vec::new();
+        for text in ["민수는 부산 산다", "민수 집은 부산"] {
+            taken.push(
+                writer
+                    .add_fact(NewFact {
+                        text: String::from(text),
+                        valid_from_ms: 1_000,
+                        source: FactSource::Extracted,
+                        about: Vec::new(),
+                        mentions: Vec::new(),
+                        evidence: vec![String::from("r0001")],
+                        style: 0,
+                    })
+                    .await
+                    .expect("added"),
+            );
+        }
         writer
             .tidy_facts(
                 1,
                 Vec::new(),
                 Tidying {
-                    merges: vec![(kept.clone(), vec![absorbed.clone()])],
+                    merges: vec![(kept.clone(), taken.clone())],
                     ..Tidying::default()
                 },
             )
             .await
             .expect("absorbed");
-        absorbed
+        (taken[0].clone(), taken[1].clone())
     });
     drop(runtime);
     let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
@@ -445,12 +450,21 @@ fn a_merged_fact_shows_under_the_one_kept_and_splits_off_at_a_click(cx: &mut Tes
         .advance_clock(crate::window::motion::EXPAND.duration);
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-    assert!(
-        cx.debug_bounds(format!("memory-absorbed-{absorbed}").leak())
-            .is_some()
-    );
-    click(cx, "memory-split");
-    assert_eq!(heard.borrow().as_deref(), Some(absorbed.as_str()));
+    for taken in [&absorbed, &also] {
+        let row = cx
+            .debug_bounds(format!("memory-absorbed-{taken}").leak())
+            .expect("each merged fact is drawn");
+        cx.simulate_click(
+            gpui::point(row.right() - px(26.), row.top() + px(22.)),
+            Modifiers::none(),
+        );
+        cx.run_until_parked();
+        assert_eq!(
+            heard.borrow().as_deref(),
+            Some(taken.as_str()),
+            "each row's icon splits its own fact"
+        );
+    }
     view.read_with(cx, |view, _| {
         let open = view.open.get().expect("still open");
         assert!(open.detail.as_ref().expect("loaded").absorbed.is_empty());

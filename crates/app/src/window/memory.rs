@@ -23,6 +23,7 @@ use gpui::Entity;
 use gpui::FontWeight;
 use gpui::Global;
 use gpui::SharedString;
+use gpui::Stateful;
 use gpui::Task;
 use gpui::Window;
 use gpui::div;
@@ -504,18 +505,7 @@ impl MemoryView {
             }));
         let mut names = boxed(theme, said.alias);
         for (id, name) in &group.names {
-            let mut row = div()
-                .id(SharedString::from(format!("memory-group-name-row-{id}")))
-                .debug_selector({
-                    let selector = format!("memory-group-name-{id}");
-                    move || selector.clone()
-                })
-                .w_full()
-                .flex()
-                .items_center()
-                .items_center()
-                .gap_2()
-                .child(name_line(theme, name.clone()));
+            let mut row = name_row(theme, format!("memory-group-name-{id}"), name.clone());
             if self.can_forget {
                 let id = id.clone();
                 row = row.child(
@@ -625,17 +615,7 @@ impl MemoryView {
         }));
         let mut names = boxed(theme, said.alias);
         for (id, name) in &named.aliases {
-            let mut row = div()
-                .id(SharedString::from(format!("memory-alias-row-{id}")))
-                .debug_selector({
-                    let selector = format!("memory-alias-{id}");
-                    move || selector.clone()
-                })
-                .w_full()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(name_line(theme, name.clone()));
+            let mut row = name_row(theme, format!("memory-alias-{id}"), name.clone());
             if self.can_forget {
                 let id = id.clone();
                 row = row.child(
@@ -650,17 +630,7 @@ impl MemoryView {
         }
         let mut groups = boxed(theme, said.groups);
         for group in &named.groups {
-            let mut row = div()
-                .id(SharedString::from(format!("memory-group-row-{group}")))
-                .debug_selector({
-                    let selector = format!("memory-group-{group}");
-                    move || selector.clone()
-                })
-                .w_full()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(name_line(theme, group.clone()));
+            let mut row = name_row(theme, format!("memory-group-{group}"), group.clone());
             if self.can_forget {
                 let (entity, group) = (named.id.clone(), group.to_string());
                 row = row.child(
@@ -1184,8 +1154,9 @@ fn taken_row(
     label: &'static str,
     text: &str,
     when: Option<String>,
-) -> Div {
+) -> Stateful<Div> {
     div()
+        .id(SharedString::from(selector.clone()))
         .debug_selector(move || selector.clone())
         .flex()
         .items_start()
@@ -1320,6 +1291,17 @@ fn stamp_with(at_ms: i64, format: &str) -> String {
                 .to_string()
         })
         .unwrap_or_default()
+}
+
+fn name_row(theme: &Theme, selector: String, name: SharedString) -> Stateful<Div> {
+    div()
+        .id(SharedString::from(selector.clone()))
+        .debug_selector(move || selector.clone())
+        .w_full()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(name_line(theme, name))
 }
 
 fn name_line(theme: &Theme, name: SharedString) -> Div {
