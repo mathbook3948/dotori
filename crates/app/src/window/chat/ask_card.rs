@@ -4,9 +4,9 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use dotori_connectors::channel::app::FromWindow;
-use dotori_connectors::channel::app::ToWindow;
 use dotori_core::llm::Failure;
+use dotori_link::window::FromWindow;
+use dotori_link::window::ToWindow;
 use gpui::ClickEvent;
 use gpui::Context;
 use gpui::Div;

@@ -4,17 +4,17 @@ use std::time::SystemTime;
 
 use dotori_core::conversation::Entry;
 use dotori_core::llm::Failure;
+use dotori_link::Code;
+use dotori_link::Identity;
+use dotori_link::wire::Hello;
 use tokio::sync::mpsc;
 use tokio::time;
 
 use super::*;
-use crate::peer::Code;
-use crate::peer::Identity;
 use crate::peer::hub::HubConfig;
 use crate::peer::hub::KeptInMemory;
 use crate::peer::hub::join;
 use crate::peer::now;
-use crate::peer::wire::Hello;
 
 struct Pc {
     folder: PathBuf,

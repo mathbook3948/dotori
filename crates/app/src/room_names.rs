@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use dotori_connectors::channel::DECISION;
 use dotori_connectors::channel::app::AppChannel;
-use dotori_connectors::channel::app::ToWindow;
 use dotori_connectors::channel::card::Cards;
-use dotori_connectors::channel::naming::RoomName;
 use dotori_core::message::Place;
+use dotori_link::room::RoomName;
+use dotori_link::window::ToWindow;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::task::JoinSet;
 use tokio::time;

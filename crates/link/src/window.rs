@@ -1,20 +1,25 @@
-//! What a window and the daemon say to each other on the app channel: the greeting, the
-//! answer to it, and the messages each way.
+//! The lines between a chat window and the daemon. A window on a PC sends them over local TCP,
+//! and a window on another device over the Noise wire.
 
-use std::collections::BTreeMap;
 use std::sync::OnceLock;
+use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
 use dotori_core::llm::Failure;
 use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
+use std::collections::BTreeMap;
 
-use crate::channel::form::Closed;
-use crate::channel::form::Form;
-use crate::channel::naming::RoomName;
-use crate::llm::failure::FailureForm;
+use crate::failure::FailureForm;
+use crate::form::Closed;
+use crate::form::Form;
 use crate::quote::QuoteForm;
+use crate::room::RoomName;
+
+/// How often the daemon tells each window again whether it is working, so a window that hears
+/// nothing for a few of these knows the link is dead even while the connection stays open.
+pub const STILL: Duration = Duration::from_secs(15);
 
 /// The first line a window sends. Without the right token the daemon hangs up. A window that
 /// names its `build` is answered with a [`Welcome`] before anything else, and hung up on after
@@ -57,19 +62,6 @@ pub fn build() -> &'static str {
 }
 
 /// What a window sends after its hello, one JSON object per line.
-/// What the owner splits apart on the memory page, by its number.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Split {
-    /// A fact out of the fact that absorbed it.
-    Fact(String),
-    /// Another name out of the entity it was joined to.
-    Alias(String),
-    /// A person, place or thing, by its id, out of the group named so.
-    Group { entity: String, group: String },
-    /// Another name of a group out of the group it was joined to.
-    GroupName(String),
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FromWindow {

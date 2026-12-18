@@ -8,12 +8,12 @@ use std::sync::Mutex;
 use dotori_core::BoxFuture;
 use dotori_core::channel::ChannelError;
 use dotori_core::message::Place;
+use dotori_link::room::RoomName;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
 
 use crate::channel::link::Link;
 
-use crate::channel::naming::RoomName;
 use crate::channel::room::Rooms;
 
 /// What a shortened card says at its end, since only the window shows a value whole.

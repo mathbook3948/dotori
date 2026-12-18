@@ -1,4 +1,4 @@
-use dotori_connectors::channel::form::Lent;
+use dotori_link::form::Lent;
 
 use super::*;
 use crate::language::Language;

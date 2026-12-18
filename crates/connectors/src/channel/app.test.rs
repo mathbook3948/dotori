@@ -2,6 +2,9 @@ use std::time::Duration;
 
 use dotori_core::channel::InboxClosedError;
 use dotori_core::message::Address;
+use dotori_link::window::FromWindow;
+use dotori_link::window::Hello;
+use dotori_link::window::Welcome;
 use dotori_secret::Secret;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncWriteExt;

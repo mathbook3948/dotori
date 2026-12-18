@@ -2,7 +2,6 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use dotori_connectors::peer::Identity;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::hub::HubConfig;
 use dotori_connectors::peer::hub::KeptInMemory;
@@ -11,6 +10,7 @@ use dotori_connectors::peer::lease::TTL;
 use dotori_core::llm::ModelReply;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
+use dotori_link::Identity;
 
 use serde_json::Value;
 use serde_json::json;

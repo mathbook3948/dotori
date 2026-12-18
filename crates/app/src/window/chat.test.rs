@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use dotori_connectors::quote::SpeakerForm;
 use dotori_core::llm::Failure;
+use dotori_link::quote::SpeakerForm;
 use gpui::Modifiers;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
@@ -354,8 +354,8 @@ fn the_owner_allows_or_declines_a_call_from_its_card(cx: &mut TestAppContext) {
 fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
     cx: &mut TestAppContext,
 ) {
-    use dotori_connectors::channel::form::Closed;
-    use dotori_connectors::channel::form::Form;
+    use dotori_link::form::Closed;
+    use dotori_link::form::Form;
 
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
@@ -416,7 +416,7 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
         assert_eq!(view.forms[&5].closed, Some(Closed::Kept));
         assert!(!view.came.contains(&5));
     });
-    let came = dotori_connectors::channel::form::Came {
+    let came = dotori_link::form::Came {
         id: 5,
         form: view.read_with(cx, |view, _| view.forms[&5].form.clone()),
         closed: Closed::Kept,
@@ -439,7 +439,7 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
 
 #[gpui::test]
 fn what_came_of_a_form_card_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
-    use dotori_connectors::channel::form::Closed;
+    use dotori_link::form::Closed;
 
     let (_view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
@@ -462,8 +462,8 @@ fn what_came_of_a_form_card_is_as_wide_as_the_conversation(cx: &mut TestAppConte
 
 #[gpui::test]
 fn what_came_of_a_form_card_read_back_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
-    use dotori_connectors::channel::form::Came;
-    use dotori_connectors::channel::form::Closed;
+    use dotori_link::form::Came;
+    use dotori_link::form::Closed;
 
     let (_view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
@@ -586,8 +586,8 @@ fn a_login_card_came_to(cx: &mut TestAppContext, shown: dotori_mcp::card::Shown)
     spans_the_conversation(cx);
 }
 
-fn openai_token() -> dotori_connectors::channel::form::Form {
-    dotori_connectors::channel::form::Form::Secret {
+fn openai_token() -> dotori_link::form::Form {
+    dotori_link::form::Form::Secret {
         name: String::from("openai"),
         hosts: vec![String::from("api.openai.com")],
         login: false,
@@ -608,7 +608,7 @@ fn spans_the_conversation(cx: &mut VisualTestContext) {
 fn a_connector_card_signs_in_from_this_window_and_sends_only_what_came_of_it(
     cx: &mut TestAppContext,
 ) {
-    use dotori_connectors::channel::form::Form;
+    use dotori_link::form::Form;
     use dotori_mcp::oauth::NotStarted;
 
     let (view, cx, mut wired) = open(cx);
@@ -675,9 +675,9 @@ fn a_connector_card_signs_in_from_this_window_and_sends_only_what_came_of_it(
 
 #[gpui::test]
 fn a_routine_asks_for_the_vault_on_a_card_the_owner_allows_with_one_press(cx: &mut TestAppContext) {
-    use dotori_connectors::channel::form::Closed;
-    use dotori_connectors::channel::form::Form;
-    use dotori_connectors::channel::form::Lent;
+    use dotori_link::form::Closed;
+    use dotori_link::form::Form;
+    use dotori_link::form::Lent;
 
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
@@ -711,7 +711,7 @@ fn a_routine_asks_for_the_vault_on_a_card_the_owner_allows_with_one_press(cx: &m
             values: Some(BTreeMap::new()),
         })
     );
-    let came = dotori_connectors::channel::form::Came {
+    let came = dotori_link::form::Came {
         id: 8,
         form,
         closed: Closed::Kept,
@@ -2074,7 +2074,7 @@ fn a_card_that_shows_while_the_owner_writes_leaves_the_composer_to_them_and_is_p
 
 #[gpui::test]
 fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
-    use dotori_connectors::channel::form::Form;
+    use dotori_link::form::Form;
 
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
@@ -2092,7 +2092,7 @@ fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
             6,
             Form::Grant {
                 routine: String::from("morning"),
-                secrets: vec![dotori_connectors::channel::form::Lent {
+                secrets: vec![dotori_link::form::Lent {
                     name: String::from("todoist"),
                     hosts: vec![String::from("api.todoist.com")],
                 }],

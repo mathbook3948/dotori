@@ -3,8 +3,8 @@
 
 use std::time::Instant;
 
-use dotori_connectors::channel::app::ToWindow;
-use dotori_connectors::quote::QuoteForm;
+use dotori_link::quote::QuoteForm;
+use dotori_link::window::ToWindow;
 use gpui::ClickEvent;
 use gpui::ClipboardItem;
 use gpui::Context;

@@ -6,11 +6,11 @@ use std::net::SocketAddr;
 use std::net::UdpSocket;
 use std::sync::Arc;
 
-use dotori_connectors::peer::PORT;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::hub::HubConfig;
-use dotori_connectors::peer::wire::Hello;
+use dotori_link::PORT;
+use dotori_link::wire::Hello;
 use tokio::sync::mpsc;
 
 use crate::home::Home;

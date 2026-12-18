@@ -1784,7 +1784,7 @@ fn model_here() -> Value {
 }
 
 fn a_code() -> String {
-    dotori_connectors::peer::Code {
+    dotori_link::Code {
         public_key: [1; 32],
         secret: Secret::new([2; 16]),
         addresses: vec![String::from("127.0.0.1:1")],
@@ -1795,7 +1795,7 @@ fn a_code() -> String {
 
 fn joined_laptop(
     _: &Home,
-    _: dotori_connectors::peer::Code,
+    _: dotori_link::Code,
     _: Vec<String>,
 ) -> oneshot::Receiver<Result<dotori_connectors::peer::Peer, JoinError>> {
     let (tell, told) = oneshot::channel();
@@ -1811,7 +1811,7 @@ fn joined_laptop(
 
 fn refused(
     _: &Home,
-    _: dotori_connectors::peer::Code,
+    _: dotori_link::Code,
     _: Vec<String>,
 ) -> oneshot::Receiver<Result<dotori_connectors::peer::Peer, JoinError>> {
     let (tell, told) = oneshot::channel();
@@ -1823,7 +1823,7 @@ fn refused(
 
 fn kept_nowhere(
     _: &Home,
-    _: dotori_connectors::peer::Code,
+    _: dotori_link::Code,
     _: Vec<String>,
 ) -> oneshot::Receiver<Result<dotori_connectors::peer::Peer, JoinError>> {
     let (tell, told) = oneshot::channel();
@@ -3508,7 +3508,7 @@ fn a_link_code_is_copied_and_opens_this_pc_to_the_others(cx: &mut TestAppContext
         .read_from_clipboard()
         .and_then(|item| item.text())
         .expect("copied");
-    let code = dotori_connectors::peer::Code::read(&copied).expect("a code");
+    let code = dotori_link::Code::read(&copied).expect("a code");
     assert_eq!(
         code.addresses,
         crate::peers::offered(None, &crate::peers::reaches())

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use dotori_connectors::channel::app::ToWindow;
+use dotori_link::window::ToWindow;
 
 use super::*;
 

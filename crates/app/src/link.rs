@@ -1,12 +1,12 @@
 use std::thread;
 use std::time::Duration;
 
-use dotori_connectors::channel::app::FromWindow;
-use dotori_connectors::channel::app::Hello;
-use dotori_connectors::channel::app::STILL;
-use dotori_connectors::channel::app::ToWindow;
-use dotori_connectors::channel::app::Welcome;
-use dotori_connectors::channel::app::build;
+use dotori_link::window::FromWindow;
+use dotori_link::window::Hello;
+use dotori_link::window::STILL;
+use dotori_link::window::ToWindow;
+use dotori_link::window::Welcome;
+use dotori_link::window::build;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::io::BufReader;

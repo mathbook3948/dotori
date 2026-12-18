@@ -1,18 +1,18 @@
 //! Joining the owner's PCs with an invite code: dialing the PC that handed it out and approving
 //! it in the book.
 
+use dotori_link::Code;
+use dotori_link::Identity;
+use dotori_link::hex;
+use dotori_link::wire;
+use dotori_link::wire::Hello;
+use dotori_link::wire::Refused;
+use dotori_link::wire::Start;
 use tokio::net::TcpStream;
 use tokio::time;
 
-use crate::peer::Code;
-use crate::peer::Identity;
 use crate::peer::Peer;
-use crate::peer::hex;
 use crate::peer::now;
-use crate::peer::wire;
-use crate::peer::wire::Hello;
-use crate::peer::wire::Refused;
-use crate::peer::wire::Start;
 
 use super::DIAL_WAIT;
 use super::keep::Keep;

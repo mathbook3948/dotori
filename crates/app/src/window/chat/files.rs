@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::path::PathBuf;
 
-use dotori_connectors::channel::app::ToWindow;
+use dotori_link::window::ToWindow;
 use gpui::ClickEvent;
 use gpui::Context;
 use gpui::ElementId;

@@ -3,11 +3,11 @@
 
 use std::sync::Mutex;
 
+use dotori_link::SECRET;
 use dotori_secret::Secret;
 
 use crate::peer::Book;
 use crate::peer::Invite;
-use crate::peer::SECRET;
 
 use super::Seen;
 

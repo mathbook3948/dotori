@@ -5,6 +5,7 @@
 
 use std::rc::Rc;
 
+use dotori_link::window::FromWindow;
 use gpui::App;
 use gpui::Context;
 use gpui::Entity;
@@ -18,8 +19,6 @@ use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
 use tokio::sync::mpsc;
-
-use dotori_connectors::channel::app::FromWindow;
 
 use crate::home::Home;
 use crate::window::focus::FocusExt;

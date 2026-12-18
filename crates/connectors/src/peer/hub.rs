@@ -18,6 +18,12 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_core::clock::now_ms;
+use dotori_link::Identity;
+use dotori_link::KEY;
+use dotori_link::hex;
+use dotori_link::wire;
+use dotori_link::wire::Hello;
+use dotori_link::wire::Outbox;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -25,13 +31,7 @@ use serde_json::json;
 use tokio::sync::mpsc;
 
 use crate::peer::Book;
-use crate::peer::Identity;
-use crate::peer::KEY;
-use crate::peer::hex;
 use crate::peer::route::Routes;
-use crate::peer::wire;
-use crate::peer::wire::Hello;
-use crate::peer::wire::Outbox;
 use dialing::Redial;
 pub use joining::JoinError;
 pub use joining::join;

@@ -93,10 +93,7 @@ impl Cards for Room {
         heard
     }
 
-    fn room(
-        &self,
-        _place: Place,
-    ) -> BoxFuture<'_, Option<dotori_connectors::channel::naming::RoomName>> {
+    fn room(&self, _place: Place) -> BoxFuture<'_, Option<dotori_link::room::RoomName>> {
         Box::pin(async { None })
     }
 

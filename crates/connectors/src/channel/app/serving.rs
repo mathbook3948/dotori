@@ -25,16 +25,16 @@ use tokio::sync::watch;
 use tokio::time;
 
 use crate::attachment;
-use crate::quote::QuoteForm;
+use dotori_link::quote::QuoteForm;
+use dotori_link::window::FromWindow;
+use dotori_link::window::Hello;
+use dotori_link::window::ToWindow;
+use dotori_link::window::Welcome;
 
 use super::Decision;
 use super::Hub;
 use super::Published;
-use super::messages::FromWindow;
-use super::messages::Hello;
-use super::messages::Split;
-use super::messages::ToWindow;
-use super::messages::Welcome;
+use super::Split;
 use super::owner_line;
 
 const MAX_LINE: u64 = 256 * 1024;

@@ -7,9 +7,7 @@ use std::time::UNIX_EPOCH;
 
 use dotori_connectors::channel::DECISION;
 use dotori_connectors::channel::app::APP;
-use dotori_connectors::channel::app::ToWindow;
 use dotori_connectors::channel::slack::OWNER_DIRECT;
-use dotori_connectors::quote::QuoteForm;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
@@ -17,6 +15,8 @@ use dotori_core::message::Address;
 use dotori_core::record::Record;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
+use dotori_link::quote::QuoteForm;
+use dotori_link::window::ToWindow;
 
 use crate::confirm::DECLINED;
 use crate::confirm::told_about;

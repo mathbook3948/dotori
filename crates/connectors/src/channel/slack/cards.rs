@@ -12,7 +12,6 @@ use crate::channel::card::Cards;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::link::Link;
-use crate::channel::naming;
 
 use super::OWNER_DIRECT;
 use super::SlackChannel;
@@ -74,7 +73,7 @@ impl Cards for SlackChannel {
         Some(Place::new(OWNER_DIRECT))
     }
 
-    fn room(&self, place: Place) -> BoxFuture<'_, Option<naming::RoomName>> {
+    fn room(&self, place: Place) -> BoxFuture<'_, Option<dotori_link::room::RoomName>> {
         Box::pin(async move { self.room_of(place.as_str()).await })
     }
 

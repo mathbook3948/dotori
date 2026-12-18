@@ -6,7 +6,6 @@ use std::thread;
 use std::time::Duration;
 
 use dotori_connectors::peer::Book;
-use dotori_connectors::peer::Code;
 use dotori_connectors::peer::Peer;
 use dotori_connectors::peer::hub::JoinError;
 use dotori_connectors::peer::hub::Keep;
@@ -14,6 +13,7 @@ use dotori_connectors::peer::hub::LinkState;
 use dotori_connectors::peer::hub::Seen;
 use dotori_connectors::peer::hub::join;
 use dotori_connectors::peer::now;
+use dotori_link::Code;
 use dotori_secret::Secret;
 use gpui::App;
 use gpui::Context;

@@ -100,7 +100,7 @@ const USAGE: &str = "usage: dotori [--version | --tray | window | settings | onb
        dotori memory [list [n] | show <id> | search <words> | status]";
 
 fn main() -> ExitCode {
-    dotori_connectors::channel::app::build();
+    dotori_link::window::build();
     #[cfg(target_os = "windows")]
     if let Err(error) = dotori_native::set_shell_app_id(shell_name::APP_ID) {
         eprintln!("dotori: the taskbar groups the windows apart from the Start menu: {error}");

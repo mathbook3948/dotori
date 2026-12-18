@@ -5,8 +5,8 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_connectors::channel::app::AppChannel;
-use dotori_connectors::channel::app::ToWindow;
 use dotori_core::tool::ToolCallId;
+use dotori_link::window::ToWindow;
 use dotori_mcp::fetch::WebAnswer;
 use dotori_mcp::fetch::WebRequest;
 use dotori_mcp::routine::WebFuture;

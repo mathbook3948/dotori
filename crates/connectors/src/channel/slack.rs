@@ -23,6 +23,7 @@ use dotori_core::id::ExternalUserId;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Place;
+use dotori_link::room::Thread;
 use dotori_secret::Secret;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
@@ -44,9 +45,7 @@ use crate::channel::files::Outgoing;
 use crate::channel::link;
 use crate::channel::link::Link;
 use crate::channel::link::Pace;
-use crate::channel::naming;
 use crate::channel::naming::Kept;
-use crate::channel::naming::Thread;
 use crate::channel::slack::api::Api;
 use crate::channel::slack::api::ApiError;
 use crate::channel::slack::api::Conversation;
@@ -116,7 +115,7 @@ pub struct SlackChannel {
     api: Api,
     names: Mutex<HashMap<String, String>>,
     rooms: Mutex<HashMap<String, (Instant, Audience)>>,
-    titles: Mutex<Kept<String, naming::RoomName>>,
+    titles: Mutex<Kept<String, dotori_link::room::RoomName>>,
     direct: tokio::sync::Mutex<Option<String>>,
     me: tokio::sync::Mutex<Option<String>>,
     presses: Mutex<Option<mpsc::UnboundedSender<Press>>>,
@@ -357,14 +356,14 @@ impl SlackChannel {
         Some(Audience::People { some, total })
     }
 
-    async fn room_of(&self, place: &str) -> Option<naming::RoomName> {
+    async fn room_of(&self, place: &str) -> Option<dotori_link::room::RoomName> {
         if place == OWNER_DIRECT {
-            return Some(naming::RoomName::Direct);
+            return Some(dotori_link::room::RoomName::Direct);
         }
         let (channel, thread) = envelope::target(place);
-        let in_thread = |room: naming::RoomName| match room {
-            naming::RoomName::Shared { group, name, .. } if thread.is_some() => {
-                naming::RoomName::Shared {
+        let in_thread = |room: dotori_link::room::RoomName| match room {
+            dotori_link::room::RoomName::Shared { group, name, .. } if thread.is_some() => {
+                dotori_link::room::RoomName::Shared {
                     group,
                     name,
                     thread: Some(Thread::Untitled),
@@ -377,9 +376,9 @@ impl SlackChannel {
             return Some(in_thread(known));
         }
         let named = match self.api.room(&channel).await.ok()?.kind {
-            Conversation::Direct => naming::RoomName::Direct,
+            Conversation::Direct => dotori_link::room::RoomName::Direct,
             Conversation::Channel(None) => return None,
-            Conversation::Channel(Some(name)) => naming::RoomName::Shared {
+            Conversation::Channel(Some(name)) => dotori_link::room::RoomName::Shared {
                 group: None,
                 name: format!("#{name}"),
                 thread: None,
@@ -391,7 +390,7 @@ impl SlackChannel {
                     .filter(|member| **member != self.owner)
                     .take(GROUP_NAMED)
                     .map(|member| self.name(member));
-                naming::RoomName::Shared {
+                dotori_link::room::RoomName::Shared {
                     group: None,
                     name: futures_util::future::join_all(others).await.join(", "),
                     thread: None,

@@ -12,14 +12,14 @@ use std::time::Duration;
 
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Filled;
-use dotori_connectors::channel::form;
-use dotori_connectors::channel::form::Came;
-use dotori_connectors::channel::form::Closed;
-use dotori_connectors::channel::form::Form;
 use dotori_connectors::peer::hub::Heard;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
+use dotori_link::form;
+use dotori_link::form::Came;
+use dotori_link::form::Closed;
+use dotori_link::form::Form;
 use dotori_mcp::oauth::Credential;
 use dotori_secret::Secret;
 use serde_json::Value;

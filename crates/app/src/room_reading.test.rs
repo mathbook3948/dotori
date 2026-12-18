@@ -9,7 +9,6 @@ use dotori_connectors::channel::card::Card;
 use dotori_connectors::channel::card::Posted;
 use dotori_connectors::channel::card::Press;
 use dotori_connectors::channel::link::Link;
-use dotori_connectors::channel::naming::RoomName;
 use dotori_connectors::channel::room::Rooms;
 use dotori_connectors::channel::room::Said;
 use dotori_core::BoxFuture;
@@ -20,6 +19,7 @@ use dotori_core::id::ChannelId;
 use dotori_core::message::Address;
 use dotori_core::message::Audience;
 use dotori_core::tool::asked_from;
+use dotori_link::room::RoomName;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
 

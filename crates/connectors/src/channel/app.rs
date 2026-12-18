@@ -28,13 +28,17 @@ use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
 use dotori_core::tool::Origin;
+use dotori_link::form::Closed;
+use dotori_link::form::Form;
+use dotori_link::quote::QuoteForm;
+use dotori_link::room::RoomName;
+use dotori_link::window::STILL;
+use dotori_link::window::ToWindow;
+use dotori_link::window::build;
 use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 
-use crate::channel::form::Closed;
-use crate::channel::form::Form;
-use crate::channel::naming::RoomName;
 use tokio::net::TcpListener;
 use tokio::sync::broadcast;
 use tokio::sync::mpsc;
@@ -42,17 +46,9 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time;
 
-use crate::quote::QuoteForm;
-pub use messages::FromWindow;
-pub use messages::Hello;
-pub use messages::Split;
-pub use messages::ToWindow;
-pub use messages::Welcome;
-pub use messages::build;
 use serving::Gate;
 use serving::serve;
 
-mod messages;
 mod serving;
 
 /// The channel id of the app. Everyone who reaches it is the owner.
@@ -64,9 +60,19 @@ const BACKLOG: usize = 500;
 const LIVE: usize = 1024;
 const WINDOWS: usize = 32;
 const ACCEPT_PAUSE: Duration = Duration::from_millis(50);
-/// How often the daemon tells each window again whether it is working, so a window that hears
-/// nothing for a few of these knows the link is dead even while the connection stays open.
-pub const STILL: Duration = Duration::from_secs(15);
+
+/// What the owner splits apart on the memory page, by its number.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Split {
+    /// A fact out of the fact that absorbed it.
+    Fact(String),
+    /// Another name out of the entity it was joined to.
+    Alias(String),
+    /// A person, place or thing, by its id, out of the group named so.
+    Group { entity: String, group: String },
+    /// Another name of a group out of the group it was joined to.
+    GroupName(String),
+}
 
 /// The app channel on the daemon's side. Windows connect over local TCP and prove themselves
 /// with a token the daemon writes where only the user can read it.
