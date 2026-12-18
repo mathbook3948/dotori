@@ -128,7 +128,7 @@ struct Hub {
 
 #[derive(Debug, Default)]
 struct Reveals {
-    windows: HashSet<u64>,
+    windows: HashMap<u64, mpsc::UnboundedSender<String>>,
     held: Option<Revealed>,
 }
 
@@ -259,12 +259,9 @@ impl AppChannel {
             return;
         }
         reveals.held = None;
-        let seq = self.hub.held().seq;
-        let _ = self.hub.live.send(Published {
-            line,
-            origin: None,
-            seq,
-        });
+        for window in reveals.windows.values() {
+            let _ = window.send(line.clone());
+        }
     }
 
     /// Whether dotori is at work, as windows are told it, from now on. The main session's PC
@@ -725,14 +722,19 @@ impl Hub {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn join(&self, window: u64) -> (Vec<String>, broadcast::Receiver<Published>, Option<String>) {
-        let mut reveals = self.reveals();
-        reveals.windows.insert(window);
-        let revealed = reveals
-            .held
-            .take()
-            .filter(|revealed| Instant::now() < revealed.until)
-            .map(|revealed| revealed.line);
+    fn join(
+        &self,
+        window: u64,
+        reveals: Option<&mpsc::UnboundedSender<String>>,
+    ) -> (Vec<String>, broadcast::Receiver<Published>, Option<String>) {
+        let revealed = reveals.and_then(|reveals| {
+            let mut kept = self.reveals();
+            kept.windows.insert(window, reveals.clone());
+            kept.held
+                .take()
+                .filter(|revealed| Instant::now() < revealed.until)
+                .map(|revealed| revealed.line)
+        });
         let shown = self.held();
         let first = shown.rooms.values().chain(&shown.lines).cloned().collect();
         (first, self.live.subscribe(), revealed)

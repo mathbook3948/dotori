@@ -11,7 +11,6 @@ use dotori_link::form::Form;
 use dotori_link::window::Hello;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncWriteExt;
-use tokio::sync::broadcast::error::TryRecvError;
 
 use super::*;
 use crate::language::Language;
@@ -316,27 +315,31 @@ async fn a_click_opens_the_window_at_what_the_notification_was_about() {
             break;
         }
     }
-    let mut published = app.published();
-    let revealed = |published: &mut tokio::sync::broadcast::Receiver<_>| match published.try_recv()
-    {
-        Ok(dotori_connectors::channel::app::Published { line, .. }) => {
-            match serde_json::from_str(&line) {
-                Ok(ToWindow::Reveal { at }) => Some(at),
-                other => panic!("not a reveal: {other:?}"),
-            }
-        }
-        Err(TryRecvError::Empty) => None,
-        Err(error) => panic!("{error}"),
-    };
-
     click(&app, "ask:7");
-    assert_eq!(revealed(&mut published), Some(Spot::Ask { id: 7 }));
+    assert_eq!(revealed(&mut lines).await, Some(Spot::Ask { id: 7 }));
     click(&app, "form:2");
-    assert_eq!(revealed(&mut published), Some(Spot::Form { id: 2 }));
+    assert_eq!(revealed(&mut lines).await, Some(Spot::Form { id: 2 }));
     click(&app, "reply");
-    assert_eq!(revealed(&mut published), Some(Spot::End));
+    assert_eq!(revealed(&mut lines).await, Some(Spot::End));
     click(&app, "routine:아침 브리핑");
-    assert_eq!(revealed(&mut published), Some(Spot::End));
+    assert_eq!(revealed(&mut lines).await, Some(Spot::End));
     click(&app, "nonsense");
-    assert_eq!(revealed(&mut published), None);
+    assert_eq!(revealed(&mut lines).await, None);
+}
+
+async fn revealed(
+    lines: &mut tokio::io::Lines<tokio::io::BufReader<tokio::net::tcp::OwnedReadHalf>>,
+) -> Option<Spot> {
+    loop {
+        let line = tokio::time::timeout(std::time::Duration::from_secs(2), lines.next_line())
+            .await
+            .ok()?
+            .expect("read")
+            .expect("a line");
+        match serde_json::from_str(&line) {
+            Ok(ToWindow::Reveal { at }) => return Some(at),
+            Ok(ToWindow::Working { .. }) => {}
+            other => panic!("not a reveal: {other:?}"),
+        }
+    }
 }

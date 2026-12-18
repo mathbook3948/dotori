@@ -1558,3 +1558,39 @@ async fn a_reveal_never_goes_to_other_pcs_windows() {
     assert_eq!(channel.show_line(&line, "other", "r1", 1), Followed::Passed);
     assert!(channel.backlog().lines.is_empty());
 }
+
+#[tokio::test]
+async fn a_reveal_waits_for_a_window_here_while_only_a_phone_is_open() {
+    let home = home_with_phones().await;
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let mut away = phone.open(&home).await.expect("opened");
+    assert_eq!(
+        time::timeout(WAIT, away.next()).await.expect("in time"),
+        Some(ToWindow::Working { busy: false })
+    );
+    assert_eq!(
+        time::timeout(WAIT, away.next()).await.expect("in time"),
+        Some(ToWindow::Live)
+    );
+
+    home.channel.reveal(Spot::Ask { id: 4 });
+    let mut desk = Window::open(home.address, "secret").await;
+
+    assert_eq!(
+        desk.next_raw().await,
+        Some(ToWindow::Working { busy: false })
+    );
+    assert_eq!(desk.next_raw().await, Some(ToWindow::Live));
+    assert_eq!(
+        desk.next_raw().await,
+        Some(ToWindow::Reveal {
+            at: Spot::Ask { id: 4 }
+        })
+    );
+    home.channel
+        .deliver(Place::new(MAIN), Content::parse("after").expect("words"))
+        .await
+        .expect("delivered");
+    assert_eq!(heard(&mut away).await, reply("after").map(untimed));
+}

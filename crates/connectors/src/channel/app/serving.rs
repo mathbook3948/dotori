@@ -104,6 +104,7 @@ pub(super) async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: A
         Talk {
             still: gate.still,
             cut: kept,
+            on_this_pc: true,
         },
         hub,
         inbox,
@@ -128,7 +129,11 @@ pub(super) async fn serve_window(
     let talking = talk(
         Out::Line(outbox),
         In::Line(hearing),
-        Talk { still, cut },
+        Talk {
+            still,
+            cut,
+            on_this_pc: false,
+        },
         hub,
         inbox,
     );
@@ -144,6 +149,7 @@ const LAST_WAIT: Duration = Duration::from_secs(5);
 struct Talk {
     still: Duration,
     cut: watch::Receiver<bool>,
+    on_this_pc: bool,
 }
 
 enum Out {
@@ -195,7 +201,10 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     let Talk {
         still: every,
         mut cut,
+        on_this_pc,
     } = talk;
+    let (reveals, mut revealed) = mpsc::unbounded_channel();
+    let reveals = on_this_pc.then_some(reveals);
     let mut quitting = hub.quitting.subscribe();
     let watching = Watching::new(Arc::clone(&hub));
     let mut still = time::interval_at(time::Instant::now() + every, every);
@@ -207,7 +216,14 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     let window = watching.window;
     let joining = Arc::clone(&hub);
     let sending = async move {
-        let mut live = catch_up(&joining, window, &mut write, &mut browser, &mut working).await?;
+        let mut live = catch_up(
+            &joining,
+            (window, reveals.as_ref()),
+            &mut write,
+            &mut browser,
+            &mut working,
+        )
+        .await?;
         loop {
             tokio::select! {
                 biased;
@@ -223,8 +239,16 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     if let Ok(line) = serde_json::to_string(&ToWindow::Again) {
                         write.send(&line).await?;
                     }
-                    live = catch_up(&joining, window, &mut write, &mut browser, &mut working).await?;
+                    live = catch_up(
+                        &joining,
+                        (window, reveals.as_ref()),
+                        &mut write,
+                        &mut browser,
+                        &mut working,
+                    )
+                    .await?;
                 }
+                Some(line) = revealed.recv() => write.send(&line).await?,
                 published = live.recv() => match published {
                     Ok(published) => write.send(&published.line).await?,
                     Err(RecvError::Lagged(_) | RecvError::Closed) => {
@@ -361,12 +385,12 @@ async fn cut_off(cut: &mut watch::Receiver<bool>) {
 
 async fn catch_up(
     hub: &Hub,
-    window: u64,
+    (window, reveals): (u64, Option<&mpsc::UnboundedSender<String>>),
     write: &mut Out,
     browser: &mut watch::Receiver<Option<String>>,
     working: &mut watch::Receiver<bool>,
 ) -> io::Result<broadcast::Receiver<Published>> {
-    let (backlog, live, revealed) = hub.join(window);
+    let (backlog, live, revealed) = hub.join(window, reveals);
     for line in backlog {
         write.send(&line).await?;
     }
