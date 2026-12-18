@@ -108,17 +108,18 @@ pub enum Unread {
 }
 
 /// What to do to an element of another app's window, through the accessibility API, and never
-/// through the keyboard. Only a double-click goes another way, where the app has no open action
-/// for the element that stands for it.
+/// through the keyboard. A press or double-click the app gives no sure way to do there clicks the
+/// element's middle with the real pointer instead, once nothing else shows at that spot, and puts
+/// the pointer back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act<'a> {
-    /// Press it as a click would.
+    /// Press it as a click would. On Windows an element the app answers for only through its own
+    /// Active Accessibility object is clicked whenever it shows, since such an object may answer
+    /// an action without doing it.
     Press,
-    /// Open it as a double-click would, at the element's middle. On Windows the clicks go as
-    /// messages to the window there alone, which moves no pointer and reaches no other app; an
-    /// item's default action may only select it. On macOS `AXOpen` opens it where the element
-    /// has it, and otherwise the app and window come to the front and the mouse clicks twice,
-    /// once nothing else shows there, and goes back where it was.
+    /// Open it as a double-click would. On macOS `AXOpen` opens it where the element has it, and
+    /// otherwise the app and window come to the front before the clicks. On Windows no other
+    /// process may bring a window forward, so the clicks do that.
     DoubleClick,
     /// Put this text in it in place of what it holds.
     SetText(&'a str),

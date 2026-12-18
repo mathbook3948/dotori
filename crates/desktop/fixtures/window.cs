@@ -23,7 +23,9 @@ public static class DotoriWindow
         var chats = new ListBox { AccessibleName = "Chats", Top = 150, Left = 10, Width = 300, Height = 60 };
         chats.Items.AddRange(new object[] { "Book club", "Work" });
         chats.MouseDown += (sender, e) => heading.Text = e.Clicks == 2 ? chats.SelectedItem + " was opened" : chats.SelectedItem + " got " + e.Clicks + " click";
-        form.Controls.AddRange(new Control[] { heading, email, password, next, chats });
+        var send = new Drawn { Text = "Send", Top = 220, Left = 10, Width = 80, Height = 28 };
+        send.MouseClick += (sender, e) => heading.Text = "Send was clicked";
+        form.Controls.AddRange(new Control[] { heading, email, password, next, chats, send });
         if (args.Length > 1)
         {
             var stall = int.Parse(args[1]);
@@ -37,5 +39,33 @@ public static class DotoriWindow
         timer.Tick += (sender, e) => form.Close();
         timer.Start();
         Application.Run(form);
+    }
+}
+
+// A button an app draws itself, as KakaoTalk does: its accessibility object reads as a button
+// and answers the default action without doing anything, so only a real click reaches it.
+public class Drawn : Control
+{
+    protected override AccessibleObject CreateAccessibilityInstance()
+    {
+        return new Quiet(this);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.DrawString(Text, Font, System.Drawing.Brushes.Black, 4, 4);
+    }
+
+    private class Quiet : Control.ControlAccessibleObject
+    {
+        public Quiet(Control owner) : base(owner) { }
+
+        public override AccessibleRole Role { get { return AccessibleRole.PushButton; } }
+
+        public override string Name { get { return Owner.Text; } }
+
+        public override string DefaultAction { get { return "Press"; } }
+
+        public override void DoDefaultAction() { }
     }
 }

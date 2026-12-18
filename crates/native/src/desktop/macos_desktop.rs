@@ -66,7 +66,7 @@ const MENU_ITEMS: [&str; 2] = ["AXMenuItem", "AXMenuBarItem"];
 const SHOWN_DEPTH: usize = 64;
 const RAISED: Duration = Duration::from_millis(250);
 const COVERED: &str = "another window or element covers it on screen, so it cannot be \
-                       double-clicked; the owner can bring its window to the front";
+                       clicked; the owner can bring its window to the front";
 
 unsafe extern "C-unwind" {
     fn _AXUIElementGetWindow(element: &AXUIElement, window: *mut u32) -> AXError;
@@ -516,9 +516,7 @@ impl Reader {
                         error => return Err(refused("press", error)),
                     }
                 }
-                Err(Unread::NoAction(String::from(
-                    "the element cannot be pressed",
-                )))
+                click(shown_at(element)?, 1)
             }
             Act::SetText(text) => {
                 if !settable(element, "AXValue") {
@@ -534,7 +532,7 @@ impl Reader {
             Act::DoubleClick => match perform(element, "AXOpen") {
                 AXError::Success => Ok(()),
                 AXError::CannotComplete => Err(Unread::Unanswered),
-                _ => click_twice(shown_at(element)?),
+                _ => click(shown_at(element)?, 2),
             },
         }
     }
@@ -560,12 +558,12 @@ fn shown_at(element: &AXUIElement) -> Result<CGPoint, Unread> {
         ax_value::<CGSize>(element, "AXSize", AXValueType::CGSize)?,
     ) else {
         return Err(Unread::NoAction(String::from(
-            "the element does not tell where it shows, so it cannot be double-clicked",
+            "the element does not tell where it shows, so it cannot be clicked",
         )));
     };
     if size.width < 1.0 || size.height < 1.0 {
         return Err(Unread::NoAction(String::from(
-            "the element does not show on screen, so it cannot be double-clicked",
+            "the element does not show on screen, so it cannot be clicked",
         )));
     }
     let point = CGPoint {
@@ -622,9 +620,9 @@ fn ax_value<T: Default>(
     Ok(filled.then_some(read))
 }
 
-fn click_twice(point: CGPoint) -> Result<(), Unread> {
+fn click(point: CGPoint, times: i64) -> Result<(), Unread> {
     let before = CGEvent::new(None).map(|event| CGEvent::location(Some(&event)));
-    for click in [1, 2] {
+    for click in 1..=times {
         for kind in [CGEventType::LeftMouseDown, CGEventType::LeftMouseUp] {
             let event = CGEvent::new_mouse_event(None, kind, point, CGMouseButton::Left)
                 .ok_or_else(|| Unread::Failed(String::from("macOS made no click")))?;

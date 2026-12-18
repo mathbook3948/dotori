@@ -218,6 +218,9 @@ mod native {
     use std::path::PathBuf;
     use std::process::Child;
     use std::process::Command;
+    use std::sync::Mutex;
+    use std::sync::MutexGuard;
+    use std::sync::PoisonError;
     use std::time::Duration;
     use std::time::Instant;
 
@@ -233,6 +236,28 @@ mod native {
 
     const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../desktop/fixtures");
 
+    static SCREEN: Mutex<()> = Mutex::new(());
+
+    struct Fixture {
+        app: Child,
+        _screen: MutexGuard<'static, ()>,
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = self.app.kill();
+            let _ = self.app.wait();
+        }
+    }
+
+    fn fixture(title: &str, args: &[&str]) -> Fixture {
+        let screen = SCREEN.lock().unwrap_or_else(PoisonError::into_inner);
+        Fixture {
+            app: started(title, args),
+            _screen: screen,
+        }
+    }
+
     fn helper() -> Helper {
         Helper {
             program: PathBuf::from(env!("CARGO_BIN_EXE_dotori")),
@@ -243,7 +268,7 @@ mod native {
     }
 
     #[cfg(target_os = "windows")]
-    fn fixture(title: &str, args: &[&str]) -> Child {
+    fn started(title: &str, args: &[&str]) -> Child {
         let program = std::env::temp_dir().join(format!("{title}.exe"));
         let built = Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command"])
@@ -263,7 +288,7 @@ mod native {
     }
 
     #[cfg(target_os = "macos")]
-    fn fixture(title: &str, args: &[&str]) -> Child {
+    fn started(title: &str, args: &[&str]) -> Child {
         Command::new("osascript")
             .args(["-l", "JavaScript", &format!("{FIXTURES}/window.js"), title])
             .args(args)
@@ -349,7 +374,7 @@ mod native {
     #[test]
     fn the_window_reader_types_into_presses_and_focuses_a_native_window() {
         let title = format!("dotori-native-act-{}", std::process::id());
-        let mut app = fixture(&title, &[]);
+        let _app = fixture(&title, &[]);
         let helper = helper();
         let window = listed(&helper, &title);
         let summary = read(&helper, &window);
@@ -388,14 +413,12 @@ mod native {
             &window,
             act(&helper, &window, numbered(&pressed, "Email"), Action::Focus),
         );
-        let _ = app.kill();
-        let _ = app.wait();
     }
 
     #[test]
     fn the_window_reader_double_clicks_a_chat_open_in_a_native_window() {
         let title = format!("dotori-native-open-{}", std::process::id());
-        let mut app = fixture(&title, &[]);
+        let _app = fixture(&title, &[]);
         let helper = helper();
         let window = listed(&helper, &title);
         let summary = read(&helper, &window);
@@ -414,15 +437,33 @@ mod native {
             "{}",
             opened.text
         );
-        let _ = app.kill();
-        let _ = app.wait();
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn the_window_reader_clicks_a_button_whose_accessibility_answers_without_acting() {
+        let title = format!("dotori-native-drawn-{}", std::process::id());
+        let _app = fixture(&title, &[]);
+        let helper = helper();
+        let window = listed(&helper, &title);
+        let summary = read(&helper, &window);
+        let clicked = acted(
+            &helper,
+            &window,
+            act(&helper, &window, numbered(&summary, "Send"), Action::Press),
+        );
+        assert!(
+            clicked.text.contains("Send was clicked"),
+            "{}",
+            clicked.text
+        );
     }
 
     #[cfg(target_os = "windows")]
     #[test]
     fn a_native_window_whose_app_does_not_answer_reads_as_busy_until_it_does() {
         let title = format!("dotori-native-stalled-{}", std::process::id());
-        let mut app = fixture(&title, &["6000"]);
+        let _app = fixture(&title, &["6000"]);
         let helper = helper();
         let window = listed(&helper, &title);
         let marker = std::env::temp_dir().join(format!("{title}.stalled"));
@@ -441,7 +482,5 @@ mod native {
         assert_eq!(stalled, Answer::Failed(Failure::Busy));
         let summary = read(&helper, &window);
         numbered(&summary, "Email");
-        let _ = app.kill();
-        let _ = app.wait();
     }
 }

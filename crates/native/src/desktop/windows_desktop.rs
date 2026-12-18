@@ -9,7 +9,6 @@ use windows::Win32::Foundation::POINT;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Foundation::RPC_E_CALL_REJECTED;
 use windows::Win32::Foundation::RPC_E_SERVERCALL_RETRYLATER;
-use windows::Win32::Foundation::WPARAM;
 use windows::Win32::Graphics::Dwm::DWMWA_CLOAKED;
 use windows::Win32::Graphics::Dwm::DwmGetWindowAttribute;
 use windows::Win32::Graphics::Gdi::BI_RGB;
@@ -23,7 +22,6 @@ use windows::Win32::Graphics::Gdi::DeleteObject;
 use windows::Win32::Graphics::Gdi::GetDC;
 use windows::Win32::Graphics::Gdi::GetDIBits;
 use windows::Win32::Graphics::Gdi::ReleaseDC;
-use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::Graphics::Gdi::SelectObject;
 use windows::Win32::Storage::FileSystem::GetFileVersionInfoSizeW;
 use windows::Win32::Storage::FileSystem::GetFileVersionInfoW;
@@ -82,19 +80,25 @@ use windows::Win32::UI::Accessibility::UIA_ToggleToggleStatePropertyId;
 use windows::Win32::UI::Accessibility::UIA_ValuePatternId;
 use windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
 use windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext;
-use windows::Win32::UI::WindowsAndMessaging::CS_DBLCLKS;
-use windows::Win32::UI::WindowsAndMessaging::CWP_SKIPDISABLED;
-use windows::Win32::UI::WindowsAndMessaging::CWP_SKIPINVISIBLE;
-use windows::Win32::UI::WindowsAndMessaging::CWP_SKIPTRANSPARENT;
-use windows::Win32::UI::WindowsAndMessaging::ChildWindowFromPointEx;
+use windows::Win32::UI::Input::KeyboardAndMouse::INPUT;
+use windows::Win32::UI::Input::KeyboardAndMouse::INPUT_0;
+use windows::Win32::UI::Input::KeyboardAndMouse::INPUT_MOUSE;
+use windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS;
+use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_ABSOLUTE;
+use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_LEFTDOWN;
+use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_LEFTUP;
+use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_MOVE;
+use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_VIRTUALDESK;
+use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEINPUT;
+use windows::Win32::UI::Input::KeyboardAndMouse::SendInput;
 use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
 use windows::Win32::UI::WindowsAndMessaging::GA_ROOT;
-use windows::Win32::UI::WindowsAndMessaging::GCL_STYLE;
 use windows::Win32::UI::WindowsAndMessaging::GW_OWNER;
 use windows::Win32::UI::WindowsAndMessaging::GWL_EXSTYLE;
 use windows::Win32::UI::WindowsAndMessaging::GetAncestor;
-use windows::Win32::UI::WindowsAndMessaging::GetClassLongPtrW;
+use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+use windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
 use windows::Win32::UI::WindowsAndMessaging::GetWindow;
 use windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW;
 use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
@@ -104,13 +108,12 @@ use windows::Win32::UI::WindowsAndMessaging::IsHungAppWindow;
 use windows::Win32::UI::WindowsAndMessaging::IsIconic;
 use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
-use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+use windows::Win32::UI::WindowsAndMessaging::SM_CXVIRTUALSCREEN;
+use windows::Win32::UI::WindowsAndMessaging::SM_CYVIRTUALSCREEN;
+use windows::Win32::UI::WindowsAndMessaging::SM_XVIRTUALSCREEN;
+use windows::Win32::UI::WindowsAndMessaging::SM_YVIRTUALSCREEN;
 use windows::Win32::UI::WindowsAndMessaging::SW_RESTORE;
 use windows::Win32::UI::WindowsAndMessaging::ShowWindow;
-use windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONDBLCLK;
-use windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONDOWN;
-use windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONUP;
-use windows::Win32::UI::WindowsAndMessaging::WM_MOUSEMOVE;
 use windows::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW;
 use windows::Win32::UI::WindowsAndMessaging::WindowFromPoint;
 use windows::core::BOOL;
@@ -130,8 +133,10 @@ use super::Unread;
 
 const CALL_TIMEOUT_MS: u32 = 2000;
 const SHOWN_DEPTH: usize = 64;
-const COVERED: &str = "another part of its window covers it, so it cannot be double-clicked";
-const LEFT_BUTTON: usize = 0x0001;
+const COVERED: &str =
+    "another window or another part of its window covers it, so it cannot be clicked";
+const MSAA_PROXY: &str = "MSAA Proxy";
+const ABSOLUTE_SPAN: i64 = 65_535;
 const PW_RENDERFULLCONTENT: u32 = 2;
 const TITLE: usize = 512;
 
@@ -169,26 +174,26 @@ fn acting(error: windows::core::Error) -> Unread {
     }
 }
 
-fn press(element: &IUIAutomationElement) -> Result<(), Unread> {
+fn press(element: &IUIAutomationElement) -> Result<bool, Unread> {
     // ast-grep-ignore
     // SAFETY: `element` is a live element, and each pattern asked of it is used only here.
     unsafe {
         if let Some(pattern) = answered(
             element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId),
         )? {
-            return pattern.Invoke().map_err(acting);
+            return pattern.Invoke().map(|()| true).map_err(acting);
         }
         if let Some(pattern) = answered(
             element.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId),
         )? {
-            return pattern.Toggle().map_err(acting);
+            return pattern.Toggle().map(|()| true).map_err(acting);
         }
         if let Some(pattern) = answered(
             element.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
                 UIA_SelectionItemPatternId,
             ),
         )? {
-            return pattern.Select().map_err(acting);
+            return pattern.Select().map(|()| true).map_err(acting);
         }
         if let Some(pattern) = answered(
             element.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
@@ -204,19 +209,33 @@ fn press(element: &IUIAutomationElement) -> Result<(), Unread> {
             } else {
                 pattern.Expand()
             }
+            .map(|()| true)
             .map_err(acting);
         }
-        if let Some(pattern) = answered(
+    }
+    Ok(false)
+}
+
+fn default_action(element: &IUIAutomationElement) -> Result<bool, Unread> {
+    // ast-grep-ignore
+    // SAFETY: `element` is a live element, and the pattern asked of it is used only here.
+    unsafe {
+        match answered(
             element.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
                 UIA_LegacyIAccessiblePatternId,
             ),
         )? {
-            return pattern.DoDefaultAction().map_err(acting);
+            Some(pattern) => pattern.DoDefaultAction().map(|()| true).map_err(acting),
+            None => Ok(false),
         }
     }
-    Err(Unread::NoAction(String::from(
-        "the element cannot be pressed",
-    )))
+}
+
+fn served_by_app_object(element: &IUIAutomationElement) -> bool {
+    // ast-grep-ignore
+    // SAFETY: `element` is a live element, and the description it gives is a string it hands over.
+    unsafe { element.CurrentProviderDescription() }
+        .is_ok_and(|described| described.to_string().contains(MSAA_PROXY))
 }
 
 unsafe extern "system" fn collect(window: HWND, found: LPARAM) -> BOOL {
@@ -504,50 +523,59 @@ impl Drop for Com {
     }
 }
 
-fn double_click_at(root: HWND, point: POINT) -> Result<(), Unread> {
+fn click_at(root: HWND, point: POINT, times: usize) -> Result<(), Unread> {
     // ast-grep-ignore
-    // SAFETY: `root` is the live window this reader opened, every handle below is one Windows gave for a window inside it, and each POINT is a live value the call fills.
+    // SAFETY: every call below takes plain values or a live POINT it fills, and the inputs live through SendInput.
     unsafe {
-        let mut target = root;
-        for _ in 0..SHOWN_DEPTH {
-            let mut inside = point;
-            if !ScreenToClient(target, &raw mut inside).as_bool() {
-                break;
-            }
-            let child = ChildWindowFromPointEx(
-                target,
-                inside,
-                CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT,
-            );
-            if child.is_invalid() || child == target {
-                break;
-            }
-            target = child;
+        if GetAncestor(WindowFromPoint(point), GA_ROOT) != root {
+            return Err(Unread::NoAction(String::from(COVERED)));
         }
-        let mut inside = point;
-        if !ScreenToClient(target, &raw mut inside).as_bool() {
-            return Err(Unread::Gone);
-        }
-        let at = LPARAM(
-            ((isize::from(inside.y as i16) & 0xFFFF) << 16)
-                | (isize::from(inside.x as i16) & 0xFFFF),
+        let mut before = POINT::default();
+        let back = GetCursorPos(&raw mut before).is_ok().then_some(before);
+        let screen = (
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN),
         );
-        let second = if GetClassLongPtrW(target, GCL_STYLE) & CS_DBLCLKS.0 as usize != 0 {
-            WM_LBUTTONDBLCLK
+        let mut inputs = vec![pointer(point, screen, MOUSEEVENTF_MOVE)];
+        for _ in 0..times {
+            inputs.push(pointer(point, screen, MOUSEEVENTF_LEFTDOWN));
+            inputs.push(pointer(point, screen, MOUSEEVENTF_LEFTUP));
+        }
+        inputs.extend(back.map(|back| pointer(back, screen, MOUSEEVENTF_MOVE)));
+        let size = i32::try_from(size_of::<INPUT>()).unwrap_or(i32::MAX);
+        let sent = SendInput(&inputs, size) as usize;
+        if sent == inputs.len() {
+            Ok(())
         } else {
-            WM_LBUTTONDOWN
-        };
-        for (message, buttons) in [
-            (WM_MOUSEMOVE, 0),
-            (WM_LBUTTONDOWN, LEFT_BUTTON),
-            (WM_LBUTTONUP, 0),
-            (second, LEFT_BUTTON),
-            (WM_LBUTTONUP, 0),
-        ] {
-            PostMessageW(Some(target), message, WPARAM(buttons), at).map_err(failed)?;
+            Err(Unread::Failed(format!(
+                "Windows took {sent} of {} pointer events",
+                inputs.len()
+            )))
         }
     }
-    Ok(())
+}
+
+fn pointer(at: POINT, screen: (i32, i32, i32, i32), button: MOUSE_EVENT_FLAGS) -> INPUT {
+    let (left, top, width, height) = screen;
+    let along = |offset: i32, span: i32| {
+        let span = i64::from(span.max(2)) - 1;
+        i32::try_from((i64::from(offset) * ABSOLUTE_SPAN + span / 2) / span).unwrap_or(0)
+    };
+    INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx: along(at.x - left, width),
+                dy: along(at.y - top, height),
+                mouseData: 0,
+                dwFlags: button | MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }
 }
 
 #[derive(Debug)]
@@ -725,14 +753,23 @@ impl Reader {
                     }
                     value.SetValue(&BSTR::from(text)).map_err(acting)
                 }
-                Act::Press => press(element),
-                Act::DoubleClick => self.double_click(element),
+                Act::Press => {
+                    let clickable = !element.CurrentIsOffscreen().is_ok_and(|off| off.as_bool());
+                    if clickable && served_by_app_object(element) {
+                        return self.click(element, 1);
+                    }
+                    if press(element)? || (!clickable && default_action(element)?) {
+                        return Ok(());
+                    }
+                    self.click(element, 1)
+                }
+                Act::DoubleClick => self.click(element, 2),
             }
         }
     }
 
-    fn double_click(&self, element: &IUIAutomationElement) -> Result<(), Unread> {
-        double_click_at(self.window, self.shown_at(element)?)
+    fn click(&self, element: &IUIAutomationElement, times: usize) -> Result<(), Unread> {
+        click_at(self.window, self.shown_at(element)?, times)
     }
 
     fn shown_at(&self, element: &IUIAutomationElement) -> Result<POINT, Unread> {
@@ -745,17 +782,17 @@ impl Reader {
             let rect = element.CurrentBoundingRectangle().map_err(acting)?;
             if rect.right <= rect.left || rect.bottom <= rect.top {
                 return Err(Unread::NoAction(String::from(
-                    "the element does not show on screen, so it cannot be double-clicked",
+                    "the element does not show on screen, so it cannot be clicked",
                 )));
             }
             let point = POINT {
                 x: rect.left + (rect.right - rect.left) / 2,
                 y: rect.top + (rect.bottom - rect.top) / 2,
             };
-            let walker = self.automation.RawViewWalker().map_err(failed)?;
             if GetAncestor(WindowFromPoint(point), GA_ROOT) != self.window {
-                return self.inside_ancestors(&walker, element, point);
+                return Err(Unread::NoAction(String::from(COVERED)));
             }
+            let walker = self.automation.RawViewWalker().map_err(failed)?;
             let mut shown = self.automation.ElementFromPoint(point).ok();
             for _ in 0..SHOWN_DEPTH {
                 let Some(at) = shown else {
@@ -770,41 +807,6 @@ impl Reader {
                     return Ok(point);
                 }
                 shown = walker.GetParentElement(&at).ok();
-            }
-        }
-        Err(Unread::NoAction(String::from(COVERED)))
-    }
-
-    fn inside_ancestors(
-        &self,
-        walker: &IUIAutomationTreeWalker,
-        element: &IUIAutomationElement,
-        point: POINT,
-    ) -> Result<POINT, Unread> {
-        // ast-grep-ignore
-        // SAFETY: `element`, each ancestor and the walker are live and used only here.
-        unsafe {
-            if element.CurrentIsOffscreen().map_err(acting)?.as_bool() {
-                return Err(Unread::NoAction(String::from(COVERED)));
-            }
-            let mut at = walker.GetParentElement(element).ok();
-            for _ in 0..SHOWN_DEPTH {
-                let Some(ancestor) = at else {
-                    break;
-                };
-                let rect = ancestor.CurrentBoundingRectangle().map_err(acting)?;
-                let sized = rect.right > rect.left && rect.bottom > rect.top;
-                let inside = point.x >= rect.left
-                    && point.x < rect.right
-                    && point.y >= rect.top
-                    && point.y < rect.bottom;
-                if sized && !inside {
-                    return Err(Unread::NoAction(String::from(COVERED)));
-                }
-                if ancestor.CurrentNativeWindowHandle().map_err(acting)? == self.window {
-                    return Ok(point);
-                }
-                at = walker.GetParentElement(&ancestor).ok();
             }
         }
         Err(Unread::NoAction(String::from(COVERED)))

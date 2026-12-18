@@ -919,12 +919,14 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                 "Acts on one element of a window on one of the owner's PCs, named in `pc`: \
                  presses it, double-clicks it, puts text in it, or moves the keyboard to it. \
                  `element` is an [n] from the latest read_desktop reading of that window: read \
-                 the window first, and again once it changed. press, set_text and focus go \
-                 through the app's accessibility interface, never the mouse or the keyboard. \
-                 double_click opens what a press only selects, such as a chat, file or row in a \
-                 list: it uses the app's own open action where there is one, and otherwise \
-                 double-clicks the element's middle, on macOS with the mouse once the element \
-                 shows with no other window over it. set_text puts `text` in place of what the field \
+                 the window first, and again once it changed. set_text and focus go through the \
+                 app's accessibility interface, never the keyboard. press uses the app's own \
+                 press action where it is sure to work, and otherwise, on Windows and macOS, \
+                 clicks the element's middle with the mouse. double_click opens what a press only selects, such as a \
+                 chat, file or row in a list: it uses the app's own open action where there is \
+                 one, and otherwise, on Windows and macOS, double-clicks the element's middle. A mouse \
+                 click needs the element to show with no other window over it; the click brings \
+                 the window forward, and the pointer goes back where it was. set_text puts `text` in place of what the field \
                  holds, in any language. `name` is what the owner's card calls the element. The \
                  first act on a window asks the owner on a card, and what the owner decides \
                  arrives later; once allowed, acts on that window run at once until 30 minutes \
