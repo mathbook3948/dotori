@@ -69,6 +69,7 @@ async fn a_daemon_whose_key_went_missing_waits_and_starts_with_the_settings_save
     let mut waiting = std::pin::pin!(model_when_set_up(
         &home,
         &vault,
+        None,
         None::<fn()>,
         &mut stop,
         &mut quit,
@@ -109,6 +110,7 @@ async fn the_daemon_does_not_start_after_the_key_step_alone() {
     let mut waiting = std::pin::pin!(model_when_set_up(
         &home,
         &vault,
+        None,
         Some(|| asked.store(true, Ordering::SeqCst)),
         &mut stop,
         &mut quit,
@@ -135,6 +137,7 @@ async fn the_daemon_starts_once_first_run_is_done_with_the_name_and_channels_cho
     let mut waiting = std::pin::pin!(model_when_set_up(
         &home,
         &vault,
+        None,
         Some(|| {}),
         &mut stop,
         &mut quit,
@@ -184,6 +187,7 @@ async fn an_install_from_before_first_run_with_a_key_starts_at_once() {
         model_when_set_up(
             &home,
             &vault,
+            None,
             Some(|| asked.store(true, Ordering::SeqCst)),
             &mut stop,
             &mut quit,
@@ -208,7 +212,7 @@ async fn a_first_run_without_a_key_is_begun_at_the_greeting() {
     let vault = Vault::new(&home);
     let mut stop = future::pending::<Result<(), String>>();
     let mut quit = future::pending::<()>();
-    let waiting = model_when_set_up(&home, &vault, Some(|| {}), &mut stop, &mut quit);
+    let waiting = model_when_set_up(&home, &vault, None, Some(|| {}), &mut stop, &mut quit);
 
     let _ = time::timeout(Duration::from_millis(200), waiting).await;
 
@@ -232,7 +236,7 @@ async fn quitting_ends_the_wait_for_a_key() {
     let (ended, ()) = tokio::join!(
         time::timeout(
             Duration::from_secs(10),
-            model_when_set_up(&home, &vault, None::<fn()>, &mut stop, &mut quit)
+            model_when_set_up(&home, &vault, None, None::<fn()>, &mut stop, &mut quit)
         ),
         async {
             time::sleep(Duration::from_millis(200)).await;
@@ -256,7 +260,7 @@ async fn a_stop_signal_ends_the_wait_with_what_it_reports() {
 
     let ended = time::timeout(
         Duration::from_secs(10),
-        model_when_set_up(&home, &vault, None::<fn()>, &mut stop, &mut quit),
+        model_when_set_up(&home, &vault, None, None::<fn()>, &mut stop, &mut quit),
     )
     .await
     .expect("ended");
@@ -277,7 +281,7 @@ async fn settings_that_cannot_be_read_end_the_wait_with_an_error() {
     let mut stop = future::pending::<Result<(), String>>();
     let mut quit = future::pending::<()>();
 
-    let ended = model_when_set_up(&home, &vault, None::<fn()>, &mut stop, &mut quit).await;
+    let ended = model_when_set_up(&home, &vault, None, None::<fn()>, &mut stop, &mut quit).await;
 
     assert!(ended.is_err());
     let _ = fs::remove_dir_all(&home.root);
@@ -310,6 +314,7 @@ async fn a_daemon_in_first_run_starts_with_the_model_and_key_another_pc_sends_at
     let mut waiting = std::pin::pin!(model_when_set_up(
         &home,
         &vault,
+        None,
         None::<fn()>,
         &mut stop,
         &mut quit,
@@ -382,6 +387,7 @@ async fn a_pc_that_joined_another_serves_at_once_and_its_model_says_what_is_miss
         model_when_set_up(
             &home,
             &vault,
+            None,
             Some(|| asked.store(true, Ordering::SeqCst)),
             &mut stop,
             &mut quit,

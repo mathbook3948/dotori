@@ -63,6 +63,7 @@ use crate::settings::SubSessionSettings;
 use crate::settings::TelegramForm;
 use crate::site_icons;
 use crate::site_icons::Source;
+use crate::usage::Span;
 use crate::vault::Vault;
 use crate::vault::lookup;
 use crate::window::Title;
@@ -192,6 +193,8 @@ pub(crate) struct SettingsView {
     asking: Option<Task<()>>,
     list: picker::List,
     zone: Option<String>,
+    usage_span: Span,
+    usage: usage::Shown,
     search: Entity<TextInput>,
     embedding: search::Search,
     unused: Vec<String>,
@@ -550,6 +553,8 @@ impl SettingsView {
             asking: None,
             list: picker::LIST,
             zone,
+            usage_span: Span::default(),
+            usage: usage::Shown::default(),
             search,
             embedding,
             unused: Vec::new(),
@@ -836,6 +841,9 @@ impl SettingsView {
         if section == Section::SubSessions {
             self.refresh_provider_status(cx);
         }
+        if section == Section::Usage {
+            self.read_usage();
+        }
         if section == Section::About && self.newer == Newer::Unasked {
             self.ask_for_update(cx);
         }
@@ -1092,6 +1100,7 @@ mod providers;
 mod saving;
 mod search;
 mod sections;
+mod usage;
 mod vault;
 mod walking;
 mod wardrobe;

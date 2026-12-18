@@ -1,9 +1,11 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
 use dotori_core::llm::CheckError;
 use dotori_core::llm::Failure;
+use dotori_core::llm::Meter;
 use dotori_core::llm::Model;
 use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
@@ -11,6 +13,8 @@ use dotori_core::llm::ModelRequest;
 use dotori_core::llm::ModelTrace;
 use dotori_core::llm::SummaryRequest;
 use dotori_core::llm::TaskRequest;
+use dotori_core::llm::Tokens;
+use dotori_core::llm::Work;
 use dotori_secret::Secret;
 use reqwest::Client;
 use serde::Deserialize;
@@ -57,6 +61,8 @@ pub struct AnthropicConfig {
     /// How hard the model thinks, such as `low` or `high`. `None` leaves the API default.
     pub effort: Option<String>,
     pub system: String,
+    /// Where the tokens of each answered call are counted. `None` counts nothing.
+    pub meter: Option<Arc<dyn Meter>>,
 }
 
 impl AnthropicConfig {
@@ -69,6 +75,7 @@ impl AnthropicConfig {
             context_window: None,
             effort: None,
             system: String::from(DEFAULT_SYSTEM),
+            meter: None,
         }
     }
 }
@@ -118,13 +125,17 @@ impl Anthropic {
 
     async fn call(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
         let files = files::look(&request.conversation).await;
-        parse(&self.post(body(&self.config, &request, &files)?).await?)
+        parse(
+            &self
+                .post(Work::Reply, body(&self.config, &request, &files)?)
+                .await?,
+        )
     }
 
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
         let files = files::look_branch(&request).await;
         let answer = self
-            .post(summary_body(&self.config, &request, &files)?)
+            .post(Work::Summary, summary_body(&self.config, &request, &files)?)
             .await?;
         if request.branch.is_some()
             && let Some(line) = cache_line(&answer)
@@ -136,14 +147,16 @@ impl Anthropic {
 
     async fn task_answer(&self, request: TaskRequest) -> Result<String, ModelError> {
         parse_task(
-            &self.post(task_body(&self.config, &request)?).await?,
+            &self
+                .post(Work::Task, task_body(&self.config, &request)?)
+                .await?,
             request.tool.name.as_str(),
         )
     }
 
-    async fn post(&self, body: String) -> Result<String, ModelError> {
+    async fn post(&self, work: Work, body: String) -> Result<String, ModelError> {
         let url = format!("{}/v1/messages", self.config.base_url.trim_end_matches('/'));
-        http::send(PROVIDER, self.retry, || {
+        let answer = http::send(PROVIDER, self.retry, || {
             self.client
                 .post(&url)
                 .header("x-api-key", self.config.api_key.expose())
@@ -152,7 +165,13 @@ impl Anthropic {
                 .header("content-type", "application/json")
                 .body(body.clone())
         })
-        .await
+        .await?;
+        if let Some(meter) = &self.config.meter
+            && let Some(tokens) = tokens(&answer)
+        {
+            meter.count(&self.config.model, work, tokens);
+        }
+        Ok(answer)
     }
 }
 
@@ -405,6 +424,8 @@ struct Usage {
     cache_read_input_tokens: u64,
     #[serde(default)]
     cache_creation_input_tokens: u64,
+    #[serde(default)]
+    output_tokens: u64,
 }
 
 #[derive(Deserialize)]
@@ -412,13 +433,22 @@ struct Counted {
     usage: Usage,
 }
 
-fn cache_line(text: &str) -> Option<String> {
+fn tokens(text: &str) -> Option<Tokens> {
     let usage = serde_json::from_str::<Counted>(text).ok()?.usage;
-    let input =
-        usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens;
+    Some(Tokens {
+        input: usage.input_tokens,
+        cache_read: usage.cache_read_input_tokens,
+        cache_write: usage.cache_creation_input_tokens,
+        output: usage.output_tokens,
+    })
+}
+
+fn cache_line(text: &str) -> Option<String> {
+    let tokens = tokens(text)?;
     Some(format!(
-        "{PROVIDER} summary read {} of {input} input tokens from the cache",
-        usage.cache_read_input_tokens
+        "{PROVIDER} summary read {} of {} input tokens from the cache",
+        tokens.cache_read,
+        tokens.input + tokens.cache_read + tokens.cache_write
     ))
 }
 

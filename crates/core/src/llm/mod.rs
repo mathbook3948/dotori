@@ -124,6 +124,51 @@ impl fmt::Display for ModelError {
 
 impl Error for ModelError {}
 
+/// The tokens one model call used, split by how the provider bills them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tokens {
+    /// Input the provider read fresh.
+    pub input: u64,
+    /// Input the provider read from its cache.
+    pub cache_read: u64,
+    /// Input the provider wrote to its cache.
+    pub cache_write: u64,
+    pub output: u64,
+}
+
+/// What a model call was made for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Work {
+    /// A turn of the conversation.
+    Reply,
+    /// A summary of the conversation.
+    Summary,
+    /// A task apart from the conversation.
+    Task,
+}
+
+impl Work {
+    pub const ALL: [Self; 3] = [Self::Reply, Self::Summary, Self::Task];
+
+    /// The name the work is kept under.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Reply => "reply",
+            Self::Summary => "summary",
+            Self::Task => "task",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|work| work.name() == name)
+    }
+}
+
+/// Where a connector counts the tokens of every call that the provider answered.
+pub trait Meter: Send + Sync + fmt::Debug + 'static {
+    fn count(&self, model: &str, work: Work, tokens: Tokens);
+}
+
 /// Why a model could not be reached when it was checked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CheckError {

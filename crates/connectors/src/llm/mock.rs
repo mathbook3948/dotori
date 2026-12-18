@@ -1,3 +1,6 @@
+use dotori_core::llm::Meter;
+use dotori_core::llm::Tokens;
+use dotori_core::llm::Work;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
@@ -58,4 +61,23 @@ pub(crate) async fn serve(
         }
     });
     (format!("http://{address}"), rx)
+}
+
+/// A meter that keeps every count it is given.
+#[derive(Debug, Default)]
+pub(crate) struct Kept(pub(crate) std::sync::Mutex<Vec<(String, Work, Tokens)>>);
+
+impl Kept {
+    pub(crate) fn counts(&self) -> Vec<(String, Work, Tokens)> {
+        self.0.lock().expect("unpoisoned").clone()
+    }
+}
+
+impl Meter for Kept {
+    fn count(&self, model: &str, work: Work, tokens: Tokens) {
+        self.0
+            .lock()
+            .expect("unpoisoned")
+            .push((model.to_owned(), work, tokens));
+    }
 }

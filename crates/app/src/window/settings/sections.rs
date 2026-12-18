@@ -5,6 +5,7 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 
+use crate::window::parts::BARS_ICON;
 use crate::window::parts::BUBBLE_ICON;
 use crate::window::parts::CHIP_ICON;
 use crate::window::parts::INFO_ICON;
@@ -43,6 +44,7 @@ pub(super) enum Section {
     General,
     Model,
     SubSessions,
+    Usage,
     Messengers,
     Connectors,
     Vault,
@@ -51,11 +53,12 @@ pub(super) enum Section {
 }
 
 impl Section {
-    pub(super) const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 10] = [
         Self::Profile,
         Self::General,
         Self::Model,
         Self::SubSessions,
+        Self::Usage,
         Self::Messengers,
         Self::Connectors,
         Self::Vault,
@@ -66,7 +69,7 @@ impl Section {
     pub(super) fn group(self) -> Group {
         match self {
             Self::Profile | Self::General => Group::Assistant,
-            Self::Model | Self::SubSessions => Group::Ai,
+            Self::Model | Self::SubSessions | Self::Usage => Group::Ai,
             Self::Messengers | Self::Connectors | Self::Vault | Self::Pcs => Group::Connections,
             Self::About => Group::About,
         }
@@ -78,6 +81,7 @@ impl Section {
             Self::General => "general",
             Self::Model => "model",
             Self::SubSessions => "sub-sessions",
+            Self::Usage => "usage",
             Self::Messengers => "messengers",
             Self::Connectors => "connectors",
             Self::Pcs => "pcs",
@@ -93,6 +97,7 @@ impl Section {
             Self::General => all.settings.general,
             Self::Model => all.settings.models,
             Self::SubSessions => all.settings.sub_sessions,
+            Self::Usage => all.usage.title,
             Self::Messengers => all.settings.messengers,
             Self::Connectors => all.settings.connectors_title,
             Self::Pcs => all.pcs.title,
@@ -107,6 +112,7 @@ impl Section {
             Self::General => SLIDERS_ICON,
             Self::Model => CHIP_ICON,
             Self::SubSessions => RUNNER_ICON,
+            Self::Usage => BARS_ICON,
             Self::Messengers => BUBBLE_ICON,
             Self::Connectors => PLUG_ICON,
             Self::Pcs => SCREEN_ICON,
@@ -136,11 +142,12 @@ pub(crate) enum Part {
     Pcs,
     Apps,
     Vault,
+    Usage,
     About,
 }
 
 impl Part {
-    pub(super) const ALL: [Self; 18] = [
+    pub(super) const ALL: [Self; 19] = [
         Self::Identity,
         Self::Instructions,
         Self::Look,
@@ -150,6 +157,7 @@ impl Part {
         Self::Login,
         Self::Model,
         Self::SubSessions,
+        Self::Usage,
         Self::Search,
         Self::Slack,
         Self::Telegram,
@@ -187,6 +195,7 @@ impl Part {
                 | Self::Pcs
                 | Self::Apps
                 | Self::Vault
+                | Self::Usage
                 | Self::About
         )
     }
@@ -199,6 +208,7 @@ impl Part {
             }
             Self::Model | Self::Search => Section::Model,
             Self::SubSessions => Section::SubSessions,
+            Self::Usage => Section::Usage,
             Self::Slack | Self::Telegram | Self::Discord => Section::Messengers,
             Self::Connectors => Section::Connectors,
             Self::Pcs | Self::Apps => Section::Pcs,
@@ -226,6 +236,7 @@ impl Part {
             Self::Apps => "part-apps",
             Self::Vault => "part-vault",
             Self::Login => "part-login",
+            Self::Usage => "part-usage",
             Self::About => "part-about",
         }
     }

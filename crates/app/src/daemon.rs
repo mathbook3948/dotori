@@ -31,6 +31,7 @@ use dotori_core::BoxFuture;
 use dotori_core::channel::Channel;
 use dotori_core::channel::Inbox;
 use dotori_core::conversation::Entry;
+use dotori_core::llm::Meter;
 use dotori_core::llm::Model;
 use dotori_core::record::RecordStore;
 use dotori_core::runtime::Agent;
@@ -127,6 +128,8 @@ use crate::skill_tools::Shelf;
 use crate::skills;
 use crate::skills::Skills;
 use crate::tools;
+use crate::usage;
+use crate::usage::Usage;
 use crate::vault;
 use crate::vault::Vault;
 use dotori_mcp::fetch::WebFetch;
@@ -182,6 +185,8 @@ pub(crate) async fn serve(
     let vault = Arc::new(Vault::new(&home));
     let settings_copies = Arc::new(SettingsCopies::new(home.settings()));
     let settings = Settings::load(&home.settings())?;
+    let usage = Usage::of(&home);
+    let meter = Some(Arc::new(usage::Counting(Arc::clone(&usage))) as Arc<dyn Meter>);
     let here = peers::name(&settings);
     let peers = peers::start(&home, &settings).await.map(|(hub, heard)| {
         let rest = take_shared(
@@ -200,7 +205,8 @@ pub(crate) async fn serve(
     let mut stop = std::pin::pin!(stop);
     let mut quit = std::pin::pin!(quit);
     let (settings, model) =
-        match model_when_set_up(&home, &vault, onboard, &mut stop, &mut quit).await? {
+        match model_when_set_up(&home, &vault, meter.clone(), onboard, &mut stop, &mut quit).await?
+        {
             Keyed::Ready(settings, model) => (*settings, model),
             Keyed::Stopped(stopped) => return stopped,
         };
@@ -432,6 +438,7 @@ pub(crate) async fn serve(
         reload: Some(reload),
         memory: Some(Arc::clone(&memory)),
         keeper: Arc::clone(&main_keeper),
+        meter,
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));
@@ -634,6 +641,7 @@ pub(crate) async fn serve(
             Arc::clone(&linked.hub),
         ));
         tokio::spawn(skills::share(Arc::clone(&skills), Arc::clone(&linked.hub)));
+        tokio::spawn(usage::share(Arc::clone(&usage), Arc::clone(&linked.hub)));
         let (words_tx, words) = mpsc::unbounded_channel::<Heard>();
         tokio::spawn(hearing::pass_on(
             words,
@@ -670,6 +678,7 @@ pub(crate) async fn serve(
                 store: store.clone(),
                 routines: Arc::clone(&routines),
                 skills: Arc::clone(&skills),
+                usage: Arc::clone(&usage),
                 copies,
                 words: words_tx,
             }
@@ -919,6 +928,7 @@ enum Keyed {
 async fn model_when_set_up(
     home: &Home,
     vault: &Vault,
+    meter: Option<Arc<dyn Meter>>,
     onboard: Option<impl FnOnce()>,
     stop: &mut (impl Future<Output = Result<(), String>> + Unpin),
     quit: &mut (impl Future<Output = ()> + Unpin),
@@ -928,7 +938,7 @@ async fn model_when_set_up(
     let mut told = false;
     loop {
         let settings = Settings::load(&home.settings())?;
-        let model = match settings.model(vault::lookup(vault)) {
+        let model = match settings.counted_model(vault::lookup(vault), meter.clone()) {
             Ok(model) => Ok(model),
             Err(missing @ ModelError::MissingKey { .. }) => Err(missing),
             Err(error) => return Err(error.to_string()),

@@ -19,6 +19,7 @@ use dotori_connectors::llm::openai::OpenAi;
 use dotori_connectors::llm::openai::OpenAiConfig;
 use dotori_connectors::llm::openai_compatible::OpenAiCompatible;
 use dotori_connectors::llm::openai_compatible::OpenAiCompatibleConfig;
+use dotori_core::llm::Meter;
 use dotori_core::llm::Model;
 use dotori_mcp::oauth::Store;
 use dotori_mcp::relay::Auth;
@@ -60,18 +61,29 @@ fn token_names<'a>(servers: impl IntoIterator<Item = &'a RelaySettings>) -> Vec<
 }
 
 impl Settings {
-    /// Builds the main session's model, reading keys through `key`. While the summary model is
-    /// not the chat model, the work behind the conversation goes to a second model.
+    /// Builds the main session's model, reading keys through `key`, that counts the tokens of
+    /// no call, such as one built only to check a key.
     pub(crate) fn model(
         &self,
         key: impl Fn(&str) -> Option<Secret<String>>,
     ) -> Result<Arc<dyn Model>, ModelError> {
+        self.counted_model(key, None)
+    }
+
+    /// Builds the main session's model, reading keys through `key` and counting the tokens of
+    /// every call on `meter`. While the summary model is not the chat model, the work behind the
+    /// conversation goes to a second model.
+    pub(crate) fn counted_model(
+        &self,
+        key: impl Fn(&str) -> Option<Secret<String>>,
+        meter: Option<Arc<dyn Meter>>,
+    ) -> Result<Arc<dyn Model>, ModelError> {
         let system = self.named(DEFAULT_SYSTEM);
-        let chat = self.model_named(self.model.chat_model(), &system, &key)?;
+        let chat = self.model_named(self.model.chat_model(), &system, &key, meter.clone())?;
         if self.model.summary_model() == self.model.chat_model() {
             return Ok(chat);
         }
-        let summary = self.model_named(self.model.summary_model(), &system, &key)?;
+        let summary = self.model_named(self.model.summary_model(), &system, &key, meter)?;
         Ok(Arc::new(Split::new(chat, summary)))
     }
 
@@ -92,6 +104,7 @@ impl Settings {
         id: &str,
         system: &str,
         key: &impl Fn(&str) -> Option<Secret<String>>,
+        meter: Option<Arc<dyn Meter>>,
     ) -> Result<Arc<dyn Model>, ModelError> {
         match &self.model {
             ModelSettings::Anthropic {
@@ -116,6 +129,7 @@ impl Settings {
                 config.context_window = *context_window;
                 config.effort.clone_from(effort);
                 config.system = system.to_owned();
+                config.meter = meter;
                 Ok(Arc::new(
                     Anthropic::new(config).map_err(|error| ModelError::Other(error.to_string()))?,
                 ))
@@ -137,6 +151,7 @@ impl Settings {
                 config.max_tokens = *max_tokens;
                 config.context_window = *context_window;
                 config.system = system.to_owned();
+                config.meter = meter;
                 Ok(Arc::new(
                     OpenAi::new(config).map_err(|error| ModelError::Other(error.to_string()))?,
                 ))
@@ -152,6 +167,7 @@ impl Settings {
                 config.max_tokens = *max_tokens;
                 config.context_window = *context_window;
                 config.system = system.to_owned();
+                config.meter = meter;
                 Ok(Arc::new(
                     OpenAiCompatible::new(config)
                         .map_err(|error| ModelError::Other(error.to_string()))?,

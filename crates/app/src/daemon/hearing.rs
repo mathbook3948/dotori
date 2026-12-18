@@ -31,6 +31,8 @@ use crate::screen_relay::ScreenRelay;
 use crate::settings_copies::SettingsCopies;
 use crate::skills;
 use crate::skills::Skills;
+use crate::usage;
+use crate::usage::Usage;
 use crate::vault;
 use crate::vault::Vault;
 
@@ -52,6 +54,7 @@ pub(super) struct Hearers {
     pub(super) store: PcStore,
     pub(super) routines: Arc<Routines>,
     pub(super) skills: Arc<Skills>,
+    pub(super) usage: Arc<Usage>,
     pub(super) copies: Arc<Copies>,
     pub(super) words: mpsc::UnboundedSender<Heard>,
 }
@@ -102,6 +105,9 @@ impl Hearers {
                 continue;
             }
             if skills::hear(&self.skills, &self.linked.hub, &heard) {
+                continue;
+            }
+            if usage::hear(&self.usage, &self.linked.hub, &heard) {
                 continue;
             }
             if self.copies.hear(&heard).await {

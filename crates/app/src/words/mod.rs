@@ -12,6 +12,7 @@ mod routines;
 mod screen;
 mod settings;
 mod skills;
+pub(crate) mod usage;
 
 use crate::language;
 use crate::language::Language;
@@ -29,6 +30,7 @@ pub(crate) struct Words {
     pub(crate) connectors: connectors::Abouts,
     pub(crate) memory: memory::Memory,
     pub(crate) skills: skills::Skills,
+    pub(crate) usage: usage::Usage,
 }
 
 static KOREAN: Words = Words {
@@ -42,6 +44,7 @@ static KOREAN: Words = Words {
     connectors: connectors::KOREAN,
     memory: memory::KOREAN,
     skills: skills::KOREAN,
+    usage: usage::KOREAN,
 };
 
 static ENGLISH: Words = Words {
@@ -55,6 +58,7 @@ static ENGLISH: Words = Words {
     connectors: connectors::ENGLISH,
     memory: memory::ENGLISH,
     skills: skills::ENGLISH,
+    usage: usage::ENGLISH,
 };
 
 /// A piece of [`Linked`] words.

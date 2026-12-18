@@ -5,6 +5,7 @@ use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
 use dotori_core::llm::CheckError;
 use dotori_core::llm::Failure;
+use dotori_core::llm::Meter;
 use dotori_core::llm::Model;
 use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
@@ -12,6 +13,8 @@ use dotori_core::llm::ModelRequest;
 use dotori_core::llm::ModelTrace;
 use dotori_core::llm::SummaryRequest;
 use dotori_core::llm::TaskRequest;
+use dotori_core::llm::Tokens;
+use dotori_core::llm::Work;
 use dotori_secret::Secret;
 use reqwest::Client;
 use serde::Deserialize;
@@ -53,6 +56,8 @@ pub struct OpenAiConfig {
     /// The model's context window in tokens. `None` carries the default amount of conversation.
     pub context_window: Option<u32>,
     pub system: String,
+    /// Where the tokens of each answered call are counted. `None` counts nothing.
+    pub meter: Option<Arc<dyn Meter>>,
 }
 
 impl OpenAiConfig {
@@ -64,6 +69,7 @@ impl OpenAiConfig {
             max_tokens: None,
             context_window: None,
             system: String::from(DEFAULT_SYSTEM),
+            meter: None,
         }
     }
 
@@ -113,13 +119,17 @@ impl OpenAi {
 
     async fn call(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
         let files = files::look(&request.conversation).await;
-        parse(&self.post(body(&self.config, &request, &files)?).await?)
+        parse(
+            &self
+                .post(Work::Reply, body(&self.config, &request, &files)?)
+                .await?,
+        )
     }
 
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
         let files = files::look_branch(&request).await;
         let answer = self
-            .post(summary_body(&self.config, &request, &files)?)
+            .post(Work::Summary, summary_body(&self.config, &request, &files)?)
             .await?;
         if request.branch.is_some()
             && let Some(line) = cache_line(&answer)
@@ -131,21 +141,29 @@ impl OpenAi {
 
     async fn task_answer(&self, request: TaskRequest) -> Result<String, ModelError> {
         parse_task(
-            &self.post(task_body(&self.config, &request)?).await?,
+            &self
+                .post(Work::Task, task_body(&self.config, &request)?)
+                .await?,
             request.tool.name.as_str(),
         )
     }
 
-    async fn post(&self, body: String) -> Result<String, ModelError> {
+    async fn post(&self, work: Work, body: String) -> Result<String, ModelError> {
         let url = format!("{}/responses", self.config.base_url.trim_end_matches('/'));
-        http::send(PROVIDER, self.retry, || {
+        let answer = http::send(PROVIDER, self.retry, || {
             self.client
                 .post(&url)
                 .bearer_auth(self.config.api_key.expose())
                 .header("content-type", "application/json")
                 .body(body.clone())
         })
-        .await
+        .await?;
+        if let Some(meter) = &self.config.meter
+            && let Some(tokens) = tokens(&answer)
+        {
+            meter.count(&self.config.model, work, tokens);
+        }
+        Ok(answer)
     }
 }
 
@@ -387,6 +405,8 @@ struct Usage {
     #[serde(default)]
     input_tokens: u64,
     input_tokens_details: Option<InputDetails>,
+    #[serde(default)]
+    output_tokens: u64,
 }
 
 #[derive(Deserialize)]
@@ -395,14 +415,25 @@ struct InputDetails {
     cached_tokens: u64,
 }
 
-fn cache_line(text: &str) -> Option<String> {
+fn tokens(text: &str) -> Option<Tokens> {
     let usage = serde_json::from_str::<Counted>(text).ok()?.usage;
     let cached = usage
         .input_tokens_details
         .map_or(0, |details| details.cached_tokens);
+    Some(Tokens {
+        input: usage.input_tokens.saturating_sub(cached),
+        cache_read: cached,
+        cache_write: 0,
+        output: usage.output_tokens,
+    })
+}
+
+fn cache_line(text: &str) -> Option<String> {
+    let tokens = tokens(text)?;
     Some(format!(
-        "{PROVIDER} summary read {cached} of {} input tokens from the cache",
-        usage.input_tokens
+        "{PROVIDER} summary read {} of {} input tokens from the cache",
+        tokens.cache_read,
+        tokens.input + tokens.cache_read
     ))
 }
 
