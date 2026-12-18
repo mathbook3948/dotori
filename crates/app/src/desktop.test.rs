@@ -1610,6 +1610,21 @@ fn a_key_counts_as_what_it_does_where_it_is_pressed() {
     assert_eq!(keyed(Role::ListItem, "Book club", Key::Down).effect(), None);
     assert!(keyed(Role::Button, "", Key::Enter).held_back());
     assert!(!keyed(Role::Button, "", Key::Tab).held_back());
+    assert!(
+        !keyed(Role::Button, "Bold", Key::Enter).held_back(),
+        "enter on a button is judged by its label"
+    );
+    assert!(
+        keyed(Role::CheckBox, "Remember me", Key::Enter).held_back(),
+        "enter on a check box may submit its form"
+    );
+    assert!(keyed(Role::ListItem, "Book club", Key::Enter).held_back());
+    assert!(!keyed(Role::CheckBox, "Remember me", Key::Space).held_back());
+    assert!(keyed(Role::ListItem, "Book club", Key::Space).held_back());
+    assert!(!keyed(Role::TextField, "Message", Key::Space).held_back());
+    let sends = Leave { sends: true };
+    assert!(!keyed(Role::TextField, "Message", Key::Enter).waits(Some(sends)));
+    assert!(keyed(Role::Cell, "B2", Key::Enter).waits(Some(sends)));
 }
 
 #[tokio::test]

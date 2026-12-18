@@ -43,7 +43,8 @@ use crate::x11;
 const REGISTRY: &str = "org.a11y.atspi.Registry";
 const ROOT: &str = "/org/a11y/atspi/accessible/root";
 const CALL_TIMEOUT: Duration = Duration::from_secs(2);
-const KEY_SETTLE: Duration = Duration::from_millis(150);
+const KEY_LOOKS: usize = 20;
+const KEY_LOOK_EVERY: Duration = Duration::from_millis(25);
 const PRESSES: [&str; 6] = ["click", "press", "activate", "toggle", "jump", "open"];
 const OPENS: [&str; 5] = [
     "open",
@@ -340,11 +341,18 @@ impl Tree {
         let _ = proxy(ComponentProxyBlocking::builder(&self.bus), name, path)
             .ok_or_else(|| no_action("the element cannot take the keyboard"))?
             .grab_focus();
-        std::thread::sleep(KEY_SETTLE);
-        let states = proxy(AccessibleProxyBlocking::builder(&self.bus), name, path)
-            .and_then(|element| element.get_state().ok())
-            .unwrap_or_default();
-        if !states.contains(State::Focused) {
+        let focused = || {
+            proxy(AccessibleProxyBlocking::builder(&self.bus), name, path)
+                .and_then(|element| element.get_state().ok())
+                .is_some_and(|states| states.contains(State::Focused))
+        };
+        let settled = (0..KEY_LOOKS).any(|_| {
+            focused() || {
+                std::thread::sleep(KEY_LOOK_EVERY);
+                false
+            }
+        }) || focused();
+        if !settled {
             return Err(no_action(
                 "the keyboard could not be moved to the element, as when its window is behind \
                  another, so no key was pressed",

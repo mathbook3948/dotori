@@ -250,10 +250,13 @@ pub(crate) struct Bound {
 
 impl Bound {
     fn effect(&self) -> Option<Effect> {
-        let typed = self.target.role == Role::TextField;
         let keyed = match self.action {
-            Action::PressKey(Key::Enter) if typed => Some(Effect::Send),
-            Action::PressKey(Key::Delete | Key::Backspace) if !typed => Some(Effect::Delete),
+            Action::PressKey(Key::Enter) if typed_in(self.target.role) => Some(Effect::Send),
+            Action::PressKey(Key::Delete | Key::Backspace)
+                if self.target.role != Role::TextField =>
+            {
+                Some(Effect::Delete)
+            }
             _ => None,
         };
         let named = (self.presses() && !is_row(self.target.role))
@@ -263,10 +266,23 @@ impl Bound {
     }
 
     fn presses(&self) -> bool {
-        let typed = self.target.role == Role::TextField;
         match self.action {
             Action::Press | Action::DoubleClick => true,
-            Action::PressKey(Key::Enter | Key::Space) => !typed,
+            Action::PressKey(Key::Enter) => pressed_by_itself(self.target.role),
+            Action::PressKey(Key::Space) => {
+                pressed_by_itself(self.target.role) || ticked(self.target.role)
+            }
+            _ => false,
+        }
+    }
+
+    fn unsure(&self) -> bool {
+        let role = self.target.role;
+        match self.action {
+            Action::PressKey(Key::Enter) => !pressed_by_itself(role) && !typed_in(role),
+            Action::PressKey(Key::Space) => {
+                !pressed_by_itself(role) && !ticked(role) && role != Role::TextField
+            }
             _ => false,
         }
     }
@@ -276,13 +292,14 @@ impl Bound {
     }
 
     fn held_back(&self) -> bool {
-        self.effect().is_some() || self.unnamed()
+        self.effect().is_some() || self.unnamed() || self.unsure()
     }
 
     fn waits(&self, leave: Option<Leave>) -> bool {
         let sends_let = leave.is_some_and(|leave| leave.sends)
             && self.effect() == Some(Effect::Send)
-            && !self.unnamed();
+            && !self.unnamed()
+            && !self.unsure();
         self.held_back() && !sends_let
     }
 
@@ -1009,6 +1026,18 @@ impl Desktops {
             )),
         }
     }
+}
+
+fn pressed_by_itself(role: Role) -> bool {
+    matches!(role, Role::Button | Role::Link | Role::MenuItem)
+}
+
+fn ticked(role: Role) -> bool {
+    matches!(role, Role::CheckBox | Role::RadioButton)
+}
+
+fn typed_in(role: Role) -> bool {
+    matches!(role, Role::TextField | Role::Other | Role::Group)
 }
 
 fn key_name(key: Key) -> &'static str {

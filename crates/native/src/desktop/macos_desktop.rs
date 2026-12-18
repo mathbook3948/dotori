@@ -562,9 +562,17 @@ impl Reader {
 fn press_key(element: &AXUIElement, key: Key) -> Result<(), Unread> {
     let pid = raise(element)?;
     let _ = set(element, "AXFocused", CFBoolean::new(true));
-    if flag(&app_element(pid), "AXFrontmost")? != Some(true) {
+    let app = app_element(pid);
+    if flag(&app, "AXFrontmost")? != Some(true) {
         return Err(Unread::NoAction(String::from(
             "the app could not be brought to the front, so no key was pressed",
+        )));
+    }
+    let focused = attribute(&app, "AXFocusedUIElement")?
+        .and_then(|focused| focused.downcast::<AXUIElement>().ok());
+    if focused.is_none_or(|focused| *focused != *element) {
+        return Err(Unread::NoAction(String::from(
+            "the keyboard stayed on another element of the window, so no key was pressed",
         )));
     }
     let code = key_code(key);

@@ -158,7 +158,8 @@ const COVERED: &str =
     "another window or another part of its window covers it, so it cannot be clicked";
 const MSAA_PROXY: &str = "MSAA Proxy";
 const ABSOLUTE_SPAN: i64 = 65_535;
-const KEY_SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
+const KEY_LOOKS: usize = 20;
+const KEY_LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(25);
 const PW_RENDERFULLCONTENT: u32 = 2;
 const TITLE: usize = 512;
 
@@ -930,18 +931,21 @@ impl Reader {
             ]
             .contains(&kind)
         });
-        if self.types_here() {
-            // ast-grep-ignore
-            // SAFETY: as above.
-            let _ = unsafe { element.SetFocus() };
-        } else if clickable {
+        if !self.types_here() && clickable {
             self.click(element, 1)?;
-            std::thread::sleep(KEY_SETTLE);
         }
-        if !self.types_here() {
+        if !self.settles(|| self.types_here()) {
             return Err(Unread::NoAction(String::from(
                 "the keyboard could not be moved to this window, as Windows keeps the window \
                  behind another, so no key was pressed",
+            )));
+        }
+        // ast-grep-ignore
+        // SAFETY: as above.
+        let _ = unsafe { element.SetFocus() };
+        if !self.settles(|| self.types_here() && self.keyed(element)) {
+            return Err(Unread::NoAction(String::from(
+                "the keyboard stayed on another element of the window, so no key was pressed",
             )));
         }
         let (code, extended) = virtual_key(key);
@@ -962,6 +966,27 @@ impl Reader {
                 "Windows took {sent} of {} key events",
                 strokes.len()
             )))
+        }
+    }
+
+    fn settles(&self, done: impl Fn() -> bool) -> bool {
+        for _ in 0..KEY_LOOKS {
+            if done() {
+                return true;
+            }
+            std::thread::sleep(KEY_LOOK_EVERY);
+        }
+        done()
+    }
+
+    fn keyed(&self, element: &IUIAutomationElement) -> bool {
+        // ast-grep-ignore
+        // SAFETY: `element` is a live element of this reader, and the focused element is used only here.
+        unsafe {
+            self.automation
+                .GetFocusedElement()
+                .and_then(|focused| self.automation.CompareElements(element, &focused))
+                .is_ok_and(|same| same.as_bool())
         }
     }
 
