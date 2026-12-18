@@ -185,6 +185,9 @@ invalid:
 ---
 id: subscriptions-come-from-stores
 valid:
+  - 'type Settings = { on: boolean; watch: boolean };'
+  - 'function Row(props: Props) { return props.settings.on ? <On /> : null; }'
+  - 'function Row(props: Props) { send(props.settings.watch); return null; }'
   - 'function Chat() { const { lines } = useSyncExternalStore(chat.subscribe, chat.snapshot); return null; }'
 invalid:
   - 'function Chat() { const state = useSyncExternalStore((tell) => AppState.addEventListener("change", tell).remove, read); return null; }'
@@ -250,6 +253,8 @@ valid:
 invalid:
   - 'createElement(View, { ref: attach });'
   - 'React.cloneElement(child, { key: 1 });'
+  - 'import { jsx } from "react/jsx-runtime";'
+  - 'import { jsxDEV } from "react/jsx-dev-runtime";'
 ---
 id: values-are-drawn-inside-text
 valid:

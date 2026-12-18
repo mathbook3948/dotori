@@ -419,6 +419,12 @@ rule:
   any:
     - kind: property_identifier
       regex: ^(addEventListener|addListener|removeEventListener|removeListener|subscribe|on|once|off|listen|watch)$
+      inside:
+        kind: member_expression
+        field: property
+        inside:
+          kind: call_expression
+          field: function
       not:
         inside:
           stopBy: end
@@ -644,15 +650,20 @@ rule:
 id: no-create-element
 language: tsx
 severity: error
-message: Write elements as JSX. `createElement` and `cloneElement` skip every JSX guard.
+message: Write elements as JSX. `createElement`, `cloneElement`, and the JSX runtime skip every JSX guard.
 files:
   - mobile/**/*.ts
   - mobile/**/*.tsx
 rule:
   any:
-    - kind: identifier
-    - kind: property_identifier
-  regex: ^(createElement|cloneElement)$
+    - any:
+        - kind: identifier
+        - kind: property_identifier
+      regex: ^(createElement|cloneElement)$
+    - kind: import_statement
+      has:
+        field: source
+        regex: react/jsx-(dev-)?runtime
 ---
 id: values-are-drawn-inside-text
 language: tsx
