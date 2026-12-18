@@ -19,6 +19,7 @@ use super::page::follow_popup;
 use super::page::guard_documents;
 use super::page::in_world;
 use super::screencast;
+use super::tabs::OpenTab;
 use super::tabs::Tabs;
 use crate::card::Hidden;
 use crate::cdp::Cdp;
@@ -66,24 +67,8 @@ pub(super) async fn watch(
                     .unwrap_or_default();
                 tabs.arrived
                     .send_if_modified(|arrived| arrived.remove(gone).is_some());
-                let back = tabs.gone(gone).filter(|open| {
-                    let newest = open.popup_closed(gone);
-                    if newest {
-                        open.chooser.lock().expect("unpoisoned").take();
-                    }
-                    newest && open.shown.load(Ordering::SeqCst)
-                });
-                if let Some(open) = back {
-                    screen.update(json!({ "popup": open.has_popup(), "picker": null }));
-                    if screen.watched() {
-                        let _ = cdp
-                            .send(
-                                "Page.startScreencast",
-                                screencast(screen.fit()),
-                                Some(&open.session_shown()),
-                            )
-                            .await;
-                    }
+                if let Some(open) = tabs.gone(gone) {
+                    window_closed(&cdp, &screen, &open, gone).await;
                 }
                 None
             }
@@ -371,6 +356,28 @@ fn attached(
             }
         }
     });
+}
+
+/// Drops the window `target` from the windows `open`'s page opened, and takes the owner's
+/// screen back to the window that opened it when the screen showed it.
+pub(super) async fn window_closed(cdp: &Cdp, screen: &Screen, open: &OpenTab, target: &str) {
+    if !open.popup_closed(target) {
+        return;
+    }
+    open.chooser.lock().expect("unpoisoned").take();
+    if !open.shown.load(Ordering::SeqCst) {
+        return;
+    }
+    screen.update(json!({ "popup": open.has_popup(), "picker": null }));
+    if screen.watched() {
+        let _ = cdp
+            .send(
+                "Page.startScreencast",
+                screencast(screen.fit()),
+                Some(&open.session_shown()),
+            )
+            .await;
+    }
 }
 
 const AUTH_WAIT: Duration = Duration::from_secs(90);

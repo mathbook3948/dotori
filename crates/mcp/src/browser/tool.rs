@@ -33,6 +33,7 @@ use super::RUN;
 use super::SHOWN;
 use super::UPLOAD;
 use super::card_waiting;
+use super::events::window_closed;
 use super::owner_holds;
 use super::page::Page;
 use super::tabs::OpenTab;
@@ -216,7 +217,13 @@ impl BrowserTool {
         match &shown {
             Err(_) if broken => self.browser.forget().await,
             Err(error) if error.contains("not found") && page.in_popup() => {
-                own.popup_closed(&page.window.target);
+                window_closed(
+                    &running.cdp,
+                    &self.browser.screen,
+                    &own,
+                    &page.window.target,
+                )
+                .await;
             }
             Err(error) if error.contains("not found") => {
                 running.tabs.gone(&own.own.target);
