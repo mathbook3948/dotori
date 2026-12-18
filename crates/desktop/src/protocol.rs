@@ -94,8 +94,8 @@ pub enum Failure {
     /// The app did not answer in time, as when it is busy or still starting, so the window was
     /// not read and nothing was done to it.
     Busy,
-    /// The window's app runs as administrator, above dotori, so the operating system keeps dotori
-    /// from acting on it.
+    /// The window's app runs with more rights than dotori, as administrator or as another user, so
+    /// the operating system keeps dotori from acting on it.
     Elevated,
     /// The owner was typing or holding a mouse button on the PC, so nothing was done, as the act
     /// could land between their keystrokes or in the middle of a drag.
@@ -153,8 +153,9 @@ impl Failure {
                  was read or done; ask again in a moment",
             ),
             Self::Elevated => String::from(
-                "this window's app runs as administrator, and Windows keeps dotori from acting \
-                 on it; tell the owner which step to do themselves",
+                "this window's app runs with more rights than dotori, as administrator or as \
+                 another user, and Windows keeps dotori from acting on it; tell the owner which \
+                 step to do themselves",
             ),
             Self::OwnerUsing => String::from(
                 "the owner was typing or holding a mouse button on this PC, so nothing was done; \

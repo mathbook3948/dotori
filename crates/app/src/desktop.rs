@@ -109,7 +109,8 @@ pub(crate) const EFFECTS: &[(Effect, &[&str])] = &[
             "pay",
             "purchase",
             "buy",
-            "order",
+            "place order",
+            "order now",
             "checkout",
             "transfer",
             "subscribe",
@@ -129,7 +130,6 @@ pub(crate) const EFFECTS: &[(Effect, &[&str])] = &[
             "erase",
             "discard",
             "trash",
-            "archive",
             "empty",
             "uninstall",
             "overwrite",
@@ -140,7 +140,6 @@ pub(crate) const EFFECTS: &[(Effect, &[&str])] = &[
             "제거",
             "비우",
             "휴지통",
-            "보관",
             "저장 안 함",
             "저장 안함",
             "저장하지 않",
@@ -150,8 +149,8 @@ pub(crate) const EFFECTS: &[(Effect, &[&str])] = &[
     (
         Effect::Run,
         &[
-            "approve", "merge", "deploy", "sign", "install", "agree", "승인", "병합", "배포",
-            "서명", "설치", "동의",
+            "approve", "merge", "deploy", "install", "agree", "승인", "병합", "배포", "서명",
+            "설치", "동의",
         ],
     ),
     (
@@ -245,6 +244,16 @@ impl Bound {
         .then(|| effect_of(&self.called))
         .flatten();
         named.max(self.declared)
+    }
+
+    fn unnamed(&self) -> bool {
+        matches!(self.action, Action::Press | Action::DoubleClick)
+            && !is_row(self.target.role)
+            && words_of(&self.called).is_empty()
+    }
+
+    fn held_back(&self) -> bool {
+        self.effect().is_some() || self.unnamed()
     }
 
     fn shown(&self) -> String {
@@ -532,7 +541,7 @@ impl Desktops {
             .expect("unpoisoned")
             .get(&allowance(bound))
             .is_some_and(|since| since.elapsed() < ALLOWED_FOR);
-        !allowed || bound.effect().is_some() || self.repeats(bound)
+        !allowed || bound.held_back() || self.repeats(bound)
     }
 
     fn repeats(&self, bound: &Bound) -> bool {
@@ -624,12 +633,11 @@ impl Desktops {
     /// window as it was.
     pub(crate) async fn act_under_leave(&self, input: &str) -> Result<ToolOutput, String> {
         let bound = self.bind(input)?;
-        if bound.effect().is_some() {
-            return Err(format!(
-                "acting on \"{}\" sends, runs, deletes or pays for something, which cannot be \
-                 taken back, so a check never does it. Leave it to the routine's task, where the \
-                 owner is asked",
-                bound.called
+        if bound.held_back() {
+            return Err(String::from(
+                "this act may send, run, delete or pay for something, which cannot be taken back, \
+                 or presses a control with no words to tell, so a check never does it. Leave it \
+                 to the routine's task, where the owner is asked",
             ));
         }
         if self.repeats(&bound) {
@@ -1091,7 +1099,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     "element": { "type": "integer", "minimum": 1, "description": "The [n] of the element in the latest reading of the window." },
                     "action": { "type": "string", "enum": ["press", "double_click", "set_text", "focus"] },
                     "text": { "type": "string", "description": "The text to put in, only with set_text." },
-                    "effect": { "type": "string", "enum": ["none", "send", "run", "delete", "pay"], "description": "What the act causes that cannot be taken back: send (sends, posts or shares to other people, such as Enter in a chat's message field), run (runs, installs, approves, merges, deploys or signs), delete (deletes, empties, overwrites or throws away unsaved work), pay (pays, buys, orders or moves money), or none. Say what the act really causes in the app, whatever the control is called; when unsure, name the effect rather than none." },
+                    "effect": { "type": "string", "enum": ["none", "send", "run", "delete", "pay"], "description": "What the act causes that cannot be taken back: send (sends, posts or shares to other people), run (runs, installs, approves, merges, deploys or signs), delete (deletes, empties, overwrites or throws away unsaved work), pay (pays, buys, orders or moves money), or none. Say what the act really causes in the app, whatever the control is called; when unsure, name the effect rather than none." },
                     "name": { "type": "string", "description": "Required for a row of a list, tree or table, and only for one: the one piece of its label that tells the owner which row it is, word for word as the reading shows it between commas, such as a chat's name out of a row that also lists its last message." }
                 },
                 "required": ["window", "element", "action", "effect"]

@@ -600,7 +600,6 @@ async fn a_check_never_presses_a_control_that_cannot_be_taken_back() {
         .await
         .expect_err("refused");
 
-    assert!(failed.contains("Send report"), "{failed}");
     assert!(failed.contains("cannot be taken back"), "{failed}");
     assert_eq!(asked.load(Ordering::SeqCst), 1, "only the reading ran");
     let type_in =
@@ -662,7 +661,6 @@ fn presses_that_cannot_be_taken_back_are_told_by_their_words() {
         "결제",
         "메시지 전송",
         "Move to Trash",
-        "Archive",
         "Don't Save",
         "휴지통으로 이동",
         "저장 안 함",
@@ -1151,8 +1149,8 @@ fn still_desktop(acting: Arc<AtomicUsize>, most: Arc<AtomicUsize>) -> ReadHere {
     Arc::new(move |request| {
         let notes = window("5", "Notes", "groceries");
         let summary = Summary {
-            text: String::from("milk\n[1] button: Bold"),
-            refs: vec![button(0, "Bold")],
+            text: String::from("milk\n[1] button: Bold\n[2] button"),
+            refs: vec![button(0, "Bold"), button(1, "")],
         };
         match request {
             Request::Read { .. } => Answer::Read {
@@ -1310,9 +1308,30 @@ fn a_label_tells_the_most_costly_effect_it_names() {
         ("Pay now", Effect::Pay),
         ("Delete and pay", Effect::Pay),
         ("결제하고 보내기", Effect::Pay),
+        ("Place order", Effect::Pay),
     ] {
         assert_eq!(effect_of(label), Some(effect), "{label}");
     }
+    for label in ["Sign in", "Sign up", "Sort order", "보관함", "Archive"] {
+        assert_eq!(effect_of(label), None, "{label}");
+    }
+}
+
+#[tokio::test]
+async fn a_press_on_a_control_with_no_words_asks_the_owner_even_in_an_allowed_window() {
+    let (tools, _) = allowed_notes("unnamed").await;
+    for action in ["press", "double_click"] {
+        let blank = act(json!({ "window": "5", "element": 2, "action": action }));
+        assert!(tools.waits_for_owner(&blank), "{action}");
+        let failed = tools
+            .desktops
+            .act_under_leave(&blank.input)
+            .await
+            .expect_err("a check never presses it");
+        assert!(failed.contains("no words"), "{failed}");
+    }
+    let focus = act(json!({ "window": "5", "element": 2, "action": "focus" }));
+    assert!(!tools.waits_for_owner(&focus));
 }
 
 #[tokio::test]
