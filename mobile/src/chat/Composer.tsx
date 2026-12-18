@@ -13,16 +13,18 @@ import { chat } from ".";
 
 export function Composer({
   replying,
+  ready,
   styles,
   scheme,
 }: {
   readonly replying: Line | null;
+  readonly ready: boolean;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
   const [draft, setDraft] = useState("");
   const palette = palettes[scheme];
-  const empty = draft.trim() === "";
+  const off = !ready || draft.trim() === "";
 
   function send() {
     if (chat.say(draft)) {
@@ -32,7 +34,10 @@ export function Composer({
   }
 
   return (
-    <View style={styles.composerArea}>
+    <View
+      testID="composer-area"
+      style={[styles.composerArea, ready ? null : styles.waiting]}
+    >
       <GlassView
         glassEffectStyle="regular"
         isInteractive
@@ -73,15 +78,15 @@ export function Composer({
             testID="send"
             accessibilityRole="button"
             accessibilityLabel={words.send}
-            accessibilityState={{ disabled: empty }}
-            disabled={empty}
+            accessibilityState={{ disabled: off }}
+            disabled={off}
             onPress={send}
-            style={empty ? styles.sendOff : styles.send}
+            style={off ? styles.sendOff : styles.send}
           >
             <Ionicons
               name="arrow-up"
               size={ICON}
-              color={empty ? palette.muted : palette.canvas}
+              color={off ? palette.muted : palette.canvas}
             />
           </Pressable>
         </View>

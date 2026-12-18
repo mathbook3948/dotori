@@ -17,12 +17,17 @@ import { Composer } from "./Composer";
 import { LineMenu } from "./LineMenu";
 import { AWAY_FROM_LATEST, FOLLOW_SLACK, ICON, sheets } from "./look";
 import { quotedLine } from "./quote";
+import { connection } from "../pc";
 import { chat } from ".";
 
 export function Chat() {
   const { lines, replying, held } = useSyncExternalStore(
     chat.subscribe,
     chat.snapshot,
+  );
+  const { phase } = useSyncExternalStore(
+    connection.subscribe,
+    connection.snapshot,
   );
   const scheme = useScheme();
   const styles = sheets[scheme];
@@ -113,7 +118,12 @@ export function Chat() {
             </Pressable>
           ) : null}
         </View>
-        <Composer replying={replying} styles={styles} scheme={scheme} />
+        <Composer
+          replying={replying}
+          ready={phase === "open"}
+          styles={styles}
+          scheme={scheme}
+        />
       </KeyboardAvoidingView>
       {held === null ? null : (
         <LineMenu

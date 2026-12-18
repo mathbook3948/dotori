@@ -1,3 +1,3 @@
-import { fakeLink } from "./fake";
+import { fakePairing } from "./fake";
 
-export const link = fakeLink();
+export const pairing = fakePairing();

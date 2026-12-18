@@ -138,6 +138,7 @@ function sheet(scheme: Scheme) {
       gap: spacing.xs,
     },
     solid: { backgroundColor: palette.surface },
+    waiting: { opacity: 0.5 },
     replying: {
       flexDirection: "row",
       alignItems: "center",

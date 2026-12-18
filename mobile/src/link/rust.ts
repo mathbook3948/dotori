@@ -90,6 +90,9 @@ export function rustLink(line: WindowLine): Link {
         receive({ kind: "line", line: shown });
       }
     }
+    for (const receive of receivers) {
+      receive({ kind: "closed" });
+    }
   }
 
   void hear();

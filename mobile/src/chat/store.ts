@@ -45,7 +45,11 @@ export function chatStore(link: Link): ChatStore {
   return {
     subscribe(listener) {
       listeners.add(listener);
-      close ??= link.open((event) => receive(event.line));
+      close ??= link.open((event) => {
+        if (event.kind === "line") {
+          receive(event.line);
+        }
+      });
       return () => {
         listeners.delete(listener);
         if (listeners.size === 0 && close !== null) {
