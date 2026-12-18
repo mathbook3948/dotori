@@ -123,7 +123,7 @@ impl Running {
             .send(
                 "Runtime.runIfWaitingForDebugger",
                 json!({}),
-                Some(&open.session),
+                Some(&open.own.session),
             )
             .await?;
         Ok(open)
@@ -145,12 +145,12 @@ impl Running {
             closing.extend(spare);
         }
         for each in closing {
-            self.tabs.gone(&each.target);
+            self.tabs.gone(&each.own.target);
             let _ = self
                 .cdp
                 .send(
                     "Target.closeTarget",
-                    json!({ "targetId": each.target }),
+                    json!({ "targetId": each.own.target }),
                     None,
                 )
                 .await;

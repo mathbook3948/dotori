@@ -33,6 +33,7 @@ use super::RUN;
 use super::SHOWN;
 use super::UPLOAD;
 use super::card_waiting;
+use super::events::window_closed;
 use super::owner_holds;
 use super::page::Page;
 use super::tabs::OpenTab;
@@ -155,9 +156,9 @@ impl BrowserTool {
             _ = held.wait_for(|held| held.as_ref() == Some(&tab)) => return Err(owner_holds()),
         };
         self.browser.show(&running, &own, false).await;
-        let page = Page {
-            running: &running,
-            tab: &own,
+        let page = match open {
+            Some(_) => Page::own(&running, &own),
+            None => Page::new(&running, &own),
         };
         if open.is_none() {
             self.browser.locked_here(&page).await?;
@@ -179,6 +180,7 @@ impl BrowserTool {
                     page: Page {
                         running: &running,
                         tab: &own,
+                        window: Arc::clone(&page.window),
                     },
                 };
                 let home = Native {
@@ -199,6 +201,10 @@ impl BrowserTool {
                 }
             }
         };
+        let page = match &open {
+            Some(_) => page,
+            None => Page::new(&running, &own),
+        };
         let shown = match page.guard().await {
             Ok(()) => page.snapshot().await,
             Err(error) => Err(error),
@@ -210,13 +216,22 @@ impl BrowserTool {
         self.browser.working(false);
         match &shown {
             Err(_) if broken => self.browser.forget().await,
+            Err(error) if error.contains("not found") && page.in_popup() => {
+                window_closed(
+                    &running.cdp,
+                    &self.browser.screen,
+                    &own,
+                    &page.window.target,
+                )
+                .await;
+            }
             Err(error) if error.contains("not found") => {
-                running.tabs.gone(&own.target);
+                running.tabs.gone(&own.own.target);
                 let _ = running
                     .cdp
                     .send(
                         "Target.closeTarget",
-                        json!({ "targetId": own.target }),
+                        json!({ "targetId": own.own.target }),
                         None,
                     )
                     .await;
@@ -256,6 +271,11 @@ impl BrowserTool {
             Some(open) => shown.map(|shown| format!("{}\n\n{shown}", chooser_note(&open))),
             None => shown,
         };
+        let shown = if page.in_popup() {
+            shown.map(|shown| format!("{POPUP_NOTE}\n\n{shown}"))
+        } else {
+            shown
+        };
         let page_only = shown.clone();
         let told = match (said, shown) {
             (Ok(said), Ok(shown)) => Ok(format!("{said}{shown}")),
@@ -272,6 +292,9 @@ impl BrowserTool {
         told.map(head).map_err(head)
     }
 }
+
+pub(super) const POPUP_NOTE: &str = "This is a window the page opened. Your browser tools act on it until it \
+                          closes, then on the page that opened it.";
 
 pub(super) fn chooser(open: &OpenTab) -> Option<Value> {
     open.chooser.lock().expect("unpoisoned").clone()

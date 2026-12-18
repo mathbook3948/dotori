@@ -331,7 +331,7 @@ impl Browser {
             before.tab.shown.store(false, Ordering::SeqCst);
         }
         open.shown.store(true, Ordering::SeqCst);
-        let popup = open.popup.lock().expect("unpoisoned").is_some();
+        let popup = open.has_popup();
         let chooser = open.chooser.lock().expect("unpoisoned").clone();
         self.screen
             .update(json!({ "popup": popup, "picker": chooser }));
@@ -355,7 +355,7 @@ impl Browser {
             }
         }
         drop(showing);
-        let page = Page { running, tab: open };
+        let page = Page::new(running, open);
         if let Ok(url) = page.evaluate("location.href").await
             && open.shown.load(Ordering::SeqCst)
         {
@@ -433,12 +433,12 @@ impl Browser {
             return;
         };
         let cdp = Arc::clone(&shown.cdp);
-        if shown.tab.popup.lock().expect("unpoisoned").is_some() {
+        if shown.tab.has_popup() {
             let _ = cdp
                 .send(
                     "Emulation.clearDeviceMetricsOverride",
                     json!({}),
-                    Some(&shown.tab.session),
+                    Some(&shown.tab.own.session),
                 )
                 .await;
         }

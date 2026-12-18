@@ -228,7 +228,19 @@ impl Driver<'_> {
         }
     }
 
+    fn closed_by(&self, sent: Result<(), String>) -> Result<(), String> {
+        match sent {
+            Err(_) if self.page.closed() => Ok(()),
+            sent => sent,
+        }
+    }
+
     async fn mouse(&self, x: f64, y: f64, clicks: u32, button: &str) -> Result<(), String> {
+        let sent = self.mouse_events(x, y, clicks, button).await;
+        self.closed_by(sent)
+    }
+
+    async fn mouse_events(&self, x: f64, y: f64, clicks: u32, button: &str) -> Result<(), String> {
         self.page.pointer(x, y);
         self.page
             .send(
@@ -252,12 +264,19 @@ impl Driver<'_> {
     async fn after_action(&self) -> Result<(), String> {
         time::sleep(Duration::from_millis(150)).await;
         self.page.settle().await?;
+        if self.page.closed() {
+            return Ok(());
+        }
         self.page.guard().await
     }
 
     async fn press(&self, combo: &str) -> Result<(), String> {
         for event in key_events(combo)? {
-            self.page.send("Input.dispatchKeyEvent", event).await?;
+            let sent = self.page.send("Input.dispatchKeyEvent", event).await;
+            self.closed_by(sent.map(drop))?;
+            if self.page.closed() {
+                break;
+            }
         }
         Ok(())
     }

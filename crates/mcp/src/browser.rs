@@ -444,10 +444,7 @@ impl Browser {
             let running = self.running.lock().await.clone();
             let running = running.filter(|running| running.cdp.open())?;
             let open = self.shown_tab()?;
-            let page = Page {
-                running: &running,
-                tab: &open,
-            };
+            let page = Page::new(&running, &open);
             let origin = page.evaluate("location.origin").await.ok()?;
             skills::origin_of(origin.as_str()?)
         };
@@ -533,7 +530,7 @@ async fn other_pages(page: &Page<'_>) -> Result<Vec<String>, String> {
             ))
         })
         .collect();
-    let mut family = vec![page.tab.target.as_str()];
+    let mut family = vec![page.tab.own.target.as_str()];
     loop {
         let more: Vec<&str> = pages
             .iter()
