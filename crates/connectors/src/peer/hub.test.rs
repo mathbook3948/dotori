@@ -1,4 +1,17 @@
+use std::collections::BTreeSet;
+
+use dotori_link::Code;
+use dotori_link::unhex;
+use dotori_link::wire::Start;
+use tokio::net::TcpStream;
+use tokio::time;
+
+use super::dialing::GREETING;
+use super::dialing::spread;
+
 use super::*;
+use crate::peer::Peer;
+use crate::peer::now;
 
 struct Pc {
     config: HubConfig,

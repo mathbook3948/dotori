@@ -1,0 +1,353 @@
+//! The lines themselves: listening for the other PCs, dialing those whose address is known,
+//! waiting longer after each failed dial, and taking each new line until it ends.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use dotori_link::KEY;
+use dotori_link::hex;
+use dotori_link::unhex;
+use dotori_link::wire;
+use dotori_link::wire::Line;
+use dotori_link::wire::Refused;
+use dotori_link::wire::Start;
+use serde_json::Value;
+use serde_json::json;
+use tokio::net::TcpListener;
+use tokio::net::TcpStream;
+use tokio::sync::Semaphore;
+use tokio::sync::mpsc;
+use tokio::time;
+
+use crate::peer::Peer;
+use crate::peer::now;
+
+use super::BOOK;
+use super::CARRIED;
+use super::DIAL_WAIT;
+use super::Heard;
+use super::Hub;
+use super::LinkState;
+use super::Linked;
+use super::ROUTES;
+use super::encoded;
+
+const DIAL_TICK: Duration = Duration::from_millis(500);
+const REDIAL_FIRST: Duration = Duration::from_secs(2);
+const REDIAL_LONGEST: Duration = Duration::from_secs(60);
+const STEADY: Duration = Duration::from_secs(60);
+const BOOK_EVERY: u32 = 10;
+pub(super) const GREETING: usize = 16;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Redial {
+    wait: Duration,
+    pub(super) at: time::Instant,
+}
+
+impl Redial {
+    pub(super) fn after(previous: Option<Self>, now: time::Instant, random: u64) -> Self {
+        let wait = previous.map_or(REDIAL_FIRST, |previous| {
+            previous.wait.saturating_mul(2).min(REDIAL_LONGEST)
+        });
+        Self {
+            wait,
+            at: now + spread(wait, random),
+        }
+    }
+}
+
+pub(super) fn spread(wait: Duration, random: u64) -> Duration {
+    let half = wait / 2;
+    let room = u64::try_from(half.as_nanos()).unwrap_or(u64::MAX);
+    half + Duration::from_nanos(random % room.saturating_add(1))
+}
+
+fn random_or_zero() -> u64 {
+    getrandom::u64().unwrap_or(0)
+}
+
+impl Hub {
+    /// Starts listening at `address` unless this PC listens already, as when the owner lets the
+    /// others reach it while dotori runs, and says where it listens.
+    pub async fn listen_at(self: &Arc<Self>, address: SocketAddr) -> Result<SocketAddr, String> {
+        if let Some(listening) = self.listening() {
+            return Ok(listening);
+        }
+        let listener = TcpListener::bind(address)
+            .await
+            .map_err(|error| format!("cannot listen on {address}: {error}"))?;
+        let bound = listener.local_addr().map_err(|error| error.to_string())?;
+        let mut listening = self.listening.lock().expect("unpoisoned");
+        if let Some((address, _)) = listening.as_ref() {
+            return Ok(*address);
+        }
+        let accepting = tokio::spawn(Arc::clone(self).listen(listener));
+        *listening = Some((bound, accepting.abort_handle()));
+        Ok(bound)
+    }
+
+    /// Stops taking new PCs and joins, as when the owner no longer lets the others reach this
+    /// one. The PCs linked now stay linked.
+    pub fn stop_listening(&self) {
+        if let Some((_, accepting)) = self.listening.lock().expect("unpoisoned").take() {
+            accepting.abort();
+        }
+    }
+
+    async fn listen(self: Arc<Self>, listener: TcpListener) {
+        let greeting = Arc::new(Semaphore::new(GREETING));
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                time::sleep(Duration::from_millis(50)).await;
+                continue;
+            };
+            let Ok(turn) = Arc::clone(&greeting).try_acquire_owned() else {
+                drop(stream);
+                continue;
+            };
+            let hub = Arc::clone(&self);
+            tokio::spawn(async move {
+                let book = hub.book();
+                let took = AtomicBool::new(false);
+                let invite = || {
+                    if hub.joining.swap(true, Ordering::SeqCst) {
+                        return None;
+                    }
+                    took.store(true, Ordering::SeqCst);
+                    hub.config
+                        .keep
+                        .invite()
+                        .and_then(|invite| invite.open(now()))
+                };
+                let answered = wire::answer(
+                    stream,
+                    &hub.config.identity,
+                    |key| book.find(&hex(key)).is_some(),
+                    invite,
+                    &hub.hello(),
+                )
+                .await;
+                drop(turn);
+                if let Ok((line, Start::Join(_))) = &answered {
+                    hub.welcome(line);
+                }
+                if took.load(Ordering::SeqCst) {
+                    hub.joining.store(false, Ordering::SeqCst);
+                }
+                match answered {
+                    Ok((_, Start::Join(_))) => {}
+                    Ok((line, Start::Link)) => {
+                        let dialer = line.public_key;
+                        hub.take(line, dialer).await;
+                    }
+                    Err(Refused::OtherVersion { public_key, .. }) => {
+                        let key = hex(&public_key);
+                        if book.find(&key).is_some() {
+                            hub.mark(&key, LinkState::OtherVersion, None);
+                        }
+                    }
+                    Err(Refused::Failed(_)) => {}
+                }
+            });
+        }
+    }
+
+    fn welcome(&self, line: &Line) {
+        self.config.keep.close_invite();
+        let peer = Peer {
+            device: line.hello.device.clone(),
+            name: line.hello.name.clone(),
+            public_key: hex(&line.public_key),
+            address: line.hello.address.clone(),
+            since: now(),
+        };
+        if let Some(book) = self.edit_book(|book| book.approve(peer)) {
+            self.share_changed(&book, None);
+        }
+    }
+
+    pub(super) async fn dial_all(self: Arc<Self>) {
+        let mut every = time::interval(DIAL_TICK);
+        let mut ticks = 0_u32;
+        loop {
+            every.tick().await;
+            ticks = ticks.wrapping_add(1);
+            let book = if ticks % BOOK_EVERY == 1 {
+                let book = self.book();
+                self.drop_unapproved(&book);
+                self.share_changed(&book, None);
+                book
+            } else {
+                self.kept.lock().expect("unpoisoned").clone()
+            };
+            self.redials
+                .lock()
+                .expect("unpoisoned")
+                .retain(|(key, address), _| {
+                    book.find(key)
+                        .is_some_and(|peer| peer.address.as_deref() == Some(address.as_str()))
+                });
+            let now = time::Instant::now();
+            for peer in &book.peers {
+                let Some(address) = peer.address.clone() else {
+                    continue;
+                };
+                if peer.public_key == self.own
+                    || self
+                        .lines
+                        .lock()
+                        .expect("unpoisoned")
+                        .contains_key(&peer.public_key)
+                    || self
+                        .redials
+                        .lock()
+                        .expect("unpoisoned")
+                        .get(&(peer.public_key.clone(), address.clone()))
+                        .is_some_and(|redial| redial.at > now)
+                    || !self
+                        .dialing
+                        .lock()
+                        .expect("unpoisoned")
+                        .insert(peer.public_key.clone())
+                {
+                    continue;
+                }
+                let hub = Arc::clone(&self);
+                let key = peer.public_key.clone();
+                tokio::spawn(async move {
+                    if !hub.dial(&key, &address).await {
+                        hub.wait_longer(&key, &address);
+                    }
+                    hub.dialing.lock().expect("unpoisoned").remove(&key);
+                });
+            }
+        }
+    }
+
+    fn wait_longer(&self, key: &str, address: &str) {
+        let mut redials = self.redials.lock().expect("unpoisoned");
+        let place = (key.to_owned(), address.to_owned());
+        let previous = redials.get(&place).copied();
+        let redial = Redial::after(previous, time::Instant::now(), random_or_zero());
+        redials.insert(place, redial);
+    }
+
+    async fn dial(self: &Arc<Self>, key: &str, address: &str) -> bool {
+        let Some(their) = unhex(key).and_then(|bytes| <[u8; KEY]>::try_from(bytes).ok()) else {
+            return false;
+        };
+        let Ok(Ok(stream)) = time::timeout(DIAL_WAIT, TcpStream::connect(address)).await else {
+            return false;
+        };
+        let line = match wire::dial(
+            stream,
+            &self.config.identity,
+            &their,
+            Start::Link,
+            &self.hello(),
+        )
+        .await
+        {
+            Ok(line) => line,
+            Err(Refused::OtherVersion { .. }) => {
+                self.mark(key, LinkState::OtherVersion, None);
+                return false;
+            }
+            Err(Refused::Failed(_)) => return false,
+        };
+        let dialer = self.config.identity.public;
+        Arc::clone(self).take(line, dialer).await;
+        true
+    }
+
+    async fn take(self: Arc<Self>, line: Line, dialed_by: [u8; KEY]) {
+        let key = hex(&line.public_key);
+        if key == self.own {
+            return;
+        }
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let (outbox, outgoing) = wire::outbox();
+        let preferred = self.config.identity.public.min(line.public_key);
+        {
+            let mut lines = self.lines.lock().expect("unpoisoned");
+            if let Some(held) = lines.get(&key)
+                && held.dialed_by == preferred
+                && dialed_by != preferred
+            {
+                return;
+            }
+            lines.insert(
+                key.clone(),
+                Linked {
+                    id,
+                    dialed_by,
+                    device: line.hello.device.clone(),
+                    outbox: outbox.clone(),
+                },
+            );
+        }
+        let began = time::Instant::now();
+        let book = self
+            .edit_book(|book| book.moved(&key, &line.hello))
+            .unwrap_or_else(|| self.book());
+        if let Some(message) = encoded(&json!({ "kind": BOOK, "book": book })) {
+            outbox.put(message);
+        }
+        let known: Vec<Value> = self
+            .routes
+            .lock()
+            .expect("unpoisoned")
+            .all()
+            .into_iter()
+            .map(|lines| json!({ "pc": lines.pc, "seq": lines.seq, "linked": lines.linked }))
+            .collect();
+        if let Some(message) = encoded(&json!({ "kind": ROUTES, "said": known })) {
+            outbox.put(message);
+        }
+        drop(outbox);
+        self.lines_changed();
+        let _ = self.heard.send(Heard {
+            public_key: key.clone(),
+            device: line.hello.device.clone(),
+            message: json!({ "kind": "linked" }),
+        });
+        let (heard_tx, mut heard) = mpsc::unbounded_channel::<Value>();
+        let carried = tokio::spawn(line.carry(outgoing, heard_tx));
+        while let Some(message) = heard.recv().await {
+            match message.get("kind").and_then(Value::as_str) {
+                Some(BOOK) => self.hear_book(&key, &message),
+                Some(ROUTES) => self.hear_routes(&message),
+                Some(CARRIED) => self.hear_carried(&key, message),
+                _ => {}
+            }
+        }
+        let _ = carried.await;
+        {
+            let mut lines = self.lines.lock().expect("unpoisoned");
+            if lines.get(&key).is_some_and(|line| line.id == id) {
+                lines.remove(&key);
+            }
+        }
+        self.lines_changed();
+        if began.elapsed() >= STEADY {
+            self.redials
+                .lock()
+                .expect("unpoisoned")
+                .retain(|(known, _), _| *known != key);
+        } else {
+            let address = self
+                .kept
+                .lock()
+                .expect("unpoisoned")
+                .find(&key)
+                .and_then(|peer| peer.address.clone());
+            if let Some(address) = address {
+                self.wait_longer(&key, &address);
+            }
+        }
+    }
+}
