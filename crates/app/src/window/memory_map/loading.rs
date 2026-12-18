@@ -456,7 +456,9 @@ impl MapView {
         homes
     }
 
-    pub(super) fn arrange(&mut self, window: &mut Window) {
+    /// Lays the graph out again when what it shows changed, or when the view took another shape
+    /// while nothing is chosen. Says whether it did.
+    pub(super) fn arrange(&mut self, window: &mut Window) -> bool {
         let size = self.bounds.size;
         let room = |length: Pixels| (f32::from(length) - 2. * FIT_MARGIN).max(1.);
         let view = (room(size.width), room(size.height));
@@ -465,7 +467,7 @@ impl MapView {
             (now / before - 1.).abs() < RESHAPE_FROM
         });
         if !self.stale && (same_shape || self.chosen.is_some()) {
-            return;
+            return false;
         }
         let homes = self.homes();
         let mut font = typeface();
@@ -513,6 +515,7 @@ impl MapView {
         self.ties = ties;
         self.stale = false;
         self.arranged_for = Some(view);
+        true
     }
 
     pub(super) fn pc_ties(&self) -> Vec<(usize, usize)> {
