@@ -1,14 +1,8 @@
 //! The connectors section of the settings: the connector list with each one's state and site icon,
 //! the form that adds or edits one, and signing in to it.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
-
 use dotori_core::clock::now_ms;
-use dotori_mcp::oauth;
 use dotori_mcp::oauth::Credential;
-use dotori_mcp::oauth::NotStarted;
-use dotori_mcp::oauth::Snag;
 use dotori_mcp::relay::State;
 use dotori_secret::Secret;
 use gpui::Animation;
@@ -28,7 +22,6 @@ use gpui::px;
 use gpui::radians;
 use gpui::svg;
 
-use super::Section;
 use super::SettingsView;
 use super::edit_actions;
 use super::field;
@@ -44,9 +37,6 @@ use crate::connector_add::Draft;
 use crate::connector_add::Refused;
 use crate::settings::RelaySettings;
 use crate::settings::Settings;
-use crate::site_icons;
-use crate::site_icons::Kept;
-use crate::site_icons::Source;
 use crate::window::focus::TabStopExt;
 use crate::window::fold::Folded;
 use crate::window::form;
@@ -54,12 +44,8 @@ use crate::window::input::TextInput;
 use crate::window::motion::SPIN;
 use crate::window::parts::PLUS_ICON;
 use crate::window::parts::SPINNER_ICON;
-use crate::window::parts::Value;
 use crate::window::parts::link;
-use crate::window::parts::short_url;
-use crate::window::parts::value_field;
 use crate::window::sign_in;
-use crate::window::skeleton::Awaited;
 use crate::window::surface::SurfaceExt;
 use crate::window::table;
 use crate::window::table::Column;
@@ -74,133 +60,10 @@ use crate::words::connectors::Preset;
 use crate::words::connectors::SignIn;
 use crate::words::words;
 
+mod icons;
+mod signing;
+
 impl SettingsView {
-    pub(super) fn connector_icon_sources(&self, server: &RelaySettings) -> Vec<Source> {
-        if PRESETS.iter().any(|preset| preset.name == server.name) {
-            return Vec::new();
-        }
-        let named = server.servers().into_iter().find_map(|(part, _)| {
-            match self.connector_states.get(&part) {
-                Some(State::Connected {
-                    icon: Some(icon), ..
-                }) => Some(Source::Picture(icon.clone())),
-                _ => None,
-            }
-        });
-        let site = server.url.as_deref().and_then(origin_of).map(Source::Site);
-        named.into_iter().chain(site).collect()
-    }
-
-    pub(super) fn connector_mark(&self, server: &RelaySettings) -> Mark {
-        if let Some(preset) = PRESETS.iter().find(|preset| preset.name == server.name) {
-            return Mark::Icon(preset.icon);
-        }
-        let mut shown = Awaited::Known(None);
-        for source in self.connector_icon_sources(server) {
-            match self.site_icon(&source) {
-                Awaited::Known(Some(icon)) => {
-                    shown = Awaited::Known(Some(icon));
-                    break;
-                }
-                Awaited::Reading => shown = Awaited::Reading,
-                Awaited::Known(None) => {}
-            }
-        }
-        Mark::looked_up(shown, &server.name)
-    }
-
-    pub(super) fn site_icon(&self, source: &Source) -> Awaited<Option<PathBuf>> {
-        match self.site_icons.get(source) {
-            Some(icon) => Awaited::Known(icon.clone()),
-            None if self.site_icons_task.is_some() => Awaited::Reading,
-            None => Awaited::Known(None),
-        }
-    }
-
-    pub(super) fn look_up_site_icons(&mut self, cx: &mut Context<Self>) {
-        let mut sources: Vec<Source> = match self.section {
-            Section::Vault => self
-                .sites
-                .iter()
-                .map(|site| Source::Site(site.origin.clone()))
-                .collect(),
-            Section::Connectors => self
-                .connectors
-                .iter()
-                .flat_map(|server| self.connector_icon_sources(server))
-                .collect(),
-            _ => return,
-        };
-        if self.site_icons_task.is_some() {
-            self.site_icons_stale = true;
-            return;
-        }
-        self.site_icons_stale = false;
-        let folder = match self.section {
-            Section::Connectors => self.home.connector_icons(),
-            _ => self.home.site_icons(),
-        };
-        let read = self.read_site_icons;
-        sources.sort();
-        sources.dedup();
-        self.site_icons_task = Some(cx.spawn(async move |view, cx| {
-            let (at, asked) = (folder.clone(), sources.clone());
-            let kept = cx
-                .background_spawn(async move {
-                    asked
-                        .into_iter()
-                        .filter_map(|source| match site_icons::kept(&at, &source) {
-                            Kept::Icon(icon) => Some((source, Some(icon))),
-                            Kept::Nothing => Some((source, None)),
-                            Kept::Due => None,
-                        })
-                        .collect::<HashMap<Source, Option<PathBuf>>>()
-                })
-                .await;
-            let _ = view.update(cx, |view, cx| view.keep_site_icons(kept, cx));
-            let looked = cx
-                .background_spawn(async move {
-                    read(&folder, &sources);
-                    sources
-                        .into_iter()
-                        .map(|source| {
-                            let icon = site_icons::shown(&folder, &source);
-                            (source, icon)
-                        })
-                        .collect::<HashMap<Source, Option<PathBuf>>>()
-                })
-                .await;
-            let _ = view.update(cx, |view, cx| {
-                view.site_icons_task = None;
-                view.show_site_icons(looked, cx);
-                if view.site_icons_stale {
-                    view.look_up_site_icons(cx);
-                }
-            });
-        }));
-    }
-
-    pub(super) fn keep_site_icons(
-        &mut self,
-        kept: HashMap<Source, Option<PathBuf>>,
-        cx: &mut Context<Self>,
-    ) {
-        let mut icons = self.site_icons.clone();
-        icons.extend(kept);
-        self.show_site_icons(icons, cx);
-    }
-
-    pub(super) fn show_site_icons(
-        &mut self,
-        icons: HashMap<Source, Option<PathBuf>>,
-        cx: &mut Context<Self>,
-    ) {
-        if self.site_icons != icons {
-            self.site_icons = icons;
-            cx.notify();
-        }
-    }
-
     pub(super) fn picks_connector(&self) -> bool {
         self.connector_form.get().is_none()
             && (self.connector_picking || self.connectors.is_empty())
@@ -427,88 +290,6 @@ impl SettingsView {
         }
     }
 
-    fn sign_in_draft(&mut self, draft: Draft, cx: &mut Context<Self>) {
-        let run = (!cfg!(test)).then(|| {
-            sign_in::run(
-                sign_in::Ask {
-                    urls: draft
-                        .server
-                        .addresses()
-                        .into_iter()
-                        .map(str::to_owned)
-                        .collect(),
-                    earlier: None,
-                    client: draft.client(),
-                    scope: draft.server.scope.clone(),
-                },
-                cx,
-                |view, url, cx| {
-                    if let Some(signing) = view
-                        .connector_form
-                        .get_mut()
-                        .and_then(|form| form.signing.as_mut())
-                    {
-                        cx.open_url(&url);
-                        signing.url = Some(url);
-                    }
-                },
-                |view, done, cx| view.draft_signed_in(done, cx),
-            )
-        });
-        if let Some(form) = self.connector_form.get_mut() {
-            form.signing = Some(FormSignIn {
-                draft,
-                url: None,
-                _run: run,
-            });
-        }
-        cx.notify();
-    }
-
-    fn cancel_draft_sign_in(&mut self, cx: &mut Context<Self>) {
-        if let Some(form) = self.connector_form.get_mut() {
-            form.signing = None;
-        }
-        cx.notify();
-    }
-
-    pub(super) fn draft_signed_in(
-        &mut self,
-        done: Result<Credential, NotStarted>,
-        cx: &mut Context<Self>,
-    ) {
-        let said = &words().settings;
-        let Some(signing) = self
-            .connector_form
-            .get_mut()
-            .and_then(|form| form.signing.take())
-        else {
-            return;
-        };
-        match done {
-            Ok(credential) => self.settle_connector(signing.draft, Some(credential), cx),
-            Err(NotStarted::NotNeeded) => self.settle_connector(signing.draft, None, cx),
-            Err(NotStarted::NeedsClientId) => {
-                if let Some(form) = self.connector_form.get_mut() {
-                    form.asks_client = true;
-                }
-                self.refuse_connector(
-                    Some(ConnectorBad::Client),
-                    SharedString::from(said.connector_add_needs_client_id),
-                    cx,
-                );
-            }
-            Err(NotStarted::Failed(unsigned)) => {
-                eprintln!("dotori: a new connector did not sign in: {unsigned}");
-                self.refuse_connector(
-                    None,
-                    SharedString::from((said.connector_not_added)(unsigned.snag)),
-                    cx,
-                );
-            }
-        }
-    }
-
     fn settle_connector(
         &mut self,
         draft: Draft,
@@ -604,227 +385,6 @@ impl SettingsView {
         };
         self.kept = self.vault.names().unwrap_or_default();
         cx.notify();
-    }
-
-    pub(super) fn login_connector(&mut self, name: &str, cx: &mut Context<Self>) {
-        let Some(server) = self.connectors.iter().find(|server| server.name == name) else {
-            return;
-        };
-        let urls: Vec<String> = server.addresses().into_iter().map(str::to_owned).collect();
-        if urls.is_empty() {
-            return;
-        }
-        let scope = server.scope.clone();
-        let typed = self
-            .connector_login
-            .as_ref()
-            .filter(|login| login.name == name)
-            .and_then(|login| login.asks_client.as_ref())
-            .and_then(|fields| {
-                let id = fields.id.read(cx).text().trim().to_owned();
-                let secret = fields.secret.read(cx).text().trim().to_owned();
-                (!id.is_empty()).then(|| oauth::OwnClient {
-                    id,
-                    secret: (!secret.is_empty()).then(|| Secret::new(secret)),
-                })
-            });
-        let own = typed.clone().or_else(|| {
-            let id = server.client_id.clone()?;
-            let secret = server
-                .client_secret_name
-                .as_deref()
-                .and_then(|kept| self.vault.get(kept).ok().flatten());
-            Some(oauth::OwnClient { id, secret })
-        });
-        let earlier = server
-            .login
-            .as_deref()
-            .and_then(|kept| self.vault.get(kept).ok().flatten())
-            .and_then(|text| Credential::read(text.expose()));
-        self.connector_note = None;
-        self.connector_said = None;
-        if cfg!(test) {
-            self.connector_login = Some(ConnectorLogin {
-                name: name.to_owned(),
-                asks_client: None,
-                url: None,
-                _run: None,
-            });
-            cx.notify();
-            return;
-        }
-        let opening = name.to_owned();
-        let signer = name.to_owned();
-        let run = sign_in::run(
-            sign_in::Ask {
-                urls,
-                earlier,
-                client: own,
-                scope,
-            },
-            cx,
-            move |view, url, cx| {
-                if let Some(login) = &mut view.connector_login
-                    && login.name == opening
-                {
-                    cx.open_url(&url);
-                    login.url = Some(url);
-                }
-            },
-            move |view, done, cx| view.signed_in(&signer, typed, done, cx),
-        );
-        self.connector_login = Some(ConnectorLogin {
-            name: name.to_owned(),
-            asks_client: None,
-            url: None,
-            _run: Some(run),
-        });
-        cx.notify();
-    }
-
-    fn cancel_connector_login(&mut self, cx: &mut Context<Self>) {
-        self.connector_login = None;
-        cx.notify();
-    }
-
-    pub(super) fn signed_in(
-        &mut self,
-        name: &str,
-        client: Option<oauth::OwnClient>,
-        done: Result<Credential, NotStarted>,
-        cx: &mut Context<Self>,
-    ) {
-        let said = &words().settings;
-        if self
-            .connector_login
-            .as_ref()
-            .is_none_or(|login| login.name != name)
-        {
-            return;
-        }
-        let credential = match done {
-            Ok(credential) => credential,
-            Err(NotStarted::NeedsClientId) => {
-                let id = cx.new(|cx| TextInput::new("", cx));
-                let secret = cx.new(|cx| TextInput::masked("", cx));
-                self.connector_login = Some(ConnectorLogin {
-                    name: name.to_owned(),
-                    asks_client: Some(ClientFields { id, secret }),
-                    url: None,
-                    _run: None,
-                });
-                self.connector_said = Some(ConnectorSaid {
-                    name: name.to_owned(),
-                    text: SharedString::from(said.connector_needs_client_id),
-                    alarm: false,
-                });
-                cx.notify();
-                return;
-            }
-            Err(NotStarted::NotNeeded) => {
-                self.connector_login = None;
-                self.connector_said = Some(ConnectorSaid {
-                    name: name.to_owned(),
-                    text: SharedString::from(said.connector_no_login),
-                    alarm: false,
-                });
-                cx.notify();
-                return;
-            }
-            Err(NotStarted::Failed(unsigned)) => {
-                eprintln!("dotori: {name} did not sign in: {unsigned}");
-                self.connector_login = None;
-                self.connector_said = Some(ConnectorSaid {
-                    name: name.to_owned(),
-                    text: SharedString::from((said.connector_login_failed)(unsigned.snag)),
-                    alarm: true,
-                });
-                cx.notify();
-                return;
-            }
-        };
-        let kept = connector_add::vault_name(name).and_then(|kept| {
-            self.vault.set(&kept, &credential.text(), now_ms())?;
-            Ok(kept)
-        });
-        let saved = kept.and_then(|kept| {
-            let secret = match client
-                .as_ref()
-                .and_then(|client| client.secret.as_ref())
-                .map(Secret::expose)
-            {
-                Some(secret) => {
-                    let stored = connector_add::vault_name(name)?;
-                    if let Err(error) = self.vault.set(&stored, secret, now_ms()) {
-                        let _ = self.vault.remove(&kept, now_ms());
-                        return Err(error.to_string());
-                    }
-                    Some(stored)
-                }
-                None => None,
-            };
-            let discard = |names: &[&Option<String>]| {
-                for stored in names.iter().copied().flatten() {
-                    let _ = self.vault.remove(stored, now_ms());
-                }
-            };
-            let mut fresh = Settings::load(&self.home.settings())?;
-            let Some(server) = fresh.mcp.iter_mut().find(|server| server.name == name) else {
-                discard(&[&Some(kept), &secret]);
-                return Err(String::from("the connector was removed meanwhile"));
-            };
-            let earlier = server.login.replace(kept.clone());
-            let earlier_secret = client.map(|client| {
-                server.client_id = Some(client.id);
-                std::mem::replace(&mut server.client_secret_name, secret.clone())
-            });
-            if let Err(error) = connector_add::save(&self.home.settings(), &fresh.mcp) {
-                discard(&[&Some(kept), &secret]);
-                return Err(error);
-            }
-            discard(&[&earlier, &earlier_secret.flatten()]);
-            Ok(fresh)
-        });
-        self.connector_login = None;
-        match saved {
-            Ok(fresh) => {
-                for server in fresh.mcp.iter().filter(|server| server.name == name) {
-                    self.forget_states(server);
-                }
-                self.connectors = fresh.mcp;
-            }
-            Err(error) => {
-                eprintln!("dotori: the sign-in to {name} was not kept: {error}");
-                self.connector_said = Some(ConnectorSaid {
-                    name: name.to_owned(),
-                    text: SharedString::from((said.connector_login_failed)(Snag::Other)),
-                    alarm: true,
-                });
-            }
-        }
-        self.kept = self.vault.names().unwrap_or_default();
-        cx.notify();
-    }
-
-    fn login_url_box(&self, theme: &Theme, key: &str, url: &str, cx: &mut Context<Self>) -> Div {
-        value_field(
-            theme,
-            Value {
-                id: &format!("connector-url{key}"),
-                text: url,
-                shown: Some(&short_url(url)),
-                opens: true,
-                mono: false,
-            },
-            (&self.copied, |view: &mut Self| &mut view.copied),
-            cx,
-        )
-    }
-
-    fn forget_states(&mut self, server: &RelaySettings) {
-        for (name, _) in server.servers() {
-            self.connector_states.remove(&name);
-        }
     }
 
     pub(super) fn connectors_card(
