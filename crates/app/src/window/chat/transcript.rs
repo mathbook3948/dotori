@@ -86,14 +86,14 @@ fn owner_bubble(theme: &Theme, text: &str, pen: &Pen) -> Div {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Writer {
+enum Writer {
     /// dotori, which writes its light Markdown wherever its words go.
     Dotori,
     /// The owner or someone in a channel, whose words show as typed.
     Person,
 }
 
-pub(super) fn written(text: &str, writer: Writer, theme: &Theme, pen: &Pen) -> Div {
+fn written(text: &str, writer: Writer, theme: &Theme, pen: &Pen) -> Div {
     match writer {
         Writer::Dotori => rich(text, theme, pen),
         Writer::Person => prose_in(text, Some(pen)),
