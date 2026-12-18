@@ -266,8 +266,8 @@ impl Bound {
         self.effect().is_some() || self.unnamed()
     }
 
-    fn waits(&self) -> bool {
-        let sends_let = self.leave.is_some_and(|leave| leave.sends)
+    fn waits(&self, leave: Option<Leave>) -> bool {
+        let sends_let = leave.is_some_and(|leave| leave.sends)
             && self.effect() == Some(Effect::Send)
             && !self.unnamed();
         self.held_back() && !sends_let
@@ -476,20 +476,34 @@ impl Desktops {
         &self,
         place: Place,
         request: Request,
+        needs: Option<Leave>,
     ) -> Result<(String, Answer, Option<Leave>), String> {
         let name = self.name_of(&place);
         match place {
             Place::Here => {
-                let answer = self.read_here(request).await;
+                let answer = self.lets_or_reads(request, needs).await;
                 let leave = self.leave_here(&answer);
                 Ok((name, answer, leave))
             }
             Place::There(key) => {
                 let linked = self.linked.get().expect("a PC elsewhere is linked");
-                let (answer, leave) = self.ask_there(linked, &key, &name, request).await?;
+                let (answer, leave) = self.ask_there(linked, &key, &name, request, needs).await?;
                 Ok((name, answer, leave))
             }
         }
+    }
+
+    async fn lets_or_reads(&self, request: Request, needs: Option<Leave>) -> Answer {
+        if let (Some(needs), Request::Act { program, .. }) = (needs, &request) {
+            let now = desktop_apps::leave_of(&self.settings, program);
+            if !now.is_some_and(|now| now.sends || !needs.sends) {
+                return Answer::Failed(Failure::Other(String::from(
+                    "the owner no longer lets you act on this app without asking, so nothing was \
+                     done; ask again and the owner is shown a card",
+                )));
+            }
+        }
+        self.read_here(request).await
     }
 
     fn leave_here(&self, answer: &Answer) -> Option<Leave> {
@@ -581,14 +595,24 @@ impl Desktops {
     /// the owner lets sends go, and the same act again right after it changed nothing in the
     /// window.
     pub(crate) fn asks(&self, bound: &Bound) -> bool {
-        let allowed = bound.leave.is_some()
-            || self
-                .allowed
-                .lock()
-                .expect("unpoisoned")
-                .get(&allowance(bound))
-                .is_some_and(|since| since.elapsed() < ALLOWED_FOR);
-        !allowed || bound.waits() || self.repeats(bound)
+        let leave = self.leave_now(bound);
+        let allowed = leave.is_some() || self.window_allowed(bound);
+        !allowed || bound.waits(leave) || self.repeats(bound)
+    }
+
+    fn window_allowed(&self, bound: &Bound) -> bool {
+        self.allowed
+            .lock()
+            .expect("unpoisoned")
+            .get(&allowance(bound))
+            .is_some_and(|since| since.elapsed() < ALLOWED_FOR)
+    }
+
+    fn leave_now(&self, bound: &Bound) -> Option<Leave> {
+        match bound.at {
+            None => desktop_apps::leave_of(&self.settings, &bound.window.program),
+            Some(_) => bound.leave,
+        }
     }
 
     fn repeats(&self, bound: &Bound) -> bool {
@@ -621,7 +645,10 @@ impl Desktops {
                  read the window to see why, and ask for it once more only if it should be",
             ));
         }
-        let output = self.act_now(bound, allows).await;
+        let needs = (heeds && !self.window_allowed(bound)).then(|| Leave {
+            sends: bound.held_back(),
+        });
+        let output = self.act_now(bound, allows, needs).await;
         *self.unchanged.lock().expect("unpoisoned") = match &output {
             Ok((_, true)) => Some(bound.clone()),
             _ => None,
@@ -629,7 +656,12 @@ impl Desktops {
         output.map(|(output, _)| output)
     }
 
-    async fn act_now(&self, bound: &Bound, allows: bool) -> Result<(ToolOutput, bool), String> {
+    async fn act_now(
+        &self,
+        bound: &Bound,
+        allows: bool,
+        needs: Option<Leave>,
+    ) -> Result<(ToolOutput, bool), String> {
         let place = self.place_at(bound.at.as_deref())?;
         let request = Request::Act {
             window: bound.window.id.clone(),
@@ -638,7 +670,7 @@ impl Desktops {
             action: bound.action.clone(),
             budget: Budget::MOST,
         };
-        let (pc, answer, leave) = self.ask(place, request).await?;
+        let (pc, answer, leave) = self.ask(place, request, needs).await?;
         match answer {
             Answer::Acted { window, summary } => {
                 if allows {
@@ -680,7 +712,7 @@ impl Desktops {
     /// window as it was.
     pub(crate) async fn act_under_leave(&self, input: &str) -> Result<ToolOutput, String> {
         let bound = self.bind(input)?;
-        if bound.waits() {
+        if bound.held_back() {
             return Err(String::from(
                 "this act may send, run, delete or pay for something, which cannot be taken back, \
                  or presses a control with no words to tell, so a check never does it. Leave it \
@@ -742,6 +774,7 @@ impl Desktops {
         key: &str,
         name: &str,
         request: Request,
+        needs: Option<Leave>,
     ) -> Result<(Answer, Option<Leave>), String> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
@@ -754,10 +787,10 @@ impl Desktops {
             id,
         };
         let request = serde_json::to_value(&request).map_err(|error| error.to_string())?;
-        if !linked
-            .hub
-            .send(key, json!({ "kind": ASK, "id": id, "request": request }))
-        {
+        if !linked.hub.send(
+            key,
+            json!({ "kind": ASK, "id": id, "request": request, "needs": needs }),
+        ) {
             return Err(format!("{name} cannot be reached now"));
         }
         match time::timeout(self.wait, rx).await {
@@ -835,7 +868,14 @@ impl Desktops {
             None => Answer::Failed(Failure::Other(String::from(
                 "the request could not be read",
             ))),
-            Some(request) => self.read_here(request).await,
+            Some(request) => {
+                let needs = heard
+                    .message
+                    .get("needs")
+                    .cloned()
+                    .and_then(|needs| serde_json::from_value(needs).ok());
+                self.lets_or_reads(request, needs).await
+            }
         };
         let leave = self.leave_here(&answer);
         let answer = serde_json::to_value(&answer).unwrap_or(Value::Null);
@@ -915,7 +955,7 @@ impl Desktops {
         };
         let place = self.place(input.pc.as_deref())?;
         let at = place.at();
-        let (pc, answer, leave) = self.ask(place, request).await?;
+        let (pc, answer, leave) = self.ask(place, request, None).await?;
         match answer {
             Answer::Windows(windows) => {
                 Ok(ToolOutput::from(listing(&pc, &windows, &self.others())))

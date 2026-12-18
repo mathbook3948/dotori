@@ -596,18 +596,35 @@ async fn sends_go_in_an_app_once_the_owner_lets_them_but_nothing_more_costly() {
         .desktops
         .act_under_leave(&send.input)
         .await
-        .expect("a check sends where the owner lets sends go");
-
-    desktop_apps::remove(&settings, "/apps/Terminal").expect("removed");
+        .expect_err("a check never sends, as the owner does not watch it");
+    tools.run(send.clone()).await.expect("sent at once");
     tools
         .run(call(json!({ "window": "1" })))
         .await
         .expect("read again");
-    let stop = act(json!({ "window": "1", "element": 1, "action": "press" }));
+    desktop_apps::set_sends(&settings, "/apps/Terminal", false).expect("sends asked again");
+    assert!(
+        tools.waits_for_owner(&send),
+        "turning sends off holds a send bound to an earlier reading"
+    );
+
+    tools
+        .run(call(json!({ "window": "3" })))
+        .await
+        .expect("read a window never allowed");
+    let stop = act(json!({ "window": "3", "element": 1, "action": "press" }));
+    let bound = tools.desktops.bind(&stop.input).expect("bound");
+    desktop_apps::remove(&settings, "/apps/Terminal").expect("removed");
     assert!(
         tools.waits_for_owner(&stop),
-        "a removed app asks again, as its window was never allowed"
+        "a removed app asks again at once, as its window was never allowed"
     );
+    let refused = tools
+        .desktops
+        .act(&bound, true, true)
+        .await
+        .expect_err("an act bound while the app was let is not done once it is not");
+    assert!(refused.contains("no longer lets you"), "{refused}");
 }
 
 #[tokio::test]
@@ -1064,6 +1081,18 @@ mod linked {
         let elsewhere =
             act(json!({ "pc": "app-there-other", "window": "3", "element": 1, "action": "press" }));
         assert!(!pcs.main.waits_for_owner(&elsewhere));
+
+        desktop_apps::remove(&pcs.other_settings, "/apps/Terminal").expect("removed there");
+        let refused = pcs
+            .main
+            .run(elsewhere)
+            .await
+            .expect_err("the PC there checks its own settings as it acts");
+        assert!(
+            refused.detail.contains("no longer lets you"),
+            "{}",
+            refused.detail
+        );
     }
 
     #[tokio::test]
