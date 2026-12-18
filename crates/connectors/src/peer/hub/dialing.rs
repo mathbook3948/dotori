@@ -143,10 +143,8 @@ impl Hub {
                     Ok((line, Start::Link))
                         if book
                             .find(&hex(&line.public_key))
-                            .is_some_and(|peer| peer.window) =>
-                    {
-                        hub.open_window(line);
-                    }
+                            .is_some_and(|peer| peer.window != line.hello.window) => {}
+                    Ok((line, Start::Link)) if line.hello.window => hub.open_window(line),
                     Ok((line, Start::Link)) => {
                         let dialer = line.public_key;
                         hub.take(line, dialer).await;

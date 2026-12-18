@@ -1335,3 +1335,29 @@ async fn a_phone_the_owner_takes_away_is_cut_off() {
     assert!(cut.is_ok(), "the phone's line was not cut");
     assert!(phone.open(&home).await.is_err());
 }
+
+#[tokio::test]
+async fn a_phone_that_links_as_a_pc_is_hung_up_on() {
+    let home = home_with_phones().await;
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let stream = TcpStream::connect(home.pc_address())
+        .await
+        .expect("connected");
+
+    let line = wire::dial(
+        stream,
+        &phone.identity,
+        &home.identity.public,
+        wire::Start::Link,
+        &phone.hello,
+    )
+    .await
+    .expect("handshake");
+    let (_outbox, outgoing) = wire::outbox();
+    let (heard, _hearing) = mpsc::unbounded_channel();
+
+    let ended = time::timeout(WAIT, line.carry(outgoing, heard)).await;
+    assert!(ended.is_ok(), "the line stayed up");
+    assert!(home.pc.linked().is_empty());
+}

@@ -39,7 +39,6 @@ use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 
-use crate::peer::hub::Window;
 use tokio::net::TcpListener;
 use tokio::sync::broadcast;
 use tokio::sync::mpsc;
@@ -47,6 +46,7 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time;
 
+use crate::peer::hub::Window;
 use serving::Gate;
 use serving::serve;
 use serving::serve_window;
@@ -230,7 +230,6 @@ impl AppChannel {
         }
     }
 
-    /// This daemon's run, which numbers its lines. A restarted daemon numbers them anew.
     /// Serves the windows on other devices, such as phones, whose lines come in on `windows`,
     /// as it serves the windows on this PC. Give them before the channel runs.
     pub fn serve_windows(&self, windows: mpsc::UnboundedReceiver<Window>) {
@@ -240,6 +239,7 @@ impl AppChannel {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(windows);
     }
 
+    /// This daemon's run, which numbers its lines. A restarted daemon numbers them anew.
     pub fn run_id(&self) -> &str {
         &self.run
     }

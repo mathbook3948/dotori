@@ -229,6 +229,9 @@ impl Hub {
         let key = hex(&line.public_key);
         let (cutting, cut) = watch::channel(false);
         let mut cuts = self.cuts.lock().expect("unpoisoned");
+        if !self.book().find(&key).is_some_and(|peer| peer.window) {
+            return;
+        }
         cuts.retain(|(_, cutting)| !cutting.is_closed());
         cuts.push((key.clone(), cutting.clone()));
         drop(cuts);
