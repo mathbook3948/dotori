@@ -30,7 +30,7 @@ fn every_window_opens_once_in_this_process_however_often_it_is_asked_for(
     let home = Home { root: root.clone() };
 
     cx.update(|cx| {
-        cx.set_global(Windows::new(home, |_| {}));
+        cx.set_global(Windows::new(home, |_| {}, QUIET));
         show(Which::Chat, cx);
         show(Which::Chat, cx);
     });
@@ -64,7 +64,7 @@ fn the_settings_open_in_the_chat_window_rather_than_a_window_of_their_own(
     };
 
     cx.update(|cx| {
-        cx.set_global(Windows::new(home, |_| {}));
+        cx.set_global(Windows::new(home, |_| {}, QUIET));
         show(Which::Chat, cx);
     });
     cx.run_until_parked();
@@ -85,7 +85,7 @@ fn once_the_last_window_closes_the_process_opens_no_other(cx: &mut gpui::TestApp
     std::fs::create_dir_all(&root).expect("a folder");
     let home = Home { root: root.clone() };
     cx.update(|cx| {
-        cx.set_global(Windows::new(home, |_| {}));
+        cx.set_global(Windows::new(home, |_| {}, QUIET));
         assert_eq!(show(Which::Chat, cx), Shown::Yes);
     });
     cx.run_until_parked();
@@ -157,7 +157,7 @@ fn each_window_opens_again_at_the_size_it_was_left(cx: &mut gpui::TestAppContext
             .update(cx, |_, window, _| window.window_bounds().get_bounds().size)
             .expect("open")
     };
-    cx.update(|cx| cx.set_global(Windows::new(home, |_| {})));
+    cx.update(|cx| cx.set_global(Windows::new(home, |_| {}, QUIET)));
 
     let chat = open(Which::Chat, cx);
     let onboarding = open(Which::Onboarding, cx);
@@ -179,6 +179,19 @@ fn each_window_opens_again_at_the_size_it_was_left(cx: &mut gpui::TestAppContext
     let _ = std::fs::remove_dir_all(&root);
 }
 
+const QUIET: Dial = Dial {
+    link: |_| {
+        let (_, updates) = mpsc::unbounded_channel();
+        let (say, _) = mpsc::unbounded_channel();
+        Link { updates, say }
+    },
+    screen: |_| {
+        let (_, seen) = mpsc::unbounded_channel();
+        let (send, _) = mpsc::unbounded_channel();
+        ScreenLink { seen, send }
+    },
+};
+
 fn connected() -> (Link, link::Update) {
     let (_sent, updates) = mpsc::unbounded_channel();
     let (say, _said) = mpsc::unbounded_channel();
@@ -191,7 +204,7 @@ fn onboarding_open(name: &str, cx: &mut gpui::TestAppContext) -> (PathBuf, AnyWi
     std::fs::create_dir_all(&root).expect("a folder");
     let home = Home { root: root.clone() };
     cx.update(|cx| {
-        cx.set_global(Windows::new(home, |_| {}));
+        cx.set_global(Windows::new(home, |_| {}, QUIET));
         assert_eq!(show(Which::Onboarding, cx), Shown::Yes);
     });
     cx.run_until_parked();

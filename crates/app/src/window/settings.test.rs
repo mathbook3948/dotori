@@ -549,6 +549,7 @@ fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
         .debug_bounds("runner-model-picker-opencode-go/model-3")
         .expect("the row is drawn");
     cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
     cx.simulate_mouse_move(row.center(), None::<gpui::MouseButton>, Modifiers::none());
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(600));
