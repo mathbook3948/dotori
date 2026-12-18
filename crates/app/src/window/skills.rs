@@ -11,19 +11,14 @@ use std::time::Duration;
 use dotori_core::clock::now_ms;
 use dotori_mcp::skills;
 use dotori_mcp::skills::Broken;
-use dotori_mcp::skills::Entry;
 use dotori_mcp::skills::Listing;
 use dotori_mcp::skills::Refusal;
 use dotori_mcp::skills::Skill;
-use dotori_mcp::skills::Trouble;
-use gpui::ClipboardItem;
 use gpui::Context;
 use gpui::Div;
 use gpui::Entity;
 use gpui::Focusable;
-use gpui::FontWeight;
 use gpui::Hsla;
-use gpui::MouseButton;
 use gpui::ScrollHandle;
 use gpui::SharedString;
 use gpui::Task;
@@ -37,30 +32,14 @@ use crate::home::Home;
 use crate::site_icons;
 use crate::site_icons::Kept;
 use crate::site_icons::Source;
-use crate::skill_secrets;
 use crate::skills::Skills;
 use crate::vault::Vault;
 use crate::window::focus::TabStopExt;
 use crate::window::fold::Folding;
-use crate::window::input::Cancel;
-use crate::window::input::Save;
-use crate::window::input::Submit;
 use crate::window::input::TextInput;
-use crate::window::line::Elide;
-use crate::window::line::line;
-use crate::window::parts::CHECK_ICON;
-use crate::window::parts::CLOSE_ICON;
-use crate::window::parts::COPIED_FOR;
-use crate::window::parts::COPY_ICON;
-use crate::window::parts::MONO;
-use crate::window::parts::PENCIL_ICON;
 use crate::window::parts::SKILL_ICON;
 use crate::window::parts::empty_state;
-use crate::window::parts::icon_button;
 use crate::window::parts::prose;
-use crate::window::parts::prose_in;
-use crate::window::pinned::pinned;
-use crate::window::rich::rich;
 use crate::window::select::Selection;
 use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;
@@ -75,12 +54,12 @@ use crate::window::table::table;
 use crate::window::theme::Theme;
 use crate::words::words;
 
+mod detail;
+mod editing;
+
 const REFRESH: Duration = Duration::from_secs(5);
 const FILES: f32 = 72.;
 const BODY_RADIUS: f32 = 8.;
-const BODY_HEAD: f32 = 28.;
-const SECTION_GAP: f32 = 32.;
-const DETAIL_LABEL: f32 = 72.;
 
 type ReadIcons = fn(&Path, &[Source]) -> bool;
 
@@ -115,11 +94,6 @@ struct Edit {
     refused: Option<String>,
     saving: bool,
     save_again: bool,
-}
-
-struct Sent {
-    edit: u64,
-    text: String,
 }
 
 struct Detail {
@@ -341,50 +315,6 @@ impl SkillsView {
         self.leave(AfterEdit::List, cx);
     }
 
-    /// Whether the text being changed differs from the skill's.
-    pub(crate) fn changed(&self, cx: &gpui::App) -> bool {
-        self.open.as_ref().is_some_and(|detail| {
-            detail
-                .edit
-                .as_ref()
-                .is_some_and(|edit| edit.field.read(cx).text() != detail.skill.body)
-        })
-    }
-
-    fn leave(&mut self, then: AfterEdit, cx: &mut Context<Self>) {
-        if self.changed(cx) {
-            cx.emit(DiscardEdit { then });
-        } else {
-            self.discard(then, cx);
-        }
-    }
-
-    /// Puts the owner back in the text they were changing.
-    pub(crate) fn keep_editing(&mut self, cx: &mut Context<Self>) {
-        if let Some(detail) = &mut self.open
-            && detail.edit.is_some()
-        {
-            detail.focus_edit = true;
-        }
-        cx.notify();
-    }
-
-    /// Lets go of the text being changed and goes on to `then`.
-    pub(crate) fn discard(&mut self, then: AfterEdit, cx: &mut Context<Self>) {
-        match then {
-            AfterEdit::Read | AfterEdit::Chat => {
-                if let Some(detail) = &mut self.open {
-                    detail.edit = None;
-                }
-            }
-            AfterEdit::List => {
-                self.open = None;
-                self.failed = None;
-            }
-        }
-        cx.notify();
-    }
-
     /// Opens the page of the skill `name`, as it stands in the folder now.
     pub(crate) fn open_skill(&mut self, name: &str, cx: &mut Context<Self>) {
         let Some(skill) = self.shelf.as_ref().and_then(|shelf| shelf.named(name)) else {
@@ -400,148 +330,6 @@ impl SkillsView {
             _uncopy: None,
         });
         self.failed = None;
-        cx.notify();
-    }
-
-    fn view_file(&mut self, path: &str, cx: &mut Context<Self>) {
-        if let Some(detail) = &mut self.open {
-            if detail.viewing.opens(path) {
-                detail.viewing.close(path, cx);
-            } else {
-                detail.viewing.open(path.to_owned(), (), cx);
-            }
-        }
-        cx.notify();
-    }
-
-    fn copy(&mut self, cx: &mut Context<Self>) {
-        let Some(detail) = &mut self.open else {
-            return;
-        };
-        cx.write_to_clipboard(ClipboardItem::new_string(detail.skill.body.clone()));
-        detail.copied = true;
-        detail._uncopy = Some(cx.spawn(async move |view, cx| {
-            cx.background_executor().timer(COPIED_FOR).await;
-            let _ = view.update(cx, |view, cx| {
-                if let Some(detail) = &mut view.open {
-                    detail.copied = false;
-                }
-                cx.notify();
-            });
-        }));
-        cx.notify();
-    }
-
-    fn begin_edit(&mut self, cx: &mut Context<Self>) {
-        self.edits += 1;
-        let id = self.edits;
-        let Some(detail) = &mut self.open else {
-            return;
-        };
-        let page = self.page.clone();
-        let field = cx.new(|cx| TextInput::growing(page, cx));
-        field.update(cx, |field, cx| {
-            field.set_text(&detail.skill.body, cx);
-            field.caret_to_start(cx);
-        });
-        detail.focus_edit = true;
-        detail.edit = Some(Edit {
-            id,
-            field,
-            refused: None,
-            saving: false,
-            save_again: false,
-        });
-        cx.notify();
-    }
-
-    /// Keeps the text being changed, if the store takes it.
-    pub(crate) fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(detail) = &mut self.open else {
-            return;
-        };
-        let Some(edit) = &mut detail.edit else {
-            return;
-        };
-        if edit.saving {
-            edit.save_again = true;
-            return;
-        }
-        edit.saving = true;
-        edit.save_again = false;
-        let typed = edit.field.read(cx).text().to_owned();
-        let sent = Sent {
-            edit: edit.id,
-            text: typed.clone(),
-        };
-        let (name, base, description) = (
-            detail.skill.name.clone(),
-            detail.base.clone(),
-            detail.skill.description.clone(),
-        );
-        let files = detail.skill.files.clone();
-        let (store, vault) = (self.store.clone(), self.vault.clone());
-        let (folder, icons) = (self.home.skill_files(), self.home.site_icons());
-        cx.spawn(async move |view, cx| {
-            let saved = cx
-                .background_spawn(async move {
-                    let kept =
-                        save_body(&store, &vault, &name, &base, &description, files, &typed)?;
-                    Ok::<_, Refusal>((kept, Shelf::read(&folder, &icons, true)))
-                })
-                .await;
-            let _ = view.update(cx, |view, cx| view.saved(saved, sent, cx));
-        })
-        .detach();
-    }
-
-    fn saved(
-        &mut self,
-        saved: Result<(Skill, Shelf), Refusal>,
-        sent: Sent,
-        cx: &mut Context<Self>,
-    ) {
-        let saved = match saved {
-            Ok((skill, shelf)) => {
-                self.show(shelf, cx);
-                Ok(skill)
-            }
-            Err(refusal) => {
-                eprintln!("dotori: a skill was not saved: {refusal}");
-                Err(refusal)
-            }
-        };
-        let Some(detail) = &mut self.open else {
-            return;
-        };
-        if let Ok(skill) = &saved
-            && detail.skill.name == skill.name
-        {
-            detail.base = skills::fingerprint(&skill.files);
-            detail.skill = skill.clone();
-        }
-        let Some(edit) = detail.edit.as_mut().filter(|edit| edit.id == sent.edit) else {
-            cx.notify();
-            return;
-        };
-        edit.saving = false;
-        let again = match saved {
-            Ok(_) if edit.field.read(cx).text() == sent.text => {
-                detail.edit = None;
-                false
-            }
-            Ok(_) => {
-                edit.refused = None;
-                edit.save_again
-            }
-            Err(refusal) => {
-                edit.refused = Some((words().skills.save_failed)(refusal.trouble).to_owned());
-                false
-            }
-        };
-        if again {
-            self.save(cx);
-        }
         cx.notify();
     }
 
@@ -664,263 +452,6 @@ impl SkillsView {
                 )
             }))
     }
-
-    fn detail(
-        &self,
-        detail: &Detail,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let said = &words().skills;
-        self.selection.begin(theme.selection.into());
-        let site = detail.skill.origin.as_deref().map(|origin| {
-            let mark = self
-                .shelf
-                .as_ref()
-                .and_then(|shelf| shelf.mark(&detail.skill))
-                .unwrap_or_else(|| Mark::picture_or_letter(None, &accounts::host(origin)));
-            div()
-                .debug_selector(|| "skill-site".to_owned())
-                .flex()
-                .items_center()
-                .gap_4()
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(DETAIL_LABEL))
-                        .text_xs()
-                        .text_color(theme.muted)
-                        .child(said.site),
-                )
-                .child(site_cell(theme, &mark, &accounts::host(origin)))
-        });
-        let description = prose_in(&detail.skill.description, Some(&self.selection.pen(0)));
-        let body = match &detail.edit {
-            Some(edit) => self.editor(edit, theme, window, cx),
-            None => body_box(
-                theme,
-                None,
-                window,
-                div()
-                    .debug_selector(|| "skill-body".to_owned())
-                    .w_full()
-                    .child(rich(&detail.skill.body, theme, &self.selection.pen(1))),
-            ),
-        };
-        let tools = match &detail.edit {
-            None => div()
-                .child(
-                    icon_button(
-                        "skill-copy",
-                        if detail.copied { CHECK_ICON } else { COPY_ICON },
-                        said.copy,
-                        theme,
-                    )
-                    .in_tab_order(theme)
-                    .on_click(cx.listener(|view, _, _, cx| view.copy(cx))),
-                )
-                .child(
-                    icon_button("skill-edit", PENCIL_ICON, said.edit, theme)
-                        .in_tab_order(theme)
-                        .on_click(cx.listener(|view, _, _, cx| view.begin_edit(cx))),
-                ),
-            Some(_) => div()
-                .child(
-                    icon_button("skill-save", CHECK_ICON, said.save, theme)
-                        .in_tab_order(theme)
-                        .on_click(cx.listener(|view, _, _, cx| view.save(cx))),
-                )
-                .child(
-                    icon_button("skill-cancel", CLOSE_ICON, said.cancel, theme)
-                        .in_tab_order(theme)
-                        .on_click(cx.listener(|view, _, _, cx| view.leave(AfterEdit::Read, cx))),
-                ),
-        };
-        let tools = pinned(
-            &self.page,
-            div().flex().justify_end().pr_0p5().child(
-                tools
-                    .debug_selector(|| "skill-tools".to_owned())
-                    .block_mouse_except_scroll()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .h(px(BODY_HEAD))
-                    .pl_1()
-                    .rounded_md()
-                    .bg(theme.surface),
-            ),
-        )
-        .absolute()
-        .inset_0();
-        let label = |text: &'static str| {
-            div()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.muted)
-                .child(text)
-        };
-        let files = self.files(detail, theme, cx);
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(SECTION_GAP))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(
-                        div()
-                            .text_size(px(14.))
-                            .line_height(px(21.))
-                            .child(description),
-                    )
-                    .children(site),
-            )
-            .child(
-                div()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .h(px(BODY_HEAD))
-                            .child(label(said.body_title)),
-                    )
-                    .child(body)
-                    .child(tools),
-            )
-            .children(files)
-    }
-
-    fn editor(&self, edit: &Edit, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
-        let focus = edit.field.focus_handle(cx);
-        let ring: Option<Hsla> = if edit.refused.is_some() {
-            Some(theme.danger.into())
-        } else {
-            (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into())
-        };
-        let field = div()
-            .debug_selector(|| "skill-field".to_owned())
-            .w_full()
-            .cursor_text()
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                window.focus(&focus);
-                cx.stop_propagation();
-            })
-            .on_action(cx.listener(|view, _: &Submit, window, cx| {
-                if let Some(edit) = view.open.as_ref().and_then(|detail| detail.edit.as_ref()) {
-                    edit.field
-                        .update(cx, |field, cx| field.line_break(window, cx));
-                }
-            }))
-            .on_action(cx.listener(|view, _: &Save, _, cx| view.save(cx)))
-            .on_action(cx.listener(|view, _: &Cancel, _, cx| {
-                let composing = view
-                    .open
-                    .as_ref()
-                    .and_then(|detail| detail.edit.as_ref())
-                    .is_some_and(|edit| edit.field.read(cx).composing());
-                if !composing {
-                    view.leave(AfterEdit::Read, cx);
-                }
-            }))
-            .child(edit.field.clone());
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(body_box(theme, ring, window, field))
-            .children(edit.refused.as_ref().map(|refused| {
-                div()
-                    .debug_selector(|| "skill-refused".to_owned())
-                    .text_xs()
-                    .text_color(theme.danger)
-                    .child(prose(refused))
-            }))
-    }
-
-    fn files(&self, detail: &Detail, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
-        let others: Vec<(usize, &Entry)> = detail
-            .skill
-            .files
-            .iter()
-            .enumerate()
-            .filter(|(_, entry)| entry.path != skills::MAIN)
-            .collect();
-        if others.is_empty() {
-            return None;
-        }
-        let rows = others
-            .into_iter()
-            .map(|(n, entry)| {
-                let path = entry.path.clone();
-                let viewed = detail.viewing.find(&path, cx);
-                let text = |_: &()| {
-                    div().child(
-                        div()
-                            .debug_selector(move || format!("skill-file-text-{n}"))
-                            .rounded_lg()
-                            .bg(theme.canvas)
-                            .px_4()
-                            .py_3()
-                            .font_family(MONO)
-                            .text_size(px(12.5))
-                            .line_height(px(19.))
-                            .child(prose_in(&entry.text, Some(&self.selection.pen(2 + n)))),
-                    )
-                };
-                Row::new(
-                    format!("skill-file-{n}"),
-                    vec![
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .font_family(MONO)
-                            .text_size(px(12.5))
-                            .child(line(SharedString::from(path.clone())).elide(Elide::Path))
-                            .into_any_element(),
-                    ],
-                )
-                .opens(cx.listener(move |view, _, _, cx| view.view_file(&path, cx)))
-                .folds(viewed, text)
-            })
-            .collect();
-        Some(div().child(table(
-            theme,
-            &[Column {
-                name: words().skills.files_title,
-                width: Width::Rest,
-            }],
-            rows,
-        )))
-    }
-}
-
-fn save_body(
-    store: &Skills,
-    vault: &Vault,
-    name: &str,
-    base: &str,
-    description: &str,
-    mut files: Vec<Entry>,
-    body: &str,
-) -> Result<Skill, Refusal> {
-    let format = |why: String| Refusal::new(Trouble::Format, why);
-    let main = files
-        .iter_mut()
-        .find(|entry| entry.path == skills::MAIN)
-        .ok_or_else(|| format(format!("there is no {}", skills::MAIN)))?;
-    main.text = skills::rewritten(&main.text, description, body).map_err(format)?;
-    let skill = skills::parse(name, files)?;
-    skill_secrets::check(vault, &skill.files)?;
-    store.keep(&skill, Some(base), now_ms())?;
-    Ok(skill)
 }
 
 fn body_box(theme: &Theme, ring: Option<Hsla>, window: &Window, inner: impl IntoElement) -> Div {
@@ -936,24 +467,6 @@ fn body_box(theme: &Theme, ring: Option<Hsla>, window: &Window, inner: impl Into
             .py_3()
             .child(inner),
     )
-}
-
-fn site_cell(theme: &Theme, mark: &Mark, host: &str) -> gpui::AnyElement {
-    div()
-        .flex()
-        .flex_1()
-        .min_w_0()
-        .items_center()
-        .gap_3()
-        .child(table::mark_tile(theme, mark))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_size(px(13.))
-                .child(line(host.to_owned())),
-        )
-        .into_any_element()
 }
 
 impl Render for SkillsView {
