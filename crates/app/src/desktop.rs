@@ -645,7 +645,7 @@ impl Desktops {
                  read the window to see why, and ask for it once more only if it should be",
             ));
         }
-        let needs = (heeds && !self.window_allowed(bound)).then(|| Leave {
+        let needs = (heeds && (bound.held_back() || !self.window_allowed(bound))).then(|| Leave {
             sends: bound.held_back(),
         });
         let output = self.act_now(bound, allows, needs).await;

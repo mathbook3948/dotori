@@ -1082,10 +1082,39 @@ mod linked {
             act(json!({ "pc": "app-there-other", "window": "3", "element": 1, "action": "press" }));
         assert!(!pcs.main.waits_for_owner(&elsewhere));
 
+        desktop_apps::set_sends(&pcs.other_settings, "/apps/Terminal", true).expect("sends there");
+        pcs.main
+            .run(call(json!({ "pc": "app-there-other", "window": "3" })))
+            .await
+            .expect("read with sends let");
+        let send =
+            act(json!({ "pc": "app-there-other", "window": "3", "element": 2, "action": "press" }));
+        let bound = pcs.main.desktops.bind(&send.input).expect("bound");
+        pcs.main.desktops.allow(&bound);
+        assert!(!pcs.main.waits_for_owner(&send));
+        desktop_apps::set_sends(&pcs.other_settings, "/apps/Terminal", false).expect("sends off");
+        let held = pcs
+            .main
+            .run(send)
+            .await
+            .expect_err("a send in an allowed window still needs sends let there");
+        assert!(
+            held.detail.contains("no longer lets you"),
+            "{}",
+            held.detail
+        );
+        pcs.main
+            .run(call(json!({ "pc": "app-there-other", "window": "1" })))
+            .await
+            .expect("read a window never allowed");
+        let first =
+            act(json!({ "pc": "app-there-other", "window": "1", "element": 1, "action": "press" }));
+        assert!(!pcs.main.waits_for_owner(&first));
+
         desktop_apps::remove(&pcs.other_settings, "/apps/Terminal").expect("removed there");
         let refused = pcs
             .main
-            .run(elsewhere)
+            .run(first)
             .await
             .expect_err("the PC there checks its own settings as it acts");
         assert!(
