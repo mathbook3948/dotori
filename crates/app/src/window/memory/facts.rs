@@ -400,7 +400,7 @@ impl MemoryView {
             ))
     }
 
-    pub(super) fn split(&mut self, id: &str, cx: &mut Context<Self>) {
+    fn split(&mut self, id: &str, cx: &mut Context<Self>) {
         for open in [self.open.get_mut(), self.picked.as_mut()]
             .into_iter()
             .flatten()

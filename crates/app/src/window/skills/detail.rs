@@ -225,12 +225,7 @@ impl SkillsView {
             .children(files)
     }
 
-    pub(super) fn files(
-        &self,
-        detail: &Detail,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> Option<Div> {
+    fn files(&self, detail: &Detail, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         let others: Vec<(usize, &Entry)> = detail
             .skill
             .files
