@@ -90,6 +90,7 @@ use crate::link::Link;
 use crate::lock::Exclusive;
 use crate::pc_store::PcStore;
 use crate::screen_link;
+use crate::screen_link::ScreenLink;
 use crate::window::chat::ChatView;
 use crate::window::front::Front;
 use crate::window::front::Shown;
@@ -201,7 +202,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
         focus::install(cx);
         password::install(cx);
         cx.bind_keys([KeyBinding::new("secondary-q", Quit, None)]);
-        cx.set_global(Windows::new(home, app_icon::show_on));
+        cx.set_global(Windows::new(home, app_icon::show_on, Dial::DAEMON));
         if let Err(error) = cx.update_global(|windows: &mut Windows, cx| windows.show(which, cx)) {
             *failed.borrow_mut() = Some(error);
             cx.quit();
@@ -283,10 +284,24 @@ fn take_or_hand_over(home: &Home, which: Which) -> Result<Option<Exclusive>, Str
     }
 }
 
+#[derive(Clone, Copy)]
+struct Dial {
+    link: fn(Home) -> Link,
+    screen: fn(Home) -> ScreenLink,
+}
+
+impl Dial {
+    const DAEMON: Self = Self {
+        link: link::open,
+        screen: screen_link::open,
+    };
+}
+
 struct Windows {
     home: Home,
     open: HashMap<Kind, AnyWindowHandle>,
     dress: fn(&Window),
+    dial: Dial,
     closing: bool,
     places: Places,
     settling: bool,
@@ -295,12 +310,13 @@ struct Windows {
 impl Global for Windows {}
 
 impl Windows {
-    fn new(home: Home, dress: fn(&Window)) -> Self {
+    fn new(home: Home, dress: fn(&Window), dial: Dial) -> Self {
         Self {
             places: Places::new(PcStore::new(&home)),
             home,
             open: HashMap::new(),
             dress,
+            dial,
             closing: false,
             settling: false,
         }
@@ -362,6 +378,7 @@ impl Windows {
     ) -> Result<AnyWindowHandle, String> {
         let home = self.home.clone();
         let dress = self.dress;
+        let dial = self.dial;
         let kind = which.window();
         let title = match kind {
             Kind::Chat => identity::name(),
@@ -401,7 +418,9 @@ impl Windows {
             Kind::Chat => cx
                 .open_window(options, |window, cx| {
                     let view = cx.new(|cx| {
-                        chat_view(home, link::open, which == Which::Settings, window, cx)
+                        let link = (dial.link)(home.clone());
+                        let screen = (dial.screen)(home.clone());
+                        chat_view(home, link, screen, which == Which::Settings, window, cx)
                     });
                     window.focus(&view.read(cx).focus_handle(cx));
                     follow_place(kind, unseen, maximized, &view, window, cx);
@@ -440,21 +459,15 @@ impl Windows {
 
 fn chat_view(
     home: Home,
-    link: impl FnOnce(Home) -> Link,
+    link: Link,
+    screen: ScreenLink,
     settings_first: bool,
     window: &mut Window,
     cx: &mut gpui::Context<ChatView>,
 ) -> ChatView {
     cx.observe_window_appearance(window, |_, _, cx| cx.notify())
         .detach();
-    ChatView::new(
-        link(home.clone()),
-        screen_link::open(home.clone()),
-        Some(home),
-        settings_first,
-        window,
-        cx,
-    )
+    ChatView::new(link, screen, Some(home), settings_first, window, cx)
 }
 
 /// Turns the onboarding `window`, just finished, into the chat window. The window keeps its
@@ -472,8 +485,8 @@ pub(crate) fn turn_to_chat(window: &mut Window, cx: &mut App) {
         return;
     }
     let handle = window.window_handle();
-    let home = cx.global::<Windows>().home.clone();
-    let link = link::open(home);
+    let windows = cx.global::<Windows>();
+    let link = (windows.dial.link)(windows.home.clone());
     cx.spawn(async move |cx| {
         let Some(reached) = link.reached().await else {
             return;
@@ -505,10 +518,12 @@ fn swap_to_chat(reached: (Link, link::Update), window: &mut Window, cx: &mut App
         }
         Some(true) => {}
     }
-    let home = cx.global::<Windows>().home.clone();
+    let windows = cx.global::<Windows>();
+    let home = windows.home.clone();
+    let screen = (windows.dial.screen)(home.clone());
     let (link, heard) = reached;
     let view = window.replace_root(cx, |window, cx| {
-        let mut view = chat_view(home, |_| link, false, window, cx);
+        let mut view = chat_view(home, link, screen, false, window, cx);
         view.apply(heard, cx);
         view
     });

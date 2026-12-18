@@ -2377,14 +2377,22 @@ fn open_at_home<'a>(
 #[gpui::test]
 fn the_gear_shows_the_settings_in_the_same_window_and_back_returns(cx: &mut TestAppContext) {
     let (view, cx, root) = open_at_home(cx, "gear");
+    let menu = cx.debug_bounds("menu").expect("menu is drawn");
 
-    open_settings(cx);
+    open_drawer(cx);
+    let gear = cx
+        .debug_bounds("side-settings")
+        .expect("side-settings is drawn");
+    click(cx, "side-settings");
     assert!(view.read_with(cx, |view, _| view.showing == Showing::Settings));
     assert!(
         cx.debug_bounds("section-general").is_some(),
         "the settings are drawn here"
     );
-    open_settings(cx);
+    cx.simulate_click(menu.center(), Modifiers::none());
+    settle_drawer(cx);
+    cx.simulate_click(gear.center(), Modifiers::none());
+    cx.run_until_parked();
     assert!(
         view.read_with(cx, |view, _| view.showing == Showing::Settings),
         "the way to the settings hides while they show, so where it was does nothing"
