@@ -10,59 +10,38 @@
 //! double or triple click.
 
 use std::ops::Range;
-use std::rc::Rc;
 
 use gpui::Action;
 use gpui::App;
-use gpui::AvailableSpace;
 use gpui::Bounds;
 use gpui::ClipboardEntry;
 use gpui::ClipboardItem;
-use gpui::ContentMask;
 use gpui::Context;
 use gpui::CursorStyle;
-use gpui::DummyKeyboardMapper;
-use gpui::ElementId;
-use gpui::ElementInputHandler;
-use gpui::Entity;
 use gpui::EntityInputHandler;
 use gpui::EventEmitter;
 use gpui::FocusHandle;
 use gpui::Focusable;
-use gpui::GlobalElementId;
 use gpui::Image;
-use gpui::KeyBinding;
-use gpui::KeyBindingContextPredicate;
-use gpui::LayoutId;
 use gpui::MouseButton;
 use gpui::MouseDownEvent;
 use gpui::MouseMoveEvent;
 use gpui::MouseUpEvent;
-use gpui::PaintQuad;
 use gpui::Pixels;
 use gpui::Point;
 use gpui::ScrollHandle;
 use gpui::SharedString;
-use gpui::Style;
 use gpui::Subscription;
-use gpui::TextAlign;
-use gpui::TextRun;
 use gpui::UTF16Selection;
-use gpui::UnderlineStyle;
 use gpui::Window;
-use gpui::WrappedLine;
 use gpui::actions;
 use gpui::div;
-use gpui::fill;
 use gpui::point;
 use gpui::prelude::*;
-use gpui::relative;
-use gpui::size;
 use gpui::svg;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::window::line::Elide;
-use crate::window::line::fitted;
 use crate::window::parts::EYE_ICON;
 use crate::window::parts::EYE_OFF_ICON;
 use crate::window::parts::tip;
@@ -72,7 +51,15 @@ use crate::window::theme::Theme;
 use crate::window::wheel::Wheel;
 use crate::window::wheel::scroller;
 use crate::words::words;
+use element::Shaped;
+use element::TextElement;
 use gpui::px;
+
+#[cfg(test)]
+pub(crate) use keys::Keys;
+pub(crate) use keys::bindings;
+#[cfg(test)]
+pub(crate) use keys::bindings_for;
 
 actions!(
     text_input,
@@ -1062,404 +1049,6 @@ impl EntityInputHandler for TextInput {
     }
 }
 
-struct TextElement {
-    input: Entity<TextInput>,
-}
-
-#[derive(Clone)]
-struct Shaped {
-    lines: Vec<WrappedLine>,
-    starts: Vec<usize>,
-    line_height: Pixels,
-}
-
-impl Shaped {
-    fn new(
-        text: &SharedString,
-        runs: &[TextRun],
-        font_size: Pixels,
-        wrap: Option<Pixels>,
-        line_height: Pixels,
-        window: &Window,
-    ) -> Self {
-        let lines: Vec<WrappedLine> = window
-            .text_system()
-            .shape_text(text.clone(), font_size, runs, wrap, None)
-            .map(|lines| lines.into_vec())
-            .unwrap_or_default();
-        let mut starts = Vec::with_capacity(lines.len());
-        let mut start = 0;
-        for line in &lines {
-            starts.push(start);
-            start += line.len() + 1;
-        }
-        Self {
-            lines,
-            starts,
-            line_height,
-        }
-    }
-
-    fn height(&self) -> Pixels {
-        self.lines
-            .iter()
-            .map(|line| line.size(self.line_height).height)
-            .fold(Pixels::ZERO, |sum, height| sum + height)
-            .max(self.line_height)
-    }
-
-    fn position(&self, index: usize, lean: Lean) -> Point<Pixels> {
-        let mut top = Pixels::ZERO;
-        for (n, line) in self.lines.iter().enumerate() {
-            let start = self.starts[n];
-            if index <= start + line.len() {
-                let local = index.saturating_sub(start);
-                let at = line
-                    .position_for_index(local, self.line_height)
-                    .unwrap_or_else(|| point(line.width(), Pixels::ZERO));
-                if lean == Lean::Down && starts_row(line, local) {
-                    return point(Pixels::ZERO, top + at.y + self.line_height);
-                }
-                return point(at.x, top + at.y);
-            }
-            top += line.size(self.line_height).height;
-        }
-        point(Pixels::ZERO, top)
-    }
-
-    fn index(&self, at: Point<Pixels>) -> (usize, Lean) {
-        let mut top = Pixels::ZERO;
-        let last = self.lines.len().saturating_sub(1);
-        for (n, line) in self.lines.iter().enumerate() {
-            let height = line.size(self.line_height).height;
-            if at.y < top + height || n == last {
-                let inside = point(
-                    at.x.max(Pixels::ZERO),
-                    (at.y - top).clamp(Pixels::ZERO, height - px(1.)),
-                );
-                let found = line
-                    .closest_index_for_position(inside, self.line_height)
-                    .unwrap_or_else(|edge| edge);
-                let row = (inside.y / self.line_height).floor();
-                let upper = line
-                    .position_for_index(found, self.line_height)
-                    .is_some_and(|at| at.y / self.line_height == row);
-                let lean = if upper && starts_row(line, found) {
-                    Lean::Up
-                } else {
-                    Lean::Down
-                };
-                return (self.starts[n] + found, lean);
-            }
-            top += height;
-        }
-        (0, Lean::Down)
-    }
-
-    fn rows(&self, range: &Range<usize>, width: Pixels) -> Vec<Bounds<Pixels>> {
-        let from = self.position(range.start, Lean::Down);
-        let to = self.position(range.end, Lean::Up);
-        let height = self.line_height;
-        if from.y == to.y {
-            return vec![Bounds::from_corners(from, point(to.x, to.y + height))];
-        }
-        let mut rows = vec![Bounds::from_corners(from, point(width, from.y + height))];
-        if to.y > from.y + height {
-            rows.push(Bounds::from_corners(
-                point(Pixels::ZERO, from.y + height),
-                point(width, to.y),
-            ));
-        }
-        rows.push(Bounds::from_corners(
-            point(Pixels::ZERO, to.y),
-            point(to.x, to.y + height),
-        ));
-        rows
-    }
-}
-
-fn starts_row(line: &WrappedLine, index: usize) -> bool {
-    line.wrap_boundaries
-        .iter()
-        .any(|wrap| line.unwrapped_layout.runs[wrap.run_ix].glyphs[wrap.glyph_ix].index == index)
-}
-
-struct PrepaintState {
-    shaped: Option<Shaped>,
-    cursor: Option<PaintQuad>,
-    selection: Vec<PaintQuad>,
-    shift: Pixels,
-    cut: Option<Shaped>,
-}
-
-impl IntoElement for TextElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
-impl TextInput {
-    fn display(&self, window: &Window) -> (SharedString, Vec<TextRun>, Pixels) {
-        let style = window.text_style();
-        let theme = Theme::of(window);
-        let (text, color) = if self.content.is_empty() {
-            (self.placeholder.clone(), theme.muted.into())
-        } else if self.dotted() {
-            (
-                SharedString::from(DOT.to_string().repeat(self.content.chars().count())),
-                style.color,
-            )
-        } else {
-            (self.content.clone(), style.color)
-        };
-        let run = TextRun {
-            len: text.len(),
-            font: style.font(),
-            color,
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let marked = self
-            .marked_range
-            .as_ref()
-            .map(|marked| self.shown(marked.start)..self.shown(marked.end));
-        let runs = match marked.as_ref() {
-            Some(marked) => [
-                TextRun {
-                    len: marked.start,
-                    ..run.clone()
-                },
-                TextRun {
-                    len: marked.end - marked.start,
-                    underline: Some(UnderlineStyle {
-                        color: Some(run.color),
-                        thickness: px(1.0),
-                        wavy: false,
-                    }),
-                    ..run.clone()
-                },
-                TextRun {
-                    len: text.len() - marked.end,
-                    ..run
-                },
-            ]
-            .into_iter()
-            .filter(|run| run.len > 0)
-            .collect(),
-            None => vec![run],
-        };
-        (text, runs, style.font_size.to_pixels(window.rem_size()))
-    }
-}
-
-impl Element for TextElement {
-    type RequestLayoutState = ();
-    type PrepaintState = PrepaintState;
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&gpui::InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, Self::RequestLayoutState) {
-        let mut style = Style::default();
-        style.size.width = relative(1.).into();
-        let input = self.input.read(cx);
-        if !input.multiline {
-            style.size.height = window.line_height().into();
-            return (window.request_layout(style, [], cx), ());
-        }
-        let (text, runs, font_size) = input.display(window);
-        let line_height = window.line_height();
-        let layout = window.request_measured_layout(style, move |known, available, window, _| {
-            let width = known.width.or(match available.width {
-                AvailableSpace::Definite(width) => Some(width),
-                _ => None,
-            });
-            let shaped = Shaped::new(&text, &runs, font_size, width, line_height, window);
-            size(width.unwrap_or_default(), shaped.height())
-        });
-        (layout, ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&gpui::InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _request_layout: &mut Self::RequestLayoutState,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Self::PrepaintState {
-        let input = self.input.read(cx);
-        let (text, runs, font_size) = input.display(window);
-        let wrap = input.multiline.then_some(bounds.size.width);
-        let shaped = Shaped::new(&text, &runs, font_size, wrap, window.line_height(), window);
-        let held = input.focus_handle.is_focused(window) && window.is_window_active();
-        let cut = match runs.first() {
-            Some(run) if !input.multiline && !held => fitted(
-                &text,
-                run,
-                font_size,
-                bounds.size.width,
-                input.elide,
-                window,
-            )
-            .map(|cut| {
-                let run = TextRun {
-                    len: cut.len(),
-                    ..run.clone()
-                };
-                Shaped::new(&cut, &[run], font_size, None, window.line_height(), window)
-            }),
-            _ => None,
-        };
-        let theme = Theme::of(window);
-        let end = input.selected_range.end.min(input.content.len());
-        let start = input.selected_range.start.min(end);
-        let selected = start..end;
-        let cursor = input.cursor_offset();
-        let cursor_at = if input.content.is_empty() {
-            shaped.position(0, Lean::Down)
-        } else {
-            shaped.position(input.shown(cursor), input.lean_at(cursor))
-        };
-        let shift = if input.multiline || cut.is_some() {
-            Pixels::ZERO
-        } else {
-            let room = bounds.size.width - px(2.);
-            let widest = shaped
-                .lines
-                .first()
-                .map_or(Pixels::ZERO, |line| line.width());
-            let mut shift = input.shift;
-            if cursor_at.x - shift > room {
-                shift = cursor_at.x - room;
-            }
-            if cursor_at.x < shift {
-                shift = cursor_at.x;
-            }
-            shift
-                .min((widest - room).max(Pixels::ZERO))
-                .max(Pixels::ZERO)
-        };
-        let origin = bounds.origin - point(shift, Pixels::ZERO);
-        let (selection, cursor) = if cut.is_some() {
-            (Vec::new(), None)
-        } else if selected.is_empty() || input.content.is_empty() {
-            (
-                Vec::new(),
-                Some(fill(
-                    Bounds::new(origin + cursor_at, size(px(1.5), shaped.line_height)),
-                    theme.primary,
-                )),
-            )
-        } else {
-            (
-                shaped
-                    .rows(
-                        &(input.shown(selected.start)..input.shown(selected.end)),
-                        bounds.size.width,
-                    )
-                    .into_iter()
-                    .map(|row| fill(Bounds::new(origin + row.origin, row.size), theme.selection))
-                    .collect(),
-                None,
-            )
-        };
-        self.input.update(cx, |input, _| input.shift = shift);
-        PrepaintState {
-            shaped: Some(shaped),
-            cursor,
-            selection,
-            shift,
-            cut,
-        }
-    }
-
-    fn paint(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&gpui::InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _request_layout: &mut Self::RequestLayoutState,
-        prepaint: &mut Self::PrepaintState,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let focus_handle = self.input.read(cx).focus_handle.clone();
-        window.handle_input(
-            &focus_handle,
-            ElementInputHandler::new(bounds, self.input.clone()),
-            cx,
-        );
-        let shown = focus_handle.is_focused(window) && window.is_window_active();
-        self.input
-            .update(cx, |input, cx| input.keep_plain_keys(shown, window, cx));
-        let Some(shaped) = prepaint.shaped.take() else {
-            return;
-        };
-        let mask = ContentMask {
-            bounds: Bounds::new(
-                bounds.origin - point(px(2.), Pixels::ZERO),
-                size(bounds.size.width + px(4.), bounds.size.height),
-            ),
-        };
-        window.with_content_mask(Some(mask), |window| {
-            for selection in prepaint.selection.drain(..) {
-                window.paint_quad(selection)
-            }
-            let mut top = bounds.top();
-            for line in &prepaint.cut.as_ref().unwrap_or(&shaped).lines {
-                let _ = line.paint(
-                    point(bounds.left() - prepaint.shift, top),
-                    shaped.line_height,
-                    TextAlign::Left,
-                    None,
-                    window,
-                    cx,
-                );
-                top += line.size(shaped.line_height).height;
-            }
-            if shown && let Some(cursor) = prepaint.cursor.take() {
-                window.paint_quad(cursor);
-            }
-        });
-
-        let followed = self.input.update(cx, |input, _cx| {
-            let cursor = (
-                input.content.clone(),
-                input.cursor_offset(),
-                bounds.size.width,
-            );
-            let moved = input.multiline
-                && input.followed.as_ref() != Some(&cursor)
-                && input.follow(&shaped, bounds);
-            if moved {
-                input.followed = Some(cursor);
-            }
-            input.last_layout = Some(shaped);
-            input.last_bounds = Some(bounds);
-            moved
-        });
-        if followed {
-            window.request_animation_frame();
-        }
-    }
-}
-
 impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let held = self.focus_handle.is_focused(window) && window.is_window_active();
@@ -1574,168 +1163,8 @@ fn paragraph_edge(text: &str, from: usize, reach: Reach) -> usize {
     }
 }
 
-/// The keys a platform's text fields answer to.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Keys {
-    Mac,
-    Pc,
-}
-
-impl Keys {
-    pub(crate) const HERE: Keys = if cfg!(target_os = "macos") {
-        Keys::Mac
-    } else {
-        Keys::Pc
-    };
-}
-
-type Keymap = Vec<(&'static str, Box<dyn Action>)>;
-
-fn motions(keymap: &mut Keymap, keys: &[(&'static str, &'static str, Unit, Reach)]) {
-    for &(plain, shifted, unit, reach) in keys {
-        keymap.push((plain, Box::new(Move(Motion(unit, reach)))));
-        keymap.push((shifted, Box::new(Select(Motion(unit, reach)))));
-    }
-}
-
-fn erasures(keymap: &mut Keymap, keys: &[(&'static str, Unit, Reach)]) {
-    for &(key, unit, reach) in keys {
-        keymap.push((key, Box::new(Erase(Motion(unit, reach)))));
-    }
-}
-
-fn keymap(keys: Keys) -> Keymap {
-    use Reach::Back;
-    use Reach::Forward;
-    use Unit::*;
-    let mut keymap: Keymap = vec![
-        ("up", Box::new(Up)),
-        ("down", Box::new(Down)),
-        ("shift-up", Box::new(SelectUp)),
-        ("shift-down", Box::new(SelectDown)),
-        ("enter", Box::new(Submit)),
-        ("shift-enter", Box::new(Newline)),
-        ("escape", Box::new(Cancel)),
-    ];
-    match keys {
-        Keys::Mac => {
-            motions(
-                &mut keymap,
-                &[
-                    ("left", "shift-left", Grapheme, Back),
-                    ("right", "shift-right", Grapheme, Forward),
-                    ("alt-left", "alt-shift-left", Word, Back),
-                    ("alt-right", "alt-shift-right", Word, Forward),
-                    ("cmd-left", "cmd-shift-left", Row, Back),
-                    ("cmd-right", "cmd-shift-right", Row, Forward),
-                    ("home", "shift-home", Row, Back),
-                    ("end", "shift-end", Row, Forward),
-                    ("ctrl-a", "ctrl-shift-a", Paragraph, Back),
-                    ("ctrl-e", "ctrl-shift-e", Paragraph, Forward),
-                    ("alt-up", "alt-shift-up", ParagraphOver, Back),
-                    ("alt-down", "alt-shift-down", ParagraphOver, Forward),
-                    ("cmd-up", "cmd-shift-up", Text, Back),
-                    ("cmd-down", "cmd-shift-down", Text, Forward),
-                    ("ctrl-b", "ctrl-shift-b", Grapheme, Back),
-                    ("ctrl-f", "ctrl-shift-f", Grapheme, Forward),
-                ],
-            );
-            erasures(
-                &mut keymap,
-                &[
-                    ("backspace", Grapheme, Back),
-                    ("shift-backspace", Grapheme, Back),
-                    ("ctrl-h", Grapheme, Back),
-                    ("delete", Grapheme, Forward),
-                    ("ctrl-d", Grapheme, Forward),
-                    ("alt-backspace", Word, Back),
-                    ("alt-delete", Word, Forward),
-                    ("cmd-backspace", Row, Back),
-                    ("cmd-delete", Row, Forward),
-                ],
-            );
-            keymap.extend::<Keymap>(vec![
-                ("ctrl-p", Box::new(Up)),
-                ("ctrl-n", Box::new(Down)),
-                ("ctrl-k", Box::new(Kill)),
-                ("ctrl-y", Box::new(Yank)),
-                ("cmd-a", Box::new(SelectAll)),
-                ("cmd-c", Box::new(Copy)),
-                ("cmd-x", Box::new(Cut)),
-                ("cmd-v", Box::new(Paste)),
-                ("cmd-s", Box::new(Save)),
-                ("cmd-z", Box::new(Undo)),
-                ("cmd-shift-z", Box::new(Redo)),
-                ("ctrl-cmd-space", Box::new(ShowCharacterPalette)),
-            ]);
-        }
-        Keys::Pc => {
-            motions(
-                &mut keymap,
-                &[
-                    ("left", "shift-left", Grapheme, Back),
-                    ("right", "shift-right", Grapheme, Forward),
-                    ("ctrl-left", "ctrl-shift-left", Word, Back),
-                    ("ctrl-right", "ctrl-shift-right", Word, Forward),
-                    ("home", "shift-home", Row, Back),
-                    ("end", "shift-end", Row, Forward),
-                    ("ctrl-home", "ctrl-shift-home", Text, Back),
-                    ("ctrl-end", "ctrl-shift-end", Text, Forward),
-                ],
-            );
-            erasures(
-                &mut keymap,
-                &[
-                    ("backspace", Grapheme, Back),
-                    ("shift-backspace", Grapheme, Back),
-                    ("delete", Grapheme, Forward),
-                    ("ctrl-backspace", Word, Back),
-                    ("ctrl-delete", Word, Forward),
-                ],
-            );
-            keymap.extend::<Keymap>(vec![
-                ("ctrl-a", Box::new(SelectAll)),
-                ("ctrl-c", Box::new(Copy)),
-                ("ctrl-insert", Box::new(Copy)),
-                ("ctrl-x", Box::new(Cut)),
-                ("shift-delete", Box::new(Cut)),
-                ("ctrl-v", Box::new(Paste)),
-                ("shift-insert", Box::new(Paste)),
-                ("ctrl-s", Box::new(Save)),
-                ("ctrl-z", Box::new(Undo)),
-                ("ctrl-y", Box::new(Redo)),
-                ("ctrl-shift-z", Box::new(Redo)),
-            ]);
-        }
-    }
-    keymap
-}
-
-/// The keys every text field answers on `keys`'s platform, as its own text fields do there.
-pub(crate) fn bindings_for(keys: Keys) -> Vec<KeyBinding> {
-    let field = KeyBindingContextPredicate::parse("TextInput")
-        .ok()
-        .map(Rc::new);
-    keymap(keys)
-        .into_iter()
-        .map(|(key, action)| {
-            KeyBinding::load(
-                key,
-                action,
-                field.clone(),
-                false,
-                None,
-                &DummyKeyboardMapper,
-            )
-            .expect("a key the table spells right")
-        })
-        .collect()
-}
-
-/// The keys every text field answers to on this platform.
-pub(crate) fn bindings() -> Vec<KeyBinding> {
-    bindings_for(Keys::HERE)
-}
+mod element;
+mod keys;
 
 #[cfg(test)]
 #[path = "input.test.rs"]

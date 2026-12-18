@@ -1,7 +1,9 @@
+use gpui::Entity;
 use gpui::TestAppContext;
 
 use gpui::px;
 
+use super::keys::keymap;
 use super::*;
 
 struct Narrow {
