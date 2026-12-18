@@ -17,6 +17,7 @@
 - [LLM 연결](architecture/llm.md): 메인 세션이 LLM API와 주고받는 방식을 정한다.
 - [MCP](architecture/mcp.md): 에이전트가 쓰는 도구를 어떻게 제공하는지 정한다.
 - [메모리](architecture/memory.md): 비서가 몇 달에서 몇 년 동안 기억을 유지하는 방법을 정한다.
+- [알림](architecture/notifications.md): 주인이 대화창을 보지 않는 동안 일어난 일을 운영체제 알림으로 알리고, 알림을 누르면 그 자리로 가는 방식을 정한다.
 - [프로세스 구조](architecture/processes.md): dotori를 어떤 프로세스로 나눠 실행하는지 정한다.
 - [루틴](architecture/routines.md): 주인이 정해 둔 시간에 비서가 알아서 하는 일을 어떻게 다루는지 정한다.
 - [샌드박스](architecture/sandbox.md): dotori의 모델이 실행하는 셸 명령을 어떤 샌드박스에서 돌리는지 정한다.
