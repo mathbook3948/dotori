@@ -666,6 +666,14 @@ impl MemoryView {
         {
             if let Some(detail) = &mut open.detail {
                 detail.absorbed.retain(|fact| fact.id != id);
+                detail
+                    .previous
+                    .retain(|previous| !(previous.by_tidying && previous.fact.id == id));
+                if detail.fact.id == id && detail.next.as_ref().is_some_and(|next| next.by_tidying)
+                {
+                    detail.next = None;
+                    detail.fact.valid_to_ms = None;
+                }
             }
         }
         cx.emit(SplitFact { id: id.to_owned() });
@@ -871,11 +879,14 @@ fn expanded(
             for absorbed in &detail.absorbed {
                 content = content.child(absorbed_row(theme, absorbed, can_split, cx));
             }
-            if let Some(previous) = &detail.previous {
-                content = content.child(related_row(theme, said.previous, previous, cx));
+            for previous in &detail.previous {
+                let undo = (can_split && previous.by_tidying).then(|| previous.fact.id.clone());
+                content =
+                    content.child(related_row(theme, said.previous, &previous.fact, undo, cx));
             }
             if let Some(next) = &detail.next {
-                content = content.child(related_row(theme, said.next, next, cx));
+                let undo = (can_split && next.by_tidying).then(|| detail.fact.id.clone());
+                content = content.child(related_row(theme, said.next, &next.fact, undo, cx));
             }
             content
         }
@@ -1017,6 +1028,7 @@ fn related_row(
     theme: &Theme,
     label: &'static str,
     fact: &FoundFact,
+    undo: Option<String>,
     cx: &mut Context<MemoryView>,
 ) -> impl IntoElement {
     let id = fact.id.clone();
@@ -1031,8 +1043,8 @@ fn related_row(
             move || format!("memory-related-{id}")
         })
         .flex()
-        .flex_col()
-        .gap_1()
+        .items_start()
+        .gap_2()
         .px_3()
         .py_2()
         .rounded_lg()
@@ -1041,27 +1053,48 @@ fn related_row(
         .hover(|row| row.bg(theme.bubble))
         .child(
             div()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.muted)
-                .child(label),
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted)
+                        .child(label),
+                )
+                .child(
+                    div().flex().child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(theme.text)
+                            .child(prose(&fact.text)),
+                    ),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted)
+                        .child(SharedString::from(when)),
+                ),
         )
-        .child(
-            div().flex().child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_xs()
-                    .text_color(theme.text)
-                    .child(prose(&fact.text)),
-            ),
-        )
-        .child(
-            div()
-                .text_xs()
-                .text_color(theme.muted)
-                .child(SharedString::from(when)),
-        )
+        .children(undo.map(|undo| {
+            icon_button(
+                "memory-undo-change",
+                UNDO_ICON,
+                words().memory.undo_change,
+                theme,
+            )
+            .in_tab_order(theme)
+            .on_click(cx.listener(move |view, _, _, cx| {
+                cx.stop_propagation();
+                view.split(&undo, cx);
+            }))
+        }))
         .in_tab_order(theme)
         .on_click(cx.listener(move |view, _, _, cx| view.choose(id.clone(), cx)))
 }

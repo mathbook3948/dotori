@@ -142,12 +142,21 @@ pub struct Evidence {
 pub struct FactDetail {
     pub fact: FoundFact,
     pub records: Vec<Evidence>,
-    /// The fact this one replaced, if it replaced one.
-    pub previous: Option<FoundFact>,
+    /// The facts this one replaced, newest first.
+    pub previous: Vec<Replaced>,
     /// The fact that replaced this one, if it ended.
-    pub next: Option<FoundFact>,
+    pub next: Option<Replaced>,
     /// The facts that said the same and were taken into this one, newest first.
     pub absorbed: Vec<FoundFact>,
+}
+
+/// A fact on the other side of a replacement.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Replaced {
+    pub fact: FoundFact,
+    /// Whether tidying, not the owner's words, made the replacement, so the owner may split the
+    /// two apart again.
+    pub by_tidying: bool,
 }
 
 impl FoundFact {
@@ -419,14 +428,19 @@ impl Memory {
             .collect();
         let previous = related(
             graph,
-            "MATCH (f:Fact {id: $id})-[:SUPERSEDES]->(p:Fact) RETURN p.id",
+            "MATCH (:Fact {id: $id})-[link:SUPERSEDES]->(p:Fact) \
+             RETURN p.id, coalesce(link.tidying, false) \
+             ORDER BY p.valid_from_ms DESC, p.id DESC",
             id,
         )?;
         let next = related(
             graph,
-            "MATCH (n:Fact)-[:SUPERSEDES]->(f:Fact {id: $id}) RETURN n.id",
+            "MATCH (n:Fact)-[link:SUPERSEDES]->(:Fact {id: $id}) \
+             RETURN n.id, coalesce(link.tidying, false)",
             id,
-        )?;
+        )?
+        .into_iter()
+        .next();
         let absorbed = graph::ids(&graph.execute(
             "MATCH (:Fact {id: $id})-[:ABSORBS]->(a:Fact) \
              RETURN a.id ORDER BY a.created_ms DESC, a.id DESC",
@@ -502,9 +516,22 @@ impl Memory {
     }
 }
 
-fn related(graph: &Graph, query: &str, id: &str) -> Result<Option<FoundFact>, String> {
+fn related(graph: &Graph, query: &str, id: &str) -> Result<Vec<Replaced>, String> {
     let found = graph.execute(query, &Parameters::from([("id", Value::from(id))]))?;
-    Ok(graph.found_facts(&graph::ids(&found)?)?.into_iter().next())
+    let by_tidying: Vec<String> = found
+        .rows()
+        .iter()
+        .filter(|row| row[1] == Value::from(true))
+        .filter_map(|row| text(&row[0]))
+        .collect();
+    Ok(graph
+        .found_facts(&graph::ids(&found)?)?
+        .into_iter()
+        .map(|fact| Replaced {
+            by_tidying: by_tidying.contains(&fact.id),
+            fact,
+        })
+        .collect())
 }
 
 impl Graph {

@@ -352,7 +352,12 @@ async fn what_the_owner_erases_and_splits_on_the_other_pc_is_made_by_the_main_pc
         .await
         .expect("added");
     main.memory
-        .absorb_facts(Vec::new(), vec![(kept.clone(), vec![absorbed.clone()])])
+        .tidy_facts(
+            1,
+            Vec::new(),
+            vec![(kept.clone(), vec![absorbed.clone()])],
+            Vec::new(),
+        )
         .await
         .expect("absorbed");
     eventually("the facts reach the other PC", || async {

@@ -1,3 +1,5 @@
+use dotori_memory::Replaced;
+
 use super::*;
 
 fn fact(id: &str, text: &str, ended: Option<i64>) -> FoundFact {
@@ -52,7 +54,10 @@ fn one_fact_shows_its_evidence_and_the_facts_around_it() {
             role: Some(String::from("other")),
             text: Some(String::from("나 농구 좋아해")),
         }],
-        previous: Some(fact("0192", "민수는 가끔 농구를 해요", Some(1))),
+        previous: vec![Replaced {
+            fact: fact("0192", "민수는 가끔 농구를 해요", Some(1)),
+            by_tidying: false,
+        }],
         next: None,
     };
 

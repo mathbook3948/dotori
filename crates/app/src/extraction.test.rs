@@ -1042,7 +1042,61 @@ async fn tidying_takes_facts_that_say_the_same_into_one_once_every_record_is_rea
         .expect("there");
     assert_eq!(detail.absorbed.len(), 1);
     assert_eq!(detail.absorbed[0].id, old);
-    assert_eq!(setup.memory.untidied_fact().await.expect("read"), None);
+    assert_eq!(
+        setup.memory.untidied_fact(tidy::ROUND).await.expect("read"),
+        None
+    );
+}
+
+#[tokio::test]
+async fn tidying_ends_a_fact_the_owner_later_changed() {
+    let mut setup = Setup::new();
+    let first = setup.owner("나 서울 살아").await;
+    let second = setup.owner("부산으로 이사했어").await;
+    let fact = |text: &str, said: &str, from: i64| NewFact {
+        text: text.to_owned(),
+        valid_from_ms: from,
+        source: FactSource::Told,
+        about: Vec::new(),
+        mentions: Vec::new(),
+        evidence: vec![said.to_owned()],
+        style: fact_style::STYLE,
+    };
+    let old = setup
+        .memory
+        .add_fact(fact("서울에 산다", &first, 1_000))
+        .await
+        .expect("added");
+    let new = setup
+        .memory
+        .add_fact(fact("부산에 산다", &second, 2_000))
+        .await
+        .expect("added");
+    let model = Scripted::new(|request| {
+        Ok(if request.tool.name.as_str() == tidy::TOOL {
+            let (older, newer) = if request.input.find("서울") < request.input.find("부산") {
+                ("f1", "f2")
+            } else {
+                ("f2", "f1")
+            };
+            json!({ "merges": [], "changes": [{ "older": older, "newer": newer }] }).to_string()
+        } else {
+            json!({ "facts": [] }).to_string()
+        })
+    });
+    let extraction = setup.extraction(&model);
+
+    while extraction.step().await.expect("stepped") {}
+
+    let ended = setup
+        .memory
+        .fact_detail(&old)
+        .expect("read")
+        .expect("there");
+    assert_eq!(ended.fact.valid_to_ms, Some(2_000));
+    let next = ended.next.expect("replaced");
+    assert_eq!(next.fact.id, new);
+    assert!(next.by_tidying);
 }
 
 #[tokio::test]

@@ -1,8 +1,9 @@
 //! Tidying memory: once extraction has read every record, each fact is compared once with the
-//! facts nearest to it, and facts that say the same thing are taken into one. Then each person,
-//! place or thing is compared once with others of its kind named near its facts, and one under
-//! two names is joined. The owner is not asked, since nothing is written that the owner did not
-//! say and the memory page splits any of them apart again.
+//! facts nearest to it. Facts that say the same thing are taken into one, and a fact a newer one
+//! changed ends, as one the owner's words replaced. Then each person, place or thing is compared
+//! once with others of its kind named near its facts, and one under two names is joined. The
+//! owner is not asked, since nothing is written that the owner did not say and the memory page
+//! takes any of them back.
 
 use std::collections::HashSet;
 
@@ -15,8 +16,11 @@ use serde_json::json;
 
 use crate::instructions::escape;
 
-pub(crate) const TOOL: &str = "list_duplicates";
+pub(crate) const TOOL: &str = "list_merges_and_changes";
 pub(crate) const ENTITY_TOOL: &str = "list_same_entities";
+/// The round of tidying facts. It counts up whenever tidying starts to find something it did
+/// not before, so every fact is compared once more.
+pub(crate) const ROUND: i64 = 2;
 /// How many facts near the one compared are shown with it.
 pub(crate) const NEIGHBORS: u64 = 6;
 const MOST_ABSORBED: usize = 3;
@@ -24,8 +28,9 @@ const SAID_LENGTH: usize = 300;
 const MOST_SAID: usize = 2;
 
 pub(crate) const INSTRUCTIONS: &str = "You keep the long-term memory of dotori, the owner's \
-personal assistant. Some facts in memory say the same thing twice. Find them among the facts \
-below and call `list_duplicates` once.
+personal assistant. Some facts in memory say the same thing twice, and some no longer hold \
+because a newer fact changed them. Find them among the facts below and call \
+`list_merges_and_changes` once.
 
 Input
 - <facts> are facts in memory that are near each other, each with its id, the day it became \
@@ -40,11 +45,22 @@ even in other words, or when one says everything the other says and a little mor
 when one changed the other, or when the same name may be two different ones.
 - When you are unsure, they are not the same.
 
+What changed
+- A newer fact changed an older one when both are about the same person, place or thing and \
+the newer one says the older no longer holds, such as a new address after a move, a plan that \
+moved to another day, or a habit the owner gave up.
+- Facts that can both hold, such as two things the owner likes, did not change each other.
+- When you are unsure, nothing changed.
+
 How to answer
 - `merges`: for each set of facts that are the same, `keep` is the fact that says it most fully \
 and `same` are the others in the set.
-- Put each fact in one set at most.
-- When no facts are the same, call `list_duplicates` with an empty list.";
+- `changes`: for each fact a newer one changed, `older` is the fact that no longer holds and \
+`newer` is the fact that changed it. The newer fact became true on or after the day the older \
+one did.
+- Put each fact in one set at most, and end each older fact once. A newer fact may change \
+more than one.
+- When there is nothing to merge or change, call `list_merges_and_changes` with empty lists.";
 
 pub(crate) const ENTITY_INSTRUCTIONS: &str = "You keep the long-term memory of dotori, the \
 owner's personal assistant. Memory names people, places and things, and some may be one under \
@@ -121,56 +137,72 @@ pub(crate) fn entity_input(shown: &[EntityCard]) -> String {
 }
 
 pub(crate) fn spec() -> ToolSpec {
-    sets_spec(
+    let mut schema = sets_schema("merges", "The fact's id, such as f1.");
+    schema["properties"]["changes"] = json!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "older": { "type": "string", "description": "The id of the fact that no longer holds." },
+                "newer": { "type": "string", "description": "The id of the fact that changed it." }
+            },
+            "required": ["older", "newer"]
+        }
+    });
+    schema["required"] = json!(["merges", "changes"]);
+    tool_spec(
         TOOL,
-        "Lists the sets of facts that say the same thing, or none.",
-        "merges",
-        "The fact's id, such as f1.",
+        "Lists the sets of facts that say the same thing and the facts a newer one changed, or none.",
+        &schema,
     )
 }
 
 pub(crate) fn entity_spec() -> ToolSpec {
-    sets_spec(
+    tool_spec(
         ENTITY_TOOL,
         "Lists the sets of entities that are one, or none.",
-        "same",
-        "The entity's id, such as e1.",
+        &sets_schema("same", "The entity's id, such as e1."),
     )
 }
 
-fn sets_spec(tool: &'static str, description: &str, field: &str, id: &str) -> ToolSpec {
+fn tool_spec(tool: &'static str, description: &str, schema: &serde_json::Value) -> ToolSpec {
     ToolSpec {
         name: ToolName::own(tool),
         description: String::from(description),
-        input_schema: json!({
-            "type": "object",
-            "properties": {
-                (field): {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "keep": { "type": "string", "description": id },
-                            "same": {
-                                "type": "array",
-                                "minItems": 1,
-                                "items": { "type": "string" }
-                            }
-                        },
-                        "required": ["keep", "same"]
-                    }
-                }
-            },
-            "required": [field]
-        })
-        .to_string(),
+        input_schema: schema.to_string(),
     }
+}
+
+fn sets_schema(field: &str, id: &str) -> serde_json::Value {
+    json!({
+        "type": "object",
+        "properties": {
+            (field): {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "keep": { "type": "string", "description": id },
+                        "same": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": { "type": "string" }
+                        }
+                    },
+                    "required": ["keep", "same"]
+                }
+            }
+        },
+        "required": [field]
+    })
 }
 
 #[derive(Deserialize)]
 struct Answer {
     #[serde(default, alias = "same")]
     merges: Vec<Item>,
+    #[serde(default)]
+    changes: Vec<Change>,
 }
 
 #[derive(Deserialize)]
@@ -181,26 +213,63 @@ struct Item {
     same: Vec<String>,
 }
 
-/// The merges the model asked for, as the fact kept with the facts it absorbs. A fact named
-/// twice, or not shown, is dropped. A whole set is dropped when two of its facts were split apart
-/// by the owner, counting what each absorbed, or when two of them are about different people,
-/// places or things. An answer that would absorb too many of the facts shown merges none.
+#[derive(Deserialize)]
+struct Change {
+    #[serde(default)]
+    older: String,
+    #[serde(default)]
+    newer: String,
+}
+
+/// What tidying the facts shown does: the facts kept with the facts each absorbs, and the newer
+/// facts with the older fact each ends.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Tidying {
+    pub(crate) merges: Vec<(String, Vec<String>)>,
+    pub(crate) changes: Vec<(String, String)>,
+}
+
+/// What the model asked for, as [`Tidying`]. A fact named twice, or not shown, is dropped. A
+/// whole set is dropped when two of its facts were split apart by the owner, counting what each
+/// absorbed, or when two of them are about different people, places or things. A change is
+/// dropped for the same reasons, when its newer fact became true before its older one, and when
+/// a fact it names is merged or ends in another change. A newer fact may end several. An
+/// answer that would end too many of the facts shown, merged or changed, does nothing.
 pub(crate) fn decide(
     answer: &str,
     shown: &[Shown],
     apart: &[(String, String)],
-) -> Result<Vec<(String, Vec<String>)>, String> {
-    sets(
-        answer,
-        'f',
-        shown,
-        |shown| &shown.fact.id,
-        |a, b| {
-            let (a, b) = (&a.fact.about, &b.fact.about);
-            a.is_empty() || b.is_empty() || a.iter().any(|name| b.contains(name))
-        },
-        apart,
-    )
+) -> Result<Tidying, String> {
+    let answer = read(answer)?;
+    let mut used = HashSet::new();
+    let merges = sets(answer.merges, 'f', shown, id, alike, apart, &mut used);
+    let mut newers = HashSet::new();
+    let mut changes = Vec::new();
+    for change in answer.changes {
+        let (Some(older), Some(newer)) =
+            (at(shown, 'f', &change.older), at(shown, 'f', &change.newer))
+        else {
+            continue;
+        };
+        if id(older) == id(newer)
+            || used.contains(id(older).as_str())
+            || used.contains(id(newer).as_str())
+            || newers.contains(id(older).as_str())
+            || split(apart, id(older), id(newer))
+            || !alike(older, newer)
+            || newer.fact.valid_from_ms < older.fact.valid_from_ms
+        {
+            continue;
+        }
+        used.insert(id(older).as_str());
+        newers.insert(id(newer).as_str());
+        changes.push((id(newer).clone(), id(older).clone()));
+    }
+    let ended = merges.iter().map(|(_, same)| same.len()).sum::<usize>() + changes.len();
+    if too_many(ended, shown.len()) {
+        return Ok(Tidying::default());
+    }
+    Ok(Tidying { merges, changes })
 }
 
 /// The entities to join, as [`decide`] gives the facts to merge: each kept with the entities it
@@ -211,43 +280,80 @@ pub(crate) fn decide_entities(
     shown: &[EntityCard],
     apart: &[(String, String)],
 ) -> Result<Vec<(String, Vec<String>)>, String> {
-    sets(answer, 'e', shown, |shown| &shown.id, |_, _| true, apart)
+    let answer = read(answer)?;
+    let mut used = HashSet::new();
+    let joins = sets(
+        answer.merges,
+        'e',
+        shown,
+        |shown| &shown.id,
+        |_, _| true,
+        apart,
+        &mut used,
+    );
+    let taken = joins.iter().map(|(_, same)| same.len()).sum();
+    if too_many(taken, shown.len()) {
+        return Ok(Vec::new());
+    }
+    Ok(joins)
 }
 
-fn sets<T>(
-    answer: &str,
+fn id(shown: &Shown) -> &String {
+    &shown.fact.id
+}
+
+fn alike(a: &Shown, b: &Shown) -> bool {
+    let (a, b) = (&a.fact.about, &b.fact.about);
+    a.is_empty() || b.is_empty() || a.iter().any(|name| b.contains(name))
+}
+
+fn read(answer: &str) -> Result<Answer, String> {
+    serde_json::from_str(answer).map_err(|error| format!("the model's sets do not read: {error}"))
+}
+
+fn at<'a, T>(shown: &'a [T], prefix: char, handle: &str) -> Option<&'a T> {
+    handle
+        .trim()
+        .strip_prefix(prefix)
+        .and_then(|n| n.parse::<usize>().ok())
+        .and_then(|n| n.checked_sub(1))
+        .and_then(|index| shown.get(index))
+}
+
+fn split(apart: &[(String, String)], a: &str, b: &str) -> bool {
+    apart
+        .iter()
+        .any(|(x, y)| (x == a && y == b) || (x == b && y == a))
+}
+
+fn too_many(ended: usize, shown: usize) -> bool {
+    let many = ended > MOST_ABSORBED || (ended > 1 && ended * 2 > shown);
+    if many {
+        eprintln!("dotori: memory tidying would end {ended} of {shown} at once, so it ends none");
+    }
+    many
+}
+
+fn sets<'a, T>(
+    items: Vec<Item>,
     prefix: char,
-    shown: &[T],
+    shown: &'a [T],
     id: impl Fn(&T) -> &String,
     alike: impl Fn(&T, &T) -> bool,
     apart: &[(String, String)],
-) -> Result<Vec<(String, Vec<String>)>, String> {
-    let answer: Answer = serde_json::from_str(answer)
-        .map_err(|error| format!("the model's sets do not read: {error}"))?;
-    let at = |handle: &str| -> Option<&T> {
-        handle
-            .trim()
-            .strip_prefix(prefix)
-            .and_then(|n| n.parse::<usize>().ok())
-            .and_then(|n| n.checked_sub(1))
-            .and_then(|index| shown.get(index))
-    };
-    let together = |a: &T, b: &T| {
-        let (a_id, b_id) = (id(a), id(b));
-        let split = apart
-            .iter()
-            .any(|(x, y)| (x == a_id && y == b_id) || (x == b_id && y == a_id));
-        !split && alike(a, b)
-    };
-    let mut used: HashSet<&str> = HashSet::new();
+    used: &mut HashSet<&'a str>,
+) -> Vec<(String, Vec<String>)> {
+    let together = |a: &T, b: &T| !split(apart, id(a), id(b)) && alike(a, b);
     let mut found = Vec::new();
-    for item in answer.merges {
-        let Some(keep) = at(&item.keep).filter(|keep| !used.contains(id(keep).as_str())) else {
+    for item in items {
+        let Some(keep) =
+            at(shown, prefix, &item.keep).filter(|keep| !used.contains(id(keep).as_str()))
+        else {
             continue;
         };
         let mut set: Vec<&T> = vec![keep];
         for handle in &item.same {
-            if let Some(other) = at(handle)
+            if let Some(other) = at(shown, prefix, handle)
                 && !used.contains(id(other).as_str())
                 && !set.iter().any(|held| id(held) == id(other))
             {
@@ -270,15 +376,7 @@ fn sets<T>(
                 .collect::<Vec<_>>(),
         ));
     }
-    let taken: usize = found.iter().map(|(_, same)| same.len()).sum();
-    if taken > MOST_ABSORBED || (taken > 1 && taken * 2 > shown.len()) {
-        eprintln!(
-            "dotori: memory tidying would take in {taken} of {} at once, so it takes in none",
-            shown.len()
-        );
-        return Ok(Vec::new());
-    }
-    Ok(found)
+    found
 }
 
 #[cfg(test)]
