@@ -84,65 +84,82 @@ const SHOWN_LABEL: usize = 40;
 /// The fields of that card that only dotori reads.
 pub(crate) const HIDDEN: [&str; 1] = [BOUND];
 
-/// Words in a control's label that mark a press as one that cannot be taken back, such as
-/// sending, deleting or paying. A press on such a control asks the owner every time, even in a
-/// window the owner allowed. It is a net under the owner's OK for the window, not a full list:
-/// English words match whole words or runs of them, Korean ones any part of the label.
-pub(crate) const IRREVERSIBLE: &[&str] = &[
-    "send",
-    "reply",
-    "forward",
-    "post",
-    "publish",
-    "share",
-    "submit",
-    "delete",
-    "remove",
-    "erase",
-    "discard",
-    "trash",
-    "archive",
-    "empty",
-    "uninstall",
-    "overwrite",
-    "pay",
-    "purchase",
-    "buy",
-    "order",
-    "checkout",
-    "transfer",
-    "approve",
-    "merge",
-    "deploy",
-    "sign",
-    "don't save",
-    "dont save",
-    "보내",
-    "전송",
-    "답장",
-    "전달",
-    "게시",
-    "공유",
-    "제출",
-    "삭제",
-    "지우",
-    "제거",
-    "비우",
-    "휴지통",
-    "보관",
-    "저장 안 함",
-    "저장 안함",
-    "저장하지 않",
-    "덮어쓰",
-    "결제",
-    "구매",
-    "주문",
-    "송금",
-    "이체",
-    "승인",
-    "병합",
-    "배포",
-    "서명",
+/// What a step causes that cannot be taken back, from the least costly to the most. A step
+/// that causes one asks the owner even in a window the owner allowed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Effect {
+    /// Sends, posts or shares something to other people.
+    Send,
+    /// Runs, installs, approves, merges, deploys or signs something.
+    Run,
+    /// Deletes, empties or overwrites something, or throws away unsaved work.
+    Delete,
+    /// Pays, buys, orders or moves money.
+    Pay,
+}
+
+/// Words in a control's label that mark a press as causing an [`Effect`]. It is a net under the
+/// owner's OK for the window, not a full list: English words match whole words or runs of them,
+/// Korean ones any part of the label.
+pub(crate) const EFFECTS: &[(Effect, &[&str])] = &[
+    (
+        Effect::Pay,
+        &[
+            "pay",
+            "purchase",
+            "buy",
+            "place order",
+            "order now",
+            "checkout",
+            "transfer",
+            "subscribe",
+            "결제",
+            "구매",
+            "주문",
+            "송금",
+            "이체",
+            "구독",
+        ],
+    ),
+    (
+        Effect::Delete,
+        &[
+            "delete",
+            "remove",
+            "erase",
+            "discard",
+            "trash",
+            "empty",
+            "uninstall",
+            "overwrite",
+            "don't save",
+            "dont save",
+            "삭제",
+            "지우",
+            "제거",
+            "비우",
+            "휴지통",
+            "저장 안 함",
+            "저장 안함",
+            "저장하지 않",
+            "덮어쓰",
+        ],
+    ),
+    (
+        Effect::Run,
+        &[
+            "approve", "merge", "deploy", "install", "agree", "승인", "병합", "배포", "서명",
+            "설치", "동의",
+        ],
+    ),
+    (
+        Effect::Send,
+        &[
+            "send", "reply", "forward", "post", "publish", "share", "submit", "invite", "보내",
+            "전송", "답장", "전달", "게시", "공유", "제출", "초대",
+        ],
+    ),
 ];
 
 /// How this PC reads its own windows: the helper process in the daemon, something else in tests.
@@ -216,17 +233,31 @@ pub(crate) struct Bound {
     target: Target,
     action: Action,
     called: String,
+    #[serde(default)]
+    declared: Option<Effect>,
 }
 
 impl Bound {
-    fn presses_irreversibly(&self) -> bool {
+    fn effect(&self) -> Option<Effect> {
+        let named = (matches!(self.action, Action::Press | Action::DoubleClick)
+            && !is_row(self.target.role))
+        .then(|| effect_of(&self.called))
+        .flatten();
+        named.max(self.declared)
+    }
+
+    fn unnamed(&self) -> bool {
         matches!(self.action, Action::Press | Action::DoubleClick)
             && !is_row(self.target.role)
-            && irreversible(&self.called)
+            && words_of(&self.called).is_empty()
+    }
+
+    fn held_back(&self) -> bool {
+        self.effect().is_some() || self.unnamed()
     }
 
     fn shown(&self) -> String {
-        if self.presses_irreversibly() {
+        if self.effect().is_some() {
             self.called.trim().to_owned()
         } else {
             clipped(&self.called)
@@ -453,6 +484,13 @@ impl Desktops {
     /// that window.
     pub(crate) fn bind(&self, input: &str) -> Result<Bound, String> {
         let input: ActInput = serde_json::from_str(input).map_err(|error| error.to_string())?;
+        let declared = match input.effect {
+            Declared::None => None,
+            Declared::Send => Some(Effect::Send),
+            Declared::Run => Some(Effect::Run),
+            Declared::Delete => Some(Effect::Delete),
+            Declared::Pay => Some(Effect::Pay),
+        };
         let action = match (input.action, input.text) {
             (Doing::Press, None) => Action::Press,
             (Doing::DoubleClick, None) => Action::DoubleClick,
@@ -489,6 +527,7 @@ impl Desktops {
             target: target.clone(),
             action,
             called,
+            declared,
         })
     }
 
@@ -502,7 +541,7 @@ impl Desktops {
             .expect("unpoisoned")
             .get(&allowance(bound))
             .is_some_and(|since| since.elapsed() < ALLOWED_FOR);
-        !allowed || bound.presses_irreversibly() || self.repeats(bound)
+        !allowed || bound.held_back() || self.repeats(bound)
     }
 
     fn repeats(&self, bound: &Bound) -> bool {
@@ -594,11 +633,11 @@ impl Desktops {
     /// window as it was.
     pub(crate) async fn act_under_leave(&self, input: &str) -> Result<ToolOutput, String> {
         let bound = self.bind(input)?;
-        if bound.presses_irreversibly() {
-            return Err(format!(
-                "\"{}\" sends, deletes, pays or otherwise cannot be taken back, so a check never \
-                 presses it. Leave it to the routine's task, where the owner is asked",
-                bound.called
+        if bound.held_back() {
+            return Err(String::from(
+                "this act may send, run, delete or pay for something, which cannot be taken back, \
+                 or presses a control with no words to tell, so a check never does it. Leave it \
+                 to the routine's task, where the owner is asked",
             ));
         }
         if self.repeats(&bound) {
@@ -819,20 +858,26 @@ fn allowance(bound: &Bound) -> Allowance {
     )
 }
 
-/// Whether a press on a control with `label` cannot be taken back, as far as its words tell.
-pub(crate) fn irreversible(label: &str) -> bool {
+/// What a press on a control with `label` causes that cannot be taken back, as far as its words
+/// tell: the most costly one they name.
+pub(crate) fn effect_of(label: &str) -> Option<Effect> {
     let label = label.to_lowercase();
     let words = words_of(&label);
-    IRREVERSIBLE.iter().any(|mark| {
-        if mark.is_ascii() {
-            let marks = words_of(mark);
-            words
-                .windows(marks.len())
-                .any(|run| run == marks.as_slice())
-        } else {
-            label.contains(mark)
-        }
-    })
+    EFFECTS
+        .iter()
+        .find(|(_, marks)| {
+            marks.iter().any(|mark| {
+                if mark.is_ascii() {
+                    let marks = words_of(mark);
+                    words
+                        .windows(marks.len())
+                        .any(|run| run == marks.as_slice())
+                } else {
+                    label.contains(mark)
+                }
+            })
+        })
+        .map(|(effect, _)| *effect)
 }
 
 /// What the owner's card calls an element with `role` and `label`. A row of a list, tree or
@@ -948,6 +993,16 @@ enum Doing {
     Focus,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Declared {
+    None,
+    Send,
+    Run,
+    Delete,
+    Pay,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ActInput {
@@ -960,6 +1015,7 @@ struct ActInput {
     text: Option<String>,
     #[serde(default)]
     name: Option<String>,
+    effect: Declared,
 }
 
 /// The specs of `read_desktop`, `screenshot_desktop` and `act_on_desktop`.
@@ -1026,9 +1082,10 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                  holds, in any language. `name` is what the owner's card calls the element. The \
                  first act on a window asks the owner on a card, and what the owner decides \
                  arrives later; once allowed, acts on that window run at once until 30 minutes \
-                 pass without one, except presses and double-clicks on controls that send, \
-                 delete, pay or otherwise cannot be taken back, which ask every time, and the \
-                 same act again right after it changed nothing, which asks once more. Acts run \
+                 pass without one, except acts with an effect that cannot be taken back, which ask \
+                 every time: the one you name in `effect`, or the one the control's label names, \
+                 such as Send, Delete or Pay. The same act again right after it changed \
+                 nothing asks once more. Acts run \
                  one at a time in the order asked. An act is not done while the owner types or \
                  holds a mouse button on that PC, or once the owner said something new after \
                  you asked for it. Text fields are never pressed or double-clicked. Terminals, \
@@ -1044,9 +1101,10 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     "element": { "type": "integer", "minimum": 1, "description": "The [n] of the element in the latest reading of the window." },
                     "action": { "type": "string", "enum": ["press", "double_click", "set_text", "focus"] },
                     "text": { "type": "string", "description": "The text to put in, only with set_text." },
+                    "effect": { "type": "string", "enum": ["none", "send", "run", "delete", "pay"], "description": "What the act causes that cannot be taken back: send (sends, posts or shares to other people), run (runs, installs, approves, merges, deploys or signs), delete (deletes, empties, overwrites or throws away unsaved work), pay (pays, buys, orders or moves money), or none. Say what the act really causes in the app, whatever the control is called; when unsure, name the effect rather than none." },
                     "name": { "type": "string", "description": "Required for a row of a list, tree or table, and only for one: the one piece of its label that tells the owner which row it is, word for word as the reading shows it between commas, such as a chat's name out of a row that also lists its last message." }
                 },
-                "required": ["window", "element", "action"]
+                "required": ["window", "element", "action", "effect"]
             })
             .to_string(),
         },

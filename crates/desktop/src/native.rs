@@ -121,6 +121,10 @@ impl Desktop for Native {
         dotori_native::desktop::owner_using()
     }
 
+    fn runs_above(&mut self, window: &Window) -> bool {
+        dotori_native::desktop::runs_above(window.pid)
+    }
+
     fn act(&mut self, id: &str, target: &Target, action: &Action) -> Result<(), Failure> {
         let reader = Reader::open(id).map_err(failure)?;
         let root = reader.root().ok_or(Failure::Gone)?;

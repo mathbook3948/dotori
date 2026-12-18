@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::Once;
 
 use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Foundation::LPARAM;
 use windows::Win32::Foundation::POINT;
@@ -23,6 +24,12 @@ use windows::Win32::Graphics::Gdi::GetDC;
 use windows::Win32::Graphics::Gdi::GetDIBits;
 use windows::Win32::Graphics::Gdi::ReleaseDC;
 use windows::Win32::Graphics::Gdi::SelectObject;
+use windows::Win32::Security::GetSidSubAuthority;
+use windows::Win32::Security::GetSidSubAuthorityCount;
+use windows::Win32::Security::GetTokenInformation;
+use windows::Win32::Security::TOKEN_MANDATORY_LABEL;
+use windows::Win32::Security::TOKEN_QUERY;
+use windows::Win32::Security::TokenIntegrityLevel;
 use windows::Win32::Storage::FileSystem::GetFileVersionInfoSizeW;
 use windows::Win32::Storage::FileSystem::GetFileVersionInfoW;
 use windows::Win32::Storage::FileSystem::VerQueryValueW;
@@ -33,7 +40,9 @@ use windows::Win32::System::Com::COINIT_MULTITHREADED;
 use windows::Win32::System::Com::CoCreateInstance;
 use windows::Win32::System::Com::CoInitializeEx;
 use windows::Win32::System::Com::CoUninitialize;
+use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::Win32::System::Threading::OpenProcess;
+use windows::Win32::System::Threading::OpenProcessToken;
 use windows::Win32::System::Threading::PROCESS_NAME_WIN32;
 use windows::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION;
 use windows::Win32::System::Threading::QueryFullProcessImageNameW;
@@ -268,6 +277,69 @@ pub(super) fn held() -> bool {
             let state = unsafe { GetAsyncKeyState(key) };
             state < 0
         })
+}
+
+const HIGH_INTEGRITY: u32 = 0x3000;
+
+pub(super) fn runs_above(pid: u32) -> bool {
+    match (integrity(Some(pid)), integrity(None)) {
+        (Some(theirs), Some(ours)) => theirs > ours,
+        (None, Some(ours)) => ours < HIGH_INTEGRITY,
+        _ => false,
+    }
+}
+
+fn integrity(pid: Option<u32>) -> Option<u32> {
+    let process = match pid {
+        // ast-grep-ignore
+        // SAFETY: OpenProcess takes any id and gives a handle only to query, closed below.
+        Some(pid) => unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?,
+        // ast-grep-ignore
+        // SAFETY: GetCurrentProcess names this process and needs no closing.
+        None => unsafe { GetCurrentProcess() },
+    };
+    let mut token = HANDLE::default();
+    // ast-grep-ignore
+    // SAFETY: `process` is a live handle with the right to query, and `token` takes the handle made.
+    let opened = unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) };
+    if pid.is_some() {
+        // ast-grep-ignore
+        // SAFETY: `process` is the handle OpenProcess gave above, closed once here.
+        let _ = unsafe { CloseHandle(process) };
+    }
+    opened.ok()?;
+    let mut length = 0u32;
+    // ast-grep-ignore
+    // SAFETY: with no buffer the call only says how many bytes the label takes.
+    let _ = unsafe { GetTokenInformation(token, TokenIntegrityLevel, None, 0, &raw mut length) };
+    let mut buffer = vec![0u64; (length as usize).div_ceil(8)];
+    // ast-grep-ignore
+    // SAFETY: `buffer` holds at least `length` bytes, aligned for the label the call writes.
+    let read = unsafe {
+        GetTokenInformation(
+            token,
+            TokenIntegrityLevel,
+            Some(buffer.as_mut_ptr().cast()),
+            length,
+            &raw mut length,
+        )
+    };
+    let level = read.ok().and_then(|()| {
+        // ast-grep-ignore
+        // SAFETY: the call above wrote a TOKEN_MANDATORY_LABEL at the start of `buffer`.
+        let sid = unsafe { (*buffer.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid };
+        // ast-grep-ignore
+        // SAFETY: `sid` points into `buffer`, which lives until the end of this function.
+        let count = unsafe { *GetSidSubAuthorityCount(sid) };
+        let last = u32::from(count).checked_sub(1)?;
+        // ast-grep-ignore
+        // SAFETY: `last` is below the count of sub-authorities the SID holds.
+        Some(unsafe { *GetSidSubAuthority(sid, last) })
+    });
+    // ast-grep-ignore
+    // SAFETY: `token` is the handle OpenProcessToken gave above, closed once here.
+    let _ = unsafe { CloseHandle(token) };
+    level
 }
 
 pub(super) fn windows() -> Result<Vec<FoundWindow>, Unread> {
