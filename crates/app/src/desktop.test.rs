@@ -1,9 +1,15 @@
 use std::path::Path;
 use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Decision;
+use dotori_core::BoxFuture;
 use dotori_core::message::ImageFormat;
+use dotori_core::tool::ToolCall;
+use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolSpec;
+use dotori_core::tool::Toolbox;
 use dotori_desktop::Frame;
 use dotori_desktop::Near;
 use dotori_desktop::Role;
@@ -12,8 +18,12 @@ use dotori_desktop::Step;
 use dotori_desktop::Summary;
 use dotori_link::window::ToWindow;
 use dotori_secret::Secret;
+use serde_json::Value;
+use serde_json::json;
+use tokio::time;
 
 use super::*;
+use crate::confirm::Asking;
 use crate::confirm::waiting;
 use crate::room_cards::RoomCards;
 

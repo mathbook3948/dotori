@@ -1,18 +1,26 @@
-//! Builds the icon of the Windows program from the acorn the windows draw, so the taskbar and the
-//! file show it. Linux takes its icon from the desktop file, and on macOS the windows put it in the
-//! Dock as they start.
+//! Builds the icon of the Windows program, the acorn on its flat tile as the windows draw it, so
+//! the file, its shortcuts and the taskbar show it. Linux takes its icon from the desktop file, and
+//! on macOS the windows put it in the Dock as they start. The colors are the logo's light ones, as
+//! `LOGO` in the windows' themes has them.
 
 use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-const ACORN: &str = include_str!("src/window/acorn.svg");
-const CAP: &str = "#5B3A1E";
-const NUT: &str = "#C98A4B";
+#[allow(dead_code, reason = "the build script draws only the Windows icon")]
+#[path = "src/window/app_icon/art.rs"]
+mod art;
+
+const COLORS: art::Colors = art::Colors {
+    cap: "#5B3A1E",
+    nut: "#C98A4B",
+    tile: "#F7F3EE",
+};
 const SIDES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
 
 fn main() {
     println!("cargo:rerun-if-changed=src/window/acorn.svg");
+    println!("cargo:rerun-if-changed=src/window/app_icon/art.rs");
     println!("cargo:rerun-if-changed=build.rs");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
@@ -29,20 +37,8 @@ fn main() {
 }
 
 fn png(side: u32) -> (u32, Vec<u8>) {
-    let svg = ACORN
-        .replace("{width}", &format!("{}", side as f32 * 176. / 196.))
-        .replace("{height}", &side.to_string())
-        .replace("{cap}", CAP)
-        .replace("{nut}", NUT);
-    let tree = resvg::usvg::Tree::from_str(&svg, &Default::default()).expect("the acorn reads");
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(side, side).expect("a canvas");
-    let size = tree.size();
-    let shift = resvg::tiny_skia::Transform::from_translate(
-        (side as f32 - size.width()) / 2.,
-        (side as f32 - size.height()) / 2.,
-    );
-    resvg::render(&tree, shift, &mut pixmap.as_mut());
-    (side, pixmap.encode_png().expect("the acorn encodes"))
+    let icon = art::tiled(side, art::FLAT, COLORS);
+    (side, icon.encode_png().expect("the icon encodes"))
 }
 
 /// An ICO file of PNG images, which Windows reads at every size since Vista.

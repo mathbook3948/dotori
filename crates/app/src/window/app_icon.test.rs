@@ -1,9 +1,9 @@
 use super::*;
 
 #[test]
-fn the_acorn_fills_the_middle_and_leaves_the_corners_clear() {
+fn the_tray_shows_the_acorn_alone_in_the_middle() {
     let side = 32;
-    let pixels = acorn(side);
+    let pixels = tray(side);
 
     assert_eq!(pixels.dimensions(), (side, side));
     assert_eq!(pixels.get_pixel(0, 0).0[3], 0, "a corner stays clear");
@@ -14,9 +14,12 @@ fn the_acorn_fills_the_middle_and_leaves_the_corners_clear() {
 }
 
 #[test]
-fn the_dock_shows_the_acorn_on_a_tile_inside_the_grid_margin() {
+fn the_raised_tile_sits_inside_the_grid_margin() {
     let side = 256;
-    let icon = dock(side);
+    let icon = image(
+        in_logo_colors(|colors| art::tiled(side, art::RAISED, colors)),
+        side,
+    );
     let inset = (100. * side as f32 / 1024.) as u32;
     let tile = [0xF7, 0xF3, 0xEE, 255];
 
@@ -62,4 +65,50 @@ fn the_icon_file_is_a_png_of_the_side_asked_for() {
         icon.pixels().any(|pixel| pixel.0[3] == 255),
         "something is drawn"
     );
+}
+
+#[test]
+fn the_flat_tile_reaches_near_the_edge_without_a_shadow() {
+    let side = 256;
+    let icon = image(
+        in_logo_colors(|colors| art::tiled(side, art::FLAT, colors)),
+        side,
+    );
+    let inset = (32. * side as f32 / 1024.) as u32;
+    let tile = [0xF7, 0xF3, 0xEE, 255];
+
+    assert_eq!(
+        icon.get_pixel(inset / 2, side / 2).0[3],
+        0,
+        "no shadow beside the tile"
+    );
+    assert_eq!(
+        icon.get_pixel(side / 2, side - inset / 2).0[3],
+        0,
+        "no shadow below the tile"
+    );
+    assert_eq!(
+        icon.get_pixel(inset * 5 / 2, side / 2).0,
+        tile,
+        "the tile fills to its rim"
+    );
+    let rim = icon.get_pixel(inset * 2 - 2, side / 2).0;
+    assert!(
+        rim[3] == 255 && rim[0] < tile[0] - 20,
+        "a faint darker rim edges the tile"
+    );
+    assert_eq!(icon.get_pixel(0, 0).0[3], 0, "the corner is rounded away");
+}
+
+#[test]
+fn the_program_icon_takes_the_logo_colors() {
+    let build = include_str!("../../build.rs");
+
+    for color in [LOGO.0.cap, LOGO.0.nut, LOGO.0.tile] {
+        assert!(
+            build.contains(&format!("\"{}\"", css(color))),
+            "the build script draws with {}",
+            css(color)
+        );
+    }
 }
