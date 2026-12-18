@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { heardLine, sayLine } from "./rust";
+import { heardEvent, heardLine, sayLine } from "./rust";
 
 test("the owner's words and the assistant's replies become lines", () => {
   expect(
@@ -48,5 +48,14 @@ test("saying names the line it answers the way the PC reads it", () => {
     kind: "say",
     text: "yes",
     quote: { by: "dotori", text: "ready?", at: 4 },
+  });
+});
+
+test("the PC starting over reads as again, and other window news is passed", () => {
+  expect(heardEvent('{"kind":"again"}', "1")).toEqual({ kind: "again" });
+  expect(heardEvent('{"kind":"live"}', "1")).toBeNull();
+  expect(heardEvent('{"kind":"reply","text":"hi","files":[]}', "3")).toEqual({
+    kind: "line",
+    line: { id: "3", speaker: "assistant", text: "hi", at: 0, quote: null },
   });
 });

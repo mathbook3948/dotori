@@ -8,5 +8,5 @@ export function Home() {
     connection.subscribe,
     connection.snapshot,
   );
-  return phase === "unpaired" || phase === "joining" ? <Connect /> : <Chat />;
+  return phase === "unpaired" ? <Connect /> : <Chat />;
 }

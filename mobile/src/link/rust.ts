@@ -41,11 +41,17 @@ function heardQuote(quote: unknown): Quote | null {
   return { by, text, at: time(field(quote, "at")) };
 }
 
-export function heardLine(heard: string, id: string): Line | null {
+function parsed(heard: string): object | null {
   const said: unknown = JSON.parse(heard);
-  if (typeof said !== "object" || said === null) {
-    return null;
-  }
+  return typeof said === "object" && said !== null ? said : null;
+}
+
+export function heardLine(heard: string, id: string): Line | null {
+  const said = parsed(heard);
+  return said === null ? null : lineOf(said, id);
+}
+
+function lineOf(said: object, id: string): Line | null {
   const speaker = SPEAKERS.get(field(said, "kind"));
   const text = field(said, "text");
   if (speaker === undefined || typeof text !== "string") {
@@ -58,6 +64,18 @@ export function heardLine(heard: string, id: string): Line | null {
     at: time(field(said, "at")),
     quote: heardQuote(field(said, "quote")),
   };
+}
+
+export function heardEvent(heard: string, id: string): LinkEvent | null {
+  const said = parsed(heard);
+  if (said === null) {
+    return null;
+  }
+  if (field(said, "kind") === "again") {
+    return { kind: "again" };
+  }
+  const line = lineOf(said, id);
+  return line === null ? null : { kind: "line", line };
 }
 
 export function sayLine(text: string, quote: Quote | null): string {
@@ -81,13 +99,15 @@ export function rustLink(line: WindowLine): Link {
       heard !== undefined;
       heard = await line.next()
     ) {
-      const shown = heardLine(heard, String(count + 1));
-      if (shown === null) {
+      const event = heardEvent(heard, String(count + 1));
+      if (event === null) {
         continue;
       }
-      count += 1;
+      if (event.kind === "line") {
+        count += 1;
+      }
       for (const receive of receivers) {
-        receive({ kind: "line", line: shown });
+        receive(event);
       }
     }
     for (const receive of receivers) {

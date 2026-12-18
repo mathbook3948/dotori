@@ -16,6 +16,17 @@ function sheet(scheme: Scheme) {
   const palette = palettes[scheme];
   const rim =
     scheme === "dark" ? { borderTopWidth: 1, borderTopColor: palette.rim } : {};
+  const field = {
+    ...rim,
+    height: ROW,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingLeft: spacing.lg,
+    paddingRight: spacing.xs,
+    borderRadius: rounded.field,
+    backgroundColor: palette.surface,
+    boxShadow: soft(scheme, 1),
+  } as const;
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: palette.canvas },
     page: {
@@ -25,16 +36,15 @@ function sheet(scheme: Scheme) {
       gap: spacing.lg,
     },
     title: { color: palette.text, ...typography.heading },
-    field: {
-      ...rim,
-      height: ROW,
-      flexDirection: "row",
-      alignItems: "center",
-      paddingLeft: spacing.lg,
-      paddingRight: spacing.xs,
-      borderRadius: rounded.field,
-      backgroundColor: palette.surface,
-      boxShadow: soft(scheme, 1),
+    field,
+    fieldWrong: {
+      ...field,
+      borderWidth: spacing.ring,
+      borderTopWidth: spacing.ring,
+      borderColor: palette.danger,
+      borderTopColor: palette.danger,
+      paddingLeft: spacing.lg - spacing.ring,
+      paddingRight: spacing.xs - spacing.ring,
     },
     input: {
       flex: 1,

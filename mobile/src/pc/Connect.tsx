@@ -20,7 +20,7 @@ const FAILURES: Readonly<Record<JoinFailure, string>> = {
 };
 
 export function Connect() {
-  const { phase, failure } = useSyncExternalStore(
+  const { joining, failure } = useSyncExternalStore(
     connection.subscribe,
     connection.snapshot,
   );
@@ -29,7 +29,6 @@ export function Connect() {
   const styles = sheets[scheme];
   const palette = palettes[scheme];
   const [code, setCode] = useState("");
-  const joining = phase === "joining";
   const off = joining || code.trim() === "";
 
   async function join() {
@@ -48,7 +47,7 @@ export function Connect() {
     <SafeAreaView testID="screen" style={styles.screen}>
       <KeyboardAvoidingView behavior="padding" style={styles.page}>
         <Text style={styles.title}>{words.connectTitle}</Text>
-        <View style={styles.field}>
+        <View style={failure === null ? styles.field : styles.fieldWrong}>
           <TextInput
             testID="code"
             style={styles.input}

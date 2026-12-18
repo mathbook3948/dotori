@@ -1,12 +1,12 @@
 import type { Link, LinkEvent } from "../link/link";
 import type { JoinFailure, Pairing, Pc } from "../link/pairing";
 
-export type Phase =
-  "starting" | "unpaired" | "joining" | "connecting" | "open" | "lost";
+export type Phase = "starting" | "unpaired" | "connecting" | "open" | "lost";
 
 export type Connection = {
   readonly phase: Phase;
   readonly pc: Pc | null;
+  readonly joining: boolean;
   readonly failure: JoinFailure | null;
 };
 
@@ -19,7 +19,12 @@ export type ConnectionStore = {
 
 export const RETRY_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 15_000];
 
-const STARTING: Connection = { phase: "starting", pc: null, failure: null };
+const STARTING: Connection = {
+  phase: "starting",
+  pc: null,
+  joining: false,
+  failure: null,
+};
 
 export function connectionStore(
   pairing: Pairing,
@@ -42,6 +47,29 @@ export function connectionStore(
     }
   }
 
+  function wait() {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  }
+
+  function tell(event: LinkEvent) {
+    for (const receive of receivers) {
+      receive(event);
+    }
+  }
+
+  function attach(opened: Link) {
+    wait();
+    letGo();
+    current = opened;
+    attempt = 0;
+    tell({ kind: "again" });
+    unhear = opened.open(hear);
+    change({ ...state, phase: "open" });
+  }
+
   function letGo() {
     unhear?.();
     unhear = null;
@@ -55,22 +83,21 @@ export function connectionStore(
       lost();
       return;
     }
-    for (const receive of receivers) {
-      receive(event);
-    }
+    tell(event);
   }
 
   function lost() {
     if (!running || state.pc === null) {
       return;
     }
+    wait();
     change({ ...state, phase: "lost" });
-    const wait = retries[Math.min(attempt, retries.length - 1)] ?? 0;
+    const pause = retries[Math.min(attempt, retries.length - 1)] ?? 0;
     attempt += 1;
     timer = setTimeout(() => {
       timer = null;
       void connect();
-    }, wait);
+    }, pause);
   }
 
   async function connect() {
@@ -78,6 +105,7 @@ export function connectionStore(
     if (!running || pc === null) {
       return;
     }
+    wait();
     round += 1;
     const mine = round;
     if (state.phase !== "lost") {
@@ -92,10 +120,7 @@ export function connectionStore(
       lost();
       return;
     }
-    current = opened;
-    attempt = 0;
-    unhear = opened.open(hear);
-    change({ ...state, phase: "open", failure: null });
+    attach(opened);
   }
 
   async function start() {
@@ -104,24 +129,21 @@ export function connectionStore(
       return;
     }
     const pc = await pairing.kept();
-    if (!running) {
+    if (!running || state.pc !== null) {
       return;
     }
     if (pc === null) {
-      change({ phase: "unpaired", pc: null, failure: null });
+      change({ ...state, phase: "unpaired" });
       return;
     }
-    change({ phase: "connecting", pc, failure: null });
+    change({ ...state, phase: "connecting", pc });
     await connect();
   }
 
   function stop() {
     running = false;
     round += 1;
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
+    wait();
     letGo();
   }
 
@@ -142,19 +164,25 @@ export function connectionStore(
     snapshot: () => state,
     async join(code) {
       const said = code.trim();
-      if (said === "" || state.phase === "joining") {
+      if (said === "" || state.joining) {
         return false;
       }
-      const before = state;
-      change({ ...state, phase: "joining", failure: null });
+      change({ ...state, joining: true, failure: null });
       const joined = await pairing.join(said);
       if (joined.kind === "failed") {
-        change({ ...before, failure: joined.why });
+        change({ ...state, joining: false, failure: joined.why });
         return false;
       }
       await pairing.keep(joined.pc);
+      round += 1;
+      wait();
       letGo();
-      change({ phase: "connecting", pc: joined.pc, failure: null });
+      change({
+        phase: "connecting",
+        pc: joined.pc,
+        joining: false,
+        failure: null,
+      });
       await connect();
       return true;
     },
