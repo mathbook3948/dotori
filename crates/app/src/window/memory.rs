@@ -674,6 +674,10 @@ impl MemoryView {
                     detail.next = None;
                     detail.fact.valid_to_ms = None;
                 }
+                if detail.fact.id == id && detail.passed {
+                    detail.passed = false;
+                    detail.fact.valid_to_ms = None;
+                }
             }
         }
         cx.emit(SplitFact { id: id.to_owned() });
@@ -888,6 +892,11 @@ fn expanded(
                 let undo = (can_split && next.by_tidying).then(|| detail.fact.id.clone());
                 content = content.child(related_row(theme, said.next, &next.fact, undo, cx));
             }
+            if detail.passed
+                && let Some(end) = detail.fact.valid_to_ms
+            {
+                content = content.child(passed_row(theme, &detail.fact.id, end, can_split, cx));
+            }
             content
         }
         None => div()
@@ -967,6 +976,35 @@ fn absorbed_row(
     let id = fact.id.clone();
     row.child(
         icon_button("memory-split", UNDO_ICON, said.split, theme)
+            .in_tab_order(theme)
+            .on_click(cx.listener(move |view, _, _, cx| {
+                cx.stop_propagation();
+                view.split(&id, cx);
+            })),
+    )
+}
+
+fn passed_row(
+    theme: &Theme,
+    id: &str,
+    end: i64,
+    can_split: bool,
+    cx: &mut Context<MemoryView>,
+) -> impl IntoElement {
+    let said = &words().memory;
+    let row = taken_row(
+        theme,
+        format!("memory-passed-{id}"),
+        said.last_day,
+        &date(end - 1),
+        None,
+    );
+    if !can_split {
+        return row;
+    }
+    let id = id.to_owned();
+    row.child(
+        icon_button("memory-keep-passed", UNDO_ICON, said.undo_change, theme)
             .in_tab_order(theme)
             .on_click(cx.listener(move |view, _, _, cx| {
                 cx.stop_propagation();

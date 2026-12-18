@@ -59,6 +59,7 @@ fn one_fact_shows_its_evidence_and_the_facts_around_it() {
             by_tidying: false,
         }],
         next: None,
+        passed: false,
     };
 
     assert_eq!(

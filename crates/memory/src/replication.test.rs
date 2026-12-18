@@ -8,6 +8,7 @@ use super::super::FactSource;
 use super::super::MemoryConfig;
 use super::super::NewFact;
 use super::super::Redo;
+use super::super::Tidying;
 use super::super::graph;
 use super::super::tests::config;
 use super::super::tests::embedded;
@@ -569,8 +570,10 @@ async fn what_a_losing_writer_split_apart_is_split_again_by_the_writer() {
     a.tidy_facts(
         1,
         Vec::new(),
-        vec![(kept.clone(), vec![absorbed.clone()])],
-        Vec::new(),
+        Tidying {
+            merges: vec![(kept.clone(), vec![absorbed.clone()])],
+            ..Tidying::default()
+        },
     )
     .await
     .expect("absorbed");
@@ -655,8 +658,10 @@ async fn what_the_owner_erases_and_splits_on_a_pc_that_follows_is_made_by_the_wr
     a.tidy_facts(
         1,
         Vec::new(),
-        vec![(kept.clone(), vec![absorbed.clone()])],
-        Vec::new(),
+        Tidying {
+            merges: vec![(kept.clone(), vec![absorbed.clone()])],
+            ..Tidying::default()
+        },
     )
     .await
     .expect("absorbed");
@@ -837,8 +842,10 @@ async fn a_split_from_a_pc_that_follows_takes_the_fact_out_of_whatever_absorbs_i
     a.tidy_facts(
         1,
         Vec::new(),
-        vec![(first.clone(), vec![absorbed.clone()])],
-        Vec::new(),
+        Tidying {
+            merges: vec![(first.clone(), vec![absorbed.clone()])],
+            ..Tidying::default()
+        },
     )
     .await
     .expect("absorbed");
@@ -850,8 +857,10 @@ async fn a_split_from_a_pc_that_follows_takes_the_fact_out_of_whatever_absorbs_i
     a.tidy_facts(
         1,
         Vec::new(),
-        vec![(second.clone(), vec![absorbed.clone()])],
-        Vec::new(),
+        Tidying {
+            merges: vec![(second.clone(), vec![absorbed.clone()])],
+            ..Tidying::default()
+        },
     )
     .await
     .expect("absorbed again");
@@ -862,4 +871,41 @@ async fn a_split_from_a_pc_that_follows_takes_the_fact_out_of_whatever_absorbs_i
     filled(&a).await;
 
     assert!(ids(&a, "MATCH (:Fact)-[:ABSORBS]->(f:Fact) RETURN f.id").is_empty());
+}
+
+#[tokio::test]
+async fn keeping_a_passed_fact_on_a_pc_that_follows_reaches_the_writer() {
+    let a_config = config();
+    said_as(&a_config, "r1", "20일에 치과 가");
+    let a = memory(a_config.clone());
+    a.lead("a").expect("leads");
+    let plan = a
+        .add_fact(fact("12월 20일에 치과에 간다", "r1"))
+        .await
+        .expect("added");
+    a.tidy_facts(
+        1,
+        Vec::new(),
+        Tidying {
+            passes: vec![(plan.clone(), i64::MAX - 1)],
+            ..Tidying::default()
+        },
+    )
+    .await
+    .expect("tidied");
+    a.end_passed_facts(i64::MAX).await.expect("swept");
+    let b_config = following(config());
+    said_as(&b_config, "r1", "20일에 치과 가");
+    let b = memory(b_config.clone());
+    sync(&a, &b, &b_config, "b");
+    assert!(b.fact_detail(&plan).expect("read").expect("there").passed);
+
+    assert!(b.split_fact(&plan).expect("passed on"));
+    let taken = a.take_redo(b.redo_owed(10).expect("owed")).expect("taken");
+    b.drop_redo(&taken).expect("dropped");
+    filled(&a).await;
+
+    let kept = a.fact_detail(&plan).expect("read").expect("there");
+    assert_eq!(kept.fact.valid_to_ms, None);
+    assert!(!kept.passed);
 }

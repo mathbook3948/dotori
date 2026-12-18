@@ -23,8 +23,11 @@ pub(crate) struct Memory {
     pub(crate) absorbed: &'static str,
     /// The tooltip of the button that takes such a fact or name back out.
     pub(crate) split: &'static str,
-    /// The tooltip of the button that brings back a fact tidying found a newer one changed.
+    /// The tooltip of the button that brings back a fact tidying ended: one a newer one changed,
+    /// or one whose last day passed.
     pub(crate) undo_change: &'static str,
+    /// The last day a fact held, once it passed.
+    pub(crate) last_day: &'static str,
     /// Another name of a person, place or thing that was taken into it.
     pub(crate) alias: &'static str,
     /// The title of the modal that asks before the screen erases a fact.
@@ -65,6 +68,7 @@ pub(crate) const KOREAN: Memory = Memory {
     absorbed: "합친 기억",
     split: "나누기",
     undo_change: "되돌리기",
+    last_day: "마지막 날",
     alias: "다른 이름",
     erase_title: "이 기억을 지울까요?",
     erase: "지우기",
@@ -107,6 +111,7 @@ pub(crate) const ENGLISH: Memory = Memory {
     absorbed: "Merged",
     split: "Split",
     undo_change: "Undo",
+    last_day: "Last day",
     alias: "Also called",
     erase_title: "Erase this memory?",
     erase: "Erase",

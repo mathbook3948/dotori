@@ -33,7 +33,9 @@ fn a_merge_names_shown_facts_once_each() {
         {"keep": "f3", "same": ["f1"]}
     ]}"#;
     assert_eq!(
-        decide(answer, &shown(6), &[]).expect("read").merges,
+        decide(answer, &shown(6), &[], &TimeZone::UTC)
+            .expect("read")
+            .merges,
         [(String::from("id1"), vec![String::from("id2")])]
     );
 }
@@ -42,7 +44,7 @@ fn a_merge_names_shown_facts_once_each() {
 fn a_set_holding_two_facts_split_apart_merges_nothing() {
     let answer = r#"{"merges": [{"keep": "f1", "same": ["f2", "f3"]}]}"#;
     assert_eq!(
-        decide(answer, &shown(6), &[pair("id3", "id2")]).expect("read"),
+        decide(answer, &shown(6), &[pair("id3", "id2")], &TimeZone::UTC).expect("read"),
         Tidying::default()
     );
 }
@@ -55,7 +57,9 @@ fn facts_about_different_people_are_never_merged() {
     shown[2].fact.about = vec![String::from("민수"), String::from("부산")];
     let answer = r#"{"merges": [{"keep": "f1", "same": ["f2"]}, {"keep": "f3", "same": ["f1"]}]}"#;
     assert_eq!(
-        decide(answer, &shown, &[]).expect("read").merges,
+        decide(answer, &shown, &[], &TimeZone::UTC)
+            .expect("read")
+            .merges,
         [(String::from("id3"), vec![String::from("id1")])]
     );
 }
@@ -64,16 +68,22 @@ fn facts_about_different_people_are_never_merged() {
 fn an_answer_that_merges_away_too_many_merges_none() {
     let four = r#"{"merges": [{"keep": "f1", "same": ["f2", "f3", "f4", "f5"]}]}"#;
     assert_eq!(
-        decide(four, &shown(7), &[]).expect("read"),
+        decide(four, &shown(7), &[], &TimeZone::UTC).expect("read"),
         Tidying::default()
     );
     let most_shown = r#"{"merges": [{"keep": "f1", "same": ["f2", "f3"]}]}"#;
     assert_eq!(
-        decide(most_shown, &shown(3), &[]).expect("read"),
+        decide(most_shown, &shown(3), &[], &TimeZone::UTC).expect("read"),
         Tidying::default()
     );
     let one = r#"{"merges": [{"keep": "f1", "same": ["f2"]}]}"#;
-    assert_eq!(decide(one, &shown(2), &[]).expect("read").merges.len(), 1);
+    assert_eq!(
+        decide(one, &shown(2), &[], &TimeZone::UTC)
+            .expect("read")
+            .merges
+            .len(),
+        1
+    );
 }
 
 fn dated(n: usize) -> Vec<Shown> {
@@ -88,10 +98,11 @@ fn dated(n: usize) -> Vec<Shown> {
 fn a_newer_fact_ends_the_older_one_it_changed() {
     let answer = r#"{"merges": [], "changes": [{"older": "f1", "newer": "f3"}]}"#;
     assert_eq!(
-        decide(answer, &dated(6), &[]).expect("read"),
+        decide(answer, &dated(6), &[], &TimeZone::UTC).expect("read"),
         Tidying {
             merges: Vec::new(),
             changes: vec![pair("id3", "id1")],
+            passes: Vec::new(),
         }
     );
 }
@@ -100,29 +111,30 @@ fn a_newer_fact_ends_the_older_one_it_changed() {
 fn a_change_is_dropped_when_backwards_split_apart_about_others_or_named_twice() {
     let backwards = r#"{"changes": [{"older": "f3", "newer": "f1"}]}"#;
     assert_eq!(
-        decide(backwards, &dated(6), &[]).expect("read"),
+        decide(backwards, &dated(6), &[], &TimeZone::UTC).expect("read"),
         Tidying::default()
     );
     let split = r#"{"changes": [{"older": "f1", "newer": "f3"}]}"#;
     assert_eq!(
-        decide(split, &dated(6), &[pair("id3", "id1")]).expect("read"),
+        decide(split, &dated(6), &[pair("id3", "id1")], &TimeZone::UTC).expect("read"),
         Tidying::default()
     );
     let mut others = dated(6);
     others[0].fact.about = vec![String::from("민수")];
     others[2].fact.about = vec![String::from("지수")];
     assert_eq!(
-        decide(split, &others, &[]).expect("read"),
+        decide(split, &others, &[], &TimeZone::UTC).expect("read"),
         Tidying::default()
     );
     let twice = r#"{"merges": [{"keep": "f1", "same": ["f2"]}],
         "changes": [{"older": "f2", "newer": "f4"}, {"older": "f5", "newer": "f5"},
             {"older": "f3", "newer": "f6"}, {"older": "f6", "newer": "f6"}]}"#;
     assert_eq!(
-        decide(twice, &dated(6), &[]).expect("read"),
+        decide(twice, &dated(6), &[], &TimeZone::UTC).expect("read"),
         Tidying {
             merges: vec![(String::from("id1"), vec![String::from("id2")])],
             changes: vec![pair("id6", "id3")],
+            passes: Vec::new(),
         }
     );
 }
@@ -132,7 +144,9 @@ fn a_newer_fact_may_end_several_but_an_older_one_ends_once() {
     let answer = r#"{"changes": [{"older": "f1", "newer": "f5"}, {"older": "f2", "newer": "f5"},
         {"older": "f1", "newer": "f6"}, {"older": "f5", "newer": "f6"}]}"#;
     assert_eq!(
-        decide(answer, &dated(8), &[]).expect("read").changes,
+        decide(answer, &dated(8), &[], &TimeZone::UTC)
+            .expect("read")
+            .changes,
         [pair("id5", "id1"), pair("id5", "id2")]
     );
 }
@@ -142,7 +156,7 @@ fn merges_and_changes_count_together_against_ending_too_many() {
     let answer = r#"{"merges": [{"keep": "f1", "same": ["f2", "f3"]}],
         "changes": [{"older": "f4", "newer": "f5"}, {"older": "f6", "newer": "f7"}]}"#;
     assert_eq!(
-        decide(answer, &dated(9), &[]).expect("read"),
+        decide(answer, &dated(9), &[], &TimeZone::UTC).expect("read"),
         Tidying::default()
     );
 }
@@ -185,4 +199,55 @@ fn the_entity_input_shows_every_name_and_a_few_facts() {
     assert!(input.contains(
         "<entity id=\"e1\" kind=\"person\" names=\"이름 1, 별명 1\">\n<fact>사실 1</fact>"
     ));
+}
+
+#[test]
+fn a_fact_passes_at_the_start_of_the_day_after_its_last_day() {
+    let zone = TimeZone::get("Asia/Seoul").expect("a zone");
+    let answer = r#"{"passes": [{"fact": "f9", "last_day": "2026-12-19"},
+        {"fact": "f1", "last_day": "someday"}, {"fact": "f1", "last_day": "2026-12-20"},
+        {"fact": "f1", "last_day": "2026-12-21"}]}"#;
+    let until = "2026-12-21T00:00:00+09:00[Asia/Seoul]"
+        .parse::<jiff::ZonedDateTime>()
+        .expect("a time")
+        .timestamp()
+        .as_millisecond();
+    assert_eq!(
+        decide(answer, &dated(6), &[], &zone).expect("read").passes,
+        [(String::from("id1"), until)]
+    );
+}
+
+#[test]
+fn a_fact_does_not_pass_before_it_became_true_or_while_merged() {
+    let mut shown = dated(6);
+    shown[0].fact.valid_from_ms = 2_000_000_000_000;
+    let before = r#"{"passes": [{"fact": "f1", "last_day": "2026-12-20"}]}"#;
+    assert_eq!(
+        decide(before, &shown, &[], &TimeZone::UTC).expect("read"),
+        Tidying::default()
+    );
+    let merged = r#"{"merges": [{"keep": "f3", "same": ["f1"]}],
+        "passes": [{"fact": "f1", "last_day": "2026-12-20"}]}"#;
+    assert_eq!(
+        decide(merged, &dated(6), &[], &TimeZone::UTC)
+            .expect("read")
+            .passes,
+        []
+    );
+}
+
+#[test]
+fn only_the_fact_compared_passes_however_many_plans_are_shown_with_it() {
+    let answer = r#"{"passes": [{"fact": "f1", "last_day": "2026-12-20"},
+        {"fact": "f2", "last_day": "2026-12-20"}, {"fact": "f3", "last_day": "2026-12-20"},
+        {"fact": "f4", "last_day": "2026-12-20"}, {"fact": "f5", "last_day": "2026-12-20"},
+        {"fact": "f6", "last_day": "2026-12-20"}]}"#;
+    let passes = decide(answer, &dated(6), &[], &TimeZone::UTC)
+        .expect("read")
+        .passes;
+    assert_eq!(
+        passes.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+        ["id1"]
+    );
 }

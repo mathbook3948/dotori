@@ -146,6 +146,8 @@ pub struct FactDetail {
     pub previous: Vec<Replaced>,
     /// The fact that replaced this one, if it ended.
     pub next: Option<Replaced>,
+    /// Whether it ended because the time it held until passed, so the owner may keep it.
+    pub passed: bool,
     /// The facts that said the same and were taken into this one, newest first.
     pub absorbed: Vec<FoundFact>,
 }
@@ -290,8 +292,9 @@ impl Memory {
         Ok(QueryTurn { _asking: asking })
     }
 
-    /// Finds the `limit` facts that have not ended, nearest in meaning to `query`, best first.
-    /// Finds none until the vectors of the embedding are ready.
+    /// Finds the `limit` facts that have not ended, nearest in meaning to `query`, best first. A
+    /// fact whose time passed counts as ended before [`Self::end_passed_facts`] ends it. Finds
+    /// none until the vectors of the embedding are ready.
     pub async fn nearest_facts(
         self: &Arc<Self>,
         query: String,
@@ -308,6 +311,14 @@ impl Memory {
                 return Ok(Vec::new());
             };
             let mut ids = graph.live_facts_by_meaning(&meaning.model, &wanted)?;
+            let passed = graph::ids(&graph.execute(
+                "MATCH (f:Fact) WHERE f.id IN $ids AND f.ends_ms <= $now RETURN f.id",
+                &Parameters::from([
+                    ("ids", graph::strings(&ids)),
+                    ("now", Value::from(now_ms())),
+                ]),
+            )?)?;
+            ids.retain(|id| !passed.contains(id));
             ids.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
             graph.found_facts(&ids)
         })
@@ -441,6 +452,13 @@ impl Memory {
         )?
         .into_iter()
         .next();
+        let passed = !graph
+            .execute(
+                super::absorb::ENDED_BY_TIME,
+                &Parameters::from([("id", id)]),
+            )?
+            .rows()
+            .is_empty();
         let absorbed = graph::ids(&graph.execute(
             "MATCH (:Fact {id: $id})-[:ABSORBS]->(a:Fact) \
              RETURN a.id ORDER BY a.created_ms DESC, a.id DESC",
@@ -451,6 +469,7 @@ impl Memory {
             records,
             previous,
             next,
+            passed,
             absorbed: graph.found_facts(&absorbed)?,
         }))
     }

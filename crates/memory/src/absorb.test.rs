@@ -66,8 +66,10 @@ async fn an_absorbed_fact_leaves_the_list_and_search_and_shows_under_the_one_kep
         .tidy_facts(
             1,
             vec![kept.clone(), old.clone()],
-            vec![(kept.clone(), vec![old.clone()])],
-            Vec::new(),
+            Tidying {
+                merges: vec![(kept.clone(), vec![old.clone()])],
+                ..Tidying::default()
+            },
         )
         .await
         .expect("absorbed");
@@ -99,8 +101,10 @@ async fn splitting_undoes_the_merge_and_keeps_the_two_apart() {
         .tidy_facts(
             1,
             Vec::new(),
-            vec![(kept.clone(), vec![old.clone()])],
-            Vec::new(),
+            Tidying {
+                merges: vec![(kept.clone(), vec![old.clone()])],
+                ..Tidying::default()
+            },
         )
         .await
         .expect("absorbed");
@@ -131,8 +135,10 @@ async fn erasing_the_fact_kept_erases_what_it_absorbed_and_its_records_keep_it()
         .tidy_facts(
             1,
             Vec::new(),
-            vec![(kept.clone(), vec![old.clone()])],
-            Vec::new(),
+            Tidying {
+                merges: vec![(kept.clone(), vec![old.clone()])],
+                ..Tidying::default()
+            },
         )
         .await
         .expect("absorbed");
@@ -160,8 +166,10 @@ async fn only_facts_that_still_hold_are_absorbed() {
         .tidy_facts(
             1,
             Vec::new(),
-            vec![(kept.clone(), vec![old.clone()])],
-            Vec::new(),
+            Tidying {
+                merges: vec![(kept.clone(), vec![old.clone()])],
+                ..Tidying::default()
+            },
         )
         .await
         .expect("absorbed");
@@ -170,15 +178,24 @@ async fn only_facts_that_still_hold_are_absorbed() {
             .tidy_facts(
                 1,
                 Vec::new(),
-                vec![(old.clone(), vec![kept.clone()])],
-                Vec::new()
+                Tidying {
+                    merges: vec![(old.clone(), vec![kept.clone()])],
+                    ..Tidying::default()
+                }
             )
             .await
             .is_err()
     );
     assert!(
         memory
-            .tidy_facts(1, Vec::new(), vec![(kept.clone(), vec![kept])], Vec::new())
+            .tidy_facts(
+                1,
+                Vec::new(),
+                Tidying {
+                    merges: vec![(kept.clone(), vec![kept])],
+                    ..Tidying::default()
+                }
+            )
             .await
             .is_err()
     );
@@ -195,8 +212,10 @@ async fn splitting_one_of_two_on_the_same_record_keeps_the_record() {
         .tidy_facts(
             1,
             Vec::new(),
-            vec![(kept.clone(), vec![old, twin.clone()])],
-            Vec::new(),
+            Tidying {
+                merges: vec![(kept.clone(), vec![old, twin.clone()])],
+                ..Tidying::default()
+            },
         )
         .await
         .expect("absorbed");
@@ -214,8 +233,10 @@ async fn a_split_deep_in_merges_is_exact_and_kept_apart_from_the_top() {
         .tidy_facts(
             1,
             Vec::new(),
-            vec![(kept.clone(), vec![old.clone()])],
-            Vec::new(),
+            Tidying {
+                merges: vec![(kept.clone(), vec![old.clone()])],
+                ..Tidying::default()
+            },
         )
         .await
         .expect("absorbed");
@@ -230,8 +251,10 @@ async fn a_split_deep_in_merges_is_exact_and_kept_apart_from_the_top() {
         .tidy_facts(
             1,
             Vec::new(),
-            vec![(top.clone(), vec![kept.clone()])],
-            Vec::new(),
+            Tidying {
+                merges: vec![(top.clone(), vec![kept.clone()])],
+                ..Tidying::default()
+            },
         )
         .await
         .expect("absorbed");
@@ -290,8 +313,10 @@ async fn a_fact_a_newer_one_changed_ends_when_the_newer_one_became_true() {
         .tidy_facts(
             1,
             vec![new.clone()],
-            Vec::new(),
-            vec![(new.clone(), old.clone())],
+            Tidying {
+                changes: vec![(new.clone(), old.clone())],
+                ..Tidying::default()
+            },
         )
         .await
         .expect("ended");
@@ -324,7 +349,14 @@ async fn a_fact_a_newer_one_changed_ends_when_the_newer_one_became_true() {
 async fn splitting_a_fact_tidying_ended_brings_it_back_and_keeps_the_two_apart() {
     let (memory, new, old) = moved("added").await;
     memory
-        .tidy_facts(1, Vec::new(), Vec::new(), vec![(new.clone(), old.clone())])
+        .tidy_facts(
+            1,
+            Vec::new(),
+            Tidying {
+                changes: vec![(new.clone(), old.clone())],
+                ..Tidying::default()
+            },
+        )
         .await
         .expect("ended");
 
@@ -378,14 +410,28 @@ async fn tidying_ends_no_fact_for_an_older_one_and_a_fact_may_end_several() {
     let (memory, new, old) = moved("added").await;
     assert!(
         memory
-            .tidy_facts(1, Vec::new(), Vec::new(), vec![(old.clone(), new.clone())])
+            .tidy_facts(
+                1,
+                Vec::new(),
+                Tidying {
+                    changes: vec![(old.clone(), new.clone())],
+                    ..Tidying::default()
+                }
+            )
             .await
             .is_err(),
         "a fact that became true earlier does not end a later one"
     );
     assert!(
         memory
-            .tidy_facts(1, Vec::new(), Vec::new(), vec![(new.clone(), new.clone())])
+            .tidy_facts(
+                1,
+                Vec::new(),
+                Tidying {
+                    changes: vec![(new.clone(), new.clone())],
+                    ..Tidying::default()
+                }
+            )
             .await
             .is_err()
     );
@@ -411,11 +457,13 @@ async fn tidying_ends_no_fact_for_an_older_one_and_a_fact_may_end_several() {
         .tidy_facts(
             1,
             Vec::new(),
-            Vec::new(),
-            vec![
-                (replaced.clone(), third.clone()),
-                (new.clone(), replaced.clone()),
-            ],
+            Tidying {
+                changes: vec![
+                    (replaced.clone(), third.clone()),
+                    (new.clone(), replaced.clone()),
+                ],
+                ..Tidying::default()
+            },
         )
         .await
         .expect("ended");
@@ -440,7 +488,13 @@ async fn tidying_ends_no_fact_for_an_older_one_and_a_fact_may_end_several() {
 async fn every_fact_is_compared_again_in_a_new_round() {
     let (memory, new, old) = moved("added").await;
     memory
-        .tidy_facts(1, vec![old.clone(), new.clone()], Vec::new(), Vec::new())
+        .tidy_facts(
+            1,
+            vec![old.clone(), new.clone()],
+            Tidying {
+                ..Tidying::default()
+            },
+        )
         .await
         .expect("compared");
     assert_eq!(memory.untidied_fact(1).await.expect("read"), None);
@@ -450,11 +504,105 @@ async fn every_fact_is_compared_again_in_a_new_round() {
         Some(old.clone())
     );
     memory
-        .tidy_facts(2, vec![old], Vec::new(), Vec::new())
+        .tidy_facts(
+            2,
+            vec![old],
+            Tidying {
+                ..Tidying::default()
+            },
+        )
         .await
         .expect("compared");
     assert_eq!(
         memory.untidied_fact(2).await.expect("read").map(|f| f.id),
         Some(new)
     );
+}
+
+async fn planned(name: &str) -> (Arc<Memory>, String) {
+    let config = config();
+    record(&config, &[("heard", Some("owner"), Some("20일에 치과 가"))]);
+    let memory = memory(config);
+    let plan = memory
+        .add_fact(NewFact {
+            valid_from_ms: 1_000,
+            ..fact("12월 20일에 치과에 간다", "r0001")
+        })
+        .await
+        .expect(name);
+    (memory, plan)
+}
+
+fn passing(id: &str, until: i64) -> Tidying {
+    Tidying {
+        passes: vec![(id.to_owned(), until)],
+        ..Tidying::default()
+    }
+}
+
+#[tokio::test]
+async fn a_fact_ends_once_its_time_passes_and_not_before() {
+    let (memory, plan) = planned("added").await;
+    memory
+        .tidy_facts(1, vec![plan.clone()], passing(&plan, 9_000))
+        .await
+        .expect("tidied");
+
+    assert!(!memory.end_passed_facts(8_999).await.expect("swept"));
+    let before = memory.fact_detail(&plan).expect("read").expect("there");
+    assert_eq!(before.fact.valid_to_ms, None);
+    assert!(!before.passed);
+
+    assert!(memory.end_passed_facts(9_000).await.expect("swept"));
+    assert!(!memory.end_passed_facts(20_000).await.expect("swept"));
+    let after = memory.fact_detail(&plan).expect("read").expect("there");
+    assert_eq!(after.fact.valid_to_ms, Some(9_000));
+    assert!(after.passed);
+    assert_eq!(
+        texts(&memory.latest_facts(10).expect("listed")),
+        ["12월 20일에 치과에 간다"],
+        "a fact that passed stays in the list"
+    );
+}
+
+#[tokio::test]
+async fn keeping_a_fact_that_passed_brings_it_back_for_good() {
+    let (memory, plan) = planned("added").await;
+    memory
+        .tidy_facts(1, Vec::new(), passing(&plan, 9_000))
+        .await
+        .expect("tidied");
+    memory.end_passed_facts(9_000).await.expect("swept");
+
+    assert!(memory.split_fact(&plan).expect("kept"));
+    assert!(!memory.split_fact(&plan).expect("kept already"));
+    let kept = memory.fact_detail(&plan).expect("read").expect("there");
+    assert_eq!(kept.fact.valid_to_ms, None);
+    assert!(!kept.passed);
+
+    memory
+        .tidy_facts(1, Vec::new(), passing(&plan, 9_000))
+        .await
+        .expect("tidied");
+    assert!(!memory.end_passed_facts(20_000).await.expect("swept"));
+    assert_eq!(
+        memory
+            .fact_detail(&plan)
+            .expect("read")
+            .expect("there")
+            .fact
+            .valid_to_ms,
+        None,
+        "a fact the owner kept never gets an end again"
+    );
+}
+
+#[tokio::test]
+async fn a_fact_gets_no_end_before_it_became_true_or_once_it_ended() {
+    let (memory, plan) = planned("added").await;
+    memory
+        .tidy_facts(1, Vec::new(), passing(&plan, 1_000))
+        .await
+        .expect("tidied");
+    assert!(!memory.end_passed_facts(20_000).await.expect("swept"));
 }

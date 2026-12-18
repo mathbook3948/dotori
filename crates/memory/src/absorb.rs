@@ -1,10 +1,12 @@
-//! Facts that say the same thing, taken into one, and facts a newer one changed, ended. The fact
-//! kept absorbs the others: they end, and it shows them and rests on their records too, which
-//! are read through what it absorbed and never copied. A fact tidying ended is replaced as
-//! extraction replaces one, with a link that says tidying made it. Splitting one off undoes
-//! exactly either, so a wrong tidy costs nothing to take back, and the two are kept apart from
-//! then on. Facts carry in `tidied` the round of tidying that last compared them with their
-//! neighbors.
+//! Facts that say the same thing, taken into one, facts a newer one changed, ended, and facts
+//! that hold only until a set time, ended once it passes. The fact kept absorbs the others: they
+//! end, and it shows them and rests on their records too, which are read through what it
+//! absorbed and never copied. A fact tidying ended is replaced as extraction replaces one, with a
+//! link that says tidying made it. A fact that holds until a set time carries it in `ends_ms`.
+//! Splitting one off, or keeping one that passed, undoes exactly any of these, so a wrong tidy
+//! costs nothing to take back. Two facts split apart are kept apart from then on, and a fact kept
+//! is marked `lasting` and never given an end again. Facts carry in `tidied` the round of
+//! tidying that last compared them with their neighbors.
 
 use std::sync::Arc;
 
@@ -18,6 +20,17 @@ use super::facts::FoundFact;
 use super::facts::now_ms;
 use super::graph;
 use super::graph::fail;
+
+/// What tidying does with the facts it compared.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tidying {
+    /// The facts kept, each with the facts it absorbs.
+    pub merges: Vec<(String, Vec<String>)>,
+    /// The newer facts, each with an older fact it ends.
+    pub changes: Vec<(String, String)>,
+    /// The facts that hold only until a set time, each with that time.
+    pub passes: Vec<(String, i64)>,
+}
 
 impl Memory {
     /// The fact still holding that was learned first and is not yet compared with its
@@ -69,17 +82,18 @@ impl Memory {
         .map_err(|error| error.to_string())?
     }
 
-    /// Has each fact kept in `merges` absorb the facts listed with it, ends each older fact in
-    /// `changes` for the newer one that changed it, and marks every fact in `tidied` as compared
-    /// in the tidying round `round`, all in one write. Every fact named must still hold, and an
-    /// older fact must not have become true after the newer one. A newer fact may end more than
-    /// one.
+    /// Has each fact kept in `tidying` absorb the facts listed with it, ends each older fact for
+    /// the newer one that changed it, gives the facts that pass the time they hold until, and
+    /// marks every fact in `tidied` as compared in the tidying round `round`, all in one write.
+    /// Every fact merged or changed must still hold, and an older fact must not have become true
+    /// after the newer one. A newer fact may end more than one. A fact the owner kept, or one that
+    /// would pass before it became true, gets no end. [`Self::end_passed_facts`] ends a fact once
+    /// its time passes.
     pub async fn tidy_facts(
         self: &Arc<Self>,
         round: i64,
         tidied: Vec<String>,
-        merges: Vec<(String, Vec<String>)>,
-        changes: Vec<(String, String)>,
+        tidying: Tidying,
     ) -> Result<(), String> {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
@@ -87,13 +101,24 @@ impl Memory {
             let graph = memory.writable(&mut state)?;
             let mut tx = graph.begin_write()?;
             let at = now_ms();
-            for (keep, absorbed) in &merges {
+            for (keep, absorbed) in &tidying.merges {
                 for id in absorbed {
                     absorb(&mut tx, keep, id, at)?;
                 }
             }
-            for (newer, older) in &changes {
+            for (newer, older) in &tidying.changes {
                 end(&mut tx, newer, older)?;
+            }
+            for (id, until) in &tidying.passes {
+                tx.execute(
+                    "MATCH (f:Fact {id: $id}) WHERE f.valid_to_ms IS NULL AND f.lasting IS NULL \
+                     AND f.valid_from_ms < $until SET f.ends_ms = $until",
+                    &Parameters::from([
+                        ("id", Value::from(id.as_str())),
+                        ("until", Value::from(*until)),
+                    ]),
+                )
+                .map_err(fail)?;
             }
             tx.execute(
                 "UNWIND $ids AS id MATCH (f:Fact {id: id}) SET f.tidied = $round",
@@ -109,23 +134,58 @@ impl Memory {
         .map_err(|error| error.to_string())?
     }
 
-    /// Takes the fact `id` back out of the fact that absorbed it, or that tidying ended it for:
-    /// it holds again, with what it absorbed itself. Says whether there was one. On a PC that
-    /// does not write the graph, the split goes to the PC that does, and comes back with its
-    /// graph.
+    /// Ends every fact still holding whose time passed by `now`, at that time. Says whether
+    /// there was one. Only the PC that writes the graph ends them; the others take the ends with
+    /// its graph.
+    pub async fn end_passed_facts(self: &Arc<Self>, now: i64) -> Result<bool, String> {
+        if self.config.read_only || !self.leads() {
+            return Ok(false);
+        }
+        let memory = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            let mut state = memory.lock();
+            let graph = memory.writable(&mut state)?;
+            let now = Parameters::from([("now", now)]);
+            let passed = graph.execute(PASSED, &now)?;
+            if passed.rows().is_empty() {
+                return Ok(false);
+            }
+            let mut tx = graph.begin_write()?;
+            tx.execute(
+                "MATCH (f:Fact) WHERE f.valid_to_ms IS NULL AND f.ends_ms <= $now \
+                 SET f.valid_to_ms = f.ends_ms",
+                &now,
+            )
+            .map_err(fail)?;
+            tx.commit().map_err(fail)?;
+            Ok(true)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+
+    /// Takes the fact `id` back out of the fact that absorbed it, or that tidying ended it for,
+    /// or keeps it holding after its time passed: it holds again, with what it absorbed itself.
+    /// Says whether there was one. On a PC that does not write the graph, the split goes to the
+    /// PC that does, and comes back with its graph.
     pub fn split_fact(&self, id: &str) -> Result<bool, String> {
         let mut state = self.lock();
+        let at = Parameters::from([("id", id)]);
         if let Some(copy) = self.elsewhere(&mut state)? {
-            let keep = graph::ids(&copy.execute(TAKERS, &Parameters::from([("id", id)]))?)?;
-            let split = !keep.is_empty();
-            self.owe(
-                keep.into_iter()
-                    .map(|keep| Redo::SplitFact {
-                        keep,
-                        id: id.to_owned(),
-                    })
-                    .collect(),
-            )?;
+            let keep = graph::ids(&copy.execute(TAKERS, &at)?)?;
+            let passed = !copy.execute(ENDED_BY_TIME, &at)?.rows().is_empty();
+            let split = passed || !keep.is_empty();
+            let mut owed: Vec<Redo> = keep
+                .into_iter()
+                .map(|keep| Redo::SplitFact {
+                    keep,
+                    id: id.to_owned(),
+                })
+                .collect();
+            if passed {
+                owed.push(Redo::KeepFact { id: id.to_owned() });
+            }
+            self.owe(owed)?;
             return Ok(split);
         }
         let graph = self.writable(&mut state)?;
@@ -137,9 +197,35 @@ impl Memory {
         for keep in &keep {
             keep_apart(&mut tx, keep, id)?;
         }
+        let passed = keep_lasting(&mut tx, id)?;
         tx.commit().map_err(fail)?;
-        Ok(!keep.is_empty())
+        Ok(passed || !keep.is_empty())
     }
+}
+
+const PASSED: &str =
+    "MATCH (f:Fact) WHERE f.valid_to_ms IS NULL AND f.ends_ms <= $now RETURN f.id LIMIT 1";
+
+/// The fact `$id` if it ended because its time passed.
+pub(crate) const ENDED_BY_TIME: &str = "MATCH (f:Fact {id: $id}) WHERE f.ends_ms IS NOT NULL AND f.valid_to_ms = f.ends_ms RETURN f.id";
+
+/// Has the fact `id` hold again if it ended because its time passed, and never end by time
+/// again. Says whether it had ended so.
+pub(crate) fn keep_lasting(tx: &mut WriteTransaction<'_>, id: &str) -> Result<bool, String> {
+    let at = Parameters::from([("id", id)]);
+    let passed = !tx
+        .execute(ENDED_BY_TIME, &at)
+        .map_err(fail)?
+        .rows()
+        .is_empty();
+    if passed {
+        tx.execute(
+            "MATCH (f:Fact {id: $id}) SET f.valid_to_ms = NULL, f.ends_ms = NULL, f.lasting = true",
+            &at,
+        )
+        .map_err(fail)?;
+    }
+    Ok(passed)
 }
 
 /// The facts that took the fact `$id` in: the one that absorbed it, or the one tidying ended it

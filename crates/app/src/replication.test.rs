@@ -28,6 +28,7 @@ use dotori_core::record::RecordStore;
 use dotori_memory::FactSource;
 use dotori_memory::MemoryConfig;
 use dotori_memory::NewFact;
+use dotori_memory::Tidying;
 
 use super::*;
 
@@ -355,8 +356,10 @@ async fn what_the_owner_erases_and_splits_on_the_other_pc_is_made_by_the_main_pc
         .tidy_facts(
             1,
             Vec::new(),
-            vec![(kept.clone(), vec![absorbed.clone()])],
-            Vec::new(),
+            Tidying {
+                merges: vec![(kept.clone(), vec![absorbed.clone()])],
+                ..Tidying::default()
+            },
         )
         .await
         .expect("absorbed");

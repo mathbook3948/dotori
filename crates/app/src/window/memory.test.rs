@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use dotori_memory::EntityName;
 use dotori_memory::FactSource;
 use dotori_memory::NewFact;
+use dotori_memory::Tidying;
 use gpui::Focusable;
 use gpui::Modifiers;
 use gpui::TestAppContext;
@@ -413,8 +414,10 @@ fn a_merged_fact_shows_under_the_one_kept_and_splits_off_at_a_click(cx: &mut Tes
             .tidy_facts(
                 1,
                 Vec::new(),
-                vec![(kept.clone(), vec![absorbed.clone()])],
-                Vec::new(),
+                Tidying {
+                    merges: vec![(kept.clone(), vec![absorbed.clone()])],
+                    ..Tidying::default()
+                },
             )
             .await
             .expect("absorbed");
@@ -487,8 +490,10 @@ fn a_fact_tidying_ended_shows_on_the_newer_one_and_comes_back_at_a_click(cx: &mu
             .tidy_facts(
                 1,
                 Vec::new(),
-                Vec::new(),
-                vec![(newer.clone(), older.clone())],
+                Tidying {
+                    changes: vec![(newer.clone(), older.clone())],
+                    ..Tidying::default()
+                },
             )
             .await
             .expect("ended");
@@ -525,6 +530,68 @@ fn a_fact_tidying_ended_shows_on_the_newer_one_and_comes_back_at_a_click(cx: &mu
             .expect("still open, not moved to the older fact");
         assert_eq!(open.id, newer);
         assert_eq!(open.detail.as_ref().expect("loaded").previous, []);
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_fact_whose_last_day_passed_shows_it_and_is_kept_at_a_click(cx: &mut TestAppContext) {
+    let (home, plan, root) = seeded("passed");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    runtime.block_on(async {
+        let writer = std::sync::Arc::new(Memory::new(MemoryConfig {
+            record: home.record(),
+            graph: home.graph(),
+            dictionaries: home.dictionaries(),
+            embedding: None,
+            follows: false,
+            read_only: false,
+        }));
+        writer
+            .tidy_facts(
+                1,
+                Vec::new(),
+                Tidying {
+                    passes: vec![(plan.clone(), 5_000)],
+                    ..Tidying::default()
+                },
+            )
+            .await
+            .expect("tidied");
+        writer.end_passed_facts(5_000).await.expect("swept");
+    });
+    drop(runtime);
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(1200.)));
+    cx.run_until_parked();
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let heard_at = std::rc::Rc::clone(&heard);
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, event: &SplitFact, _| {
+            *heard_at.borrow_mut() = Some(event.id.clone());
+        })
+        .detach();
+    });
+
+    click(cx, format!("memory-fact-{plan}").leak());
+    cx.executor()
+        .advance_clock(crate::window::motion::EXPAND.duration);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds(format!("memory-passed-{plan}").leak())
+            .is_some()
+    );
+    click(cx, "memory-keep-passed");
+    assert_eq!(heard.borrow().as_deref(), Some(plan.as_str()));
+    view.read_with(cx, |view, _| {
+        let detail = view.open.get().expect("still open").detail.clone();
+        let detail = detail.expect("loaded");
+        assert!(!detail.passed);
+        assert_eq!(detail.fact.valid_to_ms, None);
     });
     let _ = std::fs::remove_dir_all(&root);
 }

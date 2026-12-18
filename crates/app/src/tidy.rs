@@ -1,6 +1,7 @@
 //! Tidying memory: once extraction has read every record, each fact is compared once with the
-//! facts nearest to it. Facts that say the same thing are taken into one, and a fact a newer one
-//! changed ends, as one the owner's words replaced. Then each person, place or thing is compared
+//! facts nearest to it. Facts that say the same thing are taken into one, a fact a newer one
+//! changed ends, as one the owner's words replaced, and a fact that holds only until a set day
+//! ends once that day passes. Then each person, place or thing is compared
 //! once with others of its kind named near its facts, and one under two names is joined. The
 //! owner is not asked, since nothing is written that the owner did not say and the memory page
 //! takes any of them back.
@@ -11,16 +12,19 @@ use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_memory::EntityCard;
 use dotori_memory::FoundFact;
+use dotori_memory::Tidying;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use serde::Deserialize;
 use serde_json::json;
 
 use crate::instructions::escape;
 
-pub(crate) const TOOL: &str = "list_merges_and_changes";
+pub(crate) const TOOL: &str = "list_tidying";
 pub(crate) const ENTITY_TOOL: &str = "list_same_entities";
 /// The round of tidying facts. It counts up whenever tidying starts to find something it did
 /// not before, so every fact is compared once more.
-pub(crate) const ROUND: i64 = 2;
+pub(crate) const ROUND: i64 = 3;
 /// How many facts near the one compared are shown with it.
 pub(crate) const NEIGHBORS: u64 = 6;
 const MOST_ABSORBED: usize = 3;
@@ -28,9 +32,9 @@ const SAID_LENGTH: usize = 300;
 const MOST_SAID: usize = 2;
 
 pub(crate) const INSTRUCTIONS: &str = "You keep the long-term memory of dotori, the owner's \
-personal assistant. Some facts in memory say the same thing twice, and some no longer hold \
-because a newer fact changed them. Find them among the facts below and call \
-`list_merges_and_changes` once.
+personal assistant. Some facts in memory say the same thing twice, some no longer hold because \
+a newer fact changed them, and some hold only until a set day. Find them among the facts below \
+and call `list_tidying` once.
 
 Input
 - <facts> are facts in memory that are near each other, each with its id, the day it became \
@@ -52,15 +56,24 @@ moved to another day, or a habit the owner gave up.
 - Facts that can both hold, such as two things the owner likes, did not change each other.
 - When you are unsure, nothing changed.
 
+What passes
+- A fact passes when it holds only until a set day: a plan, appointment, trip or event on a \
+day or until a day, or a state the owner said lasts until a day.
+- Habits, likes, plans that repeat, and facts with no set end do not pass.
+- When you are unsure, it does not pass.
+
 How to answer
 - `merges`: for each set of facts that are the same, `keep` is the fact that says it most fully \
 and `same` are the others in the set.
 - `changes`: for each fact a newer one changed, `older` is the fact that no longer holds and \
 `newer` is the fact that changed it. The newer fact became true on or after the day the older \
 one did.
+- `passes`: only f1, the fact being compared, can pass. If it does, give one item with `fact` \
+as f1 and `last_day` as the last day it holds, as YYYY-MM-DD. Work out a day said in relative \
+words from the day the fact became true.
 - Put each fact in one set at most, and end each older fact once. A newer fact may change \
 more than one.
-- When there is nothing to merge or change, call `list_merges_and_changes` with empty lists.";
+- When there is nothing to merge, change or pass, call `list_tidying` with empty lists.";
 
 pub(crate) const ENTITY_INSTRUCTIONS: &str = "You keep the long-term memory of dotori, the \
 owner's personal assistant. Memory names people, places and things, and some may be one under \
@@ -149,10 +162,21 @@ pub(crate) fn spec() -> ToolSpec {
             "required": ["older", "newer"]
         }
     });
-    schema["required"] = json!(["merges", "changes"]);
+    schema["properties"]["passes"] = json!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "fact": { "type": "string", "description": "The fact's id, such as f1." },
+                "last_day": { "type": "string", "description": "The last day it holds, as YYYY-MM-DD." }
+            },
+            "required": ["fact", "last_day"]
+        }
+    });
+    schema["required"] = json!(["merges", "changes", "passes"]);
     tool_spec(
         TOOL,
-        "Lists the sets of facts that say the same thing and the facts a newer one changed, or none.",
+        "Lists the sets of facts that say the same thing, the facts a newer one changed, and the facts that hold only until a set day, or none.",
         &schema,
     )
 }
@@ -203,6 +227,8 @@ struct Answer {
     merges: Vec<Item>,
     #[serde(default)]
     changes: Vec<Change>,
+    #[serde(default)]
+    passes: Vec<Pass>,
 }
 
 #[derive(Deserialize)]
@@ -221,24 +247,29 @@ struct Change {
     newer: String,
 }
 
-/// What tidying the facts shown does: the facts kept with the facts each absorbs, and the newer
-/// facts with the older fact each ends.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct Tidying {
-    pub(crate) merges: Vec<(String, Vec<String>)>,
-    pub(crate) changes: Vec<(String, String)>,
+#[derive(Deserialize)]
+struct Pass {
+    #[serde(default)]
+    fact: String,
+    #[serde(default)]
+    last_day: String,
 }
 
 /// What the model asked for, as [`Tidying`]. A fact named twice, or not shown, is dropped. A
 /// whole set is dropped when two of its facts were split apart by the owner, counting what each
 /// absorbed, or when two of them are about different people, places or things. A change is
 /// dropped for the same reasons, when its newer fact became true before its older one, and when
-/// a fact it names is merged or ends in another change. A newer fact may end several. An
-/// answer that would end too many of the facts shown, merged or changed, does nothing.
+/// a fact it names is merged or ends in another change. A newer fact may end several. Only the
+/// first fact shown, the one compared, may pass: each fact gets its own turn, so a crowd of
+/// plans shown together never holds any of them back. It passes at the start of the day after
+/// its last day in `zone`, unless it is merged or ended here or its last day does not read or
+/// comes before the day it became true. An answer that would merge or change too many of the
+/// facts shown does nothing; a pass ends nothing at once and is not counted.
 pub(crate) fn decide(
     answer: &str,
     shown: &[Shown],
     apart: &[(String, String)],
+    zone: &TimeZone,
 ) -> Result<Tidying, String> {
     let answer = read(answer)?;
     let mut used = HashSet::new();
@@ -269,7 +300,27 @@ pub(crate) fn decide(
     if too_many(ended, shown.len()) {
         return Ok(Tidying::default());
     }
-    Ok(Tidying { merges, changes })
+    let passes: Vec<(String, i64)> = shown
+        .first()
+        .filter(|compared| !used.contains(id(compared).as_str()))
+        .and_then(|compared| {
+            answer
+                .passes
+                .iter()
+                .filter(|pass| {
+                    at(shown, 'f', &pass.fact).is_some_and(|fact| id(fact) == id(compared))
+                })
+                .find_map(|pass| day_after(&pass.last_day, zone))
+                .filter(|until| *until > compared.fact.valid_from_ms)
+                .map(|until| (id(compared).clone(), until))
+        })
+        .into_iter()
+        .collect();
+    Ok(Tidying {
+        merges,
+        changes,
+        passes,
+    })
 }
 
 /// The entities to join, as [`decide`] gives the facts to merge: each kept with the entities it
@@ -305,6 +356,12 @@ fn id(shown: &Shown) -> &String {
 fn alike(a: &Shown, b: &Shown) -> bool {
     let (a, b) = (&a.fact.about, &b.fact.about);
     a.is_empty() || b.is_empty() || a.iter().any(|name| b.contains(name))
+}
+
+fn day_after(day: &str, zone: &TimeZone) -> Option<i64> {
+    let next = day.trim().parse::<Date>().ok()?.tomorrow().ok()?;
+    let start = next.to_zoned_datetime(zone.clone()).ok()?;
+    Some(start.timestamp().as_millisecond())
 }
 
 fn read(answer: &str) -> Result<Answer, String> {

@@ -845,7 +845,8 @@ async fn a_run_writes_older_facts_again_before_it_reads_records() {
         .expect("ran");
 
     let asked = model.asked();
-    assert_eq!(asked.len(), 2);
+    assert_eq!(asked.len(), 3, "rewording, the records, then tidying");
+    assert_eq!(asked[2].tool.name.as_str(), tidy::TOOL);
     assert_ne!(asked[0].tool.name, TOOL);
     assert!(
         asked[0]
@@ -1097,6 +1098,43 @@ async fn tidying_ends_a_fact_the_owner_later_changed() {
     let next = ended.next.expect("replaced");
     assert_eq!(next.fact.id, new);
     assert!(next.by_tidying);
+}
+
+#[tokio::test]
+async fn a_plan_tidying_dated_ends_once_its_day_passed() {
+    let mut setup = Setup::new();
+    let said = setup.owner("새해 첫날에 해돋이 보러 가").await;
+    let plan = setup
+        .memory
+        .add_fact(NewFact {
+            text: String::from("2000년 1월 1일에 해돋이를 보러 간다"),
+            valid_from_ms: 1_000,
+            source: FactSource::Told,
+            about: Vec::new(),
+            mentions: Vec::new(),
+            evidence: vec![said],
+            style: fact_style::STYLE,
+        })
+        .await
+        .expect("added");
+    let model = Scripted::new(|request| {
+        Ok(if request.tool.name.as_str() == tidy::TOOL {
+            json!({ "passes": [{ "fact": "f1", "last_day": "2000-01-01" }] }).to_string()
+        } else {
+            json!({ "facts": [] }).to_string()
+        })
+    });
+    let extraction = setup.extraction(&model);
+
+    while extraction.step().await.expect("stepped") {}
+
+    let passed = setup
+        .memory
+        .fact_detail(&plan)
+        .expect("read")
+        .expect("there");
+    assert!(passed.passed);
+    assert!(passed.fact.valid_to_ms.is_some());
 }
 
 #[tokio::test]
