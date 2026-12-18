@@ -27,6 +27,10 @@ export function fakeLink(): Link {
     say(text) {
       broadcast("owner", text);
       setTimeout(() => broadcast("assistant", `${text}?`), REPLY_DELAY_MS);
+      return true;
+    },
+    close() {
+      receivers.clear();
     },
   };
 }

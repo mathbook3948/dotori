@@ -3,6 +3,7 @@ import type { Line, Link, LinkEvent } from "./link";
 export type WindowLine = {
   readonly say: (line: string) => boolean;
   readonly next: () => Promise<string | undefined>;
+  readonly close: () => void;
 };
 
 const SPEAKERS: ReadonlyMap<string, Line["speaker"]> = new Map([
@@ -55,7 +56,11 @@ export function rustLink(line: WindowLine): Link {
       };
     },
     say(text) {
-      line.say(JSON.stringify({ kind: "say", text }));
+      return line.say(JSON.stringify({ kind: "say", text }));
+    },
+    close() {
+      receivers.clear();
+      line.close();
     },
   };
 }

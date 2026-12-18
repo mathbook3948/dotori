@@ -40,8 +40,7 @@ export function chatStore(link: Link): ChatStore {
       if (said === "") {
         return false;
       }
-      link.say(said);
-      return true;
+      return link.say(said);
     },
   };
 }

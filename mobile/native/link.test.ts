@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { join, newDeviceKey, open } from "../ffi/index";
+import { PC } from "../ffi/pc";
 import type { LinkEvent } from "../src/link/link";
 import { rustLink } from "../src/link/rust";
 
-const PC = new URL("../../target/debug/examples/pc", import.meta.url).pathname;
 const WAIT_MS = 10_000;
 
 const pc = Bun.spawn([PC], { stdin: "pipe", stdout: "pipe" });
@@ -55,6 +55,10 @@ test(
         ["assistant", "re: hello from bun"],
       ],
     );
+    const waiting = line.next();
+    link.close();
+    expect(await waiting).toBeUndefined();
+    expect(link.say("after closing")).toBe(false);
   },
   WAIT_MS,
 );

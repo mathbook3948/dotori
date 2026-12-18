@@ -54,7 +54,8 @@
 - e2e 테스트는 웹 빌드를 Playwright의 Chromium에서 폰 크기로 열어 `bun test ./e2e`로 돌린다.
 - e2e가 누를 요소에는 `testID`를 붙인다.
 - 폰이 PC와 말하는 코드는 Rust의 `crates/mobile-ffi`에 두고, 앱은 UniFFI가 만든 바인딩으로 부른다.
-- 앱의 TypeScript는 창이 주고받는 말을 JSON 그대로 받고, 그 모양은 Rust 쪽 하나에서만 정한다.
+- 창이 주고받는 말은 FFI를 JSON으로 건너고, 그 모양은 `crates/link`에서 정한다.
+- 앱은 그중 보여 줄 말만 골라 읽고, 모르는 말은 넘긴다.
 - 바인딩은 커밋하지 않고 `mobile/ffi/`에 만든다.
 - `native/` 테스트는 bun에서 Node용 바인딩으로 실제 Rust 라이브러리를 불러, 테스트용 PC에 합류하고 말을 주고받는다.
 - `mise run mobile-native`가 라이브러리와 바인딩을 만들고 이 테스트를 돌린다.

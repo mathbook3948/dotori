@@ -95,6 +95,11 @@ impl Window {
             .is_ok_and(|said| self.outbox.put(Arc::from(said.into_boxed_slice())))
     }
 
+    /// Ends the line at once. A caller waiting on [`Window::next`] gets `None`.
+    pub fn close(&self) {
+        self.outbox.hang_up();
+    }
+
     /// The next line the PC sends, or `None` once the line is gone. A line this build does not
     /// know is passed over. Lines go to one caller at a time, in order.
     pub async fn next(&self) -> Option<ToWindow> {

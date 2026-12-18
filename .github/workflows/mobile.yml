@@ -5,11 +5,14 @@ on:
     branches: [main]
     paths:
       - mobile/**
+      - crates/core/**
+      - crates/secret/**
       - crates/link/**
       - crates/mobile-ffi/**
       - crates/connectors/src/peer/**
       - crates/connectors/src/channel/app.rs
       - crates/connectors/src/channel/app/**
+      - Cargo.toml
       - Cargo.lock
       - guards/**
       - DESIGN.md
@@ -19,11 +22,14 @@ on:
   pull_request:
     paths:
       - mobile/**
+      - crates/core/**
+      - crates/secret/**
       - crates/link/**
       - crates/mobile-ffi/**
       - crates/connectors/src/peer/**
       - crates/connectors/src/channel/app.rs
       - crates/connectors/src/channel/app/**
+      - Cargo.toml
       - Cargo.lock
       - guards/**
       - DESIGN.md

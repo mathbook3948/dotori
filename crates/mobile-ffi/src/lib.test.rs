@@ -139,6 +139,14 @@ async fn a_phone_joins_by_code_then_talks_to_the_pc_in_window_lines() {
     assert_eq!(echo["kind"], "owner");
     assert_eq!(echo["text"], "hi from the phone");
     assert!(!line.say(String::from("{\"kind\":\"no such thing\"}")));
+    let waiting = {
+        let line = Arc::clone(&line);
+        tokio::spawn(async move { line.next().await })
+    };
+    line.close();
+    let ended = time::timeout(WAIT, waiting).await.expect("in time");
+    assert_eq!(ended.expect("joined"), None);
+    assert!(!line.say(json!({"kind": "say", "text": "after closing"}).to_string()));
 }
 
 #[tokio::test]

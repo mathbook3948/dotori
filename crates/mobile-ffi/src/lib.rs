@@ -26,6 +26,8 @@ pub enum LinkError {
     OtherVersion,
     /// The PC was not reached, or it refused.
     Refused { reason: String },
+    /// This phone could not do its part, such as making a key.
+    Failed { reason: String },
 }
 
 impl std::fmt::Display for LinkError {
@@ -33,7 +35,7 @@ impl std::fmt::Display for LinkError {
         match self {
             Self::Unreadable { what } => write!(formatter, "not a {what}"),
             Self::OtherVersion => formatter.write_str("the PC runs another version of dotori"),
-            Self::Refused { reason } => formatter.write_str(reason),
+            Self::Refused { reason } | Self::Failed { reason } => formatter.write_str(reason),
         }
     }
 }
@@ -80,7 +82,7 @@ pub struct JoinedPc {
 pub fn new_device_key() -> Result<DeviceKey, LinkError> {
     Identity::generate()
         .map(|identity| DeviceKey(identity.written()))
-        .map_err(|reason| LinkError::Refused { reason })
+        .map_err(|reason| LinkError::Failed { reason })
 }
 
 /// The addresses an invite code leads to, to show before joining.
@@ -143,6 +145,11 @@ impl WindowLine {
     /// when it is not such a message or the line is gone.
     pub fn say(&self, line: String) -> bool {
         serde_json::from_str::<FromWindow>(&line).is_ok_and(|said| self.window.say(&said))
+    }
+
+    /// Ends the line at once. A call waiting on `next` gets nothing.
+    pub fn close(&self) {
+        self.window.close();
     }
 
     /// The next line the PC sends a chat window, as JSON, or nothing once the line is gone.
