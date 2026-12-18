@@ -33,7 +33,7 @@ export function Chat() {
   }
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView testID="screen" style={styles.screen}>
       <FlatList
         data={lines}
         keyExtractor={(line) => line.id}

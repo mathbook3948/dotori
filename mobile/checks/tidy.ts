@@ -62,6 +62,18 @@ export function strayEntries(
     );
 }
 
+const SOURCE_FOLDERS = new Set(["app", "src", "checks", "tools", "e2e"]);
+
+export function foreignSources(paths: readonly string[]): string[] {
+  return paths
+    .filter((path) => SOURCE_FOLDERS.has(path.split("/")[0] ?? ""))
+    .filter((path) => !/\.tsx?$/.test(path))
+    .map(
+      (path) =>
+        `mobile/${path} is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx`,
+    );
+}
+
 if (import.meta.main) {
   const manifest: Manifest = await Bun.file(`${root}package.json`).json();
   const tracked = (
@@ -78,6 +90,7 @@ if (import.meta.main) {
       tracked,
       await Bun.file(`${guards}mobile-entries.txt`).text(),
     ),
+    ...foreignSources(tracked),
   ];
   for (const problem of problems) {
     process.stderr.write(`${problem}\n`);

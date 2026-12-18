@@ -68,7 +68,7 @@ run = [
 [tasks.mobile-e2e]
 description = "The mobile app's e2e tests, on its web build in Chromium at phone size"
 dir = "mobile"
-run = "bun test --timeout 30000 ./e2e"
+run = "bun test ./e2e"
 
 [tasks.mobile-shot]
 description = "Screenshot a mobile screen: mise run mobile-shot -- [route] [--scheme dark] [--scale 2] [--say words]..."

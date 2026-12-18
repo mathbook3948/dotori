@@ -6,7 +6,7 @@ const dist = `${root}dist`;
 
 export const PHONE = { width: 393, height: 852 } as const;
 
-export const STEP_TIMEOUT_MS = 10_000;
+export const STEP_TIMEOUT_MS = 4_000;
 
 export type Scheme = "light" | "dark";
 
@@ -59,7 +59,7 @@ export async function start(): Promise<Web> {
       context.setDefaultTimeout(STEP_TIMEOUT_MS);
       const page = await context.newPage();
       await page.goto(new URL(route, server.url).href);
-      await page.getByTestId("composer").waitFor();
+      await page.getByTestId("screen").waitFor();
       return page;
     },
     async close() {

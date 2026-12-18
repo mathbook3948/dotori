@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { manifestProblems, strayEntries } from "./tidy";
+import { foreignSources, manifestProblems, strayEntries } from "./tidy";
 
 test("a dependency missing from the list is refused, wherever it is declared", () => {
   expect(
@@ -31,5 +31,22 @@ test("top-level entries must be listed, and each is reported once", () => {
   ).toEqual([
     "mobile/package-lock.json is not listed in guards/mobile-entries.txt",
     "mobile/notes is not listed in guards/mobile-entries.txt",
+  ]);
+});
+
+test("source folders hold only TypeScript, so no file slips past the guards", () => {
+  expect(
+    foreignSources([
+      "app/index.tsx",
+      "app/probe.js",
+      "src/a.ts",
+      "src/b.mjs",
+      "tools/c.jsx",
+      "app.json",
+    ]),
+  ).toEqual([
+    "mobile/app/probe.js is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx",
+    "mobile/src/b.mjs is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx",
+    "mobile/tools/c.jsx is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx",
   ]);
 });

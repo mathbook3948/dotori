@@ -3,12 +3,18 @@ valid:
   - '<Text>{words.send}</Text>'
   - '<TextInput placeholder={words.message} testID="composer" />'
   - "<View>\n  <Text />\n</View>"
+  - '<Text>{line.text}</Text>'
+  - '<View>{lines.map((line) => <Row key={line.id} testID="row" />)}</View>'
+  - '<Text>{`${count}`}</Text>'
 invalid:
   - '<Text>Send</Text>'
   - '<View>보내기</View>'
   - '<TextInput placeholder="Message" />'
   - '<Pressable accessibilityLabel={"Send"} />'
   - '<Image alt={`photo`} />'
+  - '<Text>{"hello"}</Text>'
+  - '<Text>{`hi ${name}`}</Text>'
+  - '<Text>{done ? "끝" : words.waiting}</Text>'
 ---
 id: no-touchables
 valid:

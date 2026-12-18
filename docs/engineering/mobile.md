@@ -15,6 +15,7 @@
 - ESLint, Prettier, Biome, Jest, Vitest는 들이지 않는다.
 - `package.json`에는 `scripts`를 두지 않는다.
 - 할 일은 `mise.toml`에 둔다.
+- `app/`, `src/`, `checks/`, `tools/`, `e2e/`에는 `.ts`와 `.tsx` 파일만 둔다.
 - 쓸 수 있는 패키지는 `guards/mobile-deps.txt`에 적은 것뿐이다.
 - `mobile/` 바로 아래에 둘 수 있는 것은 `guards/mobile-entries.txt`에 적은 것뿐이다.
 - `any`, `as const`가 아닌 `as` 변환, `!` 단언, enum, 주석은 쓰지 않는다.
@@ -24,14 +25,18 @@
 - 값은 그리는 동안 계산하고, 누르거나 보낸 뒤의 일은 그 처리기에서 한다.
 - 바깥(링크, 시계, 키보드)을 듣는 일은 `src/`의 스토어가 맡고, 컴포넌트는 `useSyncExternalStore`로 읽는다.
 - 스토어는 첫 구독자가 오면 연결을 열고, 마지막 구독자가 떠나면 닫는다.
-- 타이머는 컴포넌트에서 걸지 않고 스토어에서 건다.
+- 타이머는 스토어(`src/**/store.ts`)와 링크(`src/link/`)에서만 건다.
+- `ref`에는 `useRef`로 만든 ref만 넘기고, 함수를 넘기지 않는다.
+- props로 상태를 시작하지 않고, 처음 값만 넘기는 prop은 이름을 `initial`로 시작한다.
 - React Compiler를 켜고, 컴파일러가 거절한 코드는 빌드와 `checks/compiler.ts`가 실패시킨다.
 - 그래서 조건 안의 훅, 그리는 중 상태 바꾸기, 그리는 중 ref 읽기, props 바꾸기가 막힌다.
 - 컴파일러를 끄는 `"use no memo"`, 손으로 하는 `useMemo`, `useCallback`, `memo`는 쓰지 않는다.
 - 컴포넌트는 파일 맨 위에 함수로 선언한다.
-- 클래스 컴포넌트, `forwardRef`, `FC`는 쓰지 않는다.
-- 목록 키는 항목의 id로 정하고, 인덱스나 무작위 값으로 정하지 않는다.
-- JSX에서 `a && <X />`를 쓰지 않고 `a ? <X /> : null`로 쓴다.
+- 클래스, `forwardRef`, `FC`는 쓰지 않는다.
+- 목록의 `key`와 `keyExtractor`는 항목의 `id`만 쓴다.
+- 목록 콜백은 그 자리에 쓰고, 돌려주는 JSX 맨 바깥에 `key`를 단다.
+- 배열은 제자리에서 바꾸지 않고 새로 만든다.
+- JSX를 `&&`, `||`, `??`로 고르지 않고 `a ? <X /> : null`로 쓴다.
 - 긴 목록은 `FlatList`로 그리고, `ScrollView` 안에서 `.map`으로 그리지 않는다.
 - 누르는 것은 `Pressable`, 화면 크기는 `useWindowDimensions`로 다룬다.
 - 주인이 읽는 문구는 `src/words.ts`의 한국어와 영어 표에만 쓰고, JSX에는 글자를 직접 쓰지 않는다.
@@ -39,6 +44,7 @@
 - `DESIGN.md`를 바꾸면 `mise run design`이 창 테마와 함께 이 파일도 다시 쓰고, `mise run mobile`이 낡은 파일을 잡는다.
 - 스타일은 `StyleSheet.create`로 만들고, 밝은 모양과 어두운 모양의 시트를 미리 만들어 고른다.
 - 앱은 `src/link`의 링크로만 PC와 말하고, `fetch`나 WebSocket을 직접 열지 않는다.
+- 앱 코드는 `globalThis`, `window`, `require`, `import()`를 쓰지 않는다.
 - 웹 빌드는 테스트와 화면 확인에만 쓰고, 가짜 링크에 붙는다.
 - 단위 테스트는 스토어와 로직을 `bun test`로 확인한다.
 - e2e 테스트는 웹 빌드를 Playwright의 Chromium에서 폰 크기로 열어 `bun test ./e2e`로 돌린다.

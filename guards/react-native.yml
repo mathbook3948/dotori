@@ -9,6 +9,17 @@ rule:
   any:
     - kind: jsx_text
       regex: \S
+    - kind: jsx_expression
+      inside:
+        kind: jsx_element
+      has:
+        stopBy:
+          any:
+            - kind: jsx_element
+            - kind: jsx_self_closing_element
+            - kind: jsx_attribute
+        kind: string_fragment
+        regex: "[A-Za-z\uAC00-\uD7A3]"
     - kind: jsx_attribute
       all:
         - has:

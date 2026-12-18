@@ -55,16 +55,19 @@ rule:
   kind: string
   regex: ^["']use no (memo|forget)["']$
 ---
-id: no-class-components
+id: no-classes
 language: tsx
 severity: error
-message: Write components as functions. Class components are not allowed.
+message: Write components and stores as functions. Classes are not allowed in the app.
+note: A store is a function that closes over its state, as src/chat/store.ts does.
 files:
   - mobile/**/*.ts
   - mobile/**/*.tsx
 rule:
-  kind: class_heritage
-  regex: \b(Component|PureComponent)\b
+  any:
+    - kind: class_declaration
+    - kind: class
+    - kind: abstract_class_declaration
 ---
 id: no-forward-ref
 language: tsx
@@ -142,12 +145,84 @@ rule:
       - kind: function_expression
       - kind: method_definition
 ---
-id: no-index-keys
+id: keys-are-ids
 language: tsx
 severity: error
-message: A list callback that draws JSX must not take the index. Key each item by its own id, so React keeps state with the right item when the list changes.
+message: Key a list item by its own id, written as `key={item.id}`. An index, a position, or a made-up value moves state to the wrong item when the list changes.
 files:
   - mobile/**/*.tsx
+rule:
+  kind: jsx_attribute
+  all:
+    - has:
+        kind: property_identifier
+        regex: ^key$
+    - not:
+        has:
+          kind: jsx_expression
+          has:
+            kind: member_expression
+            has:
+              field: property
+              regex: ^id$
+---
+id: key-extractors-return-ids
+language: tsx
+severity: error
+message: A `keyExtractor` takes only the item and returns its id, written as `(item) => item.id`.
+files:
+  - mobile/**/*.tsx
+rule:
+  kind: jsx_attribute
+  all:
+    - has:
+        kind: property_identifier
+        regex: ^keyExtractor$
+    - not:
+        has:
+          kind: jsx_expression
+          has:
+            kind: arrow_function
+            all:
+              - has:
+                  field: parameters
+                  not:
+                    has:
+                      nthChild: 2
+              - has:
+                  field: body
+                  kind: member_expression
+                  has:
+                    field: property
+                    regex: ^id$
+---
+id: list-items-have-keys
+language: tsx
+severity: error
+message: Write the list callback in place, and give the JSX it returns `key={item.id}` on its outer element.
+files:
+  - mobile/**/*.tsx
+utils:
+  jsx-without-key:
+    any:
+      - kind: jsx_self_closing_element
+        not:
+          has:
+            kind: jsx_attribute
+            regex: ^key\b
+      - kind: jsx_element
+        not:
+          has:
+            field: open_tag
+            has:
+              kind: jsx_attribute
+              regex: ^key\b
+  returns-jsx-without-key:
+    any:
+      - matches: jsx-without-key
+      - kind: parenthesized_expression
+        has:
+          matches: jsx-without-key
 rule:
   kind: call_expression
   all:
@@ -159,59 +234,46 @@ rule:
           regex: ^(map|flatMap)$
     - has:
         field: arguments
-        has:
-          any:
-            - kind: arrow_function
-            - kind: function_expression
-          all:
-            - has:
-                field: parameters
-                has:
-                  nthChild: 2
-                  kind: required_parameter
-            - has:
-                stopBy: end
+        any:
+          - has:
+              nthChild: 1
+              any:
+                - kind: identifier
+                - kind: member_expression
+          - has:
+              any:
+                - kind: arrow_function
+                - kind: function_expression
+              has:
+                field: body
                 any:
-                  - kind: jsx_element
-                  - kind: jsx_self_closing_element
+                  - matches: returns-jsx-without-key
+                  - kind: statement_block
+                    has:
+                      stopBy: end
+                      kind: return_statement
+                      has:
+                        matches: returns-jsx-without-key
 ---
-id: no-random-keys
+id: no-logic-operators-around-jsx
 language: tsx
 severity: error
-message: A key made at random changes on every render, so React remounts the item each time. Key it by the item's own id.
-files:
-  - mobile/**/*.tsx
-rule:
-  kind: jsx_attribute
-  all:
-    - has:
-        kind: property_identifier
-        regex: ^key$
-    - has:
-        kind: jsx_expression
-        has:
-          stopBy: end
-          any:
-            - pattern: Math.random()
-            - pattern: Date.now()
-            - pattern: crypto.randomUUID()
----
-id: no-and-in-jsx
-language: tsx
-severity: error
-message: 'Do not render `a && <X />`. When `a` is 0 or "", React Native draws it outside a <Text> and crashes. Write `a ? <X /> : null`.'
+message: 'Do not choose JSX with `&&`, `||`, or `??`. When the left side is 0 or "", React Native draws it outside a <Text> and crashes. Write `a ? <X /> : null`.'
 files:
   - mobile/**/*.tsx
 rule:
   kind: binary_expression
   has:
     field: operator
-    regex: ^&&$
+    regex: ^(&&|\|\||\?\?)$
   any:
-    - inside:
-        kind: jsx_expression
+    - all:
+        - has:
+            field: operator
+            regex: ^&&$
+        - inside:
+            kind: jsx_expression
     - has:
-        field: right
         any:
           - kind: jsx_element
           - kind: jsx_self_closing_element
@@ -221,17 +283,22 @@ rule:
                 - kind: jsx_element
                 - kind: jsx_self_closing_element
 ---
-id: no-timers-in-components
+id: timers-live-in-stores
 language: tsx
 severity: error
-message: A component cannot clean up a timer without an effect. Start and stop timers in a store under src/.
+message: Start and stop timers only in a store (`src/**/store.ts`) or the link (`src/link/`). A component or hook cannot clean a timer up without an effect.
 files:
-  - mobile/**/*.tsx
+  - mobile/app/**
+  - mobile/src/**
+ignores:
+  - mobile/src/**/store.ts
+  - mobile/src/link/**
 rule:
-  kind: call_expression
-  has:
-    field: function
-    regex: ^(setTimeout|setInterval|requestAnimationFrame|setImmediate)$
+  any:
+    - kind: identifier
+    - kind: property_identifier
+    - kind: string
+  regex: ^["']?(setTimeout|setInterval|requestAnimationFrame|requestIdleCallback|setImmediate|queueMicrotask)["']?$
 ---
 id: default-exports-only-for-routes
 language: tsx
@@ -264,3 +331,91 @@ rule:
         not:
           inside:
             kind: export_statement
+
+---
+id: no-callback-refs
+language: tsx
+severity: error
+message: Pass a ref made by `useRef` to `ref`. A function passed as a ref runs on mount and can return a cleanup, which is an effect.
+files:
+  - mobile/**/*.tsx
+rule:
+  kind: jsx_attribute
+  all:
+    - has:
+        kind: property_identifier
+        regex: ^ref$
+    - has:
+        kind: jsx_expression
+        has:
+          any:
+            - kind: arrow_function
+            - kind: function_expression
+            - kind: call_expression
+---
+id: no-props-copied-into-state
+language: tsx
+severity: error
+message: Do not start state from a prop. Read the prop while rendering, or name it `initial...` when it only seeds the state.
+note: To reset the state when the prop changes, give the component a `key`.
+files:
+  - mobile/**/*.tsx
+  - mobile/**/*.ts
+rule:
+  any:
+    - pattern: useState(props.$NAME)
+    - pattern: useReducer($R, props.$NAME)
+    - all:
+        - pattern: useState($NAME)
+        - inside:
+            stopBy: end
+            any:
+              - kind: function_declaration
+              - kind: arrow_function
+              - kind: function_expression
+            has:
+              field: parameters
+              has:
+                stopBy: end
+                kind: shorthand_property_identifier_pattern
+                pattern: $NAME
+constraints:
+  NAME:
+    not:
+      regex: ^initial
+---
+id: no-mutating-array-methods
+language: tsx
+severity: error
+message: React only sees new values. Build a new array (`[...list, item]`, `toSorted`, `toReversed`, `toSpliced`, `with`) instead of changing one in place.
+files:
+  - mobile/app/**
+  - mobile/src/**
+ignores:
+  - mobile/src/**/*.test.ts
+rule:
+  kind: call_expression
+  any:
+    - has:
+        field: function
+        kind: member_expression
+        has:
+          field: property
+          regex: ^(push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin)$
+    - pattern: Object.assign($$$)
+---
+id: no-globals-or-require
+language: tsx
+severity: error
+message: Import what the app uses by name. Reaching through `globalThis`, `window`, `global`, `require`, or `import()` hides it from the guards.
+files:
+  - mobile/app/**
+  - mobile/src/**
+rule:
+  any:
+    - kind: identifier
+      regex: ^(globalThis|window|global|self|require)$
+    - kind: call_expression
+      has:
+        field: function
+        kind: import

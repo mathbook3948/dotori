@@ -29,13 +29,6 @@ invalid:
   - '"use no memo";'
   - "function Row() { 'use no forget'; return null; }"
 ---
-id: no-class-components
-valid:
-  - 'class Failure extends Error {}'
-invalid:
-  - 'class Row extends Component {}'
-  - 'class Row extends React.PureComponent<Props> {}'
----
 id: no-forward-ref
 valid:
   - 'function Field({ ref }: { ref: Ref<TextInput> }) { return <TextInput ref={ref} />; }'
@@ -70,41 +63,6 @@ invalid:
   - 'function List() { const Row = () => null; return <Row />; }'
   - 'const List = () => { const Row = function () { return null; }; return <Row />; };'
 ---
-id: no-index-keys
-valid:
-  - 'items.map((item) => <Row key={item.id} item={item} />);'
-  - 'const pairs = items.map((item, index) => [item, index]);'
-invalid:
-  - 'items.map((item, index) => <Row key={index} item={item} />);'
-  - 'items.map((item, i) => (<View key={`row-${i}`}><Text>{item}</Text></View>));'
-  - 'items.flatMap(function (item, index) { return <Row key={index} />; });'
----
-id: no-random-keys
-valid:
-  - '<Row key={item.id} />'
-invalid:
-  - '<Row key={Math.random()} />'
-  - '<Row key={`${item.name}-${Date.now()}`} />'
-  - '<Row key={crypto.randomUUID()} />'
----
-id: no-and-in-jsx
-valid:
-  - '<View>{count > 0 ? <Badge count={count} /> : null}</View>'
-  - 'const ready = open && loaded;'
-invalid:
-  - '<View>{count && <Badge count={count} />}</View>'
-  - '<View>{open && loaded}</View>'
-  - 'const badge = open && <Badge />;'
-  - 'const badge = open && (<Badge />);'
----
-id: no-timers-in-components
-valid:
-  - 'function Row() { return null; }'
-invalid:
-  - 'function Row() { setTimeout(() => {}, 100); return null; }'
-  - 'function Row() { const id = setInterval(tick, 1000); return null; }'
-  - 'function Row() { requestAnimationFrame(draw); return null; }'
----
 id: default-exports-only-for-routes
 valid:
   - 'export function Chat() { return null; }'
@@ -120,3 +78,105 @@ valid:
 invalid:
   - 'const words = "hi"; export default function Home() { return null; }'
   - 'function helper() {} export default function Home() { return null; }'
+---
+id: no-classes
+valid:
+  - 'function chatStore() { return {}; }'
+invalid:
+  - 'class Row extends Component {}'
+  - 'import { Component as Base } from "react"; class Row extends Base {}'
+  - 'class Store {}'
+  - 'const Store = class {};'
+---
+id: keys-are-ids
+valid:
+  - '<Row key={item.id} />'
+  - '<Row key={line.id} />'
+invalid:
+  - '<Row key={index} />'
+  - '<Row key={`row-${i}`} />'
+  - '<Row key={Math.random()} />'
+  - '<Row key={items.indexOf(item)} />'
+  - '<Row key={item.name} />'
+  - '<Row key="first" />'
+---
+id: key-extractors-return-ids
+valid:
+  - '<FlatList keyExtractor={(line) => line.id} />'
+invalid:
+  - '<FlatList keyExtractor={(_item, index) => String(index)} />'
+  - '<FlatList keyExtractor={(item) => item.name} />'
+  - '<FlatList keyExtractor={pickKey} />'
+---
+id: list-items-have-keys
+valid:
+  - 'items.map((item) => <Row key={item.id} item={item} />);'
+  - 'items.map((item) => (<View key={item.id}><Text /></View>));'
+  - 'items.map((item) => { const label = item.name; return <Row key={item.id} label={label} />; });'
+  - 'const ids = items.map((item) => item.id);'
+invalid:
+  - 'items.map((item) => <Row item={item} />);'
+  - 'items.map((item) => (<View testID={item.id}><Text /></View>));'
+  - 'items.map((item) => { return <Row item={item} />; });'
+  - 'items.map(renderRow);'
+  - 'items.map(rows.render);'
+---
+id: no-logic-operators-around-jsx
+valid:
+  - '<View>{count > 0 ? <Badge count={count} /> : null}</View>'
+  - 'const ready = open && loaded;'
+  - '<Text>{name ?? words.nobody}</Text>'
+invalid:
+  - '<View>{count && <Badge count={count} />}</View>'
+  - '<View>{open && loaded}</View>'
+  - 'const badge = open && <Badge />;'
+  - '<View>{count ?? <Empty />}</View>'
+  - '<View>{count || (<Empty />)}</View>'
+---
+id: timers-live-in-stores
+valid:
+  - 'function Row() { return null; }'
+invalid:
+  - 'function Row() { setTimeout(() => {}, 100); return null; }'
+  - 'function useTicker() { setInterval(tick, 1000); }'
+  - 'queueMicrotask(flush);'
+  - 'globalThis.setTimeout(flush, 1);'
+  - 'const later = timers["setTimeout"];'
+---
+id: no-callback-refs
+valid:
+  - 'function Field() { const input = useRef(null); return <TextInput ref={input} />; }'
+invalid:
+  - '<View ref={(node) => { const stop = watch(node); return () => stop(); }} />'
+  - '<View ref={function (node) { keep(node); }} />'
+  - '<View ref={merge(a, b)} />'
+---
+id: no-props-copied-into-state
+valid:
+  - 'function Counter({ initialCount }: Props) { const [count] = useState(initialCount); return count; }'
+  - 'function Counter() { const [count] = useState(0); return count; }'
+  - 'function Counter(props: Props) { const [count] = useState(props.initialCount); return count; }'
+invalid:
+  - 'function Counter(props: Props) { const [count] = useState(props.count); return count; }'
+  - 'function Counter({ count }: Props) { const [value] = useState(count); return value; }'
+  - 'const Counter = ({ count }: Props) => { const [value] = useState(count); return value; };'
+---
+id: no-mutating-array-methods
+valid:
+  - 'setItems([...items, item]);'
+  - 'const sorted = items.toSorted(byName);'
+  - 'listeners.add(listener);'
+invalid:
+  - 'items.push(item); setItems(items);'
+  - 'items.sort(byName);'
+  - 'items.splice(0, 1);'
+  - 'Object.assign(state, patch);'
+---
+id: no-globals-or-require
+valid:
+  - 'import { link } from "../link";'
+invalid:
+  - 'globalThis["fetch"](url);'
+  - 'window.setTimeout(flush, 1);'
+  - 'const react = require("react");'
+  - 'const module = await import("./later");'
