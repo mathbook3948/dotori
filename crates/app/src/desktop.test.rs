@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicUsize;
 
 use dotori_connectors::channel::app::AppChannel;
+use dotori_connectors::channel::app::Decision;
 use dotori_connectors::channel::app::ToWindow;
 use dotori_core::message::ImageFormat;
 use dotori_desktop::Near;
@@ -101,7 +102,7 @@ fn shown_words(fields: &Value) -> String {
         .as_object()
         .expect("fields")
         .iter()
-        .filter(|(key, _)| key.as_str() != BOUND)
+        .filter(|(key, _)| !HIDDEN.contains(&key.as_str()))
         .map(|(_, value)| value.to_string())
         .collect()
 }
@@ -162,7 +163,9 @@ fn kept_in(work: &Path) -> Vec<PathBuf> {
 }
 
 fn here(name: &str, asked: Arc<AtomicUsize>) -> Arc<Desktops> {
-    Desktops::new(desktop_of("here", asked), work(name))
+    let work = work(name);
+    let settings = work.join("settings.sqlite3");
+    Desktops::new(desktop_of("here", asked), work, settings)
 }
 
 fn asking() -> (Arc<Asking>, Arc<AppChannel>) {
@@ -463,9 +466,10 @@ async fn the_first_act_on_a_window_waits_for_the_owner_and_then_the_window_is_al
     );
     assert_eq!(
         fields.as_object().expect("fields").len(),
-        2,
+        3,
         "the line and what dotori keeps for itself: {fields}"
     );
+    assert_eq!(fields[OFFERS_APP], true, "the app is not let yet");
 
     let outcome = asking.decide(id, true).await.expect("waiting");
     assert!(
@@ -499,6 +503,128 @@ async fn the_first_act_on_a_window_waits_for_the_owner_and_then_the_window_is_al
         tools.waits_for_owner(&elsewhere),
         "another window of the allowed app asks again"
     );
+}
+
+#[tokio::test]
+async fn the_owner_lets_an_app_on_the_card_and_its_other_windows_go_without_asking() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (asking, app) = asking();
+    let mut published = app.published();
+    let desktops = here("app-wide", Arc::clone(&asked));
+    let settings = desktops.settings.clone();
+    let tools = WithDesktop {
+        desktops,
+        asking: Arc::clone(&asking),
+        rest: Arc::new(Nothing),
+    };
+    tools
+        .run(call(json!({ "window": "1" })))
+        .await
+        .expect("read");
+    tools
+        .run(act(
+            json!({ "window": "1", "element": 1, "action": "press" }),
+        ))
+        .await
+        .expect("waits");
+    let ToWindow::Ask { id, .. } = shown(&published.recv().await.expect("asked").line) else {
+        panic!("an ask first");
+    };
+
+    let outcome = asking
+        .settle(Decision {
+            id,
+            ok: true,
+            app_wide: true,
+        })
+        .await
+        .expect("waiting");
+
+    assert!(
+        outcome.text.contains("did Press on Stop"),
+        "{}",
+        outcome.text
+    );
+    assert!(
+        outcome
+            .text
+            .contains("act on Terminal from now on without asking"),
+        "{}",
+        outcome.text
+    );
+    assert_eq!(
+        desktop_apps::leave_of(&settings, "/apps/Terminal"),
+        Some(Leave { sends: false })
+    );
+    tools
+        .run(call(json!({ "window": "3" })))
+        .await
+        .expect("read another window of the app");
+    let elsewhere = act(json!({ "window": "3", "element": 1, "action": "press" }));
+    assert!(
+        !tools.waits_for_owner(&elsewhere),
+        "every window of a let app goes"
+    );
+    let bound = tools.desktops.bind(&elsewhere.input).expect("bound");
+    let card: Value =
+        serde_json::from_str(&tools.desktops.card(elsewhere, &bound).input).expect("card");
+    assert_eq!(card.get(OFFERS_APP), None, "the app is let already");
+    let send = act(json!({ "window": "3", "element": 2, "action": "press" }));
+    assert!(tools.waits_for_owner(&send), "a send still asks");
+}
+
+#[tokio::test]
+async fn sends_go_in_an_app_once_the_owner_lets_them_but_nothing_more_costly() {
+    let desktops = here("app-sends", Arc::default());
+    let settings = desktops.settings.clone();
+    let tools = tools(desktops);
+    desktop_apps::allow(&settings, "/apps/Terminal", "Terminal").expect("allowed");
+    desktop_apps::set_sends(&settings, "/apps/Terminal", true).expect("sends");
+    tools
+        .run(call(json!({ "window": "1" })))
+        .await
+        .expect("read");
+
+    let send = act(json!({ "window": "1", "element": 2, "action": "press" }));
+    assert!(!tools.waits_for_owner(&send));
+    for effect in ["run", "delete", "pay"] {
+        let costly =
+            act(json!({ "window": "1", "element": 2, "action": "press", "effect": effect }));
+        assert!(tools.waits_for_owner(&costly), "{effect}");
+    }
+    tools
+        .desktops
+        .act_under_leave(&send.input)
+        .await
+        .expect_err("a check never sends, as the owner does not watch it");
+    tools.run(send.clone()).await.expect("sent at once");
+    tools
+        .run(call(json!({ "window": "1" })))
+        .await
+        .expect("read again");
+    desktop_apps::set_sends(&settings, "/apps/Terminal", false).expect("sends asked again");
+    assert!(
+        tools.waits_for_owner(&send),
+        "turning sends off holds a send bound to an earlier reading"
+    );
+
+    tools
+        .run(call(json!({ "window": "3" })))
+        .await
+        .expect("read a window never allowed");
+    let stop = act(json!({ "window": "3", "element": 1, "action": "press" }));
+    let bound = tools.desktops.bind(&stop.input).expect("bound");
+    desktop_apps::remove(&settings, "/apps/Terminal").expect("removed");
+    assert!(
+        tools.waits_for_owner(&stop),
+        "a removed app asks again at once, as its window was never allowed"
+    );
+    let refused = tools
+        .desktops
+        .act(&bound, true, true)
+        .await
+        .expect_err("an act bound while the app was let is not done once it is not");
+    assert!(refused.contains("no longer lets you"), "{refused}");
 }
 
 #[tokio::test]
@@ -740,6 +866,7 @@ mod linked {
         main_asked: Arc<AtomicUsize>,
         other: WithDesktop,
         other_asked: Arc<AtomicUsize>,
+        other_settings: PathBuf,
     }
 
     async fn two_pcs(prefix: &str, other_reads: Option<ReadHere>, wait: Duration) -> Pcs {
@@ -760,10 +887,15 @@ mod linked {
         let other_asked = Arc::new(AtomicUsize::new(0));
         let other_here =
             other_reads.unwrap_or_else(|| desktop_of("other", Arc::clone(&other_asked)));
+        let other_settings = work(&format!("{prefix}-other-settings")).join("settings.sqlite3");
         let (other, other_linked) = start(
             other_config.clone(),
             &[],
-            Desktops::new(other_here, work(&format!("{prefix}-other"))),
+            Desktops::new(
+                other_here,
+                work(&format!("{prefix}-other")),
+                other_settings.clone(),
+            ),
         )
         .await;
         let secret = other_config.keep.open_invite(now() + 600).expect("invite");
@@ -791,6 +923,7 @@ mod linked {
         let mut main_desktops = Desktops::new(
             desktop_of("main", Arc::clone(&main_asked)),
             work(&format!("{prefix}-main")),
+            work(&format!("{prefix}-main-settings")).join("settings.sqlite3"),
         );
         Arc::get_mut(&mut main_desktops)
             .expect("not shared yet")
@@ -810,6 +943,7 @@ mod linked {
             main_asked,
             other: tools(other),
             other_asked,
+            other_settings,
         }
     }
 
@@ -918,6 +1052,76 @@ mod linked {
         assert!(ran.contains("other: did Press on Stop"), "{ran}");
         assert_eq!(pcs.other_asked.load(Ordering::SeqCst), 2);
         assert_eq!(pcs.main_asked.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn an_app_let_on_a_linked_pc_is_kept_there_and_goes_without_asking() {
+        let pcs = two_pcs("app-there", None, ANSWER_WAIT).await;
+        pcs.main
+            .run(call(json!({ "pc": "app-there-other", "window": "1" })))
+            .await
+            .expect("read there");
+        let stop =
+            act(json!({ "pc": "app-there-other", "window": "1", "element": 1, "action": "press" }));
+        let bound = pcs.main.desktops.bind(&stop.input).expect("bound");
+
+        pcs.main.desktops.allow_app(&bound).expect("sent");
+
+        time::timeout(Duration::from_secs(10), async {
+            while desktop_apps::leave_of(&pcs.other_settings, "/apps/Terminal").is_none() {
+                time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the other PC keeps the app in time");
+        pcs.main
+            .run(call(json!({ "pc": "app-there-other", "window": "3" })))
+            .await
+            .expect("read another window there");
+        let elsewhere =
+            act(json!({ "pc": "app-there-other", "window": "3", "element": 1, "action": "press" }));
+        assert!(!pcs.main.waits_for_owner(&elsewhere));
+
+        desktop_apps::set_sends(&pcs.other_settings, "/apps/Terminal", true).expect("sends there");
+        pcs.main
+            .run(call(json!({ "pc": "app-there-other", "window": "3" })))
+            .await
+            .expect("read with sends let");
+        let send =
+            act(json!({ "pc": "app-there-other", "window": "3", "element": 2, "action": "press" }));
+        let bound = pcs.main.desktops.bind(&send.input).expect("bound");
+        pcs.main.desktops.allow(&bound);
+        assert!(!pcs.main.waits_for_owner(&send));
+        desktop_apps::set_sends(&pcs.other_settings, "/apps/Terminal", false).expect("sends off");
+        let held = pcs
+            .main
+            .run(send)
+            .await
+            .expect_err("a send in an allowed window still needs sends let there");
+        assert!(
+            held.detail.contains("no longer lets you"),
+            "{}",
+            held.detail
+        );
+        pcs.main
+            .run(call(json!({ "pc": "app-there-other", "window": "1" })))
+            .await
+            .expect("read a window never allowed");
+        let first =
+            act(json!({ "pc": "app-there-other", "window": "1", "element": 1, "action": "press" }));
+        assert!(!pcs.main.waits_for_owner(&first));
+
+        desktop_apps::remove(&pcs.other_settings, "/apps/Terminal").expect("removed there");
+        let refused = pcs
+            .main
+            .run(first)
+            .await
+            .expect_err("the PC there checks its own settings as it acts");
+        assert!(
+            refused.detail.contains("no longer lets you"),
+            "{}",
+            refused.detail
+        );
     }
 
     #[tokio::test]
@@ -1118,6 +1322,7 @@ fn bound(role: Role, label: &str, name: Option<&str>) -> Bound {
         action: Action::DoubleClick,
         called: called(role, label, name).expect("called"),
         declared: None,
+        leave: None,
     }
 }
 
@@ -1177,6 +1382,7 @@ async fn allowed_notes(name: &str) -> (WithDesktop, Arc<AtomicUsize>) {
     let desktops = Desktops::new(
         still_desktop(Arc::new(AtomicUsize::new(0)), Arc::clone(&most)),
         work(name),
+        work(&format!("{name}-settings")).join("settings.sqlite3"),
     );
     let tools = tools(desktops);
     tools

@@ -44,6 +44,8 @@ use crate::accounts::Site;
 use crate::channel_states;
 use crate::character::Character;
 use crate::connector_states;
+use crate::desktop_apps;
+use crate::desktop_apps::AllowedApp;
 use crate::first_run;
 use crate::first_run::FirstRun;
 use crate::first_run::Step;
@@ -198,6 +200,8 @@ pub(crate) struct SettingsView {
     kept: Vec<String>,
     sites: Vec<Site>,
     named: Vec<Named>,
+    apps: Vec<AllowedApp>,
+    app_flips: HashMap<String, usize>,
     _watch_vault: Task<()>,
     name: Entity<TextInput>,
     browser_path: Entity<TextInput>,
@@ -416,12 +420,13 @@ pub(crate) enum Part {
     Connectors,
     Instructions,
     Pcs,
+    Apps,
     Vault,
     About,
 }
 
 impl Part {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 18] = [
         Self::Identity,
         Self::Instructions,
         Self::Look,
@@ -437,6 +442,7 @@ impl Part {
         Self::Discord,
         Self::Connectors,
         Self::Pcs,
+        Self::Apps,
         Self::Vault,
         Self::About,
     ];
@@ -465,6 +471,7 @@ impl Part {
                 | Self::SubSessions
                 | Self::Connectors
                 | Self::Pcs
+                | Self::Apps
                 | Self::Vault
                 | Self::About
         )
@@ -480,7 +487,7 @@ impl Part {
             Self::SubSessions => Section::SubSessions,
             Self::Slack | Self::Telegram | Self::Discord => Section::Messengers,
             Self::Connectors => Section::Connectors,
-            Self::Pcs => Section::Pcs,
+            Self::Pcs | Self::Apps => Section::Pcs,
             Self::Vault => Section::Vault,
             Self::About => Section::About,
         }
@@ -502,6 +509,7 @@ impl Part {
             Self::Search => "part-search",
             Self::Instructions => "part-instructions",
             Self::Pcs => "part-pcs",
+            Self::Apps => "part-apps",
             Self::Vault => "part-vault",
             Self::Login => "part-login",
             Self::About => "part-about",
@@ -566,6 +574,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Self {
         let form = Form::of(&settings.model);
+        let apps = desktop_apps::apps(&settings).to_vec();
         let field = |placeholder: &'static str, text: Option<String>, cx: &mut Context<Self>| {
             cx.new(|cx| {
                 let mut input = TextInput::new(placeholder, cx);
@@ -640,6 +649,7 @@ impl SettingsView {
         let watch_vault = {
             let watched = Arc::new(Vault::new(&home));
             let states_store = PcStore::new(&home);
+            let settings_path = home.settings();
             cx.spawn(async move |view, cx| {
                 let mut seen = None;
                 loop {
@@ -650,15 +660,25 @@ impl SettingsView {
                     let changed = seen.is_some() && changes != seen;
                     seen = changes;
                     let states_at = states_store.clone();
-                    let (states, links) = cx
+                    let settings_at = settings_path.clone();
+                    let (states, links, apps) = cx
                         .background_spawn(async move {
                             (
                                 connector_states::read(&states_at),
                                 channel_states::read(&states_at),
+                                Settings::load(&settings_at)
+                                    .ok()
+                                    .map(|settings| desktop_apps::apps(&settings).to_vec()),
                             )
                         })
                         .await;
                     let shown = view.update(cx, |view, cx| {
+                        if let Some(apps) = apps
+                            && view.apps != apps
+                        {
+                            view.apps = apps;
+                            cx.notify();
+                        }
                         if view.connector_states != states {
                             view.connector_states = states;
                             view.look_up_site_icons(cx);
@@ -785,6 +805,8 @@ impl SettingsView {
             kept,
             sites,
             named,
+            apps,
+            app_flips: HashMap::new(),
             _watch_vault: watch_vault,
             name,
             browser_path,
@@ -1147,6 +1169,9 @@ impl SettingsView {
         self.note = None;
         self.open_picker = None;
         self.connector_picking = false;
+        if section == Section::Pcs {
+            self.reload_apps();
+        }
         if section == Section::General {
             self.zone = Routines::of(&self.home).zone_name().ok().flatten();
             self.starts_at_login = PcStore::new(&self.home)
@@ -1784,6 +1809,7 @@ impl SettingsView {
                         self.instructions_card(theme, window, cx).into_any_element()
                     }
                     Part::Pcs => self.pcs.clone().into_any_element(),
+                    Part::Apps => self.apps_card(theme, cx).into_any_element(),
                     Part::Vault => self.vault_card(theme, window, cx).into_any_element(),
                     Part::About => self.about_card(theme, cx).into_any_element(),
                 };
@@ -2585,6 +2611,7 @@ fn segment(theme: &Theme, id: String, label: SharedString, chosen: bool) -> gpui
 }
 
 mod about;
+mod apps;
 mod connectors;
 mod general;
 mod instructions;

@@ -126,6 +126,10 @@ fn toolshed() -> Toolshed {
             _ => Answer::Failed(dotori_desktop::Failure::Other(String::from("not here"))),
         }),
         std::env::temp_dir(),
+        std::env::temp_dir().join(format!(
+            "dotori-check-tools-settings-{}.sqlite3",
+            std::process::id()
+        )),
     );
     let tabs = Arc::new(Tabs {
         calls: Mutex::default(),
