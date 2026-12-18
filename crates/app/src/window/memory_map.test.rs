@@ -836,3 +836,55 @@ fn a_dragged_node_keeps_where_the_hand_holds_it(cx: &mut TestAppContext) {
     });
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn the_graph_fits_the_view_again_when_new_things_rearrange_it(cx: &mut TestAppContext) {
+    let (view, cx, _, root) = opened_map("map-refit", cx);
+    view.update(cx, |view, cx| {
+        view.choose_named("민수", cx);
+        view.following = false;
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(
+            !view.following,
+            "a click alone keeps the camera where it is"
+        );
+    });
+
+    view.update(cx, |view, cx| {
+        view.take(
+            MemoryMap {
+                facts: vec![dotori_memory::MapFact {
+                    id: String::from("on-friend"),
+                    text: String::from("서연은 판교에 다닌다"),
+                }],
+                entities: vec![dotori_memory::MapEntity {
+                    id: String::from("friend"),
+                    kind: String::from("person"),
+                    name: String::from("서연"),
+                    pc: false,
+                    aliases: Vec::new(),
+                    groups: Vec::new(),
+                }],
+                links: vec![dotori_memory::MapLink {
+                    fact: String::from("on-friend"),
+                    entity: String::from("friend"),
+                    naming: Naming::About,
+                }],
+                groups: Vec::new(),
+            },
+            cx,
+        );
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(
+            view.following,
+            "a graph laid out anew is fitted, not seen through the old camera"
+        );
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}

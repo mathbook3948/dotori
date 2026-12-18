@@ -406,7 +406,9 @@ impl Render for MapView {
         let theme = Theme::of(window);
         let sized = self.bounds.size.width > Pixels::ZERO;
         if sized {
-            self.arrange(window);
+            if self.arrange(window) {
+                self.following = true;
+            }
             if self.following {
                 self.fit();
             } else {
