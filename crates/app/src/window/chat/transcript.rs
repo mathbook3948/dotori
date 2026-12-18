@@ -312,6 +312,7 @@ impl ChatView {
             | ToWindow::Retried
             | ToWindow::FormClosed { .. }
             | ToWindow::Again
+            | ToWindow::Reveal { .. }
             | ToWindow::Quitting => {
                 return None;
             }

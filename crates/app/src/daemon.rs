@@ -114,6 +114,7 @@ use crate::main_session::lost;
 use crate::main_tools::MainModel;
 use crate::main_tools::MainTools;
 use crate::memory_search;
+use crate::notices;
 use crate::pc_store::PcStore;
 use crate::pc_store::Relayer;
 use crate::peers;
@@ -552,6 +553,10 @@ pub(crate) async fn serve(
             move |id| asking.status(id),
         ));
     }
+    tokio::spawn(notices::follow(
+        Arc::clone(&app),
+        Arc::new(notices::Desktop::new(Arc::clone(&app))),
+    ));
     let main_keeper: Arc<OnceLock<Arc<Keeper>>> = Arc::default();
     let _live = Following(tokio::spawn(live::follow(Followed {
         home: home.clone(),
