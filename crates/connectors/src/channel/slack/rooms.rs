@@ -199,7 +199,7 @@ pub(crate) fn spoken(
     })
 }
 
-pub(super) fn at_ms(ts: &str) -> Option<i64> {
+fn at_ms(ts: &str) -> Option<i64> {
     let (seconds, part) = ts.split_once('.').unwrap_or((ts, "0"));
     let seconds: i64 = seconds.parse().ok()?;
     let millis: i64 = format!("{part:0<3}")[..3].parse().ok()?;
