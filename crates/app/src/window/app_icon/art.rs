@@ -1,0 +1,134 @@
+//! How the app's icon is drawn, shared with the build script, which bakes the Windows icon into
+//! the program. It needs nothing but resvg, so the build script can take it as it is.
+
+use resvg::tiny_skia::Pixmap;
+use resvg::tiny_skia::Transform;
+
+/// The logo's colors, as CSS: the acorn's cap, its nut and the tile behind it.
+#[derive(Clone, Copy)]
+pub(crate) struct Colors<'a> {
+    pub(crate) cap: &'a str,
+    pub(crate) nut: &'a str,
+    pub(crate) tile: &'a str,
+}
+
+/// How the tile sits on the canvas, in points of a 1024-point grid.
+#[derive(Clone, Copy)]
+pub(crate) struct Plate {
+    /// How wide the tile is.
+    pub(crate) body: f32,
+    /// Whether it casts a shadow below, as tiles do in the macOS Dock and on Linux.
+    pub(crate) shadow: bool,
+}
+
+/// macOS's icon grid, which GNOME's is close to: a tile 824 points across that casts a shadow.
+pub(crate) const RAISED: Plate = Plate {
+    body: 824.,
+    shadow: true,
+};
+
+/// Windows draws its icons from edge to edge with no depth, down to 16 pixels in the title bar, so
+/// its tile fills the canvas but for a one-pixel margin at 16 and casts no shadow. A faint rim
+/// keeps the light tile apart from a light taskbar instead.
+pub(crate) const FLAT: Plate = Plate {
+    body: 960.,
+    shadow: false,
+};
+
+/// The acorn alone, `side` pixels square, on a clear canvas.
+pub(crate) fn acorn(side: u32, colors: Colors) -> Pixmap {
+    drawn(&acorn_svg(side as f32, colors), side)
+}
+
+/// The acorn on the logo's tile, `side` pixels square.
+pub(crate) fn tiled(side: u32, plate: Plate, colors: Colors) -> Pixmap {
+    let scale = side as f32 / GRID;
+    let mut icon = drawn(&tile_svg(side, plate, colors.tile), side);
+    let acorn = drawn(&acorn_svg(plate.body * scale * ACORN_SHARE, colors), side);
+    icon.draw_pixmap(
+        0,
+        0,
+        acorn.as_ref(),
+        &Default::default(),
+        Transform::identity(),
+        None,
+    );
+    icon
+}
+
+const GRID: f32 = 1024.;
+const ACORN_SHARE: f32 = 0.84;
+const SHAPE_EXPONENT: f32 = 5.;
+const SHAPE_POINTS: usize = 256;
+const RIM: f32 = 32.;
+const ACORN: &str = include_str!("../acorn.svg");
+const ACORN_WIDTH: f32 = 176.;
+const ACORN_HEIGHT: f32 = 196.;
+
+fn acorn_svg(height: f32, colors: Colors) -> String {
+    ACORN
+        .replace(
+            "{width}",
+            &format!("{}", height * ACORN_WIDTH / ACORN_HEIGHT),
+        )
+        .replace("{height}", &format!("{height}"))
+        .replace("{cap}", colors.cap)
+        .replace("{nut}", colors.nut)
+}
+
+fn tile_svg(side: u32, plate: Plate, fill: &str) -> String {
+    let (defs, edge) = if plate.shadow {
+        (
+            r##"<defs><filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.28"/></filter></defs>"##,
+            r#" filter="url(#s)""#,
+        )
+    } else {
+        (
+            "",
+            r##" stroke="#000000" stroke-opacity="0.16" stroke-width="RIM""##,
+        )
+    };
+    let edge = edge.replace("RIM", &RIM.to_string());
+    let body = if plate.shadow {
+        plate.body
+    } else {
+        plate.body - RIM
+    };
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {GRID} {GRID}" width="{side}" height="{side}">{defs}<path d="{}" fill="{fill}"{edge}/></svg>"#,
+        rounded_square(body)
+    )
+}
+
+fn rounded_square(body: f32) -> String {
+    let middle = GRID / 2.;
+    let half = body / 2.;
+    let bend = 2. / SHAPE_EXPONENT;
+    let mut path = String::new();
+    for point in 0..SHAPE_POINTS {
+        let turn = std::f32::consts::TAU * point as f32 / SHAPE_POINTS as f32;
+        let (sin, cos) = turn.sin_cos();
+        let x = middle + half * cos.abs().powf(bend).copysign(cos);
+        let y = middle + half * sin.abs().powf(bend).copysign(sin);
+        let step = if point == 0 { 'M' } else { 'L' };
+        path.push_str(&format!("{step}{x:.2} {y:.2} "));
+    }
+    path.push('Z');
+    path
+}
+
+fn drawn(svg: &str, side: u32) -> Pixmap {
+    let mut pixmap = Pixmap::new(side.max(1), side.max(1)).expect("a canvas of at least a pixel");
+    let Ok(tree) = resvg::usvg::Tree::from_str(svg, &Default::default()) else {
+        return pixmap;
+    };
+    let size = tree.size();
+    let dx = (side as f32 - size.width()) / 2.;
+    let dy = (side as f32 - size.height()) / 2.;
+    resvg::render(
+        &tree,
+        Transform::from_translate(dx, dy),
+        &mut pixmap.as_mut(),
+    );
+    pixmap
+}
