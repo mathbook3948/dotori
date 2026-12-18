@@ -5,6 +5,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod desktop;
+pub mod notice;
 mod password;
 mod programs;
 
