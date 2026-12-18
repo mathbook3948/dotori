@@ -1,0 +1,50 @@
+id: no-any
+valid:
+  - 'function parse(value: unknown) { return value; }'
+invalid:
+  - 'function parse(value: any) { return value; }'
+  - 'const list: Array<any> = [];'
+---
+id: no-type-assertions
+valid:
+  - 'const words = { send: "Send" } as const;'
+  - 'const words = { send: "Send" } satisfies Words;'
+invalid:
+  - 'const line = value as Line;'
+  - 'const line = value as unknown as Line;'
+  - 'const first = lines[0]!;'
+---
+id: no-enums
+valid:
+  - 'type Speaker = "owner" | "assistant";'
+invalid:
+  - 'enum Speaker { Owner, Assistant }'
+  - 'const enum Speaker { Owner }'
+---
+id: no-var
+valid:
+  - 'let count = 0;'
+invalid:
+  - 'var count = 0;'
+---
+id: strict-equality
+valid:
+  - 'if (a === b && c !== d) {}'
+invalid:
+  - 'if (a == b) {}'
+  - 'if (a != null) {}'
+---
+id: no-console
+valid:
+  - 'process.stderr.write("stale\n");'
+invalid:
+  - 'console.log(line);'
+  - 'console.error(error);'
+---
+id: no-comments-in-mobile
+valid:
+  - "// ast-grep-ignore\nconst delay = 300;"
+invalid:
+  - '// send the line'
+  - '/* later */ const a = 1;'
+  - "// @ts-expect-error\nconst a: number = 'x';"

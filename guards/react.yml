@@ -1,0 +1,266 @@
+id: no-effect-hooks
+language: tsx
+severity: error
+message: Effect hooks are not allowed. Derive values while rendering, act in event handlers, and keep subscriptions in a store.
+note: |
+  - A value computed from props or state is computed in the render body. It is not state.
+  - Work that follows a press or a submit runs in that handler.
+  - Anything that listens to the outside (the link, the clock, the keyboard) lives in a store
+    under src/ and reaches components through `useSyncExternalStore`. The store opens the
+    subscription in `subscribe` and closes it when the last listener leaves.
+  - To reset state when an item changes, give the component a `key`.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  any:
+    - kind: identifier
+    - kind: property_identifier
+    - kind: shorthand_property_identifier
+    - kind: shorthand_property_identifier_pattern
+  regex: ^use\w*Effect\w*$
+---
+id: no-manual-memo
+language: tsx
+severity: error
+message: The React Compiler memoizes components and hooks. Do not use `useMemo`, `useCallback`, or `memo`.
+note: |
+  The compiler only skips code that breaks the rules of React, and `bun checks/compiler.ts`
+  fails on that code. Write plain values and functions and let the compiler cache them.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  any:
+    - kind: identifier
+      regex: ^(useMemo|useCallback)$
+    - kind: property_identifier
+      regex: ^(useMemo|useCallback|memo)$
+    - kind: import_specifier
+      regex: ^memo\b
+    - kind: call_expression
+      has:
+        field: function
+        kind: identifier
+        regex: ^memo$
+---
+id: no-compiler-opt-out
+language: tsx
+severity: error
+message: Do not turn the React Compiler off for a file or a function. Fix the code the compiler refused.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  kind: string
+  regex: ^["']use no (memo|forget)["']$
+---
+id: no-class-components
+language: tsx
+severity: error
+message: Write components as functions. Class components are not allowed.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  kind: class_heritage
+  regex: \b(Component|PureComponent)\b
+---
+id: no-forward-ref
+language: tsx
+severity: error
+message: React 19 passes `ref` as a plain prop. Do not use `forwardRef`.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  any:
+    - kind: identifier
+    - kind: property_identifier
+  regex: ^forwardRef$
+---
+id: react-named-imports-only
+language: tsx
+severity: error
+message: Import what you use from "react" by name. A default or namespace import of React is not needed with the JSX transform.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  kind: import_statement
+  all:
+    - has:
+        field: source
+        regex: ^["']react["']$
+    - has:
+        kind: import_clause
+        any:
+          - has:
+              kind: identifier
+          - has:
+              kind: namespace_import
+---
+id: no-react-fc
+language: tsx
+severity: error
+message: Type the props parameter instead of the component. `FC` and `FunctionComponent` are not allowed.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  kind: type_identifier
+  regex: ^(FC|FunctionComponent|VFC|SFC)$
+---
+id: no-components-inside-components
+language: tsx
+severity: error
+message: Declare components at the top of a file. A component made inside another one is a new type on every render, so React throws away its state and its native views.
+note: Move it to the top level and pass what it needs as props.
+files:
+  - mobile/**/*.tsx
+rule:
+  any:
+    - kind: function_declaration
+      has:
+        field: name
+        regex: ^[A-Z]
+    - kind: variable_declarator
+      all:
+        - has:
+            field: name
+            regex: ^[A-Z]
+        - has:
+            field: value
+            any:
+              - kind: arrow_function
+              - kind: function_expression
+  inside:
+    stopBy: end
+    any:
+      - kind: function_declaration
+      - kind: arrow_function
+      - kind: function_expression
+      - kind: method_definition
+---
+id: no-index-keys
+language: tsx
+severity: error
+message: A list callback that draws JSX must not take the index. Key each item by its own id, so React keeps state with the right item when the list changes.
+files:
+  - mobile/**/*.tsx
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        kind: member_expression
+        has:
+          field: property
+          regex: ^(map|flatMap)$
+    - has:
+        field: arguments
+        has:
+          any:
+            - kind: arrow_function
+            - kind: function_expression
+          all:
+            - has:
+                field: parameters
+                has:
+                  nthChild: 2
+                  kind: required_parameter
+            - has:
+                stopBy: end
+                any:
+                  - kind: jsx_element
+                  - kind: jsx_self_closing_element
+---
+id: no-random-keys
+language: tsx
+severity: error
+message: A key made at random changes on every render, so React remounts the item each time. Key it by the item's own id.
+files:
+  - mobile/**/*.tsx
+rule:
+  kind: jsx_attribute
+  all:
+    - has:
+        kind: property_identifier
+        regex: ^key$
+    - has:
+        kind: jsx_expression
+        has:
+          stopBy: end
+          any:
+            - pattern: Math.random()
+            - pattern: Date.now()
+            - pattern: crypto.randomUUID()
+---
+id: no-and-in-jsx
+language: tsx
+severity: error
+message: 'Do not render `a && <X />`. When `a` is 0 or "", React Native draws it outside a <Text> and crashes. Write `a ? <X /> : null`.'
+files:
+  - mobile/**/*.tsx
+rule:
+  kind: binary_expression
+  has:
+    field: operator
+    regex: ^&&$
+  any:
+    - inside:
+        kind: jsx_expression
+    - has:
+        field: right
+        any:
+          - kind: jsx_element
+          - kind: jsx_self_closing_element
+          - kind: parenthesized_expression
+            has:
+              any:
+                - kind: jsx_element
+                - kind: jsx_self_closing_element
+---
+id: no-timers-in-components
+language: tsx
+severity: error
+message: A component cannot clean up a timer without an effect. Start and stop timers in a store under src/.
+files:
+  - mobile/**/*.tsx
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: ^(setTimeout|setInterval|requestAnimationFrame|setImmediate)$
+---
+id: default-exports-only-for-routes
+language: tsx
+severity: error
+message: Only route files under app/ export a default. Everything else uses named exports.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+ignores:
+  - mobile/app/**
+  - mobile/babel.config.js
+rule:
+  kind: export_statement
+  regex: ^export\s+default\b
+---
+id: routes-only-render
+language: tsx
+severity: error
+message: A route file under app/ only picks what to render. Put the screen in src/ and export it from here.
+files:
+  - mobile/app/**
+rule:
+  kind: program
+  has:
+    any:
+      - kind: lexical_declaration
+      - kind: variable_declaration
+      - kind: class_declaration
+      - kind: function_declaration
+        not:
+          inside:
+            kind: export_statement

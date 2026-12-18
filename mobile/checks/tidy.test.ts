@@ -1,0 +1,35 @@
+import { expect, test } from "bun:test";
+import { manifestProblems, strayEntries } from "./tidy";
+
+test("a dependency missing from the list is refused, wherever it is declared", () => {
+  expect(
+    manifestProblems(
+      { dependencies: { react: "19" }, devDependencies: { vitest: "4" } },
+      "react\n",
+    ),
+  ).toEqual(["vitest is not listed in guards/mobile-deps.txt"]);
+});
+
+test("scripts are refused, so `bun fmt` and `bun check` always run bun's own tools", () => {
+  expect(
+    manifestProblems({ scripts: { fmt: "prettier --write ." } }, ""),
+  ).toHaveLength(1);
+});
+
+test("an unknown package.json field is refused", () => {
+  expect(manifestProblems({ name: "x", jest: {} }, "")).toEqual([
+    "package.json has the field `jest`, which is not one of name, private, main, dependencies, devDependencies",
+  ]);
+});
+
+test("top-level entries must be listed, and each is reported once", () => {
+  expect(
+    strayEntries(
+      ["src/a.ts", "package-lock.json", "notes/a.md", "notes/b.md"],
+      "src\n",
+    ),
+  ).toEqual([
+    "mobile/package-lock.json is not listed in guards/mobile-entries.txt",
+    "mobile/notes is not listed in guards/mobile-entries.txt",
+  ]);
+});

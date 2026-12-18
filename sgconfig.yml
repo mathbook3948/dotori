@@ -1,6 +1,9 @@
 ruleDirs:
   - guards
 languageGlobs:
+  tsx:
+    - "*.ts"
+    - "*.js"
   bash:
     - pre-commit
     - pre-push

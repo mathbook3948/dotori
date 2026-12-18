@@ -30,6 +30,7 @@
 
 ## engineering
 
+- [모바일 앱](engineering/mobile.md): 폰 앱을 무엇으로 만들고, 에이전트가 자주 하는 React 실수를 어떻게 막고, 어떻게 테스트하고 화면을 보는지 정한다.
 - [운영체제 직접 호출](engineering/native.md): `unsafe` 코드를 어디에 두고 어떻게 감싸는지 정한다.
 - [배포](engineering/release.md): dotori 실행 파일을 어떻게 만들어 사용자에게 내놓는지 정한다.
 - [견고함](engineering/robustness.md): 외부 입력, 파일, 자식 프로세스, 실패를 다루는 코드가 처음부터 지킬 것을 정한다.

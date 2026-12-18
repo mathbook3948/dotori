@@ -1,0 +1,153 @@
+id: words-come-from-words
+language: tsx
+severity: error
+message: Put every word the owner reads in src/words.ts, in Korean and English. JSX holds no literal text.
+note: Literal text outside a <Text> also crashes React Native at run time.
+files:
+  - mobile/**/*.tsx
+rule:
+  any:
+    - kind: jsx_text
+      regex: \S
+    - kind: jsx_attribute
+      all:
+        - has:
+            kind: property_identifier
+            regex: ^(placeholder|title|label|accessibilityLabel|accessibilityHint|aria-label|alt)$
+        - has:
+            any:
+              - kind: string
+              - kind: jsx_expression
+                has:
+                  any:
+                    - kind: string
+                    - kind: template_string
+---
+id: no-touchables
+language: tsx
+severity: error
+message: Use `Pressable`. The Touchable components are legacy.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  any:
+    - kind: identifier
+    - kind: property_identifier
+  regex: ^Touchable\w*$
+---
+id: no-dimensions
+language: tsx
+severity: error
+message: Read the size with `useWindowDimensions`. `Dimensions` does not update when the window turns or resizes.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  any:
+    - kind: identifier
+    - kind: property_identifier
+  regex: ^Dimensions$
+---
+id: no-inline-styles
+language: tsx
+severity: error
+message: Put styles in `StyleSheet.create`. An object written in a style prop is a new object on every render.
+files:
+  - mobile/**/*.tsx
+rule:
+  kind: jsx_attribute
+  all:
+    - has:
+        kind: property_identifier
+        regex: ^(style|\w+Style)$
+    - has:
+        kind: jsx_expression
+        has:
+          any:
+            - kind: object
+            - kind: array
+              has:
+                kind: object
+---
+id: colors-come-from-the-theme
+language: tsx
+severity: error
+message: Take colors from the palettes in src/theme.ts. DESIGN.md is the only place a color is written.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+ignores:
+  - mobile/src/theme.gen.ts
+rule:
+  any:
+    - kind: string
+      regex: ^["'](#[0-9a-fA-F]{3,8}|(rgb|rgba|hsl|hsla)\(.*)["']$
+    - kind: template_string
+      regex: ^`(#|(rgb|rgba|hsl|hsla)\()
+    - kind: pair
+      all:
+        - has:
+            field: key
+            regex: (^c|C)olor$
+        - has:
+            field: value
+            kind: string
+---
+id: sizes-come-from-the-theme
+language: tsx
+severity: error
+message: Take spacing, corner radii, and type sizes from `spacing`, `rounded`, and `typography` in src/theme.ts.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+ignores:
+  - mobile/src/theme.gen.ts
+rule:
+  kind: pair
+  all:
+    - has:
+        field: key
+        regex: ^(padding\w*|margin\w*|gap|rowGap|columnGap|border\w*Radius|fontSize|lineHeight|letterSpacing)$
+    - has:
+        field: value
+        any:
+          - kind: number
+            not:
+              regex: ^0$
+          - kind: unary_expression
+---
+id: no-mapped-scroll-views
+language: tsx
+severity: error
+message: A list drawn with `.map` inside a ScrollView renders every item at once. Use FlatList.
+files:
+  - mobile/**/*.tsx
+rule:
+  kind: jsx_element
+  all:
+    - has:
+        field: open_tag
+        has:
+          field: name
+          regex: ^ScrollView$
+    - has:
+        stopBy: end
+        kind: call_expression
+        has:
+          field: function
+          kind: member_expression
+          has:
+            field: property
+            regex: ^(map|flatMap)$
+---
+id: no-network-calls
+language: tsx
+severity: error
+message: The app talks to the owner's PC only through the link in src/link. Do not open network connections here.
+files:
+  - mobile/app/**
+  - mobile/src/**
+rule:
+  kind: identifier
+  regex: ^(fetch|XMLHttpRequest|WebSocket|EventSource)$

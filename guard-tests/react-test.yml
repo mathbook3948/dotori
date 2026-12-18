@@ -1,0 +1,122 @@
+id: no-effect-hooks
+valid:
+  - 'const lines = useSyncExternalStore(chat.subscribe, chat.snapshot);'
+  - 'const effect = "x";'
+invalid:
+  - 'useEffect(() => {}, []);'
+  - 'import { useLayoutEffect } from "react";'
+  - 'React.useInsertionEffect(() => {});'
+  - 'const run = useEffectEvent(() => {});'
+  - 'useFocusEffect(() => {});'
+  - 'const { useEffect: later } = hooks;'
+---
+id: no-manual-memo
+valid:
+  - 'const total = items.length * 2;'
+  - 'const memory = remember();'
+invalid:
+  - 'const total = useMemo(() => items.length * 2, [items]);'
+  - 'const onPress = useCallback(() => send(), []);'
+  - 'import { memo } from "react";'
+  - 'export const Row = memo(function Row() { return null; });'
+  - 'const Row = React.memo(Inner);'
+---
+id: no-compiler-opt-out
+valid:
+  - '"use client";'
+  - 'const label = "use no more";'
+invalid:
+  - '"use no memo";'
+  - "function Row() { 'use no forget'; return null; }"
+---
+id: no-class-components
+valid:
+  - 'class Failure extends Error {}'
+invalid:
+  - 'class Row extends Component {}'
+  - 'class Row extends React.PureComponent<Props> {}'
+---
+id: no-forward-ref
+valid:
+  - 'function Field({ ref }: { ref: Ref<TextInput> }) { return <TextInput ref={ref} />; }'
+invalid:
+  - 'const Field = forwardRef(function Field(props, ref) { return null; });'
+  - 'const Field = React.forwardRef(render);'
+---
+id: react-named-imports-only
+valid:
+  - 'import { useState } from "react";'
+  - 'import type { ReactNode } from "react";'
+  - 'import Thing from "react-native-thing";'
+invalid:
+  - 'import React from "react";'
+  - 'import React, { useState } from "react";'
+  - 'import * as React from "react";'
+---
+id: no-react-fc
+valid:
+  - 'function Row({ id }: { id: string }) { return null; }'
+invalid:
+  - 'const Row: FC<Props> = () => null;'
+  - 'const Row: React.FunctionComponent = () => null;'
+---
+id: no-components-inside-components
+valid:
+  - 'function Row() { return null; } function List() { return <Row />; }'
+  - 'function List() { const row = (item: Item) => item.id; return null; }'
+  - 'function List() { const Limit = 3; return null; }'
+invalid:
+  - 'function List() { function Row() { return null; } return <Row />; }'
+  - 'function List() { const Row = () => null; return <Row />; }'
+  - 'const List = () => { const Row = function () { return null; }; return <Row />; };'
+---
+id: no-index-keys
+valid:
+  - 'items.map((item) => <Row key={item.id} item={item} />);'
+  - 'const pairs = items.map((item, index) => [item, index]);'
+invalid:
+  - 'items.map((item, index) => <Row key={index} item={item} />);'
+  - 'items.map((item, i) => (<View key={`row-${i}`}><Text>{item}</Text></View>));'
+  - 'items.flatMap(function (item, index) { return <Row key={index} />; });'
+---
+id: no-random-keys
+valid:
+  - '<Row key={item.id} />'
+invalid:
+  - '<Row key={Math.random()} />'
+  - '<Row key={`${item.name}-${Date.now()}`} />'
+  - '<Row key={crypto.randomUUID()} />'
+---
+id: no-and-in-jsx
+valid:
+  - '<View>{count > 0 ? <Badge count={count} /> : null}</View>'
+  - 'const ready = open && loaded;'
+invalid:
+  - '<View>{count && <Badge count={count} />}</View>'
+  - '<View>{open && loaded}</View>'
+  - 'const badge = open && <Badge />;'
+  - 'const badge = open && (<Badge />);'
+---
+id: no-timers-in-components
+valid:
+  - 'function Row() { return null; }'
+invalid:
+  - 'function Row() { setTimeout(() => {}, 100); return null; }'
+  - 'function Row() { const id = setInterval(tick, 1000); return null; }'
+  - 'function Row() { requestAnimationFrame(draw); return null; }'
+---
+id: default-exports-only-for-routes
+valid:
+  - 'export function Chat() { return null; }'
+  - 'export { Chat };'
+invalid:
+  - 'export default function Chat() { return null; }'
+  - 'export default Chat;'
+---
+id: routes-only-render
+valid:
+  - 'import { Chat } from "../src/chat/Chat"; export default Chat;'
+  - 'export default function Layout() { return <Stack />; }'
+invalid:
+  - 'const words = "hi"; export default function Home() { return null; }'
+  - 'function helper() {} export default function Home() { return null; }'

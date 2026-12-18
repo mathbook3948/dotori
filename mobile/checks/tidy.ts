@@ -1,0 +1,86 @@
+import { $ } from "bun";
+
+const root = new URL("..", import.meta.url).pathname;
+const guards = new URL("../../guards/", import.meta.url).pathname;
+
+const ALLOWED_FIELDS = new Set([
+  "name",
+  "private",
+  "main",
+  "dependencies",
+  "devDependencies",
+]);
+
+type Manifest = { readonly [field: string]: unknown };
+
+function listed(text: string): Set<string> {
+  return new Set(
+    text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== ""),
+  );
+}
+
+function names(section: unknown): string[] {
+  return typeof section === "object" && section !== null
+    ? Object.keys(section)
+    : [];
+}
+
+export function manifestProblems(
+  manifest: Manifest,
+  allowedDeps: string,
+): string[] {
+  const allowed = listed(allowedDeps);
+  const fields = Object.keys(manifest)
+    .filter((field) => !ALLOWED_FIELDS.has(field))
+    .map((field) =>
+      field === "scripts"
+        ? "package.json has scripts: tasks live in mise.toml, and a script named fmt or check would replace `bun fmt` or `bun check`"
+        : `package.json has the field \`${field}\`, which is not one of ${[...ALLOWED_FIELDS].join(", ")}`,
+    );
+  const deps = [
+    ...names(manifest["dependencies"]),
+    ...names(manifest["devDependencies"]),
+  ]
+    .filter((name) => !allowed.has(name))
+    .map((name) => `${name} is not listed in guards/mobile-deps.txt`);
+  return [...fields, ...deps];
+}
+
+export function strayEntries(
+  paths: readonly string[],
+  allowedEntries: string,
+): string[] {
+  const allowed = listed(allowedEntries);
+  const entries = new Set(paths.map((path) => path.split("/")[0] ?? path));
+  return [...entries]
+    .filter((entry) => !allowed.has(entry))
+    .map(
+      (entry) => `mobile/${entry} is not listed in guards/mobile-entries.txt`,
+    );
+}
+
+if (import.meta.main) {
+  const manifest: Manifest = await Bun.file(`${root}package.json`).json();
+  const tracked = (
+    await $`git ls-files --cached --others --exclude-standard`.cwd(root).text()
+  )
+    .split("\n")
+    .filter((path) => path !== "");
+  const problems = [
+    ...manifestProblems(
+      manifest,
+      await Bun.file(`${guards}mobile-deps.txt`).text(),
+    ),
+    ...strayEntries(
+      tracked,
+      await Bun.file(`${guards}mobile-entries.txt`).text(),
+    ),
+  ];
+  for (const problem of problems) {
+    process.stderr.write(`${problem}\n`);
+  }
+  process.exit(problems.length === 0 ? 0 : 1);
+}
