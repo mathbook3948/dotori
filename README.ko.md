@@ -10,7 +10,7 @@
 전용 채팅창에서 말을 걸든 Slack, Telegram, Discord에서 말을 걸든 같은 대화로 이어집니다. 들은 내용은 기억해 두고 PC와 웹에서 할 일을 대신 처리합니다. 파일을 건드리거나 다른 사람이 얽힌 일은 먼저 물어봅니다.
 
 <p align="center">
-  <img src=".github/assets/chat.ko.png" width="720" alt="dotori 채팅창. 알림을 맞추고, 친구가 추천한 책 제목을 찾아 주고, 셸 명령을 실행하기 전에 허락을 묻는다.">
+  <img src=".github/assets/chat.ko.png" width="800" alt="dotori 채팅창. 친구가 추천한 책 제목을 찾아 주고, 셸 명령을 실행하기 전에 허락을 묻는다.">
 </p>
 
 ## 시작하기
