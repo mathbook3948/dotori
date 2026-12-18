@@ -1,7 +1,14 @@
 import { isLiquidGlassAvailable } from "expo-glass-effect";
 import { Platform, StyleSheet } from "react-native";
 import { css } from "react-native-reanimated";
-import { palettes, rounded, spacing, typography, type Scheme } from "../theme";
+import {
+  inkOn,
+  palettes,
+  rounded,
+  spacing,
+  typography,
+  type Scheme,
+} from "../theme";
 
 export const GLASS = isLiquidGlassAvailable();
 
@@ -63,21 +70,15 @@ function sheet(scheme: Scheme) {
       justifyContent: "flex-end",
       paddingVertical: spacing.xs,
     },
+    ownerSide: { maxWidth: "80%", alignItems: "flex-end", gap: spacing.xs },
+    assistantSide: { maxWidth: "90%", alignItems: "flex-start" },
     assistantRow: {
       flexDirection: "row",
       justifyContent: "flex-start",
       paddingVertical: spacing.xs,
     },
-    ownerBubble: {
-      ...bubble,
-      maxWidth: "80%",
-      backgroundColor: palette.bubble,
-    },
-    assistantBubble: {
-      ...bubble,
-      maxWidth: "90%",
-      paddingHorizontal: 0,
-    },
+    ownerBubble: { ...bubble, backgroundColor: palette.primary },
+    assistantBubble: { ...bubble, paddingHorizontal: 0 },
     replyMark: {
       position: "absolute",
       right: 0,
@@ -86,12 +87,17 @@ function sheet(scheme: Scheme) {
       justifyContent: "center",
     },
     lineText: { color: palette.text, ...typography.body },
-    quote: {
-      borderLeftWidth: 2,
-      borderLeftColor: palette.primary,
-      paddingLeft: spacing.sm,
-      marginBottom: spacing.xs,
+    ownerText: { color: inkOn(palette, palette.primary), ...typography.body },
+    quoted: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: rounded.xl,
+      backgroundColor: palette.bubble,
     },
+    quoteSaid: { flexShrink: 1 },
     quoteBy: { color: palette.text, ...typography.caption, fontWeight: 600 },
     quoteText: { color: palette.muted, ...typography.caption },
     toLatest: {
@@ -108,6 +114,7 @@ function sheet(scheme: Scheme) {
       backgroundColor: palette.raised,
     },
     composerArea: {
+      backgroundColor: palette.raised,
       paddingHorizontal: spacing.md,
       paddingTop: spacing.xs,
       paddingBottom: spacing.sm,
@@ -126,9 +133,18 @@ function sheet(scheme: Scheme) {
       flexDirection: "row",
       alignItems: "center",
       gap: spacing.sm,
-      paddingTop: spacing.xs,
+      marginTop: spacing.xs,
+      paddingLeft: spacing.md,
+      paddingVertical: spacing.xs,
+      borderRadius: rounded.group,
+      backgroundColor: palette.bubble,
     },
-    replyingSaid: { flex: 1 },
+    replyingSaid: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+    },
     typing: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
     input: {
       flex: 1,
@@ -144,7 +160,7 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.full,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: palette.primary,
+      backgroundColor: palette.text,
     },
     sendOff: {
       width: BUTTON,
@@ -152,7 +168,7 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.full,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: palette.line,
+      backgroundColor: palette.bubble,
     },
     iconButton: {
       width: BUTTON,
@@ -181,7 +197,6 @@ function sheet(scheme: Scheme) {
       height: MENU_ROW,
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "space-between",
       gap: spacing.md,
       paddingHorizontal: spacing.lg,
     },

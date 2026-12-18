@@ -20,3 +20,5 @@ export type Place = {
 export function placed(place: Place): Place {
   return place;
 }
+
+export { contrast, inkOn } from "./ink";

@@ -9,7 +9,7 @@ import { palettes, placed, spacing, type Scheme } from "../theme";
 import { done } from "../feel";
 import { words } from "../words";
 import { GLASS, ICON, MENU_ROW, MENU_WIDTH, moving, type Sheet } from "./look";
-import { Said } from "./Said";
+import { Words } from "./Said";
 import type { Held } from "./store";
 import { chat } from ".";
 
@@ -99,7 +99,7 @@ export function LineMenu({
           lifted,
         ]}
       >
-        <Said line={line} styles={styles} onQuote={onQuote} />
+        <Words line={line} styles={styles} />
       </Animated.View>
       <Animated.View style={[styles.menuPlace, moving.menu, menuAt]}>
         <GlassView
@@ -114,12 +114,12 @@ export function LineMenu({
               onPress={item.act}
               style={styles.menuItem}
             >
-              <Text style={styles.menuText}>{item.label}</Text>
               <Ionicons
                 name={item.icon}
                 size={ICON}
-                color={palettes[scheme].text}
+                color={palettes[scheme].muted}
               />
+              <Text style={styles.menuText}>{item.label}</Text>
             </Pressable>
           ))}
         </GlassView>
