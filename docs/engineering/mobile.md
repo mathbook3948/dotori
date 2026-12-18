@@ -1,0 +1,62 @@
+# 모바일 앱
+
+폰 앱을 무엇으로 만들고, 에이전트가 자주 하는 React 실수를 어떻게 막고, 어떻게 테스트하고 화면을 보는지 정한다.
+
+## 배경
+
+폰 앱은 Expo(React Native)로 만들고, 데몬과 같은 말을 하도록 dotori 레포 안에 둔다. 에이전트가 React 코드를 쓰면 effect 훅, 손으로 하는 메모이제이션, 인덱스 키 같은 실수가 PR마다 다시 나와서, 리뷰가 찾기 전에 검사가 막아야 한다.
+
+## 내용
+
+- 앱은 `mobile/`에 있고, 라우트는 `mobile/app/`, 화면과 로직은 `mobile/src/`에 둔다.
+- `app/`의 라우트 파일은 그릴 화면을 고르기만 하고, 화면은 `src/`에서 가져온다.
+- JavaScript 도구는 bun 하나만 쓴다.
+- 설치는 `bun install`, 포맷은 `bun fmt`, 타입 검사는 `bun check`, 테스트는 `bun test`로 한다.
+- ESLint, Prettier, Biome, Jest, Vitest는 들이지 않는다.
+- `package.json`에는 `scripts`를 두지 않는다.
+- 할 일은 `mise.toml`에 둔다.
+- `app/`, `src/`, `checks/`, `tools/`, `e2e/`에는 `.ts`와 `.tsx` 파일만 둔다.
+- 쓸 수 있는 패키지는 `guards/mobile-deps.txt`에 적은 것뿐이다.
+- `mobile/` 바로 아래에 둘 수 있는 것은 `guards/mobile-entries.txt`에 적은 것뿐이다.
+- `any`, `as const`가 아닌 `as` 변환, `!` 단언, enum, 주석은 쓰지 않는다.
+- React 규칙은 `guards/react.yml`, React Native 규칙은 `guards/react-native.yml`, TypeScript 규칙은 `guards/typescript.yml`에 ast-grep으로 둔다.
+- 가드마다 걸려야 할 코드와 걸리면 안 될 코드를 `guard-tests/`에 둔다.
+- `useEffect`, `useLayoutEffect`, `useInsertionEffect`, `useEffectEvent`, `useFocusEffect`처럼 이름에 Effect가 든 훅은 모두 쓰지 않는다.
+- 값은 그리는 동안 계산하고, 누르거나 보낸 뒤의 일은 그 처리기에서 한다.
+- 바깥(링크, 시계, 키보드)을 듣는 일은 `src/`의 스토어가 맡고, 컴포넌트는 `useSyncExternalStore`로 읽는다.
+- 스토어는 첫 구독자가 오면 연결을 열고, 마지막 구독자가 떠나면 닫는다.
+- 리스너를 붙이는 일은 스토어와 링크에서만 하고, 스토어와 링크에는 훅을 두지 않는다.
+- 타이머는 스토어(`src/**/store.ts`)와 링크(`src/link/`)에서만 건다.
+- `ref`에는 그 컴포넌트가 `useRef`로 만든 ref나 받은 `ref` prop만 넘긴다.
+- 요소는 JSX로만 만들고 `createElement`와 `cloneElement`를 쓰지 않는다.
+- JSX에서 props를 펼쳐 넘기지 않는다.
+- 상태는 상수, 이름이 `initial`로 시작하는 prop, 아무것도 읽지 않는 지연 초기화로만 시작한다.
+- React Compiler를 켜고, 컴파일러가 거절한 코드는 빌드와 `checks/compiler.ts`가 실패시킨다.
+- 그래서 조건 안의 훅, 그리는 중 상태 바꾸기, 그리는 중 ref 읽기, props 바꾸기가 막힌다.
+- 컴파일러를 끄는 `"use no memo"`, 손으로 하는 `useMemo`, `useCallback`, `memo`는 쓰지 않는다.
+- 컴포넌트는 파일 맨 위에 함수로 선언한다.
+- 클래스, `forwardRef`, `FC`는 쓰지 않는다.
+- 목록의 `key`와 `keyExtractor`는 항목 자신의 `id`만 쓴다.
+- 목록 콜백은 그 자리에 쓰고, 항목 하나만 받고, 돌려주는 JSX 맨 바깥에 `key`를 단다.
+- 배열은 제자리에서 바꾸지 않고 새로 만든다.
+- JSX를 `&&`, `||`, `??`로 고르지 않고, 요소를 고르는 삼항식의 다른 쪽은 요소나 `null`이다.
+- `Text` 밖의 `{...}` 자식은 JSX, JSX를 고르는 삼항식, 목록의 `.map`, `children`만 된다.
+- 긴 목록은 `FlatList`로 그리고, `ScrollView` 안에서 `.map`으로 그리지 않는다.
+- 누르는 것은 `Pressable`, 화면 크기는 `useWindowDimensions`로 다룬다.
+- 주인이 읽는 문구는 `src/words.ts`의 한국어와 영어 표에만 쓰고, JSX에는 글자를 직접 쓰지 않는다.
+- 색, 간격, 모서리, 글자 크기는 `DESIGN.md`에서 만든 `src/theme.gen.ts`에서만 가져온다.
+- `DESIGN.md`를 바꾸면 `mise run design`이 창 테마와 함께 이 파일도 다시 쓰고, `mise run mobile`이 낡은 파일을 잡는다.
+- 스타일은 `StyleSheet.create`로 만들고, 밝은 모양과 어두운 모양의 시트를 미리 만들어 고른다.
+- 앱은 `src/link`의 링크로만 PC와 말하고, `fetch`나 WebSocket을 직접 열지 않는다.
+- 앱 코드는 `globalThis`, `window`, `require`, `import()`, `eval`을 쓰지 않는다.
+- 웹 빌드는 테스트와 화면 확인에만 쓰고, 가짜 링크에 붙는다.
+- 단위 테스트는 스토어와 로직을 `bun test`로 확인한다.
+- e2e 테스트는 웹 빌드를 Playwright의 Chromium에서 폰 크기로 열어 `bun test ./e2e`로 돌린다.
+- e2e가 누를 요소에는 `testID`를 붙인다.
+- 에이전트는 `mise run mobile-shot`으로 밝기, 배율, 보낼 말을 골라 화면을 찍는다.
+- CI는 모바일 앱, 가드, `DESIGN.md`, `mise.toml`이 바뀐 PR에서만 모바일 검사를 돌린다.
+
+## 미정
+
+- iOS와 Android 실제 기기 화면의 e2e와 스크린샷.
+- 앱이 데몬에 붙은 뒤 데몬의 언어 설정을 따르는 방법. 지금은 폰의 언어를 따른다.

@@ -1,0 +1,42 @@
+name: mobile
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - mobile/**
+      - guards/**
+      - DESIGN.md
+      - mise.toml
+      - sgconfig.yml
+      - .github/workflows/mobile.yml
+  pull_request:
+    paths:
+      - mobile/**
+      - guards/**
+      - DESIGN.md
+      - mise.toml
+      - sgconfig.yml
+      - .github/workflows/mobile.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          install_args: bun
+      - run: mise run mobile
+      - run: bunx playwright install --with-deps chromium
+        working-directory: mobile
+      - run: mise run mobile-e2e

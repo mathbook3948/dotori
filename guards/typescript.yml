@@ -1,0 +1,87 @@
+id: no-any
+language: tsx
+severity: error
+message: '`any` turns type checking off. Name the type, or take `unknown` at a boundary and narrow it.'
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  kind: predefined_type
+  regex: ^any$
+---
+id: no-type-assertions
+language: tsx
+severity: error
+message: 'A cast tells the checker to trust you. Narrow the value, or use `satisfies`. Only `as const` is allowed.'
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  any:
+    - kind: as_expression
+      not:
+        regex: \bas\s+const$
+    - kind: non_null_expression
+---
+id: no-enums
+language: tsx
+severity: error
+message: Use a union of string literals instead of an enum.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  kind: enum_declaration
+---
+id: no-var
+language: tsx
+severity: error
+message: Use `const`, or `let` when the value changes.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  kind: variable_declaration
+---
+id: strict-equality
+language: tsx
+severity: error
+message: Compare with `===` and `!==`.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  kind: binary_expression
+  has:
+    field: operator
+    regex: ^(==|!=)$
+---
+id: no-console
+language: tsx
+severity: error
+message: Do not leave `console` calls. Show the owner what happened, or assert it in a test.
+note: A tool under tools/ writes to `process.stdout` or `process.stderr`.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  kind: member_expression
+  has:
+    field: object
+    regex: ^console$
+---
+id: no-comments-in-mobile
+language: tsx
+severity: error
+message: Comments are not allowed. Make the code say it through names, types, or structure.
+note: |
+  This also rules out `@ts-ignore` and `@ts-expect-error`. A comment about an external
+  constraint needs `// ast-grep-ignore` on the line above it.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+  - mobile/**/*.js
+rule:
+  kind: comment
+  not:
+    regex: ast-grep-ignore
