@@ -394,3 +394,51 @@ async fn a_group_emptied_by_leaving_goes_with_its_names() {
     assert!(rows(&memory, "MATCH (g:Group) RETURN g.id").is_empty());
     assert!(rows(&memory, "MATCH (n:GroupName) RETURN n.id").is_empty());
 }
+
+#[tokio::test]
+async fn groups_near_one_share_members_then_a_word_then_its_facts_however_many_there_are() {
+    let (memory, mother, mom, father) = family().await;
+    for n in 0..25 {
+        memory
+            .tidy_entities(1, Vec::new(), grouped(&mother, &format!("a{n:02}")))
+            .await
+            .expect("grouped");
+    }
+    for (entity, name) in [
+        (&mom, "가족"),
+        (&mom, "우리 가족"),
+        (&mother, "가족 모임"),
+        (&father, "우리 집"),
+    ] {
+        memory
+            .tidy_entities(1, Vec::new(), grouped(entity, name))
+            .await
+            .expect("grouped");
+    }
+    let map = memory.latest_map(10).expect("mapped");
+    let group = |name: &str| {
+        map.groups
+            .iter()
+            .find(|group| group.name == name)
+            .map(|group| group.id.clone())
+            .expect(name)
+    };
+    let fishing = map
+        .facts
+        .iter()
+        .find(|fact| fact.text == "아빠는 낚시를 좋아한다")
+        .map(|fact| fact.id.clone())
+        .expect("the fact");
+
+    let near = memory
+        .groups_near(group("가족"), vec![fishing])
+        .await
+        .expect("found");
+    let names: Vec<&str> = near.iter().map(|card| card.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["우리 가족", "가족 모임", "우리 집"],
+        "a shared member first, then a shared word, then a group the facts name, past 25 others \
+         before them by name"
+    );
+}

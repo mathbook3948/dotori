@@ -28,6 +28,7 @@ use super::graph::text;
 const MOST_GROUPS: i64 = 50;
 const MEMBERS_SHOWN: i64 = 4;
 const MOST_COMPARED: i64 = 20;
+const MIN_WORD: usize = 2;
 
 /// A group as tidying shows it: its names and a few of its members.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,16 +73,72 @@ impl Memory {
         .map(|mut cards| cards.pop())
     }
 
-    /// The groups but `except`, a few at most, in name order.
-    pub async fn other_groups(self: &Arc<Self>, except: String) -> Result<Vec<GroupCard>, String> {
-        self.group_cards(
-            "MATCH (g:Group) WHERE g.id <> $except RETURN g.id ORDER BY g.name LIMIT $count",
-            Parameters::from([
+    /// The groups that could be `except` under another name, a few at most: first those that
+    /// share members with it, most shared first, then those whose name holds a word of its
+    /// names, then those whose members the facts `facts` name, most named first. Tidying finds
+    /// those facts by meaning, so like groups meet however many groups there are.
+    pub async fn groups_near(
+        self: &Arc<Self>,
+        except: String,
+        facts: Vec<String>,
+    ) -> Result<Vec<GroupCard>, String> {
+        let memory = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            let mut state = memory.lock();
+            let Some(graph) = memory.caught_up(&mut state)? else {
+                return Ok(Vec::new());
+            };
+            let words: Vec<String> = group_card(graph, &except)?
+                .map(|card| {
+                    std::iter::once(card.name)
+                        .chain(card.names)
+                        .flat_map(|name| {
+                            name.split_whitespace()
+                                .filter(|word| word.chars().count() >= MIN_WORD)
+                                .map(str::to_owned)
+                                .collect::<Vec<_>>()
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let parameters = Parameters::from([
+                ("words", graph::strings(&words)),
                 ("except", Value::from(except)),
+                ("facts", graph::strings(&facts)),
                 ("count", Value::from(MOST_COMPARED)),
-            ]),
-        )
+            ]);
+            let mut near = graph::ids(&graph.execute(
+                "MATCH (:Group {id: $except})<-[:IN_GROUP]-(:Entity)-[:IN_GROUP]->(g:Group) \
+                 WHERE g.id <> $except \
+                 WITH g.id AS id, count(*) AS shared ORDER BY shared DESC, id LIMIT $count \
+                 RETURN id",
+                &parameters,
+            )?)?;
+            let worded = graph::ids(&graph.execute(
+                "UNWIND $words AS word MATCH (g:Group) \
+                 WHERE g.id <> $except AND g.name CONTAINS word \
+                 RETURN DISTINCT g.id ORDER BY g.id LIMIT $count",
+                &parameters,
+            )?)?;
+            let named = graph::ids(&graph.execute(
+                "MATCH (f:Fact)-->(:Entity)-[:IN_GROUP]->(g:Group) \
+                 WHERE f.id IN $facts AND g.id <> $except \
+                 WITH g.id AS id, count(DISTINCT f) AS named ORDER BY named DESC, id \
+                 LIMIT $count RETURN id",
+                &parameters,
+            )?)?;
+            for id in worded.into_iter().chain(named) {
+                if !near.contains(&id) {
+                    near.push(id);
+                }
+            }
+            near.truncate(usize::try_from(MOST_COMPARED).unwrap_or(usize::MAX));
+            near.iter()
+                .filter_map(|id| group_card(graph, id).transpose())
+                .collect()
+        })
         .await
+        .map_err(|error| error.to_string())?
     }
 
     async fn group_cards(

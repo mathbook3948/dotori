@@ -298,15 +298,32 @@ impl Extraction {
         self.tidy_groups().await
     }
 
-    /// Compares the next group not compared yet with the other groups, and joins one known under
-    /// two names. A group with no other is marked compared without asking. Says whether there
+    /// Compares the next group not compared yet with the groups near it, those sharing its
+    /// members and those whose members the facts near its names and members name, and joins one
+    /// known under two names. A group with none near is marked compared without asking. Says whether there
     /// was one. It fails like [`Self::tidy`].
     pub(crate) async fn tidy_groups(&self) -> Result<bool, String> {
         let Some(group) = self.memory.untidied_group(tidy::GROUP_ROUND).await? else {
             return Ok(false);
         };
+        let mut near: Vec<String> = Vec::new();
+        for said in std::iter::once(&group.name)
+            .chain(&group.names)
+            .chain(&group.members)
+        {
+            match self
+                .memory
+                .search_facts(said.clone(), tidy::NEIGHBORS)
+                .await
+            {
+                Ok(found) => near.extend(found.facts.into_iter().map(|fact| fact.id)),
+                Err(error) => {
+                    eprintln!("dotori: memory tidying finds no facts near a group: {error}");
+                }
+            }
+        }
         let mut shown = vec![group.clone()];
-        shown.extend(self.memory.other_groups(group.id.clone()).await?);
+        shown.extend(self.memory.groups_near(group.id.clone(), near).await?);
         let joins = if shown.len() < 2 {
             Vec::new()
         } else {
