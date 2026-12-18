@@ -67,7 +67,8 @@ function sheet(scheme: Scheme) {
   };
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: palette.canvas },
-    lineArea: { flex: 1 },
+    lineArea: { flex: 1, justifyContent: "flex-end" },
+    lineList: { flexGrow: 0, flexShrink: 1 },
     lines: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
     ownerRow: {
       flexDirection: "row",

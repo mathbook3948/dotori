@@ -28,6 +28,7 @@ export function Chat() {
   const styles = sheets[scheme];
   const list = useRef<FlatList<Line>>(null);
   const following = useRef(true);
+  const shown = useRef(false);
   const [away, setAway] = useState(false);
 
   function scrolled(event: NativeSyntheticEvent<NativeScrollEvent>) {
@@ -40,7 +41,14 @@ export function Chat() {
 
   function grew() {
     if (following.current) {
-      list.current?.scrollToEnd({ animated: true });
+      list.current?.scrollToEnd({ animated: shown.current });
+      shown.current = true;
+    }
+  }
+
+  function resized() {
+    if (following.current) {
+      list.current?.scrollToEnd({ animated: false });
     }
   }
 
@@ -64,6 +72,7 @@ export function Chat() {
         <View style={styles.lineArea}>
           <FlatList
             ref={list}
+            style={styles.lineList}
             data={lines}
             keyExtractor={(line) => line.id}
             renderItem={({ item }) => (
@@ -76,6 +85,7 @@ export function Chat() {
             )}
             onScroll={scrolled}
             onContentSizeChange={grew}
+            onLayout={resized}
             scrollEventThrottle={64}
             onScrollToIndexFailed={(failed) =>
               list.current?.scrollToOffset({
