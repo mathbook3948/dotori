@@ -12,6 +12,7 @@ use dotori_core::channel::Inbox;
 use dotori_core::message::Attachment;
 use dotori_core::message::Content;
 use dotori_secret::Secret;
+use serde_json::Value;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
@@ -21,6 +22,7 @@ use tokio::net::tcp::OwnedReadHalf;
 use tokio::net::tcp::OwnedWriteHalf;
 use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::mpsc;
 use tokio::sync::watch;
 use tokio::time;
 
@@ -30,12 +32,15 @@ use dotori_link::window::FromWindow;
 use dotori_link::window::Hello;
 use dotori_link::window::ToWindow;
 use dotori_link::window::Welcome;
+use dotori_link::wire;
+use dotori_link::wire::Outbox;
 
 use super::Decision;
 use super::Hub;
 use super::Published;
 use super::Split;
 use super::owner_line;
+use crate::peer::hub::Window;
 
 const MAX_LINE: u64 = 256 * 1024;
 const HELLO_WAIT: Duration = Duration::from_secs(5);
@@ -47,7 +52,8 @@ pub(super) struct Gate {
 }
 
 pub(super) async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: Arc<dyn Inbox>) {
-    let (read, mut write) = stream.into_split();
+    let (read, write) = stream.into_split();
+    let mut write = Out::Tcp(write);
     let mut reader = BufReader::new(read);
     let mut line = Vec::new();
     let mut quitting = hub.quitting.subscribe();
@@ -72,7 +78,7 @@ pub(super) async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: A
         }) else {
             return;
         };
-        if send(&mut write, &welcome).await.is_err() {
+        if write.send(&welcome).await.is_err() {
             return;
         }
         if theirs != gate.build {
@@ -91,7 +97,107 @@ pub(super) async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: A
         say_quitting(&mut write).await;
         return;
     }
-    let mut still = time::interval_at(time::Instant::now() + gate.still, gate.still);
+    let (_, kept) = watch::channel(false);
+    talk(
+        write,
+        In::Tcp { reader, line },
+        Talk {
+            still: gate.still,
+            cut: kept,
+        },
+        hub,
+        inbox,
+    )
+    .await;
+}
+
+/// Serves a window on another device, such as a phone, over the Noise line it opened: the same
+/// talk as a window on this PC, without the greeting the line's handshake already stood for. A
+/// file it names is a path on that device, so what it says goes without files.
+pub(super) async fn serve_window(
+    window: Window,
+    still: Duration,
+    hub: Arc<Hub>,
+    inbox: Arc<dyn Inbox>,
+) {
+    let Window { line, cut } = window;
+    let (outbox, outgoing) = wire::outbox();
+    let (heard, hearing) = mpsc::unbounded_channel();
+    let carrying = line.carry(outgoing, heard);
+    let mut carrying = std::pin::pin!(carrying);
+    let talking = talk(
+        Out::Line(outbox),
+        In::Line(hearing),
+        Talk { still, cut },
+        hub,
+        inbox,
+    );
+    tokio::select! {
+        _ = &mut carrying => return,
+        () = talking => {}
+    }
+    let _ = time::timeout(LAST_WAIT, carrying).await;
+}
+
+const LAST_WAIT: Duration = Duration::from_secs(5);
+
+struct Talk {
+    still: Duration,
+    cut: watch::Receiver<bool>,
+}
+
+enum Out {
+    Tcp(OwnedWriteHalf),
+    Line(Outbox),
+}
+
+impl Out {
+    async fn send(&mut self, line: &str) -> io::Result<()> {
+        match self {
+            Self::Tcp(write) => send(write, line).await,
+            Self::Line(outbox) if outbox.put(Arc::from(line.as_bytes())) => Ok(()),
+            Self::Line(_) => Err(io::Error::other("the window fell too far behind")),
+        }
+    }
+}
+
+enum In {
+    Tcp {
+        reader: BufReader<OwnedReadHalf>,
+        line: Vec<u8>,
+    },
+    Line(mpsc::UnboundedReceiver<Value>),
+}
+
+impl In {
+    async fn next(&mut self) -> Option<Option<FromWindow>> {
+        match self {
+            Self::Tcp { reader, line } => match next_line(reader, line).await {
+                Ok(true) => Some(serde_json::from_slice(line).ok()),
+                Ok(false) | Err(_) => None,
+            },
+            Self::Line(heard) => {
+                let said = serde_json::from_value(heard.recv().await?).ok();
+                Some(said.map(|said| match said {
+                    FromWindow::Say { text, quote, .. } => FromWindow::Say {
+                        text,
+                        files: Vec::new(),
+                        quote,
+                    },
+                    said => said,
+                }))
+            }
+        }
+    }
+}
+
+async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: Arc<dyn Inbox>) {
+    let Talk {
+        still: every,
+        mut cut,
+    } = talk;
+    let mut quitting = hub.quitting.subscribe();
+    let mut still = time::interval_at(time::Instant::now() + every, every);
     still.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
     let mut browser = hub.browser.subscribe();
     let mut working = hub.working.subscribe();
@@ -107,17 +213,18 @@ pub(super) async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: A
                     say_quitting(&mut write).await;
                     return Ok(());
                 }
+                () = cut_off(&mut cut) => return Ok(()),
                 changed = again.changed() => {
                     if changed.is_err() {
                         return Ok(());
                     }
                     if let Ok(line) = serde_json::to_string(&ToWindow::Again) {
-                        send(&mut write, &line).await?;
+                        write.send(&line).await?;
                     }
                     live = catch_up(&joining, &mut write, &mut browser, &mut working).await?;
                 }
                 published = live.recv() => match published {
-                    Ok(published) => send(&mut write, &published.line).await?,
+                    Ok(published) => write.send(&published.line).await?,
                     Err(RecvError::Lagged(_) | RecvError::Closed) => {
                         return Ok::<(), io::Error>(());
                     }
@@ -128,7 +235,7 @@ pub(super) async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: A
                     }
                     let now = browser.borrow_and_update().clone();
                     if let Some(line) = now {
-                        send(&mut write, &line).await?;
+                        write.send(&line).await?;
                     }
                 }
                 changed = working.changed() => {
@@ -137,55 +244,55 @@ pub(super) async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: A
                     }
                     let busy = *working.borrow_and_update();
                     if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {
-                        send(&mut write, &line).await?;
+                        write.send(&line).await?;
                     }
                 }
                 _ = still.tick() => {
                     let busy = *working.borrow_and_update();
                     if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {
-                        send(&mut write, &line).await?;
+                        write.send(&line).await?;
                     }
                 }
             }
         }
     };
     let receiving = async {
-        while let Ok(true) = next_line(&mut reader, &mut line).await {
-            let (text, files, quote) = match serde_json::from_slice::<FromWindow>(&line) {
-                Ok(FromWindow::Say { text, files, quote }) => (text, files, quote),
-                Ok(FromWindow::Decide { id, ok, app_wide }) => {
+        while let Some(said) = reader.next().await {
+            let (text, files, quote) = match said {
+                Some(FromWindow::Say { text, files, quote }) => (text, files, quote),
+                Some(FromWindow::Decide { id, ok, app_wide }) => {
                     hub.decide(Decision { id, ok, app_wide });
                     continue;
                 }
-                Ok(FromWindow::ForgetFact { id }) => {
+                Some(FromWindow::ForgetFact { id }) => {
                     hub.forget(id);
                     continue;
                 }
-                Ok(FromWindow::SplitFact { id }) => {
+                Some(FromWindow::SplitFact { id }) => {
                     hub.split(Split::Fact(id));
                     continue;
                 }
-                Ok(FromWindow::SplitAlias { id }) => {
+                Some(FromWindow::SplitAlias { id }) => {
                     hub.split(Split::Alias(id));
                     continue;
                 }
-                Ok(FromWindow::LeaveGroup { entity, group }) => {
+                Some(FromWindow::LeaveGroup { entity, group }) => {
                     hub.split(Split::Group { entity, group });
                     continue;
                 }
-                Ok(FromWindow::SplitGroupName { id }) => {
+                Some(FromWindow::SplitGroupName { id }) => {
                     hub.split(Split::GroupName(id));
                     continue;
                 }
-                Ok(FromWindow::Retry) => {
+                Some(FromWindow::Retry) => {
                     hub.retry();
                     continue;
                 }
-                Ok(FromWindow::Fill { id, values }) => {
+                Some(FromWindow::Fill { id, values }) => {
                     hub.fill((id, values));
                     continue;
                 }
-                Err(_) => continue,
+                None => continue,
             };
             let Ok(content) = Content::with_attachments(text, described(files).await) else {
                 continue;
@@ -211,32 +318,38 @@ pub(super) async fn quits(quitting: &mut watch::Receiver<bool>) {
     let _ = quitting.wait_for(|quitting| *quitting).await;
 }
 
-async fn say_quitting(write: &mut OwnedWriteHalf) {
+async fn say_quitting(write: &mut Out) {
     if let Ok(line) = serde_json::to_string(&ToWindow::Quitting) {
-        let _ = send(write, &line).await;
+        let _ = write.send(&line).await;
+    }
+}
+
+async fn cut_off(cut: &mut watch::Receiver<bool>) {
+    if cut.wait_for(|cut| *cut).await.is_err() {
+        std::future::pending::<()>().await;
     }
 }
 
 async fn catch_up(
     hub: &Hub,
-    write: &mut OwnedWriteHalf,
+    write: &mut Out,
     browser: &mut watch::Receiver<Option<String>>,
     working: &mut watch::Receiver<bool>,
 ) -> io::Result<broadcast::Receiver<Published>> {
     let (backlog, live) = hub.join();
     for line in backlog {
-        send(write, &line).await?;
+        write.send(&line).await?;
     }
     let now = browser.borrow_and_update().clone();
     if let Some(line) = now {
-        send(write, &line).await?;
+        write.send(&line).await?;
     }
     let busy = *working.borrow_and_update();
     if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {
-        send(write, &line).await?;
+        write.send(&line).await?;
     }
     if let Ok(line) = serde_json::to_string(&ToWindow::Live) {
-        send(write, &line).await?;
+        write.send(&line).await?;
     }
     Ok(live)
 }

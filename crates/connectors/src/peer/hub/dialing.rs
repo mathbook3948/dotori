@@ -140,6 +140,11 @@ impl Hub {
                 }
                 match answered {
                     Ok((_, Start::Join(_))) => {}
+                    Ok((line, Start::Link))
+                        if book
+                            .find(&hex(&line.public_key))
+                            .is_some_and(|peer| peer.window != line.hello.window) => {}
+                    Ok((line, Start::Link)) if line.hello.window => hub.open_window(line),
                     Ok((line, Start::Link)) => {
                         let dialer = line.public_key;
                         hub.take(line, dialer).await;
@@ -164,6 +169,7 @@ impl Hub {
             public_key: hex(&line.public_key),
             address: line.hello.address.clone(),
             since: now(),
+            window: line.hello.window,
         };
         if let Some(book) = self.edit_book(|book| book.approve(peer)) {
             self.share_changed(&book, None);
@@ -193,7 +199,7 @@ impl Hub {
                 });
             let now = time::Instant::now();
             for peer in &book.peers {
-                let Some(address) = peer.address.clone() else {
+                let Some(address) = peer.address.clone().filter(|_| !peer.window) else {
                     continue;
                 };
                 if peer.public_key == self.own

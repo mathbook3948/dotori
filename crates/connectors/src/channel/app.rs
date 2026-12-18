@@ -46,8 +46,10 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time;
 
+use crate::peer::hub::Window;
 use serving::Gate;
 use serving::serve;
+use serving::serve_window;
 
 mod serving;
 
@@ -84,6 +86,7 @@ pub struct AppChannel {
     build: String,
     still: Duration,
     listener: Mutex<Option<std::net::TcpListener>>,
+    windows: Mutex<Option<mpsc::UnboundedReceiver<Window>>>,
     hub: Arc<Hub>,
 }
 
@@ -180,6 +183,7 @@ impl AppChannel {
             build: build().to_owned(),
             still: STILL,
             listener: Mutex::new(Some(listener)),
+            windows: Mutex::new(None),
             hub: Arc::new(Hub {
                 shown: Mutex::new(Shown::default()),
                 live,
@@ -224,6 +228,15 @@ impl AppChannel {
         if let Ok(line) = serde_json::to_string(&ToWindow::BrowserAt { pc, here }) {
             self.hub.browser.send_replace(Some(line));
         }
+    }
+
+    /// Serves the windows on other devices, such as phones, whose lines come in on `windows`,
+    /// as it serves the windows on this PC. Give them before the channel runs.
+    pub fn serve_windows(&self, windows: mpsc::UnboundedReceiver<Window>) {
+        *self
+            .windows
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(windows);
     }
 
     /// This daemon's run, which numbers its lines. A restarted daemon numbers them anew.
@@ -667,9 +680,29 @@ impl Channel for AppChannel {
                 });
             };
             let listener = TcpListener::from_std(listener).map_err(failed)?;
+            let mut away = self
+                .windows
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take();
             let mut windows = JoinSet::new();
             loop {
-                let Ok((stream, _)) = listener.accept().await else {
+                let accepted = tokio::select! {
+                    accepted = listener.accept() => accepted,
+                    window = next_away(&mut away) => {
+                        while windows.try_join_next().is_some() {}
+                        if windows.len() < WINDOWS {
+                            windows.spawn(serve_window(
+                                window,
+                                self.still,
+                                Arc::clone(&self.hub),
+                                Arc::clone(&inbox),
+                            ));
+                        }
+                        continue;
+                    }
+                };
+                let Ok((stream, _)) = accepted else {
                     time::sleep(ACCEPT_PAUSE).await;
                     continue;
                 };
@@ -800,6 +833,16 @@ fn failed(error: io::Error) -> ChannelError {
     ChannelError {
         detail: error.to_string(),
     }
+}
+
+async fn next_away(away: &mut Option<mpsc::UnboundedReceiver<Window>>) -> Window {
+    if let Some(window) = away.as_mut() {
+        if let Some(window) = window.recv().await {
+            return window;
+        }
+        *away = None;
+    }
+    std::future::pending().await
 }
 
 #[cfg(test)]

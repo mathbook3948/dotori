@@ -909,6 +909,7 @@ mod linked {
                     public_key: "ab".repeat(32),
                     address: None,
                     since: now(),
+                    window: false,
                 })
             })
             .expect("the attic PC is approved");
@@ -936,6 +937,7 @@ mod linked {
             device: format!("{prefix}-main"),
             name: format!("{prefix}-main"),
             address: None,
+            window: false,
         };
         let address = other_linked.hub.listening().expect("listening").to_string();
         join(

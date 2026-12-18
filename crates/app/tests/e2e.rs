@@ -947,6 +947,7 @@ async fn join_from(first: &Path, later: &Path) {
         device: until_kept(later, "device").await,
         name: String::from("later"),
         address: None,
+        window: false,
     };
     let book = KeptInMemory::default();
     let peer = join(&joining, &hello, &code, &code.addresses, &book)

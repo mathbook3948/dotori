@@ -14,6 +14,7 @@ fn hello(device: &str) -> Hello {
         device: device.to_owned(),
         name: device.to_uppercase(),
         address: None,
+        window: false,
     }
 }
 

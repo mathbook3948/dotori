@@ -2,9 +2,14 @@ use std::time::Duration;
 
 use dotori_core::channel::InboxClosedError;
 use dotori_core::message::Address;
+use dotori_link::Code;
+use dotori_link::Identity;
+use dotori_link::away;
+use dotori_link::hex;
 use dotori_link::window::FromWindow;
 use dotori_link::window::Hello;
 use dotori_link::window::Welcome;
+use dotori_link::wire;
 use dotori_secret::Secret;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncWriteExt;
@@ -18,6 +23,8 @@ use tokio::time;
 
 use super::serving::send;
 use super::*;
+use crate::peer::hub;
+use crate::peer::hub::Keep;
 use dotori_core::clock::now_ms;
 use dotori_core::message::Content;
 
@@ -1122,4 +1129,235 @@ async fn a_window_splits_a_fact_without_saying_it_to_the_agent() {
             .await
             .is_err()
     );
+}
+
+struct Home {
+    channel: Arc<AppChannel>,
+    address: SocketAddr,
+    inbox: mpsc::UnboundedReceiver<Incoming>,
+    pc: Arc<hub::Hub>,
+    keep: Arc<hub::KeptInMemory>,
+    identity: Identity,
+}
+
+async fn home_with_phones() -> Home {
+    let (channel, address) = AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
+    let keep = Arc::new(hub::KeptInMemory::default());
+    let identity = Identity::generate().expect("key");
+    let (pc, _heard) = hub::Hub::start(hub::HubConfig {
+        identity: identity.clone(),
+        device: String::from("desk"),
+        name: String::from("Desk"),
+        address: None,
+        listen: Some("127.0.0.1:0".parse().expect("address")),
+        keep: Arc::clone(&keep) as Arc<dyn hub::Keep>,
+    })
+    .await
+    .expect("started");
+    channel.serve_windows(pc.windows().expect("windows"));
+    let channel = Arc::new(channel);
+    let (tx, inbox) = mpsc::unbounded_channel();
+    let running = Arc::clone(&channel);
+    tokio::spawn(async move {
+        let _ = running.run(Arc::new(Collect(tx))).await;
+    });
+    Home {
+        channel,
+        address,
+        inbox,
+        pc,
+        keep,
+        identity,
+    }
+}
+
+struct Phone {
+    identity: Identity,
+    hello: wire::Hello,
+}
+
+impl Phone {
+    fn new() -> Self {
+        Self {
+            identity: Identity::generate().expect("key"),
+            hello: wire::Hello {
+                device: String::from("phone"),
+                name: String::from("Phone"),
+                address: None,
+                window: false,
+            },
+        }
+    }
+
+    async fn join(&self, home: &Home) -> away::Joined {
+        let secret = home.keep.open_invite(now_secs() + 600).expect("invite");
+        let code = Code {
+            public_key: home.identity.public,
+            secret,
+            addresses: Vec::new(),
+        };
+        away::join(&self.identity, &self.hello, &code, &home.pc_address())
+            .await
+            .expect("joined")
+    }
+
+    async fn open(&self, home: &Home) -> Result<away::Window, String> {
+        away::open(
+            &self.identity,
+            &self.hello,
+            &home.identity.public,
+            &home.pc_address(),
+        )
+        .await
+        .map_err(|refused| refused.to_string())
+    }
+}
+
+impl Home {
+    fn pc_address(&self) -> String {
+        self.pc.listening().expect("listening").to_string()
+    }
+}
+
+fn now_secs() -> u64 {
+    u64::try_from(now_ms() / 1000).expect("after 1970")
+}
+
+async fn heard(phone: &mut away::Window) -> Option<ToWindow> {
+    loop {
+        match time::timeout(WAIT, phone.next()).await.expect("in time")? {
+            ToWindow::Live | ToWindow::Working { .. } => continue,
+            line => return Some(untimed(line)),
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
+    let mut home = home_with_phones().await;
+    let phone = Phone::new();
+
+    let joined = phone.join(&home).await;
+
+    assert_eq!(joined.public_key, home.identity.public);
+    assert_eq!(joined.hello.device, "desk");
+    let book = home.keep.book().expect("book");
+    let kept = book
+        .find(&hex(&phone.identity.public))
+        .expect("the phone is approved");
+    assert!(kept.window);
+    assert!(home.pc.approved().is_empty());
+    home.channel
+        .deliver(Place::new(MAIN), Content::parse("earlier").expect("words"))
+        .await
+        .expect("delivered");
+    let mut window = phone.open(&home).await.expect("opened");
+    assert_eq!(
+        heard(&mut window).await,
+        Some(ToWindow::Reply {
+            files: Vec::new(),
+            text: String::from("earlier"),
+            at: 0,
+        })
+    );
+    let mut desk = Window::open(home.address, "secret").await;
+    assert_eq!(
+        desk.next_untimed().await,
+        Some(ToWindow::Reply {
+            files: Vec::new(),
+            text: String::from("earlier"),
+            at: 0,
+        })
+    );
+
+    assert!(window.say(&FromWindow::Say {
+        text: String::from("from the phone"),
+        files: vec![String::from("/etc/hosts")],
+        quote: None,
+    }));
+
+    let incoming = time::timeout(WAIT, home.inbox.recv())
+        .await
+        .expect("in time")
+        .expect("pushed");
+    assert_eq!(incoming.content.as_str(), "from the phone");
+    assert!(incoming.content.attachments().is_empty());
+    let echo = ToWindow::Owner {
+        quote: None,
+        text: String::from("from the phone"),
+        files: Vec::new(),
+        at: 0,
+    };
+    assert_eq!(heard(&mut window).await, Some(echo.clone()));
+    assert_eq!(desk.next_untimed().await, Some(echo));
+    assert!(home.pc.linked().is_empty());
+    let key = hex(&phone.identity.public);
+    let state = || home.keep.seen().peers.get(&key).map(|seen| seen.state);
+    assert_eq!(state(), Some(hub::LinkState::Linked));
+    drop(window);
+    let dropped = time::timeout(WAIT, async {
+        while state() != Some(hub::LinkState::Dropped) {
+            time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(dropped.is_ok(), "the phone still shows as linked");
+}
+
+#[tokio::test]
+async fn a_phone_that_never_joined_is_refused() {
+    let home = home_with_phones().await;
+
+    let opened = Phone::new().open(&home).await;
+
+    assert!(opened.is_err());
+}
+
+#[tokio::test]
+async fn a_phone_the_owner_takes_away_is_cut_off() {
+    let home = home_with_phones().await;
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let mut window = phone.open(&home).await.expect("opened");
+    assert_eq!(
+        time::timeout(WAIT, window.next()).await.expect("in time"),
+        Some(ToWindow::Working { busy: false })
+    );
+
+    home.keep
+        .edit_book(&mut |book| book.remove(&hex(&phone.identity.public), now_secs() + 1))
+        .expect("removed");
+
+    let cut = time::timeout(Duration::from_secs(15), async {
+        while window.next().await.is_some() {}
+    })
+    .await;
+    assert!(cut.is_ok(), "the phone's line was not cut");
+    assert!(phone.open(&home).await.is_err());
+}
+
+#[tokio::test]
+async fn a_phone_that_links_as_a_pc_is_hung_up_on() {
+    let home = home_with_phones().await;
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let stream = TcpStream::connect(home.pc_address())
+        .await
+        .expect("connected");
+
+    let line = wire::dial(
+        stream,
+        &phone.identity,
+        &home.identity.public,
+        wire::Start::Link,
+        &phone.hello,
+    )
+    .await
+    .expect("handshake");
+    let (_outbox, outgoing) = wire::outbox();
+    let (heard, _hearing) = mpsc::unbounded_channel();
+
+    let ended = time::timeout(WAIT, line.carry(outgoing, heard)).await;
+    assert!(ended.is_ok(), "the line stayed up");
+    assert!(home.pc.linked().is_empty());
 }

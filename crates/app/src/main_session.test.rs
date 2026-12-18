@@ -388,6 +388,7 @@ mod two_pcs {
                 device: String::from("main"),
                 name: String::from("main"),
                 address: None,
+                window: false,
             },
             &code,
             std::slice::from_ref(&address),

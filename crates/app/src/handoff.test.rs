@@ -329,6 +329,7 @@ mod linked {
             device: a.to_owned(),
             name: a.to_owned(),
             address: None,
+            window: false,
         };
         let address = b_pc.linked.hub.listening().expect("listening").to_string();
         join(

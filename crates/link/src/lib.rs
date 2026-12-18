@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod away;
 pub mod failure;
 pub mod form;
 pub mod quote;

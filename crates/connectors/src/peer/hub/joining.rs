@@ -72,6 +72,7 @@ pub async fn join(
         public_key: hex(&line.public_key),
         address: Some(address),
         since: now(),
+        window: false,
     };
     keep.edit_book(&mut |book| book.approve(peer.clone()))
         .map_err(JoinError::Here)?;
