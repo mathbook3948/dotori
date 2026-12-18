@@ -1,10 +1,29 @@
 import { useColorScheme } from "react-native";
+import { FONT } from "./font";
 import { tokens } from "./theme.gen";
 
 export type Scheme = "light" | "dark";
 
 export const palettes = tokens.colors.acorn;
-export const { typography, rounded, spacing } = tokens;
+export const { rounded, spacing } = tokens;
+
+export { FONT } from "./font";
+
+const written = {
+  fontFamily: FONT,
+  fontVariant: ["no-common-ligatures"],
+} as const;
+
+export const typography = {
+  body: { ...tokens.typography.body, ...written },
+  display: { ...tokens.typography.display, ...written },
+  heading: { ...tokens.typography.heading, ...written },
+  title: { ...tokens.typography.title, ...written },
+  small: { ...tokens.typography.small, ...written },
+  caption: { ...tokens.typography.caption, ...written },
+  hint: { ...tokens.typography.hint, ...written },
+  code: tokens.typography.code,
+} satisfies Record<keyof typeof tokens.typography, object>;
 
 export function useScheme(): Scheme {
   return useColorScheme() === "dark" ? "dark" : "light";
@@ -20,3 +39,5 @@ export type Place = {
 export function placed(place: Place): Place {
   return place;
 }
+
+export { contrast, inkOn, soft } from "./ink";

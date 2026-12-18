@@ -16,7 +16,7 @@ import type { Line, Quote } from "../link/link";
 import { palettes, type Scheme } from "../theme";
 import { lift, tick } from "../feel";
 import { ICON, PULL_TO_REPLY, type Sheet } from "./look";
-import { Said } from "./Said";
+import { Quoted, Words } from "./Said";
 import { chat } from ".";
 
 const HOLD_MS = 320;
@@ -94,22 +94,36 @@ export function ChatLine({
     >
       <Animated.View style={[styles.replyMark, showing]}>
         <Ionicons
-          name="arrow-undo"
+          name="arrow-undo-outline"
           size={ICON}
           color={palettes[scheme].muted}
         />
       </Animated.View>
       <GestureDetector gesture={gesture}>
         <Animated.View
-          ref={bubble}
           style={[
-            line.speaker === "owner"
-              ? styles.ownerBubble
-              : styles.assistantBubble,
+            line.speaker === "owner" ? styles.ownerSide : styles.assistantSide,
             sliding,
           ]}
         >
-          <Said line={line} styles={styles} onQuote={onQuote} />
+          {line.quote === null ? null : (
+            <Quoted
+              quote={line.quote}
+              styles={styles}
+              scheme={scheme}
+              onQuote={onQuote}
+            />
+          )}
+          <View
+            ref={bubble}
+            style={
+              line.speaker === "owner"
+                ? styles.ownerBubble
+                : styles.assistantBubble
+            }
+          >
+            <Words line={line} styles={styles} />
+          </View>
         </Animated.View>
       </GestureDetector>
     </View>

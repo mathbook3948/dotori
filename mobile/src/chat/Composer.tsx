@@ -41,7 +41,11 @@ export function Composer({
         {replying === null ? null : (
           <View testID="replying" style={styles.replying}>
             <View style={styles.replyingSaid}>
-              <QuoteText quote={quoteOf(replying)} styles={styles} />
+              <QuoteText
+                quote={quoteOf(replying)}
+                styles={styles}
+                scheme={scheme}
+              />
             </View>
             <Pressable
               testID="reply-off"
@@ -74,7 +78,11 @@ export function Composer({
             onPress={send}
             style={empty ? styles.sendOff : styles.send}
           >
-            <Ionicons name="arrow-up" size={ICON} color={palette.surface} />
+            <Ionicons
+              name="arrow-up"
+              size={ICON}
+              color={empty ? palette.muted : palette.canvas}
+            />
           </Pressable>
         </View>
       </GlassView>

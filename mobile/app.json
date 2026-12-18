@@ -4,7 +4,37 @@
     "slug": "dotori",
     "scheme": "dotori",
     "userInterfaceStyle": "automatic",
-    "plugins": ["expo-router"],
+    "plugins": [
+      "expo-router",
+      [
+        "expo-font",
+        {
+          "ios": {
+            "fonts": [
+              "../crates/app/fonts/KakaoSmallSans-Regular.ttf",
+              "../crates/app/fonts/KakaoSmallSans-Bold.ttf"
+            ]
+          },
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Kakao Small Sans",
+                "fontDefinitions": [
+                  {
+                    "path": "../crates/app/fonts/KakaoSmallSans-Regular.ttf",
+                    "weight": 400
+                  },
+                  {
+                    "path": "../crates/app/fonts/KakaoSmallSans-Bold.ttf",
+                    "weight": 700
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    ],
     "experiments": {
       "reactCompiler": true,
       "typedRoutes": true

@@ -9,7 +9,7 @@ import { palettes, placed, spacing, type Scheme } from "../theme";
 import { done } from "../feel";
 import { words } from "../words";
 import { GLASS, ICON, MENU_ROW, MENU_WIDTH, moving, type Sheet } from "./look";
-import { Said } from "./Said";
+import { Words } from "./Said";
 import type { Held } from "./store";
 import { chat } from ".";
 
@@ -79,11 +79,7 @@ export function LineMenu({
     ? Math.max(spacing.lg, frame.x + frame.width - MENU_WIDTH)
     : Math.min(frame.x, width - spacing.lg - MENU_WIDTH);
 
-  const lifted = placed({
-    left: owner ? frame.x : Math.max(spacing.sm, frame.x - spacing.md),
-    top: frame.y,
-    width: owner ? frame.width : frame.width + spacing.md * 2,
-  });
+  const lifted = placed({ left: frame.x, top: frame.y, width: frame.width });
   const menuAt = placed({ left, top });
 
   return (
@@ -94,12 +90,12 @@ export function LineMenu({
       <Animated.View
         style={[
           styles.lifted,
-          owner ? styles.ownerBubble : styles.liftedAssistant,
+          owner ? styles.ownerBubble : styles.assistantBubble,
           moving.lifted,
           lifted,
         ]}
       >
-        <Said line={line} styles={styles} onQuote={onQuote} />
+        <Words line={line} styles={styles} />
       </Animated.View>
       <Animated.View style={[styles.menuPlace, moving.menu, menuAt]}>
         <GlassView
@@ -114,12 +110,12 @@ export function LineMenu({
               onPress={item.act}
               style={styles.menuItem}
             >
-              <Text style={styles.menuText}>{item.label}</Text>
               <Ionicons
                 name={item.icon}
                 size={ICON}
-                color={palettes[scheme].text}
+                color={palettes[scheme].muted}
               />
+              <Text style={styles.menuText}>{item.label}</Text>
             </Pressable>
           ))}
         </GlassView>
