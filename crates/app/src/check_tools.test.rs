@@ -258,7 +258,7 @@ async fn a_try_runs_what_only_reads_and_stops_before_what_changes_things() {
         tools
             .call(
                 "act_on_desktop",
-                json!({ "window": "1", "element": 1, "action": "press" })
+                json!({ "window": "1", "element": 1, "action": "press", "effect": "none" })
             )
             .await,
         Err(CheckFailure::TryStops)

@@ -183,6 +183,10 @@ impl Desktop for Atspi {
         x11::capture(window.pid, &window.title, extents)
     }
 
+    fn runs_above(&mut self, _window: &Window) -> bool {
+        false
+    }
+
     fn owner_using(&mut self) -> bool {
         std::env::var_os("DISPLAY").is_some_and(|name| !name.is_empty()) && x11::held()
     }

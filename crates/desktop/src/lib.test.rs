@@ -9,6 +9,7 @@ struct Fake {
     read: Vec<String>,
     busy: bool,
     typing: bool,
+    above: bool,
 }
 
 const SHOWN: [u8; 4] = [10, 200, 30, 255];
@@ -44,6 +45,10 @@ impl Desktop for Fake {
 
     fn owner_using(&mut self) -> bool {
         self.typing
+    }
+
+    fn runs_above(&mut self, _window: &Window) -> bool {
+        self.above
     }
 
     fn capture(&mut self, window: &Window) -> Result<Pixels, Failure> {
@@ -95,6 +100,7 @@ fn desktop() -> Fake {
         read: Vec::new(),
         busy: false,
         typing: false,
+        above: false,
     }
 }
 
@@ -302,6 +308,17 @@ fn nothing_is_done_while_the_owner_uses_the_pc() {
     assert_eq!(
         answer(&mut desktop, own(), act_on("4")),
         Answer::Failed(Failure::OwnerUsing)
+    );
+    assert!(desktop.read.is_empty());
+}
+
+#[test]
+fn a_window_of_an_app_run_above_dotori_is_never_acted_on() {
+    let mut desktop = desktop();
+    desktop.above = true;
+    assert_eq!(
+        answer(&mut desktop, own(), act_on("4")),
+        Answer::Failed(Failure::Elevated)
     );
     assert!(desktop.read.is_empty());
 }

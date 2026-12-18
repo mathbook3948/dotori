@@ -175,6 +175,22 @@ pub fn owner_using() -> bool {
     }
 }
 
+/// Whether the process `pid` runs above this one, as an app run as administrator does while dotori
+/// does not, so Windows keeps this process from acting on its windows. Elsewhere no window is out
+/// of reach this way.
+#[must_use]
+pub fn runs_above(pid: u32) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        windows_desktop::runs_above(pid)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 /// A picture of a window: four bytes a pixel, in red, green, blue and alpha order, row by row
 /// from the top.
 #[derive(Clone, Debug, PartialEq, Eq)]

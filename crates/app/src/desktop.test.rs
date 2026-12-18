@@ -341,7 +341,12 @@ async fn an_input_with_an_unknown_field_is_refused() {
     assert!(tools.run(call(json!({ "click": 3 }))).await.is_err());
 }
 
-fn act(input: Value) -> ToolCall {
+fn act(mut input: Value) -> ToolCall {
+    if let Some(fields) = input.as_object_mut() {
+        fields
+            .entry("effect")
+            .or_insert_with(|| Value::from("none"));
+    }
     ToolCall {
         name: String::from(ACT_ON_DESKTOP),
         ..call(input)
@@ -662,7 +667,7 @@ fn presses_that_cannot_be_taken_back_are_told_by_their_words() {
         "휴지통으로 이동",
         "저장 안 함",
     ] {
-        assert!(irreversible(label), "{label}");
+        assert!(effect_of(label).is_some(), "{label}");
     }
     for label in [
         "Stop",
@@ -675,7 +680,7 @@ fn presses_that_cannot_be_taken_back_are_told_by_their_words() {
         "Save",
         "Don",
     ] {
-        assert!(!irreversible(label), "{label}");
+        assert_eq!(effect_of(label), None, "{label}");
     }
 }
 
@@ -1114,6 +1119,7 @@ fn bound(role: Role, label: &str, name: Option<&str>) -> Bound {
         },
         action: Action::DoubleClick,
         called: called(role, label, name).expect("called"),
+        declared: None,
     }
 }
 
@@ -1126,7 +1132,7 @@ fn a_row_whose_last_message_says_pay_or_send_opens_without_showing_that_message(
             ..bound(Role::ListItem, row, Some("Card company"))
         };
         assert!(
-            !opening.presses_irreversibly(),
+            opening.effect().is_none(),
             "opening a chat sends nothing, whatever it last said"
         );
         assert!(!opening.shown().contains("300,000"), "{}", opening.shown());
@@ -1137,7 +1143,7 @@ fn a_row_whose_last_message_says_pay_or_send_opens_without_showing_that_message(
 fn an_irreversible_press_shows_the_whole_label_with_the_word_that_makes_it_so() {
     let label = "This will permanently remove every file in the shared folder, delete";
     let pressing = bound(Role::Button, label, None);
-    assert!(pressing.presses_irreversibly());
+    assert_eq!(pressing.effect(), Some(Effect::Delete));
     assert_eq!(pressing.shown(), label);
 }
 
@@ -1181,7 +1187,10 @@ async fn allowed_notes(name: &str) -> (WithDesktop, Arc<AtomicUsize>) {
         .expect("read");
     let bold = tools
         .desktops
-        .bind(&json!({ "window": "5", "element": 1, "action": "press" }).to_string())
+        .bind(
+            &json!({ "window": "5", "element": 1, "action": "press", "effect": "none" })
+                .to_string(),
+        )
         .expect("bound");
     tools.desktops.allow(&bold);
     (tools, most)
@@ -1286,4 +1295,64 @@ async fn the_same_act_asked_for_twice_at_once_runs_once_when_it_changed_nothing(
         other.is_err_and(|failed| failed.detail.contains("changed nothing")),
         "the second is not done"
     );
+}
+
+#[test]
+fn a_label_tells_the_most_costly_effect_it_names() {
+    for (label, effect) in [
+        ("Send", Effect::Send),
+        ("메시지 전송", Effect::Send),
+        ("Invite people", Effect::Send),
+        ("Merge pull request", Effect::Run),
+        ("설치", Effect::Run),
+        ("Move to Trash", Effect::Delete),
+        ("저장 안 함", Effect::Delete),
+        ("Pay now", Effect::Pay),
+        ("Delete and pay", Effect::Pay),
+        ("결제하고 보내기", Effect::Pay),
+    ] {
+        assert_eq!(effect_of(label), Some(effect), "{label}");
+    }
+}
+
+#[tokio::test]
+async fn an_effect_the_model_names_asks_the_owner_even_in_an_allowed_window() {
+    let (tools, _) = allowed_notes("declared").await;
+    let bold = |effect: &str| {
+        act(json!({ "window": "5", "element": 1, "action": "press", "effect": effect }))
+    };
+    assert!(!tools.waits_for_owner(&bold("none")));
+    for effect in ["send", "run", "delete", "pay"] {
+        assert!(tools.waits_for_owner(&bold(effect)), "{effect}");
+    }
+    let bound = tools.desktops.bind(&bold("send").input).expect("bound");
+    assert_eq!(bound.effect(), Some(Effect::Send));
+}
+
+#[test]
+fn the_model_saying_none_never_takes_away_what_the_label_says() {
+    let send = Bound {
+        action: Action::Press,
+        declared: None,
+        ..bound(Role::Button, "Send", None)
+    };
+    assert_eq!(send.effect(), Some(Effect::Send));
+    let paid = Bound {
+        declared: Some(Effect::Pay),
+        ..send
+    };
+    assert_eq!(paid.effect(), Some(Effect::Pay));
+}
+
+#[tokio::test]
+async fn an_act_without_an_effect_is_refused() {
+    let (tools, _) = allowed_notes("no-effect").await;
+    let failed = tools
+        .run(ToolCall {
+            name: String::from(ACT_ON_DESKTOP),
+            ..call(json!({ "window": "5", "element": 1, "action": "press" }))
+        })
+        .await
+        .expect_err("refused");
+    assert!(failed.detail.contains("effect"), "{}", failed.detail);
 }
