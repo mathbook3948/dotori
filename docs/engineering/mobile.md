@@ -76,6 +76,7 @@
 - CI는 모바일 검사와 Android 빌드를 Windows에서도 돌린다.
 - Android의 모든 네이티브 빌드에서 CMake는 `plugins/cmake.ts`에 따라 250자가 넘는 오브젝트 파일 경로를 줄여서, Windows의 긴 경로 설정 없이도 260자 안에 든다.
 - CI의 Windows Android 빌드는 긴 경로 설정을 끄고 돈다.
+- `typescript` 패키지는 Expo가 `plugins/`의 TypeScript config plugin을 읽을 때만 쓰고, 타입 검사는 `bun check`가 한다.
 - 모바일 스크립트는 파일 URL을 `fileURLToPath`로 경로로 바꾸고, npm 패키지의 CLI는 실행 중인 bun으로 부른다.
 - `native/` 테스트는 bun에서 Node용 바인딩으로 실제 Rust 라이브러리를 불러, 앱의 pairing으로 테스트용 PC에 합류하고, 말을 주고받고, 다시 연다.
 - `mise run mobile-native`가 라이브러리와 바인딩을 만들고 이 테스트를 돌린다.
