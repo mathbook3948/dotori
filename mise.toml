@@ -59,6 +59,7 @@ run = [
   "bun install --frozen-lockfile",
   "bun fmt --check",
   "bun check",
+  "bun check -p tsconfig.app.json",
   "bun checks/tidy.ts",
   "bun checks/compiler.ts",
   "bun tools/theme.ts --check",

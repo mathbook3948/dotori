@@ -6,10 +6,12 @@ bun.lock
 bunfig.toml
 checks
 e2e
+hermes.d.ts
 link
 native
 package.json
 plugins
 src
 tools
+tsconfig.app.json
 tsconfig.json
