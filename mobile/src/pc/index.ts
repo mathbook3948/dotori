@@ -1,4 +1,24 @@
 import { pairing } from "../link";
-import { connectionStore } from "./store";
+import { CONNECT, HOME, invited, screenFor } from "./code";
+import { connectionStore, draftStore } from "./store";
 
 export const connection = connectionStore(pairing);
+
+export const draft = draftStore();
+
+export async function opened(path: string): Promise<string> {
+  const code = invited(path);
+  if (code === null) {
+    return path;
+  }
+  draft.write(code);
+  const { phase } = connection.snapshot();
+  if (phase !== "starting") {
+    return screenFor(phase);
+  }
+  try {
+    return (await pairing.kept()) === null ? HOME : CONNECT;
+  } catch {
+    return CONNECT;
+  }
+}

@@ -84,7 +84,7 @@ export async function start(): Promise<Web> {
       context.setDefaultTimeout(STEP_TIMEOUT_MS);
       const page = await context.newPage();
       await page.goto(new URL(route, server.url).href);
-      await page.getByTestId("screen").waitFor();
+      await page.getByTestId("screen").last().waitFor();
       return page;
     },
     async close() {

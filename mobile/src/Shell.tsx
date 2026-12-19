@@ -3,6 +3,8 @@ import { StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 
+export const settings = { initialRouteName: "index" } as const;
+
 export function Shell() {
   return (
     <GestureHandlerRootView style={styles.root}>

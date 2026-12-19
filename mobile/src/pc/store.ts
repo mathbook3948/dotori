@@ -215,3 +215,29 @@ export function connectionStore(
     },
   };
 }
+
+export type DraftStore = {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly snapshot: () => string;
+  readonly write: (text: string) => void;
+};
+
+export function draftStore(): DraftStore {
+  let draft = "";
+  const listeners = new Set<() => void>();
+  return {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    snapshot: () => draft,
+    write(text) {
+      draft = text;
+      for (const listener of listeners) {
+        listener();
+      }
+    },
+  };
+}
