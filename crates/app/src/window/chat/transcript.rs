@@ -313,6 +313,8 @@ impl ChatView {
             | ToWindow::FormClosed { .. }
             | ToWindow::Again
             | ToWindow::Reveal { .. }
+            | ToWindow::Screen { .. }
+            | ToWindow::ScreenDown
             | ToWindow::Quitting => {
                 return None;
             }

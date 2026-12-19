@@ -229,6 +229,9 @@ export function connectionStore(
       decide: (id, ok) => current?.decide(id, ok) ?? false,
       retry: () => current?.retry() ?? false,
       answerForm: (id, values) => current?.answerForm(id, values) ?? false,
+      watchScreen: () => current?.watchScreen() ?? false,
+      nextFrame: () => current?.nextFrame() ?? false,
+      toScreen: (line) => current?.toScreen(line) ?? false,
       close() {
         receivers.clear();
       },

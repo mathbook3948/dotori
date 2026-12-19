@@ -1,3 +1,10 @@
+import type {
+  FillCard,
+  LogInCard,
+  PageAsk,
+  Picture,
+  SiteLogin,
+} from "../browser/screen";
 import type { Room, Ask, Block, FormAsk, Run, Word } from "./link";
 
 function run(text: string, bold = false, code = false): Run {
@@ -134,3 +141,77 @@ export const SAMPLE_ROUTINE = "아침 브리핑";
 
 export const SAMPLE_ROUTINE_TOLD =
   "오늘은 맑고 낮 최고 9도예요. 오후 3시에 민아와 약속이 있어요.";
+
+export const SAMPLE_FILL_ASK = "로그인 샘플";
+
+export const SAMPLE_FILL: FillCard = {
+  kind: "fill",
+  id: 11,
+  title: "쇼핑몰 로그인",
+  hint: null,
+  host: "shop.example.com",
+  fields: [
+    { id: "3", label: "아이디", secret: false },
+    { id: "4", label: "비밀번호", secret: true },
+  ],
+  checks: [{ id: "5", label: "로그인 상태 유지", on: false }],
+  submit: { id: "6", label: "로그인" },
+  links: [{ id: "7", label: "비밀번호 찾기" }],
+  keep: { on: true, id: null },
+};
+
+export const SAMPLE_FILLED = "로그인했어요. 장바구니를 볼게요.";
+
+export const SAMPLE_KEPT_ASK = "계정 샘플";
+
+export const SAMPLE_KEPT: LogInCard = {
+  kind: "logIn",
+  id: 12,
+  site: "쇼핑몰",
+  accounts: [
+    { id: "0", name: "mina" },
+    { id: "1", name: "mina.work" },
+  ],
+  host: "shop.example.com",
+  path: "/login",
+};
+
+export const SAMPLE_SITE_LOGIN_ASK = "사이트 로그인 샘플";
+
+export const SAMPLE_SITE_LOGIN: SiteLogin = {
+  id: 13,
+  site: "intranet.example.com",
+  realm: "Staff only",
+  again: false,
+};
+
+export const SAMPLE_PAGE_ASK = "브라우저 샘플";
+
+export const SAMPLE_PAGE: PageAsk = {
+  id: 14,
+  text: "로봇이 아니라는 확인을 눌러 주세요.",
+};
+
+export const SAMPLE_BROWSER_DONE = "고마워요. 이어서 할게요.";
+
+const PAGE_SVG = [
+  '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">',
+  '<rect width="1280" height="800" fill="#f6f7f9"/>',
+  '<rect width="1280" height="72" fill="#1f2a44"/>',
+  '<text x="48" y="46" font-family="sans-serif" font-size="26" font-weight="700" fill="#ffffff">SHOP</text>',
+  '<rect x="390" y="170" width="500" height="380" rx="16" fill="#ffffff" stroke="#e3e6eb"/>',
+  '<text x="440" y="240" font-family="sans-serif" font-size="30" font-weight="700" fill="#1f2a44">Security check</text>',
+  '<text x="440" y="285" font-family="sans-serif" font-size="20" fill="#5b6476">Confirm that you are a person.</text>',
+  '<rect x="440" y="330" width="400" height="96" rx="8" fill="#f9fafb" stroke="#d5d9e0"/>',
+  '<rect x="468" y="360" width="36" height="36" rx="6" fill="#ffffff" stroke="#9aa3b2" stroke-width="2"/>',
+  '<text x="524" y="386" font-family="sans-serif" font-size="22" fill="#1f2a44">I am not a robot</text>',
+  '<rect x="440" y="460" width="400" height="52" rx="10" fill="#2f6fed"/>',
+  '<text x="640" y="494" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="700" fill="#ffffff">Continue</text>',
+  "</svg>",
+].join("");
+
+export const SAMPLE_PICTURE: Picture = {
+  uri: `data:image/svg+xml;base64,${btoa(PAGE_SVG)}`,
+  width: 1280,
+  height: 800,
+};

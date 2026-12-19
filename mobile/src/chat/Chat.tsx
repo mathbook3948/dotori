@@ -18,7 +18,7 @@ import { ChatHead } from "./ChatHead";
 import { ChatLine } from "./ChatLine";
 import { Composer } from "./Composer";
 import { LineMenu } from "./LineMenu";
-import { Thinking } from "./Thinking";
+import { ChatFoot } from "./ChatFoot";
 import { AWAY_FROM_LATEST, FOLLOW_SLACK, ICON, sheets } from "./look";
 import { quotedLine } from "./quote";
 import { waitsOnOwner, type Item } from "./store";
@@ -131,7 +131,9 @@ export function Chat() {
                 animated: true,
               })
             }
-            ListFooterComponent={<Thinking shown={thinking} styles={styles} />}
+            ListFooterComponent={
+              <ChatFoot thinking={thinking} styles={styles} scheme={scheme} />
+            }
             refreshControl={
               <RefreshControl
                 refreshing={pulling}

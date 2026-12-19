@@ -8,6 +8,9 @@ import {
   heardLine,
   decideLine,
   fillLine,
+  NEXT_FRAME,
+  screenLine,
+  WATCH_SCREEN,
   RETRY,
   rustLink,
   rustPairing,
@@ -548,4 +551,33 @@ test("a room's name reads with its server and thread", () => {
       read,
     ),
   ).toEqual({ kind: "named", channel: "slack", place: "D1", room: null });
+});
+
+test("the browser's screen reads through the line, and watching it is a line too", () => {
+  expect(
+    heardEvent(
+      JSON.stringify({
+        kind: "screen",
+        line: '{"kind":"state","mode":"owner"}',
+      }),
+      "1",
+      read,
+    ),
+  ).toEqual({
+    kind: "screen",
+    said: {
+      kind: "state",
+      state: { mode: "owner", url: null, asked: null, login: null, card: null },
+    },
+  });
+  expect(heardEvent('{"kind":"screen","line":"nope"}', "1", read)).toBeNull();
+  expect(heardEvent('{"kind":"screen_down"}', "1", read)).toEqual({
+    kind: "screenDown",
+  });
+  expect(JSON.parse(WATCH_SCREEN)).toEqual({ kind: "watch_screen" });
+  expect(JSON.parse(NEXT_FRAME)).toEqual({ kind: "next_frame" });
+  expect(JSON.parse(screenLine('{"kind":"give"}'))).toEqual({
+    kind: "to_screen",
+    line: '{"kind":"give"}',
+  });
 });

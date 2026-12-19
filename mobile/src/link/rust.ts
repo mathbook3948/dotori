@@ -1,3 +1,4 @@
+import { screenSaid } from "../browser/screen";
 import { blocksOf } from "./blocks";
 import {
   ROUTINE,
@@ -333,6 +334,14 @@ export function heardEvent(
   if (field(said, "kind") === "retried") {
     return { kind: "retried" };
   }
+  if (field(said, "kind") === "screen") {
+    const line = field(said, "line");
+    const screen = typeof line === "string" ? screenSaid(line) : null;
+    return screen === null ? null : { kind: "screen", said: screen };
+  }
+  if (field(said, "kind") === "screen_down") {
+    return { kind: "screenDown" };
+  }
   if (field(said, "kind") === "traffic") {
     const traffic = trafficOf(said, read);
     return traffic === null ? null : { kind: "traffic", traffic };
@@ -370,6 +379,14 @@ export function sayLine(
 }
 
 export const RETRY = JSON.stringify({ kind: "retry" });
+
+export const WATCH_SCREEN = JSON.stringify({ kind: "watch_screen" });
+
+export const NEXT_FRAME = JSON.stringify({ kind: "next_frame" });
+
+export function screenLine(line: string): string {
+  return JSON.stringify({ kind: "to_screen", line });
+}
 
 export function fillLine(
   id: number,
@@ -431,6 +448,15 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     answerForm(id, values) {
       return line.say(fillLine(id, values));
+    },
+    watchScreen() {
+      return line.say(WATCH_SCREEN);
+    },
+    nextFrame() {
+      return line.say(NEXT_FRAME);
+    },
+    toScreen(said) {
+      return line.say(screenLine(said));
     },
     close() {
       receivers.clear();

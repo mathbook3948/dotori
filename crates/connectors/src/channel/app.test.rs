@@ -1592,3 +1592,67 @@ async fn a_reveal_waits_for_a_window_here_while_only_a_phone_is_open() {
         .expect("delivered");
     assert_eq!(heard(&away).await, reply("after").map(untimed));
 }
+
+async fn screen_door() -> (tokio::net::TcpListener, ScreenDoor) {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bound");
+    let port = listener.local_addr().expect("address").port();
+    let door = ScreenDoor::new(move || Some((port, Secret::new(String::from("screen")))));
+    (listener, door)
+}
+
+#[tokio::test]
+async fn a_phone_watches_the_browser_screen_through_its_line() {
+    let home = home_with_phones().await;
+    let (listener, door) = screen_door().await;
+    home.channel.screen_door(door);
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::WatchScreen));
+    let (stream, _) = time::timeout(WAIT, listener.accept())
+        .await
+        .expect("in time")
+        .expect("accepted");
+    let mut stream = BufReader::new(stream);
+    let mut hello = String::new();
+    stream.read_line(&mut hello).await.expect("hello");
+    assert_eq!(hello.trim(), r#"{"token":"screen"}"#);
+    let state = r#"{"kind":"state","mode":"idle"}"#;
+    stream
+        .get_mut()
+        .write_all(format!("{state}\n").as_bytes())
+        .await
+        .expect("written");
+    assert_eq!(
+        heard(&window).await,
+        Some(ToWindow::Screen {
+            line: String::from(state)
+        })
+    );
+    assert!(window.say(&FromWindow::ToScreen {
+        line: String::from(r#"{"kind":"ask","id":1,"later":true}"#)
+    }));
+    let mut answer = String::new();
+    time::timeout(WAIT, stream.read_line(&mut answer))
+        .await
+        .expect("in time")
+        .expect("read");
+    assert_eq!(answer.trim(), r#"{"kind":"ask","id":1,"later":true}"#);
+}
+
+#[tokio::test]
+async fn a_window_on_this_pc_does_not_watch_the_screen_through_dotori() {
+    let (channel, address, _inbox) = start().await;
+    let (listener, door) = screen_door().await;
+    channel.screen_door(door);
+    let mut window = Window::open(address, "secret").await;
+    let line = serde_json::to_string(&FromWindow::WatchScreen).expect("json");
+    send(&mut window.write, &line).await.expect("sent");
+    assert!(
+        time::timeout(Duration::from_millis(300), listener.accept())
+            .await
+            .is_err()
+    );
+}

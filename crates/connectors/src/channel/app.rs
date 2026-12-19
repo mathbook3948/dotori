@@ -124,6 +124,7 @@ struct Hub {
     watched: watch::Sender<bool>,
     next_window: AtomicU64,
     reveals: Mutex<Reveals>,
+    screen: Mutex<Option<ScreenDoor>>,
 }
 
 #[derive(Debug, Default)]
@@ -224,6 +225,7 @@ impl AppChannel {
                 watched: watch::channel(false).0,
                 next_window: AtomicU64::new(0),
                 reveals: Mutex::new(Reveals::default()),
+                screen: Mutex::new(None),
             }),
         };
         Ok((channel, address))
@@ -290,6 +292,16 @@ impl AppChannel {
             .windows
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(windows);
+    }
+
+    /// Lets windows on other devices, such as phones, watch the browser's screen behind `door`
+    /// through their lines. Give it before the channel runs.
+    pub fn screen_door(&self, door: ScreenDoor) {
+        *self
+            .hub
+            .screen
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(door);
     }
 
     /// This daemon's run, which numbers its lines. A restarted daemon numbers them anew.
@@ -782,7 +794,10 @@ async fn next_away(away: &mut Option<mpsc::UnboundedReceiver<Window>>) -> Window
 }
 
 mod backlog;
+mod screen;
 mod serving;
+
+pub use screen::ScreenDoor;
 
 #[cfg(test)]
 #[path = "app.test.rs"]

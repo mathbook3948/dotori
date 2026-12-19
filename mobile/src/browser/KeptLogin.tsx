@@ -1,0 +1,138 @@
+import { Ionicons } from "@expo/vector-icons";
+import { useState } from "react";
+import { Pressable, Text, View } from "react-native";
+import Animated from "react-native-reanimated";
+import { tick } from "../feel";
+import { keptTogether } from "../chat/keep";
+import { ICON, moving, type Sheet } from "../chat/look";
+import { palettes, type Scheme } from "../theme";
+import { filled, words } from "../words";
+import type { LogInCard } from "./screen";
+import { Tick } from "./Tick";
+import { browser } from ".";
+
+type Choice = { readonly id: string; readonly label: string };
+
+export function KeptLogin({
+  card,
+  styles,
+  scheme,
+}: {
+  readonly card: LogInCard;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+}) {
+  const [chosen, setChosen] = useState(0);
+  const [trust, setTrust] = useState(false);
+  const several = card.accounts.length > 1;
+  const choices: readonly Choice[] = card.accounts.map((account) => ({
+    id: account.id,
+    label: filled(words.logInAccount, {
+      host: card.host,
+      site: card.site,
+      id: account.name ?? words.withoutId,
+    }),
+  }));
+
+  function answer(allow: boolean) {
+    tick();
+    browser.allow(card.id, allow, trust, chosen);
+  }
+
+  return (
+    <Animated.View
+      testID="kept-login"
+      style={[styles.askOpen, moving.entering]}
+    >
+      <View style={styles.failedHead}>
+        <Ionicons
+          name="lock-closed-outline"
+          size={ICON}
+          color={palettes[scheme].text}
+        />
+        <Text style={styles.formTitle}>
+          {keptTogether(
+            filled(words.logInWithKept, { host: card.host, site: card.site }),
+          )}
+        </Text>
+      </View>
+      <View style={styles.accounts}>
+        <Text style={styles.askLabel}>
+          {several ? words.chooseAccount : words.account}
+        </Text>
+        {choices.map((choice) => (
+          <Account
+            key={choice.id}
+            choice={choice}
+            on={choice.id === String(chosen)}
+            several={several}
+            onPress={() => setChosen(Number(choice.id))}
+            styles={styles}
+          />
+        ))}
+      </View>
+      <Text style={styles.askNote}>
+        {keptTogether(
+          filled(words.logInNote, { host: card.host, path: card.path }),
+        )}
+      </Text>
+      <Tick
+        testID="card-trust"
+        label={words.stopAsking}
+        on={trust}
+        muted
+        onPress={() => setTrust(!trust)}
+        styles={styles}
+        scheme={scheme}
+      />
+      <View style={styles.askButtons}>
+        <Pressable
+          testID="card-decline"
+          accessibilityRole="button"
+          onPress={() => answer(false)}
+          style={styles.declineButton}
+        >
+          <Text style={styles.declineText}>{words.decline}</Text>
+        </Pressable>
+        <Pressable
+          testID="card-allow"
+          accessibilityRole="button"
+          onPress={() => answer(true)}
+          style={styles.allowButton}
+        >
+          <Text style={styles.allowText}>{words.logIn}</Text>
+        </Pressable>
+      </View>
+    </Animated.View>
+  );
+}
+
+function Account({
+  choice,
+  on,
+  several,
+  onPress,
+  styles,
+}: {
+  readonly choice: Choice;
+  readonly on: boolean;
+  readonly several: boolean;
+  readonly onPress: () => void;
+  readonly styles: Sheet;
+}) {
+  if (!several) {
+    return <Text style={styles.tickText}>{keptTogether(choice.label)}</Text>;
+  }
+  return (
+    <Pressable
+      testID={`card-account-${choice.id}`}
+      role="radio"
+      aria-checked={on}
+      onPress={onPress}
+      style={styles.tickRow}
+    >
+      <View style={on ? styles.radioOn : styles.radioOff} />
+      <Text style={styles.tickText}>{keptTogether(choice.label)}</Text>
+    </Pressable>
+  );
+}

@@ -121,6 +121,7 @@ use crate::usage;
 use crate::usage::Usage;
 use crate::vault;
 use crate::vault::Vault;
+use dotori_connectors::channel::app::ScreenDoor;
 use dotori_mcp::fetch::WebFetch;
 use dotori_mcp::routine::Web;
 
@@ -295,6 +296,12 @@ pub(crate) async fn serve(
     let (app, address) = AppChannel::bind(token.clone()).map_err(|error| error.to_string())?;
     if let Some(windows) = peers.as_ref().and_then(|(hub, _)| hub.windows()) {
         app.serve_windows(windows);
+        let store = PcStore::new(&home);
+        app.screen_door(ScreenDoor::new(move || {
+            Door::read(&store, door::SCREEN)
+                .ok()
+                .map(|door| (door.port, door.token))
+        }));
     }
     let app = Arc::new(app);
     let asked = app.quit_asked();

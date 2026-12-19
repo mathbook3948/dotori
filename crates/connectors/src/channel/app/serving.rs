@@ -41,6 +41,8 @@ use super::Hub;
 use super::Published;
 use super::Split;
 use super::owner_line;
+use super::screen::Asked;
+use super::screen::Watch;
 use crate::channel::files::keep_carried;
 use crate::peer::hub::Window;
 
@@ -223,6 +225,16 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     } = talk;
     let (reveals, mut revealed) = mpsc::unbounded_channel();
     let reveals = on_this_pc.then_some(reveals);
+    let (screen_out, mut screened) = mpsc::unbounded_channel::<String>();
+    let door = if on_this_pc {
+        None
+    } else {
+        hub.screen
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    };
+    let mut screen: Option<Watch> = None;
     let mut quitting = hub.quitting.subscribe();
     let watching = Watching::new(Arc::clone(&hub));
     let mut still = time::interval_at(time::Instant::now() + every, every);
@@ -267,6 +279,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     .await?;
                 }
                 Some(line) = revealed.recv() => write.send(&line).await?,
+                Some(line) = screened.recv() => write.send(&line).await?,
                 published = live.recv() => match published {
                     Ok(published) => write.send(&published.line).await?,
                     Err(RecvError::Lagged(_) | RecvError::Closed) => {
@@ -343,6 +356,26 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 }
                 Some(FromWindow::Watched { watched }) => {
                     watching.set(watched);
+                    continue;
+                }
+                Some(FromWindow::WatchScreen) => {
+                    if screen.is_none()
+                        && let Some(door) = &door
+                    {
+                        screen = Some(Watch::start(door.clone(), screen_out.clone()));
+                    }
+                    continue;
+                }
+                Some(FromWindow::NextFrame) => {
+                    if let Some(screen) = &screen {
+                        screen.ask(Asked::NextFrame);
+                    }
+                    continue;
+                }
+                Some(FromWindow::ToScreen { line }) => {
+                    if let Some(screen) = &screen {
+                        screen.ask(Asked::Line(line));
+                    }
                     continue;
                 }
                 None => continue,

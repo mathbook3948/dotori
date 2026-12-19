@@ -20,6 +20,8 @@ export const INPUT_ROWS = Platform.select({ web: 1 });
 
 export const ICON = 20;
 export const ICON_SMALL = 14;
+export const TICK = 18;
+export const PAGE_RATIO = 16 / 10;
 export const BUTTON = 36;
 export const PULL_TO_REPLY = 64;
 export const MENU_WIDTH = 220;
@@ -166,6 +168,82 @@ function sheet(scheme: Scheme) {
       fontWeight: 500,
     },
     pillRow: { flexDirection: "row" },
+    cardHost: { color: palette.muted, ...typography.caption },
+    loginInput: {
+      color: palette.text,
+      ...typography.body,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: rounded.lg,
+      backgroundColor: palette.surface,
+      outlineStyle: "solid",
+      outlineWidth: 0,
+    },
+    tickRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingVertical: spacing.xs,
+    },
+    tickOn: {
+      width: TICK,
+      height: TICK,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: rounded.sm,
+      backgroundColor: palette.primary,
+    },
+    tickOff: {
+      width: TICK,
+      height: TICK,
+      borderRadius: rounded.sm,
+      backgroundColor: palette.bubble,
+    },
+    radioOn: {
+      width: TICK,
+      height: TICK,
+      borderRadius: rounded.full,
+      borderWidth: spacing.xs,
+      borderColor: palette.primary,
+      backgroundColor: palette.surface,
+    },
+    radioOff: {
+      width: TICK,
+      height: TICK,
+      borderRadius: rounded.full,
+      backgroundColor: palette.bubble,
+    },
+    tickText: { flex: 1, color: palette.text, ...typography.small },
+    tickNote: { flex: 1, color: palette.muted, ...typography.caption },
+    cardLinks: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md },
+    cardLink: {
+      color: palette.muted,
+      ...typography.caption,
+      textDecorationLine: "underline",
+    },
+    accounts: {
+      gap: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: rounded.lg,
+      backgroundColor: palette.surface,
+    },
+    wrong: {
+      color: palette.danger,
+      ...typography.caption,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: rounded.lg,
+      backgroundColor: palette["danger-soft"],
+    },
+    page: {
+      width: "100%",
+      aspectRatio: PAGE_RATIO,
+      borderRadius: rounded.lg,
+      overflow: "hidden",
+      backgroundColor: palette.surface,
+    },
+    pageImage: { width: "100%", height: "100%" },
     formTitle: {
       flex: 1,
       color: palette.text,

@@ -3,6 +3,12 @@ import type { Locator, Page } from "playwright";
 import { build, start, type Web } from "../tools/web";
 import {
   SAMPLE_ASK,
+  SAMPLE_BROWSER_DONE,
+  SAMPLE_FILL_ASK,
+  SAMPLE_FILLED,
+  SAMPLE_KEPT_ASK,
+  SAMPLE_PAGE_ASK,
+  SAMPLE_SITE_LOGIN_ASK,
   SAMPLE_CARD_ASK,
   SAMPLE_FAILURE_ASK,
   SAMPLE_FAILURE_DETAIL,
@@ -319,4 +325,62 @@ test("lines from Slack and routines show where they were said", async () => {
   expect(heads[1]).toContain(filled(ko.sentTo, { name }));
   expect(heads[2]).toContain(SAMPLE_ROUTINE);
   expect(heads[2]).toContain(filled(ko.alsoSent, { name: "Telegram" }));
+});
+
+async function browserAsks(page: Page, text: string, card: string) {
+  await page.getByTestId("composer").fill(text);
+  await page.getByTestId("send").click();
+  await page.getByTestId(card).waitFor();
+}
+
+test("a login form the browser shows is filled on the phone", async () => {
+  const page = await opened("light");
+  await browserAsks(page, SAMPLE_FILL_ASK, "fill-card");
+  expect(await page.getByTestId("card-field-4").getAttribute("type")).toBe(
+    "password",
+  );
+  await page.getByTestId("card-field-3").fill("mina");
+  await page.getByTestId("card-field-4").fill("hunter2");
+  await page.getByTestId("card-check-5").click();
+  expect(
+    await page.getByTestId("card-check-5").getAttribute("aria-checked"),
+  ).toBe("true");
+  await page.getByTestId("card-submit").click();
+  await saying(page, SAMPLE_FILLED).waitFor();
+  expect(await page.getByTestId("fill-card").count()).toBe(0);
+  expect(await page.getByText("hunter2").count()).toBe(0);
+});
+
+test("a kept account logs in once the owner picks it and allows", async () => {
+  const page = await opened("light");
+  await browserAsks(page, SAMPLE_KEPT_ASK, "kept-login");
+  await page.getByTestId("card-account-1").click();
+  expect(
+    await page.getByTestId("card-account-1").getAttribute("aria-checked"),
+  ).toBe("true");
+  await page.getByTestId("card-allow").click();
+  await saying(page, SAMPLE_BROWSER_DONE).waitFor();
+  expect(await page.getByTestId("kept-login").count()).toBe(0);
+});
+
+test("a site's own login can be put off", async () => {
+  const page = await opened("light");
+  await browserAsks(page, SAMPLE_SITE_LOGIN_ASK, "site-login");
+  expect(await page.getByTestId("login-secret").getAttribute("type")).toBe(
+    "password",
+  );
+  await page.getByTestId("login-cancel").click();
+  await saying(page, SAMPLE_BROWSER_DONE).waitFor();
+  expect(await page.getByTestId("site-login").count()).toBe(0);
+});
+
+test("what dotori asks on a page shows the page as it is now", async () => {
+  const page = await opened("light");
+  await browserAsks(page, SAMPLE_PAGE_ASK, "page-card");
+  const picture = page.locator('[data-testid="page-preview"] img');
+  await picture.waitFor({ state: "attached" });
+  expect(await picture.getAttribute("src")).toStartWith("data:image/");
+  await page.getByTestId("page-later").click();
+  await saying(page, SAMPLE_BROWSER_DONE).waitFor();
+  expect(await page.getByTestId("page-card").count()).toBe(0);
 });

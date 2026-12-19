@@ -1,8 +1,20 @@
+import type { ScreenState } from "../browser/screen";
 import { plainBlocks } from "./blocks";
 import type { Block, Line, Link, LinkEvent, Quote } from "./link";
 import type { Pairing, Pc } from "./pairing";
 import {
   SAMPLE_ASK,
+  SAMPLE_BROWSER_DONE,
+  SAMPLE_FILL,
+  SAMPLE_FILL_ASK,
+  SAMPLE_FILLED,
+  SAMPLE_KEPT,
+  SAMPLE_KEPT_ASK,
+  SAMPLE_PAGE,
+  SAMPLE_PAGE_ASK,
+  SAMPLE_PICTURE,
+  SAMPLE_SITE_LOGIN,
+  SAMPLE_SITE_LOGIN_ASK,
   SAMPLE_BLOCKS,
   SAMPLE_CARD,
   SAMPLE_CARD_ASK,
@@ -27,12 +39,54 @@ import {
 
 export const REPLY_DELAY_MS = 300;
 
+const IDLE: ScreenState = {
+  mode: "idle",
+  url: null,
+  asked: null,
+  login: null,
+  card: null,
+};
+
+const BROWSER_ASKS: ReadonlyMap<string, ScreenState> = new Map([
+  [SAMPLE_FILL_ASK, { ...IDLE, mode: "agent", card: SAMPLE_FILL }],
+  [SAMPLE_KEPT_ASK, { ...IDLE, mode: "agent", card: SAMPLE_KEPT }],
+  [SAMPLE_SITE_LOGIN_ASK, { ...IDLE, mode: "agent", login: SAMPLE_SITE_LOGIN }],
+  [SAMPLE_PAGE_ASK, { ...IDLE, mode: "agent", asked: SAMPLE_PAGE }],
+]);
+
 export function fakeLink(): Link {
   const receivers = new Set<(event: LinkEvent) => void>();
   let count = 0;
   const waiting = new Set<number>();
   let failed = false;
   let asking = false;
+  let screen: ScreenState = IDLE;
+
+  function show(next: ScreenState) {
+    screen = next;
+    tell({ kind: "screen", said: { kind: "state", state: screen } });
+  }
+
+  function browserAsked(text: string): boolean {
+    const next = BROWSER_ASKS.get(text);
+    if (next === undefined) {
+      return false;
+    }
+    show(next);
+    return true;
+  }
+
+  function browserAnswered() {
+    show(IDLE);
+    setTimeout(() => {
+      const said =
+        lastAsked === SAMPLE_FILL_ASK ? SAMPLE_FILLED : SAMPLE_BROWSER_DONE;
+      broadcast("assistant", said, plainBlocks(said), null);
+      tell({ kind: "working", busy: false });
+    }, REPLY_DELAY_MS);
+  }
+
+  let lastAsked = "";
 
   function tell(event: LinkEvent) {
     for (const receive of receivers) {
@@ -120,6 +174,10 @@ export function fakeLink(): Link {
           tell({ kind: "form", form: SAMPLE_FORM });
           return;
         }
+        if (browserAsked(text)) {
+          lastAsked = text;
+          return;
+        }
         if (text === SAMPLE_TRAFFIC_ASK) {
           heardElsewhere();
           tell({ kind: "working", busy: false });
@@ -172,6 +230,28 @@ export function fakeLink(): Link {
         });
         tell({ kind: "working", busy: false });
       }, REPLY_DELAY_MS);
+      return true;
+    },
+    watchScreen() {
+      setTimeout(() => show(screen), 0);
+      return true;
+    },
+    nextFrame() {
+      setTimeout(() => {
+        if (screen.asked !== null) {
+          tell({
+            kind: "screen",
+            said: { kind: "frame", picture: SAMPLE_PICTURE },
+          });
+        }
+      }, REPLY_DELAY_MS);
+      return true;
+    },
+    toScreen() {
+      if (screen === IDLE) {
+        return false;
+      }
+      browserAnswered();
       return true;
     },
     retry() {

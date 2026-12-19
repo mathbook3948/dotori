@@ -35,6 +35,18 @@ function testLink() {
       said.push(`fill:${String(id)}`);
       return true;
     },
+    watchScreen() {
+      said.push("watch");
+      return true;
+    },
+    nextFrame() {
+      said.push("frame");
+      return true;
+    },
+    toScreen(line) {
+      said.push(`screen:${line}`);
+      return true;
+    },
     close() {
       closed = true;
     },

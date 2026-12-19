@@ -1,3 +1,4 @@
+import type { ScreenSaid } from "../browser/screen";
 export type Speaker = "owner" | "assistant";
 
 export type Quote = {
@@ -127,6 +128,8 @@ export type LinkEvent =
   | { readonly kind: "retried" }
   | { readonly kind: "form"; readonly form: FormAsk }
   | { readonly kind: "traffic"; readonly traffic: Traffic }
+  | { readonly kind: "screen"; readonly said: ScreenSaid }
+  | { readonly kind: "screenDown" }
   | {
       readonly kind: "named";
       readonly channel: string;
@@ -155,5 +158,8 @@ export type Link = {
     id: number,
     values: Readonly<Record<string, string>> | null,
   ) => boolean;
+  readonly watchScreen: () => boolean;
+  readonly nextFrame: () => boolean;
+  readonly toScreen: (line: string) => boolean;
   readonly close: () => void;
 };

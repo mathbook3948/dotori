@@ -111,6 +111,16 @@ pub enum FromWindow {
     /// the conversation. Sent whenever it changes and again after each connect. It is not the
     /// owner's words to the agent.
     Watched { watched: bool },
+    /// A window on another device, such as a phone, starts hearing the browser's screen through
+    /// this line: what dotori's browser asks the owner now, without the page's pictures.
+    WatchScreen,
+    /// The newest picture of the browser's page, once: now when one came after the last one this
+    /// window got, or else as soon as the next one comes. A window asks again after it drew one,
+    /// so pictures never pile up on a slow line.
+    NextFrame,
+    /// A line for the browser's screen, as a window on this PC writes to the screen door, such
+    /// as the owner's answer to a card the browser shows.
+    ToScreen { line: String },
 }
 
 /// The most bytes of carried files one message brings, all together. A phone keeps under it, and
@@ -295,6 +305,13 @@ pub enum ToWindow {
     /// the conversation and scrolls there. Never kept in the conversation, and a window that
     /// connects soon after hears it once it is caught up.
     Reveal { at: Spot },
+    /// A line from the browser's screen, as the screen door writes it to a window on this PC.
+    /// Sent only to the window that watches the screen through its line, and never kept in the
+    /// conversation.
+    Screen { line: String },
+    /// The browser's screen went away, as when another PC took the browser. The window that
+    /// watches it hears it again once it is back.
+    ScreenDown,
     /// dotori is quitting, so the window closes now instead of waiting to reconnect. The last
     /// line a window hears, never kept in the conversation.
     Quitting,
