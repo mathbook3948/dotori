@@ -3,6 +3,7 @@ import { setStringAsync } from "expo-clipboard";
 import { GlassView } from "expo-glass-effect";
 import type { ComponentProps } from "react";
 import {
+  Platform,
   Pressable,
   Share,
   Text,
@@ -20,6 +21,9 @@ import type { Held } from "./store";
 import { chat } from ".";
 
 type Icon = ComponentProps<typeof Ionicons>["name"];
+
+const SHARE_ICON: Icon =
+  Platform.OS === "android" ? "share-social-outline" : "share-outline";
 
 type Item = {
   readonly id: string;
@@ -63,7 +67,7 @@ export function LineMenu({
     {
       id: "share",
       label: words.share,
-      icon: "share-outline",
+      icon: SHARE_ICON,
       act: () => {
         chat.letGo();
         void Share.share({ message: line.text }).catch(() => null);
