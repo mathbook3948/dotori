@@ -1,14 +1,16 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
-import { join, newDevice, open } from "../ffi/index";
+import { blocks, join, newDevice, open } from "../ffi/index";
 import { PC } from "../ffi/pc";
+import { blocksOf } from "../src/link/blocks";
 import type { Line, Link } from "../src/link/link";
 import { rustPairing, type RustCalls } from "../src/link/rust";
+import { SAMPLE_BLOCKS, SAMPLE_TEXT } from "../src/link/sample";
 import { memoryVault } from "../src/link/vault";
 import { quoteOf } from "../src/chat/quote";
 
 const WAIT_MS = 10_000;
-const CALLS: RustCalls = { newDevice, join, open };
+const CALLS: RustCalls = { newDevice, join, open, blocks };
 
 const pc = Bun.spawn([PC], { stdin: "pipe", stdout: "pipe" });
 let code = "";
@@ -151,3 +153,7 @@ test(
   },
   WAIT_MS,
 );
+
+test("the web build's sample reply has the blocks Rust reads from it", () => {
+  expect(blocksOf(blocks(SAMPLE_TEXT))).toEqual([...SAMPLE_BLOCKS]);
+});

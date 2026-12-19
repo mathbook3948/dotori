@@ -58,6 +58,7 @@
 - 연결이 열려 있지 않은 동안 입력칸은 흐려지고 보내기가 꺼진다.
 - 단위 테스트는 스토어와 로직을 `bun test`로 확인한다.
 - e2e 테스트는 웹 빌드를 Playwright의 Chromium에서 폰 크기로 열어 `bun test ./e2e`로 돌린다.
+- 테스트는 bun이 단언마다 최대 1초씩 멈추는 `expect(promise).resolves`와 `.rejects` 대신 값을 먼저 `await`로 받아 `expect`한다.
 - e2e가 누를 요소에는 `testID`를 붙인다.
 - 폰이 PC와 말하는 코드는 Rust의 `crates/mobile-ffi`에 두고, 앱은 UniFFI가 만든 바인딩으로 부른다.
 - 창이 주고받는 말은 FFI를 JSON으로 건너고, 그 모양은 `crates/link`에서 정한다.
@@ -87,6 +88,9 @@
 - 제스처는 `react-native-gesture-handler`의 훅으로 만들고, 처리기는 JS 스레드에서 돌린다.
 - 진동은 `src/feel.ts`로만 내고, 웹에서는 내지 않는다.
 - 말풍선 메뉴의 공유는 그 줄을 시스템 공유 시트로 넘긴다.
+- 답장은 창과 같은 `dotori_core::markdown` 규칙으로 Rust가 읽은 블록을 받아 그린다.
+- 웹 빌드의 가짜 링크는 `샘플`을 받으면 블록을 손으로 적은 견본 답장을 내고, `native/` 테스트가 그 블록이 Rust가 읽은 것과 같은지 본다.
+- 폰의 표는 옆으로 밀지 않고, 말풍선 폭 안에서 칸의 글이 줄을 바꾼다.
 - 유리 표면은 `expo-glass-effect`의 `GlassView`로 그리고, Liquid Glass가 없는 곳에서는 테마 색을 칠한다.
 - 움직임은 Reanimated의 CSS 애니메이션과 공유 값으로 그린다.
 - Reanimated, 제스처, 키보드 라이브러리에서는 `guards/react-native.yml`이 허용한 API만 제 이름으로 가져오고, 다시 내보내지 않으며, worklets는 직접 쓰지 않는다.

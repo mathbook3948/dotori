@@ -4,7 +4,7 @@ import { fakeLink } from "../link/fake";
 import { chatStore } from "./store";
 
 function line(id: string, speaker: Line["speaker"], text: string): Line {
-  return { id, speaker, text, at: Number(id), quote: null };
+  return { id, speaker, text, blocks: [], at: Number(id), quote: null };
 }
 
 function recordingLink() {

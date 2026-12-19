@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { plainBlocks } from "./blocks";
 import type { LinkEvent } from "./link";
 import {
   failureOf,
@@ -12,14 +13,26 @@ import {
 } from "./rust";
 import { DEVICE, memoryVault, PC, type Vault } from "./vault";
 
+const read = plainBlocks;
+
 test("the owner's words and the assistant's replies become lines", () => {
   expect(
-    heardLine('{"kind":"owner","text":"hi","files":[],"at":1}', "1"),
-  ).toEqual({ id: "1", speaker: "owner", text: "hi", at: 1, quote: null });
-  expect(heardLine('{"kind":"reply","text":"hello","files":[]}', "2")).toEqual({
+    heardLine('{"kind":"owner","text":"hi","files":[],"at":1}', "1", read),
+  ).toEqual({
+    id: "1",
+    speaker: "owner",
+    text: "hi",
+    blocks: plainBlocks("hi"),
+    at: 1,
+    quote: null,
+  });
+  expect(
+    heardLine('{"kind":"reply","text":"hello","files":[]}', "2", read),
+  ).toEqual({
     id: "2",
     speaker: "assistant",
     text: "hello",
+    blocks: plainBlocks("hello"),
     at: 0,
     quote: null,
   });
@@ -30,24 +43,27 @@ test("a line keeps the earlier line it answers", () => {
     heardLine(
       '{"kind":"owner","text":"yes","at":5,"quote":{"by":"dotori","text":"ready?","at":4}}',
       "1",
+      read,
     ),
   ).toEqual({
     id: "1",
     speaker: "owner",
     text: "yes",
+    blocks: plainBlocks("yes"),
     at: 5,
     quote: { by: "assistant", text: "ready?", at: 4 },
   });
   expect(
-    heardLine('{"kind":"owner","text":"yes","quote":{"by":"cat"}}', "1")?.quote,
+    heardLine('{"kind":"owner","text":"yes","quote":{"by":"cat"}}', "1", read)
+      ?.quote,
   ).toBeNull();
 });
 
 test("what is not a line of the conversation is passed over", () => {
-  expect(heardLine('{"kind":"working","busy":true}', "1")).toBeNull();
-  expect(heardLine('{"kind":"live"}', "1")).toBeNull();
-  expect(heardLine('{"kind":"reply","text":3}', "1")).toBeNull();
-  expect(heardLine("[]", "1")).toBeNull();
+  expect(heardLine('{"kind":"working","busy":true}', "1", read)).toBeNull();
+  expect(heardLine('{"kind":"live"}', "1", read)).toBeNull();
+  expect(heardLine('{"kind":"reply","text":3}', "1", read)).toBeNull();
+  expect(heardLine("[]", "1", read)).toBeNull();
 });
 
 test("saying names the line it answers the way the PC reads it", () => {
@@ -62,21 +78,33 @@ test("saying names the line it answers the way the PC reads it", () => {
 });
 
 test("the PC starting over reads as again, and other window news is passed", () => {
-  expect(heardEvent('{"kind":"again"}', "1")).toEqual({ kind: "again" });
-  expect(heardEvent('{"kind":"live"}', "1")).toBeNull();
-  expect(heardEvent('{"kind":"reply","text":"hi","files":[]}', "3")).toEqual({
+  expect(heardEvent('{"kind":"again"}', "1", read)).toEqual({ kind: "again" });
+  expect(heardEvent('{"kind":"live"}', "1", read)).toBeNull();
+  expect(
+    heardEvent('{"kind":"reply","text":"hi","files":[]}', "3", read),
+  ).toEqual({
     kind: "line",
-    line: { id: "3", speaker: "assistant", text: "hi", at: 0, quote: null },
+    line: {
+      id: "3",
+      speaker: "assistant",
+      text: "hi",
+      blocks: plainBlocks("hi"),
+      at: 0,
+      quote: null,
+    },
   });
 });
 
 test("lines wait for the first listener instead of being dropped", async () => {
   const waiting = ['{"kind":"reply","text":"early","files":[]}'];
-  const link = rustLink({
-    say: () => true,
-    next: () => Promise.resolve(waiting.shift()),
-    close: () => {},
-  });
+  const link = rustLink(
+    {
+      say: () => true,
+      next: () => Promise.resolve(waiting.shift()),
+      close: () => {},
+    },
+    read,
+  );
   await Bun.sleep(5);
   const heard: LinkEvent[] = [];
   link.open((event) => heard.push(event));
@@ -110,6 +138,7 @@ function stubCalls(fail: unknown = null) {
             close: () => {},
           })
         : Promise.reject(fail),
+    blocks: () => "[]",
   };
   return { calls, made: () => made };
 }

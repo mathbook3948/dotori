@@ -104,6 +104,7 @@ test("a kept PC is opened, and the chat talks through it", async () => {
     id: "1",
     speaker: "owner",
     text: "hi",
+    blocks: [],
     at: 1,
     quote: null,
   } as const;
