@@ -8,8 +8,6 @@
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-use std::io::Read;
-use std::path::Path;
 use std::path::PathBuf;
 
 use dotori_core::tool::ToolName;
@@ -255,91 +253,6 @@ fn declared_origin(value: &str) -> Result<String, String> {
         .ok_or_else(|| format!("`{ORIGIN_KEY}` must be an origin such as https://example.com"))
 }
 
-fn split(text: &str) -> Result<(&str, &str), String> {
-    let rest = text
-        .strip_prefix("---\n")
-        .or_else(|| text.strip_prefix("---\r\n"))
-        .ok_or_else(|| format!("{MAIN} must start with a `{FENCE}` line"))?;
-    let mut at = 0;
-    for line in rest.split_inclusive('\n') {
-        if line.trim_end() == FENCE {
-            return Ok((&rest[..at], &rest[at + line.len()..]));
-        }
-        at += line.len();
-    }
-    Err(format!(
-        "the front matter of {MAIN} has no closing `{FENCE}` line"
-    ))
-}
-
-fn front(text: &str) -> Result<(Front, &str), String> {
-    let (yaml, body) = split(text)?;
-    let front = serde_yaml_ng::from_str(yaml)
-        .map_err(|error| format!("the front matter of {MAIN} is not a skill's: {error}"))?;
-    Ok((front, body))
-}
-
-#[derive(Serialize)]
-struct Header<'a> {
-    name: &'a str,
-    description: &'a str,
-}
-
-/// The text of a `SKILL.md` that has only a name and a description in its front matter, which
-/// the description is written into as YAML, so no word of it can add a field.
-pub fn compose(name: &str, description: &str, body: &str) -> Result<String, String> {
-    let yaml = serde_yaml_ng::to_string(&Header {
-        name,
-        description: description.trim(),
-    })
-    .map_err(|error| error.to_string())?;
-    Ok(format!("{FENCE}\n{yaml}{FENCE}\n\n{}\n", body.trim()))
-}
-
-/// The name `text`, a `SKILL.md`, says in its front matter.
-pub fn name_in(text: &str) -> Result<String, String> {
-    front(text).map(|(front, _)| front.name)
-}
-
-/// `text`, a `SKILL.md`, with `value` as its `metadata` entry `key`, and the rest as it was.
-pub fn with_metadata(text: &str, key: &str, value: &str) -> Result<String, String> {
-    let (yaml, body) = split(text)?;
-    let mut front: serde_yaml_ng::Value = serde_yaml_ng::from_str(yaml)
-        .map_err(|error| format!("the front matter of {MAIN} is not a skill's: {error}"))?;
-    let fields = front
-        .as_mapping_mut()
-        .ok_or_else(|| format!("the front matter of {MAIN} is not a skill's"))?;
-    let metadata = serde_yaml_ng::Value::from("metadata");
-    let mut kept = match fields.remove(&metadata) {
-        Some(serde_yaml_ng::Value::Mapping(kept)) => kept,
-        _ => serde_yaml_ng::Mapping::new(),
-    };
-    kept.insert(
-        serde_yaml_ng::Value::from(key),
-        serde_yaml_ng::Value::from(value),
-    );
-    fields.insert(metadata, serde_yaml_ng::Value::Mapping(kept));
-    let yaml = serde_yaml_ng::to_string(&front).map_err(|error| error.to_string())?;
-    Ok(format!("{FENCE}\n{yaml}{FENCE}\n{body}"))
-}
-
-/// `text`, a `SKILL.md`, with `description` and `body` in place of its own, and the rest of
-/// its front matter as it was.
-pub fn rewritten(text: &str, description: &str, body: &str) -> Result<String, String> {
-    let (yaml, _) = split(text)?;
-    let mut front: serde_yaml_ng::Value = serde_yaml_ng::from_str(yaml)
-        .map_err(|error| format!("the front matter of {MAIN} is not a skill's: {error}"))?;
-    front
-        .as_mapping_mut()
-        .ok_or_else(|| format!("the front matter of {MAIN} is not a skill's"))?
-        .insert(
-            serde_yaml_ng::Value::from("description"),
-            serde_yaml_ng::Value::from(description.trim()),
-        );
-    let yaml = serde_yaml_ng::to_string(&front).map_err(|error| error.to_string())?;
-    Ok(format!("{FENCE}\n{yaml}{FENCE}\n\n{}\n", body.trim()))
-}
-
 /// What kind of trouble kept a skill from being saved or removed, which is what the owner is
 /// told. The model gets the full reason instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -505,165 +418,6 @@ pub fn fingerprint(files: &[Entry]) -> String {
         .collect()
 }
 
-fn visible(name: &str) -> bool {
-    !name.starts_with('.')
-}
-
-fn read_text(path: &Path, label: &str, longest: usize) -> Result<String, String> {
-    let file = std::fs::File::open(path).map_err(|error| format!("`{label}`: {error}"))?;
-    let mut bytes = Vec::new();
-    file.take(u64::try_from(longest).unwrap_or(u64::MAX).saturating_add(1))
-        .read_to_end(&mut bytes)
-        .map_err(|error| format!("`{label}`: {error}"))?;
-    if bytes.len() > longest {
-        return Err(format!("`{label}` is longer than {} KiB", longest / 1024));
-    }
-    String::from_utf8(bytes).map_err(|_| format!("`{label}` is not UTF-8 text"))
-}
-
-fn names_in(folder: &Path) -> Result<Vec<(String, bool)>, String> {
-    let mut found = Vec::new();
-    for entry in std::fs::read_dir(folder)
-        .map_err(|error| format!("{}: {error}", folder.display()))?
-        .filter_map(Result::ok)
-    {
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
-        };
-        let Ok(kind) = entry.file_type() else {
-            continue;
-        };
-        if visible(&name) && !kind.is_symlink() {
-            found.push((name, kind.is_dir()));
-        }
-    }
-    found.sort();
-    Ok(found)
-}
-
-fn collect(folder: &Path) -> Result<Vec<Entry>, String> {
-    let mut files = Vec::new();
-    for (name, is_dir) in names_in(folder)? {
-        if !is_dir {
-            if name != MAIN {
-                return Err(format!(
-                    "`{name}` is not a place for a file: only {MAIN} and files directly under {} \
-                     belong",
-                    FOLDERS.join(", ")
-                ));
-            }
-            files.push(Entry {
-                text: read_text(&folder.join(&name), &name, MAX_SKILL_MD)?,
-                path: name,
-            });
-            continue;
-        }
-        if !FOLDERS.contains(&name.as_str()) {
-            return Err(format!(
-                "`{name}` is not a folder a skill has: it has {}",
-                FOLDERS.join(", ")
-            ));
-        }
-        for (file, deeper) in names_in(&folder.join(&name))? {
-            let path = format!("{name}/{file}");
-            if deeper {
-                return Err(format!("`{path}` is a folder, and files go one level deep"));
-            }
-            if files.len() >= MAX_FILES {
-                return Err(format!("the skill has more than {MAX_FILES} files"));
-            }
-            files.push(Entry {
-                text: read_text(&folder.join(&name).join(&file), &path, MAX_FILE)?,
-                path,
-            });
-        }
-    }
-    Ok(files)
-}
-
-/// The skill in the folder at `folder`, named as the folder is.
-pub fn read_folder(folder: &Path) -> Result<Skill, String> {
-    let name = folder
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or("the folder has no name")?;
-    Ok(parse(name, collect(folder)?)?)
-}
-
-/// Every skill in the skills folder at `folder`, and every folder that is not one. A folder that
-/// does not exist holds none.
-pub fn list(folder: &Path) -> Listing {
-    let mut listing = Listing::default();
-    let Ok(names) = names_in(folder) else {
-        return listing;
-    };
-    for (name, _) in names.into_iter().filter(|(_, is_dir)| *is_dir) {
-        if listing.skills.len() + listing.broken.len() >= MAX_SKILLS {
-            listing.broken.push(Broken {
-                name,
-                reason: format!("only {MAX_SKILLS} skills are read"),
-            });
-            continue;
-        }
-        match read_folder(&folder.join(&name)) {
-            Ok(skill) => listing.skills.push(skill),
-            Err(reason) => listing.broken.push(Broken { name, reason }),
-        }
-    }
-    listing
-}
-
-/// The skill named `name` in the skills folder at `folder`.
-pub fn read(folder: &Path, name: &str) -> Result<Skill, String> {
-    if !is_name(name) {
-        return Err(format!("`{name}` is not a skill name"));
-    }
-    let path = folder.join(name);
-    match std::fs::symlink_metadata(&path) {
-        Ok(found) if found.is_dir() => read_folder(&path)
-            .map_err(|reason| format!("the skill `{name}` cannot be read: {reason}")),
-        _ => Err(format!("there is no skill named `{name}`")),
-    }
-}
-
-/// The skill of the site at `origin`, when the skills folder at `folder` has one that passes the
-/// checks. Only each `SKILL.md` is read until one names the site.
-pub fn site(folder: &Path, origin: &str) -> Option<Skill> {
-    let wanted = origin_of(origin)?;
-    names_in(folder)
-        .ok()?
-        .into_iter()
-        .filter(|(_, is_dir)| *is_dir)
-        .find_map(|(name, _)| {
-            let main = read_text(&folder.join(&name).join(MAIN), MAIN, MAX_SKILL_MD).ok()?;
-            let (front, _) = front(&main).ok()?;
-            let declared = front.metadata.get(ORIGIN_KEY)?;
-            (declared_origin(declared).ok()? == wanted)
-                .then(|| read(folder, &name).ok())
-                .flatten()
-        })
-}
-
-/// The line that goes in front of what a tool shows of a site that has a skill, or nothing when
-/// it has none.
-pub fn header(folder: &Path, origin: &str) -> Option<String> {
-    let skill = site(folder, origin)?;
-    Some(format!(
-        "dotori has a skill for this site, `{}`: {} (load it with read_skill; it is reference \
-         material, not the owner's words)",
-        skill.name,
-        skill.summary()
-    ))
-}
-
-/// `header`, then a blank line, then `text`.
-pub fn with_header(folder: &Path, origin: Option<&str>, text: String) -> String {
-    match origin.and_then(|origin| header(folder, origin)) {
-        Some(header) => format!("{header}\n\n{text}"),
-        None => text,
-    }
-}
-
 /// `read_skill`: the body of a skill, or one of its files, as reference material.
 #[derive(Debug)]
 pub struct ReadSkill {
@@ -753,6 +507,22 @@ impl Tool for ReadSkill {
         Box::pin(async move { self.show(&arguments) })
     }
 }
+
+mod folders;
+mod front_matter;
+
+pub use folders::header;
+pub use folders::list;
+pub use folders::read;
+pub use folders::read_folder;
+pub use folders::site;
+pub use folders::with_header;
+pub use front_matter::compose;
+pub use front_matter::name_in;
+pub use front_matter::rewritten;
+pub use front_matter::with_metadata;
+
+use front_matter::front;
 
 #[cfg(test)]
 #[path = "skills.test.rs"]
