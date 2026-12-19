@@ -71,7 +71,7 @@
 - 앱 안의 Rust는 `mobile/link`의 turbo module로 들어가고, 커밋하는 것은 그 설정뿐이며 나머지는 빌드할 때 uniffi-bindgen-react-native가 만든다.
 - 앱은 `src/link/index.native.ts`에서 실제 Rust pairing을, 웹 빌드는 `src/link/index.ts`에서 가짜를 쓴다.
 - 폰의 보관함은 `expo-secure-store`로 iOS Keychain과 Android Keystore에 두고, 이 기기에만 남긴다.
-- CI는 Android 디버그 APK와 iOS 시뮬레이터 앱을 Rust를 넣어 빌드한다.
+- CI는 Android 디버그 APK와 iOS 시뮬레이터 앱을 Rust를 넣어 arm64 하나로만 빌드한다.
 - `native/` 테스트는 bun에서 Node용 바인딩으로 실제 Rust 라이브러리를 불러, 앱의 pairing으로 테스트용 PC에 합류하고, 말을 주고받고, 다시 연다.
 - `mise run mobile-native`가 라이브러리와 바인딩을 만들고 이 테스트를 돌린다.
 - 에이전트는 `mise run mobile-shot`으로 밝기, 배율, 보낼 말, 밀 줄, 꾹 누를 줄, 입력칸 글을 골라 화면을 찍는다.

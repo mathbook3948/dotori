@@ -8,6 +8,7 @@ const expo = `${mobile}node_modules/.bin/expo`;
 
 const ANDROID_ABI = "arm64-v8a";
 const IOS_TARGET = "aarch64-apple-ios-sim";
+const IOS_ARCH = "arm64";
 
 const { positionals } = parseArgs({
   args: Bun.argv.slice(2),
@@ -33,7 +34,7 @@ if (platform === "android") {
     .cwd(mobile)
     .env({ ...process.env, EXPO_OFFLINE: "1", CI: "1" });
   await $`pod install`.cwd(`${mobile}ios`);
-  await $`xcodebuild -workspace ios/dotori.xcworkspace -scheme dotori -configuration Debug -sdk iphonesimulator -destination generic/platform=iOS\ Simulator CODE_SIGNING_ALLOWED=NO build`.cwd(
+  await $`xcodebuild -workspace ios/dotori.xcworkspace -scheme dotori -configuration Debug -sdk iphonesimulator -destination generic/platform=iOS\ Simulator ARCHS=${IOS_ARCH} CODE_SIGNING_ALLOWED=NO build`.cwd(
     mobile,
   );
 } else {
