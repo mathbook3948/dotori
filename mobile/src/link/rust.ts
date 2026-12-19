@@ -84,6 +84,9 @@ export function heardEvent(
   if (field(said, "kind") === "again") {
     return { kind: "again" };
   }
+  if (field(said, "kind") === "working") {
+    return { kind: "working", busy: field(said, "busy") === true };
+  }
   const line = lineOf(said, id, read);
   return line === null ? null : { kind: "line", line };
 }

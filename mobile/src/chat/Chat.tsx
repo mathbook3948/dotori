@@ -15,13 +15,14 @@ import { words } from "../words";
 import { ChatLine } from "./ChatLine";
 import { Composer } from "./Composer";
 import { LineMenu } from "./LineMenu";
+import { Thinking } from "./Thinking";
 import { AWAY_FROM_LATEST, FOLLOW_SLACK, ICON, sheets } from "./look";
 import { quotedLine } from "./quote";
 import { connection } from "../pc";
 import { chat } from ".";
 
 export function Chat() {
-  const { lines, replying, held } = useSyncExternalStore(
+  const { lines, replying, held, working } = useSyncExternalStore(
     chat.subscribe,
     chat.snapshot,
   );
@@ -29,6 +30,7 @@ export function Chat() {
     connection.subscribe,
     connection.snapshot,
   );
+  const thinking = working && phase === "open";
   const scheme = useScheme();
   const styles = sheets[scheme];
   const list = useRef<FlatList<Line>>(null);
@@ -98,6 +100,7 @@ export function Chat() {
                 animated: true,
               })
             }
+            ListFooterComponent={<Thinking shown={thinking} styles={styles} />}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.lines}

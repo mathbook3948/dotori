@@ -48,6 +48,7 @@ export type Line = {
 export type LinkEvent =
   | { readonly kind: "line"; readonly line: Line }
   | { readonly kind: "again" }
+  | { readonly kind: "working"; readonly busy: boolean }
   | { readonly kind: "closed" };
 
 export type Link = {

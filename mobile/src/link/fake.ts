@@ -9,6 +9,12 @@ export function fakeLink(): Link {
   const receivers = new Set<(event: LinkEvent) => void>();
   let count = 0;
 
+  function tell(event: LinkEvent) {
+    for (const receive of receivers) {
+      receive(event);
+    }
+  }
+
   function broadcast(
     speaker: Line["speaker"],
     text: string,
@@ -16,13 +22,10 @@ export function fakeLink(): Link {
     quote: Quote | null,
   ) {
     count += 1;
-    const event: LinkEvent = {
+    tell({
       kind: "line",
       line: { id: String(count), speaker, text, blocks, at: Date.now(), quote },
-    };
-    for (const receive of receivers) {
-      receive(event);
-    }
+    });
   }
 
   return {
@@ -34,12 +37,14 @@ export function fakeLink(): Link {
     },
     say(text, quote) {
       broadcast("owner", text, plainBlocks(text), quote);
+      tell({ kind: "working", busy: true });
       setTimeout(() => {
         if (text === SAMPLE_ASK) {
           broadcast("assistant", SAMPLE_TEXT, SAMPLE_BLOCKS, null);
         } else {
           broadcast("assistant", `${text}?`, plainBlocks(`${text}?`), null);
         }
+        tell({ kind: "working", busy: false });
       }, REPLY_DELAY_MS);
       return true;
     },

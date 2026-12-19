@@ -91,6 +91,8 @@
 - 답장은 창과 같은 `dotori_core::markdown` 규칙으로 Rust가 읽은 블록을 받아 그린다.
 - 웹 빌드의 가짜 링크는 `샘플`을 받으면 블록을 손으로 적은 견본 답장을 내고, `native/` 테스트가 그 블록이 Rust가 읽은 것과 같은지 본다.
 - 폰의 표는 옆으로 밀지 않고, 말풍선 폭 안에서 칸의 글이 줄을 바꾼다.
+- PC가 일하는 중이라고 알리면 대화 맨 아래에 숨 쉬는 점 세 개를 담은 말풍선을 보이고, PC가 멈췄다고 하거나 연결이 끊기면 지운다.
+- 움직임의 길이와 곡선은 `DESIGN.md`의 `motion`에서 `src/theme.gen.ts`로 가져온다.
 - 유리 표면은 `expo-glass-effect`의 `GlassView`로 그리고, Liquid Glass가 없는 곳에서는 테마 색을 칠한다.
 - 움직임은 Reanimated의 CSS 애니메이션과 공유 값으로 그린다.
 - Reanimated, 제스처, 키보드 라이브러리에서는 `guards/react-native.yml`이 허용한 API만 제 이름으로 가져오고, 다시 내보내지 않으며, worklets는 직접 쓰지 않는다.

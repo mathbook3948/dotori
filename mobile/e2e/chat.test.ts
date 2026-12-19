@@ -170,3 +170,12 @@ test("a reply is drawn from its blocks: heading, list, code and table", async ()
   };
   expect(Math.abs((await right(time)) - (await right(head)))).toBeLessThan(2);
 });
+
+test("dotori at work shows a thinking bubble until the answer comes", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill("뭐 해");
+  await page.getByTestId("send").click();
+  await page.getByTestId("thinking").waitFor();
+  await page.getByTestId("thinking").waitFor({ state: "detached" });
+  expect(await said(page)).toEqual(["뭐 해", "뭐 해?"]);
+});

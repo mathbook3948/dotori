@@ -232,3 +232,14 @@ test("a kept device that cannot be read starts the phone over", async () => {
   await pairing.join("c");
   expect(stub.made()).toBe(1);
 });
+
+test("the PC at work reads as working, and anything but true as not", () => {
+  expect(heardEvent('{"kind":"working","busy":true}', "1", read)).toEqual({
+    kind: "working",
+    busy: true,
+  });
+  expect(heardEvent('{"kind":"working"}', "1", read)).toEqual({
+    kind: "working",
+    busy: false,
+  });
+});

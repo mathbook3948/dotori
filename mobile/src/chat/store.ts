@@ -14,6 +14,7 @@ export type Chat = {
   readonly lines: readonly Line[];
   readonly replying: Line | null;
   readonly held: Held | null;
+  readonly working: boolean;
 };
 
 export type ChatStore = {
@@ -26,7 +27,7 @@ export type ChatStore = {
   readonly letGo: () => void;
 };
 
-const EMPTY: Chat = { lines: [], replying: null, held: null };
+const EMPTY: Chat = { lines: [], replying: null, held: null, working: false };
 
 export function chatStore(link: Link): ChatStore {
   let chat = EMPTY;
@@ -52,6 +53,12 @@ export function chatStore(link: Link): ChatStore {
           receive(event.line);
         } else if (event.kind === "again") {
           change({ ...EMPTY, replying: chat.replying });
+        } else if (event.kind === "working") {
+          if (event.busy !== chat.working) {
+            change({ ...chat, working: event.busy });
+          }
+        } else if (chat.working) {
+          change({ ...chat, working: false });
         }
       });
       return () => {
