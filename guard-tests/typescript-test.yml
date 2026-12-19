@@ -61,6 +61,12 @@ id: ubrn-through-cargo
 valid:
   - 'await ubrn(["generate", "jsi", "turbo-module"]).cwd(link);'
   - 'const config = "ubrn.config.yaml";'
+  - 'import { ubrn } from "./ubrn";'
+  - 'const manifest = "node_modules/uniffi-bindgen-react-native/crates/ubrn_cli/Cargo.toml";'
 invalid:
   - 'const ubrn = `${mobile}node_modules/uniffi-bindgen-react-native/bin/cli.cjs`;'
   - 'await $`ubrn build android`;'
+  - 'await $`bunx ubrn build android`;'
+  - 'await $`${mobile}node_modules/.bin/ubrn generate jsi bindings`;'
+  - 'await $`npx uniffi-bindgen-react-native build ios`;'
+  - 'const cli = "uniffi-bindgen-react-native";'

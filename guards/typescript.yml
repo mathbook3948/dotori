@@ -108,6 +108,6 @@ files:
 rule:
   any:
     - kind: string_fragment
-      regex: uniffi-bindgen-react-native/bin
+      regex: uniffi-bindgen-react-native(/bin| |$)
     - kind: string_fragment
-      regex: ^ubrn( |$)
+      regex: (^| |\.bin/)ubrn( |$)
