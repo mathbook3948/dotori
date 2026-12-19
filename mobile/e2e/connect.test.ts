@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { wordsFor } from "../src/words";
+import { drawnAs, read } from "../tools/touch";
 import { build, start, type Web } from "../tools/web";
 
 const GOOD_CODE = "dotori://192.168.0.2:7000#a1b2c3d4e5f6";
@@ -39,7 +40,9 @@ test("a first run greets, walks to the step that joins a PC, and back", async ()
   }
   const page = await web.open("/?first", { scheme: "light", scale: 1 });
   await page.getByTestId("greeting").waitFor();
-  await page.getByText(wordsFor("ko-KR").pcReply, { exact: true }).waitFor();
+  await page
+    .getByText(drawnAs(wordsFor("ko-KR").pcReply), { exact: true })
+    .waitFor();
   await page.getByTestId("start").click();
   await page.getByTestId("code").waitFor();
   expect(await page.getByTestId("greeting").count()).toBe(0);
@@ -60,7 +63,7 @@ test("a code the PC cannot read says so and stays on the screen", async () => {
   await page.getByTestId("code").fill("nope");
   await page.getByTestId("join").click();
   await page.getByTestId("failure").waitFor();
-  expect(await page.getByTestId("failure").textContent()).toBe(
+  expect(await read(page.getByTestId("failure"))).toBe(
     wordsFor("ko-KR").unreadable,
   );
   expect(await page.getByTestId("code").inputValue()).toBe("nope");
@@ -85,7 +88,7 @@ test("a camera the phone keeps from dotori says so on the screen", async () => {
   const page = await connecting();
   await page.getByTestId("scan").click();
   await page.getByTestId("camera-off").waitFor();
-  expect(await page.getByTestId("camera-off").textContent()).toBe(
+  expect(await read(page.getByTestId("camera-off"))).toBe(
     wordsFor("ko-KR").cameraOff,
   );
   expect(new URL(page.url()).pathname).toBe("/connect");

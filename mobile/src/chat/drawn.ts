@@ -1,3 +1,4 @@
+import { keptTogether } from "./keep";
 import type { Align, Block, Word } from "../link/link";
 
 export type Piece = {
@@ -51,7 +52,9 @@ function piecesOf(words: readonly Word[], id: string, bold = false): Piece[] {
       (run, n) =>
         ({
           id: `${id}.${at}.${n}`,
-          text: run.code ? `${CODE_PAD}${run.text}${CODE_PAD}` : run.text,
+          text: run.code
+            ? `${CODE_PAD}${run.text}${CODE_PAD}`
+            : keptTogether(run.text),
           look: run.code ? "code" : bold || run.bold ? "bold" : "plain",
         }) satisfies Piece,
     );

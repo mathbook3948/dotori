@@ -1,3 +1,4 @@
+import { keptTogether } from "./keep";
 import { Ionicons } from "@expo/vector-icons";
 import { Pressable, Text, View } from "react-native";
 import type { Line, Quote, Speaker } from "../link/link";
@@ -37,7 +38,7 @@ function Words({
       lineBreakStrategyIOS="hangul-word"
       style={styles.ownerText}
     >
-      {line.text}
+      {keptTogether(line.text)}
     </Text>
   );
 }
@@ -91,7 +92,7 @@ export function QuoteText({
           numberOfLines={2}
           lineBreakStrategyIOS="hangul-word"
         >
-          {quote.text}
+          {keptTogether(quote.text)}
         </Text>
       </View>
     </>

@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Text, View } from "react-native";
 import Animated from "react-native-reanimated";
+import { keptTogether } from "../chat/keep";
 import { TILE_ICON, TILE_INK, type Sheet, type Talk } from "./look";
 
 export function Exchange({
@@ -20,7 +21,7 @@ export function Exchange({
     <>
       <Animated.View style={[styles.asked, moving.asked]}>
         <View style={styles.ask}>
-          <Text style={styles.said}>{ask}</Text>
+          <Text style={styles.said}>{keptTogether(ask)}</Text>
         </View>
       </Animated.View>
       <View style={styles.answered}>
@@ -29,7 +30,7 @@ export function Exchange({
         </Animated.View>
         <View style={styles.answer}>
           <Animated.View style={[styles.reply, moving.answered]}>
-            <Text style={styles.said}>{reply}</Text>
+            <Text style={styles.said}>{keptTogether(reply)}</Text>
           </Animated.View>
           <Animated.View style={[styles.thinking, moving.thinking]}>
             <Animated.View style={[styles.dots, moving.breathing]}>

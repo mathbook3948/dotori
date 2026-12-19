@@ -20,6 +20,7 @@ import { HOME, SCAN } from "../pc/code";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
 import { Character } from "../character/Character";
+import { keptTogether } from "../chat/keep";
 import { face, FACE, ICON, moving, sheets } from "./look";
 
 const FAILURES: Readonly<Record<JoinFailure, string>> = {
@@ -80,7 +81,7 @@ export function Joining({ onBack }: { readonly onBack: () => void }) {
             moving={face}
           />
           <Text style={styles.title}>{words.connectTitle}</Text>
-          <Text style={styles.hint}>{words.connectHint}</Text>
+          <Text style={styles.hint}>{keptTogether(words.connectHint)}</Text>
           <Text style={styles.label}>{words.code}</Text>
           <View style={failure === null ? styles.field : styles.fieldWrong}>
             <TextInput
@@ -110,12 +111,12 @@ export function Joining({ onBack }: { readonly onBack: () => void }) {
           </View>
           {said === null ? null : (
             <Text testID="failure" style={styles.failure}>
-              {FAILURES[said]}
+              {keptTogether(FAILURES[said])}
             </Text>
           )}
           {cameraOff ? (
             <Text testID="camera-off" style={styles.failure}>
-              {words.cameraOff}
+              {keptTogether(words.cameraOff)}
             </Text>
           ) : null}
         </Animated.View>

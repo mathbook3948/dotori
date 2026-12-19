@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import { build, start, type Web } from "../tools/web";
 import { SAMPLE_ASK, SAMPLE_THINK } from "../src/link/sample";
-import { hold, said, say, swipe } from "../tools/touch";
+import { drawnAs, hold, read, said, say, swipe } from "../tools/touch";
 
 let web: Web | null = null;
 
@@ -15,7 +15,7 @@ async function opened(scheme: "light" | "dark") {
 
 function saying(page: Page, text: string) {
   return page.getByTestId("line").filter({
-    has: page.getByTestId("said").getByText(text, { exact: true }),
+    has: page.getByTestId("said").getByText(drawnAs(text), { exact: true }),
   });
 }
 
@@ -72,15 +72,11 @@ test("pulling a line to the left answers it, and the answer carries its quote", 
   await talked(page, "점심 뭐 먹지");
   await swipe(page, 1);
   await page.getByTestId("replying").waitFor();
-  expect(await page.getByTestId("replying").innerText()).toContain(
-    "점심 뭐 먹지?",
-  );
+  expect(await read(page.getByTestId("replying"))).toContain("점심 뭐 먹지?");
   await say(page, "김밥");
   expect(await page.getByTestId("replying").count()).toBe(0);
   const answer = saying(page, "김밥");
-  expect(await answer.getByTestId("quote").innerText()).toContain(
-    "점심 뭐 먹지?",
-  );
+  expect(await read(answer.getByTestId("quote"))).toContain("점심 뭐 먹지?");
 });
 
 test("a short pull does not answer the line", async () => {
@@ -105,7 +101,7 @@ test("holding a line opens its menu, and the menu answers it", async () => {
   await page.getByTestId("line-menu").waitFor();
   await page.getByTestId("menu-reply").click();
   expect(await page.getByTestId("line-menu").count()).toBe(0);
-  expect(await page.getByTestId("replying").innerText()).toContain("hello?");
+  expect(await read(page.getByTestId("replying"))).toContain("hello?");
 });
 
 test("the menu copies the line and closes on a tap outside", async () => {
@@ -155,15 +151,15 @@ test("a quote leads back to the line it answers", async () => {
 test("a reply is drawn from its blocks: heading, list, code and table", async () => {
   const page = await opened("light");
   await say(page, SAMPLE_ASK);
-  await page.getByText("걸리는 시간", { exact: true }).waitFor();
+  await page.getByText(drawnAs("걸리는 시간"), { exact: true }).waitFor();
   const reply = page.getByTestId("said").last();
-  const text = await reply.innerText();
+  const text = await read(reply);
   expect(text).toContain("내일 할 일");
   expect(text).not.toContain("**");
   expect(text).not.toContain("|");
   expect(text).toContain("알람 7:00");
-  const time = reply.getByText("30분", { exact: true });
-  const head = reply.getByText("걸리는 시간", { exact: true });
+  const time = reply.getByText(drawnAs("30분"), { exact: true });
+  const head = reply.getByText(drawnAs("걸리는 시간"), { exact: true });
   const right = async (locator: Locator) => {
     const box = await locator.boundingBox();
     return box === null ? 0 : box.x + box.width;
