@@ -11,11 +11,8 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
-use std::time::Duration;
 
 use dotori_connectors::channel::app::AppChannel;
-use dotori_connectors::channel::app::Published;
 use dotori_connectors::channel::card;
 use dotori_connectors::channel::card::Button;
 use dotori_connectors::channel::card::Card;
@@ -26,33 +23,16 @@ use dotori_core::llm::Failure;
 use dotori_core::message::Audience;
 use dotori_core::message::Place;
 use dotori_core::tool::Origin;
-use dotori_link::window::ToWindow;
-use dotori_mcp::card::Shown;
 use serde_json::Value;
 use serde_json::json;
-use tokio::io::AsyncBufReadExt;
-use tokio::io::AsyncReadExt;
-use tokio::io::AsyncWriteExt;
-use tokio::io::BufReader;
-use tokio::net::TcpStream;
-use tokio::sync::broadcast;
-use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
-use tokio::time;
 
 use crate::asked;
 use crate::confirm::Status;
-use crate::door;
-use crate::door::Door;
-use crate::home::Home;
-use crate::pc_store::PcStore;
 use crate::window::identity::Particle;
 use crate::window::identity::called;
 use crate::words::words;
 
-const RETRY: Duration = Duration::from_secs(1);
-const CONNECT_WAIT: Duration = Duration::from_secs(5);
-const LINE: u64 = 256 * 1024;
 const CLOSED_KEPT: usize = 256;
 /// The most accounts a chat card offers as buttons; the window offers the rest.
 pub(crate) const MOST_ACCOUNTS: usize = 8;
@@ -307,101 +287,6 @@ impl RoomCards {
         }
     }
 
-    /// Starts a browser call that may show a card, asked for where `origin` says, and gives its
-    /// ticket. The call carries the ticket to the browser, whose card carries it back.
-    pub(crate) fn browser_asked(&self, origin: Option<Origin>) -> u64 {
-        let ticket = self.next.fetch_add(1, Ordering::Relaxed);
-        if let Some(origin) = origin.filter(|origin| self.room(origin).is_some()) {
-            self.desk.lock().expect("unpoisoned").calls.insert(
-                ticket,
-                BrowserCall {
-                    origin,
-                    shown: None,
-                },
-            );
-        }
-        ticket
-    }
-
-    /// Takes the browser screen's state. A card the browser shows for a call asked for in a
-    /// chat goes there: a log-in card with its buttons, and for a card that takes typed values
-    /// only a note that the window shows it.
-    pub(crate) fn browser_state(self: &Arc<Self>, state: &Value) {
-        let Some(shown) = state.get("card").filter(|card| card.is_object()) else {
-            return;
-        };
-        let (Some(id), Some(ticket)) = (
-            shown.get("id").and_then(Value::as_u64),
-            shown.get("ticket").and_then(Value::as_u64),
-        ) else {
-            return;
-        };
-        let origin = {
-            let mut desk = self.desk.lock().expect("unpoisoned");
-            match desk.calls.get_mut(&ticket) {
-                Some(call) if call.shown != Some(id) => {
-                    call.shown = Some(id);
-                    call.origin.clone()
-                }
-                _ => return,
-            }
-        };
-        let Some(room) = self.room(&origin) else {
-            return;
-        };
-        let text = |key: &str| {
-            shown
-                .get(key)
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned()
-        };
-        let host = text("host");
-        match shown.get("kind").and_then(Value::as_str) {
-            Some("log_in") => {
-                let ids: Vec<Option<String>> = shown
-                    .get("ids")
-                    .and_then(Value::as_array)
-                    .map(Vec::as_slice)
-                    .unwrap_or_default()
-                    .iter()
-                    .map(|id| id.as_str().map(str::to_owned))
-                    .collect();
-                let (site, path) = (text("site"), text("path"));
-                let face = log_in(&called(Particle::Subject), &host, &site, &path, &ids);
-                let choices = log_in_choices(id, &ids);
-                self.open(
-                    Key::LogIn(ticket),
-                    room,
-                    origin.address.place,
-                    origin.owner,
-                    face,
-                    choices,
-                );
-            }
-            Some("fill") => {
-                let note = if origin.audience == Some(Audience::Owner) {
-                    (words().chat.card_on_pc)(&host, logs_in(shown))
-                } else {
-                    (words().chat.input_card_on_pc)()
-                };
-                note_in(room, origin.address.place, note);
-            }
-            _ => {}
-        }
-    }
-
-    /// Says in the chat what came of the browser call `ticket`, as `told` reads.
-    pub(crate) fn browser_done(&self, ticket: u64, told: &str) {
-        self.desk.lock().expect("unpoisoned").calls.remove(&ticket);
-        let ok = match Shown::read(told) {
-            Some((Shown::LoggedIn { .. }, _)) => Some(true),
-            Some((Shown::Declined { .. }, _)) => Some(false),
-            _ => None,
-        };
-        self.settle(Key::LogIn(ticket), |owner| said(owner, ok));
-    }
-
     fn open(
         self: &Arc<Self>,
         key: Key,
@@ -610,68 +495,6 @@ fn said(owner: &str, ok: Option<bool>) -> String {
     }
 }
 
-fn logs_in(shown: &Value) -> bool {
-    shown.get("keep").is_some_and(Value::is_object)
-}
-
-fn log_in(subject: &str, host: &str, site: &str, path: &str, ids: &[Option<String>]) -> Face {
-    let accounts: Vec<String> = ids
-        .iter()
-        .take(MOST_ACCOUNTS)
-        .map(|id| {
-            asked::log_in_account(host, site, id.as_deref().unwrap_or(words().chat.without_id))
-        })
-        .collect();
-    let label = if ids.len() > 1 {
-        words().chat.choose_account
-    } else {
-        words().chat.account
-    };
-    let mut notes = vec![asked::log_in_note(subject, host, path)];
-    if ids.len() > MOST_ACCOUNTS {
-        notes.push((words().chat.rest_on_pc)());
-    }
-    (
-        asked::log_in_title(host, site),
-        vec![(String::from(label), accounts.join("\n"))],
-        false,
-        notes,
-    )
-}
-
-fn log_in_choices(card: u64, ids: &[Option<String>]) -> Vec<(Button, Answer)> {
-    let answer = |allow: bool, account: usize, trust: bool| Answer::LogIn {
-        card,
-        allow,
-        account,
-        trust,
-    };
-    let chat = &words().chat;
-    let decline = (button(chat.decline, false), answer(false, 0, false));
-    if ids.len() <= 1 {
-        return vec![
-            decline,
-            (button(chat.log_in, true), answer(true, 0, false)),
-            (
-                button(chat.log_in_and_stop_asking, false),
-                answer(true, 0, true),
-            ),
-        ];
-    }
-    ids.iter()
-        .take(MOST_ACCOUNTS)
-        .enumerate()
-        .map(|(n, id)| {
-            let label = match id {
-                Some(id) => (chat.log_in_as)(id),
-                None => String::from(chat.log_in_without_id),
-            };
-            (button(&label, true), answer(true, n, false))
-        })
-        .chain(std::iter::once(decline))
-        .collect()
-}
-
 async fn edit(room: Arc<dyn Cards>, posted: Posted, card: Option<Card>, said: String) {
     if let Err(error) = room.settle(posted, card, said).await {
         eprintln!(
@@ -682,109 +505,11 @@ async fn edit(room: Arc<dyn Cards>, posted: Posted, card: Option<Card>, said: St
     }
 }
 
-/// Settles the chats' cards for calls as every window is told what came of them. When some of
-/// those lines were missed, the cards are settled by what `status` says of each call instead.
-pub(crate) async fn follow(
-    cards: Arc<RoomCards>,
-    mut published: broadcast::Receiver<Published>,
-    status: impl Fn(u64) -> Status + Send,
-) {
-    loop {
-        let line = match published.recv().await {
-            Ok(published) => published.line,
-            Err(RecvError::Lagged(_)) => {
-                cards.resync(&status);
-                continue;
-            }
-            Err(RecvError::Closed) => return,
-        };
-        match serde_json::from_str::<ToWindow>(&line) {
-            Ok(ToWindow::Decided { id, ok }) => cards.decided(id, Some(ok)),
-            Ok(ToWindow::Lapsed { id }) => cards.decided(id, None),
-            Ok(ToWindow::Retried) => cards.retried(),
-            Ok(
-                ToWindow::Reply { .. }
-                | ToWindow::Owner { .. }
-                | ToWindow::Traffic { .. }
-                | ToWindow::Ask { .. },
-            ) => cards.failure_passed(),
-            _ => {}
-        }
-    }
-}
+mod linking;
+mod logins;
 
-/// Listens to the browser's screen on this PC as no window does, so the cards it shows can go
-/// to a chat, and sends it `lines`, the owner's answers from the chats. It connects again
-/// whenever the MCP server starts again.
-pub(crate) async fn tap(
-    home: Home,
-    cards: Arc<RoomCards>,
-    mut lines: mpsc::UnboundedReceiver<Value>,
-) {
-    loop {
-        if listen(&home, &cards, &mut lines).await.is_none() {
-            return;
-        }
-        time::sleep(RETRY).await;
-    }
-}
-
-async fn listen(
-    home: &Home,
-    cards: &Arc<RoomCards>,
-    lines: &mut mpsc::UnboundedReceiver<Value>,
-) -> Option<()> {
-    let Ok(door) = Door::read(&PcStore::new(home), door::SCREEN) else {
-        return Some(());
-    };
-    let Ok(Ok(stream)) =
-        time::timeout(CONNECT_WAIT, TcpStream::connect(("127.0.0.1", door.port))).await
-    else {
-        return Some(());
-    };
-    let (read, mut write) = stream.into_split();
-    let hello = json!({ "token": door.token, "quiet": true }).to_string();
-    if write
-        .write_all(format!("{hello}\n").as_bytes())
-        .await
-        .is_err()
-    {
-        return Some(());
-    }
-    let (states_tx, mut states) = mpsc::channel::<Value>(4);
-    let reader = tokio::spawn(async move {
-        let mut read = BufReader::new(read);
-        loop {
-            let mut bytes = Vec::new();
-            match (&mut read).take(LINE).read_until(b'\n', &mut bytes).await {
-                Ok(0) | Err(_) => return,
-                Ok(_) => {
-                    if let Ok(state) = serde_json::from_slice::<Value>(&bytes)
-                        && states_tx.send(state).await.is_err()
-                    {
-                        return;
-                    }
-                }
-            }
-        }
-    });
-    let ended = loop {
-        tokio::select! {
-            state = states.recv() => {
-                let Some(state) = state else { break Some(()) };
-                cards.browser_state(&state);
-            }
-            line = lines.recv() => {
-                let Some(line) = line else { break None };
-                if write.write_all(format!("{line}\n").as_bytes()).await.is_err() {
-                    break Some(());
-                }
-            }
-        }
-    };
-    reader.abort();
-    ended
-}
+pub(crate) use linking::follow;
+pub(crate) use linking::tap;
 
 #[cfg(test)]
 #[path = "room_cards.test.rs"]
