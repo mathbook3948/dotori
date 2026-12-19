@@ -1,4 +1,6 @@
 import type { Line, Link, LinkEvent, Quote, Speaker } from "./link";
+import type { JoinFailure, Pairing } from "./pairing";
+import { DEVICE, deviceOf, PC, pcOf, type Vault } from "./vault";
 
 export type WindowLine = {
   readonly say: (line: string) => boolean;
@@ -133,6 +135,94 @@ export function rustLink(line: WindowLine): Link {
     close() {
       receivers.clear();
       line.close();
+    },
+  };
+}
+
+export type Device = {
+  readonly key: string;
+  readonly device: string;
+  readonly name: string;
+};
+
+export type JoinedPc = {
+  readonly publicKey: string;
+  readonly name: string;
+  readonly address: string;
+};
+
+export type RustCalls = {
+  readonly newDevice: (name: string) => Device;
+  readonly join: (device: Device, code: string) => Promise<JoinedPc>;
+  readonly open: (
+    device: Device,
+    pcKey: string,
+    address: string,
+  ) => Promise<WindowLine>;
+};
+
+const FAILURES: ReadonlyMap<unknown, JoinFailure> = new Map([
+  ["Unreadable", "unreadable"],
+  ["OtherVersion", "other-version"],
+  ["Refused", "refused"],
+]);
+
+export function failureOf(thrown: unknown): JoinFailure {
+  const tag =
+    typeof thrown === "object" && thrown !== null ? field(thrown, "tag") : null;
+  return FAILURES.get(tag) ?? "failed";
+}
+
+export function rustPairing(
+  calls: RustCalls,
+  vault: Vault,
+  name: string,
+): Pairing {
+  let made: Promise<Device> | null = null;
+
+  async function device(): Promise<Device> {
+    const kept = deviceOf(await vault.read(DEVICE));
+    if (kept !== null) {
+      return kept;
+    }
+    const fresh = calls.newDevice(name);
+    await vault.write(DEVICE, JSON.stringify(fresh));
+    return fresh;
+  }
+
+  function me(): Promise<Device> {
+    made ??= device();
+    return made;
+  }
+
+  return {
+    async kept() {
+      return pcOf(await vault.read(PC));
+    },
+    async keep(pc) {
+      await vault.write(PC, JSON.stringify(pc));
+    },
+    async join(code) {
+      try {
+        const joined = await calls.join(await me(), code);
+        return {
+          kind: "joined",
+          pc: {
+            key: joined.publicKey,
+            name: joined.name,
+            address: joined.address,
+          },
+        };
+      } catch (thrown) {
+        return { kind: "failed", why: failureOf(thrown) };
+      }
+    },
+    async open(pc) {
+      try {
+        return rustLink(await calls.open(await me(), pc.key, pc.address));
+      } catch {
+        return null;
+      }
     },
   };
 }

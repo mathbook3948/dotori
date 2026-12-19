@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { wordsFor } from "../src/words";
 import { build, start, type Web } from "../tools/web";
 
-const GOOD_CODE = "a1b2c3d4e5f6g7h8i9j0";
+const GOOD_CODE = "dotori://192.168.0.2:7000#a1b2c3d4e5f6";
 
 let web: Web | null = null;
 
