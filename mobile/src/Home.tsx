@@ -8,5 +8,5 @@ export function Home() {
     connection.subscribe,
     connection.snapshot,
   );
-  return phase === "unpaired" ? <Connect /> : <Chat />;
+  return phase === "unpaired" || phase === "stuck" ? <Connect /> : <Chat />;
 }

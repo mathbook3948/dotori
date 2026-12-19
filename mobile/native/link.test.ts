@@ -66,10 +66,11 @@ test(
       throw new Error(`the phone did not join: ${joined.why}`);
     }
     await pairing.keep(joined.pc);
-    const link = await pairing.open(joined.pc);
-    if (link === null) {
-      throw new Error("the line did not open");
+    const opened = await pairing.open(joined.pc);
+    if (opened.kind !== "opened") {
+      throw new Error(`the line did not open: ${opened.why}`);
     }
+    const link = opened.link;
     const { heard, said } = listened(link);
 
     const first = said("re: hello from bun");
@@ -109,10 +110,11 @@ test(
     if (kept === null) {
       throw new Error("the PC was not kept");
     }
-    const link = await pairing.open(kept);
-    if (link === null) {
-      throw new Error("the kept PC did not open");
+    const opened = await pairing.open(kept);
+    if (opened.kind !== "opened") {
+      throw new Error(`the kept PC did not open: ${opened.why}`);
     }
+    const link = opened.link;
     const { heard, said } = listened(link);
     const answered = said("re: back again");
     link.say("back again", null);
@@ -138,7 +140,10 @@ test(
     if (kept === null) {
       throw new Error("the PC was not kept");
     }
-    expect(await stranger.open(kept)).toBeNull();
+    expect(await stranger.open(kept)).toEqual({
+      kind: "failed",
+      why: "refused",
+    });
     expect(await stranger.join("not a code")).toEqual({
       kind: "failed",
       why: "unreadable",

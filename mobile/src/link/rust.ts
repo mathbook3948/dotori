@@ -180,10 +180,19 @@ export function rustPairing(
 ): Pairing {
   let made: Promise<Device> | null = null;
 
+  async function startOver() {
+    await vault.forget(PC);
+    await vault.forget(DEVICE);
+  }
+
   async function device(): Promise<Device> {
-    const kept = deviceOf(await vault.read(DEVICE));
+    const written = await vault.read(DEVICE);
+    const kept = deviceOf(written);
     if (kept !== null) {
       return kept;
+    }
+    if (written !== null) {
+      await startOver();
     }
     const fresh = calls.newDevice(name);
     await vault.write(DEVICE, JSON.stringify(fresh));
@@ -191,13 +200,21 @@ export function rustPairing(
   }
 
   function me(): Promise<Device> {
-    made ??= device();
+    made ??= device().catch((thrown: unknown) => {
+      made = null;
+      throw thrown;
+    });
     return made;
   }
 
   return {
     async kept() {
-      return pcOf(await vault.read(PC));
+      const written = await vault.read(DEVICE);
+      if (written !== null && deviceOf(written) === null) {
+        await startOver();
+        return null;
+      }
+      return written === null ? null : pcOf(await vault.read(PC));
     },
     async keep(pc) {
       await vault.write(PC, JSON.stringify(pc));
@@ -219,9 +236,10 @@ export function rustPairing(
     },
     async open(pc) {
       try {
-        return rustLink(await calls.open(await me(), pc.key, pc.address));
-      } catch {
-        return null;
+        const line = await calls.open(await me(), pc.key, pc.address);
+        return { kind: "opened", link: rustLink(line) };
+      } catch (thrown) {
+        return { kind: "failed", why: failureOf(thrown) };
       }
     },
   };

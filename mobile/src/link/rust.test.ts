@@ -10,7 +10,7 @@ import {
   sayLine,
   type RustCalls,
 } from "./rust";
-import { memoryVault } from "./vault";
+import { DEVICE, memoryVault, PC, type Vault } from "./vault";
 
 test("the owner's words and the assistant's replies become lines", () => {
   expect(
@@ -84,12 +84,14 @@ test("lines wait for the first listener instead of being dropped", async () => {
   expect(heard.map((event) => event.kind)).toEqual(["line", "closed"]);
 });
 
+const PAIR = `${"1".repeat(64)}:${"2".repeat(64)}`;
+
 function stubCalls(fail: unknown = null) {
   let made = 0;
   const calls: RustCalls = {
     newDevice(name) {
       made += 1;
-      return { key: `key-${made}`, device: `phone-${made}`, name };
+      return { key: PAIR, device: `phone-${made}`, name };
     },
     join(device) {
       return fail === null
@@ -101,11 +103,13 @@ function stubCalls(fail: unknown = null) {
         : Promise.reject(fail);
     },
     open: () =>
-      Promise.resolve({
-        say: () => true,
-        next: () => Promise.resolve(undefined),
-        close: () => {},
-      }),
+      fail === null
+        ? Promise.resolve({
+            say: () => true,
+            next: () => Promise.resolve(undefined),
+            close: () => {},
+          })
+        : Promise.reject(fail),
   };
   return { calls, made: () => made };
 }
@@ -122,7 +126,7 @@ test("a phone is made once, kept, and joins as itself", async () => {
     kind: "joined",
     pc: { key: "pc-of-phone-1", name: "Desk", address: "10.0.0.2:7000" },
   });
-  expect(link).not.toBeNull();
+  expect(link.kind).toBe("opened");
   expect(stub.made()).toBe(1);
   await rustPairing(stub.calls, vault, "Phone").join("dotori://x#y");
   expect(stub.made()).toBe(1);
@@ -145,9 +149,57 @@ test("the kept PC lives in the vault", async () => {
   const vault = memoryVault();
   const pairing = rustPairing(stubCalls().calls, vault, "Phone");
   expect(await pairing.kept()).toBeNull();
-  const pc = { key: "k", name: "Desk", address: "a" };
+  await pairing.join("c");
+  const pc = { key: "a".repeat(64), name: "Desk", address: "a" };
   await pairing.keep(pc);
   expect(await rustPairing(stubCalls().calls, vault, "Phone").kept()).toEqual(
     pc,
   );
+});
+
+test("a PC that cannot be opened says why", async () => {
+  const pairing = rustPairing(
+    stubCalls({ tag: "OtherVersion" }).calls,
+    memoryVault(),
+    "Phone",
+  );
+  expect(await pairing.open({ key: "k", name: "Desk", address: "a" })).toEqual({
+    kind: "failed",
+    why: "other-version",
+  });
+});
+
+test("a vault that failed once is tried again", async () => {
+  const kept = memoryVault();
+  let broken = true;
+  const vault: Vault = {
+    read: kept.read,
+    forget: kept.forget,
+    write(name, value) {
+      if (broken) {
+        broken = false;
+        return Promise.reject(new Error("locked"));
+      }
+      return kept.write(name, value);
+    },
+  };
+  const pairing = rustPairing(stubCalls().calls, vault, "Phone");
+  expect(await pairing.join("c")).toEqual({ kind: "failed", why: "failed" });
+  expect((await pairing.join("c")).kind).toBe("joined");
+});
+
+test("a kept device that cannot be read starts the phone over", async () => {
+  const vault = memoryVault();
+  await vault.write(DEVICE, '{"key":"broken","device":"d","name":"n"}');
+  await vault.write(
+    PC,
+    JSON.stringify({ key: "a".repeat(64), name: "D", address: "a" }),
+  );
+  const stub = stubCalls();
+  const pairing = rustPairing(stub.calls, vault, "Phone");
+  expect(await pairing.kept()).toBeNull();
+  expect(await vault.read(PC)).toBeNull();
+  expect(await vault.read(DEVICE)).toBeNull();
+  await pairing.join("c");
+  expect(stub.made()).toBe(1);
 });

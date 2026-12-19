@@ -71,6 +71,6 @@ export function fakePairing(): Pairing {
           : { kind: "failed", why: "unreadable" },
       );
     },
-    open: () => Promise.resolve(fakeLink()),
+    open: () => Promise.resolve({ kind: "opened", link: fakeLink() }),
   };
 }
