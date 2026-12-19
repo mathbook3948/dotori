@@ -62,6 +62,8 @@
 - 연결이 열려 있지 않은 동안 입력칸은 흐려지고 보내기가 꺼진다.
 - 대화 화면 위에는 PC 대화창처럼 살아 있는 캐릭터와 이름표가 있고, 하루의 첫 줄 위에는 그날이 적힌다.
 - 날짜 이름은 대화 스토어가 줄이 바뀔 때 PC 창과 같은 말(오늘, 어제, 날짜)로 정한다.
+- 허락 카드의 제목과 항목은 PC가 `ToWindow::Ask`의 `face`에 채운 말(채팅방 카드와 같은 `asked::face`)을 그대로 쓴다.
+- 허락 카드는 PC가 `decided`, `lapsed`, `ran`으로 알려 줄 때만 끝난 모습으로 바뀐다.
 - 단위 테스트는 스토어와 로직을 `bun test`로 확인한다.
 - e2e 테스트는 웹 빌드를 Playwright의 Chromium에서 폰 크기로 열어 `bun test ./e2e`로 돌린다.
 - 테스트는 bun이 단언마다 최대 1초씩 멈추는 `expect(promise).resolves`와 `.rejects` 대신 값을 먼저 `await`로 받아 `expect`한다.
@@ -91,7 +93,7 @@
 - uniffi-bindgen-react-native는 인자를 공백으로 이어 붙이는 런처를 거치지 않고 `tools/ubrn.ts`에서 cargo로 바로 불러서, 공백이 든 경로도 인자 하나로 넘어간다.
 - `native/` 테스트는 bun에서 Node용 바인딩으로 실제 Rust 라이브러리를 불러, 앱의 pairing으로 테스트용 PC에 합류하고, 말을 주고받고, 다시 연다.
 - `mise run mobile-native`가 라이브러리와 바인딩을 만들고 이 테스트를 돌린다.
-- 에이전트는 `mise run mobile-shot`으로 밝기, 배율, 보낼 말, 밀 줄, 꾹 누를 줄, 입력칸 글, 누를 요소, 기다릴 시간을 골라 화면을 찍는다.
+- 에이전트는 `mise run mobile-shot`으로 밝기, 배율, 보낼 말, 밀 줄, 꾹 누를 줄, 입력칸 글, 누를 요소, 기다릴 시간을 적은 순서대로 해 보고 화면을 찍는다.
 - e2e와 `mobile-shot`은 `tools/touch.ts`로 말풍선 밀기와 꾹 누르기를 마우스로 한다.
 - 제스처는 `react-native-gesture-handler`의 훅으로 만들고, 처리기는 JS 스레드에서 돌린다.
 - 진동은 `src/feel.ts`로만 내고, 웹에서는 내지 않는다.

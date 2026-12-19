@@ -6,6 +6,7 @@ import {
   failureOf,
   heardEvent,
   heardLine,
+  decideLine,
   rustLink,
   rustPairing,
   sayLine,
@@ -241,5 +242,85 @@ test("the PC at work reads as working, and anything but true as not", () => {
   expect(heardEvent('{"kind":"working"}', "1", read)).toEqual({
     kind: "working",
     busy: false,
+  });
+});
+
+const ASKED = JSON.stringify({
+  kind: "ask",
+  id: 7,
+  tool: "mail__send",
+  input: '{"to":"mina@example.com"}',
+  at: 5,
+  face: {
+    title: "도토리가 이 일을 해도 될지 물어요",
+    rows: [
+      { label: "도구", value: "mail send" },
+      { label: "받는 사람", value: "mina@example.com" },
+    ],
+    cut: false,
+    answerable: true,
+  },
+});
+
+test("a call that waits for the owner reads as the card the PC worded", () => {
+  expect(heardEvent(ASKED, "1", read)).toEqual({
+    kind: "ask",
+    ask: {
+      id: 7,
+      title: "도토리가 이 일을 해도 될지 물어요",
+      rows: [
+        { id: "0:도구", label: "도구", value: "mail send" },
+        { id: "1:받는 사람", label: "받는 사람", value: "mina@example.com" },
+      ],
+      cut: false,
+      answerable: true,
+    },
+  });
+});
+
+test("a card the PC did not word, or worded wrong, is passed over", () => {
+  expect(
+    heardEvent('{"kind":"ask","id":7,"tool":"t","input":"{}"}', "1", read),
+  ).toBeNull();
+  expect(
+    heardEvent(
+      '{"kind":"ask","id":7,"face":{"title":"t","rows":[{"label":1}]}}',
+      "1",
+      read,
+    ),
+  ).toBeNull();
+  expect(
+    heardEvent('{"kind":"decided","id":"7","ok":true}', "1", read),
+  ).toBeNull();
+});
+
+test("what became of a card reads by its id", () => {
+  expect(heardEvent('{"kind":"decided","id":7,"ok":true}', "1", read)).toEqual({
+    kind: "decided",
+    id: 7,
+    ok: true,
+  });
+  expect(heardEvent('{"kind":"decided","id":7,"ok":false}', "1", read)).toEqual(
+    {
+      kind: "decided",
+      id: 7,
+      ok: false,
+    },
+  );
+  expect(heardEvent('{"kind":"lapsed","id":7}', "1", read)).toEqual({
+    kind: "lapsed",
+    id: 7,
+  });
+  expect(heardEvent('{"kind":"ran","id":7,"text":"sent"}', "1", read)).toEqual({
+    kind: "ran",
+    id: 7,
+  });
+});
+
+test("deciding names the card the way the PC reads it", () => {
+  expect(JSON.parse(decideLine(7, true))).toEqual({
+    kind: "decide",
+    id: 7,
+    ok: true,
   });
 });

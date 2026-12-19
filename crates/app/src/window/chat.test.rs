@@ -261,6 +261,7 @@ fn the_owner_lets_an_app_from_a_desktop_card_that_offers_it(cx: &mut TestAppCont
                 })
                 .to_string(),
                 at: 0,
+                face: None,
             }))
             .expect("sent");
     }
@@ -316,6 +317,7 @@ fn a_card_for_a_click_by_place_draws_the_marked_part_of_the_picture(cx: &mut Tes
                 })
                 .to_string(),
                 at: 0,
+                face: None,
             }))
             .expect("sent");
     }
@@ -346,6 +348,7 @@ fn the_owner_allows_or_declines_a_call_from_its_card(cx: &mut TestAppContext) {
                 tool: String::from("run_shell"),
                 input: String::from(r#"{"command":"ls"}"#),
                 at: 0,
+                face: None,
             }))
             .expect("sent");
     }
@@ -820,6 +823,7 @@ fn dotori_shows_it_works_while_the_daemon_says_so_and_not_while_it_waits_on_the_
             tool: String::from("run_shell"),
             input: String::from(r#"{"command":"ls"}"#),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -1402,6 +1406,7 @@ fn an_allowed_card_shows_what_came_of_it_and_the_result_is_not_repeated(cx: &mut
             tool: String::from("run_shell"),
             input: String::from(r#"{"command":"echo dotori","purpose":"인사를 출력해요"}"#),
             at: 0,
+            face: None,
         },
         ToWindow::Decided { id: 7, ok: true },
         ToWindow::Ran {
@@ -1450,6 +1455,7 @@ fn a_failed_card_shows_why_without_a_line_saying_it_failed(cx: &mut TestAppConte
             tool: String::from("mail__send"),
             input: String::from("{}"),
             at: 0,
+            face: None,
         },
         ToWindow::Decided { id: 7, ok: true },
         ToWindow::Ran {
@@ -1495,6 +1501,7 @@ fn a_failed_card_marks_an_error_whatever_it_printed(cx: &mut TestAppContext) {
                 tool: String::from("mail__send"),
                 input: String::from("{}"),
                 at: 0,
+                face: None,
             },
             ToWindow::Decided { id, ok: true },
             ToWindow::Ran {
@@ -1531,6 +1538,7 @@ fn a_forget_card_folds_its_related_records(cx: &mut TestAppContext) {
                 r#"{"facts_shown":"민수는 부산에 살아요","records_shown":"2026-12-01 15:40 민수: 부산 갈게\n2026-12-01 15:41 비서: 기억했어요"}"#,
             ),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -1564,6 +1572,7 @@ fn a_forget_card_without_memories_shows_the_records_it_erases(cx: &mut TestAppCo
                 r#"{"records_shown":"2026-12-01 15:40 민수: 부산 갈게\n2026-12-01 15:41 비서: 기억했어요"}"#,
             ),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -1601,6 +1610,7 @@ fn a_forget_card_lists_its_first_records_and_the_rest_on_asking(cx: &mut TestApp
             tool: String::from("remove_memory"),
             input: input.to_string(),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -1637,6 +1647,7 @@ fn a_card_has_nothing_to_copy_since_it_shows_all_it_asks(cx: &mut TestAppContext
             tool: String::from("run_shell"),
             input: String::from(r#"{"command":"date"}"#),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -1730,6 +1741,7 @@ fn allowing_a_call_while_dotori_works_makes_room_for_the_thinking_mark(cx: &mut 
             tool: String::from("run_shell"),
             input: String::from(r#"{"command":"date","purpose":"날짜를 봐요"}"#),
             at: 0,
+            face: None,
         },
         ToWindow::Working { busy: true },
         ToWindow::Live,
@@ -2800,6 +2812,7 @@ fn a_failure_folds_once_anything_comes_after_it(cx: &mut TestAppContext) {
             tool: String::from("run_shell"),
             input: String::from(r#"{"command":"ls"}"#),
             at: 0,
+            face: None,
         }),
     ];
     for next in after {
@@ -3288,6 +3301,7 @@ fn a_skill_card_shows_the_whole_body_in_a_bounded_scroll_area_and_the_other_file
                 &[("references/login.md", "x"), ("scripts/run.js", &script)],
             ),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -3346,6 +3360,7 @@ fn an_edit_card_shows_the_old_and_the_new_text_and_a_removal_only_the_skill(
             tool: String::from("edit_skill"),
             input: edited.to_string(),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     let mut removed: serde_json::Value =
@@ -3359,6 +3374,7 @@ fn an_edit_card_shows_the_old_and_the_new_text_and_a_removal_only_the_skill(
             tool: String::from("remove_skill"),
             input: removed.to_string(),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -3385,6 +3401,7 @@ fn a_skill_call_as_the_model_made_it_still_draws_as_an_ordinary_card(cx: &mut Te
             tool: String::from("add_skill"),
             input: String::from(r#"{"name":"pay","description":"d","body":"b"}"#),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -3404,6 +3421,7 @@ fn code_followed_by_a_particle_keeps_its_width_in_a_skill_card(cx: &mut TestAppC
             tool: String::from("add_skill"),
             input: skill_input("- 날짜는 `YYYY-MM-DD`로 적어요.", &[]),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -4068,6 +4086,7 @@ fn a_skill_cards_long_description_reads_in_lines_as_wide_as_the_card(cx: &mut Te
             tool: String::from("add_skill"),
             input: added.to_string(),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -4107,6 +4126,7 @@ fn an_edit_card_names_the_skill_without_the_description_it_keeps(cx: &mut TestAp
             tool: String::from("edit_skill"),
             input: edited.to_string(),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -4304,6 +4324,7 @@ fn ask_card_then_a_long_conversation(
             tool: String::from("send_email"),
             input: String::from(r#"{"to":"team@example.com"}"#),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     for n in 0..20 {

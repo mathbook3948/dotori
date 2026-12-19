@@ -1,5 +1,14 @@
 import { blocksOf } from "./blocks";
-import type { Block, Line, Link, LinkEvent, Quote, Speaker } from "./link";
+import type {
+  Ask,
+  AskRow,
+  Block,
+  Line,
+  Link,
+  LinkEvent,
+  Quote,
+  Speaker,
+} from "./link";
 import type { JoinFailure, Pairing } from "./pairing";
 import { DEVICE, deviceOf, PC, pcOf, type Vault } from "./vault";
 
@@ -49,6 +58,72 @@ function parsed(heard: string): object | null {
   return typeof said === "object" && said !== null ? said : null;
 }
 
+function cardId(said: object): number | null {
+  const id = field(said, "id");
+  return typeof id === "number" && Number.isSafeInteger(id) ? id : null;
+}
+
+function rowOf(row: unknown, index: number): AskRow | null {
+  if (typeof row !== "object" || row === null) {
+    return null;
+  }
+  const label = field(row, "label");
+  const value = field(row, "value");
+  return typeof label === "string" && typeof value === "string"
+    ? { id: `${String(index)}:${label}`, label, value }
+    : null;
+}
+
+function askOf(said: object): Ask | null {
+  const id = cardId(said);
+  const face = field(said, "face");
+  if (id === null || typeof face !== "object" || face === null) {
+    return null;
+  }
+  const title = field(face, "title");
+  const rows = field(face, "rows");
+  if (typeof title !== "string" || !Array.isArray(rows)) {
+    return null;
+  }
+  const read = rows.map(rowOf);
+  if (read.includes(null)) {
+    return null;
+  }
+  return {
+    id,
+    title,
+    rows: read.filter((row) => row !== null),
+    cut: field(face, "cut") === true,
+    answerable: field(face, "answerable") !== false,
+  };
+}
+
+function cardEvent(said: object): LinkEvent | null {
+  const kind = field(said, "kind");
+  if (kind === "ask") {
+    const ask = askOf(said);
+    return ask === null ? null : { kind: "ask", ask };
+  }
+  const id = cardId(said);
+  if (id === null) {
+    return null;
+  }
+  if (kind === "decided") {
+    return { kind: "decided", id, ok: field(said, "ok") === true };
+  }
+  if (kind === "lapsed") {
+    return { kind: "lapsed", id };
+  }
+  return kind === "ran" ? { kind: "ran", id } : null;
+}
+
+const CARDS: ReadonlySet<unknown> = new Set([
+  "ask",
+  "decided",
+  "lapsed",
+  "ran",
+]);
+
 export type Read = (text: string) => readonly Block[];
 
 export function heardLine(heard: string, id: string, read: Read): Line | null {
@@ -87,6 +162,9 @@ export function heardEvent(
   if (field(said, "kind") === "working") {
     return { kind: "working", busy: field(said, "busy") === true };
   }
+  if (CARDS.has(field(said, "kind"))) {
+    return cardEvent(said);
+  }
   const line = lineOf(said, id, read);
   return line === null ? null : { kind: "line", line };
 }
@@ -100,6 +178,10 @@ export function sayLine(text: string, quote: Quote | null): string {
     text,
     quote: { by: QUOTING[quote.by], text: quote.text, at: quote.at },
   });
+}
+
+export function decideLine(id: number, ok: boolean): string {
+  return JSON.stringify({ kind: "decide", id, ok });
 }
 
 export function rustLink(line: WindowLine, read: Read): Link {
@@ -142,6 +224,9 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     say(text, quote) {
       return line.say(sayLine(text, quote));
+    },
+    decide(id, ok) {
+      return line.say(decideLine(id, ok));
     },
     close() {
       receivers.clear();

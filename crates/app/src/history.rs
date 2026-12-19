@@ -85,6 +85,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     tool: asking.name.clone(),
                     input: asking.input.clone(),
                     at,
+                    face: Some(crate::asked::face(&asking.name, &asking.input)),
                 }));
             }
             Entry::Heard { thread, message } => {

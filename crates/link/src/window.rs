@@ -122,6 +122,30 @@ pub enum Spot {
     End,
 }
 
+/// A card that asks the owner before a tool runs, worded as a chat room shows it: its title, the
+/// rows of what the call would do, whether a value was cut short, and whether the owner answers
+/// it on the card.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskFace {
+    pub title: String,
+    pub rows: Vec<AskRow>,
+    #[serde(default)]
+    pub cut: bool,
+    #[serde(default = "answerable")]
+    pub answerable: bool,
+}
+
+/// One row of an [`AskFace`]: what it is and its value.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskRow {
+    pub label: String,
+    pub value: String,
+}
+
+fn answerable() -> bool {
+    true
+}
+
 /// What the daemon sends to every window, one JSON object per line.
 /// A window that connects first gets the recent backlog, then everything live.
 /// A window that falls too far behind is hung up on, so it reconnects and reads the backlog.
@@ -168,12 +192,16 @@ pub enum ToWindow {
         at: i64,
     },
     /// dotori wants to call a tool that acts toward other people, and waits for the owner.
+    /// `face` is the card already worded, for a window that cannot word it from `tool` and
+    /// `input` itself, such as a phone's.
     Ask {
         id: u64,
         tool: String,
         input: String,
         #[serde(default)]
         at: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        face: Option<AskFace>,
     },
     /// The owner allowed or declined what dotori asked about.
     Decided { id: u64, ok: bool },
@@ -223,3 +251,7 @@ pub enum ToWindow {
     /// line a window hears, never kept in the conversation.
     Quitting,
 }
+
+#[cfg(test)]
+#[path = "window.test.rs"]
+mod tests;

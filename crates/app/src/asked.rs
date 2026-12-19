@@ -3,6 +3,8 @@
 use dotori_connectors::tool::basic::PURPOSE;
 use dotori_connectors::tool::basic::VERSION;
 use dotori_link::form::Form;
+use dotori_link::window::AskFace;
+use dotori_link::window::AskRow;
 
 use crate::desktop::ACT_ON_DESKTOP;
 use crate::desktop::HIDDEN as ACT_HIDDEN;
@@ -18,6 +20,8 @@ use crate::skill_tools;
 use crate::skill_tools::Draft;
 use crate::skill_tools::Edit;
 use crate::skill_tools::Shown;
+use crate::window::identity::Particle;
+use crate::window::identity::called;
 use crate::words::words;
 use dotori_mcp::browser::UPLOAD;
 use dotori_mcp::skills;
@@ -438,6 +442,33 @@ fn shown_value(value: &str, whole: bool) -> (String, bool) {
     }
     let cut: String = joined.chars().take(SHOWN_VALUE).collect();
     (format!("{cut}\n{}", (words().chat.cut_note)(total)), true)
+}
+
+/// The card for a call to `tool` with `input` as a chat room or a phone shows it: its title, a
+/// row naming another app's tool, then the rows of what it would do. A call to act on the screen
+/// that points at a spot is answered in the chat window on a PC, so it is not answerable here.
+pub(crate) fn face(tool: &str, input: &str) -> AskFace {
+    let (fields, cut) = asked_fields(tool, input, false);
+    let named = (!is_own(tool)).then(|| AskRow {
+        label: String::from(words().chat.tool_row),
+        value: tool.replacen("__", " ", 1),
+    });
+    let rows = named
+        .into_iter()
+        .chain(fields.into_iter().map(|(key, value)| AskRow {
+            label: field_label(&key).to_owned(),
+            value,
+        }))
+        .collect();
+    let spot = tool == ACT_ON_DESKTOP
+        && serde_json::from_str::<Value>(input)
+            .is_ok_and(|input| input.get(crate::desktop::shown::SPOT).is_some());
+    AskFace {
+        title: title(tool, &called(Particle::Subject)),
+        rows,
+        cut,
+        answerable: !spot,
+    }
 }
 
 /// The title of a card for a call to `tool` that waits, where `subject` names the assistant with

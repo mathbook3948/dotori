@@ -1,13 +1,22 @@
 import { plainBlocks } from "./blocks";
 import type { Block, Line, Link, LinkEvent, Quote } from "./link";
 import type { Pairing, Pc } from "./pairing";
-import { SAMPLE_ASK, SAMPLE_BLOCKS, SAMPLE_TEXT, SAMPLE_THINK } from "./sample";
+import {
+  SAMPLE_ASK,
+  SAMPLE_BLOCKS,
+  SAMPLE_CARD,
+  SAMPLE_CARD_ASK,
+  SAMPLE_SENT,
+  SAMPLE_TEXT,
+  SAMPLE_THINK,
+} from "./sample";
 
 export const REPLY_DELAY_MS = 300;
 
 export function fakeLink(): Link {
   const receivers = new Set<(event: LinkEvent) => void>();
   let count = 0;
+  const waiting = new Set<number>();
 
   function tell(event: LinkEvent) {
     for (const receive of receivers) {
@@ -42,12 +51,35 @@ export function fakeLink(): Link {
         return true;
       }
       setTimeout(() => {
+        if (text === SAMPLE_CARD_ASK) {
+          waiting.add(SAMPLE_CARD.id);
+          tell({ kind: "ask", ask: SAMPLE_CARD });
+          return;
+        }
         if (text === SAMPLE_ASK) {
           broadcast("assistant", SAMPLE_TEXT, SAMPLE_BLOCKS, null);
         } else {
           broadcast("assistant", `${text}?`, plainBlocks(`${text}?`), null);
         }
         tell({ kind: "working", busy: false });
+      }, REPLY_DELAY_MS);
+      return true;
+    },
+    decide(id, ok) {
+      if (!waiting.delete(id)) {
+        return false;
+      }
+      setTimeout(() => {
+        tell({ kind: "decided", id, ok });
+        if (!ok) {
+          tell({ kind: "working", busy: false });
+          return;
+        }
+        setTimeout(() => {
+          tell({ kind: "ran", id });
+          broadcast("assistant", SAMPLE_SENT, plainBlocks(SAMPLE_SENT), null);
+          tell({ kind: "working", busy: false });
+        }, REPLY_DELAY_MS);
       }, REPLY_DELAY_MS);
       return true;
     },

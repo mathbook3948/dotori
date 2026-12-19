@@ -92,7 +92,7 @@ dir = "mobile"
 run = ["bun install --frozen-lockfile", "bun tools/device.ts ios"]
 
 [tasks.mobile-shot]
-description = "Screenshot a mobile screen: mise run mobile-shot -- [route] [--scheme dark] [--scale 2] [--say words]... [--swipe n] [--draft words] [--hold n] [--tap testID]... [--wait ms]"
+description = "Screenshot a mobile screen: mise run mobile-shot -- [route] [--scheme dark] [--scale 2] [--say words] [--draft words] [--tap testID] [--swipe n] [--hold n] [--wait ms]..., run in the order given"
 dir = "mobile"
 run = "bun tools/shot.ts"
 

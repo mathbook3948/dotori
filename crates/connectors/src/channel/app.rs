@@ -33,6 +33,7 @@ use dotori_link::form::Closed;
 use dotori_link::form::Form;
 use dotori_link::quote::QuoteForm;
 use dotori_link::room::RoomName;
+use dotori_link::window::AskFace;
 use dotori_link::window::STILL;
 use dotori_link::window::Spot;
 use dotori_link::window::ToWindow;
@@ -295,13 +296,15 @@ impl AppChannel {
         &self.run
     }
 
-    /// Shows every window a call dotori wants the owner to allow first.
-    pub fn ask(&self, id: u64, tool: String, input: String) {
+    /// Shows every window a call dotori wants the owner to allow first, with the card worded for
+    /// windows that do not word it themselves.
+    pub fn ask(&self, id: u64, tool: String, input: String, face: AskFace) {
         self.hub.publish(&ToWindow::Ask {
             id,
             tool,
             input,
             at: now_ms(),
+            face: Some(face),
         });
     }
 

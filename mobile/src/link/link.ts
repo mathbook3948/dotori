@@ -45,8 +45,26 @@ export type Line = {
   readonly quote: Quote | null;
 };
 
+export type AskRow = {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+};
+
+export type Ask = {
+  readonly id: number;
+  readonly title: string;
+  readonly rows: readonly AskRow[];
+  readonly cut: boolean;
+  readonly answerable: boolean;
+};
+
 export type LinkEvent =
   | { readonly kind: "line"; readonly line: Line }
+  | { readonly kind: "ask"; readonly ask: Ask }
+  | { readonly kind: "decided"; readonly id: number; readonly ok: boolean }
+  | { readonly kind: "lapsed"; readonly id: number }
+  | { readonly kind: "ran"; readonly id: number }
   | { readonly kind: "again" }
   | { readonly kind: "working"; readonly busy: boolean }
   | { readonly kind: "closed" };
@@ -54,5 +72,6 @@ export type LinkEvent =
 export type Link = {
   readonly open: (receive: (event: LinkEvent) => void) => () => void;
   readonly say: (text: string, quote: Quote | null) => boolean;
+  readonly decide: (id: number, ok: boolean) => boolean;
   readonly close: () => void;
 };

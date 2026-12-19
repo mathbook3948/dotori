@@ -23,6 +23,10 @@ function testLink() {
       said.push(text);
       return true;
     },
+    decide(id, ok) {
+      said.push(`${id}:${ok}`);
+      return true;
+    },
     close() {
       closed = true;
     },
@@ -99,7 +103,8 @@ test("a kept PC is opened, and the chat talks through it", async () => {
   store.subscribe(() => {});
   await until(() => store.snapshot().phase === "open");
   expect(store.link.say("hi", null)).toBe(true);
-  expect(fake.links[0]?.said).toEqual(["hi"]);
+  expect(store.link.decide(7, true)).toBe(true);
+  expect(fake.links[0]?.said).toEqual(["hi", "7:true"]);
   const line = {
     id: "1",
     speaker: "owner",
@@ -115,6 +120,7 @@ test("a kept PC is opened, and the chat talks through it", async () => {
 test("words are refused while no PC is open", () => {
   const store = connectionStore(testPairing(null).pairing, SHORT);
   expect(store.link.say("hi", null)).toBe(false);
+  expect(store.link.decide(7, true)).toBe(false);
 });
 
 test("a dropped line is opened again, after a refusal too", async () => {

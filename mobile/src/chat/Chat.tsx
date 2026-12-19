@@ -10,9 +10,10 @@ import {
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
-import type { Line, Quote } from "../link/link";
+import type { Quote } from "../link/link";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
+import { AskCard } from "./AskCard";
 import { ChatHead } from "./ChatHead";
 import { ChatLine } from "./ChatLine";
 import { Composer } from "./Composer";
@@ -20,22 +21,24 @@ import { LineMenu } from "./LineMenu";
 import { Thinking } from "./Thinking";
 import { AWAY_FROM_LATEST, FOLLOW_SLACK, ICON, sheets } from "./look";
 import { quotedLine } from "./quote";
+import type { Item } from "./store";
 import { connection } from "../pc";
 import { chat } from ".";
 
 export function Chat() {
-  const { lines, replying, held, working, days } = useSyncExternalStore(
-    chat.subscribe,
-    chat.snapshot,
-  );
+  const { lines, items, cards, replying, held, working, days } =
+    useSyncExternalStore(chat.subscribe, chat.snapshot);
   const { phase, pulling } = useSyncExternalStore(
     connection.subscribe,
     connection.snapshot,
   );
-  const thinking = working && phase === "open";
+  const asking = cards.some(
+    (card) => card.answer === "waiting" || card.answer === "sent",
+  );
+  const thinking = working && phase === "open" && !asking;
   const scheme = useScheme();
   const styles = sheets[scheme];
-  const list = useRef<FlatList<Line>>(null);
+  const list = useRef<FlatList<Item>>(null);
   const following = useRef(true);
   const shown = useRef(false);
   const [away, setAway] = useState(false);
@@ -72,7 +75,7 @@ export function Chat() {
 
   function toQuoted(quote: Quote) {
     const target = quotedLine(lines, quote);
-    const index = lines.findIndex((line) => line.id === target?.id);
+    const index = items.findIndex((item) => item.id === target?.id);
     if (index >= 0) {
       following.current = false;
       list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
@@ -87,17 +90,21 @@ export function Chat() {
           <FlatList
             ref={list}
             style={styles.lineList}
-            data={lines}
-            keyExtractor={(line) => line.id}
-            renderItem={({ item }) => (
-              <ChatLine
-                line={item}
-                day={days.get(item.id) ?? null}
-                styles={styles}
-                scheme={scheme}
-                onQuote={toQuoted}
-              />
-            )}
+            data={items}
+            keyExtractor={(item) => item.id}
+            renderItem={({ item }) =>
+              item.kind === "card" ? (
+                <AskCard card={item.card} styles={styles} />
+              ) : (
+                <ChatLine
+                  line={item.line}
+                  day={days.get(item.line.id) ?? null}
+                  styles={styles}
+                  scheme={scheme}
+                  onQuote={toQuoted}
+                />
+              )
+            }
             onScroll={scrolled}
             onContentSizeChange={grew}
             onLayout={resized}

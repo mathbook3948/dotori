@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Line, Link, LinkEvent, Quote } from "../link/link";
+import type { Ask, Line, Link, LinkEvent, Quote } from "../link/link";
 import { fakeLink } from "../link/fake";
 import { dayName } from "./days";
 import { chatStore } from "./store";
@@ -10,6 +10,7 @@ function line(id: string, speaker: Line["speaker"], text: string): Line {
 
 function recordingLink() {
   const said: [string, Quote | null][] = [];
+  const decided: [number, boolean][] = [];
   let receiver: ((event: LinkEvent) => void) | null = null;
   let opened = 0;
   const link: Link = {
@@ -24,6 +25,10 @@ function recordingLink() {
       said.push([text, quote]);
       return true;
     },
+    decide(id, ok) {
+      decided.push([id, ok]);
+      return true;
+    },
     close() {
       receiver = null;
     },
@@ -31,6 +36,7 @@ function recordingLink() {
   return {
     link,
     said,
+    decided,
     opened: () => opened,
     isOpen: () => receiver !== null,
     send: (event: LinkEvent) => receiver?.(event),
@@ -111,6 +117,7 @@ test("a reply that the link refuses stays in the composer", () => {
   const store = chatStore({
     open: () => () => {},
     say: () => false,
+    decide: () => false,
     close: () => {},
   });
   store.reply(line("1", "owner", "hi"));
@@ -175,4 +182,73 @@ test("dotori at work shows until the PC says it stopped or starts over", () => {
   fake.send({ kind: "again" });
   expect(store.snapshot().working).toBe(false);
   stop();
+});
+
+function ask(id: number, answerable = true): Ask {
+  return {
+    id,
+    title: "도토리가 이 일을 해도 될지 물어요",
+    rows: [{ id: "0:도구", label: "도구", value: "mail send" }],
+    cut: false,
+    answerable,
+  };
+}
+
+test("a card stands where it was asked among the lines", () => {
+  const { link, send } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  send({ kind: "line", line: line("1", "owner", "send it") });
+  send({ kind: "ask", ask: ask(7) });
+  send({ kind: "ask", ask: ask(7) });
+  send({ kind: "line", line: line("2", "assistant", "sent") });
+
+  expect(store.snapshot().items.map((item) => item.id)).toEqual([
+    "1",
+    "card-7",
+    "2",
+  ]);
+  unsubscribe();
+});
+
+test("the owner answers a card once, and the PC's word settles it", () => {
+  const { link, send, decided } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  send({ kind: "ask", ask: ask(7) });
+  store.decide(7, true);
+  store.decide(7, false);
+  expect(decided).toEqual([[7, true]]);
+  expect(store.snapshot().cards[0]?.answer).toBe("sent");
+
+  send({ kind: "decided", id: 7, ok: true });
+  expect(store.snapshot().cards[0]?.answer).toBe("allowed");
+  send({ kind: "lapsed", id: 7 });
+  expect(store.snapshot().cards[0]?.answer).toBe("allowed");
+  send({ kind: "ran", id: 7 });
+  expect(store.snapshot().cards[0]?.answer).toBe("done");
+  unsubscribe();
+});
+
+test("a card answered elsewhere, or too late, shows how it ended", () => {
+  const { link, send, decided } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  send({ kind: "ask", ask: ask(1) });
+  send({ kind: "ask", ask: ask(2) });
+  send({ kind: "ask", ask: ask(3, false) });
+  send({ kind: "decided", id: 1, ok: false });
+  send({ kind: "lapsed", id: 2 });
+  store.decide(2, true);
+  store.decide(3, true);
+
+  expect(decided).toEqual([]);
+  expect(store.snapshot().cards.map((card) => card.answer)).toEqual([
+    "declined",
+    "lapsed",
+    "waiting",
+  ]);
+  send({ kind: "again" });
+  expect(store.snapshot().items).toEqual([]);
+  unsubscribe();
 });

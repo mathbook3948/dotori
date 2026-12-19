@@ -216,10 +216,12 @@ fn decision(seconds: u64, id: &str, tool: &str, text: &str) -> Record {
 }
 
 fn ask(id: u64, call: &str, tool: &str, seconds: i64) -> ToWindow {
+    let input = format!(r#"{{"to":"{call}"}}"#);
     ToWindow::Ask {
         id,
         tool: tool.to_owned(),
-        input: format!(r#"{{"to":"{call}"}}"#),
+        face: Some(crate::asked::face(tool, &input)),
+        input,
         at: seconds * 1000,
     }
 }

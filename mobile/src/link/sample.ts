@@ -1,4 +1,4 @@
-import type { Block, Run, Word } from "./link";
+import type { Ask, Block, Run, Word } from "./link";
 
 function run(text: string, bold = false, code = false): Run {
   return { text, bold, code };
@@ -67,3 +67,24 @@ export const SAMPLE_BLOCKS: readonly Block[] = [
   { kind: "gap" },
   { kind: "code", lines: ["알람 7:00"] },
 ];
+
+export const SAMPLE_CARD_ASK = "허락 샘플";
+
+export const SAMPLE_CARD: Ask = {
+  id: 1,
+  title: "도토리가 이 일을 해도 될지 물어요",
+  rows: [
+    { id: "0:도구", label: "도구", value: "gmail send_email" },
+    {
+      id: "1:하는 일",
+      label: "하는 일",
+      value: "민아에게 내일 약속 시간을 알려요",
+    },
+    { id: "2:받는 사람", label: "받는 사람", value: "mina@example.com" },
+    { id: "3:내용", label: "내용", value: "내일 오후 3시에 역 앞에서 만나요." },
+  ],
+  cut: false,
+  answerable: true,
+};
+
+export const SAMPLE_SENT = "민아에게 메일을 보냈어요.";

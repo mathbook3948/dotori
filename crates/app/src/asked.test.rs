@@ -442,3 +442,15 @@ fn a_fact_or_instructions_card_shows_what_changes_in_the_owners_words() {
     assert_eq!(field_label("fact"), "To remember");
     assert_eq!(title(ADD_FACT, "별이"), "Can I remember this?");
 }
+
+#[test]
+fn a_card_for_a_phone_reads_as_a_chat_room_card() {
+    let face = face(
+        "mail__send",
+        r#"{"to":"mina@example.com","purpose":"say hello"}"#,
+    );
+    assert_eq!(face.title, title("mail__send", &called(Particle::Subject)));
+    assert_eq!(face.rows[0].value, "mail send");
+    assert!(face.rows.iter().any(|row| row.value == "mina@example.com"));
+    assert!(face.answerable);
+}

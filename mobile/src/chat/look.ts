@@ -23,6 +23,7 @@ export const BUTTON = 36;
 export const PULL_TO_REPLY = 64;
 export const MENU_WIDTH = 220;
 export const MENU_ROW = 44;
+export const ASK_BUTTON = 44;
 export const AWAY_FROM_LATEST = 240;
 export const FOLLOW_SLACK = 48;
 
@@ -86,8 +87,53 @@ function sheet(scheme: Scheme) {
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   };
+  const card = {
+    gap: spacing.md,
+    marginVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: rounded.xl,
+    boxShadow: soft(scheme, 1),
+  } as const;
+  const answer = {
+    flex: 1,
+    height: ASK_BUTTON,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: rounded.lg,
+  } as const;
+  const pill = {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.rise,
+    borderRadius: rounded.full,
+  } as const;
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: palette.canvas },
+    ask: { ...card, backgroundColor: palette.surface },
+    askOpen: { ...card, backgroundColor: palette["warn-soft"] },
+    askTitle: { color: palette.text, ...typography.body, fontWeight: 600 },
+    askRow: { gap: spacing.rise },
+    askLabel: { color: palette.muted, ...typography.caption },
+    askValue: { color: palette.text, ...typography.body },
+    askNote: { color: palette.muted, ...typography.caption },
+    askButtons: { flexDirection: "row", gap: spacing.sm },
+    declineButton: { ...answer, backgroundColor: palette.surface },
+    declineText: { color: palette.text, ...typography.body, fontWeight: 500 },
+    allowButton: { ...answer, backgroundColor: palette.text },
+    allowText: {
+      color: inkOn(palette, palette.text),
+      ...typography.body,
+      fontWeight: 600,
+    },
+    pillRow: { flexDirection: "row" },
+    pill: { ...pill, backgroundColor: palette.canvas },
+    pillText: { color: palette.muted, ...typography.caption, fontWeight: 500 },
+    warnPill: { ...pill, backgroundColor: palette["warn-soft"] },
+    warnPillText: {
+      color: palette.warn,
+      ...typography.caption,
+      fontWeight: 500,
+    },
     lineArea: { flex: 1, justifyContent: "flex-end" },
     lineList: { flexGrow: 0, flexShrink: 1 },
     lines: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },

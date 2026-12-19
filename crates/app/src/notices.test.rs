@@ -73,6 +73,7 @@ fn ask(id: u64) -> ToWindow {
         tool: String::from("send_email"),
         input: String::from(r#"{"purpose":"팀에 메일을 보내요","to":"team@example.com"}"#),
         at: 0,
+        face: None,
     }
 }
 

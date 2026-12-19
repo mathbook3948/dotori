@@ -446,7 +446,8 @@ impl Asking {
             .insert(id, (call, runs));
         Box::pin(async move {
             self.rooms.ask(origin, id, &tool, &input);
-            self.app.ask(id, tool, input);
+            let face = crate::asked::face(&tool, &input);
+            self.app.ask(id, tool, input, face);
             Ok(waiting())
         })
     }

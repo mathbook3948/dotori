@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import { build, start, type Web } from "../tools/web";
-import { SAMPLE_ASK, SAMPLE_THINK } from "../src/link/sample";
+import {
+  SAMPLE_ASK,
+  SAMPLE_CARD_ASK,
+  SAMPLE_SENT,
+  SAMPLE_THINK,
+} from "../src/link/sample";
 import { wordsFor } from "../src/words";
 import { drawnAs, hold, read, said, say, swipe } from "../tools/touch";
 
@@ -189,4 +194,34 @@ test("the chat wears dotori's face and names the day above its first line", asyn
   ]);
   await say(page, "again");
   expect(await page.getByTestId("day").count()).toBe(1);
+});
+
+async function asked(page: Page) {
+  await page.getByTestId("composer").fill(SAMPLE_CARD_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("allow").waitFor();
+}
+
+test("a call that waits for the owner is allowed on its card", async () => {
+  const page = await opened("light");
+  await asked(page);
+  const card = page.getByTestId("ask");
+  expect(await read(card)).toContain("mina@example.com");
+  expect(await page.getByTestId("thinking").count()).toBe(0);
+  await page.getByTestId("allow").click();
+  expect(await page.getByTestId("allow").count()).toBe(0);
+  await page.getByTestId("ask-working").waitFor();
+  await page.getByTestId("ask-working").waitFor({ state: "detached" });
+  await saying(page, SAMPLE_SENT).waitFor();
+  expect(await page.getByTestId("ask-ended").count()).toBe(0);
+});
+
+test("a declined call says so on its card and runs nothing", async () => {
+  const page = await opened("light");
+  await asked(page);
+  await page.getByTestId("decline").click();
+  const ended = page.getByTestId("ask-ended");
+  await ended.waitFor();
+  expect(await read(ended)).toBe(wordsFor("ko-KR").declined);
+  expect(await said(page)).toEqual([SAMPLE_CARD_ASK]);
 });
