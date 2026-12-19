@@ -97,3 +97,17 @@ rule:
   any:
     - pattern: new URL($PATH, import.meta.url).pathname
     - pattern: new URL(import.meta.url).pathname
+---
+id: ubrn-through-cargo
+language: tsx
+severity: error
+message: 'The ubrn launcher joins its arguments with spaces into one shell command, so a path with a space breaks. Call `ubrn([...])` from mobile/tools/ubrn.ts, which hands cargo each argument whole.'
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  any:
+    - kind: string_fragment
+      regex: uniffi-bindgen-react-native(/bin| |$)
+    - kind: string_fragment
+      regex: (^| |\.bin/)ubrn( |$)

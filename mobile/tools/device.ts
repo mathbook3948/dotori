@@ -1,10 +1,10 @@
 import { $ } from "bun";
+import { ubrn } from "./ubrn";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 
 const mobile = fileURLToPath(new URL("..", import.meta.url));
 const link = `${mobile}link/`;
-const ubrn = `${mobile}node_modules/uniffi-bindgen-react-native/bin/cli.cjs`;
 const expo = `${mobile}node_modules/expo/bin/cli`;
 const gradle =
   process.platform === "win32" ? ["cmd", "/c", "gradlew.bat"] : ["./gradlew"];
@@ -20,9 +20,15 @@ const { positionals } = parseArgs({
 const platform = positionals[0];
 
 if (platform === "android") {
-  await $`${process.execPath} ${ubrn} build android --config ubrn.config.yaml --targets ${ANDROID_ABI} --and-generate`.cwd(
-    link,
-  );
+  await ubrn([
+    "build",
+    "android",
+    "--config",
+    "ubrn.config.yaml",
+    "--targets",
+    ANDROID_ABI,
+    "--and-generate",
+  ]).cwd(link);
   await $`${process.execPath} ${expo} prebuild --platform android --no-install --clean`
     .cwd(mobile)
     .env({ ...process.env, EXPO_OFFLINE: "1", CI: "1" });
@@ -30,9 +36,15 @@ if (platform === "android") {
     `${mobile}android`,
   );
 } else if (platform === "ios") {
-  await $`${process.execPath} ${ubrn} build ios --config ubrn.config.yaml --targets ${IOS_TARGET} --and-generate`.cwd(
-    link,
-  );
+  await ubrn([
+    "build",
+    "ios",
+    "--config",
+    "ubrn.config.yaml",
+    "--targets",
+    IOS_TARGET,
+    "--and-generate",
+  ]).cwd(link);
   await $`${process.execPath} ${expo} prebuild --platform ios --no-install --clean`
     .cwd(mobile)
     .env({ ...process.env, EXPO_OFFLINE: "1", CI: "1" });
