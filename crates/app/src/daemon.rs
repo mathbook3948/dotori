@@ -57,7 +57,6 @@ use crate::channel_slots::ChannelSlots;
 use crate::channel_states;
 use crate::check_tools::CheckToolbox;
 use crate::check_tools::DaemonCheckToolbox;
-use crate::confirm;
 use crate::confirm::Asking;
 use crate::confirm::DecisionChannel;
 use crate::confirm::Guarded;
@@ -77,7 +76,6 @@ use crate::fleet::Fleet;
 use crate::fleet::Listed;
 use crate::forget::Forget;
 use crate::forget::Previewed;
-use crate::forms;
 use crate::forms::Forms;
 use crate::grants::Leave;
 use crate::handoff::HandedOff;
@@ -144,7 +142,6 @@ const GATHER_FOR: Duration = Duration::from_millis(1500);
 const SETTLE: Duration = Duration::from_secs(1);
 const RELEASE_SENT: Duration = Duration::from_millis(300);
 const WINDOWS_TOLD: Duration = Duration::from_secs(1);
-const FLUSH_EVERY: Duration = Duration::from_secs(2);
 const WAIT_FOR_SETUP: Duration = Duration::from_secs(2);
 const FOLLOW_EVERY: Duration = Duration::from_millis(500);
 const ADDRESS_EVERY: u32 = 6;
@@ -511,16 +508,11 @@ pub(crate) async fn serve(
         token: door::token()?,
     };
     tokio::spawn(Arc::clone(&screen).serve(screen_listener, screen_door.token.clone()));
-    {
-        let mut typed = app.fills();
-        let forms = Arc::clone(&forms);
-        let linked = linked.clone();
-        tokio::spawn(async move {
-            while let Some(filled) = typed.recv().await {
-                forms::filled(&forms, linked.as_ref(), filled);
-            }
-        });
-    }
+    tokio::spawn(asked::fill_forms(
+        app.fills(),
+        Arc::clone(&forms),
+        linked.clone(),
+    ));
     {
         let linked = linked.clone();
         let memory = Arc::clone(&memory);
@@ -561,77 +553,25 @@ pub(crate) async fn serve(
     write_job(&store, "linked", linked.is_some());
     if let Some(linked) = linked.clone() {
         tokio::spawn(logins::share(linked.clone(), store.clone()));
-        let jobs = store.clone();
-        tokio::spawn(async move {
-            let Some(mut holder) = linked.keeper.watch(BROWSER_JOB) else {
-                return;
-            };
-            loop {
-                let holds = holder.borrow_and_update().as_deref() == Some(linked.own.as_str());
-                write_job(&jobs, BROWSER_JOB, holds);
-                if holder.changed().await.is_err() {
-                    return;
-                }
-            }
-        });
+        tokio::spawn(jobs::write_browser_holder(linked, store.clone()));
     }
     let replication = linked
         .clone()
         .map(|linked| Replication::start(linked, Arc::clone(&memory), home.graph()));
     let route = Route::new(linked.clone(), here);
     route.heeded_by(desktops.heed());
-    {
-        let mut asked = app.retries();
-        let route = Arc::clone(&route);
-        tokio::spawn(async move {
-            while asked.recv().await.is_some() {
-                route.retry().await;
-            }
-        });
-    }
-    let (decide_tx, mut decisions) = mpsc::unbounded_channel::<(Decision, bool)>();
-    {
-        let mut clicked = app.decisions();
-        let decide_tx = decide_tx.clone();
-        tokio::spawn(async move {
-            while let Some(decision) = clicked.recv().await {
-                if decide_tx.send((decision, false)).is_err() {
-                    return;
-                }
-            }
-        });
-    }
-    {
-        let asking = Arc::clone(&asking);
-        let linked = linked.clone();
-        tokio::spawn(async move {
-            while let Some((decision, passed_on)) = decisions.recv().await {
-                let asking = Arc::clone(&asking);
-                let outcomes = outcomes.clone();
-                let linked = linked.clone();
-                tokio::spawn(async move {
-                    confirm::decided(&asking, &outcomes, linked.as_ref(), decision, passed_on)
-                        .await;
-                });
-            }
-        });
-    }
+    tokio::spawn(asked::retry_when_asked(app.retries(), Arc::clone(&route)));
+    let (decide_tx, decisions) = mpsc::unbounded_channel::<(Decision, bool)>();
+    tokio::spawn(asked::pass_clicks(app.decisions(), decide_tx.clone()));
+    tokio::spawn(asked::decide(
+        decisions,
+        Arc::clone(&asking),
+        outcomes,
+        linked.clone(),
+    ));
     if let Some((_, copies)) = &heard {
         let _ = forget_copies.set(Arc::clone(copies));
-        let copies = Arc::clone(copies);
-        tokio::spawn(async move {
-            loop {
-                copies.forgotten_elsewhere().await;
-                let memory = Arc::clone(&memory);
-                match tokio::task::spawn_blocking(move || memory.drop_forgotten()).await {
-                    Ok(Ok(())) => {}
-                    Ok(Err(error)) => eprintln!(
-                        "dotori: memory keeps what another PC forgot until the next search: {error}"
-                    ),
-                    Err(error) => eprintln!("dotori: {error}"),
-                }
-            }
-        });
+        tokio::spawn(hearing::drop_forgotten(Arc::clone(copies), memory));
     }
     if let (Some(linked), Some((heard, copies))) = (linked.clone(), heard) {
         let app = Arc::clone(&app);
@@ -695,36 +635,19 @@ pub(crate) async fn serve(
         });
     }
     if let Some(linked) = linked.clone()
-        && let Some(mut holder) = linked.keeper.watch(MAIN_JOB)
+        && let Some(holder) = linked.keeper.watch(MAIN_JOB)
     {
-        let route = Arc::clone(&route);
-        let app = Arc::clone(&app);
-        tokio::spawn(async move {
-            loop {
-                let answering = holder.borrow_and_update().as_deref() == Some(linked.own.as_str());
-                app.answering(answering);
-                main_session::ask_backlog(&linked, &app);
-                if holder.changed().await.is_err() {
-                    return;
-                }
-                route.flush();
-                app.answerer_changed();
-            }
-        });
+        tokio::spawn(jobs::follow_main(
+            linked,
+            holder,
+            Arc::clone(&route),
+            Arc::clone(&app),
+        ));
     }
     if let Some(linked) = linked.clone() {
         let app = Arc::clone(&app);
-        let mut holder = linked.keeper.watch(BROWSER_JOB);
-        tokio::spawn(async move {
-            while let Some(holder) = holder.as_mut() {
-                if holder.changed().await.is_err() {
-                    return;
-                }
-                let now = holder.borrow_and_update().clone();
-                let key = now.unwrap_or_else(|| linked.own.clone());
-                app.browser_at(linked.hub.name_of(&key), key == linked.own);
-            }
-        });
+        let holder = linked.keeper.watch(BROWSER_JOB);
+        tokio::spawn(jobs::show_browser_holder(linked, holder, app));
     }
     let turn = Turn {
         app: Arc::clone(&app),
@@ -1243,7 +1166,9 @@ fn stop_signal() -> impl Future<Output = Result<(), String>> {
     }
 }
 
+mod asked;
 mod hearing;
+mod jobs;
 mod memory_screen;
 mod relays;
 mod turn;
