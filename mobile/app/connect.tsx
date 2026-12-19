@@ -1,3 +1,3 @@
-import { Connect } from "../src/pc/Connect";
+import { Connecting } from "../src/welcome/Welcome";
 
-export default Connect;
+export default Connecting;

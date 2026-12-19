@@ -22,11 +22,25 @@ afterAll(async () => {
   await web?.close();
 });
 
-test("joining waits for a code", async () => {
+test("with no code typed the main button scans, and a code turns it to joining", async () => {
   const page = await connecting();
-  expect(await page.getByTestId("join").isDisabled()).toBe(true);
+  expect(await page.getByTestId("join").count()).toBe(0);
   await page.getByTestId("code").fill("   ");
-  expect(await page.getByTestId("join").isDisabled()).toBe(true);
+  expect(await page.getByTestId("join").count()).toBe(0);
+  expect(await page.getByTestId("scan").isVisible()).toBe(true);
+  await page.getByTestId("code").fill("nope");
+  expect(await page.getByTestId("scan").count()).toBe(0);
+  expect(await page.getByTestId("join").isEnabled()).toBe(true);
+});
+
+test("the greeting walks to the step that joins a PC and back", async () => {
+  const page = await connecting();
+  await page.getByTestId("back").click();
+  await page.getByTestId("greeting").waitFor();
+  await page.getByText(wordsFor("ko-KR").pcReply, { exact: true }).waitFor();
+  await page.getByTestId("start").click();
+  await page.getByTestId("code").waitFor();
+  expect(await page.getByTestId("greeting").count()).toBe(0);
 });
 
 test("a code the PC cannot read says so and stays on the screen", async () => {

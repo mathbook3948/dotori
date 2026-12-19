@@ -56,6 +56,8 @@ export function render(text: string): string {
     rounded: pixels(section(matter, "rounded")),
     spacing: pixels(section(matter, "spacing")),
     motion: section(matter, "motion"),
+    feature: section(matter, "feature"),
+    size: pixels(section(matter, "size")),
   };
   return `export const tokens = ${JSON.stringify(tokens)} as const;\n`;
 }

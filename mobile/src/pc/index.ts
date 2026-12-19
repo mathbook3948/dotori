@@ -1,3 +1,4 @@
+import { done } from "../feel";
 import { pairing } from "../link";
 import { CONNECT, HOME, invited, screenFor } from "./code";
 import { connectionStore, draftStore, scanGate } from "./store";
@@ -23,4 +24,13 @@ export async function opened(path: string): Promise<string> {
   } catch {
     return CONNECT;
   }
+}
+
+export async function joined(code: string): Promise<boolean> {
+  if (!(await connection.join(code))) {
+    return false;
+  }
+  done();
+  draft.write("");
+  return true;
 }
