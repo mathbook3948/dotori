@@ -45,6 +45,7 @@ use crate::window::parts::Value;
 use crate::window::parts::add_button;
 use crate::window::parts::prose;
 use crate::window::parts::value_field;
+use crate::window::qr;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -466,6 +467,7 @@ impl PcsView {
                 };
                 Some(
                     panel
+                        .children(qr::picture(theme, code.expose()))
                         .child(value_field(
                             theme,
                             Value {
