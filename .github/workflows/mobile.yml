@@ -91,7 +91,7 @@ jobs:
         with:
           install_args: rust bun
       - if: runner.os == 'Windows'
-        run: New-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force
+        run: New-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 0 -PropertyType DWORD -Force
       - run: rustup target add aarch64-linux-android
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       - run: mise run mobile-android

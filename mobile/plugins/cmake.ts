@@ -1,8 +1,8 @@
 import { type ConfigPlugin, withProjectBuildGradle } from "expo/config-plugins";
 
-export const CMAKE = "3.31.6";
+export const OBJECT_PATH_MAX = 250;
 
-export const MARK = "dotori: every native build uses CMake";
+export const MARK = "dotori: CMake shortens object paths";
 
 export function withCmakeIn(gradle: string): string {
   if (gradle.includes(MARK)) {
@@ -10,11 +10,11 @@ export function withCmakeIn(gradle: string): string {
   }
   return `${gradle.trimEnd()}
 
-// ${MARK} ${CMAKE}, whose ninja reads paths past 260 characters on Windows.
+// ${MARK} past ${OBJECT_PATH_MAX} characters, as it does for Windows targets, so an Android build on Windows stays under its 260-character limit.
 subprojects { project ->
     ["com.android.application", "com.android.library"].each { id ->
         project.plugins.withId(id) {
-            project.android.externalNativeBuild.cmake.version = "${CMAKE}"
+            project.android.defaultConfig.externalNativeBuild.cmake.arguments "-DCMAKE_OBJECT_PATH_MAX=${OBJECT_PATH_MAX}"
         }
     }
 }
