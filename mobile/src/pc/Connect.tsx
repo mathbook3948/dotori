@@ -9,6 +9,7 @@ import type { JoinFailure } from "../link/pairing";
 import { done, tap } from "../feel";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
+import { HOME } from "./code";
 import { ICON, sheets } from "./look";
 import { connection, draft } from ".";
 
@@ -37,7 +38,7 @@ export function Connect() {
     if (await connection.join(code)) {
       done();
       draft.write("");
-      router.replace("/");
+      router.dismissTo(HOME);
     }
   }
 
