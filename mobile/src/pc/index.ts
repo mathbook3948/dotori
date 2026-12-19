@@ -16,5 +16,9 @@ export async function opened(path: string): Promise<string> {
   if (phase !== "starting") {
     return screenFor(phase);
   }
-  return (await pairing.kept()) === null ? HOME : CONNECT;
+  try {
+    return (await pairing.kept()) === null ? HOME : CONNECT;
+  } catch {
+    return CONNECT;
+  }
 }
