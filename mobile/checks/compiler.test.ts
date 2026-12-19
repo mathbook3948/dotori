@@ -57,13 +57,17 @@ describe("the React Compiler refuses code that breaks the rules of React", () =>
        }`,
     ],
   ])("%s", async (_, source) => {
-    await expect(compile(source, file)).rejects.toThrow();
+    const refused = await compile(source, file).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(Error);
   });
 });
 
 test("the compiler accepts a component that follows the rules", async () => {
-  await expect(
-    compile(
+  expect(
+    await compile(
       `import { useState } from "react";
        export function Probe({ start }: { start: number }) {
          const [count, setCount] = useState(start);
@@ -72,5 +76,5 @@ test("the compiler accepts a component that follows the rules", async () => {
        }`,
       file,
     ),
-  ).resolves.toBeUndefined();
+  ).toBeUndefined();
 });

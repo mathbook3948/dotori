@@ -54,7 +54,7 @@ test("a sent line shows at once and the answer follows below it", async () => {
   const page = await opened("light");
   await page.getByTestId("composer").fill("안녕");
   await page.getByTestId("send").click();
-  await expect(page.getByTestId("composer").inputValue()).resolves.toBe("");
+  expect(await page.getByTestId("composer").inputValue()).toBe("");
   await page.getByTestId("line").nth(1).waitFor();
   expect(await said(page)).toEqual(["안녕", "안녕?"]);
 });
@@ -115,9 +115,9 @@ test("the menu copies the line and closes on a tap outside", async () => {
   await hold(page, 0);
   await page.getByTestId("menu-copy").click();
   expect(await page.getByTestId("line-menu").count()).toBe(0);
-  await expect(
-    page.evaluate(() => navigator.clipboard.readText()),
-  ).resolves.toBe("copy me");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "copy me",
+  );
   await hold(page, 0);
   await page.getByTestId("scrim").click({ position: { x: 10, y: 10 } });
   expect(await page.getByTestId("line-menu").count()).toBe(0);
@@ -135,9 +135,9 @@ test("the menu hands the line to the system's share sheet", async () => {
   await hold(page, 0);
   await page.getByTestId("menu-share").click();
   expect(await page.getByTestId("line-menu").count()).toBe(0);
-  await expect(
-    page.evaluate(() => document.body.dataset["shared"]),
-  ).resolves.toBe("share me");
+  expect(await page.evaluate(() => document.body.dataset["shared"])).toBe(
+    "share me",
+  );
 });
 
 test("a quote leads back to the line it answers", async () => {
@@ -157,10 +157,11 @@ test("a reply is drawn from its blocks: heading, list, code and table", async ()
   await say(page, SAMPLE_ASK);
   await page.getByText("걸리는 시간", { exact: true }).waitFor();
   const reply = page.getByTestId("said").last();
-  await expect(reply.innerText()).resolves.toContain("내일 할 일");
-  await expect(reply.innerText()).resolves.not.toContain("**");
-  await expect(reply.innerText()).resolves.not.toContain("|");
-  await expect(reply.innerText()).resolves.toContain("알람 7:00");
+  const text = await reply.innerText();
+  expect(text).toContain("내일 할 일");
+  expect(text).not.toContain("**");
+  expect(text).not.toContain("|");
+  expect(text).toContain("알람 7:00");
   const time = reply.getByText("30분", { exact: true });
   const head = reply.getByText("걸리는 시간", { exact: true });
   const right = async (locator: Locator) => {

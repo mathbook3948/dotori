@@ -70,3 +70,13 @@ invalid:
   - 'await $`${mobile}node_modules/.bin/ubrn generate jsi bindings`;'
   - 'await $`npx uniffi-bindgen-react-native build ios`;'
   - 'const cli = "uniffi-bindgen-react-native";'
+---
+id: await-before-expect
+valid:
+  - 'expect(await page.getByTestId("join").isDisabled()).toBe(true);'
+  - 'const done = promise.resolves;'
+  - 'expect(await failure(compile(source, file))).toBeInstanceOf(Error);'
+invalid:
+  - 'await expect(page.getByTestId("join").isDisabled()).resolves.toBe(true);'
+  - 'await expect(compile(source, file)).rejects.toThrow();'
+  - 'await expect(reply.innerText()).resolves.not.toContain("|");'
