@@ -232,6 +232,7 @@ function sheet(scheme: Scheme) {
       fontFamily: typography.code.fontFamily,
       fontSize: typography.code.fontSize,
       backgroundColor: palette.bubble,
+      borderRadius: rounded.sm,
     },
     codeBlock: {
       marginVertical: spacing.ring,

@@ -43,13 +43,15 @@ export type Drawn =
 
 const SPACE = " ";
 
+export const CODE_PAD = "\u202F";
+
 function piecesOf(words: readonly Word[], id: string, bold = false): Piece[] {
   return words.flatMap((word, at) => {
     const runs = word.map(
       (run, n) =>
         ({
           id: `${id}.${at}.${n}`,
-          text: run.text,
+          text: run.code ? `${CODE_PAD}${run.text}${CODE_PAD}` : run.text,
           look: run.code ? "code" : bold || run.bold ? "bold" : "plain",
         }) satisfies Piece,
     );

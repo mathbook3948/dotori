@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { plainBlocks } from "../link/blocks";
 import { SAMPLE_BLOCKS } from "../link/sample";
-import { drawnOf } from "./drawn";
+import { CODE_PAD, drawnOf } from "./drawn";
 
 test("words are drawn with the spaces between them", () => {
   expect(drawnOf(plainBlocks("a  b"))).toEqual([
@@ -18,12 +18,12 @@ test("words are drawn with the spaces between them", () => {
   ]);
 });
 
-test("code wins over bold, and a table's head row is bold", () => {
+test("code wins over bold and keeps a little room inside its fill, and a table's head row is bold", () => {
   const drawn = drawnOf(SAMPLE_BLOCKS);
   const shopping = drawn[3];
   expect(shopping?.kind === "item" ? shopping.pieces : []).toContainEqual({
     id: "3.1.0",
-    text: "우유",
+    text: `${CODE_PAD}우유${CODE_PAD}`,
     look: "code",
   });
   const table = drawn[7];
