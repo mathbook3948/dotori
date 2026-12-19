@@ -12,7 +12,7 @@ import { palettes, useScheme } from "../theme";
 import { words } from "../words";
 import { HOME, SCAN } from "./code";
 import { ICON, sheets } from "./look";
-import { connection, draft } from ".";
+import { connection, draft, scanning } from ".";
 
 const FAILURES: Readonly<Record<JoinFailure, string>> = {
   unreadable: words.unreadable,
@@ -53,6 +53,7 @@ export function Connect() {
     const { granted } = await Camera.requestCameraPermissionsAsync();
     setCameraOff(!granted);
     if (granted) {
+      scanning.open();
       router.navigate(SCAN);
     }
   }

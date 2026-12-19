@@ -1,10 +1,12 @@
 import { pairing } from "../link";
 import { CONNECT, HOME, invited, screenFor } from "./code";
-import { connectionStore, draftStore } from "./store";
+import { connectionStore, draftStore, scanGate } from "./store";
 
 export const connection = connectionStore(pairing);
 
 export const draft = draftStore();
+
+export const scanning = scanGate();
 
 export async function opened(path: string): Promise<string> {
   const code = invited(path);

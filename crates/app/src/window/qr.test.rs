@@ -4,7 +4,7 @@ use crate::window::themes::THEMES;
 const CODE: &str = "dotori://100.101.102.103:47821,192.168.0.12:47821,[fd7a:115c:a1e0::1]:47821#Qk9PS19PRl9USEVfTk9JU0VfS0VZX0ZPUl9URVNUU19PTkxZX0FfVkVSWV9MT05HX1NFQ1JFVF8xMjM0NTY3ODkw";
 
 fn read_back(modules: &Modules) -> String {
-    let side = module_side(modules.width) as usize;
+    let side = module_side(modules.width).expect("fits") as usize;
     let whole = side * (modules.width + 2 * QUIET);
     let image = rqrr::PreparedImage::prepare_from_greyscale(whole, whole, |x, y| {
         let (mx, my) = (x / side, y / side);
@@ -28,8 +28,7 @@ fn a_camera_reads_the_code_back_from_the_tile() {
 #[test]
 fn the_code_and_its_quiet_zone_fit_the_tile_in_whole_pixels() {
     let modules = Modules::of(CODE).expect("a code");
-    let side = module_side(modules.width);
-    assert!(side >= 2.0, "modules a camera can tell apart");
+    let side = module_side(modules.width).expect("modules a camera can tell apart");
     assert_eq!(side, side.floor());
     assert!(side * (modules.width + 2 * QUIET) as f32 <= QR);
 }
@@ -47,4 +46,13 @@ fn the_modules_take_the_darker_ink_in_every_theme_and_look() {
             assert!([theme.text, theme.canvas].contains(&paper));
         }
     }
+}
+
+#[test]
+fn a_code_too_long_for_the_tile_draws_no_picture() {
+    let long = "x".repeat(1500);
+    let modules = Modules::of(&long).expect("still a QR code");
+    assert_eq!(module_side(modules.width), None);
+    let (_, light, _) = THEMES[0];
+    assert!(picture(&light, &long).is_none());
 }

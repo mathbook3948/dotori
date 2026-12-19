@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Link, LinkEvent } from "../link/link";
 import type { JoinFailure, Joined, Opened, Pairing, Pc } from "../link/pairing";
-import { connectionStore, draftStore } from "./store";
+import { connectionStore, draftStore, scanGate } from "./store";
 
 const PC: Pc = { key: "k", name: "PC", address: "a:1" };
 const SHORT = [5];
@@ -261,4 +261,14 @@ test("the code draft tells its listeners when it changes", () => {
   leave();
   draft.write("");
   expect(told).toBe(1);
+});
+
+test("a scan screen takes one code however many times the camera reads it", () => {
+  const gate = scanGate();
+  expect(gate.take()).toBe(false);
+  gate.open();
+  expect(gate.take()).toBe(true);
+  expect(gate.take()).toBe(false);
+  gate.open();
+  expect(gate.take()).toBe(true);
 });

@@ -5,27 +5,24 @@ import {
   CameraView,
 } from "expo-camera";
 import { useRouter } from "expo-router";
-import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { done } from "../feel";
 import { words } from "../words";
 import { invited } from "./code";
 import { SCAN_ICON, SCAN_INK, scanSheet as styles } from "./look";
-import { draft } from ".";
+import { draft, scanning } from ".";
 
 const QR_ONLY: BarcodeSettings = { barcodeTypes: ["qr"] };
 
 export function Scan() {
   const router = useRouter();
-  const [taken, setTaken] = useState(false);
 
   function scanned({ data }: BarcodeScanningResult) {
     const code = invited(data);
-    if (code === null) {
+    if (code === null || !scanning.take()) {
       return;
     }
-    setTaken(true);
     draft.write(code);
     done();
     router.back();
@@ -41,7 +38,7 @@ export function Scan() {
         style={styles.camera}
         facing="back"
         barcodeScannerSettings={QR_ONLY}
-        onBarcodeScanned={taken ? undefined : scanned}
+        onBarcodeScanned={scanned}
       />
       <SafeAreaView style={styles.top} pointerEvents="box-none">
         <Pressable

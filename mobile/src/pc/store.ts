@@ -241,3 +241,22 @@ export function draftStore(): DraftStore {
     },
   };
 }
+
+export type ScanGate = {
+  readonly open: () => void;
+  readonly take: () => boolean;
+};
+
+export function scanGate(): ScanGate {
+  let waiting = false;
+  return {
+    open() {
+      waiting = true;
+    },
+    take() {
+      const first = waiting;
+      waiting = false;
+      return first;
+    },
+  };
+}

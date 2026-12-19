@@ -56,15 +56,19 @@ fn luminance(color: Rgba) -> f32 {
     0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b
 }
 
-/// The whole pixels one module takes so the code and its quiet zone fit in `size.qr`.
-pub(crate) fn module_side(width: usize) -> f32 {
-    (QR / (width + 2 * QUIET) as f32).floor().max(1.)
+const LEAST_SIDE: f32 = 2.;
+
+/// The whole pixels one module takes so the code and its quiet zone fit in `size.qr`, or `None`
+/// when that is too small for a camera to tell the modules apart.
+pub(crate) fn module_side(width: usize) -> Option<f32> {
+    let side = (QR / (width + 2 * QUIET) as f32).floor();
+    (side >= LEAST_SIDE).then_some(side)
 }
 
 pub(crate) fn picture(theme: &Theme, text: &str) -> Option<gpui::Div> {
     let modules = Modules::of(text)?;
     let (ink, paper) = inks(theme);
-    let side = module_side(modules.width);
+    let side = module_side(modules.width)?;
     let drawn = side * (modules.width + 2 * QUIET) as f32;
     Some(
         div()
