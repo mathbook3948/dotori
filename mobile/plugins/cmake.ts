@@ -12,7 +12,9 @@ export function withCmakeIn(gradle: string): string {
   }
   const at = gradle.search(ROOT_PLUGIN_THAT_EVALUATES_THE_APP);
   if (at < 0) {
-    throw new Error("android/build.gradle applies no plugin to put the CMake block before");
+    throw new Error(
+      "android/build.gradle applies no plugin to put the CMake block before",
+    );
   }
   const block = `// ${MARK} past ${OBJECT_PATH_MAX} characters, as it does for Windows targets, so an Android build on Windows stays under its 260-character limit. It comes before the root plugins, which evaluate :app on the spot.
 subprojects { project ->

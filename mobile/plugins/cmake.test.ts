@@ -21,7 +21,9 @@ test("the CMake block lands before the root plugins evaluate the app", () => {
   const gradle = withCmakeIn(ROOT);
   const block = gradle.indexOf("subprojects {");
   expect(block).toBeGreaterThan(gradle.indexOf("buildscript {"));
-  expect(block).toBeLessThan(gradle.indexOf('apply plugin: "expo-root-project"'));
+  expect(block).toBeLessThan(
+    gradle.indexOf('apply plugin: "expo-root-project"'),
+  );
 });
 
 test("a root build file with no plugin to come before is refused", () => {
