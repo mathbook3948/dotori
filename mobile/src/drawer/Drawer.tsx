@@ -10,6 +10,7 @@ import { ICON_SMALL, moving, type Sheet } from "../chat/look";
 import type { Coming, Learned, Skill } from "../link/link";
 import { palettes, type Scheme } from "../theme";
 import { ROUTINES } from "../routines/where";
+import { SKILLS } from "../skills/where";
 import { words } from "../words";
 import { drawer } from ".";
 
@@ -31,10 +32,12 @@ export function Drawer({
     return null;
   }
 
-  function openRoutines() {
-    tick();
-    drawer.close();
-    router.navigate(ROUTINES);
+  function opening(to: string) {
+    return () => {
+      tick();
+      drawer.close();
+      router.navigate(to);
+    };
   }
 
   return (
@@ -55,7 +58,8 @@ export function Drawer({
             icon="alarm-outline"
             title={words.sideRoutines}
             empty={words.noRoutines}
-            opens={openRoutines}
+            opens={opening(ROUTINES)}
+            openLabel={words.openRoutines}
             count={glance?.routines.length ?? null}
             styles={styles}
             scheme={scheme}
@@ -67,6 +71,7 @@ export function Drawer({
           <Section
             id="side-memory"
             opens={null}
+            openLabel={null}
             icon="document-text-outline"
             title={words.sideRemembered}
             empty={words.noMemory}
@@ -80,7 +85,8 @@ export function Drawer({
           </Section>
           <Section
             id="side-skills"
-            opens={null}
+            opens={opening(SKILLS)}
+            openLabel={words.openSkills}
             icon="book-outline"
             title={words.sideSkills}
             empty={words.noSkills}
@@ -105,6 +111,7 @@ function Section({
   empty,
   count,
   opens,
+  openLabel,
   styles,
   scheme,
   children,
@@ -115,6 +122,7 @@ function Section({
   readonly empty: string;
   readonly count: number | null;
   readonly opens: (() => void) | null;
+  readonly openLabel: string | null;
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly children: ReactNode;
@@ -131,6 +139,7 @@ function Section({
         <Pressable
           testID={`${id}-open`}
           accessibilityRole="button"
+          accessibilityLabel={openLabel ?? title}
           onPress={opens}
           style={styles.sideHead}
         >

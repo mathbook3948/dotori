@@ -71,6 +71,9 @@ function recordingLink() {
     routines: () => false,
     turnRoutine: () => false,
     removeRoutine: () => false,
+    skills: () => false,
+    skill: () => false,
+    removeSkill: () => false,
     close() {
       receiver = null;
     },
@@ -172,6 +175,9 @@ test("a reply that the link refuses stays in the composer", () => {
     routines: () => false,
     turnRoutine: () => false,
     removeRoutine: () => false,
+    skills: () => false,
+    skill: () => false,
+    removeSkill: () => false,
     close: () => {},
   });
   store.reply(line("1", "owner", "hi"));

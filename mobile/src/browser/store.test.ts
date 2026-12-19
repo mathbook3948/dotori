@@ -41,6 +41,9 @@ function screenLink() {
     routines: () => false,
     turnRoutine: () => false,
     removeRoutine: () => false,
+    skills: () => false,
+    skill: () => false,
+    removeSkill: () => false,
     close() {},
   };
   function send(event: LinkEvent) {

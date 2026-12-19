@@ -32,6 +32,9 @@ function listing() {
       said.push(`remove:${id}`);
       return true;
     },
+    skills: () => false,
+    skill: () => false,
+    removeSkill: () => false,
     close() {},
   };
   return { link, said, send: (event: LinkEvent) => receive?.(event) };

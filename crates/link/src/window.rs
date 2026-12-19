@@ -129,6 +129,13 @@ pub enum FromWindow {
     TurnRoutine { id: String, on: bool },
     /// A window on another device removes the routine `id`.
     RemoveRoutine { id: String },
+    /// A window on another device asks for the skills page, as [`ToWindow::SkillsListed`].
+    Skills,
+    /// A window on another device opens the skill `name`, as [`ToWindow::SkillShown`].
+    Skill { name: String },
+    /// A window on another device removes the skill `name`, if it is still the one `base` is
+    /// the fingerprint of.
+    RemoveSkill { name: String, base: String },
 }
 
 /// The most bytes of carried files one message brings, all together. A phone keeps under it, and
@@ -179,6 +186,50 @@ pub struct RoutineRow {
     pub failed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
+}
+
+/// The skills page worded by this PC: each skill, each folder that is not one, what the page
+/// says when it holds nothing, and why the owner's last change did not take.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillList {
+    pub skills: Vec<SkillRow>,
+    #[serde(default)]
+    pub broken: Vec<Hinted>,
+    pub empty: Hinted,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+}
+
+/// One skill on the skills page: its name, its description on one line, how many files it
+/// holds, and the site it is bound to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillRow {
+    pub name: String,
+    pub summary: String,
+    pub files: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site: Option<String>,
+}
+
+/// One skill opened: its description, the site it is bound to, its instructions as Markdown,
+/// the fingerprint a removal must still find, and its other files.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillPage {
+    pub name: String,
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site: Option<String>,
+    pub body: String,
+    pub base: String,
+    #[serde(default)]
+    pub files: Vec<SkillFile>,
+}
+
+/// A file of a skill other than its instructions: its path in the skill and its text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillFile {
+    pub path: String,
+    pub text: String,
 }
 
 /// A line on the routines page with a quieter line under it.
@@ -436,6 +487,15 @@ pub enum ToWindow {
     /// The routines page, worded by this PC, for the window on another device that asked or
     /// changed a routine.
     RoutinesListed { list: RoutineList },
+    /// The skills page, worded by this PC, for the window on another device that asked or
+    /// removed a skill.
+    SkillsListed { list: SkillList },
+    /// The skill `name` the window on another device opened, or `None` once it is gone.
+    SkillShown {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        skill: Option<SkillPage>,
+    },
     /// dotori is quitting, so the window closes now instead of waiting to reconnect. The last
     /// line a window hears, never kept in the conversation.
     Quitting,

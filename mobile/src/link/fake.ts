@@ -1,6 +1,14 @@
 import type { ScreenState } from "../browser/screen";
 import { plainBlocks } from "./blocks";
-import type { Block, Line, Link, LinkEvent, Quote, RoutineList } from "./link";
+import type {
+  Block,
+  Line,
+  Link,
+  LinkEvent,
+  Quote,
+  RoutineList,
+  SkillList,
+} from "./link";
 import type { Pairing, Pc } from "./pairing";
 import {
   SAMPLE_ASK,
@@ -35,6 +43,8 @@ import {
   SAMPLE_ROOM,
   SAMPLE_ROUTINE,
   SAMPLE_ROUTINES,
+  SAMPLE_SKILL,
+  SAMPLE_SKILLS,
   SAMPLE_ROUTINE_TOLD,
   SAMPLE_TEXT,
   SAMPLE_THINK,
@@ -68,6 +78,13 @@ export function fakeLink(): Link {
   let asking = false;
   let screen: ScreenState = IDLE;
   let routines: RoutineList = SAMPLE_ROUTINES;
+  let skills: SkillList = SAMPLE_SKILLS;
+
+  function listSkills(list: SkillList) {
+    skills = list;
+    setTimeout(() => tell({ kind: "skills", list }), REPLY_DELAY_MS);
+    return true;
+  }
 
   function listRoutines(list: RoutineList) {
     routines = list;
@@ -291,6 +308,27 @@ export function fakeLink(): Link {
       return listRoutines({
         ...routines,
         routines: routines.routines.filter((row) => row.id !== id),
+      });
+    },
+    skills() {
+      return listSkills(skills);
+    },
+    skill(name) {
+      setTimeout(
+        () =>
+          tell({
+            kind: "skill",
+            name,
+            skill: name === SAMPLE_SKILL.name ? SAMPLE_SKILL : null,
+          }),
+        REPLY_DELAY_MS,
+      );
+      return true;
+    },
+    removeSkill(name) {
+      return listSkills({
+        ...skills,
+        skills: skills.skills.filter((row) => row.name !== name),
       });
     },
     glance() {

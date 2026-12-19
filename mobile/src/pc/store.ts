@@ -236,6 +236,9 @@ export function connectionStore(
       routines: () => current?.routines() ?? false,
       turnRoutine: (id, on) => current?.turnRoutine(id, on) ?? false,
       removeRoutine: (id) => current?.removeRoutine(id) ?? false,
+      skills: () => current?.skills() ?? false,
+      skill: (name) => current?.skill(name) ?? false,
+      removeSkill: (name, base) => current?.removeSkill(name, base) ?? false,
       close() {
         receivers.clear();
       },

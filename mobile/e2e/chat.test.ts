@@ -20,6 +20,8 @@ import {
   SAMPLE_ROOM_NAME,
   SAMPLE_ROUTINE,
   SAMPLE_ROUTINES,
+  SAMPLE_SKILL,
+  SAMPLE_SKILLS,
   SAMPLE_TRAFFIC_ASK,
   SAMPLE_SENT,
   SAMPLE_SHELL_ASK,
@@ -430,6 +432,32 @@ test("the drawer opens the routines page, where a routine turns off and swipes a
   );
   await page.getByTestId("back").click();
   await page.getByTestId("composer").waitFor();
+});
+
+test("the drawer opens the skills, where a skill reads and is removed once asked", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-skills-open").click();
+  await page.getByTestId("skills").waitFor();
+  const [first, second] = SAMPLE_SKILLS.skills;
+  await page.getByTestId(`skill-${first?.id ?? "?"}`).click();
+  await page.getByTestId("skill-body").waitFor();
+  expect(await read(page.getByTestId("skill-body"))).toContain("PDF");
+  expect(await page.getByTestId("skill-file-text").count()).toBe(0);
+  await page.getByTestId("skill-file").click();
+  expect(await read(page.getByTestId("skill-file-text"))).toContain(
+    SAMPLE_SKILL.files[0]?.text ?? "?",
+  );
+  await page.getByTestId("skill-remove").click();
+  await page.getByTestId("skill-remove-no").click();
+  expect(await page.getByTestId("skill-remove-ask").count()).toBe(0);
+  await page.getByTestId("skill-remove").click();
+  await page.getByTestId("skill-remove-yes").click();
+  await page.getByTestId("skills").waitFor();
+  await page
+    .getByTestId(`skill-${first?.id ?? "?"}`)
+    .waitFor({ state: "detached" });
+  expect(await page.getByTestId(`skill-${second?.id ?? "?"}`).count()).toBe(1);
 });
 
 test("the menu opens a drawer of what comes next and what dotori learned", async () => {

@@ -411,6 +411,25 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     }
                     continue;
                 }
+                Some(FromWindow::Skills) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Skills, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::Skill { name }) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Skill { name }, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::RemoveSkill { name, base }) => {
+                    if let Some(keeping) = &keeping {
+                        let asked = kept::Asked::RemoveSkill { name, base };
+                        kept::answer(keeping, asked, &own_out).await;
+                    }
+                    continue;
+                }
                 None => continue,
             };
             let mut attachments = described(files).await;

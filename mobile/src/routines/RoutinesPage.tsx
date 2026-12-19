@@ -1,7 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
 import { useRef, useSyncExternalStore } from "react";
-import { FlatList, Pressable, Text, View } from "react-native";
+import { FlatList, Text, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   useAnimatedStyle,
@@ -10,6 +9,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
+import { PageHead } from "../chat/PageHead";
 import {
   ICON,
   ICON_SMALL,
@@ -31,15 +31,9 @@ const START_PULL = 12;
 const STAY_STILL = 10;
 
 export function RoutinesPage() {
-  const router = useRouter();
   const scheme = useScheme();
   const styles = sheets[scheme];
   const list = useSyncExternalStore(routines.subscribe, routines.snapshot);
-
-  function back() {
-    tick();
-    router.back();
-  }
 
   return (
     <SafeAreaView
@@ -47,24 +41,7 @@ export function RoutinesPage() {
       edges={["top", "bottom"]}
       style={styles.screen}
     >
-      <View style={styles.pageHead}>
-        <Pressable
-          testID="back"
-          accessibilityRole="button"
-          accessibilityLabel={words.back}
-          onPress={back}
-          style={styles.pageBack}
-        >
-          <Ionicons
-            name="chevron-back"
-            size={ICON}
-            color={palettes[scheme].text}
-          />
-        </Pressable>
-        <Text accessibilityRole="header" style={styles.pageTitle}>
-          {words.routines}
-        </Text>
-      </View>
+      <PageHead title={words.routines} styles={styles} scheme={scheme} />
       <Listed list={list} styles={styles} scheme={scheme} />
     </SafeAreaView>
   );

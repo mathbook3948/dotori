@@ -12,6 +12,9 @@ import {
   NEXT_FRAME,
   removeRoutineLine,
   ROUTINES,
+  removeSkillLine,
+  skillLine,
+  SKILLS,
   turnRoutineLine,
   screenLine,
   WATCH_SCREEN,
@@ -727,5 +730,81 @@ test("the routines page reads as the PC words it", () => {
       },
       failed: null,
     },
+  });
+});
+
+test("the skills page and an opened skill read as the PC words them", () => {
+  const listed = {
+    kind: "skills_listed",
+    list: {
+      skills: [
+        {
+          name: "shop-receipts",
+          summary: "s",
+          files: 2,
+          site: "shop.example.com",
+        },
+        { summary: "no name" },
+      ],
+      empty: { title: "t", hint: "h" },
+      failed: "f",
+    },
+  };
+  expect(heardEvent(JSON.stringify(listed), "1", read)).toEqual({
+    kind: "skills",
+    list: {
+      skills: [
+        {
+          id: "shop-receipts",
+          name: "shop-receipts",
+          summary: "s",
+          files: 2,
+          site: "shop.example.com",
+        },
+      ],
+      broken: [],
+      empty: { id: "empty", title: "t", hint: "h" },
+      failed: "f",
+    },
+  });
+  const shown = {
+    kind: "skill_shown",
+    name: "shop-receipts",
+    skill: {
+      name: "shop-receipts",
+      description: "d",
+      body: "steps",
+      base: "seen",
+      files: [
+        { path: "a.md", text: "A" },
+        { path: "b.md", text: "B" },
+      ],
+    },
+  };
+  expect(heardEvent(JSON.stringify(shown), "1", read)).toEqual({
+    kind: "skill",
+    name: "shop-receipts",
+    skill: {
+      name: "shop-receipts",
+      description: "d",
+      site: null,
+      body: read("steps"),
+      text: "steps",
+      base: "seen",
+      files: [
+        { id: "0:a.md", path: "a.md", text: "A", last: false },
+        { id: "1:b.md", path: "b.md", text: "B", last: true },
+      ],
+    },
+  });
+  expect(heardEvent('{"kind":"skill_shown","name":"gone"}', "1", read)).toEqual(
+    { kind: "skill", name: "gone", skill: null },
+  );
+  expect(JSON.parse(SKILLS)).toEqual({ kind: "skills" });
+  expect(JSON.parse(skillLine("a"))).toEqual({ kind: "skill", name: "a" });
+  expect(JSON.parse(removeSkillLine("a", "seen"))).toEqual({
+    kind: "remove_skill",
+    name: "a",
+    base: "seen",
   });
 });

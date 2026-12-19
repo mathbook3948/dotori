@@ -13,6 +13,9 @@ use dotori_link::window::Hello;
 use dotori_link::window::Learned;
 use dotori_link::window::RoutineList;
 use dotori_link::window::RoutineRow;
+use dotori_link::window::SkillList;
+use dotori_link::window::SkillPage;
+use dotori_link::window::SkillRow;
 use dotori_link::window::Welcome;
 use dotori_link::wire;
 use dotori_secret::Secret;
@@ -1697,6 +1700,40 @@ impl Keeping for Shelf {
         list.routines.retain(|row| row.id != id);
         list.clone()
     }
+
+    fn skills(&self) -> SkillList {
+        SkillList {
+            skills: vec![SkillRow {
+                name: String::from("receipts"),
+                summary: String::from("Files receipts."),
+                files: 1,
+                site: None,
+            }],
+            ..SkillList::default()
+        }
+    }
+
+    fn skill(&self, name: &str) -> Option<SkillPage> {
+        (name == "receipts").then(|| SkillPage {
+            name: String::from("receipts"),
+            description: String::from("Files receipts."),
+            site: None,
+            body: String::from("# Steps"),
+            base: String::from("seen"),
+            files: Vec::new(),
+        })
+    }
+
+    fn remove_skill(&self, _: &str, base: &str) -> SkillList {
+        if base == "seen" {
+            SkillList::default()
+        } else {
+            SkillList {
+                failed: Some(String::from("changed")),
+                ..self.skills()
+            }
+        }
+    }
 }
 
 fn shelf() -> Arc<Shelf> {
@@ -1769,4 +1806,29 @@ async fn a_phone_turns_off_and_removes_a_routine_and_sees_the_page_after() {
         panic!("the page after removing it");
     };
     assert!(list.routines.is_empty());
+}
+
+#[tokio::test]
+async fn a_phone_opens_a_skill_and_removes_it() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::Skill {
+        name: String::from("receipts"),
+    }));
+    let Some(ToWindow::SkillShown { name, skill }) = heard(&window).await else {
+        panic!("the skill");
+    };
+    assert_eq!(name, "receipts");
+    let base = skill.expect("found").base;
+    assert!(window.say(&FromWindow::RemoveSkill {
+        name: String::from("receipts"),
+        base,
+    }));
+    let Some(ToWindow::SkillsListed { list }) = heard(&window).await else {
+        panic!("the skills page");
+    };
+    assert!(list.skills.is_empty());
 }

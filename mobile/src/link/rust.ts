@@ -21,6 +21,8 @@ import {
   Room,
   RoutineList,
   SentFile,
+  SkillList,
+  SkillPage,
   Thread,
   Tone,
   Traffic,
@@ -396,6 +398,15 @@ export function heardEvent(
     const screen = typeof line === "string" ? screenSaid(line) : null;
     return screen === null ? null : { kind: "screen", said: screen };
   }
+  if (field(said, "kind") === "skills_listed") {
+    return { kind: "skills", list: skillListOf(field(said, "list")) };
+  }
+  if (field(said, "kind") === "skill_shown") {
+    const name = field(said, "name");
+    return typeof name === "string"
+      ? { kind: "skill", name, skill: skillPageOf(field(said, "skill"), read) }
+      : null;
+  }
   if (field(said, "kind") === "routines_listed") {
     return { kind: "routines", list: routineListOf(field(said, "list")) };
   }
@@ -459,6 +470,16 @@ export function removeRoutineLine(id: string): string {
   return JSON.stringify({ kind: "remove_routine", id });
 }
 
+export const SKILLS = JSON.stringify({ kind: "skills" });
+
+export function skillLine(name: string): string {
+  return JSON.stringify({ kind: "skill", name });
+}
+
+export function removeSkillLine(name: string, base: string): string {
+  return JSON.stringify({ kind: "remove_skill", name, base });
+}
+
 function listed(said: unknown, name: string): readonly object[] {
   const value =
     typeof said === "object" && said !== null ? field(said, name) : null;
@@ -490,7 +511,6 @@ function hintedOf(said: object, id: string): Hinted {
 
 function routineListOf(said: unknown): RoutineList {
   const list = typeof said === "object" && said !== null ? said : {};
-  const empty = field(list, "empty");
   return {
     routines: listed(list, "routines").flatMap((row) => {
       const id = wordOrNull(row, "id");
@@ -511,11 +531,73 @@ function routineListOf(said: unknown): RoutineList {
     broken: listed(list, "broken").map((broken, n) =>
       hintedOf(broken, String(n)),
     ),
-    empty: hintedOf(
-      typeof empty === "object" && empty !== null ? empty : {},
-      "empty",
-    ),
+    empty: emptyOf(list),
     failed: wordOrNull(list, "failed"),
+  };
+}
+
+function countOf(said: unknown): number {
+  return typeof said === "number" && Number.isSafeInteger(said) && said >= 0
+    ? said
+    : 0;
+}
+
+function emptyOf(list: object): Hinted {
+  const empty = field(list, "empty");
+  return hintedOf(
+    typeof empty === "object" && empty !== null ? empty : {},
+    "empty",
+  );
+}
+
+function skillListOf(said: unknown): SkillList {
+  const list = typeof said === "object" && said !== null ? said : {};
+  return {
+    skills: listed(list, "skills").flatMap((row) => {
+      const name = wordOrNull(row, "name");
+      return name === null
+        ? []
+        : [
+            {
+              id: name,
+              name,
+              summary: wordOf(row, "summary"),
+              files: countOf(field(row, "files")),
+              site: wordOrNull(row, "site"),
+            },
+          ];
+    }),
+    broken: listed(list, "broken").map((broken, n) =>
+      hintedOf(broken, String(n)),
+    ),
+    empty: emptyOf(list),
+    failed: wordOrNull(list, "failed"),
+  };
+}
+
+function skillPageOf(said: unknown, read: Read): SkillPage | null {
+  if (typeof said !== "object" || said === null) {
+    return null;
+  }
+  const name = wordOrNull(said, "name");
+  const base = wordOrNull(said, "base");
+  if (name === null || base === null) {
+    return null;
+  }
+  const text = wordOf(said, "body");
+  return {
+    name,
+    description: wordOf(said, "description"),
+    site: wordOrNull(said, "site"),
+    body: read(text),
+    text,
+    base,
+    files: listed(said, "files").map((file, n, all) => ({
+      id: `${String(n)}:${wordOf(file, "path")}`,
+      path: wordOf(file, "path"),
+      text: wordOf(file, "text"),
+      last: n === all.length - 1,
+    })),
   };
 }
 
@@ -627,6 +709,15 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     removeRoutine(id) {
       return line.say(removeRoutineLine(id));
+    },
+    skills() {
+      return line.say(SKILLS);
+    },
+    skill(name) {
+      return line.say(skillLine(name));
+    },
+    removeSkill(name, base) {
+      return line.say(removeSkillLine(name, base));
     },
     close() {
       receivers.clear();

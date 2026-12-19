@@ -1,11 +1,13 @@
 //! What this PC keeps, as a window on another device, such as a phone, sees it: the drawer's
-//! lists and the routines page. Such a window cannot read this PC's files, so this PC reads and
+//! lists, the routines page and the skills page. Such a window cannot read this PC's files, so this PC reads and
 //! changes them for it and words what it shows the way its own windows draw it.
 
 use std::sync::Arc;
 
 use dotori_link::window::Glance;
 use dotori_link::window::RoutineList;
+use dotori_link::window::SkillList;
+use dotori_link::window::SkillPage;
 use dotori_link::window::ToWindow;
 use tokio::sync::mpsc;
 
@@ -19,6 +21,13 @@ pub trait Keeping: Send + Sync + 'static {
     fn turn_routine(&self, id: &str, on: bool) -> RoutineList;
     /// Removes the routine `id`, then the page, saying why when that did not take.
     fn remove_routine(&self, id: &str) -> RoutineList;
+    /// The skills page now.
+    fn skills(&self) -> SkillList;
+    /// The skill `name`, or `None` when there is none by that name.
+    fn skill(&self, name: &str) -> Option<SkillPage>;
+    /// Removes the skill `name` if it is still the one `base` is the fingerprint of, then the
+    /// page, saying why when that did not take.
+    fn remove_skill(&self, name: &str, base: &str) -> SkillList;
 }
 
 impl std::fmt::Debug for dyn Keeping {
@@ -33,6 +42,9 @@ pub(super) enum Asked {
     Routines,
     Turn { id: String, on: bool },
     Remove { id: String },
+    Skills,
+    Skill { name: String },
+    RemoveSkill { name: String, base: String },
 }
 
 /// Answers `asked` on `out`, reading or changing this PC's files off the line's task.
@@ -54,6 +66,16 @@ pub(super) async fn answer(
         },
         Asked::Remove { id } => ToWindow::RoutinesListed {
             list: keeping.remove_routine(&id),
+        },
+        Asked::Skills => ToWindow::SkillsListed {
+            list: keeping.skills(),
+        },
+        Asked::Skill { name } => ToWindow::SkillShown {
+            skill: keeping.skill(&name),
+            name,
+        },
+        Asked::RemoveSkill { name, base } => ToWindow::SkillsListed {
+            list: keeping.remove_skill(&name, &base),
         },
     })
     .await;

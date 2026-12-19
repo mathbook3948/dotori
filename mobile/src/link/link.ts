@@ -174,6 +174,38 @@ export type RoutineList = {
   readonly failed: string | null;
 };
 
+export type SkillRow = {
+  readonly id: string;
+  readonly name: string;
+  readonly summary: string;
+  readonly files: number;
+  readonly site: string | null;
+};
+
+export type SkillList = {
+  readonly skills: readonly SkillRow[];
+  readonly broken: readonly Hinted[];
+  readonly empty: Hinted;
+  readonly failed: string | null;
+};
+
+export type SkillFile = {
+  readonly id: string;
+  readonly path: string;
+  readonly text: string;
+  readonly last: boolean;
+};
+
+export type SkillPage = {
+  readonly name: string;
+  readonly description: string;
+  readonly site: string | null;
+  readonly body: readonly Block[];
+  readonly text: string;
+  readonly base: string;
+  readonly files: readonly SkillFile[];
+};
+
 export type Failure =
   "key" | "missing" | "busy" | "unreachable" | "unfinished" | "other";
 
@@ -195,6 +227,12 @@ export type LinkEvent =
   | { readonly kind: "screenDown" }
   | { readonly kind: "glanced"; readonly glance: Glance }
   | { readonly kind: "routines"; readonly list: RoutineList }
+  | { readonly kind: "skills"; readonly list: SkillList }
+  | {
+      readonly kind: "skill";
+      readonly name: string;
+      readonly skill: SkillPage | null;
+    }
   | {
       readonly kind: "named";
       readonly channel: string;
@@ -230,5 +268,8 @@ export type Link = {
   readonly routines: () => boolean;
   readonly turnRoutine: (id: string, on: boolean) => boolean;
   readonly removeRoutine: (id: string) => boolean;
+  readonly skills: () => boolean;
+  readonly skill: (name: string) => boolean;
+  readonly removeSkill: (name: string, base: string) => boolean;
   readonly close: () => void;
 };

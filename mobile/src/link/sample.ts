@@ -14,6 +14,8 @@ import type {
   Glance,
   RoutineList,
   Run,
+  SkillList,
+  SkillPage,
   Word,
 } from "./link";
 
@@ -308,6 +310,82 @@ export const SAMPLE_ROUTINES: RoutineList = {
   failed: null,
 };
 
+export const SAMPLE_SKILLS: SkillList = {
+  skills: [
+    {
+      id: "shop-receipts",
+      name: "shop-receipts",
+      summary: "쇼핑몰 주문 내역에서 영수증을 받아 월별 폴더에 정리해요.",
+      files: 2,
+      site: "shop.example.com",
+    },
+    {
+      id: "weekly-schedule",
+      name: "weekly-schedule",
+      summary: "다음 주 일정을 모아 월요일 아침에 짧게 알려 줘요.",
+      files: 1,
+      site: null,
+    },
+  ],
+  broken: [],
+  empty: {
+    id: "empty",
+    title: "아직 스킬이 없어요",
+    hint: '채팅창에서 "경비 보고서 올리는 법을 스킬로 만들어 줘"처럼 부탁해 보세요',
+  },
+  failed: null,
+};
+
+const SAMPLE_SKILL_TEXT =
+  "## 순서\n\n1. 주문 내역에서 이번 달 주문을 열어요.\n2. 주문마다 영수증을 PDF로 받아요.\n3. `영수증/2026-12` 폴더에 날짜 순으로 넣어요.\n\n받지 못한 영수증은 주문 번호와 함께 알려 줘요.";
+
+export const SAMPLE_SKILL: SkillPage = {
+  name: "shop-receipts",
+  description:
+    "쇼핑몰 주문 내역에서 영수증을 받아 월별 폴더에 정리해요. 주문 번호로 빠진 영수증을 찾아요.",
+  site: "shop.example.com",
+  body: [
+    { kind: "heading", words: plain("순서") },
+    { kind: "gap" },
+    {
+      kind: "item",
+      depth: 0,
+      mark: "1.",
+      words: plain("주문 내역에서 이번 달 주문을 열어요."),
+    },
+    {
+      kind: "item",
+      depth: 0,
+      mark: "2.",
+      words: plain("주문마다 영수증을 PDF로 받아요."),
+    },
+    {
+      kind: "item",
+      depth: 0,
+      mark: "3.",
+      words: [
+        [run("영수증/2026-12", false, true)],
+        ...plain("폴더에 날짜 순으로 넣어요."),
+      ],
+    },
+    { kind: "gap" },
+    {
+      kind: "line",
+      words: plain("받지 못한 영수증은 주문 번호와 함께 알려 줘요."),
+    },
+  ],
+  text: SAMPLE_SKILL_TEXT,
+  base: "sample-base",
+  files: [
+    {
+      id: "0:references/folders.md",
+      path: "references/folders.md",
+      text: "영수증/연-월/날짜_가게.pdf",
+      last: true,
+    },
+  ],
+};
+
 export const SAMPLE_GLANCE: Glance = {
   routines: [
     {
@@ -332,7 +410,7 @@ export const SAMPLE_GLANCE: Glance = {
     { id: "1", text: "치과 예약은 금요일 오전 10시 30분", day: "어제" },
   ],
   skills: [
-    { id: "0", name: "영수증 정리" },
-    { id: "1", name: "주간 일정 요약" },
+    { id: "0", name: "shop-receipts" },
+    { id: "1", name: "weekly-schedule" },
   ],
 };

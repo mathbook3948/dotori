@@ -63,6 +63,18 @@ function testLink() {
       said.push(`remove:${id}`);
       return true;
     },
+    skills() {
+      said.push("skills");
+      return true;
+    },
+    skill(name) {
+      said.push(`skill:${name}`);
+      return true;
+    },
+    removeSkill(name, base) {
+      said.push(`remove-skill:${name}:${base}`);
+      return true;
+    },
     close() {
       closed = true;
     },

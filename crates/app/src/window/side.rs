@@ -10,6 +10,8 @@ use dotori_core::clock::now_ms;
 use dotori_link::window as link;
 use dotori_link::window::Glance;
 use dotori_link::window::RoutineList;
+use dotori_link::window::SkillList;
+use dotori_link::window::SkillPage;
 use dotori_mcp::skills;
 use dotori_memory::Memory;
 use gpui::App;
@@ -50,6 +52,7 @@ use crate::window::parts::prose;
 use crate::window::routines;
 use crate::window::routines::coming_day;
 use crate::window::routines::next_at;
+use crate::window::skills as skills_page;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::tokens::DRAWER;
@@ -195,6 +198,23 @@ impl Keeping for Keeper {
     fn remove_routine(&self, id: &str) -> RoutineList {
         let failed = self.routines.remove_key(id, now_ms()).err();
         routines::listed(&self.routines, failed)
+    }
+
+    fn skills(&self) -> SkillList {
+        skills_page::listed(self.skills.folder(), None)
+    }
+
+    fn skill(&self, name: &str) -> Option<SkillPage> {
+        skills_page::shown(self.skills.folder(), name)
+    }
+
+    fn remove_skill(&self, name: &str, base: &str) -> SkillList {
+        let failed = self
+            .skills
+            .drop_skill(name, base, now_ms())
+            .err()
+            .map(|refusal| skills_page::not_removed(&refusal));
+        skills_page::listed(self.skills.folder(), failed)
     }
 }
 

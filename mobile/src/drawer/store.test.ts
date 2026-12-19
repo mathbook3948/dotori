@@ -26,6 +26,9 @@ function glancing() {
     routines: () => false,
     turnRoutine: () => false,
     removeRoutine: () => false,
+    skills: () => false,
+    skill: () => false,
+    removeSkill: () => false,
     close() {},
   };
   return {
