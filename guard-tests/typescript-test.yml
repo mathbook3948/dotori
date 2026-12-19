@@ -56,3 +56,11 @@ valid:
 invalid:
   - 'const root = new URL("..", import.meta.url).pathname;'
   - 'const here = new URL(import.meta.url).pathname;'
+---
+id: ubrn-through-cargo
+valid:
+  - 'await ubrn(["generate", "jsi", "turbo-module"]).cwd(link);'
+  - 'const config = "ubrn.config.yaml";'
+invalid:
+  - 'const ubrn = `${mobile}node_modules/uniffi-bindgen-react-native/bin/cli.cjs`;'
+  - 'await $`ubrn build android`;'
