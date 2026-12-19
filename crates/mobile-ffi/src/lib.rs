@@ -77,12 +77,18 @@ pub struct JoinedPc {
     pub address: String,
 }
 
-/// A new key pair for this phone.
+const DEVICE_BYTES: usize = 8;
+
+/// This phone as it first meets the owner's PCs: a new key pair, a device id taken from its public
+/// key, and `name`. Made once and kept with the key.
 #[uniffi::export]
-pub fn new_device_key() -> Result<DeviceKey, LinkError> {
-    Identity::generate()
-        .map(|identity| DeviceKey(identity.written()))
-        .map_err(|reason| LinkError::Failed { reason })
+pub fn new_device(name: String) -> Result<Device, LinkError> {
+    let identity = Identity::generate().map_err(|reason| LinkError::Failed { reason })?;
+    Ok(Device {
+        key: DeviceKey(identity.written()),
+        device: format!("phone-{}", hex(&identity.public[..DEVICE_BYTES])),
+        name,
+    })
 }
 
 /// The addresses an invite code leads to, to show before joining.

@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
-import { join, newDeviceKey, open } from "../ffi/index";
+import { join, newDevice, open } from "../ffi/index";
 import { PC } from "../ffi/pc";
-import type { Line } from "../src/link/link";
-import { rustLink } from "../src/link/rust";
+import type { Line, Link } from "../src/link/link";
+import { rustPairing, type RustCalls } from "../src/link/rust";
+import { memoryVault } from "../src/link/vault";
 import { quoteOf } from "../src/chat/quote";
 
 const WAIT_MS = 10_000;
+const CALLS: RustCalls = { newDevice, join, open };
 
 const pc = Bun.spawn([PC], { stdin: "pipe", stdout: "pipe" });
 let code = "";
@@ -30,41 +32,55 @@ afterAll(() => {
   pc.kill();
 });
 
-test(
-  "a phone joins the PC by code and talks to it through the Rust link",
-  async () => {
-    const device = { key: newDeviceKey(), device: "phone-e2e", name: "Phone" };
-
-    const joined = await join(device, code);
-    const line = await open(device, joined.publicKey, joined.address);
-    const link = rustLink(line);
-    const heard: Line[] = [];
-    let wanted = 1;
-    let heardEnough = () => {};
-    link.open((event) => {
-      if (event.kind !== "line") {
-        return;
-      }
-      heard.push(event.line);
-      if (heard.filter((one) => one.speaker === "assistant").length >= wanted) {
-        heardEnough();
-      }
-    });
-    function replied(count: number) {
-      wanted = count;
-      return new Promise<void>((done) => {
-        heardEnough = done;
-      });
+function listened(link: Link) {
+  const heard: Line[] = [];
+  let wanted = "";
+  let heardIt = () => {};
+  link.open((event) => {
+    if (event.kind !== "line") {
+      return;
     }
+    heard.push(event.line);
+    if (event.line.text === wanted) {
+      heardIt();
+    }
+  });
+  function said(text: string) {
+    wanted = text;
+    return new Promise<void>((done) => {
+      heardIt = done;
+    });
+  }
+  return { heard, said };
+}
 
-    const first = replied(1);
+const vault = memoryVault();
+
+test(
+  "a phone joins the PC by code, keeps it, and talks to it through the Rust link",
+  async () => {
+    const pairing = rustPairing(CALLS, vault, "Phone");
+    expect(await pairing.kept()).toBeNull();
+    const joined = await pairing.join(code);
+    if (joined.kind !== "joined") {
+      throw new Error(`the phone did not join: ${joined.why}`);
+    }
+    await pairing.keep(joined.pc);
+    const opened = await pairing.open(joined.pc);
+    if (opened.kind !== "opened") {
+      throw new Error(`the line did not open: ${opened.why}`);
+    }
+    const link = opened.link;
+    const { heard, said } = listened(link);
+
+    const first = said("re: hello from bun");
     link.say("hello from bun", null);
     await first;
     const answer = heard[1];
     if (answer === undefined) {
       throw new Error("the PC did not answer");
     }
-    const second = replied(2);
+    const second = said("re: and again");
     link.say("and again", quoteOf(answer));
     await second;
 
@@ -80,10 +96,58 @@ test(
       text: "re: hello from bun",
       at: answer.at,
     });
-    const waiting = line.next();
     link.close();
-    expect(await waiting).toBeUndefined();
     expect(link.say("after closing", null)).toBe(false);
+  },
+  WAIT_MS,
+);
+
+test(
+  "the same phone opens its kept PC again without a code",
+  async () => {
+    const pairing = rustPairing(CALLS, vault, "Phone");
+    const kept = await pairing.kept();
+    if (kept === null) {
+      throw new Error("the PC was not kept");
+    }
+    const opened = await pairing.open(kept);
+    if (opened.kind !== "opened") {
+      throw new Error(`the kept PC did not open: ${opened.why}`);
+    }
+    const link = opened.link;
+    const { heard, said } = listened(link);
+    const answered = said("re: back again");
+    link.say("back again", null);
+    await answered;
+    expect(heard.map((one) => one.text)).toEqual([
+      "hello from bun",
+      "re: hello from bun",
+      "and again",
+      "re: and again",
+      "back again",
+      "re: back again",
+    ]);
+    link.close();
+  },
+  WAIT_MS,
+);
+
+test(
+  "a phone the PC never met is not let in, and a bad code is named",
+  async () => {
+    const stranger = rustPairing(CALLS, memoryVault(), "Other");
+    const kept = await rustPairing(CALLS, vault, "Phone").kept();
+    if (kept === null) {
+      throw new Error("the PC was not kept");
+    }
+    expect(await stranger.open(kept)).toEqual({
+      kind: "failed",
+      why: "refused",
+    });
+    expect(await stranger.join("not a code")).toEqual({
+      kind: "failed",
+      why: "unreadable",
+    });
   },
   WAIT_MS,
 );

@@ -1,13 +1,20 @@
 import type { Link, LinkEvent } from "../link/link";
-import type { JoinFailure, Pairing, Pc } from "../link/pairing";
+import {
+  WAITS_IT_OUT,
+  type JoinFailure,
+  type Pairing,
+  type Pc,
+} from "../link/pairing";
 
-export type Phase = "starting" | "unpaired" | "connecting" | "open" | "lost";
+export type Phase =
+  "starting" | "unpaired" | "stuck" | "connecting" | "open" | "lost";
 
 export type Connection = {
   readonly phase: Phase;
   readonly pc: Pc | null;
   readonly joining: boolean;
   readonly failure: JoinFailure | null;
+  readonly blocked: JoinFailure | null;
 };
 
 export type ConnectionStore = {
@@ -24,6 +31,7 @@ const STARTING: Connection = {
   pc: null,
   joining: false,
   failure: null,
+  blocked: null,
 };
 
 export function connectionStore(
@@ -67,7 +75,7 @@ export function connectionStore(
     attempt = 0;
     tell({ kind: "again" });
     unhear = opened.open(hear);
-    change({ ...state, phase: "open" });
+    change({ ...state, phase: "open", failure: null, blocked: null });
   }
 
   function letGo() {
@@ -113,14 +121,20 @@ export function connectionStore(
     }
     const opened = await pairing.open(pc);
     if (mine !== round || !running) {
-      opened?.close();
+      if (opened.kind === "opened") {
+        opened.link.close();
+      }
       return;
     }
-    if (opened === null) {
+    if (opened.kind === "opened") {
+      attach(opened.link);
+      return;
+    }
+    if (opened.why === WAITS_IT_OUT) {
       lost();
       return;
     }
-    attach(opened);
+    change({ ...state, phase: "stuck", blocked: opened.why });
   }
 
   async function start() {
@@ -182,6 +196,7 @@ export function connectionStore(
         pc: joined.pc,
         joining: false,
         failure: null,
+        blocked: null,
       });
       await connect();
       return true;

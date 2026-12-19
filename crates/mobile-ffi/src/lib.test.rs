@@ -83,11 +83,7 @@ impl Pc {
 }
 
 fn phone() -> Device {
-    Device {
-        key: new_device_key().expect("key"),
-        device: String::from("phone-1"),
-        name: String::from("Phone"),
-    }
+    new_device(String::from("Phone")).expect("device")
 }
 
 async fn heard(line: &WindowLine) -> Value {
@@ -184,4 +180,14 @@ async fn a_phone_that_never_joined_is_refused() {
     let opened = open(phone(), hex(&pc.identity.public), pc.address()).await;
 
     assert!(matches!(opened, Err(LinkError::Refused { .. })));
+}
+
+#[test]
+fn a_new_device_is_named_by_its_own_key() {
+    let one = new_device(String::from("Phone")).expect("device");
+    let other = new_device(String::from("Phone")).expect("device");
+    let public = one.key.0.expose().split_once(':').expect("pair").1;
+    assert_eq!(one.device, format!("phone-{}", &public[..DEVICE_BYTES * 2]));
+    assert_ne!(one.device, other.device);
+    assert_eq!(one.name, "Phone");
 }

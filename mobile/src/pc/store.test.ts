@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Link, LinkEvent } from "../link/link";
-import type { Joined, Pairing, Pc } from "../link/pairing";
+import type { JoinFailure, Joined, Opened, Pairing, Pc } from "../link/pairing";
 import { connectionStore } from "./store";
 
 const PC: Pc = { key: "k", name: "PC", address: "a:1" };
@@ -44,6 +44,7 @@ function testPairing(
   const links: ReturnType<typeof testLink>[] = [];
   let keep: Pc | null = kept;
   let refuse = 0;
+  let stuck: JoinFailure | null = null;
   const pairing: Pairing = {
     kept: () => Promise.resolve(keep),
     keep(pc) {
@@ -51,14 +52,17 @@ function testPairing(
       return Promise.resolve();
     },
     join: () => Bun.sleep(joinMs).then(() => joined),
-    open() {
+    open(): Promise<Opened> {
+      if (stuck !== null) {
+        return Promise.resolve({ kind: "failed", why: stuck });
+      }
       if (refuse > 0) {
         refuse -= 1;
-        return Promise.resolve(null);
+        return Promise.resolve({ kind: "failed", why: "refused" });
       }
       const made = testLink();
       links.push(made);
-      return Promise.resolve(made.link);
+      return Promise.resolve({ kind: "opened", link: made.link });
     },
   };
   return {
@@ -67,6 +71,9 @@ function testPairing(
     kept: () => keep,
     refuseNext: (times: number) => {
       refuse = times;
+    },
+    stickWith: (why: JoinFailure | null) => {
+      stuck = why;
     },
   };
 }
@@ -134,6 +141,7 @@ test("a code that joins keeps the PC and opens it", async () => {
     pc: PC,
     joining: false,
     failure: null,
+    blocked: null,
   });
 });
 
@@ -151,6 +159,7 @@ test("a code that fails says why and leaves the phone as it was", async () => {
     pc: null,
     joining: false,
     failure: "unreadable",
+    blocked: null,
   });
 });
 
@@ -193,6 +202,7 @@ test("a failed join while reconnecting leaves the link's own phase", async () =>
     pc: PC,
     joining: false,
     failure: "refused",
+    blocked: null,
   });
 });
 
@@ -217,4 +227,25 @@ test("a reopened link starts the chat over before its backlog", async () => {
   fake.links[0]?.send({ kind: "closed" });
   await until(() => fake.links.length === 2);
   expect(heard).toEqual([{ kind: "again" }, { kind: "again" }]);
+});
+
+test("a PC that cannot be opened by waiting stops the retries and asks for a code", async () => {
+  const fake = testPairing(PC);
+  fake.stickWith("other-version");
+  const store = connectionStore(fake.pairing, SHORT);
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "stuck");
+  expect(store.snapshot().blocked).toBe("other-version");
+  expect(store.snapshot().failure).toBeNull();
+  await Bun.sleep(20);
+  expect(store.snapshot().phase).toBe("stuck");
+  fake.stickWith(null);
+  expect(await store.join("code")).toBe(true);
+  expect(store.snapshot()).toEqual({
+    phase: "open",
+    pc: PC,
+    joining: false,
+    failure: null,
+    blocked: null,
+  });
 });

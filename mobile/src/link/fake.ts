@@ -49,7 +49,7 @@ export const FAKE_PC: Pc = {
   address: "127.0.0.1:0",
 };
 
-const READABLE = /^[\w+/=-]{16,}$/;
+const READABLE = /^dotori:\/\/\S+#\S+$/;
 
 export function fakePairing(): Pairing {
   let kept: Pc | null = FAKE_PC;
@@ -71,6 +71,6 @@ export function fakePairing(): Pairing {
           : { kind: "failed", why: "unreadable" },
       );
     },
-    open: () => Promise.resolve(fakeLink()),
+    open: () => Promise.resolve({ kind: "opened", link: fakeLink() }),
   };
 }

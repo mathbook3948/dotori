@@ -12,9 +12,15 @@ export type Joined =
   | { readonly kind: "joined"; readonly pc: Pc }
   | { readonly kind: "failed"; readonly why: JoinFailure };
 
+export type Opened =
+  | { readonly kind: "opened"; readonly link: Link }
+  | { readonly kind: "failed"; readonly why: JoinFailure };
+
+export const WAITS_IT_OUT: JoinFailure = "refused";
+
 export type Pairing = {
   readonly kept: () => Promise<Pc | null>;
   readonly keep: (pc: Pc) => Promise<void>;
   readonly join: (code: string) => Promise<Joined>;
-  readonly open: (pc: Pc) => Promise<Link | null>;
+  readonly open: (pc: Pc) => Promise<Opened>;
 };
