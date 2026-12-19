@@ -3,6 +3,7 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import {
   FlatList,
   Pressable,
+  RefreshControl,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -37,6 +38,7 @@ export function Chat() {
   const following = useRef(true);
   const shown = useRef(false);
   const [away, setAway] = useState(false);
+  const [pulling, setPulling] = useState(false);
 
   function scrolled(event: NativeSyntheticEvent<NativeScrollEvent>) {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
@@ -57,6 +59,12 @@ export function Chat() {
     if (following.current) {
       list.current?.scrollToEnd({ animated: false });
     }
+  }
+
+  async function pulled() {
+    setPulling(true);
+    await connection.refresh();
+    setPulling(false);
   }
 
   function toLatest() {
@@ -101,6 +109,15 @@ export function Chat() {
               })
             }
             ListFooterComponent={<Thinking shown={thinking} styles={styles} />}
+            refreshControl={
+              <RefreshControl
+                refreshing={pulling}
+                onRefresh={pulled}
+                tintColor={palettes[scheme].muted}
+                colors={[palettes[scheme].muted]}
+                progressBackgroundColor={palettes[scheme].surface}
+              />
+            }
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.lines}

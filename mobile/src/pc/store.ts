@@ -21,6 +21,7 @@ export type ConnectionStore = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly snapshot: () => Connection;
   readonly join: (code: string) => Promise<boolean>;
+  readonly refresh: () => Promise<void>;
   readonly link: Link;
 };
 
@@ -176,6 +177,15 @@ export function connectionStore(
       };
     },
     snapshot: () => state,
+    async refresh() {
+      if (!running || state.pc === null || state.joining) {
+        return;
+      }
+      letGo();
+      attempt = 0;
+      change({ ...state, phase: "connecting" });
+      await connect();
+    },
     async join(code) {
       const said = code.trim();
       if (said === "" || state.joining) {

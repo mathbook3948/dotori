@@ -296,3 +296,38 @@ test("a first run greets, and a stuck phone opens on the step that joins", async
   joining.forget();
   expect(joining.snapshot()).toBe("joining");
 });
+
+test("pulling while a retry waits opens the line at once", async () => {
+  const fake = testPairing(PC);
+  const store = connectionStore(fake.pairing, [60_000]);
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  fake.links[0]?.send({ kind: "closed" });
+  expect(store.snapshot().phase).toBe("lost");
+  await store.refresh();
+  expect(store.snapshot().phase).toBe("open");
+  expect(fake.links.filter((made) => made.live())).toHaveLength(1);
+});
+
+test("pulling an open line opens a fresh one and starts the chat over", async () => {
+  const fake = testPairing(PC);
+  const store = connectionStore(fake.pairing, SHORT);
+  const heard: LinkEvent[] = [];
+  store.link.open((event) => heard.push(event));
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  await store.refresh();
+  expect(fake.links[0]?.closed()).toBe(true);
+  expect(fake.links.filter((made) => made.live())).toHaveLength(1);
+  expect(heard).toEqual([{ kind: "again" }, { kind: "again" }]);
+});
+
+test("pulling with no PC kept does nothing", async () => {
+  const fake = testPairing(null);
+  const store = connectionStore(fake.pairing, SHORT);
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "unpaired");
+  await store.refresh();
+  expect(store.snapshot().phase).toBe("unpaired");
+  expect(fake.links).toHaveLength(0);
+});
