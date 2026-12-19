@@ -106,13 +106,14 @@ test("a kept PC is opened, and the chat talks through it", async () => {
   store.link.open((event) => heard.push(event));
   store.subscribe(() => {});
   await until(() => store.snapshot().phase === "open");
-  expect(store.link.say("hi", null)).toBe(true);
+  expect(store.link.say("hi", null, [])).toBe(true);
   expect(store.link.decide(7, true)).toBe(true);
   expect(fake.links[0]?.said).toEqual(["hi", "7:true"]);
   const line = {
     id: "1",
     speaker: "owner",
     text: "hi",
+    files: [],
     blocks: [],
     at: 1,
     quote: null,
@@ -123,7 +124,7 @@ test("a kept PC is opened, and the chat talks through it", async () => {
 
 test("words are refused while no PC is open", () => {
   const store = connectionStore(testPairing(null).pairing, SHORT);
-  expect(store.link.say("hi", null)).toBe(false);
+  expect(store.link.say("hi", null, [])).toBe(false);
   expect(store.link.decide(7, true)).toBe(false);
 });
 
@@ -183,7 +184,7 @@ test("the last listener leaving closes the line and stops trying", async () => {
   await until(() => store.snapshot().phase === "open");
   leave();
   expect(fake.links[0]?.closed()).toBe(true);
-  expect(store.link.say("hi", null)).toBe(false);
+  expect(store.link.say("hi", null, [])).toBe(false);
   await Bun.sleep(20);
   expect(fake.links).toHaveLength(1);
 });

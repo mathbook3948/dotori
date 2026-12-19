@@ -27,8 +27,18 @@ import { connection } from "../pc";
 import { chat } from ".";
 
 export function Chat() {
-  const { lines, items, cards, replying, held, working, days } =
-    useSyncExternalStore(chat.subscribe, chat.snapshot);
+  const {
+    lines,
+    items,
+    cards,
+    replying,
+    held,
+    working,
+    days,
+    drafts,
+    tooLarge,
+    pictures,
+  } = useSyncExternalStore(chat.subscribe, chat.snapshot);
   const { phase, pulling } = useSyncExternalStore(
     connection.subscribe,
     connection.snapshot,
@@ -100,6 +110,7 @@ export function Chat() {
                 <ChatLine
                   line={item.line}
                   day={days.get(item.line.id) ?? null}
+                  pictures={pictures}
                   styles={styles}
                   scheme={scheme}
                   onQuote={toQuoted}
@@ -157,6 +168,8 @@ export function Chat() {
         </View>
         <Composer
           replying={replying}
+          drafts={drafts}
+          tooLarge={tooLarge}
           ready={phase === "open"}
           styles={styles}
           scheme={scheme}

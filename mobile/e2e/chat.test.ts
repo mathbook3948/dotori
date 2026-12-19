@@ -6,6 +6,7 @@ import {
   SAMPLE_CARD_ASK,
   SAMPLE_FAILURE_ASK,
   SAMPLE_FAILURE_DETAIL,
+  SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_SENT,
   SAMPLE_THINK,
@@ -246,4 +247,40 @@ test("a failed answer says why, shows the details, and tries again", async () =>
   await saying(page, SAMPLE_RETRIED).waitFor();
   expect(await page.getByTestId("failed").count()).toBe(0);
   expect(await page.getByTestId("failed-line").count()).toBe(1);
+});
+
+const DOT = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+async function chose(page: Page, from: string, name: string, kind: string) {
+  await page.getByTestId("attach").click();
+  const choosing = page.waitForEvent("filechooser");
+  await page.getByTestId(from).click();
+  await (await choosing).setFiles({ name, mimeType: kind, buffer: DOT });
+  await page.getByTestId("draft").filter({ hasText: name }).waitFor();
+}
+
+test("a photo and a file picked on the phone go with the words", async () => {
+  const page = await opened("light");
+  await chose(page, "pick-photos", "dot.png", "image/png");
+  await chose(page, "pick-files", "plan.pdf", "application/pdf");
+  expect(await page.getByTestId("pick-tray").count()).toBe(0);
+  await page.getByTestId("composer").fill("이거 봐 줘");
+  await page.getByTestId("send").click();
+  await saying(page, SAMPLE_GOT).waitFor();
+  expect(await page.getByTestId("draft").count()).toBe(0);
+  expect(
+    await page.getByTestId("sent-picture").getAttribute("aria-label"),
+  ).toBe("dot.png");
+  expect(await read(page.getByTestId("sent-file"))).toContain("plan.pdf");
+});
+
+test("a picked file can be taken off before sending", async () => {
+  const page = await opened("light");
+  await chose(page, "pick-files", "plan.pdf", "application/pdf");
+  await page.getByTestId("take-off").click();
+  expect(await page.getByTestId("draft").count()).toBe(0);
+  expect(await page.getByTestId("send").isDisabled()).toBe(true);
 });

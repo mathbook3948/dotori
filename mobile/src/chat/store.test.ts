@@ -1,15 +1,32 @@
 import { expect, test } from "bun:test";
-import type { Ask, Line, Link, LinkEvent, Quote } from "../link/link";
+import {
+  CARRIED_MOST,
+  type Ask,
+  type Carried,
+  type Line,
+  type Link,
+  type LinkEvent,
+  type Quote,
+} from "../link/link";
 import { fakeLink } from "../link/fake";
 import { dayName } from "./days";
-import { chatStore, type ChatStore } from "./store";
+import { chatStore, type ChatStore, type Draft } from "./store";
 
 function line(id: string, speaker: Line["speaker"], text: string): Line {
-  return { id, speaker, text, blocks: [], at: Number(id), quote: null };
+  return {
+    id,
+    speaker,
+    text,
+    files: [],
+    blocks: [],
+    at: Number(id),
+    quote: null,
+  };
 }
 
 function recordingLink() {
   const said: [string, Quote | null][] = [];
+  const carried: (readonly Carried[])[] = [];
   const decided: [number, boolean][] = [];
   const retried: true[] = [];
   let receiver: ((event: LinkEvent) => void) | null = null;
@@ -22,8 +39,9 @@ function recordingLink() {
         receiver = null;
       };
     },
-    say(text, quote) {
+    say(text, quote, files) {
       said.push([text, quote]);
+      carried.push(files);
       return true;
     },
     decide(id, ok) {
@@ -41,6 +59,7 @@ function recordingLink() {
   return {
     link,
     said,
+    carried,
     decided,
     retried,
     opened: () => opened,
@@ -301,4 +320,35 @@ test("a key the model server refused is not tried again from the phone", () => {
   store.retry();
   expect(retried).toEqual([]);
   unsubscribe();
+});
+
+function picked(id: string, size: number): Draft {
+  return { id, name: `${id}.png`, data: "aGk=", size, image: true, uri: id };
+}
+
+test("picked files wait in the composer and go with the next words", () => {
+  const { link, said, carried } = recordingLink();
+  const store = chatStore(link);
+  store.attach([picked("a", 2), picked("b", 2)]);
+  store.attach([picked("a", 2)]);
+  store.detach("b");
+  expect(store.snapshot().drafts.map((draft) => draft.id)).toEqual(["a"]);
+
+  expect(store.say("  ")).toBe(true);
+  expect(said).toEqual([["", null]]);
+  expect(carried).toEqual([[{ name: "a.png", data: "aGk=" }]]);
+  expect(store.snapshot().drafts).toEqual([]);
+  expect(store.snapshot().pictures.get("a.png")).toBe("a");
+  expect(store.say("")).toBe(false);
+});
+
+test("files past what one message carries are not taken", () => {
+  const { link } = recordingLink();
+  const store = chatStore(link);
+  store.attach([picked("a", CARRIED_MOST - 1)]);
+  store.attach([picked("b", 2)]);
+  expect(store.snapshot().drafts.map((draft) => draft.id)).toEqual(["a"]);
+  expect(store.snapshot().tooLarge).toBe(true);
+  store.detach("a");
+  expect(store.snapshot().tooLarge).toBe(false);
 });

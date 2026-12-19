@@ -61,7 +61,12 @@ impl ChatView {
                 .drain(..)
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect();
-            let _ = self.say.send(FromWindow::Say { text, files, quote });
+            let _ = self.say.send(FromWindow::Say {
+                text,
+                files,
+                carried: Vec::new(),
+                quote,
+            });
             self.go_down();
             self.put_off_cards(cx);
             cx.notify();

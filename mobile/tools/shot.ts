@@ -17,6 +17,8 @@ const { values, positionals, tokens } = parseArgs({
     hold: { type: "string", multiple: true },
     tap: { type: "string", multiple: true },
     wait: { type: "string", multiple: true },
+    photo: { type: "string", multiple: true },
+    file: { type: "string", multiple: true },
     out: { type: "string" },
     "no-build": { type: "boolean", default: false },
   },
@@ -32,6 +34,13 @@ if (!values["no-build"]) {
 }
 const web = await start();
 const page = await web.open(route, { scheme, scale: Number(values.scale) });
+async function chosen(from: string, path: string) {
+  await page.getByTestId("attach").click();
+  const choosing = page.waitForEvent("filechooser");
+  await page.getByTestId(from).click();
+  await (await choosing).setFiles(path);
+}
+
 const steps: Readonly<Record<string, (value: string) => Promise<void>>> = {
   say: (words) => say(page, words),
   tap: (target) => page.getByTestId(target).click(),
@@ -39,6 +48,8 @@ const steps: Readonly<Record<string, (value: string) => Promise<void>>> = {
   draft: (words) => page.getByTestId("composer").fill(words),
   hold: (line) => hold(page, Number(line)),
   wait: (ms) => page.waitForTimeout(Number(ms)),
+  photo: (path) => chosen("pick-photos", path),
+  file: (path) => chosen("pick-files", path),
 };
 for (const token of tokens) {
   if (token.kind === "option") {

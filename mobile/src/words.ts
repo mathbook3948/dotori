@@ -17,6 +17,11 @@ const ko = {
   answerOnPc: "누를 곳은 PC 대화창에서 사진으로 보고 허락해 주세요",
   cut: "PC 대화창에서 전부 볼 수 있어요",
   noAnswer: "답하지 못했어요",
+  attach: "파일 첨부",
+  photos: "사진",
+  files: "파일",
+  takeOff: "빼기",
+  tooLarge: "한 번에 24MB까지 보낼 수 있어요",
   retry: "다시 해 보기",
   details: "자세히",
   failedKey:
@@ -87,6 +92,11 @@ const en: Words = {
     "See where it clicks in the chat window on your PC, and allow it there.",
   cut: "See all of it in the chat window on your PC",
   noAnswer: "I couldn't answer",
+  attach: "Attach files",
+  photos: "Photos",
+  files: "Files",
+  takeOff: "Remove",
+  tooLarge: "You can send up to 24 MB at once",
   retry: "Try again",
   details: "Details",
   failedKey:

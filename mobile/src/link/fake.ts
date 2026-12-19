@@ -8,6 +8,7 @@ import {
   SAMPLE_CARD_ASK,
   SAMPLE_FAILURE_ASK,
   SAMPLE_FAILURE_DETAIL,
+  SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_SENT,
   SAMPLE_TEXT,
@@ -33,11 +34,20 @@ export function fakeLink(): Link {
     text: string,
     blocks: readonly Block[],
     quote: Quote | null,
+    files: readonly string[] = [],
   ) {
     count += 1;
     tell({
       kind: "line",
-      line: { id: String(count), speaker, text, blocks, at: Date.now(), quote },
+      line: {
+        id: String(count),
+        speaker,
+        text,
+        files: files.map((name) => ({ id: `${String(count)}/${name}`, name })),
+        blocks,
+        at: Date.now(),
+        quote,
+      },
     });
   }
 
@@ -48,8 +58,9 @@ export function fakeLink(): Link {
         receivers.delete(receive);
       };
     },
-    say(text, quote) {
-      broadcast("owner", text, plainBlocks(text), quote);
+    say(text, quote, carried) {
+      const files = carried.map((file) => file.name);
+      broadcast("owner", text, plainBlocks(text), quote, files);
       tell({ kind: "working", busy: true });
       if (text === SAMPLE_THINK) {
         return true;
@@ -70,7 +81,9 @@ export function fakeLink(): Link {
           tell({ kind: "ask", ask: SAMPLE_CARD });
           return;
         }
-        if (text === SAMPLE_ASK) {
+        if (files.length > 0) {
+          broadcast("assistant", SAMPLE_GOT, plainBlocks(SAMPLE_GOT), null);
+        } else if (text === SAMPLE_ASK) {
           broadcast("assistant", SAMPLE_TEXT, SAMPLE_BLOCKS, null);
         } else {
           broadcast("assistant", `${text}?`, plainBlocks(`${text}?`), null);

@@ -40,10 +40,20 @@ export type Line = {
   readonly id: string;
   readonly speaker: Speaker;
   readonly text: string;
+  readonly files: readonly SentFile[];
   readonly blocks: readonly Block[];
   readonly at: number;
   readonly quote: Quote | null;
 };
+
+export type SentFile = { readonly id: string; readonly name: string };
+
+export type Carried = {
+  readonly name: string;
+  readonly data: string;
+};
+
+export const CARRIED_MOST = 24 * 1024 * 1024;
 
 export type AskRow = {
   readonly id: string;
@@ -80,7 +90,11 @@ export type LinkEvent =
 
 export type Link = {
   readonly open: (receive: (event: LinkEvent) => void) => () => void;
-  readonly say: (text: string, quote: Quote | null) => boolean;
+  readonly say: (
+    text: string,
+    quote: Quote | null,
+    carried: readonly Carried[],
+  ) => boolean;
   readonly decide: (id: number, ok: boolean) => boolean;
   readonly retry: () => boolean;
   readonly close: () => void;

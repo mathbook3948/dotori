@@ -95,3 +95,5 @@ export const SAMPLE_FAILURE_DETAIL =
   '529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}';
 
 export const SAMPLE_RETRIED = "다시 해 봤어요. 이번엔 답할 수 있어요.";
+
+export const SAMPLE_GOT = "받았어요. 살펴볼게요.";

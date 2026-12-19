@@ -24,6 +24,7 @@ test("the owner's words and the assistant's replies become lines", () => {
     id: "1",
     speaker: "owner",
     text: "hi",
+    files: [],
     blocks: plainBlocks("hi"),
     at: 1,
     quote: null,
@@ -34,6 +35,7 @@ test("the owner's words and the assistant's replies become lines", () => {
     id: "2",
     speaker: "assistant",
     text: "hello",
+    files: [],
     blocks: plainBlocks("hello"),
     at: 0,
     quote: null,
@@ -51,6 +53,7 @@ test("a line keeps the earlier line it answers", () => {
     id: "1",
     speaker: "owner",
     text: "yes",
+    files: [],
     blocks: plainBlocks("yes"),
     at: 5,
     quote: { by: "assistant", text: "ready?", at: 4 },
@@ -90,6 +93,7 @@ test("the PC starting over reads as again, and other window news is passed", () 
       id: "3",
       speaker: "assistant",
       text: "hi",
+      files: [],
       blocks: plainBlocks("hi"),
       at: 0,
       quote: null,
@@ -341,4 +345,30 @@ test("a model that could not answer reads with why, and trying again is one line
     kind: "retried",
   });
   expect(JSON.parse(RETRY)).toEqual({ kind: "retry" });
+});
+
+test("files sent with a line are named without the PC's folders", () => {
+  const heard = heardLine(
+    JSON.stringify({
+      kind: "owner",
+      text: "",
+      files: ["/home/me/work/attachments/dot.png", "C:\\Users\\me\\a.pdf", 3],
+    }),
+    "1",
+    read,
+  );
+  expect(heard?.files).toEqual([
+    { id: "/home/me/work/attachments/dot.png", name: "dot.png" },
+    { id: "C:\\Users\\me\\a.pdf", name: "a.pdf" },
+  ]);
+});
+
+test("files the phone carries ride on the line it says", () => {
+  expect(
+    JSON.parse(sayLine("look", null, [{ name: "a.png", data: "aGk=" }])),
+  ).toEqual({
+    kind: "say",
+    text: "look",
+    carried: [{ name: "a.png", data: "aGk=" }],
+  });
 });

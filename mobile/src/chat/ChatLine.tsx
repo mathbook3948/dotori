@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRef, type ComponentRef } from "react";
-import { Text, View } from "react-native";
+import { Image, Text, View } from "react-native";
 import {
   GestureDetector,
   useCompetingGestures,
@@ -12,10 +12,11 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import type { Line, Quote } from "../link/link";
+import type { Line, Quote, SentFile } from "../link/link";
 import { palettes, type Scheme } from "../theme";
 import { lift, tick } from "../feel";
 import { ICON, PULL_TO_REPLY, type Sheet } from "./look";
+import { isImage, kindOf } from "../attach/names";
 import { Quoted, Said } from "./Said";
 import { chat } from ".";
 
@@ -29,9 +30,11 @@ export function ChatLine({
   styles,
   scheme,
   day,
+  pictures,
   onQuote,
 }: {
   readonly line: Line;
+  readonly pictures: ReadonlyMap<string, string>;
   readonly day: string | null;
   readonly styles: Sheet;
   readonly scheme: Scheme;
@@ -124,19 +127,72 @@ export function ChatLine({
                 onQuote={onQuote}
               />
             )}
+            {line.files.length === 0 ? null : (
+              <View style={styles.sentFiles}>
+                {line.files.map((file) => (
+                  <SentChip
+                    key={file.id}
+                    file={file}
+                    picture={pictures.get(file.name) ?? null}
+                    styles={styles}
+                    scheme={scheme}
+                  />
+                ))}
+              </View>
+            )}
             <View
               ref={bubble}
               style={
-                line.speaker === "owner"
-                  ? styles.ownerBubble
-                  : styles.assistantBubble
+                line.text === ""
+                  ? styles.noBubble
+                  : line.speaker === "owner"
+                    ? styles.ownerBubble
+                    : styles.assistantBubble
               }
             >
-              <Said line={line} styles={styles} />
+              {line.text === "" ? null : <Said line={line} styles={styles} />}
             </View>
           </Animated.View>
         </GestureDetector>
       </View>
     </>
+  );
+}
+
+function SentChip({
+  file,
+  picture,
+  styles,
+  scheme,
+}: {
+  readonly file: SentFile;
+  readonly picture: string | null;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+}) {
+  if (picture !== null) {
+    return (
+      <Image
+        testID="sent-picture"
+        accessibilityLabel={file.name}
+        source={{ uri: picture }}
+        style={styles.sentPicture}
+      />
+    );
+  }
+  return (
+    <View testID="sent-file" style={styles.sentFile}>
+      <Ionicons
+        name={isImage(file.name) ? "image-outline" : "document-outline"}
+        size={ICON}
+        color={palettes[scheme].muted}
+      />
+      <View style={styles.sentFileSaid}>
+        <Text numberOfLines={1} style={styles.sentFileName}>
+          {file.name}
+        </Text>
+        <Text style={styles.sentFileKind}>{kindOf(file.name)}</Text>
+      </View>
+    </View>
   );
 }

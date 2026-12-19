@@ -65,12 +65,15 @@ pub fn build() -> &'static str {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FromWindow {
-    /// `files` are absolute paths on this PC, sent with the text. `quote` is the earlier line
-    /// the owner answers, when they picked one.
+    /// `files` are absolute paths on this PC, sent with the text. `carried` are files a window
+    /// on another device, such as a phone, brings over whole, which this PC keeps with the files
+    /// the owner sends. `quote` is the earlier line the owner answers, when they picked one.
     Say {
         text: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        carried: Vec<Carried>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quote: Option<QuoteForm>,
     },
@@ -108,6 +111,18 @@ pub enum FromWindow {
     /// the conversation. Sent whenever it changes and again after each connect. It is not the
     /// owner's words to the agent.
     Watched { watched: bool },
+}
+
+/// The most bytes of carried files one message brings, all together. A phone keeps under it, and
+/// this PC keeps none of a message's files past it.
+pub const CARRIED_MOST: usize = 24 * 1024 * 1024;
+
+/// A file a window on another device brings over whole: its name, and its bytes in standard
+/// base64.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Carried {
+    pub name: String,
+    pub data: String,
 }
 
 /// Where in the conversation a window brings the owner to.

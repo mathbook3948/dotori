@@ -6,6 +6,7 @@ use dotori_link::Code;
 use dotori_link::Identity;
 use dotori_link::away;
 use dotori_link::hex;
+use dotori_link::window::Carried;
 use dotori_link::window::FromWindow;
 use dotori_link::window::Hello;
 use dotori_link::window::Welcome;
@@ -100,6 +101,7 @@ impl Window {
         let line = serde_json::to_string(&FromWindow::Say {
             quote: None,
             files: Vec::new(),
+            carried: Vec::new(),
             text: text.to_owned(),
         })
         .expect("json");
@@ -184,6 +186,30 @@ async fn what_the_owner_writes_reaches_the_inbox_and_every_window() {
     };
     assert_eq!(first.next_untimed().await, Some(echo.clone()));
     assert_eq!(second.next_untimed().await, Some(echo));
+}
+
+#[tokio::test]
+async fn a_window_on_this_pc_cannot_carry_files_over() {
+    let (_channel, address, mut inbox) = start().await;
+    let mut window = Window::open(address, "secret").await;
+    let line = serde_json::to_string(&FromWindow::Say {
+        quote: None,
+        files: Vec::new(),
+        carried: vec![Carried {
+            name: String::from("note.txt"),
+            data: String::from("aGk="),
+        }],
+        text: String::from("carried"),
+    })
+    .expect("json");
+    send(&mut window.write, &line).await.expect("sent");
+
+    let incoming = time::timeout(WAIT, inbox.recv())
+        .await
+        .expect("in time")
+        .expect("pushed");
+    assert_eq!(incoming.content.as_str(), "carried");
+    assert!(incoming.content.attachments().is_empty());
 }
 
 #[tokio::test]
@@ -1219,6 +1245,7 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
     assert!(window.say(&FromWindow::Say {
         text: String::from("from the phone"),
         files: vec![String::from("/etc/hosts")],
+        carried: Vec::new(),
         quote: None,
     }));
 
@@ -1228,6 +1255,29 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
         .expect("pushed");
     assert_eq!(incoming.content.as_str(), "from the phone");
     assert!(incoming.content.attachments().is_empty());
+    crate::attachment::test_work();
+    assert!(window.say(&FromWindow::Say {
+        text: String::from("a photo"),
+        files: Vec::new(),
+        carried: vec![Carried {
+            name: String::from("note.txt"),
+            data: String::from("aGk="),
+        }],
+        quote: None,
+    }));
+    let incoming = time::timeout(WAIT, home.inbox.recv())
+        .await
+        .expect("in time")
+        .expect("pushed");
+    let attachments = incoming.content.attachments();
+    assert_eq!(attachments.len(), 1);
+    assert_eq!(std::fs::read(&attachments[0].path).expect("kept"), b"hi");
+    let photo = ToWindow::Owner {
+        quote: None,
+        text: String::from("a photo"),
+        files: vec![attachments[0].path.clone()],
+        at: 0,
+    };
     let echo = ToWindow::Owner {
         quote: None,
         text: String::from("from the phone"),
@@ -1236,6 +1286,8 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
     };
     assert_eq!(heard(&window).await, Some(echo.clone()));
     assert_eq!(desk.next_untimed().await, Some(echo));
+    assert_eq!(heard(&window).await, Some(photo.clone()));
+    assert_eq!(desk.next_untimed().await, Some(photo));
     assert!(home.pc.linked().is_empty());
     let key = hex(&phone.identity.public);
     let state = || home.keep.seen().peers.get(&key).map(|seen| seen.state);

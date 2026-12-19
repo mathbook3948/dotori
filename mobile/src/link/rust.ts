@@ -3,11 +3,13 @@ import type {
   Ask,
   AskRow,
   Block,
+  Carried,
   Failure,
   Line,
   Link,
   LinkEvent,
   Quote,
+  SentFile,
   Speaker,
 } from "./link";
 import type { JoinFailure, Pairing } from "./pairing";
@@ -52,6 +54,18 @@ function heardQuote(quote: unknown): Quote | null {
     return null;
   }
   return { by, text, at: time(field(quote, "at")) };
+}
+
+function nameOf(path: string): string {
+  return path.split(/[\\/]/).at(-1) ?? path;
+}
+
+function filesOf(files: unknown): SentFile[] {
+  return Array.isArray(files)
+    ? files
+        .filter((file) => typeof file === "string")
+        .map((path) => ({ id: path, name: nameOf(path) }))
+    : [];
 }
 
 function parsed(heard: string): object | null {
@@ -160,6 +174,7 @@ function lineOf(said: object, id: string, read: Read): Line | null {
     id,
     speaker,
     text,
+    files: filesOf(field(said, "files")),
     blocks: read(text),
     at: time(field(said, "at")),
     quote: heardQuote(field(said, "quote")),
@@ -194,14 +209,18 @@ export function heardEvent(
   return line === null ? null : { kind: "line", line };
 }
 
-export function sayLine(text: string, quote: Quote | null): string {
-  if (quote === null) {
-    return JSON.stringify({ kind: "say", text });
-  }
+export function sayLine(
+  text: string,
+  quote: Quote | null,
+  carried: readonly Carried[] = [],
+): string {
   return JSON.stringify({
     kind: "say",
     text,
-    quote: { by: QUOTING[quote.by], text: quote.text, at: quote.at },
+    ...(carried.length === 0 ? {} : { carried }),
+    ...(quote === null
+      ? {}
+      : { quote: { by: QUOTING[quote.by], text: quote.text, at: quote.at } }),
   });
 }
 
@@ -249,8 +268,8 @@ export function rustLink(line: WindowLine, read: Read): Link {
         receivers.delete(receive);
       };
     },
-    say(text, quote) {
-      return line.say(sayLine(text, quote));
+    say(text, quote, carried) {
+      return line.say(sayLine(text, quote, carried));
     },
     decide(id, ok) {
       return line.say(decideLine(id, ok));

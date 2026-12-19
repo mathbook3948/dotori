@@ -12,6 +12,7 @@ function said(id: string, at: Date): Line {
     id,
     speaker: "owner",
     text: id,
+    files: [],
     blocks: [],
     at: at.getTime(),
     quote: null,

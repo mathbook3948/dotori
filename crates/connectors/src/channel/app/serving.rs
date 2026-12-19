@@ -28,6 +28,7 @@ use tokio::time;
 
 use crate::attachment;
 use dotori_link::quote::QuoteForm;
+use dotori_link::window::Carried;
 use dotori_link::window::FromWindow;
 use dotori_link::window::Hello;
 use dotori_link::window::ToWindow;
@@ -40,6 +41,7 @@ use super::Hub;
 use super::Published;
 use super::Split;
 use super::owner_line;
+use crate::channel::files::keep_carried;
 use crate::peer::hub::Window;
 
 const MAX_LINE: u64 = 256 * 1024;
@@ -179,15 +181,31 @@ impl In {
     async fn next(&mut self) -> Option<Option<FromWindow>> {
         match self {
             Self::Tcp { reader, line } => match next_line(reader, line).await {
-                Ok(true) => Some(serde_json::from_slice(line).ok()),
+                Ok(true) => Some(serde_json::from_slice(line).ok().map(|said| match said {
+                    FromWindow::Say {
+                        text, files, quote, ..
+                    } => FromWindow::Say {
+                        text,
+                        files,
+                        carried: Vec::new(),
+                        quote,
+                    },
+                    said => said,
+                })),
                 Ok(false) | Err(_) => None,
             },
             Self::Line(heard) => {
                 let said = serde_json::from_value(heard.recv().await?).ok();
                 Some(said.map(|said| match said {
-                    FromWindow::Say { text, quote, .. } => FromWindow::Say {
+                    FromWindow::Say {
+                        text,
+                        carried,
+                        quote,
+                        ..
+                    } => FromWindow::Say {
                         text,
                         files: Vec::new(),
+                        carried,
                         quote,
                     },
                     said => said,
@@ -284,8 +302,13 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     };
     let receiving = async {
         while let Some(said) = reader.next().await {
-            let (text, files, quote) = match said {
-                Some(FromWindow::Say { text, files, quote }) => (text, files, quote),
+            let (text, files, carried, quote) = match said {
+                Some(FromWindow::Say {
+                    text,
+                    files,
+                    carried,
+                    quote,
+                }) => (text, files, carried, quote),
                 Some(FromWindow::Decide { id, ok, app_wide }) => {
                     hub.decide(Decision { id, ok, app_wide });
                     continue;
@@ -324,7 +347,9 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 }
                 None => continue,
             };
-            let Ok(content) = Content::with_attachments(text, described(files).await) else {
+            let mut attachments = described(files).await;
+            attachments.extend(kept(carried).await);
+            let Ok(content) = Content::with_attachments(text, attachments) else {
                 continue;
             };
             let content = content.quoting(quote.map(QuoteForm::into_quote));
@@ -423,6 +448,15 @@ async fn described(files: Vec<String>) -> Vec<Attachment> {
     })
     .await
     .unwrap_or_default()
+}
+
+async fn kept(carried: Vec<Carried>) -> Vec<Attachment> {
+    if carried.is_empty() {
+        return Vec::new();
+    }
+    tokio::task::spawn_blocking(move || keep_carried(carried))
+        .await
+        .unwrap_or_default()
 }
 
 async fn next_line(reader: &mut BufReader<OwnedReadHalf>, line: &mut Vec<u8>) -> io::Result<bool> {

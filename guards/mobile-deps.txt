@@ -12,8 +12,11 @@ expo-camera
 expo-clipboard
 expo-constants
 expo-device
+expo-document-picker
+expo-file-system
 expo-glass-effect
 expo-haptics
+expo-image-picker
 expo-linking
 expo-router
 expo-secure-store

@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use dotori_core::BoxFuture;
 use dotori_core::channel::ChannelError;
 use dotori_core::channel::Inbox;
@@ -22,6 +24,8 @@ use dotori_core::message::Incoming;
 use dotori_core::message::Missed;
 use dotori_core::message::Place;
 use dotori_document::kept;
+use dotori_link::window::CARRIED_MOST;
+use dotori_link::window::Carried;
 use reqwest::RequestBuilder;
 use reqwest::header::CONTENT_TYPE;
 use reqwest::multipart::Part;
@@ -210,6 +214,37 @@ async fn fetch_one(
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| format!("it was saved but could not be read back: {error}"))?;
+    partial.keep();
+    Ok(attachment)
+}
+
+/// Keeps the files a window on another device carried over in one message, in the attachments
+/// folder, as the files a chat channel sends are kept. A message whose files come to more than
+/// [`CARRIED_MOST`] bytes keeps none of them, and a file that is not base64 is passed over.
+pub(crate) fn keep_carried(carried: Vec<Carried>) -> Vec<Attachment> {
+    let decoded: Vec<(String, Vec<u8>)> = carried
+        .into_iter()
+        .filter_map(|file| Some((file.name, BASE64.decode(file.data).ok()?)))
+        .collect();
+    if decoded.iter().map(|(_, bytes)| bytes.len()).sum::<usize>() > CARRIED_MOST {
+        return Vec::new();
+    }
+    let Some(work) = attachment::attachments_folder().and_then(Path::parent) else {
+        return Vec::new();
+    };
+    decoded
+        .into_iter()
+        .filter_map(|(name, bytes)| keep_one(work, &name, &bytes).ok())
+        .collect()
+}
+
+fn keep_one(work: &Path, name: &str, bytes: &[u8]) -> std::io::Result<Attachment> {
+    let (stem, extension) = kept::split(name, FALLBACK);
+    let (path, mut file) = kept::create(work, kept::ATTACHMENTS, &stem, &extension)?;
+    let partial = Partial(Some(path));
+    std::io::Write::write_all(&mut file, bytes)?;
+    file.sync_all()?;
+    let attachment = attachment::describe(partial.0.as_deref().expect("not yet kept"))?;
     partial.keep();
     Ok(attachment)
 }

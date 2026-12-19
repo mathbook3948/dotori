@@ -10,6 +10,8 @@ import { memoryVault } from "../src/link/vault";
 import { quoteOf } from "../src/chat/quote";
 
 const WAIT_MS = 10_000;
+const DOT =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
 const CALLS: RustCalls = { newDevice, join, open, blocks };
 
 const pc = Bun.spawn([PC], { stdin: "pipe", stdout: "pipe" });
@@ -76,14 +78,14 @@ test(
     const { heard, said } = listened(link);
 
     const first = said("re: hello from bun");
-    link.say("hello from bun", null);
+    link.say("hello from bun", null, []);
     await first;
     const answer = heard[1];
     if (answer === undefined) {
       throw new Error("the PC did not answer");
     }
     const second = said("re: and again");
-    link.say("and again", quoteOf(answer));
+    link.say("and again", quoteOf(answer), []);
     await second;
 
     expect(heard.map((one) => [one.speaker, one.text])).toEqual([
@@ -99,7 +101,7 @@ test(
       at: answer.at,
     });
     link.close();
-    expect(link.say("after closing", null)).toBe(false);
+    expect(link.say("after closing", null, [])).toBe(false);
   },
   WAIT_MS,
 );
@@ -119,7 +121,7 @@ test(
     const link = opened.link;
     const { heard, said } = listened(link);
     const answered = said("re: back again");
-    link.say("back again", null);
+    link.say("back again", null, []);
     await answered;
     expect(heard.map((one) => one.text)).toEqual([
       "hello from bun",
@@ -129,6 +131,10 @@ test(
       "back again",
       "re: back again",
     ]);
+    const photo = said("re: a photo");
+    link.say("a photo", null, [{ name: "dot.png", data: DOT }]);
+    await photo;
+    expect(heard.at(-2)?.files.map((file) => file.name)).toEqual(["dot.png"]);
     link.close();
   },
   WAIT_MS,

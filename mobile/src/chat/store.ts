@@ -1,4 +1,10 @@
-import type { Ask, Failure, Line, Link } from "../link/link";
+import {
+  CARRIED_MOST,
+  type Ask,
+  type Failure,
+  type Line,
+  type Link,
+} from "../link/link";
 import { daysOf } from "./days";
 import { quoteOf } from "./quote";
 
@@ -66,6 +72,15 @@ const ANSWERS: Readonly<Record<Answer, readonly Answer[]>> = {
   done: [],
 };
 
+export type Draft = {
+  readonly id: string;
+  readonly name: string;
+  readonly data: string;
+  readonly size: number;
+  readonly image: boolean;
+  readonly uri: string;
+};
+
 export type Chat = {
   readonly lines: readonly Line[];
   readonly replying: Line | null;
@@ -74,6 +89,9 @@ export type Chat = {
   readonly days: ReadonlyMap<string, string>;
   readonly cards: readonly Card[];
   readonly items: readonly Item[];
+  readonly drafts: readonly Draft[];
+  readonly tooLarge: boolean;
+  readonly pictures: ReadonlyMap<string, string>;
 };
 
 export type ChatStore = {
@@ -86,6 +104,8 @@ export type ChatStore = {
   readonly letGo: () => void;
   readonly decide: (id: number, ok: boolean) => void;
   readonly retry: () => void;
+  readonly attach: (picked: readonly Draft[]) => void;
+  readonly detach: (id: string) => void;
 };
 
 const EMPTY: Chat = {
@@ -96,7 +116,14 @@ const EMPTY: Chat = {
   days: new Map(),
   cards: [],
   items: [],
+  drafts: [],
+  tooLarge: false,
+  pictures: new Map(),
 };
+
+function sizeOf(drafts: readonly Draft[]): number {
+  return drafts.reduce((sum, draft) => sum + draft.size, 0);
+}
 
 export function chatStore(
   link: Link,
@@ -203,7 +230,13 @@ export function chatStore(
         } else if (event.kind === "retried") {
           retried();
         } else if (event.kind === "again") {
-          change({ ...EMPTY, replying: chat.replying });
+          change({
+            ...EMPTY,
+            replying: chat.replying,
+            drafts: chat.drafts,
+            tooLarge: chat.tooLarge,
+            pictures: chat.pictures,
+          });
         } else if (event.kind === "working") {
           if (event.busy !== chat.working) {
             change({ ...chat, working: event.busy });
@@ -223,17 +256,48 @@ export function chatStore(
     snapshot: () => chat,
     say(text) {
       const said = text.trim();
-      if (said === "") {
+      if (said === "" && chat.drafts.length === 0) {
         return false;
       }
       const quote = chat.replying === null ? null : quoteOf(chat.replying);
-      if (!link.say(said, quote)) {
+      const carried = chat.drafts.map(({ name, data }) => ({ name, data }));
+      if (!link.say(said, quote, carried)) {
         return false;
       }
-      if (chat.replying !== null) {
-        change({ ...chat, replying: null });
+      if (chat.replying !== null || chat.drafts.length > 0 || chat.tooLarge) {
+        const pictures = new Map([
+          ...chat.pictures,
+          ...chat.drafts
+            .filter((draft) => draft.image)
+            .map((draft) => [draft.name, draft.uri] as const),
+        ]);
+        change({
+          ...chat,
+          replying: null,
+          drafts: [],
+          tooLarge: false,
+          pictures,
+        });
       }
       return true;
+    },
+    attach(picked) {
+      const fresh = picked.filter(
+        (draft) => !chat.drafts.some((kept) => kept.id === draft.id),
+      );
+      const fits = sizeOf(chat.drafts) + sizeOf(fresh) <= CARRIED_MOST;
+      change({
+        ...chat,
+        drafts: fits ? [...chat.drafts, ...fresh] : chat.drafts,
+        tooLarge: !fits,
+      });
+    },
+    detach(id) {
+      change({
+        ...chat,
+        drafts: chat.drafts.filter((draft) => draft.id !== id),
+        tooLarge: false,
+      });
     },
     reply(line) {
       change({ ...chat, replying: line, held: null });

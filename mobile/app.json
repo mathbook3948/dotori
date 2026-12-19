@@ -48,6 +48,14 @@
           "recordAudioAndroid": false
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "대화에 보낼 사진을 고르려고 사진 보관함을 열어요.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
       "./plugins/cmake"
     ],
     "experiments": {
