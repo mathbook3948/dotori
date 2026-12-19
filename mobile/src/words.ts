@@ -22,6 +22,12 @@ const ko = {
   files: "파일",
   takeOff: "빼기",
   signInOnPc: "이 커넥터는 PC 대화창에서 브라우저로 로그인해 주세요",
+  routineChannel: "루틴",
+  alsoSent: "{name}에도 보냈어요",
+  sentTo: "{name}에 보낸 메시지",
+  sentFrom: "{name}에서 보낸 메시지",
+  directRoom: "{app} DM",
+  threadRoom: "{room} 스레드",
   tooLarge: "한 번에 24MB까지 보낼 수 있어요",
   retry: "다시 해 보기",
   details: "자세히",
@@ -98,6 +104,12 @@ const en: Words = {
   files: "Files",
   takeOff: "Remove",
   signInOnPc: "Sign in to this connector from the chat window on your PC",
+  routineChannel: "Routine",
+  alsoSent: "Also sent to {name}",
+  sentTo: "Sent to {name}",
+  sentFrom: "Sent from {name}",
+  directRoom: "{app} DM",
+  threadRoom: "{room} thread",
   tooLarge: "You can send up to 24 MB at once",
   retry: "Try again",
   details: "Details",
@@ -153,3 +165,12 @@ export function wordsFor(locale: string): Words {
 }
 
 export const words = wordsFor(Intl.DateTimeFormat().resolvedOptions().locale);
+
+export function filled(
+  pattern: string,
+  parts: Readonly<Record<string, string>>,
+): string {
+  return pattern.replace(/\{(\w+)\}/g, (whole, name: string) => {
+    return parts[name] ?? whole;
+  });
+}

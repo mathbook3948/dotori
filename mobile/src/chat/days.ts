@@ -1,5 +1,5 @@
 import type { Line } from "../link/link";
-import { words as kept } from "../words";
+import { filled, words as kept } from "../words";
 
 type DayWords = {
   readonly today: string;
@@ -14,12 +14,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 function dayKey(at: Date): number {
   return Date.UTC(at.getFullYear(), at.getMonth(), at.getDate());
-}
-
-function filled(pattern: string, parts: Readonly<Record<string, string>>) {
-  return pattern.replace(/\{(\w+)\}/g, (whole, name: string) => {
-    return parts[name] ?? whole;
-  });
 }
 
 export function dayName(at: Date, now: Date, words: DayWords = kept): string {

@@ -1,5 +1,5 @@
 import { Text, View } from "react-native";
-import type { Line } from "../link/link";
+import type { Block } from "../link/link";
 import type { Sheet } from "./look";
 import { drawnOf, type Drawn, type DrawnCell, type Piece } from "./drawn";
 
@@ -113,15 +113,15 @@ function DrawnBlock({
 }
 
 export function Rich({
-  line,
+  blocks,
   styles,
 }: {
-  readonly line: Line;
+  readonly blocks: readonly Block[];
   readonly styles: Sheet;
 }) {
   return (
     <View testID="said" style={styles.rich}>
-      {drawnOf(line.blocks).map((block) => (
+      {drawnOf(blocks).map((block) => (
         <DrawnBlock key={block.id} block={block} styles={styles} />
       ))}
     </View>

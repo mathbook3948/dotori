@@ -85,6 +85,31 @@ export type FormAsk = {
   readonly onPc: boolean;
 };
 
+export type Thread =
+  | { readonly kind: "untitled" }
+  | { readonly kind: "titled"; readonly title: string };
+
+export type Room =
+  | { readonly kind: "direct" }
+  | {
+      readonly kind: "shared";
+      readonly group: string | null;
+      readonly name: string;
+      readonly thread: Thread | null;
+    };
+
+export type Traffic = {
+  readonly channel: string;
+  readonly place: string;
+  readonly mine: boolean;
+  readonly text: string;
+  readonly blocks: readonly Block[];
+  readonly at: number;
+  readonly alsoTo: string | null;
+};
+
+export const ROUTINE = "routine";
+
 export type Failure =
   "key" | "missing" | "busy" | "unreachable" | "unfinished" | "other";
 
@@ -101,6 +126,13 @@ export type LinkEvent =
     }
   | { readonly kind: "retried" }
   | { readonly kind: "form"; readonly form: FormAsk }
+  | { readonly kind: "traffic"; readonly traffic: Traffic }
+  | {
+      readonly kind: "named";
+      readonly channel: string;
+      readonly place: string;
+      readonly room: Room | null;
+    }
   | {
       readonly kind: "formClosed";
       readonly id: number;

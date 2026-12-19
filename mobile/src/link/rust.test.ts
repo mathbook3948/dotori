@@ -433,3 +433,119 @@ test("what the owner typed goes back by field, and putting off sends nothing", (
     values: null,
   });
 });
+
+test("lines from other chat apps and routines read as the PC window shows them", () => {
+  expect(
+    heardEvent(
+      '{"kind":"traffic","channel":"slack","place":"C1","who":"Yuno","text":"hi","at":5}',
+      "1",
+      read,
+    ),
+  ).toEqual({
+    kind: "traffic",
+    traffic: {
+      channel: "slack",
+      place: "C1",
+      mine: true,
+      text: "hi",
+      blocks: read("hi"),
+      at: 5,
+      alsoTo: null,
+    },
+  });
+  const routine = heardEvent(
+    JSON.stringify({
+      kind: "traffic",
+      channel: "routine",
+      place: "아침 브리핑",
+      who: "dotori",
+      text: "<routine_delivery>telegram</routine_delivery>\n맑아요",
+      at: 6,
+    }),
+    "1",
+    read,
+  );
+  expect(routine?.kind === "traffic" ? routine.traffic : null).toMatchObject({
+    mine: false,
+    text: "맑아요",
+    alsoTo: "telegram",
+  });
+  const chatOnly = heardEvent(
+    JSON.stringify({
+      kind: "traffic",
+      channel: "routine",
+      place: "r",
+      who: "dotori",
+      text: "<routine_delivery>chat</routine_delivery>\n맑아요",
+      at: 6,
+    }),
+    "1",
+    read,
+  );
+  expect(
+    chatOnly?.kind === "traffic" ? chatOnly.traffic.alsoTo : "x",
+  ).toBeNull();
+  expect(
+    heardEvent(
+      '{"kind":"traffic","channel":"decision","place":"t","who":"Yuno","text":"ok","at":1}',
+      "1",
+      read,
+    ),
+  ).toBeNull();
+  expect(
+    heardEvent(
+      '{"kind":"traffic","channel":"routine","place":"r","who":"Yuno","text":"go","at":1}',
+      "1",
+      read,
+    ),
+  ).toBeNull();
+});
+
+test("a room's name reads with its server and thread", () => {
+  expect(
+    heardEvent(
+      JSON.stringify({
+        kind: "named",
+        channel: "discord",
+        place: "C9",
+        room: {
+          kind: "shared",
+          group: "Friends",
+          name: "#general",
+          thread: { kind: "titled", title: "Trip" },
+        },
+      }),
+      "1",
+      read,
+    ),
+  ).toEqual({
+    kind: "named",
+    channel: "discord",
+    place: "C9",
+    room: {
+      kind: "shared",
+      group: "Friends",
+      name: "#general",
+      thread: { kind: "titled", title: "Trip" },
+    },
+  });
+  expect(
+    heardEvent(
+      '{"kind":"named","channel":"slack","place":"D1","room":{"kind":"direct"}}',
+      "1",
+      read,
+    ),
+  ).toEqual({
+    kind: "named",
+    channel: "slack",
+    place: "D1",
+    room: { kind: "direct" },
+  });
+  expect(
+    heardEvent(
+      '{"kind":"named","channel":"slack","place":"D1","room":null}',
+      "1",
+      read,
+    ),
+  ).toEqual({ kind: "named", channel: "slack", place: "D1", room: null });
+});

@@ -10,10 +10,13 @@ import {
   SAMPLE_FORM_KEPT,
   SAMPLE_GOT,
   SAMPLE_RETRIED,
+  SAMPLE_ROOM_NAME,
+  SAMPLE_ROUTINE,
+  SAMPLE_TRAFFIC_ASK,
   SAMPLE_SENT,
   SAMPLE_THINK,
 } from "../src/link/sample";
-import { wordsFor } from "../src/words";
+import { filled, wordsFor } from "../src/words";
 import { drawnAs, hold, read, said, say, swipe } from "../tools/touch";
 
 let web: Web | null = null;
@@ -301,4 +304,19 @@ test("a card asking for a token takes it on the phone and says it was kept", asy
   await came.waitFor();
   expect(await read(came)).toContain(SAMPLE_FORM_KEPT);
   expect(await page.getByText("hunter2").count()).toBe(0);
+});
+
+test("lines from Slack and routines show where they were said", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_TRAFFIC_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("also-sent").waitFor();
+  const heads = await page.getByTestId("traffic").allInnerTexts();
+  expect(heads).toHaveLength(3);
+  const ko = wordsFor("ko-KR");
+  const name = `Slack ${SAMPLE_ROOM_NAME}`;
+  expect(heads[0]).toContain(filled(ko.sentFrom, { name }));
+  expect(heads[1]).toContain(filled(ko.sentTo, { name }));
+  expect(heads[2]).toContain(SAMPLE_ROUTINE);
+  expect(heads[2]).toContain(filled(ko.alsoSent, { name: "Telegram" }));
 });

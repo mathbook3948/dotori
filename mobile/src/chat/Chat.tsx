@@ -13,10 +13,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import type { Quote } from "../link/link";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
-import { AskCard } from "./AskCard";
+import { CardView } from "./CardView";
 import { ChatHead } from "./ChatHead";
-import { FailedCard } from "./FailedCard";
-import { FormCard } from "./FormCard";
 import { ChatLine } from "./ChatLine";
 import { Composer } from "./Composer";
 import { LineMenu } from "./LineMenu";
@@ -39,6 +37,7 @@ export function Chat() {
     drafts,
     tooLarge,
     pictures,
+    rooms,
   } = useSyncExternalStore(chat.subscribe, chat.snapshot);
   const { phase, pulling } = useSyncExternalStore(
     connection.subscribe,
@@ -112,14 +111,11 @@ export function Chat() {
                   scheme={scheme}
                   onQuote={toQuoted}
                 />
-              ) : item.card.kind === "ask" ? (
-                <AskCard card={item.card} styles={styles} />
-              ) : item.card.kind === "form" ? (
-                <FormCard card={item.card} styles={styles} scheme={scheme} />
               ) : (
-                <FailedCard
+                <CardView
                   card={item.card}
                   last={item.id === items.at(-1)?.id}
+                  rooms={rooms}
                   styles={styles}
                   scheme={scheme}
                 />

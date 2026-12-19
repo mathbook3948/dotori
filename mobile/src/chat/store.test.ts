@@ -10,7 +10,13 @@ import {
 } from "../link/link";
 import { fakeLink } from "../link/fake";
 import { dayName } from "./days";
-import { chatStore, waitsOnOwner, type ChatStore, type Draft } from "./store";
+import {
+  chatStore,
+  roomKey,
+  waitsOnOwner,
+  type ChatStore,
+  type Draft,
+} from "./store";
 
 function line(id: string, speaker: Line["speaker"], text: string): Line {
   return {
@@ -389,5 +395,32 @@ test("a form card is answered once and closes as the PC says", () => {
     [4, { value: "secret" }],
     [5, null],
   ]);
+  unsubscribe();
+});
+
+test("lines from other chat apps sit in order with the room each was said in", () => {
+  const { link, send } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  const traffic = {
+    channel: "slack",
+    place: "C1",
+    mine: true,
+    text: "hi",
+    blocks: [],
+    at: 1,
+    alsoTo: null,
+  };
+  send({ kind: "traffic", traffic });
+  send({
+    kind: "named",
+    channel: "slack",
+    place: "C1",
+    room: { kind: "direct" },
+  });
+  const { cards, rooms } = store.snapshot();
+  expect(cards.map((card) => card.kind)).toEqual(["traffic"]);
+  expect(rooms.get(roomKey("slack", "C1"))).toEqual({ kind: "direct" });
+  expect(rooms.has(roomKey("slack", "C2"))).toBe(false);
   unsubscribe();
 });

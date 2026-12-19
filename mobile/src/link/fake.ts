@@ -15,8 +15,14 @@ import {
   SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_SENT,
+  SAMPLE_ROOM,
+  SAMPLE_ROUTINE,
+  SAMPLE_ROUTINE_TOLD,
   SAMPLE_TEXT,
   SAMPLE_THINK,
+  SAMPLE_TRAFFIC_ASK,
+  SAMPLE_TRAFFIC_ASKED,
+  SAMPLE_TRAFFIC_TOLD,
 } from "./sample";
 
 export const REPLY_DELAY_MS = 300;
@@ -56,6 +62,34 @@ export function fakeLink(): Link {
     });
   }
 
+  function heard(
+    channel: string,
+    place: string,
+    mine: boolean,
+    text: string,
+    alsoTo: string | null = null,
+  ) {
+    tell({
+      kind: "traffic",
+      traffic: {
+        channel,
+        place,
+        mine,
+        text,
+        blocks: plainBlocks(text),
+        at: Date.now(),
+        alsoTo,
+      },
+    });
+  }
+
+  function heardElsewhere() {
+    tell({ kind: "named", channel: "slack", place: "C1", room: SAMPLE_ROOM });
+    heard("slack", "C1", true, SAMPLE_TRAFFIC_ASKED);
+    heard("slack", "C1", false, SAMPLE_TRAFFIC_TOLD);
+    heard("routine", SAMPLE_ROUTINE, false, SAMPLE_ROUTINE_TOLD, "telegram");
+  }
+
   return {
     open(receive) {
       receivers.add(receive);
@@ -84,6 +118,11 @@ export function fakeLink(): Link {
         if (text === SAMPLE_FORM_ASK) {
           asking = true;
           tell({ kind: "form", form: SAMPLE_FORM });
+          return;
+        }
+        if (text === SAMPLE_TRAFFIC_ASK) {
+          heardElsewhere();
+          tell({ kind: "working", busy: false });
           return;
         }
         if (text === SAMPLE_CARD_ASK) {

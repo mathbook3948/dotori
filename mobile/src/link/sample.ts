@@ -1,4 +1,4 @@
-import type { Ask, Block, FormAsk, Run, Word } from "./link";
+import type { Room, Ask, Block, FormAsk, Run, Word } from "./link";
 
 function run(text: string, bold = false, code = false): Run {
   return { text, bold, code };
@@ -113,3 +113,24 @@ export const SAMPLE_FORM: FormAsk = {
 export const SAMPLE_FORM_KEPT = "todoist 토큰을 금고에 맡겼어요";
 
 export const SAMPLE_FORM_LATER = "나중에 하기로 했어요";
+
+export const SAMPLE_TRAFFIC_ASK = "채널 샘플";
+
+export const SAMPLE_ROOM_NAME = "#점심";
+
+export const SAMPLE_ROOM: Room = {
+  kind: "shared",
+  group: null,
+  name: SAMPLE_ROOM_NAME,
+  thread: null,
+};
+
+export const SAMPLE_TRAFFIC_ASKED = "오늘 점심 뭐 먹을까?";
+
+export const SAMPLE_TRAFFIC_TOLD =
+  "회사 앞 국숫집 어때요? 12시 전에 가면 안 기다려요.";
+
+export const SAMPLE_ROUTINE = "아침 브리핑";
+
+export const SAMPLE_ROUTINE_TOLD =
+  "오늘은 맑고 낮 최고 9도예요. 오후 3시에 민아와 약속이 있어요.";

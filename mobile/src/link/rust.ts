@@ -1,6 +1,7 @@
 import { blocksOf } from "./blocks";
-import type {
-  Ask,
+import {
+  ROUTINE,
+  type Ask,
   AskRow,
   Block,
   Carried,
@@ -11,7 +12,10 @@ import type {
   Link,
   LinkEvent,
   Quote,
+  Room,
   SentFile,
+  Thread,
+  Traffic,
   Speaker,
 } from "./link";
 import type { JoinFailure, Pairing } from "./pairing";
@@ -225,6 +229,67 @@ const CARDS: ReadonlySet<unknown> = new Set([
 
 export type Read = (text: string) => readonly Block[];
 
+const DECISION = "decision";
+const DELIVERY = /^<routine_delivery>([a-z]+)<\/routine_delivery>\n?/;
+
+function threadOf(thread: unknown): Thread | null {
+  if (typeof thread !== "object" || thread === null) {
+    return null;
+  }
+  const title = field(thread, "title");
+  return field(thread, "kind") === "titled" && typeof title === "string"
+    ? { kind: "titled", title }
+    : { kind: "untitled" };
+}
+
+export function roomOf(room: unknown): Room | null {
+  if (typeof room !== "object" || room === null) {
+    return null;
+  }
+  if (field(room, "kind") === "direct") {
+    return { kind: "direct" };
+  }
+  const name = field(room, "name");
+  const group = field(room, "group");
+  return typeof name === "string"
+    ? {
+        kind: "shared",
+        group: typeof group === "string" ? group : null,
+        name,
+        thread: threadOf(field(room, "thread")),
+      }
+    : null;
+}
+
+function trafficOf(said: object, read: Read): Traffic | null {
+  const channel = field(said, "channel");
+  const place = field(said, "place");
+  const who = field(said, "who");
+  const text = field(said, "text");
+  if (
+    typeof channel !== "string" ||
+    typeof place !== "string" ||
+    typeof who !== "string" ||
+    typeof text !== "string" ||
+    channel === DECISION ||
+    (channel === ROUTINE && who !== "dotori")
+  ) {
+    return null;
+  }
+  const tagged = channel === ROUTINE ? DELIVERY.exec(text) : null;
+  const told = tagged === null ? text : text.slice(tagged[0].length);
+  const deliver = tagged?.[1] ?? null;
+  return {
+    channel,
+    place,
+    mine: who !== "dotori",
+    text: told,
+    blocks: read(told),
+    at: time(field(said, "at")),
+    alsoTo: deliver === null || deliver === "chat" ? null : deliver,
+  };
+}
+
 export function heardLine(heard: string, id: string, read: Read): Line | null {
   const said = parsed(heard);
   return said === null ? null : lineOf(said, id, read);
@@ -267,6 +332,17 @@ export function heardEvent(
   }
   if (field(said, "kind") === "retried") {
     return { kind: "retried" };
+  }
+  if (field(said, "kind") === "traffic") {
+    const traffic = trafficOf(said, read);
+    return traffic === null ? null : { kind: "traffic", traffic };
+  }
+  if (field(said, "kind") === "named") {
+    const channel = field(said, "channel");
+    const place = field(said, "place");
+    return typeof channel === "string" && typeof place === "string"
+      ? { kind: "named", channel, place, room: roomOf(field(said, "room")) }
+      : null;
   }
   if (FORMS.has(field(said, "kind"))) {
     return formEvent(said);

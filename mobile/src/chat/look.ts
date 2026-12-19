@@ -19,6 +19,7 @@ export const GLASS = isLiquidGlassAvailable();
 export const INPUT_ROWS = Platform.select({ web: 1 });
 
 export const ICON = 20;
+export const ICON_SMALL = 14;
 export const BUTTON = 36;
 export const PULL_TO_REPLY = 64;
 export const MENU_WIDTH = 220;
@@ -234,6 +235,32 @@ function sheet(scheme: Scheme) {
       flexDirection: "row",
       justifyContent: "flex-end",
       paddingVertical: spacing.md,
+    },
+    traffic: {
+      alignSelf: "flex-start",
+      maxWidth: "85%",
+      alignItems: "flex-start",
+      gap: spacing.xs,
+      paddingVertical: spacing.md,
+    },
+    trafficMine: {
+      alignSelf: "flex-end",
+      maxWidth: "80%",
+      alignItems: "flex-end",
+      gap: spacing.xs,
+      paddingVertical: spacing.md,
+    },
+    trafficHead: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.xs,
+      flexShrink: 1,
+    },
+    trafficText: { color: palette.muted, ...typography.caption, flexShrink: 1 },
+    trafficName: {
+      color: palette.muted,
+      ...typography.caption,
+      fontWeight: 600,
     },
     ownerSide: { maxWidth: "80%", alignItems: "flex-end", gap: spacing.xs },
     assistantSide: { maxWidth: "85%", alignItems: "flex-start" },

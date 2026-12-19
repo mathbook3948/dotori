@@ -5,6 +5,8 @@ import {
   type FormAsk,
   type Line,
   type Link,
+  type Room,
+  type Traffic,
 } from "../link/link";
 import { daysOf } from "./days";
 import { quoteOf } from "./quote";
@@ -49,7 +51,18 @@ export type Filling = {
   readonly after: number;
 };
 
-export type Card = Asking | Failed | Filling;
+export type Heard = {
+  readonly kind: "traffic";
+  readonly id: string;
+  readonly traffic: Traffic;
+  readonly after: number;
+};
+
+export type Card = Asking | Failed | Filling | Heard;
+
+export function roomKey(channel: string, place: string): string {
+  return `${channel}\n${place}`;
+}
 
 export type Item =
   | { readonly kind: "line"; readonly id: string; readonly line: Line }
@@ -113,6 +126,7 @@ export type Chat = {
   readonly drafts: readonly Draft[];
   readonly tooLarge: boolean;
   readonly pictures: ReadonlyMap<string, string>;
+  readonly rooms: ReadonlyMap<string, Room | null>;
 };
 
 export type ChatStore = {
@@ -144,6 +158,7 @@ const EMPTY: Chat = {
   drafts: [],
   tooLarge: false,
   pictures: new Map(),
+  rooms: new Map(),
 };
 
 function sizeOf(drafts: readonly Draft[]): number {
@@ -158,6 +173,7 @@ export function chatStore(
   const listeners = new Set<() => void>();
   let close: (() => void) | null = null;
   let failures = 0;
+  let heard = 0;
 
   function change(next: Chat) {
     const days =
@@ -275,6 +291,23 @@ export function chatStore(
           answered(event.id, "done");
         } else if (event.kind === "failed") {
           failed(event.failure, event.detail);
+        } else if (event.kind === "traffic") {
+          heard += 1;
+          const card: Card = {
+            kind: "traffic",
+            id: `traffic-${String(heard)}`,
+            traffic: event.traffic,
+            after: chat.lines.length,
+          };
+          change({ ...chat, cards: [...chat.cards, card] });
+        } else if (event.kind === "named") {
+          change({
+            ...chat,
+            rooms: new Map([
+              ...chat.rooms,
+              [roomKey(event.channel, event.place), event.room],
+            ]),
+          });
         } else if (event.kind === "form") {
           formed(event.form);
         } else if (event.kind === "formClosed") {
@@ -288,6 +321,7 @@ export function chatStore(
             drafts: chat.drafts,
             tooLarge: chat.tooLarge,
             pictures: chat.pictures,
+            rooms: chat.rooms,
           });
         } else if (event.kind === "working") {
           if (event.busy !== chat.working) {
