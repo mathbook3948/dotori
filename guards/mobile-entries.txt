@@ -9,6 +9,7 @@ e2e
 link
 native
 package.json
+plugins
 src
 tools
 tsconfig.json

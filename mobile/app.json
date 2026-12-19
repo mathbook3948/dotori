@@ -39,7 +39,8 @@
         {
           "faceIDPermission": false
         }
-      ]
+      ],
+      "./plugins/cmake"
     ],
     "experiments": {
       "reactCompiler": true,

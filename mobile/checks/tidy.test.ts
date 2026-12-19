@@ -34,7 +34,7 @@ test("top-level entries must be listed, and each is reported once", () => {
   ]);
 });
 
-test("source folders hold only TypeScript, so no file slips past the guards", () => {
+test("every folder but the built link holds only TypeScript, so no file slips past the guards", () => {
   expect(
     foreignSources([
       "app/index.tsx",
@@ -42,12 +42,15 @@ test("source folders hold only TypeScript, so no file slips past the guards", ()
       "src/a.ts",
       "src/b.mjs",
       "tools/c.jsx",
+      "plugins/d.js",
+      "link/package.json",
       "app.json",
     ]),
   ).toEqual([
     "mobile/app/probe.js is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx",
     "mobile/src/b.mjs is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx",
     "mobile/tools/c.jsx is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx",
+    "mobile/plugins/d.js is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx",
   ]);
 });
 

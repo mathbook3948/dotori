@@ -46,7 +46,11 @@ concurrency:
 
 jobs:
   mobile:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -55,9 +59,11 @@ jobs:
         with:
           install_args: bun
       - run: mise run mobile
-      - run: bunx playwright install --with-deps chromium
+      - if: runner.os == 'Linux'
+        run: bunx playwright install --with-deps chromium
         working-directory: mobile
-      - run: mise run mobile-e2e
+      - if: runner.os == 'Linux'
+        run: mise run mobile-e2e
 
   native:
     runs-on: ubuntu-latest
@@ -71,7 +77,11 @@ jobs:
       - run: mise run mobile-native
 
   android:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -80,6 +90,8 @@ jobs:
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
           install_args: rust bun
+      - if: runner.os == 'Windows'
+        run: New-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 0 -PropertyType DWORD -Force
       - run: rustup target add aarch64-linux-android
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       - run: mise run mobile-android

@@ -62,7 +62,7 @@ run = [
   "bun checks/tidy.ts",
   "bun checks/compiler.ts",
   "bun tools/theme.ts --check",
-  "bun test ./src ./checks",
+  "bun test ./src ./checks ./plugins",
 ]
 
 [tasks.mobile-e2e]

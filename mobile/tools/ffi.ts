@@ -1,7 +1,9 @@
 import { $ } from "bun";
+import { fileURLToPath } from "node:url";
 
-const repo = new URL("../..", import.meta.url).pathname;
-const mobile = new URL("..", import.meta.url).pathname;
+const repo = fileURLToPath(new URL("../..", import.meta.url));
+const mobile = fileURLToPath(new URL("..", import.meta.url));
+const ubrn = `${mobile}node_modules/uniffi-bindgen-react-native/bin/cli.cjs`;
 
 const LIBRARIES: Readonly<Record<string, string>> = {
   darwin: "libdotori_mobile_ffi.dylib",
@@ -31,7 +33,7 @@ if (target === null) {
 }
 
 await $`cargo build --package dotori-mobile-ffi --lib --example pc`.cwd(repo);
-await $`${mobile}node_modules/.bin/ubrn generate napi bindings --library ${target}/debug/${library} --ts-dir ${mobile}ffi --lib-absolute --no-format`.cwd(
+await $`${process.execPath} ${ubrn} generate napi bindings --library ${target}/debug/${library} --ts-dir ${mobile}ffi --lib-absolute --no-format`.cwd(
   repo,
 );
 await Bun.write(
@@ -40,9 +42,9 @@ await Bun.write(
 );
 
 const link = `${mobile}link/`;
-await $`${mobile}node_modules/.bin/ubrn generate jsi bindings --library ${target}/debug/${library} --ts-dir ${link}src/generated --cpp-dir ${link}cpp/generated --no-format`.cwd(
+await $`${process.execPath} ${ubrn} generate jsi bindings --library ${target}/debug/${library} --ts-dir ${link}src/generated --cpp-dir ${link}cpp/generated --no-format`.cwd(
   repo,
 );
-await $`${mobile}node_modules/.bin/ubrn generate jsi turbo-module --config ubrn.config.yaml dotori_mobile_ffi`.cwd(
+await $`${process.execPath} ${ubrn} generate jsi turbo-module --config ubrn.config.yaml dotori_mobile_ffi`.cwd(
   link,
 );

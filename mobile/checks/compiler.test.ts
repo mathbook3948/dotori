@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { compile } from "./compiler";
+import { fileURLToPath } from "node:url";
 
-const file = new URL("../src/Probe.tsx", import.meta.url).pathname;
+const file = fileURLToPath(new URL("../src/Probe.tsx", import.meta.url));
 
 describe("the React Compiler refuses code that breaks the rules of React", () => {
   test.each([
