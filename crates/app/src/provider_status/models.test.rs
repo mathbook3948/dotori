@@ -1,8 +1,3 @@
-use std::time::Duration;
-use std::time::Instant;
-
-use super::super::Status;
-use super::super::open_code;
 use super::*;
 
 fn answered(line: &str) -> Option<Vec<Model>> {
@@ -81,112 +76,119 @@ fn a_codex_model_page_is_read_with_its_names_and_cursor() {
 }
 
 #[cfg(unix)]
-#[test]
-fn opencode_reports_a_stored_login_and_lists_its_models() {
-    let root = std::env::temp_dir().join(format!("dotori-opencode-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("made");
-    let agent = root.join("opencode");
-    dotori_testing::program(
-        &agent,
-        concat!(
-            "#!/bin/sh\n",
-            "case \"$2\" in\n",
-            "  auth) echo 'OpenCode  Personal  stored';;\n",
-            "  models) printf 'opencode-go/a\\nopencode-go/b\\nopencode-go/a\\n';;\n",
-            "esac\n",
-        ),
-    );
+mod unix {
+    use std::time::Duration;
+    use std::time::Instant;
 
-    let status = open_code(&agent, None, &[], String::from("2.0"));
-    assert_eq!(
-        status,
-        Status::Ready {
-            version: String::from("2.0"),
-            account: None,
-            plan: None,
-        }
-    );
-    assert_eq!(
-        open_code_models(agent, None, &[]),
-        vec![
-            Model {
-                value: String::from("opencode-go/a"),
-                label: String::from("opencode-go/a"),
-            },
-            Model {
-                value: String::from("opencode-go/b"),
-                label: String::from("opencode-go/b"),
-            },
-        ]
-    );
-    let _ = std::fs::remove_dir_all(&root);
-}
+    use super::super::super::Status;
+    use super::super::super::open_code;
+    use super::*;
 
-#[cfg(unix)]
-#[test]
-fn pi_lists_the_models_a_provider_registered() {
-    let root = std::env::temp_dir().join(format!("dotori-pi-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("made");
-    let agent = root.join("pi");
-    dotori_testing::program(
-        &agent,
-        concat!(
-            "#!/bin/sh\n",
-            "printf 'provider  model        context  max-out  thinking  images\\n'\n",
-            "printf 'vllm      qwen3.6-35b  128K     16.4K    no        no\\n'\n",
-            "printf 'openai    gpt-5.6-sol  200K     32K      yes       yes\\n'\n",
-        ),
-    );
+    #[test]
+    fn opencode_reports_a_stored_login_and_lists_its_models() {
+        let root = std::env::temp_dir().join(format!("dotori-opencode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("made");
+        let agent = root.join("opencode");
+        dotori_testing::program(
+            &agent,
+            concat!(
+                "#!/bin/sh\n",
+                "case \"$2\" in\n",
+                "  auth) echo 'OpenCode  Personal  stored';;\n",
+                "  models) printf 'opencode-go/a\\nopencode-go/b\\nopencode-go/a\\n';;\n",
+                "esac\n",
+            ),
+        );
 
-    assert_eq!(
-        pi_models(agent, None, &[]),
-        vec![
-            Model {
-                value: String::from("vllm/qwen3.6-35b"),
-                label: String::from("vllm/qwen3.6-35b"),
-            },
-            Model {
-                value: String::from("openai/gpt-5.6-sol"),
-                label: String::from("openai/gpt-5.6-sol"),
-            },
-        ]
-    );
-    let _ = std::fs::remove_dir_all(&root);
-}
+        let status = open_code(&agent, None, &[], String::from("2.0"));
+        assert_eq!(
+            status,
+            Status::Ready {
+                version: String::from("2.0"),
+                account: None,
+                plan: None,
+            }
+        );
+        assert_eq!(
+            open_code_models(agent, None, &[]),
+            vec![
+                Model {
+                    value: String::from("opencode-go/a"),
+                    label: String::from("opencode-go/a"),
+                },
+                Model {
+                    value: String::from("opencode-go/b"),
+                    label: String::from("opencode-go/b"),
+                },
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
-#[cfg(unix)]
-#[test]
-fn the_model_list_is_taken_as_soon_as_the_agent_answers() {
-    let root = std::env::temp_dir().join(format!("dotori-models-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("made");
-    let agent = root.join("claude");
-    dotori_testing::program(
-        &agent,
-        concat!(
-            "#!/bin/sh\n",
-            "read -r asked\n",
-            "echo '{\"type\":\"system\",\"subtype\":\"init\"}'\n",
-            "echo '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",",
-            "\"response\":{\"models\":[{\"value\":\"opus\",\"displayName\":\"Opus 5.5\"}]}}}'\n",
-            "sleep 30\n",
-        ),
-    );
+    #[test]
+    fn pi_lists_the_models_a_provider_registered() {
+        let root = std::env::temp_dir().join(format!("dotori-pi-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("made");
+        let agent = root.join("pi");
+        dotori_testing::program(
+            &agent,
+            concat!(
+                "#!/bin/sh\n",
+                "printf 'provider  model        context  max-out  thinking  images\\n'\n",
+                "printf 'vllm      qwen3.6-35b  128K     16.4K    no        no\\n'\n",
+                "printf 'openai    gpt-5.6-sol  200K     32K      yes       yes\\n'\n",
+            ),
+        );
 
-    let started = Instant::now();
-    let models = claude_models(agent, None, &[]);
-    assert_eq!(
-        models,
-        vec![Model {
-            value: String::from("opus"),
-            label: String::from("Opus 5.5"),
-        }]
-    );
-    assert!(
-        started.elapsed() < Duration::from_secs(5),
-        "an agent that stays up after answering is not waited for"
-    );
-    let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(
+            pi_models(agent, None, &[]),
+            vec![
+                Model {
+                    value: String::from("vllm/qwen3.6-35b"),
+                    label: String::from("vllm/qwen3.6-35b"),
+                },
+                Model {
+                    value: String::from("openai/gpt-5.6-sol"),
+                    label: String::from("openai/gpt-5.6-sol"),
+                },
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_model_list_is_taken_as_soon_as_the_agent_answers() {
+        let root = std::env::temp_dir().join(format!("dotori-models-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("made");
+        let agent = root.join("claude");
+        dotori_testing::program(
+            &agent,
+            concat!(
+                "#!/bin/sh\n",
+                "read -r asked\n",
+                "echo '{\"type\":\"system\",\"subtype\":\"init\"}'\n",
+                "echo '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",",
+                "\"response\":{\"models\":[{\"value\":\"opus\",\"displayName\":\"Opus 5.5\"}]}}}'\n",
+                "sleep 30\n",
+            ),
+        );
+
+        let started = Instant::now();
+        let models = claude_models(agent, None, &[]);
+        assert_eq!(
+            models,
+            vec![Model {
+                value: String::from("opus"),
+                label: String::from("Opus 5.5"),
+            }]
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "an agent that stays up after answering is not waited for"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
