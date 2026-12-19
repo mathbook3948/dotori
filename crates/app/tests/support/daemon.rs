@@ -1,0 +1,222 @@
+//! A dotori daemon started for a test, and a window talking to it over its door.
+
+use std::path::Path;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
+
+use dotori_link::window::FromWindow;
+use dotori_link::window::Hello;
+use dotori_link::window::ToWindow;
+use dotori_secret::Secret;
+use tokio::io::AsyncBufReadExt;
+use tokio::io::AsyncWriteExt;
+use tokio::io::BufReader;
+use tokio::io::Lines;
+use tokio::net::TcpStream;
+use tokio::net::tcp::OwnedReadHalf;
+use tokio::net::tcp::OwnedWriteHalf;
+use tokio::process::Child;
+use tokio::process::Command;
+use tokio::time;
+
+use crate::support::home::OFFLINE;
+use crate::support::model;
+
+pub const WAIT: Duration = Duration::from_secs(120);
+
+pub struct Running {
+    pub daemon: Child,
+    pub home: PathBuf,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.daemon.start_kill();
+        if std::thread::panicking()
+            && let Ok(log) = std::fs::read_to_string(self.home.join("daemon.log"))
+        {
+            eprintln!("daemon.log:\n{log}");
+        }
+        for _ in 0..50 {
+            if std::fs::remove_dir_all(&self.home).is_ok() || !self.home.exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+/// The port and token the daemon keeps in this PC's store while it runs.
+fn daemon_door(store: &Path) -> Option<(u16, String)> {
+    if !store.exists() {
+        return None;
+    }
+    rusqlite::Connection::open(store)
+        .and_then(|store| {
+            store.query_row(
+                "SELECT port, token FROM doors WHERE name = 'daemon'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+        })
+        .ok()
+}
+
+pub struct Window {
+    lines: Lines<BufReader<OwnedReadHalf>>,
+    write: OwnedWriteHalf,
+}
+
+impl Window {
+    pub async fn open(home: &Path) -> Self {
+        Self::greet(home, false).await
+    }
+
+    /// A connection that only asks dotori to quit, as an update does.
+    pub async fn ask_to_quit(home: &Path) -> Self {
+        Self::greet(home, true).await
+    }
+
+    async fn greet(home: &Path, quit: bool) -> Self {
+        let store = home.join("pc.sqlite3");
+        let stream = time::timeout(WAIT, async {
+            loop {
+                if let Some((port, token)) = daemon_door(&store)
+                    && let Ok(stream) = TcpStream::connect(("127.0.0.1", port)).await
+                {
+                    return (stream, token);
+                }
+                time::sleep(Duration::from_millis(200)).await;
+            }
+        })
+        .await
+        .expect("the daemon opens its door in time");
+        let (stream, token) = stream;
+        let (read, write) = stream.into_split();
+        let mut window = Self {
+            lines: BufReader::new(read).lines(),
+            write,
+        };
+        let token = Secret::new(token);
+        window
+            .send(&Hello {
+                token,
+                build: None,
+                quit,
+            })
+            .await;
+        window
+    }
+
+    pub async fn send(&mut self, message: &impl serde::Serialize) {
+        let mut line = serde_json::to_string(message).expect("json");
+        line.push('\n');
+        self.write
+            .write_all(line.as_bytes())
+            .await
+            .expect("sent to the daemon");
+    }
+
+    pub async fn say(&mut self, text: &str) {
+        self.send(&FromWindow::Say {
+            quote: None,
+            files: Vec::new(),
+            text: text.to_owned(),
+        })
+        .await;
+    }
+
+    pub async fn until<T>(
+        &mut self,
+        what: &str,
+        mut pick: impl FnMut(&ToWindow) -> Option<T>,
+    ) -> T {
+        time::timeout(WAIT, async {
+            loop {
+                let line = self
+                    .lines
+                    .next_line()
+                    .await
+                    .expect("read from the daemon")
+                    .expect("the daemon keeps the window open");
+                if let Ok(event) = serde_json::from_str::<ToWindow>(&line)
+                    && let Some(found) = pick(&event)
+                {
+                    return found;
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{what} in time"))
+    }
+
+    pub async fn greeted(&mut self) {
+        let (mut live, mut greeted) = (false, false);
+        self.until("the backlog to end and the first greeting", |event| {
+            match event {
+                ToWindow::Live => live = true,
+                ToWindow::Traffic {
+                    channel, who, text, ..
+                } if channel == "greeting" && who == "dotori" && text == model::GREETED => {
+                    greeted = true;
+                }
+                _ => {}
+            }
+            (live && greeted).then_some(())
+        })
+        .await;
+    }
+
+    pub async fn reply(&mut self, expected: &str) {
+        self.until(&format!("the reply {expected:?}"), |event| match event {
+            ToWindow::Reply { text, .. } if text == expected => Some(()),
+            _ => None,
+        })
+        .await;
+    }
+
+    pub async fn asked_to_run(&mut self, command: &str) -> u64 {
+        self.until("a request to run the command", |event| match event {
+            ToWindow::Ask {
+                id, tool, input, ..
+            } if tool.ends_with("run_shell") && input.contains(command) => Some(*id),
+            _ => None,
+        })
+        .await
+    }
+
+    pub async fn decide(&mut self, id: u64, ok: bool) {
+        self.send(&FromWindow::Decide {
+            id,
+            ok,
+            app_wide: false,
+        })
+        .await;
+        self.until("the decision shown", |event| match event {
+            ToWindow::Decided {
+                id: decided,
+                ok: shown,
+            } if *decided == id && *shown == ok => Some(()),
+            _ => None,
+        })
+        .await;
+    }
+}
+
+pub fn daemon(home: &Path) -> Child {
+    let log = std::fs::File::create(home.join("daemon.log")).expect("a log");
+    Command::new(env!("CARGO_BIN_EXE_dotori"))
+        .env("DOTORI_TEST_WITHOUT_TRAY", "1")
+        .env("DOTORI_HOME", home)
+        .env("HTTPS_PROXY", OFFLINE)
+        .env("HTTP_PROXY", OFFLINE)
+        .env("ALL_PROXY", OFFLINE)
+        .env("NO_PROXY", "127.0.0.1,localhost")
+        .stdin(Stdio::null())
+        .stdout(log.try_clone().expect("a log"))
+        .stderr(log)
+        .kill_on_drop(true)
+        .spawn()
+        .expect("the daemon starts")
+}
