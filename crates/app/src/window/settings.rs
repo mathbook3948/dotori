@@ -984,6 +984,7 @@ use providers::ReadModels;
 use providers::RunnerModels;
 pub(crate) use sections::Part;
 use sections::Section;
+pub(crate) use usage::worded as usage_worded;
 use vault::VaultForm;
 
 #[cfg(test)]

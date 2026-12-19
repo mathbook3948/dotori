@@ -11,6 +11,7 @@ import type {
   Block,
   Came,
   FactPage,
+  Figure,
   FormAsk,
   Glance,
   Hinted,
@@ -19,6 +20,7 @@ import type {
   Run,
   SkillList,
   SkillPage,
+  UsageReport,
   Word,
 } from "./link";
 
@@ -509,3 +511,94 @@ export const SAMPLE_FACTS: ReadonlyMap<string, FactPage> = new Map([
     },
   ],
 ]);
+
+const SAMPLE_SPANS: UsageReport["spans"] = [
+  { id: "today", span: "today", label: "오늘" },
+  { id: "week", span: "week", label: "7일" },
+  { id: "month", span: "month", label: "30일" },
+  { id: "all", span: "all", label: "전체" },
+];
+
+const LABELS = ["입력", "캐시 읽기", "캐시 쓰기", "출력"];
+
+function figures(values: readonly string[]): readonly Figure[] {
+  return values.map((value, n) => ({
+    id: String(n),
+    label: LABELS[n] ?? "",
+    value,
+  }));
+}
+
+const WEEK_HEIGHTS = [420, 180, 0, 760, 1000, 530, 610];
+const WEEK_COUNTS = [
+  "23,520",
+  "10,080",
+  "0",
+  "42,560",
+  "56,000",
+  "29,680",
+  "34,160",
+];
+
+export const SAMPLE_USAGE: UsageReport = {
+  span: "week",
+  spans: SAMPLE_SPANS,
+  empty: null,
+  totals: figures(["24,500", "157,500", "10,500", "3,500"]),
+  bars: WEEK_HEIGHTS.map((height, n) => ({
+    id: String(n),
+    name: `12월 ${String(13 + n)}일`,
+    count: WEEK_COUNTS[n] ?? "0",
+    height,
+  })),
+  models: {
+    title: "모델별",
+    rows: [
+      {
+        id: "0:claude-sonnet-5-5",
+        first: true,
+        name: "claude-sonnet-5-5",
+        figures: figures(["19,600", "126,000", "8,400", "2,800"]),
+      },
+      {
+        id: "1:claude-haiku-5-5",
+        first: false,
+        name: "claude-haiku-5-5",
+        figures: figures(["4,900", "31,500", "2,100", "700"]),
+      },
+    ],
+  },
+  works: {
+    title: "용도별",
+    rows: [
+      {
+        id: "0:대화",
+        first: true,
+        name: "대화",
+        figures: figures(["19,600", "126,000", "8,400", "2,800"]),
+      },
+      {
+        id: "1:대화 요약",
+        first: false,
+        name: "대화 요약",
+        figures: figures(["2,450", "15,750", "1,050", "350"]),
+      },
+      {
+        id: "2:백그라운드 작업",
+        first: false,
+        name: "백그라운드 작업",
+        figures: figures(["2,450", "15,750", "1,050", "350"]),
+      },
+    ],
+  },
+};
+
+export const SAMPLE_NO_USAGE: UsageReport = {
+  span: "today",
+  spans: SAMPLE_SPANS,
+  empty: "아직 쓴 토큰이 없어요",
+  totals: [],
+  bars: [],
+  models: { title: "", rows: [] },
+  works: { title: "", rows: [] },
+};

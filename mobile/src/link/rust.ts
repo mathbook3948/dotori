@@ -21,8 +21,12 @@ import {
   Room,
   RoutineList,
   SentFile,
+  Counted,
   FactPage,
+  Figure,
   MemoryList,
+  UsageReport,
+  UsageSpan,
   SkillList,
   SkillPage,
   Thread,
@@ -418,6 +422,9 @@ export function heardEvent(
       ? { kind: "fact", id, fact: factPageOf(field(said, "fact")) }
       : null;
   }
+  if (field(said, "kind") === "usage_shown") {
+    return { kind: "usage", usage: usageOf(field(said, "usage")) };
+  }
   if (field(said, "kind") === "routines_listed") {
     return { kind: "routines", list: routineListOf(field(said, "list")) };
   }
@@ -497,6 +504,10 @@ export function memoryLine(query: string): string {
 
 export function factLine(id: string): string {
   return JSON.stringify({ kind: "fact", id });
+}
+
+export function usageLine(span: UsageSpan): string {
+  return JSON.stringify({ kind: "usage", span });
 }
 
 export function forgetFactLine(id: string): string {
@@ -595,6 +606,61 @@ function skillListOf(said: unknown): SkillList {
     ),
     empty: emptyOf(list),
     failed: wordOrNull(list, "failed"),
+  };
+}
+
+const SPANS: readonly UsageSpan[] = ["today", "week", "month", "all"];
+
+function spanOf(said: unknown): UsageSpan {
+  return SPANS.find((span) => span === said) ?? "today";
+}
+
+function figuresOf(said: object, name: string): readonly Figure[] {
+  return listed(said, name).map((figure, n) => ({
+    id: String(n),
+    label: wordOf(figure, "label"),
+    value: wordOf(figure, "value"),
+  }));
+}
+
+function countedOf(said: object): Counted {
+  return {
+    title: wordOf(said, "title"),
+    rows: listed(said, "rows").map((row, n) => ({
+      id: `${String(n)}:${wordOf(row, "name")}`,
+      first: n === 0,
+      name: wordOf(row, "name"),
+      figures: figuresOf(row, "figures"),
+    })),
+  };
+}
+
+function usageOf(said: unknown): UsageReport {
+  const usage = typeof said === "object" && said !== null ? said : {};
+  const part = (name: string): object => {
+    const value = field(usage, name);
+    return typeof value === "object" && value !== null ? value : {};
+  };
+  return {
+    span: spanOf(field(usage, "span")),
+    spans: listed(usage, "spans").map((named) => {
+      const span = spanOf(field(named, "span"));
+      return { id: span, span, label: wordOf(named, "label") };
+    }),
+    empty: wordOrNull(usage, "empty"),
+    totals: figuresOf(usage, "totals"),
+    bars: listed(usage, "bars").map((bar, n) => {
+      const height = field(bar, "height");
+      return {
+        id: String(n),
+        name: wordOf(bar, "name"),
+        count: wordOf(bar, "count"),
+        height:
+          typeof height === "number" ? Math.min(Math.max(height, 0), 1000) : 0,
+      };
+    }),
+    models: countedOf(part("models")),
+    works: countedOf(part("works")),
   };
 }
 
@@ -794,6 +860,9 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     forgetFact(id) {
       return line.say(forgetFactLine(id));
+    },
+    usage(span) {
+      return line.say(usageLine(span));
     },
     close() {
       receivers.clear();

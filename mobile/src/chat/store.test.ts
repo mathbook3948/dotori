@@ -77,6 +77,7 @@ function recordingLink() {
     memory: () => false,
     fact: () => false,
     forgetFact: () => false,
+    usage: () => false,
     close() {
       receiver = null;
     },
@@ -184,6 +185,7 @@ test("a reply that the link refuses stays in the composer", () => {
     memory: () => false,
     fact: () => false,
     forgetFact: () => false,
+    usage: () => false,
     close: () => {},
   });
   store.reply(line("1", "owner", "hi"));

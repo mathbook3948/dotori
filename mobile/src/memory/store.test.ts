@@ -38,6 +38,7 @@ function remembering() {
       said.push(`forget:${id}`);
       return true;
     },
+    usage: () => false,
     close() {},
   };
   return { link, said, send: (event: LinkEvent) => receive?.(event) };

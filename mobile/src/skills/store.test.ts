@@ -38,6 +38,7 @@ function shelving() {
     memory: () => false,
     fact: () => false,
     forgetFact: () => false,
+    usage: () => false,
     close() {},
   };
   return { link, said, send: (event: LinkEvent) => receive?.(event) };

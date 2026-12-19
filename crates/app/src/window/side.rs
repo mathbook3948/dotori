@@ -14,6 +14,8 @@ use dotori_link::window::MemoryList;
 use dotori_link::window::RoutineList;
 use dotori_link::window::SkillList;
 use dotori_link::window::SkillPage;
+use dotori_link::window::UsageReport;
+use dotori_link::window::UsageSpan;
 use dotori_mcp::skills;
 use dotori_memory::Memory;
 use gpui::App;
@@ -36,6 +38,7 @@ use jiff::civil::DateTime;
 use crate::home::Home;
 use crate::routines::Routines;
 use crate::skills::Skills;
+use crate::usage::Usage;
 use crate::window::chat::ChatView;
 use crate::window::chrome::Frame;
 use crate::window::focus::FocusExt;
@@ -54,6 +57,7 @@ use crate::window::parts::prose;
 use crate::window::routines;
 use crate::window::routines::coming_day;
 use crate::window::routines::next_at;
+use crate::window::settings;
 use crate::window::skills as skills_page;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
@@ -104,6 +108,7 @@ pub(crate) struct Keeper {
     routines: Arc<Routines>,
     memory: Arc<Memory>,
     skills: Arc<Skills>,
+    usage: Arc<Usage>,
 }
 
 impl Keeper {
@@ -112,14 +117,21 @@ impl Keeper {
             Routines::of(home),
             memory::shared(home, cx),
             Skills::of(home),
+            Usage::of(home),
         )
     }
 
-    pub(crate) fn new(routines: Arc<Routines>, memory: Arc<Memory>, skills: Arc<Skills>) -> Self {
+    pub(crate) fn new(
+        routines: Arc<Routines>,
+        memory: Arc<Memory>,
+        skills: Arc<Skills>,
+        usage: Arc<Usage>,
+    ) -> Self {
         Self {
             routines,
             memory,
             skills,
+            usage,
         }
     }
 
@@ -225,6 +237,10 @@ impl Keeping for Keeper {
 
     fn fact(&self, id: &str) -> Option<FactPage> {
         memory::shown(&self.memory, id)
+    }
+
+    fn usage(&self, span: UsageSpan) -> UsageReport {
+        settings::usage_worded(&self.usage, &self.routines.zone(), span)
     }
 }
 

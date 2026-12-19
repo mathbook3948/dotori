@@ -29,6 +29,7 @@ export const MENU_ROW = 44;
 export const ASK_BUTTON = 44;
 export const AWAY_FROM_LATEST = 240;
 export const FOLLOW_SLACK = 48;
+export const CHART = 120;
 export const TOGGLE_WIDTH = 46;
 export const TOGGLE_HEIGHT = 28;
 export const TOGGLE_KNOB = 24;
@@ -628,6 +629,81 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.xl,
       backgroundColor: palette.surface,
     },
+    spans: {
+      flexDirection: "row",
+      gap: spacing.xs,
+      padding: spacing.ring,
+      borderRadius: rounded.full,
+      backgroundColor: palette.bubble,
+    },
+    span: {
+      flex: 1,
+      alignItems: "center",
+      paddingVertical: spacing.sm,
+      borderRadius: rounded.full,
+    },
+    spanOn: {
+      flex: 1,
+      alignItems: "center",
+      paddingVertical: spacing.sm,
+      borderRadius: rounded.full,
+      backgroundColor: palette.surface,
+      boxShadow: soft(scheme, 0.6),
+    },
+    spanText: { color: palette.muted, ...typography.small, fontWeight: 500 },
+    spanTextOn: { color: palette.text, ...typography.small, fontWeight: 600 },
+    usagePage: { gap: spacing.xl },
+    usageSpans: { paddingHorizontal: spacing.lg },
+    usageCard: {
+      gap: spacing.xl,
+      padding: spacing.lg,
+      borderWidth: 1,
+      borderColor: palette.line,
+      borderRadius: rounded.xl,
+      backgroundColor: palette.surface,
+    },
+    figures: { flexDirection: "row", flexWrap: "wrap", rowGap: spacing.lg },
+    figure: { width: "50%", gap: spacing.ring },
+    figureLabel: { color: palette.muted, ...typography.caption },
+    figureValue: { color: palette.text, ...typography.title, fontWeight: 600 },
+    chart: {
+      height: CHART,
+      flexDirection: "row",
+      alignItems: "flex-end",
+      gap: spacing.ring,
+      borderBottomWidth: 1,
+      borderColor: palette.line,
+    },
+    barSlot: { flex: 1, justifyContent: "flex-end" },
+    bar: {
+      minHeight: 2,
+      borderTopLeftRadius: rounded.sm,
+      borderTopRightRadius: rounded.sm,
+      backgroundColor: palette.primary,
+    },
+    chartEnds: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      paddingTop: spacing.sm,
+    },
+    countedRow: {
+      gap: spacing.sm,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      backgroundColor: palette.surface,
+    },
+    countedFigures: { flexDirection: "row" },
+    countedFigure: { flex: 1, gap: spacing.ring },
+    countedValue: { color: palette.text, ...typography.small, fontWeight: 500 },
+    usageGroup: { gap: spacing.sm, paddingTop: spacing.xl },
+    settingsRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      backgroundColor: palette.surface,
+    },
     routineSlot: { justifyContent: "center" },
     routineGone: {
       position: "absolute",
@@ -684,7 +760,19 @@ function sheet(scheme: Scheme) {
       backgroundColor: palette.surface,
       boxShadow: soft(scheme, 2),
     },
-    sheetBody: { gap: spacing.slide, paddingTop: spacing.group },
+    sheetBody: {
+      flex: 1,
+      gap: spacing.slide,
+      paddingTop: spacing.group,
+      paddingBottom: spacing.lg,
+    },
+    sideFoot: {
+      marginTop: "auto",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingVertical: spacing.sm,
+    },
     sideSection: { gap: spacing.sm },
     sideHead: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
     sideHeadText: {

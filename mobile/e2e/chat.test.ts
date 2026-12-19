@@ -24,6 +24,7 @@ import {
   SAMPLE_MEMORY,
   SAMPLE_NO_MATCH,
   SAMPLE_SKILL,
+  SAMPLE_USAGE,
   SAMPLE_SKILLS,
   SAMPLE_TRAFFIC_ASK,
   SAMPLE_SENT,
@@ -503,6 +504,23 @@ test("a fact shows the words it rests on, leads to the one it replaced and is er
   await page.getByTestId("fact-f3").waitFor({ state: "detached" });
   expect(await read(page.getByTestId("memory-overview"))).toBe(
     SAMPLE_NO_MATCH.title,
+  );
+});
+
+test("the drawer opens the settings, where the usage counts over the span chosen", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-settings").click();
+  await page.getByTestId("settings").waitFor();
+  await page.getByTestId("settings-usage").click();
+  await page.getByTestId("usage-empty").waitFor();
+  await page.getByTestId("usage-span-week").click();
+  await page.getByTestId("usage-totals").waitFor();
+  expect(await read(page.getByTestId("usage-totals"))).toContain(
+    SAMPLE_USAGE.totals[0]?.value ?? "?",
+  );
+  expect(await read(page.getByTestId("usage-models"))).toContain(
+    SAMPLE_USAGE.models.rows[1]?.name ?? "?",
   );
 });
 

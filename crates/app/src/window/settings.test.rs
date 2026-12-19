@@ -6382,3 +6382,41 @@ fn the_usage_section_sums_what_this_pc_counted_over_the_chosen_span(cx: &mut Tes
     assert_eq!(models(&all).len(), 2);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_phone_reads_the_usage_worded_as_the_section_shows_it() {
+    use dotori_link::window::UsageSpan;
+    let (home, root) = onboarding_home("usage-phone", json!({}));
+    let usage = crate::usage::Usage::of(&home);
+    let zone = jiff::tz::TimeZone::UTC;
+    let empty = usage_worded(&usage, &zone, UsageSpan::Today);
+    assert_eq!(empty.empty.as_deref(), Some(words().usage.empty));
+    assert_eq!(empty.spans.len(), 4);
+    assert!(empty.totals.is_empty());
+
+    let tokens = dotori_core::llm::Tokens {
+        input: 1200,
+        cache_read: 0,
+        cache_write: 0,
+        output: 34,
+    };
+    usage
+        .add(
+            dotori_core::clock::now_ms(),
+            "claude-sonnet-5-5",
+            dotori_core::llm::Work::Reply,
+            tokens,
+        )
+        .expect("counted");
+    let week = usage_worded(&usage, &zone, UsageSpan::Week);
+    assert_eq!(week.span, UsageSpan::Week);
+    assert_eq!(week.empty, None);
+    assert_eq!(week.totals.len(), 4);
+    assert_eq!(week.totals[0].value, (words().usage.tokens)(1200));
+    assert_eq!(week.bars.len(), 7);
+    assert_eq!(week.bars.iter().map(|bar| bar.height).max(), Some(1000));
+    assert_eq!(week.models.rows.len(), 1);
+    assert_eq!(week.models.rows[0].name, "claude-sonnet-5-5");
+    assert_eq!(week.works.rows[0].name, words().usage.reply);
+    let _ = std::fs::remove_dir_all(&root);
+}

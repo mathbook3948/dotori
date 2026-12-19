@@ -321,6 +321,7 @@ impl ChatView {
             | ToWindow::SkillShown { .. }
             | ToWindow::MemoryListed { .. }
             | ToWindow::FactShown { .. }
+            | ToWindow::UsageShown { .. }
             | ToWindow::Quitting => {
                 return None;
             }

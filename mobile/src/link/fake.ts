@@ -47,6 +47,8 @@ import {
   SAMPLE_FACTS,
   SAMPLE_MEMORY,
   SAMPLE_NO_MATCH,
+  SAMPLE_NO_USAGE,
+  SAMPLE_USAGE,
   SAMPLE_SKILL,
   SAMPLE_SKILLS,
   SAMPLE_ROUTINE_TOLD,
@@ -354,6 +356,12 @@ export function fakeLink(): Link {
         SAMPLE_FACTS.get(id) ??
         (row === undefined ? null : { ...row, heard: [], around: [] });
       setTimeout(() => tell({ kind: "fact", id, fact }), REPLY_DELAY_MS);
+      return true;
+    },
+    usage(span) {
+      const usage =
+        span === "today" ? SAMPLE_NO_USAGE : { ...SAMPLE_USAGE, span };
+      setTimeout(() => tell({ kind: "usage", usage }), REPLY_DELAY_MS);
       return true;
     },
     forgetFact(id) {

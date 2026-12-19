@@ -144,6 +144,21 @@ pub enum FromWindow {
     },
     /// A window on another device opens the fact `id`, as [`ToWindow::FactShown`].
     Fact { id: String },
+    /// A window on another device asks how many tokens the models used over `span`, as
+    /// [`ToWindow::UsageShown`].
+    Usage { span: UsageSpan },
+}
+
+/// How far back the usage page counts: today by the hour, the last 7 or 30 days by the day, or
+/// everything by the month.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageSpan {
+    #[default]
+    Today,
+    Week,
+    Month,
+    All,
 }
 
 /// The most bytes of carried files one message brings, all together. A phone keeps under it, and
@@ -297,6 +312,63 @@ pub struct Around {
     pub when: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub opens: bool,
+}
+
+/// The usage page worded by this PC for one span: the spans to choose from, the totals, a bar
+/// for each hour, day or month, and the counts by model and by kind of work. `empty` says why
+/// there is nothing to count, and then the rest is empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageReport {
+    pub span: UsageSpan,
+    pub spans: Vec<SpanName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub empty: Option<String>,
+    #[serde(default)]
+    pub totals: Vec<Figure>,
+    #[serde(default)]
+    pub bars: Vec<UsageBar>,
+    #[serde(default)]
+    pub models: Counted,
+    #[serde(default)]
+    pub works: Counted,
+}
+
+/// A span the usage page can count over, and its name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpanName {
+    pub span: UsageSpan,
+    pub label: String,
+}
+
+/// A count under its name, both worded.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Figure {
+    pub label: String,
+    pub value: String,
+}
+
+/// One bar of the usage chart: the hour, day or month it counts, how many tokens it counts
+/// worded, and its height in thousandths of the tallest bar.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageBar {
+    pub name: String,
+    pub count: String,
+    pub height: u16,
+}
+
+/// The counts under one title, one row for each model or kind of work.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Counted {
+    pub title: String,
+    #[serde(default)]
+    pub rows: Vec<CountedRow>,
+}
+
+/// One model or kind of work and its counts, in the order of the report's totals.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CountedRow {
+    pub name: String,
+    pub figures: Vec<Figure>,
 }
 
 /// A line on the routines page with a quieter line under it.
@@ -571,6 +643,8 @@ pub enum ToWindow {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fact: Option<FactPage>,
     },
+    /// The usage page, worded by this PC, for the window on another device that asked.
+    UsageShown { usage: UsageReport },
     /// dotori is quitting, so the window closes now instead of waiting to reconnect. The last
     /// line a window hears, never kept in the conversation.
     Quitting,

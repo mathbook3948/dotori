@@ -442,6 +442,12 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     }
                     continue;
                 }
+                Some(FromWindow::Usage { span }) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Usage { span }, &own_out).await;
+                    }
+                    continue;
+                }
                 None => continue,
             };
             let mut attachments = described(files).await;

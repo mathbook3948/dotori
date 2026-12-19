@@ -12,6 +12,7 @@ import { palettes, type Scheme } from "../theme";
 import { MEMORY } from "../memory/where";
 import { ROUTINES } from "../routines/where";
 import { SKILLS } from "../skills/where";
+import { SETTINGS } from "../usage/where";
 import { words } from "../words";
 import { drawer } from ".";
 
@@ -99,6 +100,19 @@ export function Drawer({
               <SkillName key={skill.id} skill={skill} styles={styles} />
             ))}
           </Section>
+          <Pressable
+            testID="side-settings"
+            accessibilityRole="button"
+            onPress={opening(SETTINGS)}
+            style={styles.sideFoot}
+          >
+            <Ionicons
+              name="settings-outline"
+              size={ICON_SMALL + 4}
+              color={palettes[scheme].muted}
+            />
+            <Text style={styles.sideText}>{words.settings}</Text>
+          </Pressable>
         </SafeAreaView>
       </Animated.View>
     </View>

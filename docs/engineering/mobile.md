@@ -73,6 +73,7 @@
 - 루틴 페이지의 목록과 문구는 PC가 `RoutinesListed`에 PC 창의 루틴 표와 같은 말로 채우고, 켜고 끄기와 지우기도 `TurnRoutine`, `RemoveRoutine`으로 PC가 한다.
 - 스킬 페이지도 PC가 `SkillsListed`, `SkillShown`에 채운 것을 보여 주고, 지울 때는 본 그대로의 지문(`base`)을 `RemoveSkill`에 실어 다른 곳에서 바뀐 스킬은 지우지 않는다.
 - 기억 페이지도 PC가 `MemoryListed`, `FactShown`에 PC 창의 기억 표와 같은 말로 채우고, 지우기는 PC 창과 같은 `ForgetFact`를 보낸다.
+- 사용량 페이지는 PC가 `UsageShown`에 설정 창 사용량과 같은 말로 채우고, 폰은 서랍 아래의 설정에서 연다.
 - 답하지 못한 카드는 PC 창처럼 대화의 마지막 항목일 때만 다시 해 보기를 띄우고, 키 문제는 PC 설정에서만 고친다.
 - 단위 테스트는 스토어와 로직을 `bun test`로 확인한다.
 - e2e 테스트는 웹 빌드를 Playwright의 Chromium에서 폰 크기로 열어 `bun test ./e2e`로 돌린다.

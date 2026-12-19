@@ -242,6 +242,7 @@ export function connectionStore(
       memory: (query) => current?.memory(query) ?? false,
       fact: (id) => current?.fact(id) ?? false,
       forgetFact: (id) => current?.forgetFact(id) ?? false,
+      usage: (span) => current?.usage(span) ?? false,
       close() {
         receivers.clear();
       },

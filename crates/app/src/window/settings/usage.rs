@@ -2,6 +2,7 @@
 //! a chart, and tables by model and by kind of work.
 
 use dotori_core::llm::Work;
+use dotori_link::window as link;
 use gpui::AnyElement;
 use gpui::Context;
 use gpui::Div;
@@ -13,6 +14,7 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::relative;
 use jiff::ZonedDateTime;
+use jiff::tz::TimeZone;
 
 use super::SettingsView;
 use crate::routines::Routines;
@@ -106,15 +108,10 @@ impl SettingsView {
             counted_row(theme, format!("usage-model-{model}"), model.clone(), *sum)
         });
         let works = report.works.iter().map(|(work, sum)| {
-            let name = match work {
-                Work::Reply => said.reply,
-                Work::Summary => said.summary,
-                Work::Task => said.task,
-            };
             counted_row(
                 theme,
                 format!("usage-work-{}", work.name()),
-                name.to_owned(),
+                work_name(*work).to_owned(),
                 *sum,
             )
         });
@@ -137,6 +134,124 @@ impl SettingsView {
                 None::<Div>,
                 table(theme, &columns(said.work_column), works.collect()),
             ))
+    }
+}
+
+/// The usage over `span`, worded for a window on another device, such as a phone, as this
+/// section shows it.
+pub(crate) fn worded(usage: &Usage, zone: &TimeZone, span: link::UsageSpan) -> link::UsageReport {
+    let said = &words().usage;
+    let kept = match span {
+        link::UsageSpan::Today => Span::Today,
+        link::UsageSpan::Week => Span::Week,
+        link::UsageSpan::Month => Span::Month,
+        link::UsageSpan::All => Span::All,
+    };
+    let spans = Span::ALL
+        .into_iter()
+        .zip([
+            link::UsageSpan::Today,
+            link::UsageSpan::Week,
+            link::UsageSpan::Month,
+            link::UsageSpan::All,
+        ])
+        .map(|(kept, span)| link::SpanName {
+            span,
+            label: span_label(kept).to_owned(),
+        })
+        .collect();
+    let nothing = |why: &str| link::UsageReport {
+        span,
+        spans: Vec::new(),
+        empty: Some(why.to_owned()),
+        ..link::UsageReport::default()
+    };
+    let report = match usage.since(usage::since_ms(kept, zone)) {
+        Ok(rows) => usage::report(
+            &rows,
+            kept,
+            &ZonedDateTime::now().with_time_zone(zone.clone()),
+        ),
+        Err(error) => {
+            eprintln!("dotori: the usage did not read for a phone: {error}");
+            return link::UsageReport {
+                spans,
+                ..nothing(said.failed)
+            };
+        }
+    };
+    if report.total.tokens() == 0 {
+        return link::UsageReport {
+            spans,
+            ..nothing(said.empty)
+        };
+    }
+    let most = report
+        .bars
+        .iter()
+        .map(|bar| bar.tokens)
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    let row = |name: String, sum: Sum| link::CountedRow {
+        name,
+        figures: figures(sum),
+    };
+    link::UsageReport {
+        span,
+        spans,
+        empty: None,
+        totals: figures(report.total),
+        bars: report
+            .bars
+            .iter()
+            .map(|bar| link::UsageBar {
+                name: bar_name(bar, kept),
+                count: (said.tokens)(bar.tokens),
+                height: u16::try_from(bar.tokens.saturating_mul(1000) / most).unwrap_or(1000),
+            })
+            .collect(),
+        models: link::Counted {
+            title: said.models_title.to_owned(),
+            rows: report
+                .models
+                .iter()
+                .map(|(model, sum)| row(model.clone(), *sum))
+                .collect(),
+        },
+        works: link::Counted {
+            title: said.works_title.to_owned(),
+            rows: report
+                .works
+                .iter()
+                .map(|(work, sum)| row(work_name(*work).to_owned(), *sum))
+                .collect(),
+        },
+    }
+}
+
+fn figures(sum: Sum) -> Vec<link::Figure> {
+    let said = &words().usage;
+    [
+        (said.input_column, sum.input),
+        (said.cache_read_column, sum.cache_read),
+        (said.cache_write_column, sum.cache_write),
+        (said.output_column, sum.output),
+    ]
+    .into_iter()
+    .map(|(label, count)| link::Figure {
+        label: label.to_owned(),
+        value: (said.tokens)(count),
+    })
+    .collect()
+}
+
+fn work_name(work: Work) -> &'static str {
+    let said = &words().usage;
+    match work {
+        Work::Reply => said.reply,
+        Work::Summary => said.summary,
+        Work::Task => said.task,
     }
 }
 

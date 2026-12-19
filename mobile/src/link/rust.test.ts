@@ -16,6 +16,7 @@ import {
   memoryLine,
   factLine,
   forgetFactLine,
+  usageLine,
   skillLine,
   SKILLS,
   turnRoutineLine,
@@ -905,5 +906,57 @@ test("the memory page and an opened fact read as the PC words them", () => {
   expect(JSON.parse(forgetFactLine("f1"))).toEqual({
     kind: "forget_fact",
     id: "f1",
+  });
+});
+
+test("the usage page reads as the PC words it", () => {
+  const shown = {
+    kind: "usage_shown",
+    usage: {
+      span: "week",
+      spans: [
+        { span: "today", label: "Today" },
+        { span: "nope", label: "?" },
+      ],
+      totals: [{ label: "Input", value: "1,200" }],
+      bars: [{ name: "Dec 19", count: "1,234", height: 1400 }],
+      models: {
+        title: "By model",
+        rows: [
+          { name: "a", figures: [{ label: "Input", value: "1" }] },
+          { name: "b", figures: [] },
+        ],
+      },
+    },
+  };
+  expect(heardEvent(JSON.stringify(shown), "1", read)).toEqual({
+    kind: "usage",
+    usage: {
+      span: "week",
+      spans: [
+        { id: "today", span: "today", label: "Today" },
+        { id: "today", span: "today", label: "?" },
+      ],
+      empty: null,
+      totals: [{ id: "0", label: "Input", value: "1,200" }],
+      bars: [{ id: "0", name: "Dec 19", count: "1,234", height: 1000 }],
+      models: {
+        title: "By model",
+        rows: [
+          {
+            id: "0:a",
+            first: true,
+            name: "a",
+            figures: [{ id: "0", label: "Input", value: "1" }],
+          },
+          { id: "1:b", first: false, name: "b", figures: [] },
+        ],
+      },
+      works: { title: "", rows: [] },
+    },
+  });
+  expect(JSON.parse(usageLine("month"))).toEqual({
+    kind: "usage",
+    span: "month",
   });
 });

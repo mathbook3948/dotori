@@ -243,6 +243,49 @@ export type FactPage = {
   readonly around: readonly Around[];
 };
 
+export type UsageSpan = "today" | "week" | "month" | "all";
+
+export type SpanName = {
+  readonly id: UsageSpan;
+  readonly span: UsageSpan;
+  readonly label: string;
+};
+
+export type Figure = {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+};
+
+export type UsageBar = {
+  readonly id: string;
+  readonly name: string;
+  readonly count: string;
+  readonly height: number;
+};
+
+export type CountedRow = {
+  readonly id: string;
+  readonly first: boolean;
+  readonly name: string;
+  readonly figures: readonly Figure[];
+};
+
+export type Counted = {
+  readonly title: string;
+  readonly rows: readonly CountedRow[];
+};
+
+export type UsageReport = {
+  readonly span: UsageSpan;
+  readonly spans: readonly SpanName[];
+  readonly empty: string | null;
+  readonly totals: readonly Figure[];
+  readonly bars: readonly UsageBar[];
+  readonly models: Counted;
+  readonly works: Counted;
+};
+
 export type Failure =
   "key" | "missing" | "busy" | "unreachable" | "unfinished" | "other";
 
@@ -276,6 +319,7 @@ export type LinkEvent =
       readonly id: string;
       readonly fact: FactPage | null;
     }
+  | { readonly kind: "usage"; readonly usage: UsageReport }
   | {
       readonly kind: "named";
       readonly channel: string;
@@ -317,5 +361,6 @@ export type Link = {
   readonly memory: (query: string) => boolean;
   readonly fact: (id: string) => boolean;
   readonly forgetFact: (id: string) => boolean;
+  readonly usage: (span: UsageSpan) => boolean;
   readonly close: () => void;
 };

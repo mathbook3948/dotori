@@ -47,6 +47,7 @@ function screenLink() {
     memory: () => false,
     fact: () => false,
     forgetFact: () => false,
+    usage: () => false,
     close() {},
   };
   function send(event: LinkEvent) {

@@ -307,6 +307,7 @@ pub(crate) async fn serve(
             Arc::clone(&routines),
             Arc::clone(&memory),
             Arc::clone(&skills),
+            Arc::clone(&usage),
         );
         app.keeping(Arc::new(drawer));
     }

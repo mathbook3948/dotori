@@ -19,6 +19,8 @@ use dotori_link::window::RoutineRow;
 use dotori_link::window::SkillList;
 use dotori_link::window::SkillPage;
 use dotori_link::window::SkillRow;
+use dotori_link::window::UsageReport;
+use dotori_link::window::UsageSpan;
 use dotori_link::window::Welcome;
 use dotori_link::wire;
 use dotori_secret::Secret;
@@ -1764,6 +1766,14 @@ impl Keeping for Shelf {
             around: Vec::new(),
         })
     }
+
+    fn usage(&self, span: UsageSpan) -> UsageReport {
+        UsageReport {
+            span,
+            empty: Some(String::from("No tokens used yet.")),
+            ..UsageReport::default()
+        }
+    }
 }
 
 fn shelf() -> Arc<Shelf> {
@@ -1886,4 +1896,20 @@ async fn a_phone_finds_a_fact_and_opens_it() {
     };
     assert_eq!(id, "f1");
     assert_eq!(fact.expect("found").text, "Mina likes tea");
+}
+
+#[tokio::test]
+async fn a_phone_asks_for_the_usage_of_a_span() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::Usage {
+        span: UsageSpan::Week,
+    }));
+    let Some(ToWindow::UsageShown { usage }) = heard(&window).await else {
+        panic!("the usage page");
+    };
+    assert_eq!(usage.span, UsageSpan::Week);
 }
