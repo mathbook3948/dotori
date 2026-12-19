@@ -35,6 +35,7 @@ use dotori_link::quote::QuoteForm;
 use dotori_link::room::RoomName;
 use dotori_link::window::AskFace;
 use dotori_link::window::FormFace;
+use dotori_link::window::RanFace;
 use dotori_link::window::STILL;
 use dotori_link::window::Spot;
 use dotori_link::window::ToWindow;
@@ -338,9 +339,14 @@ impl AppChannel {
         self.hub.publish(&ToWindow::Decided { id, ok });
     }
 
-    /// Shows every window what came of the call `id`, in the words the main session hears.
-    pub fn ran(&self, id: u64, text: String) {
-        self.hub.publish(&ToWindow::Ran { id, text });
+    /// Shows every window what came of the call `id`, in the words the main session hears, with
+    /// the card's foot worded for windows that do not word it themselves.
+    pub fn ran(&self, id: u64, text: String, face: RanFace) {
+        self.hub.publish(&ToWindow::Ran {
+            id,
+            text,
+            face: Some(face),
+        });
     }
 
     /// Shows every window that the call `id` no longer waits for the owner.

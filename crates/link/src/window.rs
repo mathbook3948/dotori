@@ -223,6 +223,41 @@ pub struct FormField {
     pub hidden: bool,
 }
 
+/// What came of a call the owner allowed, worded as a card's foot shows it: how it ended when
+/// that is worth a word, what the tool returned as Markdown, and each output a command wrote.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RanFace {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<RanNote>,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub outputs: Vec<RanOutput>,
+}
+
+/// How a call ended, in the owner's words, and how loudly it reads.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RanNote {
+    pub text: String,
+    pub tone: RanTone,
+}
+
+/// How loudly a [`RanNote`] reads: calm, worth a look, or failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RanTone {
+    Quiet,
+    Warn,
+    Danger,
+}
+
+/// One output of a command, under its label.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RanOutput {
+    pub label: String,
+    pub text: String,
+}
+
 fn answerable() -> bool {
     true
 }
@@ -289,8 +324,14 @@ pub enum ToWindow {
     /// What dotori asked about no longer waits, so the owner's answer came too late.
     Lapsed { id: u64 },
     /// What came of the call `id` once the owner decided, as the main session hears it on the
-    /// decision channel, so the card can show it.
-    Ran { id: u64, text: String },
+    /// decision channel, so the card can show it, with what the card shows worded for windows
+    /// that do not word it themselves.
+    Ran {
+        id: u64,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        face: Option<RanFace>,
+    },
     /// Which of the owner's PCs holds the browser now. Sent only while PCs are linked, and never
     /// kept in the conversation.
     BrowserAt { pc: String, here: bool },

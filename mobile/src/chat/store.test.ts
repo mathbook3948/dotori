@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   CARRIED_MOST,
   type Ask,
+  type Came,
   type Carried,
   type Line,
   type Link,
@@ -277,8 +278,25 @@ test("the owner answers a card once, and the PC's word settles it", () => {
   expect(answerOf(store, 0)).toBe("allowed");
   send({ kind: "lapsed", id: 7 });
   expect(answerOf(store, 0)).toBe("allowed");
-  send({ kind: "ran", id: 7 });
+  send({ kind: "ran", id: 7, came: null });
   expect(answerOf(store, 0)).toBe("done");
+  unsubscribe();
+});
+
+test("an allowed card keeps what came of it, as the PC words it", () => {
+  const { link, send } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  const came: Came = {
+    note: null,
+    body: [],
+    outputs: [{ id: "0:결과", label: "결과", text: "dotori" }],
+  };
+  send({ kind: "ask", ask: ask(7) });
+  send({ kind: "decided", id: 7, ok: true });
+  send({ kind: "ran", id: 7, came });
+  const [card] = store.snapshot().cards;
+  expect(card?.kind === "ask" ? card.came : null).toEqual(came);
   unsubscribe();
 });
 

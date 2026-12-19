@@ -1,7 +1,9 @@
 import { Pressable, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { tick } from "../feel";
+import type { Scheme } from "../theme";
 import { words } from "../words";
+import { CameView } from "./CameView";
 import { keptTogether } from "./keep";
 import { moving, type Sheet } from "./look";
 import type { Asking } from "./store";
@@ -10,9 +12,11 @@ import { chat } from ".";
 export function AskCard({
   card,
   styles,
+  scheme,
 }: {
   readonly card: Asking;
   readonly styles: Sheet;
+  readonly scheme: Scheme;
 }) {
   const { ask, answer } = card;
   const open = answer === "waiting" || answer === "sent";
@@ -31,7 +35,7 @@ export function AskCard({
       {ask.cut ? (
         <Text style={styles.askNote}>{keptTogether(words.cut)}</Text>
       ) : null}
-      <Ending card={card} styles={styles} />
+      <Ending card={card} styles={styles} scheme={scheme} />
     </Animated.View>
   );
 }
@@ -39,11 +43,13 @@ export function AskCard({
 function Ending({
   card,
   styles,
+  scheme,
 }: {
   readonly card: Asking;
   readonly styles: Sheet;
+  readonly scheme: Scheme;
 }) {
-  const { ask, answer } = card;
+  const { ask, answer, came } = card;
   if (answer === "declined") {
     return (
       <View style={styles.pillRow}>
@@ -67,7 +73,9 @@ function Ending({
     );
   }
   if (answer === "done") {
-    return null;
+    return came === null ? null : (
+      <CameView came={came} styles={styles} scheme={scheme} />
+    );
   }
   if (answer !== "waiting") {
     return (

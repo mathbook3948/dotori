@@ -2,6 +2,7 @@ pub(crate) mod app_icon;
 mod attach;
 mod browser;
 mod chat;
+pub(crate) use chat::ran_face;
 mod chrome;
 mod cut;
 mod event_loop;

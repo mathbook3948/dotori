@@ -324,6 +324,39 @@ test("what became of a card reads by its id", () => {
   expect(heardEvent('{"kind":"ran","id":7,"text":"sent"}', "1", read)).toEqual({
     kind: "ran",
     id: 7,
+    came: null,
+  });
+});
+
+test("what came of an allowed call reads as the PC words the card's foot", () => {
+  const ran = (face: object) =>
+    heardEvent(
+      JSON.stringify({ kind: "ran", id: 7, text: "t", face }),
+      "1",
+      read,
+    );
+  expect(
+    ran({
+      note: { text: "오류", tone: "danger" },
+      body: "",
+      outputs: [{ label: "결과", text: "dotori" }],
+    }),
+  ).toEqual({
+    kind: "ran",
+    id: 7,
+    came: {
+      note: { text: "오류", tone: "danger" },
+      body: [],
+      outputs: [{ id: "0:결과", label: "결과", text: "dotori" }],
+    },
+  });
+  expect(ran({ body: "보냈어요" })).toMatchObject({
+    came: { note: null, body: read("보냈어요"), outputs: [] },
+  });
+  expect(ran({ note: { text: "x", tone: "loud" }, body: " " })).toEqual({
+    kind: "ran",
+    id: 7,
+    came: null,
   });
 });
 

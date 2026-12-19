@@ -21,6 +21,8 @@ import {
   SAMPLE_ROUTINE,
   SAMPLE_TRAFFIC_ASK,
   SAMPLE_SENT,
+  SAMPLE_SHELL_ASK,
+  SAMPLE_SHELL_SAID,
   SAMPLE_THINK,
 } from "../src/link/sample";
 import { filled, wordsFor } from "../src/words";
@@ -230,6 +232,17 @@ test("a call that waits for the owner is allowed on its card", async () => {
   await page.getByTestId("ask-working").waitFor({ state: "detached" });
   await saying(page, SAMPLE_SENT).waitFor();
   expect(await page.getByTestId("ask-ended").count()).toBe(0);
+});
+
+test("an allowed command shows what it printed on its card", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_SHELL_ASK);
+  await page.getByTestId("send").click();
+  expect(await page.getByTestId("came").count()).toBe(0);
+  await page.getByTestId("allow").click();
+  await saying(page, SAMPLE_SHELL_SAID).waitFor();
+  expect(await read(page.getByTestId("came-output"))).toContain("244G");
+  expect(await read(page.getByTestId("came"))).toContain("결과");
 });
 
 test("a declined call says so on its card and runs nothing", async () => {

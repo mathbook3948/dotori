@@ -178,6 +178,22 @@ function sheet(scheme: Scheme) {
       ...typography.caption,
       fontWeight: 500,
     },
+    came: { gap: spacing.sm },
+    cameNote: { color: palette.muted, ...typography.caption, fontWeight: 500 },
+    cameWarn: { color: palette.warn, ...typography.caption, fontWeight: 500 },
+    cameFailed: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.xs,
+    },
+    output: { gap: spacing.rise },
+    outputLabel: { color: palette.muted, ...typography.caption },
+    outputBox: { borderRadius: rounded.lg, backgroundColor: palette.canvas },
+    outputPage: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    outputText: { color: palette.text, ...typography.code },
     pillRow: { flexDirection: "row" },
     cardHost: { color: palette.muted, ...typography.caption },
     loginInput: {

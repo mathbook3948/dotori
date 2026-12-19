@@ -5,6 +5,7 @@ import {
   type Ask,
   AskRow,
   Block,
+  Came,
   Carried,
   Failure,
   FormAsk,
@@ -13,10 +14,13 @@ import {
   Line,
   Link,
   LinkEvent,
+  Note,
+  Output,
   Quote,
   Room,
   SentFile,
   Thread,
+  Tone,
   Traffic,
   Speaker,
 } from "./link";
@@ -121,7 +125,50 @@ function askOf(said: object): Ask | null {
   };
 }
 
-function cardEvent(said: object): LinkEvent | null {
+const TONES: ReadonlyMap<unknown, Tone> = new Map([
+  ["quiet", "quiet"],
+  ["warn", "warn"],
+  ["danger", "danger"],
+]);
+
+function noteOf(note: unknown): Note | null {
+  if (typeof note !== "object" || note === null) {
+    return null;
+  }
+  const text = field(note, "text");
+  const tone = TONES.get(field(note, "tone"));
+  return typeof text === "string" && tone !== undefined ? { text, tone } : null;
+}
+
+function outputOf(output: unknown, index: number): Output | null {
+  if (typeof output !== "object" || output === null) {
+    return null;
+  }
+  const label = field(output, "label");
+  const text = field(output, "text");
+  return typeof label === "string" && typeof text === "string"
+    ? { id: `${String(index)}:${label}`, label, text }
+    : null;
+}
+
+function cameOf(face: unknown, read: Read): Came | null {
+  if (typeof face !== "object" || face === null) {
+    return null;
+  }
+  const body = field(face, "body");
+  const outputs = field(face, "outputs");
+  const told = Array.isArray(outputs) ? outputs.map(outputOf) : [];
+  const came: Came = {
+    note: noteOf(field(face, "note")),
+    body: typeof body === "string" && body.trim() !== "" ? read(body) : [],
+    outputs: told.filter((output) => output !== null),
+  };
+  const empty =
+    came.note === null && came.body.length === 0 && came.outputs.length === 0;
+  return empty ? null : came;
+}
+
+function cardEvent(said: object, read: Read): LinkEvent | null {
   const kind = field(said, "kind");
   if (kind === "ask") {
     const ask = askOf(said);
@@ -137,7 +184,9 @@ function cardEvent(said: object): LinkEvent | null {
   if (kind === "lapsed") {
     return { kind: "lapsed", id };
   }
-  return kind === "ran" ? { kind: "ran", id } : null;
+  return kind === "ran"
+    ? { kind: "ran", id, came: cameOf(field(said, "face"), read) }
+    : null;
 }
 
 const FAILURES_HEARD: ReadonlyMap<unknown, Failure> = new Map([
@@ -361,7 +410,7 @@ export function heardEvent(
     return formEvent(said);
   }
   if (CARDS.has(field(said, "kind"))) {
-    return cardEvent(said);
+    return cardEvent(said, read);
   }
   const line = lineOf(said, id, read);
   return line === null ? null : { kind: "line", line };

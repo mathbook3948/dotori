@@ -52,6 +52,7 @@ use crate::forms::Forms;
 use crate::main_session::Linked;
 use crate::room_cards::RoomCards;
 use crate::settings::Asked;
+use crate::window::ran_face;
 
 pub(crate) use dotori_connectors::channel::DECISION;
 
@@ -354,7 +355,7 @@ impl Asking {
         let asked = Some(call.id.clone());
         if !ok {
             let text = String::from(DECLINED);
-            self.app.ran(id, text.clone());
+            self.app.ran(id, text.clone(), ran_face(&tool, &text));
             return Some(Outcome {
                 id,
                 call: asked,
@@ -378,7 +379,7 @@ impl Asking {
             ),
             Err(_) => String::from("The owner allowed this call, but it did not finish in time."),
         };
-        self.app.ran(id, text.clone());
+        self.app.ran(id, text.clone(), ran_face(&tool, &text));
         Some(Outcome {
             id,
             call: asked,

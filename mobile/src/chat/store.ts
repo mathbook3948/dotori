@@ -1,6 +1,7 @@
 import {
   CARRIED_MOST,
   type Ask,
+  type Came,
   type Failure,
   type FormAsk,
   type Line,
@@ -30,6 +31,7 @@ export type Asking = {
   readonly id: string;
   readonly ask: Ask;
   readonly answer: Answer;
+  readonly came: Came | null;
   readonly after: number;
 };
 
@@ -213,17 +215,18 @@ export function chatStore(
       id,
       ask,
       answer: "waiting",
+      came: null,
       after: chat.lines.length,
     };
     change({ ...chat, cards: [...chat.cards, asking] });
   }
 
-  function answered(id: number, answer: Answer) {
+  function answered(id: number, answer: Answer, came: Came | null = null) {
     const asked = card(askId(id));
     if (asked?.kind !== "ask" || !ANSWERS[asked.answer].includes(answer)) {
       return;
     }
-    changed(asked.id, (card) => ({ ...card, answer }));
+    changed(asked.id, (card) => ({ ...card, answer, came }));
   }
 
   function formed(form: FormAsk) {
@@ -288,7 +291,7 @@ export function chatStore(
         } else if (event.kind === "lapsed") {
           answered(event.id, "lapsed");
         } else if (event.kind === "ran") {
-          answered(event.id, "done");
+          answered(event.id, "done", event.came);
         } else if (event.kind === "failed") {
           failed(event.failure, event.detail);
         } else if (event.kind === "traffic") {

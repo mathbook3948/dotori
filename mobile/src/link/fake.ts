@@ -28,6 +28,10 @@ import {
   SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_SENT,
+  SAMPLE_SHELL,
+  SAMPLE_SHELL_ASK,
+  SAMPLE_SHELL_CAME,
+  SAMPLE_SHELL_SAID,
   SAMPLE_ROOM,
   SAMPLE_ROUTINE,
   SAMPLE_ROUTINE_TOLD,
@@ -189,6 +193,11 @@ export function fakeLink(): Link {
           tell({ kind: "ask", ask: SAMPLE_CARD });
           return;
         }
+        if (text === SAMPLE_SHELL_ASK) {
+          waiting.add(SAMPLE_SHELL.id);
+          tell({ kind: "ask", ask: SAMPLE_SHELL });
+          return;
+        }
         if (files.length > 0) {
           broadcast("assistant", SAMPLE_GOT, plainBlocks(SAMPLE_GOT), null);
         } else if (text === SAMPLE_ASK) {
@@ -210,9 +219,11 @@ export function fakeLink(): Link {
           tell({ kind: "working", busy: false });
           return;
         }
+        const shell = id === SAMPLE_SHELL.id;
+        const said = shell ? SAMPLE_SHELL_SAID : SAMPLE_SENT;
         setTimeout(() => {
-          tell({ kind: "ran", id });
-          broadcast("assistant", SAMPLE_SENT, plainBlocks(SAMPLE_SENT), null);
+          tell({ kind: "ran", id, came: shell ? SAMPLE_SHELL_CAME : null });
+          broadcast("assistant", said, plainBlocks(said), null);
           tell({ kind: "working", busy: false });
         }, REPLY_DELAY_MS);
       }, REPLY_DELAY_MS);

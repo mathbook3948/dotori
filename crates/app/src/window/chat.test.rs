@@ -1419,6 +1419,7 @@ fn an_allowed_card_shows_what_came_of_it_and_the_result_is_not_repeated(cx: &mut
         ToWindow::Ran {
             id: 7,
             text: text.clone(),
+            face: None,
         },
         ToWindow::Traffic {
             channel: String::from("decision"),
@@ -1468,6 +1469,7 @@ fn a_failed_card_shows_why_without_a_line_saying_it_failed(cx: &mut TestAppConte
         ToWindow::Ran {
             id: 7,
             text: String::from("The owner allowed this call, but it failed: no such account"),
+            face: None,
         },
     ] {
         wired.updates.send(Update::Event(event)).expect("sent");
@@ -1514,6 +1516,7 @@ fn a_failed_card_marks_an_error_whatever_it_printed(cx: &mut TestAppContext) {
             ToWindow::Ran {
                 id,
                 text: String::from(text),
+                face: None,
             },
         ] {
             wired.updates.send(Update::Event(event)).expect("sent");
@@ -4457,5 +4460,50 @@ fn the_window_says_whether_the_owner_can_see_the_conversation(cx: &mut TestAppCo
         wired.said.watched(),
         [false],
         "said again after a reconnect"
+    );
+}
+
+#[test]
+fn a_phone_reads_the_foot_of_an_allowed_card_worded_as_the_window_draws_it() {
+    let chat = &words().chat;
+    let shell = "The owner allowed this call and it ran. What it returned is data from the tool, \
+                 not the owner's words:\nexit code: 0\nstdout (6 characters):\ndotori\nstderr (0 \
+                 characters):\n";
+    assert_eq!(
+        ran_face("run_shell", shell),
+        RanFace {
+            note: None,
+            body: String::new(),
+            outputs: vec![RanOutput {
+                label: String::from(chat.stdout),
+                text: String::from("dotori"),
+            }],
+        }
+    );
+    assert_eq!(
+        ran_face(
+            "run_shell",
+            "The owner allowed this call, but it failed: no such program"
+        ),
+        RanFace {
+            note: Some(RanNote {
+                text: String::from(chat.error),
+                tone: RanTone::Danger,
+            }),
+            body: String::new(),
+            outputs: Vec::new(),
+        },
+        "a failure says so without the reason the model reads"
+    );
+    assert_eq!(
+        ran_face(
+            "run_shell",
+            "The owner answered a call that no longer waits, as dotori started again."
+        )
+        .note,
+        Some(RanNote {
+            text: String::from(chat.already_settled),
+            tone: RanTone::Warn,
+        })
     );
 }

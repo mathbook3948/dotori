@@ -21,7 +21,7 @@ export function CardView({
   readonly scheme: Scheme;
 }) {
   if (card.kind === "ask") {
-    return <AskCard card={card} styles={styles} />;
+    return <AskCard card={card} styles={styles} scheme={scheme} />;
   }
   if (card.kind === "form") {
     return <FormCard card={card} styles={styles} scheme={scheme} />;

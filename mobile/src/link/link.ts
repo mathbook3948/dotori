@@ -70,6 +70,22 @@ export type Ask = {
   readonly answerable: boolean;
 };
 
+export type Tone = "quiet" | "warn" | "danger";
+
+export type Note = { readonly text: string; readonly tone: Tone };
+
+export type Output = {
+  readonly id: string;
+  readonly label: string;
+  readonly text: string;
+};
+
+export type Came = {
+  readonly note: Note | null;
+  readonly body: readonly Block[];
+  readonly outputs: readonly Output[];
+};
+
 export type FormField = {
   readonly id: string;
   readonly label: string;
@@ -142,7 +158,7 @@ export type LinkEvent =
   | { readonly kind: "ask"; readonly ask: Ask }
   | { readonly kind: "decided"; readonly id: number; readonly ok: boolean }
   | { readonly kind: "lapsed"; readonly id: number }
-  | { readonly kind: "ran"; readonly id: number }
+  | { readonly kind: "ran"; readonly id: number; readonly came: Came | null }
   | {
       readonly kind: "failed";
       readonly failure: Failure;

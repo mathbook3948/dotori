@@ -10,6 +10,10 @@ use dotori_link::form;
 use dotori_link::quote::QuoteForm;
 use dotori_link::room::RoomName;
 use dotori_link::window::FromWindow;
+use dotori_link::window::RanFace;
+use dotori_link::window::RanNote;
+use dotori_link::window::RanOutput;
+use dotori_link::window::RanTone;
 use dotori_link::window::ToWindow;
 use gpui::AnimationExt;
 use gpui::AnyElement;
@@ -778,6 +782,43 @@ fn came(tool: &str, text: &str) -> Came {
             streams: Vec::new(),
         },
         _ => came,
+    }
+}
+
+/// The foot of a card for a call to `tool` the owner allowed, worded from what the main session
+/// heard of it, `text`, as this window draws it, for windows that do not word it themselves.
+pub(crate) fn ran_face(tool: &str, text: &str) -> RanFace {
+    let came = came(tool, text);
+    let note = came.status.and_then(|(said, tone)| match tone {
+        Tone::Quiet => Some(RanNote {
+            text: said.to_string(),
+            tone: RanTone::Quiet,
+        }),
+        Tone::Warn => Some(RanNote {
+            text: said.to_string(),
+            tone: RanTone::Warn,
+        }),
+        Tone::Danger => Some(RanNote {
+            text: String::from(words().chat.error),
+            tone: RanTone::Danger,
+        }),
+        Tone::Ok => None,
+    });
+    RanFace {
+        note,
+        body: if came.body.trim().is_empty() {
+            String::new()
+        } else {
+            came.body
+        },
+        outputs: came
+            .streams
+            .into_iter()
+            .map(|(label, text)| RanOutput {
+                label: String::from(label),
+                text,
+            })
+            .collect(),
     }
 }
 

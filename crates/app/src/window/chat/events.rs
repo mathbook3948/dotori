@@ -209,7 +209,7 @@ impl ChatView {
             ToWindow::Lapsed { id } => {
                 self.decided.insert(id, None);
             }
-            ToWindow::Ran { id, text } => {
+            ToWindow::Ran { id, text, .. } => {
                 self.ran.insert(id, text);
             }
             ToWindow::FormClosed { id, closed, .. } => {

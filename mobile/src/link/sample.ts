@@ -5,7 +5,16 @@ import type {
   Picture,
   SiteLogin,
 } from "../browser/screen";
-import type { Room, Ask, Block, FormAsk, Glance, Run, Word } from "./link";
+import type {
+  Room,
+  Ask,
+  Block,
+  Came,
+  FormAsk,
+  Glance,
+  Run,
+  Word,
+} from "./link";
 
 function run(text: string, bold = false, code = false): Run {
   return { text, bold, code };
@@ -95,6 +104,33 @@ export const SAMPLE_CARD: Ask = {
 };
 
 export const SAMPLE_SENT = "민아에게 메일을 보냈어요.";
+
+export const SAMPLE_SHELL_ASK = "명령 샘플";
+
+export const SAMPLE_SHELL: Ask = {
+  id: 2,
+  title: "도토리가 이 일을 해도 될지 물어요",
+  rows: [
+    { id: "0:하는 일", label: "하는 일", value: "디스크 남은 공간을 봐요" },
+    { id: "1:명령", label: "명령", value: "df -h /" },
+  ],
+  cut: false,
+  answerable: true,
+};
+
+export const SAMPLE_SHELL_CAME: Came = {
+  note: null,
+  body: [],
+  outputs: [
+    {
+      id: "0:결과",
+      label: "결과",
+      text: "Filesystem      Size  Used Avail Use% Mounted on\n/dev/nvme0n1p2  468G  201G  244G  46% /",
+    },
+  ],
+};
+
+export const SAMPLE_SHELL_SAID = "디스크는 244GB 남았어요.";
 
 export const SAMPLE_FAILURE_ASK = "실패 샘플";
 
