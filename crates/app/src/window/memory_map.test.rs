@@ -351,7 +351,7 @@ fn a_person_place_or_thing_carries_its_own_drawn_icon(cx: &mut TestAppContext) {
     assert_eq!(kinds.iter().collect::<HashSet<_>>().len(), 4);
     for icon in kinds {
         assert!(
-            crate::window::parts::Assets.load(icon).unwrap().is_some(),
+            crate::window::icons::Assets.load(icon).unwrap().is_some(),
             "{icon} is drawn from the windows' own images"
         );
     }

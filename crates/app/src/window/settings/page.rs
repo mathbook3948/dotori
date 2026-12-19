@@ -13,6 +13,7 @@ use gpui::svg;
 
 use crate::window::focus::TabStopExt;
 use crate::window::form;
+use crate::window::icons::BACK_ICON;
 use crate::window::input::TextInput;
 use crate::window::motion::GLIDE;
 use crate::window::pages;
@@ -23,7 +24,6 @@ use crate::window::pages::back_to_chat;
 use crate::window::pages::page_head;
 use crate::window::pages::search_field;
 use crate::window::pages::searched;
-use crate::window::parts::BACK_ICON;
 use crate::window::parts::add_button;
 use crate::window::parts::icon_button;
 use crate::window::theme::Theme;

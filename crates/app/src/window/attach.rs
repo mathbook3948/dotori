@@ -23,9 +23,9 @@ use gpui::prelude::*;
 use gpui::svg;
 
 use crate::window::focus::TabStopExt;
+use crate::window::icons::CLOSE_ICON;
+use crate::window::icons::FILE_ICON;
 use crate::window::line::line;
-use crate::window::parts::CLOSE_ICON;
-use crate::window::parts::FILE_ICON;
 use crate::window::parts::tip;
 use crate::window::theme::Theme;
 use crate::window::tokens::ATTACHMENT;

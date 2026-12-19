@@ -1,6 +1,6 @@
 use super::*;
-use crate::window::parts::ERROR_ICON;
-use crate::window::parts::RESULT_ICON;
+use crate::window::icons::ERROR_ICON;
+use crate::window::icons::RESULT_ICON;
 
 #[test]
 fn a_restored_line_names_a_failure_as_an_error_and_not_as_a_result() {

@@ -12,11 +12,11 @@ use gpui::px;
 use gpui::svg;
 
 use crate::window::hug::Edge;
-use crate::window::parts::CLOCK_ICON;
-use crate::window::parts::DECLINED_ICON;
-use crate::window::parts::ERROR_ICON;
+use crate::window::icons::CLOCK_ICON;
+use crate::window::icons::DECLINED_ICON;
+use crate::window::icons::ERROR_ICON;
+use crate::window::icons::RESULT_ICON;
 use crate::window::parts::MONO;
-use crate::window::parts::RESULT_ICON;
 use crate::window::parts::prose_in;
 use crate::window::select::Pen;
 use crate::window::theme::Theme;

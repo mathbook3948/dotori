@@ -16,11 +16,11 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 
+use crate::window::icons::BACK_ICON;
+use crate::window::icons::SEARCH_ICON;
 use crate::window::input::TextInput;
-use crate::window::parts::BACK_ICON;
 use crate::window::parts::ICON_BUTTON_ICON;
 use crate::window::parts::ICON_BUTTON_SIDE;
-use crate::window::parts::SEARCH_ICON;
 use crate::window::parts::prose;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;

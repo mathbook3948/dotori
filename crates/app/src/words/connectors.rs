@@ -2,19 +2,19 @@
 //! and the table says how it is reached and how the owner signs in. Only what the owner reads
 //! about each one differs by language.
 
-use crate::window::parts::AIRTABLE_ICON;
-use crate::window::parts::ATLASSIAN_ICON;
-use crate::window::parts::CONTEXT7_ICON;
-use crate::window::parts::EXA_ICON;
-use crate::window::parts::FIRECRAWL_ICON;
-use crate::window::parts::GITHUB_ICON;
-use crate::window::parts::KAKAO_ICON;
-use crate::window::parts::LINEAR_ICON;
-use crate::window::parts::MIRO_ICON;
-use crate::window::parts::MONDAY_ICON;
-use crate::window::parts::NOTION_ICON;
-use crate::window::parts::TODOIST_ICON;
-use crate::window::parts::ZAPIER_ICON;
+use crate::window::icons::AIRTABLE_ICON;
+use crate::window::icons::ATLASSIAN_ICON;
+use crate::window::icons::CONTEXT7_ICON;
+use crate::window::icons::EXA_ICON;
+use crate::window::icons::FIRECRAWL_ICON;
+use crate::window::icons::GITHUB_ICON;
+use crate::window::icons::KAKAO_ICON;
+use crate::window::icons::LINEAR_ICON;
+use crate::window::icons::MIRO_ICON;
+use crate::window::icons::MONDAY_ICON;
+use crate::window::icons::NOTION_ICON;
+use crate::window::icons::TODOIST_ICON;
+use crate::window::icons::ZAPIER_ICON;
 
 /// How the owner signs in to a connector.
 #[derive(Debug)]

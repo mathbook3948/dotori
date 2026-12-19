@@ -27,13 +27,13 @@ use gpui::px;
 use gpui::svg;
 
 use crate::window::focus::TabStopExt;
+use crate::window::icons::CHECK_ICON;
+use crate::window::icons::CHEVRON_ICON;
+use crate::window::icons::SEARCH_ICON;
 use crate::window::input::Down;
 use crate::window::input::Submit;
 use crate::window::input::Up;
 use crate::window::line::line;
-use crate::window::parts::CHECK_ICON;
-use crate::window::parts::CHEVRON_ICON;
-use crate::window::parts::SEARCH_ICON;
 use crate::window::parts::tip;
 use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;

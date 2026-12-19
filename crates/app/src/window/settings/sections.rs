@@ -5,16 +5,16 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 
-use crate::window::parts::BARS_ICON;
-use crate::window::parts::BUBBLE_ICON;
-use crate::window::parts::CHIP_ICON;
-use crate::window::parts::INFO_ICON;
-use crate::window::parts::LOCK_ICON;
-use crate::window::parts::PERSON_ICON;
-use crate::window::parts::PLUG_ICON;
-use crate::window::parts::RUNNER_ICON;
-use crate::window::parts::SCREEN_ICON;
-use crate::window::parts::SLIDERS_ICON;
+use crate::window::icons::BARS_ICON;
+use crate::window::icons::BUBBLE_ICON;
+use crate::window::icons::CHIP_ICON;
+use crate::window::icons::INFO_ICON;
+use crate::window::icons::LOCK_ICON;
+use crate::window::icons::PERSON_ICON;
+use crate::window::icons::PLUG_ICON;
+use crate::window::icons::RUNNER_ICON;
+use crate::window::icons::SCREEN_ICON;
+use crate::window::icons::SLIDERS_ICON;
 use crate::window::theme::Theme;
 use crate::words::words;
 

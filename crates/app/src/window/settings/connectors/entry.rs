@@ -10,7 +10,7 @@ use gpui::px;
 
 use crate::window::focus::TabStopExt;
 use crate::window::form;
-use crate::window::parts::PLUS_ICON;
+use crate::window::icons::PLUS_ICON;
 use crate::window::parts::link;
 use crate::window::table::Column;
 use crate::window::table::Mark;
