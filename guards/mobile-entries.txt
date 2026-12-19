@@ -3,8 +3,10 @@ app
 app.json
 babel.config.js
 bun.lock
+bunfig.toml
 checks
 e2e
+link
 native
 package.json
 src

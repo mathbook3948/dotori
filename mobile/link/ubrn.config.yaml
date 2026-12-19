@@ -1,0 +1,12 @@
+rust:
+  directory: ../..
+  manifestPath: crates/mobile-ffi/Cargo.toml
+android:
+  targets:
+    - arm64-v8a
+    - x86_64
+ios:
+  frameworkName: build/DotoriLinkFramework
+bindings:
+  cpp: cpp/generated
+  ts: src/generated

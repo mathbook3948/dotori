@@ -38,3 +38,11 @@ await Bun.write(
   `${mobile}ffi/pc.ts`,
   `export const PC = ${JSON.stringify(`${target}/debug/examples/pc${process.platform === "win32" ? ".exe" : ""}`)};\n`,
 );
+
+const link = `${mobile}link/`;
+await $`${mobile}node_modules/.bin/ubrn generate jsi bindings --library ${target}/debug/${library} --ts-dir ${link}src/generated --cpp-dir ${link}cpp/generated --no-format`.cwd(
+  repo,
+);
+await $`${mobile}node_modules/.bin/ubrn generate jsi turbo-module --config ubrn.config.yaml dotori_mobile_ffi`.cwd(
+  link,
+);

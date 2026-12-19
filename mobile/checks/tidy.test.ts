@@ -18,7 +18,7 @@ test("scripts are refused, so `bun fmt` and `bun check` always run bun's own too
 
 test("an unknown package.json field is refused", () => {
   expect(manifestProblems({ name: "x", jest: {} }, "")).toEqual([
-    "package.json has the field `jest`, which is not one of name, private, main, dependencies, devDependencies",
+    "package.json has the field `jest`, which is not one of name, private, main, workspaces, dependencies, devDependencies",
   ]);
 });
 
@@ -49,4 +49,11 @@ test("source folders hold only TypeScript, so no file slips past the guards", ()
     "mobile/src/b.mjs is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx",
     "mobile/tools/c.jsx is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx",
   ]);
+});
+
+test("the only workspace is the Rust link's turbo module", () => {
+  expect(manifestProblems({ workspaces: ["link"] }, "")).toEqual([]);
+  expect(manifestProblems({ workspaces: ["link", "other"] }, "")).toHaveLength(
+    1,
+  );
 });

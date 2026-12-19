@@ -14,5 +14,11 @@
     "types": ["bun"]
   },
   "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
-  "exclude": ["node_modules", "native", "ffi"]
+  "exclude": [
+    "node_modules",
+    "native",
+    "ffi",
+    "link",
+    "src/link/index.native.ts"
+  ]
 }

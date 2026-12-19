@@ -6,13 +6,16 @@
 @ubjs/core
 @ubjs/node
 babel-plugin-react-compiler
+dotori-link
 expo
 expo-clipboard
 expo-constants
+expo-device
 expo-glass-effect
 expo-haptics
 expo-linking
 expo-router
+expo-secure-store
 playwright
 react
 react-dom

@@ -76,9 +76,19 @@ dir = "mobile"
 run = [
   "bun install --frozen-lockfile",
   "bun tools/ffi.ts",
-  "bun check native/*.ts",
+  "bun check native/*.ts src/link/index.native.ts",
   "bun test ./native",
 ]
+
+[tasks.mobile-android]
+description = "Build the app for Android with the Rust link inside, as a debug APK (needs the Android SDK, NDK and cargo-ndk)"
+dir = "mobile"
+run = ["bun install --frozen-lockfile", "bun tools/device.ts android"]
+
+[tasks.mobile-ios]
+description = "Build the app for the iOS simulator with the Rust link inside (needs Xcode on macOS)"
+dir = "mobile"
+run = ["bun install --frozen-lockfile", "bun tools/device.ts ios"]
 
 [tasks.mobile-shot]
 description = "Screenshot a mobile screen: mise run mobile-shot -- [route] [--scheme dark] [--scale 2] [--say words]... [--swipe n] [--draft words] [--hold n]"

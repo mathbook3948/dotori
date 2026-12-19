@@ -33,11 +33,23 @@
             ]
           }
         }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
       ]
     ],
     "experiments": {
       "reactCompiler": true,
       "typedRoutes": true
+    },
+    "ios": {
+      "bundleIdentifier": "io.github.mathbook3948.dotori"
+    },
+    "android": {
+      "package": "io.github.mathbook3948.dotori"
     }
   }
 }

@@ -7,11 +7,14 @@ const ALLOWED_FIELDS = new Set([
   "name",
   "private",
   "main",
+  "workspaces",
   "dependencies",
   "devDependencies",
 ]);
 
 type Manifest = { readonly [field: string]: unknown };
+
+const WORKSPACES = ["link"];
 
 function listed(text: string): Set<string> {
   return new Set(
@@ -46,7 +49,15 @@ export function manifestProblems(
   ]
     .filter((name) => !allowed.has(name))
     .map((name) => `${name} is not listed in guards/mobile-deps.txt`);
-  return [...fields, ...deps];
+  const workspaces = manifest["workspaces"];
+  const strayWorkspaces =
+    workspaces === undefined ||
+    JSON.stringify(workspaces) === JSON.stringify(WORKSPACES)
+      ? []
+      : [
+          `package.json names the workspaces ${JSON.stringify(workspaces)}: the only one is the Rust link's turbo module, ${JSON.stringify(WORKSPACES)}`,
+        ];
+  return [...fields, ...deps, ...strayWorkspaces];
 }
 
 export function strayEntries(

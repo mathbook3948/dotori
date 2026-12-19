@@ -1,0 +1,7 @@
+/*
+!/.gitignore
+!/package.json
+!/ubrn.config.yaml
+!/android
+/android/*
+!/android/proguard-rules.pro
