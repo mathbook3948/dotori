@@ -314,6 +314,7 @@ files:
 ignores:
   - mobile/app/**
   - mobile/babel.config.js
+  - mobile/plugins/**
 rule:
   kind: export_statement
   regex: ^export\s+default\b

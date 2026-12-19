@@ -256,6 +256,8 @@ message: 'Do not pass a callback to an animation. A function run when an animati
 files:
   - mobile/**/*.ts
   - mobile/**/*.tsx
+ignores:
+  - mobile/plugins/**
 rule:
   any:
     - kind: identifier

@@ -90,6 +90,8 @@ jobs:
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
           install_args: rust bun
+      - if: runner.os == 'Windows'
+        run: New-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force
       - run: rustup target add aarch64-linux-android
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       - run: mise run mobile-android
