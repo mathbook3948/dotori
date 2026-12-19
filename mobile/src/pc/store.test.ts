@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Link, LinkEvent } from "../link/link";
 import type { JoinFailure, Joined, Opened, Pairing, Pc } from "../link/pairing";
-import { connectionStore } from "./store";
+import { connectionStore, draftStore } from "./store";
 
 const PC: Pc = { key: "k", name: "PC", address: "a:1" };
 const SHORT = [5];
@@ -248,4 +248,17 @@ test("a PC that cannot be opened by waiting stops the retries and asks for a cod
     failure: null,
     blocked: null,
   });
+});
+
+test("the code draft tells its listeners when it changes", () => {
+  const draft = draftStore();
+  let told = 0;
+  const leave = draft.subscribe(() => {
+    told += 1;
+  });
+  draft.write("dotori://a#b");
+  expect(draft.snapshot()).toBe("dotori://a#b");
+  leave();
+  draft.write("");
+  expect(told).toBe(1);
 });

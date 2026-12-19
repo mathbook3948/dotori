@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { getStringAsync } from "expo-clipboard";
 import { useRouter } from "expo-router";
-import { useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -10,7 +10,7 @@ import { done, tap } from "../feel";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
 import { ICON, sheets } from "./look";
-import { connection } from ".";
+import { connection, draft } from ".";
 
 const FAILURES: Readonly<Record<JoinFailure, string>> = {
   unreadable: words.unreadable,
@@ -28,7 +28,7 @@ export function Connect() {
   const scheme = useScheme();
   const styles = sheets[scheme];
   const palette = palettes[scheme];
-  const [code, setCode] = useState("");
+  const code = useSyncExternalStore(draft.subscribe, draft.snapshot);
   const said = failure ?? blocked;
   const off = joining || code.trim() === "";
 
@@ -36,12 +36,13 @@ export function Connect() {
     tap();
     if (await connection.join(code)) {
       done();
+      draft.write("");
       router.replace("/");
     }
   }
 
   async function paste() {
-    setCode(await getStringAsync());
+    draft.write(await getStringAsync());
   }
 
   return (
@@ -53,7 +54,7 @@ export function Connect() {
             testID="code"
             style={styles.input}
             value={code}
-            onChangeText={setCode}
+            onChangeText={draft.write}
             placeholder={words.code}
             placeholderTextColor={palette.muted}
             autoCapitalize="none"
