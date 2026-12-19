@@ -51,15 +51,11 @@ use crate::settings::ASSISTANT_NAME;
 use crate::settings::AssistantSettings;
 use crate::settings::DiscordForm;
 use crate::settings::Form;
-use crate::settings::LARGEST_CONTEXT_WINDOW;
-use crate::settings::LARGEST_MAX_TOKENS;
 use crate::settings::ModelSettings;
 use crate::settings::Provider;
-use crate::settings::ProviderSettings;
 use crate::settings::RelaySettings;
 use crate::settings::Settings;
 use crate::settings::SlackForm;
-use crate::settings::SubSessionSettings;
 use crate::settings::TelegramForm;
 use crate::site_icons;
 use crate::site_icons::Source;
@@ -631,146 +627,8 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn form(&self, cx: &Context<Self>) -> Form {
-        let read = |field: &Entity<TextInput>| {
-            let text = field.read(cx).text().trim().to_owned();
-            (!text.is_empty()).then_some(text)
-        };
-        Form {
-            provider: self.provider,
-            model: read(&self.model),
-            summary_model: read(&self.summary_model),
-            base_url: read(&self.base_url),
-            context_window: typed_count(&self.context_window, LARGEST_CONTEXT_WINDOW, cx)
-                .ok()
-                .flatten(),
-            max_tokens: typed_count(&self.max_tokens, LARGEST_MAX_TOKENS, cx)
-                .ok()
-                .flatten(),
-            effort: self
-                .provider
-                .has_effort()
-                .then(|| read(&self.effort))
-                .flatten(),
-        }
-    }
-
     fn checking(&self) -> bool {
         self.checking.is_some()
-    }
-
-    fn sub_session_settings(&self) -> Option<SubSessionSettings> {
-        let command = |provider: &ProviderDraft| {
-            (!provider.command.trim().is_empty())
-                .then(|| provider.command.trim().to_owned())
-                .map(PathBuf::from)
-        };
-        let model = |provider: &ProviderDraft| {
-            (!provider.model.trim().is_empty()).then(|| provider.model.trim().to_owned())
-        };
-        Some(SubSessionSettings {
-            providers: self
-                .providers
-                .iter()
-                .map(|provider| ProviderSettings {
-                    id: provider.id.clone(),
-                    label: provider.label.clone(),
-                    kind: provider.kind,
-                    command: command(provider),
-                    model: model(provider),
-                    account: provider.account.clone(),
-                })
-                .collect(),
-        })
-    }
-
-    fn slack_form(&self, cx: &Context<Self>) -> SlackForm {
-        let read = |field: &Entity<TextInput>| {
-            let text = field.read(cx).text().trim().to_owned();
-            (!text.is_empty()).then_some(text)
-        };
-        SlackForm {
-            on: self.slack_on,
-            owner: read(&self.slack_owner),
-        }
-    }
-
-    fn telegram_form(&self, cx: &Context<Self>) -> TelegramForm {
-        let read = |field: &Entity<TextInput>| {
-            let text = field.read(cx).text().trim().to_owned();
-            (!text.is_empty()).then_some(text)
-        };
-        TelegramForm {
-            on: self.telegram_on,
-            owner: read(&self.telegram_owner),
-        }
-    }
-
-    fn discord_form(&self, cx: &Context<Self>) -> DiscordForm {
-        let read = |field: &Entity<TextInput>| {
-            let text = field.read(cx).text().trim().to_owned();
-            (!text.is_empty()).then_some(text)
-        };
-        DiscordForm {
-            on: self.discord_on,
-            owner: read(&self.discord_owner),
-        }
-    }
-
-    fn shown_part(&self, part: &str, cx: &App) -> String {
-        let text = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
-        match part {
-            "model" => format!(
-                "{:?}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
-                self.provider,
-                text(&self.model),
-                text(&self.summary_model),
-                text(&self.base_url),
-                text(&self.api_key),
-                text(&self.effort),
-                text(&self.context_window),
-                text(&self.max_tokens),
-            ),
-            "sub_sessions" => self
-                .providers
-                .iter()
-                .map(|provider| {
-                    format!(
-                        "{:?}|{}|{}|{}|{:?}",
-                        provider.kind,
-                        provider.label,
-                        provider.command,
-                        provider.model,
-                        provider.account,
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
-            "slack" => format!(
-                "{}\n{}\n{}\n{}",
-                self.slack_on,
-                text(&self.slack_owner),
-                text(&self.slack_app_token),
-                text(&self.slack_bot_token),
-            ),
-            "telegram" => format!(
-                "{}\n{}\n{}",
-                self.telegram_on,
-                text(&self.telegram_owner),
-                text(&self.telegram_token),
-            ),
-            "discord" => format!(
-                "{}\n{}\n{}",
-                self.discord_on,
-                text(&self.discord_owner),
-                text(&self.discord_token),
-            ),
-            "memory" => self.shown_search(cx),
-            "assistant" => text(&self.name),
-            "browser" => browser_file(&text(&self.browser_path)),
-            "pc" => self.pcs.read(cx).typed_name(cx),
-            _ => String::new(),
-        }
     }
 
     fn watch_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1088,6 +946,7 @@ mod about;
 mod apps;
 mod connectors;
 mod fields;
+mod forms;
 mod gaps;
 mod general;
 mod instructions;
@@ -1118,8 +977,6 @@ use connectors::ConnectorLogin;
 use connectors::ConnectorSaid;
 use fields::field;
 pub(super) use fields::switch;
-use fields::typed_count;
-use general::browser_file;
 use picker::Served;
 use providers::ProviderDraft;
 use providers::ProviderForm;
