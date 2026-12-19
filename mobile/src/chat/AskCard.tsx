@@ -4,14 +4,14 @@ import { tick } from "../feel";
 import { words } from "../words";
 import { keptTogether } from "./keep";
 import { moving, type Sheet } from "./look";
-import type { Card } from "./store";
+import type { Asking } from "./store";
 import { chat } from ".";
 
 export function AskCard({
   card,
   styles,
 }: {
-  readonly card: Card;
+  readonly card: Asking;
   readonly styles: Sheet;
 }) {
   const { ask, answer } = card;
@@ -40,7 +40,7 @@ function Ending({
   card,
   styles,
 }: {
-  readonly card: Card;
+  readonly card: Asking;
   readonly styles: Sheet;
 }) {
   const { ask, answer } = card;

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { Ask, Line, Link, LinkEvent, Quote } from "../link/link";
 import { fakeLink } from "../link/fake";
 import { dayName } from "./days";
-import { chatStore } from "./store";
+import { chatStore, type ChatStore } from "./store";
 
 function line(id: string, speaker: Line["speaker"], text: string): Line {
   return { id, speaker, text, blocks: [], at: Number(id), quote: null };
@@ -11,6 +11,7 @@ function line(id: string, speaker: Line["speaker"], text: string): Line {
 function recordingLink() {
   const said: [string, Quote | null][] = [];
   const decided: [number, boolean][] = [];
+  const retried: true[] = [];
   let receiver: ((event: LinkEvent) => void) | null = null;
   let opened = 0;
   const link: Link = {
@@ -29,6 +30,10 @@ function recordingLink() {
       decided.push([id, ok]);
       return true;
     },
+    retry() {
+      retried.push(true);
+      return true;
+    },
     close() {
       receiver = null;
     },
@@ -37,6 +42,7 @@ function recordingLink() {
     link,
     said,
     decided,
+    retried,
     opened: () => opened,
     isOpen: () => receiver !== null,
     send: (event: LinkEvent) => receiver?.(event),
@@ -118,6 +124,7 @@ test("a reply that the link refuses stays in the composer", () => {
     open: () => () => {},
     say: () => false,
     decide: () => false,
+    retry: () => false,
     close: () => {},
   });
   store.reply(line("1", "owner", "hi"));
@@ -184,6 +191,11 @@ test("dotori at work shows until the PC says it stopped or starts over", () => {
   stop();
 });
 
+function answerOf(store: ChatStore, at: number) {
+  const card = store.snapshot().cards[at];
+  return card?.kind === "ask" ? card.answer : null;
+}
+
 function ask(id: number, answerable = true): Ask {
   return {
     id,
@@ -205,7 +217,7 @@ test("a card stands where it was asked among the lines", () => {
 
   expect(store.snapshot().items.map((item) => item.id)).toEqual([
     "1",
-    "card-7",
+    "ask-7",
     "2",
   ]);
   unsubscribe();
@@ -219,14 +231,14 @@ test("the owner answers a card once, and the PC's word settles it", () => {
   store.decide(7, true);
   store.decide(7, false);
   expect(decided).toEqual([[7, true]]);
-  expect(store.snapshot().cards[0]?.answer).toBe("sent");
+  expect(answerOf(store, 0)).toBe("sent");
 
   send({ kind: "decided", id: 7, ok: true });
-  expect(store.snapshot().cards[0]?.answer).toBe("allowed");
+  expect(answerOf(store, 0)).toBe("allowed");
   send({ kind: "lapsed", id: 7 });
-  expect(store.snapshot().cards[0]?.answer).toBe("allowed");
+  expect(answerOf(store, 0)).toBe("allowed");
   send({ kind: "ran", id: 7 });
-  expect(store.snapshot().cards[0]?.answer).toBe("done");
+  expect(answerOf(store, 0)).toBe("done");
   unsubscribe();
 });
 
@@ -243,12 +255,50 @@ test("a card answered elsewhere, or too late, shows how it ended", () => {
   store.decide(3, true);
 
   expect(decided).toEqual([]);
-  expect(store.snapshot().cards.map((card) => card.answer)).toEqual([
+  expect([0, 1, 2].map((at) => answerOf(store, at))).toEqual([
     "declined",
     "lapsed",
     "waiting",
   ]);
   send({ kind: "again" });
   expect(store.snapshot().items).toEqual([]);
+  unsubscribe();
+});
+
+test("only the newest failure is tried again, once, until the PC takes it", () => {
+  const { link, send, retried } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  send({ kind: "failed", failure: "busy", detail: "529" });
+  send({ kind: "line", line: line("1", "owner", "hi") });
+  store.retry();
+  expect(retried).toEqual([]);
+
+  send({ kind: "failed", failure: "busy", detail: "529" });
+  store.retry();
+  store.retry();
+  expect(retried).toEqual([true]);
+  const tried = () =>
+    store
+      .snapshot()
+      .cards.map((card) => (card.kind === "failed" ? card.tried : null));
+  expect(tried()).toEqual(["no", "sent"]);
+  send({ kind: "retried" });
+  expect(tried()).toEqual(["yes", "yes"]);
+  expect(store.snapshot().items.map((item) => item.id)).toEqual([
+    "failed-1",
+    "1",
+    "failed-2",
+  ]);
+  unsubscribe();
+});
+
+test("a key the model server refused is not tried again from the phone", () => {
+  const { link, send, retried } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  send({ kind: "failed", failure: "key", detail: "" });
+  store.retry();
+  expect(retried).toEqual([]);
   unsubscribe();
 });

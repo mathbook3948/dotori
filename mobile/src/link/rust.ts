@@ -3,6 +3,7 @@ import type {
   Ask,
   AskRow,
   Block,
+  Failure,
   Line,
   Link,
   LinkEvent,
@@ -117,6 +118,24 @@ function cardEvent(said: object): LinkEvent | null {
   return kind === "ran" ? { kind: "ran", id } : null;
 }
 
+const FAILURES_HEARD: ReadonlyMap<unknown, Failure> = new Map([
+  ["key", "key"],
+  ["missing", "missing"],
+  ["busy", "busy"],
+  ["unreachable", "unreachable"],
+  ["unfinished", "unfinished"],
+  ["other", "other"],
+]);
+
+function failedOf(said: object): LinkEvent {
+  const detail = field(said, "detail");
+  return {
+    kind: "failed",
+    failure: FAILURES_HEARD.get(field(said, "failure")) ?? "other",
+    detail: typeof detail === "string" ? detail : "",
+  };
+}
+
 const CARDS: ReadonlySet<unknown> = new Set([
   "ask",
   "decided",
@@ -162,6 +181,12 @@ export function heardEvent(
   if (field(said, "kind") === "working") {
     return { kind: "working", busy: field(said, "busy") === true };
   }
+  if (field(said, "kind") === "model_failed") {
+    return failedOf(said);
+  }
+  if (field(said, "kind") === "retried") {
+    return { kind: "retried" };
+  }
   if (CARDS.has(field(said, "kind"))) {
     return cardEvent(said);
   }
@@ -179,6 +204,8 @@ export function sayLine(text: string, quote: Quote | null): string {
     quote: { by: QUOTING[quote.by], text: quote.text, at: quote.at },
   });
 }
+
+export const RETRY = JSON.stringify({ kind: "retry" });
 
 export function decideLine(id: number, ok: boolean): string {
   return JSON.stringify({ kind: "decide", id, ok });
@@ -227,6 +254,9 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     decide(id, ok) {
       return line.say(decideLine(id, ok));
+    },
+    retry() {
+      return line.say(RETRY);
     },
     close() {
       receivers.clear();

@@ -64,6 +64,7 @@
 - 날짜 이름은 대화 스토어가 줄이 바뀔 때 PC 창과 같은 말(오늘, 어제, 날짜)로 정한다.
 - 허락 카드의 제목과 항목은 PC가 `ToWindow::Ask`의 `face`에 채운 말(채팅방 카드와 같은 `asked::face`)을 그대로 쓴다.
 - 허락 카드는 PC가 `decided`, `lapsed`, `ran`으로 알려 줄 때만 끝난 모습으로 바뀐다.
+- 답하지 못한 카드는 PC 창처럼 대화의 마지막 항목일 때만 다시 해 보기를 띄우고, 키 문제는 PC 설정에서만 고친다.
 - 단위 테스트는 스토어와 로직을 `bun test`로 확인한다.
 - e2e 테스트는 웹 빌드를 Playwright의 Chromium에서 폰 크기로 열어 `bun test ./e2e`로 돌린다.
 - 테스트는 bun이 단언마다 최대 1초씩 멈추는 `expect(promise).resolves`와 `.rejects` 대신 값을 먼저 `await`로 받아 `expect`한다.

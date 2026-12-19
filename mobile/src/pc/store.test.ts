@@ -27,6 +27,10 @@ function testLink() {
       said.push(`${id}:${ok}`);
       return true;
     },
+    retry() {
+      said.push("retry");
+      return true;
+    },
     close() {
       closed = true;
     },

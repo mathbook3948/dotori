@@ -15,6 +15,7 @@ import { palettes, useScheme } from "../theme";
 import { words } from "../words";
 import { AskCard } from "./AskCard";
 import { ChatHead } from "./ChatHead";
+import { FailedCard } from "./FailedCard";
 import { ChatLine } from "./ChatLine";
 import { Composer } from "./Composer";
 import { LineMenu } from "./LineMenu";
@@ -33,7 +34,9 @@ export function Chat() {
     connection.snapshot,
   );
   const asking = cards.some(
-    (card) => card.answer === "waiting" || card.answer === "sent",
+    (card) =>
+      card.kind === "ask" &&
+      (card.answer === "waiting" || card.answer === "sent"),
   );
   const thinking = working && phase === "open" && !asking;
   const scheme = useScheme();
@@ -93,15 +96,22 @@ export function Chat() {
             data={items}
             keyExtractor={(item) => item.id}
             renderItem={({ item }) =>
-              item.kind === "card" ? (
-                <AskCard card={item.card} styles={styles} />
-              ) : (
+              item.kind === "line" ? (
                 <ChatLine
                   line={item.line}
                   day={days.get(item.line.id) ?? null}
                   styles={styles}
                   scheme={scheme}
                   onQuote={toQuoted}
+                />
+              ) : item.card.kind === "ask" ? (
+                <AskCard card={item.card} styles={styles} />
+              ) : (
+                <FailedCard
+                  card={item.card}
+                  last={item.id === items.at(-1)?.id}
+                  styles={styles}
+                  scheme={scheme}
                 />
               )
             }

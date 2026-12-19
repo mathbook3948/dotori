@@ -226,6 +226,7 @@ export function connectionStore(
       },
       say: (text, quote) => current?.say(text, quote) ?? false,
       decide: (id, ok) => current?.decide(id, ok) ?? false,
+      retry: () => current?.retry() ?? false,
       close() {
         receivers.clear();
       },

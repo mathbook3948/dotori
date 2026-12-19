@@ -7,6 +7,7 @@ import {
   heardEvent,
   heardLine,
   decideLine,
+  RETRY,
   rustLink,
   rustPairing,
   sayLine,
@@ -323,4 +324,21 @@ test("deciding names the card the way the PC reads it", () => {
     id: 7,
     ok: true,
   });
+});
+
+test("a model that could not answer reads with why, and trying again is one line", () => {
+  expect(
+    heardEvent(
+      '{"kind":"model_failed","failure":"busy","detail":"529","at":3}',
+      "1",
+      read,
+    ),
+  ).toEqual({ kind: "failed", failure: "busy", detail: "529" });
+  expect(
+    heardEvent('{"kind":"model_failed","failure":"new"}', "1", read),
+  ).toEqual({ kind: "failed", failure: "other", detail: "" });
+  expect(heardEvent('{"kind":"retried"}', "1", read)).toEqual({
+    kind: "retried",
+  });
+  expect(JSON.parse(RETRY)).toEqual({ kind: "retry" });
 });

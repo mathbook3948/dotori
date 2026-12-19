@@ -88,3 +88,10 @@ export const SAMPLE_CARD: Ask = {
 };
 
 export const SAMPLE_SENT = "민아에게 메일을 보냈어요.";
+
+export const SAMPLE_FAILURE_ASK = "실패 샘플";
+
+export const SAMPLE_FAILURE_DETAIL =
+  '529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}';
+
+export const SAMPLE_RETRIED = "다시 해 봤어요. 이번엔 답할 수 있어요.";

@@ -59,12 +59,21 @@ export type Ask = {
   readonly answerable: boolean;
 };
 
+export type Failure =
+  "key" | "missing" | "busy" | "unreachable" | "unfinished" | "other";
+
 export type LinkEvent =
   | { readonly kind: "line"; readonly line: Line }
   | { readonly kind: "ask"; readonly ask: Ask }
   | { readonly kind: "decided"; readonly id: number; readonly ok: boolean }
   | { readonly kind: "lapsed"; readonly id: number }
   | { readonly kind: "ran"; readonly id: number }
+  | {
+      readonly kind: "failed";
+      readonly failure: Failure;
+      readonly detail: string;
+    }
+  | { readonly kind: "retried" }
   | { readonly kind: "again" }
   | { readonly kind: "working"; readonly busy: boolean }
   | { readonly kind: "closed" };
@@ -73,5 +82,6 @@ export type Link = {
   readonly open: (receive: (event: LinkEvent) => void) => () => void;
   readonly say: (text: string, quote: Quote | null) => boolean;
   readonly decide: (id: number, ok: boolean) => boolean;
+  readonly retry: () => boolean;
   readonly close: () => void;
 };

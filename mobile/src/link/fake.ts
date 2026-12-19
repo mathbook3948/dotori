@@ -6,6 +6,9 @@ import {
   SAMPLE_BLOCKS,
   SAMPLE_CARD,
   SAMPLE_CARD_ASK,
+  SAMPLE_FAILURE_ASK,
+  SAMPLE_FAILURE_DETAIL,
+  SAMPLE_RETRIED,
   SAMPLE_SENT,
   SAMPLE_TEXT,
   SAMPLE_THINK,
@@ -17,6 +20,7 @@ export function fakeLink(): Link {
   const receivers = new Set<(event: LinkEvent) => void>();
   let count = 0;
   const waiting = new Set<number>();
+  let failed = false;
 
   function tell(event: LinkEvent) {
     for (const receive of receivers) {
@@ -51,6 +55,16 @@ export function fakeLink(): Link {
         return true;
       }
       setTimeout(() => {
+        if (text === SAMPLE_FAILURE_ASK) {
+          failed = true;
+          tell({
+            kind: "failed",
+            failure: "busy",
+            detail: SAMPLE_FAILURE_DETAIL,
+          });
+          tell({ kind: "working", busy: false });
+          return;
+        }
         if (text === SAMPLE_CARD_ASK) {
           waiting.add(SAMPLE_CARD.id);
           tell({ kind: "ask", ask: SAMPLE_CARD });
@@ -78,6 +92,26 @@ export function fakeLink(): Link {
         setTimeout(() => {
           tell({ kind: "ran", id });
           broadcast("assistant", SAMPLE_SENT, plainBlocks(SAMPLE_SENT), null);
+          tell({ kind: "working", busy: false });
+        }, REPLY_DELAY_MS);
+      }, REPLY_DELAY_MS);
+      return true;
+    },
+    retry() {
+      if (!failed) {
+        return false;
+      }
+      failed = false;
+      setTimeout(() => {
+        tell({ kind: "retried" });
+        tell({ kind: "working", busy: true });
+        setTimeout(() => {
+          broadcast(
+            "assistant",
+            SAMPLE_RETRIED,
+            plainBlocks(SAMPLE_RETRIED),
+            null,
+          );
           tell({ kind: "working", busy: false });
         }, REPLY_DELAY_MS);
       }, REPLY_DELAY_MS);

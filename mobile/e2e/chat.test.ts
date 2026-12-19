@@ -4,6 +4,9 @@ import { build, start, type Web } from "../tools/web";
 import {
   SAMPLE_ASK,
   SAMPLE_CARD_ASK,
+  SAMPLE_FAILURE_ASK,
+  SAMPLE_FAILURE_DETAIL,
+  SAMPLE_RETRIED,
   SAMPLE_SENT,
   SAMPLE_THINK,
 } from "../src/link/sample";
@@ -224,4 +227,23 @@ test("a declined call says so on its card and runs nothing", async () => {
   await ended.waitFor();
   expect(await read(ended)).toBe(wordsFor("ko-KR").declined);
   expect(await said(page)).toEqual([SAMPLE_CARD_ASK]);
+});
+
+test("a failed answer says why, shows the details, and tries again", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_FAILURE_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("retry").waitFor();
+  expect(await read(page.getByTestId("failed"))).toContain(
+    wordsFor("ko-KR").failedBusy,
+  );
+  expect(await page.getByTestId("failed-detail").count()).toBe(0);
+  await page.getByTestId("failed-details").click();
+  expect(await page.getByTestId("failed-detail").innerText()).toBe(
+    SAMPLE_FAILURE_DETAIL,
+  );
+  await page.getByTestId("retry").click();
+  await saying(page, SAMPLE_RETRIED).waitFor();
+  expect(await page.getByTestId("failed").count()).toBe(0);
+  expect(await page.getByTestId("failed-line").count()).toBe(1);
 });
