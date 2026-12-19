@@ -12,6 +12,10 @@ const ko = {
   connectTitle: "PC에 연결하기",
   code: "연결 코드",
   paste: "붙여넣기",
+  scan: "QR 코드 찍기",
+  closeScan: "닫기",
+  cameraOff:
+    "카메라를 쓸 수 없어요. 설정에서 도토리가 카메라를 쓰도록 허용해 주세요.",
   join: "연결하기",
   joining: "연결하고 있어요",
   unreadable:
@@ -39,6 +43,9 @@ const en: Words = {
   connectTitle: "Connect to your PC",
   code: "Link code",
   paste: "Paste",
+  scan: "Scan QR code",
+  closeScan: "Close",
+  cameraOff: "Can't use the camera. Allow dotori to use it in Settings.",
   join: "Connect",
   joining: "Connecting",
   unreadable:

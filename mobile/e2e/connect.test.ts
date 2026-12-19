@@ -54,3 +54,13 @@ test("a page opened for the next test closes the one before it", async () => {
   await connecting();
   expect(first.isClosed()).toBe(true);
 });
+
+test("a camera the phone keeps from dotori says so on the screen", async () => {
+  const page = await connecting();
+  await page.getByTestId("scan").click();
+  await page.getByTestId("camera-off").waitFor();
+  await expect(page.getByTestId("camera-off").textContent()).resolves.toBe(
+    wordsFor("ko-KR").cameraOff,
+  );
+  expect(new URL(page.url()).pathname).toBe("/connect");
+});
