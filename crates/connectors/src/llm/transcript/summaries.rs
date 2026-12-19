@@ -1,0 +1,120 @@
+use dotori_core::conversation::Action;
+use dotori_core::conversation::Entry;
+use dotori_core::tool::ToolCallId;
+use jiff::tz::TimeZone;
+
+use super::markup::body;
+use super::markup::clip;
+use super::markup::element;
+use super::markup::tagged;
+use super::notes::note;
+use super::notes::sub_session_result;
+use super::order;
+
+/// What a summary is asked to merge, as plain text with each entry as a block of its own. The
+/// model's thinking and its raw replies are left out.
+pub(crate) fn summary_input(
+    previous: Option<&str>,
+    conversation: &[Entry],
+    zone: &TimeZone,
+) -> String {
+    let blocks: Vec<String> = order(conversation, 0)
+        .into_iter()
+        .flat_map(|index| summary_blocks(conversation, &conversation[index], zone))
+        .collect();
+    let mut input = String::new();
+    if let Some(previous) = previous {
+        input.push_str(&tagged("previous_summary", &[], previous));
+        input.push_str(
+            "
+
+",
+        );
+    }
+    input.push_str(&format!(
+        "<conversation>
+{}
+</conversation>",
+        blocks.join(
+            "
+
+"
+        )
+    ));
+    input
+}
+
+fn summary_blocks(conversation: &[Entry], entry: &Entry, zone: &TimeZone) -> Vec<String> {
+    match entry {
+        Entry::Acted { actions, .. } => actions.iter().map(summary_action).collect(),
+        Entry::ToolReturned { call, result } => {
+            let mut attributes = Vec::new();
+            if let Some(name) = tool_named(conversation, call) {
+                attributes.push(("tool", name));
+            }
+            let (body, failed) = match result {
+                Ok(output) => (&output.text, false),
+                Err(error) => (&error.detail, true),
+            };
+            if failed {
+                attributes.push(("failed", "true"));
+            }
+            vec![tagged("tool_result", &attributes, &clip(body))]
+        }
+        Entry::SubSessionReturned { spec, outcome } => {
+            let (status, text) = sub_session_result(outcome);
+            vec![tagged(
+                "sub_session",
+                &[("title", &spec.title), ("status", status)],
+                &clip(text),
+            )]
+        }
+        Entry::Refused(Action::UseTool(call)) => {
+            vec![tagged(
+                "not_run",
+                &[("tool", &call.name)],
+                &clip(&call.input),
+            )]
+        }
+        Entry::Refused(Action::Delegate(spec)) => vec![tagged(
+            "not_started",
+            &[("title", &spec.title)],
+            &clip(&spec.brief),
+        )],
+        Entry::Summarized { .. } | Entry::Unsent { .. } => Vec::new(),
+        other => vec![note(other, zone)],
+    }
+}
+
+fn summary_action(action: &Action) -> String {
+    match action {
+        Action::Say {
+            thread,
+            content,
+            privately,
+        } => {
+            let thread = thread.get().to_string();
+            let mut attributes = vec![("thread", thread.as_str())];
+            if *privately {
+                attributes.push(("privately", "true"));
+            }
+            element("dotori_said", &attributes, &body(content))
+        }
+        Action::UseTool(call) => tagged("dotori_used", &[("tool", &call.name)], &clip(&call.input)),
+        Action::Delegate(spec) => tagged(
+            "dotori_delegated",
+            &[("title", &spec.title)],
+            &clip(&spec.brief),
+        ),
+    }
+}
+
+fn tool_named<'a>(conversation: &'a [Entry], call: &ToolCallId) -> Option<&'a str> {
+    conversation.iter().find_map(|entry| match entry {
+        Entry::Acted { actions, .. } => actions.iter().find_map(|action| match action {
+            Action::UseTool(used) if used.id == *call => Some(used.name.as_str()),
+            _ => None,
+        }),
+        _ => None,
+    })
+}

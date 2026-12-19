@@ -1,0 +1,133 @@
+use std::time::SystemTime;
+
+use dotori_core::conversation::Action;
+use dotori_core::conversation::Entry;
+use dotori_core::message::Audience;
+use dotori_core::message::Quote;
+use dotori_core::message::Role;
+use dotori_core::message::Speaker;
+use dotori_core::sub_session::SubSessionOutcome;
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+
+use crate::channel::DECISION;
+
+use super::UNSENT;
+use super::markup::body;
+use super::markup::clip;
+use super::markup::element;
+use super::markup::tagged;
+
+pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
+    match entry {
+        Entry::Heard { message, .. } if message.address.channel.as_str() == DECISION => tagged(
+            "decided_call",
+            &[("tool", message.address.place.as_str())],
+            message.content.as_str(),
+        ),
+        Entry::Heard { thread, message } => {
+            let role = match message.sender.role {
+                Role::Owner => "owner",
+                Role::Other => "other",
+            };
+            let thread = thread.get().to_string();
+            let time = message.at.and_then(|at| local_time(at, zone));
+            let mut attributes = vec![("thread", thread.as_str())];
+            if let Some(time) = &time {
+                attributes.push(("time", time));
+            }
+            attributes.extend([
+                ("channel", message.address.channel.as_str()),
+                ("place", message.address.place.as_str()),
+            ]);
+            if let Some(pc) = &message.pc {
+                attributes.push(("pc", pc));
+            }
+            attributes.extend([("from", message.sender.name.as_str()), ("role", role)]);
+            let readers = message.audience.as_ref().map(Audience::readers);
+            if let Some(readers) = &readers {
+                attributes.push(("readers", readers));
+            }
+            if let Some(host) = &message.host {
+                attributes.push(("host", host));
+            }
+            let mut inner = body(&message.content);
+            if let Some(quote) = message.content.quote() {
+                inner = format!("{}\n{inner}", replying_to(quote, zone));
+            }
+            element("message", &attributes, &inner)
+        }
+        Entry::SubSessionReturned { spec, outcome } => {
+            let (status, text) = sub_session_result(outcome);
+            tagged(
+                "sub_session",
+                &[("title", &spec.title), ("status", status)],
+                text,
+            )
+        }
+        Entry::Refused(Action::Say {
+            thread, content, ..
+        }) => element(
+            "not_sent",
+            &[
+                ("thread", &thread.get().to_string()),
+                ("reason", "no such thread"),
+            ],
+            &body(content),
+        ),
+        Entry::Refused(Action::Delegate(spec)) => {
+            tagged("not_started", &[("title", &spec.title)], &spec.brief)
+        }
+        Entry::Refused(Action::UseTool(call)) => {
+            tagged("not_run", &[("tool", &call.name)], &call.input)
+        }
+        Entry::DeliveryFailed {
+            thread,
+            text,
+            detail,
+        } => tagged(
+            "not_delivered",
+            &[("thread", &thread.get().to_string()), ("reason", detail)],
+            text,
+        ),
+        Entry::ModelFailed { detail, .. } => tagged("model_failed", &[], detail),
+        Entry::ChannelEnded { channel, detail } => tagged(
+            "channel_ended",
+            &[("channel", channel.as_str())],
+            detail.as_deref().unwrap_or("It stopped without an error."),
+        ),
+        Entry::Unsent { text } => format!("{UNSENT}\n{}", tagged("unsent", &[], &clip(text))),
+        Entry::Acted { .. } | Entry::ToolReturned { .. } | Entry::Summarized { .. } => {
+            String::new()
+        }
+    }
+}
+
+fn replying_to(quote: &Quote, zone: &TimeZone) -> String {
+    let from = match quote.by() {
+        Speaker::Owner => "owner",
+        Speaker::Assistant => "you",
+    };
+    let time = quote.at().and_then(|at| local_time(at, zone));
+    let mut attributes = vec![("from", from)];
+    if let Some(time) = &time {
+        attributes.push(("time", time));
+    }
+    tagged("replying_to", &attributes, quote.text())
+}
+
+pub(super) fn sub_session_result(outcome: &SubSessionOutcome) -> (&'static str, &str) {
+    match outcome {
+        SubSessionOutcome::Finished(text) => ("finished", text),
+        SubSessionOutcome::Failed(text) => ("failed", text),
+    }
+}
+
+fn local_time(at: SystemTime, zone: &TimeZone) -> Option<String> {
+    let at = Timestamp::try_from(at).ok()?;
+    Some(
+        at.to_zoned_datetime(zone.clone())
+            .strftime("%Y-%m-%d %a %H:%M %:z")
+            .to_string(),
+    )
+}
