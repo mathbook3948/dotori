@@ -74,18 +74,12 @@ export function strayEntries(
     );
 }
 
-const SOURCE_FOLDERS = new Set([
-  "app",
-  "src",
-  "checks",
-  "tools",
-  "e2e",
-  "native",
-]);
+const BUILT_FOLDERS: ReadonlySet<string> = new Set(["link"]);
 
 export function foreignSources(paths: readonly string[]): string[] {
   return paths
-    .filter((path) => SOURCE_FOLDERS.has(path.split("/")[0] ?? ""))
+    .filter((path) => path.includes("/"))
+    .filter((path) => !BUILT_FOLDERS.has(path.split("/")[0] ?? ""))
     .filter((path) => !/\.tsx?$/.test(path))
     .map(
       (path) =>
