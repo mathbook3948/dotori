@@ -29,6 +29,7 @@ use dotori_core::sub_session::SubSessionSpec;
 use dotori_memory::MemoryConfig;
 
 use super::*;
+use crate::tidy;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 const AT_MS: u64 = 1_767_225_600_000;
