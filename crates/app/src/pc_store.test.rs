@@ -1,6 +1,17 @@
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use dotori_connectors::peer::Invite;
+use dotori_connectors::peer::Peer;
+use dotori_connectors::peer::hub::Keep;
+use dotori_connectors::peer::hub::LinkState;
+use dotori_connectors::peer::hub::Seen;
+use dotori_connectors::peer::hub::SeenPeer;
+use dotori_mcp::browser::LoginCopy;
+use dotori_mcp::browser::Logins;
+use dotori_mcp::trail::Footprint;
+use dotori_mcp::trail::KEPT_FOR_MS;
+use dotori_mcp::trail::Trail;
 use serde_json::json;
 
 use super::*;

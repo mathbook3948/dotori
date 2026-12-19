@@ -4,7 +4,6 @@
 //! another's change.
 
 use std::collections::BTreeMap;
-use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,22 +12,9 @@ use std::sync::PoisonError;
 
 use dotori_connectors::channel::link::Block;
 use dotori_connectors::channel::link::Link;
-use dotori_connectors::peer::Book;
-use dotori_connectors::peer::Invite;
-use dotori_connectors::peer::Peer;
-use dotori_connectors::peer::Removed;
-use dotori_connectors::peer::hub::Keep;
-use dotori_connectors::peer::hub::LinkState;
-use dotori_connectors::peer::hub::Seen;
-use dotori_connectors::peer::hub::SeenPeer;
 use dotori_link::Identity;
-use dotori_mcp::browser::LoginCopy;
-use dotori_mcp::browser::Logins;
 use dotori_mcp::relay::State;
 use dotori_mcp::relay::Trouble;
-use dotori_mcp::trail::Footprint;
-use dotori_mcp::trail::KEPT_FOR_MS;
-use dotori_mcp::trail::Trail;
 use dotori_secret::Secret;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
@@ -39,6 +25,8 @@ use crate::door::Door;
 use crate::home::Home;
 use dotori_connectors::versioned;
 use dotori_connectors::versioned::immediate;
+
+pub(crate) use footprints::Stored;
 
 const VERSION: i64 = 1;
 
@@ -120,13 +108,8 @@ const LINKS: [(&str, Link); 8] = [
 ];
 
 const PEER_KEY: &str = "peer_key";
-const VIA: &str = "via:";
-const WINDOW: &str = "window:";
 const FIRST_RUN: &str = "first_run";
 const START_AT_LOGIN: &str = "start_at_login";
-const LOGINS_TAKEN: &str = "logins_taken_ms";
-const OURS: &str = "ours";
-const THEIRS: &str = "theirs";
 const MS: u64 = 1000;
 
 /// Who relays an MCP server, and so keeps its state here: the daemon relays those that ask the
@@ -153,20 +136,6 @@ pub(crate) struct AccountCard {
     pub(crate) kind: String,
     pub(crate) email: Option<String>,
     pub(crate) plan: Option<String>,
-}
-
-/// A footprint as the store numbers it, in the order the browser left them.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Stored {
-    pub(crate) seq: i64,
-    pub(crate) footprint: Footprint,
-}
-
-/// A site that has footprints the daemon has not read, and when the newest was left.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Unread {
-    pub(crate) origin: String,
-    pub(crate) newest_ms: i64,
 }
 
 /// Where a window was last left on this PC's screens: its bounds when not maximized, and
@@ -518,73 +487,6 @@ impl PcStore {
         })
     }
 
-    fn login_copy(connection: &Connection, side: &str) -> rusqlite::Result<Option<LoginCopy>> {
-        let found: Option<(i64, String)> = connection
-            .query_row(
-                "SELECT made_ms, cookies FROM logins WHERE side = ?1",
-                [side],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        Ok(found.and_then(|(at, cookies)| {
-            Some(LoginCopy {
-                at,
-                cookies: Secret::new(serde_json::from_str(&cookies).ok()?),
-            })
-        }))
-    }
-
-    fn put_login_copy(
-        connection: &Connection,
-        side: &str,
-        copy: &LoginCopy,
-    ) -> rusqlite::Result<()> {
-        let cookies = serde_json::to_string(copy.cookies.expose())
-            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
-        connection.execute(
-            "INSERT INTO logins (side, made_ms, cookies) VALUES (?1, ?2, ?3) \
-             ON CONFLICT (side) DO UPDATE SET made_ms = excluded.made_ms, \
-             cookies = excluded.cookies",
-            params![side, copy.at, cookies],
-        )?;
-        Ok(())
-    }
-
-    fn logins_taken(connection: &Connection) -> rusqlite::Result<i64> {
-        Ok(connection
-            .query_row(
-                "SELECT value FROM kept WHERE key = ?1",
-                [LOGINS_TAKEN],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?
-            .and_then(|taken| taken.parse().ok())
-            .unwrap_or(0))
-    }
-
-    /// Keeps a copy of the browser's logins another PC sent, if it is newer than any copy here
-    /// and any taken in before. Says whether it was.
-    pub(crate) fn keep_theirs(&self, copy: &LoginCopy) -> Result<bool, String> {
-        self.with(|connection| {
-            immediate(connection, |connection| {
-                let newest = [
-                    Self::login_copy(connection, OURS)?.map(|copy| copy.at),
-                    Self::login_copy(connection, THEIRS)?.map(|copy| copy.at),
-                    Some(Self::logins_taken(connection)?),
-                ]
-                .into_iter()
-                .flatten()
-                .max()
-                .unwrap_or(0);
-                if copy.at <= newest {
-                    return Ok(false);
-                }
-                Self::put_login_copy(connection, THEIRS, copy)?;
-                Ok(true)
-            })
-        })
-    }
-
     /// Every account of `kind` that dotori signed in before, newest first.
     pub(crate) fn accounts(&self, kind: &str) -> Result<Vec<AccountCard>, String> {
         self.with(|connection| {
@@ -631,312 +533,6 @@ impl PcStore {
                 .map(|found| found.is_some())
         })
     }
-
-    /// The sites with footprints after the point the daemon read each up to, with the time of the
-    /// newest, oldest site first.
-    pub(crate) fn unread(&self) -> Result<Vec<Unread>, String> {
-        self.with(|connection| {
-            let mut select = connection.prepare(
-                "SELECT f.origin, MAX(f.at_ms) FROM footprints f \
-                 LEFT JOIN footprint_reads r ON r.origin = f.origin \
-                 WHERE f.seq > COALESCE(r.read_seq, 0) \
-                 GROUP BY f.origin ORDER BY MIN(f.seq)",
-            )?;
-            select
-                .query_map([], |row| {
-                    Ok(Unread {
-                        origin: row.get(0)?,
-                        newest_ms: row.get(1)?,
-                    })
-                })?
-                .collect()
-        })
-    }
-
-    /// The footprints of `origin` after the point the daemon read it up to, in order.
-    pub(crate) fn footprints(&self, origin: &str) -> Result<Vec<Stored>, String> {
-        self.with(|connection| {
-            let mut select = connection.prepare(
-                "SELECT f.seq, f.at_ms, f.tool, f.input, f.ok, f.result, f.skilled \
-                 FROM footprints f LEFT JOIN footprint_reads r ON r.origin = f.origin \
-                 WHERE f.origin = ?1 AND f.seq > COALESCE(r.read_seq, 0) ORDER BY f.seq",
-            )?;
-            select
-                .query_map([origin], |row| {
-                    Ok(Stored {
-                        seq: row.get(0)?,
-                        footprint: Footprint {
-                            origin: origin.to_owned(),
-                            at_ms: row.get(1)?,
-                            tool: row.get(2)?,
-                            input: row.get(3)?,
-                            ok: row.get(4)?,
-                            result: row.get(5)?,
-                            skilled: row.get(6)?,
-                        },
-                    })
-                })?
-                .collect()
-        })
-    }
-
-    /// Marks the footprints of `origin` up to number `seq` as read, and drops the marks of sites
-    /// that have no footprints left.
-    pub(crate) fn mark_read(&self, origin: &str, seq: i64) -> Result<(), String> {
-        self.with(|connection| {
-            immediate(connection, |connection| {
-                connection.execute(
-                    "INSERT INTO footprint_reads (origin, read_seq) VALUES (?1, ?2) \
-                     ON CONFLICT (origin) DO UPDATE SET \
-                     read_seq = MAX(read_seq, excluded.read_seq)",
-                    params![origin, seq],
-                )?;
-                connection.execute(
-                    "DELETE FROM footprint_reads WHERE origin NOT IN \
-                     (SELECT origin FROM footprints)",
-                    [],
-                )?;
-                Ok(())
-            })
-        })
-    }
-
-    fn read_book(connection: &Connection) -> rusqlite::Result<Book> {
-        let mut peers = connection.prepare(
-            "SELECT key, device, name, address, since_ms FROM peers ORDER BY since_ms, key",
-        )?;
-        let peers = peers
-            .query_map([], |row| {
-                Ok(Peer {
-                    public_key: row.get(0)?,
-                    device: row.get(1)?,
-                    name: row.get(2)?,
-                    address: row.get(3)?,
-                    since: seconds(row.get(4)?),
-                    window: false,
-                })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut peers = peers;
-        let mut windows = connection.prepare("SELECT key FROM kept WHERE key LIKE ?1")?;
-        for window in windows.query_map([format!("{WINDOW}%")], |row| row.get::<_, String>(0))? {
-            let window = window?;
-            if let Some(peer) = window
-                .strip_prefix(WINDOW)
-                .and_then(|key| peers.iter_mut().find(|peer| peer.public_key == key))
-            {
-                peer.window = true;
-            }
-        }
-        let mut removed = connection
-            .prepare("SELECT key, removed_ms FROM removed_peers ORDER BY removed_ms, key")?;
-        let removed = removed
-            .query_map([], |row| {
-                Ok(Removed {
-                    public_key: row.get(0)?,
-                    at: seconds(row.get(1)?),
-                })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(Book { peers, removed })
-    }
-
-    fn write_book(connection: &Connection, book: &Book) -> rusqlite::Result<()> {
-        connection.execute_batch("DELETE FROM peers; DELETE FROM removed_peers;")?;
-        connection.execute("DELETE FROM kept WHERE key LIKE ?1", [format!("{WINDOW}%")])?;
-        let mut window = connection.prepare("INSERT INTO kept (key, value) VALUES (?1, '')")?;
-        let mut peer = connection.prepare(
-            "INSERT INTO peers (key, device, name, address, since_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
-        )?;
-        for kept in &book.peers {
-            peer.execute(params![
-                kept.public_key,
-                kept.device,
-                kept.name,
-                kept.address,
-                ms(kept.since)
-            ])?;
-            if kept.window {
-                window.execute([format!("{WINDOW}{}", kept.public_key)])?;
-            }
-        }
-        let mut removed =
-            connection.prepare("INSERT INTO removed_peers (key, removed_ms) VALUES (?1, ?2)")?;
-        for kept in &book.removed {
-            removed.execute(params![kept.public_key, ms(kept.at)])?;
-        }
-        Ok(())
-    }
-}
-
-impl Trail for PcStore {
-    fn step(&self, footprint: &Footprint) -> Result<(), String> {
-        self.with(|connection| {
-            immediate(connection, |connection| {
-                connection.execute(
-                    "INSERT INTO footprints (origin, at_ms, tool, input, ok, result, skilled) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                    params![
-                        footprint.origin,
-                        footprint.at_ms,
-                        footprint.tool,
-                        footprint.input,
-                        footprint.ok,
-                        footprint.result,
-                        footprint.skilled
-                    ],
-                )?;
-                connection.execute(
-                    "DELETE FROM footprints WHERE at_ms < ?1",
-                    [footprint.at_ms.saturating_sub(KEPT_FOR_MS)],
-                )?;
-                Ok(())
-            })
-        })
-    }
-}
-
-impl Keep for PcStore {
-    fn book(&self) -> Result<Book, String> {
-        self.with(Self::read_book)
-    }
-
-    fn edit_book(&self, edit: &mut dyn FnMut(&mut Book) -> bool) -> Result<Option<Book>, String> {
-        self.with(|connection| {
-            immediate(connection, |connection| {
-                let mut book = Self::read_book(connection)?;
-                if !edit(&mut book) {
-                    return Ok(None);
-                }
-                Self::write_book(connection, &book)?;
-                Ok(Some(book))
-            })
-        })
-    }
-
-    fn invite(&self) -> Option<Invite> {
-        self.with(|connection| {
-            connection
-                .query_row("SELECT secret, until_ms FROM invite", [], |row| {
-                    Ok(Invite {
-                        secret: Secret::new(row.get(0)?),
-                        until: seconds(row.get(1)?),
-                    })
-                })
-                .optional()
-        })
-        .ok()
-        .flatten()
-    }
-
-    fn put_invite(&self, invite: &Invite) -> Result<(), String> {
-        self.with(|connection| {
-            connection.execute(
-                "INSERT INTO invite (only, secret, until_ms) VALUES (1, ?1, ?2) \
-                 ON CONFLICT (only) DO UPDATE SET secret = excluded.secret, \
-                 until_ms = excluded.until_ms",
-                params![invite.secret.expose(), ms(invite.until)],
-            )?;
-            Ok(())
-        })
-    }
-
-    fn close_invite(&self) {
-        if let Err(error) = self.with(|connection| connection.execute("DELETE FROM invite", [])) {
-            eprintln!("dotori: the invite stays open: {error}");
-        }
-    }
-
-    fn seen(&self) -> Seen {
-        self.with(|connection| {
-            let mut select = connection.prepare("SELECT key, state, changed_ms FROM links")?;
-            let peers = select
-                .query_map([], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        SeenPeer {
-                            state: LinkState::from_code(&row.get::<_, String>(1)?)
-                                .unwrap_or_default(),
-                            at: seconds(row.get(2)?),
-                            via: None,
-                        },
-                    ))
-                })?
-                .collect::<rusqlite::Result<HashMap<String, SeenPeer>>>()?;
-            let mut peers = peers;
-            let mut vias = connection.prepare("SELECT key, value FROM kept WHERE key LIKE ?1")?;
-            for via in vias.query_map([format!("{VIA}%")], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })? {
-                let (key, via) = via?;
-                if let Some(peer) = key.strip_prefix(VIA).and_then(|peer| peers.get_mut(peer)) {
-                    peer.via = Some(via);
-                }
-            }
-            Ok(Seen { peers })
-        })
-        .unwrap_or_default()
-    }
-
-    fn keep_seen(&self, seen: &Seen) -> Result<(), String> {
-        self.with(|connection| {
-            immediate(connection, |connection| {
-                connection.execute("DELETE FROM links", [])?;
-                connection.execute("DELETE FROM kept WHERE key LIKE ?1", [format!("{VIA}%")])?;
-                let mut insert = connection
-                    .prepare("INSERT INTO links (key, state, changed_ms) VALUES (?1, ?2, ?3)")?;
-                let mut via =
-                    connection.prepare("INSERT INTO kept (key, value) VALUES (?1, ?2)")?;
-                for (key, peer) in &seen.peers {
-                    insert.execute(params![key, peer.state.code(), ms(peer.at)])?;
-                    if let Some(through) = &peer.via {
-                        via.execute(params![format!("{VIA}{key}"), through])?;
-                    }
-                }
-                Ok(())
-            })
-        })
-    }
-}
-
-impl Logins for PcStore {
-    fn ours(&self) -> Option<LoginCopy> {
-        self.with(|connection| Self::login_copy(connection, OURS))
-            .ok()
-            .flatten()
-    }
-
-    fn keep_ours(&self, copy: &LoginCopy) -> Result<(), String> {
-        self.with(|connection| Self::put_login_copy(connection, OURS, copy))
-    }
-
-    fn newer(&self) -> Option<LoginCopy> {
-        self.with(|connection| {
-            let ours = Self::login_copy(connection, OURS)?.map_or(0, |ours| ours.at);
-            let taken = Self::logins_taken(connection)?;
-            Ok(Self::login_copy(connection, THEIRS)?.filter(|theirs| theirs.at > ours.max(taken)))
-        })
-        .ok()
-        .flatten()
-    }
-
-    fn taken(&self, at: i64) -> Result<(), String> {
-        self.with(|connection| {
-            immediate(connection, |connection| {
-                let taken = Self::logins_taken(connection)?.max(at);
-                connection.execute(
-                    "INSERT INTO kept (key, value) VALUES (?1, ?2) \
-                     ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-                    params![LOGINS_TAKEN, taken.to_string()],
-                )?;
-                connection.execute(
-                    "DELETE FROM logins WHERE side = ?1 AND made_ms <= ?2",
-                    params![THEIRS, taken],
-                )?;
-                Ok(())
-            })
-        })
-    }
 }
 
 fn ms(seconds: u64) -> i64 {
@@ -971,6 +567,10 @@ fn only_the_user(path: &Path) -> Result<(), String> {
     drop(file);
     Ok(())
 }
+
+mod footprints;
+mod logins;
+mod peers;
 
 #[cfg(test)]
 #[path = "pc_store.test.rs"]
