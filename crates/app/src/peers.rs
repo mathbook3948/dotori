@@ -17,11 +17,22 @@ use crate::home::Home;
 use crate::pc_store::PcStore;
 use crate::settings::Settings;
 
+const PORT_VARIABLE: &str = "DOTORI_PEER_PORT";
+
 /// Where this PC listens for the others: nowhere unless the settings let them, else every
-/// address at the usual port.
+/// address at its port.
 pub(crate) fn listen(settings: &Settings) -> Option<SocketAddr> {
     settings.reachable()?;
-    Some(SocketAddr::from(([0, 0, 0, 0], PORT)))
+    Some(SocketAddr::from(([0, 0, 0, 0], port())))
+}
+
+/// The port this PC listens on for the others: the one `DOTORI_PEER_PORT` names, else the usual
+/// one, so that several PCs can run on one machine without taking each other's port.
+pub(crate) fn port() -> u16 {
+    std::env::var(PORT_VARIABLE)
+        .ok()
+        .and_then(|port| port.parse().ok())
+        .unwrap_or(PORT)
 }
 
 /// Lets the other PCs reach this one, or stops them, in the settings of `home`. Gives whether
@@ -136,7 +147,7 @@ const ANYWHERE_ONLINE: &str = "1.1.1.1:53";
 /// learns by connecting, without sending anything.
 pub(crate) fn reaches() -> Vec<Reach> {
     chosen(
-        PORT,
+        port(),
         [TAILSCALE_ANSWERS_AT, ANYWHERE_ONLINE].map(address_routed_toward),
     )
 }

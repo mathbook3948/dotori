@@ -22,6 +22,7 @@ use tokio::time;
 
 use crate::support::home::OFFLINE;
 use crate::support::model;
+use crate::support::pcs::peer_port;
 
 pub const WAIT: Duration = Duration::from_secs(120);
 
@@ -209,6 +210,7 @@ pub fn daemon(home: &Path) -> Child {
     Command::new(env!("CARGO_BIN_EXE_dotori"))
         .env("DOTORI_TEST_WITHOUT_TRAY", "1")
         .env("DOTORI_HOME", home)
+        .env("DOTORI_PEER_PORT", peer_port(home).to_string())
         .env("HTTPS_PROXY", OFFLINE)
         .env("HTTP_PROXY", OFFLINE)
         .env("ALL_PROXY", OFFLINE)
