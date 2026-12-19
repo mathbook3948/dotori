@@ -290,7 +290,7 @@ impl Vault {
         })
     }
 
-    pub(super) fn lock(&self) -> Result<File, String> {
+    fn lock(&self) -> Result<File, String> {
         if let Some(folder) = self.lock_file.parent() {
             std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
         }
