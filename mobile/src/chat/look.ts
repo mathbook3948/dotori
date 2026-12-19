@@ -206,6 +206,73 @@ function sheet(scheme: Scheme) {
       paddingHorizontal: spacing.lg,
     },
     menuText: { color: palette.text, ...typography.body },
+    rich: { gap: spacing.xs, flexShrink: 1 },
+    richGap: { height: spacing.rise },
+    heading: {
+      color: palette.text,
+      ...typography.title,
+      paddingTop: spacing.ring,
+    },
+    item: { flexDirection: "row", gap: spacing.sm },
+    itemIn: { flexDirection: "row", gap: spacing.sm, paddingLeft: spacing.lg },
+    itemDeep: {
+      flexDirection: "row",
+      gap: spacing.sm,
+      paddingLeft: spacing.group,
+    },
+    mark: {
+      minWidth: spacing.md,
+      color: palette.primary,
+      ...typography.body,
+      fontWeight: 600,
+    },
+    itemText: { flexShrink: 1, color: palette.text, ...typography.body },
+    bold: { fontWeight: 700 },
+    inlineCode: {
+      fontFamily: typography.code.fontFamily,
+      fontSize: typography.code.fontSize,
+      backgroundColor: palette.bubble,
+    },
+    codeBlock: {
+      marginVertical: spacing.ring,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: rounded.lg,
+      backgroundColor: palette.bubble,
+    },
+    codeText: { color: palette.text, ...typography.code },
+    tableRow: {
+      flexDirection: "row",
+      gap: spacing.xl,
+      paddingVertical: spacing.sm,
+    },
+    tableRowUnder: {
+      flexDirection: "row",
+      gap: spacing.xl,
+      paddingVertical: spacing.sm,
+      borderTopWidth: 1,
+      borderTopColor: palette.line,
+    },
+    cell: {
+      flexGrow: 1,
+      flexShrink: 1,
+      color: palette.text,
+      ...typography.body,
+    },
+    cellCenter: {
+      flexGrow: 1,
+      flexShrink: 1,
+      color: palette.text,
+      ...typography.body,
+      textAlign: "center",
+    },
+    cellEnd: {
+      flexGrow: 1,
+      flexShrink: 1,
+      color: palette.text,
+      ...typography.body,
+      textAlign: "right",
+    },
   });
 }
 

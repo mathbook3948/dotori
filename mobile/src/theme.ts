@@ -1,4 +1,4 @@
-import { useColorScheme } from "react-native";
+import { Platform, useColorScheme } from "react-native";
 import { FONT } from "./font";
 import { tokens } from "./theme.gen";
 
@@ -8,6 +8,11 @@ export const palettes = tokens.colors.acorn;
 export const { rounded, spacing } = tokens;
 
 export { FONT } from "./font";
+
+export const MONO = Platform.select({
+  ios: "Menlo",
+  default: "monospace",
+});
 
 const written = {
   fontFamily: FONT,
@@ -22,7 +27,7 @@ export const typography = {
   small: { ...tokens.typography.small, ...written },
   caption: { ...tokens.typography.caption, ...written },
   hint: { ...tokens.typography.hint, ...written },
-  code: tokens.typography.code,
+  code: { ...tokens.typography.code, fontFamily: MONO },
 } satisfies Record<keyof typeof tokens.typography, object>;
 
 export function useScheme(): Scheme {

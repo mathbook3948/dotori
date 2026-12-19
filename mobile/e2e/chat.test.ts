@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import { build, start, type Web } from "../tools/web";
+import { SAMPLE_ASK } from "../src/link/sample";
 import { hold, said, say, swipe } from "../tools/touch";
 
 let web: Web | null = null;
@@ -149,4 +150,22 @@ test("a quote leads back to the line it answers", async () => {
   expect(await inView(page, quoted)).toBe(false);
   await saying(page, "answer").getByTestId("quote").click();
   expect(await soon(() => inView(page, quoted))).toBe(true);
+});
+
+test("a reply is drawn from its blocks: heading, list, code and table", async () => {
+  const page = await opened("light");
+  await say(page, SAMPLE_ASK);
+  await page.getByText("걸리는 시간", { exact: true }).waitFor();
+  const reply = page.getByTestId("said").last();
+  await expect(reply.innerText()).resolves.toContain("내일 할 일");
+  await expect(reply.innerText()).resolves.not.toContain("**");
+  await expect(reply.innerText()).resolves.not.toContain("|");
+  await expect(reply.innerText()).resolves.toContain("알람 7:00");
+  const time = reply.getByText("30분", { exact: true });
+  const head = reply.getByText("걸리는 시간", { exact: true });
+  const right = async (locator: Locator) => {
+    const box = await locator.boundingBox();
+    return box === null ? 0 : box.x + box.width;
+  };
+  expect(Math.abs((await right(time)) - (await right(head)))).toBeLessThan(2);
 });

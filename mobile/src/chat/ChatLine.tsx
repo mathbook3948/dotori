@@ -16,7 +16,7 @@ import type { Line, Quote } from "../link/link";
 import { palettes, type Scheme } from "../theme";
 import { lift, tick } from "../feel";
 import { ICON, PULL_TO_REPLY, type Sheet } from "./look";
-import { Quoted, Words } from "./Said";
+import { Quoted, Said } from "./Said";
 import { chat } from ".";
 
 const HOLD_MS = 320;
@@ -122,7 +122,7 @@ export function ChatLine({
                 : styles.assistantBubble
             }
           >
-            <Words line={line} styles={styles} />
+            <Said line={line} styles={styles} />
           </View>
         </Animated.View>
       </GestureDetector>

@@ -1,5 +1,7 @@
-import type { Line, Link, LinkEvent, Quote } from "./link";
+import { plainBlocks } from "./blocks";
+import type { Block, Line, Link, LinkEvent, Quote } from "./link";
 import type { Pairing, Pc } from "./pairing";
+import { SAMPLE_ASK, SAMPLE_BLOCKS, SAMPLE_TEXT } from "./sample";
 
 export const REPLY_DELAY_MS = 300;
 
@@ -10,12 +12,13 @@ export function fakeLink(): Link {
   function broadcast(
     speaker: Line["speaker"],
     text: string,
+    blocks: readonly Block[],
     quote: Quote | null,
   ) {
     count += 1;
     const event: LinkEvent = {
       kind: "line",
-      line: { id: String(count), speaker, text, at: Date.now(), quote },
+      line: { id: String(count), speaker, text, blocks, at: Date.now(), quote },
     };
     for (const receive of receivers) {
       receive(event);
@@ -30,11 +33,14 @@ export function fakeLink(): Link {
       };
     },
     say(text, quote) {
-      broadcast("owner", text, quote);
-      setTimeout(
-        () => broadcast("assistant", `${text}?`, null),
-        REPLY_DELAY_MS,
-      );
+      broadcast("owner", text, plainBlocks(text), quote);
+      setTimeout(() => {
+        if (text === SAMPLE_ASK) {
+          broadcast("assistant", SAMPLE_TEXT, SAMPLE_BLOCKS, null);
+        } else {
+          broadcast("assistant", `${text}?`, plainBlocks(`${text}?`), null);
+        }
+      }, REPLY_DELAY_MS);
       return true;
     },
     close() {

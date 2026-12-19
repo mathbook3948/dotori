@@ -4,13 +4,27 @@ import type { Line, Quote, Speaker } from "../link/link";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
 import { ICON, type Sheet } from "./look";
+import { Rich } from "./Rich";
 
 const SPEAKERS: Readonly<Record<Speaker, string>> = {
   owner: words.me,
   assistant: words.assistant,
 };
 
-export function Words({
+export function Said({
+  line,
+  styles,
+}: {
+  readonly line: Line;
+  readonly styles: Sheet;
+}) {
+  if (line.speaker === "owner") {
+    return <Words line={line} styles={styles} />;
+  }
+  return <Rich line={line} styles={styles} />;
+}
+
+function Words({
   line,
   styles,
 }: {
@@ -21,7 +35,7 @@ export function Words({
     <Text
       testID="said"
       lineBreakStrategyIOS="hangul-word"
-      style={line.speaker === "owner" ? styles.ownerText : styles.lineText}
+      style={styles.ownerText}
     >
       {line.text}
     </Text>
