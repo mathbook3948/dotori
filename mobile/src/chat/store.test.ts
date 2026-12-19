@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Line, Link, LinkEvent, Quote } from "../link/link";
 import { fakeLink } from "../link/fake";
+import { dayName } from "./days";
 import { chatStore } from "./store";
 
 function line(id: string, speaker: Line["speaker"], text: string): Line {
@@ -142,12 +143,24 @@ test("the PC sending everything again replaces the lines and keeps the reply", (
   store.reply(hi);
   fake.send({ kind: "again" });
   fake.send({ kind: "line", line: hi });
-  expect(store.snapshot()).toEqual({
+  expect(store.snapshot()).toMatchObject({
     lines: [hi],
     replying: hi,
     held: null,
     working: false,
   });
+});
+
+test("the first line of each day carries its day, read when the lines change", () => {
+  const fake = recordingLink();
+  const now = new Date(2026, 11, 19, 12);
+  const store = chatStore(fake.link, () => now);
+  store.subscribe(() => {});
+  const morning = { ...line("1", "owner", "hi"), at: now.getTime() - 1000 };
+  const later = { ...line("2", "assistant", "hi?"), at: now.getTime() };
+  fake.send({ kind: "line", line: morning });
+  fake.send({ kind: "line", line: later });
+  expect([...store.snapshot().days]).toEqual([["1", dayName(now, now)]]);
 });
 
 test("dotori at work shows until the PC says it stopped or starts over", () => {

@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRef, type ComponentRef } from "react";
-import { View } from "react-native";
+import { Text, View } from "react-native";
 import {
   GestureDetector,
   useCompetingGestures,
@@ -28,9 +28,11 @@ export function ChatLine({
   line,
   styles,
   scheme,
+  day,
   onQuote,
 }: {
   readonly line: Line;
+  readonly day: string | null;
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly onQuote: (quote: Quote) => void;
@@ -88,44 +90,53 @@ export function ChatLine({
   }));
 
   return (
-    <View
-      testID="line"
-      style={line.speaker === "owner" ? styles.ownerRow : styles.assistantRow}
-    >
-      <Animated.View style={[styles.replyMark, showing]}>
-        <Ionicons
-          name="arrow-undo-outline"
-          size={ICON}
-          color={palettes[scheme].muted}
-        />
-      </Animated.View>
-      <GestureDetector gesture={gesture}>
-        <Animated.View
-          style={[
-            line.speaker === "owner" ? styles.ownerSide : styles.assistantSide,
-            sliding,
-          ]}
-        >
-          {line.quote === null ? null : (
-            <Quoted
-              quote={line.quote}
-              styles={styles}
-              scheme={scheme}
-              onQuote={onQuote}
-            />
-          )}
-          <View
-            ref={bubble}
-            style={
-              line.speaker === "owner"
-                ? styles.ownerBubble
-                : styles.assistantBubble
-            }
-          >
-            <Said line={line} styles={styles} />
-          </View>
+    <>
+      {day === null ? null : (
+        <View testID="day" style={styles.day}>
+          <Text style={styles.dayText}>{day}</Text>
+        </View>
+      )}
+      <View
+        testID="line"
+        style={line.speaker === "owner" ? styles.ownerRow : styles.assistantRow}
+      >
+        <Animated.View style={[styles.replyMark, showing]}>
+          <Ionicons
+            name="arrow-undo-outline"
+            size={ICON}
+            color={palettes[scheme].muted}
+          />
         </Animated.View>
-      </GestureDetector>
-    </View>
+        <GestureDetector gesture={gesture}>
+          <Animated.View
+            style={[
+              line.speaker === "owner"
+                ? styles.ownerSide
+                : styles.assistantSide,
+              sliding,
+            ]}
+          >
+            {line.quote === null ? null : (
+              <Quoted
+                quote={line.quote}
+                styles={styles}
+                scheme={scheme}
+                onQuote={onQuote}
+              />
+            )}
+            <View
+              ref={bubble}
+              style={
+                line.speaker === "owner"
+                  ? styles.ownerBubble
+                  : styles.assistantBubble
+              }
+            >
+              <Said line={line} styles={styles} />
+            </View>
+          </Animated.View>
+        </GestureDetector>
+      </View>
+    </>
   );
 }

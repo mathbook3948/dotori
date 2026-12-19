@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import { build, start, type Web } from "../tools/web";
 import { SAMPLE_ASK, SAMPLE_THINK } from "../src/link/sample";
+import { wordsFor } from "../src/words";
 import { drawnAs, hold, read, said, say, swipe } from "../tools/touch";
 
 let web: Web | null = null;
@@ -176,4 +177,16 @@ test("dotori at work shows a thinking bubble until the answer comes", async () =
   await page.getByTestId("send").click();
   await page.getByTestId("thinking").waitFor({ state: "detached" });
   expect(await said(page)).toEqual([SAMPLE_THINK, "뭐 해", "뭐 해?"]);
+});
+
+test("the chat wears dotori's face and names the day above its first line", async () => {
+  const page = await opened("light");
+  await page.getByTestId("head").waitFor();
+  expect(await page.getByTestId("day").count()).toBe(0);
+  await say(page, "hello");
+  expect(await page.getByTestId("day").allInnerTexts()).toEqual([
+    wordsFor("ko-KR").today,
+  ]);
+  await say(page, "again");
+  expect(await page.getByTestId("day").count()).toBe(1);
 });

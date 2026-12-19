@@ -1,4 +1,5 @@
 import type { Line, Link } from "../link/link";
+import { daysOf } from "./days";
 import { quoteOf } from "./quote";
 
 export type Frame = {
@@ -15,6 +16,7 @@ export type Chat = {
   readonly replying: Line | null;
   readonly held: Held | null;
   readonly working: boolean;
+  readonly days: ReadonlyMap<string, string>;
 };
 
 export type ChatStore = {
@@ -27,15 +29,27 @@ export type ChatStore = {
   readonly letGo: () => void;
 };
 
-const EMPTY: Chat = { lines: [], replying: null, held: null, working: false };
+const EMPTY: Chat = {
+  lines: [],
+  replying: null,
+  held: null,
+  working: false,
+  days: new Map(),
+};
 
-export function chatStore(link: Link): ChatStore {
+export function chatStore(
+  link: Link,
+  now: () => Date = () => new Date(),
+): ChatStore {
   let chat = EMPTY;
   const listeners = new Set<() => void>();
   let close: (() => void) | null = null;
 
   function change(next: Chat) {
-    chat = next;
+    chat =
+      next.lines === chat.lines
+        ? next
+        : { ...next, days: daysOf(next.lines, now()) };
     for (const listener of listeners) {
       listener();
     }

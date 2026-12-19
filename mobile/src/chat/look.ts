@@ -1,12 +1,14 @@
 import { isLiquidGlassAvailable } from "expo-glass-effect";
 import { Platform, StyleSheet } from "react-native";
 import { css } from "react-native-reanimated";
+import { moves } from "../character/look";
 import {
   inkOn,
   motion,
   palettes,
   soft,
   rounded,
+  size,
   spacing,
   typography,
   type Scheme,
@@ -92,15 +94,29 @@ function sheet(scheme: Scheme) {
     ownerRow: {
       flexDirection: "row",
       justifyContent: "flex-end",
-      paddingVertical: spacing.xs,
+      paddingVertical: spacing.md,
     },
     ownerSide: { maxWidth: "80%", alignItems: "flex-end", gap: spacing.xs },
     assistantSide: { maxWidth: "85%", alignItems: "flex-start" },
     assistantRow: {
       flexDirection: "row",
       justifyContent: "flex-start",
-      paddingVertical: spacing.xs,
+      paddingVertical: spacing.md,
     },
+    day: {
+      alignItems: "center",
+      paddingTop: spacing.md,
+      paddingBottom: spacing.sm,
+    },
+    dayText: { color: palette.muted, ...typography.caption, fontWeight: 500 },
+    head: { alignItems: "center", paddingTop: spacing.xs },
+    name: {
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+      borderRadius: rounded.full,
+      backgroundColor: palette.bubble,
+    },
+    nameText: { color: palette.text, ...typography.small, fontWeight: 600 },
     ownerBubble: { ...bubble, backgroundColor: palette.primary },
     assistantBubble: {
       ...bubble,
@@ -315,3 +331,7 @@ function sheet(scheme: Scheme) {
 export type Sheet = ReturnType<typeof sheet>;
 
 export const sheets = { light: sheet("light"), dark: sheet("dark") };
+
+export const HEAD = size.picture;
+
+export const head = moves(HEAD);

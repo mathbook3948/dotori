@@ -13,6 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import type { Line, Quote } from "../link/link";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
+import { ChatHead } from "./ChatHead";
 import { ChatLine } from "./ChatLine";
 import { Composer } from "./Composer";
 import { LineMenu } from "./LineMenu";
@@ -23,7 +24,7 @@ import { connection } from "../pc";
 import { chat } from ".";
 
 export function Chat() {
-  const { lines, replying, held, working } = useSyncExternalStore(
+  const { lines, replying, held, working, days } = useSyncExternalStore(
     chat.subscribe,
     chat.snapshot,
   );
@@ -81,6 +82,7 @@ export function Chat() {
   return (
     <SafeAreaView testID="screen" style={styles.screen}>
       <KeyboardAvoidingView behavior="padding" style={styles.screen}>
+        <ChatHead styles={styles} scheme={scheme} />
         <View style={styles.lineArea}>
           <FlatList
             ref={list}
@@ -90,6 +92,7 @@ export function Chat() {
             renderItem={({ item }) => (
               <ChatLine
                 line={item}
+                day={days.get(item.id) ?? null}
                 styles={styles}
                 scheme={scheme}
                 onQuote={toQuoted}
