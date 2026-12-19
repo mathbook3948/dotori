@@ -1,6 +1,9 @@
 //! Several test PCs joined into one group, and waiting for which of them holds the main session.
 
+use std::collections::BTreeMap;
 use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use dotori_link::window::ToWindow;
@@ -12,8 +15,25 @@ use crate::support::home::keep;
 use crate::support::home::part;
 use crate::support::home::until_kept;
 
-/// Held by each test whose PC listens for the others, since every PC listens on the same port.
-pub static LISTENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// The port the PC at `home` listens on for the others: a free one of its own for each home, so
+/// that tests whose PCs listen run side by side.
+pub fn peer_port(home: &Path) -> u16 {
+    static PORTS: Mutex<BTreeMap<PathBuf, u16>> = Mutex::new(BTreeMap::new());
+    let mut ports = PORTS.lock().expect("unpoisoned");
+    if let Some(port) = ports.get(home) {
+        return *port;
+    }
+    loop {
+        let port = std::net::TcpListener::bind(("0.0.0.0", 0))
+            .and_then(|free| free.local_addr())
+            .expect("a free port")
+            .port();
+        if !ports.values().any(|taken| *taken == port) {
+            ports.insert(home.to_path_buf(), port);
+            return port;
+        }
+    }
+}
 
 /// Joins the PC at `first` from the PC at `later`, as the greeting's link does: `first` hands
 /// out a code, and `later` takes it and keeps `first` among its PCs.
@@ -24,7 +44,6 @@ pub async fn join_from(first: &Path, later: &Path) {
     use dotori_connectors::peer::now;
     use dotori_link::Code;
     use dotori_link::Identity;
-    use dotori_link::PORT;
     use dotori_link::wire::Hello;
 
     let inviting = Identity::read(&until_kept(first, "peer_key").await).expect("a key pair");
@@ -43,7 +62,7 @@ pub async fn join_from(first: &Path, later: &Path) {
     let code = Code {
         public_key: inviting.public,
         secret,
-        addresses: vec![format!("127.0.0.1:{PORT}")],
+        addresses: vec![format!("127.0.0.1:{}", peer_port(first))],
     };
     let joining = Identity::read(&until_kept(later, "peer_key").await).expect("a key pair");
     let hello = Hello {

@@ -34,7 +34,6 @@ use support::home::routines_named;
 use support::home::settings;
 use support::model;
 use support::model::Script;
-use support::pcs::LISTENING;
 use support::pcs::holds_main;
 use support::pcs::join_from;
 use support::pcs::ready;
@@ -526,7 +525,6 @@ async fn an_ask_to_quit_ends_dotori_and_closes_its_windows() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pc_that_joins_shows_the_conversation_so_far_at_once() {
-    let _listening = LISTENING.lock().await;
     let model = model::start(Script {
         command: String::from("echo e2e"),
         purpose: String::from("확인 문구를 출력해요"),
@@ -573,7 +571,6 @@ async fn a_pc_that_joins_shows_the_conversation_so_far_at_once() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn two_pcs_linked_only_through_a_third_see_each_others_conversation() {
-    let _listening = LISTENING.lock().await;
     let model = model::start(Script {
         command: String::from("echo e2e"),
         purpose: String::from("확인 문구를 출력해요"),
