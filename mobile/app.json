@@ -40,6 +40,14 @@
           "faceIDPermission": false
         }
       ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "PC에 연결할 때 연결 코드의 QR 코드를 찍으려고 카메라를 써요.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
       "./plugins/cmake"
     ],
     "experiments": {

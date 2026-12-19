@@ -4,6 +4,7 @@ const CODE = /^dotori:\/\/[^#\s]+#\S+$/;
 
 export const CONNECT = "/connect";
 export const HOME = "/";
+export const SCAN = "/scan";
 
 export function invited(path: string): string | null {
   const said = path.trim();

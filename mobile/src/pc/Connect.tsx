@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
+import { Camera } from "expo-camera";
 import { getStringAsync } from "expo-clipboard";
 import { useRouter } from "expo-router";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -9,9 +10,9 @@ import type { JoinFailure } from "../link/pairing";
 import { done, tap } from "../feel";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
-import { HOME } from "./code";
+import { HOME, SCAN } from "./code";
 import { ICON, sheets } from "./look";
-import { connection, draft } from ".";
+import { connection, draft, scanning } from ".";
 
 const FAILURES: Readonly<Record<JoinFailure, string>> = {
   unreadable: words.unreadable,
@@ -30,6 +31,7 @@ export function Connect() {
   const styles = sheets[scheme];
   const palette = palettes[scheme];
   const code = useSyncExternalStore(draft.subscribe, draft.snapshot);
+  const [cameraOff, setCameraOff] = useState(false);
   const said = failure ?? blocked;
   const off = joining || code.trim() === "";
 
@@ -44,6 +46,16 @@ export function Connect() {
 
   async function paste() {
     draft.write(await getStringAsync());
+  }
+
+  async function scan() {
+    tap();
+    const { granted } = await Camera.requestCameraPermissionsAsync();
+    setCameraOff(!granted);
+    if (granted) {
+      scanning.open();
+      router.navigate(SCAN);
+    }
   }
 
   return (
@@ -76,12 +88,31 @@ export function Connect() {
               color={palette.muted}
             />
           </Pressable>
+          <Pressable
+            testID="scan"
+            accessibilityRole="button"
+            accessibilityLabel={words.scan}
+            onPress={scan}
+            disabled={joining}
+            style={styles.iconButton}
+          >
+            <Ionicons
+              name="qr-code-outline"
+              size={ICON}
+              color={palette.muted}
+            />
+          </Pressable>
         </View>
         {said === null ? null : (
           <Text testID="failure" style={styles.failure}>
             {FAILURES[said]}
           </Text>
         )}
+        {cameraOff ? (
+          <Text testID="camera-off" style={styles.failure}>
+            {words.cameraOff}
+          </Text>
+        ) : null}
         <Pressable
           testID="join"
           accessibilityRole="button"

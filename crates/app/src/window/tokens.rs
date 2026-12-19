@@ -57,6 +57,8 @@ pub(crate) const FIELD_TALL: f32 = 96.;
 pub(crate) const ATTACHMENT: f32 = 56.;
 /// `size.attachment-file`: the width of a file the owner sends, its name cut to fit.
 pub(crate) const ATTACHMENT_FILE: f32 = 200.;
+/// `size.qr`: the side of a link code drawn as a QR code.
+pub(crate) const QR: f32 = 200.;
 /// `rounded.composer`: the corners of the chat window's composer, which keep their shape however
 /// many lines it grows to.
 pub(crate) const COMPOSER_RADIUS: f32 = 23.5;

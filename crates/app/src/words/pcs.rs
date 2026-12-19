@@ -52,7 +52,9 @@ pub(crate) const KOREAN: Pcs = Pcs {
     local_about: "새 PC가 같은 Wi-Fi에 있을 때 연결돼요",
     make_invite: "새 PC 연결",
     invite_left: |minutes| {
-        format!("새 PC의 시작 화면에 붙여 넣어 주세요. {minutes}분 동안 한 번만 쓸 수 있어요.")
+        format!(
+            "새 PC의 시작 화면에 붙여 넣거나 폰으로 QR 코드를 찍어 주세요. {minutes}분 동안 한 번만 쓸 수 있어요."
+        )
     },
     cancel_invite: "연결 취소",
     joined: |name| format!("{} 연결했어요", followed(name, Particle::With)),
@@ -88,7 +90,7 @@ pub(crate) const ENGLISH: Pcs = Pcs {
     invite_left: |minutes| {
         let unit = if minutes == 1 { "minute" } else { "minutes" };
         format!(
-            "Paste it on the new PC's start screen. It works once, for the next {minutes} {unit}."
+            "Paste it on the new PC's start screen, or scan the QR code with your phone. It works once, for the next {minutes} {unit}."
         )
     },
     cancel_invite: "Cancel",

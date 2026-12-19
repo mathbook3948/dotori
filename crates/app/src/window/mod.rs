@@ -30,6 +30,7 @@ mod pcs;
 mod pick;
 mod pinned;
 mod place;
+mod qr;
 mod reply;
 mod rich;
 mod routines;
