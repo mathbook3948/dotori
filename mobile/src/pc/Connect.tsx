@@ -20,7 +20,7 @@ const FAILURES: Readonly<Record<JoinFailure, string>> = {
 };
 
 export function Connect() {
-  const { joining, failure } = useSyncExternalStore(
+  const { joining, failure, blocked } = useSyncExternalStore(
     connection.subscribe,
     connection.snapshot,
   );
@@ -29,6 +29,7 @@ export function Connect() {
   const styles = sheets[scheme];
   const palette = palettes[scheme];
   const [code, setCode] = useState("");
+  const said = failure ?? blocked;
   const off = joining || code.trim() === "";
 
   async function join() {
@@ -74,9 +75,9 @@ export function Connect() {
             />
           </Pressable>
         </View>
-        {failure === null ? null : (
+        {said === null ? null : (
           <Text testID="failure" style={styles.failure}>
-            {FAILURES[failure]}
+            {FAILURES[said]}
           </Text>
         )}
         <Pressable

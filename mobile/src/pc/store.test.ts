@@ -141,6 +141,7 @@ test("a code that joins keeps the PC and opens it", async () => {
     pc: PC,
     joining: false,
     failure: null,
+    blocked: null,
   });
 });
 
@@ -158,6 +159,7 @@ test("a code that fails says why and leaves the phone as it was", async () => {
     pc: null,
     joining: false,
     failure: "unreadable",
+    blocked: null,
   });
 });
 
@@ -200,6 +202,7 @@ test("a failed join while reconnecting leaves the link's own phase", async () =>
     pc: PC,
     joining: false,
     failure: "refused",
+    blocked: null,
   });
 });
 
@@ -232,7 +235,8 @@ test("a PC that cannot be opened by waiting stops the retries and asks for a cod
   const store = connectionStore(fake.pairing, SHORT);
   store.subscribe(() => {});
   await until(() => store.snapshot().phase === "stuck");
-  expect(store.snapshot().failure).toBe("other-version");
+  expect(store.snapshot().blocked).toBe("other-version");
+  expect(store.snapshot().failure).toBeNull();
   await Bun.sleep(20);
   expect(store.snapshot().phase).toBe("stuck");
   fake.stickWith(null);
@@ -242,5 +246,6 @@ test("a PC that cannot be opened by waiting stops the retries and asks for a cod
     pc: PC,
     joining: false,
     failure: null,
+    blocked: null,
   });
 });

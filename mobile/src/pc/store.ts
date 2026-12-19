@@ -14,6 +14,7 @@ export type Connection = {
   readonly pc: Pc | null;
   readonly joining: boolean;
   readonly failure: JoinFailure | null;
+  readonly blocked: JoinFailure | null;
 };
 
 export type ConnectionStore = {
@@ -30,6 +31,7 @@ const STARTING: Connection = {
   pc: null,
   joining: false,
   failure: null,
+  blocked: null,
 };
 
 export function connectionStore(
@@ -73,7 +75,7 @@ export function connectionStore(
     attempt = 0;
     tell({ kind: "again" });
     unhear = opened.open(hear);
-    change({ ...state, phase: "open", failure: null });
+    change({ ...state, phase: "open", failure: null, blocked: null });
   }
 
   function letGo() {
@@ -132,7 +134,7 @@ export function connectionStore(
       lost();
       return;
     }
-    change({ ...state, phase: "stuck", failure: opened.why });
+    change({ ...state, phase: "stuck", blocked: opened.why });
   }
 
   async function start() {
@@ -194,6 +196,7 @@ export function connectionStore(
         pc: joined.pc,
         joining: false,
         failure: null,
+        blocked: null,
       });
       await connect();
       return true;
