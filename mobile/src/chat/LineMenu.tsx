@@ -2,7 +2,13 @@ import { Ionicons } from "@expo/vector-icons";
 import { setStringAsync } from "expo-clipboard";
 import { GlassView } from "expo-glass-effect";
 import type { ComponentProps } from "react";
-import { Pressable, Text, View, useWindowDimensions } from "react-native";
+import {
+  Pressable,
+  Share,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import Animated from "react-native-reanimated";
 import type { Quote } from "../link/link";
 import { palettes, placed, spacing, type Scheme } from "../theme";
@@ -52,6 +58,15 @@ export function LineMenu({
       act: () => {
         chat.letGo();
         void setStringAsync(line.text).then(done);
+      },
+    },
+    {
+      id: "share",
+      label: words.share,
+      icon: "share-outline",
+      act: () => {
+        chat.letGo();
+        void Share.share({ message: line.text }).catch(() => null);
       },
     },
     ...(quote === null
