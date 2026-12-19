@@ -11,6 +11,8 @@ use dotori_link::window::FromWindow;
 use dotori_link::window::Glance;
 use dotori_link::window::Hello;
 use dotori_link::window::Learned;
+use dotori_link::window::RoutineList;
+use dotori_link::window::RoutineRow;
 use dotori_link::window::Welcome;
 use dotori_link::wire;
 use dotori_secret::Secret;
@@ -1659,22 +1661,112 @@ async fn a_window_on_this_pc_does_not_watch_the_screen_through_dotori() {
     );
 }
 
+struct Shelf {
+    glance: Glance,
+    routines: std::sync::Mutex<RoutineList>,
+}
+
+impl Keeping for Shelf {
+    fn glance(&self) -> Glance {
+        self.glance.clone()
+    }
+
+    fn routines(&self) -> RoutineList {
+        self.routines
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn turn_routine(&self, id: &str, on: bool) -> RoutineList {
+        let mut list = self
+            .routines
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for row in list.routines.iter_mut().filter(|row| row.id == id) {
+            row.on = on;
+        }
+        list.clone()
+    }
+
+    fn remove_routine(&self, id: &str) -> RoutineList {
+        let mut list = self
+            .routines
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        list.routines.retain(|row| row.id != id);
+        list.clone()
+    }
+}
+
+fn shelf() -> Arc<Shelf> {
+    Arc::new(Shelf {
+        glance: Glance {
+            routines: Vec::new(),
+            facts: vec![Learned {
+                text: String::from("Mina likes tea"),
+                day: None,
+            }],
+            skills: vec![String::from("receipts")],
+        },
+        routines: std::sync::Mutex::new(RoutineList {
+            routines: vec![RoutineRow {
+                id: String::from("brief"),
+                name: String::from("Morning brief"),
+                under: String::from("Every day at 8:00"),
+                next: Some(String::from("Tomorrow 8:00 AM")),
+                on: true,
+                failed: None,
+                app: None,
+            }],
+            ..RoutineList::default()
+        }),
+    })
+}
+
 #[tokio::test]
 async fn a_phone_asks_what_its_drawer_lists() {
     let home = home_with_phones().await;
-    let glance = Glance {
-        routines: Vec::new(),
-        facts: vec![Learned {
-            text: String::from("Mina likes tea"),
-            day: None,
-        }],
-        skills: vec![String::from("receipts")],
-    };
-    let given = glance.clone();
-    home.channel.glancer(Glancer::new(move || given.clone()));
+    let shelf = shelf();
+    home.channel.keeping(shelf.clone());
     let phone = Phone::new();
     phone.join(&home).await;
     let window = phone.open(&home).await.expect("opened");
     assert!(window.say(&FromWindow::Glance));
-    assert_eq!(heard(&window).await, Some(ToWindow::Glanced { glance }));
+    assert_eq!(
+        heard(&window).await,
+        Some(ToWindow::Glanced {
+            glance: shelf.glance.clone()
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_phone_turns_off_and_removes_a_routine_and_sees_the_page_after() {
+    let home = home_with_phones().await;
+    let shelf = shelf();
+    home.channel.keeping(shelf.clone());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::Routines));
+    let Some(ToWindow::RoutinesListed { list }) = heard(&window).await else {
+        panic!("the routines page");
+    };
+    assert!(list.routines[0].on);
+    assert!(window.say(&FromWindow::TurnRoutine {
+        id: String::from("brief"),
+        on: false,
+    }));
+    let Some(ToWindow::RoutinesListed { list }) = heard(&window).await else {
+        panic!("the page after turning it off");
+    };
+    assert!(!list.routines[0].on);
+    assert!(window.say(&FromWindow::RemoveRoutine {
+        id: String::from("brief"),
+    }));
+    let Some(ToWindow::RoutinesListed { list }) = heard(&window).await else {
+        panic!("the page after removing it");
+    };
+    assert!(list.routines.is_empty());
 }

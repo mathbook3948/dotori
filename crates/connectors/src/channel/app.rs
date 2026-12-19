@@ -126,7 +126,7 @@ struct Hub {
     next_window: AtomicU64,
     reveals: Mutex<Reveals>,
     screen: Mutex<Option<ScreenDoor>>,
-    glancer: Mutex<Option<Glancer>>,
+    keeping: Mutex<Option<Arc<dyn Keeping>>>,
 }
 
 #[derive(Debug, Default)]
@@ -228,7 +228,7 @@ impl AppChannel {
                 next_window: AtomicU64::new(0),
                 reveals: Mutex::new(Reveals::default()),
                 screen: Mutex::new(None),
-                glancer: Mutex::new(None),
+                keeping: Mutex::new(None),
             }),
         };
         Ok((channel, address))
@@ -307,14 +307,14 @@ impl AppChannel {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(door);
     }
 
-    /// Lets windows on other devices, such as phones, ask what their drawer lists, as `glancer`
-    /// reads it. Give it before the channel runs.
-    pub fn glancer(&self, glancer: Glancer) {
+    /// Lets windows on other devices, such as phones, see and change what this PC keeps, as
+    /// `keeping` reads and changes it. Give it before the channel runs.
+    pub fn keeping(&self, keeping: Arc<dyn Keeping>) {
         *self
             .hub
-            .glancer
+            .keeping
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(glancer);
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(keeping);
     }
 
     /// This daemon's run, which numbers its lines. A restarted daemon numbers them anew.
@@ -812,10 +812,11 @@ async fn next_away(away: &mut Option<mpsc::UnboundedReceiver<Window>>) -> Window
 }
 
 mod backlog;
+mod kept;
 mod screen;
 mod serving;
 
-pub use screen::Glancer;
+pub use kept::Keeping;
 pub use screen::ScreenDoor;
 
 #[cfg(test)]

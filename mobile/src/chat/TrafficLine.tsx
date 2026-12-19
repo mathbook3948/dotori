@@ -16,6 +16,10 @@ const LOGOS: ReadonlyMap<string, Glyph> = new Map<string, Glyph>([
   ["routine", "alarm-outline"],
 ]);
 
+export function logoOf(channel: string): Glyph | null {
+  return LOGOS.get(channel) ?? null;
+}
+
 export function TrafficLine({
   traffic,
   room,

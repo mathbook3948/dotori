@@ -7,7 +7,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use dotori_link::window::Glance;
 use dotori_link::window::ToWindow;
 use dotori_secret::Secret;
 use serde::Deserialize;
@@ -30,29 +29,6 @@ pub struct ScreenDoor(Arc<dyn Fn() -> Option<(u16, Secret<String>)> + Send + Syn
 impl ScreenDoor {
     pub fn new(find: impl Fn() -> Option<(u16, Secret<String>)> + Send + Sync + 'static) -> Self {
         Self(Arc::new(find))
-    }
-}
-
-/// Reads what a window's drawer lists on this PC, worded for a window on another device.
-#[derive(Clone)]
-pub struct Glancer(Arc<dyn Fn() -> Glance + Send + Sync>);
-
-impl Glancer {
-    pub fn new(read: impl Fn() -> Glance + Send + Sync + 'static) -> Self {
-        Self(Arc::new(read))
-    }
-
-    pub(super) async fn glance(&self, out: &mpsc::UnboundedSender<String>) {
-        let read = Arc::clone(&self.0);
-        if let Ok(glance) = tokio::task::spawn_blocking(move || read()).await {
-            send(out, &ToWindow::Glanced { glance });
-        }
-    }
-}
-
-impl std::fmt::Debug for Glancer {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("Glancer")
     }
 }
 

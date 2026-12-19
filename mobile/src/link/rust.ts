@@ -11,6 +11,7 @@ import {
   FormAsk,
   FormField,
   Glance,
+  Hinted,
   Line,
   Link,
   LinkEvent,
@@ -18,6 +19,7 @@ import {
   Output,
   Quote,
   Room,
+  RoutineList,
   SentFile,
   Thread,
   Tone,
@@ -394,6 +396,9 @@ export function heardEvent(
     const screen = typeof line === "string" ? screenSaid(line) : null;
     return screen === null ? null : { kind: "screen", said: screen };
   }
+  if (field(said, "kind") === "routines_listed") {
+    return { kind: "routines", list: routineListOf(field(said, "list")) };
+  }
   if (field(said, "kind") === "glanced") {
     return { kind: "glanced", glance: glanceOf(field(said, "glance")) };
   }
@@ -444,6 +449,16 @@ export const NEXT_FRAME = JSON.stringify({ kind: "next_frame" });
 
 export const GLANCE = JSON.stringify({ kind: "glance" });
 
+export const ROUTINES = JSON.stringify({ kind: "routines" });
+
+export function turnRoutineLine(id: string, on: boolean): string {
+  return JSON.stringify({ kind: "turn_routine", id, on });
+}
+
+export function removeRoutineLine(id: string): string {
+  return JSON.stringify({ kind: "remove_routine", id });
+}
+
 function listed(said: unknown, name: string): readonly object[] {
   const value =
     typeof said === "object" && said !== null ? field(said, name) : null;
@@ -462,6 +477,46 @@ function wordOf(said: object, name: string): string {
 function dayOf(said: object): string | null {
   const day = field(said, "day");
   return typeof day === "string" ? day : null;
+}
+
+function wordOrNull(said: object, name: string): string | null {
+  const value = field(said, name);
+  return typeof value === "string" ? value : null;
+}
+
+function hintedOf(said: object, id: string): Hinted {
+  return { id, title: wordOf(said, "title"), hint: wordOf(said, "hint") };
+}
+
+function routineListOf(said: unknown): RoutineList {
+  const list = typeof said === "object" && said !== null ? said : {};
+  const empty = field(list, "empty");
+  return {
+    routines: listed(list, "routines").flatMap((row) => {
+      const id = wordOrNull(row, "id");
+      return id === null
+        ? []
+        : [
+            {
+              id,
+              name: wordOf(row, "name"),
+              under: wordOf(row, "under"),
+              next: wordOrNull(row, "next"),
+              on: field(row, "on") === true,
+              failed: wordOrNull(row, "failed"),
+              app: wordOrNull(row, "app"),
+            },
+          ];
+    }),
+    broken: listed(list, "broken").map((broken, n) =>
+      hintedOf(broken, String(n)),
+    ),
+    empty: hintedOf(
+      typeof empty === "object" && empty !== null ? empty : {},
+      "empty",
+    ),
+    failed: wordOrNull(list, "failed"),
+  };
 }
 
 function glanceOf(said: unknown): Glance {
@@ -563,6 +618,15 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     glance() {
       return line.say(GLANCE);
+    },
+    routines() {
+      return line.say(ROUTINES);
+    },
+    turnRoutine(id, on) {
+      return line.say(turnRoutineLine(id, on));
+    },
+    removeRoutine(id) {
+      return line.say(removeRoutineLine(id));
     },
     close() {
       receivers.clear();

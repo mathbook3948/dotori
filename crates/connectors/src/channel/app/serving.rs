@@ -40,6 +40,7 @@ use super::Decision;
 use super::Hub;
 use super::Published;
 use super::Split;
+use super::kept;
 use super::owner_line;
 use super::screen::Asked;
 use super::screen::Watch;
@@ -234,10 +235,10 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
     };
-    let glancer = if on_this_pc {
+    let keeping = if on_this_pc {
         None
     } else {
-        hub.glancer
+        hub.keeping
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
@@ -387,8 +388,26 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     continue;
                 }
                 Some(FromWindow::Glance) => {
-                    if let Some(glancer) = &glancer {
-                        glancer.glance(&own_out).await;
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Glance, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::Routines) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Routines, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::TurnRoutine { id, on }) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Turn { id, on }, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::RemoveRoutine { id }) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Remove { id }, &own_out).await;
                     }
                     continue;
                 }

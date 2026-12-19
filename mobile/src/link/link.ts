@@ -151,6 +151,29 @@ export type Glance = {
   readonly skills: readonly Skill[];
 };
 
+export type RoutineRow = {
+  readonly id: string;
+  readonly name: string;
+  readonly under: string;
+  readonly next: string | null;
+  readonly on: boolean;
+  readonly failed: string | null;
+  readonly app: string | null;
+};
+
+export type Hinted = {
+  readonly id: string;
+  readonly title: string;
+  readonly hint: string;
+};
+
+export type RoutineList = {
+  readonly routines: readonly RoutineRow[];
+  readonly broken: readonly Hinted[];
+  readonly empty: Hinted;
+  readonly failed: string | null;
+};
+
 export type Failure =
   "key" | "missing" | "busy" | "unreachable" | "unfinished" | "other";
 
@@ -171,6 +194,7 @@ export type LinkEvent =
   | { readonly kind: "screen"; readonly said: ScreenSaid }
   | { readonly kind: "screenDown" }
   | { readonly kind: "glanced"; readonly glance: Glance }
+  | { readonly kind: "routines"; readonly list: RoutineList }
   | {
       readonly kind: "named";
       readonly channel: string;
@@ -203,5 +227,8 @@ export type Link = {
   readonly nextFrame: () => boolean;
   readonly toScreen: (line: string) => boolean;
   readonly glance: () => boolean;
+  readonly routines: () => boolean;
+  readonly turnRoutine: (id: string, on: boolean) => boolean;
+  readonly removeRoutine: (id: string) => boolean;
   readonly close: () => void;
 };

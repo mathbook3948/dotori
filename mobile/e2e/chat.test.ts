@@ -19,6 +19,7 @@ import {
   SAMPLE_RETRIED,
   SAMPLE_ROOM_NAME,
   SAMPLE_ROUTINE,
+  SAMPLE_ROUTINES,
   SAMPLE_TRAFFIC_ASK,
   SAMPLE_SENT,
   SAMPLE_SHELL_ASK,
@@ -397,6 +398,38 @@ test("what dotori asks on a page shows the page as it is now", async () => {
   await page.getByTestId("page-later").click();
   await saying(page, SAMPLE_BROWSER_DONE).waitFor();
   expect(await page.getByTestId("page-card").count()).toBe(0);
+});
+
+test("the drawer opens the routines page, where a routine turns off and swipes away", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-routines-open").click();
+  await page.getByTestId("routines").waitFor();
+  await page.getByTestId("routine").nth(2).waitFor();
+  const [first, second] = SAMPLE_ROUTINES.routines;
+  const toggle = page.getByTestId("routine-switch").first();
+  expect(await toggle.getAttribute("aria-checked")).toBe("true");
+  await toggle.click();
+  expect(await toggle.getAttribute("aria-checked")).toBe("false");
+  expect(await read(page.getByTestId("routine").first())).toContain(
+    first?.name ?? "?",
+  );
+  const row = page.getByTestId("routine").first();
+  const box = await row.boundingBox();
+  if (box === null) {
+    throw new Error("the routine is not drawn");
+  }
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 140, y, { steps: 12 });
+  await page.mouse.up();
+  await page.getByTestId("routine").nth(2).waitFor({ state: "detached" });
+  expect(await read(page.getByTestId("routine").first())).toContain(
+    second?.name ?? "?",
+  );
+  await page.getByTestId("back").click();
+  await page.getByTestId("composer").waitFor();
 });
 
 test("the menu opens a drawer of what comes next and what dotori learned", async () => {

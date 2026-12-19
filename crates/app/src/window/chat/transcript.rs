@@ -316,6 +316,7 @@ impl ChatView {
             | ToWindow::Screen { .. }
             | ToWindow::ScreenDown
             | ToWindow::Glanced { .. }
+            | ToWindow::RoutinesListed { .. }
             | ToWindow::Quitting => {
                 return None;
             }

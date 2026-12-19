@@ -233,6 +233,9 @@ export function connectionStore(
       nextFrame: () => current?.nextFrame() ?? false,
       toScreen: (line) => current?.toScreen(line) ?? false,
       glance: () => current?.glance() ?? false,
+      routines: () => current?.routines() ?? false,
+      turnRoutine: (id, on) => current?.turnRoutine(id, on) ?? false,
+      removeRoutine: (id) => current?.removeRoutine(id) ?? false,
       close() {
         receivers.clear();
       },

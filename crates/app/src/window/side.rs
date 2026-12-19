@@ -5,8 +5,11 @@
 
 use std::sync::Arc;
 
+use dotori_connectors::channel::app::Keeping;
+use dotori_core::clock::now_ms;
 use dotori_link::window as link;
 use dotori_link::window::Glance;
+use dotori_link::window::RoutineList;
 use dotori_mcp::skills;
 use dotori_memory::Memory;
 use gpui::App;
@@ -44,6 +47,7 @@ use crate::window::line::line;
 use crate::window::memory;
 use crate::window::parts::inked_icon_button;
 use crate::window::parts::prose;
+use crate::window::routines;
 use crate::window::routines::coming_day;
 use crate::window::routines::next_at;
 use crate::window::surface::SurfaceExt;
@@ -171,6 +175,26 @@ impl Keeper {
                 .map(|skill| skill.name.clone())
                 .collect(),
         }
+    }
+}
+
+impl Keeping for Keeper {
+    fn glance(&self) -> Glance {
+        Keeper::glance(self)
+    }
+
+    fn routines(&self) -> RoutineList {
+        routines::listed(&self.routines, None)
+    }
+
+    fn turn_routine(&self, id: &str, on: bool) -> RoutineList {
+        let failed = self.routines.set_enabled(id, on, now_ms()).err();
+        routines::listed(&self.routines, failed)
+    }
+
+    fn remove_routine(&self, id: &str) -> RoutineList {
+        let failed = self.routines.remove_key(id, now_ms()).err();
+        routines::listed(&self.routines, failed)
     }
 }
 

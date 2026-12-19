@@ -183,3 +183,37 @@ fn a_phone_reads_the_drawer_worded_as_the_pc_draws_it() {
     );
     assert_eq!(glance.skills, ["receipts"]);
 }
+
+#[gpui::test]
+fn a_phone_turns_a_routine_off_and_removes_it_as_the_routines_page_does(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (home, root) = home("phone-routines");
+    add(&home, "Morning", "08:00");
+    let keeper = cx.update(|cx| Keeper::of(&home, cx));
+
+    let listed = Keeping::routines(&keeper);
+    assert_eq!(listed.routines.len(), 1);
+    let row = &listed.routines[0];
+    assert_eq!((row.id.as_str(), row.name.as_str()), ("morning", "Morning"));
+    assert!(row.on && row.next.is_some() && row.app.is_none());
+    assert_eq!(listed.empty.title, words().routines.empty);
+
+    let off = keeper.turn_routine("morning", false);
+    assert!(!off.routines[0].on);
+    assert_eq!(off.routines[0].next, None, "an off routine has no next run");
+    assert!(
+        !Routines::of(&home).list().expect("listed").routines[0]
+            .meta
+            .enabled
+    );
+
+    let gone = keeper.remove_routine("morning");
+    assert!(gone.routines.is_empty() && gone.failed.is_none());
+    let missing = keeper.turn_routine("morning", true);
+    assert!(
+        missing.failed.is_some(),
+        "a change that did not take says why"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

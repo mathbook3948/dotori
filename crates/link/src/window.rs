@@ -123,6 +123,12 @@ pub enum FromWindow {
     ToScreen { line: String },
     /// A window on another device asks what its drawer lists, as [`ToWindow::Glanced`].
     Glance,
+    /// A window on another device asks for the routines page, as [`ToWindow::RoutinesListed`].
+    Routines,
+    /// A window on another device turns the routine `id` on or off.
+    TurnRoutine { id: String, on: bool },
+    /// A window on another device removes the routine `id`.
+    RemoveRoutine { id: String },
 }
 
 /// The most bytes of carried files one message brings, all together. A phone keeps under it, and
@@ -144,6 +150,42 @@ pub struct Glance {
     pub routines: Vec<Coming>,
     pub facts: Vec<Learned>,
     pub skills: Vec<String>,
+}
+
+/// The routines page worded by this PC: each routine, each routine file that cannot be read,
+/// what the page says when it holds nothing, and why the owner's last change did not take.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutineList {
+    pub routines: Vec<RoutineRow>,
+    #[serde(default)]
+    pub broken: Vec<Hinted>,
+    pub empty: Hinted,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+}
+
+/// One routine on the routines page: the id that names it back, its name, when it runs and
+/// where it sends what it finds, when it runs next, whether it is on, why its last run failed,
+/// and the app it sends to, as `telegram`, or `None` when it tells the conversation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutineRow {
+    pub id: String,
+    pub name: String,
+    pub under: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
+    pub on: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+}
+
+/// A line on the routines page with a quieter line under it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hinted {
+    pub title: String,
+    pub hint: String,
 }
 
 /// A routine as the drawer lists it. `before` and `after` are the half of the day around the
@@ -391,6 +433,9 @@ pub enum ToWindow {
     /// What the drawer lists now, worded for a window that cannot read this PC's files. Sent
     /// only to the window that asked, and never kept in the conversation.
     Glanced { glance: Glance },
+    /// The routines page, worded by this PC, for the window on another device that asked or
+    /// changed a routine.
+    RoutinesListed { list: RoutineList },
     /// dotori is quitting, so the window closes now instead of waiting to reconnect. The last
     /// line a window hears, never kept in the conversation.
     Quitting,

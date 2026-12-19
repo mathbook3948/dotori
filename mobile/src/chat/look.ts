@@ -29,6 +29,10 @@ export const MENU_ROW = 44;
 export const ASK_BUTTON = 44;
 export const AWAY_FROM_LATEST = 240;
 export const FOLLOW_SLACK = 48;
+export const TOGGLE_WIDTH = 46;
+export const TOGGLE_HEIGHT = 28;
+export const TOGGLE_KNOB = 24;
+const TOGGLE_TRAVEL = TOGGLE_WIDTH - TOGGLE_KNOB - 4;
 
 const fadeIn = css.keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
 
@@ -82,6 +86,30 @@ export const moving = css.create({
     animationDuration: "220ms",
     animationTimingFunction: "ease-out",
     animationFillMode: "both",
+  },
+  knobOff: {
+    transform: [{ translateX: 0 }],
+    transitionProperty: "transform",
+    transitionDuration: motion.switch.duration,
+    transitionTimingFunction: motion.switch.timingFunction,
+  },
+  knobOn: {
+    transform: [{ translateX: TOGGLE_TRAVEL }],
+    transitionProperty: "transform",
+    transitionDuration: motion.switch.duration,
+    transitionTimingFunction: motion.switch.timingFunction,
+  },
+  litOff: {
+    opacity: 0,
+    transitionProperty: "opacity",
+    transitionDuration: motion.switch.duration,
+    transitionTimingFunction: motion.switch.timingFunction,
+  },
+  litOn: {
+    opacity: 1,
+    transitionProperty: "opacity",
+    transitionDuration: motion.switch.duration,
+    transitionTimingFunction: motion.switch.timingFunction,
   },
   menu: {
     animationName: rise,
@@ -382,6 +410,119 @@ function sheet(scheme: Scheme) {
     },
     dayText: { color: palette.muted, ...typography.caption, fontWeight: 500 },
     head: { alignItems: "center", paddingTop: spacing.xs },
+    pageHead: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.xs,
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.xs,
+      paddingBottom: spacing.lg,
+    },
+    pageBack: {
+      width: BUTTON,
+      height: BUTTON,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: rounded.full,
+    },
+    pageTitle: { color: palette.text, ...typography.heading },
+    pageList: { paddingHorizontal: spacing.lg, paddingBottom: spacing.group },
+    pageCard: {
+      flexGrow: 0,
+      borderWidth: 1,
+      borderColor: palette.line,
+      borderRadius: rounded.xl,
+      backgroundColor: palette.surface,
+      overflow: "hidden",
+    },
+    pageSeam: { height: 1, backgroundColor: palette.line },
+    pageFoot: { gap: spacing.sm, paddingTop: spacing.md },
+    pageWrong: {
+      gap: spacing.ring,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: rounded.lg,
+      backgroundColor: palette["danger-soft"],
+    },
+    pageWrongTitle: {
+      color: palette.danger,
+      ...typography.caption,
+      fontWeight: 500,
+    },
+    pageWrongHint: { color: palette.muted, ...typography.caption },
+    pageEmpty: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: spacing.sm,
+      paddingHorizontal: spacing.turn,
+      paddingBottom: spacing.turn,
+    },
+    pageEmptyTitle: { color: palette.text, ...typography.title },
+    pageEmptyHint: {
+      color: palette.muted,
+      ...typography.small,
+      textAlign: "center",
+    },
+    toggle: {
+      width: TOGGLE_WIDTH,
+      height: TOGGLE_HEIGHT,
+      borderRadius: rounded.full,
+      backgroundColor: palette.line,
+    },
+    toggleLit: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      top: 0,
+      bottom: 0,
+      borderRadius: rounded.full,
+      backgroundColor: palette.primary,
+    },
+    toggleKnob: {
+      position: "absolute",
+      left: 2,
+      top: 2,
+      width: TOGGLE_KNOB,
+      height: TOGGLE_KNOB,
+      borderRadius: rounded.full,
+      backgroundColor: palette.surface,
+      boxShadow: soft(scheme, 0.6),
+    },
+    routineSlot: { justifyContent: "center" },
+    routineGone: {
+      position: "absolute",
+      right: spacing.xl,
+    },
+    routineRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      backgroundColor: palette.surface,
+    },
+    routineMark: {
+      width: BUTTON,
+      height: BUTTON,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: rounded.md,
+      backgroundColor: palette.bubble,
+    },
+    routineMain: { flex: 1, gap: spacing.ring },
+    routineName: { color: palette.text, ...typography.body, fontWeight: 600 },
+    routineUnder: { color: palette.muted, ...typography.caption },
+    routineNext: {
+      color: palette.text,
+      ...typography.caption,
+      fontWeight: 500,
+    },
+    routineFailed: {
+      color: palette.danger,
+      ...typography.caption,
+      fontWeight: 500,
+    },
     menuButton: {
       position: "absolute",
       left: spacing.md,
@@ -408,6 +549,12 @@ function sheet(scheme: Scheme) {
     sideSection: { gap: spacing.sm },
     sideHead: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
     sideHeadText: {
+      color: palette.muted,
+      ...typography.small,
+      fontWeight: 600,
+    },
+    sideHeadOpens: {
+      flex: 1,
       color: palette.muted,
       ...typography.small,
       fontWeight: 600,

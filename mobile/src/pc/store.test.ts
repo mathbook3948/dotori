@@ -51,6 +51,18 @@ function testLink() {
       said.push("glance");
       return true;
     },
+    routines() {
+      said.push("routines");
+      return true;
+    },
+    turnRoutine(id, on) {
+      said.push(`turn:${id}:${String(on)}`);
+      return true;
+    },
+    removeRoutine(id) {
+      said.push(`remove:${id}`);
+      return true;
+    },
     close() {
       closed = true;
     },

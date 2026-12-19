@@ -3,10 +3,13 @@ import { useSyncExternalStore, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
 import { keptTogether } from "../chat/keep";
+import { tick } from "../feel";
 import { ICON_SMALL, moving, type Sheet } from "../chat/look";
 import type { Coming, Learned, Skill } from "../link/link";
 import { palettes, type Scheme } from "../theme";
+import { ROUTINES } from "../routines/where";
 import { words } from "../words";
 import { drawer } from ".";
 
@@ -19,6 +22,7 @@ export function Drawer({
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
+  const router = useRouter();
   const { open, glance } = useSyncExternalStore(
     drawer.subscribe,
     drawer.snapshot,
@@ -26,6 +30,13 @@ export function Drawer({
   if (!open) {
     return null;
   }
+
+  function openRoutines() {
+    tick();
+    drawer.close();
+    router.navigate(ROUTINES);
+  }
+
   return (
     <View testID="drawer" style={styles.overlay}>
       <Animated.View style={[styles.scrim, moving.scrim]}>
@@ -44,6 +55,7 @@ export function Drawer({
             icon="alarm-outline"
             title={words.sideRoutines}
             empty={words.noRoutines}
+            opens={openRoutines}
             count={glance?.routines.length ?? null}
             styles={styles}
             scheme={scheme}
@@ -54,6 +66,7 @@ export function Drawer({
           </Section>
           <Section
             id="side-memory"
+            opens={null}
             icon="document-text-outline"
             title={words.sideRemembered}
             empty={words.noMemory}
@@ -67,6 +80,7 @@ export function Drawer({
           </Section>
           <Section
             id="side-skills"
+            opens={null}
             icon="book-outline"
             title={words.sideSkills}
             empty={words.noSkills}
@@ -90,6 +104,7 @@ function Section({
   title,
   empty,
   count,
+  opens,
   styles,
   scheme,
   children,
@@ -99,20 +114,31 @@ function Section({
   readonly title: string;
   readonly empty: string;
   readonly count: number | null;
+  readonly opens: (() => void) | null;
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly children: ReactNode;
 }) {
+  const muted = palettes[scheme].muted;
   return (
     <View testID={id} style={styles.sideSection}>
-      <View style={styles.sideHead}>
-        <Ionicons
-          name={icon}
-          size={ICON_SMALL + 2}
-          color={palettes[scheme].muted}
-        />
-        <Text style={styles.sideHeadText}>{title}</Text>
-      </View>
+      {opens === null ? (
+        <View style={styles.sideHead}>
+          <Ionicons name={icon} size={ICON_SMALL + 2} color={muted} />
+          <Text style={styles.sideHeadText}>{title}</Text>
+        </View>
+      ) : (
+        <Pressable
+          testID={`${id}-open`}
+          accessibilityRole="button"
+          onPress={opens}
+          style={styles.sideHead}
+        >
+          <Ionicons name={icon} size={ICON_SMALL + 2} color={muted} />
+          <Text style={styles.sideHeadOpens}>{title}</Text>
+          <Ionicons name="chevron-forward" size={ICON_SMALL} color={muted} />
+        </Pressable>
+      )}
       {count === 0 ? (
         <Text testID={`${id}-empty`} style={styles.sideQuiet}>
           {empty}

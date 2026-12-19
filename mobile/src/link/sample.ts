@@ -12,6 +12,7 @@ import type {
   Came,
   FormAsk,
   Glance,
+  RoutineList,
   Run,
   Word,
 } from "./link";
@@ -266,6 +267,45 @@ export const SAMPLE_PICTURE: Picture = {
   uri: `data:image/svg+xml;base64,${btoa(PAGE_SVG)}`,
   width: 1280,
   height: 800,
+};
+
+export const SAMPLE_ROUTINES: RoutineList = {
+  routines: [
+    {
+      id: "아침-브리핑",
+      name: "아침 브리핑",
+      under: "매일 오전 8:00, Telegram에도 보내요",
+      next: "내일 오전 8:00",
+      on: true,
+      failed: null,
+      app: "telegram",
+    },
+    {
+      id: "주간-정리",
+      name: "주간 정리",
+      under: "일 오후 9:00, Slack에도 보내요",
+      next: null,
+      on: false,
+      failed: null,
+      app: "slack",
+    },
+    {
+      id: "화분-물-주기-알림",
+      name: "화분 물 주기 알림",
+      under: "매일 오후 7:30",
+      next: "내일 오후 7:30",
+      on: true,
+      failed: "마지막 실행이 실패했어요. 채팅창에서 이유를 물어보세요.",
+      app: null,
+    },
+  ],
+  broken: [],
+  empty: {
+    id: "empty",
+    title: "아직 루틴이 없어요",
+    hint: '채팅창에서 "평일 아침 8시에 오늘 일정 알려 줘"처럼 부탁해 보세요',
+  },
+  failed: null,
 };
 
 export const SAMPLE_GLANCE: Glance = {

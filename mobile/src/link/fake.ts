@@ -1,6 +1,6 @@
 import type { ScreenState } from "../browser/screen";
 import { plainBlocks } from "./blocks";
-import type { Block, Line, Link, LinkEvent, Quote } from "./link";
+import type { Block, Line, Link, LinkEvent, Quote, RoutineList } from "./link";
 import type { Pairing, Pc } from "./pairing";
 import {
   SAMPLE_ASK,
@@ -34,6 +34,7 @@ import {
   SAMPLE_SHELL_SAID,
   SAMPLE_ROOM,
   SAMPLE_ROUTINE,
+  SAMPLE_ROUTINES,
   SAMPLE_ROUTINE_TOLD,
   SAMPLE_TEXT,
   SAMPLE_THINK,
@@ -66,6 +67,13 @@ export function fakeLink(): Link {
   let failed = false;
   let asking = false;
   let screen: ScreenState = IDLE;
+  let routines: RoutineList = SAMPLE_ROUTINES;
+
+  function listRoutines(list: RoutineList) {
+    routines = list;
+    setTimeout(() => tell({ kind: "routines", list }), REPLY_DELAY_MS);
+    return true;
+  }
 
   function show(next: ScreenState) {
     screen = next;
@@ -258,6 +266,32 @@ export function fakeLink(): Link {
         }
       }, REPLY_DELAY_MS);
       return true;
+    },
+    routines() {
+      return listRoutines(routines);
+    },
+    turnRoutine(id, on) {
+      return listRoutines({
+        ...routines,
+        routines: routines.routines.map((row) =>
+          row.id === id
+            ? {
+                ...row,
+                on,
+                next: on
+                  ? (SAMPLE_ROUTINES.routines.find((was) => was.id === id)
+                      ?.next ?? null)
+                  : null,
+              }
+            : row,
+        ),
+      });
+    },
+    removeRoutine(id) {
+      return listRoutines({
+        ...routines,
+        routines: routines.routines.filter((row) => row.id !== id),
+      });
     },
     glance() {
       setTimeout(

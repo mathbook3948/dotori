@@ -38,6 +38,9 @@ function screenLink() {
       return true;
     },
     glance: () => false,
+    routines: () => false,
+    turnRoutine: () => false,
+    removeRoutine: () => false,
     close() {},
   };
   function send(event: LinkEvent) {

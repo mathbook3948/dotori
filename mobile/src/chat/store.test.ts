@@ -68,6 +68,9 @@ function recordingLink() {
     nextFrame: () => false,
     toScreen: () => false,
     glance: () => false,
+    routines: () => false,
+    turnRoutine: () => false,
+    removeRoutine: () => false,
     close() {
       receiver = null;
     },
@@ -166,6 +169,9 @@ test("a reply that the link refuses stays in the composer", () => {
     nextFrame: () => false,
     toScreen: () => false,
     glance: () => false,
+    routines: () => false,
+    turnRoutine: () => false,
+    removeRoutine: () => false,
     close: () => {},
   });
   store.reply(line("1", "owner", "hi"));

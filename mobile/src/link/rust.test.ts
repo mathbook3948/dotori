@@ -10,6 +10,9 @@ import {
   fillLine,
   GLANCE,
   NEXT_FRAME,
+  removeRoutineLine,
+  ROUTINES,
+  turnRoutineLine,
   screenLine,
   WATCH_SCREEN,
   RETRY,
@@ -661,4 +664,68 @@ test("what the drawer lists reads as the PC worded it, numbered for the list", (
     },
   });
   expect(JSON.parse(GLANCE)).toEqual({ kind: "glance" });
+  expect(JSON.parse(ROUTINES)).toEqual({ kind: "routines" });
+  expect(JSON.parse(turnRoutineLine("a", false))).toEqual({
+    kind: "turn_routine",
+    id: "a",
+    on: false,
+  });
+  expect(JSON.parse(removeRoutineLine("a"))).toEqual({
+    kind: "remove_routine",
+    id: "a",
+  });
+});
+
+test("the routines page reads as the PC words it", () => {
+  const listed = {
+    kind: "routines_listed",
+    list: {
+      routines: [
+        {
+          id: "brief",
+          name: "아침 브리핑",
+          under: "매일 오전 8:00, Telegram에도 보내요",
+          next: "내일 오전 8:00",
+          on: true,
+          app: "telegram",
+        },
+        { name: "no id" },
+        { id: "off", name: "B", under: "u", on: false },
+      ],
+      broken: [{ title: "x.js를 읽지 못했어요", hint: "고쳐 주세요" }],
+      empty: { title: "아직 루틴이 없어요", hint: "부탁해 보세요" },
+    },
+  };
+  expect(heardEvent(JSON.stringify(listed), "1", read)).toEqual({
+    kind: "routines",
+    list: {
+      routines: [
+        {
+          id: "brief",
+          name: "아침 브리핑",
+          under: "매일 오전 8:00, Telegram에도 보내요",
+          next: "내일 오전 8:00",
+          on: true,
+          failed: null,
+          app: "telegram",
+        },
+        {
+          id: "off",
+          name: "B",
+          under: "u",
+          next: null,
+          on: false,
+          failed: null,
+          app: null,
+        },
+      ],
+      broken: [{ id: "0", title: "x.js를 읽지 못했어요", hint: "고쳐 주세요" }],
+      empty: {
+        id: "empty",
+        title: "아직 루틴이 없어요",
+        hint: "부탁해 보세요",
+      },
+      failed: null,
+    },
+  });
 });
