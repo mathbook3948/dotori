@@ -85,3 +85,15 @@ rule:
   kind: comment
   not:
     regex: ast-grep-ignore
+---
+id: paths-from-file-urls
+language: tsx
+severity: error
+message: 'A file URL''s pathname is not a path on Windows, where it reads `/C:/…`. Turn the URL into a path with `fileURLToPath` from `node:url`.'
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  any:
+    - pattern: new URL($PATH, import.meta.url).pathname
+    - pattern: new URL(import.meta.url).pathname

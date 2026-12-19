@@ -1,10 +1,13 @@
 import { $ } from "bun";
 import { chromium, type Browser, type Page } from "playwright";
 import { FONT } from "../src/font";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const dist = `${root}dist`;
-const fonts = new URL("../../crates/app/fonts/", import.meta.url).pathname;
+const fonts = fileURLToPath(
+  new URL("../../crates/app/fonts/", import.meta.url),
+);
 
 const FACES = [
   { weight: 400, file: "KakaoSmallSans-Regular.ttf" },

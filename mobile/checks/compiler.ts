@@ -1,7 +1,8 @@
 import { transformAsync, type TransformCaller } from "@babel/core";
 import { Glob } from "bun";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 
 const caller: TransformCaller & {
   readonly supportsReactCompiler: true;

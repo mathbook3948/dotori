@@ -48,3 +48,11 @@ invalid:
   - '// send the line'
   - '/* later */ const a = 1;'
   - "// @ts-expect-error\nconst a: number = 'x';"
+---
+id: paths-from-file-urls
+valid:
+  - 'const root = fileURLToPath(new URL("..", import.meta.url));'
+  - 'const path = new URL(request.url).pathname;'
+invalid:
+  - 'const root = new URL("..", import.meta.url).pathname;'
+  - 'const here = new URL(import.meta.url).pathname;'

@@ -1,7 +1,8 @@
 import { $ } from "bun";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
-const guards = new URL("../../guards/", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
+const guards = fileURLToPath(new URL("../../guards/", import.meta.url));
 
 const ALLOWED_FIELDS = new Set([
   "name",
