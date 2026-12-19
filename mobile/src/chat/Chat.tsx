@@ -16,13 +16,14 @@ import { words } from "../words";
 import { AskCard } from "./AskCard";
 import { ChatHead } from "./ChatHead";
 import { FailedCard } from "./FailedCard";
+import { FormCard } from "./FormCard";
 import { ChatLine } from "./ChatLine";
 import { Composer } from "./Composer";
 import { LineMenu } from "./LineMenu";
 import { Thinking } from "./Thinking";
 import { AWAY_FROM_LATEST, FOLLOW_SLACK, ICON, sheets } from "./look";
 import { quotedLine } from "./quote";
-import type { Item } from "./store";
+import { waitsOnOwner, type Item } from "./store";
 import { connection } from "../pc";
 import { chat } from ".";
 
@@ -43,11 +44,7 @@ export function Chat() {
     connection.subscribe,
     connection.snapshot,
   );
-  const asking = cards.some(
-    (card) =>
-      card.kind === "ask" &&
-      (card.answer === "waiting" || card.answer === "sent"),
-  );
+  const asking = cards.some(waitsOnOwner);
   const thinking = working && phase === "open" && !asking;
   const scheme = useScheme();
   const styles = sheets[scheme];
@@ -117,6 +114,8 @@ export function Chat() {
                 />
               ) : item.card.kind === "ask" ? (
                 <AskCard card={item.card} styles={styles} />
+              ) : item.card.kind === "form" ? (
+                <FormCard card={item.card} styles={styles} scheme={scheme} />
               ) : (
                 <FailedCard
                   card={item.card}

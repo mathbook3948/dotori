@@ -8,6 +8,10 @@ import {
   SAMPLE_CARD_ASK,
   SAMPLE_FAILURE_ASK,
   SAMPLE_FAILURE_DETAIL,
+  SAMPLE_FORM,
+  SAMPLE_FORM_ASK,
+  SAMPLE_FORM_KEPT,
+  SAMPLE_FORM_LATER,
   SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_SENT,
@@ -22,6 +26,7 @@ export function fakeLink(): Link {
   let count = 0;
   const waiting = new Set<number>();
   let failed = false;
+  let asking = false;
 
   function tell(event: LinkEvent) {
     for (const receive of receivers) {
@@ -76,6 +81,11 @@ export function fakeLink(): Link {
           tell({ kind: "working", busy: false });
           return;
         }
+        if (text === SAMPLE_FORM_ASK) {
+          asking = true;
+          tell({ kind: "form", form: SAMPLE_FORM });
+          return;
+        }
         if (text === SAMPLE_CARD_ASK) {
           waiting.add(SAMPLE_CARD.id);
           tell({ kind: "ask", ask: SAMPLE_CARD });
@@ -107,6 +117,21 @@ export function fakeLink(): Link {
           broadcast("assistant", SAMPLE_SENT, plainBlocks(SAMPLE_SENT), null);
           tell({ kind: "working", busy: false });
         }, REPLY_DELAY_MS);
+      }, REPLY_DELAY_MS);
+      return true;
+    },
+    answerForm(id, values) {
+      if (!asking || id !== SAMPLE_FORM.id) {
+        return false;
+      }
+      asking = false;
+      setTimeout(() => {
+        tell({
+          kind: "formClosed",
+          id,
+          said: values === null ? SAMPLE_FORM_LATER : SAMPLE_FORM_KEPT,
+        });
+        tell({ kind: "working", busy: false });
       }, REPLY_DELAY_MS);
       return true;
     },

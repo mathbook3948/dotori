@@ -34,6 +34,7 @@ use dotori_link::form::Form;
 use dotori_link::quote::QuoteForm;
 use dotori_link::room::RoomName;
 use dotori_link::window::AskFace;
+use dotori_link::window::FormFace;
 use dotori_link::window::STILL;
 use dotori_link::window::Spot;
 use dotori_link::window::ToWindow;
@@ -390,18 +391,25 @@ impl AppChannel {
         heard
     }
 
-    /// Shows every window a form card that asks the owner to type something dotori keeps.
-    pub fn form(&self, id: u64, form: Form) {
+    /// Shows every window a form card that asks the owner to type something dotori keeps,
+    /// with the card worded for windows that do not word it themselves.
+    pub fn form(&self, id: u64, form: Form, face: FormFace) {
         self.hub.publish(&ToWindow::Form {
             id,
             form,
             at: now_ms(),
+            face: Some(face),
         });
     }
 
-    /// Shows every window that the form card `id` no longer waits, and how it ended.
-    pub fn form_closed(&self, id: u64, closed: Closed) {
-        self.hub.publish(&ToWindow::FormClosed { id, closed });
+    /// Shows every window that the form card `id` no longer waits, how it ended, and how it
+    /// reads now for windows that do not word it themselves.
+    pub fn form_closed(&self, id: u64, closed: Closed, said: String) {
+        self.hub.publish(&ToWindow::FormClosed {
+            id,
+            closed,
+            said: Some(said),
+        });
     }
 
     /// Takes the owner's ask to try again somewhere other than a window here, such as a chat

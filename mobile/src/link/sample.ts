@@ -1,4 +1,4 @@
-import type { Ask, Block, Run, Word } from "./link";
+import type { Ask, Block, FormAsk, Run, Word } from "./link";
 
 function run(text: string, bold = false, code = false): Run {
   return { text, bold, code };
@@ -97,3 +97,19 @@ export const SAMPLE_FAILURE_DETAIL =
 export const SAMPLE_RETRIED = "다시 해 봤어요. 이번엔 답할 수 있어요.";
 
 export const SAMPLE_GOT = "받았어요. 살펴볼게요.";
+
+export const SAMPLE_FORM_ASK = "토큰 맡길게";
+
+export const SAMPLE_FORM: FormAsk = {
+  id: 2,
+  title: "todoist 토큰을 맡겨 주세요",
+  lines: ["api.todoist.com에 보낼 때만 써요"],
+  fields: [{ id: "value", label: "토큰이나 키", hidden: true }],
+  keep: "맡기기",
+  later: "나중에",
+  onPc: false,
+};
+
+export const SAMPLE_FORM_KEPT = "todoist 토큰을 금고에 맡겼어요";
+
+export const SAMPLE_FORM_LATER = "나중에 하기로 했어요";

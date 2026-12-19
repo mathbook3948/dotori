@@ -5,6 +5,8 @@ import type {
   Block,
   Carried,
   Failure,
+  FormAsk,
+  FormField,
   Line,
   Link,
   LinkEvent,
@@ -150,6 +152,70 @@ function failedOf(said: object): LinkEvent {
   };
 }
 
+function formFieldOf(entry: unknown): FormField | null {
+  if (typeof entry !== "object" || entry === null) {
+    return null;
+  }
+  const name = field(entry, "name");
+  const label = field(entry, "label");
+  return typeof name === "string" && typeof label === "string"
+    ? { id: name, label, hidden: field(entry, "hidden") === true }
+    : null;
+}
+
+function strings(value: unknown): string[] | null {
+  return Array.isArray(value) && value.every((one) => typeof one === "string")
+    ? value
+    : null;
+}
+
+function formOf(said: object): FormAsk | null {
+  const id = cardId(said);
+  const face = field(said, "face");
+  if (id === null || typeof face !== "object" || face === null) {
+    return null;
+  }
+  const title = field(face, "title");
+  const keep = field(face, "keep");
+  const later = field(face, "later");
+  const lines = strings(field(face, "lines"));
+  const listed = field(face, "fields");
+  const fields = Array.isArray(listed) ? listed.map(formFieldOf) : null;
+  if (
+    typeof title !== "string" ||
+    typeof keep !== "string" ||
+    typeof later !== "string" ||
+    lines === null ||
+    fields === null ||
+    fields.includes(null)
+  ) {
+    return null;
+  }
+  return {
+    id,
+    title,
+    lines,
+    fields: fields.filter((one) => one !== null),
+    keep,
+    later,
+    onPc: field(face, "on_pc") === true,
+  };
+}
+
+function formEvent(said: object): LinkEvent | null {
+  if (field(said, "kind") === "form") {
+    const form = formOf(said);
+    return form === null ? null : { kind: "form", form };
+  }
+  const id = cardId(said);
+  const told = field(said, "said");
+  return id === null
+    ? null
+    : { kind: "formClosed", id, said: typeof told === "string" ? told : "" };
+}
+
+const FORMS: ReadonlySet<unknown> = new Set(["form", "form_closed"]);
+
 const CARDS: ReadonlySet<unknown> = new Set([
   "ask",
   "decided",
@@ -202,6 +268,9 @@ export function heardEvent(
   if (field(said, "kind") === "retried") {
     return { kind: "retried" };
   }
+  if (FORMS.has(field(said, "kind"))) {
+    return formEvent(said);
+  }
   if (CARDS.has(field(said, "kind"))) {
     return cardEvent(said);
   }
@@ -225,6 +294,13 @@ export function sayLine(
 }
 
 export const RETRY = JSON.stringify({ kind: "retry" });
+
+export function fillLine(
+  id: number,
+  values: Readonly<Record<string, string>> | null,
+): string {
+  return JSON.stringify({ kind: "fill", id, values });
+}
 
 export function decideLine(id: number, ok: boolean): string {
   return JSON.stringify({ kind: "decide", id, ok });
@@ -276,6 +352,9 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     retry() {
       return line.say(RETRY);
+    },
+    answerForm(id, values) {
+      return line.say(fillLine(id, values));
     },
     close() {
       receivers.clear();

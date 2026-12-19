@@ -6,6 +6,8 @@ import {
   SAMPLE_CARD_ASK,
   SAMPLE_FAILURE_ASK,
   SAMPLE_FAILURE_DETAIL,
+  SAMPLE_FORM_ASK,
+  SAMPLE_FORM_KEPT,
   SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_SENT,
@@ -283,4 +285,20 @@ test("a picked file can be taken off before sending", async () => {
   await page.getByTestId("take-off").click();
   expect(await page.getByTestId("draft").count()).toBe(0);
   expect(await page.getByTestId("send").isDisabled()).toBe(true);
+});
+
+test("a card asking for a token takes it on the phone and says it was kept", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_FORM_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("form-value").waitFor();
+  expect(await page.getByTestId("form-value").getAttribute("type")).toBe(
+    "password",
+  );
+  await page.getByTestId("form-value").fill("hunter2");
+  await page.getByTestId("form-keep").click();
+  const came = page.getByTestId("form-came");
+  await came.waitFor();
+  expect(await read(came)).toContain(SAMPLE_FORM_KEPT);
+  expect(await page.getByText("hunter2").count()).toBe(0);
 });

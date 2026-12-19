@@ -10,7 +10,7 @@ import {
 } from "../link/link";
 import { fakeLink } from "../link/fake";
 import { dayName } from "./days";
-import { chatStore, type ChatStore, type Draft } from "./store";
+import { chatStore, waitsOnOwner, type ChatStore, type Draft } from "./store";
 
 function line(id: string, speaker: Line["speaker"], text: string): Line {
   return {
@@ -29,6 +29,7 @@ function recordingLink() {
   const carried: (readonly Carried[])[] = [];
   const decided: [number, boolean][] = [];
   const retried: true[] = [];
+  const filled: [number, Readonly<Record<string, string>> | null][] = [];
   let receiver: ((event: LinkEvent) => void) | null = null;
   let opened = 0;
   const link: Link = {
@@ -52,6 +53,10 @@ function recordingLink() {
       retried.push(true);
       return true;
     },
+    answerForm(id, values) {
+      filled.push([id, values]);
+      return true;
+    },
     close() {
       receiver = null;
     },
@@ -62,6 +67,7 @@ function recordingLink() {
     carried,
     decided,
     retried,
+    filled,
     opened: () => opened,
     isOpen: () => receiver !== null,
     send: (event: LinkEvent) => receiver?.(event),
@@ -144,6 +150,7 @@ test("a reply that the link refuses stays in the composer", () => {
     say: () => false,
     decide: () => false,
     retry: () => false,
+    answerForm: () => false,
     close: () => {},
   });
   store.reply(line("1", "owner", "hi"));
@@ -351,4 +358,36 @@ test("files past what one message carries are not taken", () => {
   expect(store.snapshot().tooLarge).toBe(true);
   store.detach("a");
   expect(store.snapshot().tooLarge).toBe(false);
+});
+
+test("a form card is answered once and closes as the PC says", () => {
+  const { link, send, filled } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  const form = {
+    id: 4,
+    title: "t",
+    lines: [],
+    fields: [{ id: "value", label: "v", hidden: true }],
+    keep: "k",
+    later: "l",
+    onPc: false,
+  };
+  send({ kind: "form", form });
+  expect(store.snapshot().cards.some(waitsOnOwner)).toBe(true);
+  store.answerForm(4, { value: "secret" });
+  store.answerForm(4, null);
+  expect(filled).toEqual([[4, { value: "secret" }]]);
+  send({ kind: "formClosed", id: 4, said: "kept" });
+  const card = store.snapshot().cards[0];
+  expect(card?.kind === "form" ? card.said : null).toBe("kept");
+  expect(store.snapshot().cards.some(waitsOnOwner)).toBe(false);
+  send({ kind: "form", form: { ...form, id: 5, onPc: true } });
+  store.answerForm(5, { value: "x" });
+  store.answerForm(5, null);
+  expect(filled).toEqual([
+    [4, { value: "secret" }],
+    [5, null],
+  ]);
+  unsubscribe();
 });

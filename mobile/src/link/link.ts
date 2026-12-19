@@ -69,6 +69,22 @@ export type Ask = {
   readonly answerable: boolean;
 };
 
+export type FormField = {
+  readonly id: string;
+  readonly label: string;
+  readonly hidden: boolean;
+};
+
+export type FormAsk = {
+  readonly id: number;
+  readonly title: string;
+  readonly lines: readonly string[];
+  readonly fields: readonly FormField[];
+  readonly keep: string;
+  readonly later: string;
+  readonly onPc: boolean;
+};
+
 export type Failure =
   "key" | "missing" | "busy" | "unreachable" | "unfinished" | "other";
 
@@ -84,6 +100,12 @@ export type LinkEvent =
       readonly detail: string;
     }
   | { readonly kind: "retried" }
+  | { readonly kind: "form"; readonly form: FormAsk }
+  | {
+      readonly kind: "formClosed";
+      readonly id: number;
+      readonly said: string;
+    }
   | { readonly kind: "again" }
   | { readonly kind: "working"; readonly busy: boolean }
   | { readonly kind: "closed" };
@@ -97,5 +119,9 @@ export type Link = {
   ) => boolean;
   readonly decide: (id: number, ok: boolean) => boolean;
   readonly retry: () => boolean;
+  readonly answerForm: (
+    id: number,
+    values: Readonly<Record<string, string>> | null,
+  ) => boolean;
   readonly close: () => void;
 };

@@ -31,6 +31,10 @@ function testLink() {
       said.push("retry");
       return true;
     },
+    answerForm(id) {
+      said.push(`fill:${String(id)}`);
+      return true;
+    },
     close() {
       closed = true;
     },

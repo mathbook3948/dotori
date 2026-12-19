@@ -228,6 +228,7 @@ export function connectionStore(
         current?.say(text, quote, carried) ?? false,
       decide: (id, ok) => current?.decide(id, ok) ?? false,
       retry: () => current?.retry() ?? false,
+      answerForm: (id, values) => current?.answerForm(id, values) ?? false,
       close() {
         receivers.clear();
       },

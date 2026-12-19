@@ -132,6 +132,7 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
             ToWindow::FormClosed {
                 id,
                 closed: Closed::Kept,
+                ..
             } if *id == form => Some(()),
             _ => None,
         })
@@ -165,6 +166,7 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
                 ToWindow::FormClosed {
                     id,
                     closed: Closed::Kept,
+                    ..
                 } if *id == connector => Some(()),
                 _ => None,
             },

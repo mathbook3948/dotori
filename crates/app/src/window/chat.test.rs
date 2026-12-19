@@ -405,6 +405,7 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
                     replaces: None,
                 },
                 at: 0,
+                face: None,
             }))
             .expect("sent");
     }
@@ -443,6 +444,7 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
         .send(Update::Event(ToWindow::FormClosed {
             id: 5,
             closed: Closed::Kept,
+            said: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -482,10 +484,12 @@ fn what_came_of_a_form_card_is_as_wide_as_the_conversation(cx: &mut TestAppConte
             id: 5,
             form: openai_token(),
             at: 0,
+            face: None,
         },
         ToWindow::FormClosed {
             id: 5,
             closed: Closed::Kept,
+            said: None,
         },
     ] {
         wired.updates.send(Update::Event(update)).expect("sent");
@@ -658,6 +662,7 @@ fn a_connector_card_signs_in_from_this_window_and_sends_only_what_came_of_it(
                     token: false,
                 },
                 at: 0,
+                face: None,
             }))
             .expect("sent");
     }
@@ -729,6 +734,7 @@ fn a_routine_asks_for_the_vault_on_a_card_the_owner_allows_with_one_press(cx: &m
             id: 8,
             form: form.clone(),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -2146,7 +2152,12 @@ fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
     ] {
         wired
             .updates
-            .send(Update::Event(ToWindow::Form { id, form, at: 0 }))
+            .send(Update::Event(ToWindow::Form {
+                id,
+                form,
+                at: 0,
+                face: None,
+            }))
             .expect("sent");
     }
     browser_state(

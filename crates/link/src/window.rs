@@ -157,6 +157,30 @@ pub struct AskRow {
     pub value: String,
 }
 
+/// A form card worded as a window shows it: its title, the lines under it, the fields the owner
+/// types into, its two buttons, and whether the owner answers it only on the PC, as a connector
+/// that signs in through the PC's browser.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FormFace {
+    pub title: String,
+    pub lines: Vec<String>,
+    pub fields: Vec<FormField>,
+    pub keep: String,
+    pub later: String,
+    #[serde(default)]
+    pub on_pc: bool,
+}
+
+/// One field of a [`FormFace`]: the name its value goes back under, its label, and whether what
+/// is typed stays hidden.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FormField {
+    pub name: String,
+    pub label: String,
+    #[serde(default)]
+    pub hidden: bool,
+}
+
 fn answerable() -> bool {
     true
 }
@@ -246,15 +270,24 @@ pub enum ToWindow {
     /// The owner's ask to try again was taken, so the model is called again.
     Retried,
     /// dotori asks the owner to type something it keeps, on a card. What they type goes back
-    /// with [`FromWindow::Fill`].
+    /// with [`FromWindow::Fill`]. `face` is the card already worded, for a window that cannot
+    /// word it from `form` itself, such as a phone's.
     Form {
         id: u64,
         form: Form,
         #[serde(default)]
         at: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        face: Option<FormFace>,
     },
-    /// The form card `id` no longer waits, and how it ended.
-    FormClosed { id: u64, closed: Closed },
+    /// The form card `id` no longer waits, and how it ended. `said` is how the card reads now,
+    /// for a window that cannot word it itself.
+    FormClosed {
+        id: u64,
+        closed: Closed,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        said: Option<String>,
+    },
     /// Everything shown so far is dropped, and the backlog follows again, as when this PC took
     /// the conversation from the PC that runs the main session.
     Again,

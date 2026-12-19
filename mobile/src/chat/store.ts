@@ -2,6 +2,7 @@ import {
   CARRIED_MOST,
   type Ask,
   type Failure,
+  type FormAsk,
   type Line,
   type Link,
 } from "../link/link";
@@ -39,11 +40,27 @@ export type Failed = {
   readonly after: number;
 };
 
-export type Card = Asking | Failed;
+export type Filling = {
+  readonly kind: "form";
+  readonly id: string;
+  readonly form: FormAsk;
+  readonly sent: boolean;
+  readonly said: string | null;
+  readonly after: number;
+};
+
+export type Card = Asking | Failed | Filling;
 
 export type Item =
   | { readonly kind: "line"; readonly id: string; readonly line: Line }
   | { readonly kind: "card"; readonly id: string; readonly card: Card };
+
+export function waitsOnOwner(card: Card): boolean {
+  if (card.kind === "ask") {
+    return card.answer === "waiting" || card.answer === "sent";
+  }
+  return card.kind === "form" && card.said === null;
+}
 
 function cardItem(card: Card): Item {
   return { kind: "card", id: card.id, card };
@@ -51,6 +68,10 @@ function cardItem(card: Card): Item {
 
 function askId(id: number): string {
   return `ask-${String(id)}`;
+}
+
+function formId(id: number): string {
+  return `form-${String(id)}`;
 }
 
 function itemsOf(lines: readonly Line[], cards: readonly Card[]): Item[] {
@@ -104,6 +125,10 @@ export type ChatStore = {
   readonly letGo: () => void;
   readonly decide: (id: number, ok: boolean) => void;
   readonly retry: () => void;
+  readonly answerForm: (
+    id: number,
+    values: Readonly<Record<string, string>> | null,
+  ) => void;
   readonly attach: (picked: readonly Draft[]) => void;
   readonly detach: (id: string) => void;
 };
@@ -185,6 +210,29 @@ export function chatStore(
     changed(asked.id, (card) => ({ ...card, answer }));
   }
 
+  function formed(form: FormAsk) {
+    const id = formId(form.id);
+    if (card(id) !== undefined) {
+      return;
+    }
+    const filling: Card = {
+      kind: "form",
+      id,
+      form,
+      sent: false,
+      said: null,
+      after: chat.lines.length,
+    };
+    change({ ...chat, cards: [...chat.cards, filling] });
+  }
+
+  function formClosed(id: number, said: string) {
+    const closing = card(formId(id));
+    if (closing?.kind === "form" && closing.said === null) {
+      changed(closing.id, (card) => ({ ...card, said }));
+    }
+  }
+
   function failed(failure: Failure, detail: string) {
     failures += 1;
     const card: Card = {
@@ -227,6 +275,10 @@ export function chatStore(
           answered(event.id, "done");
         } else if (event.kind === "failed") {
           failed(event.failure, event.detail);
+        } else if (event.kind === "form") {
+          formed(event.form);
+        } else if (event.kind === "formClosed") {
+          formClosed(event.id, event.said);
         } else if (event.kind === "retried") {
           retried();
         } else if (event.kind === "again") {
@@ -280,6 +332,19 @@ export function chatStore(
         });
       }
       return true;
+    },
+    answerForm(id, values) {
+      const filling = card(formId(id));
+      if (
+        filling?.kind !== "form" ||
+        filling.sent ||
+        filling.said !== null ||
+        (values !== null && filling.form.onPc) ||
+        !link.answerForm(id, values)
+      ) {
+        return;
+      }
+      changed(filling.id, (card) => ({ ...card, sent: true }));
     },
     attach(picked) {
       const fresh = picked.filter(

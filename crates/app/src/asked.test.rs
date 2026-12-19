@@ -454,3 +454,34 @@ fn a_card_for_a_phone_reads_as_a_chat_room_card() {
     assert!(face.rows.iter().any(|row| row.value == "mina@example.com"));
     assert!(face.answerable);
 }
+
+#[test]
+fn a_form_card_for_a_phone_reads_as_the_window_draws_it() {
+    speak(Language::Korean);
+    let login = Form::Secret {
+        name: String::from("shop"),
+        hosts: vec![String::from("shop.example.com")],
+        login: true,
+        replaces: None,
+    };
+
+    let face = form_face(&login);
+
+    assert_eq!(face.title, form_title(&login));
+    assert_eq!(face.lines, form_lines(&login));
+    assert_eq!(
+        face.fields
+            .iter()
+            .map(|field| (field.name.as_str(), field.hidden))
+            .collect::<Vec<_>>(),
+        [(form::ID, false), (form::PASSWORD, true)]
+    );
+    assert!(!face.on_pc);
+    let browser = Form::Connector {
+        name: String::from("example"),
+        address: String::from("https://mcp.example.com/mcp"),
+        token: false,
+    };
+    assert!(form_face(&browser).on_pc && form_face(&browser).fields.is_empty());
+    assert_eq!(form_came(&login, &Closed::Later), words().chat.chose_later);
+}

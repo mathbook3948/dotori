@@ -7,6 +7,7 @@ import {
   heardEvent,
   heardLine,
   decideLine,
+  fillLine,
   RETRY,
   rustLink,
   rustPairing,
@@ -370,5 +371,65 @@ test("files the phone carries ride on the line it says", () => {
     kind: "say",
     text: "look",
     carried: [{ name: "a.png", data: "aGk=" }],
+  });
+});
+
+test("a card that asks the owner to type reads as the PC worded it", () => {
+  const heard = heardEvent(
+    JSON.stringify({
+      kind: "form",
+      id: 4,
+      form: { form: "secret" },
+      at: 1,
+      face: {
+        title: "shop 아이디와 비밀번호를 맡겨 주세요",
+        lines: ["shop.example.com에 보낼 때만 써요"],
+        fields: [
+          { name: "id", label: "아이디", hidden: false },
+          { name: "password", label: "비밀번호", hidden: true },
+        ],
+        keep: "맡기기",
+        later: "나중에",
+        on_pc: false,
+      },
+    }),
+    "1",
+    read,
+  );
+  expect(heard).toEqual({
+    kind: "form",
+    form: {
+      id: 4,
+      title: "shop 아이디와 비밀번호를 맡겨 주세요",
+      lines: ["shop.example.com에 보낼 때만 써요"],
+      fields: [
+        { id: "id", label: "아이디", hidden: false },
+        { id: "password", label: "비밀번호", hidden: true },
+      ],
+      keep: "맡기기",
+      later: "나중에",
+      onPc: false,
+    },
+  });
+  expect(heardEvent('{"kind":"form","id":4,"form":{}}', "1", read)).toBeNull();
+  expect(
+    heardEvent(
+      '{"kind":"form_closed","id":4,"closed":{"closed":"kept"},"said":"맡겼어요"}',
+      "1",
+      read,
+    ),
+  ).toEqual({ kind: "formClosed", id: 4, said: "맡겼어요" });
+});
+
+test("what the owner typed goes back by field, and putting off sends nothing", () => {
+  expect(JSON.parse(fillLine(4, { id: "me", password: "pw" }))).toEqual({
+    kind: "fill",
+    id: 4,
+    values: { id: "me", password: "pw" },
+  });
+  expect(JSON.parse(fillLine(4, null))).toEqual({
+    kind: "fill",
+    id: 4,
+    values: null,
   });
 });

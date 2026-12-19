@@ -16,7 +16,9 @@ use dotori_secret::Secret;
 
 use super::page_card::card_field;
 use super::*;
-use crate::asked::form_lends as lends;
+use crate::asked::form_came as came;
+use crate::asked::form_field_label as field_label;
+use crate::asked::form_lines as lines_under_the_title;
 use crate::asked::form_title as title;
 use crate::window::icons::PLUG_ICON;
 use crate::window::parts::Value;
@@ -77,15 +79,6 @@ impl FormCard {
         self.waits() && self.signing.is_none() && !matches!(self.form, Form::Grant { .. })
     }
 
-    fn label(key: &str) -> &'static str {
-        let chat = &words().chat;
-        match key {
-            form::ID => chat.login_name,
-            form::PASSWORD => chat.login_secret,
-            _ => chat.form_value,
-        }
-    }
-
     fn title(&self) -> String {
         title(&self.form)
     }
@@ -104,54 +97,7 @@ fn mark(theme: &Theme, form: &Form) -> gpui::Svg {
 
 /// What came of a form card, as the conversation keeps it once the card is answered.
 pub(super) fn came_chip(theme: &Theme, form: &Form, closed: &Closed) -> Div {
-    let chat = &words().chat;
-    let said = match (form, closed) {
-        (Form::Secret { name, login, .. }, Closed::Kept) => (chat.form_kept)(name, *login),
-        (Form::Grant { routine, .. }, Closed::Kept) => (chat.grant_kept)(routine, &lends(form)),
-        (Form::Grant { routine, .. }, Closed::Later) => {
-            (chat.grant_declined)(routine, &lends(form))
-        }
-        (Form::Connector { name, .. }, Closed::Kept) => (chat.connector_kept)(name),
-        (Form::Connector { .. }, Closed::Failed { .. }) => String::from(chat.connector_failed),
-        (_, Closed::Later) => String::from(chat.chose_later),
-        (_, Closed::Lapsed) => (chat.lapsed)(&title(form)),
-        (_, Closed::Failed { .. }) => String::from(chat.form_failed),
-    };
-    outcome(theme, mark(theme, form), prose(&said))
-}
-
-fn lines_under_the_title(form: &Form) -> Vec<SharedString> {
-    let chat = &words().chat;
-    match form {
-        Form::Secret {
-            hosts, replaces, ..
-        } => {
-            let mut lines = vec![SharedString::from((chat.form_hosts)(&hosts.join(", ")))];
-            if let Some(old) = replaces {
-                lines.push(if old == hosts {
-                    SharedString::new_static(chat.form_replaces_same)
-                } else {
-                    SharedString::from((chat.form_replaces)(&old.join(", ")))
-                });
-            }
-            lines
-        }
-        Form::Grant { secrets, tools, .. } => {
-            let mut lines: Vec<SharedString> = secrets
-                .iter()
-                .map(|lent| {
-                    SharedString::from((chat.grant_line)(&lent.name, &lent.hosts.join(", ")))
-                })
-                .collect();
-            if !tools.is_empty() {
-                lines.push(SharedString::from((chat.grant_tools_line)(
-                    &tools.join(", "),
-                )));
-            }
-            lines
-        }
-        Form::Connector { address, .. } => vec![SharedString::from(short_url(address))],
-    }
+    outcome(theme, mark(theme, form), prose(&came(form, closed)))
 }
 
 impl ChatView {
@@ -334,7 +280,7 @@ impl ChatView {
                 theme,
                 ElementId::from(SharedString::from(format!("form-{id}-{key}"))),
                 format!("form-{id}-{key}"),
-                String::from(FormCard::label(key)),
+                String::from(field_label(key)),
                 input.clone(),
                 window,
                 cx,
