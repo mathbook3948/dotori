@@ -1,8 +1,11 @@
-import { Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { Pressable, Text, View } from "react-native";
+import { drawer } from "../drawer";
+import { tick } from "../feel";
 import { Character } from "../character/Character";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
-import { HEAD, head, type Sheet } from "./look";
+import { HEAD, ICON, head, type Sheet } from "./look";
 
 export function ChatHead({
   styles,
@@ -11,6 +14,11 @@ export function ChatHead({
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
+  function opened() {
+    tick();
+    drawer.open();
+  }
+
   return (
     <View testID="head" style={styles.head}>
       <Character
@@ -22,6 +30,15 @@ export function ChatHead({
       <View style={styles.name}>
         <Text style={styles.nameText}>{words.assistant}</Text>
       </View>
+      <Pressable
+        testID="menu"
+        accessibilityRole="button"
+        accessibilityLabel={words.menu}
+        onPress={opened}
+        style={styles.menuButton}
+      >
+        <Ionicons name="menu" size={ICON} color={palettes[scheme].text} />
+      </Pressable>
     </View>
   );
 }

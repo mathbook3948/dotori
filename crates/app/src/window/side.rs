@@ -5,6 +5,8 @@
 
 use std::sync::Arc;
 
+use dotori_link::window as link;
+use dotori_link::window::Glance;
 use dotori_mcp::skills;
 use dotori_memory::Memory;
 use gpui::App;
@@ -97,11 +99,24 @@ pub(crate) struct Keeper {
 
 impl Keeper {
     pub(crate) fn of(home: &Home, cx: &mut App) -> Self {
+        Self::new(
+            Routines::of(home),
+            memory::shared(home, cx),
+            Skills::of(home),
+        )
+    }
+
+    pub(crate) fn new(routines: Arc<Routines>, memory: Arc<Memory>, skills: Arc<Skills>) -> Self {
         Self {
-            routines: Routines::of(home),
-            memory: memory::shared(home, cx),
-            skills: Skills::of(home),
+            routines,
+            memory,
+            skills,
         }
+    }
+
+    /// What the drawer lists, worded for a window on another device.
+    pub(crate) fn glance(&self) -> Glance {
+        worded(&self.read())
     }
 
     /// The next routines, soonest first, and the newest facts. What cannot be read is left out.
@@ -156,6 +171,35 @@ impl Keeper {
                 .map(|skill| skill.name.clone())
                 .collect(),
         }
+    }
+}
+
+fn worded(held: &Held) -> Glance {
+    let today = held.today;
+    Glance {
+        routines: held
+            .routines
+            .iter()
+            .map(|coming| {
+                let time = (words().routines.clock_apart)(coming.at.hour(), coming.at.minute());
+                link::Coming {
+                    name: coming.name.clone(),
+                    before: String::from(time.before),
+                    time: time.face,
+                    after: String::from(time.after),
+                    day: (coming.at.date() != today).then(|| coming_day(coming.at.date(), today)),
+                }
+            })
+            .collect(),
+        facts: held
+            .remembered
+            .iter()
+            .map(|learned| link::Learned {
+                text: learned.text.clone(),
+                day: (learned.on != today).then(|| day_name(learned.on, today)),
+            })
+            .collect(),
+        skills: held.skills.clone(),
     }
 }
 

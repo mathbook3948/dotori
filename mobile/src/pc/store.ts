@@ -232,6 +232,7 @@ export function connectionStore(
       watchScreen: () => current?.watchScreen() ?? false,
       nextFrame: () => current?.nextFrame() ?? false,
       toScreen: (line) => current?.toScreen(line) ?? false,
+      glance: () => current?.glance() ?? false,
       close() {
         receivers.clear();
       },

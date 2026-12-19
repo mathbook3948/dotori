@@ -121,6 +121,8 @@ use crate::usage;
 use crate::usage::Usage;
 use crate::vault;
 use crate::vault::Vault;
+use crate::window::side::Keeper as Drawer;
+use dotori_connectors::channel::app::Glancer;
 use dotori_connectors::channel::app::ScreenDoor;
 use dotori_mcp::fetch::WebFetch;
 use dotori_mcp::routine::Web;
@@ -302,6 +304,12 @@ pub(crate) async fn serve(
                 .ok()
                 .map(|door| (door.port, door.token))
         }));
+        let drawer = Drawer::new(
+            Arc::clone(&routines),
+            Arc::clone(&memory),
+            Arc::clone(&skills),
+        );
+        app.glancer(Glancer::new(move || drawer.glance()));
     }
     let app = Arc::new(app);
     let asked = app.quit_asked();

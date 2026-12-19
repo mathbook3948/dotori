@@ -47,6 +47,10 @@ function testLink() {
       said.push(`screen:${line}`);
       return true;
     },
+    glance() {
+      said.push("glance");
+      return true;
+    },
     close() {
       closed = true;
     },

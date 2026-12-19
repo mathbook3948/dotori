@@ -225,11 +225,19 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     } = talk;
     let (reveals, mut revealed) = mpsc::unbounded_channel();
     let reveals = on_this_pc.then_some(reveals);
-    let (screen_out, mut screened) = mpsc::unbounded_channel::<String>();
+    let (own_out, mut own_lines) = mpsc::unbounded_channel::<String>();
     let door = if on_this_pc {
         None
     } else {
         hub.screen
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    };
+    let glancer = if on_this_pc {
+        None
+    } else {
+        hub.glancer
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
@@ -279,7 +287,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     .await?;
                 }
                 Some(line) = revealed.recv() => write.send(&line).await?,
-                Some(line) = screened.recv() => write.send(&line).await?,
+                Some(line) = own_lines.recv() => write.send(&line).await?,
                 published = live.recv() => match published {
                     Ok(published) => write.send(&published.line).await?,
                     Err(RecvError::Lagged(_) | RecvError::Closed) => {
@@ -362,7 +370,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     if screen.is_none()
                         && let Some(door) = &door
                     {
-                        screen = Some(Watch::start(door.clone(), screen_out.clone()));
+                        screen = Some(Watch::start(door.clone(), own_out.clone()));
                     }
                     continue;
                 }
@@ -375,6 +383,12 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 Some(FromWindow::ToScreen { line }) => {
                     if let Some(screen) = &screen {
                         screen.ask(Asked::Line(line));
+                    }
+                    continue;
+                }
+                Some(FromWindow::Glance) => {
+                    if let Some(glancer) = &glancer {
+                        glancer.glance(&own_out).await;
                     }
                     continue;
                 }

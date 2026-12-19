@@ -121,6 +121,8 @@ pub enum FromWindow {
     /// A line for the browser's screen, as a window on this PC writes to the screen door, such
     /// as the owner's answer to a card the browser shows.
     ToScreen { line: String },
+    /// A window on another device asks what its drawer lists, as [`ToWindow::Glanced`].
+    Glance,
 }
 
 /// The most bytes of carried files one message brings, all together. A phone keeps under it, and
@@ -133,6 +135,36 @@ pub const CARRIED_MOST: usize = 24 * 1024 * 1024;
 pub struct Carried {
     pub name: String,
     pub data: String,
+}
+
+/// What a window's drawer lists: the routines that run next, the facts dotori learned lately and
+/// the skills that changed last, worded by this PC.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Glance {
+    pub routines: Vec<Coming>,
+    pub facts: Vec<Learned>,
+    pub skills: Vec<String>,
+}
+
+/// A routine as the drawer lists it. `before` and `after` are the half of the day around the
+/// clock `time` as the owner's language writes it, either of them empty. `day` is left out when
+/// it runs today.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Coming {
+    pub name: String,
+    pub before: String,
+    pub time: String,
+    pub after: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<String>,
+}
+
+/// A fact as the drawer lists it, on one line. `day` is left out when it was learned today.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Learned {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<String>,
 }
 
 /// Where in the conversation a window brings the owner to.
@@ -312,6 +344,9 @@ pub enum ToWindow {
     /// The browser's screen went away, as when another PC took the browser. The window that
     /// watches it hears it again once it is back.
     ScreenDown,
+    /// What the drawer lists now, worded for a window that cannot read this PC's files. Sent
+    /// only to the window that asked, and never kept in the conversation.
+    Glanced { glance: Glance },
     /// dotori is quitting, so the window closes now instead of waiting to reconnect. The last
     /// line a window hears, never kept in the conversation.
     Quitting,

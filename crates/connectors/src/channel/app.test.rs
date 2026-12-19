@@ -8,7 +8,9 @@ use dotori_link::away;
 use dotori_link::hex;
 use dotori_link::window::Carried;
 use dotori_link::window::FromWindow;
+use dotori_link::window::Glance;
 use dotori_link::window::Hello;
+use dotori_link::window::Learned;
 use dotori_link::window::Welcome;
 use dotori_link::wire;
 use dotori_secret::Secret;
@@ -1655,4 +1657,24 @@ async fn a_window_on_this_pc_does_not_watch_the_screen_through_dotori() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn a_phone_asks_what_its_drawer_lists() {
+    let home = home_with_phones().await;
+    let glance = Glance {
+        routines: Vec::new(),
+        facts: vec![Learned {
+            text: String::from("Mina likes tea"),
+            day: None,
+        }],
+        skills: vec![String::from("receipts")],
+    };
+    let given = glance.clone();
+    home.channel.glancer(Glancer::new(move || given.clone()));
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::Glance));
+    assert_eq!(heard(&window).await, Some(ToWindow::Glanced { glance }));
 }

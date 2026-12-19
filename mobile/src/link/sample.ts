@@ -5,7 +5,7 @@ import type {
   Picture,
   SiteLogin,
 } from "../browser/screen";
-import type { Room, Ask, Block, FormAsk, Run, Word } from "./link";
+import type { Room, Ask, Block, FormAsk, Glance, Run, Word } from "./link";
 
 function run(text: string, bold = false, code = false): Run {
   return { text, bold, code };
@@ -214,4 +214,33 @@ export const SAMPLE_PICTURE: Picture = {
   uri: `data:image/svg+xml;base64,${btoa(PAGE_SVG)}`,
   width: 1280,
   height: 800,
+};
+
+export const SAMPLE_GLANCE: Glance = {
+  routines: [
+    {
+      id: "0",
+      name: "아침 브리핑",
+      before: "오전",
+      time: "8:00",
+      after: "",
+      day: "내일",
+    },
+    {
+      id: "1",
+      name: "화분 물 주기 알림",
+      before: "오후",
+      time: "7:30",
+      after: "",
+      day: "내일",
+    },
+  ],
+  facts: [
+    { id: "0", text: "민아는 따뜻한 보리차를 좋아한다", day: null },
+    { id: "1", text: "치과 예약은 금요일 오전 10시 30분", day: "어제" },
+  ],
+  skills: [
+    { id: "0", name: "영수증 정리" },
+    { id: "1", name: "주간 일정 요약" },
+  ],
 };

@@ -43,6 +43,11 @@ const breathe = css.keyframes({
   "100%": { opacity: 1 },
 });
 
+const slideIn = css.keyframes({
+  from: { transform: [{ translateX: -size.drawer }] },
+  to: { transform: [{ translateX: 0 }] },
+});
+
 const rise = css.keyframes({
   from: { opacity: 0, transform: [{ scale: 0.92 }] },
   to: { opacity: 1, transform: [{ scale: 1 }] },
@@ -60,6 +65,12 @@ export const moving = css.create({
     animationDuration: motion.working.duration,
     animationTimingFunction: motion.working.timingFunction,
     animationIterationCount: "infinite",
+  },
+  drawer: {
+    animationName: slideIn,
+    animationDuration: motion.step.duration,
+    animationTimingFunction: motion.step.timingFunction,
+    animationFillMode: "both",
   },
   scrim: {
     animationName: fadeIn,
@@ -354,6 +365,46 @@ function sheet(scheme: Scheme) {
     },
     dayText: { color: palette.muted, ...typography.caption, fontWeight: 500 },
     head: { alignItems: "center", paddingTop: spacing.xs },
+    menuButton: {
+      position: "absolute",
+      left: spacing.md,
+      top: spacing.xs,
+      width: BUTTON,
+      height: BUTTON,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: rounded.full,
+    },
+    sheet: {
+      position: "absolute",
+      left: 0,
+      top: 0,
+      bottom: 0,
+      width: size.drawer,
+      paddingHorizontal: spacing.lg,
+      borderTopRightRadius: rounded.xl,
+      borderBottomRightRadius: rounded.xl,
+      backgroundColor: palette.surface,
+      boxShadow: soft(scheme, 2),
+    },
+    sheetBody: { gap: spacing.slide, paddingTop: spacing.group },
+    sideSection: { gap: spacing.sm },
+    sideHead: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+    sideHeadText: {
+      color: palette.muted,
+      ...typography.small,
+      fontWeight: 600,
+    },
+    sideRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: spacing.sm,
+    },
+    sideMain: { flex: 1 },
+    sideText: { color: palette.text, ...typography.body, fontWeight: 500 },
+    sideQuiet: { color: palette.muted, ...typography.small },
+    sideTime: { flexDirection: "row", alignItems: "baseline", gap: spacing.xs },
+    sideTimeFace: { color: palette.text, ...typography.body, fontWeight: 600 },
     name: {
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.xs,

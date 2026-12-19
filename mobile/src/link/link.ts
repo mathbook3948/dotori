@@ -111,6 +111,29 @@ export type Traffic = {
 
 export const ROUTINE = "routine";
 
+export type Coming = {
+  readonly id: string;
+  readonly name: string;
+  readonly before: string;
+  readonly time: string;
+  readonly after: string;
+  readonly day: string | null;
+};
+
+export type Learned = {
+  readonly id: string;
+  readonly text: string;
+  readonly day: string | null;
+};
+
+export type Skill = { readonly id: string; readonly name: string };
+
+export type Glance = {
+  readonly routines: readonly Coming[];
+  readonly facts: readonly Learned[];
+  readonly skills: readonly Skill[];
+};
+
 export type Failure =
   "key" | "missing" | "busy" | "unreachable" | "unfinished" | "other";
 
@@ -130,6 +153,7 @@ export type LinkEvent =
   | { readonly kind: "traffic"; readonly traffic: Traffic }
   | { readonly kind: "screen"; readonly said: ScreenSaid }
   | { readonly kind: "screenDown" }
+  | { readonly kind: "glanced"; readonly glance: Glance }
   | {
       readonly kind: "named";
       readonly channel: string;
@@ -161,5 +185,6 @@ export type Link = {
   readonly watchScreen: () => boolean;
   readonly nextFrame: () => boolean;
   readonly toScreen: (line: string) => boolean;
+  readonly glance: () => boolean;
   readonly close: () => void;
 };

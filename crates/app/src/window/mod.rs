@@ -38,7 +38,7 @@ mod sandbox;
 mod screen;
 mod select;
 mod settings;
-mod side;
+pub(crate) mod side;
 mod sign_in;
 mod sign_in_page;
 mod skeleton;

@@ -14,6 +14,7 @@ import {
   SAMPLE_FAILURE_DETAIL,
   SAMPLE_FORM_ASK,
   SAMPLE_FORM_KEPT,
+  SAMPLE_GLANCE,
   SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_ROOM_NAME,
@@ -383,4 +384,24 @@ test("what dotori asks on a page shows the page as it is now", async () => {
   await page.getByTestId("page-later").click();
   await saying(page, SAMPLE_BROWSER_DONE).waitFor();
   expect(await page.getByTestId("page-card").count()).toBe(0);
+});
+
+test("the menu opens a drawer of what comes next and what dotori learned", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-routines").getByText("8:00").first().waitFor();
+  const [coming, learned, skill] = [
+    SAMPLE_GLANCE.routines[0]?.name,
+    SAMPLE_GLANCE.facts[0]?.text,
+    SAMPLE_GLANCE.skills[1]?.name,
+  ];
+  expect(await read(page.getByTestId("side-routines"))).toContain(
+    coming ?? "?",
+  );
+  expect(await read(page.getByTestId("side-memory"))).toContain(learned ?? "?");
+  expect(await read(page.getByTestId("side-skills"))).toContain(skill ?? "?");
+  await page
+    .getByTestId("drawer-scrim")
+    .click({ position: { x: 360, y: 400 } });
+  await page.getByTestId("drawer").waitFor({ state: "detached" });
 });

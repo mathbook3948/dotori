@@ -17,6 +17,7 @@ import { CardView } from "./CardView";
 import { ChatHead } from "./ChatHead";
 import { ChatLine } from "./ChatLine";
 import { Composer } from "./Composer";
+import { Drawer } from "../drawer/Drawer";
 import { LineMenu } from "./LineMenu";
 import { ChatFoot } from "./ChatFoot";
 import { AWAY_FROM_LATEST, FOLLOW_SLACK, ICON, sheets } from "./look";
@@ -172,6 +173,7 @@ export function Chat() {
           scheme={scheme}
         />
       </KeyboardAvoidingView>
+      <Drawer styles={styles} scheme={scheme} />
       {held === null ? null : (
         <LineMenu
           held={held}

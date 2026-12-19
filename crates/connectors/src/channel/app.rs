@@ -125,6 +125,7 @@ struct Hub {
     next_window: AtomicU64,
     reveals: Mutex<Reveals>,
     screen: Mutex<Option<ScreenDoor>>,
+    glancer: Mutex<Option<Glancer>>,
 }
 
 #[derive(Debug, Default)]
@@ -226,6 +227,7 @@ impl AppChannel {
                 next_window: AtomicU64::new(0),
                 reveals: Mutex::new(Reveals::default()),
                 screen: Mutex::new(None),
+                glancer: Mutex::new(None),
             }),
         };
         Ok((channel, address))
@@ -302,6 +304,16 @@ impl AppChannel {
             .screen
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(door);
+    }
+
+    /// Lets windows on other devices, such as phones, ask what their drawer lists, as `glancer`
+    /// reads it. Give it before the channel runs.
+    pub fn glancer(&self, glancer: Glancer) {
+        *self
+            .hub
+            .glancer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(glancer);
     }
 
     /// This daemon's run, which numbers its lines. A restarted daemon numbers them anew.
@@ -797,6 +809,7 @@ mod backlog;
 mod screen;
 mod serving;
 
+pub use screen::Glancer;
 pub use screen::ScreenDoor;
 
 #[cfg(test)]

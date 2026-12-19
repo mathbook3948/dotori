@@ -37,6 +37,7 @@ function screenLink() {
       said.push(line);
       return true;
     },
+    glance: () => false,
     close() {},
   };
   function send(event: LinkEvent) {
