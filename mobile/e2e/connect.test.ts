@@ -48,3 +48,9 @@ test("a good code opens the chat", async () => {
   expect(new URL(page.url()).pathname).toBe("/");
   await expect(page.getByTestId("failure").count()).resolves.toBe(0);
 });
+
+test("a page opened for the next test closes the one before it", async () => {
+  const first = await connecting();
+  await connecting();
+  expect(first.isClosed()).toBe(true);
+});

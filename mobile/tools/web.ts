@@ -1,5 +1,10 @@
 import { $ } from "bun";
-import { chromium, type Browser, type Page } from "playwright";
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from "playwright";
 import { FONT } from "../src/font";
 import { fileURLToPath } from "node:url";
 
@@ -74,8 +79,10 @@ export type Web = {
 export async function start(): Promise<Web> {
   const server = serve();
   const browser: Browser = await chromium.launch();
+  let showing: BrowserContext | null = null;
   return {
     async open(route, { scheme, scale }) {
+      await showing?.close();
       const context = await browser.newContext({
         viewport: PHONE,
         deviceScaleFactor: scale,
@@ -84,6 +91,7 @@ export async function start(): Promise<Web> {
         hasTouch: true,
         isMobile: true,
       });
+      showing = context;
       context.setDefaultTimeout(STEP_TIMEOUT_MS);
       const page = await context.newPage();
       await page.goto(new URL(route, server.url).href);
