@@ -1,7 +1,5 @@
 use std::collections::HashMap;
-use std::net::SocketAddr;
 use std::num::NonZeroUsize;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
@@ -21,13 +19,9 @@ use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::lease::Keeper;
 use dotori_connectors::record::sqlite::SqliteStore;
 use dotori_connectors::sandbox::Sandbox;
-use dotori_connectors::sub_session::cli::CliRunner;
-use dotori_connectors::sub_session::cli::CodingAgent;
-use dotori_connectors::sub_session::cli::McpServer;
 use dotori_connectors::tool::basic::BasicTools;
 use dotori_connectors::tool::basic::Private;
 use dotori_connectors::tool::basic::WithBasic;
-use dotori_core::BoxFuture;
 use dotori_core::channel::Channel;
 use dotori_core::channel::Inbox;
 use dotori_core::conversation::Entry;
@@ -37,9 +31,7 @@ use dotori_core::record::RecordStore;
 use dotori_core::runtime::Agent;
 use dotori_core::runtime::AgentConfig;
 use dotori_core::runtime::Forgets;
-use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionRunner;
-use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::sub_session::open_here;
 use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
@@ -115,7 +107,6 @@ use crate::routines::Routines;
 use crate::routines::RunRecord;
 use crate::screen_relay::ScreenRelay;
 use crate::settings::ModelError;
-use crate::settings::RunnerKind;
 use crate::settings::Settings;
 use crate::settings_copies::SettingsCopies;
 use crate::site_skills;
@@ -133,21 +124,19 @@ use crate::vault::Vault;
 use dotori_mcp::fetch::WebFetch;
 use dotori_mcp::routine::Web;
 
+use following::follow_settings;
+use sub_sessions::chosen_sub_sessions;
+
 const QUEUE: NonZeroUsize = NonZeroUsize::new(256).expect("non-zero");
 const SEEN: NonZeroUsize = NonZeroUsize::new(4096).expect("non-zero");
 const TOOL_TIMEOUT: Duration = Duration::from_secs(120);
 const SHELL_LIMIT: Duration = Duration::from_secs(110);
-const SUB_SESSION_LIMIT: Duration = Duration::from_secs(60 * 60);
 const GATHER_FOR: Duration = Duration::from_millis(1500);
 const SETTLE: Duration = Duration::from_secs(1);
 const RELEASE_SENT: Duration = Duration::from_millis(300);
 const WINDOWS_TOLD: Duration = Duration::from_secs(1);
 const WAIT_FOR_SETUP: Duration = Duration::from_secs(2);
-const FOLLOW_EVERY: Duration = Duration::from_millis(500);
-const ADDRESS_EVERY: u32 = 6;
 const JOB_SEEN_FOR: Duration = Duration::from_secs(30);
-const REBIND_TRIES: u32 = 20;
-const REBIND_WAIT: Duration = Duration::from_millis(50);
 
 /// Runs the agent without a tray, for the end-to-end test, until Ctrl-C or a terminate signal.
 #[cfg(debug_assertions)]
@@ -753,83 +742,6 @@ async fn close_windows(app: &AppChannel) {
     }
 }
 
-async fn follow_settings(home: Home, mut seen: Option<i64>, hub: Option<Arc<Hub>>) {
-    let mut ticks = 0_u32;
-    loop {
-        time::sleep(FOLLOW_EVERY).await;
-        ticks = ticks.wrapping_add(1);
-        let looking = home.clone();
-        let for_hub = hub.is_some();
-        let Ok(looked) =
-            tokio::task::spawn_blocking(move || look_at_settings(&looking, seen, ticks, for_hub))
-                .await
-        else {
-            continue;
-        };
-        let changed = looked.changes != seen;
-        seen = looked.changes;
-        if let (Some(hub), Some(settings)) = (&hub, looked.settings) {
-            if changed {
-                listen_when_asked(hub, settings).await;
-            } else if let Ok(settings) = settings {
-                hub.set_address(peers::advertised(&settings));
-            }
-        }
-    }
-}
-
-struct Looked {
-    changes: Option<i64>,
-    settings: Option<Result<Settings, String>>,
-}
-
-fn look_at_settings(home: &Home, seen: Option<i64>, ticks: u32, for_hub: bool) -> Looked {
-    let changes = crate::settings::changes(&home.settings());
-    let changed = changes != seen;
-    if changed {
-        live::take_settings(home);
-    }
-    let wanted = for_hub && (changed || ticks.is_multiple_of(ADDRESS_EVERY));
-    Looked {
-        changes,
-        settings: wanted.then(|| Settings::load(&home.settings())),
-    }
-}
-
-async fn listen_when_asked(hub: &Arc<Hub>, settings: Result<Settings, String>) {
-    let listened = match settings {
-        Ok(settings) => {
-            hub.set_address(peers::advertised(&settings));
-            listen_at(hub, peers::listen(&settings)).await
-        }
-        Err(error) => Err(error),
-    };
-    if let Err(error) = listened {
-        eprintln!("dotori: the other PCs cannot reach this one: {error}");
-    }
-}
-
-async fn listen_at(hub: &Arc<Hub>, wanted: Option<SocketAddr>) -> Result<(), String> {
-    let Some(wanted) = wanted else {
-        hub.stop_listening();
-        return Ok(());
-    };
-    if hub.listening().is_some() {
-        return Ok(());
-    }
-    let mut tries = REBIND_TRIES;
-    loop {
-        match hub.listen_at(wanted).await {
-            Ok(_) => return Ok(()),
-            Err(_) if tries > 0 => {
-                tries -= 1;
-                time::sleep(REBIND_WAIT).await;
-            }
-            Err(error) => return Err(error),
-        }
-    }
-}
-
 struct Following(tokio::task::JoinHandle<()>);
 
 impl Drop for Following {
@@ -1003,84 +915,6 @@ fn basic(home: &Home, secrets: &[String]) -> BasicTools {
     }
 }
 
-#[derive(Debug)]
-struct Provider {
-    id: String,
-    kind: RunnerKind,
-    command: Option<PathBuf>,
-    model: Option<String>,
-    account: Option<PathBuf>,
-}
-
-struct Providers {
-    home: Home,
-    shared: Option<Arc<tools::SharedTools>>,
-    hidden_env: Vec<String>,
-    entries: Vec<Provider>,
-}
-
-impl Providers {
-    fn chosen(&self, asked: Option<&str>) -> Result<&Provider, String> {
-        Self::entry_for(&self.entries, asked)
-    }
-
-    fn entry_for<'a>(entries: &'a [Provider], asked: Option<&str>) -> Result<&'a Provider, String> {
-        match asked {
-            Some(asked) => entries
-                .iter()
-                .find(|provider| provider.id == asked)
-                .ok_or_else(|| {
-                    format!(
-                        "this PC has no sub-session provider with the id `{asked}`; call list_providers for the ones there are"
-                    )
-                }),
-            None => entries.first().ok_or_else(|| {
-                String::from(
-                    "no sub-session provider is registered; add one in the settings window before handing out a job",
-                )
-            }),
-        }
-    }
-
-    async fn work(&self, spec: SubSessionSpec) -> SubSessionOutcome {
-        let provider = match self.chosen(spec.provider.as_deref()) {
-            Ok(provider) => provider,
-            Err(error) => return SubSessionOutcome::Failed(error),
-        };
-        let agent = match provider.kind {
-            RunnerKind::ClaudeCode => CodingAgent::ClaudeCode,
-            RunnerKind::Codex => CodingAgent::Codex,
-            RunnerKind::OpenCode => CodingAgent::OpenCode,
-            RunnerKind::Pi => CodingAgent::Pi,
-        };
-        CliRunner {
-            agent,
-            program: provider
-                .command
-                .clone()
-                .or_else(|| agent.find())
-                .unwrap_or_else(|| PathBuf::from(agent.program())),
-            model: provider.model.clone(),
-            account: provider.account.clone(),
-            folder: self.home.work(),
-            mcp: self
-                .shared
-                .clone()
-                .map(|shared| shared as Arc<dyn McpServer>),
-            limit: SUB_SESSION_LIMIT,
-            hidden_env: self.hidden_env.clone(),
-        }
-        .run(spec)
-        .await
-    }
-}
-
-impl SubSessionRunner for Providers {
-    fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
-        Box::pin(self.work(spec))
-    }
-}
-
 fn runs_job(records: Arc<dyn RecordStore>) -> RunsJob {
     let confirmed: Arc<Mutex<HashMap<String, Instant>>> = Arc::default();
     Arc::new(move |key: String| {
@@ -1116,31 +950,6 @@ fn runs_job(records: Arc<dyn RecordStore>) -> RunsJob {
     })
 }
 
-fn chosen_sub_sessions(
-    home: &Home,
-    settings: &Settings,
-    shared: Option<Arc<tools::SharedTools>>,
-) -> Arc<dyn SubSessionRunner> {
-    let sessions = settings.sub_sessions.clone().unwrap_or_default();
-    let entries = sessions
-        .effective()
-        .into_iter()
-        .map(|provider| Provider {
-            id: provider.id,
-            kind: provider.kind,
-            command: provider.command,
-            model: provider.model,
-            account: provider.account.map(|account| home.account(&account)),
-        })
-        .collect();
-    Arc::new(Providers {
-        home: home.clone(),
-        shared,
-        hidden_env: settings.guarded_secrets(),
-        entries,
-    })
-}
-
 #[cfg(unix)]
 fn stop_signal() -> impl Future<Output = Result<(), String>> {
     use tokio::signal::unix::SignalKind;
@@ -1167,10 +976,12 @@ fn stop_signal() -> impl Future<Output = Result<(), String>> {
 }
 
 mod asked;
+mod following;
 mod hearing;
 mod jobs;
 mod memory_screen;
 mod relays;
+mod sub_sessions;
 mod turn;
 
 use hearing::Hearers;

@@ -1,0 +1,99 @@
+//! Following the settings file while the daemon runs, and listening for the other PCs as it asks.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use dotori_connectors::peer::hub::Hub;
+use tokio::time;
+
+use crate::home::Home;
+use crate::live;
+use crate::peers;
+use crate::settings::Settings;
+
+const FOLLOW_EVERY: Duration = Duration::from_millis(500);
+const ADDRESS_EVERY: u32 = 6;
+const REBIND_TRIES: u32 = 20;
+const REBIND_WAIT: Duration = Duration::from_millis(50);
+
+pub(super) async fn follow_settings(home: Home, mut seen: Option<i64>, hub: Option<Arc<Hub>>) {
+    let mut ticks = 0_u32;
+    loop {
+        time::sleep(FOLLOW_EVERY).await;
+        ticks = ticks.wrapping_add(1);
+        let looking = home.clone();
+        let for_hub = hub.is_some();
+        let Ok(looked) =
+            tokio::task::spawn_blocking(move || look_at_settings(&looking, seen, ticks, for_hub))
+                .await
+        else {
+            continue;
+        };
+        let changed = looked.changes != seen;
+        seen = looked.changes;
+        if let (Some(hub), Some(settings)) = (&hub, looked.settings) {
+            if changed {
+                listen_when_asked(hub, settings).await;
+            } else if let Ok(settings) = settings {
+                hub.set_address(peers::advertised(&settings));
+            }
+        }
+    }
+}
+
+struct Looked {
+    changes: Option<i64>,
+    settings: Option<Result<Settings, String>>,
+}
+
+fn look_at_settings(home: &Home, seen: Option<i64>, ticks: u32, for_hub: bool) -> Looked {
+    let changes = crate::settings::changes(&home.settings());
+    let changed = changes != seen;
+    if changed {
+        live::take_settings(home);
+    }
+    let wanted = for_hub && (changed || ticks.is_multiple_of(ADDRESS_EVERY));
+    Looked {
+        changes,
+        settings: wanted.then(|| Settings::load(&home.settings())),
+    }
+}
+
+async fn listen_when_asked(hub: &Arc<Hub>, settings: Result<Settings, String>) {
+    let listened = match settings {
+        Ok(settings) => {
+            hub.set_address(peers::advertised(&settings));
+            listen_at(hub, peers::listen(&settings)).await
+        }
+        Err(error) => Err(error),
+    };
+    if let Err(error) = listened {
+        eprintln!("dotori: the other PCs cannot reach this one: {error}");
+    }
+}
+
+async fn listen_at(hub: &Arc<Hub>, wanted: Option<SocketAddr>) -> Result<(), String> {
+    let Some(wanted) = wanted else {
+        hub.stop_listening();
+        return Ok(());
+    };
+    if hub.listening().is_some() {
+        return Ok(());
+    }
+    let mut tries = REBIND_TRIES;
+    loop {
+        match hub.listen_at(wanted).await {
+            Ok(_) => return Ok(()),
+            Err(_) if tries > 0 => {
+                tries -= 1;
+                time::sleep(REBIND_WAIT).await;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "following.test.rs"]
+mod tests;
