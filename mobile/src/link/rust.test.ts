@@ -265,7 +265,7 @@ const ASKED = JSON.stringify({
     title: "도토리가 이 일을 해도 될지 물어요",
     rows: [
       { label: "도구", value: "mail send" },
-      { label: "받는 사람", value: "mina@example.com" },
+      { label: "받는 사람", value: "mina@example.com", code: true },
     ],
     cut: false,
     answerable: true,
@@ -279,8 +279,13 @@ test("a call that waits for the owner reads as the card the PC worded", () => {
       id: 7,
       title: "도토리가 이 일을 해도 될지 물어요",
       rows: [
-        { id: "0:도구", label: "도구", value: "mail send" },
-        { id: "1:받는 사람", label: "받는 사람", value: "mina@example.com" },
+        { id: "0:도구", label: "도구", value: "mail send", code: false },
+        {
+          id: "1:받는 사람",
+          label: "받는 사람",
+          value: "mina@example.com",
+          code: true,
+        },
       ],
       cut: false,
       answerable: true,

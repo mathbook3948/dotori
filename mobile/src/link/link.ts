@@ -60,6 +60,7 @@ export type AskRow = {
   readonly id: string;
   readonly label: string;
   readonly value: string;
+  readonly code: boolean;
 };
 
 export type Ask = {

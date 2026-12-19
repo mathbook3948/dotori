@@ -450,6 +450,11 @@ fn shown_value(value: &str, whole: bool) -> (String, bool) {
     (format!("{cut}\n{}", (words().chat.cut_note)(total)), true)
 }
 
+/// Whether the field `key` of a call holds code, as a command or a file's text.
+pub(crate) fn is_code(key: &str) -> bool {
+    matches!(key, "command" | "content" | "old" | "new")
+}
+
 /// The card for a call to `tool` with `input` as a chat room or a phone shows it: its title, a
 /// row naming another app's tool, then the rows of what it would do. A call to act on the screen
 /// that points at a spot is answered in the chat window on a PC, so it is not answerable here.
@@ -458,11 +463,13 @@ pub(crate) fn face(tool: &str, input: &str) -> AskFace {
     let named = (!is_own(tool)).then(|| AskRow {
         label: String::from(words().chat.tool_row),
         value: tool.replacen("__", " ", 1),
+        code: false,
     });
     let rows = named
         .into_iter()
         .chain(fields.into_iter().map(|(key, value)| AskRow {
             label: field_label(&key).to_owned(),
+            code: is_code(&key),
             value,
         }))
         .collect();

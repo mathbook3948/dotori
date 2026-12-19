@@ -192,11 +192,14 @@ pub struct AskFace {
     pub answerable: bool,
 }
 
-/// One row of an [`AskFace`]: what it is and its value.
+/// One row of an [`AskFace`]: what it is, its value, and whether the value is code, as a command
+/// or a file's text, drawn in a fixed-width face.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AskRow {
     pub label: String,
     pub value: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub code: bool,
 }
 
 /// A form card worded as a window shows it: its title, the lines under it, the fields the owner

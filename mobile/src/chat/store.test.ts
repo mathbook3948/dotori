@@ -241,7 +241,7 @@ function ask(id: number, answerable = true): Ask {
   return {
     id,
     title: "도토리가 이 일을 해도 될지 물어요",
-    rows: [{ id: "0:도구", label: "도구", value: "mail send" }],
+    rows: [{ id: "0:도구", label: "도구", value: "mail send", code: false }],
     cut: false,
     answerable,
   };

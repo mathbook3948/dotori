@@ -129,6 +129,7 @@ function sheet(scheme: Scheme) {
     askRow: { gap: spacing.rise },
     askLabel: { color: palette.muted, ...typography.caption },
     askValue: { color: palette.text, ...typography.body },
+    askCode: { color: palette.text, ...typography.code },
     askNote: { color: palette.muted, ...typography.caption },
     askButtons: { flexDirection: "row", gap: spacing.sm },
     declineButton: { ...answer, backgroundColor: palette.surface },

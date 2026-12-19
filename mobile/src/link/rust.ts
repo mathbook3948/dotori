@@ -97,7 +97,12 @@ function rowOf(row: unknown, index: number): AskRow | null {
   const label = field(row, "label");
   const value = field(row, "value");
   return typeof label === "string" && typeof value === "string"
-    ? { id: `${String(index)}:${label}`, label, value }
+    ? {
+        id: `${String(index)}:${label}`,
+        label,
+        value,
+        code: field(row, "code") === true,
+      }
     : null;
 }
 

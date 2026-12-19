@@ -29,7 +29,9 @@ export function AskCard({
       {ask.rows.map((row) => (
         <View key={row.id} style={styles.askRow}>
           <Text style={styles.askLabel}>{row.label}</Text>
-          <Text style={styles.askValue}>{keptTogether(row.value)}</Text>
+          <Text style={row.code ? styles.askCode : styles.askValue}>
+            {row.code ? row.value : keptTogether(row.value)}
+          </Text>
         </View>
       ))}
       {ask.cut ? (

@@ -452,7 +452,28 @@ fn a_card_for_a_phone_reads_as_a_chat_room_card() {
     assert_eq!(face.title, title("mail__send", &called(Particle::Subject)));
     assert_eq!(face.rows[0].value, "mail send");
     assert!(face.rows.iter().any(|row| row.value == "mina@example.com"));
+    assert!(face.rows.iter().all(|row| !row.code));
     assert!(face.answerable);
+}
+
+#[test]
+fn a_phone_draws_a_command_as_code_as_the_window_does() {
+    let face = face(
+        "run_shell",
+        r#"{"command":"df -h /","purpose":"see the free space"}"#,
+    );
+    let command = face
+        .rows
+        .iter()
+        .find(|row| row.value == "df -h /")
+        .expect("the command row");
+    assert!(command.code);
+    assert!(
+        face.rows
+            .iter()
+            .filter(|row| row.value != "df -h /")
+            .all(|row| !row.code)
+    );
 }
 
 #[test]

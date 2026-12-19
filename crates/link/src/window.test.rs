@@ -14,6 +14,7 @@ fn a_phone_reads_a_card_and_answers_it_in_these_words() {
             rows: vec![AskRow {
                 label: String::from("to"),
                 value: String::from("mina"),
+                code: false,
             }],
             cut: false,
             answerable: true,
