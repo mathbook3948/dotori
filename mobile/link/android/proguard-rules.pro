@@ -1,0 +1,1 @@
+-keep class io.github.mathbook3948.dotori.link.** { *; }
