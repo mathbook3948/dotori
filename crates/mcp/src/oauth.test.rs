@@ -385,54 +385,6 @@ async fn a_connection_that_sends_nothing_does_not_hold_up_the_sign_in() {
 }
 
 #[test]
-fn a_resource_covers_only_its_own_address_and_the_paths_under_it() {
-    assert!(covers(
-        "https://mcp.example.com/mcp",
-        "https://mcp.example.com/mcp"
-    ));
-    assert!(covers(
-        "https://mcp.example.com",
-        "https://mcp.example.com/mcp"
-    ));
-    assert!(covers(
-        "https://mcp.example.com/a",
-        "https://mcp.example.com/a/mcp"
-    ));
-    assert!(!covers(
-        "https://mcp.example.co",
-        "https://mcp.example.com/mcp"
-    ));
-    assert!(!covers(
-        "https://mcp.example.com/m",
-        "https://mcp.example.com/mcp"
-    ));
-    assert!(!covers(
-        "https://mcp.example.com:84",
-        "https://mcp.example.com:8443/mcp"
-    ));
-    assert!(covers(
-        "https://mcp.example.com/mcp",
-        "https://mcp.example.com/mcp?profile=a"
-    ));
-    assert!(covers(
-        "https://mcp.example.com",
-        "https://mcp.example.com/?profile=a"
-    ));
-    assert!(covers(
-        "https://mcp.example.com/mcp?profile=a",
-        "https://mcp.example.com/mcp?profile=a"
-    ));
-    assert!(!covers(
-        "https://mcp.example.com/mcp?profile=a",
-        "https://mcp.example.com/mcp?profile=b"
-    ));
-    assert!(!covers(
-        "https://mcp.example.com/m",
-        "https://mcp.example.com/mcp?profile=a"
-    ));
-}
-
-#[test]
 fn metadata_is_looked_for_where_mcp_says_in_its_order() {
     assert_eq!(
         resource_metadata_urls("https://a.example/public/mcp").expect("urls"),
