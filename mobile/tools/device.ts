@@ -29,9 +29,10 @@ if (platform === "android") {
   await $`${ubrn} build ios --config ubrn.config.yaml --targets ${IOS_TARGET} --and-generate`.cwd(
     link,
   );
-  await $`${expo} prebuild --platform ios --clean`
+  await $`${expo} prebuild --platform ios --no-install --clean`
     .cwd(mobile)
     .env({ ...process.env, EXPO_OFFLINE: "1", CI: "1" });
+  await $`pod install`.cwd(`${mobile}ios`);
   await $`xcodebuild -workspace ios/dotori.xcworkspace -scheme dotori -configuration Debug -sdk iphonesimulator -destination generic/platform=iOS\ Simulator CODE_SIGNING_ALLOWED=NO build`.cwd(
     mobile,
   );

@@ -80,11 +80,9 @@ jobs:
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
           install_args: rust bun
-      - run: rustup target add --toolchain 1.100.0 aarch64-linux-android
-      - run: cargo install cargo-ndk --locked
+      - run: rustup target add aarch64-linux-android
+      - run: cargo install cargo-ndk --version 4.1.2 --locked
       - run: mise run mobile-android
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
 
   ios:
     runs-on: macos-latest
@@ -96,5 +94,5 @@ jobs:
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
           install_args: rust bun
-      - run: rustup target add --toolchain 1.100.0 aarch64-apple-ios-sim
+      - run: rustup target add aarch64-apple-ios-sim
       - run: mise run mobile-ios
