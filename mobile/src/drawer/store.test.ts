@@ -29,6 +29,9 @@ function glancing() {
     skills: () => false,
     skill: () => false,
     removeSkill: () => false,
+    memory: () => false,
+    fact: () => false,
+    forgetFact: () => false,
     close() {},
   };
   return {

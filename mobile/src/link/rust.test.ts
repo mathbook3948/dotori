@@ -13,6 +13,9 @@ import {
   removeRoutineLine,
   ROUTINES,
   removeSkillLine,
+  memoryLine,
+  factLine,
+  forgetFactLine,
   skillLine,
   SKILLS,
   turnRoutineLine,
@@ -806,5 +809,101 @@ test("the skills page and an opened skill read as the PC words them", () => {
     kind: "remove_skill",
     name: "a",
     base: "seen",
+  });
+});
+
+test("the memory page and an opened fact read as the PC words them", () => {
+  const listed = {
+    kind: "memory_listed",
+    list: {
+      query: "tea",
+      overview: "o",
+      facts: [{ id: "f1", text: "likes tea", learned: "2026-12-19" }, {}],
+      empty: { title: "t", hint: "" },
+    },
+  };
+  expect(heardEvent(JSON.stringify(listed), "1", read)).toEqual({
+    kind: "memory",
+    list: {
+      query: "tea",
+      overview: "o",
+      facts: [{ id: "f1", text: "likes tea", learned: "2026-12-19" }],
+      empty: { id: "empty", title: "t", hint: "" },
+      failed: null,
+    },
+  });
+  const shown = {
+    kind: "fact_shown",
+    id: "f1",
+    fact: {
+      id: "f1",
+      text: "likes tea",
+      learned: "2026-12-19",
+      heard: [
+        {
+          id: "r1",
+          text: "I like tea",
+          channel: "telegram",
+          at: "2026-12-19 09:00",
+        },
+      ],
+      around: [
+        {
+          id: "f0",
+          label: "Replaced",
+          text: "likes coffee",
+          when: "2026",
+          opens: true,
+        },
+        { id: "passed", label: "Last day", text: "2026-12-20" },
+      ],
+    },
+  };
+  expect(heardEvent(JSON.stringify(shown), "1", read)).toEqual({
+    kind: "fact",
+    id: "f1",
+    fact: {
+      id: "f1",
+      text: "likes tea",
+      learned: "2026-12-19",
+      heard: [
+        {
+          id: "r1",
+          text: "I like tea",
+          channel: "telegram",
+          at: "2026-12-19 09:00",
+        },
+      ],
+      around: [
+        {
+          id: "0:f0",
+          label: "Replaced",
+          text: "likes coffee",
+          when: "2026",
+          opens: "f0",
+        },
+        {
+          id: "1:passed",
+          label: "Last day",
+          text: "2026-12-20",
+          when: "",
+          opens: null,
+        },
+      ],
+    },
+  });
+  expect(heardEvent('{"kind":"fact_shown","id":"gone"}', "1", read)).toEqual({
+    kind: "fact",
+    id: "gone",
+    fact: null,
+  });
+  expect(JSON.parse(memoryLine("tea"))).toEqual({
+    kind: "memory",
+    query: "tea",
+  });
+  expect(JSON.parse(factLine("f1"))).toEqual({ kind: "fact", id: "f1" });
+  expect(JSON.parse(forgetFactLine("f1"))).toEqual({
+    kind: "forget_fact",
+    id: "f1",
   });
 });

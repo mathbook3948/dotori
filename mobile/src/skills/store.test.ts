@@ -35,6 +35,9 @@ function shelving() {
       said.push(`remove:${name}:${base}`);
       return true;
     },
+    memory: () => false,
+    fact: () => false,
+    forgetFact: () => false,
     close() {},
   };
   return { link, said, send: (event: LinkEvent) => receive?.(event) };

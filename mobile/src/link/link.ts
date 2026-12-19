@@ -206,6 +206,43 @@ export type SkillPage = {
   readonly files: readonly SkillFile[];
 };
 
+export type FactRow = {
+  readonly id: string;
+  readonly text: string;
+  readonly learned: string;
+};
+
+export type MemoryList = {
+  readonly query: string;
+  readonly overview: string;
+  readonly facts: readonly FactRow[];
+  readonly empty: Hinted;
+  readonly failed: string | null;
+};
+
+export type Heard = {
+  readonly id: string;
+  readonly text: string;
+  readonly channel: string | null;
+  readonly at: string;
+};
+
+export type Around = {
+  readonly id: string;
+  readonly label: string;
+  readonly text: string;
+  readonly when: string;
+  readonly opens: string | null;
+};
+
+export type FactPage = {
+  readonly id: string;
+  readonly text: string;
+  readonly learned: string;
+  readonly heard: readonly Heard[];
+  readonly around: readonly Around[];
+};
+
 export type Failure =
   "key" | "missing" | "busy" | "unreachable" | "unfinished" | "other";
 
@@ -232,6 +269,12 @@ export type LinkEvent =
       readonly kind: "skill";
       readonly name: string;
       readonly skill: SkillPage | null;
+    }
+  | { readonly kind: "memory"; readonly list: MemoryList }
+  | {
+      readonly kind: "fact";
+      readonly id: string;
+      readonly fact: FactPage | null;
     }
   | {
       readonly kind: "named";
@@ -271,5 +314,8 @@ export type Link = {
   readonly skills: () => boolean;
   readonly skill: (name: string) => boolean;
   readonly removeSkill: (name: string, base: string) => boolean;
+  readonly memory: (query: string) => boolean;
+  readonly fact: (id: string) => boolean;
+  readonly forgetFact: (id: string) => boolean;
   readonly close: () => void;
 };

@@ -20,6 +20,9 @@ import {
   SAMPLE_ROOM_NAME,
   SAMPLE_ROUTINE,
   SAMPLE_ROUTINES,
+  SAMPLE_FACTS,
+  SAMPLE_MEMORY,
+  SAMPLE_NO_MATCH,
   SAMPLE_SKILL,
   SAMPLE_SKILLS,
   SAMPLE_TRAFFIC_ASK,
@@ -458,6 +461,49 @@ test("the drawer opens the skills, where a skill reads and is removed once asked
     .getByTestId(`skill-${first?.id ?? "?"}`)
     .waitFor({ state: "detached" });
   expect(await page.getByTestId(`skill-${second?.id ?? "?"}`).count()).toBe(1);
+});
+
+test("the drawer opens the memory, where a search narrows it", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-memory-open").click();
+  await page.getByTestId("memory").waitFor();
+  expect(await read(page.getByTestId("memory-overview"))).toBe(
+    SAMPLE_MEMORY.overview,
+  );
+  await page.getByTestId("memory-search").fill("판교");
+  await page.getByTestId("fact-f5").waitFor({ state: "detached" });
+  await page.getByTestId("memory-search-clear").click();
+  await page.getByTestId("fact-f5").waitFor();
+});
+
+test("a fact shows the words it rests on, leads to the one it replaced and is erased once asked", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-memory-open").click();
+  await page.getByTestId("memory-search").fill("판교");
+  await page.getByTestId("fact-f5").waitFor({ state: "detached" });
+  await page.getByTestId("fact-f3").click();
+  const moved = SAMPLE_FACTS.get("f3");
+  await page.getByTestId("fact-heard").first().waitFor();
+  expect(await read(page.getByTestId("fact-text"))).toBe(moved?.text ?? "?");
+  expect(await page.getByTestId("fact-heard").count()).toBe(
+    moved?.heard.length ?? 0,
+  );
+  await page.getByTestId("fact-around-f0").click();
+  await page.getByTestId("fact-around-f3").waitFor();
+  expect(await read(page.getByTestId("fact-text").last())).toBe(
+    SAMPLE_FACTS.get("f0")?.text ?? "?",
+  );
+  await page.getByTestId("back").filter({ visible: true }).click();
+  await page.getByTestId("fact-around-f0").waitFor();
+  await page.getByTestId("fact-forget").filter({ visible: true }).click();
+  await page.getByTestId("fact-forget-yes").click();
+  await page.getByTestId("fact-page").waitFor({ state: "detached" });
+  await page.getByTestId("fact-f3").waitFor({ state: "detached" });
+  expect(await read(page.getByTestId("memory-overview"))).toBe(
+    SAMPLE_NO_MATCH.title,
+  );
 });
 
 test("the menu opens a drawer of what comes next and what dotori learned", async () => {

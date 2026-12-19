@@ -322,11 +322,11 @@ fn related_row(
         .on_click(cx.listener(move |view, _, _, cx| view.choose(id.clone(), cx)))
 }
 
-fn date(at_ms: i64) -> String {
+pub(super) fn date(at_ms: i64) -> String {
     stamp_with(at_ms, "%Y-%m-%d")
 }
 
-fn stamp(at_ms: i64) -> String {
+pub(super) fn stamp(at_ms: i64) -> String {
     stamp_with(at_ms, "%Y-%m-%d %H:%M")
 }
 

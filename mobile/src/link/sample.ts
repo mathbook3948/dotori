@@ -10,8 +10,11 @@ import type {
   Ask,
   Block,
   Came,
+  FactPage,
   FormAsk,
   Glance,
+  Hinted,
+  MemoryList,
   RoutineList,
   Run,
   SkillList,
@@ -414,3 +417,95 @@ export const SAMPLE_GLANCE: Glance = {
     { id: "1", name: "weekly-schedule" },
   ],
 };
+
+export const SAMPLE_MEMORY: MemoryList = {
+  query: "",
+  overview: "기록 9개에서 기억 6개를 간직하고 있어요",
+  facts: [
+    {
+      id: "f5",
+      text: "민아는 따뜻한 보리차를 좋아한다",
+      learned: "2026-12-19",
+    },
+    {
+      id: "f4",
+      text: "치과 예약은 금요일 오전 10시 30분",
+      learned: "2026-12-19",
+    },
+    { id: "f3", text: "회사는 판교로 옮겼다", learned: "2026-12-19" },
+    { id: "f0", text: "회사는 역삼에 있다", learned: "2026-12-19" },
+    {
+      id: "f2",
+      text: "주말마다 한강에서 자전거를 탄다",
+      learned: "2026-12-19",
+    },
+    { id: "f1", text: "고양이 이름은 호두", learned: "2026-12-19" },
+  ],
+  empty: { id: "empty", title: "아직 기억이 없어요", hint: "" },
+  failed: null,
+};
+
+export const SAMPLE_NO_MATCH: Hinted = {
+  id: "empty",
+  title: "찾는 기억이 없어요",
+  hint: "",
+};
+
+export const SAMPLE_FACTS: ReadonlyMap<string, FactPage> = new Map([
+  [
+    "f3",
+    {
+      id: "f3",
+      text: "회사는 판교로 옮겼다",
+      learned: "2026-12-19",
+      heard: [
+        {
+          id: "r3",
+          text: "다음 달부터 판교 사무실로 출근해",
+          channel: "telegram",
+          at: "2025-12-10 00:12",
+        },
+        {
+          id: "r4",
+          text: "판교로 옮기고 나서 출근이 30분 줄었어",
+          channel: null,
+          at: "2025-12-18 12:40",
+        },
+      ],
+      around: [
+        {
+          id: "0:f0",
+          label: "옛 기억",
+          text: "회사는 역삼에 있다",
+          when: "2025-03-02 ~ 2025-12-10",
+          opens: "f0",
+        },
+      ],
+    },
+  ],
+  [
+    "f0",
+    {
+      id: "f0",
+      text: "회사는 역삼에 있다",
+      learned: "2026-12-19",
+      heard: [
+        {
+          id: "r0",
+          text: "역삼역 앞 회사까지 걸어서 10분이야",
+          channel: null,
+          at: "2025-12-09 23:30",
+        },
+      ],
+      around: [
+        {
+          id: "0:f3",
+          label: "새 기억",
+          text: "회사는 판교로 옮겼다",
+          when: "2025-12-10",
+          opens: "f3",
+        },
+      ],
+    },
+  ],
+]);

@@ -21,6 +21,8 @@ import {
   Room,
   RoutineList,
   SentFile,
+  FactPage,
+  MemoryList,
   SkillList,
   SkillPage,
   Thread,
@@ -407,6 +409,15 @@ export function heardEvent(
       ? { kind: "skill", name, skill: skillPageOf(field(said, "skill"), read) }
       : null;
   }
+  if (field(said, "kind") === "memory_listed") {
+    return { kind: "memory", list: memoryListOf(field(said, "list")) };
+  }
+  if (field(said, "kind") === "fact_shown") {
+    const id = field(said, "id");
+    return typeof id === "string"
+      ? { kind: "fact", id, fact: factPageOf(field(said, "fact")) }
+      : null;
+  }
   if (field(said, "kind") === "routines_listed") {
     return { kind: "routines", list: routineListOf(field(said, "list")) };
   }
@@ -478,6 +489,18 @@ export function skillLine(name: string): string {
 
 export function removeSkillLine(name: string, base: string): string {
   return JSON.stringify({ kind: "remove_skill", name, base });
+}
+
+export function memoryLine(query: string): string {
+  return JSON.stringify({ kind: "memory", query });
+}
+
+export function factLine(id: string): string {
+  return JSON.stringify({ kind: "fact", id });
+}
+
+export function forgetFactLine(id: string): string {
+  return JSON.stringify({ kind: "forget_fact", id });
 }
 
 function listed(said: unknown, name: string): readonly object[] {
@@ -572,6 +595,50 @@ function skillListOf(said: unknown): SkillList {
     ),
     empty: emptyOf(list),
     failed: wordOrNull(list, "failed"),
+  };
+}
+
+function memoryListOf(said: unknown): MemoryList {
+  const list = typeof said === "object" && said !== null ? said : {};
+  return {
+    query: wordOf(list, "query"),
+    overview: wordOf(list, "overview"),
+    facts: listed(list, "facts").flatMap((row) => {
+      const id = wordOrNull(row, "id");
+      return id === null
+        ? []
+        : [{ id, text: wordOf(row, "text"), learned: wordOf(row, "learned") }];
+    }),
+    empty: emptyOf(list),
+    failed: wordOrNull(list, "failed"),
+  };
+}
+
+function factPageOf(said: unknown): FactPage | null {
+  if (typeof said !== "object" || said === null) {
+    return null;
+  }
+  const id = wordOrNull(said, "id");
+  if (id === null) {
+    return null;
+  }
+  return {
+    id,
+    text: wordOf(said, "text"),
+    learned: wordOf(said, "learned"),
+    heard: listed(said, "heard").map((heard, n) => ({
+      id: wordOrNull(heard, "id") ?? String(n),
+      text: wordOf(heard, "text"),
+      channel: wordOrNull(heard, "channel"),
+      at: wordOf(heard, "at"),
+    })),
+    around: listed(said, "around").map((around, n) => ({
+      id: `${String(n)}:${wordOf(around, "id")}`,
+      label: wordOf(around, "label"),
+      text: wordOf(around, "text"),
+      when: wordOf(around, "when"),
+      opens: field(around, "opens") === true ? wordOf(around, "id") : null,
+    })),
   };
 }
 
@@ -718,6 +785,15 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     removeSkill(name, base) {
       return line.say(removeSkillLine(name, base));
+    },
+    memory(query) {
+      return line.say(memoryLine(query));
+    },
+    fact(id) {
+      return line.say(factLine(id));
+    },
+    forgetFact(id) {
+      return line.say(forgetFactLine(id));
     },
     close() {
       receivers.clear();

@@ -7,10 +7,13 @@ use dotori_link::Identity;
 use dotori_link::away;
 use dotori_link::hex;
 use dotori_link::window::Carried;
+use dotori_link::window::FactPage;
+use dotori_link::window::FactRow;
 use dotori_link::window::FromWindow;
 use dotori_link::window::Glance;
 use dotori_link::window::Hello;
 use dotori_link::window::Learned;
+use dotori_link::window::MemoryList;
 use dotori_link::window::RoutineList;
 use dotori_link::window::RoutineRow;
 use dotori_link::window::SkillList;
@@ -1734,6 +1737,33 @@ impl Keeping for Shelf {
             }
         }
     }
+
+    fn memory(&self, query: &str) -> MemoryList {
+        let facts = vec![FactRow {
+            id: String::from("f1"),
+            text: String::from("Mina likes tea"),
+            learned: String::from("2026-12-01"),
+        }];
+        MemoryList {
+            query: query.to_owned(),
+            overview: String::from("Keeps 1 memory from 2 records."),
+            facts: facts
+                .into_iter()
+                .filter(|fact| fact.text.contains(query))
+                .collect(),
+            ..MemoryList::default()
+        }
+    }
+
+    fn fact(&self, id: &str) -> Option<FactPage> {
+        (id == "f1").then(|| FactPage {
+            id: String::from("f1"),
+            text: String::from("Mina likes tea"),
+            learned: String::from("2026-12-01"),
+            heard: Vec::new(),
+            around: Vec::new(),
+        })
+    }
 }
 
 fn shelf() -> Arc<Shelf> {
@@ -1831,4 +1861,29 @@ async fn a_phone_opens_a_skill_and_removes_it() {
         panic!("the skills page");
     };
     assert!(list.skills.is_empty());
+}
+
+#[tokio::test]
+async fn a_phone_finds_a_fact_and_opens_it() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::Memory {
+        query: String::from("coffee"),
+    }));
+    let Some(ToWindow::MemoryListed { list }) = heard(&window).await else {
+        panic!("the memory page");
+    };
+    assert_eq!(list.query, "coffee");
+    assert!(list.facts.is_empty());
+    assert!(window.say(&FromWindow::Fact {
+        id: String::from("f1"),
+    }));
+    let Some(ToWindow::FactShown { id, fact }) = heard(&window).await else {
+        panic!("the fact");
+    };
+    assert_eq!(id, "f1");
+    assert_eq!(fact.expect("found").text, "Mina likes tea");
 }

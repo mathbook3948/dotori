@@ -35,6 +35,9 @@ function listing() {
     skills: () => false,
     skill: () => false,
     removeSkill: () => false,
+    memory: () => false,
+    fact: () => false,
+    forgetFact: () => false,
     close() {},
   };
   return { link, said, send: (event: LinkEvent) => receive?.(event) };

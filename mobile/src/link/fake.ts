@@ -5,6 +5,7 @@ import type {
   Line,
   Link,
   LinkEvent,
+  MemoryList,
   Quote,
   RoutineList,
   SkillList,
@@ -43,6 +44,9 @@ import {
   SAMPLE_ROOM,
   SAMPLE_ROUTINE,
   SAMPLE_ROUTINES,
+  SAMPLE_FACTS,
+  SAMPLE_MEMORY,
+  SAMPLE_NO_MATCH,
   SAMPLE_SKILL,
   SAMPLE_SKILLS,
   SAMPLE_ROUTINE_TOLD,
@@ -79,6 +83,7 @@ export function fakeLink(): Link {
   let screen: ScreenState = IDLE;
   let routines: RoutineList = SAMPLE_ROUTINES;
   let skills: SkillList = SAMPLE_SKILLS;
+  let memory: MemoryList = SAMPLE_MEMORY;
 
   function listSkills(list: SkillList) {
     skills = list;
@@ -330,6 +335,33 @@ export function fakeLink(): Link {
         ...skills,
         skills: skills.skills.filter((row) => row.name !== name),
       });
+    },
+    memory(query) {
+      const found = query.trim();
+      const facts = memory.facts.filter((row) => row.text.includes(found));
+      const list: MemoryList = {
+        ...memory,
+        query: found,
+        facts,
+        empty: found === "" ? memory.empty : SAMPLE_NO_MATCH,
+      };
+      setTimeout(() => tell({ kind: "memory", list }), REPLY_DELAY_MS);
+      return true;
+    },
+    fact(id) {
+      const row = memory.facts.find((one) => one.id === id);
+      const fact =
+        SAMPLE_FACTS.get(id) ??
+        (row === undefined ? null : { ...row, heard: [], around: [] });
+      setTimeout(() => tell({ kind: "fact", id, fact }), REPLY_DELAY_MS);
+      return true;
+    },
+    forgetFact(id) {
+      memory = {
+        ...memory,
+        facts: memory.facts.filter((row) => row.id !== id),
+      };
+      return true;
     },
     glance() {
       setTimeout(

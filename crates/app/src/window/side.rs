@@ -8,7 +8,9 @@ use std::sync::Arc;
 use dotori_connectors::channel::app::Keeping;
 use dotori_core::clock::now_ms;
 use dotori_link::window as link;
+use dotori_link::window::FactPage;
 use dotori_link::window::Glance;
+use dotori_link::window::MemoryList;
 use dotori_link::window::RoutineList;
 use dotori_link::window::SkillList;
 use dotori_link::window::SkillPage;
@@ -215,6 +217,14 @@ impl Keeping for Keeper {
             .err()
             .map(|refusal| skills_page::not_removed(&refusal));
         skills_page::listed(self.skills.folder(), failed)
+    }
+
+    fn memory(&self, query: &str) -> MemoryList {
+        memory::listed(&self.memory, query)
+    }
+
+    fn fact(&self, id: &str) -> Option<FactPage> {
+        memory::shown(&self.memory, id)
     }
 }
 

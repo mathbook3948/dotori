@@ -1,0 +1,109 @@
+import { expect, test } from "bun:test";
+import type { FactPage, Link, LinkEvent, MemoryList } from "../link/link";
+import { memoryStore } from "./store";
+
+function remembering() {
+  const said: string[] = [];
+  let receive: ((event: LinkEvent) => void) | null = null;
+  const link: Link = {
+    open(hear) {
+      receive = hear;
+      return () => {
+        receive = null;
+      };
+    },
+    say: () => false,
+    decide: () => false,
+    retry: () => false,
+    answerForm: () => false,
+    watchScreen: () => false,
+    nextFrame: () => false,
+    toScreen: () => false,
+    glance: () => false,
+    routines: () => false,
+    turnRoutine: () => false,
+    removeRoutine: () => false,
+    skills: () => false,
+    skill: () => false,
+    removeSkill: () => false,
+    memory(query) {
+      said.push(`memory:${query}`);
+      return true;
+    },
+    fact(id) {
+      said.push(`fact:${id}`);
+      return true;
+    },
+    forgetFact(id) {
+      said.push(`forget:${id}`);
+      return true;
+    },
+    close() {},
+  };
+  return { link, said, send: (event: LinkEvent) => receive?.(event) };
+}
+
+function listOf(query: string, ids: readonly string[]): MemoryList {
+  return {
+    query,
+    overview: "kept",
+    facts: ids.map((id) => ({ id, text: `fact ${id}`, learned: "2026-12-19" })),
+    empty: { id: "empty", title: "none", hint: "" },
+    failed: null,
+  };
+}
+
+const PAGE: FactPage = {
+  id: "b",
+  text: "fact b",
+  learned: "2026-12-19",
+  heard: [],
+  around: [],
+};
+
+test("only the answer to the newest search shows", () => {
+  const { link, said, send } = remembering();
+  const store = memoryStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  send({ kind: "memory", list: listOf("", ["a", "b"]) });
+  store.search("t");
+  store.search("te ");
+  send({ kind: "memory", list: listOf("t", ["a"]) });
+  expect(store.snapshot().list?.query).toBe("");
+  send({ kind: "memory", list: listOf("te", []) });
+  expect(store.snapshot().query).toBe("te ");
+  expect(store.snapshot().list?.facts).toEqual([]);
+  expect(said).toEqual(["memory:", "memory:t", "memory:te"]);
+  unsubscribe();
+});
+
+test("an opened fact takes only its own answer and is asked again on a new line", () => {
+  const { link, said, send } = remembering();
+  const store = memoryStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  store.open("b");
+  send({ kind: "fact", id: "a", fact: { ...PAGE, id: "a" } });
+  expect(store.snapshot().facts["a"]).toBeUndefined();
+  expect(store.snapshot().facts["b"]).toEqual({ page: null, gone: false });
+  send({ kind: "fact", id: "b", fact: PAGE });
+  expect(store.snapshot().facts["b"]?.page).toEqual(PAGE);
+  send({ kind: "again" });
+  expect(said).toEqual(["memory:", "fact:b", "memory:", "fact:b"]);
+  send({ kind: "fact", id: "b", fact: null });
+  expect(store.snapshot().facts["b"]?.gone).toBe(true);
+  unsubscribe();
+});
+
+test("forgetting leaves the list at once and marks the fact gone", () => {
+  const { link, said, send } = remembering();
+  const store = memoryStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  send({ kind: "memory", list: listOf("", ["a", "b"]) });
+  store.open("b");
+  send({ kind: "fact", id: "b", fact: PAGE });
+  store.forget("b");
+  expect(said.at(-1)).toBe("forget:b");
+  expect(store.snapshot().list?.facts.map((row) => row.id)).toEqual(["a"]);
+  expect(store.snapshot().facts["b"]).toEqual({ page: null, gone: true });
+  unsubscribe();
+});

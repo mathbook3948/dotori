@@ -1,10 +1,12 @@
 //! What this PC keeps, as a window on another device, such as a phone, sees it: the drawer's
-//! lists, the routines page and the skills page. Such a window cannot read this PC's files, so this PC reads and
+//! lists, the routines page, the skills page and the memory page. Such a window cannot read this PC's files, so this PC reads and
 //! changes them for it and words what it shows the way its own windows draw it.
 
 use std::sync::Arc;
 
+use dotori_link::window::FactPage;
 use dotori_link::window::Glance;
+use dotori_link::window::MemoryList;
 use dotori_link::window::RoutineList;
 use dotori_link::window::SkillList;
 use dotori_link::window::SkillPage;
@@ -28,6 +30,10 @@ pub trait Keeping: Send + Sync + 'static {
     /// Removes the skill `name` if it is still the one `base` is the fingerprint of, then the
     /// page, saying why when that did not take.
     fn remove_skill(&self, name: &str, base: &str) -> SkillList;
+    /// The memory page now: the newest facts, or those `query` finds when it is not empty.
+    fn memory(&self, query: &str) -> MemoryList;
+    /// The fact `id`, or `None` when there is none by that id.
+    fn fact(&self, id: &str) -> Option<FactPage>;
 }
 
 impl std::fmt::Debug for dyn Keeping {
@@ -45,6 +51,8 @@ pub(super) enum Asked {
     Skills,
     Skill { name: String },
     RemoveSkill { name: String, base: String },
+    Memory { query: String },
+    Fact { id: String },
 }
 
 /// Answers `asked` on `out`, reading or changing this PC's files off the line's task.
@@ -76,6 +84,13 @@ pub(super) async fn answer(
         },
         Asked::RemoveSkill { name, base } => ToWindow::SkillsListed {
             list: keeping.remove_skill(&name, &base),
+        },
+        Asked::Memory { query } => ToWindow::MemoryListed {
+            list: keeping.memory(&query),
+        },
+        Asked::Fact { id } => ToWindow::FactShown {
+            fact: keeping.fact(&id),
+            id,
         },
     })
     .await;

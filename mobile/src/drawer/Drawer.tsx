@@ -9,6 +9,7 @@ import { tick } from "../feel";
 import { ICON_SMALL, moving, type Sheet } from "../chat/look";
 import type { Coming, Learned, Skill } from "../link/link";
 import { palettes, type Scheme } from "../theme";
+import { MEMORY } from "../memory/where";
 import { ROUTINES } from "../routines/where";
 import { SKILLS } from "../skills/where";
 import { words } from "../words";
@@ -70,8 +71,8 @@ export function Drawer({
           </Section>
           <Section
             id="side-memory"
-            opens={null}
-            openLabel={null}
+            opens={opening(MEMORY)}
+            openLabel={words.openMemory}
             icon="document-text-outline"
             title={words.sideRemembered}
             empty={words.noMemory}

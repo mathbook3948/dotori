@@ -136,6 +136,14 @@ pub enum FromWindow {
     /// A window on another device removes the skill `name`, if it is still the one `base` is
     /// the fingerprint of.
     RemoveSkill { name: String, base: String },
+    /// A window on another device asks for the memory page, finding `query` when it is not
+    /// empty, as [`ToWindow::MemoryListed`].
+    Memory {
+        #[serde(default)]
+        query: String,
+    },
+    /// A window on another device opens the fact `id`, as [`ToWindow::FactShown`].
+    Fact { id: String },
 }
 
 /// The most bytes of carried files one message brings, all together. A phone keeps under it, and
@@ -230,6 +238,65 @@ pub struct SkillPage {
 pub struct SkillFile {
     pub path: String,
     pub text: String,
+}
+
+/// The memory page worded by this PC: what it holds, the newest facts or those `query` finds,
+/// what the page says when none are listed, and why it could not be read.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryList {
+    #[serde(default)]
+    pub query: String,
+    pub overview: String,
+    pub facts: Vec<FactRow>,
+    pub empty: Hinted,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+}
+
+/// One fact on the memory page: the id that names it back, its words, and the day it was
+/// learned.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FactRow {
+    pub id: String,
+    pub text: String,
+    pub learned: String,
+}
+
+/// One fact opened: its words, the day it was learned, the words it rests on, and the facts
+/// around it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FactPage {
+    pub id: String,
+    pub text: String,
+    pub learned: String,
+    #[serde(default)]
+    pub heard: Vec<Heard>,
+    #[serde(default)]
+    pub around: Vec<Around>,
+}
+
+/// Words a fact rests on: the app they came through, when this PC is not where they were said,
+/// and when they were said.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Heard {
+    pub id: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    pub at: String,
+}
+
+/// Something around a fact, under a label: a fact it took in, replaced or was replaced by, or
+/// the last day it held. `opens` is set when the row names a fact the page can open.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Around {
+    pub id: String,
+    pub label: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub when: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub opens: bool,
 }
 
 /// A line on the routines page with a quieter line under it.
@@ -495,6 +562,14 @@ pub enum ToWindow {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         skill: Option<SkillPage>,
+    },
+    /// The memory page, worded by this PC, for the window on another device that asked.
+    MemoryListed { list: MemoryList },
+    /// The fact `id` the window on another device opened, or `None` once it is gone.
+    FactShown {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fact: Option<FactPage>,
     },
     /// dotori is quitting, so the window closes now instead of waiting to reconnect. The last
     /// line a window hears, never kept in the conversation.

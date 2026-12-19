@@ -319,6 +319,8 @@ impl ChatView {
             | ToWindow::RoutinesListed { .. }
             | ToWindow::SkillsListed { .. }
             | ToWindow::SkillShown { .. }
+            | ToWindow::MemoryListed { .. }
+            | ToWindow::FactShown { .. }
             | ToWindow::Quitting => {
                 return None;
             }

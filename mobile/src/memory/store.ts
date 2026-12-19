@@ -1,0 +1,96 @@
+import type { FactPage, Link, MemoryList } from "../link/link";
+
+export type Shown = {
+  readonly page: FactPage | null;
+  readonly gone: boolean;
+};
+
+export type Kept = {
+  readonly query: string;
+  readonly list: MemoryList | null;
+  readonly facts: Readonly<Record<string, Shown>>;
+};
+
+export type MemoryStore = {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly snapshot: () => Kept;
+  readonly search: (query: string) => void;
+  readonly open: (id: string) => void;
+  readonly forget: (id: string) => void;
+};
+
+const NOTHING: Kept = { query: "", list: null, facts: {} };
+
+export function memoryStore(link: Link): MemoryStore {
+  const listeners = new Set<() => void>();
+  let kept: Kept = NOTHING;
+  let unhear: (() => void) | null = null;
+
+  function change(next: Kept) {
+    kept = next;
+    for (const listener of listeners) {
+      listener();
+    }
+  }
+
+  return {
+    subscribe(listener) {
+      listeners.add(listener);
+      if (unhear === null) {
+        unhear = link.open((event) => {
+          if (
+            event.kind === "memory" &&
+            event.list.query === kept.query.trim()
+          ) {
+            change({ ...kept, list: event.list });
+          } else if (event.kind === "fact" && event.id in kept.facts) {
+            change({
+              ...kept,
+              facts: {
+                ...kept.facts,
+                [event.id]: { page: event.fact, gone: event.fact === null },
+              },
+            });
+          } else if (event.kind === "again") {
+            link.memory(kept.query.trim());
+            for (const id of Object.keys(kept.facts)) {
+              link.fact(id);
+            }
+          }
+        });
+        link.memory(kept.query.trim());
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) {
+          unhear?.();
+          unhear = null;
+        }
+      };
+    },
+    snapshot: () => kept,
+    search(query) {
+      change({ ...kept, query });
+      link.memory(query.trim());
+    },
+    open(id) {
+      const shown = kept.facts[id] ?? { page: null, gone: false };
+      change({ ...kept, facts: { ...kept.facts, [id]: shown } });
+      link.fact(id);
+    },
+    forget(id) {
+      if (!link.forgetFact(id)) {
+        return;
+      }
+      const list = kept.list;
+      change({
+        ...kept,
+        list:
+          list === null
+            ? null
+            : { ...list, facts: list.facts.filter((row) => row.id !== id) },
+        facts: { ...kept.facts, [id]: { page: null, gone: true } },
+      });
+    },
+  };
+}

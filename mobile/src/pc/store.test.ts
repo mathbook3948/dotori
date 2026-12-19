@@ -75,6 +75,18 @@ function testLink() {
       said.push(`remove-skill:${name}:${base}`);
       return true;
     },
+    memory(query) {
+      said.push(`memory:${query}`);
+      return true;
+    },
+    fact(id) {
+      said.push(`fact:${id}`);
+      return true;
+    },
+    forgetFact(id) {
+      said.push(`forget:${id}`);
+      return true;
+    },
     close() {
       closed = true;
     },

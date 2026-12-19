@@ -44,6 +44,9 @@ function screenLink() {
     skills: () => false,
     skill: () => false,
     removeSkill: () => false,
+    memory: () => false,
+    fact: () => false,
+    forgetFact: () => false,
     close() {},
   };
   function send(event: LinkEvent) {
