@@ -122,6 +122,23 @@ test("the menu copies the line and closes on a tap outside", async () => {
   expect(await page.getByTestId("line-menu").count()).toBe(0);
 });
 
+test("the menu hands the line to the system's share sheet", async () => {
+  const page = await opened("light");
+  await page.evaluate(() => {
+    Reflect.set(navigator, "share", (data: { text?: string }) => {
+      Reflect.set(document.body.dataset, "shared", data.text ?? "");
+      return Promise.resolve();
+    });
+  });
+  await talked(page, "share me");
+  await hold(page, 0);
+  await page.getByTestId("menu-share").click();
+  expect(await page.getByTestId("line-menu").count()).toBe(0);
+  await expect(
+    page.evaluate(() => document.body.dataset["shared"]),
+  ).resolves.toBe("share me");
+});
+
 test("a quote leads back to the line it answers", async () => {
   const page = await opened("light");
   await talked(page, "first", "long ".repeat(400));

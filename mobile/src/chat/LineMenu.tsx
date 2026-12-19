@@ -2,7 +2,14 @@ import { Ionicons } from "@expo/vector-icons";
 import { setStringAsync } from "expo-clipboard";
 import { GlassView } from "expo-glass-effect";
 import type { ComponentProps } from "react";
-import { Pressable, Text, View, useWindowDimensions } from "react-native";
+import {
+  Platform,
+  Pressable,
+  Share,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import Animated from "react-native-reanimated";
 import type { Quote } from "../link/link";
 import { palettes, placed, spacing, type Scheme } from "../theme";
@@ -14,6 +21,9 @@ import type { Held } from "./store";
 import { chat } from ".";
 
 type Icon = ComponentProps<typeof Ionicons>["name"];
+
+const SHARE_ICON: Icon =
+  Platform.OS === "android" ? "share-social-outline" : "share-outline";
 
 type Item = {
   readonly id: string;
@@ -52,6 +62,15 @@ export function LineMenu({
       act: () => {
         chat.letGo();
         void setStringAsync(line.text).then(done);
+      },
+    },
+    {
+      id: "share",
+      label: words.share,
+      icon: SHARE_ICON,
+      act: () => {
+        chat.letGo();
+        void Share.share({ message: line.text }).catch(() => null);
       },
     },
     ...(quote === null

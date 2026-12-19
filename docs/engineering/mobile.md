@@ -85,6 +85,7 @@
 - e2e와 `mobile-shot`은 `tools/touch.ts`로 말풍선 밀기와 꾹 누르기를 마우스로 한다.
 - 제스처는 `react-native-gesture-handler`의 훅으로 만들고, 처리기는 JS 스레드에서 돌린다.
 - 진동은 `src/feel.ts`로만 내고, 웹에서는 내지 않는다.
+- 말풍선 메뉴의 공유는 그 줄을 시스템 공유 시트로 넘긴다.
 - 유리 표면은 `expo-glass-effect`의 `GlassView`로 그리고, Liquid Glass가 없는 곳에서는 테마 색을 칠한다.
 - 움직임은 Reanimated의 CSS 애니메이션과 공유 값으로 그린다.
 - Reanimated, 제스처, 키보드 라이브러리에서는 `guards/react-native.yml`이 허용한 API만 제 이름으로 가져오고, 다시 내보내지 않으며, worklets는 직접 쓰지 않는다.
