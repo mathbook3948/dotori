@@ -17,7 +17,6 @@ fn listed(id: &str, label: &str) -> Listed {
         id: id.to_owned(),
         label: label.to_owned(),
         kind: RunnerKind::ClaudeCode,
-        unconfined: false,
     }
 }
 

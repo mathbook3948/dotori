@@ -2,7 +2,6 @@
 
 use dotori_connectors::tool::basic::PURPOSE;
 use dotori_connectors::tool::basic::VERSION;
-use dotori_core::sub_session::DELEGATE;
 use dotori_link::form;
 use dotori_link::form::Closed;
 use dotori_link::form::Entry;
@@ -16,8 +15,6 @@ use crate::confirm::UNCONFINED;
 use crate::desktop::ACT_ON_DESKTOP;
 use crate::desktop::HIDDEN as ACT_HIDDEN;
 use crate::desktop::shown as act_shown;
-use crate::fleet::PC;
-use crate::fleet::RUNNER;
 use crate::forget::CARRIERS_SHOWN;
 use crate::forget::COUNTED;
 use crate::forget::FACTS_SHOWN;
@@ -70,7 +67,6 @@ pub(crate) fn is_own(tool: &str) -> bool {
             | ACT_ON_DESKTOP
             | ADD_FACT
             | EDIT_INSTRUCTIONS
-            | DELEGATE
             | SUB_SESSION_ASK
     ) || is_skill_tool(tool)
 }
@@ -239,9 +235,6 @@ pub(crate) fn field_label(key: &str) -> &str {
         "title" => chat.title_field,
         "url" => chat.url_field,
         "code" => chat.code_field,
-        "brief" => chat.brief_field,
-        RUNNER => chat.runner_field,
-        PC => chat.pc_field,
         UNCONFINED => chat.unconfined_field,
         "files" => chat.files_field,
         "site" => chat.site_field,
@@ -515,7 +508,6 @@ pub(crate) fn title(tool: &str, subject: &str) -> String {
         ACT_ON_DESKTOP => (chat.asking_to_act)(subject),
         ADD_FACT => (chat.asking_to_remember)(subject),
         EDIT_INSTRUCTIONS => (chat.asking_to_change_instructions)(subject),
-        DELEGATE => (chat.asking_to_delegate)(subject),
         SUB_SESSION_ASK => (chat.asking_in_sub_session)(subject),
         _ => (chat.asking)(subject),
     }
