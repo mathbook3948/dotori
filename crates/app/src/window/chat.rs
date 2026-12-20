@@ -203,6 +203,7 @@ pub(crate) struct ChatView {
     menu_focus: FocusHandle,
     replying: Option<QuoteForm>,
     jump: Option<Jump>,
+    latest_fade: Option<Fold>,
     watched_sent: Option<bool>,
 }
 
@@ -361,7 +362,7 @@ impl ChatView {
         }
     }
 
-    fn pane(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn pane(&mut self, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.selection.begin(theme.selection.into());
         let pane = div()
             .id("conversation")
@@ -404,7 +405,10 @@ impl ChatView {
                 })
                 .size_full(),
             )
-            .children(self.shows_to_latest().then(|| self.to_latest(theme, cx)))
+            .children(
+                self.fade_to_latest(window, Instant::now())
+                    .map(|shown| self.to_latest(theme, shown, cx)),
+            )
             .into_any_element()
     }
 
@@ -686,7 +690,7 @@ fn drop_frame(
         .drag_over::<ExternalPaths>(move |frame, _, _, _| frame.border_color(ring))
 }
 
-fn entering(row: Div, progress: f32) -> Div {
+pub(super) fn entering(row: Div, progress: f32) -> Div {
     row.relative()
         .top(px(RISE * (1.0 - progress)))
         .opacity(progress)
@@ -700,7 +704,7 @@ impl Render for Rows {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
         self.chat
-            .update(cx, |chat, cx| chat.pane(&theme, cx))
+            .update(cx, |chat, cx| chat.pane(&theme, window, cx))
             .unwrap_or_else(|_| div().into_any_element())
     }
 }

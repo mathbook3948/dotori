@@ -4027,6 +4027,74 @@ fn the_round_button_shows_only_above_the_latest_line_and_takes_the_conversation_
 }
 
 #[gpui::test]
+fn the_round_button_fades_in_when_the_owner_scrolls_up_and_out_when_they_are_back_down(
+    cx: &mut TestAppContext,
+) {
+    use crate::window::motion::EXPAND;
+
+    let (view, cx, _wired) = long_conversation(20, cx);
+    let shown = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            let now = Instant::now();
+            view.latest_fade
+                .map(|fold| (fold.opens(), fold.shown_at(now)))
+        })
+    };
+    let draw = |cx: &mut VisualTestContext| {
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    };
+    let center = view.read_with(cx, |view, _| view.scroll.bounds().center());
+    for _ in 0..6 {
+        cx.simulate_event(ScrollWheelEvent {
+            position: center,
+            delta: gpui::ScrollDelta::Lines(point(0., 3.)),
+            ..Default::default()
+        });
+    }
+    let mut halfway = false;
+    for _ in 0..20 {
+        std::thread::sleep(crate::window::motion::WHEEL.duration / 8);
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        halfway |= shown(cx).is_some_and(|(opens, at)| opens && at > 0.0 && at < 1.0);
+    }
+    assert!(halfway, "the button faded in instead of showing at once");
+    std::thread::sleep(EXPAND.duration);
+    draw(cx);
+    assert_eq!(shown(cx), Some((true, 1.0)), "it faded all the way in");
+
+    let button = cx.debug_bounds("to-latest").expect("drawn").center();
+    click(cx, "to-latest");
+    draw(cx);
+    let going = shown(cx).expect("it fades rather than goes at once");
+    assert!(
+        !going.0 && going.1 > 0.0,
+        "it fades out from where it was: {going:?}"
+    );
+    let composer = view.read_with(cx, |view, cx| view.input.focus_handle(cx));
+    cx.update(|window, _| window.focus(&composer));
+    cx.simulate_mouse_down(button, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(button, MouseButton::Left, Modifiers::none());
+    assert!(
+        !cx.update(|window, _| composer.is_focused(window)),
+        "a press where it fades out reaches the conversation under it"
+    );
+    for _ in 0..20 {
+        std::thread::sleep(crate::window::motion::FOLLOW.duration / 8);
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    std::thread::sleep(EXPAND.duration);
+    draw(cx);
+    assert_eq!(
+        shown(cx),
+        None,
+        "it faded out once the conversation was back down"
+    );
+}
+
+#[gpui::test]
 fn the_bar_beside_a_long_conversation_takes_it_to_the_first_line(cx: &mut TestAppContext) {
     let (view, cx, _wired) = long_conversation(500, cx);
     let (x, bottom) = cx.update(|window, _| {
