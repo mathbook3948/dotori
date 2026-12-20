@@ -587,6 +587,7 @@ fn metrics(fit: Fit) -> Value {
     json!({ "width": fit.width, "height": fit.height, "deviceScaleFactor": fit.scale, "mobile": false })
 }
 
+mod documents;
 mod events;
 mod files;
 mod fill;

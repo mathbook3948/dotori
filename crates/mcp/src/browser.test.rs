@@ -11,7 +11,6 @@ use crate::script::value::Native;
 
 use super::events::LARGEST_DOWNLOAD;
 use super::events::MOST_DOWNLOADS;
-use super::events::on_this_network;
 use super::events::openable;
 use super::events::private_among;
 use super::events::too_much;
@@ -21,9 +20,9 @@ use super::fill::Looked;
 use super::fill::SEAL_WAIT;
 use super::fill::after_button;
 use super::fill::settled;
-use super::install::forget_passwords;
 use super::install::prefer;
 use super::install::profile_for;
+use super::install::set_preferences;
 use super::launch::plain_agent;
 use super::owner::ASKED_AGAIN;
 use super::owner::PICKABLE;
@@ -602,16 +601,6 @@ fn a_name_with_any_address_on_this_network_is_refused() {
 }
 
 #[test]
-fn a_document_chrome_reached_on_this_network_is_refused() {
-    for refused in ["Loopback", "Local", "Private"] {
-        assert!(on_this_network(Some(refused)), "{refused}");
-    }
-    for allowed in [Some("Public"), Some("Unknown"), None] {
-        assert!(!on_this_network(allowed), "{allowed:?}");
-    }
-}
-
-#[test]
 fn the_chat_apps_that_show_dotoris_cards_never_open() {
     for refused in [
         "https://app.slack.com/client/T1/D1",
@@ -630,7 +619,7 @@ fn the_chat_apps_that_show_dotoris_cards_never_open() {
 }
 
 #[test]
-fn passwords_are_turned_off_and_other_preferences_are_kept() {
+fn passwords_and_preloading_are_turned_off_and_other_preferences_are_kept() {
     let profile = std::env::temp_dir().join(format!("dotori-browser-prefs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&profile);
     std::fs::create_dir_all(profile.join("Default")).expect("made");
@@ -640,7 +629,7 @@ fn passwords_are_turned_off_and_other_preferences_are_kept() {
     )
     .expect("written");
 
-    forget_passwords(&profile).expect("written");
+    set_preferences(&profile).expect("written");
 
     let kept: Value = serde_json::from_str(
         &std::fs::read_to_string(profile.join("Default").join("Preferences")).expect("read"),
@@ -648,6 +637,7 @@ fn passwords_are_turned_off_and_other_preferences_are_kept() {
     .expect("json");
     assert_eq!(kept["credentials_enable_service"], false);
     assert_eq!(kept["profile"]["password_manager_enabled"], false);
+    assert_eq!(kept["net"]["network_prediction_options"], 2);
     assert_eq!(kept["profile"]["name"], "bot");
     assert_eq!(kept["intl"]["accept_languages"], "ko");
     let _ = std::fs::remove_dir_all(&profile);
@@ -1381,6 +1371,169 @@ async fn a_name_that_leads_to_this_pc_is_refused_for_a_page_a_fetch_and_a_redire
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_page_from_the_cache_still_loads_and_one_from_this_pc_never_does() {
+    let site = site(&[
+        (
+            "/kept",
+            "cached:<html><head><title>Kept</title></head><body>kept page</body></html>",
+        ),
+        (
+            "/plain",
+            "<html><head><title>Plain</title></head><body>plain</body></html>",
+        ),
+        (
+            "/kept-secret",
+            "cached:<html><head><title>Inside</title></head><body>router secret</body></html>",
+        ),
+    ])
+    .await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let tools = browser.tools();
+
+    let kept = tools[0]
+        .call(
+            json!({ "code": "await page.goto('http://plain.test/kept');\n\
+            await page.goto('http://plain.test/plain');\n\
+            await page.goto('http://plain.test/kept');\n\
+            const again = await page.title();\n\
+            await page.reload();\n\
+            const reloaded = await page.title();\n\
+            await page.goto('http://plain.test/plain');\n\
+            await page.goBack();\n\
+            return [again, reloaded, await page.title()];" }),
+        )
+        .await
+        .expect("ran");
+    assert!(
+        kept.starts_with("Returned: [\"Kept\",\"Kept\",\"Kept\"]"),
+        "{kept}"
+    );
+
+    let mut shown = Vec::new();
+    for _ in 0..2 {
+        shown.push(format!(
+            "{:?}",
+            tools[0]
+                .call(json!({ "code": "await page.goto('http://inside.plain.test/kept-secret');" }))
+                .await
+        ));
+        shown.push(format!(
+            "{:?}",
+            tools[1]
+                .call(json!({ "url": "http://inside.plain.test/kept-secret" }))
+                .await
+        ));
+    }
+    for shown in shown {
+        assert!(!shown.contains("router secret"), "{shown}");
+        assert!(!shown.contains("Title: Inside"), "{shown}");
+    }
+    assert!(
+        !site
+            .asked_plain_inside
+            .lock()
+            .expect("unpoisoned")
+            .is_empty(),
+        "the address on this PC was tried"
+    );
+}
+
+const PRELOADING: &str = "<html><head><title>Links</title></head><body>\
+<a href=\"/later\">Later</a><a href=\"/rendered\">Rendered</a><script type=\"speculationrules\">\
+{\"prefetch\": [{\"source\": \"list\", \"eagerness\": \"immediate\", \"urls\": [\"/later\"]}],\
+\"prerender\": [{\"source\": \"list\", \"eagerness\": \"immediate\", \"urls\": [\"/rendered\"]}]}\
+</script></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_page_cannot_have_a_document_loaded_before_it_is_opened() {
+    let site = site(&[
+        ("/links", PRELOADING),
+        (
+            "/later",
+            "<html><head><title>Later</title></head><body>later</body></html>",
+        ),
+        (
+            "/rendered",
+            "<html><head><title>Rendered</title></head><body>rendered</body></html>",
+        ),
+    ])
+    .await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let tools = browser.tools();
+
+    let opened = tools[0]
+        .call(
+            json!({ "code": "await page.goto('https://shop.test/links');\n\
+            await page.waitForTimeout(1500);\n\
+            return await page.title();" }),
+        )
+        .await
+        .expect("ran");
+    assert!(opened.starts_with("Returned: Links"), "{opened}");
+    let asked = site.asked.lock().expect("unpoisoned").clone();
+    assert!(
+        !asked
+            .iter()
+            .any(|path| path == "/later" || path == "/rendered"),
+        "{asked:?}"
+    );
+}
+
+const WORKER: &str = "script:self.addEventListener('install', () => self.skipWaiting());\n\
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));\n\
+self.addEventListener('fetch', (event) => {\n\
+  const page = (text) => new Response('<title>' + text + '</title>' + text, { headers: { 'content-type': 'text/html' } });\n\
+  const path = new URL(event.request.url).pathname;\n\
+  if (path === '/made') { event.respondWith(page('Made')); }\n\
+  if (path === '/reach') {\n\
+    event.respondWith(fetch('http://inside.plain.test/secret', { mode: 'no-cors' }).then(() => page('Reached'), () => page('Refused')));\n\
+  }\n\
+});";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_page_its_service_worker_makes_loads_and_the_worker_never_reaches_this_pc() {
+    let site = site(&[
+        (
+            "/",
+            "<html><head><title>Worker</title></head><body><script>\
+             navigator.serviceWorker.register('/worker.js').then(() => navigator.serviceWorker.ready)\
+             .then(() => { document.title = 'Ready'; });</script></body></html>",
+        ),
+        ("/worker.js", WORKER),
+        ("/secret", INSIDE),
+    ])
+    .await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let tools = browser.tools();
+
+    let answered = tools[0]
+        .call(json!({ "code": "await page.goto('http://plain.test/');\n\
+            for (let n = 0; n < 50 && (await page.title()) !== 'Ready'; n++) {\n\
+              await page.waitForTimeout(100);\n\
+            }\n\
+            await page.goto('http://plain.test/made');\n\
+            const made = await page.title();\n\
+            await page.goto('http://plain.test/reach');\n\
+            return [made, await page.title()];" }))
+        .await
+        .expect("ran");
+    assert!(
+        answered.starts_with("Returned: [\"Made\",\"Refused\"]"),
+        "{answered}"
+    );
+    assert!(
+        site.asked_plain_inside
+            .lock()
+            .expect("unpoisoned")
+            .is_empty(),
+        "the service worker reached this PC"
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn a_frame_from_another_site_never_asks_the_owner_to_log_in() {
     let site = site(&[(
         "/framed",
@@ -1669,6 +1822,9 @@ struct Site {
     asked: Arc<std::sync::Mutex<Vec<String>>>,
     inside: u16,
     asked_inside: Arc<std::sync::Mutex<Vec<String>>>,
+    plain: u16,
+    plain_inside: u16,
+    asked_plain_inside: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 const GUARDED: &str = "/guarded";
@@ -1729,22 +1885,26 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
         .iter()
         .map(|(path, html)| ((*path).to_owned(), (*html).to_owned()))
         .collect();
-    let (port, asked) = serve_site(acceptor.clone(), pages.clone()).await;
-    let (inside, asked_inside) = serve_site(acceptor, pages).await;
+    let (port, asked) = serve_site(Some(acceptor.clone()), pages.clone()).await;
+    let (inside, asked_inside) = serve_site(Some(acceptor), pages.clone()).await;
+    let (plain, _) = serve_site(None, pages.clone()).await;
+    let (plain_inside, asked_plain_inside) = serve_site(None, pages).await;
     Site {
         port,
         folder,
         asked,
         inside,
         asked_inside,
+        plain,
+        plain_inside,
+        asked_plain_inside,
     }
 }
 
 async fn serve_site(
-    acceptor: tokio_native_tls::TlsAcceptor,
+    acceptor: Option<tokio_native_tls::TlsAcceptor>,
     pages: Vec<(String, String)>,
 ) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
-    use tokio::io::AsyncWriteExt;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bound");
@@ -1757,58 +1917,81 @@ async fn serve_site(
             let pages = pages.clone();
             let heard = Arc::clone(&heard);
             tokio::spawn(async move {
-                let Ok(mut stream) = acceptor.accept(stream).await else {
-                    return;
-                };
-                let mut head = Vec::new();
-                let mut byte = [0_u8; 1];
-                while !head.ends_with(b"\r\n\r\n") {
-                    match tokio::io::AsyncReadExt::read(&mut stream, &mut byte).await {
-                        Ok(1) => head.push(byte[0]),
-                        _ => return,
+                match acceptor {
+                    Some(acceptor) => {
+                        if let Ok(stream) = acceptor.accept(stream).await {
+                            serve_page(stream, &pages, &heard).await;
+                        }
                     }
+                    None => serve_page(stream, &pages, &heard).await,
                 }
-                let head = String::from_utf8_lossy(&head).into_owned();
-                let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
-                heard.lock().expect("unpoisoned").push(path.clone());
-                if path == GUARDED {
-                    let _ = stream.write_all(guarded(&head).as_bytes()).await;
-                    let _ = stream.shutdown().await;
-                    return;
-                }
-                let body = pages
-                    .iter()
-                    .find(|(page, _)| *page == path)
-                    .map(|(_, html)| html.clone());
-                let reply = match body {
-                    Some(body) if body.starts_with("download:") => format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\ncontent-disposition: attachment; filename=\"invoice.pdf.exe\"\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
-                        body.len() - "download:".len(),
-                        &body["download:".len()..]
-                    ),
-                    Some(body) if body.starts_with("redirect:") => format!(
-                        "HTTP/1.1 302 Found\r\nlocation: {}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
-                        &body["redirect:".len()..]
-                    ),
-                    Some(body) => format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: {}; charset=utf-8\r\nset-login: logged-in\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                        if body.starts_with('{') {
-                            "application/json"
-                        } else {
-                            "text/html"
-                        },
-                        body.len()
-                    ),
-                    None => String::from(
-                        "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
-                    ),
-                };
-                let _ = stream.write_all(reply.as_bytes()).await;
-                let _ = stream.shutdown().await;
             });
         }
     });
     (port, asked)
+}
+
+async fn serve_page(
+    mut stream: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    pages: &[(String, String)],
+    heard: &std::sync::Mutex<Vec<String>>,
+) {
+    use tokio::io::AsyncWriteExt;
+    let mut head = Vec::new();
+    let mut byte = [0_u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        match tokio::io::AsyncReadExt::read(&mut stream, &mut byte).await {
+            Ok(1) => head.push(byte[0]),
+            _ => return,
+        }
+    }
+    let head = String::from_utf8_lossy(&head).into_owned();
+    let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
+    heard.lock().expect("unpoisoned").push(path.clone());
+    if path == GUARDED {
+        let _ = stream.write_all(guarded(&head).as_bytes()).await;
+        let _ = stream.shutdown().await;
+        return;
+    }
+    let body = pages
+        .iter()
+        .find(|(page, _)| *page == path)
+        .map(|(_, html)| html.clone());
+    let reply = match body {
+        Some(body) if body.starts_with("download:") => format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\ncontent-disposition: attachment; filename=\"invoice.pdf.exe\"\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+            body.len() - "download:".len(),
+            &body["download:".len()..]
+        ),
+        Some(body) if body.starts_with("cached:") => format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncache-control: max-age=3600\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+            body.len() - "cached:".len(),
+            &body["cached:".len()..]
+        ),
+        Some(body) if body.starts_with("script:") => format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/javascript\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+            body.len() - "script:".len(),
+            &body["script:".len()..]
+        ),
+        Some(body) if body.starts_with("redirect:") => format!(
+            "HTTP/1.1 302 Found\r\nlocation: {}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+            &body["redirect:".len()..]
+        ),
+        Some(body) => format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: {}; charset=utf-8\r\nset-login: logged-in\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            if body.starts_with('{') {
+                "application/json"
+            } else {
+                "text/html"
+            },
+            body.len()
+        ),
+        None => {
+            String::from("HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+        }
+    };
+    let _ = stream.write_all(reply.as_bytes()).await;
+    let _ = stream.shutdown().await;
 }
 
 impl Site {
@@ -1828,9 +2011,11 @@ impl Site {
         dotori_testing::program(
             &wrapper,
             &format!(
-                "#!/bin/sh\n{prelude}HOME='{home}' exec '{real}' {NO_SANDBOX_IN_TESTS} --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}, MAP inside.test 127.0.0.1:{inside}' --ip-address-space-overrides=127.0.0.1:{port}=public --ignore-certificate-errors --no-proxy-server \"$@\"\n",
+                "#!/bin/sh\n{prelude}HOME='{home}' exec '{real}' {NO_SANDBOX_IN_TESTS} --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}, MAP inside.test 127.0.0.1:{inside}, MAP plain.test 127.0.0.1:{plain}, MAP inside.plain.test 127.0.0.1:{plain_inside}' --ip-address-space-overrides=127.0.0.1:{port}=public,127.0.0.1:{plain}=public --unsafely-treat-insecure-origin-as-secure=http://plain.test --ignore-certificate-errors --no-proxy-server \"$@\"\n",
                 port = self.port,
                 inside = self.inside,
+                plain = self.plain,
+                plain_inside = self.plain_inside,
                 home = self.folder.join("home").display()
             ),
         );

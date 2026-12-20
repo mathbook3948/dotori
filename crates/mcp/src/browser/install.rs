@@ -96,7 +96,9 @@ pub(super) fn fetch(install: Arc<std::sync::Mutex<Install>>, downloads: PathBuf)
     });
 }
 
-pub(super) fn forget_passwords(profile: &Path) -> Result<(), String> {
+const NO_PRELOADING: u8 = 2;
+
+pub(super) fn set_preferences(profile: &Path) -> Result<(), String> {
     let path = profile.join("Default").join("Preferences");
     let mut preferences = match std::fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str::<Value>(&text).unwrap_or_else(|_| json!({})),
@@ -112,6 +114,10 @@ pub(super) fn forget_passwords(profile: &Path) -> Result<(), String> {
         preferences["profile"] = json!({});
     }
     preferences["profile"]["password_manager_enabled"] = json!(false);
+    if !preferences["net"].is_object() {
+        preferences["net"] = json!({});
+    }
+    preferences["net"]["network_prediction_options"] = json!(NO_PRELOADING);
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     }

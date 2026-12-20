@@ -1,7 +1,6 @@
 //! Following the browser over the DevTools protocol: the pages it opens, the dialogs and choosers
 //! they show, and the tabs that attach to it.
 
-use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -16,6 +15,9 @@ use super::START_WAIT;
 
 use super::SharedChallenges;
 use super::answer_auth;
+use super::documents::Documents;
+use super::documents::Pause;
+use super::documents::Verdict;
 use super::page::OUTSIDE_SIGN_IN;
 use super::page::close_account_choosers;
 use super::page::follow_popup;
@@ -42,7 +44,7 @@ pub(super) async fn watch(
     held: tokio::sync::watch::Receiver<Option<Tab>>,
 ) {
     let mut outside_checked = false;
-    let mut spaces: HashMap<String, Option<String>> = HashMap::new();
+    let documents = Arc::new(std::sync::Mutex::new(Documents::new(fetch::proxied())));
     let mut downloads = 0;
     while let Some(event) = events.recv().await {
         let session = event.get("sessionId").and_then(Value::as_str);
@@ -264,29 +266,61 @@ pub(super) async fn watch(
                 )
             }),
             Some("Fetch.requestPaused") if answered(&params) => {
-                let id = params.get("requestId").cloned().unwrap_or(Value::Null);
-                let space = params
-                    .get("networkId")
-                    .and_then(Value::as_str)
-                    .and_then(|network| spaces.remove(network))
-                    .flatten();
-                Some(if on_this_network(space.as_deref()) {
-                    (
-                        "Fetch.failRequest",
-                        json!({ "requestId": id, "errorReason": "BlockedByClient" }),
-                    )
-                } else {
-                    ("Fetch.continueRequest", json!({ "requestId": id }))
-                })
+                let pause = Pause {
+                    request: params
+                        .get("requestId")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    session: session.map(str::to_owned),
+                };
+                let network = params.get("networkId").and_then(Value::as_str);
+                let error = params.get("responseErrorReason").is_some();
+                let verdict =
+                    documents
+                        .lock()
+                        .expect("unpoisoned")
+                        .answered(network, pause.clone(), error);
+                match (verdict, network) {
+                    (Some(verdict), _) => tell(&cdp, verdict).await,
+                    (None, Some(network)) => {
+                        let cdp = Arc::clone(&cdp);
+                        let documents = Arc::clone(&documents);
+                        let network = network.to_owned();
+                        tokio::spawn(async move {
+                            time::sleep(ADDRESS_WAIT).await;
+                            let lapsed = documents
+                                .lock()
+                                .expect("unpoisoned")
+                                .lapsed(&network, &pause.request);
+                            if let Some(verdict) = lapsed {
+                                tell(&cdp, verdict).await;
+                            }
+                        });
+                    }
+                    (None, None) => {}
+                }
+                None
             }
             Some("Network.responseReceivedExtraInfo") => {
-                if let Some(network) = params.get("requestId").and_then(Value::as_str)
-                    && let Some(space) = spaces.get_mut(network)
-                {
-                    *space = params
-                        .get("resourceIPAddressSpace")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned);
+                let verdict = params
+                    .get("requestId")
+                    .and_then(Value::as_str)
+                    .and_then(|network| {
+                        let space = params.get("resourceIPAddressSpace").and_then(Value::as_str);
+                        documents
+                            .lock()
+                            .expect("unpoisoned")
+                            .reached(network, space)
+                    });
+                if let Some(verdict) = verdict {
+                    tell(&cdp, verdict).await;
+                }
+                None
+            }
+            Some("Network.loadingFinished" | "Network.loadingFailed") => {
+                if let Some(network) = params.get("requestId").and_then(Value::as_str) {
+                    documents.lock().expect("unpoisoned").ended(network);
                 }
                 None
             }
@@ -316,19 +350,24 @@ pub(super) async fn watch(
                         }),
                     }
                 }
-                if let Some(network) = params.get("networkId").and_then(Value::as_str) {
-                    if spaces.len() >= MOST_PAUSED {
-                        spaces.clear();
-                    }
-                    spaces.insert(network.to_owned(), None);
+                let pushed_out = params
+                    .get("networkId")
+                    .and_then(Value::as_str)
+                    .and_then(|network| documents.lock().expect("unpoisoned").sent(network));
+                if let Some(verdict) = pushed_out {
+                    tell(&cdp, verdict).await;
                 }
+                let headers = uncached(&params);
                 match Url::parse(url).map_err(|error| error.to_string()) {
                     Ok(url) if !secret => {
                         let cdp = Arc::clone(&cdp);
                         let session = session.map(str::to_owned);
                         tokio::spawn(async move {
                             let (method, params) = match reachable(&url).await {
-                                Ok(()) => ("Fetch.continueRequest", json!({ "requestId": id })),
+                                Ok(()) => (
+                                    "Fetch.continueRequest",
+                                    json!({ "requestId": id, "headers": headers }),
+                                ),
                                 Err(_) => (
                                     "Fetch.failRequest",
                                     json!({ "requestId": id, "errorReason": "BlockedByClient" }),
@@ -495,7 +534,7 @@ pub(super) async fn window_closed(cdp: &Cdp, screen: &Screen, open: &OpenTab, ta
 
 const AUTH_WAIT: Duration = Duration::from_secs(90);
 const LOOKUP_WAIT: Duration = Duration::from_secs(5);
-const MOST_PAUSED: usize = 256;
+const ADDRESS_WAIT: Duration = Duration::from_secs(2);
 pub(crate) const MOST_DOWNLOADS: usize = 20;
 pub(crate) const LARGEST_DOWNLOAD: f64 = 50.0 * 1024.0 * 1024.0;
 
@@ -536,13 +575,6 @@ pub(crate) fn private_among(mut addresses: impl Iterator<Item = IpAddr>) -> Opti
     addresses.find(|address| !fetch::public(*address))
 }
 
-/// Whether Chrome reached a document's server at an address on this PC or its local network, by
-/// the address space Chrome gave the connection it used. A proxy hides the address, which Chrome
-/// gives as unknown.
-pub(crate) fn on_this_network(space: Option<&str>) -> bool {
-    matches!(space, Some("Loopback" | "Local" | "Private"))
-}
-
 /// Whether a page's download goes past what the browser keeps: more than [`MOST_DOWNLOADS`] in
 /// one run, or more than [`LARGEST_DOWNLOAD`] bytes, by the download event `params`.
 pub(crate) fn too_much(downloads: usize, params: &Value) -> bool {
@@ -551,6 +583,35 @@ pub(crate) fn too_much(downloads: usize, params: &Value) -> bool {
         .filter_map(|key| params.get(key).and_then(Value::as_f64))
         .fold(0.0, f64::max);
     downloads > MOST_DOWNLOADS || bytes > LARGEST_DOWNLOAD
+}
+
+async fn tell(cdp: &Cdp, verdict: Verdict) {
+    let (method, params, session) = match verdict {
+        Verdict::Let(pause) => (
+            "Fetch.continueRequest",
+            json!({ "requestId": pause.request }),
+            pause.session,
+        ),
+        Verdict::Refuse(pause) => (
+            "Fetch.failRequest",
+            json!({ "requestId": pause.request, "errorReason": "BlockedByClient" }),
+            pause.session,
+        ),
+    };
+    let _ = cdp.send(method, params, session.as_deref()).await;
+}
+
+fn uncached(params: &Value) -> Vec<Value> {
+    let asked = params
+        .pointer("/request/headers")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(name, _)| !name.eq_ignore_ascii_case("pragma"))
+        .map(|(name, value)| json!({ "name": name, "value": value }));
+    asked
+        .chain([json!({ "name": "Pragma", "value": "no-cache" })])
+        .collect()
 }
 
 fn answered(params: &Value) -> bool {

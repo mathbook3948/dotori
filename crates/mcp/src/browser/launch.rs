@@ -31,8 +31,8 @@ use super::Shown;
 use super::TAB_IDLE;
 use super::WIDTH;
 use super::events::watch;
-use super::install::forget_passwords;
 use super::install::profile_for;
+use super::install::set_preferences;
 use super::metrics;
 use super::page::guard_documents;
 use super::page::keep_sign_in_in_page;
@@ -402,7 +402,7 @@ impl Browser {
         let profile = profile_for(&self.config.profiles, chosen.kind);
         std::fs::create_dir_all(&profile).map_err(|error| error.to_string())?;
         self.close_left_over(&profile).await;
-        forget_passwords(&profile)?;
+        set_preferences(&profile)?;
         let trying = time::Instant::now();
         let (child, cdp, version) = loop {
             let mut command = devtools_command(&executable);
