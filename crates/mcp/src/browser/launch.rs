@@ -35,6 +35,7 @@ use super::install::profile_for;
 use super::metrics;
 use super::page::guard_documents;
 use super::page::keep_sign_in_in_page;
+use super::page::refuse_account_requests;
 use super::screencast;
 use super::tabs::OpenTab;
 use super::tabs::Tabs;
@@ -175,6 +176,7 @@ async fn ready_page(cdp: &Cdp, session: &str, agent: Option<&Value>) -> Result<S
     page("Page.enable", json!({})).await?;
     guard_documents(cdp, session).await?;
     keep_sign_in_in_page(cdp, session).await?;
+    refuse_account_requests(cdp, session).await?;
     if let Some(agent) = agent {
         page("Emulation.setUserAgentOverride", agent.clone()).await?;
     }
