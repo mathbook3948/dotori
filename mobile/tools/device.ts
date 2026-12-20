@@ -15,6 +15,7 @@ const IOS_ARCH = "arm64";
 const IOS_BUILT = `${mobile}ios/build/`;
 const IOS_APP = `${IOS_BUILT}Build/Products/Debug-iphonesimulator/dotori.app`;
 const IOS_PHONE = "iPhone 17 Pro";
+const IOS_ID = "io.github.mathbook3948.dotori";
 const BUNDLER = "http://localhost:8081";
 const SAMPLE_TALK = ["샘플", "샘플", "샘플"];
 const SETTLE_MS = 20_000;
@@ -118,8 +119,8 @@ async function iosShot(): Promise<void> {
   const url = `dotori://?sample=1${talk.join("")}`;
   for (const scheme of SCHEMES) {
     await $`xcrun simctl ui ${udid} appearance ${scheme}`;
-    await $`xcrun simctl terminate ${udid} io.github.mathbook3948.dotori`.nothrow();
-    await $`xcrun simctl openurl ${udid} ${url}`;
+    await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
+    await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url}`;
     await Bun.sleep(SETTLE_MS);
     const shot = `${mobile}shots/ios-chat-${scheme}`;
     await $`xcrun simctl io ${udid} screenshot ${shot}.png`;
