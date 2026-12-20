@@ -16,6 +16,7 @@ use tokio::time;
 
 use crate::Tab;
 use crate::cdp::Cdp;
+use crate::downloads;
 use crate::screen::Screen;
 
 use super::Browser;
@@ -449,6 +450,16 @@ impl Browser {
                 format!("this browser cannot keep pages away from this PC and its network; update it ({error})")
             })?;
         }
+        let saving = match self.config.work.as_deref().map(downloads::folder) {
+            Some(Ok(folder)) => json!({
+                "behavior": "allowAndName",
+                "downloadPath": folder,
+                "eventsEnabled": true,
+            }),
+            _ => json!({ "behavior": "deny" }),
+        };
+        cdp.send("Browser.setDownloadBehavior", saving, None)
+            .await?;
         let targets = cdp.send("Target.getTargets", json!({}), None).await?;
         let existing = targets
             .get("targetInfos")

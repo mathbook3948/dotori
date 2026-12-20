@@ -43,6 +43,7 @@ pub(super) async fn watch(
 ) {
     let mut outside_checked = false;
     let mut spaces: HashMap<String, Option<String>> = HashMap::new();
+    let mut downloads = 0;
     while let Some(event) = events.recv().await {
         let session = event.get("sessionId").and_then(Value::as_str);
         let params = event.get("params").cloned().unwrap_or(Value::Null);
@@ -247,6 +248,21 @@ pub(super) async fn watch(
                 });
                 None
             }
+            Some("Browser.downloadWillBegin") => {
+                downloads += 1;
+                too_much(downloads, &params).then(|| {
+                    (
+                        "Browser.cancelDownload",
+                        json!({ "guid": params.get("guid") }),
+                    )
+                })
+            }
+            Some("Browser.downloadProgress") => too_much(0, &params).then(|| {
+                (
+                    "Browser.cancelDownload",
+                    json!({ "guid": params.get("guid") }),
+                )
+            }),
             Some("Fetch.requestPaused") if answered(&params) => {
                 let id = params.get("requestId").cloned().unwrap_or(Value::Null);
                 let space = params
@@ -480,6 +496,8 @@ pub(super) async fn window_closed(cdp: &Cdp, screen: &Screen, open: &OpenTab, ta
 const AUTH_WAIT: Duration = Duration::from_secs(90);
 const LOOKUP_WAIT: Duration = Duration::from_secs(5);
 const MOST_PAUSED: usize = 256;
+pub(crate) const MOST_DOWNLOADS: usize = 20;
+pub(crate) const LARGEST_DOWNLOAD: f64 = 50.0 * 1024.0 * 1024.0;
 
 const CHAT_SITES: [&str; 5] = [
     "slack.com",
@@ -523,6 +541,16 @@ pub(crate) fn private_among(mut addresses: impl Iterator<Item = IpAddr>) -> Opti
 /// gives as unknown.
 pub(crate) fn on_this_network(space: Option<&str>) -> bool {
     matches!(space, Some("Loopback" | "Local" | "Private"))
+}
+
+/// Whether a page's download goes past what the browser keeps: more than [`MOST_DOWNLOADS`] in
+/// one run, or more than [`LARGEST_DOWNLOAD`] bytes, by the download event `params`.
+pub(crate) fn too_much(downloads: usize, params: &Value) -> bool {
+    let bytes = ["receivedBytes", "totalBytes"]
+        .iter()
+        .filter_map(|key| params.get(key).and_then(Value::as_f64))
+        .fold(0.0, f64::max);
+    downloads > MOST_DOWNLOADS || bytes > LARGEST_DOWNLOAD
 }
 
 fn answered(params: &Value) -> bool {

@@ -9,9 +9,12 @@ use crate::playwright::Driver;
 use crate::script;
 use crate::script::value::Native;
 
+use super::events::LARGEST_DOWNLOAD;
+use super::events::MOST_DOWNLOADS;
 use super::events::on_this_network;
 use super::events::openable;
 use super::events::private_among;
+use super::events::too_much;
 use super::fill::CHOOSE;
 use super::fill::IN_POPUP;
 use super::fill::Looked;
@@ -55,6 +58,7 @@ fn config() -> BrowserConfig {
         accounts: None,
         skills: None,
         trail: None,
+        work: None,
         executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
         downloads: base.join("chrome"),
         profiles: base.join("profile"),
@@ -108,6 +112,7 @@ fn config_in(base: &Path, executable: Option<PathBuf>) -> BrowserConfig {
         accounts: None,
         skills: None,
         trail: None,
+        work: None,
         executable,
         downloads: base.join("chrome"),
         profiles: base.join("browser"),
@@ -1080,6 +1085,7 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
             accounts: None,
             skills: None,
             trail: None,
+            work: None,
         })
     };
     let a_logins = Arc::new(HeldLogins::default());
@@ -1197,6 +1203,64 @@ async fn a_frame_from_the_same_page_is_read_and_one_from_elsewhere_is_named() {
     assert!(shown.contains("[frame: Elsewhere, not read]"), "{shown}");
     let body = shown.split_once("\n\n").expect("a body").1;
     assert!(!body.contains("Secret"), "{body}");
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_download_lands_in_dotoris_folder_under_a_name_that_runs_nothing() {
+    let site = site(&[("/file", "download:MZ not a program")]).await;
+    let work = site.folder.join("work");
+    std::fs::create_dir_all(&work).expect("a work folder");
+    let mut config = config_in(&site.folder, Some(site.chrome()));
+    config.work = Some(work.clone());
+    let browser = Browser::new(config);
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let page = Page::new(&running, &main);
+    let _ = page.go("https://shop.test/file").await;
+    let folder = work.join("downloads");
+    let mut saved = Vec::new();
+    for _ in 0..50 {
+        saved = std::fs::read_dir(&folder)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !saved.is_empty() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+
+    assert_eq!(saved.len(), 1, "{saved:?}");
+    assert!(!saved[0].contains('.'), "{saved:?}");
+    assert_eq!(
+        std::fs::read_to_string(folder.join(&saved[0])).expect("read"),
+        "MZ not a program"
+    );
+    assert!(
+        !site.folder.join("home").join("Downloads").exists(),
+        "a download reached the owner's Downloads"
+    );
+}
+
+#[test]
+fn a_download_past_the_limits_is_stopped() {
+    assert!(!too_much(
+        1,
+        &json!({ "receivedBytes": 10.0, "totalBytes": 0.0 })
+    ));
+    assert!(too_much(MOST_DOWNLOADS + 1, &json!({})));
+    assert!(too_much(
+        0,
+        &json!({ "receivedBytes": LARGEST_DOWNLOAD + 1.0 })
+    ));
+    assert!(too_much(
+        0,
+        &json!({ "totalBytes": LARGEST_DOWNLOAD * 2.0 })
+    ));
 }
 
 const INSIDE: &str = "<html><head><title>Inside</title></head><body>router secret</body></html>";
@@ -1371,6 +1435,7 @@ async fn giving_the_browser_back_while_waiting_leaves_it_with_the_agent() {
             accounts: None,
             skills: None,
             trail: None,
+            work: None,
             executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
             downloads: base.join("chrome"),
             profiles: base.join("profile"),
@@ -1424,6 +1489,7 @@ async fn the_page_fills_the_owners_window_at_its_last_size_until_they_give_it_ba
             accounts: None,
             skills: None,
             trail: None,
+            work: None,
             executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
             downloads: base.join("chrome"),
             profiles: base.join("profile"),
@@ -1664,6 +1730,11 @@ async fn serve_site(
                     .find(|(page, _)| *page == path)
                     .map(|(_, html)| html.clone());
                 let reply = match body {
+                    Some(body) if body.starts_with("download:") => format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\ncontent-disposition: attachment; filename=\"invoice.pdf.exe\"\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                        body.len() - "download:".len(),
+                        &body["download:".len()..]
+                    ),
                     Some(body) if body.starts_with("redirect:") => format!(
                         "HTTP/1.1 302 Found\r\nlocation: {}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
                         &body["redirect:".len()..]
@@ -1706,9 +1777,10 @@ impl Site {
         dotori_testing::program(
             &wrapper,
             &format!(
-                "#!/bin/sh\n{prelude}exec '{real}' --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}, MAP inside.test 127.0.0.1:{inside}' --ip-address-space-overrides=127.0.0.1:{port}=public --ignore-certificate-errors --no-proxy-server \"$@\"\n",
+                "#!/bin/sh\n{prelude}HOME='{home}' exec '{real}' --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}, MAP inside.test 127.0.0.1:{inside}' --ip-address-space-overrides=127.0.0.1:{port}=public --ignore-certificate-errors --no-proxy-server \"$@\"\n",
                 port = self.port,
-                inside = self.inside
+                inside = self.inside,
+                home = self.folder.join("home").display()
             ),
         );
         wrapper
@@ -1753,6 +1825,7 @@ async fn watched_trailing(
             accounts,
             skills,
             trail,
+            work: None,
             hidden_env: Vec::new(),
             executable: Some(site.chrome()),
             downloads: base.join("chrome"),

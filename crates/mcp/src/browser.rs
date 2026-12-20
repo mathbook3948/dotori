@@ -159,6 +159,9 @@ pub struct BrowserConfig {
     pub skills: Option<PathBuf>,
     /// Where each call, and the owner's taking over the browser, leaves a footprint.
     pub trail: Option<Arc<dyn Trail>>,
+    /// The work folder, whose `downloads` folder takes what pages download. Without it the
+    /// browser downloads nothing.
+    pub work: Option<PathBuf>,
 }
 
 /// Where the browser's cookies are kept for the owner's other PCs: this browser's own copy, which
