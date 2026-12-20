@@ -14,7 +14,6 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
-use std::time::Instant;
 
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
@@ -46,7 +45,7 @@ pub(super) const BUSY: Duration = Duration::from_secs(5);
 const THREAD_STACK: usize = 16 << 20;
 
 thread_local! {
-    static BUDGET: Cell<(Option<Instant>, Duration)> = const { Cell::new((None, Duration::ZERO)) };
+    static BUDGET: Cell<(Option<Duration>, Duration)> = const { Cell::new((None, Duration::ZERO)) };
     static BRIDGE: RefCell<Option<Bridge>> = const { RefCell::new(None) };
 }
 
@@ -121,16 +120,20 @@ impl Bridge {
 
 pub(super) fn over_budget() -> bool {
     let (since, spent) = BUDGET.with(Cell::get);
-    since.is_some_and(|since| spent + since.elapsed() > BUSY)
+    since.is_some_and(|since| spent + used_since(since) > BUSY)
 }
 
 fn spent() -> Duration {
     let (since, spent) = BUDGET.with(Cell::get);
-    spent + since.map_or(Duration::ZERO, |since| since.elapsed())
+    spent + since.map_or(Duration::ZERO, used_since)
+}
+
+fn used_since(since: Duration) -> Duration {
+    dotori_native::thread_cpu_time().saturating_sub(since)
 }
 
 fn timed<T>(step: impl FnOnce() -> T) -> T {
-    BUDGET.with(|budget| budget.set((Some(Instant::now()), spent())));
+    BUDGET.with(|budget| budget.set((Some(dotori_native::thread_cpu_time()), spent())));
     let result = step();
     BUDGET.with(|budget| budget.set((None, spent())));
     result
@@ -141,7 +144,7 @@ fn untimed<T>(wait: impl FnOnce() -> T) -> T {
     BUDGET.with(|budget| budget.set((None, spent())));
     let result = wait();
     if counting {
-        BUDGET.with(|budget| budget.set((Some(Instant::now()), spent())));
+        BUDGET.with(|budget| budget.set((Some(dotori_native::thread_cpu_time()), spent())));
     }
     result
 }
