@@ -6,7 +6,6 @@
 //! conversation. When a request is not the last one carried on, a new session starts with the
 //! conversation retold.
 
-use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -45,10 +44,10 @@ use crate::agent::Piece;
 use crate::agent::Protocol;
 use crate::agent::Session;
 use crate::agent::Wire;
+use crate::agent::launch::ChatStart;
 use crate::agent::launch::Launch;
 use crate::agent::launch::Running;
-use crate::agent::launch::chat_arguments;
-use crate::agent::launch::gemini_chat_files;
+use crate::agent::launch::chat_start;
 use crate::agent::launch::protocol_model;
 use crate::llm::SUMMARY_SYSTEM;
 use crate::llm::files;
@@ -278,7 +277,6 @@ struct Opened {
     agent: CodingAgent,
     protocol: Protocol,
     folder: PathBuf,
-    address: Option<McpAddress>,
     model: Option<String>,
     system: String,
     server: Arc<Server>,
@@ -305,10 +303,6 @@ impl Live {
             .protocol()
             .filter(|_| config.agent.chats())
             .ok_or_else(|| failed(format!("{} cannot chat", config.agent.program())))?;
-        let arguments = chat_arguments(config.agent, system, config.model.as_deref())
-            .ok_or_else(|| failed(format!("{} cannot chat", config.agent.program())))?;
-        std::fs::create_dir_all(&config.folder)
-            .map_err(|error| failed(format!("cannot make {}: {error}", config.folder.display())))?;
         let (said, events) = mpsc::unbounded_channel();
         let bridges: Vec<Arc<dyn Tool>> = tools
             .iter()
@@ -318,7 +312,6 @@ impl Live {
         let token = Secret::new(token().map_err(failed)?);
         let server = Arc::new(Server::new(token.clone(), bridges.clone()));
         let mut tasks = Vec::new();
-        let mut env: Vec<(&'static str, OsString)> = Vec::new();
         let mut address = None;
         if protocol == Protocol::Acp {
             let listener = TcpListener::bind("127.0.0.1:0")
@@ -334,9 +327,17 @@ impl Live {
                 url: format!("http://127.0.0.1:{port}/mcp"),
                 token,
             });
-            let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
-            env = gemini_chat_files(&config.folder, system, &names).map_err(failed)?;
         }
+        let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
+        let ChatStart { arguments, env } = chat_start(
+            config.agent,
+            &config.folder,
+            system,
+            &names,
+            address.as_ref(),
+            config.model.as_deref(),
+        )
+        .map_err(failed)?;
         let mut running = Launch {
             agent: config.agent,
             program: &config.program,
@@ -358,7 +359,6 @@ impl Live {
             agent: config.agent,
             protocol,
             folder: config.folder.clone(),
-            address,
             model: config.model.clone(),
             system: system.to_owned(),
             server,
@@ -406,7 +406,6 @@ impl Live {
                 agent,
                 protocol,
                 folder,
-                address,
                 model,
                 system,
                 server,
@@ -416,7 +415,7 @@ impl Live {
             let opening = Opening {
                 agent: name,
                 folder: &folder,
-                mcp: address.as_ref(),
+                mcp: None,
                 model: protocol_model(agent, model.as_deref()),
                 system: (protocol == Protocol::Codex).then_some(system.as_str()),
                 only: (protocol != Protocol::Acp).then_some(&server),

@@ -28,6 +28,7 @@ use crate::sandbox::Sandbox;
 
 pub(crate) const TOKEN_VARIABLE: &str = "DOTORI_MCP_TOKEN";
 const URL_VARIABLE: &str = "DOTORI_MCP_URL";
+const TOOL_WAIT_MS: u64 = 24 * 60 * 60 * 1000;
 pub(crate) const SHOWN_ERROR: usize = 2000;
 const TEXT_FILE_BUSY: i32 = if cfg!(unix) { 26 } else { -1 };
 const BUSY_TRIES: u32 = 20;
@@ -87,6 +88,9 @@ impl Launch<'_> {
             command.env_remove(hidden);
         }
         set_account(&mut command, self.agent, self.account);
+        if self.agent == CodingAgent::ClaudeCode {
+            command.env("CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS", "0");
+        }
         for (name, value) in &self.env {
             command.env(name, value);
         }
@@ -267,7 +271,8 @@ pub(crate) fn work_arguments(
                         "dotori": {
                             "type": "http",
                             "url": address.url,
-                            "headers": { "Authorization": format!("Bearer ${{{TOKEN_VARIABLE}}}") }
+                            "headers": { "Authorization": format!("Bearer ${{{TOKEN_VARIABLE}}}") },
+                            "timeout": TOOL_WAIT_MS
                         }
                     }
                 });
@@ -304,86 +309,138 @@ pub(crate) fn work_arguments(
     arguments
 }
 
-/// The arguments that start `agent` to carry dotori's conversation, with `system` in place of
-/// its own instructions and dotori's tools in place of its own, or `None` for an agent that
-/// cannot.
-pub(crate) fn chat_arguments(
+/// How an agent is started to carry dotori's conversation.
+pub(crate) struct ChatStart {
+    pub(crate) arguments: Vec<String>,
+    pub(crate) env: Vec<(&'static str, OsString)>,
+}
+
+/// Starts `agent` with `system` in place of its own instructions and dotori's `tools`, served at
+/// `mcp` when the agent reaches them over HTTP, in place of its own. The instructions hold what
+/// the owner told dotori, so they go in files in `folder`, which only the owner may read, and
+/// never on the command line, where other users see them and its length is capped.
+pub(crate) fn chat_start(
     agent: CodingAgent,
+    folder: &Path,
     system: &str,
+    tools: &[&str],
+    mcp: Option<&McpAddress>,
     model: Option<&str>,
-) -> Option<Vec<String>> {
-    let mut arguments: Vec<String> = match agent {
+) -> Result<ChatStart, String> {
+    let mut arguments: Vec<String> = Vec::new();
+    let mut env: Vec<(&'static str, OsString)> = Vec::new();
+    if !agent.chats() {
+        return Err(format!("{} cannot carry the conversation", agent.program()));
+    }
+    private_folder(folder)?;
+    match agent {
         CodingAgent::ClaudeCode => {
             let config = json!({ "mcpServers": { SERVER: { "type": "sdk", "name": SERVER } } });
-            let mut arguments: Vec<String> = [
-                "--print",
-                "--input-format",
-                "stream-json",
-                "--output-format",
-                "stream-json",
-                "--verbose",
-                "--permission-prompt-tool",
-                "stdio",
-                "--setting-sources",
-                "",
-                "--tools",
-                "",
-                "--strict-mcp-config",
-                "--allowedTools",
-            ]
-            .map(String::from)
-            .into();
+            arguments.extend(
+                [
+                    "--print",
+                    "--input-format",
+                    "stream-json",
+                    "--output-format",
+                    "stream-json",
+                    "--verbose",
+                    "--permission-prompt-tool",
+                    "stdio",
+                    "--setting-sources",
+                    "",
+                    "--tools",
+                    "",
+                    "--strict-mcp-config",
+                ]
+                .map(String::from),
+            );
+            arguments.push(String::from("--allowedTools"));
             arguments.push(format!("mcp__{SERVER}__*"));
             arguments.push(String::from("--mcp-config"));
             arguments.push(config.to_string());
-            arguments.push(String::from("--system-prompt"));
-            arguments.push(system.to_owned());
-            arguments
+            arguments.push(String::from("--system-prompt-file"));
+            arguments.push(
+                private_file(folder, "system.md", system)?
+                    .display()
+                    .to_string(),
+            );
         }
-        CodingAgent::Codex => vec![String::from("app-server")],
-        CodingAgent::Gemini => vec![String::from("--acp")],
-        CodingAgent::OpenCode | CodingAgent::Pi | CodingAgent::Antigravity => return None,
-    };
+        CodingAgent::Codex => arguments.push(String::from("app-server")),
+        CodingAgent::Gemini => {
+            let mcp = mcp
+                .ok_or_else(|| String::from("Gemini CLI reaches dotori's tools only over HTTP"))?;
+            let core: Vec<String> = tools
+                .iter()
+                .map(|tool| format!("mcp_{SERVER}_{tool}"))
+                .collect();
+            let settings = json!({
+                "tools": { "core": core },
+                "skills": { "enabled": false },
+                "security": { "folderTrust": { "enabled": false } },
+                "mcpServers": {
+                    SERVER: {
+                        "httpUrl": mcp.url,
+                        "headers": { "Authorization": format!("Bearer ${{{TOKEN_VARIABLE}}}") },
+                        "trust": true,
+                        "timeout": TOOL_WAIT_MS,
+                    }
+                },
+            });
+            env.push((
+                "GEMINI_SYSTEM_MD",
+                private_file(folder, "system.md", system)?.into_os_string(),
+            ));
+            env.push((
+                "GEMINI_CLI_SYSTEM_SETTINGS_PATH",
+                private_file(folder, "settings.json", &settings.to_string())?.into_os_string(),
+            ));
+            env.push((TOKEN_VARIABLE, OsString::from(mcp.token.expose())));
+            arguments.push(String::from("--acp"));
+        }
+        CodingAgent::OpenCode | CodingAgent::Pi | CodingAgent::Antigravity => {}
+    }
     if agent != CodingAgent::Codex
         && let Some(model) = model
     {
         arguments.push(String::from("--model"));
         arguments.push(model.to_owned());
     }
-    Some(arguments)
+    Ok(ChatStart { arguments, env })
 }
 
-/// Writes the files Gemini CLI reads its instructions and settings from into `folder`, which
-/// must sit where nobody else may write, and gives the variables that point Gemini at them. The
-/// settings leave Gemini no tools but dotori's `tools`.
-pub(crate) fn gemini_chat_files(
-    folder: &Path,
-    system: &str,
-    tools: &[&str],
-) -> Result<Vec<(&'static str, OsString)>, String> {
-    let written = |name: &str, text: &str| {
-        let path = folder.join(name);
-        match std::fs::write(&path, text) {
-            Ok(()) => Ok(path.into_os_string()),
-            Err(error) => Err(format!("cannot write {}: {error}", path.display())),
-        }
-    };
-    let core: Vec<String> = tools
-        .iter()
-        .map(|tool| format!("mcp_{SERVER}_{tool}"))
-        .collect();
-    let settings = json!({
-        "tools": { "core": core },
-        "skills": { "enabled": false },
-        "security": { "folderTrust": { "enabled": false } },
-    });
-    Ok(vec![
-        ("GEMINI_SYSTEM_MD", written("system.md", system)?),
-        (
-            "GEMINI_CLI_SYSTEM_SETTINGS_PATH",
-            written("settings.json", &settings.to_string())?,
-        ),
-    ])
+fn private_folder(folder: &Path) -> Result<(), String> {
+    let failed = |error: std::io::Error| format!("cannot make {}: {error}", folder.display());
+    std::fs::create_dir_all(folder).map_err(failed)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700)).map_err(failed)?;
+    }
+    Ok(())
+}
+
+fn private_file(folder: &Path, name: &str, text: &str) -> Result<PathBuf, String> {
+    use std::io::Write;
+    let path = folder.join(name);
+    let failed = |error: std::io::Error| format!("cannot write {}: {error}", path.display());
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::os::unix::fs::PermissionsExt;
+        options.mode(0o600);
+        let mut file = options.open(&path).map_err(failed)?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))
+            .map_err(failed)?;
+        file.write_all(text.as_bytes()).map_err(failed)?;
+    }
+    #[cfg(not(unix))]
+    options
+        .open(&path)
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .map_err(failed)?;
+    Ok(path)
 }
 
 /// The model the agent's protocol is told, for an agent that does not take it on its command

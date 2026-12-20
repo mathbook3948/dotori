@@ -48,7 +48,6 @@ fn fake(protocol: Protocol, mut answer: Answer) -> (Live, Arc<Mutex<Vec<Value>>>
         agent: agent_kind,
         protocol,
         folder: std::env::temp_dir(),
-        address: None,
         model: None,
         system: String::from("Be dotori."),
         server: Arc::new(Server::new(Secret::new(String::from("t")), bridges)),

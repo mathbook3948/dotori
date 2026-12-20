@@ -1,13 +1,17 @@
+#[cfg(unix)]
 use std::path::Path;
 
 use dotori_reach::Private;
+#[cfg(unix)]
 use dotori_secret::Secret;
+#[cfg(unix)]
 use serde_json::Value;
 
 use super::super::AllowAll;
 use super::*;
 use crate::agent::McpAddress;
 
+#[cfg(unix)]
 fn address() -> McpAddress {
     McpAddress {
         url: String::from("http://127.0.0.1:4000/mcp"),

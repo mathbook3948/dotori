@@ -359,7 +359,10 @@ impl SettingsView {
                     default: false,
                 }),
         );
-        let chosen = self.chat.clone().unwrap_or_default();
+        let chosen = self
+            .chat_provider()
+            .map(|provider| provider.id.clone())
+            .unwrap_or_default();
         let shown = picks
             .iter()
             .find(|pick| pick.value == chosen)

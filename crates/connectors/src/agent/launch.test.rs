@@ -32,7 +32,51 @@ fn claude_runs_in_auto_mode_over_stream_json_with_the_server_and_no_token_on_the
         config["mcpServers"]["dotori"]["headers"]["Authorization"],
         "Bearer ${DOTORI_MCP_TOKEN}"
     );
+    assert!(
+        config["mcpServers"]["dotori"]["timeout"]
+            .as_u64()
+            .expect("a timeout")
+            > 60_000
+    );
     assert!(!arguments.iter().any(|argument| argument.contains("secret")));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn claude_waits_for_dotoris_tools_instead_of_moving_them_to_the_background() {
+    let folder = chat_folder("waits");
+    std::fs::create_dir_all(&folder).expect("made");
+    let script = folder.join("fake-claude");
+    dotori_testing::program(
+        &script,
+        "#!/bin/sh\nprintf '%s' \"$CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS\"\n",
+    );
+    let said = |agent: CodingAgent| {
+        let launch = Launch {
+            agent,
+            program: &script,
+            folder: &folder,
+            account: None,
+            sandbox: None,
+            hidden_env: &[],
+            mcp: None,
+            arguments: Vec::new(),
+            env: Vec::new(),
+        };
+        async move {
+            let output = launch
+                .start()
+                .await
+                .expect("started")
+                .output(Duration::from_secs(10))
+                .await
+                .expect("ran");
+            String::from_utf8(output.stdout).expect("text")
+        }
+    };
+    assert_eq!(said(CodingAgent::ClaudeCode).await, "0");
+    assert_eq!(said(CodingAgent::Pi).await, "");
+    let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
 }
 
 #[test]
@@ -182,10 +226,36 @@ fn a_long_error_keeps_its_end() {
     assert!(shown.ends_with('끝') && shown.len() <= SHOWN_ERROR);
 }
 
+fn chat_folder(name: &str) -> PathBuf {
+    let folder = std::env::temp_dir()
+        .join(format!("dotori-chat-{name}-{}", std::process::id()))
+        .join("chat");
+    let _ = std::fs::remove_dir_all(&folder);
+    folder
+}
+
+fn variable(start: &ChatStart, name: &str) -> OsString {
+    start
+        .env
+        .iter()
+        .find(|(variable, _)| *variable == name)
+        .map(|(_, value)| value.clone())
+        .unwrap_or_else(|| panic!("no {name}"))
+}
+
 #[test]
-fn claude_chats_with_dotoris_instructions_and_only_dotoris_tools() {
-    let arguments =
-        chat_arguments(CodingAgent::ClaudeCode, SYSTEM, Some("chosen-model")).expect("chats");
+fn claude_chats_with_dotoris_instructions_from_a_file_and_only_dotoris_tools() {
+    let folder = chat_folder("claude");
+    let start = chat_start(
+        CodingAgent::ClaudeCode,
+        &folder,
+        SYSTEM,
+        &["say"],
+        None,
+        Some("chosen-model"),
+    )
+    .expect("chats");
+    let arguments = &start.arguments;
     let at = |flag: &str| {
         let at = arguments
             .iter()
@@ -193,7 +263,14 @@ fn claude_chats_with_dotoris_instructions_and_only_dotoris_tools() {
             .unwrap_or_else(|| panic!("no {flag}"));
         arguments[at + 1].as_str()
     };
-    assert_eq!(at("--system-prompt"), SYSTEM);
+    assert_eq!(
+        std::fs::read_to_string(at("--system-prompt-file")).expect("read"),
+        SYSTEM
+    );
+    assert!(
+        arguments.iter().all(|argument| !argument.contains(SYSTEM)),
+        "{arguments:?}"
+    );
     assert_eq!(at("--tools"), "");
     assert_eq!(at("--setting-sources"), "");
     assert_eq!(at("--allowedTools"), "mcp__dotori__*");
@@ -201,53 +278,103 @@ fn claude_chats_with_dotoris_instructions_and_only_dotoris_tools() {
     let config: Value = serde_json::from_str(at("--mcp-config")).expect("json");
     assert_eq!(config["mcpServers"]["dotori"]["type"], "sdk");
     assert!(arguments.contains(&String::from("--strict-mcp-config")));
-    assert!(!arguments.contains(&String::from("--append-system-prompt")));
+    assert!(!arguments.contains(&String::from("--system-prompt")));
+    let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
 }
 
 #[test]
-fn only_agents_that_may_chat_get_chat_arguments() {
-    assert_eq!(
-        chat_arguments(CodingAgent::Codex, SYSTEM, Some("m")),
-        Some(vec![String::from("app-server")])
-    );
-    assert_eq!(
-        chat_arguments(CodingAgent::Gemini, SYSTEM, Some("m")),
-        Some(vec![
-            String::from("--acp"),
-            String::from("--model"),
-            String::from("m")
-        ])
+fn only_agents_that_may_chat_start_to_chat() {
+    let folder = chat_folder("agents");
+    let codex =
+        chat_start(CodingAgent::Codex, &folder, SYSTEM, &[], None, Some("m")).expect("chats");
+    assert_eq!(codex.arguments, vec![String::from("app-server")]);
+    assert!(codex.env.is_empty());
+    assert!(
+        chat_start(CodingAgent::Gemini, &folder, SYSTEM, &[], None, None).is_err(),
+        "Gemini needs dotori's tools over HTTP"
     );
     for agent in [
         CodingAgent::OpenCode,
         CodingAgent::Pi,
         CodingAgent::Antigravity,
     ] {
-        assert_eq!(chat_arguments(agent, SYSTEM, None), None, "{agent:?}");
+        assert!(chat_start(agent, &folder, SYSTEM, &[], None, None).is_err());
         assert!(!agent.chats());
     }
+    let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
 }
 
 #[test]
-fn gemini_reads_dotoris_instructions_and_allows_only_dotoris_tools() {
-    let folder = std::env::temp_dir().join(format!("dotori-gemini-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("a folder");
-    let env = gemini_chat_files(&folder, SYSTEM, &["say", "read_file"]).expect("written");
-    let path = |name: &str| {
-        env.iter()
-            .find(|(variable, _)| *variable == name)
-            .map(|(_, path)| PathBuf::from(path))
-            .unwrap_or_else(|| panic!("no {name}"))
-    };
-    let system = std::fs::read_to_string(path("GEMINI_SYSTEM_MD")).expect("read");
-    assert_eq!(system, SYSTEM);
-    let settings: Value = serde_json::from_str(
-        &std::fs::read_to_string(path("GEMINI_CLI_SYSTEM_SETTINGS_PATH")).expect("read"),
+fn gemini_reads_dotoris_instructions_trusts_only_dotoris_tools_and_waits_for_them() {
+    let folder = chat_folder("gemini");
+    let start = chat_start(
+        CodingAgent::Gemini,
+        &folder,
+        SYSTEM,
+        &["say", "read_file"],
+        Some(&address()),
+        Some("m"),
     )
-    .expect("json");
+    .expect("chats");
+    assert_eq!(
+        start.arguments,
+        vec![
+            String::from("--acp"),
+            String::from("--model"),
+            String::from("m")
+        ]
+    );
+    let system = std::fs::read_to_string(variable(&start, "GEMINI_SYSTEM_MD")).expect("read");
+    assert_eq!(system, SYSTEM);
+    let written =
+        std::fs::read_to_string(variable(&start, "GEMINI_CLI_SYSTEM_SETTINGS_PATH")).expect("read");
+    assert!(!written.contains("secret"), "{written}");
+    let settings: Value = serde_json::from_str(&written).expect("json");
     assert_eq!(
         settings["tools"]["core"],
         serde_json::json!(["mcp_dotori_say", "mcp_dotori_read_file"])
     );
-    let _ = std::fs::remove_dir_all(&folder);
+    let server = &settings["mcpServers"]["dotori"];
+    assert_eq!(server["httpUrl"], "http://127.0.0.1:4000/mcp");
+    assert_eq!(
+        server["headers"]["Authorization"],
+        "Bearer ${DOTORI_MCP_TOKEN}"
+    );
+    assert_eq!(server["trust"], true);
+    assert!(server["timeout"].as_u64().expect("a timeout") >= 60 * 60 * 1000);
+    assert!(server["timeout"].as_u64().expect("a timeout") < 1 << 31);
+    assert_eq!(variable(&start, TOKEN_VARIABLE), "secret");
+    let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
+}
+
+#[cfg(unix)]
+#[test]
+fn only_the_owner_reads_the_chat_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = chat_folder("private");
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::create_dir_all(&folder).expect("made");
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o644)
+        .open(folder.join("system.md"))
+        .and_then(|mut file| file.write_all(b"old"))
+        .expect("written");
+    chat_start(
+        CodingAgent::Gemini,
+        &folder,
+        SYSTEM,
+        &["say"],
+        Some(&address()),
+        None,
+    )
+    .expect("chats");
+    let mode = |path: &Path| std::fs::metadata(path).expect("there").permissions().mode() & 0o777;
+    assert_eq!(mode(&folder), 0o700);
+    assert_eq!(mode(&folder.join("system.md")), 0o600);
+    assert_eq!(mode(&folder.join("settings.json")), 0o600);
+    let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
 }
