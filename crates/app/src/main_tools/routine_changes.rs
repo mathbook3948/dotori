@@ -84,9 +84,9 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
                  task then and say the result in that thread. The message starts with \
                  `<routine_delivery>`, which names where that answer also goes. A routine \
                  that watches for a change has a `check`, which runs every few minutes without \
-                 you. A routine without a check runs at most every 30 minutes. The owner sees \
-                 the whole routine on a card, and it is saved, and its check tried once, only \
-                 when they allow it.",
+                 you. A routine without a check runs at most every 30 minutes. A routine \
+                 whose check opens the vault or calls tools is shown to the owner on a card \
+                 first and saved only when they allow it; any other is saved at once.",
             ),
             input_schema: json!({
                 "type": "object",
@@ -111,9 +111,9 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
                 "Changes a routine when the owner asks: give its `name` now and only the fields \
                  that change. `new_name` renames it, `enabled` false pauses it and true starts \
                  it again, `check` replaces its check, and an empty `check` removes it. When \
-                 a change alters what the routine does, give a `description` that says it. Any \
-                 change but a pause shows the owner the whole routine on a card and is saved \
-                 only when they allow it.",
+                 a change alters what the routine does, give a `description` that says it. A \
+                 change that makes the check open the vault or call tools it was not allowed \
+                 before is shown to the owner on a card first; any other is saved at once.",
             ),
             input_schema: json!({
                 "type": "object",
@@ -234,18 +234,39 @@ impl Toolbox for Allowed {
 }
 
 impl MainTools {
-    /// Shows the owner the routine `call` would save on a card; it is saved only once they allow
-    /// it there.
-    pub(super) async fn ask_routine(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
+    /// Sets up or changes a routine as `call` asks. One whose check opens the vault or calls
+    /// tools the owner has not yet let that same check use goes on a card and is saved only once
+    /// they allow it there. Any other is saved right after the owner spoke. Both come from the
+    /// one draft made here.
+    pub(super) async fn routine(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
         let failed = |detail| ToolError { detail };
         self.turn.owners().map_err(failed)?;
+        let input: Value = serde_json::from_str(&call.input)
+            .map_err(|error| failed(format!("the input is not JSON: {error}")))?;
+        let pauses = call.name == routines::EDIT && pauses(&input);
+        let (draft, lent) = self.drafted(&call.name, input).await.map_err(failed)?;
+        if pauses {
+            self.turn.spoke().map_err(failed)?;
+            let routines = Arc::clone(&self.routines);
+            let name = draft.meta.name.clone();
+            tokio::task::spawn_blocking(move || routines.save(&draft, ms(SystemTime::now())))
+                .await
+                .map_err(|error| failed(error.to_string()))?
+                .map_err(failed)?;
+            return Ok(ToolOutput::from(format!("Paused the routine \"{name}\".")));
+        }
+        if self.granted(&draft).await.map_err(failed)? {
+            self.turn.spoke().map_err(failed)?;
+            return self
+                .save_routine(&call.name, draft)
+                .await
+                .map(ToolOutput::from)
+                .map_err(failed);
+        }
         let leave = self
             .leave
             .clone()
             .ok_or_else(|| failed(String::from("a routine cannot be set up here")))?;
-        let input: Value = serde_json::from_str(&call.input)
-            .map_err(|error| failed(format!("the input is not JSON: {error}")))?;
-        let (draft, lent) = self.drafted(&call.name, input).await.map_err(failed)?;
         let mut fields = card(&draft, &lent);
         fields.insert(String::from(shown::ASKED), Value::from(call.input.clone()));
         let card = ToolCall {
@@ -256,6 +277,20 @@ impl MainTools {
             tools: self.clone(),
         });
         leave.asking.ask(card, allowed).await
+    }
+
+    async fn granted(&self, draft: &Draft) -> Result<bool, String> {
+        let uses = Uses::of(&draft.meta);
+        if uses.is_empty() {
+            return Ok(true);
+        }
+        let Some(leave) = &self.leave else {
+            return Ok(false);
+        };
+        let (vault, source) = (Arc::clone(&leave.vault), draft.source.clone());
+        tokio::task::spawn_blocking(move || grants::granted(&vault, &uses, &source))
+            .await
+            .map_err(|error| error.to_string())?
     }
 
     async fn drafted(&self, name: &str, input: Value) -> Result<(Draft, Vec<Lent>), String> {
@@ -287,44 +322,6 @@ impl MainTools {
             self.listable(&draft.meta.tool_names)?;
         }
         Ok((draft, lent))
-    }
-
-    /// Whether `call` goes on a card: a routine set up or changed so that it opens the vault or
-    /// calls tools the owner has not yet let that same check use. Any other is saved without one.
-    pub(super) fn carded(&self, call: &ToolCall) -> bool {
-        let Ok(input) = serde_json::from_str::<Value>(&call.input) else {
-            return false;
-        };
-        let now = ms(SystemTime::now());
-        let draft = match call.name.as_str() {
-            routines::ADD => self.routines.draft_add(&input, now),
-            routines::EDIT if !pauses(&input) => self.routines.draft_edit(&input, now),
-            _ => return false,
-        };
-        let Ok(draft) = draft else {
-            return false;
-        };
-        let uses = Uses::of(&draft.meta);
-        !uses.is_empty()
-            && !self.leave.as_ref().is_some_and(|leave| {
-                grants::granted(&leave.vault, &uses, &draft.source).unwrap_or(false)
-            })
-    }
-
-    /// Saves a routine that needs no card, right after the owner spoke.
-    pub(super) async fn change_routine(&self, tool: &str, input: Value) -> Result<String, String> {
-        self.turn.spoke()?;
-        let pauses = tool == routines::EDIT && pauses(&input);
-        let (draft, _) = self.drafted(tool, input).await?;
-        if !pauses {
-            return self.save_routine(tool, draft).await;
-        }
-        let routines = Arc::clone(&self.routines);
-        let name = draft.meta.name.clone();
-        tokio::task::spawn_blocking(move || routines.save(&draft, ms(SystemTime::now())))
-            .await
-            .map_err(|error| error.to_string())??;
-        Ok(format!("Paused the routine \"{name}\"."))
     }
 
     async fn save_routine(&self, tool: &str, draft: Draft) -> Result<String, String> {

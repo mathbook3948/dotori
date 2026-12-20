@@ -9,11 +9,11 @@ use crate::playwright::Driver;
 use crate::script;
 use crate::script::value::Native;
 
-use super::events::LARGEST_DOWNLOAD;
+use super::events::Downloads;
+use super::events::MOST_DOWNLOADED;
 use super::events::MOST_DOWNLOADS;
 use super::events::openable;
 use super::events::private_among;
-use super::events::too_much;
 use super::fill::CHOOSE;
 use super::fill::IN_POPUP;
 use super::fill::Looked;
@@ -1269,20 +1269,23 @@ async fn a_download_lands_in_dotoris_folder_under_a_name_that_runs_nothing() {
 }
 
 #[test]
-fn a_download_past_the_limits_is_stopped() {
-    assert!(!too_much(
-        1,
-        &json!({ "receivedBytes": 10.0, "totalBytes": 0.0 })
-    ));
-    assert!(too_much(MOST_DOWNLOADS + 1, &json!({})));
-    assert!(too_much(
-        0,
-        &json!({ "receivedBytes": LARGEST_DOWNLOAD + 1.0 })
-    ));
-    assert!(too_much(
-        0,
-        &json!({ "totalBytes": LARGEST_DOWNLOAD * 2.0 })
-    ));
+fn downloads_past_the_limits_are_stopped() {
+    let mut downloads = Downloads::default();
+    assert!((0..MOST_DOWNLOADS).all(|_| !downloads.began()));
+    assert!(downloads.began());
+
+    let mut downloads = Downloads::default();
+    let half = MOST_DOWNLOADED / 2.0;
+    assert!(!downloads.grew(&json!({ "guid": "a", "receivedBytes": 10.0, "totalBytes": 0.0 })));
+    assert!(!downloads.grew(&json!({ "guid": "a", "receivedBytes": half })));
+    assert!(!downloads.grew(&json!({ "guid": "a", "receivedBytes": half })));
+    assert!(
+        downloads.grew(&json!({ "guid": "b", "receivedBytes": half + 1.0 })),
+        "two files together go past what one run keeps"
+    );
+    assert!(
+        Downloads::default().grew(&json!({ "guid": "c", "totalBytes": MOST_DOWNLOADED * 2.0 }))
+    );
 }
 
 const INSIDE: &str = "<html><head><title>Inside</title></head><body>router secret</body></html>";

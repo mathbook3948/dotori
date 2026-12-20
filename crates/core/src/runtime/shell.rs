@@ -318,7 +318,9 @@ impl Shell {
                             detail: format!("timed out after {timeout:?}"),
                         }),
                     };
-                    let asked_owner = waits && result.is_ok();
+                    let asked_owner = result
+                        .as_ref()
+                        .is_ok_and(|output| waits || output.waits_for_owner);
                     let _ = tx
                         .send(Event::ToolDone {
                             run,
