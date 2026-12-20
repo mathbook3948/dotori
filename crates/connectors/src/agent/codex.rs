@@ -1,5 +1,5 @@
-//! A sub-session over Codex's app-server protocol: dotori is the client of `codex app-server`,
-//! which answers on its standard input and output, one JSON-RPC message a line.
+//! Codex's app-server protocol: dotori is the client of `codex app-server`, which answers on its
+//! standard input and output, one JSON-RPC message a line.
 
 use serde_json::Map;
 use serde_json::Value;
@@ -7,14 +7,15 @@ use serde_json::json;
 use tokio::io::AsyncBufRead;
 use tokio::io::AsyncWrite;
 
+use super::Asker;
+use super::Opening;
 use super::PermissionAsk;
-use super::cli::TOKEN_VARIABLE;
-use super::rpc::Ended;
-use super::rpc::Job;
-use super::rpc::Listener;
-use super::rpc::Stop;
-use super::rpc::Wire;
-use super::rpc::capped;
+use super::launch::TOKEN_VARIABLE;
+use super::wire::Ended;
+use super::wire::Listener;
+use super::wire::Stop;
+use super::wire::Wire;
+use super::wire::capped;
 
 const TOOLS: [&str; 6] = [
     "commandExecution",
@@ -25,44 +26,25 @@ const TOOLS: [&str; 6] = [
     "functionCallOutput",
 ];
 
-/// Runs `job` with the app-server that reads `writer` and writes `reader`, and gives its final
-/// answer.
-pub(crate) async fn run<R, W>(reader: R, writer: W, job: &Job<'_>) -> Result<String, Ended>
-where
-    R: AsyncBufRead + Unpin,
-    W: AsyncWrite + Unpin,
-{
-    let mut wire = Wire::new(job.agent, reader, writer, false, job.limit);
-    let mut thread = Thread {
-        job,
-        id: None,
-        turn: None,
-        last: None,
-        answer: None,
-        ended: None,
-    };
-    thread.work(&mut wire).await
+/// A thread of `codex app-server`.
+pub(crate) struct Session {
+    id: String,
 }
 
-struct Thread<'a> {
-    job: &'a Job<'a>,
-    id: Option<String>,
-    turn: Option<String>,
-    last: Option<String>,
-    answer: Option<String>,
-    ended: Option<Value>,
-}
-
-impl Thread<'_> {
-    async fn work<L, W>(&mut self, wire: &mut Wire<L, W>) -> Result<String, Ended>
+impl Session {
+    pub(crate) async fn open<L, W>(
+        wire: &mut Wire<L, W>,
+        opening: &Opening<'_>,
+        asker: &dyn Asker,
+    ) -> Result<Self, Ended>
     where
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
     {
-        let job = self.job;
-        let agent = job.agent;
+        let mut thread = Thread::new(asker, None);
+        let agent = opening.agent;
         wire.call(
-            self,
+            &mut thread,
             "initialize",
             json!({
                 "clientInfo": {
@@ -77,16 +59,18 @@ impl Thread<'_> {
         .map_err(|refused| format!("{agent} did not start: {}", refused.message))?;
         wire.notify("initialized", Value::Null).await?;
         let mut start = json!({
-            "cwd": job.folder,
+            "cwd": opening.folder,
             "approvalPolicy": "on-request",
             "approvalsReviewer": "user",
             "sandbox": "workspace-write",
-            "developerInstructions": job.system,
         });
-        if let Some(model) = job.model {
+        if let Some(system) = opening.system {
+            start["developerInstructions"] = json!(system);
+        }
+        if let Some(model) = opening.model {
             start["model"] = json!(model);
         }
-        if let Some(address) = job.mcp {
+        if let Some(address) = opening.mcp {
             start["config"] = json!({
                 "mcp_servers": {
                     "dotori": { "url": address.url, "bearer_token_env_var": TOKEN_VARIABLE },
@@ -94,7 +78,7 @@ impl Thread<'_> {
             });
         }
         let started = wire
-            .call(self, "thread/start", start)
+            .call(&mut thread, "thread/start", start)
             .await?
             .map_err(|refused| format!("{agent} could not open a session: {}", refused.message))?;
         let id = started
@@ -102,33 +86,48 @@ impl Thread<'_> {
             .and_then(Value::as_str)
             .ok_or_else(|| format!("{agent} opened a session without an id"))?
             .to_owned();
-        self.id = Some(id.clone());
-        let brief = format!("# {}\n\n{}", job.spec.title, job.spec.brief);
+        Ok(Self { id })
+    }
+
+    /// Starts a turn with `prompt`, answers what the agent asks until the turn ends, and gives
+    /// its final answer.
+    pub(crate) async fn prompt<L, W>(
+        &mut self,
+        wire: &mut Wire<L, W>,
+        prompt: &str,
+        asker: &dyn Asker,
+    ) -> Result<String, Ended>
+    where
+        L: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        let mut thread = Thread::new(asker, Some(self.id.clone()));
+        let agent = wire.agent.clone();
         let turned = wire
             .call(
-                self,
+                &mut thread,
                 "turn/start",
                 json!({
-                    "threadId": id,
-                    "input": [{ "type": "text", "text": brief, "text_elements": [] }],
+                    "threadId": self.id,
+                    "input": [{ "type": "text", "text": prompt, "text_elements": [] }],
                 }),
             )
             .await?
             .map_err(|refused| format!("{agent} failed: {}", refused.message))?;
-        self.turn = turned
+        thread.turn = turned
             .pointer("/turn/id")
             .and_then(Value::as_str)
             .map(str::to_owned);
         if wire.stopping() {
-            self.late(wire).await?;
+            thread.late(wire).await?;
         }
-        wire.serve(self).await?;
-        let turn = self.ended.take().unwrap_or_default();
+        wire.serve(&mut thread).await?;
+        let turn = thread.ended.take().unwrap_or_default();
         match turn.get("status").and_then(Value::as_str) {
-            Some("completed") => self
+            Some("completed") => thread
                 .answer
                 .take()
-                .or_else(|| self.last.take())
+                .or_else(|| thread.last.take())
                 .filter(|text| !text.trim().is_empty())
                 .map(|text| text.trim().to_owned())
                 .ok_or_else(|| Ended::Failed(format!("{agent} gave no final answer"))),
@@ -142,6 +141,28 @@ impl Thread<'_> {
             }
             Some(status) => Err(Ended::Failed(format!("{agent} stopped: {status}"))),
             None => Err(Ended::Failed(format!("{agent} stopped without a reason"))),
+        }
+    }
+}
+
+struct Thread<'a> {
+    asker: &'a dyn Asker,
+    id: Option<String>,
+    turn: Option<String>,
+    last: Option<String>,
+    answer: Option<String>,
+    ended: Option<Value>,
+}
+
+impl<'a> Thread<'a> {
+    fn new(asker: &'a dyn Asker, id: Option<String>) -> Self {
+        Self {
+            asker,
+            id,
+            turn: None,
+            last: None,
+            answer: None,
+            ended: None,
         }
     }
 
@@ -169,8 +190,8 @@ impl Thread<'_> {
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
     {
-        let job = self.job;
-        wire.within(self, job.approver.approve(job.spec, ask)).await
+        let asker = self.asker;
+        wire.within(self, asker.allow(ask)).await
     }
 }
 

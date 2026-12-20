@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_connectors::agent::CodingAgent;
+use dotori_connectors::agent::McpServer;
 use dotori_connectors::sandbox::Sandbox;
 use dotori_connectors::sub_session::Approver;
 use dotori_connectors::sub_session::cli::CliRunner;
-use dotori_connectors::sub_session::cli::CodingAgent;
-use dotori_connectors::sub_session::cli::McpServer;
 use dotori_core::BoxFuture;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionRunner;

@@ -3,7 +3,7 @@ use std::time::Duration;
 use dotori_core::sub_session::SubSessionOutcome;
 
 use super::super::AllowAll;
-use super::super::Approver;
+use super::super::Asker;
 use super::super::fake;
 use super::super::fake::Answer;
 use super::super::fake::Protocol;
@@ -12,7 +12,7 @@ use super::super::fake::Setup;
 use super::*;
 
 async fn talk(
-    approver: &dyn Approver,
+    approver: &dyn Asker,
     limit: Duration,
     answer: Answer,
 ) -> (SubSessionOutcome, Vec<Value>) {

@@ -7,6 +7,7 @@
     )
 )]
 
+pub mod agent;
 pub mod attachment;
 pub mod backoff;
 pub mod channel;

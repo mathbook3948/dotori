@@ -1,43 +1,64 @@
-//! A sub-session over Claude Code's stream-json control protocol: dotori writes the brief as one
-//! user message to `claude --print`, answers the permission requests it sends back on the same
-//! channel, and takes the answer from its result.
+//! Claude Code's stream-json control protocol: dotori writes each prompt as one user message to
+//! `claude --print`, answers the requests it sends back on the same channel, and takes the
+//! answer from its result.
 
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncBufRead;
 use tokio::io::AsyncWrite;
 
+use super::Asker;
+use super::Opening;
 use super::PermissionAsk;
-use super::cli::tail;
-use super::rpc::Ended;
-use super::rpc::Job;
-use super::rpc::Stop;
-use super::rpc::Wire;
-use super::rpc::capped;
+use super::launch::tail;
+use super::wire::Ended;
+use super::wire::Stop;
+use super::wire::Wire;
+use super::wire::capped;
 
 const STOP_ID: &str = "dotori-stop";
 
-/// Runs `job` with the agent that reads `writer` and writes `reader`, and gives its result.
-pub(crate) async fn run<R, W>(reader: R, writer: W, job: &Job<'_>) -> Result<String, Ended>
-where
-    R: AsyncBufRead + Unpin,
-    W: AsyncWrite + Unpin,
-{
-    let mut wire = Wire::new(job.agent, reader, writer, false, job.limit);
-    let mut turn = Turn;
-    let brief = format!("# {}\n\n{}", job.spec.title, job.spec.brief);
-    wire.send(json!({
-        "type": "user",
-        "message": { "role": "user", "content": brief },
-    }))
-    .await?;
-    let agent = job.agent;
-    loop {
-        let message = wire.receive(&mut turn).await?;
-        match message.get("type").and_then(Value::as_str) {
-            Some("control_request") => answer(&mut wire, &mut turn, job, &message).await?,
-            Some("result") => return result(agent, &message, wire.stopping()),
-            _ => {}
+/// A session with `claude --print`, which takes its instructions and tools on the command line.
+pub(crate) struct Session;
+
+impl Session {
+    pub(crate) async fn open<L, W>(
+        _wire: &mut Wire<L, W>,
+        _opening: &Opening<'_>,
+    ) -> Result<Self, Ended>
+    where
+        L: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        Ok(Self)
+    }
+
+    /// Writes `prompt` as one user message, answers what the agent asks until its result, and
+    /// gives that.
+    pub(crate) async fn prompt<L, W>(
+        &mut self,
+        wire: &mut Wire<L, W>,
+        prompt: &str,
+        asker: &dyn Asker,
+    ) -> Result<String, Ended>
+    where
+        L: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        let mut turn = Turn;
+        wire.send(json!({
+            "type": "user",
+            "message": { "role": "user", "content": prompt },
+        }))
+        .await?;
+        let agent = wire.agent.clone();
+        loop {
+            let message = wire.receive(&mut turn).await?;
+            match message.get("type").and_then(Value::as_str) {
+                Some("control_request") => answer(wire, &mut turn, asker, &message).await?,
+                Some("result") => return result(&agent, &message, wire.stopping()),
+                _ => {}
+            }
         }
     }
 }
@@ -62,7 +83,7 @@ impl Stop for Turn {
 async fn answer<L, W>(
     wire: &mut Wire<L, W>,
     turn: &mut Turn,
-    job: &Job<'_>,
+    asker: &dyn Asker,
     message: &Value,
 ) -> Result<(), Ended>
 where
@@ -95,10 +116,7 @@ where
         input: Some(input.clone()),
         paths: text("blocked_path").into_iter().collect(),
     };
-    let decision = match wire
-        .within(turn, job.approver.approve(job.spec, ask))
-        .await?
-    {
+    let decision = match wire.within(turn, asker.allow(ask)).await? {
         Some(true) => json!({ "behavior": "allow", "updatedInput": input }),
         Some(false) => json!({ "behavior": "deny", "message": "The owner declined." }),
         None => {
