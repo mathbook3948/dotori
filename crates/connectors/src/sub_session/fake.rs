@@ -14,6 +14,7 @@ use tokio::io::BufReader;
 use super::Approver;
 use super::PermissionAsk;
 use super::acp;
+use super::claude;
 use super::cli::McpAddress;
 use super::codex;
 use super::rpc::Job;
@@ -80,6 +81,7 @@ pub(crate) fn sent<'a>(heard: &'a [Value], name: &str) -> &'a Value {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Protocol {
     Acp,
+    Claude,
     Codex,
 }
 
@@ -129,6 +131,7 @@ pub(crate) async fn talk(setup: Setup<'_>, mut answer: Answer) -> (SubSessionOut
     let reader = BufReader::new(ours_read);
     let answered = match setup.protocol {
         Protocol::Acp => acp::run(reader, ours_write, &job).await,
+        Protocol::Claude => claude::run(reader, ours_write, &job).await,
         Protocol::Codex => codex::run(reader, ours_write, &job).await,
     };
     let outcome = job.outcome(answered);

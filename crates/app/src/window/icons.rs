@@ -46,6 +46,8 @@ impl AssetSource for Assets {
             SharedString::new_static(CODEX_ICON),
             SharedString::new_static(OPENCODE_ICON),
             SharedString::new_static(PI_ICON),
+            SharedString::new_static(GEMINI_ICON),
+            SharedString::new_static(ANTIGRAVITY_ICON),
             SharedString::new_static(PERSON_ICON),
             SharedString::new_static(BUILDING_ICON),
             SharedString::new_static(PIN_ICON),
@@ -116,6 +118,10 @@ pub(crate) const CODEX_ICON: &str = "icons/codex.svg";
 pub(crate) const OPENCODE_ICON: &str = "icons/opencode.svg";
 /// The Pi mark, from pi.dev, drawn in one color.
 pub(crate) const PI_ICON: &str = "icons/pi.svg";
+/// The Gemini CLI mark, from Lobe Icons (MIT).
+pub(crate) const GEMINI_ICON: &str = "icons/gemini.svg";
+/// The Antigravity mark, from Lobe Icons (MIT).
+pub(crate) const ANTIGRAVITY_ICON: &str = "icons/antigravity.svg";
 /// A head and shoulders, for the assistant's name, picture and instructions.
 pub(crate) const PERSON_ICON: &str = "icons/person.svg";
 /// A building, for an organization the memory knows.
@@ -229,7 +235,7 @@ pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
 pub(crate) const MENU_ICON: &str = "icons/menu.svg";
 /// An arrow turning back, for answering a line of the conversation.
 pub(crate) const REPLY_ICON: &str = "icons/reply.svg";
-const ICONS: [(&str, &str); 71] = [
+const ICONS: [(&str, &str); 73] = [
     (
         BUILDING_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5l8-2v18"/><path d="M12 9l8 2v10"/><path d="M3 21h18"/><path d="M8 8v.01M8 12v.01M8 16v.01M16 14v.01M16 17v.01"/></svg>"#,
@@ -421,6 +427,14 @@ const ICONS: [(&str, &str); 71] = [
     (
         PI_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800"><path fill="black" d="M165.29 165.29H517.36V400H400V282.65H165.29Z"/><path fill="black" d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z"/><path fill="black" d="M517.36 400H634.72V634.72H517.36Z"/></svg>"#,
+    ),
+    (
+        GEMINI_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M16.793 10.358v3.867L7.236 18.82v-2.8l7.751-3.728-7.75-3.728V5.763l9.556 4.595z"/><path fill-rule="evenodd" clip-rule="evenodd" d="M19.608 0A4.392 4.392 0 0124 4.392v15.216A4.392 4.392 0 0119.608 24H4.392A4.392 4.392 0 010 19.608V4.392A4.392 4.392 0 014.392 0h15.216zM4.26 1.444A2.816 2.816 0 001.444 4.26v15.48a2.816 2.816 0 002.816 2.816h15.48a2.816 2.816 0 002.816-2.816V4.26a2.816 2.816 0 00-2.816-2.816H4.26z"/></svg>"#,
+    ),
+    (
+        ANTIGRAVITY_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z"/></svg>"#,
     ),
     (
         NOTEBOOK_ICON,
