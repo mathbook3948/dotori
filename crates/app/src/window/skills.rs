@@ -317,8 +317,6 @@ impl SkillsView {
             .collect()
     }
 
-    /// The skills and broken folders on `shelf` that every word of the query finds, a skill by
-    /// its name, what it is for or its site's host, and a broken folder by its name.
     fn found<'a>(&self, shelf: &'a Shelf, cx: &gpui::App) -> (Vec<&'a Skill>, Vec<&'a Broken>) {
         let query = self.query.read(cx).text();
         let skills = shelf
