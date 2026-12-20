@@ -28,3 +28,25 @@ exceptions = [
 
 [advisories]
 yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+ignore = [
+    { id = "RUSTSEC-2024-0384", reason = "instant comes through gpui's futures-lite; no semver-compatible release of gpui drops it" },
+    { id = "RUSTSEC-2024-0436", reason = "paste is a build-time macro behind gpui's metal and image's rav1e; no semver-compatible release drops it" },
+    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml comes through serde_yaml_ng, which reads skill front matter, until a safe-Rust reader replaces it" },
+    { id = "RUSTSEC-2025-0052", reason = "async-std comes through gpui's zed-async-tar; no semver-compatible release of gpui drops it" },
+    { id = "RUSTSEC-2025-0134", reason = "rustls-pemfile comes through gpui's zed-reqwest; no semver-compatible release of gpui drops it" },
+    { id = "RUSTSEC-2026-0173", reason = "proc-macro-error2 is a build-time macro behind gpui's stacksafe; no semver-compatible release of gpui drops it" },
+    { id = "RUSTSEC-2026-0183", reason = "git2 is only in gpui_util's test support, a dev dependency; dotori never calls Remote::list" },
+    { id = "RUSTSEC-2026-0184", reason = "git2 is only in gpui_util's test support, a dev dependency; dotori never reads blame hunks" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser comes through gpui's and resvg's font stacks; no semver-compatible release drops it" },
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz comes through gpui's and resvg's font stacks; no semver-compatible release drops it" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant comes through atspi and zbus for the Linux accessibility bus; no semver-compatible release drops it" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names comes through atspi and zbus for the Linux accessibility bus; no semver-compatible release drops it" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive comes through atspi and zbus for the Linux accessibility bus; no semver-compatible release drops it" },
+    { id = "RUSTSEC-2026-0441", reason = "pin-utils comes through gpui's async-std; no semver-compatible release of gpui drops it" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

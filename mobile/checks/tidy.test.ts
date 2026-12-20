@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { foreignSources, manifestProblems, strayEntries } from "./tidy";
+import {
+  foreignSources,
+  manifestProblems,
+  strayEntries,
+  ubrnLockProblems,
+} from "./tidy";
 
 test("a dependency missing from the list is refused, wherever it is declared", () => {
   expect(
@@ -67,4 +72,27 @@ test("the only workspace is the Rust link's turbo module", () => {
   expect(manifestProblems({ workspaces: ["link", "other"] }, "")).toHaveLength(
     1,
   );
+});
+
+const bunLock = (version: string) =>
+  `    "uniffi-bindgen-react-native": ["uniffi-bindgen-react-native@${version}", "", {}, "sha512-x"],\n`;
+const cargoLock = (version: string) =>
+  `[[package]]\nname = "uniffi-bindgen-react-native"\nversion = "${version}"\ndependencies = []\n`;
+
+test("the Cargo lock of the binding generator must be the one for the version bun installs", () => {
+  expect(ubrnLockProblems(bunLock("0.31.0-8"), cargoLock("0.31.0-8"))).toEqual(
+    [],
+  );
+  expect(ubrnLockProblems(bunLock("0.32.0-1"), cargoLock("0.31.0-8"))).toEqual([
+    "mobile/tools/ubrn.Cargo.lock locks the binding generator at 0.31.0-8, but bun.lock installs 0.32.0-1: generate the lock again from that version's crates",
+  ]);
+  expect(ubrnLockProblems(bunLock("0.31.0-8"), "")).toHaveLength(1);
+});
+
+test("the binding generator's Cargo lock is the one file outside TypeScript the tools folder holds", () => {
+  expect(
+    foreignSources(["tools/ubrn.Cargo.lock", "tools/other.Cargo.lock"]),
+  ).toEqual([
+    "mobile/tools/other.Cargo.lock is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx",
+  ]);
 });

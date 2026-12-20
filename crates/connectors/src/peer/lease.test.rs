@@ -199,6 +199,10 @@ mod linked {
     use dotori_link::Identity;
     use dotori_link::wire::Hello;
 
+    fn pace() -> Pace {
+        Pace::renewing_every(Duration::from_millis(500))
+    }
+
     fn config(name: &str, listen: bool) -> (PathBuf, HubConfig) {
         let folder =
             std::env::temp_dir().join(format!("dotori-lease-{name}-{}", std::process::id()));
@@ -253,7 +257,12 @@ mod linked {
         let (a_folder, a) = config(&format!("{name}-a"), true);
         let (b_folder, b) = config(&format!("{name}-b"), false);
         let (a_hub, a_heard) = Hub::start(a.clone()).await.expect("a started");
-        let a_keeper = Keeper::start(Arc::clone(&a_hub), a_hub.own().to_owned(), &["main"]);
+        let a_keeper = Keeper::start_paced(
+            Arc::clone(&a_hub),
+            a_hub.own().to_owned(),
+            &["main"],
+            pace(),
+        );
         hear_all(Arc::clone(&a_keeper), a_heard);
         until("a holds the job alone", || a_keeper.holds("main")).await;
 
@@ -280,7 +289,12 @@ mod linked {
         .await
         .expect("joined");
         let (b_hub, b_heard) = Hub::start(b.clone()).await.expect("b started");
-        let b_keeper = Keeper::start(Arc::clone(&b_hub), b_hub.own().to_owned(), &["main"]);
+        let b_keeper = Keeper::start_paced(
+            Arc::clone(&b_hub),
+            b_hub.own().to_owned(),
+            &["main"],
+            pace(),
+        );
         let heard_by_b = Arc::default();
         hear_counting(Arc::clone(&b_keeper), b_heard, Arc::clone(&heard_by_b));
         let mut b_sees = b_keeper.watch("main").expect("watched");
@@ -329,7 +343,7 @@ mod linked {
         b_keeper.want("main", false);
 
         a_keeper.release_all();
-        time::sleep(RENEW * 2).await;
+        time::sleep(pace().renew * 2).await;
         assert!(!b_keeper.holds("main"));
 
         b_keeper.want("main", true);
@@ -349,7 +363,8 @@ mod linked {
         let a_key = pair.a.hub.own().to_owned();
         let line = pair.b.hub.line_of(&a_key).expect("linked");
 
-        pair.b.step_at(slept(Moment::now(), TTL + RENEW));
+        pair.b
+            .step_at(slept(Moment::now(), pace().ttl + pace().renew));
 
         until("b links again", || {
             pair.b
@@ -366,7 +381,7 @@ mod linked {
         .await
         .expect("b hears a holds it again")
         .expect("watched");
-        time::sleep(RENEW * 2).await;
+        time::sleep(pace().renew * 2).await;
         assert!(pair.a.holds("main"), "a keeps the job");
         assert!(!pair.b.holds("main"), "b claimed nothing on old news");
         for folder in pair.folders {
@@ -378,7 +393,7 @@ mod linked {
     async fn linked_pcs_send_lease_messages_only_on_renewal_once_a_claim_is_confirmed() {
         let pair = pair("quiet").await;
         let before = pair.heard_by_b.load(Ordering::SeqCst);
-        time::sleep(RENEW * 2).await;
+        time::sleep(pace().renew * 2).await;
         let heard = pair.heard_by_b.load(Ordering::SeqCst) - before;
 
         assert!(pair.a.holds("main"));

@@ -666,6 +666,7 @@ test("the routines page reads as the PC words it", () => {
         {
           id: "brief",
           name: "아침 브리핑",
+          about: "오늘 일정을 알려 줘요",
           under: "매일 오전 8:00, Telegram에도 보내요",
           next: "내일 오전 8:00",
           on: true,
@@ -685,6 +686,7 @@ test("the routines page reads as the PC words it", () => {
         {
           id: "brief",
           name: "아침 브리핑",
+          about: "오늘 일정을 알려 줘요",
           under: "매일 오전 8:00, Telegram에도 보내요",
           next: "내일 오전 8:00",
           on: true,
@@ -694,6 +696,7 @@ test("the routines page reads as the PC words it", () => {
         {
           id: "off",
           name: "B",
+          about: "",
           under: "u",
           next: null,
           on: false,
