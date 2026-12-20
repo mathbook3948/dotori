@@ -42,10 +42,11 @@ type Said = mpsc::UnboundedReceiver<FromWindow>;
 fn opened(
     cx: &mut TestAppContext,
     home: Home,
-    page: Kept,
+    opening: impl Into<Opening>,
 ) -> (Entity<KeptView>, &mut VisualTestContext, Said) {
     let (say, said) = mpsc::unbounded_channel();
-    let (view, cx) = cx.add_window_view(|_, cx| KeptView::new(home, say, page, cx));
+    let opening = opening.into();
+    let (view, cx) = cx.add_window_view(|_, cx| KeptView::new(home, say, opening, cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
     (view, cx, said)
@@ -213,6 +214,49 @@ fn a_routine_turns_off_with_its_switch(cx: &mut TestAppContext) {
     assert!(
         cx.debug_bounds("routine-remove-morning").is_some(),
         "it can still be removed"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_routine_asked_for_is_marked_and_scrolled_into_view(cx: &mut TestAppContext) {
+    let (home, root) = a_home("routine-sought");
+    let routines = crate::routines::Routines::of(&home);
+    for n in 1..=14 {
+        let draft = routines
+            .draft_add(
+                &json!({ "name": format!("Routine {n:02}"), "description": "Says hi.", "schedule": { "at": "08:00" }, "task": "Say hi" }),
+                0,
+            )
+            .expect("a routine");
+        routines.save(&draft, 0).expect("saved");
+    }
+    let last = routines
+        .list()
+        .expect("listed")
+        .routines
+        .last()
+        .expect("a routine")
+        .stem
+        .clone();
+    let (view, cx, _said) = opened(cx, home, Kept::Memory);
+    view.update(cx, |view, cx| view.open(Opening::Routine(last.clone()), cx));
+    cx.run_until_parked();
+
+    let page = cx.debug_bounds("page-routines").expect("the page");
+    let lead: &'static str = Box::leak(format!("routine-{last}-lead").into_boxed_str());
+    let row = cx.debug_bounds(lead).expect("the routine's row");
+    assert!(
+        row.top() >= page.top() && row.bottom() <= page.bottom(),
+        "{row:?} shows inside {page:?}"
+    );
+    assert_eq!(view.read_with(cx, |view, cx| view.opened(cx)), Some(last));
+
+    view.update(cx, |view, cx| view.open(Kept::Routines, cx));
+    assert_eq!(
+        view.read_with(cx, |view, cx| view.opened(cx)),
+        None,
+        "the bare page marks none"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

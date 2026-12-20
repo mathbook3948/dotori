@@ -71,6 +71,34 @@ pub(crate) enum Kept {
     Skills,
 }
 
+/// What a press asks the kept card to show: a page from its top, or the page with one thing
+/// on it opened, as a row of the chat window's drawer asks for the thing it lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Opening {
+    Page(Kept),
+    Fact(String),
+    Routine(String),
+    Skill(String),
+}
+
+impl Opening {
+    /// The page the opening turns to.
+    pub(crate) fn page(&self) -> Kept {
+        match self {
+            Self::Page(page) => *page,
+            Self::Fact(_) => Kept::Memory,
+            Self::Routine(_) => Kept::Routines,
+            Self::Skill(_) => Kept::Skills,
+        }
+    }
+}
+
+impl From<Kept> for Opening {
+    fn from(page: Kept) -> Self {
+        Self::Page(page)
+    }
+}
+
 /// Asks the window to show the settings at a part, as a link on a page does.
 pub(crate) struct OpenSettings(pub(crate) Part);
 
@@ -96,13 +124,13 @@ impl KeptView {
     pub(crate) fn new(
         home: Home,
         say: mpsc::UnboundedSender<FromWindow>,
-        page: Kept,
+        opening: Opening,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut view = Self {
             home,
             say,
-            page,
+            page: opening.page(),
             visible: true,
             memory: None,
             routines: None,
@@ -111,7 +139,7 @@ impl KeptView {
             scroll: Wheel::new(),
             focus: cx.focus_handle(),
         };
-        view.open(page, cx);
+        view.open(opening, cx);
         view
     }
 
@@ -120,8 +148,27 @@ impl KeptView {
         self.page
     }
 
-    /// Turns to `page` from its top, making what it shows the first time it is opened.
-    pub(crate) fn open(&mut self, page: Kept, cx: &mut Context<Self>) {
+    /// The one thing open on the page: the fact, the marked routine or the skill.
+    #[cfg(test)]
+    pub(crate) fn opened(&self, cx: &App) -> Option<String> {
+        match self.page {
+            Kept::Memory => self.memory.as_ref()?.read(cx).opened().map(str::to_owned),
+            Kept::Routines => self.routines.as_ref()?.read(cx).sought().map(str::to_owned),
+            Kept::Skills => self
+                .skills
+                .as_ref()?
+                .read(cx)
+                .open_name()
+                .map(str::to_owned),
+        }
+    }
+
+    /// Turns to the page `opening` names, from its top, making what it shows the first time it
+    /// is opened, and opens there the one thing `opening` names, if any. A bare page shows its
+    /// list, so a page left at one thing does not stand in for it.
+    pub(crate) fn open(&mut self, opening: impl Into<Opening>, cx: &mut Context<Self>) {
+        let opening = opening.into();
+        let page = opening.page();
         self.page = page;
         self.ask = None;
         match page {
@@ -160,8 +207,8 @@ impl KeptView {
                 self.memory = Some(memory);
             }
             Kept::Routines if self.routines.is_none() => {
-                let home = self.home.clone();
-                self.routines = Some(cx.new(|cx| RoutinesView::new(&home, cx)));
+                let (home, page) = (self.home.clone(), ScrollHandle::clone(&self.scroll));
+                self.routines = Some(cx.new(|cx| RoutinesView::new(&home, page, cx)));
             }
             Kept::Skills if self.skills.is_none() => {
                 let page = ScrollHandle::clone(&self.scroll);
@@ -180,6 +227,33 @@ impl KeptView {
             _ => {}
         }
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+        match opening {
+            Opening::Page(_) => {
+                if let Some(routines) = &self.routines {
+                    routines.update(cx, |routines, cx| routines.reveal(None, cx));
+                }
+                if let Some(skills) = &self.skills
+                    && page == Kept::Skills
+                {
+                    skills.update(cx, |skills, cx| skills.go_back(cx));
+                }
+            }
+            Opening::Fact(id) => {
+                if let Some(memory) = &self.memory {
+                    memory.update(cx, |memory, cx| memory.reveal(id, cx));
+                }
+            }
+            Opening::Routine(key) => {
+                if let Some(routines) = &self.routines {
+                    routines.update(cx, |routines, cx| routines.reveal(Some(key), cx));
+                }
+            }
+            Opening::Skill(name) => {
+                if let Some(skills) = &self.skills {
+                    skills.update(cx, |skills, cx| skills.reveal(name, cx));
+                }
+            }
+        }
         self.show_memory(cx);
         cx.notify();
     }
