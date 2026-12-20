@@ -13,3 +13,10 @@ test-group = "screen"
 [profile.window]
 test-threads = "num-cpus"
 default-filter = "binary_id(dotori::bin/dotori) & test(/^window::/)"
+
+[profile.weighted]
+test-threads = 16
+
+[[profile.weighted.overrides]]
+filter = "binary_id(dotori::e2e) | binary_id(dotori::desktop) | test(/peer::lease::tests::linked/) | test(/^replication::/)"
+threads-required = 8
