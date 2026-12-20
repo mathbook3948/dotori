@@ -483,6 +483,12 @@ pub(crate) async fn serve(
         Arc::clone(&vault),
         home.settings(),
     ));
+    asking.show_between_acts(desktops.hand());
+    forms.show_between_acts(desktops.hand());
+    desktops.hold_for({
+        let (asking, forms) = (Arc::clone(&asking), Arc::clone(&forms));
+        Arc::new(move || asking.cards_wait() || forms.waits())
+    });
     let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {
         turn,
         memory: Arc::clone(&memory),
@@ -498,10 +504,7 @@ pub(crate) async fn serve(
         checks: Arc::clone(&checks),
         leave: Some(Arc::new(Leave {
             vault: Arc::clone(&vault),
-            forms: Arc::clone(&forms),
             asking: Arc::clone(&asking),
-            checks: Arc::clone(&checks),
-            outcomes: outcomes.clone(),
         })),
         shared: Arc::new(Drafted {
             inner: Arc::new(Previewed {

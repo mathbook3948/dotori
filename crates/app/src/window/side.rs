@@ -1,7 +1,8 @@
 //! The chat window's drawer: the routines that run next, the facts dotori remembered lately, the
 //! skills it kept and the way to the settings, on a sheet the menu button slides in from the
 //! window's left edge. Each part's heading opens that part's own page, so a part with nothing in
-//! it still shows its heading, with a line under it that says it holds nothing yet.
+//! it still shows its heading, with a line under it that says it holds nothing yet, and each row
+//! opens its own thing on that page.
 
 use std::sync::Arc;
 
@@ -53,6 +54,7 @@ use crate::window::icons::NOTEBOOK_ICON;
 use crate::window::icons::SETTINGS_ICON;
 use crate::window::icons::SKILL_ICON;
 use crate::window::kept::Kept;
+use crate::window::kept::Opening;
 use crate::window::line::line;
 use crate::window::memory;
 use crate::window::parts::inked_icon_button;
@@ -82,16 +84,19 @@ const MD: f32 = 8.;
 const XL: f32 = 16.;
 const FACT_CHARS: usize = 30;
 
-/// A routine as the drawer lists it: its name and when it runs next.
+/// A routine as the drawer lists it: the file stem it is kept under, its name and when it runs
+/// next.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Coming {
+    pub(crate) stem: String,
     pub(crate) name: String,
     pub(crate) at: DateTime,
 }
 
-/// A fact as the drawer lists it: its text on one line and the day it was learned.
+/// A fact as the drawer lists it: its id, its text on one line and the day it was learned.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Learned {
+    pub(crate) id: String,
     pub(crate) text: String,
     pub(crate) on: Date,
 }
@@ -160,6 +165,7 @@ impl Keeper {
             .iter()
             .filter_map(|routine| {
                 Some(Coming {
+                    stem: routine.stem.clone(),
                     name: routine.meta.name.clone(),
                     at: next_at(routine, &zone, now)?,
                 })
@@ -174,6 +180,7 @@ impl Keeper {
             .into_iter()
             .filter_map(|fact| {
                 Some(Learned {
+                    id: fact.id.clone(),
                     text: fact.text.split_whitespace().collect::<Vec<_>>().join(" "),
                     on: Timestamp::from_millisecond(fact.created_ms)
                         .ok()?
@@ -310,16 +317,17 @@ pub(crate) fn drawer(
     let all = &words().chat;
     let today = held.today;
     let routines = held.routines.iter().map(|coming| {
-        div()
+        let row = div()
             .flex()
             .flex_col()
             .min_w_0()
             .child(div().min_w_0().child(line(coming.name.clone())))
-            .child(quiet(coming_at(coming.at, today), theme))
+            .child(quiet(coming_at(coming.at, today), theme));
+        (row, Opening::Routine(coming.stem.clone()))
     });
     let remembered = held.remembered.iter().map(|learned| {
         let day = (learned.on != today).then(|| day_name(learned.on, today));
-        div()
+        let row = div()
             .flex()
             .flex_col()
             .min_w_0()
@@ -328,12 +336,15 @@ pub(crate) fn drawer(
                     .max_h(px(4. * SMALL.1))
                     .overflow_hidden(),
             )
-            .children(day.map(|day| quiet(day, theme)))
+            .children(day.map(|day| quiet(day, theme)));
+        (row, Opening::Fact(learned.id.clone()))
     });
-    let known = held
-        .skills
-        .iter()
-        .map(|name| div().min_w_0().child(line(name.clone())));
+    let known = held.skills.iter().map(|name| {
+        (
+            div().min_w_0().child(line(name.clone())),
+            Opening::Skill(name.clone()),
+        )
+    });
     let sections = [
         section(
             theme,
@@ -455,14 +466,15 @@ fn section(
     (id, icon, heading): (&'static str, &'static str, &'static str),
     page: Kept,
     empty: &'static str,
-    rows: Vec<Div>,
+    rows: Vec<(Div, Opening)>,
     cx: &mut Context<ChatView>,
 ) -> Div {
-    let open =
+    let open = |opening: Opening| {
         move |view: &mut ChatView,
               _: &ClickEvent,
               window: &mut Window,
-              cx: &mut Context<ChatView>| { view.open_kept(page, window, cx) };
+              cx: &mut Context<ChatView>| { view.open_kept(opening.clone(), window, cx) }
+    };
     let title = div()
         .id(id)
         .debug_selector(move || id.to_owned())
@@ -493,7 +505,7 @@ fn section(
                 .text_color(theme.muted),
         )
         .in_tab_order(theme)
-        .on_click(cx.listener(open));
+        .on_click(cx.listener(open(Opening::Page(page))));
     let nothing = rows.is_empty().then(|| {
         div()
             .debug_selector(move || format!("{id}-empty"))
@@ -504,7 +516,7 @@ fn section(
             .text_color(theme.muted)
             .child(empty)
     });
-    let rows = rows.into_iter().enumerate().map(|(n, row)| {
+    let rows = rows.into_iter().enumerate().map(|(n, (row, opening))| {
         div()
             .id(SharedString::from(format!("{id}-{n}")))
             .debug_selector(move || format!("{id}-{n}"))
@@ -517,7 +529,7 @@ fn section(
             .hover(|row| row.bg(theme.bubble))
             .child(row)
             .in_tab_order(theme)
-            .on_click(cx.listener(open))
+            .on_click(cx.listener(open(opening)))
     });
     div()
         .flex()

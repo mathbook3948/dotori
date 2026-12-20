@@ -1080,3 +1080,37 @@ async fn a_skill_asked_in_a_chat_room_goes_there_as_plain_rows_without_the_tool_
     );
     assert_eq!(labels(&card), ["거절", "허락"]);
 }
+
+#[tokio::test]
+async fn a_card_or_an_ask_the_browser_shows_anywhere_waits_for_the_owner_until_it_goes() {
+    let desk = Desk::new();
+    assert!(!desk.cards.browser_waits());
+
+    desk.cards
+        .browser_state(&log_in_state(70, 9_999, json!(["minji@example.com"])));
+    assert!(
+        desk.cards.browser_waits(),
+        "a card for a call asked for in the window waits too"
+    );
+    desk.cards
+        .browser_state(&json!({ "kind": "state", "card": null }));
+    assert!(!desk.cards.browser_waits());
+
+    desk.cards.browser_state(&json!({
+        "kind": "state",
+        "card": null,
+        "asked": "log in to the bank",
+        "ask": 1,
+    }));
+    assert!(
+        desk.cards.browser_waits(),
+        "an ask to take the browser over"
+    );
+    desk.cards.browser_state(&json!({
+        "kind": "state",
+        "card": null,
+        "asked": null,
+        "ask": 1,
+    }));
+    assert!(!desk.cards.browser_waits());
+}

@@ -63,7 +63,6 @@ pub fn skill() -> Value {
 /// The greeting the first conversation starts with.
 pub const SECRET_KEPT: &str = "Todoist 토큰을 금고에 맡겼어요.";
 pub const CONNECTOR_ADDED: &str = "커넥터를 연결했어요. 이제 그 도구를 쓸 수 있어요.";
-pub const ROUTINE_SAVED: &str = "할 일 루틴을 만들었어요.";
 pub const ROUTINE_ALLOWED: &str = "할 일 루틴이 이제 Todoist 토큰으로 돌아요.";
 pub const VAULT_CHECK: &str = "async function check({ vault }) { vault('todoist').secret(); }";
 
@@ -271,12 +270,9 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             }
             let result = text_of(last);
             match called.as_deref() {
-                Some("add_routine") if result.contains("owner sees a card") => {
-                    to_owner(ROUTINE_SAVED)
-                }
-                Some("add_routine") => to_owner(REMINDED),
                 Some("add_fact") if result.contains("Kept as fact ") => to_owner(KEPT),
                 Some("add_fact") => to_owner(&result),
+                Some("add_routine") => to_owner(REMINDED),
                 Some("edit_instructions")
                     if result.contains("Kept as the owner's instructions") =>
                 {
@@ -299,7 +295,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 if text.contains("added the connector") {
                     return to_owner(CONNECTOR_ADDED);
                 }
-                if text.contains("let the routine") {
+                if text.contains("Set up the routine") {
                     return to_owner(ROUTINE_ALLOWED);
                 }
                 if text.contains("declined") {

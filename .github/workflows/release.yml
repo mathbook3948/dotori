@@ -97,7 +97,7 @@ jobs:
         with:
           version: 2026.12.10
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev bubblewrap dbus
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libasound2-dev bubblewrap dbus
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: mise run check
@@ -132,7 +132,7 @@ jobs:
           version: 2026.12.10
           install_args: rust
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libasound2-dev
       - run: cargo build --release --locked --package dotori
       - name: Write the notices of what the program is built from
         shell: bash
