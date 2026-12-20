@@ -122,6 +122,12 @@ export function Chat() {
     steered.current = false;
   }
 
+  function letGoUnflung(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    if ((event.nativeEvent.velocity?.y ?? 0) === 0) {
+      letGo();
+    }
+  }
+
   function toEnd(animated: boolean) {
     list.current?.scrollToOffset({
       offset: Math.max(0, contentHeight.current - viewHeight.current),
@@ -195,8 +201,7 @@ export function Chat() {
               }
               onScroll={scrolled}
               onScrollBeginDrag={steering}
-              onScrollEndDrag={letGo}
-              onMomentumScrollBegin={steering}
+              onScrollEndDrag={letGoUnflung}
               onMomentumScrollEnd={letGo}
               onTouchMove={TOUCHES_STEER ? steering : undefined}
               onTouchEnd={TOUCHES_STEER ? letGo : undefined}
