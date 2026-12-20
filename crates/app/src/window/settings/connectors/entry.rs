@@ -8,6 +8,7 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 
+use crate::settings::Ask;
 use crate::window::focus::TabStopExt;
 use crate::window::form;
 use crate::window::icons::PLUS_ICON;
@@ -28,8 +29,8 @@ use super::super::fields::field;
 use super::super::fields::field_ringed;
 use super::super::fields::save_button;
 use super::super::fields::segment;
-use super::super::fields::switch;
 use super::super::fields::text_button;
+use super::CONNECTOR_ASK;
 use super::CONNECTOR_KIND;
 use super::ConnectorBad;
 use super::ConnectorForm;
@@ -151,20 +152,25 @@ impl SettingsView {
             .child(form::row_beside(
                 theme,
                 said.connector_ask,
-                switch(
+                self.track(
                     theme,
-                    "connector-ask",
-                    form.ask,
-                    self.flipped("connector-ask"),
-                )
-                .in_tab_order(theme)
-                .on_click(cx.listener(|view, _, _, cx| {
-                    if let Some(form) = view.connector_form.get_mut() {
-                        form.ask = !form.ask;
-                    }
-                    view.slid("connector-ask", 0);
-                    cx.notify();
-                })),
+                    window,
+                    CONNECTOR_ASK,
+                    Ask::ALL
+                        .iter()
+                        .position(|ask| *ask == form.ask)
+                        .unwrap_or(0),
+                    Ask::ALL
+                        .into_iter()
+                        .map(|ask| {
+                            let label = SharedString::from(ask.word());
+                            (
+                                label.clone(),
+                                self.ask_choice(theme, form.ask, ask, label, cx),
+                            )
+                        })
+                        .collect(),
+                ),
                 [],
             ))
             .children(
@@ -214,6 +220,35 @@ impl SettingsView {
                         .on_click(cx.listener(|view, _, _, cx| view.submit_connector(cx))),
                 ),
             })
+    }
+
+    fn ask_choice(
+        &self,
+        theme: &Theme,
+        chosen: Ask,
+        ask: Ask,
+        label: SharedString,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<Div> {
+        let id = match ask {
+            Ask::Never => "connector-ask-never",
+            Ask::Changes => "connector-ask-changes",
+            Ask::Every => "connector-ask-every",
+        };
+        segment(theme, String::from(id), label, chosen == ask)
+            .in_tab_order(theme)
+            .on_click(cx.listener(move |view, _, _, cx| {
+                let Some(form) = view.connector_form.get_mut() else {
+                    return;
+                };
+                let from = Ask::ALL
+                    .iter()
+                    .position(|was| *was == form.ask)
+                    .unwrap_or(0);
+                form.ask = ask;
+                view.slid(CONNECTOR_ASK, from);
+                cx.notify();
+            }))
     }
 
     fn connector_credentials(

@@ -30,7 +30,7 @@ fn asking() -> (Asking, Arc<Counting>, Arc<AppChannel>) {
 
 fn asking_over(inner: Arc<dyn Toolbox>) -> (Asking, Arc<AppChannel>) {
     let settings: Settings = serde_json::from_value(serde_json::json!({
-        "mcp": [{"name": "mail", "command": "mail-mcp", "ask": true}]
+        "mcp": [{"name": "mail", "command": "mail-mcp", "ask": "changes"}]
     }))
     .expect("settings");
     let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
@@ -597,4 +597,44 @@ fn a_card_for_a_job_that_runs_with_no_sandbox_says_so_in_a_row_of_its_own() {
             .iter()
             .any(|row| row.label == words().chat.brief_field && row.value == "b")
     );
+}
+
+struct Listing(AtomicUsize);
+
+impl Toolbox for Listing {
+    fn specs(&self) -> Vec<ToolSpec> {
+        vec![ToolSpec {
+            name: ToolName::relayed("mail", "send").expect("a relayed name"),
+            description: String::from("Reads mail."),
+            input_schema: String::from(r#"{"type":"object"}"#),
+        }]
+    }
+
+    fn only_reads(&self, _: &ToolCall) -> bool {
+        true
+    }
+
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move { Ok(ToolOutput::from(format!("ran {}", call.name))) })
+    }
+}
+
+#[tokio::test]
+async fn a_name_two_tools_share_is_neither_listed_nor_run() {
+    let listing = Arc::new(Listing(AtomicUsize::new(0)));
+    let guarded = Guarded::new(
+        vec![Arc::new(Mail) as Arc<dyn Tool>],
+        Arc::clone(&listing) as Arc<dyn Toolbox>,
+    );
+
+    assert!(guarded.specs().is_empty());
+    assert!(!guarded.only_reads(&call("mail__send")));
+    let refused = guarded.run(call("mail__send")).await.expect_err("refused");
+    assert!(
+        refused.detail.contains("more than one tool"),
+        "{}",
+        refused.detail
+    );
+    assert_eq!(listing.0.load(Ordering::SeqCst), 0);
 }

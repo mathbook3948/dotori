@@ -590,9 +590,6 @@ function settingsValueOf(said: object): SettingsValue {
       })),
     };
   }
-  if (kind === "toggle") {
-    return { kind, on: field(said, "on") === true };
-  }
   if (kind === "secret") {
     return { kind, set: field(said, "set") === true };
   }

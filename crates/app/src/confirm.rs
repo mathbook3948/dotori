@@ -159,7 +159,8 @@ pub(crate) struct Outcome {
     pub(crate) text: String,
 }
 
-/// The tools of the servers only the daemon relays, ahead of the other tools.
+/// The tools of the servers only the daemon relays beside the other tools. A name two tools
+/// share is neither listed nor run.
 pub(crate) struct Guarded {
     tools: RwLock<Vec<Arc<dyn Tool>>>,
     pub(crate) rest: Arc<dyn Toolbox>,
@@ -181,26 +182,50 @@ impl Guarded {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = tools;
     }
 
-    fn relayed(&self, call: &ToolCall) -> Option<Arc<dyn Tool>> {
-        self.tools
+    fn pick(&self, name: &str) -> Pick {
+        let tools = self
+            .tools
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .iter()
-            .find(|tool| tool.name() == call.name)
-            .cloned()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut named = tools.iter().filter(|tool| tool.name() == name);
+        let Some(tool) = named.next() else {
+            return Pick::Rest;
+        };
+        if named.next().is_some() || self.rest_names().iter().any(|rest| *rest == name) {
+            return Pick::Clash;
+        }
+        Pick::Relayed(Arc::clone(tool))
     }
+
+    fn rest_names(&self) -> Vec<ToolName> {
+        self.rest
+            .specs()
+            .into_iter()
+            .map(|spec| spec.name)
+            .collect()
+    }
+}
+
+enum Pick {
+    Relayed(Arc<dyn Tool>),
+    Rest,
+    Clash,
 }
 
 impl Toolbox for Guarded {
     fn specs(&self) -> Vec<ToolSpec> {
-        let mut specs = self.rest.specs();
-        let taken: Vec<ToolName> = specs.iter().map(|spec| spec.name.clone()).collect();
+        let mut specs: Vec<ToolSpec> = self
+            .rest
+            .specs()
+            .into_iter()
+            .filter(|spec| !matches!(self.pick(spec.name.as_str()), Pick::Clash))
+            .collect();
         specs.extend(
             self.tools
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .iter()
-                .filter(|tool| !taken.contains(&tool.name()))
+                .filter(|tool| matches!(self.pick(tool.name().as_str()), Pick::Relayed(_)))
                 .map(|tool| ToolSpec {
                     name: tool.name(),
                     description: tool.description().to_owned(),
@@ -211,15 +236,24 @@ impl Toolbox for Guarded {
     }
 
     fn only_reads(&self, call: &ToolCall) -> bool {
-        match self.relayed(call) {
-            Some(tool) => tool.only_reads(),
-            None => self.rest.only_reads(call),
+        match self.pick(call.name.as_str()) {
+            Pick::Relayed(tool) => tool.only_reads(),
+            Pick::Rest => self.rest.only_reads(call),
+            Pick::Clash => false,
         }
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        let Some(tool) = self.relayed(&call) else {
-            return self.rest.run(call);
+        let tool = match self.pick(call.name.as_str()) {
+            Pick::Relayed(tool) => tool,
+            Pick::Rest => return self.rest.run(call),
+            Pick::Clash => {
+                let detail = format!(
+                    "more than one tool goes by the name {}, so none of them runs",
+                    call.name
+                );
+                return Box::pin(async move { Err(ToolError { detail }) });
+            }
         };
         Box::pin(async move {
             let arguments: Value =

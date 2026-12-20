@@ -23,6 +23,7 @@ use super::fields::field_ringed;
 use super::fields::text_button;
 use crate::connector_add;
 use crate::connector_add::Draft;
+use crate::settings::Ask;
 use crate::settings::RelaySettings;
 use crate::window::focus::TabStopExt;
 use crate::window::fold::Folded;
@@ -356,7 +357,7 @@ pub(super) struct ConnectorForm {
     pub(super) client_id: Entity<TextInput>,
     pub(super) client_secret: Entity<TextInput>,
     pub(super) by_program: bool,
-    pub(super) ask: bool,
+    pub(super) ask: Ask,
     pub(super) asks_client: bool,
     pub(super) signing: Option<FormSignIn>,
     pub(super) editing: Option<RelaySettings>,
@@ -454,6 +455,7 @@ fn worst_state<'a>(states: impl Iterator<Item = &'a State>) -> Option<&'a State>
 }
 
 const CONNECTOR_KIND: &str = "connector-kind";
+const CONNECTOR_ASK: &str = "connector-ask";
 
 fn spinner(theme: &Theme, id: impl Into<gpui::ElementId>) -> impl IntoElement {
     svg()

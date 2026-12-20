@@ -32,6 +32,7 @@ use crate::connector_add::Draft;
 use crate::connector_add::Refused;
 use crate::main_session::Linked;
 use crate::secrets;
+use crate::settings::Ask;
 use crate::settings::RelaySettings;
 use crate::vault::Vault;
 use crate::words::connectors::PRESETS;
@@ -397,14 +398,14 @@ impl SecretAsked {
 }
 
 /// A connector card as the model asked for it. A server dotori offers in the settings signs in
-/// as the settings say, and any other waits for the owner's OK on every call until they change
-/// it in the settings.
+/// as the settings say, and any other waits for the owner's OK on every call, reading too, until
+/// they change it in the settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ConnectorAsked {
     name: String,
     address: String,
     token: bool,
-    ask: bool,
+    ask: Ask,
 }
 
 impl ConnectorAsked {
@@ -429,10 +430,17 @@ impl ConnectorAsked {
             ));
         }
         let (token, ask) = match PRESETS.iter().find(|preset| preset.address == address) {
-            Some(preset) => (matches!(preset.sign_in, SignIn::Token { .. }), preset.asks),
+            Some(preset) => (
+                matches!(preset.sign_in, SignIn::Token { .. }),
+                if preset.asks {
+                    Ask::Changes
+                } else {
+                    Ask::Never
+                },
+            ),
             None => (
                 input.get("token").and_then(Value::as_bool) == Some(true),
-                true,
+                Ask::Every,
             ),
         };
         Ok(Self {
@@ -481,10 +489,12 @@ impl ConnectorAsked {
     }
 
     fn kept(&self) -> Kept {
-        let waits = if self.ask {
-            " Every call to them waits for the owner's OK until they change that in the settings."
-        } else {
-            ""
+        let waits = match self.ask {
+            Ask::Every => {
+                " Every call to them, reading too, waits for the owner's OK until they change that in the settings."
+            }
+            Ask::Changes => " Calls to them that change things wait for the owner's OK.",
+            Ask::Never => "",
         };
         Kept {
             happened: format!(

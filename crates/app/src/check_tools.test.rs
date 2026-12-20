@@ -104,7 +104,7 @@ fn toolshed() -> Toolshed {
         ran: Mutex::default(),
     });
     let settings: Settings = serde_json::from_value(json!({
-        "mcp": [{"name": "mail", "command": "mail-mcp", "ask": true}]
+        "mcp": [{"name": "mail", "command": "mail-mcp", "ask": "changes"}]
     }))
     .expect("settings");
     let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");

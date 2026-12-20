@@ -251,7 +251,6 @@ export type SettingsValue =
       readonly chosen: string;
       readonly options: readonly SettingsOption[];
     }
-  | { readonly kind: "toggle"; readonly on: boolean }
   | { readonly kind: "secret"; readonly set: boolean }
   | { readonly kind: "shown"; readonly text: string }
   | { readonly kind: "opens"; readonly part: SettingsPart };
