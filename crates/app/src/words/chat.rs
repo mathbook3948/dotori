@@ -35,6 +35,18 @@ pub(crate) struct Chat {
     pub(crate) asking_to_change_instructions: fn(&str) -> String,
     /// The title of a card that waits for the owner's OK to hand a job to a coding agent.
     pub(crate) asking_to_delegate: fn(&str) -> String,
+    /// The titles of the cards that wait for the owner's OK to set up or change a routine.
+    pub(crate) asking_to_add_routine: fn(&str) -> String,
+    pub(crate) asking_to_change_routine: fn(&str) -> String,
+    /// The labels of the rows of such a card.
+    pub(crate) routine_name_field: &'static str,
+    pub(crate) routine_schedule_field: &'static str,
+    pub(crate) routine_task_field: &'static str,
+    pub(crate) routine_deliver_field: &'static str,
+    pub(crate) routine_check_field: &'static str,
+    pub(crate) routine_secrets_field: &'static str,
+    pub(crate) routine_tools_field: &'static str,
+    pub(crate) routine_hosts_field: &'static str,
     /// The title of a card where a coding agent doing a job dotori handed out asks leave.
     pub(crate) asking_in_sub_session: fn(&str) -> String,
     pub(crate) job_field: &'static str,
@@ -111,6 +123,12 @@ pub(crate) struct Chat {
     pub(crate) welcome: &'static str,
     /// The composer's button that picks files to send.
     pub(crate) attach: &'static str,
+    /// The composer's microphone button, held to speak or pressed to start and again to send.
+    pub(crate) dictate: &'static str,
+    /// The line under the composer when the microphone could not be used.
+    pub(crate) microphone_failed: &'static str,
+    /// The line under the composer when what the owner said could not be written down.
+    pub(crate) dictation_failed: &'static str,
     /// The name of the round button that takes the conversation down to its latest line.
     pub(crate) to_latest: &'static str,
     /// The button on a file waiting to be sent that takes it off.
@@ -262,20 +280,8 @@ pub(crate) struct Chat {
     /// and password.
     pub(crate) form_kept: fn(&str, bool) -> String,
     pub(crate) form_failed: &'static str,
-    /// What such a card lends, as an object a verb can take: the vault when `vault` is set, the
-    /// tools when `tools` is, or both.
-    pub(crate) grant_what: fn(vault: bool, tools: bool) -> &'static str,
-    /// The title of a card that asks whether a routine may use secrets from the vault or tools,
-    /// given the routine's name and what it lends.
-    pub(crate) grant_title: fn(&str, &str) -> String,
-    /// One secret such a card names, given its name and hosts.
+    /// One secret a routine's card names, given its name and hosts.
     pub(crate) grant_line: fn(&str, &str) -> String,
-    /// The line of such a card that names the tools, given their names.
-    pub(crate) grant_tools_line: fn(&str) -> String,
-    /// What the card says once the owner allowed it, and once they declined it, given the
-    /// routine's name and what it lends.
-    pub(crate) grant_kept: fn(&str, &str) -> String,
-    pub(crate) grant_declined: fn(&str, &str) -> String,
     /// The title of a card that adds a connector, given its name.
     pub(crate) connector_title: fn(&str) -> String,
     pub(crate) connect: &'static str,
@@ -304,6 +310,16 @@ pub(crate) const KOREAN: Chat = Chat {
     asking_to_remember: |subject| format!("{subject} 이 내용을 기억해도 될지 물어요"),
     asking_to_change_instructions: |subject| format!("{subject} 지침을 바꿔도 될지 물어요"),
     asking_to_delegate: |subject| format!("{subject} 이 일을 맡겨도 될지 물어요"),
+    asking_to_add_routine: |subject| format!("{subject} 이 루틴을 만들어도 될지 물어요"),
+    asking_to_change_routine: |subject| format!("{subject} 루틴을 이렇게 바꿔도 될지 물어요"),
+    routine_name_field: "루틴",
+    routine_schedule_field: "언제",
+    routine_task_field: "할 일",
+    routine_deliver_field: "결과 보낼 곳",
+    routine_check_field: "확인 코드",
+    routine_secrets_field: "금고",
+    routine_tools_field: "도구",
+    routine_hosts_field: "요청하는 곳",
     asking_in_sub_session: |subject| format!("{subject} 맡긴 일을 하다가 이걸 해도 될지 물어요"),
     job_field: "맡긴 일",
     details_field: "내용",
@@ -385,6 +401,9 @@ pub(crate) const KOREAN: Chat = Chat {
     },
     welcome: "무엇을 도와드릴까요?",
     attach: "파일 첨부",
+    dictate: "말로 입력",
+    microphone_failed: "마이크를 쓰지 못했어요. 시스템 설정에서 마이크 권한을 확인해 보세요.",
+    dictation_failed: "말한 내용을 받아쓰지 못했어요. 다시 해 보세요.",
     to_latest: "맨 아래로 이동",
     take_off: "빼기",
     reply: "답글",
@@ -536,16 +555,7 @@ pub(crate) const KOREAN: Chat = Chat {
         }
     },
     form_failed: "금고에 맡기지 못했어요. 다시 부탁해 보세요.",
-    grant_what: |vault, tools| match (vault, tools) {
-        (true, true) => "금고의 값과 도구를",
-        (false, true) => "도구를",
-        (_, false) => "금고의 값을",
-    },
-    grant_title: |routine, what| format!("{routine} 루틴이 {what} 써도 될까요?"),
     grant_line: |name, hosts| format!("{name}: {hosts}에만 보내요"),
-    grant_tools_line: |tools| format!("도구: {tools}"),
-    grant_kept: |routine, what| format!("{routine} 루틴이 {what} 쓰도록 허락했어요"),
-    grant_declined: |routine, what| format!("{routine} 루틴이 {what} 쓰지 못하게 했어요"),
     connector_title: |name| format!("{name} 커넥터를 연결할까요?"),
     connect: "연결",
     connector_kept: |name| format!("{name} 커넥터를 연결했어요"),
@@ -571,6 +581,16 @@ pub(crate) const ENGLISH: Chat = Chat {
     asking_to_remember: |_| String::from("Can I remember this?"),
     asking_to_change_instructions: |_| String::from("Can I change my instructions?"),
     asking_to_delegate: |_| String::from("Can I hand this off?"),
+    asking_to_add_routine: |_| String::from("Can I set up this routine?"),
+    asking_to_change_routine: |_| String::from("Can I change the routine to this?"),
+    routine_name_field: "Routine",
+    routine_schedule_field: "When",
+    routine_task_field: "Task",
+    routine_deliver_field: "Results also go to",
+    routine_check_field: "Check",
+    routine_secrets_field: "Vault",
+    routine_tools_field: "Tools",
+    routine_hosts_field: "Fetches from",
     asking_in_sub_session: |_| String::from("Can the job I handed out do this?"),
     job_field: "Job",
     details_field: "Details",
@@ -642,6 +662,9 @@ pub(crate) const ENGLISH: Chat = Chat {
     },
     welcome: "What can I help with?",
     attach: "Attach files",
+    dictate: "Dictate",
+    microphone_failed: "Couldn't use the microphone. Check the microphone permission in your system settings.",
+    dictation_failed: "Couldn't write down what you said. Try again.",
     to_latest: "Scroll to bottom",
     take_off: "Remove",
     reply: "Reply",
@@ -814,16 +837,7 @@ pub(crate) const ENGLISH: Chat = Chat {
         }
     },
     form_failed: "Couldn't save it in the vault. Try asking again.",
-    grant_what: |vault, tools| match (vault, tools) {
-        (true, true) => "the vault and tools",
-        (false, true) => "tools",
-        (_, false) => "the vault",
-    },
-    grant_title: |routine, what| format!("Let the {routine} routine use {what}?"),
     grant_line: |name, hosts| format!("{name}: sent only to {hosts}"),
-    grant_tools_line: |tools| format!("Tools: {tools}"),
-    grant_kept: |routine, what| format!("Let the {routine} routine use {what}"),
-    grant_declined: |routine, what| format!("Kept {what} from the {routine} routine"),
     connector_title: |name| format!("Connect the {name} connector?"),
     connect: "Connect",
     connector_kept: |name| format!("Connected the {name} connector"),

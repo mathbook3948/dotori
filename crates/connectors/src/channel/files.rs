@@ -201,13 +201,13 @@ async fn fetch_one(
     {
         return Err(reason.to_owned());
     }
-    let (path, file) = tokio::task::spawn_blocking(move || {
+    let (partial, file) = tokio::task::spawn_blocking(move || {
         kept::create(&work, kept::ATTACHMENTS, &stem, &extension)
+            .map(|(path, file)| (Partial(Some(path)), file))
     })
     .await
     .map_err(|error| error.to_string())?
     .map_err(|error| format!("it could not be saved: {error}"))?;
-    let partial = Partial(Some(path));
     write(&mut response, tokio::fs::File::from_std(file)).await?;
     let described = partial.0.clone().expect("not yet kept");
     let attachment = tokio::task::spawn_blocking(move || attachment::describe(&described))

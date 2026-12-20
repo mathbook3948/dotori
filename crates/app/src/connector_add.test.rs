@@ -1,4 +1,5 @@
 use super::*;
+use crate::settings::Ask;
 
 fn folder(name: &str) -> std::path::PathBuf {
     let folder = std::env::temp_dir().join(format!(
@@ -126,12 +127,12 @@ fn a_change_left_empty_keeps_the_token_and_a_typed_one_replaces_it_under_a_fresh
     let first = kept[0].token_name.clone();
 
     let mut renamed = draft("kit", None);
-    renamed.server.ask = true;
+    renamed.server.ask = Ask::Every;
     let changed = change(&settings, &vault, "tools", renamed, None).expect("changed");
 
     assert_eq!(changed.len(), 1);
     assert_eq!(changed[0].name, "kit");
-    assert!(changed[0].ask);
+    assert_eq!(changed[0].ask, Ask::Every);
     assert_eq!(changed[0].token_name, first);
     assert_eq!(value(&vault, first.as_deref()), Some(String::from("tok-1")));
 
@@ -192,7 +193,7 @@ fn a_login_is_kept_while_the_addresses_and_client_stay_and_replaced_once_they_mo
     assert!(first.is_some());
 
     let mut asks = draft("tools", None);
-    asks.server.ask = true;
+    asks.server.ask = Ask::Changes;
     assert!(!signs_in_again(&kept[0], &asks));
     let changed =
         change(&settings, &vault, "tools", asks, Some(login("ignored"))).expect("changed");

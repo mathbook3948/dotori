@@ -33,6 +33,8 @@ import {
   SAMPLE_SHELL_ASK,
   SAMPLE_SHELL_SAID,
   SAMPLE_THINK,
+  SAMPLE_PERSONA,
+  SAMPLE_PERSONA_ASK,
 } from "../src/link/sample";
 import { filled, wordsFor } from "../src/words";
 import { drawnAs, hold, read, said, say, swipe } from "../tools/touch";
@@ -220,6 +222,24 @@ test("lines that land while the chat glides down still bring it to the latest", 
       return latest !== null && latest.y + latest.height <= composer.y;
     }),
   ).toBe(true);
+});
+
+test("the head, the menu and quotes take the name the PC gives the assistant", async () => {
+  const page = await opened("light");
+  await say(page, "hello");
+  await page.getByTestId("composer").fill(SAMPLE_PERSONA_ASK);
+  await page.getByTestId("send").click();
+  const head = page.getByTestId("head");
+  await head.getByText(SAMPLE_PERSONA.name, { exact: true }).waitFor();
+  await swipe(page, 1);
+  expect(await read(page.getByTestId("replying"))).toContain(
+    SAMPLE_PERSONA.name,
+  );
+  await page.getByTestId("avatar").click();
+  await page
+    .getByTestId("places")
+    .getByText(SAMPLE_PERSONA.name, { exact: true })
+    .waitFor();
 });
 
 test("a quote leads back to the line it answers", async () => {
@@ -707,10 +727,15 @@ test("the model part takes a new key without showing the one kept", async () => 
   await page.getByTestId("setting-chat_model").press("Enter");
   await page.getByTestId("back").filter({ visible: true }).click();
   await page.getByTestId("settings-connectors").click();
-  const asks = page.getByTestId("setting-ask:notion");
-  expect(await asks.getAttribute("aria-checked")).toBe("false");
-  await asks.click();
-  expect(await asks.getAttribute("aria-checked")).toBe("true");
+  const asks = (choice: string) =>
+    page
+      .getByTestId(`setting-ask:notion-${choice}`)
+      .getAttribute("aria-checked");
+  expect(await asks("every")).toBe("true");
+  expect(await page.getByText("바꿀 때만").count()).toBe(1);
+  await page.getByTestId("setting-ask:notion-changes").click();
+  expect(await asks("changes")).toBe("true");
+  expect(await asks("every")).toBe("false");
   await page.getByTestId("back").filter({ visible: true }).click();
   await page.getByTestId("settings-about").click();
   await page.getByText("0.1.6").waitFor();

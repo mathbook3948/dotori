@@ -313,9 +313,9 @@ pub trait Toolbox: Send + Sync + 'static {
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>>;
 
     /// Whether `call` only asks the owner, so that a result that is not an error says just that
-    /// the owner was asked. When every call of a reply only asked, the model is not called again
-    /// until something arrives, such as what the owner decided. A toolbox that wraps another
-    /// passes this on.
+    /// the owner was asked. A call that can tell only once it ran says so in its output instead.
+    /// When every call of a reply only asked, the model is not called again until something
+    /// arrives, such as what the owner decided. A toolbox that wraps another passes this on.
     fn waits_for_owner(&self, call: &ToolCall) -> bool {
         let _ = call;
         false

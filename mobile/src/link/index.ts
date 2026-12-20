@@ -11,6 +11,8 @@ function asked(): URLSearchParams {
 
 const params = asked();
 
+export const sampling = true;
+
 export const pairing = fakePairing(
   params.has(FIRST_RUN) ? null : FAKE_PC,
   params.getAll(TALK),

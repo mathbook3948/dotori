@@ -1,8 +1,6 @@
 //! Embedding models that run on this PC, one for each language dotori speaks. A model is
 //! downloaded on first use, loaded when a text needs a vector, and unloaded after a while unused.
 
-use std::io::Read;
-use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,8 +11,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
-use sha2::Digest;
-use sha2::Sha256;
+use dotori_pinned::Pinned;
 use tokenizers::Tokenizer;
 use tokenizers::TruncationParams;
 use tract_onnx::prelude::*;
@@ -25,7 +22,7 @@ use super::embedding::Use;
 use super::embedding::unit;
 
 const IDLE: Duration = Duration::from_secs(300);
-const WAIT: Duration = Duration::from_secs(1800);
+const WHAT: &str = "the embedding model";
 const LONGEST_TOKENS: usize = 512;
 const QUERY_FIRST: Duration = Duration::from_millis(20);
 
@@ -44,8 +41,7 @@ enum Pooling {
 
 struct Source {
     path: &'static str,
-    digest: &'static str,
-    size: u64,
+    pinned: Pinned,
 }
 
 struct Model {
@@ -67,13 +63,17 @@ const KOREAN: Model = Model {
     revision: "292c09c78c71a3f00ed56ee0d1ed9f0d39182fc9",
     weights: Source {
         path: "onnx/model_qint8_arm64.onnx",
-        digest: "d463c9b1c29f3202d510e2836265d60f9e6e6dd518c5930ba865700646489bd4",
-        size: 38_275_821,
+        pinned: Pinned {
+            digest: "d463c9b1c29f3202d510e2836265d60f9e6e6dd518c5930ba865700646489bd4",
+            size: 38_275_821,
+        },
     },
     tokenizer: Source {
         path: "tokenizer.json",
-        digest: "a6dd38d692ac1caa6d5dbc195d92f1f978b5c74ec60e02ed15fdf04404742fe3",
-        size: 2_931_715,
+        pinned: Pinned {
+            digest: "a6dd38d692ac1caa6d5dbc195d92f1f978b5c74ec60e02ed15fdf04404742fe3",
+            size: 2_931_715,
+        },
     },
     query: "query: ",
     record: "passage: ",
@@ -87,13 +87,17 @@ const ENGLISH: Model = Model {
     revision: "e596f507467533e48a2e17c007f0e1dacc837b33",
     weights: Source {
         path: "onnx/model_int8.onnx",
-        digest: "f93ff225320628d2e88baf2a395cae791b0e3b27edf5c70bf7b312a4d3260c14",
-        size: 34_015_111,
+        pinned: Pinned {
+            digest: "f93ff225320628d2e88baf2a395cae791b0e3b27edf5c70bf7b312a4d3260c14",
+            size: 34_015_111,
+        },
     },
     tokenizer: Source {
         path: "tokenizer.json",
-        digest: "91f1def9b9391fdabe028cd3f3fcc4efd34e5d1f08c3bf2de513ebb5911a1854",
-        size: 711_649,
+        pinned: Pinned {
+            digest: "91f1def9b9391fdabe028cd3f3fcc4efd34e5d1f08c3bf2de513ebb5911a1854",
+            size: 711_649,
+        },
     },
     query: "Represent this sentence for searching relevant passages: ",
     record: "",
@@ -196,15 +200,14 @@ impl Local {
     pub(crate) async fn prepare(&self) -> Result<(), String> {
         let _only = self.fetching.lock().await;
         for source in [&self.model.weights, &self.model.tokenizer] {
-            let path = self.folder.join(source.path);
-            if size(&path) == Some(source.size) {
-                continue;
-            }
             let url = format!(
                 "https://huggingface.co/{}/resolve/{}/{}",
                 self.model.repository, self.model.revision, source.path
             );
-            download(&url, source, &path).await?;
+            source
+                .pinned
+                .fetch(&url, &self.folder.join(source.path), WHAT)
+                .await?;
         }
         Ok(())
     }
@@ -212,7 +215,7 @@ impl Local {
     fn ready(&self) -> bool {
         [&self.model.weights, &self.model.tokenizer]
             .iter()
-            .all(|source| size(&self.folder.join(source.path)) == Some(source.size))
+            .all(|source| source.pinned.present(&self.folder.join(source.path)))
     }
 
     /// One unit-length vector per text, in the same order. Each text is run alone, so memory
@@ -399,12 +402,7 @@ fn by_text(error: impl std::fmt::Display) -> Refused {
 
 fn load(model: &Model, folder: &Path) -> Result<Loaded, String> {
     for source in [&model.weights, &model.tokenizer] {
-        let path = folder.join(source.path);
-        let digest = file_digest(&path)?;
-        if let Err(error) = checked(source, source.size, &digest) {
-            let _ = std::fs::remove_file(&path);
-            return Err(error);
-        }
+        source.pinned.verify(&folder.join(source.path), WHAT)?;
     }
     let graph = tract_onnx::onnx()
         .model_for_path(folder.join(model.weights.path))
@@ -472,107 +470,8 @@ fn lock(held: &Mutex<Held>) -> MutexGuard<'_, Held> {
     held.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn file_digest(path: &Path) -> Result<Vec<u8>, String> {
-    let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0_u8; 1 << 16];
-    loop {
-        let read = file.read(&mut buffer).map_err(|error| error.to_string())?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(hasher.finalize().to_vec())
-}
-
-fn size(path: &Path) -> Option<u64> {
-    std::fs::metadata(path).ok().map(|metadata| metadata.len())
-}
-
 fn fail(error: impl std::fmt::Display) -> String {
     format!("the embedding model failed: {error}")
-}
-
-async fn download(url: &str, source: &Source, path: &Path) -> Result<(), String> {
-    let folder = path.parent().ok_or("a model file has no folder")?;
-    std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-    let draft = path.with_extension(format!("part.{}", std::process::id()));
-    drop_abandoned_drafts(path);
-    let fetched = fetch(url, source, &draft).await;
-    let placed =
-        fetched.and_then(|()| std::fs::rename(&draft, path).map_err(|error| error.to_string()));
-    if placed.is_err() {
-        let _ = std::fs::remove_file(&draft);
-    }
-    placed
-}
-
-fn drop_abandoned_drafts(path: &Path) {
-    let (Some(folder), Some(stem)) = (path.parent(), path.file_stem()) else {
-        return;
-    };
-    let prefix = format!("{}.part.", stem.to_string_lossy());
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let abandoned = entry
-            .metadata()
-            .and_then(|metadata| metadata.modified())
-            .ok()
-            .and_then(|modified| modified.elapsed().ok())
-            .is_some_and(|age| age > WAIT);
-        if abandoned && entry.file_name().to_string_lossy().starts_with(&prefix) {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
-}
-
-async fn fetch(url: &str, source: &Source, draft: &Path) -> Result<(), String> {
-    let client = dotori_http::credential_free(reqwest::redirect::Policy::limited(10))
-        .timeout(WAIT)
-        .build()
-        .map_err(|error| error.to_string())?;
-    let mut response = client
-        .get(url)
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(|error| {
-            format!(
-                "cannot download the embedding model: {}",
-                error.without_url()
-            )
-        })?;
-    let mut file = std::fs::File::create(draft).map_err(|error| error.to_string())?;
-    let mut hasher = Sha256::new();
-    let mut length = 0_u64;
-    while let Some(chunk) = response.chunk().await.map_err(|error| {
-        format!(
-            "cannot download the embedding model: {}",
-            error.without_url()
-        )
-    })? {
-        length += chunk.len() as u64;
-        if length > source.size {
-            return Err(String::from("the embedding model download is too large"));
-        }
-        hasher.update(&chunk);
-        file.write_all(&chunk).map_err(|error| error.to_string())?;
-    }
-    file.sync_all().map_err(|error| error.to_string())?;
-    checked(source, length, &hasher.finalize())
-}
-
-fn checked(source: &Source, length: u64, digest: &[u8]) -> Result<(), String> {
-    let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    if length != source.size || digest != source.digest {
-        return Err(format!(
-            "the embedding model download is damaged ({length} bytes, sha-256 {digest})"
-        ));
-    }
-    Ok(())
 }
 
 #[cfg(test)]
