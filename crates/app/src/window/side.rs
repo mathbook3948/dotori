@@ -122,7 +122,7 @@ impl Keeper {
             memory::shared(home, cx),
             Skills::of(home),
             Usage::of(home),
-            Pages::new(home.settings()),
+            Pages::new(home),
         )
     }
 

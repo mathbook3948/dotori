@@ -18,7 +18,9 @@ fn pages() -> (Folder, Pages) {
         uuid::Uuid::now_v7()
     ));
     std::fs::create_dir_all(&folder).expect("folder");
-    let pages = Pages::new(folder.join("settings.sqlite3"));
+    let pages = Pages::new(&Home {
+        root: folder.clone(),
+    });
     (Folder(folder), pages)
 }
 
@@ -47,7 +49,17 @@ fn the_index_opens_each_part_a_phone_can_change() {
             _ => None,
         })
         .collect();
-    assert_eq!(opened, [SettingsPart::General, SettingsPart::Instructions]);
+    assert_eq!(
+        opened,
+        [
+            SettingsPart::General,
+            SettingsPart::Instructions,
+            SettingsPart::Model,
+            SettingsPart::Connectors,
+            SettingsPart::Vault,
+            SettingsPart::About,
+        ]
+    );
 }
 
 #[test]
@@ -113,4 +125,126 @@ fn a_row_a_phone_cannot_change_says_so() {
     let page = pages.set(SettingsPart::General, "browser", "/bin/true");
 
     assert_eq!(page.note.as_deref(), Some(words().settings.not_on_phone));
+}
+
+#[test]
+fn a_phone_changes_the_models_and_keeps_a_new_key_without_ever_reading_it() {
+    let (_folder, pages) = pages();
+
+    let before = pages.page(SettingsPart::Model);
+    pages.set(SettingsPart::Model, CHAT_MODEL, "claude-opus-5-5");
+    let page = pages.set(SettingsPart::Model, API_KEY, " sk-ant-new ");
+
+    assert!(matches!(
+        before
+            .rows
+            .iter()
+            .find(|row| row.id == API_KEY)
+            .map(|row| &row.value),
+        Some(SettingsValue::Secret { set: false })
+    ));
+    assert!(matches!(
+        page.rows
+            .iter()
+            .find(|row| row.id == API_KEY)
+            .map(|row| &row.value),
+        Some(SettingsValue::Secret { set: true })
+    ));
+    assert_eq!(
+        text_of(&page, CHAT_MODEL).as_deref(),
+        Some("claude-opus-5-5")
+    );
+    assert_eq!(
+        pages
+            .vault
+            .get(Provider::Anthropic.key_name())
+            .expect("vault")
+            .map(|kept| kept.expose().clone())
+            .as_deref(),
+        Some("sk-ant-new")
+    );
+    assert!(
+        !serde_json::to_string(&page)
+            .expect("json")
+            .contains("sk-ant-new")
+    );
+}
+
+#[test]
+fn an_openai_model_cannot_be_left_empty() {
+    let (_folder, pages) = pages();
+    Settings::change_part(&pages.path, MODEL, |settings| {
+        settings.model = ModelSettings::Openai {
+            model: String::from("gpt-5"),
+            base_url: None,
+            max_tokens: None,
+            context_window: None,
+            summary_model: None,
+        };
+    })
+    .expect("saved");
+
+    let page = pages.set(SettingsPart::Model, CHAT_MODEL, "  ");
+
+    assert_eq!(
+        page.note.as_deref(),
+        Some(words().settings.openai_needs_model)
+    );
+    assert_eq!(text_of(&page, CHAT_MODEL).as_deref(), Some("gpt-5"));
+}
+
+#[test]
+fn the_about_part_says_the_version_and_the_vault_part_only_names() {
+    let (_folder, pages) = pages();
+    secrets::keep(
+        &pages.vault,
+        "bank",
+        "hunter2",
+        &[String::from("bank.example")],
+    )
+    .expect("kept");
+
+    let about = pages.page(SettingsPart::About);
+    let vault = pages.page(SettingsPart::Vault);
+
+    assert!(matches!(
+        about.rows.first().map(|row| &row.value),
+        Some(SettingsValue::Shown { text }) if text == about::VERSION
+    ));
+    assert_eq!(vault.rows.len(), 1);
+    assert_eq!(vault.rows[0].label, "bank");
+    assert!(
+        !serde_json::to_string(&vault)
+            .expect("json")
+            .contains("hunter2")
+    );
+}
+
+#[test]
+fn a_phone_makes_a_connector_ask_before_each_call_and_sees_only_messengers_turned_on() {
+    let (_folder, pages) = pages();
+    Settings::change_part(&pages.path, CONNECTORS, |settings| {
+        settings.mcp = vec![super::super::RelaySettings {
+            name: String::from("notion"),
+            url: Some(String::from("https://mcp.notion.example")),
+            ..super::super::RelaySettings::default()
+        }];
+    })
+    .expect("saved");
+    Settings::change_part(&pages.path, "telegram", |settings| {
+        settings.telegram = Some(super::super::TelegramSettings::default());
+    })
+    .expect("saved");
+
+    let page = pages.set(SettingsPart::Connectors, "ask:notion", "on");
+
+    assert_eq!(page.note, None);
+    let ids: Vec<&str> = page.rows.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, ["telegram", "ask:notion"]);
+    assert!(matches!(
+        page.rows[1].value,
+        SettingsValue::Toggle { on: true }
+    ));
+    let kept = Settings::load(&pages.path).expect("settings");
+    assert!(kept.mcp[0].ask);
 }

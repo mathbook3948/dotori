@@ -624,6 +624,10 @@ export const SAMPLE_SETTINGS: KeptSettings = {
   language: "ko",
   pc: "서재 PC",
   instructions: "",
+  chat_model: "claude-sonnet-5-5",
+  summary_model: "claude-haiku-5-5",
+  api_key: "kept",
+  "ask:notion": "off",
 };
 
 const NAME_LONGEST = 20;
@@ -644,7 +648,16 @@ function settingsRows(
   kept: KeptSettings,
 ): readonly SettingsRow[] {
   if (part === "index") {
-    return (["general", "instructions"] as const).map((opened) => ({
+    return (
+      [
+        "general",
+        "instructions",
+        "model",
+        "connectors",
+        "vault",
+        "about",
+      ] as const
+    ).map((opened) => ({
       id: TITLES[opened],
       label: TITLES[opened],
       under: null,
@@ -703,6 +716,69 @@ function settingsRows(
           longest: INSTRUCTIONS_LONGEST,
           lines: true,
         },
+      },
+    ];
+  }
+  if (part === "model") {
+    return [
+      {
+        id: "provider",
+        label: "제공자",
+        under: null,
+        value: { kind: "shown", text: "Anthropic" },
+      },
+      ...(["chat_model", "summary_model"] as const).map((id) => ({
+        id,
+        label: id === "chat_model" ? "대화 모델" : "요약 모델",
+        under: null,
+        value: {
+          kind: "text" as const,
+          text: kept[id] ?? "",
+          longest: 200,
+          lines: false,
+        },
+      })),
+      {
+        id: "api_key",
+        label: "API 키",
+        under: null,
+        value: { kind: "secret", set: (kept["api_key"] ?? "") !== "" },
+      },
+    ];
+  }
+  if (part === "connectors") {
+    return [
+      {
+        id: "telegram",
+        label: "Telegram",
+        under: null,
+        value: { kind: "shown", text: "연결돼 있어요" },
+      },
+      {
+        id: "ask:notion",
+        label: "notion",
+        under: "다시 로그인해 주세요",
+        value: { kind: "toggle", on: kept["ask:notion"] === "on" },
+      },
+    ];
+  }
+  if (part === "vault") {
+    return [
+      {
+        id: "bank",
+        label: "bank",
+        under: null,
+        value: { kind: "shown", text: "bank.example.com" },
+      },
+    ];
+  }
+  if (part === "about") {
+    return [
+      {
+        id: "version",
+        label: "dotori",
+        under: null,
+        value: { kind: "shown", text: "0.1.6" },
       },
     ];
   }

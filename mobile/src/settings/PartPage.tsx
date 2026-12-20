@@ -9,6 +9,7 @@ import { Toggle } from "../chat/Toggle";
 import { tick } from "../feel";
 import type { SettingsRow } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
+import { words } from "../words";
 import { OFF, ON } from "./store";
 import { settings } from ".";
 
@@ -153,6 +154,10 @@ function Row({
           multiline={lines}
           maxLength={value.kind === "text" ? value.longest : undefined}
           secureTextEntry={secret}
+          placeholder={
+            value.kind === "secret" && value.set ? words.secretKept : undefined
+          }
+          placeholderTextColor={palette.muted}
           autoCapitalize="none"
           autoCorrect={!secret}
           style={lines ? styles.settingLines : styles.formInput}

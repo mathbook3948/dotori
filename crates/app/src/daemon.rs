@@ -310,7 +310,7 @@ pub(crate) async fn serve(
             Arc::clone(&memory),
             Arc::clone(&skills),
             Arc::clone(&usage),
-            Pages::new(home.settings()),
+            Pages::new(&home),
         );
         app.keeping(Arc::new(drawer));
     }

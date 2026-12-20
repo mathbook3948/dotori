@@ -579,6 +579,33 @@ test("the instructions are written on many lines and kept", async () => {
   );
 });
 
+test("the model part takes a new key without showing the one kept", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-settings").click();
+  await page.getByTestId("settings-model").click();
+  const key = page.getByTestId("setting-api_key");
+  await key.waitFor();
+  expect(await key.inputValue()).toBe("");
+  expect(await key.getAttribute("placeholder")).toBe(
+    wordsFor("ko-KR").secretKept,
+  );
+  await key.fill("sk-new");
+  await key.press("Enter");
+  expect(await key.inputValue()).toBe("");
+  await page.getByTestId("setting-chat_model").fill("claude-opus-5-5");
+  await page.getByTestId("setting-chat_model").press("Enter");
+  await page.getByTestId("back").filter({ visible: true }).click();
+  await page.getByTestId("settings-connectors").click();
+  const asks = page.getByTestId("setting-ask:notion");
+  expect(await asks.getAttribute("aria-checked")).toBe("false");
+  await asks.click();
+  expect(await asks.getAttribute("aria-checked")).toBe("true");
+  await page.getByTestId("back").filter({ visible: true }).click();
+  await page.getByTestId("settings-about").click();
+  await page.getByText("0.1.6").waitFor();
+});
+
 test("the drawer opens the settings, where the usage counts over the span chosen", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();
