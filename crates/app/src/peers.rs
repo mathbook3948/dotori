@@ -5,10 +5,12 @@ use std::net::IpAddr;
 use std::net::SocketAddr;
 use std::net::UdpSocket;
 use std::sync::Arc;
+use std::time::Duration;
 
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::hub::HubConfig;
+use dotori_connectors::peer::lease::Pace;
 use dotori_link::PORT;
 use dotori_link::wire::Hello;
 use tokio::sync::mpsc;
@@ -18,6 +20,7 @@ use crate::pc_store::PcStore;
 use crate::settings::Settings;
 
 const PORT_VARIABLE: &str = "DOTORI_PEER_PORT";
+const LEASE_RENEW_VARIABLE: &str = "DOTORI_LEASE_RENEW_MS";
 
 /// Where this PC listens for the others: nowhere unless the settings let them, else every
 /// address at its port.
@@ -33,6 +36,19 @@ pub(crate) fn port() -> u16 {
         .ok()
         .and_then(|port| port.parse().ok())
         .unwrap_or(PORT)
+}
+
+/// How fast this PC's leases move: every `DOTORI_LEASE_RENEW_MS` milliseconds if it names a
+/// time, else the usual pace, so that tests of several PCs on one machine need not wait as long
+/// as real PCs do.
+pub(crate) fn lease_pace() -> Pace {
+    std::env::var(LEASE_RENEW_VARIABLE)
+        .ok()
+        .and_then(|renew| renew.parse().ok())
+        .filter(|renew| *renew > 0)
+        .map_or(Pace::USUAL, |renew| {
+            Pace::renewing_every(Duration::from_millis(renew))
+        })
 }
 
 /// Lets the other PCs reach this one, or stops them, in the settings of `home`. Gives whether
