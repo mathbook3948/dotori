@@ -58,16 +58,12 @@ pub struct Entry {
     pub text: String,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Front {
     name: String,
     description: String,
     license: Option<String>,
     compatibility: Option<String>,
-    #[serde(default)]
     metadata: BTreeMap<String, String>,
-    #[serde(rename = "allowed-tools")]
     allowed_tools: Option<String>,
 }
 
@@ -517,6 +513,7 @@ impl Tool for ReadSkill {
 
 mod folders;
 mod front_matter;
+mod yaml;
 
 pub use folders::header;
 pub use folders::list;
