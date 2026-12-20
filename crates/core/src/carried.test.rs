@@ -228,12 +228,12 @@ fn kept_id(plan: &Plan) -> &str {
 
 #[test]
 fn a_conversation_under_the_threshold_needs_no_summary() {
-    assert_eq!(plan(&long(20), Room::DEFAULT, Reason::Full), None);
+    assert_eq!(plan(&long(18), Room::DEFAULT, Reason::Full), None);
 }
 
 #[test]
 fn the_summary_names_the_first_message_that_leaves_at_most_the_tail_after_it() {
-    let conversation = long(40);
+    let conversation = long(22);
 
     let plan = plan(&conversation, Room::DEFAULT, Reason::Full).expect("a summary is due");
 
@@ -272,7 +272,7 @@ fn the_latest_summary_is_merged_and_only_what_follows_its_message_counts() {
     let mut conversation = long(2);
     let anchor = id_of(&conversation[0]).to_owned();
     conversation.push(summary(&anchor, "earlier things"));
-    talk(&mut conversation, 36);
+    talk(&mut conversation, 20);
 
     let plan = plan(&conversation, Room::DEFAULT, Reason::Full).expect("a summary is due");
 
@@ -298,7 +298,7 @@ fn a_summary_whose_message_is_gone_starts_the_count_at_the_summary() {
     let at = conversation.len() - 1;
     talk(&mut conversation, 10);
     assert_eq!(plan(&conversation, Room::DEFAULT, Reason::Full), None);
-    talk(&mut conversation, 30);
+    talk(&mut conversation, 12);
 
     let plan = plan(&conversation, Room::DEFAULT, Reason::Full).expect("a summary is due");
 
@@ -338,7 +338,7 @@ fn without_a_message_after_the_start_there_is_nothing_to_name() {
 }
 
 #[test]
-fn the_default_room_is_what_the_limits_always_were() {
+fn the_default_room_comes_from_the_default_window() {
     let room = Room::DEFAULT;
 
     assert_eq!(
@@ -349,7 +349,7 @@ fn the_default_room_is_what_the_limits_always_were() {
             room.tail(),
             room.most()
         ),
-        (300_000, 100_000, 250_000, 100_000, 300_000)
+        (210_000, 70_000, 175_000, 70_000, 210_000)
     );
 }
 
@@ -370,10 +370,26 @@ fn a_window_leaves_room_after_the_reply_and_the_reserve() {
 }
 
 #[test]
-fn a_window_too_small_for_the_reply_and_the_reserve_still_carries_the_floor() {
+fn a_small_window_gives_the_reply_and_the_reserve_a_quarter_each() {
     assert_eq!(Room::for_window(40_000, 16_000).kept(), 20_000);
-    assert_eq!(Room::for_window(10_000, 16_000).kept(), 20_000);
-    assert_eq!(Room::for_window(0, 0).kept(), 20_000);
+    assert_eq!(Room::for_window(32_768, 16_000).kept(), 16_384);
+    assert_eq!(Room::for_window(8_192, 16_000).kept(), 4_096);
+    assert_eq!(Room::for_window(0, 0).kept(), 0);
+}
+
+#[test]
+fn a_room_never_carries_more_than_its_window() {
+    for window in [
+        0,
+        1_000,
+        8_192,
+        32_768,
+        65_536,
+        131_072,
+        DEFAULT_CONTEXT_WINDOW,
+    ] {
+        assert!(Room::for_window(window, DEFAULT_REPLY_TOKENS).kept() <= window as usize);
+    }
 }
 
 #[test]
@@ -391,7 +407,7 @@ fn a_smaller_room_cuts_earlier() {
 
 #[test]
 fn a_smaller_room_plans_a_summary_earlier() {
-    let conversation = long(20);
+    let conversation = long(18);
     let small = Room::for_window(130_000, 16_000);
 
     assert_eq!(plan(&conversation, Room::DEFAULT, Reason::Full), None);

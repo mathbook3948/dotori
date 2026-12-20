@@ -101,4 +101,8 @@ impl Model for MainModel {
     fn cache(&self) -> Option<Duration> {
         self.model.cache()
     }
+
+    fn measure(&self) -> BoxFuture<'_, ()> {
+        self.model.measure()
+    }
 }

@@ -336,7 +336,7 @@ fn quiet_text() -> String {
 }
 
 fn long_text(n: usize) -> String {
-    format!("{n}{}", "가".repeat(90_000))
+    format!("{n}{}", "가".repeat(Room::DEFAULT.kept() * 3 / 10))
 }
 
 fn app() -> ChannelId {
@@ -1592,7 +1592,7 @@ fn an_owner_message_during_a_summary_is_answered_as_usual() {
 #[test]
 fn a_smaller_room_starts_a_summary_sooner() {
     let mut h = Harness::new();
-    h.state.room = Room::for_window(80_000, 10_000);
+    h.state.room = Room::for_window(70_000, 10_000);
     h.owner_says(&"가".repeat(20_000));
     h.model_answers(Vec::new());
     assert!(h.summaries().is_empty());

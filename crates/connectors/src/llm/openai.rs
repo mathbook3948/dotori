@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
+use dotori_core::carried::DEFAULT_REPLY_TOKENS;
 use dotori_core::carried::Room;
 use dotori_core::llm::CheckError;
 use dotori_core::llm::Failure;
@@ -25,6 +26,8 @@ use serde_json::value::RawValue;
 use crate::llm::ConnectorError;
 use crate::llm::DEFAULT_SYSTEM;
 use crate::llm::SUMMARY_SYSTEM;
+use crate::llm::capacity;
+use crate::llm::capacity::Capacity;
 use crate::llm::files;
 use crate::llm::files::Files;
 use crate::llm::files::Picture;
@@ -39,7 +42,6 @@ use crate::llm::transcript::Part;
 use crate::llm::transcript::Turn;
 
 const PROVIDER: &str = "openai";
-const ASSUMED_MAX_TOKENS: u32 = 16_000;
 
 const CACHE: Duration = Duration::from_secs(30 * 60);
 pub const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
@@ -72,13 +74,6 @@ impl OpenAiConfig {
             meter: None,
         }
     }
-
-    fn room(&self) -> Room {
-        match self.context_window {
-            Some(window) => Room::for_window(window, self.max_tokens.unwrap_or(ASSUMED_MAX_TOKENS)),
-            None => Room::DEFAULT,
-        }
-    }
 }
 
 /// The main session's model on the OpenAI API. Nothing is stored at OpenAI: each request
@@ -88,12 +83,14 @@ pub struct OpenAi {
     config: OpenAiConfig,
     client: Client,
     retry: Retry,
+    capacity: Capacity,
 }
 
 impl OpenAi {
     pub fn new(config: OpenAiConfig) -> Result<Self, ConnectorError> {
         let client = http::client().map_err(|detail| ConnectorError { detail })?;
         Ok(Self {
+            capacity: Capacity::new(config.context_window),
             config,
             client,
             retry: http::RETRY,
@@ -121,7 +118,9 @@ impl OpenAi {
         let files = files::look(&request.conversation).await;
         parse(
             &self
-                .post(Work::Reply, body(&self.config, &request, &files)?)
+                .post_sized(Work::Reply, |room| {
+                    body(&self.config, &request, &files, room)
+                })
                 .await?,
         )
     }
@@ -129,7 +128,9 @@ impl OpenAi {
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
         let files = files::look_branch(&request).await;
         let answer = self
-            .post(Work::Summary, summary_body(&self.config, &request, &files)?)
+            .post_sized(Work::Summary, |room| {
+                summary_body(&self.config, &request, &files, room)
+            })
             .await?;
         if request.branch.is_some()
             && let Some(line) = cache_line(&answer)
@@ -146,6 +147,27 @@ impl OpenAi {
                 .await?,
             request.tool.name.as_str(),
         )
+    }
+
+    async fn post_sized(
+        &self,
+        work: Work,
+        write: impl Fn(Room) -> Result<String, ModelError>,
+    ) -> Result<String, ModelError> {
+        let mut resizes = 0;
+        loop {
+            match self.post(work, write(self.room())?).await {
+                Err(error) if resizes < capacity::RESIZES && self.capacity.shrink(&error) => {
+                    resizes += 1;
+                }
+                answer => return answer,
+            }
+        }
+    }
+
+    fn room(&self) -> Room {
+        self.capacity
+            .room(self.config.max_tokens.unwrap_or(DEFAULT_REPLY_TOKENS))
     }
 
     async fn post(&self, work: Work, body: String) -> Result<String, ModelError> {
@@ -181,7 +203,7 @@ impl Model for OpenAi {
     }
 
     fn room(&self) -> Room {
-        self.config.room()
+        OpenAi::room(self)
     }
 
     fn cache(&self) -> Option<Duration> {
@@ -224,6 +246,7 @@ fn body(
     config: &OpenAiConfig,
     request: &ModelRequest,
     files: &Files,
+    room: Room,
 ) -> Result<String, ModelError> {
     let turns = transcript::build(
         &request.conversation,
@@ -231,7 +254,7 @@ fn body(
         files,
         PROVIDER,
         &reply::zone(request.time_zone.as_deref()),
-        config.room(),
+        room,
     );
     Ok(body_of(config, request, turns)?.to_string())
 }
@@ -261,6 +284,7 @@ fn summary_body(
     config: &OpenAiConfig,
     request: &SummaryRequest,
     files: &Files,
+    room: Room,
 ) -> Result<String, ModelError> {
     if let Some(branch) = &request.branch
         && let Some(turns) = transcript::branched(
@@ -268,7 +292,7 @@ fn summary_body(
             files,
             PROVIDER,
             &reply::zone(branch.request.time_zone.as_deref()),
-            config.room(),
+            room,
         )
     {
         return Ok(body_of(config, &branch.request, turns)?.to_string());

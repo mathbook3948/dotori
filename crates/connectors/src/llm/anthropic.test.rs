@@ -66,8 +66,13 @@ fn request(conversation: Vec<Entry>) -> ModelRequest {
     }
 }
 
+fn room(config: &AnthropicConfig) -> Room {
+    Anthropic::new(config.clone()).expect("client").room()
+}
+
 fn sent(config: &AnthropicConfig, request: &ModelRequest) -> Value {
-    serde_json::from_str(&body(config, request, &Files::default()).expect("body")).expect("json")
+    serde_json::from_str(&body(config, request, &Files::default(), room(config)).expect("body"))
+        .expect("json")
 }
 
 #[test]
@@ -124,8 +129,13 @@ fn an_invalid_tool_schema_fails_the_request_before_sending() {
     let mut request = request(vec![heard("hi")]);
     request.tools[0].input_schema = String::from("not json");
 
-    let error =
-        body(&AnthropicConfig::new("key"), &request, &Files::default()).expect_err("rejected");
+    let error = body(
+        &AnthropicConfig::new("key"),
+        &request,
+        &Files::default(),
+        Room::DEFAULT,
+    )
+    .expect_err("rejected");
 
     assert!(error.detail.contains("read_file"));
 }
@@ -272,6 +282,27 @@ async fn an_overloaded_api_is_tried_again() {
         .await;
 
     assert_eq!(reply.expect("second try").actions.len(), 2);
+}
+
+#[tokio::test]
+async fn a_model_with_a_smaller_window_is_asked_again_with_less_and_keeps_it() {
+    let too_long = r#"{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 230000 tokens > 200000 maximum"}}"#;
+    let (base_url, mut requests) = mock::serve(vec![(400, too_long), (200, TOOL_REPLY)]).await;
+    let model = connector(base_url);
+    assert_eq!(model.room(), Room::DEFAULT);
+
+    let reply = model
+        .complete(request(nine_long_messages()))
+        .await
+        .expect("second try");
+
+    assert_eq!(reply.actions.len(), 2);
+    let first = requests.recv().await.expect("first request").body;
+    let second = requests.recv().await.expect("second request").body;
+    assert!(first.contains("m00"));
+    assert!(!second.contains("m00"));
+    assert!(second.contains("m08"));
+    assert_eq!(model.room(), Room::for_window(200_000, DEFAULT_MAX_TOKENS));
 }
 
 #[tokio::test]
@@ -470,6 +501,7 @@ fn the_summary_request_has_the_prompt_the_input_and_nothing_else() {
             &AnthropicConfig::new("key"),
             &summary_request(),
             &Files::default(),
+            Room::DEFAULT,
         )
         .expect("body"),
     )
@@ -617,15 +649,15 @@ async fn a_task_answers_with_the_input_of_its_tool_call() {
     );
 }
 
-fn twelve_long_messages() -> Vec<Entry> {
-    (0..12)
+fn nine_long_messages() -> Vec<Entry> {
+    (0..9)
         .map(|n| heard(&format!("m{n:02}{}", "가".repeat(20_000))))
         .collect()
 }
 
 #[test]
 fn a_context_window_makes_the_request_carry_less() {
-    let conversation = twelve_long_messages();
+    let conversation = nine_long_messages();
     let mut small = AnthropicConfig::new("key");
     small.context_window = Some(130_000);
 
@@ -634,7 +666,7 @@ fn a_context_window_makes_the_request_carry_less() {
 
     assert!(whole.contains("m00"));
     assert!(!cut.contains("m00"));
-    assert!(cut.contains("m11"));
+    assert!(cut.contains("m08"));
 }
 
 #[test]
@@ -705,7 +737,7 @@ fn a_summary_asked_as_the_next_turn_starts_with_the_last_request_and_asks_at_its
     let main = sent(&config, &request(last_asked()));
 
     let branch: Value = serde_json::from_str(
-        &summary_body(&config, &branched("two"), &Files::default()).expect("body"),
+        &summary_body(&config, &branched("two"), &Files::default(), Room::DEFAULT).expect("body"),
     )
     .expect("json");
 
@@ -741,6 +773,7 @@ fn a_summary_whose_message_is_not_in_the_conversation_is_asked_on_its_own() {
             &AnthropicConfig::new("key"),
             &branched("gone"),
             &Files::default(),
+            Room::DEFAULT,
         )
         .expect("body"),
     )
@@ -781,7 +814,13 @@ fn claude_keeps_a_request_cached_for_five_minutes() {
 fn a_picture_the_owner_sent_goes_as_an_image_block_after_the_message() {
     let (heard, files) = Files::picture_sent(heard("look"));
     let body: Value = serde_json::from_str(
-        &body(&AnthropicConfig::new("key"), &request(vec![heard]), &files).expect("body"),
+        &body(
+            &AnthropicConfig::new("key"),
+            &request(vec![heard]),
+            &files,
+            Room::DEFAULT,
+        )
+        .expect("body"),
     )
     .expect("json");
 
@@ -805,7 +844,8 @@ fn configured(model: &str) -> AnthropicConfig {
 
 fn every_body(config: &AnthropicConfig) -> [Value; 3] {
     let reply = sent(config, &request(vec![heard("hi")]));
-    let summary = summary_body(config, &summary_request(), &Files::default()).expect("body");
+    let summary =
+        summary_body(config, &summary_request(), &Files::default(), Room::DEFAULT).expect("body");
     let task = task_body(config, &task_request()).expect("body");
     [
         reply,
@@ -902,4 +942,22 @@ async fn a_refused_call_counts_nothing() {
         .await;
 
     assert!(kept.counts().is_empty());
+}
+
+#[tokio::test]
+async fn the_model_takes_the_input_limit_anthropic_describes() {
+    let described = r#"{"id":"claude-sonnet-5-5","max_input_tokens":200000,"max_tokens":128000}"#;
+    let (base_url, mut requests) = mock::serve(vec![(200, described)]).await;
+    let model = connector(base_url);
+
+    model.measure().await;
+
+    let head = requests
+        .recv()
+        .await
+        .expect("request")
+        .head
+        .to_ascii_lowercase();
+    assert!(head.starts_with("get /v1/models/claude-sonnet-5-5 http/1.1"));
+    assert_eq!(model.room(), Room::for_window(200_000, DEFAULT_MAX_TOKENS));
 }
