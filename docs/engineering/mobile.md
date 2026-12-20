@@ -12,7 +12,8 @@
 - `app/`의 라우트 파일은 그릴 화면을 고르기만 하고, 화면은 `src/`에서 가져온다.
 - JavaScript 도구는 bun 하나만 쓴다.
 - 설치는 `bun install`, 포맷은 `bun fmt`, 타입 검사는 `bun check`, 테스트는 `bun test`로 한다.
-- 폰에서 도는 `app/`과 `src/`는 `tsconfig.app.json`으로 Hermes가 가진 ES2022까지만 타입 검사하고, 그 뒤 API는 Hermes에 있다고 확인한 것만 `hermes.d.ts`에 적는다.
+- 폰에서 도는 `app/`과 `src/`는 `tsconfig.app.json`으로 Hermes가 가진 ES2022까지만 DOM 없이 타입 검사하고, 그 뒤 API는 Hermes에 있다고 확인한 것만 `hermes.d.ts`에 적는다.
+- 타입으로 못 잡는 Hermes의 빈 곳(`Intl.Segmenter`, 정규식 `d` 플래그)은 가드 `what-hermes-lacks`가 막는다.
 - ESLint, Prettier, Biome, Jest, Vitest는 들이지 않는다.
 - `package.json`에는 `scripts`를 두지 않는다.
 - 할 일은 `mise.toml`에 둔다.

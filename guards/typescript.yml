@@ -128,3 +128,26 @@ rule:
       field: object
       kind: call_expression
       regex: ^expect\(
+---
+id: what-hermes-lacks
+language: tsx
+severity: error
+message: Hermes, which runs the app on the phone, has no `Intl.Segmenter` and no regex `d` flag, and the ES2022 types the app is checked against cannot tell.
+note: Split text with plain string and regex methods, and find match positions with `exec` and `lastIndex`.
+files:
+  - mobile/app/**
+  - mobile/src/**
+ignores:
+  - mobile/src/**/*.test.ts
+rule:
+  any:
+    - kind: member_expression
+      all:
+        - has:
+            field: object
+            regex: ^Intl$
+        - has:
+            field: property
+            regex: ^Segmenter$
+    - kind: regex_flags
+      regex: d
