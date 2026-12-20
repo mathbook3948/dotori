@@ -321,9 +321,18 @@ async fn devtools(child: &mut Child) -> Result<Cdp, String> {
     })
     .await
     .map_err(|_| String::from("the browser did not start in time"))?
-    .ok_or("the browser ended at once; is its profile open in another window?")?;
+    .ok_or_else(ended_at_once)?;
     tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
     Cdp::connect(&url).await
+}
+
+fn ended_at_once() -> String {
+    String::from(if root() {
+        "the browser cannot run as root: Chrome refuses to start its sandbox then, and dotori \
+         never runs it without one; run dotori as your own user"
+    } else {
+        "the browser ended at once; is its profile open in another window?"
+    })
 }
 
 fn root() -> bool {
@@ -412,9 +421,6 @@ impl Browser {
             command
                 .arg("--headless=new")
                 .arg(format!("--window-size={WIDTH},{HEIGHT}"));
-            if root() {
-                command.arg("--no-sandbox");
-            }
             for hidden in &self.config.hidden_env {
                 command.env_remove(hidden);
             }
@@ -432,9 +438,7 @@ impl Browser {
                         return Err(error);
                     }
                     if trying.elapsed() > CLOSE_WAIT {
-                        return Err(String::from(
-                            "the browser ended at once; is its profile open in another window?",
-                        ));
+                        return Err(ended_at_once());
                     }
                 }
             }

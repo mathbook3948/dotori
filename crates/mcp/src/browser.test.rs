@@ -48,6 +48,8 @@ const FORM: &str = "data:text/html,<html><head><title>Form</title><style>p{color
 <button onclick=\"document.querySelector('p').textContent='got '+document.getElementById('q').value\">Go</button>\
 <a href=\"https://example.com/\">Example</a><div style=\"display:none\"><button>Hidden</button></div></body></html>";
 
+const NO_SANDBOX_IN_TESTS: &str = "--no-sandbox";
+
 static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 fn config() -> BrowserConfig {
@@ -59,7 +61,7 @@ fn config() -> BrowserConfig {
         skills: None,
         trail: None,
         work: None,
-        executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
+        executable: test_chrome(),
         downloads: base.join("chrome"),
         profiles: base.join("profile"),
         hidden_env: vec![String::from("CARGO_PKG_NAME")],
@@ -84,6 +86,22 @@ fn popup_of(browser: &Browser) -> Option<(String, String)> {
             .last()
             .map(|window| (window.target.clone(), window.session.clone()))
     })
+}
+
+fn test_chrome() -> Option<PathBuf> {
+    static WRAPPER: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    WRAPPER
+        .get_or_init(|| {
+            let real = std::env::var("DOTORI_TEST_CHROME").ok()?;
+            let wrapper =
+                std::env::temp_dir().join(format!("dotori-test-chrome-{}.sh", std::process::id()));
+            dotori_testing::program(
+                &wrapper,
+                &format!("#!/bin/sh\nexec '{real}' {NO_SANDBOX_IN_TESTS} \"$@\"\n"),
+            );
+            Some(wrapper)
+        })
+        .clone()
 }
 
 fn browser() -> Arc<Browser> {
@@ -491,6 +509,39 @@ async fn a_page_sees_no_automation_and_no_trace_of_dotori() {
     );
     drop(running);
     let _ = std::fs::remove_dir_all(used_profile(&browser));
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn the_browser_never_runs_without_chromes_sandbox() {
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let base = std::env::temp_dir().join(format!("dotori-sandbox-test-{}-{n}", std::process::id()));
+    let real = std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from);
+    let browser = Browser::new(config_in(&base, real));
+    let as_root = std::fs::read_to_string("/proc/self/status").is_ok_and(|status| {
+        status
+            .lines()
+            .any(|line| line.starts_with("Uid:") && line.split_whitespace().nth(1) == Some("0"))
+    });
+
+    let opened = browser.open(&Tab::Main).await;
+
+    if as_root {
+        let Err(refused) = opened else {
+            panic!("Chrome started as root");
+        };
+        assert!(refused.contains("cannot run as root"), "{refused}");
+    } else {
+        let (running, _) = opened.expect("started");
+        if let Some(id) = running.child.lock().await.id() {
+            let line = std::fs::read(format!("/proc/{id}/cmdline")).unwrap_or_default();
+            assert!(
+                !String::from_utf8_lossy(&line).contains("--no-sandbox"),
+                "the browser ran without its sandbox"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 #[test]
@@ -1077,7 +1128,7 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
     let _ = std::fs::remove_dir_all(&base);
     let made = |name: &str, logins: Arc<HeldLogins>| {
         Browser::new(BrowserConfig {
-            executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
+            executable: test_chrome(),
             downloads: base.join("chrome"),
             profiles: base.join(name).join("profile"),
             hidden_env: Vec::new(),
@@ -1436,7 +1487,7 @@ async fn giving_the_browser_back_while_waiting_leaves_it_with_the_agent() {
             skills: None,
             trail: None,
             work: None,
-            executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
+            executable: test_chrome(),
             downloads: base.join("chrome"),
             profiles: base.join("profile"),
             hidden_env: Vec::new(),
@@ -1490,7 +1541,7 @@ async fn the_page_fills_the_owners_window_at_its_last_size_until_they_give_it_ba
             skills: None,
             trail: None,
             work: None,
-            executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
+            executable: test_chrome(),
             downloads: base.join("chrome"),
             profiles: base.join("profile"),
             hidden_env: Vec::new(),
@@ -1777,7 +1828,7 @@ impl Site {
         dotori_testing::program(
             &wrapper,
             &format!(
-                "#!/bin/sh\n{prelude}HOME='{home}' exec '{real}' --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}, MAP inside.test 127.0.0.1:{inside}' --ip-address-space-overrides=127.0.0.1:{port}=public --ignore-certificate-errors --no-proxy-server \"$@\"\n",
+                "#!/bin/sh\n{prelude}HOME='{home}' exec '{real}' {NO_SANDBOX_IN_TESTS} --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}, MAP inside.test 127.0.0.1:{inside}' --ip-address-space-overrides=127.0.0.1:{port}=public --ignore-certificate-errors --no-proxy-server \"$@\"\n",
                 port = self.port,
                 inside = self.inside,
                 home = self.folder.join("home").display()
