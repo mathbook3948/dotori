@@ -8,6 +8,7 @@ use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
 use dotori_core::llm::Branch;
+use dotori_core::llm::Tokens;
 use dotori_core::message::Address;
 use dotori_core::message::Content;
 use dotori_core::message::Message;
@@ -20,11 +21,15 @@ use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
+use serde_json::Value;
+use serde_json::json;
 
-use super::*;
 use crate::llm::BRANCH_SUMMARY;
+use crate::llm::SUMMARY_SYSTEM;
 use crate::llm::files::Files;
 use crate::llm::mock;
+
+use super::*;
 
 const TOOL_REPLY: &str = r#"{"id":"chatcmpl-1","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":null,"refusal":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"hello\"}"}},{"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a.txt\"}"}}]},"finish_reason":"tool_calls"}]}"#;
 
