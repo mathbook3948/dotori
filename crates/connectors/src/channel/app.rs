@@ -36,6 +36,7 @@ use dotori_link::quote::QuoteForm;
 use dotori_link::room::RoomName;
 use dotori_link::window::AskFace;
 use dotori_link::window::FormFace;
+use dotori_link::window::Persona;
 use dotori_link::window::RanFace;
 use dotori_link::window::STILL;
 use dotori_link::window::Spot;
@@ -112,6 +113,7 @@ struct Hub {
     live: broadcast::Sender<Published>,
     next_id: AtomicU64,
     browser: watch::Sender<Option<String>>,
+    persona: watch::Sender<Option<String>>,
     working: watch::Sender<bool>,
     decisions: Mutex<Option<mpsc::UnboundedSender<Decision>>>,
     forgets: Mutex<Option<mpsc::UnboundedSender<String>>>,
@@ -232,6 +234,7 @@ impl AppChannel {
                 live,
                 next_id: AtomicU64::new(0),
                 browser: watch::channel(None).0,
+                persona: watch::channel(None).0,
                 working: watch::channel(false).0,
                 decisions: Mutex::new(None),
                 forgets: Mutex::new(None),
@@ -307,6 +310,19 @@ impl AppChannel {
     pub fn browser_at(&self, pc: String, here: bool) {
         if let Ok(line) = serde_json::to_string(&ToWindow::BrowserAt { pc, here }) {
             self.hub.browser.send_replace(Some(line));
+        }
+    }
+
+    /// Tells every window, now and as each joins, what the assistant is called and how it looks.
+    pub fn persona(&self, persona: Persona) {
+        if let Ok(line) = serde_json::to_string(&ToWindow::Persona { persona }) {
+            self.hub.persona.send_if_modified(|kept| {
+                let changed = kept.as_ref() != Some(&line);
+                if changed {
+                    *kept = Some(line);
+                }
+                changed
+            });
         }
     }
 

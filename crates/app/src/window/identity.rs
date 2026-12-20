@@ -6,6 +6,8 @@ use std::path::Path;
 #[cfg(not(test))]
 use std::sync::RwLock;
 
+use dotori_link::window::Persona;
+
 use crate::character::Character;
 use crate::settings::AssistantSettings;
 use crate::settings::Settings;
@@ -51,6 +53,22 @@ impl Identity {
     }
 }
 
+impl Identity {
+    /// The assistant as windows on other devices are told it.
+    pub(crate) fn persona(&self) -> Persona {
+        Persona {
+            name: self
+                .name
+                .clone()
+                .unwrap_or_else(|| AssistantSettings::name_of(None)),
+            kind: self.character.kind.name().to_owned(),
+            texture: self.character.texture.name().to_owned(),
+            body: self.character.body.name().to_owned(),
+            top: self.character.top.name().to_owned(),
+        }
+    }
+}
+
 #[cfg(not(test))]
 fn chosen<T>(read: impl FnOnce(Option<&Identity>) -> T) -> T {
     read(CHOSEN.read().expect("unpoisoned").as_ref())
@@ -89,6 +107,15 @@ pub(crate) fn name() -> String {
 /// The assistant's character as the owner dressed it.
 pub(crate) fn character() -> Character {
     chosen(|chosen| chosen.map(|chosen| chosen.character)).unwrap_or_default()
+}
+
+/// The assistant every window shows, as windows on other devices are told it.
+pub(crate) fn persona() -> Persona {
+    Identity {
+        name: Some(name()),
+        character: character(),
+    }
+    .persona()
 }
 
 /// The assistant's name followed by `particle`, such as "Dotori가", "별을" or "Dotori예요".

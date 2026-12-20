@@ -1,9 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useSyncExternalStore } from "react";
 import { useRouter } from "expo-router";
 import { Modal, Pressable, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { tick } from "../feel";
 import { MEMORY } from "../memory/where";
+import { persona } from "../persona";
 import { ROUTINES } from "../routines/where";
 import { SKILLS } from "../skills/where";
 import { palettes, placed, spacing, type Scheme } from "../theme";
@@ -50,6 +52,7 @@ export function Places({
 }) {
   const router = useRouter();
   const palette = palettes[scheme];
+  const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
 
   function going(to: string) {
     return () => {
@@ -82,7 +85,7 @@ export function Places({
           <Animated.View style={moving.places}>
             <Glass styles={styles} scheme={scheme} shape="places">
               <View style={styles.placesHead}>
-                <Text style={styles.placesName}>{words.assistant}</Text>
+                <Text style={styles.placesName}>{look.name}</Text>
                 <Pressable
                   testID="place-settings"
                   accessibilityRole="button"

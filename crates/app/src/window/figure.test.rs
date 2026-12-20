@@ -212,10 +212,21 @@ fn phone_module() -> String {
             )
         })
         .collect();
+    let textures: String = Texture::ALL
+        .into_iter()
+        .map(|texture| {
+            format!(
+                "  {}: {},\n",
+                texture.name(),
+                quoted(&pattern(texture).replace("\"black\"", "\"currentColor\""))
+            )
+        })
+        .collect();
     let first = crate::character::PRESETS[0];
     format!(
-        "export const FEET = {FEET};\n\nexport const shapes = {{\n{shapes}}} as const;\n\nexport const FIRST = {{\n  kind: {},\n  body: {},\n  top: {},\n}} as const;\n",
+        "export const FEET = {FEET};\n\nexport const shapes = {{\n{shapes}}} as const;\n\nexport const textures = {{\n{textures}}} as const;\n\nexport const FIRST = {{\n  kind: {},\n  texture: {},\n  body: {},\n  top: {},\n}} as const;\n",
         quoted(&first.kind.name().replace('-', "_")),
+        quoted(first.texture.name()),
         quoted(first.body.name()),
         quoted(first.top.name()),
     )

@@ -1,7 +1,8 @@
-import { useRef, type ComponentRef } from "react";
+import { useRef, useSyncExternalStore, type ComponentRef } from "react";
 import { Pressable, Text, View } from "react-native";
 import { tick } from "../feel";
 import { Character } from "../character/Character";
+import { persona } from "../persona";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
 import { HEAD, head, type Sheet } from "./look";
@@ -16,6 +17,7 @@ export function ChatHead({
   readonly onOpen: (under: number) => void;
 }) {
   const shown = useRef<ComponentRef<typeof View>>(null);
+  const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
 
   function opened() {
     tick();
@@ -40,7 +42,7 @@ export function ChatHead({
         />
       </Pressable>
       <View style={styles.name}>
-        <Text style={styles.nameText}>{words.assistant}</Text>
+        <Text style={styles.nameText}>{look.name}</Text>
       </View>
     </View>
   );

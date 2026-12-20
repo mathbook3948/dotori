@@ -122,6 +122,7 @@ use crate::usage;
 use crate::usage::Usage;
 use crate::vault;
 use crate::vault::Vault;
+use crate::window::identity;
 use crate::window::side::Keeper as Drawer;
 use dotori_connectors::channel::app::ScreenDoor;
 use dotori_mcp::fetch::WebFetch;
@@ -195,10 +196,12 @@ pub(crate) async fn serve(
         );
         (hub, rest)
     });
+    let (persona, mut told) = tokio::sync::watch::channel(identity::persona());
     let _following = Following(tokio::spawn(follow_settings(
         home.clone(),
         seen,
         peers.as_ref().map(|(hub, _)| Arc::clone(hub)),
+        persona,
     )));
     let mut stop = std::pin::pin!(stop);
     let mut quit = std::pin::pin!(quit);
@@ -324,6 +327,14 @@ pub(crate) async fn serve(
         app.keeping(Arc::new(drawer));
     }
     let app = Arc::new(app);
+    app.persona(identity::persona());
+    let telling = Arc::clone(&app);
+    let _telling = Following(tokio::spawn(async move {
+        while told.changed().await.is_ok() {
+            let persona = told.borrow_and_update().clone();
+            telling.persona(persona);
+        }
+    }));
     let asked = app.quit_asked();
     let mut quit = std::pin::pin!(async move {
         tokio::select! {

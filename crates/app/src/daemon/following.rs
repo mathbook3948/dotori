@@ -5,19 +5,27 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_connectors::peer::hub::Hub;
+use dotori_link::window::Persona;
+use tokio::sync::watch;
 use tokio::time;
 
 use crate::home::Home;
 use crate::live;
 use crate::peers;
 use crate::settings::Settings;
+use crate::window::identity::Identity;
 
 const FOLLOW_EVERY: Duration = Duration::from_millis(500);
 const ADDRESS_EVERY: u32 = 6;
 const REBIND_TRIES: u32 = 20;
 const REBIND_WAIT: Duration = Duration::from_millis(50);
 
-pub(super) async fn follow_settings(home: Home, mut seen: Option<i64>, hub: Option<Arc<Hub>>) {
+pub(super) async fn follow_settings(
+    home: Home,
+    mut seen: Option<i64>,
+    hub: Option<Arc<Hub>>,
+    persona: watch::Sender<Persona>,
+) {
     let mut ticks = 0_u32;
     loop {
         time::sleep(FOLLOW_EVERY).await;
@@ -32,6 +40,9 @@ pub(super) async fn follow_settings(home: Home, mut seen: Option<i64>, hub: Opti
         };
         let changed = looked.changes != seen;
         seen = looked.changes;
+        if let Some(now) = looked.persona {
+            persona.send_replace(now);
+        }
         if let (Some(hub), Some(settings)) = (&hub, looked.settings) {
             if changed {
                 listen_when_asked(hub, settings).await;
@@ -44,6 +55,7 @@ pub(super) async fn follow_settings(home: Home, mut seen: Option<i64>, hub: Opti
 
 struct Looked {
     changes: Option<i64>,
+    persona: Option<Persona>,
     settings: Option<Result<Settings, String>>,
 }
 
@@ -56,6 +68,7 @@ fn look_at_settings(home: &Home, seen: Option<i64>, ticks: u32, for_hub: bool) -
     let wanted = for_hub && (changed || ticks.is_multiple_of(ADDRESS_EVERY));
     Looked {
         changes,
+        persona: changed.then(|| Identity::read(&home.settings()).persona()),
         settings: wanted.then(|| Settings::load(&home.settings())),
     }
 }
