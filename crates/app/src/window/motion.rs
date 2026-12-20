@@ -5,8 +5,20 @@ use std::time::Duration;
 use std::time::Instant;
 
 use gpui::Animation;
+use gpui::App;
 use gpui::ease_in_out;
 use gpui::ease_out_quint;
+
+mod animated;
+
+pub(crate) use animated::Animate;
+pub(crate) use animated::Animated;
+
+/// The time movements are measured by: the clock GPUI keeps, which a test moves by hand, so a
+/// movement never depends on how fast the machine runs.
+pub(crate) fn now(cx: &App) -> Instant {
+    cx.background_executor().now()
+}
 
 /// How a movement eases between its start and its end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

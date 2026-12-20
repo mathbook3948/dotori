@@ -54,6 +54,7 @@ use gpui::point;
 use gpui::prelude::*;
 
 use crate::window::motion::WHEEL;
+use crate::window::motion::now;
 use crate::window::motion::seen;
 use crate::window::theme::Theme;
 use crate::window::tokens::BAR_LEAST;
@@ -63,6 +64,7 @@ use gpui::px;
 const BAR_INSET: f32 = 4.;
 const BAR_TRACK: f32 = 14.;
 pub(crate) const ROUNDING_SLACK: Pixels = px(1.);
+const SMALLEST_STEP: Pixels = px(1.);
 
 /// Where a scrolled part is, in the terms of a scrolled box: the offset runs from zero at the top
 /// down to minus the farthest it can go.
@@ -386,7 +388,7 @@ impl<S: Scrolled> Wheel<S> {
         canvas(
             {
                 let wheel = wheel.clone();
-                move |_, window, _| wheel.advance(window)
+                move |_, window, cx| wheel.advance(window, cx)
             },
             move |_, _, window, _| {
                 let wheel = wheel.clone();
@@ -421,23 +423,23 @@ impl<S: Scrolled> Wheel<S> {
         self.glide.set(Some(Glide {
             distance: left + notch,
             gone: px(0.),
-            began: Instant::now(),
+            began: now(cx),
         }));
         cx.notify(view);
     }
 
-    fn advance(&self, window: &mut Window) {
+    fn advance(&self, window: &mut Window, cx: &App) {
         let Some(mut glide) = self.glide.get() else {
             return;
         };
-        let elapsed = glide.began.elapsed();
+        let elapsed = now(cx).saturating_duration_since(glide.began);
         let moving = WHEEL.moving(elapsed);
         let t = if moving { WHEEL.at(elapsed) } else { 1. };
         seen::moving(WHEEL.name, t);
         let step = glide.distance * t - glide.gone;
         let moved = self.scroll.scroll_by(step);
         glide.gone += moved;
-        if moved == px(0.) && step != px(0.) {
+        if moved == px(0.) && step.abs() >= SMALLEST_STEP {
             glide.distance = glide.gone;
         }
         window.request_animation_frame();

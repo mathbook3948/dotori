@@ -190,7 +190,7 @@ impl SettingsView {
         cx.notify();
     }
 
-    pub(super) fn step_glide(&mut self, window: &mut Window) {
+    pub(super) fn step_glide(&mut self, window: &mut Window, now: std::time::Instant) {
         let Some(glide) = self.glide else {
             return;
         };
@@ -198,7 +198,7 @@ impl SettingsView {
         window.request_animation_frame();
         let Some((began, from)) = glide.began else {
             self.glide = Some(Glide {
-                began: Some((std::time::Instant::now(), self.scroll.offset().y)),
+                began: Some((now, self.scroll.offset().y)),
                 ..glide
             });
             return;
@@ -216,7 +216,7 @@ impl SettingsView {
             self.glide = None;
             return;
         };
-        let elapsed = began.elapsed();
+        let elapsed = now.saturating_duration_since(began);
         let moving = GLIDE.moving(elapsed);
         let t = if moving { GLIDE.at(elapsed) } else { 1. };
         crate::window::motion::seen::moving(GLIDE.name, if moving { t } else { 1. });

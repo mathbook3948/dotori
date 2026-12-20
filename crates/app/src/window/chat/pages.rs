@@ -28,6 +28,7 @@ use super::ChatView;
 use super::GLANCE_EVERY;
 use super::LinkState;
 use super::Showing;
+use crate::window::motion::now;
 
 impl ChatView {
     pub(super) fn show_side(&mut self, shown: bool, cx: &mut Context<Self>) {
@@ -132,7 +133,7 @@ impl ChatView {
     pub(super) fn back_to_chat(&mut self, cx: &mut Context<Self>) {
         self.turn_to(Showing::Chat, cx);
         if std::mem::take(&mut self.drawer_behind) {
-            self.drawer = Some(Fold::open(Instant::now()));
+            self.drawer = Some(Fold::open(now(cx)));
             self.focus_drawer = true;
         } else {
             self.focus_composer = true;
@@ -185,7 +186,7 @@ impl ChatView {
 
     /// Opens the drawer from where it is now.
     pub(crate) fn open_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let now = Instant::now();
+        let now = now(cx);
         match &mut self.drawer {
             Some(drawer) => drawer.turn(true, now),
             None => self.drawer = Some(Fold::opening(now)),
@@ -197,7 +198,7 @@ impl ChatView {
     /// Closes the drawer from where it is now and gives the composer its focus back.
     pub(crate) fn shut_drawer(&mut self, cx: &mut Context<Self>) {
         if let Some(drawer) = &mut self.drawer {
-            drawer.turn(false, Instant::now());
+            drawer.turn(false, now(cx));
             self.focus_composer = true;
             cx.notify();
         }

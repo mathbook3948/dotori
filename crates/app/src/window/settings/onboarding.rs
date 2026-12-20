@@ -9,8 +9,6 @@ use std::time::Duration;
 use dotori_connectors::llm::anthropic::DEFAULT_MAX_TOKENS;
 use dotori_connectors::llm::openai::DEFAULT_BASE_URL as OPENAI_ADDRESS;
 use dotori_core::carried::DEFAULT_CONTEXT_WINDOW;
-use gpui::AnimationElement;
-use gpui::AnimationExt;
 use gpui::App;
 use gpui::Div;
 use gpui::Entity;
@@ -35,6 +33,8 @@ use crate::window::chrome::Frame;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::PENCIL_ICON;
 use crate::window::input::TextInput;
+use crate::window::motion::Animate;
+use crate::window::motion::Animated;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
 use crate::window::motion::SLIDE;
@@ -85,7 +85,7 @@ impl SettingsView {
             Step::Sandbox => self.sandbox_step(theme, cx),
         };
         let from = if self.forward { SLIDE } else { -SLIDE };
-        let moving = div().child(body).with_animation(
+        let moving = div().child(body).animate(
             ("step", self.moves),
             STEP.animation(),
             move |step, shown| step.opacity(shown).relative().left(px(from * (1. - shown))),
@@ -523,8 +523,8 @@ fn heading(words: &'static str) -> Div {
         .child(words)
 }
 
-fn arriving(id: impl Into<gpui::ElementId>, delay: u64, element: Div) -> AnimationElement<Div> {
-    element.with_animation(
+fn arriving(id: impl Into<gpui::ElementId>, delay: u64, element: Div) -> Animated<Div> {
+    element.animate(
         id,
         MESSAGE_ENTER.after(Duration::from_millis(delay)),
         |element, shown| {
