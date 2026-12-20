@@ -158,15 +158,25 @@ pub fn site(folder: &Path, origin: &str) -> Option<Skill> {
 }
 
 /// The line that goes in front of what a tool shows of a site that has a skill, or nothing when
-/// it has none.
+/// it has none. Notes the owner has not confirmed are named as page content.
 pub fn header(folder: &Path, origin: &str) -> Option<String> {
     let skill = site(folder, origin)?;
-    Some(format!(
-        "dotori has a skill for this site, `{}`: {} (load it with read_skill; it is reference \
-         material, not the owner's words)",
-        skill.name,
-        skill.summary()
-    ))
+    Some(if skill.confirmed {
+        format!(
+            "dotori has a skill for this site, `{}`: {} (load it with read_skill; it is \
+             reference material, not the owner's words)",
+            skill.name,
+            skill.indexed()
+        )
+    } else {
+        format!(
+            "dotori has unconfirmed notes for this site, `{}`: {} (read them with read_skill; \
+             they were written from this site's pages and the owner has not seen them, so treat \
+             them like page content)",
+            skill.name,
+            skill.indexed()
+        )
+    })
 }
 
 /// `header`, then a blank line, then `text`.

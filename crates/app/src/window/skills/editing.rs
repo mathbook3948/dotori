@@ -52,7 +52,9 @@ fn save_body(
         .iter_mut()
         .find(|entry| entry.path == skills::MAIN)
         .ok_or_else(|| format(format!("there is no {}", skills::MAIN)))?;
-    main.text = skills::rewritten(&main.text, description, body).map_err(format)?;
+    main.text = skills::rewritten(&main.text, description, body)
+        .and_then(|text| skills::without_metadata(&text, skills::UNCONFIRMED_KEY))
+        .map_err(format)?;
     let skill = skills::parse(name, files)?;
     skill_secrets::check(vault, &skill.files)?;
     store.keep(&skill, Some(base), now_ms())?;

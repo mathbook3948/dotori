@@ -457,6 +457,40 @@ impl SkillsView {
         .detach();
     }
 
+    /// Keeps the open skill as the owner confirmed it, if it is still the one they are looking
+    /// at.
+    pub(crate) fn confirm(&mut self, cx: &mut Context<Self>) {
+        let Some(detail) = &self.open else {
+            return;
+        };
+        let (name, base) = (detail.skill.name.clone(), detail.base.clone());
+        let store = self.store.clone();
+        let (folder, icons) = (self.home.skill_files(), self.home.site_icons());
+        cx.spawn(async move |view, cx| {
+            let confirmed = cx
+                .background_spawn({
+                    let name = name.clone();
+                    async move {
+                        store.confirm(&name, &base, now_ms())?;
+                        Ok::<_, Refusal>(Shelf::read(&folder, &icons, true))
+                    }
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| match confirmed {
+                Ok(shelf) => {
+                    view.show(shelf, cx);
+                    view.open_skill(&name, cx);
+                }
+                Err(refusal) => {
+                    eprintln!("dotori: a skill was not confirmed: {refusal}");
+                    view.failed = Some((words().skills.save_failed)(refusal.trouble).to_owned());
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn removed(&mut self, removed: Result<Shelf, Refusal>, cx: &mut Context<Self>) {
         match removed {
             Ok(shelf) => {
@@ -476,8 +510,13 @@ impl SkillsView {
         let said = &words().skills;
         let name = skill.name.clone();
         let mark = shelf.mark(skill).unwrap_or(Mark::Icon(SKILL_ICON));
+        let under = if skill.confirmed {
+            skill.summary()
+        } else {
+            String::from(said.unconfirmed)
+        };
         let cells = vec![
-            table::named(theme, &mark, &skill.name, skill.summary().as_str()),
+            table::named(theme, &mark, &skill.name, under.as_str()),
             table::said((said.files)(skill.files.len()), theme.muted),
         ];
         let remove = table::remove(
