@@ -1,10 +1,10 @@
 # Security policy
 
-dotori runs on your PC with your accounts. It holds API keys in environment variables, keeps your conversations and browser logins in its data folder, runs shell commands you allow, and links your PCs to each other. A security bug in dotori can expose all of that, so please report one privately.
+dotori runs on your PC with your accounts. It keeps API keys and tokens encrypted in its vault, keeps your conversations and browser logins in its data folder, runs shell commands you allow, and links your PCs to each other. A security bug in dotori can expose all of that, so please report one privately.
 
 ## Supported versions
 
-dotori has no release yet. Security fixes go to the `main` branch and into the next release.
+Security fixes go to the `main` branch and ship in the next release. Update to the latest release to get them.
 
 ## Report a vulnerability
 
