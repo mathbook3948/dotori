@@ -252,12 +252,7 @@ fn unlinking_an_account_removes_every_copy_of_it() {
 fn a_full_vault_keeps_no_new_account() {
     let folder = folder();
     let accounts = accounts(&folder);
-    for n in 0..256 {
-        accounts
-            .vault
-            .set(&format!("KEY_{n}"), "value", now_ms())
-            .expect("kept");
-    }
+    accounts.vault.fill("KEY_", now_ms()).expect("kept");
 
     let refused = accounts.keep(&coupang()).expect_err("refused");
 
@@ -307,12 +302,7 @@ fn no_card_keeps_an_account_the_vault_has_no_room_or_name_for() {
             .expect_err("too long")
             .contains("too long")
     );
-    for n in 0..256 {
-        accounts
-            .vault
-            .set(&format!("KEY_{n}"), "value", now_ms())
-            .expect("kept");
-    }
+    accounts.vault.fill("KEY_", now_ms()).expect("kept");
     assert!(
         accounts
             .room("https://www.coupang.com")

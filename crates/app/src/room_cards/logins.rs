@@ -105,6 +105,9 @@ impl RoomCards {
     /// chat goes there: a log-in card with its buttons, and for a card that takes typed values
     /// only a note that the window shows it.
     pub(crate) fn browser_state(self: &Arc<Self>, state: &Value) {
+        self.desk.lock().expect("unpoisoned").showing =
+            state.get("card").is_some_and(Value::is_object)
+                || state.get("asked").is_some_and(Value::is_string);
         let Some(shown) = state.get("card").filter(|card| card.is_object()) else {
             return;
         };
@@ -167,6 +170,13 @@ impl RoomCards {
             }
             _ => {}
         }
+    }
+
+    /// Whether the browser shows a card or an ask that waits for the owner, or a browser call
+    /// asked for in a chat room may still show a card there.
+    pub(crate) fn browser_waits(&self) -> bool {
+        let desk = self.desk.lock().expect("unpoisoned");
+        desk.showing || !desk.calls.is_empty()
     }
 
     /// Says in the chat what came of the browser call `ticket`, as `told` reads.

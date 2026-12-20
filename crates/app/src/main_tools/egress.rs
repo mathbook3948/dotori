@@ -22,7 +22,8 @@ use crate::desktop::READ_DESKTOP;
 use crate::desktop::SCREENSHOT_DESKTOP;
 
 pub(crate) const FETCH_URL: &str = "fetch_url";
-const PRIVATE: [&str; 4] = [READ_FILE, READ_DOCUMENT, READ_DESKTOP, SCREENSHOT_DESKTOP];
+/// The tools that read what is on this PC, such as a file or the screen.
+pub(crate) const PRIVATE: [&str; 4] = [READ_FILE, READ_DOCUMENT, READ_DESKTOP, SCREENSHOT_DESKTOP];
 
 #[derive(Debug, Default)]
 struct Carrying {

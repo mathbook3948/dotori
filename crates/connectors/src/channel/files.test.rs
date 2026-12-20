@@ -207,13 +207,14 @@ async fn a_fetch_given_up_midway_leaves_nothing_behind() {
     let fetching = tokio::spawn(fetch(vec![offered("given-up.zip", None, &url)]));
     started.await.expect("began sending");
     let kept = attachments.join("given-up.zip");
+    let written = || std::fs::metadata(&kept).is_ok_and(|kept| kept.len() > 0);
     for _ in 0..200 {
-        if kept.exists() {
+        if written() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(kept.exists(), "the fetch began writing");
+    assert!(written(), "the fetch began writing");
     fetching.abort();
     let _ = fetching.await;
 

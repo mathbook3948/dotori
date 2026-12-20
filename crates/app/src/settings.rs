@@ -243,8 +243,8 @@ pub(crate) struct RelayPart {
 /// connector alone, so two connectors that once had the same name never share it. When the
 /// owner signed in to it, `login` is where the vault keeps that OAuth login, and `client_id` is a
 /// client the owner registered for dotori with a server that takes no other, `client_secret_name`
-/// is where the vault keeps that client's secret, and `scope` is what to ask the sign-in for. When
-/// it `ask`s, every call to its tools waits for the owner's OK.
+/// is where the vault keeps that client's secret, and `scope` is what to ask the sign-in for.
+/// `ask` says which calls to its tools wait for the owner's OK.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RelaySettings {
@@ -257,8 +257,8 @@ pub(crate) struct RelaySettings {
     pub(crate) parts: Vec<RelayPart>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) args: Vec<String>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) ask: bool,
+    #[serde(default, skip_serializing_if = "Ask::never")]
+    pub(crate) ask: Ask,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) token_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -269,6 +269,46 @@ pub(crate) struct RelaySettings {
     pub(crate) client_secret_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) scope: Option<String>,
+}
+
+/// Which calls to a connector's tools wait for the owner's OK: none, those that change things,
+/// or every one. A connector's own word that a tool only reads counts only under `Changes`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Ask {
+    #[default]
+    Never,
+    Changes,
+    Every,
+}
+
+impl Ask {
+    /// The choices in the order the settings window shows them.
+    pub(crate) const ALL: [Self; 3] = [Self::Never, Self::Changes, Self::Every];
+
+    /// Whether no call waits.
+    pub(crate) fn never(&self) -> bool {
+        *self == Self::Never
+    }
+
+    /// The id a window on another device names this choice by.
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            Self::Never => "never",
+            Self::Changes => "changes",
+            Self::Every => "every",
+        }
+    }
+
+    /// The choice in the owner's words.
+    pub(crate) fn word(self) -> &'static str {
+        let said = &words().settings;
+        match self {
+            Self::Never => said.connector_ask_never,
+            Self::Changes => said.connector_ask_changes,
+            Self::Every => said.connector_ask_every,
+        }
+    }
 }
 
 impl RelaySettings {
@@ -360,7 +400,8 @@ pub(crate) struct DiscordSettings {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Asked {
     tools: Vec<String>,
-    servers: Vec<String>,
+    changes: Vec<String>,
+    every: Vec<String>,
 }
 
 impl Asked {
@@ -371,15 +412,18 @@ impl Asked {
         }
     }
 
-    /// Whether a call to `tool` waits for the owner. A server that asks lets through the tools
-    /// that `only_reads`, but a tool that always waits does so all the same.
+    /// Whether a call to `tool` waits for the owner. A server that asks about changes lets
+    /// through the tools that `only_reads`; a server that asks every time and a tool that always
+    /// waits let none through.
     pub(crate) fn needs(&self, tool: &str, only_reads: bool) -> bool {
+        let of = |servers: &[String]| {
+            servers
+                .iter()
+                .any(|server| tool.starts_with(server.as_str()))
+        };
         self.tools.iter().any(|asked| asked == tool)
-            || !only_reads
-                && self
-                    .servers
-                    .iter()
-                    .any(|server| tool.starts_with(server.as_str()))
+            || of(&self.every)
+            || !only_reads && of(&self.changes)
     }
 }
 

@@ -200,7 +200,10 @@ mod linked {
     use dotori_link::wire::Hello;
 
     fn pace() -> Pace {
-        Pace::renewing_every(Duration::from_millis(500))
+        Pace {
+            renew: Duration::from_millis(500),
+            ttl: Duration::from_secs(10),
+        }
     }
 
     fn config(name: &str, listen: bool) -> (PathBuf, HubConfig) {

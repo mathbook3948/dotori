@@ -176,25 +176,8 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
     window.reply(model::CONNECTOR_ADDED).await;
 
     window.say("할 일 루틴 만들어 줘").await;
-    let grant = window
-        .until(
-            "a card that asks to let the routine use the token",
-            |event| match event {
-                ToWindow::Form {
-                    id,
-                    form: Form::Grant { .. },
-                    ..
-                } => Some(*id),
-                _ => None,
-            },
-        )
-        .await;
-    window
-        .send(&FromWindow::Fill {
-            id: grant,
-            values: Some(BTreeMap::new()),
-        })
-        .await;
+    let routine = window.asked_to_set_up("할 일").await;
+    window.decide(routine, true).await;
     window.reply(model::ROUTINE_ALLOWED).await;
     assert!(
         !recorded(&home)

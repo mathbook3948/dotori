@@ -187,6 +187,17 @@ pub enum SettingsPart {
     About,
 }
 
+/// What this PC's owner calls the assistant and how they dressed its character, by the names the
+/// settings use: the kind of nut, the texture on its body, and the paints of its body and top.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Persona {
+    pub name: String,
+    pub kind: String,
+    pub texture: String,
+    pub body: String,
+    pub top: String,
+}
+
 /// A settings part worded by this PC: its title, its rows, and `note`, which says why the last
 /// change did not take when it did not.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -226,8 +237,6 @@ pub enum SettingsValue {
         chosen: String,
         options: Vec<SettingsOption>,
     },
-    /// On or off.
-    Toggle { on: bool },
     /// A secret the owner can replace but never read back: `set` says whether one is kept.
     Secret { set: bool },
     /// Words only to read.
@@ -763,6 +772,9 @@ pub enum ToWindow {
     UsageShown { usage: UsageReport },
     /// A settings part, worded by this PC, for the window on another device that asked.
     SettingsShown { page: SettingsPage },
+    /// The assistant as this PC names and draws it, sent as a window joins and again when the
+    /// owner changes it.
+    Persona { persona: Persona },
     /// dotori is quitting, so the window closes now instead of waiting to reconnect. The last
     /// line a window hears, never kept in the conversation.
     Quitting,

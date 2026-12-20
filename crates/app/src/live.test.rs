@@ -263,7 +263,7 @@ async fn a_change_made_while_the_servers_connected_is_relayed_again_and_none_mad
 fn a_server_that_asks_lets_its_reading_tools_through_but_the_tools_that_always_ask_still_wait() {
     let settings: Settings = serde_json::from_value(json!({
         "mcp": [
-            {"name": "mail", "url": "http://x", "ask": true},
+            {"name": "mail", "url": "http://x", "ask": "changes"},
             {"name": "cal", "url": "http://y"}
         ]
     }))

@@ -1,4 +1,5 @@
 use super::*;
+use crate::settings::Ask;
 use crate::settings::DictationSettings;
 use crate::settings::PeerSettings;
 use crate::settings::TranscriptionSettings;
@@ -645,12 +646,12 @@ fn a_connector_taken_away_stays_away_and_a_later_change_wins() {
 
     let mut changed = Settings::load(&desk.settings).expect("loaded");
     changed.mcp.retain(|connector| connector.name != "notion");
-    changed.mcp[0].ask = true;
+    changed.mcp[0].ask = Ask::Changes;
     save(&desk, &changed);
     swap(&desk, &laptop);
 
     let left = vec![RelaySettings {
-        ask: true,
+        ask: Ask::Changes,
         ..connector("linear", "https://mcp.linear.app/mcp")
     }];
     assert_eq!(connectors_of(&laptop), left);
@@ -753,7 +754,7 @@ fn changing_a_connector_kept_on_one_pc_leaves_another_pcs_shared_one_of_that_nam
     swap(&desk, &laptop);
 
     let mut changed = Settings::load(&desk.settings).expect("loaded");
-    changed.mcp[0].ask = true;
+    changed.mcp[0].ask = Ask::Changes;
     save(&desk, &changed);
     swap(&desk, &laptop);
 
