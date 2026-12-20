@@ -23,33 +23,6 @@ impl SettingsView {
         self.login_account(false, cx);
     }
 
-    pub(in crate::window::settings) fn set_account(
-        &mut self,
-        account: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
-        let changed = {
-            let Some(form) = self.provider_form.get_mut() else {
-                return;
-            };
-            if form.account == account {
-                return;
-            }
-            form.give_up_login(&self.home);
-            form.choose(account);
-            form.login = None;
-            form.code = None;
-            form.seen = LoginSeen::default();
-            form.note = None;
-            true
-        };
-        if changed {
-            self.refresh_form_status(cx);
-            self.read_models(cx);
-            cx.notify();
-        }
-    }
-
     pub(in crate::window::settings::providers) fn login_account(
         &mut self,
         fresh: bool,

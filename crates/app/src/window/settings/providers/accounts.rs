@@ -13,6 +13,7 @@ use gpui::px;
 use gpui::svg;
 
 use crate::provider_status::Account as ProviderAccount;
+use crate::provider_status::Seen as LoginSeen;
 use crate::provider_status::Status as ProviderStatus;
 use crate::settings::RunnerKind;
 use crate::window::focus::TabStopExt;
@@ -222,6 +223,33 @@ impl SettingsView {
                 view.set_account(id.clone(), cx);
             }))
             .into_any_element()
+    }
+
+    pub(in crate::window::settings) fn set_account(
+        &mut self,
+        account: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let changed = {
+            let Some(form) = self.provider_form.get_mut() else {
+                return;
+            };
+            if form.account == account {
+                return;
+            }
+            form.give_up_login(&self.home);
+            form.choose(account);
+            form.login = None;
+            form.code = None;
+            form.seen = LoginSeen::default();
+            form.note = None;
+            true
+        };
+        if changed {
+            self.refresh_form_status(cx);
+            self.read_models(cx);
+            cx.notify();
+        }
     }
 
     pub(super) fn login_panel(
