@@ -61,9 +61,10 @@ pub fn limit_process_memory(memory: u64) -> Result<(), String> {
 }
 
 /// The processor time the calling thread has used since it started, so that a limit on how long
-/// code may compute holds however busy the machine is with other work.
+/// code may compute holds however busy the machine is with other work. None if the system does
+/// not give it.
 #[must_use]
-pub fn thread_cpu_time() -> Duration {
+pub fn thread_cpu_time() -> Option<Duration> {
     #[cfg(unix)]
     {
         let mut now = libc::timespec {
@@ -74,12 +75,12 @@ pub fn thread_cpu_time() -> Duration {
         // SAFETY: clock_gettime writes one timespec through a pointer to a live local.
         let read = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut now) };
         if read != 0 {
-            return Duration::ZERO;
+            return None;
         }
-        Duration::new(
-            u64::try_from(now.tv_sec).unwrap_or(0),
-            u32::try_from(now.tv_nsec).unwrap_or(0),
-        )
+        Some(Duration::new(
+            u64::try_from(now.tv_sec).ok()?,
+            u32::try_from(now.tv_nsec).ok()?,
+        ))
     }
     #[cfg(target_os = "windows")]
     {
@@ -452,7 +453,7 @@ mod windows_thread {
     use windows::Win32::System::Threading::GetCurrentThread;
     use windows::Win32::System::Threading::GetThreadTimes;
 
-    pub(super) fn cpu_time() -> Duration {
+    pub(super) fn cpu_time() -> Option<Duration> {
         let mut created = FILETIME::default();
         let mut exited = FILETIME::default();
         let mut kernel = FILETIME::default();
@@ -468,12 +469,12 @@ mod windows_thread {
                 &raw mut user,
             )
         };
-        if read.is_err() {
-            return Duration::ZERO;
-        }
+        read.ok()?;
         let ticks =
             |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
-        Duration::from_nanos((ticks(kernel) + ticks(user)).saturating_mul(100))
+        Some(Duration::from_nanos(
+            (ticks(kernel) + ticks(user)).saturating_mul(100),
+        ))
     }
 }
 

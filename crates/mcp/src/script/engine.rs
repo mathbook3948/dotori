@@ -14,6 +14,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
+use std::time::Instant;
 
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
@@ -42,10 +43,21 @@ const LOGS: usize = 200;
 const LONGEST_TIMER: Duration = Duration::from_secs(60);
 /// How long the script itself may compute in all, not counting the time it waits on the browser.
 pub(super) const BUSY: Duration = Duration::from_secs(5);
+/// How long the script's computing may take on the wall clock, however little processor time a
+/// busy machine gives it.
+pub(super) const BUSY_WALL: Duration = Duration::from_secs(30);
 const THREAD_STACK: usize = 16 << 20;
 
 thread_local! {
-    static BUDGET: Cell<(Option<Duration>, Duration)> = const { Cell::new((None, Duration::ZERO)) };
+    static BUDGET: Cell<(Option<Mark>, Spent)> = const {
+        Cell::new((
+            None,
+            Spent {
+                processor: Duration::ZERO,
+                wall: Duration::ZERO,
+            },
+        ))
+    };
     static BRIDGE: RefCell<Option<Bridge>> = const { RefCell::new(None) };
 }
 
@@ -120,20 +132,16 @@ impl Bridge {
 
 pub(super) fn over_budget() -> bool {
     let (since, spent) = BUDGET.with(Cell::get);
-    since.is_some_and(|since| spent + used_since(since) > BUSY)
+    since.is_some_and(|since| spent.plus(since.used()).over())
 }
 
-fn spent() -> Duration {
+fn spent() -> Spent {
     let (since, spent) = BUDGET.with(Cell::get);
-    spent + since.map_or(Duration::ZERO, used_since)
-}
-
-fn used_since(since: Duration) -> Duration {
-    dotori_native::thread_cpu_time().saturating_sub(since)
+    since.map_or(spent, |since| spent.plus(since.used()))
 }
 
 fn timed<T>(step: impl FnOnce() -> T) -> T {
-    BUDGET.with(|budget| budget.set((Some(dotori_native::thread_cpu_time()), spent())));
+    BUDGET.with(|budget| budget.set((Some(Mark::now()), spent())));
     let result = step();
     BUDGET.with(|budget| budget.set((None, spent())));
     result
@@ -144,9 +152,52 @@ fn untimed<T>(wait: impl FnOnce() -> T) -> T {
     BUDGET.with(|budget| budget.set((None, spent())));
     let result = wait();
     if counting {
-        BUDGET.with(|budget| budget.set((Some(dotori_native::thread_cpu_time()), spent())));
+        BUDGET.with(|budget| budget.set((Some(Mark::now()), spent())));
     }
     result
+}
+
+#[derive(Clone, Copy)]
+struct Mark {
+    processor: Option<Duration>,
+    wall: Instant,
+}
+
+impl Mark {
+    fn now() -> Self {
+        Self {
+            processor: dotori_native::thread_cpu_time(),
+            wall: Instant::now(),
+        }
+    }
+
+    fn used(self) -> Spent {
+        let wall = self.wall.elapsed();
+        let processor = self
+            .processor
+            .zip(dotori_native::thread_cpu_time())
+            .map_or(wall, |(then, now)| now.saturating_sub(then));
+        Spent { processor, wall }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Spent {
+    processor: Duration,
+    wall: Duration,
+}
+
+impl Spent {
+    fn plus(self, more: Self) -> Self {
+        Self {
+            processor: self.processor + more.processor,
+            wall: self.wall + more.wall,
+        }
+    }
+
+    fn over(self) -> bool {
+        self.processor > BUSY || self.wall > BUSY_WALL
+    }
 }
 
 fn engine_thread(
