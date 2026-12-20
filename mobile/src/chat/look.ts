@@ -31,12 +31,6 @@ export const MENU_WIDTH = 220;
 export const MENU_ROW = 44;
 export const PLACES_WIDTH = 236;
 export const PLACE_ROW = 50;
-export const PLACES_TOP =
-  spacing.xs +
-  size.picture +
-  spacing.xs * 2 +
-  typography.small.lineHeight +
-  spacing.md;
 export const ASK_BUTTON = 44;
 export const ROUND = 48;
 export const POINTER = 22;
@@ -434,6 +428,14 @@ function sheet(scheme: Scheme) {
     },
     dayText: { color: palette.muted, ...typography.caption, fontWeight: 500 },
     head: { alignItems: "center", paddingTop: spacing.xs },
+    headFloat: { position: "absolute", top: 0, left: 0, right: 0 },
+    headFade: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      backgroundImage: `linear-gradient(${palette.canvas} 35%, ${palette.canvas}00)`,
+    },
     pageHead: {
       flexDirection: "row",
       alignItems: "center",
@@ -979,7 +981,6 @@ function sheet(scheme: Scheme) {
       position: "absolute",
       left: 0,
       right: 0,
-      top: PLACES_TOP,
       alignItems: "center",
     },
     places: {

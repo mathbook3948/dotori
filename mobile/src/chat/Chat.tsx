@@ -77,8 +77,9 @@ export function Chat() {
   const viewHeight = useRef(0);
   const shown = useRef(false);
   const [away, setAway] = useState(false);
-  const [placing, setPlacing] = useState(false);
+  const [placesAt, setPlacesAt] = useState<number | null>(null);
   const [under, setUnder] = useState(0);
+  const [over, setOver] = useState(0);
   const latest = useSharedValue(0);
   const aimed = useRef(false);
   const latestShown = useAnimatedStyle(() => ({
@@ -145,11 +146,6 @@ export function Chat() {
   return (
     <SafeAreaView testID="screen" style={styles.screen}>
       <KeyboardAvoidingView behavior="padding" style={styles.screen}>
-        <ChatHead
-          styles={styles}
-          scheme={scheme}
-          onOpen={() => setPlacing(true)}
-        />
         <View style={styles.lineArea}>
           <FlatList
             ref={list}
@@ -203,9 +199,20 @@ export function Chat() {
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={[
               styles.lines,
-              placed({ paddingBottom: under }),
+              placed({ paddingTop: over, paddingBottom: under }),
             ]}
           />
+          <View
+            style={[styles.headFade, placed({ height: over })]}
+            pointerEvents="none"
+          />
+          <View
+            style={styles.headFloat}
+            pointerEvents="box-none"
+            onLayout={(event) => setOver(event.nativeEvent.layout.height)}
+          >
+            <ChatHead styles={styles} scheme={scheme} onOpen={setPlacesAt} />
+          </View>
           <Animated.View
             testID="to-latest-place"
             pointerEvents={away ? "box-none" : "none"}
@@ -258,13 +265,14 @@ export function Chat() {
           </View>
         </View>
       </KeyboardAvoidingView>
-      {placing ? (
+      {placesAt === null ? null : (
         <Places
           styles={styles}
           scheme={scheme}
-          onClose={() => setPlacing(false)}
+          under={placesAt}
+          onClose={() => setPlacesAt(null)}
         />
-      ) : null}
+      )}
       {held === null ? null : (
         <LineMenu
           held={held}
