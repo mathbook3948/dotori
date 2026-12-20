@@ -5,6 +5,17 @@
 
 use std::sync::Arc;
 
+use dotori_connectors::channel::app::Keeping;
+use dotori_core::clock::now_ms;
+use dotori_link::window as link;
+use dotori_link::window::FactPage;
+use dotori_link::window::Glance;
+use dotori_link::window::MemoryList;
+use dotori_link::window::RoutineList;
+use dotori_link::window::SkillList;
+use dotori_link::window::SkillPage;
+use dotori_link::window::UsageReport;
+use dotori_link::window::UsageSpan;
 use dotori_mcp::skills;
 use dotori_memory::Memory;
 use gpui::App;
@@ -27,6 +38,7 @@ use jiff::civil::DateTime;
 use crate::home::Home;
 use crate::routines::Routines;
 use crate::skills::Skills;
+use crate::usage::Usage;
 use crate::window::chat::ChatView;
 use crate::window::chrome::Frame;
 use crate::window::focus::FocusExt;
@@ -42,8 +54,11 @@ use crate::window::line::line;
 use crate::window::memory;
 use crate::window::parts::inked_icon_button;
 use crate::window::parts::prose;
+use crate::window::routines;
 use crate::window::routines::coming_day;
 use crate::window::routines::next_at;
+use crate::window::settings;
+use crate::window::skills as skills_page;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::tokens::DRAWER;
@@ -93,15 +108,36 @@ pub(crate) struct Keeper {
     routines: Arc<Routines>,
     memory: Arc<Memory>,
     skills: Arc<Skills>,
+    usage: Arc<Usage>,
 }
 
 impl Keeper {
     pub(crate) fn of(home: &Home, cx: &mut App) -> Self {
+        Self::new(
+            Routines::of(home),
+            memory::shared(home, cx),
+            Skills::of(home),
+            Usage::of(home),
+        )
+    }
+
+    pub(crate) fn new(
+        routines: Arc<Routines>,
+        memory: Arc<Memory>,
+        skills: Arc<Skills>,
+        usage: Arc<Usage>,
+    ) -> Self {
         Self {
-            routines: Routines::of(home),
-            memory: memory::shared(home, cx),
-            skills: Skills::of(home),
+            routines,
+            memory,
+            skills,
+            usage,
         }
+    }
+
+    /// What the drawer lists, worded for a window on another device.
+    pub(crate) fn glance(&self) -> Glance {
+        worded(&self.read())
     }
 
     /// The next routines, soonest first, and the newest facts. What cannot be read is left out.
@@ -156,6 +192,84 @@ impl Keeper {
                 .map(|skill| skill.name.clone())
                 .collect(),
         }
+    }
+}
+
+impl Keeping for Keeper {
+    fn glance(&self) -> Glance {
+        Keeper::glance(self)
+    }
+
+    fn routines(&self) -> RoutineList {
+        routines::listed(&self.routines, None)
+    }
+
+    fn turn_routine(&self, id: &str, on: bool) -> RoutineList {
+        let failed = self.routines.set_enabled(id, on, now_ms()).err();
+        routines::listed(&self.routines, failed)
+    }
+
+    fn remove_routine(&self, id: &str) -> RoutineList {
+        let failed = self.routines.remove_key(id, now_ms()).err();
+        routines::listed(&self.routines, failed)
+    }
+
+    fn skills(&self) -> SkillList {
+        skills_page::listed(self.skills.folder(), None)
+    }
+
+    fn skill(&self, name: &str) -> Option<SkillPage> {
+        skills_page::shown(self.skills.folder(), name)
+    }
+
+    fn remove_skill(&self, name: &str, base: &str) -> SkillList {
+        let failed = self
+            .skills
+            .drop_skill(name, base, now_ms())
+            .err()
+            .map(|refusal| skills_page::not_removed(&refusal));
+        skills_page::listed(self.skills.folder(), failed)
+    }
+
+    fn memory(&self, query: &str) -> MemoryList {
+        memory::listed(&self.memory, query)
+    }
+
+    fn fact(&self, id: &str) -> Option<FactPage> {
+        memory::shown(&self.memory, id)
+    }
+
+    fn usage(&self, span: UsageSpan) -> UsageReport {
+        settings::usage_worded(&self.usage, &self.routines.zone(), span)
+    }
+}
+
+fn worded(held: &Held) -> Glance {
+    let today = held.today;
+    Glance {
+        routines: held
+            .routines
+            .iter()
+            .map(|coming| {
+                let time = (words().routines.clock_apart)(coming.at.hour(), coming.at.minute());
+                link::Coming {
+                    name: coming.name.clone(),
+                    before: String::from(time.before),
+                    time: time.face,
+                    after: String::from(time.after),
+                    day: (coming.at.date() != today).then(|| coming_day(coming.at.date(), today)),
+                }
+            })
+            .collect(),
+        facts: held
+            .remembered
+            .iter()
+            .map(|learned| link::Learned {
+                text: learned.text.clone(),
+                day: (learned.on != today).then(|| day_name(learned.on, today)),
+            })
+            .collect(),
+        skills: held.skills.clone(),
     }
 }
 

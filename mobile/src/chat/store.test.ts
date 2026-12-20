@@ -1,14 +1,42 @@
 import { expect, test } from "bun:test";
-import type { Line, Link, LinkEvent, Quote } from "../link/link";
+import {
+  CARRIED_MOST,
+  type Ask,
+  type Came,
+  type Carried,
+  type Line,
+  type Link,
+  type LinkEvent,
+  type Quote,
+} from "../link/link";
 import { fakeLink } from "../link/fake";
-import { chatStore } from "./store";
+import { dayName } from "./days";
+import {
+  chatStore,
+  roomKey,
+  waitsOnOwner,
+  type ChatStore,
+  type Draft,
+} from "./store";
 
 function line(id: string, speaker: Line["speaker"], text: string): Line {
-  return { id, speaker, text, blocks: [], at: Number(id), quote: null };
+  return {
+    id,
+    speaker,
+    text,
+    files: [],
+    blocks: [],
+    at: Number(id),
+    quote: null,
+  };
 }
 
 function recordingLink() {
   const said: [string, Quote | null][] = [];
+  const carried: (readonly Carried[])[] = [];
+  const decided: [number, boolean][] = [];
+  const retried: true[] = [];
+  const filled: [number, Readonly<Record<string, string>> | null][] = [];
   let receiver: ((event: LinkEvent) => void) | null = null;
   let opened = 0;
   const link: Link = {
@@ -19,10 +47,40 @@ function recordingLink() {
         receiver = null;
       };
     },
-    say(text, quote) {
+    say(text, quote, files) {
       said.push([text, quote]);
+      carried.push(files);
       return true;
     },
+    decide(id, ok) {
+      decided.push([id, ok]);
+      return true;
+    },
+    retry() {
+      retried.push(true);
+      return true;
+    },
+    answerForm(id, values) {
+      filled.push([id, values]);
+      return true;
+    },
+    watchScreen: () => false,
+    nextFrame: () => false,
+    toScreen: () => false,
+    glance: () => false,
+    routines: () => false,
+    turnRoutine: () => false,
+    removeRoutine: () => false,
+    skills: () => false,
+    skill: () => false,
+    removeSkill: () => false,
+    memory: () => false,
+    fact: () => false,
+    forgetFact: () => false,
+    splitFact: () => false,
+    usage: () => false,
+    watched: () => false,
+    notices: () => false,
     close() {
       receiver = null;
     },
@@ -30,6 +88,10 @@ function recordingLink() {
   return {
     link,
     said,
+    carried,
+    decided,
+    retried,
+    filled,
     opened: () => opened,
     isOpen: () => receiver !== null,
     send: (event: LinkEvent) => receiver?.(event),
@@ -110,6 +172,26 @@ test("a reply that the link refuses stays in the composer", () => {
   const store = chatStore({
     open: () => () => {},
     say: () => false,
+    decide: () => false,
+    retry: () => false,
+    answerForm: () => false,
+    watchScreen: () => false,
+    nextFrame: () => false,
+    toScreen: () => false,
+    glance: () => false,
+    routines: () => false,
+    turnRoutine: () => false,
+    removeRoutine: () => false,
+    skills: () => false,
+    skill: () => false,
+    removeSkill: () => false,
+    memory: () => false,
+    fact: () => false,
+    forgetFact: () => false,
+    splitFact: () => false,
+    usage: () => false,
+    watched: () => false,
+    notices: () => false,
     close: () => {},
   });
   store.reply(line("1", "owner", "hi"));
@@ -142,12 +224,24 @@ test("the PC sending everything again replaces the lines and keeps the reply", (
   store.reply(hi);
   fake.send({ kind: "again" });
   fake.send({ kind: "line", line: hi });
-  expect(store.snapshot()).toEqual({
+  expect(store.snapshot()).toMatchObject({
     lines: [hi],
     replying: hi,
     held: null,
     working: false,
   });
+});
+
+test("the first line of each day carries its day, read when the lines change", () => {
+  const fake = recordingLink();
+  const now = new Date(2026, 11, 19, 12);
+  const store = chatStore(fake.link, () => now);
+  store.subscribe(() => {});
+  const morning = { ...line("1", "owner", "hi"), at: now.getTime() - 1000 };
+  const later = { ...line("2", "assistant", "hi?"), at: now.getTime() };
+  fake.send({ kind: "line", line: morning });
+  fake.send({ kind: "line", line: later });
+  expect([...store.snapshot().days]).toEqual([["1", dayName(now, now)]]);
 });
 
 test("dotori at work shows until the PC says it stopped or starts over", () => {
@@ -162,4 +256,223 @@ test("dotori at work shows until the PC says it stopped or starts over", () => {
   fake.send({ kind: "again" });
   expect(store.snapshot().working).toBe(false);
   stop();
+});
+
+function answerOf(store: ChatStore, at: number) {
+  const card = store.snapshot().cards[at];
+  return card?.kind === "ask" ? card.answer : null;
+}
+
+function ask(id: number, answerable = true): Ask {
+  return {
+    id,
+    title: "도토리가 이 일을 해도 될지 물어요",
+    rows: [{ id: "0:도구", label: "도구", value: "mail send", code: false }],
+    cut: false,
+    answerable,
+  };
+}
+
+test("a card stands where it was asked among the lines", () => {
+  const { link, send } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  send({ kind: "line", line: line("1", "owner", "send it") });
+  send({ kind: "ask", ask: ask(7) });
+  send({ kind: "ask", ask: ask(7) });
+  send({ kind: "line", line: line("2", "assistant", "sent") });
+
+  expect(store.snapshot().items.map((item) => item.id)).toEqual([
+    "1",
+    "ask-7",
+    "2",
+  ]);
+  unsubscribe();
+});
+
+test("the owner answers a card once, and the PC's word settles it", () => {
+  const { link, send, decided } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  send({ kind: "ask", ask: ask(7) });
+  store.decide(7, true);
+  store.decide(7, false);
+  expect(decided).toEqual([[7, true]]);
+  expect(answerOf(store, 0)).toBe("sent");
+
+  send({ kind: "decided", id: 7, ok: true });
+  expect(answerOf(store, 0)).toBe("allowed");
+  send({ kind: "lapsed", id: 7 });
+  expect(answerOf(store, 0)).toBe("allowed");
+  send({ kind: "ran", id: 7, came: null });
+  expect(answerOf(store, 0)).toBe("done");
+  unsubscribe();
+});
+
+test("an allowed card keeps what came of it, as the PC words it", () => {
+  const { link, send } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  const came: Came = {
+    note: null,
+    body: [],
+    outputs: [{ id: "0:결과", label: "결과", text: "dotori" }],
+  };
+  send({ kind: "ask", ask: ask(7) });
+  send({ kind: "decided", id: 7, ok: true });
+  send({ kind: "ran", id: 7, came });
+  const [card] = store.snapshot().cards;
+  expect(card?.kind === "ask" ? card.came : null).toEqual(came);
+  unsubscribe();
+});
+
+test("a card answered elsewhere, or too late, shows how it ended", () => {
+  const { link, send, decided } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  send({ kind: "ask", ask: ask(1) });
+  send({ kind: "ask", ask: ask(2) });
+  send({ kind: "ask", ask: ask(3, false) });
+  send({ kind: "decided", id: 1, ok: false });
+  send({ kind: "lapsed", id: 2 });
+  store.decide(2, true);
+  store.decide(3, true);
+
+  expect(decided).toEqual([]);
+  expect([0, 1, 2].map((at) => answerOf(store, at))).toEqual([
+    "declined",
+    "lapsed",
+    "waiting",
+  ]);
+  send({ kind: "again" });
+  expect(store.snapshot().items).toEqual([]);
+  unsubscribe();
+});
+
+test("only the newest failure is tried again, once, until the PC takes it", () => {
+  const { link, send, retried } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  send({ kind: "failed", failure: "busy", detail: "529" });
+  send({ kind: "line", line: line("1", "owner", "hi") });
+  store.retry();
+  expect(retried).toEqual([]);
+
+  send({ kind: "failed", failure: "busy", detail: "529" });
+  store.retry();
+  store.retry();
+  expect(retried).toEqual([true]);
+  const tried = () =>
+    store
+      .snapshot()
+      .cards.map((card) => (card.kind === "failed" ? card.tried : null));
+  expect(tried()).toEqual(["no", "sent"]);
+  send({ kind: "retried" });
+  expect(tried()).toEqual(["yes", "yes"]);
+  expect(store.snapshot().items.map((item) => item.id)).toEqual([
+    "failed-1",
+    "1",
+    "failed-2",
+  ]);
+  unsubscribe();
+});
+
+test("a key the model server refused is not tried again from the phone", () => {
+  const { link, send, retried } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  send({ kind: "failed", failure: "key", detail: "" });
+  store.retry();
+  expect(retried).toEqual([]);
+  unsubscribe();
+});
+
+function picked(id: string, size: number): Draft {
+  return { id, name: `${id}.png`, data: "aGk=", size, image: true, uri: id };
+}
+
+test("picked files wait in the composer and go with the next words", () => {
+  const { link, said, carried } = recordingLink();
+  const store = chatStore(link);
+  store.attach([picked("a", 2), picked("b", 2)]);
+  store.attach([picked("a", 2)]);
+  store.detach("b");
+  expect(store.snapshot().drafts.map((draft) => draft.id)).toEqual(["a"]);
+
+  expect(store.say("  ")).toBe(true);
+  expect(said).toEqual([["", null]]);
+  expect(carried).toEqual([[{ name: "a.png", data: "aGk=" }]]);
+  expect(store.snapshot().drafts).toEqual([]);
+  expect(store.snapshot().pictures.get("a.png")).toBe("a");
+  expect(store.say("")).toBe(false);
+});
+
+test("files past what one message carries are not taken", () => {
+  const { link } = recordingLink();
+  const store = chatStore(link);
+  store.attach([picked("a", CARRIED_MOST - 1)]);
+  store.attach([picked("b", 2)]);
+  expect(store.snapshot().drafts.map((draft) => draft.id)).toEqual(["a"]);
+  expect(store.snapshot().tooLarge).toBe(true);
+  store.detach("a");
+  expect(store.snapshot().tooLarge).toBe(false);
+});
+
+test("a form card is answered once and closes as the PC says", () => {
+  const { link, send, filled } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  const form = {
+    id: 4,
+    title: "t",
+    lines: [],
+    fields: [{ id: "value", label: "v", hidden: true }],
+    keep: "k",
+    later: "l",
+    onPc: false,
+  };
+  send({ kind: "form", form });
+  expect(store.snapshot().cards.some(waitsOnOwner)).toBe(true);
+  store.answerForm(4, { value: "secret" });
+  store.answerForm(4, null);
+  expect(filled).toEqual([[4, { value: "secret" }]]);
+  send({ kind: "formClosed", id: 4, said: "kept" });
+  const card = store.snapshot().cards[0];
+  expect(card?.kind === "form" ? card.said : null).toBe("kept");
+  expect(store.snapshot().cards.some(waitsOnOwner)).toBe(false);
+  send({ kind: "form", form: { ...form, id: 5, onPc: true } });
+  store.answerForm(5, { value: "x" });
+  store.answerForm(5, null);
+  expect(filled).toEqual([
+    [4, { value: "secret" }],
+    [5, null],
+  ]);
+  unsubscribe();
+});
+
+test("lines from other chat apps sit in order with the room each was said in", () => {
+  const { link, send } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  const traffic = {
+    channel: "slack",
+    place: "C1",
+    mine: true,
+    text: "hi",
+    blocks: [],
+    at: 1,
+    alsoTo: null,
+  };
+  send({ kind: "traffic", traffic });
+  send({
+    kind: "named",
+    channel: "slack",
+    place: "C1",
+    room: { kind: "direct" },
+  });
+  const { cards, rooms } = store.snapshot();
+  expect(cards.map((card) => card.kind)).toEqual(["traffic"]);
+  expect(rooms.get(roomKey("slack", "C1"))).toEqual({ kind: "direct" });
+  expect(rooms.has(roomKey("slack", "C2"))).toBe(false);
+  unsubscribe();
 });

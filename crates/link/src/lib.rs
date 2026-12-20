@@ -7,6 +7,7 @@
 pub mod away;
 pub mod failure;
 pub mod form;
+pub mod notice;
 pub mod quote;
 pub mod room;
 pub mod window;

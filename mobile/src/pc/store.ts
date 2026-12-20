@@ -15,12 +15,14 @@ export type Connection = {
   readonly joining: boolean;
   readonly failure: JoinFailure | null;
   readonly blocked: JoinFailure | null;
+  readonly pulling: boolean;
 };
 
 export type ConnectionStore = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly snapshot: () => Connection;
   readonly join: (code: string) => Promise<boolean>;
+  readonly refresh: () => Promise<void>;
   readonly link: Link;
 };
 
@@ -32,6 +34,7 @@ const STARTING: Connection = {
   joining: false,
   failure: null,
   blocked: null,
+  pulling: false,
 };
 
 export function connectionStore(
@@ -49,7 +52,10 @@ export function connectionStore(
   let round = 0;
 
   function change(next: Connection) {
-    state = next;
+    state =
+      next.phase === "connecting" || !next.pulling
+        ? next
+        : { ...next, pulling: false };
     for (const listener of listeners) {
       listener();
     }
@@ -176,6 +182,15 @@ export function connectionStore(
       };
     },
     snapshot: () => state,
+    async refresh() {
+      if (!running || state.pc === null || state.joining) {
+        return;
+      }
+      letGo();
+      attempt = 0;
+      change({ ...state, phase: "connecting", pulling: true });
+      await connect();
+    },
     async join(code) {
       const said = code.trim();
       if (said === "" || state.joining) {
@@ -197,6 +212,7 @@ export function connectionStore(
         joining: false,
         failure: null,
         blocked: null,
+        pulling: state.pulling,
       });
       await connect();
       return true;
@@ -208,7 +224,28 @@ export function connectionStore(
           receivers.delete(receive);
         };
       },
-      say: (text, quote) => current?.say(text, quote) ?? false,
+      say: (text, quote, carried) =>
+        current?.say(text, quote, carried) ?? false,
+      decide: (id, ok) => current?.decide(id, ok) ?? false,
+      retry: () => current?.retry() ?? false,
+      answerForm: (id, values) => current?.answerForm(id, values) ?? false,
+      watchScreen: () => current?.watchScreen() ?? false,
+      nextFrame: () => current?.nextFrame() ?? false,
+      toScreen: (line) => current?.toScreen(line) ?? false,
+      glance: () => current?.glance() ?? false,
+      routines: () => current?.routines() ?? false,
+      turnRoutine: (id, on) => current?.turnRoutine(id, on) ?? false,
+      removeRoutine: (id) => current?.removeRoutine(id) ?? false,
+      skills: () => current?.skills() ?? false,
+      skill: (name) => current?.skill(name) ?? false,
+      removeSkill: (name, base) => current?.removeSkill(name, base) ?? false,
+      memory: (query) => current?.memory(query) ?? false,
+      fact: (id) => current?.fact(id) ?? false,
+      forgetFact: (id) => current?.forgetFact(id) ?? false,
+      splitFact: (id) => current?.splitFact(id) ?? false,
+      usage: (span) => current?.usage(span) ?? false,
+      watched: (watched) => current?.watched(watched) ?? false,
+      notices: (stays, push) => current?.notices(stays, push) ?? false,
       close() {
         receivers.clear();
       },

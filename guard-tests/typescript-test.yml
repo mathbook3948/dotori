@@ -85,6 +85,10 @@ id: what-hermes-lacks
 valid:
   - 'const words = text.split(/\s+/u);'
   - 'const plural = new Intl.PluralRules("ko");'
+  - 'const found = new RegExp(pattern, "gu");'
 invalid:
   - 'const words = new Intl.Segmenter("ko", { granularity: "word" });'
   - 'const found = /(?<year>\d+)/d.exec(text);'
+  - 'const { Segmenter } = Intl;'
+  - 'const words = new Intl["Segmenter"]("ko");'
+  - 'const found = new RegExp(pattern, "gd");'

@@ -31,8 +31,12 @@ use dotori_core::message::Place;
 use dotori_core::tool::Origin;
 use dotori_link::form::Closed;
 use dotori_link::form::Form;
+use dotori_link::notice::Seat;
 use dotori_link::quote::QuoteForm;
 use dotori_link::room::RoomName;
+use dotori_link::window::AskFace;
+use dotori_link::window::FormFace;
+use dotori_link::window::RanFace;
 use dotori_link::window::STILL;
 use dotori_link::window::Spot;
 use dotori_link::window::ToWindow;
@@ -122,6 +126,25 @@ struct Hub {
     watched: watch::Sender<bool>,
     next_window: AtomicU64,
     reveals: Mutex<Reveals>,
+    screen: Mutex<Option<ScreenDoor>>,
+    keeping: Mutex<Option<Arc<dyn Keeping>>>,
+    phones: Mutex<HashMap<u64, Phone>>,
+    seats: Mutex<Option<mpsc::UnboundedSender<Seated>>>,
+}
+
+#[derive(Debug)]
+struct Phone {
+    id: String,
+    stays: bool,
+    lines: mpsc::UnboundedSender<String>,
+}
+
+/// Where the phone `phone`, by its public key in hex, wants its notifications pushed while it
+/// sleeps, or `None` when it no longer wants them pushed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seated {
+    pub phone: String,
+    pub push: Option<Seat>,
 }
 
 #[derive(Debug, Default)]
@@ -222,6 +245,10 @@ impl AppChannel {
                 watched: watch::channel(false).0,
                 next_window: AtomicU64::new(0),
                 reveals: Mutex::new(Reveals::default()),
+                screen: Mutex::new(None),
+                keeping: Mutex::new(None),
+                phones: Mutex::new(HashMap::new()),
+                seats: Mutex::new(None),
             }),
         };
         Ok((channel, address))
@@ -290,18 +317,40 @@ impl AppChannel {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(windows);
     }
 
+    /// Lets windows on other devices, such as phones, watch the browser's screen behind `door`
+    /// through their lines. Give it before the channel runs.
+    pub fn screen_door(&self, door: ScreenDoor) {
+        *self
+            .hub
+            .screen
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(door);
+    }
+
+    /// Lets windows on other devices, such as phones, see and change what this PC keeps, as
+    /// `keeping` reads and changes it. Give it before the channel runs.
+    pub fn keeping(&self, keeping: Arc<dyn Keeping>) {
+        *self
+            .hub
+            .keeping
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(keeping);
+    }
+
     /// This daemon's run, which numbers its lines. A restarted daemon numbers them anew.
     pub fn run_id(&self) -> &str {
         &self.run
     }
 
-    /// Shows every window a call dotori wants the owner to allow first.
-    pub fn ask(&self, id: u64, tool: String, input: String) {
+    /// Shows every window a call dotori wants the owner to allow first, with the card worded for
+    /// windows that do not word it themselves.
+    pub fn ask(&self, id: u64, tool: String, input: String, face: AskFace) {
         self.hub.publish(&ToWindow::Ask {
             id,
             tool,
             input,
             at: now_ms(),
+            face: Some(face),
         });
     }
 
@@ -310,9 +359,14 @@ impl AppChannel {
         self.hub.publish(&ToWindow::Decided { id, ok });
     }
 
-    /// Shows every window what came of the call `id`, in the words the main session hears.
-    pub fn ran(&self, id: u64, text: String) {
-        self.hub.publish(&ToWindow::Ran { id, text });
+    /// Shows every window what came of the call `id`, in the words the main session hears, with
+    /// the card's foot worded for windows that do not word it themselves.
+    pub fn ran(&self, id: u64, text: String, face: RanFace) {
+        self.hub.publish(&ToWindow::Ran {
+            id,
+            text,
+            face: Some(face),
+        });
     }
 
     /// Shows every window that the call `id` no longer waits for the owner.
@@ -352,6 +406,40 @@ impl AppChannel {
         heard
     }
 
+    /// Where each phone wants its notifications pushed, as phones say it, from now on. Only the
+    /// last caller hears.
+    pub fn seats(&self) -> mpsc::UnboundedReceiver<Seated> {
+        let (seats, heard) = mpsc::unbounded_channel();
+        *self
+            .hub
+            .seats
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(seats);
+        heard
+    }
+
+    /// The phones, by public key in hex, that are connected now and stay connected while in the
+    /// background, so a notice line reaches them without a push.
+    pub fn staying(&self) -> HashSet<String> {
+        self.hub
+            .phones()
+            .values()
+            .filter(|phone| phone.stays)
+            .map(|phone| phone.id.clone())
+            .collect()
+    }
+
+    /// Sends `line` to every phone connected now that said how it hears notifications. It is
+    /// not kept in the conversation and no window on a PC hears it.
+    pub fn tell_phones(&self, line: &ToWindow) {
+        let Ok(line) = serde_json::to_string(line) else {
+            return;
+        };
+        for phone in self.hub.phones().values() {
+            let _ = phone.lines.send(line.clone());
+        }
+    }
+
     /// What the owner splits apart on the memory page, from now on. Only the last caller hears.
     pub fn splits(&self) -> mpsc::UnboundedReceiver<Split> {
         let (splits, heard) = mpsc::unbounded_channel();
@@ -387,18 +475,25 @@ impl AppChannel {
         heard
     }
 
-    /// Shows every window a form card that asks the owner to type something dotori keeps.
-    pub fn form(&self, id: u64, form: Form) {
+    /// Shows every window a form card that asks the owner to type something dotori keeps,
+    /// with the card worded for windows that do not word it themselves.
+    pub fn form(&self, id: u64, form: Form, face: FormFace) {
         self.hub.publish(&ToWindow::Form {
             id,
             form,
             at: now_ms(),
+            face: Some(face),
         });
     }
 
-    /// Shows every window that the form card `id` no longer waits, and how it ended.
-    pub fn form_closed(&self, id: u64, closed: Closed) {
-        self.hub.publish(&ToWindow::FormClosed { id, closed });
+    /// Shows every window that the form card `id` no longer waits, how it ended, and how it
+    /// reads now for windows that do not word it themselves.
+    pub fn form_closed(&self, id: u64, closed: Closed, said: String) {
+        self.hub.publish(&ToWindow::FormClosed {
+            id,
+            closed,
+            said: Some(said),
+        });
     }
 
     /// Takes the owner's ask to try again somewhere other than a window here, such as a chat
@@ -612,6 +707,39 @@ impl Hub {
 
     fn leave(&self, window: u64) {
         self.reveals().windows.remove(&window);
+        self.phones().remove(&window);
+    }
+
+    fn phones(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Phone>> {
+        self.phones
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn notices(
+        &self,
+        window: u64,
+        phone: String,
+        stays: bool,
+        push: Option<Seat>,
+        lines: mpsc::UnboundedSender<String>,
+    ) {
+        self.phones().insert(
+            window,
+            Phone {
+                id: phone.clone(),
+                stays,
+                lines,
+            },
+        );
+        if let Some(seats) = self
+            .seats
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+        {
+            let _ = seats.send(Seated { phone, push });
+        }
     }
 
     fn message_id(&self) -> ExternalMessageId {
@@ -771,7 +899,12 @@ async fn next_away(away: &mut Option<mpsc::UnboundedReceiver<Window>>) -> Window
 }
 
 mod backlog;
+mod kept;
+mod screen;
 mod serving;
+
+pub use kept::Keeping;
+pub use screen::ScreenDoor;
 
 #[cfg(test)]
 #[path = "app.test.rs"]

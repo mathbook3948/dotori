@@ -14,6 +14,8 @@ use std::collections::BTreeMap;
 use crate::failure::FailureForm;
 use crate::form::Closed;
 use crate::form::Form;
+use crate::notice::Preview;
+use crate::notice::Seat;
 use crate::quote::QuoteForm;
 use crate::room::RoomName;
 
@@ -65,12 +67,15 @@ pub fn build() -> &'static str {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FromWindow {
-    /// `files` are absolute paths on this PC, sent with the text. `quote` is the earlier line
-    /// the owner answers, when they picked one.
+    /// `files` are absolute paths on this PC, sent with the text. `carried` are files a window
+    /// on another device, such as a phone, brings over whole, which this PC keeps with the files
+    /// the owner sends. `quote` is the earlier line the owner answers, when they picked one.
     Say {
         text: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        carried: Vec<Carried>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quote: Option<QuoteForm>,
     },
@@ -108,6 +113,312 @@ pub enum FromWindow {
     /// the conversation. Sent whenever it changes and again after each connect. It is not the
     /// owner's words to the agent.
     Watched { watched: bool },
+    /// How a window on another device, such as a phone, hears notifications: as lines while it
+    /// `stays` connected in the background, and through `push` while it sleeps. Sent after each
+    /// connect and whenever either changes.
+    Notices {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        stays: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        push: Option<Seat>,
+    },
+    /// A window on another device, such as a phone, starts hearing the browser's screen through
+    /// this line: what dotori's browser asks the owner now, without the page's pictures.
+    WatchScreen,
+    /// The newest picture of the browser's page, once: now when one came after the last one this
+    /// window got, or else as soon as the next one comes. A window asks again after it drew one,
+    /// so pictures never pile up on a slow line.
+    NextFrame,
+    /// A line for the browser's screen, as a window on this PC writes to the screen door, such
+    /// as the owner's answer to a card the browser shows.
+    ToScreen { line: String },
+    /// A window on another device asks what its drawer lists, as [`ToWindow::Glanced`].
+    Glance,
+    /// A window on another device asks for the routines page, as [`ToWindow::RoutinesListed`].
+    Routines,
+    /// A window on another device turns the routine `id` on or off.
+    TurnRoutine { id: String, on: bool },
+    /// A window on another device removes the routine `id`.
+    RemoveRoutine { id: String },
+    /// A window on another device asks for the skills page, as [`ToWindow::SkillsListed`].
+    Skills,
+    /// A window on another device opens the skill `name`, as [`ToWindow::SkillShown`].
+    Skill { name: String },
+    /// A window on another device removes the skill `name`, if it is still the one `base` is
+    /// the fingerprint of.
+    RemoveSkill { name: String, base: String },
+    /// A window on another device asks for the memory page, finding `query` when it is not
+    /// empty, as [`ToWindow::MemoryListed`].
+    Memory {
+        #[serde(default)]
+        query: String,
+    },
+    /// A window on another device opens the fact `id`, as [`ToWindow::FactShown`].
+    Fact { id: String },
+    /// A window on another device asks how many tokens the models used over `span`, as
+    /// [`ToWindow::UsageShown`].
+    Usage { span: UsageSpan },
+}
+
+/// How far back the usage page counts: today by the hour, the last 7 or 30 days by the day, or
+/// everything by the month.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageSpan {
+    #[default]
+    Today,
+    Week,
+    Month,
+    All,
+}
+
+/// The most bytes of carried files one message brings, all together. A phone keeps under it, and
+/// this PC keeps none of a message's files past it.
+pub const CARRIED_MOST: usize = 24 * 1024 * 1024;
+
+/// A file a window on another device brings over whole: its name, and its bytes in standard
+/// base64.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Carried {
+    pub name: String,
+    pub data: String,
+}
+
+/// What a window's drawer lists: the routines that run next, the facts dotori learned lately and
+/// the skills that changed last, worded by this PC.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Glance {
+    pub routines: Vec<Coming>,
+    pub facts: Vec<Learned>,
+    pub skills: Vec<String>,
+}
+
+/// The routines page worded by this PC: each routine, each routine file that cannot be read,
+/// what the page says when it holds nothing, and why the owner's last change did not take.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutineList {
+    pub routines: Vec<RoutineRow>,
+    #[serde(default)]
+    pub broken: Vec<Hinted>,
+    pub empty: Hinted,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+}
+
+/// One routine on the routines page: the id that names it back, its name, when it runs and
+/// where it sends what it finds, when it runs next, whether it is on, why its last run failed,
+/// and the app it sends to, as `telegram`, or `None` when it tells the conversation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutineRow {
+    pub id: String,
+    pub name: String,
+    pub under: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
+    pub on: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+}
+
+/// The skills page worded by this PC: each skill, each folder that is not one, what the page
+/// says when it holds nothing, and why the owner's last change did not take.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillList {
+    pub skills: Vec<SkillRow>,
+    #[serde(default)]
+    pub broken: Vec<Hinted>,
+    pub empty: Hinted,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+}
+
+/// One skill on the skills page: its name, its description on one line, how many files it
+/// holds, and the site it is bound to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillRow {
+    pub name: String,
+    pub summary: String,
+    pub files: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site: Option<String>,
+}
+
+/// One skill opened: its description, the site it is bound to, its instructions as Markdown,
+/// the fingerprint a removal must still find, and its other files.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillPage {
+    pub name: String,
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site: Option<String>,
+    pub body: String,
+    pub base: String,
+    #[serde(default)]
+    pub files: Vec<SkillFile>,
+}
+
+/// A file of a skill other than its instructions: its path in the skill and its text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillFile {
+    pub path: String,
+    pub text: String,
+}
+
+/// The memory page worded by this PC: what it holds, the newest facts or those `query` finds,
+/// what the page says when none are listed, and why it could not be read.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryList {
+    #[serde(default)]
+    pub query: String,
+    pub overview: String,
+    pub facts: Vec<FactRow>,
+    pub empty: Hinted,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+}
+
+/// One fact on the memory page: the id that names it back, its words, and the day it was
+/// learned.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FactRow {
+    pub id: String,
+    pub text: String,
+    pub learned: String,
+}
+
+/// One fact opened: its words, the day it was learned, the words it rests on, and the facts
+/// around it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FactPage {
+    pub id: String,
+    pub text: String,
+    pub learned: String,
+    #[serde(default)]
+    pub heard: Vec<Heard>,
+    #[serde(default)]
+    pub around: Vec<Around>,
+}
+
+/// Words a fact rests on: the app they came through, when this PC is not where they were said,
+/// and when they were said.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Heard {
+    pub id: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    pub at: String,
+}
+
+/// Something around a fact, under a label: a fact it took in, replaced or was replaced by, or
+/// the last day it held. `opens` is set when the row names a fact the page can open, and `undo`
+/// when the owner can take back what tidying memory did there.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Around {
+    pub id: String,
+    pub label: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub when: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub opens: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo: Option<Undo>,
+}
+
+/// Taking back what tidying memory did: the fact to send in [`FromWindow::SplitFact`], and the
+/// words on the button.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Undo {
+    pub fact: String,
+    pub label: String,
+}
+
+/// The usage page worded by this PC for one span: the spans to choose from, the totals, a bar
+/// for each hour, day or month, and the counts by model and by kind of work. `empty` says why
+/// there is nothing to count, and then the rest is empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageReport {
+    pub span: UsageSpan,
+    pub spans: Vec<SpanName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub empty: Option<String>,
+    #[serde(default)]
+    pub totals: Vec<Figure>,
+    #[serde(default)]
+    pub bars: Vec<UsageBar>,
+    #[serde(default)]
+    pub models: Counted,
+    #[serde(default)]
+    pub works: Counted,
+}
+
+/// A span the usage page can count over, and its name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpanName {
+    pub span: UsageSpan,
+    pub label: String,
+}
+
+/// A count under its name, both worded.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Figure {
+    pub label: String,
+    pub value: String,
+}
+
+/// One bar of the usage chart: the hour, day or month it counts, how many tokens it counts
+/// worded, and its height in thousandths of the tallest bar.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageBar {
+    pub name: String,
+    pub count: String,
+    pub height: u16,
+}
+
+/// The counts under one title, one row for each model or kind of work.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Counted {
+    pub title: String,
+    #[serde(default)]
+    pub rows: Vec<CountedRow>,
+}
+
+/// One model or kind of work and its counts, in the order of the report's totals.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CountedRow {
+    pub name: String,
+    pub figures: Vec<Figure>,
+}
+
+/// A line on the routines page with a quieter line under it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hinted {
+    pub title: String,
+    pub hint: String,
+}
+
+/// A routine as the drawer lists it. `before` and `after` are the half of the day around the
+/// clock `time` as the owner's language writes it, either of them empty. `day` is left out when
+/// it runs today.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Coming {
+    pub name: String,
+    pub before: String,
+    pub time: String,
+    pub after: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<String>,
+}
+
+/// A fact as the drawer lists it, on one line. `day` is left out when it was learned today.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Learned {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<String>,
 }
 
 /// Where in the conversation a window brings the owner to.
@@ -120,6 +431,92 @@ pub enum Spot {
     Form { id: u64 },
     /// The newest line.
     End,
+}
+
+/// A card that asks the owner before a tool runs, worded as a chat room shows it: its title, the
+/// rows of what the call would do, whether a value was cut short, and whether the owner answers
+/// it on the card.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskFace {
+    pub title: String,
+    pub rows: Vec<AskRow>,
+    #[serde(default)]
+    pub cut: bool,
+    #[serde(default = "answerable")]
+    pub answerable: bool,
+}
+
+/// One row of an [`AskFace`]: what it is, its value, and whether the value is code, as a command
+/// or a file's text, drawn in a fixed-width face.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskRow {
+    pub label: String,
+    pub value: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub code: bool,
+}
+
+/// A form card worded as a window shows it: its title, the lines under it, the fields the owner
+/// types into, its two buttons, and whether the owner answers it only on the PC, as a connector
+/// that signs in through the PC's browser.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FormFace {
+    pub title: String,
+    pub lines: Vec<String>,
+    pub fields: Vec<FormField>,
+    pub keep: String,
+    pub later: String,
+    #[serde(default)]
+    pub on_pc: bool,
+}
+
+/// One field of a [`FormFace`]: the name its value goes back under, its label, and whether what
+/// is typed stays hidden.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FormField {
+    pub name: String,
+    pub label: String,
+    #[serde(default)]
+    pub hidden: bool,
+}
+
+/// What came of a call the owner allowed, worded as a card's foot shows it: how it ended when
+/// that is worth a word, what the tool returned as Markdown, and each output a command wrote.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RanFace {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<RanNote>,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub outputs: Vec<RanOutput>,
+}
+
+/// How a call ended, in the owner's words, and how loudly it reads.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RanNote {
+    pub text: String,
+    pub tone: RanTone,
+}
+
+/// How loudly a [`RanNote`] reads: calm, worth a look, or failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RanTone {
+    Quiet,
+    Warn,
+    Danger,
+}
+
+/// One output of a command, under its label.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RanOutput {
+    pub label: String,
+    pub text: String,
+}
+
+fn answerable() -> bool {
+    true
 }
 
 /// What the daemon sends to every window, one JSON object per line.
@@ -168,20 +565,30 @@ pub enum ToWindow {
         at: i64,
     },
     /// dotori wants to call a tool that acts toward other people, and waits for the owner.
+    /// `face` is the card already worded, for a window that cannot word it from `tool` and
+    /// `input` itself, such as a phone's.
     Ask {
         id: u64,
         tool: String,
         input: String,
         #[serde(default)]
         at: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        face: Option<AskFace>,
     },
     /// The owner allowed or declined what dotori asked about.
     Decided { id: u64, ok: bool },
     /// What dotori asked about no longer waits, so the owner's answer came too late.
     Lapsed { id: u64 },
     /// What came of the call `id` once the owner decided, as the main session hears it on the
-    /// decision channel, so the card can show it.
-    Ran { id: u64, text: String },
+    /// decision channel, so the card can show it, with what the card shows worded for windows
+    /// that do not word it themselves.
+    Ran {
+        id: u64,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        face: Option<RanFace>,
+    },
     /// Which of the owner's PCs holds the browser now. Sent only while PCs are linked, and never
     /// kept in the conversation.
     BrowserAt { pc: String, here: bool },
@@ -203,15 +610,24 @@ pub enum ToWindow {
     /// The owner's ask to try again was taken, so the model is called again.
     Retried,
     /// dotori asks the owner to type something it keeps, on a card. What they type goes back
-    /// with [`FromWindow::Fill`].
+    /// with [`FromWindow::Fill`]. `face` is the card already worded, for a window that cannot
+    /// word it from `form` itself, such as a phone's.
     Form {
         id: u64,
         form: Form,
         #[serde(default)]
         at: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        face: Option<FormFace>,
     },
-    /// The form card `id` no longer waits, and how it ended.
-    FormClosed { id: u64, closed: Closed },
+    /// The form card `id` no longer waits, and how it ended. `said` is how the card reads now,
+    /// for a window that cannot word it itself.
+    FormClosed {
+        id: u64,
+        closed: Closed,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        said: Option<String>,
+    },
     /// Everything shown so far is dropped, and the backlog follows again, as when this PC took
     /// the conversation from the PC that runs the main session.
     Again,
@@ -219,7 +635,51 @@ pub enum ToWindow {
     /// the conversation and scrolls there. Never kept in the conversation, and a window that
     /// connects soon after hears it once it is caught up.
     Reveal { at: Spot },
+    /// A line from the browser's screen, as the screen door writes it to a window on this PC.
+    /// Sent only to the window that watches the screen through its line, and never kept in the
+    /// conversation.
+    Screen { line: String },
+    /// The browser's screen went away, as when another PC took the browser. The window that
+    /// watches it hears it again once it is back.
+    ScreenDown,
+    /// A notification to show, worded as this PC's own, for a window on another device that
+    /// stays connected while the owner is away from the conversation. It replaces the one with
+    /// the same tag. Never kept in the conversation.
+    Notice { preview: Preview },
+    /// The notification `tag` is no longer news, as when its card was answered.
+    NoticeGone { tag: String },
+    /// The owner sees the conversation again, so every notification is taken back.
+    NoticesGone,
+    /// What the drawer lists now, worded for a window that cannot read this PC's files. Sent
+    /// only to the window that asked, and never kept in the conversation.
+    Glanced { glance: Glance },
+    /// The routines page, worded by this PC, for the window on another device that asked or
+    /// changed a routine.
+    RoutinesListed { list: RoutineList },
+    /// The skills page, worded by this PC, for the window on another device that asked or
+    /// removed a skill.
+    SkillsListed { list: SkillList },
+    /// The skill `name` the window on another device opened, or `None` once it is gone.
+    SkillShown {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        skill: Option<SkillPage>,
+    },
+    /// The memory page, worded by this PC, for the window on another device that asked.
+    MemoryListed { list: MemoryList },
+    /// The fact `id` the window on another device opened, or `None` once it is gone.
+    FactShown {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fact: Option<FactPage>,
+    },
+    /// The usage page, worded by this PC, for the window on another device that asked.
+    UsageShown { usage: UsageReport },
     /// dotori is quitting, so the window closes now instead of waiting to reconnect. The last
     /// line a window hears, never kept in the conversation.
     Quitting,
 }
+
+#[cfg(test)]
+#[path = "window.test.rs"]
+mod tests;

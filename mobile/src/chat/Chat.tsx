@@ -3,37 +3,52 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import {
   FlatList,
   Pressable,
+  RefreshControl,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
-import type { Line, Quote } from "../link/link";
+import type { Quote } from "../link/link";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
+import { CardView } from "./CardView";
+import { ChatHead } from "./ChatHead";
 import { ChatLine } from "./ChatLine";
 import { Composer } from "./Composer";
+import { Drawer } from "../drawer/Drawer";
 import { LineMenu } from "./LineMenu";
-import { Thinking } from "./Thinking";
+import { ChatFoot } from "./ChatFoot";
 import { AWAY_FROM_LATEST, FOLLOW_SLACK, ICON, sheets } from "./look";
 import { quotedLine } from "./quote";
+import { waitsOnOwner, type Item } from "./store";
 import { connection } from "../pc";
 import { chat } from ".";
 
 export function Chat() {
-  const { lines, replying, held, working } = useSyncExternalStore(
-    chat.subscribe,
-    chat.snapshot,
-  );
-  const { phase } = useSyncExternalStore(
+  const {
+    lines,
+    items,
+    cards,
+    replying,
+    held,
+    working,
+    days,
+    drafts,
+    tooLarge,
+    pictures,
+    rooms,
+  } = useSyncExternalStore(chat.subscribe, chat.snapshot);
+  const { phase, pulling } = useSyncExternalStore(
     connection.subscribe,
     connection.snapshot,
   );
-  const thinking = working && phase === "open";
+  const asking = cards.some(waitsOnOwner);
+  const thinking = working && phase === "open" && !asking;
   const scheme = useScheme();
   const styles = sheets[scheme];
-  const list = useRef<FlatList<Line>>(null);
+  const list = useRef<FlatList<Item>>(null);
   const following = useRef(true);
   const shown = useRef(false);
   const [away, setAway] = useState(false);
@@ -59,6 +74,10 @@ export function Chat() {
     }
   }
 
+  function pulled() {
+    void connection.refresh();
+  }
+
   function toLatest() {
     following.current = true;
     list.current?.scrollToEnd({ animated: true });
@@ -66,7 +85,7 @@ export function Chat() {
 
   function toQuoted(quote: Quote) {
     const target = quotedLine(lines, quote);
-    const index = lines.findIndex((line) => line.id === target?.id);
+    const index = items.findIndex((item) => item.id === target?.id);
     if (index >= 0) {
       following.current = false;
       list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
@@ -76,20 +95,33 @@ export function Chat() {
   return (
     <SafeAreaView testID="screen" style={styles.screen}>
       <KeyboardAvoidingView behavior="padding" style={styles.screen}>
+        <ChatHead styles={styles} scheme={scheme} />
         <View style={styles.lineArea}>
           <FlatList
             ref={list}
             style={styles.lineList}
-            data={lines}
-            keyExtractor={(line) => line.id}
-            renderItem={({ item }) => (
-              <ChatLine
-                line={item}
-                styles={styles}
-                scheme={scheme}
-                onQuote={toQuoted}
-              />
-            )}
+            data={items}
+            keyExtractor={(item) => item.id}
+            renderItem={({ item }) =>
+              item.kind === "line" ? (
+                <ChatLine
+                  line={item.line}
+                  day={days.get(item.line.id) ?? null}
+                  pictures={pictures}
+                  styles={styles}
+                  scheme={scheme}
+                  onQuote={toQuoted}
+                />
+              ) : (
+                <CardView
+                  card={item.card}
+                  last={item.id === items.at(-1)?.id}
+                  rooms={rooms}
+                  styles={styles}
+                  scheme={scheme}
+                />
+              )
+            }
             onScroll={scrolled}
             onContentSizeChange={grew}
             onLayout={resized}
@@ -100,7 +132,18 @@ export function Chat() {
                 animated: true,
               })
             }
-            ListFooterComponent={<Thinking shown={thinking} styles={styles} />}
+            ListFooterComponent={
+              <ChatFoot thinking={thinking} styles={styles} scheme={scheme} />
+            }
+            refreshControl={
+              <RefreshControl
+                refreshing={pulling}
+                onRefresh={pulled}
+                tintColor={palettes[scheme].muted}
+                colors={[palettes[scheme].muted]}
+                progressBackgroundColor={palettes[scheme].surface}
+              />
+            }
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.lines}
@@ -123,11 +166,14 @@ export function Chat() {
         </View>
         <Composer
           replying={replying}
+          drafts={drafts}
+          tooLarge={tooLarge}
           ready={phase === "open"}
           styles={styles}
           scheme={scheme}
         />
       </KeyboardAvoidingView>
+      <Drawer styles={styles} scheme={scheme} />
       {held === null ? null : (
         <LineMenu
           held={held}

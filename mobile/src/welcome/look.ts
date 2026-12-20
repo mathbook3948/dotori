@@ -19,6 +19,7 @@ export const TILE = 28;
 export const ROW = 48;
 export const DOT = 6;
 export const FACE = size.greeting;
+export const FLIGHT_MS = 620;
 
 export const GREET_FIRST = 400;
 export const GREET_EVERY = 1200;
@@ -133,6 +134,13 @@ function sheet(scheme: Scheme) {
     },
     start: { ...main, backgroundColor: palette.text },
     startText: { color: palette.canvas, ...typography.title },
+    faceSlot: { width: FACE, height: FACE },
+    carried: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      transformOrigin: "bottom",
+    },
     joinPage: {
       flex: 1,
       justifyContent: "center",

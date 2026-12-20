@@ -1,3 +1,4 @@
+import type { ScreenSaid } from "../browser/screen";
 export type Speaker = "owner" | "assistant";
 
 export type Quote = {
@@ -40,19 +41,352 @@ export type Line = {
   readonly id: string;
   readonly speaker: Speaker;
   readonly text: string;
+  readonly files: readonly SentFile[];
   readonly blocks: readonly Block[];
   readonly at: number;
   readonly quote: Quote | null;
 };
 
+export type SentFile = { readonly id: string; readonly name: string };
+
+export type Carried = {
+  readonly name: string;
+  readonly data: string;
+};
+
+export const CARRIED_MOST = 24 * 1024 * 1024;
+
+export type AskRow = {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+  readonly code: boolean;
+};
+
+export type Ask = {
+  readonly id: number;
+  readonly title: string;
+  readonly rows: readonly AskRow[];
+  readonly cut: boolean;
+  readonly answerable: boolean;
+};
+
+export type Tone = "quiet" | "warn" | "danger";
+
+export type Note = { readonly text: string; readonly tone: Tone };
+
+export type Output = {
+  readonly id: string;
+  readonly label: string;
+  readonly text: string;
+};
+
+export type Came = {
+  readonly note: Note | null;
+  readonly body: readonly Block[];
+  readonly outputs: readonly Output[];
+};
+
+export type FormField = {
+  readonly id: string;
+  readonly label: string;
+  readonly hidden: boolean;
+};
+
+export type FormAsk = {
+  readonly id: number;
+  readonly title: string;
+  readonly lines: readonly string[];
+  readonly fields: readonly FormField[];
+  readonly keep: string;
+  readonly later: string;
+  readonly onPc: boolean;
+};
+
+export type Thread =
+  | { readonly kind: "untitled" }
+  | { readonly kind: "titled"; readonly title: string };
+
+export type Room =
+  | { readonly kind: "direct" }
+  | {
+      readonly kind: "shared";
+      readonly group: string | null;
+      readonly name: string;
+      readonly thread: Thread | null;
+    };
+
+export type Traffic = {
+  readonly channel: string;
+  readonly place: string;
+  readonly mine: boolean;
+  readonly text: string;
+  readonly blocks: readonly Block[];
+  readonly at: number;
+  readonly alsoTo: string | null;
+};
+
+export const ROUTINE = "routine";
+
+export type Coming = {
+  readonly id: string;
+  readonly name: string;
+  readonly before: string;
+  readonly time: string;
+  readonly after: string;
+  readonly day: string | null;
+};
+
+export type Learned = {
+  readonly id: string;
+  readonly text: string;
+  readonly day: string | null;
+};
+
+export type Skill = { readonly id: string; readonly name: string };
+
+export type Glance = {
+  readonly routines: readonly Coming[];
+  readonly facts: readonly Learned[];
+  readonly skills: readonly Skill[];
+};
+
+export type RoutineRow = {
+  readonly id: string;
+  readonly name: string;
+  readonly under: string;
+  readonly next: string | null;
+  readonly on: boolean;
+  readonly failed: string | null;
+  readonly app: string | null;
+};
+
+export type Hinted = {
+  readonly id: string;
+  readonly title: string;
+  readonly hint: string;
+};
+
+export type RoutineList = {
+  readonly routines: readonly RoutineRow[];
+  readonly broken: readonly Hinted[];
+  readonly empty: Hinted;
+  readonly failed: string | null;
+};
+
+export type SkillRow = {
+  readonly id: string;
+  readonly name: string;
+  readonly summary: string;
+  readonly files: number;
+  readonly site: string | null;
+};
+
+export type SkillList = {
+  readonly skills: readonly SkillRow[];
+  readonly broken: readonly Hinted[];
+  readonly empty: Hinted;
+  readonly failed: string | null;
+};
+
+export type SkillFile = {
+  readonly id: string;
+  readonly path: string;
+  readonly text: string;
+  readonly last: boolean;
+};
+
+export type SkillPage = {
+  readonly name: string;
+  readonly description: string;
+  readonly site: string | null;
+  readonly body: readonly Block[];
+  readonly text: string;
+  readonly base: string;
+  readonly files: readonly SkillFile[];
+};
+
+export type FactRow = {
+  readonly id: string;
+  readonly text: string;
+  readonly learned: string;
+};
+
+export type MemoryList = {
+  readonly query: string;
+  readonly overview: string;
+  readonly facts: readonly FactRow[];
+  readonly empty: Hinted;
+  readonly failed: string | null;
+};
+
+export type Heard = {
+  readonly id: string;
+  readonly text: string;
+  readonly channel: string | null;
+  readonly at: string;
+};
+
+export type Around = {
+  readonly id: string;
+  readonly label: string;
+  readonly text: string;
+  readonly when: string;
+  readonly opens: string | null;
+  readonly undo: Undo | null;
+};
+
+export type Undo = {
+  readonly fact: string;
+  readonly label: string;
+};
+
+export type FactPage = {
+  readonly id: string;
+  readonly text: string;
+  readonly learned: string;
+  readonly heard: readonly Heard[];
+  readonly around: readonly Around[];
+};
+
+export type UsageSpan = "today" | "week" | "month" | "all";
+
+export type SpanName = {
+  readonly id: UsageSpan;
+  readonly span: UsageSpan;
+  readonly label: string;
+};
+
+export type Figure = {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+};
+
+export type UsageBar = {
+  readonly id: string;
+  readonly name: string;
+  readonly count: string;
+  readonly height: number;
+};
+
+export type CountedRow = {
+  readonly id: string;
+  readonly first: boolean;
+  readonly name: string;
+  readonly figures: readonly Figure[];
+};
+
+export type Counted = {
+  readonly title: string;
+  readonly rows: readonly CountedRow[];
+};
+
+export type UsageReport = {
+  readonly span: UsageSpan;
+  readonly spans: readonly SpanName[];
+  readonly empty: string | null;
+  readonly totals: readonly Figure[];
+  readonly bars: readonly UsageBar[];
+  readonly models: Counted;
+  readonly works: Counted;
+};
+
+export type Preview = {
+  readonly tag: string;
+  readonly title: string;
+  readonly body: string;
+};
+
+export type Pusher = "apple" | "google";
+
+export type Seat = {
+  readonly address: string;
+  readonly seal: string;
+  readonly pusher: Pusher;
+};
+
+export type Failure =
+  "key" | "missing" | "busy" | "unreachable" | "unfinished" | "other";
+
 export type LinkEvent =
   | { readonly kind: "line"; readonly line: Line }
+  | { readonly kind: "ask"; readonly ask: Ask }
+  | { readonly kind: "decided"; readonly id: number; readonly ok: boolean }
+  | { readonly kind: "lapsed"; readonly id: number }
+  | { readonly kind: "ran"; readonly id: number; readonly came: Came | null }
+  | {
+      readonly kind: "failed";
+      readonly failure: Failure;
+      readonly detail: string;
+    }
+  | { readonly kind: "retried" }
+  | { readonly kind: "form"; readonly form: FormAsk }
+  | { readonly kind: "traffic"; readonly traffic: Traffic }
+  | { readonly kind: "screen"; readonly said: ScreenSaid }
+  | { readonly kind: "screenDown" }
+  | { readonly kind: "glanced"; readonly glance: Glance }
+  | { readonly kind: "routines"; readonly list: RoutineList }
+  | { readonly kind: "skills"; readonly list: SkillList }
+  | {
+      readonly kind: "skill";
+      readonly name: string;
+      readonly skill: SkillPage | null;
+    }
+  | { readonly kind: "memory"; readonly list: MemoryList }
+  | {
+      readonly kind: "fact";
+      readonly id: string;
+      readonly fact: FactPage | null;
+    }
+  | { readonly kind: "usage"; readonly usage: UsageReport }
+  | {
+      readonly kind: "named";
+      readonly channel: string;
+      readonly place: string;
+      readonly room: Room | null;
+    }
+  | {
+      readonly kind: "formClosed";
+      readonly id: number;
+      readonly said: string;
+    }
+  | { readonly kind: "notice"; readonly preview: Preview }
+  | { readonly kind: "noticeGone"; readonly tag: string }
+  | { readonly kind: "noticesGone" }
   | { readonly kind: "again" }
   | { readonly kind: "working"; readonly busy: boolean }
   | { readonly kind: "closed" };
 
 export type Link = {
   readonly open: (receive: (event: LinkEvent) => void) => () => void;
-  readonly say: (text: string, quote: Quote | null) => boolean;
+  readonly say: (
+    text: string,
+    quote: Quote | null,
+    carried: readonly Carried[],
+  ) => boolean;
+  readonly decide: (id: number, ok: boolean) => boolean;
+  readonly retry: () => boolean;
+  readonly answerForm: (
+    id: number,
+    values: Readonly<Record<string, string>> | null,
+  ) => boolean;
+  readonly watchScreen: () => boolean;
+  readonly nextFrame: () => boolean;
+  readonly toScreen: (line: string) => boolean;
+  readonly glance: () => boolean;
+  readonly routines: () => boolean;
+  readonly turnRoutine: (id: string, on: boolean) => boolean;
+  readonly removeRoutine: (id: string) => boolean;
+  readonly skills: () => boolean;
+  readonly skill: (name: string) => boolean;
+  readonly removeSkill: (name: string, base: string) => boolean;
+  readonly memory: (query: string) => boolean;
+  readonly fact: (id: string) => boolean;
+  readonly forgetFact: (id: string) => boolean;
+  readonly splitFact: (id: string) => boolean;
+  readonly usage: (span: UsageSpan) => boolean;
+  readonly watched: (watched: boolean) => boolean;
+  readonly notices: (stays: boolean, push: Seat | null) => boolean;
   readonly close: () => void;
 };

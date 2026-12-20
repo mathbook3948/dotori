@@ -73,6 +73,7 @@ fn ask(id: u64) -> ToWindow {
         tool: String::from("send_email"),
         input: String::from(r#"{"purpose":"팀에 메일을 보내요","to":"team@example.com"}"#),
         at: 0,
+        face: None,
     }
 }
 
@@ -90,6 +91,7 @@ fn form(id: u64) -> ToWindow {
         id,
         form: github(),
         at: 0,
+        face: None,
     }
 }
 
@@ -198,6 +200,7 @@ fn a_card_that_waits_is_shown_as_its_card_is_titled_and_taken_back_once_it_ends(
     notices.line(&ToWindow::FormClosed {
         id: 8,
         closed: Closed::Kept,
+        said: None,
     });
     notices.line(&ToWindow::Lapsed { id: 7 });
     assert_eq!(

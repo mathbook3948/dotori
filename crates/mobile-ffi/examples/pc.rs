@@ -36,6 +36,11 @@ impl Inbox for Collect {
 
 #[tokio::main]
 async fn main() -> Result<(), String> {
+    dotori_connectors::attachment::attachments_in(
+        std::env::temp_dir()
+            .join(format!("dotori-test-pc-{}", std::process::id()))
+            .join("attachments"),
+    );
     let (channel, _) =
         AppChannel::bind(Secret::new(String::from("unused"))).map_err(|error| error.to_string())?;
     let keep = Arc::new(KeptInMemory::default());

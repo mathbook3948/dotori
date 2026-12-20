@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
-import { blocks, join, newDevice, open } from "../ffi/index";
+import {
+  blocks,
+  join,
+  newDevice,
+  newSeal,
+  open,
+  openNotice,
+} from "../ffi/index";
 import { PC } from "../ffi/pc";
 import { blocksOf } from "../src/link/blocks";
 import type { Line, Link } from "../src/link/link";
@@ -8,9 +15,13 @@ import { rustPairing, type RustCalls } from "../src/link/rust";
 import { SAMPLE_BLOCKS, SAMPLE_TEXT } from "../src/link/sample";
 import { memoryVault } from "../src/link/vault";
 import { quoteOf } from "../src/chat/quote";
+import { openedPreview } from "../src/notices/sealed";
+import { FAKE_SEAL } from "../src/link/fake";
 
 const WAIT_MS = 10_000;
-const CALLS: RustCalls = { newDevice, join, open, blocks };
+const DOT =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+const CALLS: RustCalls = { newDevice, join, open, blocks, newSeal };
 
 const pc = Bun.spawn([PC], { stdin: "pipe", stdout: "pipe" });
 let code = "";
@@ -76,14 +87,14 @@ test(
     const { heard, said } = listened(link);
 
     const first = said("re: hello from bun");
-    link.say("hello from bun", null);
+    link.say("hello from bun", null, []);
     await first;
     const answer = heard[1];
     if (answer === undefined) {
       throw new Error("the PC did not answer");
     }
     const second = said("re: and again");
-    link.say("and again", quoteOf(answer));
+    link.say("and again", quoteOf(answer), []);
     await second;
 
     expect(heard.map((one) => [one.speaker, one.text])).toEqual([
@@ -99,7 +110,7 @@ test(
       at: answer.at,
     });
     link.close();
-    expect(link.say("after closing", null)).toBe(false);
+    expect(link.say("after closing", null, [])).toBe(false);
   },
   WAIT_MS,
 );
@@ -119,7 +130,7 @@ test(
     const link = opened.link;
     const { heard, said } = listened(link);
     const answered = said("re: back again");
-    link.say("back again", null);
+    link.say("back again", null, []);
     await answered;
     expect(heard.map((one) => one.text)).toEqual([
       "hello from bun",
@@ -129,6 +140,10 @@ test(
       "back again",
       "re: back again",
     ]);
+    const photo = said("re: a photo");
+    link.say("a photo", null, [{ name: "dot.png", data: DOT }]);
+    await photo;
+    expect(heard.at(-2)?.files.map((file) => file.name)).toEqual(["dot.png"]);
     link.close();
   },
   WAIT_MS,
@@ -156,4 +171,21 @@ test(
 
 test("the web build's sample reply has the blocks Rust reads from it", () => {
   expect(blocksOf(blocks(SAMPLE_TEXT))).toEqual([...SAMPLE_BLOCKS]);
+});
+
+test("a notice another implementation sealed opens through the phone's Rust", () => {
+  const sealed =
+    "ZGVmZ2hpamtsbW5vTzPPq/+HTHCJu2UTi6v0sQSv5lj6ctGPLbByX3ySJ1Vmm57CzVUuCr3V6AZqFwRVePu28ZT32n7OnwYMiFrMafj8tURzK+iEffKAIUD9bnc9bhxqhgqHHqv3vilWDq8=";
+  expect(openedPreview(openNotice(FAKE_SEAL, sealed))).toEqual({
+    tag: "reply",
+    title: "도토리",
+    body: "내일 9시에 회의가 있어요",
+  });
+  expect(openNotice(newSeal(), sealed)).toBeUndefined();
+});
+
+test("each new seal is a fresh 32-byte key", () => {
+  const seal = newSeal();
+  expect(atob(seal)).toHaveLength(32);
+  expect(newSeal()).not.toBe(seal);
 });

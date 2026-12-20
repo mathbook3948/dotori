@@ -217,3 +217,23 @@ fn a_reply_crosses_as_the_blocks_a_window_draws() {
         ])
     );
 }
+
+#[test]
+fn a_notice_sealed_with_a_new_seal_opens_on_the_phone() {
+    let seal = new_seal().expect("seal");
+    let preview = notice::Preview {
+        tag: String::from("reply"),
+        title: String::from("dotori"),
+        body: String::from("Done"),
+    };
+    let sealed = notice::seal(&Secret::new(seal.clone()), &preview).expect("sealed");
+    let opened = open_notice(seal, sealed).expect("opened");
+    assert_eq!(
+        serde_json::from_str::<Value>(&opened).expect("json"),
+        json!({ "tag": "reply", "title": "dotori", "body": "Done" })
+    );
+    assert_eq!(
+        open_notice(new_seal().expect("seal"), String::from("AAAA")),
+        None
+    );
+}

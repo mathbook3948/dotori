@@ -6,6 +6,24 @@ import {
   failureOf,
   heardEvent,
   heardLine,
+  decideLine,
+  fillLine,
+  GLANCE,
+  NEXT_FRAME,
+  removeRoutineLine,
+  ROUTINES,
+  removeSkillLine,
+  memoryLine,
+  factLine,
+  forgetFactLine,
+  splitFactLine,
+  usageLine,
+  skillLine,
+  SKILLS,
+  turnRoutineLine,
+  screenLine,
+  WATCH_SCREEN,
+  RETRY,
   rustLink,
   rustPairing,
   sayLine,
@@ -22,6 +40,7 @@ test("the owner's words and the assistant's replies become lines", () => {
     id: "1",
     speaker: "owner",
     text: "hi",
+    files: [],
     blocks: plainBlocks("hi"),
     at: 1,
     quote: null,
@@ -32,6 +51,7 @@ test("the owner's words and the assistant's replies become lines", () => {
     id: "2",
     speaker: "assistant",
     text: "hello",
+    files: [],
     blocks: plainBlocks("hello"),
     at: 0,
     quote: null,
@@ -49,6 +69,7 @@ test("a line keeps the earlier line it answers", () => {
     id: "1",
     speaker: "owner",
     text: "yes",
+    files: [],
     blocks: plainBlocks("yes"),
     at: 5,
     quote: { by: "assistant", text: "ready?", at: 4 },
@@ -88,6 +109,7 @@ test("the PC starting over reads as again, and other window news is passed", () 
       id: "3",
       speaker: "assistant",
       text: "hi",
+      files: [],
       blocks: plainBlocks("hi"),
       at: 0,
       quote: null,
@@ -116,6 +138,7 @@ const PAIR = `${"1".repeat(64)}:${"2".repeat(64)}`;
 
 function stubCalls(fail: unknown = null) {
   let made = 0;
+  let sealed = 0;
   const calls: RustCalls = {
     newDevice(name) {
       made += 1;
@@ -139,8 +162,12 @@ function stubCalls(fail: unknown = null) {
           })
         : Promise.reject(fail),
     blocks: () => "[]",
+    newSeal() {
+      sealed += 1;
+      return `${String(sealed).repeat(43)}=`;
+    },
   };
-  return { calls, made: () => made };
+  return { calls, made: () => made, sealed: () => sealed };
 }
 
 test("a phone is made once, kept, and joins as itself", async () => {
@@ -242,4 +269,722 @@ test("the PC at work reads as working, and anything but true as not", () => {
     kind: "working",
     busy: false,
   });
+});
+
+const ASKED = JSON.stringify({
+  kind: "ask",
+  id: 7,
+  tool: "mail__send",
+  input: '{"to":"mina@example.com"}',
+  at: 5,
+  face: {
+    title: "도토리가 이 일을 해도 될지 물어요",
+    rows: [
+      { label: "도구", value: "mail send" },
+      { label: "받는 사람", value: "mina@example.com", code: true },
+    ],
+    cut: false,
+    answerable: true,
+  },
+});
+
+test("a call that waits for the owner reads as the card the PC worded", () => {
+  expect(heardEvent(ASKED, "1", read)).toEqual({
+    kind: "ask",
+    ask: {
+      id: 7,
+      title: "도토리가 이 일을 해도 될지 물어요",
+      rows: [
+        { id: "0:도구", label: "도구", value: "mail send", code: false },
+        {
+          id: "1:받는 사람",
+          label: "받는 사람",
+          value: "mina@example.com",
+          code: true,
+        },
+      ],
+      cut: false,
+      answerable: true,
+    },
+  });
+});
+
+test("a card the PC did not word, or worded wrong, is passed over", () => {
+  expect(
+    heardEvent('{"kind":"ask","id":7,"tool":"t","input":"{}"}', "1", read),
+  ).toBeNull();
+  expect(
+    heardEvent(
+      '{"kind":"ask","id":7,"face":{"title":"t","rows":[{"label":1}]}}',
+      "1",
+      read,
+    ),
+  ).toBeNull();
+  expect(
+    heardEvent('{"kind":"decided","id":"7","ok":true}', "1", read),
+  ).toBeNull();
+});
+
+test("what became of a card reads by its id", () => {
+  expect(heardEvent('{"kind":"decided","id":7,"ok":true}', "1", read)).toEqual({
+    kind: "decided",
+    id: 7,
+    ok: true,
+  });
+  expect(heardEvent('{"kind":"decided","id":7,"ok":false}', "1", read)).toEqual(
+    {
+      kind: "decided",
+      id: 7,
+      ok: false,
+    },
+  );
+  expect(heardEvent('{"kind":"lapsed","id":7}', "1", read)).toEqual({
+    kind: "lapsed",
+    id: 7,
+  });
+  expect(heardEvent('{"kind":"ran","id":7,"text":"sent"}', "1", read)).toEqual({
+    kind: "ran",
+    id: 7,
+    came: null,
+  });
+});
+
+test("what came of an allowed call reads as the PC words the card's foot", () => {
+  const ran = (face: object) =>
+    heardEvent(
+      JSON.stringify({ kind: "ran", id: 7, text: "t", face }),
+      "1",
+      read,
+    );
+  expect(
+    ran({
+      note: { text: "오류", tone: "danger" },
+      body: "",
+      outputs: [{ label: "결과", text: "dotori" }],
+    }),
+  ).toEqual({
+    kind: "ran",
+    id: 7,
+    came: {
+      note: { text: "오류", tone: "danger" },
+      body: [],
+      outputs: [{ id: "0:결과", label: "결과", text: "dotori" }],
+    },
+  });
+  expect(ran({ body: "보냈어요" })).toMatchObject({
+    came: { note: null, body: read("보냈어요"), outputs: [] },
+  });
+  expect(ran({ note: { text: "x", tone: "loud" }, body: " " })).toEqual({
+    kind: "ran",
+    id: 7,
+    came: null,
+  });
+});
+
+test("deciding names the card the way the PC reads it", () => {
+  expect(JSON.parse(decideLine(7, true))).toEqual({
+    kind: "decide",
+    id: 7,
+    ok: true,
+  });
+});
+
+test("a model that could not answer reads with why, and trying again is one line", () => {
+  expect(
+    heardEvent(
+      '{"kind":"model_failed","failure":"busy","detail":"529","at":3}',
+      "1",
+      read,
+    ),
+  ).toEqual({ kind: "failed", failure: "busy", detail: "529" });
+  expect(
+    heardEvent('{"kind":"model_failed","failure":"new"}', "1", read),
+  ).toEqual({ kind: "failed", failure: "other", detail: "" });
+  expect(heardEvent('{"kind":"retried"}', "1", read)).toEqual({
+    kind: "retried",
+  });
+  expect(JSON.parse(RETRY)).toEqual({ kind: "retry" });
+});
+
+test("files sent with a line are named without the PC's folders", () => {
+  const heard = heardLine(
+    JSON.stringify({
+      kind: "owner",
+      text: "",
+      files: ["/home/me/work/attachments/dot.png", "C:\\Users\\me\\a.pdf", 3],
+    }),
+    "1",
+    read,
+  );
+  expect(heard?.files).toEqual([
+    { id: "/home/me/work/attachments/dot.png", name: "dot.png" },
+    { id: "C:\\Users\\me\\a.pdf", name: "a.pdf" },
+  ]);
+});
+
+test("files the phone carries ride on the line it says", () => {
+  expect(
+    JSON.parse(sayLine("look", null, [{ name: "a.png", data: "aGk=" }])),
+  ).toEqual({
+    kind: "say",
+    text: "look",
+    carried: [{ name: "a.png", data: "aGk=" }],
+  });
+});
+
+test("a card that asks the owner to type reads as the PC worded it", () => {
+  const heard = heardEvent(
+    JSON.stringify({
+      kind: "form",
+      id: 4,
+      form: { form: "secret" },
+      at: 1,
+      face: {
+        title: "shop 아이디와 비밀번호를 맡겨 주세요",
+        lines: ["shop.example.com에 보낼 때만 써요"],
+        fields: [
+          { name: "id", label: "아이디", hidden: false },
+          { name: "password", label: "비밀번호", hidden: true },
+        ],
+        keep: "맡기기",
+        later: "나중에",
+        on_pc: false,
+      },
+    }),
+    "1",
+    read,
+  );
+  expect(heard).toEqual({
+    kind: "form",
+    form: {
+      id: 4,
+      title: "shop 아이디와 비밀번호를 맡겨 주세요",
+      lines: ["shop.example.com에 보낼 때만 써요"],
+      fields: [
+        { id: "id", label: "아이디", hidden: false },
+        { id: "password", label: "비밀번호", hidden: true },
+      ],
+      keep: "맡기기",
+      later: "나중에",
+      onPc: false,
+    },
+  });
+  expect(heardEvent('{"kind":"form","id":4,"form":{}}', "1", read)).toBeNull();
+  expect(
+    heardEvent(
+      '{"kind":"form_closed","id":4,"closed":{"closed":"kept"},"said":"맡겼어요"}',
+      "1",
+      read,
+    ),
+  ).toEqual({ kind: "formClosed", id: 4, said: "맡겼어요" });
+});
+
+test("what the owner typed goes back by field, and putting off sends nothing", () => {
+  expect(JSON.parse(fillLine(4, { id: "me", password: "pw" }))).toEqual({
+    kind: "fill",
+    id: 4,
+    values: { id: "me", password: "pw" },
+  });
+  expect(JSON.parse(fillLine(4, null))).toEqual({
+    kind: "fill",
+    id: 4,
+    values: null,
+  });
+});
+
+test("lines from other chat apps and routines read as the PC window shows them", () => {
+  expect(
+    heardEvent(
+      '{"kind":"traffic","channel":"slack","place":"C1","who":"Yuno","text":"hi","at":5}',
+      "1",
+      read,
+    ),
+  ).toEqual({
+    kind: "traffic",
+    traffic: {
+      channel: "slack",
+      place: "C1",
+      mine: true,
+      text: "hi",
+      blocks: read("hi"),
+      at: 5,
+      alsoTo: null,
+    },
+  });
+  const routine = heardEvent(
+    JSON.stringify({
+      kind: "traffic",
+      channel: "routine",
+      place: "아침 브리핑",
+      who: "dotori",
+      text: "<routine_delivery>telegram</routine_delivery>\n맑아요",
+      at: 6,
+    }),
+    "1",
+    read,
+  );
+  expect(routine?.kind === "traffic" ? routine.traffic : null).toMatchObject({
+    mine: false,
+    text: "맑아요",
+    alsoTo: "telegram",
+  });
+  const chatOnly = heardEvent(
+    JSON.stringify({
+      kind: "traffic",
+      channel: "routine",
+      place: "r",
+      who: "dotori",
+      text: "<routine_delivery>chat</routine_delivery>\n맑아요",
+      at: 6,
+    }),
+    "1",
+    read,
+  );
+  expect(
+    chatOnly?.kind === "traffic" ? chatOnly.traffic.alsoTo : "x",
+  ).toBeNull();
+  expect(
+    heardEvent(
+      '{"kind":"traffic","channel":"decision","place":"t","who":"Yuno","text":"ok","at":1}',
+      "1",
+      read,
+    ),
+  ).toBeNull();
+  expect(
+    heardEvent(
+      '{"kind":"traffic","channel":"routine","place":"r","who":"Yuno","text":"go","at":1}',
+      "1",
+      read,
+    ),
+  ).toBeNull();
+});
+
+test("a room's name reads with its server and thread", () => {
+  expect(
+    heardEvent(
+      JSON.stringify({
+        kind: "named",
+        channel: "discord",
+        place: "C9",
+        room: {
+          kind: "shared",
+          group: "Friends",
+          name: "#general",
+          thread: { kind: "titled", title: "Trip" },
+        },
+      }),
+      "1",
+      read,
+    ),
+  ).toEqual({
+    kind: "named",
+    channel: "discord",
+    place: "C9",
+    room: {
+      kind: "shared",
+      group: "Friends",
+      name: "#general",
+      thread: { kind: "titled", title: "Trip" },
+    },
+  });
+  expect(
+    heardEvent(
+      '{"kind":"named","channel":"slack","place":"D1","room":{"kind":"direct"}}',
+      "1",
+      read,
+    ),
+  ).toEqual({
+    kind: "named",
+    channel: "slack",
+    place: "D1",
+    room: { kind: "direct" },
+  });
+  expect(
+    heardEvent(
+      '{"kind":"named","channel":"slack","place":"D1","room":null}',
+      "1",
+      read,
+    ),
+  ).toEqual({ kind: "named", channel: "slack", place: "D1", room: null });
+});
+
+test("the browser's screen reads through the line, and watching it is a line too", () => {
+  expect(
+    heardEvent(
+      JSON.stringify({
+        kind: "screen",
+        line: '{"kind":"state","mode":"owner"}',
+      }),
+      "1",
+      read,
+    ),
+  ).toEqual({
+    kind: "screen",
+    said: {
+      kind: "state",
+      state: { mode: "owner", url: null, asked: null, login: null, card: null },
+    },
+  });
+  expect(heardEvent('{"kind":"screen","line":"nope"}', "1", read)).toBeNull();
+  expect(heardEvent('{"kind":"screen_down"}', "1", read)).toEqual({
+    kind: "screenDown",
+  });
+  expect(JSON.parse(WATCH_SCREEN)).toEqual({ kind: "watch_screen" });
+  expect(JSON.parse(NEXT_FRAME)).toEqual({ kind: "next_frame" });
+  expect(JSON.parse(screenLine('{"kind":"give"}'))).toEqual({
+    kind: "to_screen",
+    line: '{"kind":"give"}',
+  });
+});
+
+test("what the drawer lists reads as the PC worded it, numbered for the list", () => {
+  expect(
+    heardEvent(
+      JSON.stringify({
+        kind: "glanced",
+        glance: {
+          routines: [
+            {
+              name: "Brief",
+              before: "",
+              time: "8:00",
+              after: "AM",
+              day: "Tomorrow",
+            },
+          ],
+          facts: [{ text: "Mina likes tea" }, "not a fact"],
+          skills: ["receipts", 3],
+        },
+      }),
+      "1",
+      read,
+    ),
+  ).toEqual({
+    kind: "glanced",
+    glance: {
+      routines: [
+        {
+          id: "0",
+          name: "Brief",
+          before: "",
+          time: "8:00",
+          after: "AM",
+          day: "Tomorrow",
+        },
+      ],
+      facts: [{ id: "0", text: "Mina likes tea", day: null }],
+      skills: [{ id: "0", name: "receipts" }],
+    },
+  });
+  expect(JSON.parse(GLANCE)).toEqual({ kind: "glance" });
+  expect(JSON.parse(ROUTINES)).toEqual({ kind: "routines" });
+  expect(JSON.parse(turnRoutineLine("a", false))).toEqual({
+    kind: "turn_routine",
+    id: "a",
+    on: false,
+  });
+  expect(JSON.parse(removeRoutineLine("a"))).toEqual({
+    kind: "remove_routine",
+    id: "a",
+  });
+});
+
+test("the routines page reads as the PC words it", () => {
+  const listed = {
+    kind: "routines_listed",
+    list: {
+      routines: [
+        {
+          id: "brief",
+          name: "아침 브리핑",
+          under: "매일 오전 8:00, Telegram에도 보내요",
+          next: "내일 오전 8:00",
+          on: true,
+          app: "telegram",
+        },
+        { name: "no id" },
+        { id: "off", name: "B", under: "u", on: false },
+      ],
+      broken: [{ title: "x.js를 읽지 못했어요", hint: "고쳐 주세요" }],
+      empty: { title: "아직 루틴이 없어요", hint: "부탁해 보세요" },
+    },
+  };
+  expect(heardEvent(JSON.stringify(listed), "1", read)).toEqual({
+    kind: "routines",
+    list: {
+      routines: [
+        {
+          id: "brief",
+          name: "아침 브리핑",
+          under: "매일 오전 8:00, Telegram에도 보내요",
+          next: "내일 오전 8:00",
+          on: true,
+          failed: null,
+          app: "telegram",
+        },
+        {
+          id: "off",
+          name: "B",
+          under: "u",
+          next: null,
+          on: false,
+          failed: null,
+          app: null,
+        },
+      ],
+      broken: [{ id: "0", title: "x.js를 읽지 못했어요", hint: "고쳐 주세요" }],
+      empty: {
+        id: "empty",
+        title: "아직 루틴이 없어요",
+        hint: "부탁해 보세요",
+      },
+      failed: null,
+    },
+  });
+});
+
+test("the skills page and an opened skill read as the PC words them", () => {
+  const listed = {
+    kind: "skills_listed",
+    list: {
+      skills: [
+        {
+          name: "shop-receipts",
+          summary: "s",
+          files: 2,
+          site: "shop.example.com",
+        },
+        { summary: "no name" },
+      ],
+      empty: { title: "t", hint: "h" },
+      failed: "f",
+    },
+  };
+  expect(heardEvent(JSON.stringify(listed), "1", read)).toEqual({
+    kind: "skills",
+    list: {
+      skills: [
+        {
+          id: "shop-receipts",
+          name: "shop-receipts",
+          summary: "s",
+          files: 2,
+          site: "shop.example.com",
+        },
+      ],
+      broken: [],
+      empty: { id: "empty", title: "t", hint: "h" },
+      failed: "f",
+    },
+  });
+  const shown = {
+    kind: "skill_shown",
+    name: "shop-receipts",
+    skill: {
+      name: "shop-receipts",
+      description: "d",
+      body: "steps",
+      base: "seen",
+      files: [
+        { path: "a.md", text: "A" },
+        { path: "b.md", text: "B" },
+      ],
+    },
+  };
+  expect(heardEvent(JSON.stringify(shown), "1", read)).toEqual({
+    kind: "skill",
+    name: "shop-receipts",
+    skill: {
+      name: "shop-receipts",
+      description: "d",
+      site: null,
+      body: read("steps"),
+      text: "steps",
+      base: "seen",
+      files: [
+        { id: "0:a.md", path: "a.md", text: "A", last: false },
+        { id: "1:b.md", path: "b.md", text: "B", last: true },
+      ],
+    },
+  });
+  expect(heardEvent('{"kind":"skill_shown","name":"gone"}', "1", read)).toEqual(
+    { kind: "skill", name: "gone", skill: null },
+  );
+  expect(JSON.parse(SKILLS)).toEqual({ kind: "skills" });
+  expect(JSON.parse(skillLine("a"))).toEqual({ kind: "skill", name: "a" });
+  expect(JSON.parse(removeSkillLine("a", "seen"))).toEqual({
+    kind: "remove_skill",
+    name: "a",
+    base: "seen",
+  });
+});
+
+test("the memory page and an opened fact read as the PC words them", () => {
+  const listed = {
+    kind: "memory_listed",
+    list: {
+      query: "tea",
+      overview: "o",
+      facts: [{ id: "f1", text: "likes tea", learned: "2026-12-19" }, {}],
+      empty: { title: "t", hint: "" },
+    },
+  };
+  expect(heardEvent(JSON.stringify(listed), "1", read)).toEqual({
+    kind: "memory",
+    list: {
+      query: "tea",
+      overview: "o",
+      facts: [{ id: "f1", text: "likes tea", learned: "2026-12-19" }],
+      empty: { id: "empty", title: "t", hint: "" },
+      failed: null,
+    },
+  });
+  const shown = {
+    kind: "fact_shown",
+    id: "f1",
+    fact: {
+      id: "f1",
+      text: "likes tea",
+      learned: "2026-12-19",
+      heard: [
+        {
+          id: "r1",
+          text: "I like tea",
+          channel: "telegram",
+          at: "2026-12-19 09:00",
+        },
+      ],
+      around: [
+        {
+          id: "f0",
+          label: "Replaced",
+          text: "likes coffee",
+          when: "2026",
+          opens: true,
+        },
+        {
+          id: "passed",
+          label: "Last day",
+          text: "2026-12-20",
+          undo: { fact: "f1", label: "Undo" },
+        },
+      ],
+    },
+  };
+  expect(heardEvent(JSON.stringify(shown), "1", read)).toEqual({
+    kind: "fact",
+    id: "f1",
+    fact: {
+      id: "f1",
+      text: "likes tea",
+      learned: "2026-12-19",
+      heard: [
+        {
+          id: "r1",
+          text: "I like tea",
+          channel: "telegram",
+          at: "2026-12-19 09:00",
+        },
+      ],
+      around: [
+        {
+          id: "0:f0",
+          label: "Replaced",
+          text: "likes coffee",
+          when: "2026",
+          opens: "f0",
+          undo: null,
+        },
+        {
+          id: "1:passed",
+          label: "Last day",
+          text: "2026-12-20",
+          when: "",
+          opens: null,
+          undo: { fact: "f1", label: "Undo" },
+        },
+      ],
+    },
+  });
+  expect(heardEvent('{"kind":"fact_shown","id":"gone"}', "1", read)).toEqual({
+    kind: "fact",
+    id: "gone",
+    fact: null,
+  });
+  expect(JSON.parse(memoryLine("tea"))).toEqual({
+    kind: "memory",
+    query: "tea",
+  });
+  expect(JSON.parse(factLine("f1"))).toEqual({ kind: "fact", id: "f1" });
+  expect(JSON.parse(forgetFactLine("f1"))).toEqual({
+    kind: "forget_fact",
+    id: "f1",
+  });
+  expect(JSON.parse(splitFactLine("f2"))).toEqual({
+    kind: "split_fact",
+    id: "f2",
+  });
+});
+
+test("the usage page reads as the PC words it", () => {
+  const shown = {
+    kind: "usage_shown",
+    usage: {
+      span: "week",
+      spans: [
+        { span: "today", label: "Today" },
+        { span: "nope", label: "?" },
+      ],
+      totals: [{ label: "Input", value: "1,200" }],
+      bars: [{ name: "Dec 19", count: "1,234", height: 1400 }],
+      models: {
+        title: "By model",
+        rows: [
+          { name: "a", figures: [{ label: "Input", value: "1" }] },
+          { name: "b", figures: [] },
+        ],
+      },
+    },
+  };
+  expect(heardEvent(JSON.stringify(shown), "1", read)).toEqual({
+    kind: "usage",
+    usage: {
+      span: "week",
+      spans: [
+        { id: "today", span: "today", label: "Today" },
+        { id: "today", span: "today", label: "?" },
+      ],
+      empty: null,
+      totals: [{ id: "0", label: "Input", value: "1,200" }],
+      bars: [{ id: "0", name: "Dec 19", count: "1,234", height: 1000 }],
+      models: {
+        title: "By model",
+        rows: [
+          {
+            id: "0:a",
+            first: true,
+            name: "a",
+            figures: [{ id: "0", label: "Input", value: "1" }],
+          },
+          { id: "1:b", first: false, name: "b", figures: [] },
+        ],
+      },
+      works: { title: "", rows: [] },
+    },
+  });
+  expect(JSON.parse(usageLine("month"))).toEqual({
+    kind: "usage",
+    span: "month",
+  });
+});
+
+test("the seal is made once and kept until the phone starts over", async () => {
+  const stub = stubCalls();
+  const vault = memoryVault();
+  const pairing = rustPairing(stub.calls, vault, "Phone");
+  const first = await pairing.seal();
+  expect(await pairing.seal()).toBe(first);
+  expect(stub.sealed()).toBe(1);
+  await vault.write("seal", "not a seal");
+  expect(await pairing.seal()).toBe(`${"2".repeat(43)}=`);
 });

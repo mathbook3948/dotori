@@ -216,10 +216,12 @@ fn decision(seconds: u64, id: &str, tool: &str, text: &str) -> Record {
 }
 
 fn ask(id: u64, call: &str, tool: &str, seconds: i64) -> ToWindow {
+    let input = format!(r#"{{"to":"{call}"}}"#);
     ToWindow::Ask {
         id,
         tool: tool.to_owned(),
-        input: format!(r#"{{"to":"{call}"}}"#),
+        face: Some(crate::asked::face(tool, &input)),
+        input,
         at: seconds * 1000,
     }
 }
@@ -247,11 +249,13 @@ fn a_decided_call_comes_back_as_its_card_with_what_came_of_it() {
             ToWindow::Ran {
                 id: 71,
                 text: String::from(DECLINED),
+                face: Some(ran_face("mail__send", DECLINED)),
             },
             ToWindow::Decided { id: 70, ok: true },
             ToWindow::Ran {
                 id: 70,
                 text: String::from(SENT),
+                face: Some(ran_face("mail__send", SENT)),
             },
         ]
     );
@@ -313,6 +317,7 @@ fn a_decision_that_names_no_call_goes_to_the_first_card_of_its_tool() {
     assert!(shown.contains(&ToWindow::Ran {
         id: 70,
         text: String::from(SENT),
+        face: Some(ran_face("mail__send", SENT)),
     }));
     assert!(
         !shown

@@ -53,6 +53,10 @@ use crate::words::words;
 
 mod facts;
 mod picked;
+mod worded;
+
+pub(crate) use worded::listed;
+pub(crate) use worded::shown;
 
 const LIST: u64 = 60;
 const SEARCH: u64 = 60;

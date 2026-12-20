@@ -18,6 +18,8 @@ use dotori_native::notice::Notifier;
 use tokio::sync::broadcast::error::RecvError;
 use unicode_segmentation::UnicodeSegmentation;
 
+pub(crate) mod phones;
+
 use crate::asked;
 use crate::routines;
 use crate::routines::ROUTINE;
@@ -226,6 +228,29 @@ pub(crate) trait Platform: Send + Sync {
     fn show(&self, tag: &str, title: &str, body: &str);
     fn withdraw(&self, tag: &str);
     fn withdraw_all(&self);
+}
+
+/// Every place in `places` at once, as the desktop and the owner's phones.
+pub(crate) struct Everywhere(pub(crate) Vec<Arc<dyn Platform>>);
+
+impl Platform for Everywhere {
+    fn show(&self, tag: &str, title: &str, body: &str) {
+        for place in &self.0 {
+            place.show(tag, title, body);
+        }
+    }
+
+    fn withdraw(&self, tag: &str) {
+        for place in &self.0 {
+            place.withdraw(tag);
+        }
+    }
+
+    fn withdraw_all(&self) {
+        for place in &self.0 {
+            place.withdraw_all();
+        }
+    }
 }
 
 /// Which notifications are shown, and whether the owner is looking at the conversation now,

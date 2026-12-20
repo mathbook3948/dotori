@@ -21,6 +21,7 @@ use dotori_link::window::ToWindow;
 use crate::confirm::DECLINED;
 use crate::confirm::told_about;
 use crate::confirm::waited;
+use crate::window::ran_face;
 
 /// How many of the last lines windows are shown after a start.
 pub(crate) const SHOWN: usize = 200;
@@ -70,6 +71,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                 lines.push(Some(ToWindow::Ran {
                     id: card,
                     text: text.to_owned(),
+                    face: Some(ran_face(place, text)),
                 }));
             }
             Entry::ToolReturned {
@@ -85,6 +87,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     tool: asking.name.clone(),
                     input: asking.input.clone(),
                     at,
+                    face: Some(crate::asked::face(&asking.name, &asking.input)),
                 }));
             }
             Entry::Heard { thread, message } => {

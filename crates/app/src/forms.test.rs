@@ -98,13 +98,7 @@ async fn a_token_the_owner_types_goes_to_the_vault_and_the_model_hears_only_its_
         "{said}"
     );
     assert!(!said.contains("tok-123"), "{said}");
-    assert_eq!(
-        shown(&mut lines).await,
-        ToWindow::FormClosed {
-            id: 7,
-            closed: Closed::Kept
-        }
-    );
+    assert_eq!(closed_of(shown(&mut lines).await), (7, Closed::Kept));
     assert_eq!(
         secrets::named(&vault).expect("listed"),
         vec![secrets::Named {
@@ -143,7 +137,7 @@ async fn a_card_put_off_or_left_empty_keeps_nothing_and_says_so() {
         assert!(matches!(shown(&mut lines).await, ToWindow::Form { .. }));
         forms.fill((id, answer));
         running.await.expect("ran").expect("said");
-        assert_eq!(shown(&mut lines).await, ToWindow::FormClosed { id, closed });
+        assert_eq!(closed_of(shown(&mut lines).await), (id, closed));
     }
     assert!(crate::accounts::sites(&vault).expect("sites").is_empty());
     let _ = std::fs::remove_dir_all(folder);
@@ -338,13 +332,13 @@ async fn a_connector_card_is_refused_for_a_taken_name_and_closes_without_a_token
     .await;
     assert!(said.expect("said").contains("no token was typed"));
     assert_eq!(
-        shown(&mut lines).await,
-        ToWindow::FormClosed {
-            id: 5,
-            closed: Closed::Failed {
+        closed_of(shown(&mut lines).await),
+        (
+            5,
+            Closed::Failed {
                 why: String::from("no token was typed")
             }
-        }
+        )
     );
     assert!(connectors(&folder).is_empty());
 
@@ -372,4 +366,12 @@ async fn a_connector_card_is_refused_for_a_taken_name_and_closes_without_a_token
     assert!(again.expect_err("refused").contains("already added"));
     assert!(vault.names().expect("names").is_empty());
     let _ = std::fs::remove_dir_all(folder);
+}
+
+fn closed_of(line: ToWindow) -> (u64, Closed) {
+    let ToWindow::FormClosed { id, closed, said } = line else {
+        panic!("not a closed card: {line:?}");
+    };
+    assert!(said.is_some_and(|said| !said.is_empty()));
+    (id, closed)
 }

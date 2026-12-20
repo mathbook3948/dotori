@@ -210,10 +210,10 @@ impl ChatView {
             ToWindow::Lapsed { id } => {
                 self.decided.insert(id, None);
             }
-            ToWindow::Ran { id, text } => {
+            ToWindow::Ran { id, text, .. } => {
                 self.ran.insert(id, text);
             }
-            ToWindow::FormClosed { id, closed } => {
+            ToWindow::FormClosed { id, closed, .. } => {
                 if let Some(card) = self.forms.get_mut(&id) {
                     card.close(closed);
                 }

@@ -1,17 +1,38 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import type { ReactNode } from "react";
+import {
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
 import Animated from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Character } from "../character/Character";
 import { tap } from "../feel";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
 import { Exchange } from "./Exchange";
-import { face, FACE, ICON, moving, sheets, talks } from "./look";
+import { ICON, moving, sheets, talks } from "./look";
 
-export function Greeting({ onStart }: { readonly onStart: () => void }) {
+export function Greeting({
+  children,
+  again,
+  onScroll,
+  onStart,
+}: {
+  readonly children: ReactNode;
+  readonly again: boolean;
+  readonly onScroll: (by: number) => void;
+  readonly onStart: () => void;
+}) {
   const scheme = useScheme();
   const styles = sheets[scheme];
+
+  function scrolled(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    onScroll(event.nativeEvent.contentOffset.y);
+  }
 
   function start() {
     tap();
@@ -23,20 +44,15 @@ export function Greeting({ onStart }: { readonly onStart: () => void }) {
       <ScrollView
         style={styles.page}
         contentContainerStyle={styles.scroll}
+        onScroll={scrolled}
+        scrollEventThrottle={16}
         testID="greeting"
       >
-        <Animated.View style={moving.face}>
-          <Character
-            side={FACE}
-            ground={palettes[scheme].canvas}
-            scheme={scheme}
-            moving={face}
-          />
-        </Animated.View>
-        <Animated.Text style={[styles.hello, moving.hello]}>
+        {children}
+        <Animated.Text style={[styles.hello, again ? null : moving.hello]}>
           {words.hello}
         </Animated.Text>
-        <Animated.View style={[styles.what, moving.what]}>
+        <Animated.View style={[styles.what, again ? null : moving.what]}>
           <Text style={styles.whatText}>{words.askAnything}</Text>
           <Text style={styles.whatText}>{words.onIt}</Text>
         </Animated.View>
@@ -47,6 +63,7 @@ export function Greeting({ onStart }: { readonly onStart: () => void }) {
             icon="alarm-outline"
             styles={styles}
             moving={talks[0]}
+            still={again}
           />
           <Exchange
             ask={words.webAsk}
@@ -54,6 +71,7 @@ export function Greeting({ onStart }: { readonly onStart: () => void }) {
             icon="globe-outline"
             styles={styles}
             moving={talks[1]}
+            still={again}
           />
           <Exchange
             ask={words.pcAsk}
@@ -61,10 +79,11 @@ export function Greeting({ onStart }: { readonly onStart: () => void }) {
             icon="folder-outline"
             styles={styles}
             moving={talks[2]}
+            still={again}
           />
         </View>
       </ScrollView>
-      <Animated.View style={[styles.foot, moving.foot]}>
+      <Animated.View style={[styles.foot, again ? null : moving.foot]}>
         <Pressable
           testID="start"
           accessibilityRole="button"

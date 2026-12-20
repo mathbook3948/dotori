@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <application>
+        <service
+            android:name="io.github.mathbook3948.dotori.stay.StayService"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging"/>
+    </application>
+</manifest>

@@ -2,7 +2,14 @@
 
 use dotori_connectors::tool::basic::PURPOSE;
 use dotori_connectors::tool::basic::VERSION;
+use dotori_link::form;
+use dotori_link::form::Closed;
+use dotori_link::form::Entry;
 use dotori_link::form::Form;
+use dotori_link::window::AskFace;
+use dotori_link::window::AskRow;
+use dotori_link::window::FormFace;
+use dotori_link::window::FormField;
 
 use crate::desktop::ACT_ON_DESKTOP;
 use crate::desktop::HIDDEN as ACT_HIDDEN;
@@ -18,6 +25,9 @@ use crate::skill_tools;
 use crate::skill_tools::Draft;
 use crate::skill_tools::Edit;
 use crate::skill_tools::Shown;
+use crate::window::identity::Particle;
+use crate::window::identity::called;
+use crate::window::parts::short_url;
 use crate::words::words;
 use dotori_mcp::browser::UPLOAD;
 use dotori_mcp::skills;
@@ -440,6 +450,40 @@ fn shown_value(value: &str, whole: bool) -> (String, bool) {
     (format!("{cut}\n{}", (words().chat.cut_note)(total)), true)
 }
 
+/// Whether the field `key` of a call holds code, as a command or a file's text.
+pub(crate) fn is_code(key: &str) -> bool {
+    matches!(key, "command" | "content" | "old" | "new")
+}
+
+/// The card for a call to `tool` with `input` as a chat room or a phone shows it: its title, a
+/// row naming another app's tool, then the rows of what it would do. A call to act on the screen
+/// that points at a spot is answered in the chat window on a PC, so it is not answerable here.
+pub(crate) fn face(tool: &str, input: &str) -> AskFace {
+    let (fields, cut) = asked_fields(tool, input, false);
+    let named = (!is_own(tool)).then(|| AskRow {
+        label: String::from(words().chat.tool_row),
+        value: tool.replacen("__", " ", 1),
+        code: false,
+    });
+    let rows = named
+        .into_iter()
+        .chain(fields.into_iter().map(|(key, value)| AskRow {
+            label: field_label(&key).to_owned(),
+            code: is_code(&key),
+            value,
+        }))
+        .collect();
+    let spot = tool == ACT_ON_DESKTOP
+        && serde_json::from_str::<Value>(input)
+            .is_ok_and(|input| input.get(crate::desktop::shown::SPOT).is_some());
+    AskFace {
+        title: title(tool, &called(Particle::Subject)),
+        rows,
+        cut,
+        answerable: !spot,
+    }
+}
+
 /// The title of a card for a call to `tool` that waits, where `subject` names the assistant with
 /// its particle, such as "Dotori가". A card that asks to erase memories says so.
 pub(crate) fn title(tool: &str, subject: &str) -> String {
@@ -500,3 +544,90 @@ pub(crate) fn log_in_note(subject: &str, host: &str, path: &str) -> String {
 #[cfg(test)]
 #[path = "asked.test.rs"]
 mod tests;
+
+/// The label of a form card's field, by its key.
+pub(crate) fn form_field_label(key: &str) -> &'static str {
+    let chat = &words().chat;
+    match key {
+        form::ID => chat.login_name,
+        form::PASSWORD => chat.login_secret,
+        _ => chat.form_value,
+    }
+}
+
+/// The lines under a form card's title: where a secret goes, what a grant lends, or a
+/// connector's address.
+pub(crate) fn form_lines(form: &Form) -> Vec<String> {
+    let chat = &words().chat;
+    match form {
+        Form::Secret {
+            hosts, replaces, ..
+        } => {
+            let mut lines = vec![(chat.form_hosts)(&hosts.join(", "))];
+            if let Some(old) = replaces {
+                lines.push(if old == hosts {
+                    String::from(chat.form_replaces_same)
+                } else {
+                    (chat.form_replaces)(&old.join(", "))
+                });
+            }
+            lines
+        }
+        Form::Grant { secrets, tools, .. } => {
+            let mut lines: Vec<String> = secrets
+                .iter()
+                .map(|lent| (chat.grant_line)(&lent.name, &lent.hosts.join(", ")))
+                .collect();
+            if !tools.is_empty() {
+                lines.push((chat.grant_tools_line)(&tools.join(", ")));
+            }
+            lines
+        }
+        Form::Connector { address, .. } => vec![short_url(address)],
+    }
+}
+
+/// How a form card reads once it is answered.
+pub(crate) fn form_came(form: &Form, closed: &Closed) -> String {
+    let chat = &words().chat;
+    match (form, closed) {
+        (Form::Secret { name, login, .. }, Closed::Kept) => (chat.form_kept)(name, *login),
+        (Form::Grant { routine, .. }, Closed::Kept) => {
+            (chat.grant_kept)(routine, &form_lends(form))
+        }
+        (Form::Grant { routine, .. }, Closed::Later) => {
+            (chat.grant_declined)(routine, &form_lends(form))
+        }
+        (Form::Connector { name, .. }, Closed::Kept) => (chat.connector_kept)(name),
+        (Form::Connector { .. }, Closed::Failed { .. }) => String::from(chat.connector_failed),
+        (_, Closed::Later) => String::from(chat.chose_later),
+        (_, Closed::Lapsed) => (chat.lapsed)(&form_title(form)),
+        (_, Closed::Failed { .. }) => String::from(chat.form_failed),
+    }
+}
+
+/// A form card worded for a window that cannot word it itself, such as a phone's.
+pub(crate) fn form_face(form: &Form) -> FormFace {
+    let chat = &words().chat;
+    let (later, keep) = match form {
+        Form::Secret { .. } => (chat.later, chat.form_keep),
+        Form::Grant { .. } => (chat.decline, chat.allow),
+        Form::Connector { .. } => (chat.later, chat.connect),
+    };
+    FormFace {
+        title: form_title(form),
+        lines: form_lines(form),
+        fields: form
+            .fields()
+            .iter()
+            .map(|(key, entry)| FormField {
+                name: (*key).to_owned(),
+                label: form_field_label(key).to_owned(),
+                hidden: *entry == Entry::Hidden,
+            })
+            .collect(),
+        keep: keep.to_owned(),
+        later: later.to_owned(),
+        on_pc: matches!(form, Form::Connector { token: false, .. }),
+    }
+}

@@ -28,6 +28,7 @@ use tokio::time;
 
 use crate::attachment;
 use dotori_link::quote::QuoteForm;
+use dotori_link::window::Carried;
 use dotori_link::window::FromWindow;
 use dotori_link::window::Hello;
 use dotori_link::window::ToWindow;
@@ -39,7 +40,11 @@ use super::Decision;
 use super::Hub;
 use super::Published;
 use super::Split;
+use super::kept;
 use super::owner_line;
+use super::screen::Asked;
+use super::screen::Watch;
+use crate::channel::files::keep_carried;
 use crate::peer::hub::Window;
 
 const MAX_LINE: u64 = 256 * 1024;
@@ -105,6 +110,7 @@ pub(super) async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: A
             still: gate.still,
             cut: kept,
             on_this_pc: true,
+            phone: None,
         },
         hub,
         inbox,
@@ -122,6 +128,7 @@ pub(super) async fn serve_window(
     inbox: Arc<dyn Inbox>,
 ) {
     let Window { line, cut } = window;
+    let phone = dotori_link::hex(&line.public_key);
     let (outbox, outgoing) = wire::outbox();
     let (heard, hearing) = mpsc::unbounded_channel();
     let carrying = line.carry(outgoing, heard);
@@ -133,6 +140,7 @@ pub(super) async fn serve_window(
             still,
             cut,
             on_this_pc: false,
+            phone: Some(phone),
         },
         hub,
         inbox,
@@ -150,6 +158,7 @@ struct Talk {
     still: Duration,
     cut: watch::Receiver<bool>,
     on_this_pc: bool,
+    phone: Option<String>,
 }
 
 enum Out {
@@ -179,15 +188,31 @@ impl In {
     async fn next(&mut self) -> Option<Option<FromWindow>> {
         match self {
             Self::Tcp { reader, line } => match next_line(reader, line).await {
-                Ok(true) => Some(serde_json::from_slice(line).ok()),
+                Ok(true) => Some(serde_json::from_slice(line).ok().map(|said| match said {
+                    FromWindow::Say {
+                        text, files, quote, ..
+                    } => FromWindow::Say {
+                        text,
+                        files,
+                        carried: Vec::new(),
+                        quote,
+                    },
+                    said => said,
+                })),
                 Ok(false) | Err(_) => None,
             },
             Self::Line(heard) => {
                 let said = serde_json::from_value(heard.recv().await?).ok();
                 Some(said.map(|said| match said {
-                    FromWindow::Say { text, quote, .. } => FromWindow::Say {
+                    FromWindow::Say {
+                        text,
+                        carried,
+                        quote,
+                        ..
+                    } => FromWindow::Say {
                         text,
                         files: Vec::new(),
+                        carried,
                         quote,
                     },
                     said => said,
@@ -202,9 +227,28 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
         still: every,
         mut cut,
         on_this_pc,
+        phone,
     } = talk;
     let (reveals, mut revealed) = mpsc::unbounded_channel();
     let reveals = on_this_pc.then_some(reveals);
+    let (own_out, mut own_lines) = mpsc::unbounded_channel::<String>();
+    let door = if on_this_pc {
+        None
+    } else {
+        hub.screen
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    };
+    let keeping = if on_this_pc {
+        None
+    } else {
+        hub.keeping
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    };
+    let mut screen: Option<Watch> = None;
     let mut quitting = hub.quitting.subscribe();
     let watching = Watching::new(Arc::clone(&hub));
     let mut still = time::interval_at(time::Instant::now() + every, every);
@@ -249,6 +293,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     .await?;
                 }
                 Some(line) = revealed.recv() => write.send(&line).await?,
+                Some(line) = own_lines.recv() => write.send(&line).await?,
                 published = live.recv() => match published {
                     Ok(published) => write.send(&published.line).await?,
                     Err(RecvError::Lagged(_) | RecvError::Closed) => {
@@ -284,8 +329,13 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     };
     let receiving = async {
         while let Some(said) = reader.next().await {
-            let (text, files, quote) = match said {
-                Some(FromWindow::Say { text, files, quote }) => (text, files, quote),
+            let (text, files, carried, quote) = match said {
+                Some(FromWindow::Say {
+                    text,
+                    files,
+                    carried,
+                    quote,
+                }) => (text, files, carried, quote),
                 Some(FromWindow::Decide { id, ok, app_wide }) => {
                     hub.decide(Decision { id, ok, app_wide });
                     continue;
@@ -322,9 +372,98 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     watching.set(watched);
                     continue;
                 }
+                Some(FromWindow::Notices { stays, push }) => {
+                    if let Some(phone) = &phone {
+                        hub.notices(window, phone.clone(), stays, push, own_out.clone());
+                    }
+                    continue;
+                }
+                Some(FromWindow::WatchScreen) => {
+                    if screen.is_none()
+                        && let Some(door) = &door
+                    {
+                        screen = Some(Watch::start(door.clone(), own_out.clone()));
+                    }
+                    continue;
+                }
+                Some(FromWindow::NextFrame) => {
+                    if let Some(screen) = &screen {
+                        screen.ask(Asked::NextFrame);
+                    }
+                    continue;
+                }
+                Some(FromWindow::ToScreen { line }) => {
+                    if let Some(screen) = &screen {
+                        screen.ask(Asked::Line(line));
+                    }
+                    continue;
+                }
+                Some(FromWindow::Glance) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Glance, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::Routines) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Routines, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::TurnRoutine { id, on }) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Turn { id, on }, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::RemoveRoutine { id }) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Remove { id }, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::Skills) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Skills, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::Skill { name }) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Skill { name }, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::RemoveSkill { name, base }) => {
+                    if let Some(keeping) = &keeping {
+                        let asked = kept::Asked::RemoveSkill { name, base };
+                        kept::answer(keeping, asked, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::Memory { query }) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Memory { query }, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::Fact { id }) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Fact { id }, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::Usage { span }) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Usage { span }, &own_out).await;
+                    }
+                    continue;
+                }
                 None => continue,
             };
-            let Ok(content) = Content::with_attachments(text, described(files).await) else {
+            let mut attachments = described(files).await;
+            attachments.extend(kept(carried).await);
+            let Ok(content) = Content::with_attachments(text, attachments) else {
                 continue;
             };
             let content = content.quoting(quote.map(QuoteForm::into_quote));
@@ -423,6 +562,15 @@ async fn described(files: Vec<String>) -> Vec<Attachment> {
     })
     .await
     .unwrap_or_default()
+}
+
+async fn kept(carried: Vec<Carried>) -> Vec<Attachment> {
+    if carried.is_empty() {
+        return Vec::new();
+    }
+    tokio::task::spawn_blocking(move || keep_carried(carried))
+        .await
+        .unwrap_or_default()
 }
 
 async fn next_line(reader: &mut BufReader<OwnedReadHalf>, line: &mut Vec<u8>) -> io::Result<bool> {

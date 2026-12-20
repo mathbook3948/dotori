@@ -43,6 +43,12 @@ CREATE TABLE IF NOT EXISTS peers (
     since_ms INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS removed_peers (key TEXT PRIMARY KEY, removed_ms INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS push_seats (
+    phone TEXT PRIMARY KEY,
+    address TEXT NOT NULL,
+    seal TEXT NOT NULL,
+    pusher TEXT NOT NULL CHECK (pusher IN ('apple', 'google'))
+);
 CREATE TABLE IF NOT EXISTS invite (
     only INTEGER PRIMARY KEY CHECK (only = 1),
     secret TEXT NOT NULL,
@@ -571,6 +577,7 @@ fn only_the_user(path: &Path) -> Result<(), String> {
 mod footprints;
 mod logins;
 mod peers;
+mod seats;
 
 #[cfg(test)]
 #[path = "pc_store.test.rs"]

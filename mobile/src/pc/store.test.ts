@@ -23,6 +23,86 @@ function testLink() {
       said.push(text);
       return true;
     },
+    decide(id, ok) {
+      said.push(`${id}:${ok}`);
+      return true;
+    },
+    retry() {
+      said.push("retry");
+      return true;
+    },
+    answerForm(id) {
+      said.push(`fill:${String(id)}`);
+      return true;
+    },
+    watchScreen() {
+      said.push("watch");
+      return true;
+    },
+    nextFrame() {
+      said.push("frame");
+      return true;
+    },
+    toScreen(line) {
+      said.push(`screen:${line}`);
+      return true;
+    },
+    glance() {
+      said.push("glance");
+      return true;
+    },
+    routines() {
+      said.push("routines");
+      return true;
+    },
+    turnRoutine(id, on) {
+      said.push(`turn:${id}:${String(on)}`);
+      return true;
+    },
+    removeRoutine(id) {
+      said.push(`remove:${id}`);
+      return true;
+    },
+    skills() {
+      said.push("skills");
+      return true;
+    },
+    skill(name) {
+      said.push(`skill:${name}`);
+      return true;
+    },
+    removeSkill(name, base) {
+      said.push(`remove-skill:${name}:${base}`);
+      return true;
+    },
+    memory(query) {
+      said.push(`memory:${query}`);
+      return true;
+    },
+    fact(id) {
+      said.push(`fact:${id}`);
+      return true;
+    },
+    forgetFact(id) {
+      said.push(`forget:${id}`);
+      return true;
+    },
+    splitFact(id) {
+      said.push(`split:${id}`);
+      return true;
+    },
+    usage(span) {
+      said.push(`usage:${span}`);
+      return true;
+    },
+    watched(watched) {
+      said.push(`watched:${String(watched)}`);
+      return true;
+    },
+    notices(stays, push) {
+      said.push(`notices:${String(stays)}:${push?.pusher ?? "none"}`);
+      return true;
+    },
     close() {
       closed = true;
     },
@@ -47,6 +127,7 @@ function testPairing(
   let stuck: JoinFailure | null = null;
   const pairing: Pairing = {
     kept: () => Promise.resolve(keep),
+    seal: () => Promise.resolve("seal"),
     keep(pc) {
       keep = pc;
       return Promise.resolve();
@@ -98,12 +179,14 @@ test("a kept PC is opened, and the chat talks through it", async () => {
   store.link.open((event) => heard.push(event));
   store.subscribe(() => {});
   await until(() => store.snapshot().phase === "open");
-  expect(store.link.say("hi", null)).toBe(true);
-  expect(fake.links[0]?.said).toEqual(["hi"]);
+  expect(store.link.say("hi", null, [])).toBe(true);
+  expect(store.link.decide(7, true)).toBe(true);
+  expect(fake.links[0]?.said).toEqual(["hi", "7:true"]);
   const line = {
     id: "1",
     speaker: "owner",
     text: "hi",
+    files: [],
     blocks: [],
     at: 1,
     quote: null,
@@ -114,7 +197,8 @@ test("a kept PC is opened, and the chat talks through it", async () => {
 
 test("words are refused while no PC is open", () => {
   const store = connectionStore(testPairing(null).pairing, SHORT);
-  expect(store.link.say("hi", null)).toBe(false);
+  expect(store.link.say("hi", null, [])).toBe(false);
+  expect(store.link.decide(7, true)).toBe(false);
 });
 
 test("a dropped line is opened again, after a refusal too", async () => {
@@ -143,6 +227,7 @@ test("a code that joins keeps the PC and opens it", async () => {
     joining: false,
     failure: null,
     blocked: null,
+    pulling: false,
   });
 });
 
@@ -161,6 +246,7 @@ test("a code that fails says why and leaves the phone as it was", async () => {
     joining: false,
     failure: "unreadable",
     blocked: null,
+    pulling: false,
   });
 });
 
@@ -171,7 +257,7 @@ test("the last listener leaving closes the line and stops trying", async () => {
   await until(() => store.snapshot().phase === "open");
   leave();
   expect(fake.links[0]?.closed()).toBe(true);
-  expect(store.link.say("hi", null)).toBe(false);
+  expect(store.link.say("hi", null, [])).toBe(false);
   await Bun.sleep(20);
   expect(fake.links).toHaveLength(1);
 });
@@ -204,6 +290,7 @@ test("a failed join while reconnecting leaves the link's own phase", async () =>
     joining: false,
     failure: "refused",
     blocked: null,
+    pulling: false,
   });
 });
 
@@ -248,6 +335,7 @@ test("a PC that cannot be opened by waiting stops the retries and asks for a cod
     joining: false,
     failure: null,
     blocked: null,
+    pulling: false,
   });
 });
 
@@ -295,4 +383,57 @@ test("a first run greets, and a stuck phone opens on the step that joins", async
   expect(joining.snapshot()).toBe("greeting");
   joining.forget();
   expect(joining.snapshot()).toBe("joining");
+});
+
+test("pulling while a retry waits opens the line at once", async () => {
+  const fake = testPairing(PC);
+  const store = connectionStore(fake.pairing, [60_000]);
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  fake.links[0]?.send({ kind: "closed" });
+  expect(store.snapshot().phase).toBe("lost");
+  await store.refresh();
+  expect(store.snapshot().phase).toBe("open");
+  expect(fake.links.filter((made) => made.live())).toHaveLength(1);
+});
+
+test("the pull spins until a line settles, whichever round settles it", async () => {
+  const fake = testPairing(PC);
+  const store = connectionStore(fake.pairing, SHORT);
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  const first = store.refresh();
+  expect(store.snapshot().pulling).toBe(true);
+  const second = store.refresh();
+  await first;
+  await second;
+  expect(store.snapshot().phase).toBe("open");
+  expect(store.snapshot().pulling).toBe(false);
+  fake.stickWith("other-version");
+  await store.refresh();
+  expect(store.snapshot().phase).toBe("stuck");
+  expect(store.snapshot().pulling).toBe(false);
+});
+
+test("pulling an open line opens a fresh one and starts the chat over", async () => {
+  const fake = testPairing(PC);
+  const store = connectionStore(fake.pairing, SHORT);
+  const heard: LinkEvent[] = [];
+  store.link.open((event) => heard.push(event));
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  await store.refresh();
+  expect(fake.links[0]?.closed()).toBe(true);
+  expect(fake.links.filter((made) => made.live())).toHaveLength(1);
+  expect(heard).toEqual([{ kind: "again" }, { kind: "again" }]);
+});
+
+test("pulling with no PC kept does nothing", async () => {
+  const fake = testPairing(null);
+  const store = connectionStore(fake.pairing, SHORT);
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "unpaired");
+  await store.refresh();
+  expect(store.snapshot().phase).toBe("unpaired");
+  expect(fake.links).toHaveLength(0);
 });

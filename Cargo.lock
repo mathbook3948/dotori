@@ -2088,6 +2088,7 @@ dependencies = [
  "proptest",
  "qrcode",
  "raw-window-handle",
+ "reqwest",
  "resvg",
  "rfd",
  "rqrr",
@@ -2172,8 +2173,11 @@ dependencies = [
 name = "dotori-link"
 version = "0.1.6"
 dependencies = [
+ "base64 0.22.1",
+ "chacha20poly1305 0.10.1",
  "dotori-core",
  "dotori-secret",
+ "getrandom 0.4.3",
  "serde",
  "serde_json",
  "snow",

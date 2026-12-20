@@ -6,8 +6,24 @@ use dotori_link::Code;
 use dotori_link::Identity;
 use dotori_link::away;
 use dotori_link::hex;
+use dotori_link::notice;
+use dotori_link::notice::Preview;
+use dotori_link::notice::Pusher;
+use dotori_link::window::Carried;
+use dotori_link::window::FactPage;
+use dotori_link::window::FactRow;
 use dotori_link::window::FromWindow;
+use dotori_link::window::Glance;
 use dotori_link::window::Hello;
+use dotori_link::window::Learned;
+use dotori_link::window::MemoryList;
+use dotori_link::window::RoutineList;
+use dotori_link::window::RoutineRow;
+use dotori_link::window::SkillList;
+use dotori_link::window::SkillPage;
+use dotori_link::window::SkillRow;
+use dotori_link::window::UsageReport;
+use dotori_link::window::UsageSpan;
 use dotori_link::window::Welcome;
 use dotori_link::wire;
 use dotori_secret::Secret;
@@ -100,6 +116,7 @@ impl Window {
         let line = serde_json::to_string(&FromWindow::Say {
             quote: None,
             files: Vec::new(),
+            carried: Vec::new(),
             text: text.to_owned(),
         })
         .expect("json");
@@ -184,6 +201,30 @@ async fn what_the_owner_writes_reaches_the_inbox_and_every_window() {
     };
     assert_eq!(first.next_untimed().await, Some(echo.clone()));
     assert_eq!(second.next_untimed().await, Some(echo));
+}
+
+#[tokio::test]
+async fn a_window_on_this_pc_cannot_carry_files_over() {
+    let (_channel, address, mut inbox) = start().await;
+    let mut window = Window::open(address, "secret").await;
+    let line = serde_json::to_string(&FromWindow::Say {
+        quote: None,
+        files: Vec::new(),
+        carried: vec![Carried {
+            name: String::from("note.txt"),
+            data: String::from("aGk="),
+        }],
+        text: String::from("carried"),
+    })
+    .expect("json");
+    send(&mut window.write, &line).await.expect("sent");
+
+    let incoming = time::timeout(WAIT, inbox.recv())
+        .await
+        .expect("in time")
+        .expect("pushed");
+    assert_eq!(incoming.content.as_str(), "carried");
+    assert!(incoming.content.attachments().is_empty());
 }
 
 #[tokio::test]
@@ -1219,6 +1260,7 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
     assert!(window.say(&FromWindow::Say {
         text: String::from("from the phone"),
         files: vec![String::from("/etc/hosts")],
+        carried: Vec::new(),
         quote: None,
     }));
 
@@ -1228,6 +1270,29 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
         .expect("pushed");
     assert_eq!(incoming.content.as_str(), "from the phone");
     assert!(incoming.content.attachments().is_empty());
+    crate::attachment::test_work();
+    assert!(window.say(&FromWindow::Say {
+        text: String::from("a photo"),
+        files: Vec::new(),
+        carried: vec![Carried {
+            name: String::from("note.txt"),
+            data: String::from("aGk="),
+        }],
+        quote: None,
+    }));
+    let incoming = time::timeout(WAIT, home.inbox.recv())
+        .await
+        .expect("in time")
+        .expect("pushed");
+    let attachments = incoming.content.attachments();
+    assert_eq!(attachments.len(), 1);
+    assert_eq!(std::fs::read(&attachments[0].path).expect("kept"), b"hi");
+    let photo = ToWindow::Owner {
+        quote: None,
+        text: String::from("a photo"),
+        files: vec![attachments[0].path.clone()],
+        at: 0,
+    };
     let echo = ToWindow::Owner {
         quote: None,
         text: String::from("from the phone"),
@@ -1236,6 +1301,8 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
     };
     assert_eq!(heard(&window).await, Some(echo.clone()));
     assert_eq!(desk.next_untimed().await, Some(echo));
+    assert_eq!(heard(&window).await, Some(photo.clone()));
+    assert_eq!(desk.next_untimed().await, Some(photo));
     assert!(home.pc.linked().is_empty());
     let key = hex(&phone.identity.public);
     let state = || home.keep.seen().peers.get(&key).map(|seen| seen.state);
@@ -1539,4 +1606,382 @@ async fn a_reveal_waits_for_a_window_here_while_only_a_phone_is_open() {
         .await
         .expect("delivered");
     assert_eq!(heard(&away).await, reply("after").map(untimed));
+}
+
+async fn screen_door() -> (tokio::net::TcpListener, ScreenDoor) {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bound");
+    let port = listener.local_addr().expect("address").port();
+    let door = ScreenDoor::new(move || Some((port, Secret::new(String::from("screen")))));
+    (listener, door)
+}
+
+#[tokio::test]
+async fn a_phone_watches_the_browser_screen_through_its_line() {
+    let home = home_with_phones().await;
+    let (listener, door) = screen_door().await;
+    home.channel.screen_door(door);
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::WatchScreen));
+    let (stream, _) = time::timeout(WAIT, listener.accept())
+        .await
+        .expect("in time")
+        .expect("accepted");
+    let mut stream = BufReader::new(stream);
+    let mut hello = String::new();
+    stream.read_line(&mut hello).await.expect("hello");
+    assert_eq!(hello.trim(), r#"{"token":"screen"}"#);
+    let state = r#"{"kind":"state","mode":"idle"}"#;
+    stream
+        .get_mut()
+        .write_all(format!("{state}\n").as_bytes())
+        .await
+        .expect("written");
+    assert_eq!(
+        heard(&window).await,
+        Some(ToWindow::Screen {
+            line: String::from(state)
+        })
+    );
+    assert!(window.say(&FromWindow::ToScreen {
+        line: String::from(r#"{"kind":"ask","id":1,"later":true}"#)
+    }));
+    let mut answer = String::new();
+    time::timeout(WAIT, stream.read_line(&mut answer))
+        .await
+        .expect("in time")
+        .expect("read");
+    assert_eq!(answer.trim(), r#"{"kind":"ask","id":1,"later":true}"#);
+}
+
+#[tokio::test]
+async fn a_window_on_this_pc_does_not_watch_the_screen_through_dotori() {
+    let (channel, address, _inbox) = start().await;
+    let (listener, door) = screen_door().await;
+    channel.screen_door(door);
+    let mut window = Window::open(address, "secret").await;
+    let line = serde_json::to_string(&FromWindow::WatchScreen).expect("json");
+    send(&mut window.write, &line).await.expect("sent");
+    assert!(
+        time::timeout(Duration::from_millis(300), listener.accept())
+            .await
+            .is_err()
+    );
+}
+
+struct Shelf {
+    glance: Glance,
+    routines: std::sync::Mutex<RoutineList>,
+}
+
+impl Keeping for Shelf {
+    fn glance(&self) -> Glance {
+        self.glance.clone()
+    }
+
+    fn routines(&self) -> RoutineList {
+        self.routines
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn turn_routine(&self, id: &str, on: bool) -> RoutineList {
+        let mut list = self
+            .routines
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for row in list.routines.iter_mut().filter(|row| row.id == id) {
+            row.on = on;
+        }
+        list.clone()
+    }
+
+    fn remove_routine(&self, id: &str) -> RoutineList {
+        let mut list = self
+            .routines
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        list.routines.retain(|row| row.id != id);
+        list.clone()
+    }
+
+    fn skills(&self) -> SkillList {
+        SkillList {
+            skills: vec![SkillRow {
+                name: String::from("receipts"),
+                summary: String::from("Files receipts."),
+                files: 1,
+                site: None,
+            }],
+            ..SkillList::default()
+        }
+    }
+
+    fn skill(&self, name: &str) -> Option<SkillPage> {
+        (name == "receipts").then(|| SkillPage {
+            name: String::from("receipts"),
+            description: String::from("Files receipts."),
+            site: None,
+            body: String::from("# Steps"),
+            base: String::from("seen"),
+            files: Vec::new(),
+        })
+    }
+
+    fn remove_skill(&self, _: &str, base: &str) -> SkillList {
+        if base == "seen" {
+            SkillList::default()
+        } else {
+            SkillList {
+                failed: Some(String::from("changed")),
+                ..self.skills()
+            }
+        }
+    }
+
+    fn memory(&self, query: &str) -> MemoryList {
+        let facts = vec![FactRow {
+            id: String::from("f1"),
+            text: String::from("Mina likes tea"),
+            learned: String::from("2026-12-01"),
+        }];
+        MemoryList {
+            query: query.to_owned(),
+            overview: String::from("Keeps 1 memory from 2 records."),
+            facts: facts
+                .into_iter()
+                .filter(|fact| fact.text.contains(query))
+                .collect(),
+            ..MemoryList::default()
+        }
+    }
+
+    fn fact(&self, id: &str) -> Option<FactPage> {
+        (id == "f1").then(|| FactPage {
+            id: String::from("f1"),
+            text: String::from("Mina likes tea"),
+            learned: String::from("2026-12-01"),
+            heard: Vec::new(),
+            around: Vec::new(),
+        })
+    }
+
+    fn usage(&self, span: UsageSpan) -> UsageReport {
+        UsageReport {
+            span,
+            empty: Some(String::from("No tokens used yet.")),
+            ..UsageReport::default()
+        }
+    }
+}
+
+fn shelf() -> Arc<Shelf> {
+    Arc::new(Shelf {
+        glance: Glance {
+            routines: Vec::new(),
+            facts: vec![Learned {
+                text: String::from("Mina likes tea"),
+                day: None,
+            }],
+            skills: vec![String::from("receipts")],
+        },
+        routines: std::sync::Mutex::new(RoutineList {
+            routines: vec![RoutineRow {
+                id: String::from("brief"),
+                name: String::from("Morning brief"),
+                under: String::from("Every day at 8:00"),
+                next: Some(String::from("Tomorrow 8:00 AM")),
+                on: true,
+                failed: None,
+                app: None,
+            }],
+            ..RoutineList::default()
+        }),
+    })
+}
+
+#[tokio::test]
+async fn a_phone_asks_what_its_drawer_lists() {
+    let home = home_with_phones().await;
+    let shelf = shelf();
+    home.channel.keeping(shelf.clone());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::Glance));
+    assert_eq!(
+        heard(&window).await,
+        Some(ToWindow::Glanced {
+            glance: shelf.glance.clone()
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_phone_turns_off_and_removes_a_routine_and_sees_the_page_after() {
+    let home = home_with_phones().await;
+    let shelf = shelf();
+    home.channel.keeping(shelf.clone());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::Routines));
+    let Some(ToWindow::RoutinesListed { list }) = heard(&window).await else {
+        panic!("the routines page");
+    };
+    assert!(list.routines[0].on);
+    assert!(window.say(&FromWindow::TurnRoutine {
+        id: String::from("brief"),
+        on: false,
+    }));
+    let Some(ToWindow::RoutinesListed { list }) = heard(&window).await else {
+        panic!("the page after turning it off");
+    };
+    assert!(!list.routines[0].on);
+    assert!(window.say(&FromWindow::RemoveRoutine {
+        id: String::from("brief"),
+    }));
+    let Some(ToWindow::RoutinesListed { list }) = heard(&window).await else {
+        panic!("the page after removing it");
+    };
+    assert!(list.routines.is_empty());
+}
+
+#[tokio::test]
+async fn a_phone_opens_a_skill_and_removes_it() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::Skill {
+        name: String::from("receipts"),
+    }));
+    let Some(ToWindow::SkillShown { name, skill }) = heard(&window).await else {
+        panic!("the skill");
+    };
+    assert_eq!(name, "receipts");
+    let base = skill.expect("found").base;
+    assert!(window.say(&FromWindow::RemoveSkill {
+        name: String::from("receipts"),
+        base,
+    }));
+    let Some(ToWindow::SkillsListed { list }) = heard(&window).await else {
+        panic!("the skills page");
+    };
+    assert!(list.skills.is_empty());
+}
+
+#[tokio::test]
+async fn a_phone_finds_a_fact_and_opens_it() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::Memory {
+        query: String::from("coffee"),
+    }));
+    let Some(ToWindow::MemoryListed { list }) = heard(&window).await else {
+        panic!("the memory page");
+    };
+    assert_eq!(list.query, "coffee");
+    assert!(list.facts.is_empty());
+    assert!(window.say(&FromWindow::Fact {
+        id: String::from("f1"),
+    }));
+    let Some(ToWindow::FactShown { id, fact }) = heard(&window).await else {
+        panic!("the fact");
+    };
+    assert_eq!(id, "f1");
+    assert_eq!(fact.expect("found").text, "Mina likes tea");
+}
+
+#[tokio::test]
+async fn a_phone_asks_for_the_usage_of_a_span() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::Usage {
+        span: UsageSpan::Week,
+    }));
+    let Some(ToWindow::UsageShown { usage }) = heard(&window).await else {
+        panic!("the usage page");
+    };
+    assert_eq!(usage.span, UsageSpan::Week);
+}
+
+#[tokio::test]
+async fn a_phone_says_how_it_hears_notices_and_hears_them_until_it_goes() {
+    let home = home_with_phones().await;
+    let mut seats = home.channel.seats();
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    let seat = Seat {
+        address: Secret::from("ExponentPushToken[phone]"),
+        seal: notice::new_seal().expect("seal"),
+        pusher: Pusher::Google,
+    };
+    assert!(window.say(&FromWindow::Notices {
+        stays: true,
+        push: Some(seat.clone()),
+    }));
+    let seated = time::timeout(WAIT, seats.recv())
+        .await
+        .expect("in time")
+        .expect("seated");
+    let id = hex(&phone.identity.public);
+    assert_eq!(
+        seated,
+        Seated {
+            phone: id.clone(),
+            push: Some(seat),
+        }
+    );
+    assert_eq!(home.channel.staying(), HashSet::from([id]));
+    let preview = Preview {
+        tag: String::from("reply"),
+        title: String::from("dotori"),
+        body: String::from("Done"),
+    };
+    home.channel.tell_phones(&ToWindow::Notice {
+        preview: preview.clone(),
+    });
+    assert_eq!(heard(&window).await, Some(ToWindow::Notice { preview }));
+    drop(window);
+    time::timeout(WAIT, async {
+        while !home.channel.staying().is_empty() {
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the phone leaves");
+}
+
+#[tokio::test]
+async fn a_window_on_this_pc_never_counts_as_a_phone() {
+    let mut home = home_with_phones().await;
+    let mut seats = home.channel.seats();
+    let mut window = Window::open(home.address, "secret").await;
+    let line = serde_json::to_string(&FromWindow::Notices {
+        stays: true,
+        push: None,
+    })
+    .expect("json");
+    send(&mut window.write, &line).await.expect("sent");
+    window.say("after").await;
+
+    time::timeout(WAIT, home.inbox.recv())
+        .await
+        .expect("in time")
+        .expect("heard");
+    assert!(seats.try_recv().is_err());
+    assert!(home.channel.staying().is_empty());
 }
