@@ -64,6 +64,7 @@ use gpui::px;
 const BAR_INSET: f32 = 4.;
 const BAR_TRACK: f32 = 14.;
 pub(crate) const ROUNDING_SLACK: Pixels = px(1.);
+const SMALLEST_STEP: Pixels = px(1.);
 
 /// Where a scrolled part is, in the terms of a scrolled box: the offset runs from zero at the top
 /// down to minus the farthest it can go.
@@ -438,7 +439,7 @@ impl<S: Scrolled> Wheel<S> {
         let step = glide.distance * t - glide.gone;
         let moved = self.scroll.scroll_by(step);
         glide.gone += moved;
-        if moved == px(0.) && step.abs() >= ROUNDING_SLACK {
+        if moved == px(0.) && step.abs() >= SMALLEST_STEP {
             glide.distance = glide.gone;
         }
         window.request_animation_frame();

@@ -87,7 +87,7 @@ invalid:
 id: window-tests-move-the-clock
 valid:
   - 'fn waits(cx: &mut VisualTestContext) { cx.executor().advance_clock(WHEEL.duration / 8); }'
-  - 'fn waits() { std::thread::sleep(Duration::from_millis(3)); }'
 invalid:
+  - 'fn waits() { std::thread::sleep(Duration::from_millis(3)); }'
   - 'fn waits() { std::thread::sleep(WHEEL.duration / 8); }'
   - 'fn waits() { std::thread::sleep(crate::window::motion::STEP.duration * 2); }'

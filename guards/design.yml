@@ -192,7 +192,6 @@ files:
   - crates/app/src/window/**/*.rs
 ignores:
   - crates/app/src/window/**/*.test.rs
-  - crates/app/src/window/front.rs
 rule:
   any:
     - pattern: Instant::now()
@@ -206,12 +205,11 @@ severity: error
 message: A window test waits for a movement by moving GPUI's clock with `cx.executor().advance_clock(..)`, not by sleeping.
 note: |
   Movements read `motion::now(cx)`, which only moves when the test moves it, so a sleep waits
-  for nothing and makes the test slower.
+  for nothing and makes the test slower. A test that waits on another thread or on the wall
+  clock itself, not on a movement, says so with `// ast-grep-ignore: window-tests-move-the-clock`.
 files:
   - crates/app/src/window/**/*.test.rs
 rule:
-  pattern: std::thread::sleep($D)
-  has:
-    kind: field_identifier
-    regex: ^duration$
-    stopBy: end
+  any:
+    - pattern: std::thread::sleep($$$)
+    - pattern: thread::sleep($$$)
