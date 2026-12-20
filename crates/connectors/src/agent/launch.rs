@@ -313,12 +313,32 @@ pub(crate) fn work_arguments(
 pub(crate) struct ChatStart {
     pub(crate) arguments: Vec<String>,
     pub(crate) env: Vec<(&'static str, OsString)>,
+    /// The files the agent reads, removed when dropped, so they must outlive it.
+    pub(crate) files: Option<ChatFiles>,
+}
+
+/// A folder of one session's own files, removed with everything in it when dropped.
+pub(crate) struct ChatFiles(PathBuf);
+
+impl ChatFiles {
+    fn new(folder: &Path) -> Result<Self, String> {
+        let own = folder.join(uuid::Uuid::now_v7().simple().to_string());
+        private_folder(&own)?;
+        Ok(Self(own))
+    }
+}
+
+impl Drop for ChatFiles {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 /// Starts `agent` with `system` in place of its own instructions and dotori's `tools`, served at
 /// `mcp` when the agent reaches them over HTTP, in place of its own. The instructions hold what
-/// the owner told dotori, so they go in files in `folder`, which only the owner may read, and
-/// never on the command line, where other users see them and its length is capped.
+/// the owner told dotori, so they go in files of the session's own under `folder`, which only the
+/// owner may read, and never on the command line, where other users see them and its length is
+/// capped.
 pub(crate) fn chat_start(
     agent: CodingAgent,
     folder: &Path,
@@ -329,6 +349,7 @@ pub(crate) fn chat_start(
 ) -> Result<ChatStart, String> {
     let mut arguments: Vec<String> = Vec::new();
     let mut env: Vec<(&'static str, OsString)> = Vec::new();
+    let mut files = None;
     if !agent.chats() {
         return Err(format!("{} cannot carry the conversation", agent.program()));
     }
@@ -358,12 +379,14 @@ pub(crate) fn chat_start(
             arguments.push(format!("mcp__{SERVER}__*"));
             arguments.push(String::from("--mcp-config"));
             arguments.push(config.to_string());
+            let own = ChatFiles::new(folder)?;
             arguments.push(String::from("--system-prompt-file"));
             arguments.push(
-                private_file(folder, "system.md", system)?
+                private_file(&own.0, "system.md", system)?
                     .display()
                     .to_string(),
             );
+            files = Some(own);
         }
         CodingAgent::Codex => arguments.push(String::from("app-server")),
         CodingAgent::Gemini => {
@@ -386,14 +409,16 @@ pub(crate) fn chat_start(
                     }
                 },
             });
+            let own = ChatFiles::new(folder)?;
             env.push((
                 "GEMINI_SYSTEM_MD",
-                private_file(folder, "system.md", system)?.into_os_string(),
+                private_file(&own.0, "system.md", system)?.into_os_string(),
             ));
             env.push((
                 "GEMINI_CLI_SYSTEM_SETTINGS_PATH",
-                private_file(folder, "settings.json", &settings.to_string())?.into_os_string(),
+                private_file(&own.0, "settings.json", &settings.to_string())?.into_os_string(),
             ));
+            files = Some(own);
             env.push((TOKEN_VARIABLE, OsString::from(mcp.token.expose())));
             arguments.push(String::from("--acp"));
         }
@@ -405,7 +430,11 @@ pub(crate) fn chat_start(
         arguments.push(String::from("--model"));
         arguments.push(model.to_owned());
     }
-    Ok(ChatStart { arguments, env })
+    Ok(ChatStart {
+        arguments,
+        env,
+        files,
+    })
 }
 
 fn private_folder(folder: &Path) -> Result<(), String> {

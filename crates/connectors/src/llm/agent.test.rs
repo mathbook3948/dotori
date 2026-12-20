@@ -45,6 +45,7 @@ fn fake(protocol: Protocol, mut answer: Answer) -> (Live, Arc<Mutex<Vec<Value>>>
         Protocol::Acp => CodingAgent::Gemini,
     };
     let opened = Opened {
+        files: None,
         agent: agent_kind,
         protocol,
         folder: std::env::temp_dir(),

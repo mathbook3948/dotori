@@ -44,6 +44,7 @@ use crate::agent::Piece;
 use crate::agent::Protocol;
 use crate::agent::Session;
 use crate::agent::Wire;
+use crate::agent::launch::ChatFiles;
 use crate::agent::launch::ChatStart;
 use crate::agent::launch::Launch;
 use crate::agent::launch::Running;
@@ -275,6 +276,7 @@ struct Live {
 
 struct Opened {
     agent: CodingAgent,
+    files: Option<ChatFiles>,
     protocol: Protocol,
     folder: PathBuf,
     model: Option<String>,
@@ -329,7 +331,11 @@ impl Live {
             });
         }
         let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
-        let ChatStart { arguments, env } = chat_start(
+        let ChatStart {
+            arguments,
+            env,
+            files,
+        } = chat_start(
             config.agent,
             &config.folder,
             system,
@@ -357,6 +363,7 @@ impl Live {
             .ok_or_else(|| failed(String::from("the agent has no input or output")))?;
         let opened = Opened {
             agent: config.agent,
+            files,
             protocol,
             folder: config.folder.clone(),
             model: config.model.clone(),
@@ -404,6 +411,7 @@ impl Live {
             };
             let Opened {
                 agent,
+                files: _files,
                 protocol,
                 folder,
                 model,

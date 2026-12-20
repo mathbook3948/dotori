@@ -347,23 +347,58 @@ fn gemini_reads_dotoris_instructions_trusts_only_dotoris_tools_and_waits_for_the
     let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
 }
 
+#[test]
+fn sessions_opened_together_each_read_their_own_files_which_go_with_them() {
+    let folder = chat_folder("together");
+    let other = McpAddress {
+        url: String::from("http://127.0.0.1:5000/mcp"),
+        token: Secret::new(String::from("other")),
+    };
+    let chat = chat_start(
+        CodingAgent::Gemini,
+        &folder,
+        SYSTEM,
+        &["say"],
+        Some(&address()),
+        None,
+    )
+    .expect("chats");
+    let summary = chat_start(
+        CodingAgent::Gemini,
+        &folder,
+        "Summarize.",
+        &[],
+        Some(&other),
+        None,
+    )
+    .expect("chats");
+    let read = |start: &ChatStart, name: &str| {
+        std::fs::read_to_string(variable(start, name)).expect("read")
+    };
+    assert_eq!(read(&chat, "GEMINI_SYSTEM_MD"), SYSTEM);
+    assert_eq!(read(&summary, "GEMINI_SYSTEM_MD"), "Summarize.");
+    assert!(read(&chat, "GEMINI_CLI_SYSTEM_SETTINGS_PATH").contains("127.0.0.1:4000"));
+    assert!(read(&summary, "GEMINI_CLI_SYSTEM_SETTINGS_PATH").contains("127.0.0.1:5000"));
+    let system = PathBuf::from(variable(&chat, "GEMINI_SYSTEM_MD"));
+    drop(chat);
+    assert!(!system.exists());
+    assert_eq!(read(&summary, "GEMINI_SYSTEM_MD"), "Summarize.");
+    drop(summary);
+    assert_eq!(
+        std::fs::read_dir(&folder).expect("listed").count(),
+        0,
+        "nothing of the sessions is left"
+    );
+    let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
+}
+
 #[cfg(unix)]
 #[test]
 fn only_the_owner_reads_the_chat_files() {
     use std::os::unix::fs::PermissionsExt;
     let folder = chat_folder("private");
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     std::fs::create_dir_all(&folder).expect("made");
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o644)
-        .open(folder.join("system.md"))
-        .and_then(|mut file| file.write_all(b"old"))
-        .expect("written");
-    chat_start(
+    let start = chat_start(
         CodingAgent::Gemini,
         &folder,
         SYSTEM,
@@ -373,8 +408,17 @@ fn only_the_owner_reads_the_chat_files() {
     )
     .expect("chats");
     let mode = |path: &Path| std::fs::metadata(path).expect("there").permissions().mode() & 0o777;
+    let system = PathBuf::from(variable(&start, "GEMINI_SYSTEM_MD"));
+    let own = system.parent().expect("its folder");
     assert_eq!(mode(&folder), 0o700);
-    assert_eq!(mode(&folder.join("system.md")), 0o600);
-    assert_eq!(mode(&folder.join("settings.json")), 0o600);
+    assert_eq!(mode(own), 0o700);
+    assert_eq!(mode(&system), 0o600);
+    assert_eq!(
+        mode(&PathBuf::from(variable(
+            &start,
+            "GEMINI_CLI_SYSTEM_SETTINGS_PATH"
+        ))),
+        0o600
+    );
     let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
 }
