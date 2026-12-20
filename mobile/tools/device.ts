@@ -19,7 +19,9 @@ const IOS_ID = "io.github.mathbook3948.dotori";
 const BUNDLER = "http://localhost:8081";
 const BUNDLER_TRIES = 180;
 const SAMPLE_TALK = ["샘플", "샘플", "샘플"];
-const SETTLE_MS = 20_000;
+const SETTLE_MS = 10_000;
+const BUNDLED = "iOS Bundled";
+const BUNDLE_TRIES = 600;
 const LOGGED_SIDE = 1200;
 const LOGGED_QUALITY = 70;
 const SCHEMES = ["light", "dark"] as const;
@@ -93,12 +95,42 @@ async function bundlerUp(): Promise<void> {
   for (let tries = 0; tries < BUNDLER_TRIES; tries += 1) {
     const answer = await fetch(`${BUNDLER}/status`).catch(() => null);
     if (answer?.ok === true) {
-      await fetch(`${BUNDLER}/index.bundle?platform=ios&dev=true&minify=false`);
       return;
     }
     await Bun.sleep(1000);
   }
   throw new Error(`the bundler did not answer at ${BUNDLER}`);
+}
+
+type Bundled = {
+  readonly count: number;
+  readonly past: (count: number) => Promise<void>;
+};
+
+function bundled(out: ReadableStream<Uint8Array>): Bundled {
+  const seen = { count: 0 };
+  void (async () => {
+    const words = new TextDecoder();
+    for await (const piece of out) {
+      const text = words.decode(piece, { stream: true });
+      process.stdout.write(text);
+      seen.count += text.split(BUNDLED).length - 1;
+    }
+  })();
+  return {
+    get count() {
+      return seen.count;
+    },
+    async past(count) {
+      for (let tries = 0; tries < BUNDLE_TRIES; tries += 1) {
+        if (seen.count > count) {
+          return;
+        }
+        await Bun.sleep(1000);
+      }
+      throw new Error("the app never took its bundle");
+    },
+  };
 }
 
 async function iosShot(): Promise<void> {
@@ -112,17 +144,20 @@ async function iosShot(): Promise<void> {
     {
       cwd: mobile,
       env: { ...process.env, CI: "1", EXPO_OFFLINE: "1" },
-      stdout: "inherit",
+      stdout: "pipe",
       stderr: "inherit",
     },
   );
+  const built = bundled(bundler.stdout);
   await bundlerUp();
   const talk = SAMPLE_TALK.map((words) => `&say=${encodeURIComponent(words)}`);
   const url = `dotori://?sample=1${talk.join("")}`;
   for (const scheme of SCHEMES) {
     await $`xcrun simctl ui ${udid} appearance ${scheme}`;
     await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
+    const before = built.count;
     await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url}`;
+    await built.past(before);
     await Bun.sleep(SETTLE_MS);
     const shot = `${mobile}shots/ios-chat-${scheme}`;
     await $`xcrun simctl io ${udid} screenshot ${shot}.png`;
