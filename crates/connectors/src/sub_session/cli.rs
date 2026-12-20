@@ -283,7 +283,12 @@ impl CliRunner {
         let said = child.stderr.take().map(|mut stderr| {
             tokio::spawn(async move {
                 let mut said = Vec::new();
-                let _ = stderr.read_to_end(&mut said).await;
+                let mut chunk = [0; 4096];
+                while let Ok(read @ 1..) = stderr.read(&mut chunk).await {
+                    said.extend_from_slice(&chunk[..read]);
+                    let over = said.len().saturating_sub(SHOWN_ERROR * 4);
+                    said.drain(..over);
+                }
                 String::from_utf8_lossy(&said).into_owned()
             })
         });

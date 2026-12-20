@@ -371,6 +371,30 @@ async fn an_agent_with_its_own_system_prompt_gets_dotoris_there() {
 }
 
 #[tokio::test]
+async fn a_session_silent_after_its_last_tool_call_gives_no_answer() {
+    let answer = working(true, move |message| {
+        if method(message) != "session/prompt" {
+            return Vec::new();
+        }
+        vec![
+            chunk("I will fix the file now.", "m1"),
+            update(json!({ "sessionUpdate": "tool_call", "toolCallId": "t1", "title": "edit" })),
+            update(json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "t1",
+                "status": "completed",
+            })),
+            reply(&message["id"], json!({ "stopReason": "end_turn" })),
+        ]
+    });
+    let (outcome, _) = talk(&AllowAll, None, None, Duration::from_secs(60), answer).await;
+    assert!(
+        matches!(&outcome, SubSessionOutcome::Failed(why) if why.contains("no final answer")),
+        "{outcome:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_session_past_its_limit_is_cancelled() {
     let mut prompt_id = Value::Null;
     let answer = working(true, move |message| {

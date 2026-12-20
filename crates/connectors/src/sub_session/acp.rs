@@ -10,9 +10,9 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncBufRead;
 use tokio::io::AsyncBufReadExt;
+use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWrite;
 use tokio::io::AsyncWriteExt;
-use tokio::io::Lines;
 use tokio::time;
 use tokio::time::Instant;
 
@@ -24,6 +24,8 @@ const VERSION: u64 = 1;
 const AUTH_REQUIRED: i64 = -32000;
 const METHOD_NOT_FOUND: i64 = -32601;
 const WIND_DOWN: Duration = Duration::from_secs(5);
+const LINE_LIMIT: usize = 8 << 20;
+const REPLY_LIMIT: usize = 1 << 20;
 
 /// What one sub-session asks of the agent.
 pub(crate) struct Job<'a> {
@@ -44,7 +46,8 @@ where
     W: AsyncWrite + Unpin,
 {
     let mut peer = Peer {
-        lines: reader.lines(),
+        reader,
+        line: Vec::new(),
         writer,
         next: 0,
         reply: Reply::default(),
@@ -81,7 +84,6 @@ struct Refused {
 struct Reply {
     message: Option<String>,
     text: String,
-    closed: bool,
 }
 
 impl Reply {
@@ -95,21 +97,26 @@ impl Reply {
                     .get("messageId")
                     .and_then(Value::as_str)
                     .map(str::to_owned);
-                if self.closed || (message.is_some() && message != self.message) {
+                if message.is_some() && message != self.message {
                     self.text.clear();
-                    self.closed = false;
                 }
                 self.message = message;
-                self.text.push_str(text);
+                if self.text.len() + text.len() <= REPLY_LIMIT {
+                    self.text.push_str(text);
+                }
             }
-            Some("tool_call" | "tool_call_update") => self.closed = true,
+            Some("tool_call" | "tool_call_update") => {
+                self.text.clear();
+                self.message = None;
+            }
             _ => {}
         }
     }
 }
 
 struct Peer<L, W> {
-    lines: Lines<L>,
+    reader: L,
+    line: Vec<u8>,
     writer: W,
     next: u64,
     reply: Reply,
@@ -268,17 +275,28 @@ where
 
     async fn receive(&mut self, agent: &str) -> Result<Value, Ended> {
         loop {
-            let line = tokio::select! {
-                line = self.lines.next_line() => line,
+            let room = (LINE_LIMIT + 1).saturating_sub(self.line.len()) as u64;
+            let read = tokio::select! {
+                read = read_capped(&mut self.reader, &mut self.line, room) => read,
                 () = time::sleep_until(self.deadline) => {
                     self.stop().await?;
                     continue;
                 }
             };
-            let line = line
-                .map_err(|error| format!("{agent} could not be read: {error}"))?
-                .ok_or_else(|| format!("{agent} ended before it answered"))?;
-            if let Ok(message @ Value::Object(_)) = serde_json::from_str::<Value>(&line) {
+            let read = read.map_err(|error| format!("{agent} could not be read: {error}"))?;
+            if self.line.last() != Some(&b'\n') {
+                if read == 0 {
+                    return Err(Ended::Failed(format!("{agent} ended before it answered")));
+                }
+                if self.line.len() > LINE_LIMIT {
+                    return Err(Ended::Failed(format!(
+                        "{agent} sent a message over {LINE_LIMIT} bytes"
+                    )));
+                }
+                continue;
+            }
+            let line = std::mem::take(&mut self.line);
+            if let Ok(message @ Value::Object(_)) = serde_json::from_slice::<Value>(&line) {
                 return Ok(message);
             }
         }
@@ -363,6 +381,13 @@ where
     }
 }
 
+async fn read_capped<L>(reader: &mut L, line: &mut Vec<u8>, room: u64) -> std::io::Result<usize>
+where
+    L: AsyncBufRead + Unpin,
+{
+    reader.take(room).read_until(b'\n', line).await
+}
+
 fn model_option(opened: &Value, model: &str) -> Result<String, String> {
     let options = opened
         .get("configOptions")
@@ -372,7 +397,7 @@ fn model_option(opened: &Value, model: &str) -> Result<String, String> {
     let option = options
         .iter()
         .find(|option| option.get("category").and_then(Value::as_str) == Some("model"))
-        .ok_or("cannot pick a model for a session")?;
+        .ok_or("cannot pick a model for a session; a newer version may")?;
     let id = option
         .get("id")
         .and_then(Value::as_str)
