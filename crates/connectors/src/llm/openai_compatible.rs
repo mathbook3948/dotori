@@ -4,6 +4,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
+use dotori_core::carried::DEFAULT_REPLY_TOKENS;
 use dotori_core::carried::Room;
 use dotori_core::llm::CheckError;
 use dotori_core::llm::Failure;
@@ -20,13 +21,14 @@ use reqwest::Client;
 
 use crate::llm::ConnectorError;
 use crate::llm::DEFAULT_SYSTEM;
+use crate::llm::capacity;
+use crate::llm::capacity::Capacity;
 use crate::llm::files;
 use crate::llm::http;
 use crate::llm::http::Retry;
 use crate::llm::listing;
 
 const PROVIDER: &str = "openai-compatible";
-const ASSUMED_MAX_TOKENS: u32 = 16_000;
 const PARALLEL: &str = "parallel_tool_calls";
 const CACHE_CONTROL: &str = "cache_control";
 const CACHE: Duration = Duration::from_secs(5 * 60);
@@ -63,21 +65,13 @@ impl OpenAiCompatibleConfig {
     }
 }
 
-impl OpenAiCompatibleConfig {
-    fn room(&self) -> Room {
-        match self.context_window {
-            Some(window) => Room::for_window(window, self.max_tokens.unwrap_or(ASSUMED_MAX_TOKENS)),
-            None => Room::DEFAULT,
-        }
-    }
-}
-
 /// The main session's model on an OpenAI-compatible server.
 #[derive(Debug)]
 pub struct OpenAiCompatible {
     config: OpenAiCompatibleConfig,
     client: Client,
     retry: Retry,
+    capacity: Capacity,
     parallel: AtomicBool,
     cache_control: AtomicBool,
     caches: AtomicBool,
@@ -104,6 +98,7 @@ impl OpenAiCompatible {
     pub fn new(config: OpenAiCompatibleConfig) -> Result<Self, ConnectorError> {
         let client = http::client().map_err(|detail| ConnectorError { detail })?;
         Ok(Self {
+            capacity: Capacity::new(config.context_window),
             config,
             client,
             retry: http::RETRY,
@@ -124,6 +119,11 @@ impl OpenAiCompatible {
         listing::model_ids(&http::fetch(request).await?).ok_or(CheckError::NoAnswer)
     }
 
+    fn room(&self) -> Room {
+        self.capacity
+            .room(self.config.max_tokens.unwrap_or(DEFAULT_REPLY_TOKENS))
+    }
+
     fn extras(&self) -> Extras {
         Extras {
             parallel: self.parallel.load(Ordering::Relaxed),
@@ -134,11 +134,12 @@ impl OpenAiCompatible {
     async fn post_with(
         &self,
         work: Work,
-        write: impl Fn(Extras) -> Result<String, ModelError>,
+        write: impl Fn(Extras, Room) -> Result<String, ModelError>,
     ) -> Result<String, ModelError> {
         let mut extras = self.extras();
+        let mut resizes = 0;
         loop {
-            let answer = self.post(work, write(extras)?).await;
+            let answer = self.post(work, write(extras, self.room())?).await;
             if let Ok(text) = &answer
                 && shows_a_cache(text)
             {
@@ -152,6 +153,9 @@ impl OpenAiCompatible {
                             .store(left.cache_control, Ordering::Relaxed);
                         extras = left;
                     }
+                    None if resizes < capacity::RESIZES && self.capacity.shrink(&error) => {
+                        resizes += 1;
+                    }
                     None => return Err(error),
                 },
                 answer => return answer,
@@ -163,8 +167,8 @@ impl OpenAiCompatible {
         let files = files::look(&request.conversation).await;
         parse(
             &self
-                .post_with(Work::Reply, |extras| {
-                    body(&self.config, &request, &files, extras)
+                .post_with(Work::Reply, |extras, room| {
+                    body(&self.config, &request, &files, extras, room)
                 })
                 .await?,
         )
@@ -173,8 +177,8 @@ impl OpenAiCompatible {
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
         let files = files::look_branch(&request).await;
         let answer = self
-            .post_with(Work::Summary, |extras| {
-                summary_body(&self.config, &request, &files, extras)
+            .post_with(Work::Summary, |extras, room| {
+                summary_body(&self.config, &request, &files, extras, room)
             })
             .await?;
         if request.branch.is_some()
@@ -234,7 +238,7 @@ impl Model for OpenAiCompatible {
     }
 
     fn room(&self) -> Room {
-        self.config.room()
+        OpenAiCompatible::room(self)
     }
 
     fn cache(&self) -> Option<Duration> {

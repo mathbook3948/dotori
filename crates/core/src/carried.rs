@@ -5,6 +5,11 @@ use crate::conversation::Entry;
 use crate::conversation::MessageRef;
 use crate::sub_session::SubSessionOutcome;
 
+/// The context window, in tokens, of a model whose owner set none.
+pub const DEFAULT_CONTEXT_WINDOW: u32 = 256_000;
+/// The reply length, in tokens, counted for a model whose reply limit is not known.
+pub const DEFAULT_REPLY_TOKENS: u32 = 16_000;
+
 const PROMPT_AND_TOOLS_TOKENS: u32 = 30_000;
 const LEAST_CHARS: usize = 20_000;
 
@@ -16,17 +21,22 @@ pub struct Room {
 }
 
 impl Room {
-    pub const DEFAULT: Room = Room { kept: 300_000 };
+    /// The room of [`DEFAULT_CONTEXT_WINDOW`] with a reply of [`DEFAULT_REPLY_TOKENS`].
+    pub const DEFAULT: Room = Room::for_window(DEFAULT_CONTEXT_WINDOW, DEFAULT_REPLY_TOKENS);
 
     /// The room a model's context window leaves after its reply and the reserve. One token is
     /// counted as one character, which is a cautious estimate: text takes fewer tokens than that
     /// in most languages.
-    pub fn for_window(context_tokens: u32, output_tokens: u32) -> Room {
+    pub const fn for_window(context_tokens: u32, output_tokens: u32) -> Room {
         let free = context_tokens
             .saturating_sub(output_tokens)
-            .saturating_sub(PROMPT_AND_TOOLS_TOKENS);
+            .saturating_sub(PROMPT_AND_TOOLS_TOKENS) as usize;
         Room {
-            kept: (free as usize).max(LEAST_CHARS),
+            kept: if free > LEAST_CHARS {
+                free
+            } else {
+                LEAST_CHARS
+            },
         }
     }
 

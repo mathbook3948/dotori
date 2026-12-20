@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use dotori_core::carried::Room;
 use dotori_core::llm::Failure;
 use dotori_link::form::Closed;
 use dotori_link::form::Form;
@@ -331,8 +332,9 @@ async fn a_long_conversation_is_summarized_and_what_the_owner_said_in_it_is_extr
 
     window.say("나 커피는 아이스로 마셔").await;
     window.reply(model::LISTED).await;
+    let long = "a".repeat(Room::DEFAULT.kept() * 3 / 10);
     for n in 0..3 {
-        window.say(&format!("{n}{}", "a".repeat(90_000))).await;
+        window.say(&format!("{n}{long}")).await;
         window.reply(model::OTHER).await;
     }
 

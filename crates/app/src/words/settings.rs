@@ -120,8 +120,6 @@ pub(crate) struct Settings {
     pub(crate) efforts: [&'static str; 5],
     pub(crate) context_window: &'static str,
     pub(crate) max_tokens: &'static str,
-    /// The placeholder of an empty context window.
-    pub(crate) default_size: &'static str,
     /// The placeholder of an empty reply limit for an OpenAI compatible server.
     pub(crate) server_chooses: &'static str,
     /// The refusal of a capacity that is not a whole number from 1 to the given most.
@@ -424,7 +422,6 @@ pub(crate) const KOREAN: Settings = Settings {
     efforts: ["낮음", "보통", "높음", "아주 높음", "최대"],
     context_window: "문맥 크기",
     max_tokens: "답 길이 한도",
-    default_size: "기본값",
     server_chooses: "서버가 정해요",
     capacity_range: |most| format!("1부터 {most}까지의 정수를 적어 주세요"),
     reply_exceeds_window: "답 길이 한도는 문맥 크기보다 클 수 없어요",
@@ -733,7 +730,6 @@ pub(crate) const ENGLISH: Settings = Settings {
     efforts: ["Low", "Medium", "High", "Extra high", "Max"],
     context_window: "Context window",
     max_tokens: "Reply limit",
-    default_size: "Default",
     server_chooses: "The server decides",
     capacity_range: |most| format!("Enter a whole number from 1 to {most}."),
     reply_exceeds_window: "The reply limit cannot be larger than the context window.",

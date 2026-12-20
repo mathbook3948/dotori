@@ -81,8 +81,13 @@ fn connector(base_url: &str) -> OpenAi {
     connector
 }
 
+fn room(config: &OpenAiConfig) -> Room {
+    OpenAi::new(config.clone()).expect("client").room()
+}
+
 fn sent(config: &OpenAiConfig, request: &ModelRequest) -> Value {
-    serde_json::from_str(&body(config, request, &Files::default()).expect("body")).expect("json")
+    serde_json::from_str(&body(config, request, &Files::default(), room(config)).expect("body"))
+        .expect("json")
 }
 
 #[test]
@@ -309,7 +314,13 @@ fn the_summary_request_has_its_own_instructions_and_one_user_message_without_too
     config.max_tokens = Some(900);
 
     let body: Value = serde_json::from_str(
-        &summary_body(&config, &summary_request(), &Files::default()).expect("body"),
+        &summary_body(
+            &config,
+            &summary_request(),
+            &Files::default(),
+            Room::DEFAULT,
+        )
+        .expect("body"),
     )
     .expect("json");
 
@@ -453,7 +464,13 @@ fn a_summary_asked_as_the_next_turn_starts_with_the_last_request_and_asks_at_its
     let main = sent(&config(), &request(last_asked()));
 
     let branch: Value = serde_json::from_str(
-        &summary_body(&config(), &branched("two"), &Files::default()).expect("body"),
+        &summary_body(
+            &config(),
+            &branched("two"),
+            &Files::default(),
+            Room::DEFAULT,
+        )
+        .expect("body"),
     )
     .expect("json");
 
@@ -482,7 +499,13 @@ fn a_summary_asked_as_the_next_turn_starts_with_the_last_request_and_asks_at_its
 #[test]
 fn a_summary_whose_message_is_not_in_the_conversation_is_asked_on_its_own() {
     let body: Value = serde_json::from_str(
-        &summary_body(&config(), &branched("gone"), &Files::default()).expect("body"),
+        &summary_body(
+            &config(),
+            &branched("gone"),
+            &Files::default(),
+            Room::DEFAULT,
+        )
+        .expect("body"),
     )
     .expect("json");
 
@@ -521,9 +544,10 @@ fn openai_keeps_a_request_cached_for_thirty_minutes() {
 #[test]
 fn a_picture_the_owner_sent_goes_as_an_input_image_after_the_message() {
     let (heard, files) = Files::picture_sent(heard("look"));
-    let body: Value =
-        serde_json::from_str(&body(&config(), &request(vec![heard]), &files).expect("body"))
-            .expect("json");
+    let body: Value = serde_json::from_str(
+        &body(&config(), &request(vec![heard]), &files, Room::DEFAULT).expect("body"),
+    )
+    .expect("json");
 
     let content = &body["input"][0]["content"];
     assert_eq!(content[0]["type"], "input_text");

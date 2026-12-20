@@ -336,7 +336,7 @@ fn quiet_text() -> String {
 }
 
 fn long_text(n: usize) -> String {
-    format!("{n}{}", "가".repeat(90_000))
+    format!("{n}{}", "가".repeat(Room::DEFAULT.kept() * 3 / 10))
 }
 
 fn app() -> ChannelId {
