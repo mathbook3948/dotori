@@ -134,6 +134,7 @@ pub(crate) enum Part {
     Model,
     SubSessions,
     Search,
+    Dictation,
     Slack,
     Telegram,
     Discord,
@@ -147,7 +148,7 @@ pub(crate) enum Part {
 }
 
 impl Part {
-    pub(super) const ALL: [Self; 19] = [
+    pub(super) const ALL: [Self; 20] = [
         Self::Identity,
         Self::Instructions,
         Self::Look,
@@ -159,6 +160,7 @@ impl Part {
         Self::SubSessions,
         Self::Usage,
         Self::Search,
+        Self::Dictation,
         Self::Slack,
         Self::Telegram,
         Self::Discord,
@@ -190,6 +192,7 @@ impl Part {
             self,
             Self::Model
                 | Self::Search
+                | Self::Dictation
                 | Self::SubSessions
                 | Self::Connectors
                 | Self::Pcs
@@ -206,7 +209,7 @@ impl Part {
             Self::Look | Self::Language | Self::Zone | Self::Browser | Self::Login => {
                 Section::General
             }
-            Self::Model | Self::Search => Section::Model,
+            Self::Model | Self::Search | Self::Dictation => Section::Model,
             Self::SubSessions => Section::SubSessions,
             Self::Usage => Section::Usage,
             Self::Slack | Self::Telegram | Self::Discord => Section::Messengers,
@@ -231,6 +234,7 @@ impl Part {
             Self::Discord => "part-discord",
             Self::Connectors => "part-connectors",
             Self::Search => "part-search",
+            Self::Dictation => "part-dictation",
             Self::Instructions => "part-instructions",
             Self::Pcs => "part-pcs",
             Self::Apps => "part-apps",

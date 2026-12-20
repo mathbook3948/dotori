@@ -1,4 +1,6 @@
+use std::cell::Cell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,6 +10,7 @@ use dotori_link::window::RoutineList;
 use dotori_link::window::RoutineRow;
 use gpui::Context;
 use gpui::FontWeight;
+use gpui::ScrollHandle;
 use gpui::SharedString;
 use gpui::Task;
 use gpui::Window;
@@ -37,6 +40,7 @@ use crate::window::table::Row;
 use crate::window::table::Width;
 use crate::window::table::table;
 use crate::window::theme::Theme;
+use crate::window::wheel::brought_into_view;
 use crate::words::words;
 
 const REFRESH: Duration = Duration::from_secs(5);
@@ -46,6 +50,9 @@ const SWITCH: f32 = 44.;
 /// way to pause or remove each.
 pub(crate) struct RoutinesView {
     routines: Arc<Routines>,
+    page: ScrollHandle,
+    sought: Option<String>,
+    bring: Rc<Cell<bool>>,
     shown: Listing,
     zone: TimeZone,
     failed: Option<String>,
@@ -54,7 +61,8 @@ pub(crate) struct RoutinesView {
 }
 
 impl RoutinesView {
-    pub(crate) fn new(home: &Home, cx: &mut Context<Self>) -> Self {
+    /// The page, inside a card that scrolls it with `page`.
+    pub(crate) fn new(home: &Home, page: ScrollHandle, cx: &mut Context<Self>) -> Self {
         let refresh = cx.spawn(async move |view, cx| {
             loop {
                 cx.background_executor().timer(REFRESH).await;
@@ -68,6 +76,9 @@ impl RoutinesView {
             shown: routines.list().unwrap_or_default(),
             zone: routines.zone(),
             routines,
+            page,
+            sought: None,
+            bring: Rc::new(Cell::new(false)),
             failed: None,
             flips: HashMap::new(),
             _refresh: refresh,
@@ -82,6 +93,19 @@ impl RoutinesView {
             self.zone = zone;
             cx.notify();
         }
+    }
+
+    /// Marks the routine kept under `key` and brings it into view, for one asked for from outside
+    /// the page, or marks none.
+    pub(crate) fn reveal(&mut self, key: Option<String>, cx: &mut Context<Self>) {
+        self.bring.set(key.is_some());
+        self.sought = key;
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn sought(&self) -> Option<&str> {
+        self.sought.as_deref()
     }
 
     fn remove(&mut self, key: &str, cx: &mut Context<Self>) {
@@ -191,7 +215,7 @@ impl RoutinesView {
             let key = key.clone();
             move |view, _, _, cx| view.turn(&key, !on, cx)
         }));
-        Row::new(
+        let row = Row::new(
             format!("routine-{key}"),
             vec![
                 table::named(
@@ -205,7 +229,13 @@ impl RoutinesView {
             ],
         )
         .removed_by(remove)
-        .below(error)
+        .below(error);
+        match &self.sought {
+            Some(sought) if *sought == key => {
+                row.sought(brought_into_view(&self.page, Rc::clone(&self.bring)))
+            }
+            _ => row,
+        }
     }
 }
 
