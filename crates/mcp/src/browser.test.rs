@@ -601,24 +601,6 @@ fn a_name_with_any_address_on_this_network_is_refused() {
 }
 
 #[test]
-fn the_chat_apps_that_show_dotoris_cards_never_open() {
-    for refused in [
-        "https://app.slack.com/client/T1/D1",
-        "https://acme.slack.com/",
-        "https://discord.com/channels/@me",
-        "https://ptb.discord.com/app",
-        "https://discordapp.com/channels/@me",
-        "https://web.telegram.org/k/",
-        "https://WEB.Telegram.org./a/",
-    ] {
-        assert!(document_allowed(refused).is_err(), "{refused}");
-    }
-    for allowed in ["https://notslack.com/", "https://example.com/slack.com"] {
-        assert!(document_allowed(allowed).is_ok(), "{allowed}");
-    }
-}
-
-#[test]
 fn passwords_and_preloading_are_turned_off_and_other_preferences_are_kept() {
     let profile = std::env::temp_dir().join(format!("dotori-browser-prefs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&profile);

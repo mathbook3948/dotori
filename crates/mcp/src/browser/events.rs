@@ -557,15 +557,7 @@ const AUTH_WAIT: Duration = Duration::from_secs(90);
 const LOOKUP_WAIT: Duration = Duration::from_secs(5);
 const ADDRESS_WAIT: Duration = Duration::from_secs(2);
 pub(crate) const MOST_DOWNLOADS: usize = 20;
-pub(crate) const LARGEST_DOWNLOAD: f64 = 50.0 * 1024.0 * 1024.0;
-
-const CHAT_SITES: [&str; 5] = [
-    "slack.com",
-    "slack-gov.com",
-    "discord.com",
-    "discordapp.com",
-    "telegram.org",
-];
+pub(crate) const LARGEST_DOWNLOAD: f64 = 2.0 * 1024.0 * 1024.0 * 1024.0;
 
 /// Whether the browser may load a page from `url`: [`openable`], and no address the host has
 /// now is on this PC or its local network. A name that does not resolve here is left to the
@@ -639,24 +631,7 @@ fn answered(params: &Value) -> bool {
     params.get("responseStatusCode").is_some() || params.get("responseErrorReason").is_some()
 }
 
-/// Whether the browser may open a page at `url`: by the same rule as fetch_url, and never in a
-/// chat app whose rooms show dotori's cards, since code run there could press a card's button
-/// as the owner.
+/// Whether the browser may open a page at `url`: by the same rule as fetch_url.
 pub(crate) fn openable(url: &Url) -> Result<(), String> {
-    fetch::allowed(url)?;
-    let host = url
-        .host_str()
-        .unwrap_or_default()
-        .trim_end_matches('.')
-        .to_ascii_lowercase();
-    if CHAT_SITES
-        .iter()
-        .any(|site| host == *site || host.ends_with(&format!(".{site}")))
-    {
-        return Err(format!(
-            "{host} is a chat app where dotori asks the owner on cards, so the browser never \
-             opens it; use the chat tools instead"
-        ));
-    }
-    Ok(())
+    fetch::allowed(url)
 }

@@ -412,8 +412,8 @@ impl SecretAsked {
 }
 
 /// A connector card as the model asked for it. A server dotori offers in the settings signs in
-/// as the settings say, and any other waits for the owner's OK on every call, reading too, until
-/// they change it in the settings.
+/// as the settings say, and any other waits for the owner's OK on every call that changes
+/// things until they change it in the settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ConnectorAsked {
     name: String,
@@ -454,7 +454,7 @@ impl ConnectorAsked {
             ),
             None => (
                 input.get("token").and_then(Value::as_bool) == Some(true),
-                Ask::Every,
+                Ask::Changes,
             ),
         };
         Ok(Self {

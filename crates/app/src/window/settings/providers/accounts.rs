@@ -74,6 +74,8 @@ fn account_slug(kind: RunnerKind) -> &'static str {
         RunnerKind::Codex => "codex",
         RunnerKind::OpenCode => "opencode",
         RunnerKind::Pi => "pi",
+        RunnerKind::Gemini => "gemini",
+        RunnerKind::Antigravity => "antigravity",
     }
 }
 
