@@ -1,6 +1,6 @@
 import { deviceName, modelName } from "expo-device";
 import { getLinkingURL, parse } from "expo-linking";
-import { Platform, Settings } from "react-native";
+import { LogBox, Platform, Settings } from "react-native";
 import { blocks, join, newDevice, newSeal, open } from "dotori-link";
 import { FAKE_PC, fakePairing } from "./fake";
 import { rustPairing } from "./rust";
@@ -27,6 +27,12 @@ function sampled(): readonly string[] | null {
 }
 
 const sample = sampled();
+
+export const sampling = sample !== null;
+
+if (sampling) {
+  LogBox.ignoreAllLogs();
+}
 
 export const pairing =
   sample === null

@@ -436,8 +436,13 @@ pub(super) async fn window_closed(cdp: &Cdp, screen: &Screen, open: &OpenTab, ta
 
 const AUTH_WAIT: Duration = Duration::from_secs(90);
 
-/// Whether a page may be loaded from `url`, by the same rule as fetch_url.
+/// Whether a page may be loaded from `url`, as [`openable`] says.
 pub(crate) fn document_allowed(url: &str) -> Result<(), String> {
     let url = Url::parse(url).map_err(|error| error.to_string())?;
-    fetch::allowed(&url)
+    openable(&url)
+}
+
+/// Whether the browser may open a page at `url`: by the same rule as fetch_url.
+pub(crate) fn openable(url: &Url) -> Result<(), String> {
+    fetch::allowed(url)
 }

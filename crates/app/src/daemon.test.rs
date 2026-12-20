@@ -34,7 +34,7 @@ fn home_needing_a_key(name: &str) -> Home {
     home
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_daemon_whose_key_went_missing_waits_and_starts_with_the_settings_saved_meanwhile() {
     let home = home_needing_a_key("waits");
     first_run::write(&PcStore::new(&home), FirstRun::Done).expect("first run");
@@ -75,7 +75,7 @@ fn home_set_up_to(name: &str, settings: Value, first_run: FirstRun) -> Home {
     home
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_daemon_does_not_start_after_the_key_step_alone() {
     let home = home_set_up_to("key-alone", no_key_needed(), FirstRun::At(Step::Look));
     let vault = Vault::new(&home);
@@ -103,7 +103,7 @@ async fn the_daemon_does_not_start_after_the_key_step_alone() {
     let _ = fs::remove_dir_all(&home.root);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_daemon_starts_once_first_run_is_done_with_the_name_and_channels_chosen() {
     let home = home_set_up_to("walked", no_key_needed(), FirstRun::At(Step::Look));
     let vault = Vault::new(&home);
@@ -149,7 +149,7 @@ async fn the_daemon_starts_once_first_run_is_done_with_the_name_and_channels_cho
     let _ = fs::remove_dir_all(&home.root);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_install_from_before_first_run_with_a_key_starts_at_once() {
     let home = home_set_up_to("upgraded", no_key_needed(), FirstRun::Unbegun);
     let vault = Vault::new(&home);
@@ -181,7 +181,7 @@ async fn an_install_from_before_first_run_with_a_key_starts_at_once() {
     let _ = fs::remove_dir_all(&home.root);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_first_run_without_a_key_is_begun_at_the_greeting() {
     let home = home_needing_a_key("begun");
     let vault = Vault::new(&home);
@@ -198,7 +198,7 @@ async fn a_first_run_without_a_key_is_begun_at_the_greeting() {
     let _ = fs::remove_dir_all(&home.root);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn quitting_ends_the_wait_for_a_key() {
     let home = home_needing_a_key("quits");
     let vault = Vault::new(&home);
@@ -223,7 +223,7 @@ async fn quitting_ends_the_wait_for_a_key() {
     let _ = fs::remove_dir_all(&home.root);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_stop_signal_ends_the_wait_with_what_it_reports() {
     let home = home_needing_a_key("stops");
     let vault = Vault::new(&home);
@@ -244,7 +244,7 @@ async fn a_stop_signal_ends_the_wait_with_what_it_reports() {
     let _ = fs::remove_dir_all(&home.root);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn settings_that_cannot_be_read_end_the_wait_with_an_error() {
     let root = std::env::temp_dir().join(format!("dotori-broken-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -262,7 +262,7 @@ async fn settings_that_cannot_be_read_end_the_wait_with_an_error() {
     let _ = fs::remove_dir_all(&home.root);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_daemon_in_first_run_starts_with_the_model_and_key_another_pc_sends_at_any_time() {
     let key = crate::settings::ANTHROPIC_KEY;
     let other = home_set_up_to(
@@ -348,7 +348,7 @@ async fn a_daemon_in_first_run_starts_with_the_model_and_key_another_pc_sends_at
     let _ = fs::remove_dir_all(&other.root);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_pc_that_joined_another_serves_at_once_and_its_model_says_what_is_missing() {
     let home = home_needing_a_key("joined-serves");
     first_run::write(&PcStore::new(&home), FirstRun::Joined).expect("joined");
@@ -390,7 +390,7 @@ async fn a_pc_that_joined_another_serves_at_once_and_its_model_says_what_is_miss
     let _ = fs::remove_dir_all(&home.root);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_pc_in_first_run_drops_what_it_hears_about_leases_and_passes_on_the_rest() {
     let home = home_needing_a_key("lease-talk");
     first_run::write(&PcStore::new(&home), FirstRun::At(Step::Welcome)).expect("first run");

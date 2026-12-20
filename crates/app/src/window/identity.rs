@@ -6,6 +6,8 @@ use std::path::Path;
 #[cfg(not(test))]
 use std::sync::RwLock;
 
+use dotori_link::window::Persona;
+
 use crate::character::Character;
 use crate::settings::AssistantSettings;
 use crate::settings::Settings;
@@ -39,14 +41,35 @@ thread_local! {
 impl Identity {
     /// The assistant as the settings at `settings` name and dress it.
     pub(crate) fn read(settings: &Path) -> Self {
-        let assistant = Settings::load(settings)
-            .ok()
-            .and_then(|settings| settings.assistant);
+        Settings::load(settings)
+            .map(Self::of)
+            .unwrap_or_else(|_| Self::of(Settings::default()))
+    }
+
+    /// The assistant as `settings` name and dress it.
+    pub(crate) fn of(settings: Settings) -> Self {
+        let assistant = settings.assistant;
         Self {
             name: Some(AssistantSettings::name_of(assistant.as_ref())),
             character: assistant
                 .and_then(|assistant| assistant.character)
                 .unwrap_or_default(),
+        }
+    }
+}
+
+impl Identity {
+    /// The assistant as windows on other devices are told it.
+    pub(crate) fn persona(&self) -> Persona {
+        Persona {
+            name: self
+                .name
+                .clone()
+                .unwrap_or_else(|| AssistantSettings::name_of(None)),
+            kind: self.character.kind.name().to_owned(),
+            texture: self.character.texture.name().to_owned(),
+            body: self.character.body.name().to_owned(),
+            top: self.character.top.name().to_owned(),
         }
     }
 }
@@ -89,6 +112,15 @@ pub(crate) fn name() -> String {
 /// The assistant's character as the owner dressed it.
 pub(crate) fn character() -> Character {
     chosen(|chosen| chosen.map(|chosen| chosen.character)).unwrap_or_default()
+}
+
+/// The assistant every window shows, as windows on other devices are told it.
+pub(crate) fn persona() -> Persona {
+    Identity {
+        name: Some(name()),
+        character: character(),
+    }
+    .persona()
 }
 
 /// The assistant's name followed by `particle`, such as "Dotori가", "별을" or "Dotori예요".

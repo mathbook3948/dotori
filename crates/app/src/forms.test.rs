@@ -304,9 +304,10 @@ async fn a_connector_signed_in_through_the_browser_keeps_its_login_and_waits_for
 
     assert!(matches!(form, Form::Connector { token: false, .. }));
     let said = said.expect("said");
-    assert!(said.contains("waits for the owner's OK"), "{said}");
+    assert!(said.contains("wait for the owner's OK"), "{said}");
     let kept = connectors(&folder);
-    assert!(kept[0].ask && kept[0].token_name.is_none());
+    assert_eq!(kept[0].ask, Ask::Changes);
+    assert!(kept[0].token_name.is_none());
     let stored = vault
         .get(kept[0].login.as_deref().expect("a login"))
         .expect("read")
@@ -375,4 +376,31 @@ fn closed_of(line: ToWindow) -> (u64, Closed) {
     };
     assert!(said.is_some_and(|said| !said.is_empty()));
     (id, closed)
+}
+
+#[tokio::test]
+async fn a_form_card_waits_for_the_owner_until_it_is_answered() {
+    let folder = folder();
+    let (forms, app, _vault) = forms(&folder);
+    let mut lines = app.published();
+    assert!(!forms.waits());
+    let running = {
+        let forms = Arc::clone(&forms);
+        tokio::spawn(async move {
+            let asked = Asked::parse(
+                r#"{"what":"connector","name":"notes","address":"https://notes.example/mcp"}"#,
+            )
+            .expect("asked");
+            forms.run(9, asked).await
+        })
+    };
+    let ToWindow::Form { id, .. } = shown(&mut lines).await else {
+        panic!("a form card is shown");
+    };
+    assert!(forms.waits(), "the card waits while it shows");
+
+    forms.fill((id, None));
+    running.await.expect("ran").expect("answered");
+    assert!(!forms.waits());
+    let _ = std::fs::remove_dir_all(&folder);
 }

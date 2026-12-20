@@ -70,6 +70,7 @@ impl AssetSource for Assets {
             SharedString::new_static(PLUS_ICON),
             SharedString::new_static(MENU_ICON),
             SharedString::new_static(REPLY_ICON),
+            SharedString::new_static(MIC_ICON),
             SharedString::new_static(MINUS_ICON),
             SharedString::new_static(LIST_ICON),
             SharedString::new_static(GRAPH_ICON),
@@ -235,7 +236,13 @@ pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
 pub(crate) const MENU_ICON: &str = "icons/menu.svg";
 /// An arrow turning back, for answering a line of the conversation.
 pub(crate) const REPLY_ICON: &str = "icons/reply.svg";
-const ICONS: [(&str, &str); 73] = [
+/// A microphone, for the composer's button that writes down what the owner says.
+pub(crate) const MIC_ICON: &str = "icons/mic.svg";
+const ICONS: [(&str, &str); 74] = [
+    (
+        MIC_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/></svg>"#,
+    ),
     (
         BUILDING_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5l8-2v18"/><path d="M12 9l8 2v10"/><path d="M3 21h18"/><path d="M8 8v.01M8 12v.01M8 16v.01M16 14v.01M16 17v.01"/></svg>"#,

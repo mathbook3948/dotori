@@ -412,6 +412,42 @@ impl TextInput {
         cx.notify();
     }
 
+    /// Puts what the owner dictated in place of the selection, a space apart from the words
+    /// around it, as one change to undo.
+    pub(crate) fn put_dictated(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.locked || self.composing() || text.is_empty() {
+            return;
+        }
+        let range = self.selected_range.clone();
+        let apart = |next: Option<char>| next.is_some_and(|next| !next.is_whitespace());
+        let text = format!(
+            "{}{text}{}",
+            if apart(self.content[..range.start].chars().next_back()) {
+                " "
+            } else {
+                ""
+            },
+            if apart(self.content[range.end..].chars().next()) {
+                " "
+            } else {
+                ""
+            },
+        );
+        self.run = None;
+        self.record(&range, &text);
+        self.place(range, &text, cx);
+        self.run = None;
+    }
+
+    fn place(&mut self, range: Range<usize>, text: &str, cx: &mut Context<Self>) {
+        self.held = Held::default();
+        self.content =
+            (self.content[0..range.start].to_owned() + text + &self.content[range.end..]).into();
+        self.selected_range = range.start + text.len()..range.start + text.len();
+        self.marked_range.take();
+        cx.notify();
+    }
+
     /// Puts the caret at the start of the text, with nothing selected.
     pub(crate) fn caret_to_start(&mut self, cx: &mut Context<Self>) {
         self.selected_range = 0..0;

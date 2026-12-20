@@ -35,8 +35,10 @@ use crate::language::Language;
 use crate::split_model::Split;
 
 use super::ANTHROPIC_KEY;
+use super::Ask;
 use super::Asked;
 use super::AssistantSettings;
+use super::DICTATION_KEY;
 use super::DISCORD_KEY;
 use super::EMBEDDING_KEY;
 use super::MODEL_KEY;
@@ -218,7 +220,7 @@ impl Settings {
     /// The names the tokens of the servers only the main session reaches go by, in the vault
     /// and as variables, which coding agents must not see.
     pub(crate) fn guarded_secrets(&self) -> Vec<String> {
-        token_names(self.mcp.iter().filter(|server| server.ask))
+        token_names(self.mcp.iter().filter(|server| !server.ask.never()))
     }
 
     /// Every name a secret is kept under for these settings, used now or not.
@@ -226,6 +228,7 @@ impl Settings {
         let mut names = [
             MODEL_KEY,
             EMBEDDING_KEY,
+            DICTATION_KEY,
             ANTHROPIC_KEY,
             OPENAI_KEY,
             SLACK_APP_KEY,
@@ -252,6 +255,13 @@ impl Settings {
         {
             names.push(EMBEDDING_KEY);
         }
+        if self
+            .dictation
+            .as_ref()
+            .is_some_and(|dictation| dictation.api.is_some())
+        {
+            names.push(DICTATION_KEY);
+        }
         if self.slack.is_some() {
             names.extend([SLACK_APP_KEY, SLACK_BOT_KEY]);
         }
@@ -272,18 +282,20 @@ impl Settings {
         names
     }
 
-    /// The relayed tools the owner must allow before each call: every tool of a server that
-    /// asks.
+    /// The relayed tools the owner must allow before each call, by how each server asks.
     pub(crate) fn asked(&self) -> Asked {
-        Asked {
-            tools: Vec::new(),
-            servers: self
-                .mcp
+        let prefixes = |ask: Ask| {
+            self.mcp
                 .iter()
-                .filter(|server| server.ask)
+                .filter(|server| server.ask == ask)
                 .flat_map(|server| server.servers())
                 .map(|(name, _)| format!("{name}__"))
-                .collect(),
+                .collect()
+        };
+        Asked {
+            tools: Vec::new(),
+            changes: prefixes(Ask::Changes),
+            every: prefixes(Ask::Every),
         }
     }
 
@@ -307,7 +319,7 @@ impl Settings {
                 + usize::from(server.command.is_some())
                 + usize::from(!server.parts.is_empty());
             if ways != 1 {
-                if server.ask == guarded {
+                if server.ask.never() != guarded {
                     wrong.push(format!(
                         "{}: give either `url`, `command` or `parts`",
                         server.name
@@ -325,13 +337,13 @@ impl Settings {
                 });
             for (name, url) in server.servers() {
                 if named.contains(&name) {
-                    if server.ask == guarded {
+                    if server.ask.never() != guarded {
                         wrong.push(format!("{name}: another MCP server already has this name"));
                     }
                     continue;
                 }
                 named.push(name.clone());
-                if server.ask != guarded {
+                if server.ask.never() == guarded {
                     continue;
                 }
                 let reach = match (url, &server.command) {
