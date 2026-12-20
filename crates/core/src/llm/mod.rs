@@ -215,4 +215,10 @@ pub trait Model: Send + Sync + 'static {
     fn check(&self) -> BoxFuture<'_, Result<(), CheckError>> {
         Box::pin(async { Ok(()) })
     }
+
+    /// Asks the provider how many tokens the model takes, so a model with a smaller window than
+    /// the one set fits from the first request. A model whose provider does not say does nothing.
+    fn measure(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
 }

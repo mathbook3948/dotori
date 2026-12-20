@@ -370,10 +370,26 @@ fn a_window_leaves_room_after_the_reply_and_the_reserve() {
 }
 
 #[test]
-fn a_window_too_small_for_the_reply_and_the_reserve_still_carries_the_floor() {
+fn a_small_window_gives_the_reply_and_the_reserve_a_quarter_each() {
     assert_eq!(Room::for_window(40_000, 16_000).kept(), 20_000);
-    assert_eq!(Room::for_window(10_000, 16_000).kept(), 20_000);
-    assert_eq!(Room::for_window(0, 0).kept(), 20_000);
+    assert_eq!(Room::for_window(32_768, 16_000).kept(), 16_384);
+    assert_eq!(Room::for_window(8_192, 16_000).kept(), 4_096);
+    assert_eq!(Room::for_window(0, 0).kept(), 0);
+}
+
+#[test]
+fn a_room_never_carries_more_than_its_window() {
+    for window in [
+        0,
+        1_000,
+        8_192,
+        32_768,
+        65_536,
+        131_072,
+        DEFAULT_CONTEXT_WINDOW,
+    ] {
+        assert!(Room::for_window(window, DEFAULT_REPLY_TOKENS).kept() <= window as usize);
+    }
 }
 
 #[test]

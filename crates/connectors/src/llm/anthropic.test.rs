@@ -943,3 +943,21 @@ async fn a_refused_call_counts_nothing() {
 
     assert!(kept.counts().is_empty());
 }
+
+#[tokio::test]
+async fn the_model_takes_the_input_limit_anthropic_describes() {
+    let described = r#"{"id":"claude-sonnet-5-5","max_input_tokens":200000,"max_tokens":128000}"#;
+    let (base_url, mut requests) = mock::serve(vec![(200, described)]).await;
+    let model = connector(base_url);
+
+    model.measure().await;
+
+    let head = requests
+        .recv()
+        .await
+        .expect("request")
+        .head
+        .to_ascii_lowercase();
+    assert!(head.starts_with("get /v1/models/claude-sonnet-5-5 http/1.1"));
+    assert_eq!(model.room(), Room::for_window(200_000, DEFAULT_MAX_TOKENS));
+}

@@ -124,6 +124,13 @@ impl OpenAiCompatible {
             .room(self.config.max_tokens.unwrap_or(DEFAULT_REPLY_TOKENS))
     }
 
+    fn authorized(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        match &self.config.api_key {
+            Some(key) => request.bearer_auth(key.expose()),
+            None => request,
+        }
+    }
+
     fn extras(&self) -> Extras {
         Extras {
             parallel: self.parallel.load(Ordering::Relaxed),
@@ -239,6 +246,31 @@ impl Model for OpenAiCompatible {
 
     fn room(&self) -> Room {
         OpenAiCompatible::room(self)
+    }
+
+    fn measure(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {
+            let base = self.config.base_url.trim_end_matches('/');
+            let listing = self.authorized(self.client.get(format!("{base}/models")));
+            let listed = http::fetch(listing)
+                .await
+                .ok()
+                .and_then(|body| capacity::listed(&body, &self.config.model));
+            let tokens = match listed {
+                Some(tokens) => Some(tokens),
+                None => {
+                    let root = base.strip_suffix("/v1").unwrap_or(base);
+                    let props = self.authorized(self.client.get(format!("{root}/props")));
+                    http::fetch(props)
+                        .await
+                        .ok()
+                        .and_then(|body| capacity::served(&body))
+                }
+            };
+            if let Some(tokens) = tokens {
+                self.capacity.hold(tokens);
+            }
+        })
     }
 
     fn cache(&self) -> Option<Duration> {

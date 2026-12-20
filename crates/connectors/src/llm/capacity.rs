@@ -4,10 +4,11 @@ use std::sync::atomic::Ordering;
 use dotori_core::carried::DEFAULT_CONTEXT_WINDOW;
 use dotori_core::carried::Room;
 use dotori_core::llm::ModelError;
+use serde_json::Value;
 
 /// How many times one request is sent again at a smaller window after the provider said it does
 /// not fit.
-pub(crate) const RESIZES: u32 = 3;
+pub(crate) const RESIZES: u32 = 4;
 
 const OVERFLOW_WORDS: [&str; 5] = [
     "prompt is too long",
@@ -53,21 +54,70 @@ impl Capacity {
         Room::for_window(self.tokens(), reply_tokens)
     }
 
-    /// Lowers the window when `error` is the provider saying the request does not fit, to the
-    /// most it names or, when it names none, to three quarters of the window now. True when the
-    /// window got smaller, so the request is worth building again.
+    /// Lowers the window when `error` is the provider saying the request does not fit: to the
+    /// most it names, or to three quarters of the window now when it names none or the window is
+    /// already there, as text can take more tokens than characters. True when the window got
+    /// smaller, so the request is worth building again.
     pub(crate) fn shrink(&self, error: &ModelError) -> bool {
         let Some(named) = overflow(&error.detail) else {
             return false;
         };
         let now = self.tokens();
-        let next = named.unwrap_or(now / 4 * 3).max(1);
-        if next >= now {
+        let next = named.filter(|named| *named < now).unwrap_or(now / 4 * 3);
+        if next == 0 || next >= now {
             return false;
         }
-        self.limit.store(next, Ordering::Relaxed);
+        self.hold(next);
         true
     }
+
+    /// Keeps the window at or under `tokens`, the most the provider says the model takes.
+    pub(crate) fn hold(&self, tokens: u32) {
+        if tokens == 0 {
+            return;
+        }
+        let _ = self
+            .limit
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |limit| {
+                (limit == 0 || tokens < limit).then_some(tokens)
+            });
+    }
+}
+
+const LISTED_FIELDS: [&str; 3] = ["max_model_len", "context_length", "max_context_length"];
+
+/// The window a model listing's `data` gives the model `id`: vLLM's `max_model_len`, or
+/// `context_length` or `max_context_length` on other OpenAI-compatible servers.
+pub(crate) fn listed(body: &str, id: &str) -> Option<u32> {
+    let listing: Value = serde_json::from_str(body).ok()?;
+    let entry = listing
+        .get("data")?
+        .as_array()?
+        .iter()
+        .find(|entry| entry.get("id").and_then(Value::as_str) == Some(id))?;
+    LISTED_FIELDS
+        .iter()
+        .find_map(|field| entry.get(field).and_then(Value::as_u64))
+        .and_then(|tokens| u32::try_from(tokens).ok())
+}
+
+/// The window llama.cpp's `/props` says the loaded model runs with.
+pub(crate) fn served(body: &str) -> Option<u32> {
+    let props: Value = serde_json::from_str(body).ok()?;
+    props
+        .pointer("/default_generation_settings/n_ctx")
+        .or_else(|| props.get("n_ctx"))
+        .and_then(Value::as_u64)
+        .and_then(|tokens| u32::try_from(tokens).ok())
+}
+
+/// The input limit Anthropic's model description gives, in `max_input_tokens`.
+pub(crate) fn described(body: &str) -> Option<u32> {
+    let model: Value = serde_json::from_str(body).ok()?;
+    model
+        .get("max_input_tokens")
+        .and_then(Value::as_u64)
+        .and_then(|tokens| u32::try_from(tokens).ok())
 }
 
 fn overflow(detail: &str) -> Option<Option<u32>> {

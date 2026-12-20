@@ -26,17 +26,28 @@ impl Room {
 
     /// The room a model's context window leaves after its reply and the reserve. One token is
     /// counted as one character, which is a cautious estimate: text takes fewer tokens than that
-    /// in most languages.
+    /// in most languages. In a small window the reply and the reserve take at most a quarter each,
+    /// and the floor at most a quarter, so every window leaves room the model can take.
     pub const fn for_window(context_tokens: u32, output_tokens: u32) -> Room {
-        let free = context_tokens
-            .saturating_sub(output_tokens)
-            .saturating_sub(PROMPT_AND_TOOLS_TOKENS) as usize;
+        let quarter = context_tokens / 4;
+        let reply = if output_tokens < quarter {
+            output_tokens
+        } else {
+            quarter
+        };
+        let reserve = if PROMPT_AND_TOOLS_TOKENS < quarter {
+            PROMPT_AND_TOOLS_TOKENS
+        } else {
+            quarter
+        };
+        let free = (context_tokens - reply - reserve) as usize;
+        let least = if LEAST_CHARS < quarter as usize {
+            LEAST_CHARS
+        } else {
+            quarter as usize
+        };
         Room {
-            kept: if free > LEAST_CHARS {
-                free
-            } else {
-                LEAST_CHARS
-            },
+            kept: if free > least { free } else { least },
         }
     }
 

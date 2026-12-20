@@ -212,6 +212,28 @@ impl Model for Anthropic {
         Anthropic::room(self)
     }
 
+    fn measure(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {
+            let url = format!(
+                "{}/v1/models/{}",
+                self.config.base_url.trim_end_matches('/'),
+                self.config.model
+            );
+            let request = self
+                .client
+                .get(url)
+                .header("x-api-key", self.config.api_key.expose())
+                .header("anthropic-version", VERSION);
+            if let Some(tokens) = http::fetch(request)
+                .await
+                .ok()
+                .and_then(|body| capacity::described(&body))
+            {
+                self.capacity.hold(tokens);
+            }
+        })
+    }
+
     fn cache(&self) -> Option<Duration> {
         Some(CACHE)
     }

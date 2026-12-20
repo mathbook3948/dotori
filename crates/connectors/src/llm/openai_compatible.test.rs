@@ -921,3 +921,30 @@ async fn a_reply_counts_its_tokens_on_the_meter() {
         )]
     );
 }
+
+#[tokio::test]
+async fn a_server_that_lists_no_window_is_asked_for_its_props() {
+    let listing = r#"{"data":[{"id":"gpt"}]}"#;
+    let props = r#"{"default_generation_settings":{"n_ctx":32768}}"#;
+    let (base_url, mut requests) = mock::serve(vec![(200, listing), (200, props)]).await;
+    let model = OpenAiCompatible::new(OpenAiCompatibleConfig::new(format!("{base_url}/v1"), "gpt"))
+        .expect("client");
+
+    model.measure().await;
+
+    let first = requests
+        .recv()
+        .await
+        .expect("listing")
+        .head
+        .to_ascii_lowercase();
+    let second = requests
+        .recv()
+        .await
+        .expect("props")
+        .head
+        .to_ascii_lowercase();
+    assert!(first.starts_with("get /v1/models http/1.1"));
+    assert!(second.starts_with("get /props http/1.1"));
+    assert_eq!(model.room(), Room::for_window(32_768, DEFAULT_REPLY_TOKENS));
+}
