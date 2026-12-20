@@ -21,6 +21,7 @@ const BUNDLER_TRIES = 180;
 const SAMPLE_TALK = ["샘플", "샘플", "샘플"];
 const SETTLE_MS = 10_000;
 const BUNDLED = "iOS Bundled";
+const FAILED = " ERROR ";
 const BUNDLE_TRIES = 600;
 const LOGGED_SIDE = 1200;
 const LOGGED_QUALITY = 70;
@@ -104,22 +105,27 @@ async function bundlerUp(): Promise<void> {
 
 type Bundled = {
   readonly count: number;
+  readonly failures: number;
   readonly past: (count: number) => Promise<void>;
 };
 
 function bundled(out: ReadableStream<Uint8Array>): Bundled {
-  const seen = { count: 0 };
+  const seen = { count: 0, failures: 0 };
   void (async () => {
     const words = new TextDecoder();
     for await (const piece of out) {
       const text = words.decode(piece, { stream: true });
       process.stdout.write(text);
       seen.count += text.split(BUNDLED).length - 1;
+      seen.failures += text.split(FAILED).length - 1;
     }
   })();
   return {
     get count() {
       return seen.count;
+    },
+    get failures() {
+      return seen.failures;
     },
     async past(count) {
       for (let tries = 0; tries < BUNDLE_TRIES; tries += 1) {
@@ -168,4 +174,7 @@ async function iosShot(): Promise<void> {
     );
   }
   bundler.kill();
+  if (built.failures > 0) {
+    throw new Error(`the app logged ${built.failures} errors on the simulator`);
+  }
 }
