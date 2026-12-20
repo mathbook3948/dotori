@@ -6,6 +6,7 @@
 - dotori reads Hangul documents, HWP and HWPX, as it reads PDF and Word files.
 - dotori pops up a notification for a reply, a card waiting for you or a routine's result while the chat is not in front. A click on it opens the chat at that card or line.
 - Settings > AI > Usage shows how many tokens the models used, by day, model and use, counting every linked PC.
+- A model with no context window set gets 256k tokens. dotori fits the conversation to a model that takes less, as the model's server says or as a refused request shows.
 - Tidying memory in the background also ends a fact that a newer one changed, ends a plan or trip once its last day passes, and puts people, places and things in groups such as your family or a team, with groups known under two names joined. The memory page can undo each of these, and the group panel can take a member out.
 - The memory graph fits itself to the view again when new things lay it out anew.
 - When dotori uses another app's window, it stops when you type, move the mouse or say something in the chat, runs one act at a time, and doesn't repeat an act that changed nothing. Sending, running, deleting or paying always asks on a card.
