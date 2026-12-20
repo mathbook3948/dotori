@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_connectors::sandbox::Sandbox;
 use dotori_connectors::sub_session::AllowAll;
 use dotori_connectors::sub_session::cli::CliRunner;
 use dotori_connectors::sub_session::cli::CodingAgent;
@@ -79,7 +80,11 @@ impl Providers {
                 .unwrap_or_else(|| PathBuf::from(agent.program())),
             model: provider.model.clone(),
             account: provider.account.clone(),
-            folder: self.home.work(),
+            private: self.home.private(),
+            sandbox: Some(Arc::new(
+                Sandbox::new(&self.home.private())
+                    .opening(provider.account.iter().cloned().collect()),
+            )),
             mcp: self
                 .shared
                 .clone()

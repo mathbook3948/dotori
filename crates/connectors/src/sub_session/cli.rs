@@ -13,6 +13,7 @@ use dotori_core::BoxFuture;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::sub_session::SubSessionSpec;
+use dotori_reach::Private;
 use dotori_secret::Secret;
 use serde_json::Value;
 use serde_json::json;
@@ -31,6 +32,7 @@ use super::codex;
 use super::rpc::Job;
 use super::working_folder;
 use crate::process::Tree;
+use crate::sandbox::Sandbox;
 
 pub(crate) const TOKEN_VARIABLE: &str = "DOTORI_MCP_TOKEN";
 const URL_VARIABLE: &str = "DOTORI_MCP_URL";
@@ -113,7 +115,10 @@ pub struct CliRunner {
     pub model: Option<String>,
     /// The folder of the account the agent signs in with, if it has one of its own.
     pub account: Option<PathBuf>,
-    pub folder: PathBuf,
+    /// dotori's folder, of which a job may name only the work folder to work in.
+    pub private: Private,
+    /// The sandbox the agent runs in where this PC has one, which hides dotori's folder.
+    pub sandbox: Option<Arc<Sandbox>>,
     pub mcp: Option<Arc<dyn McpServer>>,
     pub limit: Duration,
     /// Environment variables the coding agent must not see, such as tokens of servers only the
@@ -130,7 +135,7 @@ impl std::fmt::Debug for CliRunner {
             .field("program", &self.program)
             .field("model", &self.model)
             .field("account", &self.account)
-            .field("folder", &self.folder)
+            .field("private", &self.private)
             .finish_non_exhaustive()
     }
 }
@@ -144,7 +149,7 @@ impl CliRunner {
     }
 
     async fn attempt(&self, spec: SubSessionSpec) -> Result<SubSessionOutcome, String> {
-        let folder = match working_folder(&self.folder, spec.folder.as_deref()) {
+        let folder = match working_folder(&self.private, spec.folder.as_deref()) {
             Ok(folder) => folder,
             Err(refused) => return Ok(SubSessionOutcome::Failed(refused)),
         };
@@ -156,9 +161,17 @@ impl CliRunner {
             ),
             None => None,
         };
-        let mut command = Command::from(dotori_native::command(&self.program));
+        let folder = folder.path();
+        let mut command = match &self.sandbox {
+            Some(sandbox) => match sandbox.ready().await {
+                Ok(Some(found)) => sandbox.program(found, &self.program, folder),
+                Ok(None) => Command::from(dotori_native::command(&self.program)),
+                Err(blocked) => return Ok(SubSessionOutcome::Failed(blocked.to_string())),
+            },
+            None => Command::from(dotori_native::command(&self.program)),
+        };
         command
-            .current_dir(&folder)
+            .current_dir(folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -206,7 +219,7 @@ impl CliRunner {
         };
         let mut tree = Tree(child.id());
         if self.agent.converses() {
-            return Ok(self.converse(child, &spec, &folder, address.as_ref()).await);
+            return Ok(self.converse(child, &spec, folder, address.as_ref()).await);
         }
         if let Some(prompt) = input {
             let mut stdin = child.stdin.take().ok_or("the agent has no input")?;

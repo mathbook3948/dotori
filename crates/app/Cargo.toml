@@ -21,6 +21,7 @@ dotori-link = { path = "../link" }
 dotori-mcp = { path = "../mcp" }
 dotori-memory = { path = "../memory" }
 dotori-native = { path = "../native" }
+dotori-reach = { path = "../reach" }
 dotori-secret = { path = "../secret" }
 chacha20poly1305 = "0.11.0"
 getrandom = "0.4"

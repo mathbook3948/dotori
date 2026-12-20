@@ -15,6 +15,7 @@ use dotori_link::Identity;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::handoff::Allows;
 use crate::handoff::Handoff;
 use crate::settings::kept_at;
 
@@ -158,6 +159,14 @@ impl SubSessionRunner for Idle {
     }
 }
 
+struct Nobody;
+
+impl Allows for Nobody {
+    fn allows(&self, _: Option<dotori_core::tool::Origin>, _: String) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
+}
+
 fn settings() -> Value {
     json!({
         "model": {
@@ -189,6 +198,7 @@ fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) 
             Arc::new(Handoff::default()),
             Arc::new(Idle),
             Arc::default(),
+            Arc::new(Nobody),
         )),
         build_sub_sessions: Box::new(|_| Arc::new(Idle)),
         slots: Arc::new(ChannelSlots::new().expect("slots")),

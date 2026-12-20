@@ -14,7 +14,6 @@ use std::time::Duration;
 
 use dotori_connectors::tool::basic::BasicTools;
 use dotori_connectors::tool::basic::Files;
-use dotori_connectors::tool::basic::Private;
 use dotori_connectors::tool::basic::WithBasic;
 use dotori_connectors::tool::document::Documents;
 use dotori_connectors::tool::document::Parser;
@@ -26,6 +25,9 @@ use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
+use dotori_reach::Bases;
+use dotori_reach::Private;
+use dotori_reach::Reach;
 use serde_json::Value;
 use serde_json::json;
 
@@ -74,10 +76,13 @@ impl Place {
         ReadDocument {
             files: Files {
                 folder: self.folder.join("work"),
-                private: Some(Private {
-                    folder: self.folder.clone(),
-                    open: self.folder.join("work"),
-                }),
+                reach: Reach::new(
+                    Some(Private {
+                        folder: self.folder.clone(),
+                        open: self.folder.join("work"),
+                    }),
+                    &Bases::default(),
+                ),
             },
             documents: Documents {
                 cache: self.cache(),
@@ -92,7 +97,7 @@ impl Place {
                 folder: self.folder.join("work"),
                 limit: Duration::from_secs(10),
                 hidden_env: Vec::new(),
-                private: None,
+                reach: Reach::new(None, &Bases::default()),
                 sandbox: None,
             },
             rest: Arc::new(Nothing),

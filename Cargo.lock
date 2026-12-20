@@ -2044,6 +2044,7 @@ dependencies = [
  "dotori-mcp",
  "dotori-memory",
  "dotori-native",
+ "dotori-reach",
  "dotori-secret",
  "dotori-testing",
  "ed25519-dalek",
@@ -2086,6 +2087,7 @@ dependencies = [
  "dotori-link",
  "dotori-mcp",
  "dotori-native",
+ "dotori-reach",
  "dotori-secret",
  "dotori-testing",
  "futures-util",
@@ -2176,6 +2178,7 @@ dependencies = [
  "dotori-http",
  "dotori-link",
  "dotori-native",
+ "dotori-reach",
  "dotori-secret",
  "dotori-testing",
  "futures-util",
@@ -2252,6 +2255,13 @@ dependencies = [
  "tokio",
  "windows 0.61.3",
  "zbus",
+]
+
+[[package]]
+name = "dotori-reach"
+version = "0.1.6"
+dependencies = [
+ "rustix 1.1.6",
 ]
 
 [[package]]

