@@ -2,6 +2,7 @@
 //! sign-in address the owner can open by hand.
 
 use dotori_core::clock::now_ms;
+use dotori_http::WebAddress;
 use dotori_mcp::oauth;
 use dotori_mcp::oauth::Credential;
 use dotori_mcp::oauth::NotStarted;
@@ -18,6 +19,7 @@ use crate::settings::RelaySettings;
 use crate::settings::Settings;
 use crate::window::input::TextInput;
 use crate::window::parts::Value;
+use crate::window::parts::open_web;
 use crate::window::parts::short_url;
 use crate::window::parts::value_field;
 use crate::window::sign_in;
@@ -53,7 +55,7 @@ impl SettingsView {
                         .get_mut()
                         .and_then(|form| form.signing.as_mut())
                     {
-                        cx.open_url(&url);
+                        open_web(&url, cx);
                         signing.url = Some(url);
                     }
                 },
@@ -179,7 +181,7 @@ impl SettingsView {
                 if let Some(login) = &mut view.connector_login
                     && login.name == opening
                 {
-                    cx.open_url(&url);
+                    open_web(&url, cx);
                     login.url = Some(url);
                 }
             },
@@ -322,16 +324,16 @@ impl SettingsView {
         &self,
         theme: &Theme,
         key: &str,
-        url: &str,
+        url: &WebAddress,
         cx: &mut Context<Self>,
     ) -> Div {
         value_field(
             theme,
             Value {
                 id: &format!("connector-url{key}"),
-                text: url,
-                shown: Some(&short_url(url)),
-                opens: true,
+                text: url.as_str(),
+                shown: Some(&short_url(url.as_str())),
+                opens: Some(url),
                 mono: false,
             },
             (&self.copied, |view: &mut Self| &mut view.copied),

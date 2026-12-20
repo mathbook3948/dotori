@@ -30,6 +30,14 @@ use tokio::time;
 
 /// The side of a kept icon, in pixels.
 pub(crate) const SIDE: u32 = 64;
+const ICON_FORMATS: [ImageFormat; 6] = [
+    ImageFormat::Png,
+    ImageFormat::Ico,
+    ImageFormat::Jpeg,
+    ImageFormat::Gif,
+    ImageFormat::WebP,
+    ImageFormat::Bmp,
+];
 const ASK_AGAIN: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const TIMEOUT: Duration = Duration::from_secs(10);
 const SITE_LONGEST: Duration = Duration::from_secs(20);
@@ -443,7 +451,7 @@ fn shrink(icon: &[u8]) -> Option<Vec<u8>> {
     let image = if looks_like_svg(icon) {
         drawn(icon)?
     } else {
-        decoded(icon).ok()?
+        decoded(icon)?
     };
     if image.width() == 0 || image.height() == 0 {
         return None;
@@ -466,13 +474,21 @@ fn shrink(icon: &[u8]) -> Option<Vec<u8>> {
     Some(png)
 }
 
-fn decoded(icon: &[u8]) -> image::ImageResult<DynamicImage> {
-    let mut reader = ImageReader::new(Cursor::new(icon)).with_guessed_format()?;
+fn decoded(icon: &[u8]) -> Option<DynamicImage> {
+    let mut reader = ImageReader::new(Cursor::new(icon))
+        .with_guessed_format()
+        .ok()?;
+    if !reader
+        .format()
+        .is_some_and(|format| ICON_FORMATS.contains(&format))
+    {
+        return None;
+    }
     let mut limits = Limits::default();
     limits.max_image_width = Some(SIDE_LONGEST);
     limits.max_image_height = Some(SIDE_LONGEST);
     reader.limits(limits);
-    reader.decode()
+    reader.decode().ok()
 }
 
 fn looks_like_svg(icon: &[u8]) -> bool {

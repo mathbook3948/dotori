@@ -1322,6 +1322,30 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
 }
 
 #[tokio::test]
+async fn a_phone_that_opens_again_ends_its_older_line_and_keeps_the_newer() {
+    let home = home_with_phones().await;
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let older = phone.open(&home).await.expect("opened");
+    assert_eq!(
+        time::timeout(WAIT, older.next()).await.expect("in time"),
+        Some(ToWindow::Working { busy: false })
+    );
+
+    let newer = phone.open(&home).await.expect("opened again");
+
+    let ended = time::timeout(Duration::from_secs(15), async {
+        while older.next().await.is_some() {}
+    })
+    .await;
+    assert!(ended.is_ok(), "the older line was not ended");
+    assert_eq!(
+        time::timeout(WAIT, newer.next()).await.expect("in time"),
+        Some(ToWindow::Working { busy: false })
+    );
+}
+
+#[tokio::test]
 async fn a_phone_that_never_joined_is_refused() {
     let home = home_with_phones().await;
 
@@ -1342,7 +1366,7 @@ async fn a_phone_the_owner_takes_away_is_cut_off() {
     );
 
     home.keep
-        .edit_book(&mut |book| book.remove(&hex(&phone.identity.public), now_secs() + 1))
+        .edit_book(&mut |book| book.remove(&hex(&phone.identity.public)))
         .expect("removed");
 
     let cut = time::timeout(Duration::from_secs(15), async {
@@ -1829,6 +1853,7 @@ fn shelf() -> Arc<Shelf> {
             routines: vec![RoutineRow {
                 id: String::from("brief"),
                 name: String::from("Morning brief"),
+                about: String::from("Sums up the day's schedule and weather"),
                 under: String::from("Every day at 8:00"),
                 next: Some(String::from("Tomorrow 8:00 AM")),
                 on: true,

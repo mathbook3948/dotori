@@ -1,4 +1,5 @@
-//! This PC's copy of the shared logins and the newer copy another PC sent.
+//! This PC's copy of the shared logins and the newer copy another PC sent, both sealed with the
+//! key the keychain keeps.
 
 use dotori_connectors::versioned::immediate;
 use dotori_mcp::browser::LoginCopy;
@@ -7,6 +8,9 @@ use dotori_secret::Secret;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use rusqlite::params;
+
+use crate::keychain;
+use crate::keychain::Key;
 
 use super::PcStore;
 
@@ -18,20 +22,24 @@ const THEIRS: &str = "theirs";
 
 impl Logins for PcStore {
     fn ours(&self) -> Option<LoginCopy> {
-        self.with(|connection| Self::login_copy(connection, OURS))
+        let key = self.seal_key().ok()?;
+        self.with(|connection| Self::login_copy(connection, &key, OURS))
             .ok()
             .flatten()
     }
 
     fn keep_ours(&self, copy: &LoginCopy) -> Result<(), String> {
-        self.with(|connection| Self::put_login_copy(connection, OURS, copy))
+        let sealed = sealed_copy(&self.seal_key()?, OURS, copy)?;
+        self.with(|connection| Self::put_login_copy(connection, OURS, copy.at, &sealed))
     }
 
     fn newer(&self) -> Option<LoginCopy> {
+        let key = self.seal_key().ok()?;
         self.with(|connection| {
-            let ours = Self::login_copy(connection, OURS)?.map_or(0, |ours| ours.at);
+            let ours = Self::login_copy(connection, &key, OURS)?.map_or(0, |ours| ours.at);
             let taken = Self::logins_taken(connection)?;
-            Ok(Self::login_copy(connection, THEIRS)?.filter(|theirs| theirs.at > ours.max(taken)))
+            Ok(Self::login_copy(connection, &key, THEIRS)?
+                .filter(|theirs| theirs.at > ours.max(taken)))
         })
         .ok()
         .flatten()
@@ -56,19 +64,33 @@ impl Logins for PcStore {
     }
 }
 
+fn sealed_copy(key: &Key, side: &str, copy: &LoginCopy) -> Result<Vec<u8>, String> {
+    let cookies = serde_json::to_vec(copy.cookies.expose()).map_err(|error| error.to_string())?;
+    keychain::seal(key, &sealed_name(side), &cookies)
+}
+
+fn sealed_name(side: &str) -> String {
+    format!("logins {side}")
+}
+
 impl PcStore {
-    fn login_copy(connection: &Connection, side: &str) -> rusqlite::Result<Option<LoginCopy>> {
-        let found: Option<(i64, String)> = connection
+    fn login_copy(
+        connection: &Connection,
+        key: &Key,
+        side: &str,
+    ) -> rusqlite::Result<Option<LoginCopy>> {
+        let found: Option<(i64, Vec<u8>)> = connection
             .query_row(
-                "SELECT made_ms, cookies FROM logins WHERE side = ?1",
+                "SELECT made_ms, sealed FROM logins WHERE side = ?1",
                 [side],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        Ok(found.and_then(|(at, cookies)| {
+        Ok(found.and_then(|(at, sealed)| {
+            let cookies = keychain::open(key, &sealed_name(side), &sealed).ok()?;
             Some(LoginCopy {
                 at,
-                cookies: Secret::new(serde_json::from_str(&cookies).ok()?),
+                cookies: Secret::new(serde_json::from_slice(&cookies).ok()?),
             })
         }))
     }
@@ -76,15 +98,14 @@ impl PcStore {
     fn put_login_copy(
         connection: &Connection,
         side: &str,
-        copy: &LoginCopy,
+        at: i64,
+        sealed: &[u8],
     ) -> rusqlite::Result<()> {
-        let cookies = serde_json::to_string(copy.cookies.expose())
-            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         connection.execute(
-            "INSERT INTO logins (side, made_ms, cookies) VALUES (?1, ?2, ?3) \
+            "INSERT INTO logins (side, made_ms, sealed) VALUES (?1, ?2, ?3) \
              ON CONFLICT (side) DO UPDATE SET made_ms = excluded.made_ms, \
-             cookies = excluded.cookies",
-            params![side, copy.at, cookies],
+             sealed = excluded.sealed",
+            params![side, at, sealed],
         )?;
         Ok(())
     }
@@ -104,11 +125,13 @@ impl PcStore {
     /// Keeps a copy of the browser's logins another PC sent, if it is newer than any copy here
     /// and any taken in before. Says whether it was.
     pub(crate) fn keep_theirs(&self, copy: &LoginCopy) -> Result<bool, String> {
+        let key = self.seal_key()?;
+        let sealed = sealed_copy(&key, THEIRS, copy)?;
         self.with(|connection| {
             immediate(connection, |connection| {
                 let newest = [
-                    Self::login_copy(connection, OURS)?.map(|copy| copy.at),
-                    Self::login_copy(connection, THEIRS)?.map(|copy| copy.at),
+                    Self::login_copy(connection, &key, OURS)?.map(|copy| copy.at),
+                    Self::login_copy(connection, &key, THEIRS)?.map(|copy| copy.at),
                     Some(Self::logins_taken(connection)?),
                 ]
                 .into_iter()
@@ -118,7 +141,7 @@ impl PcStore {
                 if copy.at <= newest {
                     return Ok(false);
                 }
-                Self::put_login_copy(connection, THEIRS, copy)?;
+                Self::put_login_copy(connection, THEIRS, copy.at, &sealed)?;
                 Ok(true)
             })
         })

@@ -43,7 +43,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "PC에 연결할 때 연결 코드의 QR 코드를 찍으려고 카메라를 써요.",
+          "cameraPermission": "PC에 연결할 때 연결 코드의 QR 코드를 찍거나 대화에 보낼 사진을 찍으려고 카메라를 써요.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
@@ -52,7 +52,7 @@
         "expo-image-picker",
         {
           "photosPermission": "대화에 보낼 사진을 고르려고 사진 보관함을 열어요.",
-          "cameraPermission": false,
+          "cameraPermission": "PC에 연결할 때 연결 코드의 QR 코드를 찍거나 대화에 보낼 사진을 찍으려고 카메라를 써요.",
           "microphonePermission": false
         }
       ],

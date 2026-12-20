@@ -1,8 +1,6 @@
 //! The cards in the conversation that ask the owner before a tool runs, and the card that says a
 //! turn failed and what the owner can do about it.
 
-use std::time::Instant;
-
 use dotori_link::window::FromWindow;
 use gpui::ClickEvent;
 use gpui::Context;
@@ -27,6 +25,7 @@ use crate::window::icons::CHEVRON_UP_ICON;
 use crate::window::identity::Particle;
 use crate::window::identity::called;
 use crate::window::motion::MESSAGE_ENTER;
+use crate::window::motion::now;
 use crate::window::parts::MONO;
 use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
@@ -165,7 +164,7 @@ impl ChatView {
                     .in_tab_order(theme)
                     .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                         if view.unfolded.remove(&id).is_none() {
-                            view.unfolded.insert(id, Instant::now());
+                            view.unfolded.insert(id, now(cx));
                         }
                         cx.notify();
                     })),
@@ -278,8 +277,9 @@ impl ChatView {
                     };
                     let shown = if folds {
                         opened.map(|at| {
-                            if MESSAGE_ENTER.moving(at.elapsed()) {
-                                MESSAGE_ENTER.at(at.elapsed())
+                            let elapsed = now(cx).saturating_duration_since(at);
+                            if MESSAGE_ENTER.moving(elapsed) {
+                                MESSAGE_ENTER.at(elapsed)
                             } else {
                                 1.0
                             }

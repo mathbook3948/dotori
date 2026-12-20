@@ -46,6 +46,7 @@ import {
   wheelLine,
   type OnPage,
 } from "./screen";
+import { Glass } from "../chat/Glass";
 import { PickerSheet } from "./PickerSheet";
 import { SiteLogin } from "./SiteLogin";
 import {
@@ -493,35 +494,39 @@ export function BrowserScreen() {
           </Round>
         </View>
         {menu ? (
-          <View testID="browser-menu" style={styles.browserMenu}>
-            <Pressable
-              testID="browser-trackpad"
-              role="switch"
-              aria-checked={trackpad}
-              onPress={turnTrackpad}
-              style={styles.browserMenuRow}
-            >
-              <MaterialCommunityIcons
-                name={trackpad ? "cursor-default" : "cursor-default-outline"}
-                size={ICON}
-                color={palette.text}
-              />
-              <Text style={styles.browserMenuText}>{words.trackpad}</Text>
-            </Pressable>
-            <Pressable
-              testID="browser-center"
-              accessibilityRole="button"
-              onPress={center}
-              style={styles.browserMenuRow}
-            >
-              <MaterialCommunityIcons
-                name="image-filter-center-focus"
-                size={ICON}
-                color={palette.text}
-              />
-              <Text style={styles.browserMenuText}>{words.centerPointer}</Text>
-            </Pressable>
-          </View>
+          <Glass styles={styles} scheme={LOOK} shape="browserMenu">
+            <View testID="browser-menu">
+              <Pressable
+                testID="browser-trackpad"
+                role="switch"
+                aria-checked={trackpad}
+                onPress={turnTrackpad}
+                style={styles.browserMenuRow}
+              >
+                <MaterialCommunityIcons
+                  name={trackpad ? "cursor-default" : "cursor-default-outline"}
+                  size={ICON}
+                  color={palette.text}
+                />
+                <Text style={styles.browserMenuText}>{words.trackpad}</Text>
+              </Pressable>
+              <Pressable
+                testID="browser-center"
+                accessibilityRole="button"
+                onPress={center}
+                style={styles.browserMenuRow}
+              >
+                <MaterialCommunityIcons
+                  name="image-filter-center-focus"
+                  size={ICON}
+                  color={palette.text}
+                />
+                <Text style={styles.browserMenuText}>
+                  {words.centerPointer}
+                </Text>
+              </Pressable>
+            </View>
+          </Glass>
         ) : null}
         {picker === null ? null : (
           <View style={styles.browserSheet}>
@@ -585,15 +590,17 @@ function Round({
   readonly children: ReactNode;
 }) {
   return (
-    <Pressable
-      testID={id}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      aria-pressed={on}
-      onPress={onPress}
-      style={on ? styles.browserRoundOn : styles.browserRound}
-    >
-      {children}
-    </Pressable>
+    <Glass styles={styles} scheme={LOOK} shape="browserRound">
+      <Pressable
+        testID={id}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        aria-pressed={on}
+        onPress={onPress}
+        style={on ? styles.browserRoundOn : styles.browserRoundPress}
+      >
+        {children}
+      </Pressable>
+    </Glass>
   );
 }

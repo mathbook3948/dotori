@@ -131,6 +131,7 @@ export const ROUTINE = "routine";
 export type RoutineRow = {
   readonly id: string;
   readonly name: string;
+  readonly about: string;
   readonly under: string;
   readonly next: string | null;
   readonly on: boolean;
