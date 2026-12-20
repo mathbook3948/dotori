@@ -398,25 +398,34 @@ impl Browser {
         std::fs::create_dir_all(&profile).map_err(|error| error.to_string())?;
         self.close_left_over(&profile).await;
         forget_passwords(&profile)?;
-        let kept = Agent::kept(&profile);
-        let (mut child, mut cdp, mut version) = self
-            .start(&chosen.executable, &profile, kept.as_ref())
-            .await?;
-        let mut agent = kept.filter(|kept| version_of(&version) == Some(kept.version.as_str()));
-        if agent.is_none() {
-            Agent::forget(&profile);
-            end(&mut child, &cdp).await;
-            agent = match self.learn(&chosen, &profile).await {
-                Ok(learned) => Some(learned),
-                Err(error) => {
-                    eprintln!("dotori: the browser's own user agent was not read: {error}");
-                    None
-                }
-            };
-            (child, cdp, version) = self
-                .start(&chosen.executable, &profile, agent.as_ref())
+        let mut started = None;
+        if let Some(kept) = Agent::kept(&profile) {
+            let (mut child, cdp, version) = self
+                .start(&chosen.executable, &profile, Some(&kept))
                 .await?;
+            if version_of(&version) == Some(kept.version.as_str()) {
+                started = Some((child, cdp, version, Some(kept)));
+            } else {
+                end(&mut child, &cdp).await;
+            }
         }
+        let (child, cdp, version, agent) = match started {
+            Some(started) => started,
+            None => {
+                Agent::forget(&profile);
+                let agent = match self.learn(&chosen, &profile).await {
+                    Ok(learned) => Some(learned),
+                    Err(error) => {
+                        eprintln!("dotori: the browser's own user agent was not read: {error}");
+                        None
+                    }
+                };
+                let (child, cdp, version) = self
+                    .start(&chosen.executable, &profile, agent.as_ref())
+                    .await?;
+                (child, cdp, version, agent)
+            }
+        };
         let agent = agent.map(|agent| agent.overriding()).or_else(|| {
             version
                 .get("userAgent")

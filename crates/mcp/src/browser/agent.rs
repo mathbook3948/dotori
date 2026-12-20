@@ -167,10 +167,9 @@ impl Agent {
                 .map(str::to_owned)
                 .ok_or_else(|| format!("the browser gave no {key}"))
         };
-        let full_version = text(version, "product")?
-            .rsplit_once('/')
-            .map(|(_, version)| version.to_owned())
-            .ok_or("the browser's product has no version")?;
+        let full_version = version_of(version)
+            .ok_or("the browser's product has no version")?
+            .to_owned();
         let agent = text(version, "userAgent")?.replace("HeadlessChrome", "Chrome");
         let brands = |key: &str| -> Result<Vec<(String, String)>, String> {
             let listed = hints
