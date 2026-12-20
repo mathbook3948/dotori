@@ -1,13 +1,17 @@
 import { $ } from "bun";
 import { fileURLToPath } from "node:url";
 
-const MANIFEST = fileURLToPath(
-  new URL(
-    "../node_modules/uniffi-bindgen-react-native/crates/ubrn_cli/Cargo.toml",
-    import.meta.url,
-  ),
+const PACKAGE = new URL(
+  "../node_modules/uniffi-bindgen-react-native/",
+  import.meta.url,
 );
+const MANIFEST = fileURLToPath(new URL("crates/ubrn_cli/Cargo.toml", PACKAGE));
+const LOCK = fileURLToPath(new URL("ubrn.Cargo.lock", import.meta.url));
 
-export function ubrn(args: readonly string[]) {
-  return $`cargo run --quiet --manifest-path ${MANIFEST} -- ${args}`;
+export async function ubrn(args: readonly string[]) {
+  await Bun.write(
+    fileURLToPath(new URL("Cargo.lock", PACKAGE)),
+    Bun.file(LOCK),
+  );
+  return $`cargo run --quiet --locked --manifest-path ${MANIFEST} -- ${args}`;
 }
