@@ -197,7 +197,7 @@ fn a_routine_turns_off_with_its_switch(cx: &mut TestAppContext) {
     let routines = crate::routines::Routines::of(&home);
     let draft = routines
         .draft_add(
-            &json!({ "name": "Morning", "schedule": { "at": "08:00" }, "task": "Say hi" }),
+            &json!({ "name": "Morning", "schedule": { "at": "08:00" }, "description": "d", "task": "Say hi" }),
             0,
         )
         .expect("a routine");

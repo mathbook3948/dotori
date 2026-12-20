@@ -3021,6 +3021,7 @@ fn a_morning_routine(home: &Home) {
             &serde_json::json!({
                 "name": "Morning",
                 "schedule": { "at": "08:00" },
+                "description": "d",
                 "task": "Say hi"
             }),
             0,

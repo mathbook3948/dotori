@@ -964,6 +964,7 @@ function sheet(scheme: Scheme) {
     },
     routineMain: { flex: 1, gap: spacing.ring },
     routineName: { color: palette.text, ...typography.body, fontWeight: 600 },
+    routineAbout: { color: palette.text, ...typography.small },
     routineUnder: { color: palette.muted, ...typography.caption },
     routineNext: {
       color: palette.text,
