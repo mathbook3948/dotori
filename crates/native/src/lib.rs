@@ -66,6 +66,34 @@ pub fn limit_process_memory(memory: u64) -> Result<(), String> {
     }
 }
 
+/// The processor time the calling thread has used since it started, so that a limit on how long
+/// code may compute holds however busy the machine is with other work. None if the system does
+/// not give it.
+#[must_use]
+pub fn thread_cpu_time() -> Option<Duration> {
+    #[cfg(unix)]
+    {
+        let mut now = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // ast-grep-ignore
+        // SAFETY: clock_gettime writes one timespec through a pointer to a live local.
+        let read = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut now) };
+        if read != 0 {
+            return None;
+        }
+        Some(Duration::new(
+            u64::try_from(now.tv_sec).ok()?,
+            u32::try_from(now.tv_nsec).ok()?,
+        ))
+    }
+    #[cfg(target_os = "windows")]
+    {
+        windows_thread::cpu_time()
+    }
+}
+
 /// Hands the memory mimalloc holds but no longer uses back to the operating system, such as what
 /// a large unloaded model leaves behind. Where mimalloc is not the allocator, it has nothing to
 /// hand back.
@@ -425,6 +453,39 @@ mod macos_app {
                 return Ok(());
             }
         }
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod windows_thread {
+    use std::time::Duration;
+
+    use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::System::Threading::GetCurrentThread;
+    use windows::Win32::System::Threading::GetThreadTimes;
+
+    pub(super) fn cpu_time() -> Option<Duration> {
+        let mut created = FILETIME::default();
+        let mut exited = FILETIME::default();
+        let mut kernel = FILETIME::default();
+        let mut user = FILETIME::default();
+        // ast-grep-ignore
+        // SAFETY: the pseudo handle needs no closing, and four FILETIMEs go to live locals.
+        let read = unsafe {
+            GetThreadTimes(
+                GetCurrentThread(),
+                &raw mut created,
+                &raw mut exited,
+                &raw mut kernel,
+                &raw mut user,
+            )
+        };
+        read.ok()?;
+        let ticks =
+            |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+        Some(Duration::from_nanos(
+            (ticks(kernel) + ticks(user)).saturating_mul(100),
+        ))
     }
 }
 

@@ -11,7 +11,7 @@ fn add(home: &Home, name: &str, at: &str) {
     let routines = Routines::of(home);
     let draft = routines
         .draft_add(
-            &serde_json::json!({ "name": name, "schedule": { "at": at }, "task": "Say hi" }),
+            &serde_json::json!({ "name": name, "schedule": { "at": at }, "description": "d", "task": "Say hi" }),
             0,
         )
         .expect("a routine");
@@ -86,7 +86,18 @@ fn a_coming_run_is_named_by_its_day_from_today() {
     );
     assert_eq!(
         coming_day(jiff::civil::date(2027, 1, 2), today),
-        "2027.01.02"
+        (words().routines.short_day)(jiff::civil::date(2027, 1, 2)),
+        "a day in the coming year needs no year"
+    );
+    assert_eq!(
+        coming_day(jiff::civil::date(2027, 12, 6), today),
+        (words().routines.short_day)(jiff::civil::date(2027, 12, 6)),
+        "the day before a year from today is still in the coming year"
+    );
+    assert_eq!(
+        coming_day(jiff::civil::date(2027, 12, 7), today),
+        "2027.12.07",
+        "the same day a year on is written with its year"
     );
 }
 

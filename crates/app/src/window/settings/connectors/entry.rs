@@ -176,7 +176,7 @@ impl SettingsView {
             .children(
                 form.signing
                     .as_ref()
-                    .and_then(|signing| signing.url.as_deref())
+                    .and_then(|signing| signing.url.as_ref())
                     .map(|url| self.login_url_box(theme, "", url, cx)),
             )
             .child(match &form.signing {

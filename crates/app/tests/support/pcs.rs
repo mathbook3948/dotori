@@ -11,25 +11,39 @@ use tokio::time;
 
 use crate::support::daemon::WAIT;
 use crate::support::daemon::Window;
+use crate::support::home::identity;
 use crate::support::home::keep;
 use crate::support::home::part;
 use crate::support::home::until_kept;
 
 /// The port the PC at `home` listens on for the others: a free one of its own for each home, so
-/// that tests whose PCs listen run side by side.
+/// that tests whose PCs listen run side by side, in one test process or in several. A process
+/// holds a lock on a file named for each port it hands out until it ends, so no other test
+/// process takes the same port meanwhile.
 pub fn peer_port(home: &Path) -> u16 {
-    static PORTS: Mutex<BTreeMap<PathBuf, u16>> = Mutex::new(BTreeMap::new());
+    static PORTS: Mutex<BTreeMap<PathBuf, (u16, std::fs::File)>> = Mutex::new(BTreeMap::new());
     let mut ports = PORTS.lock().expect("unpoisoned");
-    if let Some(port) = ports.get(home) {
+    if let Some((port, _)) = ports.get(home) {
         return *port;
     }
+    let claims = std::env::temp_dir().join("dotori-e2e-ports");
+    std::fs::create_dir_all(&claims).expect("a folder for claimed ports");
     loop {
         let port = std::net::TcpListener::bind(("0.0.0.0", 0))
             .and_then(|free| free.local_addr())
             .expect("a free port")
             .port();
-        if !ports.values().any(|taken| *taken == port) {
-            ports.insert(home.to_path_buf(), port);
+        if ports.values().any(|(taken, _)| *taken == port) {
+            continue;
+        }
+        let claim = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(claims.join(port.to_string()))
+            .expect("a claim file");
+        if claim.try_lock().is_ok() {
+            ports.insert(home.to_path_buf(), (port, claim));
             return port;
         }
     }
@@ -43,10 +57,9 @@ pub async fn join_from(first: &Path, later: &Path) {
     use dotori_connectors::peer::hub::join;
     use dotori_connectors::peer::now;
     use dotori_link::Code;
-    use dotori_link::Identity;
     use dotori_link::wire::Hello;
 
-    let inviting = Identity::read(&until_kept(first, "peer_key").await).expect("a key pair");
+    let inviting = identity(first).await;
     let (invite, secret) = Invite::new(now() + 600).expect("an invite");
     let store = rusqlite::Connection::open(first.join("pc.sqlite3")).expect("the PC's store");
     store.busy_timeout(WAIT).expect("waits");
@@ -64,7 +77,7 @@ pub async fn join_from(first: &Path, later: &Path) {
         secret,
         addresses: vec![format!("127.0.0.1:{}", peer_port(first))],
     };
-    let joining = Identity::read(&until_kept(later, "peer_key").await).expect("a key pair");
+    let joining = identity(later).await;
     let hello = Hello {
         device: until_kept(later, "device").await,
         name: String::from("later"),
@@ -79,7 +92,8 @@ pub async fn join_from(first: &Path, later: &Path) {
     store.busy_timeout(WAIT).expect("waits");
     store
         .execute(
-            "INSERT INTO peers (key, device, name, address, since_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO peers (key, device, name, address, since_ms, heard_ms) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
             rusqlite::params![
                 peer.public_key,
                 peer.device,

@@ -1819,6 +1819,7 @@ struct Site {
     port: u16,
     folder: PathBuf,
     asked: Arc<std::sync::Mutex<Vec<String>>>,
+    agents: Arc<std::sync::Mutex<Vec<String>>>,
     inside: u16,
     asked_inside: Arc<std::sync::Mutex<Vec<String>>>,
     plain: u16,
@@ -1884,14 +1885,16 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
         .iter()
         .map(|(path, html)| ((*path).to_owned(), (*html).to_owned()))
         .collect();
-    let (port, asked) = serve_site(Some(acceptor.clone()), pages.clone()).await;
-    let (inside, asked_inside) = serve_site(Some(acceptor), pages.clone()).await;
-    let (plain, _) = serve_site(None, pages.clone()).await;
-    let (plain_inside, asked_plain_inside) = serve_site(None, pages).await;
+    let agents: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let (port, asked) = serve_site(Some(acceptor.clone()), pages.clone(), &agents).await;
+    let (inside, asked_inside) = serve_site(Some(acceptor), pages.clone(), &agents).await;
+    let (plain, _) = serve_site(None, pages.clone(), &agents).await;
+    let (plain_inside, asked_plain_inside) = serve_site(None, pages, &agents).await;
     Site {
         port,
         folder,
         asked,
+        agents,
         inside,
         asked_inside,
         plain,
@@ -1903,6 +1906,7 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
 async fn serve_site(
     acceptor: Option<tokio_native_tls::TlsAcceptor>,
     pages: Vec<(String, String)>,
+    agents: &Arc<std::sync::Mutex<Vec<String>>>,
 ) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -1910,19 +1914,21 @@ async fn serve_site(
     let port = listener.local_addr().expect("address").port();
     let asked: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
     let heard = Arc::clone(&asked);
+    let agents = Arc::clone(agents);
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             let acceptor = acceptor.clone();
             let pages = pages.clone();
             let heard = Arc::clone(&heard);
+            let agents = Arc::clone(&agents);
             tokio::spawn(async move {
                 match acceptor {
                     Some(acceptor) => {
                         if let Ok(stream) = acceptor.accept(stream).await {
-                            serve_page(stream, &pages, &heard).await;
+                            serve_page(stream, &pages, &heard, &agents).await;
                         }
                     }
-                    None => serve_page(stream, &pages, &heard).await,
+                    None => serve_page(stream, &pages, &heard, &agents).await,
                 }
             });
         }
@@ -1934,6 +1940,7 @@ async fn serve_page(
     mut stream: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
     pages: &[(String, String)],
     heard: &std::sync::Mutex<Vec<String>>,
+    agents: &std::sync::Mutex<Vec<String>>,
 ) {
     use tokio::io::AsyncWriteExt;
     let mut head = Vec::new();
@@ -1947,6 +1954,12 @@ async fn serve_page(
     let head = String::from_utf8_lossy(&head).into_owned();
     let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
     heard.lock().expect("unpoisoned").push(path.clone());
+    agents.lock().expect("unpoisoned").extend(
+        head.lines()
+            .filter_map(|line| line.split_once(':'))
+            .filter(|(name, _)| name.eq_ignore_ascii_case("user-agent"))
+            .map(|(_, agent)| format!("{path} {}", agent.trim())),
+    );
     if path == GUARDED {
         let _ = stream.write_all(guarded(&head).as_bytes()).await;
         let _ = stream.shutdown().await;
@@ -1978,7 +1991,9 @@ async fn serve_page(
         ),
         Some(body) => format!(
             "HTTP/1.1 200 OK\r\ncontent-type: {}; charset=utf-8\r\nset-login: logged-in\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-            if body.starts_with('{') {
+            if path.ends_with(".js") {
+                "text/javascript"
+            } else if body.starts_with('{') {
                 "application/json"
             } else {
                 "text/html"
@@ -5303,4 +5318,183 @@ async fn a_dialog_the_owner_leaves_open_is_refused_when_they_give_the_browser_ba
     window.answer(json!({ "kind": "give" })).await;
     assert_eq!(window.said().await, "false null");
     assert!(window.chooser().is_none());
+}
+
+const LOOKS: &str = "<html><body><script>
+const framed = new Promise((done) => {
+  const frame = document.createElement('iframe');
+  frame.onload = done;
+  frame.src = 'https://other.test/frame';
+  document.body.append(frame);
+});
+const seen = () => navigator.userAgentData.getHighEntropyValues(['fullVersionList', 'platformVersion'])
+  .then((hints) => ({ agent: navigator.userAgent, brands: hints.brands, full: hints.fullVersionList }));
+window.looks = (async () => {
+  const worker = new Worker('/worker.js');
+  const working = new Promise((done) => { worker.onmessage = (e) => done(e.data); });
+  const service = await navigator.serviceWorker.register('/service.js');
+  await navigator.serviceWorker.ready;
+  return {
+    page: await seen(),
+    sizes: { outer: [outerWidth, outerHeight], screen: [screen.width, screen.height] },
+    frame: await framed.then(() => new Promise((done) => { addEventListener('message', (e) => done(e.data)); frames[0].postMessage('', '*'); })),
+    worker: await working,
+    service: await new Promise((done) => { navigator.serviceWorker.onmessage = (e) => done(e.data); service.active.postMessage(''); }),
+    fetched: await (await fetch('/through-service')).text(),
+  };
+})();
+</script></body></html>";
+const LOOKS_FRAME: &str = "<html><body><script>
+addEventListener('message', (e) => navigator.userAgentData.getHighEntropyValues(['fullVersionList'])
+  .then((hints) => e.source.postMessage({ agent: navigator.userAgent, brands: hints.brands, full: hints.fullVersionList }, '*')));
+</script></body></html>";
+const LOOKS_WORKER: &str = "navigator.userAgentData.getHighEntropyValues(['fullVersionList'])
+  .then((hints) => postMessage({ agent: navigator.userAgent, brands: hints.brands, full: hints.fullVersionList }));";
+const LOOKS_SERVICE: &str = "self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(clients.claim()));
+self.addEventListener('message', (e) => navigator.userAgentData.getHighEntropyValues(['fullVersionList'])
+  .then((hints) => e.source.postMessage({ agent: navigator.userAgent, brands: hints.brands, full: hints.fullVersionList })));
+self.addEventListener('fetch', (e) => { if (e.request.url.endsWith('/through-service')) { e.respondWith(fetch('/from-service')); } });";
+
+fn looks_site() -> [(&'static str, &'static str); 5] {
+    [
+        ("/looks", LOOKS),
+        ("/frame", LOOKS_FRAME),
+        ("/worker.js", LOOKS_WORKER),
+        ("/service.js", LOOKS_SERVICE),
+        ("/from-service", "served"),
+    ]
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn pages_frames_workers_and_their_requests_show_one_windowed_browser() {
+    let site = site(&looks_site()).await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    Page::new(&running, &main)
+        .go("https://shop.test/looks")
+        .await
+        .expect("opened");
+
+    let looks = in_page(&running, "window.looks").await;
+
+    assert_eq!(looks["fetched"], "served", "{looks}");
+    let page = &looks["page"];
+    let agent = page["agent"].as_str().expect("an agent");
+    assert!(!agent.contains("Headless"), "{agent}");
+    assert!(
+        page["full"].as_array().is_some_and(|full| !full.is_empty()),
+        "{page}"
+    );
+    for each in ["frame", "worker", "service"] {
+        assert_eq!(looks[each]["agent"], page["agent"], "{each}: {looks}");
+        assert_eq!(looks[each]["brands"], page["brands"], "{each}: {looks}");
+        assert_eq!(looks[each]["full"], page["full"], "{each}: {looks}");
+    }
+    let sent = site.agents.lock().expect("unpoisoned").clone();
+    for path in [
+        "/looks",
+        "/frame",
+        "/worker.js",
+        "/service.js",
+        "/from-service",
+    ] {
+        assert!(
+            sent.contains(&format!("{path} {agent}")),
+            "{path} came with another user agent: {sent:?}"
+        );
+    }
+    let sizes = &looks["sizes"];
+    assert!(
+        sizes["screen"][0].as_u64() >= sizes["outer"][0].as_u64()
+            && sizes["screen"][1].as_u64() >= sizes["outer"][1].as_u64(),
+        "the window is larger than its screen: {sizes}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_look_kept_for_another_version_is_read_again() {
+    let site = site(&looks_site()).await;
+    let config = config_in(&site.folder, Some(site.chrome()));
+    let profile = profile_for(&config.profiles, Kind::Custom);
+    std::fs::create_dir_all(&profile).expect("a profile");
+    let stale = "version 1.0.0.0\nagent Stale/1\nplatform Old\nbrand Old 1\nfull Old 1.0.0.0\n";
+    std::fs::write(profile.join("dotori-agent"), stale).expect("kept");
+    let browser = Browser::new(config);
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    Page::new(&running, &main)
+        .go("https://shop.test/looks")
+        .await
+        .expect("opened");
+
+    let page = in_page(&running, "window.looks.then((looks) => looks.page)").await;
+
+    let kept = std::fs::read_to_string(profile.join("dotori-agent")).expect("kept again");
+    let agent = page["agent"].as_str().expect("an agent");
+    assert!(kept.contains(&format!("agent {agent}\n")), "{kept}");
+    assert!(!kept.contains("version 1.0.0.0"), "{kept}");
+    assert!(!kept.contains("Headless"), "{kept}");
+    assert_ne!(
+        page["brands"],
+        json!([{ "brand": "Old", "version": "1" }]),
+        "{page}"
+    );
+}
+
+#[test]
+fn a_kept_look_reads_back_as_it_was() {
+    let headless = json!({
+        "product": "HeadlessChrome/158.0.8127.88",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    });
+    let hints = json!({
+        "architecture": "x86", "bitness": "64", "formFactors": ["Desktop"], "model": "",
+        "platform": "Windows", "platformVersion": "19.0.0", "wow64": false,
+        "brands": [
+            { "brand": "HeadlessChrome", "version": "158" },
+            { "brand": "Chromium", "version": "158" },
+            { "brand": "Not.A/Brand", "version": "24" },
+        ],
+        "fullVersionList": [
+            { "brand": "HeadlessChrome", "version": "158.0.8127.88" },
+            { "brand": "Chromium", "version": "158.0.8127.88" },
+            { "brand": "Not.A/Brand", "version": "24.0.0.0" },
+        ],
+    });
+
+    let chrome = agent::Agent::windowed(Kind::Chrome, &headless, &hints).expect("a look");
+    let chromium = agent::Agent::windowed(Kind::Testing, &headless, &hints).expect("a look");
+
+    assert_eq!(agent::Agent::parse(&chrome.lines()), Some(chrome.clone()));
+    assert_eq!(chrome.version, "158.0.8127.88");
+    assert!(
+        chrome.agent.contains(" Chrome/158.0.0.0 "),
+        "{}",
+        chrome.agent
+    );
+    assert!(!chrome.agent.contains("Headless"), "{}", chrome.agent);
+    let shown = chrome.overriding();
+    assert_eq!(
+        shown["userAgentMetadata"]["brands"],
+        json!([
+            { "brand": "Google Chrome", "version": "158" },
+            { "brand": "Chromium", "version": "158" },
+            { "brand": "Not.A/Brand", "version": "24" },
+        ])
+    );
+    assert_eq!(
+        shown["userAgentMetadata"]["fullVersionList"][0],
+        json!({ "brand": "Google Chrome", "version": "158.0.8127.88" })
+    );
+    assert_eq!(shown["userAgentMetadata"]["platformVersion"], "19.0.0");
+    assert_eq!(
+        chromium.brands,
+        [
+            (String::from("Chromium"), String::from("158")),
+            (String::from("Not.A/Brand"), String::from("24")),
+        ]
+    );
+    assert_eq!(agent::Agent::parse("version 1\nunknown line\n"), None);
 }

@@ -90,7 +90,7 @@ const BROWSER_ASKS: ReadonlyMap<string, ScreenState> = new Map([
   ],
 ]);
 
-export function fakeLink(): Link {
+export function fakeLink(talk: readonly string[] = []): Link {
   const receivers = new Set<(event: LinkEvent) => void>();
   let count = 0;
   const waiting = new Set<number>();
@@ -256,9 +256,20 @@ export function fakeLink(): Link {
     heard("routine", SAMPLE_ROUTINE, false, SAMPLE_ROUTINE_TOLD, "telegram");
   }
 
-  return {
+  let untold = talk;
+
+  function talkAlong() {
+    const [first, ...rest] = untold;
+    untold = rest;
+    if (first !== undefined && link.say(first, null, [])) {
+      setTimeout(talkAlong, REPLY_DELAY_MS * 2);
+    }
+  }
+
+  const link: Link = {
     open(receive) {
       receivers.add(receive);
+      setTimeout(talkAlong, REPLY_DELAY_MS);
       return () => {
         receivers.delete(receive);
       };
@@ -542,6 +553,7 @@ export function fakeLink(): Link {
       receivers.clear();
     },
   };
+  return link;
 }
 
 export const FAKE_SEAL = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
@@ -554,7 +566,10 @@ export const FAKE_PC: Pc = {
 
 const READABLE = /^dotori:\/\/\S+#\S+$/;
 
-export function fakePairing(first: Pc | null = FAKE_PC): Pairing {
+export function fakePairing(
+  first: Pc | null = FAKE_PC,
+  talk: readonly string[] = [],
+): Pairing {
   let kept = first;
 
   function soon<T>(value: T): Promise<T> {
@@ -575,6 +590,6 @@ export function fakePairing(first: Pc | null = FAKE_PC): Pairing {
           : { kind: "failed", why: "unreadable" },
       );
     },
-    open: () => Promise.resolve({ kind: "opened", link: fakeLink() }),
+    open: () => Promise.resolve({ kind: "opened", link: fakeLink(talk) }),
   };
 }

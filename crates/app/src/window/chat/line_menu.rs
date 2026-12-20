@@ -1,8 +1,6 @@
 //! The menu a right click on a line opens: copying the line and answering it, and going to the
 //! line a reply quotes.
 
-use std::time::Instant;
-
 use dotori_link::quote::QuoteForm;
 use dotori_link::window::ToWindow;
 use gpui::ClickEvent;
@@ -29,6 +27,7 @@ use super::TURN_SPACE;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::COPY_ICON;
 use crate::window::icons::REPLY_ICON;
+use crate::window::motion::now;
 use crate::window::parts::COPIED_FOR;
 use crate::window::reply;
 use crate::window::surface::SurfaceExt;
@@ -98,7 +97,7 @@ impl ChatView {
         match self.scroll.bounds_for_item(n + 1) {
             Some(line) => {
                 self.jump = Some(Jump {
-                    began: Instant::now(),
+                    began: now(cx),
                     distance: line.top() - shown.top() - above,
                     gone: px(0.),
                 });

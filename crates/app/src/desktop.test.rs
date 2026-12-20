@@ -989,6 +989,7 @@ mod linked {
                     public_key: "ab".repeat(32),
                     address: None,
                     since: now(),
+                    heard: now(),
                     window: false,
                 })
             })

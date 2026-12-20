@@ -682,6 +682,7 @@ function routineListOf(said: unknown): RoutineList {
             {
               id,
               name: wordOf(row, "name"),
+              about: wordOf(row, "about"),
               under: wordOf(row, "under"),
               next: wordOrNull(row, "next"),
               on: field(row, "on") === true,
@@ -1079,7 +1080,10 @@ export function rustPairing(
     },
     async join(code) {
       try {
-        const joined = await calls.join(await me(), code);
+        const fresh = calls.newDevice(name);
+        const joined = await calls.join(fresh, code);
+        await vault.write(DEVICE, JSON.stringify(fresh));
+        made = Promise.resolve(fresh);
         return {
           kind: "joined",
           pc: {

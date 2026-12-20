@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use serde_json::Value;
@@ -16,11 +17,10 @@ use super::BOOK;
 use super::Heard;
 use super::Hub;
 use super::LinkState;
+use super::ROUTES;
 use super::SeenPeer;
 use super::Way;
 use super::encoded;
-
-const LINES: &str = "lines";
 
 fn said_lines(pc: &str, said: &Value) -> Option<Lines> {
     Some(Lines {
@@ -36,10 +36,19 @@ fn said_lines(pc: &str, said: &Value) -> Option<Lines> {
     })
 }
 
+pub(super) fn routes(said: &[Lines]) -> Option<Arc<[u8]>> {
+    let said: Vec<Value> = said
+        .iter()
+        .map(|lines| json!({ "pc": lines.pc, "seq": lines.seq, "linked": lines.linked }))
+        .collect();
+    encoded(&json!({ "kind": ROUTES, "said": said }))
+}
+
 impl Hub {
     pub(super) fn hear_carried(&self, by: &str, carried: Value) {
-        let (Some(from), Some(id)) = (
+        let (Some(from), Some(to), Some(id)) = (
             carried.get("from").and_then(Value::as_str),
+            carried.get("to").and_then(Value::as_str),
             carried.get("id").and_then(Value::as_u64),
         ) else {
             return;
@@ -56,8 +65,7 @@ impl Hub {
         {
             return;
         }
-        let to = carried.get("to").and_then(Value::as_str).map(str::to_owned);
-        if let Some(to) = to.as_deref().filter(|to| *to != self.own) {
+        if to != self.own {
             if let Some(next) = self.way_to(to).filter(|next| next != by)
                 && let Some(message) = encoded(&carried)
             {
@@ -76,33 +84,9 @@ impl Hub {
             }
             return;
         }
-        if to.is_none()
-            && let Some(message) = encoded(&carried)
-        {
-            let lines: Vec<String> = self
-                .lines
-                .lock()
-                .expect("unpoisoned")
-                .keys()
-                .cloned()
-                .collect();
-            let routes = self.routes.lock().expect("unpoisoned");
-            let passed: Vec<String> = lines
-                .into_iter()
-                .filter(|key| key != by && *key != from && !routes.links(&from, key))
-                .collect();
-            drop(routes);
-            self.put_all(&message, |key| passed.iter().any(|passed| passed == key));
-        }
         let Some(message) = carried.get("message").cloned() else {
             return;
         };
-        if message.get("kind").and_then(Value::as_str) == Some(LINES) {
-            if let Some(lines) = said_lines(&from, &message) {
-                self.hear_lines(lines);
-            }
-            return;
-        }
         let device = self.device_of(&from);
         let _ = self.heard.send(Heard {
             public_key: from,
@@ -111,8 +95,8 @@ impl Hub {
         });
     }
 
-    pub(super) fn hear_routes(&self, message: &Value) {
-        let mut news = false;
+    pub(super) fn hear_routes(&self, by: &str, message: &Value) {
+        let mut news = Vec::new();
         let mut outdated = false;
         for said in message
             .get("said")
@@ -130,32 +114,43 @@ impl Hub {
                 outdated |= self.said.fetch_max(lines.seq, Ordering::SeqCst) <= lines.seq;
                 continue;
             }
-            news |= self.routes.lock().expect("unpoisoned").heard(lines);
+            if self.routes.lock().expect("unpoisoned").heard(lines.clone()) {
+                news.push(lines);
+            }
+        }
+        if !news.is_empty() {
+            self.share_routes(&news, Some(by));
         }
         if outdated {
             self.lines_changed();
-        } else if news {
-            self.rerouted();
-        }
-    }
-
-    fn hear_lines(&self, lines: Lines) {
-        if self.routes.lock().expect("unpoisoned").heard(lines) {
+        } else if !news.is_empty() {
             self.rerouted();
         }
     }
 
     pub(super) fn lines_changed(&self) {
-        let (keys, seq) = {
+        let lines = {
             let lines = self.lines.lock().expect("unpoisoned");
-            let keys: Vec<String> = lines.keys().cloned().collect();
-            (keys, self.said.fetch_add(1, Ordering::SeqCst) + 1)
+            Lines {
+                pc: self.own.clone(),
+                seq: self.said.fetch_add(1, Ordering::SeqCst) + 1,
+                linked: lines.keys().cloned().collect(),
+            }
         };
         self.rerouted();
-        self.broadcast(&json!({ "kind": LINES, "seq": seq, "linked": keys }));
+        self.share_routes(&[lines], None);
     }
 
-    fn rerouted(&self) {
+    fn share_routes(&self, said: &[Lines], except: Option<&str>) {
+        let Some(message) = routes(said) else {
+            return;
+        };
+        self.lines.lock().expect("unpoisoned").retain(|key, line| {
+            Some(key.as_str()) == except || line.outbox.put(Arc::clone(&message))
+        });
+    }
+
+    pub(super) fn rerouted(&self) {
         let mut reached = self.reached.lock().expect("unpoisoned");
         let lines: BTreeMap<String, u64> = self
             .lines
@@ -165,11 +160,13 @@ impl Hub {
             .map(|(key, line)| (key.clone(), line.id))
             .collect();
         let linked: BTreeSet<String> = lines.keys().cloned().collect();
-        let found = self
+        let mut found = self
             .routes
             .lock()
             .expect("unpoisoned")
             .reached(&self.own, &linked);
+        let book = self.kept.lock().expect("unpoisoned").clone();
+        found.retain(|key, _| book.find(key).is_some());
         let now: BTreeMap<String, Way> = found
             .into_iter()
             .map(|(key, by)| {
@@ -222,7 +219,7 @@ impl Hub {
         else {
             return;
         };
-        let Some(book) = self.edit_book(|book| book.merge(&other, &self.own, now())) else {
+        let Some(book) = self.edit_book(|book| book.merge(&other, &self.own, from, now())) else {
             return;
         };
         self.drop_unapproved(&book);
@@ -242,7 +239,12 @@ impl Hub {
     }
 
     pub(super) fn write_seen(&self) -> Result<(), String> {
-        let seen = self.seen.lock().expect("unpoisoned").clone();
+        let removed = self.kept.lock().expect("unpoisoned").removed.clone();
+        let seen = {
+            let mut seen = self.seen.lock().expect("unpoisoned");
+            seen.peers.retain(|key, _| !removed.contains(key));
+            seen.clone()
+        };
         self.config.keep.keep_seen(&seen)
     }
 }

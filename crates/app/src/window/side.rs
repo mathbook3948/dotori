@@ -58,6 +58,7 @@ use crate::window::memory;
 use crate::window::parts::inked_icon_button;
 use crate::window::parts::prose;
 use crate::window::routines;
+use crate::window::routines::coming_at;
 use crate::window::routines::coming_day;
 use crate::window::routines::next_at;
 use crate::window::settings;
@@ -318,39 +319,12 @@ pub(crate) fn drawer(
     let all = &words().chat;
     let today = held.today;
     let routines = held.routines.iter().map(|coming| {
-        let time = (words().routines.clock_apart)(coming.at.hour(), coming.at.minute());
-        let half = |half: &'static str| {
-            (!half.is_empty()).then(|| div().text_xs().text_color(theme.muted).child(half))
-        };
-        let day = (coming.at.date() != today).then(|| coming_day(coming.at.date(), today));
         div()
             .flex()
-            .items_start()
-            .gap(px(10.))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        prose(&coming.name)
-                            .max_h(px(2. * SMALL.1))
-                            .overflow_hidden(),
-                    )
-                    .children(day.map(|day| quiet(day, theme))),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_baseline()
-                    .h(px(SMALL.1))
-                    .gap_1()
-                    .children(half(time.before))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(time.face))
-                    .children(half(time.after)),
-            )
+            .flex_col()
+            .min_w_0()
+            .child(div().min_w_0().child(line(coming.name.clone())))
+            .child(quiet(coming_at(coming.at, today), theme))
     });
     let remembered = held.remembered.iter().map(|learned| {
         let day = (learned.on != today).then(|| day_name(learned.on, today));
@@ -559,7 +533,7 @@ fn section(
         .flex_col()
         .child(title)
         .children(nothing)
-        .children(rows)
+        .child(div().flex().flex_col().gap_1().children(rows))
 }
 
 fn cut_at_word(text: &str, most: usize) -> String {

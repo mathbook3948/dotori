@@ -97,8 +97,7 @@ fn at_work_it_moves_from_one_motion_to_the_next_without_a_jump() {
 #[test]
 fn starting_or_stopping_work_moves_on_from_where_it_is() {
     let start = Instant::now();
-    let mut head = Head::new(PICTURE, |theme| theme.canvas);
-    head.since = start;
+    let mut head = Head::new(PICTURE, |theme| theme.canvas, start);
     head.work(true, start);
     let mid_hop = start + Duration::from_millis(1400);
     let before = head.pose(mid_hop);
@@ -143,8 +142,7 @@ fn a_pieces_movement_lands_where_its_pose_puts_it() {
 #[test]
 fn a_window_not_in_front_never_wakes_the_resting_character() {
     let start = Instant::now();
-    let mut head = Head::new(PICTURE, |theme| theme.canvas);
-    head.since = start;
+    let mut head = Head::new(PICTURE, |theme| theme.canvas, start);
     let blinking = start + Duration::from_secs_f32(BLINKS[0] + 0.05);
     let still = start + Duration::from_secs(2);
 
@@ -163,8 +161,7 @@ fn a_window_not_in_front_never_wakes_the_resting_character() {
 #[test]
 fn coming_back_to_the_front_moves_on_from_where_it_stood() {
     let start = Instant::now();
-    let mut head = Head::new(PICTURE, |theme| theme.canvas);
-    head.since = start;
+    let mut head = Head::new(PICTURE, |theme| theme.canvas, start);
     let aside = start + Duration::from_secs(3);
     let shown = head.pose(aside);
     assert!(shown.look > 10.);

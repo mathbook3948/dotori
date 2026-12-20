@@ -40,6 +40,7 @@ mod history;
 mod home;
 mod idle;
 mod instructions;
+mod keychain;
 mod language;
 mod link;
 mod live;
@@ -126,6 +127,12 @@ fn main() -> ExitCode {
     if matches!(command.as_deref(), Some("--version" | "-V")) {
         println!("dotori {}", about::VERSION);
         return ExitCode::SUCCESS;
+    }
+    if command.as_deref() == Some(update::PACKAGE_COMMAND) {
+        return match update::install_package(&env::args().skip(2).collect::<Vec<_>>()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => fail(&error),
+        };
     }
     if command.as_deref() == Some("sandbox") {
         return sandbox::run(env::args().nth(2).as_deref());

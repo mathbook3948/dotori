@@ -13,7 +13,7 @@ publish = false
 
 [dependencies]
 base64 = "0.22.1"
-chacha20poly1305 = "0.10.1"
+chacha20poly1305 = "0.11.0"
 dotori-core = { path = "../core" }
 dotori-secret = { path = "../secret" }
 getrandom = "0.4"

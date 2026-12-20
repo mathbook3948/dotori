@@ -202,6 +202,26 @@ test("the lines run on under the composer, and the latest one stops above it", a
   ).toBe(true);
 });
 
+test("lines that land while the chat glides down still bring it to the latest", async () => {
+  const page = await opened("light");
+  await talked(page, "long ".repeat(400));
+  for (const line of ["one", "two", "three", "four"]) {
+    await page.getByTestId("composer").fill(line);
+    await page.getByTestId("send").click();
+  }
+  await saying(page, "four?").waitFor();
+  const composer = await page.getByTestId("composer-area").boundingBox();
+  if (composer === null) {
+    throw new Error("the chat is not drawn");
+  }
+  expect(
+    await soon(async () => {
+      const latest = await saying(page, "four?").boundingBox();
+      return latest !== null && latest.y + latest.height <= composer.y;
+    }),
+  ).toBe(true);
+});
+
 test("a quote leads back to the line it answers", async () => {
   const page = await opened("light");
   await talked(page, "first", "long ".repeat(400));
@@ -525,6 +545,10 @@ test("the avatar menu opens the routines page, where a routine turns off and swi
   expect(await read(page.getByTestId("routine").first())).toContain(
     first?.name ?? "?",
   );
+  expect(await read(page.getByTestId("routine").first())).toContain(
+    first?.about ?? "?",
+  );
+  expect(await page.getByTestId("routine-about").count()).toBe(2);
   const row = page.getByTestId("routine").first();
   const box = await row.boundingBox();
   if (box === null) {

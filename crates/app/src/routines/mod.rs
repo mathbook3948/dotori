@@ -11,6 +11,7 @@
 //! or the model changes them.
 
 mod channel;
+pub(crate) mod describing;
 pub(crate) mod file;
 pub(crate) mod schedule;
 mod state;
@@ -56,6 +57,14 @@ pub(crate) const ADD: &str = "add_routine";
 pub(crate) const EDIT: &str = "edit_routine";
 pub(crate) const REMOVE: &str = "remove_routine";
 const MAX_ROUTINES: usize = 30;
+/// What a routine's description is, as the model is told it.
+pub(crate) const ABOUT_DESCRIPTION: &str = "What the routine does, on one short line in the \
+    owner's language, for the owner to read under its name on the routines page: what it looks at \
+    or does and what the owner hears from it, such as \"오늘 일정과 날씨를 정리해 알려 줘요\". \
+    No code, ids or addresses.";
+const DESCRIPTION_NEEDED: &str = "`description` is required: one short line, in the owner's \
+    language, that tells the owner what the routine does, which the routines page shows under its \
+    name";
 const LOOK_EVERY: Duration = Duration::from_secs(20);
 const LATE_MS: i64 = 30 * 60 * 1000;
 const EXTENSION: &str = "js";
@@ -326,6 +335,9 @@ impl Routines {
                 routine.meta.schedule.to_json(),
                 routine.meta.task
             );
+            if !routine.meta.description.is_empty() {
+                line.push_str(&format!("; description: {}", routine.meta.description));
+            }
             if routine.meta.deliver_to != Deliver::Chat {
                 line.push_str(&format!(
                     "; results also go to {}",
@@ -378,6 +390,9 @@ impl Routines {
             }
         }
         let mut meta = Meta::parse(&Value::Object(self.dated(fields, now_ms)))?;
+        if meta.description.is_empty() {
+            return Err(String::from(DESCRIPTION_NEEDED));
+        }
         meta.enabled = true;
         let check = input.get("check").and_then(Value::as_str);
         let source = file::write(&meta, check);
@@ -534,6 +549,47 @@ impl Routines {
             connection.execute(
                 "UPDATE runs SET failures = 0, error = NULL WHERE key = ?1",
                 [&key],
+            )
+        })?;
+        self.listed_at(now_ms)?;
+        Ok(())
+    }
+
+    /// Gives the routine in the file `key` the description `description`, written for it as
+    /// `seen`, when it still has none and is still as `seen`. Its runs stay as they were, since a
+    /// description changes none of them.
+    pub(crate) fn describe(
+        &self,
+        key: &str,
+        seen: &Meta,
+        description: &str,
+        now_ms: i64,
+    ) -> Result<(), String> {
+        let source = self.source(key)?;
+        let now = file::parse(&source)?.meta;
+        if now != *seen || !now.description.is_empty() {
+            return Ok(());
+        }
+        let mut fields = match now.to_json() {
+            Value::Object(fields) => fields,
+            _ => Map::new(),
+        };
+        fields.insert(String::from("description"), Value::from(description));
+        let meta = Meta::parse(&Value::Object(fields))?;
+        if meta.description.is_empty() {
+            return Err(String::from(DESCRIPTION_NEEDED));
+        }
+        let described = file::with_meta(&source, &meta)?;
+        replace(
+            &self.path_of(key),
+            described.as_bytes(),
+            std::fs::OpenOptions::new(),
+        )?;
+        let (was, now) = (state::fingerprint(&source), state::fingerprint(&described));
+        self.with(|connection| {
+            connection.execute(
+                "UPDATE runs SET fingerprint = ?3 WHERE key = ?1 AND fingerprint = ?2",
+                params![key, was, now],
             )
         })?;
         self.listed_at(now_ms)?;

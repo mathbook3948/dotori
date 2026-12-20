@@ -17,14 +17,20 @@ use crate::screen::Screen;
 
 use super::Browser;
 use super::CLOSE_WAIT;
+use super::Chosen;
 use super::HEIGHT;
 use super::Logins;
 use super::MOST_TABS;
+use super::SCREEN_HEIGHT;
+use super::SCREEN_WIDTH;
 use super::SETTLE;
 use super::START_WAIT;
 use super::Shown;
 use super::TAB_IDLE;
 use super::WIDTH;
+use super::agent::Agent;
+use super::agent::read_hints;
+use super::agent::version_of;
 use super::events::watch;
 use super::install::profile_for;
 use super::install::set_preferences;
@@ -401,44 +407,44 @@ impl Browser {
 
     async fn launch(&self) -> Result<Running, String> {
         let chosen = self.executable()?;
-        let executable = chosen.executable;
         let profile = profile_for(&self.config.profiles, chosen.kind);
         std::fs::create_dir_all(&profile).map_err(|error| error.to_string())?;
         set_preferences(&profile)?;
-        let trying = time::Instant::now();
-        let (child, cdp, version) = loop {
-            let args = [
-                format!("--user-data-dir={}", profile.display()),
-                format!("--disk-cache-dir={}", profile.join("Cache").display()),
-                String::from("--no-first-run"),
-                String::from("--no-default-browser-check"),
-                String::from("--disable-blink-features=AutomationControlled"),
-                String::from("--disable-features=FedCm,WebIdentityDigitalCredentials"),
-                String::from("about:blank"),
-                String::from("--headless=new"),
-                format!("--window-size={WIDTH},{HEIGHT}"),
-            ]
-            .map(OsString::from)
-            .into();
-            let (mut child, cdp) = start(&executable, args, &self.config.hidden_env)
-                .map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
-            let cdp = Arc::new(cdp);
-            let started =
-                time::timeout(START_WAIT, cdp.send("Browser.getVersion", json!({}), None))
-                    .await
-                    .map_err(|_| String::from("the browser did not start in time"))?;
-            match started {
-                Ok(version) => break (child, cdp, version),
-                Err(error) => {
-                    if time::timeout(SETTLE, child.wait()).await.is_err() {
-                        return Err(error);
+        let mut started = None;
+        if let Some(kept) = Agent::kept(&profile) {
+            let (mut child, cdp, version) = self
+                .start(&chosen.executable, &profile, Some(&kept))
+                .await?;
+            if version_of(&version) == Some(kept.version.as_str()) {
+                started = Some((child, cdp, version, Some(kept)));
+            } else {
+                end(&mut child, &cdp).await;
+            }
+        }
+        let (child, cdp, version, agent) = match started {
+            Some(started) => started,
+            None => {
+                Agent::forget(&profile);
+                let agent = match self.learn(&chosen, &profile).await {
+                    Ok(learned) => Some(learned),
+                    Err(error) => {
+                        eprintln!("dotori: the browser's own user agent was not read: {error}");
+                        None
                     }
-                    if trying.elapsed() > CLOSE_WAIT {
-                        return Err(ended_at_once());
-                    }
-                }
+                };
+                let (child, cdp, version) = self
+                    .start(&chosen.executable, &profile, agent.as_ref())
+                    .await?;
+                (child, cdp, version, agent)
             }
         };
+        let agent = agent.map(|agent| agent.overriding()).or_else(|| {
+            version
+                .get("userAgent")
+                .and_then(Value::as_str)
+                .filter(|agent| agent.contains("HeadlessChrome"))
+                .map(plain_agent)
+        });
         for network in ["local-network", "loopback-network"] {
             cdp.send(
                 "Browser.setPermission",
@@ -460,25 +466,7 @@ impl Browser {
         };
         cdp.send("Browser.setDownloadBehavior", saving, None)
             .await?;
-        let targets = cdp.send("Target.getTargets", json!({}), None).await?;
-        let existing = targets
-            .get("targetInfos")
-            .and_then(Value::as_array)
-            .and_then(|targets| {
-                targets
-                    .iter()
-                    .find(|target| target.get("type").and_then(Value::as_str) == Some("page"))
-            })
-            .and_then(|target| target.get("targetId").and_then(Value::as_str))
-            .map(str::to_owned);
-        let target = match existing {
-            Some(target) => target,
-            None => text_at(
-                &cdp.send("Target.createTarget", json!({ "url": "about:blank" }), None)
-                    .await?,
-                "targetId",
-            )?,
-        };
+        let target = first_page(&cdp).await?;
         let attached = cdp
             .send(
                 "Target.attachToTarget",
@@ -493,11 +481,6 @@ impl Browser {
         self.logins.lock().expect("unpoisoned").clear();
         self.locked.lock().expect("unpoisoned").clear();
         self.screen.update(json!({ "login": null }));
-        let agent = version
-            .get("userAgent")
-            .and_then(Value::as_str)
-            .filter(|agent| agent.contains("HeadlessChrome"))
-            .map(plain_agent);
         let frame = ready_page(&cdp, &session, agent.as_ref()).await?;
         let main = Arc::new(OpenTab::new(Tab::Main, target, session.clone(), frame));
         let tabs = Arc::new(Tabs::default());
@@ -556,6 +539,106 @@ impl Browser {
             opening: Mutex::new(()),
             agent,
         })
+    }
+}
+
+impl Browser {
+    async fn start(
+        &self,
+        executable: &Path,
+        profile: &Path,
+        agent: Option<&Agent>,
+    ) -> Result<(Process, Arc<Cdp>, Value), String> {
+        let trying = time::Instant::now();
+        loop {
+            let mut args = vec![
+                format!("--user-data-dir={}", profile.display()),
+                format!("--disk-cache-dir={}", profile.join("Cache").display()),
+                String::from("--no-first-run"),
+                String::from("--no-default-browser-check"),
+                String::from("--disable-blink-features=AutomationControlled"),
+                String::from("--disable-features=FedCm,WebIdentityDigitalCredentials"),
+                format!("--screen-info={{0,0 {SCREEN_WIDTH}x{SCREEN_HEIGHT}}}"),
+            ];
+            if let Some(agent) = agent {
+                args.push(format!("--user-agent={}", agent.agent));
+            }
+            args.extend([
+                String::from("about:blank"),
+                String::from("--headless=new"),
+                format!("--window-size={WIDTH},{HEIGHT}"),
+            ]);
+            let args = args.into_iter().map(OsString::from).collect();
+            let (mut child, cdp) = start(executable, args, &self.config.hidden_env)
+                .map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
+            let cdp = Arc::new(cdp);
+            let started =
+                time::timeout(START_WAIT, cdp.send("Browser.getVersion", json!({}), None))
+                    .await
+                    .map_err(|_| String::from("the browser did not start in time"))?;
+            match started {
+                Ok(version) => return Ok((child, cdp, version)),
+                Err(error) => {
+                    if time::timeout(SETTLE, child.wait()).await.is_err() {
+                        return Err(error);
+                    }
+                    if trying.elapsed() > CLOSE_WAIT {
+                        return Err(ended_at_once());
+                    }
+                }
+            }
+        }
+    }
+
+    async fn learn(&self, chosen: &Chosen, profile: &Path) -> Result<Agent, String> {
+        let (mut child, cdp, version) = self.start(&chosen.executable, profile, None).await?;
+        let learned = async {
+            let target = first_page(&cdp).await?;
+            let attached = cdp
+                .send(
+                    "Target.attachToTarget",
+                    json!({ "targetId": target, "flatten": true }),
+                    None,
+                )
+                .await?;
+            let session = text_at(&attached, "sessionId")?;
+            let hints = read_hints(&cdp, &session).await?;
+            Agent::windowed(chosen.kind, &version, &hints)
+        }
+        .await;
+        end(&mut child, &cdp).await;
+        let learned = learned?;
+        learned.keep(profile)?;
+        Ok(learned)
+    }
+}
+
+async fn first_page(cdp: &Cdp) -> Result<String, String> {
+    let targets = cdp.send("Target.getTargets", json!({}), None).await?;
+    let existing = targets
+        .get("targetInfos")
+        .and_then(Value::as_array)
+        .and_then(|targets| {
+            targets
+                .iter()
+                .find(|target| target.get("type").and_then(Value::as_str) == Some("page"))
+        })
+        .and_then(|target| target.get("targetId").and_then(Value::as_str))
+        .map(str::to_owned);
+    match existing {
+        Some(target) => Ok(target),
+        None => text_at(
+            &cdp.send("Target.createTarget", json!({ "url": "about:blank" }), None)
+                .await?,
+            "targetId",
+        ),
+    }
+}
+
+async fn end(child: &mut Process, cdp: &Cdp) {
+    let _ = cdp.send("Browser.close", json!({}), None).await;
+    if time::timeout(CLOSE_WAIT, child.wait()).await.is_err() {
+        let _ = child.kill().await;
     }
 }
 

@@ -5,6 +5,7 @@ use std::thread;
 use std::time::Duration;
 
 use dotori_core::clock::now_ms;
+use dotori_http::WebAddress;
 use dotori_mcp::oauth;
 use dotori_mcp::oauth::Credential;
 use dotori_mcp::oauth::NotStarted;
@@ -37,10 +38,10 @@ pub(crate) struct Run {
 pub(crate) fn run<V: 'static>(
     asked: Ask,
     cx: &mut Context<V>,
-    opened: impl FnOnce(&mut V, String, &mut Context<V>) + 'static,
+    opened: impl FnOnce(&mut V, WebAddress, &mut Context<V>) + 'static,
     finished: impl FnOnce(&mut V, Result<Credential, NotStarted>, &mut Context<V>) + 'static,
 ) -> Run {
-    let (open_url, open) = oneshot::channel::<String>();
+    let (open_url, open) = oneshot::channel::<WebAddress>();
     let (stop, stopped) = oneshot::channel::<()>();
     let (done, signing) = oneshot::channel::<Result<Credential, NotStarted>>();
     let pages = sign_in_page::pages();

@@ -16,13 +16,14 @@ dotori-connectors = { path = "../connectors" }
 dotori-desktop = { path = "../desktop" }
 dotori-document = { path = "../document" }
 dotori-core = { path = "../core" }
+dotori-http = { path = "../http" }
 dotori-link = { path = "../link" }
 dotori-mcp = { path = "../mcp" }
 dotori-memory = { path = "../memory" }
 dotori-native = { path = "../native" }
 dotori-reach = { path = "../reach" }
 dotori-secret = { path = "../secret" }
-chacha20poly1305 = "0.10.1"
+chacha20poly1305 = "0.11.0"
 getrandom = "0.4"
 mimalloc = "0.1.48"
 gpui = "0.2.2"
@@ -35,6 +36,7 @@ unicode-segmentation = "1"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp", "ico"] }
 base64 = "0.22.1"
 sha2 = "0.11"
+ed25519-dalek = { version = "3.0.0", default-features = false }
 jiff = "1.0.2"
 sys-locale = "0.3.2"
 keyring = "4.2.0"
