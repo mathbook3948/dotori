@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_http::WebAddress;
 use dotori_mcp::fetch::Url;
 use gpui::AnyElement;
 use gpui::AnyView;
@@ -184,8 +185,8 @@ pub(crate) struct Value<'a> {
     pub(crate) text: &'a str,
     /// What the field shows instead, such as a shortened address.
     pub(crate) shown: Option<&'a str>,
-    /// Whether the value is an address the browser opens.
-    pub(crate) opens: bool,
+    /// The address the browser opens, for a value that is one.
+    pub(crate) opens: Option<&'a WebAddress>,
     /// Whether it is code, a command or a key, written in the fixed-width font.
     pub(crate) mono: bool,
 }
@@ -205,8 +206,7 @@ pub(crate) fn value_field<V: 'static>(
     let copy_id = SharedString::from(format!("{id}-copy"));
     let open_id = format!("{id}-open");
     let taken = value.text.to_owned();
-    let opened = value.text.to_owned();
-    let opens = value.opens;
+    let opens = value.opens.cloned();
     div()
         .flex()
         .items_center()
@@ -234,7 +234,7 @@ pub(crate) fn value_field<V: 'static>(
                     Copied::copy(view, own, copy_id.clone(), taken.clone(), cx);
                 })),
         )
-        .children(opens.then(|| {
+        .children(opens.map(|opened| {
             let selector = open_id.clone();
             div()
                 .id(SharedString::from(open_id))
@@ -257,8 +257,15 @@ pub(crate) fn value_field<V: 'static>(
                         .text_color(theme.muted),
                 )
                 .in_tab_order(theme)
-                .on_click(move |_, _, cx| cx.open_url(&opened))
+                .on_click(move |_, _, cx| open_web(&opened, cx))
         }))
+}
+
+/// Opens `page` in the system's browser. An address a server, a page or a model named reaches
+/// the browser only through here, as a checked web address, so it can never start another
+/// program the way a `file:` or `search-ms:` address would.
+pub(crate) fn open_web(page: &WebAddress, cx: &App) {
+    cx.open_url(page.as_str());
 }
 
 /// `address` cut to fit one line of a field. Its scheme and host are always whole, so the owner

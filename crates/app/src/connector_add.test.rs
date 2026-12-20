@@ -98,7 +98,8 @@ fn a_card_offers_a_server_on_the_web_over_https_and_one_on_this_pc_over_http() {
 fn login(token: &str) -> Credential {
     Credential {
         issuer: String::from("https://auth.example.com"),
-        token_endpoint: String::from("https://auth.example.com/token"),
+        token_endpoint: dotori_http::WebAddress::parse("https://auth.example.com/token")
+            .expect("a web address"),
         client_id: String::from("dotori"),
         client_secret: None,
         resources: vec![String::from("https://mcp.example.com/mcp")],

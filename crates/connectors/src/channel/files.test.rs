@@ -1,4 +1,3 @@
-use reqwest::Client;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
@@ -35,7 +34,11 @@ async fn serve(status: u16, kind: &'static str, body: Vec<u8>) -> String {
 }
 
 fn offered(name: &str, size: Option<u64>, url: &str) -> Offered {
-    Offered::ready(name.to_owned(), size, Ok(Client::new().get(url)))
+    Offered::ready(
+        name.to_owned(),
+        size,
+        Ok(dotori_http::client().build().expect("a client").get(url)),
+    )
 }
 
 #[tokio::test]
