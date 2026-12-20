@@ -376,7 +376,7 @@ pub(crate) fn keep_entities_apart(
     Ok(())
 }
 
-fn card(graph: &Graph, id: &str) -> Result<Option<EntityCard>, String> {
+pub(crate) fn card(graph: &Graph, id: &str) -> Result<Option<EntityCard>, String> {
     let one = Parameters::from([
         ("id", Value::from(id)),
         ("count", Value::from(FACTS_SHOWN)),
