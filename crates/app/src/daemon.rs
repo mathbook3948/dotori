@@ -144,7 +144,9 @@ const JOB_SEEN_FOR: Duration = Duration::from_secs(30);
 fn gather_for() -> Duration {
     std::env::var("DOTORI_GATHER_MS")
         .ok()
+        .filter(|_| cfg!(debug_assertions))
         .and_then(|gather| gather.parse().ok())
+        .filter(|gather| *gather <= 60_000)
         .map_or(GATHER_FOR, Duration::from_millis)
 }
 

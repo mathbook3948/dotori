@@ -38,14 +38,16 @@ pub(crate) fn port() -> u16 {
         .unwrap_or(PORT)
 }
 
-/// How fast this PC's leases move: every `DOTORI_LEASE_RENEW_MS` milliseconds if it names a
-/// time, else the usual pace, so that tests of several PCs on one machine need not wait as long
-/// as real PCs do.
+/// How fast this PC's leases move: the usual pace, or in a debug build every
+/// `DOTORI_LEASE_RENEW_MS` milliseconds up to a minute, so that tests of several PCs on one
+/// machine need not wait as long as real PCs do. A release build never reads it, since PCs at
+/// different paces would each take the other's job.
 pub(crate) fn lease_pace() -> Pace {
     std::env::var(LEASE_RENEW_VARIABLE)
         .ok()
+        .filter(|_| cfg!(debug_assertions))
         .and_then(|renew| renew.parse().ok())
-        .filter(|renew| *renew > 0)
+        .filter(|renew| (1..=60_000).contains(renew))
         .map_or(Pace::USUAL, |renew| {
             Pace::renewing_every(Duration::from_millis(renew))
         })
