@@ -38,7 +38,7 @@ const PROTOCOL: &str = "mcp-protocol-version";
 const METHOD: &str = "mcp-method";
 const PROBE_WAIT: Duration = Duration::from_secs(5);
 const CALL_WAIT: Duration = Duration::from_secs(120);
-const LINE: u64 = 16 * 1024 * 1024;
+pub(super) const LINE: usize = 16 * 1024 * 1024;
 const RETRIES: usize = 8;
 
 pub(super) enum Link {

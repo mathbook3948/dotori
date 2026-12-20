@@ -16,6 +16,7 @@ use super::Unsigned;
 use crate::fetch;
 
 const PUBLISH_WAIT: Duration = Duration::from_secs(5);
+const JSON_LONGEST: usize = 256 * 1024;
 
 /// Where the requests of a sign-in may go. Every address in it comes from a server, so each one
 /// must be a web address, and for a connector off this machine also a public one: a server cannot
@@ -197,7 +198,7 @@ pub fn scopes(
 }
 
 pub(super) async fn fetch_json(client: &reqwest::Client, url: &WebAddress) -> Option<Value> {
-    let response = client
+    let mut response = client
         .get(url.url().clone())
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
@@ -206,7 +207,15 @@ pub(super) async fn fetch_json(client: &reqwest::Client, url: &WebAddress) -> Op
     if !response.status().is_success() {
         return None;
     }
-    response.json().await.ok()
+    let body = fetch::body(&mut response, JSON_LONGEST).await.ok()?;
+    serde_json::from_slice(&body).ok()
+}
+
+/// The JSON a sign-in answered with, or null when it is not JSON. An answer larger than any
+/// sign-in sends is not read to its end.
+pub(super) async fn answered_json(mut response: reqwest::Response) -> Result<Value, String> {
+    let body = fetch::body(&mut response, JSON_LONGEST).await?;
+    Ok(serde_json::from_slice(&body).unwrap_or(Value::Null))
 }
 
 pub(super) fn strings(value: &Value, key: &str) -> Vec<String> {

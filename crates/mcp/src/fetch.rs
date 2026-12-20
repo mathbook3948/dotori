@@ -411,7 +411,10 @@ pub(crate) fn public_only(builder: reqwest::ClientBuilder) -> reqwest::ClientBui
     }
 }
 
-async fn body(response: &mut reqwest::Response, longest: usize) -> Result<Vec<u8>, String> {
+pub(crate) async fn body(
+    response: &mut reqwest::Response,
+    longest: usize,
+) -> Result<Vec<u8>, String> {
     let mut body = Vec::new();
     while let Some(chunk) = response
         .chunk()

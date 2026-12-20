@@ -826,3 +826,45 @@ async fn a_kept_login_of_a_public_server_is_not_refreshed_at_a_private_address()
         "nothing was sent"
     );
 }
+
+#[tokio::test]
+async fn a_sign_in_answer_larger_than_any_sign_in_sends_is_not_read() {
+    let padded = |reply: String| format!("{reply}{}", " ".repeat(256 * 1024 + 1 - reply.len()));
+    let (base, _seen) = serve(move |base, method, path, body| {
+        let (status, headers, reply) = sign_in(base, method, path, body);
+        if path.starts_with("/.well-known/oauth-authorization-server") {
+            return (status, headers, padded(reply));
+        }
+        (status, headers, reply)
+    })
+    .await;
+    assert!(matches!(
+        start(&[format!("{base}/mcp")], Wanted::default()).await,
+        Err(NotStarted::Failed(Unsigned { snag: Snag::Unusable, why })) if why.contains("does not describe")
+    ));
+
+    let (base, _seen) = serve(move |base, method, path, body| {
+        let (status, headers, reply) = sign_in(base, method, path, body);
+        if path == "/auth/token" {
+            return (status, headers, padded(reply));
+        }
+        (status, headers, reply)
+    })
+    .await;
+    let credential = Credential {
+        issuer: format!("{base}/auth"),
+        token_endpoint: dotori_http::WebAddress::parse(&format!("{base}/auth/token"))
+            .expect("a web address"),
+        client_id: String::from("c1"),
+        client_secret: None,
+        resources: vec![format!("{base}/mcp")],
+        scope: None,
+        access_token: Secret::new(String::from("a1")),
+        refresh_token: Some(Secret::new(String::from("r1"))),
+        expires_at_ms: None,
+    };
+    assert!(matches!(
+        refresh(&credential, 0).await,
+        Err(RefreshFailed::Unreached(why)) if why.contains("larger than")
+    ));
+}

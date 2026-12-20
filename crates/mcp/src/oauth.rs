@@ -30,6 +30,7 @@ pub use discovery::scopes;
 
 use discovery::Found;
 use discovery::Reach;
+use discovery::answered_json;
 use discovery::fetch_json;
 use discovery::joined;
 use discovery::protected_resource;
@@ -382,7 +383,12 @@ async fn register(
             )
         })?;
     let status = response.status();
-    let given: Value = response.json().await.unwrap_or(Value::Null);
+    let given = answered_json(response).await.map_err(|why| {
+        Unsigned::new(
+            Snag::Unusable,
+            format!("registering with the sign-in failed: {why}"),
+        )
+    })?;
     if !status.is_success() {
         let said = given
             .get("error_description")
@@ -575,7 +581,9 @@ async fn token_request(
         .await
         .map_err(|error| RefreshFailed::Unreached(format!("the token endpoint: {error}")))?;
     let status = response.status();
-    let body: Value = response.json().await.unwrap_or(Value::Null);
+    let body = answered_json(response)
+        .await
+        .map_err(|why| RefreshFailed::Unreached(format!("the token endpoint: {why}")))?;
     if status.is_success() && body.get("access_token").and_then(Value::as_str).is_some() {
         return Ok(body);
     }
