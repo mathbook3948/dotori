@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { contrast, inkOn, soft } from "./ink";
+import { contrast, inkOn, shaded, soft } from "./ink";
 import { tokens } from "./theme.gen";
 
 const palettes = tokens.colors.acorn;
@@ -28,4 +28,17 @@ test("a shadow is two soft layers of one warm shade, stronger in the dark", () =
   expect(lightNear?.color.slice(0, 7)).toBe(darkNear?.color.slice(0, 7));
   expect(darkNear?.color.slice(7)).toBe("59");
   expect(darkFar?.offsetY).toBe(8);
+});
+
+function channels(color: string): number[] {
+  return [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16));
+}
+
+test("a pattern is the body's paint a fifth of the way toward black", () => {
+  for (const paint of Object.values(tokens.colors.character.light)) {
+    expect(channels(shaded(paint))).toEqual(
+      channels(paint).map((channel) => Math.round(channel * 0.8)),
+    );
+    expect(shaded(paint)).toHaveLength(paint.length);
+  }
 });

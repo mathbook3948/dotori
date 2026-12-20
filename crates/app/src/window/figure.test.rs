@@ -186,3 +186,52 @@ fn every_kind_rests_on_a_rounded_bottom() {
         );
     }
 }
+
+fn quoted(text: &str) -> String {
+    if text.contains('"') {
+        format!("'{text}'")
+    } else {
+        format!("\"{text}\"")
+    }
+}
+
+fn phone_module() -> String {
+    let shapes: String = Kind::ALL
+        .into_iter()
+        .map(|kind| {
+            let shape = shape(kind);
+            format!(
+                "  {}: {{\n    top: {},\n    body: {},\n    mark: {},\n    eyes: {},\n    topFoot: {},\n    eyeMiddle: {},\n  }},\n",
+                kind.name().replace('-', "_"),
+                quoted(shape.top),
+                quoted(shape.body),
+                quoted(shape.marks),
+                quoted(shape.eyes),
+                shape.top_foot,
+                shape.eye_middle,
+            )
+        })
+        .collect();
+    let first = crate::character::PRESETS[0];
+    format!(
+        "export const FEET = {FEET};\n\nexport const shapes = {{\n{shapes}}} as const;\n\nexport const FIRST = {{\n  kind: {},\n  body: {},\n  top: {},\n}} as const;\n",
+        quoted(&first.kind.name().replace('-', "_")),
+        quoted(first.body.name()),
+        quoted(first.top.name()),
+    )
+}
+
+#[test]
+fn the_phone_draws_the_same_character() {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mobile/src/character.gen.ts");
+    let fresh = phone_module();
+    if std::env::var_os("DOTORI_WRITE_PHONE_CHARACTER").is_some() {
+        std::fs::write(&path, &fresh).expect("the phone's character file is written");
+    }
+    let kept = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        kept == fresh,
+        "mobile/src/character.gen.ts is stale: run this test with DOTORI_WRITE_PHONE_CHARACTER=1"
+    );
+}

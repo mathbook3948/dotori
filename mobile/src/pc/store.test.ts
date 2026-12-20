@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Link, LinkEvent } from "../link/link";
 import type { JoinFailure, Joined, Opened, Pairing, Pc } from "../link/pairing";
-import { connectionStore, draftStore, scanGate } from "./store";
+import { connectionStore, draftStore, scanGate, stepStore } from "./store";
 
 const PC: Pc = { key: "k", name: "PC", address: "a:1" };
 const SHORT = [5];
@@ -272,4 +272,27 @@ test("a scan screen takes one code however many times the camera reads it", () =
   expect(gate.take()).toBe(false);
   gate.open();
   expect(gate.take()).toBe(true);
+});
+
+test("a first run greets, and a stuck phone opens on the step that joins", async () => {
+  const fresh = connectionStore(testPairing(null).pairing, SHORT);
+  const greeting = stepStore(fresh);
+  greeting.subscribe(() => {});
+  await until(() => fresh.snapshot().phase === "unpaired");
+  expect(greeting.snapshot()).toBe("greeting");
+  const fake = testPairing(PC);
+  fake.stickWith("other-version");
+  const stuck = connectionStore(fake.pairing, SHORT);
+  const joining = stepStore(stuck);
+  let told = 0;
+  joining.subscribe(() => {
+    told += 1;
+  });
+  await until(() => stuck.snapshot().phase === "stuck");
+  expect(told).toBeGreaterThan(0);
+  expect(joining.snapshot()).toBe("joining");
+  joining.go("greeting");
+  expect(joining.snapshot()).toBe("greeting");
+  joining.forget();
+  expect(joining.snapshot()).toBe("joining");
 });

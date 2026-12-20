@@ -14,6 +14,8 @@ const { values, positionals } = parseArgs({
     swipe: { type: "string" },
     draft: { type: "string" },
     hold: { type: "string" },
+    tap: { type: "string", multiple: true, default: [] },
+    wait: { type: "string", default: String(SETTLE_MS) },
     out: { type: "string" },
     "no-build": { type: "boolean", default: false },
   },
@@ -32,6 +34,9 @@ const page = await web.open(route, { scheme, scale: Number(values.scale) });
 for (const words of values.say) {
   await say(page, words);
 }
+for (const target of values.tap) {
+  await page.getByTestId(target).click();
+}
 if (values.swipe !== undefined) {
   await swipe(page, Number(values.swipe));
 }
@@ -41,7 +46,7 @@ if (values.draft !== undefined) {
 if (values.hold !== undefined) {
   await hold(page, Number(values.hold));
 }
-await page.waitForTimeout(SETTLE_MS);
+await page.waitForTimeout(Number(values.wait));
 await page.screenshot({ path: out });
 await web.close();
 process.stdout.write(`${out}\n`);

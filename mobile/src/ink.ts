@@ -60,3 +60,16 @@ export function inkOn(palette: Palette, fill: string): string {
     ? palette.text
     : palette.surface;
 }
+
+const TEXTURE_SHADE = 0.2;
+
+export function shaded(color: string): string {
+  const channels = [1, 3, 5].map((at) =>
+    Math.round(
+      Number.parseInt(color.slice(at, at + 2), 16) * (1 - TEXTURE_SHADE),
+    )
+      .toString(16)
+      .padStart(2, "0"),
+  );
+  return [color.slice(0, 1), ...channels].join("");
+}

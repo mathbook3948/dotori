@@ -5,7 +5,8 @@ import { tokens } from "./theme.gen";
 export type Scheme = "light" | "dark";
 
 export const palettes = tokens.colors.acorn;
-export const { motion, rounded, spacing } = tokens;
+export const { feature, motion, rounded, size, spacing } = tokens;
+export const paints = tokens.colors.character;
 
 export { FONT } from "./font";
 
@@ -45,4 +46,4 @@ export function placed(place: Place): Place {
   return place;
 }
 
-export { contrast, inkOn, soft } from "./ink";
+export { contrast, inkOn, shaded, soft } from "./ink";
