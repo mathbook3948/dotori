@@ -143,6 +143,7 @@ test("a code that joins keeps the PC and opens it", async () => {
     joining: false,
     failure: null,
     blocked: null,
+    pulling: false,
   });
 });
 
@@ -161,6 +162,7 @@ test("a code that fails says why and leaves the phone as it was", async () => {
     joining: false,
     failure: "unreadable",
     blocked: null,
+    pulling: false,
   });
 });
 
@@ -204,6 +206,7 @@ test("a failed join while reconnecting leaves the link's own phase", async () =>
     joining: false,
     failure: "refused",
     blocked: null,
+    pulling: false,
   });
 });
 
@@ -248,6 +251,7 @@ test("a PC that cannot be opened by waiting stops the retries and asks for a cod
     joining: false,
     failure: null,
     blocked: null,
+    pulling: false,
   });
 });
 
@@ -307,6 +311,24 @@ test("pulling while a retry waits opens the line at once", async () => {
   await store.refresh();
   expect(store.snapshot().phase).toBe("open");
   expect(fake.links.filter((made) => made.live())).toHaveLength(1);
+});
+
+test("the pull spins until a line settles, whichever round settles it", async () => {
+  const fake = testPairing(PC);
+  const store = connectionStore(fake.pairing, SHORT);
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  const first = store.refresh();
+  expect(store.snapshot().pulling).toBe(true);
+  const second = store.refresh();
+  await first;
+  await second;
+  expect(store.snapshot().phase).toBe("open");
+  expect(store.snapshot().pulling).toBe(false);
+  fake.stickWith("other-version");
+  await store.refresh();
+  expect(store.snapshot().phase).toBe("stuck");
+  expect(store.snapshot().pulling).toBe(false);
 });
 
 test("pulling an open line opens a fresh one and starts the chat over", async () => {

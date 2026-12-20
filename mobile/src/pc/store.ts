@@ -15,6 +15,7 @@ export type Connection = {
   readonly joining: boolean;
   readonly failure: JoinFailure | null;
   readonly blocked: JoinFailure | null;
+  readonly pulling: boolean;
 };
 
 export type ConnectionStore = {
@@ -33,6 +34,7 @@ const STARTING: Connection = {
   joining: false,
   failure: null,
   blocked: null,
+  pulling: false,
 };
 
 export function connectionStore(
@@ -50,7 +52,10 @@ export function connectionStore(
   let round = 0;
 
   function change(next: Connection) {
-    state = next;
+    state =
+      next.phase === "connecting" || !next.pulling
+        ? next
+        : { ...next, pulling: false };
     for (const listener of listeners) {
       listener();
     }
@@ -183,7 +188,7 @@ export function connectionStore(
       }
       letGo();
       attempt = 0;
-      change({ ...state, phase: "connecting" });
+      change({ ...state, phase: "connecting", pulling: true });
       await connect();
     },
     async join(code) {
@@ -207,6 +212,7 @@ export function connectionStore(
         joining: false,
         failure: null,
         blocked: null,
+        pulling: state.pulling,
       });
       await connect();
       return true;

@@ -27,7 +27,7 @@ export function Chat() {
     chat.subscribe,
     chat.snapshot,
   );
-  const { phase } = useSyncExternalStore(
+  const { phase, pulling } = useSyncExternalStore(
     connection.subscribe,
     connection.snapshot,
   );
@@ -38,7 +38,6 @@ export function Chat() {
   const following = useRef(true);
   const shown = useRef(false);
   const [away, setAway] = useState(false);
-  const [pulling, setPulling] = useState(false);
 
   function scrolled(event: NativeSyntheticEvent<NativeScrollEvent>) {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
@@ -61,10 +60,8 @@ export function Chat() {
     }
   }
 
-  async function pulled() {
-    setPulling(true);
-    await connection.refresh();
-    setPulling(false);
+  function pulled() {
+    void connection.refresh();
   }
 
   function toLatest() {
