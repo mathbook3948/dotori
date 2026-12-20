@@ -24,7 +24,6 @@ use support::daemon::Running;
 use support::daemon::WAIT;
 use support::daemon::Window;
 use support::daemon::daemon;
-use support::daemon::daemon_door;
 use support::home::add_part;
 use support::home::chosen_now;
 use support::home::home;
@@ -499,7 +498,7 @@ async fn a_process_on_the_port_of_a_dotori_that_died_never_hears_a_window() {
         })
         .await;
     drop(window);
-    let stale = daemon_door(&home.join("pc.sqlite3")).expect("a door");
+    let stale = support::daemon::daemon_door(&home.join("pc.sqlite3")).expect("a door");
     running.daemon.start_kill().expect("killed");
     running.daemon.wait().await.expect("ended");
     let squatter = tokio::net::TcpListener::bind(("127.0.0.1", stale.port))
@@ -531,7 +530,10 @@ async fn a_process_on_the_port_of_a_dotori_that_died_never_hears_a_window() {
             matches!(event, ToWindow::Live).then_some(())
         })
         .await;
-    assert_ne!(daemon_door(&home.join("pc.sqlite3")), Some(stale));
+    assert_ne!(
+        support::daemon::daemon_door(&home.join("pc.sqlite3")),
+        Some(stale)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
