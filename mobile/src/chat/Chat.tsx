@@ -18,7 +18,7 @@ import Animated, {
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { Quote } from "../link/link";
-import { palettes, placed, useScheme } from "../theme";
+import { palettes, placed, spacing, useScheme } from "../theme";
 import { words } from "../words";
 import { CardView } from "./CardView";
 import { ChatHead } from "./ChatHead";
@@ -203,7 +203,11 @@ export function Chat() {
             pointerEvents={away ? "box-none" : "none"}
             accessibilityElementsHidden={!away}
             importantForAccessibility={away ? "auto" : "no-hide-descendants"}
-            style={[styles.toLatest, placed({ bottom: under }), latestShown]}
+            style={[
+              styles.toLatest,
+              placed({ bottom: under + spacing.md }),
+              latestShown,
+            ]}
           >
             <Pressable
               testID="to-latest"
