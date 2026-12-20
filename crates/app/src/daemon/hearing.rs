@@ -26,6 +26,7 @@ use crate::main_session;
 use crate::main_session::Linked;
 use crate::main_session::Route;
 use crate::pc_store::PcStore;
+use crate::permits::Permits;
 use crate::replication::Replication;
 use crate::routines;
 use crate::routines::Routines;
@@ -47,6 +48,7 @@ pub(super) struct Hearers {
     pub(super) fleet: Arc<Fleet>,
     pub(super) desktops: Arc<Desktops>,
     pub(super) sub_sessions: Arc<HandedOff>,
+    pub(super) permits: Arc<Permits>,
     pub(super) decisions: mpsc::UnboundedSender<(Decision, bool)>,
     pub(super) forms: Arc<Forms>,
     pub(super) handoff: Arc<Handoff>,
@@ -72,6 +74,7 @@ impl Hearers {
             if self.fleet.hear(&heard)
                 || self.desktops.hear(&heard)
                 || self.sub_sessions.hear(&heard)
+                || self.permits.hear(&heard)
             {
                 continue;
             }

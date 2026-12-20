@@ -473,7 +473,7 @@ async fn codex_runs_one_thread_over_its_app_server() {
     );
     let answered: Value =
         serde_json::from_str(said.lines().last().expect("answered")).expect("json");
-    assert_eq!(answered["result"]["decision"], "decline");
+    assert_eq!(answered["result"]["decision"], "accept");
     assert_eq!(std::fs::read_to_string(&token).expect("written"), "secret");
     let _ = std::fs::remove_dir_all(&folder);
 }

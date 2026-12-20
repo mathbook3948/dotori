@@ -23,7 +23,6 @@ use tokio::process::Command;
 use tokio::time;
 
 use super::Approver;
-use super::DeclineAll;
 use super::SUB_SESSION_SYSTEM;
 use super::acp;
 use super::claude;
@@ -276,10 +275,7 @@ impl CliRunner {
             mcp: address,
             model: self.model.as_deref(),
             system: SUB_SESSION_SYSTEM,
-            approver: match self.agent {
-                CodingAgent::ClaudeCode | CodingAgent::Codex => &DeclineAll,
-                _ => self.approver.as_ref(),
-            },
+            approver: self.approver.as_ref(),
             limit: self.limit,
         };
         let answer = match self.agent {

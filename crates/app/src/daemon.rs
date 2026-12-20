@@ -97,6 +97,7 @@ use crate::notices;
 use crate::pc_store::PcStore;
 use crate::pc_store::Relayer;
 use crate::peers;
+use crate::permits::Permits;
 use crate::recall;
 use crate::recall::Recall;
 use crate::replication::Replication;
@@ -238,10 +239,12 @@ pub(crate) async fn serve(
     let handoff = Arc::new(Handoff::default());
     let fleet = Arc::new(Fleet::default());
     let desktops = Desktops::new(Desktops::helper(), home.work(), home.settings());
+    let permits = Arc::new(Permits::default());
     let build_sub_sessions = {
         let home = home.clone();
         let shared = shared.clone();
         let fleet = Arc::clone(&fleet);
+        let permits = Arc::clone(&permits);
         move |settings: &Settings| -> Arc<dyn SubSessionRunner> {
             let providers = settings
                 .sub_sessions
@@ -249,7 +252,7 @@ pub(crate) async fn serve(
                 .unwrap_or_default()
                 .effective();
             fleet.set_own(providers.iter().map(Listed::of).collect());
-            chosen_sub_sessions(&home, settings, shared.clone())
+            chosen_sub_sessions(&home, settings, shared.clone(), permits.clone())
         }
     };
     let records = open_record(&home)?;
@@ -594,6 +597,7 @@ pub(crate) async fn serve(
     tokio::spawn(asked::retry_when_asked(app.retries(), Arc::clone(&route)));
     let (decide_tx, decisions) = mpsc::unbounded_channel::<(Decision, bool)>();
     tokio::spawn(asked::pass_clicks(app.decisions(), decide_tx.clone()));
+    permits.bind(Arc::clone(&asking), linked.clone());
     tokio::spawn(asked::decide(
         decisions,
         Arc::clone(&asking),
@@ -638,6 +642,7 @@ pub(crate) async fn serve(
                 fleet: Arc::clone(&fleet),
                 desktops: Arc::clone(&desktops),
                 sub_sessions: Arc::clone(&sub_sessions),
+                permits: Arc::clone(&permits),
                 decisions: decide_tx,
                 forms: Arc::clone(&forms),
                 handoff: Arc::clone(&handoff),

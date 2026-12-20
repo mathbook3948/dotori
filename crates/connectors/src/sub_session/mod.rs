@@ -50,23 +50,14 @@ pub trait Approver: Send + Sync + 'static {
     fn approve(&self, spec: &SubSessionSpec, ask: PermissionAsk) -> BoxFuture<'_, bool>;
 }
 
-/// Lets a sub-session do everything it asks.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Default)]
-pub struct AllowAll;
+pub(crate) struct AllowAll;
 
+#[cfg(test)]
 impl Approver for AllowAll {
     fn approve(&self, _spec: &SubSessionSpec, _ask: PermissionAsk) -> BoxFuture<'_, bool> {
         Box::pin(async { true })
-    }
-}
-
-/// Refuses everything a sub-session asks, for an agent whose own review used to answer.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct DeclineAll;
-
-impl Approver for DeclineAll {
-    fn approve(&self, _spec: &SubSessionSpec, _ask: PermissionAsk) -> BoxFuture<'_, bool> {
-        Box::pin(async { false })
     }
 }
 

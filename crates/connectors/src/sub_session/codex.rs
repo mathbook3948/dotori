@@ -79,7 +79,7 @@ impl Thread<'_> {
         let mut start = json!({
             "cwd": job.folder,
             "approvalPolicy": "on-request",
-            "approvalsReviewer": "auto_review",
+            "approvalsReviewer": "user",
             "sandbox": "workspace-write",
             "developerInstructions": job.system,
         });
@@ -224,7 +224,26 @@ impl Listener for Thread<'_> {
                 };
                 json!({ "decision": decision })
             }
-            "item/permissions/requestApproval" => json!({ "permissions": {}, "scope": "turn" }),
+            "item/permissions/requestApproval" => {
+                let wanted = params.get("permissions").cloned().unwrap_or_default();
+                let ask = PermissionAsk {
+                    title: text("reason").unwrap_or_else(|| String::from("Widen permissions")),
+                    kind: Some(String::from("permissions")),
+                    input: Some(wanted.clone()),
+                    paths: text("cwd").into_iter().collect(),
+                };
+                let granted = match self.ask(wire, ask).await? {
+                    Some(true) => wanted
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .filter(|(_, value)| !value.is_null())
+                        .map(|(name, value)| (name.clone(), value.clone()))
+                        .collect::<Map<_, _>>(),
+                    _ => Map::new(),
+                };
+                json!({ "permissions": granted, "scope": "turn" })
+            }
             "execCommandApproval" => {
                 let command = params
                     .get("command")

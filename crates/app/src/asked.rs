@@ -25,6 +25,7 @@ use crate::forget::FORGET;
 use crate::forget::RECORDS_SHOWN;
 use crate::main_tools::ADD_FACT;
 use crate::main_tools::EDIT_INSTRUCTIONS;
+use crate::permits::SUB_SESSION_ASK;
 use crate::skill_tools;
 use crate::skill_tools::Draft;
 use crate::skill_tools::Edit;
@@ -70,6 +71,7 @@ pub(crate) fn is_own(tool: &str) -> bool {
             | ADD_FACT
             | EDIT_INSTRUCTIONS
             | DELEGATE
+            | SUB_SESSION_ASK
     ) || is_skill_tool(tool)
 }
 
@@ -263,6 +265,9 @@ pub(crate) fn field_label(key: &str) -> &str {
         CARRIERS_SHOWN => chat.carriers_shown_field,
         COUNTED => chat.counted_field,
         INPUT => chat.input_field,
+        "job" => chat.job_field,
+        "details" => chat.details_field,
+        "paths" => chat.paths_field,
         other => other,
     }
 }
@@ -511,6 +516,7 @@ pub(crate) fn title(tool: &str, subject: &str) -> String {
         ADD_FACT => (chat.asking_to_remember)(subject),
         EDIT_INSTRUCTIONS => (chat.asking_to_change_instructions)(subject),
         DELEGATE => (chat.asking_to_delegate)(subject),
+        SUB_SESSION_ASK => (chat.asking_in_sub_session)(subject),
         _ => (chat.asking)(subject),
     }
 }
