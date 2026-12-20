@@ -181,7 +181,6 @@ async fn a_pdf_is_parsed_only_as_far_as_the_read_goes_and_kept() {
     assert_eq!(place.kept(), [1, 2, 3]);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn a_document_parses_inside_the_parser_sandbox() {
     let place = Place::new();
