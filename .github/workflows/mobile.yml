@@ -112,3 +112,11 @@ jobs:
           install_args: rust bun
       - run: rustup target add aarch64-apple-ios-sim
       - run: mise run mobile-ios
+      - run: bun tools/device.ts ios-shot
+        working-directory: mobile
+        timeout-minutes: 15
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ios-shots
+          path: mobile/shots/

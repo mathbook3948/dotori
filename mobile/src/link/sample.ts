@@ -25,7 +25,7 @@ import type {
   SettingsPart,
   SettingsRow,
 } from "./link";
-import { encoded } from "../attach/read";
+import { encoded } from "../attach/base64";
 
 function run(text: string, bold = false, code = false): Run {
   return { text, bold, code };

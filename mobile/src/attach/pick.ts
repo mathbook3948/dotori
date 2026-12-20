@@ -1,5 +1,6 @@
 import { getDocumentAsync } from "expo-document-picker";
 import {
+  launchCameraAsync,
   launchImageLibraryAsync,
   UIImagePickerPreferredAssetRepresentationMode,
 } from "expo-image-picker";
@@ -38,6 +39,18 @@ export async function photos(): Promise<Draft[]> {
   }
   return Promise.all(
     picked.assets.map((asset) =>
+      drafted(namedAs(asset.fileName ?? null, asset.uri), asset, true),
+    ),
+  );
+}
+
+export async function camera(): Promise<Draft[]> {
+  const taken = await launchCameraAsync({ mediaTypes: ["images"] });
+  if (taken.canceled) {
+    return [];
+  }
+  return Promise.all(
+    taken.assets.map((asset) =>
       drafted(namedAs(asset.fileName ?? null, asset.uri), asset, true),
     ),
   );

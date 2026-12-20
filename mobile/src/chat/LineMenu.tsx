@@ -1,6 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
 import { setStringAsync } from "expo-clipboard";
-import { GlassView } from "expo-glass-effect";
 import type { ComponentProps } from "react";
 import {
   Platform,
@@ -15,7 +14,8 @@ import type { Quote } from "../link/link";
 import { palettes, placed, spacing, type Scheme } from "../theme";
 import { done } from "../feel";
 import { words } from "../words";
-import { GLASS, ICON, MENU_ROW, MENU_WIDTH, moving, type Sheet } from "./look";
+import { ICON, MENU_ROW, MENU_WIDTH, moving, type Sheet } from "./look";
+import { Glass } from "./Glass";
 import { Said } from "./Said";
 import type { Held } from "./store";
 import { chat } from ".";
@@ -117,10 +117,7 @@ export function LineMenu({
         <Said line={line} styles={styles} />
       </Animated.View>
       <Animated.View style={[styles.menuPlace, moving.menu, menuAt]}>
-        <GlassView
-          glassEffectStyle="regular"
-          style={[styles.menu, GLASS ? null : styles.solidMenu]}
-        >
+        <Glass styles={styles} scheme={scheme} shape="menu">
           {items.map((item) => (
             <Pressable
               key={item.id}
@@ -137,7 +134,7 @@ export function LineMenu({
               <Text style={styles.menuText}>{item.label}</Text>
             </Pressable>
           ))}
-        </GlassView>
+        </Glass>
       </Animated.View>
     </View>
   );

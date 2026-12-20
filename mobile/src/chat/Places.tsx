@@ -1,17 +1,16 @@
 import { Ionicons } from "@expo/vector-icons";
-import { GlassView } from "expo-glass-effect";
 import { useRouter } from "expo-router";
 import { Modal, Pressable, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { tick } from "../feel";
 import { MEMORY } from "../memory/where";
 import { ROUTINES } from "../routines/where";
 import { SKILLS } from "../skills/where";
-import { palettes, type Scheme } from "../theme";
+import { palettes, placed, spacing, type Scheme } from "../theme";
 import { SETTINGS } from "../usage/where";
 import { words } from "../words";
-import { GLASS, ICON, moving, type Sheet } from "./look";
+import { ICON, moving, type Sheet } from "./look";
+import { Glass } from "./Glass";
 
 type Glyph = keyof typeof Ionicons.glyphMap;
 
@@ -41,10 +40,12 @@ const PLACES: readonly Place[] = [
 export function Places({
   styles,
   scheme,
+  under,
   onClose,
 }: {
   readonly styles: Sheet;
   readonly scheme: Scheme;
+  readonly under: number;
   readonly onClose: () => void;
 }) {
   const router = useRouter();
@@ -66,64 +67,56 @@ export function Places({
       navigationBarTranslucent
       onRequestClose={onClose}
     >
-      <SafeAreaProvider>
-        <View testID="places" style={styles.overlay}>
-          <Pressable
-            testID="places-away"
-            accessibilityRole="button"
-            accessibilityLabel={words.closeMenu}
-            style={styles.overlay}
-            onPress={onClose}
-          />
-          <SafeAreaView
-            edges={["top"]}
-            style={styles.overlay}
-            pointerEvents="box-none"
-          >
-            <View style={styles.placesSpot} pointerEvents="box-none">
-              <Animated.View style={moving.places}>
-                <GlassView
-                  glassEffectStyle="regular"
-                  style={[styles.places, GLASS ? null : styles.solidMenu]}
+      <View testID="places" style={styles.overlay}>
+        <Pressable
+          testID="places-away"
+          accessibilityRole="button"
+          accessibilityLabel={words.closeMenu}
+          style={styles.overlay}
+          onPress={onClose}
+        />
+        <View
+          style={[styles.placesSpot, placed({ top: under + spacing.md })]}
+          pointerEvents="box-none"
+        >
+          <Animated.View style={moving.places}>
+            <Glass styles={styles} scheme={scheme} shape="places">
+              <View style={styles.placesHead}>
+                <Text style={styles.placesName}>{words.assistant}</Text>
+                <Pressable
+                  testID="place-settings"
+                  accessibilityRole="button"
+                  accessibilityLabel={words.settings}
+                  onPress={going(SETTINGS)}
+                  style={styles.iconButton}
                 >
-                  <View style={styles.placesHead}>
-                    <Text style={styles.placesName}>{words.assistant}</Text>
-                    <Pressable
-                      testID="place-settings"
-                      accessibilityRole="button"
-                      accessibilityLabel={words.settings}
-                      onPress={going(SETTINGS)}
-                      style={styles.iconButton}
-                    >
-                      <Ionicons
-                        name="settings-outline"
-                        size={ICON - 2}
-                        color={palette.muted}
-                      />
-                    </Pressable>
-                  </View>
-                  {PLACES.map((place) => (
-                    <Pressable
-                      key={place.id}
-                      testID={`place-${place.id}`}
-                      accessibilityRole="button"
-                      onPress={going(place.to)}
-                      style={styles.placeRow}
-                    >
-                      <Ionicons
-                        name={place.icon}
-                        size={ICON}
-                        color={palette.text}
-                      />
-                      <Text style={styles.placeText}>{place.name}</Text>
-                    </Pressable>
-                  ))}
-                </GlassView>
-              </Animated.View>
-            </View>
-          </SafeAreaView>
+                  <Ionicons
+                    name="settings-outline"
+                    size={ICON - 2}
+                    color={palette.muted}
+                  />
+                </Pressable>
+              </View>
+              {PLACES.map((place) => (
+                <Pressable
+                  key={place.id}
+                  testID={`place-${place.id}`}
+                  accessibilityRole="button"
+                  onPress={going(place.to)}
+                  style={styles.placeRow}
+                >
+                  <Ionicons
+                    name={place.icon}
+                    size={ICON}
+                    color={palette.text}
+                  />
+                  <Text style={styles.placeText}>{place.name}</Text>
+                </Pressable>
+              ))}
+            </Glass>
+          </Animated.View>
         </View>
-      </SafeAreaProvider>
+      </View>
     </Modal>
   );
 }
