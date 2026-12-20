@@ -120,6 +120,22 @@ fn a_fact_asked_for_clears_the_search_and_opens_or_is_chosen_on_the_map(cx: &mut
         assert!(view.open.opens(&id), "asked twice, it stays open");
     });
 
+    view.update(cx, |view, cx| {
+        view.query
+            .update(cx, |query, cx| query.set_text("부산", cx));
+        view.reload(cx);
+        view.reveal(id.clone(), cx);
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, cx| {
+        assert_eq!(
+            view.query.read(cx).text(),
+            "부산",
+            "a search that lists it stays"
+        );
+        assert!(view.open.opens(&id));
+    });
+
     view.update(cx, |view, cx| view.show_as(Shown::Map, cx));
     cx.run_until_parked();
     view.update(cx, |view, cx| view.reveal(id.clone(), cx));

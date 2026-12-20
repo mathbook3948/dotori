@@ -506,8 +506,8 @@ impl IntoElement for Scroller {
 
 /// An element that draws nothing over the whole of its parent, which must be placed relative,
 /// and while `due` is set scrolls `part` the least that shows the parent whole, or its top when
-/// it is taller than the part, and then clears `due`. It waits for a frame that has laid the
-/// part out. A refresh asked for while a frame is drawn is dropped, so it asks for one once the
+/// it is taller than the part, and then clears `due`. While the part has no height yet it waits
+/// for the next frame drawn for any other reason. A refresh asked for while a frame is drawn is dropped, so it asks for one once the
 /// frame is done.
 pub(crate) fn brought_into_view(part: &ScrollHandle, due: Rc<Cell<bool>>) -> impl IntoElement {
     let part = part.clone();
@@ -518,7 +518,6 @@ pub(crate) fn brought_into_view(part: &ScrollHandle, due: Rc<Cell<bool>>) -> imp
             }
             let view = part.bounds();
             if view.size.height <= Pixels::ZERO {
-                window.defer(cx, |window, _| window.refresh());
                 return;
             }
             due.set(false);

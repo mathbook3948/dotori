@@ -276,6 +276,14 @@ impl MemoryView {
                         let listed = |open: &Open| facts.iter().any(|fact| fact.id == open.id);
                         view.open.retain(listed);
                         view.facts = facts;
+                        if searching
+                            && let Some(Wanted::Fact(id)) = &view.wanted
+                            && !view.facts.iter().any(|fact| &fact.id == id)
+                        {
+                            view.query.update(cx, |query, cx| query.set_text("", cx));
+                            view.reload(cx);
+                            return;
+                        }
                         let wanted = match view.wanted.take() {
                             Some(Wanted::Newest) => view.facts.first().map(|fact| fact.id.clone()),
                             Some(Wanted::Fact(id)) => Some(id),
@@ -305,9 +313,8 @@ impl MemoryView {
     }
 
     /// Opens the fact `id` in the list, or chooses it on the map, as a press from outside the
-    /// page asks. The search is cleared first, so the fact is among those listed.
+    /// page asks. A search that leaves the fact out is cleared, and one that lists it is kept.
     pub(crate) fn reveal(&mut self, id: String, cx: &mut Context<Self>) {
-        self.query.update(cx, |query, cx| query.set_text("", cx));
         self.wanted = Some(Wanted::Fact(id));
         self.reload(cx);
     }
