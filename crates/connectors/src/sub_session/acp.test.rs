@@ -1,42 +1,20 @@
-use std::sync::Arc;
 use std::sync::Mutex;
+use std::time::Duration;
+
+use dotori_core::sub_session::SubSessionOutcome;
 
 use super::super::AllowAll;
-use dotori_core::BoxFuture;
-use dotori_secret::Secret;
-use tokio::io::BufReader;
-
+use super::super::Approver;
+use super::super::cli::McpAddress;
+use super::super::fake;
+use super::super::fake::Answer;
+use super::super::fake::Protocol;
+use super::super::fake::Recorded;
+use super::super::fake::Setup;
+use super::super::fake::address;
+use super::super::fake::method;
+use super::super::fake::sent;
 use super::*;
-
-struct Recorded {
-    allow: bool,
-    asked: Mutex<Vec<PermissionAsk>>,
-}
-
-impl Approver for Recorded {
-    fn approve(&self, _spec: &SubSessionSpec, ask: PermissionAsk) -> BoxFuture<'_, bool> {
-        self.asked.lock().expect("unpoisoned").push(ask);
-        let allow = self.allow;
-        Box::pin(async move { allow })
-    }
-}
-
-fn spec() -> SubSessionSpec {
-    SubSessionSpec {
-        title: String::from("Tidy"),
-        brief: String::from("Tidy the folder."),
-        folder: None,
-        provider: None,
-        pc: None,
-    }
-}
-
-fn address() -> McpAddress {
-    McpAddress {
-        url: String::from("http://127.0.0.1:4000/mcp"),
-        token: Secret::new(String::from("secret")),
-    }
-}
 
 fn reply(id: &Value, result: Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
@@ -79,65 +57,21 @@ fn opened() -> Value {
     })
 }
 
-type Answer = Box<dyn FnMut(&Value) -> Vec<Value> + Send>;
-
 async fn talk(
     approver: &dyn Approver,
     mcp: Option<&McpAddress>,
     model: Option<&str>,
     limit: Duration,
-    mut answer: Answer,
+    answer: Answer,
 ) -> (SubSessionOutcome, Vec<Value>) {
-    let (ours, theirs) = tokio::io::duplex(1 << 16);
-    let (ours_read, ours_write) = tokio::io::split(ours);
-    let (theirs_read, mut theirs_write) = tokio::io::split(theirs);
-    let heard = Arc::new(Mutex::new(Vec::new()));
-    let kept = Arc::clone(&heard);
-    let agent = tokio::spawn(async move {
-        let mut lines = BufReader::new(theirs_read).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            let message: Value = serde_json::from_str(&line).expect("json");
-            kept.lock().expect("unpoisoned").push(message.clone());
-            for said in answer(&message) {
-                let mut line = said.to_string();
-                line.push('\n');
-                if theirs_write.write_all(line.as_bytes()).await.is_err() {
-                    return;
-                }
-            }
-        }
-    });
-    let spec = spec();
-    let folder = std::env::temp_dir();
-    let outcome = run(
-        BufReader::new(ours_read),
-        ours_write,
-        Job {
-            agent: "fake",
-            spec: &spec,
-            folder: &folder,
-            mcp,
-            model,
-            system: "Be a sub-session.",
-            approver,
-            limit,
-        },
-    )
-    .await;
-    agent.abort();
-    let heard = heard.lock().expect("unpoisoned").clone();
-    (outcome, heard)
-}
-
-fn method(message: &Value) -> &str {
-    message.get("method").and_then(Value::as_str).unwrap_or("")
-}
-
-fn sent<'a>(heard: &'a [Value], name: &str) -> &'a Value {
-    heard
-        .iter()
-        .find(|message| method(message) == name)
-        .unwrap_or_else(|| panic!("no {name} in {heard:?}"))
+    let setup = Setup {
+        protocol: Protocol::Acp,
+        approver,
+        mcp,
+        model,
+        limit,
+    };
+    fake::talk(setup, answer).await
 }
 
 fn working(http: bool, mut on_prompt: impl FnMut(&Value) -> Vec<Value> + Send + 'static) -> Answer {

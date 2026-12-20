@@ -12,6 +12,7 @@
 - 서브 세션 실행기는 Claude Code, Codex, OpenCode, Pi를 지원하고, 다른 코딩 에이전트는 실행기를 추가해서 붙인다.
 - 서브 세션을 dotori가 직접 돌리는 내장 루프는 없다.
 - Agent Client Protocol을 내장한 에이전트는 그 프로토콜로 붙인다.
+- Codex는 공식 app-server 프로토콜로 붙인다.
 - 실행할 때 npx로 내려받는 어댑터는 쓰지 않는다.
 - OpenCode 서브 세션은 보관되지 않고 주인의 OpenCode 세션 목록에 남는다.
 - 서브 세션의 에이전트가 권한을 물으면 dotori가 답한다.

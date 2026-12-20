@@ -10,6 +10,10 @@ use serde_json::Value;
 
 mod acp;
 pub mod cli;
+mod codex;
+#[cfg(test)]
+pub(crate) mod fake;
+mod rpc;
 
 const PRIVATE: [&str; 2] = ["AppData", "Library"];
 
@@ -46,6 +50,16 @@ pub struct AllowAll;
 impl Approver for AllowAll {
     fn approve(&self, _spec: &SubSessionSpec, _ask: PermissionAsk) -> BoxFuture<'_, bool> {
         Box::pin(async { true })
+    }
+}
+
+/// Refuses everything a sub-session asks, for an agent whose own review used to answer.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct DeclineAll;
+
+impl Approver for DeclineAll {
+    fn approve(&self, _spec: &SubSessionSpec, _ask: PermissionAsk) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
     }
 }
 
