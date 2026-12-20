@@ -12,6 +12,13 @@ const gradle =
 const ANDROID_ABI = "arm64-v8a";
 const IOS_TARGET = "aarch64-apple-ios-sim";
 const IOS_ARCH = "arm64";
+const IOS_BUILT = `${mobile}ios/build/`;
+const IOS_APP = `${IOS_BUILT}Build/Products/Debug-iphonesimulator/dotori.app`;
+const IOS_PHONE = "iPhone 17 Pro";
+const BUNDLER = "http://localhost:8081";
+const SAMPLE_TALK = ["샘플", "샘플", "샘플"];
+const SETTLE_MS = 20_000;
+const SCHEMES = ["light", "dark"] as const;
 
 const { positionals } = parseArgs({
   args: Bun.argv.slice(2),
@@ -49,10 +56,70 @@ if (platform === "android") {
     .cwd(mobile)
     .env({ ...process.env, EXPO_OFFLINE: "1", CI: "1" });
   await $`pod install`.cwd(`${mobile}ios`);
-  await $`xcodebuild -workspace ios/dotori.xcworkspace -scheme dotori -configuration Debug -sdk iphonesimulator -destination generic/platform=iOS\ Simulator ARCHS=${IOS_ARCH} CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES build`.cwd(
+  await $`xcodebuild -workspace ios/dotori.xcworkspace -scheme dotori -configuration Debug -sdk iphonesimulator -destination generic/platform=iOS\ Simulator ARCHS=${IOS_ARCH} CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES -derivedDataPath ${IOS_BUILT} build`.cwd(
     mobile,
   );
+} else if (platform === "ios-shot") {
+  await iosShot();
 } else {
-  process.stderr.write("usage: bun tools/device.ts android|ios\n");
+  process.stderr.write("usage: bun tools/device.ts android|ios|ios-shot\n");
   process.exit(1);
+}
+
+type Simulators = {
+  readonly devices: Readonly<
+    Record<string, readonly { readonly udid: string; readonly name: string }[]>
+  >;
+};
+
+async function phone(): Promise<string> {
+  const listed: Simulators =
+    await $`xcrun simctl list devices available --json`.json();
+  const found = Object.entries(listed.devices)
+    .filter(([runtime]) => runtime.includes("iOS-26"))
+    .flatMap(([, devices]) => devices)
+    .find((device) => device.name === IOS_PHONE);
+  if (found === undefined) {
+    throw new Error(`no ${IOS_PHONE} simulator on iOS 26`);
+  }
+  return found.udid;
+}
+
+async function bundlerUp(): Promise<void> {
+  for (;;) {
+    const answer = await fetch(`${BUNDLER}/status`).catch(() => null);
+    if (answer?.ok === true) {
+      break;
+    }
+    await Bun.sleep(1000);
+  }
+  await fetch(`${BUNDLER}/index.bundle?platform=ios&dev=true&minify=false`);
+}
+
+async function iosShot(): Promise<void> {
+  await $`mkdir -p ${mobile}shots`;
+  const udid = await phone();
+  await $`xcrun simctl boot ${udid}`.nothrow();
+  await $`xcrun simctl bootstatus ${udid} -b`;
+  await $`xcrun simctl install ${udid} ${IOS_APP}`;
+  const bundler = Bun.spawn(
+    [process.execPath, expo, "start", "--port", "8081"],
+    {
+      cwd: mobile,
+      env: { ...process.env, CI: "1", EXPO_OFFLINE: "1" },
+      stdout: "inherit",
+      stderr: "inherit",
+    },
+  );
+  await bundlerUp();
+  const talk = SAMPLE_TALK.map((words) => `&say=${encodeURIComponent(words)}`);
+  const url = `dotori://?sample=1${talk.join("")}`;
+  for (const scheme of SCHEMES) {
+    await $`xcrun simctl ui ${udid} appearance ${scheme}`;
+    await $`xcrun simctl terminate ${udid} io.github.mathbook3948.dotori`.nothrow();
+    await $`xcrun simctl openurl ${udid} ${url}`;
+    await Bun.sleep(SETTLE_MS);
+    await $`xcrun simctl io ${udid} screenshot ${mobile}shots/ios-chat-${scheme}.png`;
+  }
+  bundler.kill();
 }
