@@ -2,7 +2,7 @@
 rust = { version = "1.100.0", components = "rustfmt,clippy" }
 ast-grep = "0.51.3"
 cargo-deny = "0.22.0"
-bun = "1.4.5"
+bun = "1.5.0"
 
 [hooks]
 postinstall = "git config core.hooksPath .githooks"
