@@ -4064,12 +4064,21 @@ fn the_round_button_fades_in_when_the_owner_scrolls_up_and_out_when_they_are_bac
     draw(cx);
     assert_eq!(shown(cx), Some((true, 1.0)), "it faded all the way in");
 
+    let button = cx.debug_bounds("to-latest").expect("drawn").center();
     click(cx, "to-latest");
     draw(cx);
     let going = shown(cx).expect("it fades rather than goes at once");
     assert!(
         !going.0 && going.1 > 0.0,
         "it fades out from where it was: {going:?}"
+    );
+    let composer = view.read_with(cx, |view, cx| view.input.focus_handle(cx));
+    cx.update(|window, _| window.focus(&composer));
+    cx.simulate_mouse_down(button, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(button, MouseButton::Left, Modifiers::none());
+    assert!(
+        !cx.update(|window, _| composer.is_focused(window)),
+        "a press where it fades out reaches the conversation under it"
     );
     for _ in 0..20 {
         std::thread::sleep(crate::window::motion::FOLLOW.duration / 8);
