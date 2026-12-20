@@ -1985,3 +1985,60 @@ async fn a_window_on_this_pc_never_counts_as_a_phone() {
     assert!(seats.try_recv().is_err());
     assert!(home.channel.staying().is_empty());
 }
+
+fn only_bob(event: ToWindow) -> Option<ToWindow> {
+    match event {
+        ToWindow::Traffic { who, .. } if who != "Bob" => None,
+        event => Some(event),
+    }
+}
+
+fn traffic_from(who: &str) -> Traffic {
+    Traffic {
+        address: Address {
+            channel: ChannelId::parse("slack").expect("valid"),
+            place: Place::new("C1"),
+        },
+        who: who.to_owned(),
+        text: String::from("ping"),
+    }
+}
+
+#[tokio::test]
+async fn every_window_line_earlier_or_live_is_shaped_before_any_window_sees_it() {
+    let (channel, address, _inbox) = start().await;
+    channel.shape(only_bob);
+    let mut published = channel.published();
+    channel.show_earlier(&[
+        ToWindow::Traffic {
+            channel: String::from("slack"),
+            place: String::from("C1"),
+            who: String::from("Alice"),
+            text: String::from("before"),
+            at: 1,
+        },
+        ToWindow::Reply {
+            files: Vec::new(),
+            text: String::from("kept"),
+            at: 2,
+        },
+    ]);
+    channel.show(traffic_from("Alice")).await.expect("shown");
+    channel.show(traffic_from("Bob")).await.expect("shown");
+    let mut window = Window::open(address, "secret").await;
+
+    assert_eq!(
+        window.next().await,
+        Some(ToWindow::Reply {
+            files: Vec::new(),
+            text: String::from("kept"),
+            at: 2,
+        })
+    );
+    assert!(matches!(
+        window.next_untimed().await,
+        Some(ToWindow::Traffic { who, .. }) if who == "Bob"
+    ));
+    let live = published.recv().await.expect("published");
+    assert!(live.line.contains("Bob"));
+}

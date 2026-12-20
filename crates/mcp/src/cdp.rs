@@ -160,6 +160,25 @@ impl Cdp {
         !self.reader.is_finished() && !self.writer.is_finished()
     }
 
+    /// Sends a command without waiting for its answer. Chrome answers an input event only once
+    /// the page has handled it, and a page that opens an alert from that event waits for the
+    /// alert to close.
+    pub(crate) fn post(
+        &self,
+        method: &str,
+        params: Value,
+        session: Option<&str>,
+    ) -> Result<(), String> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let mut message = json!({ "id": id, "method": method, "params": params });
+        if let Some(session) = session {
+            message["sessionId"] = json!(session);
+        }
+        self.outgoing
+            .send(message.to_string())
+            .map_err(|_| String::from("the browser connection closed"))
+    }
+
     pub(crate) async fn send(
         &self,
         method: &str,

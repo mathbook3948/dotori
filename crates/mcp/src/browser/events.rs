@@ -11,6 +11,7 @@ use serde_json::json;
 use tokio::time;
 
 use super::START_WAIT;
+
 use super::SharedChallenges;
 use super::answer_auth;
 use super::page::OUTSIDE_SIGN_IN;
@@ -22,6 +23,7 @@ use super::page::start_without_account_requests;
 use super::screencast;
 use super::tabs::OpenTab;
 use super::tabs::Tabs;
+use crate::Tab;
 use crate::card::Hidden;
 use crate::cdp::Cdp;
 use crate::fetch;
@@ -34,6 +36,7 @@ pub(super) async fn watch(
     logins: SharedChallenges,
     (tabs, hidden): (Arc<Tabs>, Arc<std::sync::Mutex<Hidden>>),
     agent: Option<Value>,
+    held: tokio::sync::watch::Receiver<Option<Tab>>,
 ) {
     let mut outside_checked = false;
     while let Some(event) = events.recv().await {
@@ -41,11 +44,46 @@ pub(super) async fn watch(
         let params = event.get("params").cloned().unwrap_or(Value::Null);
         let reply = match event.get("method").and_then(Value::as_str) {
             Some("Page.javascriptDialogOpening") => {
-                let accept = matches!(
-                    params.get("type").and_then(Value::as_str),
-                    Some("alert" | "beforeunload")
-                );
-                Some(("Page.handleJavaScriptDialog", json!({ "accept": accept })))
+                let kind = params.get("type").and_then(Value::as_str);
+                let owners = tabs
+                    .of_session(session)
+                    .filter(|open| held.borrow().as_ref() == Some(&open.tab));
+                match (kind, owners) {
+                    (Some("alert" | "confirm" | "prompt"), Some(open)) => {
+                        let dialog = json!({
+                            "kind": "dialog",
+                            "type": kind,
+                            "message": params.get("message").cloned().unwrap_or(Value::Null),
+                            "value": params.get("defaultPrompt").cloned().unwrap_or(Value::Null),
+                            "session": session,
+                        });
+                        *open.chooser.lock().expect("unpoisoned") = Some(dialog.clone());
+                        if open.shown.load(Ordering::SeqCst) {
+                            screen.update(json!({ "picker": dialog }));
+                        }
+                        None
+                    }
+                    _ => {
+                        let accept = matches!(kind, Some("alert" | "beforeunload"));
+                        Some(("Page.handleJavaScriptDialog", json!({ "accept": accept })))
+                    }
+                }
+            }
+            Some("Page.javascriptDialogClosed") => {
+                if let Some(open) = tabs.of_session(session) {
+                    let mut chooser = open.chooser.lock().expect("unpoisoned");
+                    let closed = chooser.as_ref().is_some_and(|chooser| {
+                        chooser.get("kind").and_then(Value::as_str) == Some("dialog")
+                            && chooser.get("session").and_then(Value::as_str) == session
+                    });
+                    if closed {
+                        chooser.take();
+                        if open.shown.load(Ordering::SeqCst) {
+                            screen.update(json!({ "picker": null }));
+                        }
+                    }
+                }
+                None
             }
             Some("FedCm.dialogShown") => Some((
                 "FedCm.dismissDialog",

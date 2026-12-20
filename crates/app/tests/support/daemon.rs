@@ -158,10 +158,11 @@ impl Window {
         self.until("the backlog to end and the first greeting", |event| {
             match event {
                 ToWindow::Live => live = true,
-                ToWindow::Traffic {
-                    channel, who, text, ..
-                } if channel == "greeting" && who == "dotori" && text == model::GREETED => {
+                ToWindow::Reply { text, .. } if text == model::GREETED => {
                     greeted = true;
+                }
+                ToWindow::Traffic { channel, .. } if channel == "greeting" => {
+                    panic!("a window was shown the greeting's traffic")
                 }
                 _ => {}
             }

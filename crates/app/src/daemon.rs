@@ -295,6 +295,7 @@ pub(crate) async fn serve(
     let _ = routed.set(Arc::clone(&browser));
     let token = door::token()?;
     let (app, address) = AppChannel::bind(token.clone()).map_err(|error| error.to_string())?;
+    app.shape(crate::greeting::shown);
     if let Some(windows) = peers.as_ref().and_then(|(hub, _)| hub.windows()) {
         app.serve_windows(windows);
         let store = PcStore::new(&home);

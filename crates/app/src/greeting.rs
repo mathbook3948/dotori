@@ -1,6 +1,6 @@
 //! The first words of an assistant with no conversation yet. The main session gets one note it
-//! answers with a greeting, and the chat window shows that greeting as an ordinary reply and never
-//! shows the note.
+//! answers with a greeting, and every window, a phone too, shows that greeting as an ordinary
+//! reply and never shows the note.
 
 use std::future;
 use std::sync::Arc;
@@ -97,8 +97,8 @@ impl Channel for Greeting {
     }
 }
 
-/// How the chat window shows `event`: the greeting as dotori's reply, the note not at all, and
-/// everything else as it is.
+/// How windows are shown `event`: the greeting as dotori's reply, the note not at all, and
+/// everything else as it is. The daemon shapes every window line with it.
 pub(crate) fn shown(event: ToWindow) -> Option<ToWindow> {
     match event {
         ToWindow::Traffic {

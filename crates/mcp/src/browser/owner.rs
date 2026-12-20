@@ -164,6 +164,9 @@ impl Browser {
             self.sizes.send_replace(Fit::of(input));
             return Ok(());
         }
+        if dialog_of(&shown.tab).is_some() {
+            return Ok(());
+        }
         if ScreenLine::of(input) == Some(ScreenLine::Mouse)
             && input.get("event").and_then(Value::as_str) == Some("down")
         {
@@ -179,7 +182,7 @@ impl Browser {
             }
         }
         if let Some((method, params)) = owner_event(input) {
-            cdp.send(method, params, Some(&session)).await?;
+            cdp.post(method, params, Some(&session))?;
         }
         Ok(())
     }
@@ -453,6 +456,22 @@ impl Browser {
             return false;
         };
         self.held.send_replace(None);
+        if let Some(dialog) = dialog_of(&held.0) {
+            held.0.chooser.lock().expect("unpoisoned").take();
+            self.screen.update(json!({ "picker": null }));
+            let shown = self.shown.lock().expect("unpoisoned").clone();
+            if let (Some(shown), Some(at)) = (shown, dialog.get("session").and_then(Value::as_str))
+            {
+                let _ = shown
+                    .cdp
+                    .send(
+                        "Page.handleJavaScriptDialog",
+                        json!({ "accept": false }),
+                        Some(at),
+                    )
+                    .await;
+            }
+        }
         self.unfit().await;
         self.leave_owner_footprint(trail::RETURN).await;
         drop(held);
@@ -613,4 +632,12 @@ pub(crate) fn owner_event(input: &Value) -> Option<(&'static str, Value)> {
         }
         _ => None,
     }
+}
+
+fn dialog_of(open: &OpenTab) -> Option<Value> {
+    open.chooser
+        .lock()
+        .expect("unpoisoned")
+        .clone()
+        .filter(|chooser| chooser.get("kind").and_then(Value::as_str) == Some("dialog"))
 }
