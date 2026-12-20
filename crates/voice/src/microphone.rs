@@ -5,6 +5,8 @@ use std::f32::consts::PI;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
+use std::sync::mpsc;
+use std::time::Duration;
 
 use cpal::traits::DeviceTrait;
 use cpal::traits::HostTrait;
@@ -47,20 +49,18 @@ impl Sound {
     }
 }
 
-/// Listening to the default microphone.
+/// Listening to the default microphone. The device is opened, held, and closed on a thread of
+/// its own, so whoever listens never waits on it.
 pub struct Recording {
-    _stream: cpal::Stream,
     heard: Arc<Mutex<Heard>>,
-    rate: u32,
-    channels: usize,
+    _stop: mpsc::Sender<()>,
 }
 
 impl std::fmt::Debug for Recording {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("Recording")
-            .field("rate", &self.rate)
-            .field("channels", &self.channels)
+            .field("rate", &lock(&self.heard).rate)
             .finish_non_exhaustive()
     }
 }
@@ -68,12 +68,32 @@ impl std::fmt::Debug for Recording {
 #[derive(Default)]
 struct Heard {
     samples: Vec<f32>,
+    rate: u32,
+    limit: usize,
     level: f32,
     failure: Option<String>,
 }
 
-/// Starts listening to the default microphone.
-pub fn listen() -> Result<Recording, String> {
+/// Starts listening to the default microphone, keeping at most `longest` of sound. A microphone
+/// that cannot be opened shows as the recording's failure.
+pub fn listen(longest: Duration) -> Result<Recording, String> {
+    let heard = Arc::new(Mutex::new(Heard::default()));
+    let (stop, stopped) = mpsc::channel::<()>();
+    let opening = Arc::clone(&heard);
+    std::thread::Builder::new()
+        .name(String::from("dotori-microphone"))
+        .spawn(move || match open(&opening, longest) {
+            Ok(stream) => {
+                let _ = stopped.recv();
+                drop(stream);
+            }
+            Err(error) => lock(&opening).failure = Some(error),
+        })
+        .map_err(|error| format!("the microphone cannot be opened: {error}"))?;
+    Ok(Recording { heard, _stop: stop })
+}
+
+fn open(heard: &Arc<Mutex<Heard>>, longest: Duration) -> Result<cpal::Stream, String> {
     let device = cpal::default_host()
         .default_input_device()
         .ok_or("this PC has no microphone")?;
@@ -82,8 +102,12 @@ pub fn listen() -> Result<Recording, String> {
         .map_err(|error| format!("the microphone cannot be opened: {error}"))?;
     let rate = config.sample_rate();
     let channels = usize::from(config.channels()).max(1);
-    let heard = Arc::new(Mutex::new(Heard::default()));
-    let failed = Arc::clone(&heard);
+    {
+        let mut heard = lock(heard);
+        heard.rate = rate;
+        heard.limit = (f64::from(rate) * longest.as_secs_f64()) as usize;
+    }
+    let failed = Arc::clone(heard);
     let failure = move |error: cpal::Error| {
         if !matches!(
             error.kind(),
@@ -92,47 +116,39 @@ pub fn listen() -> Result<Recording, String> {
             lock(&failed).failure = Some(format!("the microphone stopped: {error}"));
         }
     };
+    let taken = Arc::clone(heard);
     let stream = match config.sample_format() {
-        cpal::SampleFormat::F32 => {
-            let taken = Arc::clone(&heard);
-            device.build_input_stream(
-                config.config(),
-                move |data: &[f32], _: &_| take(&taken, data.iter().copied(), channels),
-                failure,
-                None,
-            )
-        }
-        cpal::SampleFormat::I16 => {
-            let taken = Arc::clone(&heard);
-            device.build_input_stream(
-                config.config(),
-                move |data: &[i16], _: &_| {
-                    take(
-                        &taken,
-                        data.iter().map(|&sample| f32::from(sample) / 32_768.),
-                        channels,
-                    );
-                },
-                failure,
-                None,
-            )
-        }
-        cpal::SampleFormat::U16 => {
-            let taken = Arc::clone(&heard);
-            device.build_input_stream(
-                config.config(),
-                move |data: &[u16], _: &_| {
-                    take(
-                        &taken,
-                        data.iter()
-                            .map(|&sample| (f32::from(sample) - 32_768.) / 32_768.),
-                        channels,
-                    );
-                },
-                failure,
-                None,
-            )
-        }
+        cpal::SampleFormat::F32 => device.build_input_stream(
+            config.config(),
+            move |data: &[f32], _: &_| take(&taken, data.iter().copied(), channels),
+            failure,
+            None,
+        ),
+        cpal::SampleFormat::I16 => device.build_input_stream(
+            config.config(),
+            move |data: &[i16], _: &_| {
+                take(
+                    &taken,
+                    data.iter().map(|&sample| f32::from(sample) / 32_768.),
+                    channels,
+                );
+            },
+            failure,
+            None,
+        ),
+        cpal::SampleFormat::U16 => device.build_input_stream(
+            config.config(),
+            move |data: &[u16], _: &_| {
+                take(
+                    &taken,
+                    data.iter()
+                        .map(|&sample| (f32::from(sample) - 32_768.) / 32_768.),
+                    channels,
+                );
+            },
+            failure,
+            None,
+        ),
         other => {
             return Err(format!(
                 "the microphone gives sound as {other}, which dotori cannot read"
@@ -143,12 +159,7 @@ pub fn listen() -> Result<Recording, String> {
     stream
         .play()
         .map_err(|error| format!("the microphone cannot start: {error}"))?;
-    Ok(Recording {
-        _stream: stream,
-        heard,
-        rate,
-        channels,
-    })
+    Ok(stream)
 }
 
 fn take(heard: &Mutex<Heard>, data: impl Iterator<Item = f32>, channels: usize) {
@@ -160,7 +171,9 @@ fn take(heard: &Mutex<Heard>, data: impl Iterator<Item = f32>, channels: usize) 
         if (at + 1) % channels == 0 {
             let mono = frame / channels as f32;
             loudest = loudest.max(mono.abs());
-            heard.samples.push(mono);
+            if heard.samples.len() < heard.limit {
+                heard.samples.push(mono);
+            }
             frame = 0.;
         }
     }
@@ -177,10 +190,10 @@ impl Listening for Recording {
     }
 
     fn finish(self: Box<Self>) -> Sound {
-        let samples = std::mem::take(&mut lock(&self.heard).samples);
+        let mut heard = lock(&self.heard);
         Sound {
-            samples,
-            rate: self.rate,
+            samples: std::mem::take(&mut heard.samples),
+            rate: heard.rate,
         }
     }
 }

@@ -4726,6 +4726,27 @@ fn a_short_press_records_until_the_next_and_then_sends(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn a_tapped_recording_sends_what_was_typed_around_the_words_too(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    hearing(&view, cx, 2., "세 시에 알려 줘");
+    cx.update(|window, cx| {
+        let field = view.read(cx).input.focus_handle(cx);
+        window.focus(&field);
+    });
+
+    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    cx.simulate_input("내일");
+    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    let_the_recording_end(cx);
+
+    assert!(matches!(
+        wired.said.try_recv(),
+        Ok(FromWindow::Say { text, .. }) if text == "내일 세 시에 알려 줘"
+    ));
+}
+
+#[gpui::test]
 fn fewer_than_three_words_stay_in_the_composer(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");

@@ -203,7 +203,7 @@ impl ChatView {
             return;
         };
         self.dictation_failed = None;
-        let listening = match ears.listen() {
+        let listening = match ears.listen(LONGEST + TAIL * 2) {
             Ok(listening) => listening,
             Err(error) => {
                 self.dictation_failed = Some(failure(Failed::Microphone, &error));

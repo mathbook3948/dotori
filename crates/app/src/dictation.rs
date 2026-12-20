@@ -2,6 +2,7 @@
 //! read off the window's thread each time the owner has spoken.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use dotori_voice::Api;
 use dotori_voice::Listening;
@@ -20,10 +21,12 @@ use crate::vault::Vault;
 /// What the recognizer made of what the owner said, or why it could not.
 pub(crate) type Heard = Result<String, String>;
 
+type Listened = Result<Box<dyn Listening>, String>;
+
 /// Listens to the microphone and hears what was said. Tests give the window their own.
 #[derive(Clone)]
 pub(crate) struct Ears {
-    listen: Arc<dyn Fn() -> Result<Box<dyn Listening>, String>>,
+    listen: Arc<dyn Fn(Duration) -> Listened>,
     hear: Arc<dyn Fn(Sound) -> oneshot::Receiver<Heard>>,
     ready: Arc<dyn Fn()>,
 }
@@ -45,8 +48,9 @@ impl Ears {
         };
         let for_ready = Arc::clone(&chosen);
         Self {
-            listen: Arc::new(|| {
-                dotori_voice::listen().map(|recording| Box::new(recording) as Box<dyn Listening>)
+            listen: Arc::new(|longest| {
+                dotori_voice::listen(longest)
+                    .map(|recording| Box::new(recording) as Box<dyn Listening>)
             }),
             hear: Arc::new(move |sound: Sound| {
                 let chosen = Arc::clone(&chosen);
@@ -72,7 +76,7 @@ impl Ears {
         hear: impl Fn(Sound) -> Heard + 'static,
     ) -> Self {
         Self {
-            listen: Arc::new(listen),
+            listen: Arc::new(move |_| listen()),
             hear: Arc::new(move |sound| {
                 let (sender, receiver) = oneshot::channel();
                 let _ = sender.send(hear(sound));
@@ -82,9 +86,10 @@ impl Ears {
         }
     }
 
-    /// Starts listening, and gets the recognizer ready meanwhile.
-    pub(crate) fn listen(&self) -> Result<Box<dyn Listening>, String> {
-        let listening = (self.listen)()?;
+    /// Starts listening, keeping at most `longest` of sound, and gets the recognizer ready
+    /// meanwhile.
+    pub(crate) fn listen(&self, longest: Duration) -> Result<Box<dyn Listening>, String> {
+        let listening = (self.listen)(longest)?;
         (self.ready)();
         Ok(listening)
     }

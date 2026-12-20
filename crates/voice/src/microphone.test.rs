@@ -39,7 +39,10 @@ fn sound_already_at_16_khz_is_kept() {
 
 #[test]
 fn frames_are_made_mono_and_the_level_follows_the_loudest() {
-    let heard = Mutex::new(Heard::default());
+    let heard = Mutex::new(Heard {
+        limit: usize::MAX,
+        ..Heard::default()
+    });
     take(&heard, [0.5, 0.1, -0.8, -0.2].into_iter(), 2);
     let heard = lock(&heard);
     assert_eq!(heard.samples, [0.3, -0.5]);
@@ -55,4 +58,20 @@ fn a_sound_knows_its_length_and_its_16_khz_form() {
     assert_eq!(sound.seconds(), 0.5);
     assert_eq!(sound.at_16_khz().len(), 8000);
     assert_eq!(Sound::default().seconds(), 0.);
+}
+
+#[test]
+fn sound_past_the_longest_recording_is_not_kept() {
+    let heard = Mutex::new(Heard {
+        limit: 3,
+        ..Heard::default()
+    });
+    take(&heard, [0.1, 0.2, 0.3, 0.4, 0.5].into_iter(), 1);
+    take(&heard, [0.6].into_iter(), 1);
+    let heard = heard.lock().expect("held");
+    assert_eq!(heard.samples, [0.1, 0.2, 0.3]);
+    assert!(
+        (heard.level - 0.6).abs() < 1e-6,
+        "the level still follows the sound"
+    );
 }
