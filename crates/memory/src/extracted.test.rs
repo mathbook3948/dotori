@@ -287,3 +287,93 @@ async fn memory_that_only_reads_keeps_nothing() {
             .is_err()
     );
 }
+
+fn told(text: &str, about: &[(&str, &str)]) -> NewFact {
+    NewFact {
+        text: text.to_owned(),
+        valid_from_ms: 1_000,
+        source: FactSource::Extracted,
+        about: about
+            .iter()
+            .map(|(kind, name)| EntityName {
+                kind: (*kind).to_owned(),
+                name: (*name).to_owned(),
+            })
+            .collect(),
+        mentions: Vec::new(),
+        evidence: vec![String::from("r0001")],
+        style: 0,
+    }
+}
+
+#[tokio::test]
+async fn extraction_sees_the_entities_the_owner_names_then_those_of_known_facts_then_the_most_named()
+ {
+    let config = config();
+    super::super::tests::record(&config, &[("heard", Some("owner"), Some("말"))]);
+    let memory = memory(config);
+    let organization = ("organization", "누리상사");
+    let trip = ("place", "오사카");
+    for (text, about) in [
+        ("누리상사에서 일한다", vec![organization]),
+        ("누리상사 메일은 아웃룩이다", vec![organization]),
+        ("누리상사 사내 포털은 두 개다", vec![organization]),
+        ("오사카 여행을 간다", vec![trip]),
+        ("동생 이름은 하늘이다", vec![("person", "하늘")]),
+        (
+            "하늘이는 초코를 좋아한다",
+            vec![("person", "하늘"), ("thing", "초코")],
+        ),
+        ("바다는 고양이다", vec![("thing", "바다")]),
+        ("녹차 대신 차를 마신다", vec![("thing", "차")]),
+        ("동생은 대학생이다", vec![("person", "동생")]),
+    ] {
+        memory.add_fact(told(text, &about)).await.expect("added");
+    }
+    let osaka_fact = memory
+        .search_facts(String::from("오사카"), 1)
+        .await
+        .expect("found")
+        .facts[0]
+        .id
+        .clone();
+    let map = memory.latest_map(20).expect("mapped");
+    let id = |name: &str| {
+        map.entities
+            .iter()
+            .find(|entity| entity.name == name)
+            .map(|entity| entity.id.clone())
+            .expect(name)
+    };
+    memory
+        .tidy_entities(
+            1,
+            Vec::new(),
+            super::super::tests::joined(vec![(id("하늘"), vec![id("동생")])]),
+        )
+        .await
+        .expect("joined");
+    let names =
+        |cards: Vec<EntityCard>| cards.into_iter().map(|card| card.name).collect::<Vec<_>>();
+
+    let shown = memory
+        .known_entities(vec![String::from("바다 밥 줬어")], vec![osaka_fact], 4)
+        .await
+        .expect("shown");
+
+    assert_eq!(names(shown), ["바다", "오사카", "누리상사", "하늘"]);
+    let other_name = memory
+        .known_entities(vec![String::from("동생 왔어")], Vec::new(), 1)
+        .await
+        .expect("shown");
+    assert_eq!(names(other_name), ["하늘"]);
+    let one_letter = memory
+        .known_entities(vec![String::from("차 마셨어")], Vec::new(), 1)
+        .await
+        .expect("shown");
+    assert_eq!(
+        names(one_letter),
+        ["누리상사"],
+        "a one-letter name is not looked for"
+    );
+}

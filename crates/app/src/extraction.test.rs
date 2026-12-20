@@ -221,11 +221,21 @@ async fn a_fact_the_owner_stated_is_kept_resting_on_their_message() {
     let mut setup = Setup::new();
     let said = setup.owner("우리 엄마 생일은 5월 3일이야").await;
     setup.dotori("5월 3일로 기억해 둘게요").await;
-    let model = Scripted::answering(json!([{
-        "text": "엄마 생일은 5월 3일이다",
-        "evidence": ["m1"],
-        "about": [{ "kind": "person", "name": "엄마" }, { "kind": "planet", "name": "화성" }]
-    }]));
+    let model = Scripted::new(|_| {
+        Ok(json!({
+            "entities": [
+                { "id": "n1", "kind": "person", "name": "엄마" },
+                { "id": "n2", "kind": "planet", "name": "화성" }
+            ],
+            "facts": [{
+                "text": "엄마 생일은 5월 3일이다",
+                "scope": "life",
+                "evidence": ["m1"],
+                "about": ["n1", "n2", "n9"]
+            }]
+        })
+        .to_string())
+    });
     let recorded = setup.store.load().await.expect("loaded").len();
 
     assert!(setup.extraction(&model).batch().await.expect("read"));
@@ -292,9 +302,9 @@ async fn what_only_dotori_or_a_result_said_is_never_kept() {
     setup.dotori("엄마는 커피를 좋아하세요").await;
     setup.result("어머니 선물 순위: 1위 커피").await;
     let model = Scripted::answering(json!([
-        { "text": "엄마는 커피를 좋아한다", "evidence": ["m2"] },
-        { "text": "엄마 선물 1위는 커피다", "evidence": [] },
-        { "text": "엄마는 차를 좋아한다", "evidence": ["r1"] }
+        { "text": "엄마는 커피를 좋아한다", "scope": "life", "evidence": ["m2"] },
+        { "text": "엄마 선물 1위는 커피다", "scope": "life", "evidence": [] },
+        { "text": "엄마는 차를 좋아한다", "scope": "life", "evidence": ["r1"] }
     ]));
 
     assert!(setup.extraction(&model).batch().await.expect("read"));
@@ -312,9 +322,9 @@ async fn a_changed_fact_replaces_the_known_one() {
     setup.owner("엄마는 서울에 사셔").await;
     let model = Scripted::new(|request| {
         let facts = if request.input.contains("<fact id=\"f1\"") {
-            json!([{ "text": "엄마는 부산에 산다", "evidence": ["m1"], "replaces": "f1", "valid_from": "2026-01-01" }])
+            json!([{ "text": "엄마는 부산에 산다", "scope": "life", "evidence": ["m1"], "replaces": "f1", "valid_from": "2026-01-02" }])
         } else {
-            json!([{ "text": "엄마는 서울에 산다", "evidence": ["m1"] }])
+            json!([{ "text": "엄마는 서울에 산다", "scope": "life", "evidence": ["m1"] }])
         };
         Ok(json!({ "facts": facts }).to_string())
     });
@@ -336,15 +346,16 @@ async fn a_changed_fact_replaces_the_known_one() {
         .expect("busan");
     assert_eq!(busan.valid_to_ms, None);
     assert_eq!(seoul.valid_to_ms, Some(busan.valid_from_ms));
-    assert_eq!(busan.valid_from_ms, 1_767_225_600_000);
+    assert_eq!(busan.valid_from_ms, 1_767_312_000_000);
 }
 
 #[tokio::test]
 async fn a_fact_already_known_rests_on_the_new_message_too() {
     let mut setup = Setup::new();
     let first = setup.owner("나 커피는 아이스로 마셔").await;
-    let model =
-        Scripted::answering(json!([{ "text": "커피는 아이스로 마신다", "evidence": ["m1"] }]));
+    let model = Scripted::answering(
+        json!([{ "text": "커피는 아이스로 마신다", "scope": "life", "evidence": ["m1"] }]),
+    );
     setup.extraction(&model).batch().await.expect("read");
     let second = setup.owner("커피는 늘 아이스야").await;
 
@@ -390,8 +401,8 @@ async fn evidence_erased_while_the_model_thinks_is_not_kept() {
     let erased = setup.owner("엄마 생일은 5월 3일이야").await;
     let kept = setup.owner("아빠 생일은 9월 9일이야").await;
     let model = Scripted::answering(json!([
-        { "text": "엄마 생일은 5월 3일이다", "evidence": ["m1"] },
-        { "text": "아빠 생일은 9월 9일이다", "evidence": ["m2", "m1"] }
+        { "text": "엄마 생일은 5월 3일이다", "scope": "life", "evidence": ["m1"] },
+        { "text": "아빠 생일은 9월 9일이다", "scope": "life", "evidence": ["m2", "m1"] }
     ]));
     let store = setup.store.clone();
     *model.before_answer.lock().expect("unpoisoned") = Some(Box::pin(async move {
@@ -446,30 +457,31 @@ fn ending_more_than_three_or_over_half_of_the_shown_facts_is_too_many() {
 fn an_answer_that_ends_too_many_facts_replaces_none_and_keeps_the_new_ones() {
     let known = known(10);
     let answer = json!({ "facts": [
-        { "text": "새 사실 1", "evidence": ["m1"], "replaces": "f1" },
-        { "text": "새 사실 2", "evidence": ["m1"], "replaces": "f2" },
-        { "text": "새 사실 3", "evidence": ["m1"], "replaces": "f3" },
-        { "text": "새 사실 4", "evidence": ["m1"], "replaces": "f4" },
-        { "text": "따로 된 사실", "evidence": ["m1"] }
+        { "text": "새 사실 1", "scope": "life", "evidence": ["m1"], "replaces": "f1" },
+        { "text": "새 사실 2", "scope": "life", "evidence": ["m1"], "replaces": "f2" },
+        { "text": "새 사실 3", "scope": "life", "evidence": ["m1"], "replaces": "f3" },
+        { "text": "새 사실 4", "scope": "life", "evidence": ["m1"], "replaces": "f4" },
+        { "text": "따로 된 사실", "scope": "life", "evidence": ["m1"] }
     ]})
     .to_string();
 
-    let found = decide(&answer, &batch_of_one(), &known, &TimeZone::UTC).expect("read");
+    let found = decide(&answer, &batch_of_one(), &known, &[], &TimeZone::UTC).expect("read");
 
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].fact.text, "따로 된 사실");
     let three = json!({ "facts": [
-        { "text": "새 사실 1", "evidence": ["m1"], "replaces": "f1" },
-        { "text": "새 사실 2", "evidence": ["m1"], "replaces": "f2" },
-        { "text": "새 사실 2", "evidence": ["m1"], "replaces": "f2" },
-        { "text": "새 사실 3", "evidence": ["m1"], "replaces": "f3" }
+        { "text": "새 사실 1", "scope": "life", "evidence": ["m1"], "replaces": "f1" },
+        { "text": "새 사실 2", "scope": "life", "evidence": ["m1"], "replaces": "f2" },
+        { "text": "새 사실 2", "scope": "life", "evidence": ["m1"], "replaces": "f2" },
+        { "text": "새 사실 3", "scope": "life", "evidence": ["m1"], "replaces": "f3" }
     ]})
     .to_string();
-    let replaced: Vec<Option<String>> = decide(&three, &batch_of_one(), &known, &TimeZone::UTC)
-        .expect("read")
-        .into_iter()
-        .map(|found| found.replaces)
-        .collect();
+    let replaced: Vec<Option<String>> =
+        decide(&three, &batch_of_one(), &known, &[], &TimeZone::UTC)
+            .expect("read")
+            .into_iter()
+            .map(|found| found.replaces)
+            .collect();
     assert_eq!(
         replaced,
         ["fact-1", "fact-2", "fact-2", "fact-3"].map(|id| Some(String::from(id)))
@@ -479,12 +491,12 @@ fn an_answer_that_ends_too_many_facts_replaces_none_and_keeps_the_new_ones() {
 #[test]
 fn a_replacement_of_a_fact_never_shown_is_dropped_and_the_fact_kept() {
     let answer = json!({ "facts": [
-        { "text": "새 사실", "evidence": ["m1"], "replaces": "f3" },
-        { "text": "다른 사실", "evidence": ["m1"], "replaces": "fact-1" }
+        { "text": "새 사실", "scope": "life", "evidence": ["m1"], "replaces": "f3" },
+        { "text": "다른 사실", "scope": "life", "evidence": ["m1"], "replaces": "fact-1" }
     ]})
     .to_string();
 
-    let found = decide(&answer, &batch_of_one(), &known(2), &TimeZone::UTC).expect("read");
+    let found = decide(&answer, &batch_of_one(), &known(2), &[], &TimeZone::UTC).expect("read");
 
     assert_eq!(
         found
@@ -1275,4 +1287,145 @@ async fn tidying_joins_a_group_known_under_two_names() {
         1,
         "the group kept is alone once the other joined it"
     );
+}
+
+#[tokio::test]
+async fn a_fact_names_an_entity_memory_knows_by_its_id_even_under_another_name() {
+    let mut setup = Setup::new();
+    setup.owner("나 누리상사 다녀").await;
+    let first = Scripted::new(|_| {
+        Ok(json!({
+            "entities": [{ "id": "n1", "kind": "organization", "name": "누리상사" }],
+            "facts": [{
+                "text": "누리상사에서 일한다",
+                "scope": "life",
+                "evidence": ["m1"],
+                "about": ["n1"]
+            }]
+        })
+        .to_string())
+    });
+    setup.extraction(&first).batch().await.expect("read");
+    setup.owner("회사 메일은 아웃룩이야").await;
+    let second = Scripted::new(|request| {
+        let known = request
+            .input
+            .contains("<entity id=\"e1\" kind=\"organization\">누리상사</entity>");
+        let about = if known { "e1" } else { "n1" };
+        Ok(json!({
+            "entities": [{ "id": "n1", "kind": "thing", "name": "회사" }],
+            "facts": [{
+                "text": "회사 메일은 아웃룩을 쓴다",
+                "scope": "life",
+                "evidence": ["m1"],
+                "about": [about]
+            }]
+        })
+        .to_string())
+    });
+
+    setup.extraction(&second).batch().await.expect("read");
+
+    let input = &second.asked()[0].input;
+    assert!(
+        input.contains("<known_entities>\n<entity id=\"e1\""),
+        "{input}"
+    );
+    let facts = setup.facts("아웃룩").await;
+    assert_eq!(facts[0].about, ["누리상사"]);
+    let map = setup.memory.latest_map(10).expect("mapped");
+    assert_eq!(
+        map.entities
+            .iter()
+            .map(|entity| (entity.kind.as_str(), entity.name.as_str()))
+            .collect::<Vec<_>>(),
+        [("organization", "누리상사")]
+    );
+}
+
+#[test]
+fn only_facts_of_the_owners_life_are_kept() {
+    let answer = json!({ "facts": [
+        { "text": "고양이를 키운다", "scope": "life", "evidence": ["m1"] },
+        { "text": "광고 메일은 지워도 된다", "scope": "task", "evidence": ["m1"] },
+        { "text": "아침 7시에 브리핑을 받는다", "scope": "dotori", "evidence": ["m1"] },
+        { "text": "범위를 말하지 않은 사실", "evidence": ["m1"] }
+    ]})
+    .to_string();
+
+    let found = decide(&answer, &batch_of_one(), &[], &[], &TimeZone::UTC).expect("read");
+
+    assert_eq!(
+        found
+            .iter()
+            .map(|found| found.fact.text.as_str())
+            .collect::<Vec<_>>(),
+        ["고양이를 키운다"]
+    );
+}
+
+#[test]
+fn a_start_on_the_day_of_the_message_keeps_the_moment_of_the_message() {
+    let said_ms = 1_767_268_800_000;
+    let batch = Batch {
+        read: vec![String::from("r1")],
+        owners: vec![(String::from("r1"), said_ms)],
+        lines: Vec::new(),
+    };
+    let answer = json!({ "facts": [
+        { "text": "오늘부터 수영을 다닌다", "scope": "life", "evidence": ["m1"], "valid_from": "2026-01-01" },
+        { "text": "다음 달부터 수영을 다닌다", "scope": "life", "evidence": ["m1"], "valid_from": "2026-02-01" },
+        { "text": "수영을 좋아한다", "scope": "life", "evidence": ["m1"] }
+    ]})
+    .to_string();
+
+    let found = decide(&answer, &batch, &[], &[], &TimeZone::UTC).expect("read");
+
+    assert_eq!(
+        found
+            .iter()
+            .map(|found| found.fact.valid_from_ms)
+            .collect::<Vec<_>>(),
+        [said_ms, 1_769_904_000_000, said_ms]
+    );
+}
+
+#[test]
+fn an_entity_is_named_once_and_an_unknown_id_names_none() {
+    let shown = [EntityCard {
+        id: String::from("entity-1"),
+        kind: String::from("place"),
+        name: String::from("오사카"),
+        aliases: Vec::new(),
+        groups: Vec::new(),
+        facts: Vec::new(),
+    }];
+    let answer = json!({
+        "entities": [{ "id": "n1", "kind": "thing", "name": "여행 카드" }],
+        "facts": [{
+            "text": "여행 카드로 환전해 쓴다",
+            "scope": "life",
+            "evidence": ["m1"],
+            "about": ["n1", "e1", "e1", "e7"],
+            "mentions": ["e1", "n2"]
+        }]
+    })
+    .to_string();
+
+    let found = decide(&answer, &batch_of_one(), &[], &shown, &TimeZone::UTC).expect("read");
+
+    let named = |entities: &[EntityName]| {
+        entities
+            .iter()
+            .map(|entity| (entity.kind.clone(), entity.name.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        named(&found[0].fact.about),
+        [
+            (String::from("thing"), String::from("여행 카드")),
+            (String::from("place"), String::from("오사카"))
+        ]
+    );
+    assert!(found[0].fact.mentions.is_empty());
 }

@@ -71,7 +71,10 @@ const ALLOWED_ON_A_CARD: [&str; 2] = [ADD_FACT, EDIT_INSTRUCTIONS];
 pub(crate) const MAX_LENGTH: usize = 500;
 pub(crate) const MAX_NAME: usize = 100;
 pub(crate) const MAX_ABOUT: usize = 5;
-pub(crate) const KINDS: [&str; 3] = ["person", "place", "thing"];
+pub(crate) const KINDS: [&str; 4] = ["person", "organization", "place", "thing"];
+/// What each of [`KINDS`] holds, for the model that picks one.
+pub(crate) const KIND_MEANING: &str =
+    "organization is a company, school, team, club or other body of people";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Spoke {
@@ -364,7 +367,7 @@ impl Toolbox for MainTools {
                             "items": {
                                 "type": "object",
                                 "properties": {
-                                    "kind": { "enum": KINDS },
+                                    "kind": { "enum": KINDS, "description": KIND_MEANING },
                                     "name": { "type": "string", "maxLength": MAX_NAME }
                                 },
                                 "required": ["kind", "name"]
