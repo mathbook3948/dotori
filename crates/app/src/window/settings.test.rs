@@ -6235,6 +6235,7 @@ fn newer_release(installer: bool) -> Release {
             name: String::from("dotori-v9.0.0-macos-arm64.dmg"),
             url: String::from("https://example.com/dotori.dmg"),
             sums: String::from("https://example.com/SHA256SUMS"),
+            signature: String::from("https://example.com/SHA256SUMS.sig"),
             size: 100,
         }),
     }

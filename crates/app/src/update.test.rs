@@ -19,6 +19,20 @@ fn read(path: &Path) -> String {
     fs::read_to_string(path).expect("read")
 }
 
+fn sha(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn fetched(path: &Path) -> Fetched {
+    Fetched {
+        path: path.to_owned(),
+        sha256: sha(b""),
+    }
+}
+
 #[test]
 fn every_swap_reaches_the_helper_as_it_was_meant() {
     let swaps = [
@@ -32,6 +46,7 @@ fn every_swap_reaches_the_helper_as_it_was_meant() {
         },
         Swap::Package {
             package: PathBuf::from("/tmp/dotori.deb"),
+            sha256: "0a".repeat(32),
         },
         Swap::Setup {
             setup: PathBuf::from(r"C:\Users\me\dotori setup.exe"),
@@ -55,6 +70,7 @@ fn a_swap_with_missing_or_extra_paths_is_refused() {
     assert_eq!(Swap::parse(&words(&["bundle", "/a.app"])), None);
     assert_eq!(Swap::parse(&words(&["setup", "a.exe", "b.exe"])), None);
     assert_eq!(Swap::parse(&words(&["copy", "a", "b"])), None);
+    assert_eq!(Swap::parse(&words(&["package", "/tmp/dotori.deb"])), None);
     assert_eq!(Swap::parse(&[]), None);
 }
 
@@ -88,7 +104,7 @@ fn a_program_outside_a_bundle_leaves_the_disk_image_to_the_owner() {
 
     let swap = prepare(
         Kind::MacDisk,
-        &folder.join("dotori.dmg"),
+        &fetched(&folder.join("dotori.dmg")),
         Path::new("/Users/me/dotori/target/debug/dotori"),
         &folder,
     );
@@ -178,9 +194,14 @@ fn an_archive_is_unpacked_beside_the_program_while_dotori_still_runs() {
     let place = folder.join("opt");
     write(&place.join("dotori"), "old");
 
-    let swap = prepare(Kind::LinuxArchive, &archive, &place.join("dotori"), &folder)
-        .expect("prepared")
-        .expect("replaceable");
+    let swap = prepare(
+        Kind::LinuxArchive,
+        &fetched(&archive),
+        &place.join("dotori"),
+        &folder,
+    )
+    .expect("prepared")
+    .expect("replaceable");
 
     assert_eq!(
         swap,
@@ -209,7 +230,12 @@ fn an_archive_without_dotori_leaves_nothing_beside_the_program() {
     .expect("packed");
     let place = folder.join("opt");
 
-    let prepared = prepare(Kind::LinuxArchive, &archive, &place.join("dotori"), &folder);
+    let prepared = prepare(
+        Kind::LinuxArchive,
+        &fetched(&archive),
+        &place.join("dotori"),
+        &folder,
+    );
 
     assert!(prepared.is_err());
     assert!(!place.join(".dotori-update").exists());
@@ -323,4 +349,108 @@ fn the_helper_leaves_the_process_group_of_the_dotori_it_outlives() {
     let _ = sleeper.wait();
     assert_eq!(group, sleeper.id().to_string());
     assert_ne!(group, group_of(std::process::id()));
+}
+
+#[test]
+fn a_package_reaches_the_helper_with_the_hash_the_signed_checksums_gave() {
+    let folder = scratch("package");
+    let package = folder.join("dotori-v9.0.0-linux-amd64.deb");
+    let verified = Fetched {
+        path: package.clone(),
+        sha256: sha(b"package"),
+    };
+
+    let swap = prepare(
+        Kind::LinuxPackage,
+        &verified,
+        Path::new("/usr/bin/dotori"),
+        &folder,
+    );
+
+    assert_eq!(
+        swap,
+        Ok(Some(Swap::Package {
+            package,
+            sha256: sha(b"package"),
+        }))
+    );
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_package_hash_that_is_not_lowercase_sha256_is_refused() {
+    for hash in [
+        "0A".repeat(32),
+        "0a".repeat(31),
+        "zz".repeat(32),
+        String::new(),
+    ] {
+        let arguments = vec![
+            String::from("package"),
+            String::from("/tmp/dotori.deb"),
+            hash,
+        ];
+        assert_eq!(Swap::parse(&arguments), None, "{arguments:?}");
+    }
+}
+
+#[test]
+fn the_root_step_installs_its_own_copy_which_later_changes_do_not_reach() {
+    let folder = scratch("copy");
+    let private = folder.join("private");
+    fs::create_dir(&private).expect("made");
+    let package = folder.join("dotori.deb");
+    fs::write(&package, "verified package").expect("written");
+
+    let copy = copy_verified(&package, &sha(b"verified package"), &private).expect("copied");
+    fs::write(&package, "swapped package").expect("swapped");
+
+    assert!(copy.starts_with(&private));
+    assert_eq!(read(&copy), "verified package");
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_package_swapped_before_the_root_step_is_not_installed() {
+    let folder = scratch("swapped");
+    let package = folder.join("dotori.deb");
+    fs::write(&package, "swapped package").expect("written");
+
+    let installed = install_package(&[
+        package.to_string_lossy().into_owned(),
+        sha(b"verified package"),
+    ]);
+
+    assert!(
+        installed
+            .as_ref()
+            .is_err_and(|error| error.contains("not the package that was verified")),
+        "{installed:?}"
+    );
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_swapped_package_leaves_no_copy_behind() {
+    let folder = scratch("no-copy");
+    let private = folder.join("private");
+    fs::create_dir(&private).expect("made");
+    let package = folder.join("dotori.deb");
+    fs::write(&package, "swapped package").expect("written");
+
+    assert!(copy_verified(&package, &sha(b"verified package"), &private).is_err());
+    assert_eq!(fs::read_dir(&private).expect("listed").count(), 0);
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_root_step_copies_into_a_folder_only_its_owner_can_enter() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = private_folder().expect("made");
+
+    let mode = fs::metadata(&folder).expect("found").permissions().mode();
+
+    assert_eq!(mode & 0o777, 0o700);
+    let _ = fs::remove_dir_all(&folder);
 }
