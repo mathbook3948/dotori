@@ -20,6 +20,7 @@ import {
 export const GLASS = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
 
 export const INPUT_ROWS = Platform.select({ web: 1 });
+export const TOUCHES_STEER = Platform.OS === "web";
 
 export const ICON = 20;
 export const ICON_SMALL = 14;

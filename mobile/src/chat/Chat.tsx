@@ -37,6 +37,7 @@ import {
   AWAY_FROM_LATEST,
   EXPAND_MS,
   GLASS,
+  TOUCHES_STEER,
   FOLLOW_SLACK,
   ICON,
   RISE,
@@ -117,8 +118,11 @@ export function Chat() {
     steered.current = true;
   }
 
-  function toEnd(animated: boolean) {
+  function letGo() {
     steered.current = false;
+  }
+
+  function toEnd(animated: boolean) {
     list.current?.scrollToOffset({
       offset: Math.max(0, contentHeight.current - viewHeight.current),
       animated,
@@ -154,7 +158,6 @@ export function Chat() {
     const index = items.findIndex((item) => item.id === target?.id);
     if (index >= 0) {
       following.current = false;
-      steered.current = false;
       list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
     }
   }
@@ -192,7 +195,11 @@ export function Chat() {
               }
               onScroll={scrolled}
               onScrollBeginDrag={steering}
-              onTouchMove={steering}
+              onScrollEndDrag={letGo}
+              onMomentumScrollBegin={steering}
+              onMomentumScrollEnd={letGo}
+              onTouchMove={TOUCHES_STEER ? steering : undefined}
+              onTouchEnd={TOUCHES_STEER ? letGo : undefined}
               onContentSizeChange={grew}
               onLayout={resized}
               scrollEventThrottle={64}
