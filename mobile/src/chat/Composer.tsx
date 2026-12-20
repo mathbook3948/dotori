@@ -1,12 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useState, type ComponentRef, type RefObject } from "react";
 import { Image, Pressable, Text, TextInput, View } from "react-native";
-import { files, photos } from "../attach/pick";
+import { camera, files, photos } from "../attach/pick";
 import type { Line } from "../link/link";
 import { palettes, type Scheme } from "../theme";
 import { tap } from "../feel";
 import { words } from "../words";
 import { ICON, INPUT_ROWS, type Sheet } from "./look";
+import { AttachMenu } from "./AttachMenu";
 import { Glass } from "./Glass";
 import { keptTogether } from "./keep";
 import { quoteOf } from "./quote";
@@ -33,12 +34,10 @@ export function Composer({
   readonly scheme: Scheme;
 }) {
   const [draft, setDraft] = useState("");
-  const [picking, setPicking] = useState(false);
   const palette = palettes[scheme];
   const off = !ready || (draft.trim() === "" && drafts.length === 0);
 
   async function pick(from: typeof photos) {
-    setPicking(false);
     chat.attach(await from());
   }
 
@@ -97,51 +96,16 @@ export function Composer({
               {words.tooLarge}
             </Text>
           ) : null}
-          {picking ? (
-            <View testID="pick-tray" style={styles.pickTray}>
-              <Pressable
-                testID="pick-photos"
-                accessibilityRole="button"
-                onPress={() => pick(photos)}
-                style={styles.pickButton}
-              >
-                <Ionicons
-                  name="image-outline"
-                  size={ICON}
-                  color={palette.text}
-                />
-                <Text style={styles.pickText}>{words.photos}</Text>
-              </Pressable>
-              <Pressable
-                testID="pick-files"
-                accessibilityRole="button"
-                onPress={() => pick(files)}
-                style={styles.pickButton}
-              >
-                <Ionicons
-                  name="document-outline"
-                  size={ICON}
-                  color={palette.text}
-                />
-                <Text style={styles.pickText}>{words.files}</Text>
-              </Pressable>
-            </View>
-          ) : null}
           <View style={styles.typing}>
-            <Pressable
-              testID="attach"
-              accessibilityRole="button"
-              accessibilityLabel={words.attach}
-              accessibilityState={{ expanded: picking }}
-              onPress={() => setPicking(!picking)}
-              style={styles.iconButton}
-            >
-              <Ionicons
-                name={picking ? "close" : "add"}
-                size={ICON}
-                color={palette.muted}
-              />
-            </Pressable>
+            <AttachMenu
+              choices={{
+                photos: () => void pick(photos),
+                camera: () => void pick(camera),
+                files: () => void pick(files),
+              }}
+              styles={styles}
+              scheme={scheme}
+            />
             <TextInput
               testID="composer"
               style={styles.input}
