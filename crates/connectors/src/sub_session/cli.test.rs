@@ -175,7 +175,7 @@ fn a_long_error_keeps_its_end() {
 async fn a_run_returns_the_agent_answer_and_its_failures() {
     let folder = std::env::temp_dir().join(format!("dotori-cli-test-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("made");
-    let script = folder.join("fake-claude");
+    let script = folder.join("fake-pi");
     dotori_testing::program(
         &script,
         "#!/bin/sh\nread first\ncase \"$first\" in\n\
@@ -232,7 +232,7 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
     let work = folder.join("dotori").join("work");
     std::fs::create_dir_all(&project).expect("made");
     std::fs::create_dir_all(&work).expect("made");
-    let script = folder.join("fake-claude");
+    let script = folder.join("fake-pi");
     dotori_testing::program(
         &script,
         "#!/bin/sh\nread first\nprintf '{\"type\":\"result\",\"is_error\":false,\"result\":\"%s\"}\\n' \"$(pwd)\"\ncat >/dev/null\n",
@@ -573,13 +573,13 @@ async fn an_agent_in_the_sandbox_reads_neither_dotori_s_folder_nor_runs_outside_
     std::fs::create_dir_all(vault.parent().expect("a folder")).expect("made");
     std::fs::create_dir_all(&private.open).expect("made");
     std::fs::write(&vault, "the vault's key").expect("written");
-    let script = folder.join("fake-claude");
+    let script = folder.join("fake-pi");
     dotori_testing::program(
         &script,
         &format!(
             "#!/bin/sh\nif cat {} >/dev/null 2>&1; then said=read; else said=hidden; fi\n{}\n",
             vault.display(),
-            r#"printf '{"is_error":false,"result":"%s"}' "$said""#
+            r#"printf '%s' "$said""#
         ),
     );
     let sandbox = Arc::new(Sandbox::new(&private));
@@ -596,7 +596,7 @@ async fn an_agent_in_the_sandbox_reads_neither_dotori_s_folder_nor_runs_outside_
         Err(blocked) => panic!("{blocked}"),
     }
     let runner = CliRunner {
-        agent: CodingAgent::ClaudeCode,
+        agent: CodingAgent::Pi,
         program: script,
         model: None,
         account: None,
