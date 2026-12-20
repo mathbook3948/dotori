@@ -14,7 +14,6 @@ use dotori_core::channel::Inbox;
 use dotori_core::channel::Traffic;
 use dotori_core::id::ChannelId;
 use dotori_core::message::Address;
-use dotori_secret::Secret;
 use tokio::sync::broadcast;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
@@ -117,11 +116,7 @@ impl Cards for Chat {
 }
 
 fn app() -> Arc<AppChannel> {
-    Arc::new(
-        AppChannel::bind(Secret::new(String::from("token")))
-            .expect("bound")
-            .0,
-    )
+    Arc::new(AppChannel::bind().expect("bound").0)
 }
 
 async fn heard(app: &AppChannel, channel: &str, place: &str) {

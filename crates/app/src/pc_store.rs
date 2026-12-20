@@ -22,6 +22,7 @@ use rusqlite::params;
 
 use crate::door;
 use crate::door::Door;
+use crate::door::Name;
 use crate::home::Home;
 use crate::keychain;
 use dotori_connectors::versioned;
@@ -322,17 +323,18 @@ impl PcStore {
         })
     }
 
-    /// Where the running process `name` is reached, while it runs.
-    pub(crate) fn door(&self, name: &str) -> Result<Option<Door>, String> {
+    /// Where the running process behind the door `name` is reached, as it last wrote.
+    pub(crate) fn door(&self, name: Name) -> Result<Option<Door>, String> {
         self.with(|connection| {
             connection
                 .query_row(
                     "SELECT port, token FROM doors WHERE name = ?1",
-                    [name],
+                    [name.code()],
                     |row| {
                         Ok(Door {
+                            name,
                             port: row.get(0)?,
-                            token: Secret::new(row.get(1)?),
+                            secret: Secret::new(row.get(1)?),
                         })
                     },
                 )
@@ -340,24 +342,34 @@ impl PcStore {
         })
     }
 
-    pub(crate) fn open_door(&self, name: &str, door: &Door) -> Result<(), String> {
+    pub(crate) fn open_door(&self, door: &Door) -> Result<(), String> {
         self.with(|connection| {
             connection.execute(
                 "INSERT INTO doors (name, port, token) VALUES (?1, ?2, ?3) \
                  ON CONFLICT (name) DO UPDATE SET port = excluded.port, token = excluded.token",
-                params![name, door.port, door.token.expose()],
+                params![door.name.code(), door.port, door.secret.expose()],
             )?;
             Ok(())
         })
     }
 
-    /// Takes the door of `name` away, unless another process of that name opened its own since.
-    pub(crate) fn close_door(&self, name: &str, door: &Door) -> Result<(), String> {
+    /// Takes `door` away, unless another process opened its own door of that name since.
+    pub(crate) fn close_door(&self, door: &Door) -> Result<(), String> {
         self.with(|connection| {
             connection.execute(
                 "DELETE FROM doors WHERE name = ?1 AND port = ?2 AND token = ?3",
-                params![name, door.port, door.token.expose()],
+                params![door.name.code(), door.port, door.secret.expose()],
             )?;
+            Ok(())
+        })
+    }
+
+    /// Takes away every door of `names`, whoever opened it.
+    pub(crate) fn forget_doors(&self, names: &[Name]) -> Result<(), String> {
+        self.with(|connection| {
+            for name in names {
+                connection.execute("DELETE FROM doors WHERE name = ?1", [name.code()])?;
+            }
             Ok(())
         })
     }

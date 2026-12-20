@@ -4,10 +4,9 @@ use serde_json::json;
 use tokio::io::AsyncReadExt;
 
 use dotori_core::tool::ToolName;
+use dotori_link::door::Name;
 
 use super::*;
-
-const TOKEN: &str = "right-token";
 
 #[derive(Default)]
 struct Asked {
@@ -15,9 +14,8 @@ struct Asked {
     browses: Mutex<Vec<Browse>>,
 }
 
-async fn channel(asked: Arc<Asked>) -> DaemonChannel {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bound");
-    let port = listener.local_addr().expect("address").port();
+async fn channel(asked: Arc<Asked>) -> Door {
+    let (door, doorway) = dotori_link::door::open(Name::DaemonChannel).expect("opened");
     let searched = Arc::clone(&asked);
     let search: Searcher = Arc::new(move |search: Search| {
         searched.searches.lock().expect("held").push(search.clone());
@@ -27,22 +25,12 @@ async fn channel(asked: Arc<Asked>) -> DaemonChannel {
         asked.browses.lock().expect("held").push(browse.clone());
         Box::pin(async move { Ok(format!("ran {} on the browser's PC", browse.name)) })
     });
-    tokio::spawn(serve(
-        listener,
-        Secret::new(String::from(TOKEN)),
-        search,
-        browse,
-    ));
-    DaemonChannel {
-        port,
-        token: Secret::new(String::from(TOKEN)),
-    }
+    tokio::spawn(serve(doorway.admit().expect("admitting"), search, browse));
+    door
 }
 
-async fn raw(port: u16, line: &str) -> String {
-    let mut stream = TcpStream::connect(("127.0.0.1", port))
-        .await
-        .expect("connected");
+async fn raw(door: &Door, line: &str) -> String {
+    let mut stream = door.dial().await.expect("dialed");
     stream
         .write_all(format!("{line}\n").as_bytes())
         .await
@@ -73,17 +61,19 @@ impl Tool for Local {
 }
 
 #[tokio::test]
-async fn the_channel_answers_only_the_right_token() {
+async fn the_channel_answers_only_a_dialer_that_proves_the_secret() {
     let asked = Arc::new(Asked::default());
-    let port = channel(Arc::clone(&asked)).await.port;
-    let search = r#""ask": {"search": {"query": "회의", "limit": 10}}"#;
+    let door = channel(Arc::clone(&asked)).await;
+    let search = r#"{"search": {"query": "회의", "limit": 10}}"#;
+    let guess = Door {
+        secret: dotori_secret::Secret::from("wrong-secret"),
+        ..door.clone()
+    };
 
-    let wrong = raw(port, &format!(r#"{{"token": "wrong-token", {search}}}"#)).await;
-    let none = raw(port, &format!("{{{search}}}")).await;
-    let right = raw(port, &format!(r#"{{"token": "{TOKEN}", {search}}}"#)).await;
+    let wrong = guess.dial().await;
+    let right = raw(&door, search).await;
 
-    assert_eq!(wrong, "");
-    assert_eq!(none, "");
+    assert!(wrong.is_err());
     assert_eq!(right, "{\"Ok\":\"[record r0001] 회의 x10\"}\n");
     assert_eq!(asked.searches.lock().expect("held").len(), 1);
 }
@@ -91,28 +81,16 @@ async fn the_channel_answers_only_the_right_token() {
 #[tokio::test]
 async fn the_channel_takes_nothing_but_an_ask() {
     let asked = Arc::new(Asked::default());
-    let port = channel(Arc::clone(&asked)).await.port;
+    let door = channel(Arc::clone(&asked)).await;
 
-    let other = raw(
-        port,
-        &format!(r#"{{"token": "{TOKEN}", "ask": {{"forget": {{"id": "r0001"}}}}}}"#),
-    )
-    .await;
+    let other = raw(&door, r#"{"forget": {"id": "r0001"}}"#).await;
     let more = raw(
-        port,
-        &format!(
-            r#"{{"token": "{TOKEN}", "ask": {{"search": {{"query": "회의", "limit": 10, "erase": true}}}}}}"#
-        ),
+        &door,
+        r#"{"search": {"query": "회의", "limit": 10, "erase": true}}"#,
     )
     .await;
-    let not_json = raw(port, TOKEN).await;
-    let too_many = raw(
-        port,
-        &format!(
-            r#"{{"token": "{TOKEN}", "ask": {{"search": {{"query": "회의", "limit": 51}}}}}}"#
-        ),
-    )
-    .await;
+    let not_json = raw(&door, "hello").await;
+    let too_many = raw(&door, r#"{"search": {"query": "회의", "limit": 51}}"#).await;
 
     assert_eq!(other, "");
     assert_eq!(more, "");

@@ -110,7 +110,9 @@ fn a_launch_told_the_windows_are_closing_reaches_the_process_that_comes_next() {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a folder");
     let home = Home { root: root.clone() };
-    let held = Exclusive::take(&home.windows_lock()).expect("the first process holds the lock");
+    let held = Opener::Windows
+        .take(&home)
+        .expect("the first process holds the lock");
     let answering = |shown: Shown| {
         let (asked, mut asks) = mpsc::unbounded_channel::<front::Ask>();
         let front = Front::open(&home, asked).expect("listens");

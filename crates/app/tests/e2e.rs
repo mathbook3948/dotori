@@ -24,6 +24,7 @@ use support::daemon::Running;
 use support::daemon::WAIT;
 use support::daemon::Window;
 use support::daemon::daemon;
+use support::daemon::daemon_door;
 use support::home::add_part;
 use support::home::chosen_now;
 use support::home::home;
@@ -469,6 +470,68 @@ async fn a_stopping_dotori_tells_the_window_before_hanging_up() {
             matches!(event, ToWindow::Quitting).then_some(())
         })
         .await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_on_the_port_of_a_dotori_that_died_never_hears_a_window() {
+    use tokio::io::AsyncReadExt;
+    use tokio::io::AsyncWriteExt;
+
+    let model = model::start(Script {
+        command: String::from("echo e2e"),
+        purpose: String::from("확인 문구를 출력해요"),
+        think: Duration::from_millis(200),
+        tools: std::sync::Arc::default(),
+        results: std::sync::Arc::default(),
+    })
+    .await;
+    let home = home("died");
+    settings(&home, model);
+    let mut running = Running {
+        daemon: daemon(&home),
+        home: home.clone(),
+    };
+    let mut window = Window::open(&home).await;
+    window
+        .until("the backlog to end", |event| {
+            matches!(event, ToWindow::Live).then_some(())
+        })
+        .await;
+    drop(window);
+    let stale = daemon_door(&home.join("pc.sqlite3")).expect("a door");
+    running.daemon.start_kill().expect("killed");
+    running.daemon.wait().await.expect("ended");
+    let squatter = tokio::net::TcpListener::bind(("127.0.0.1", stale.port))
+        .await
+        .expect("the port is free again");
+    let heard = tokio::spawn(async move {
+        let (mut stream, _) = squatter.accept().await.expect("dialed");
+        let _ = stream.write_all(&[0u8; 64]).await;
+        let mut bytes = Vec::new();
+        let _ = time::timeout(Duration::from_secs(1), stream.read_to_end(&mut bytes)).await;
+        bytes.len()
+    });
+
+    let dialed = stale.dial().await;
+    assert_eq!(
+        dialed.expect_err("refused").kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    assert_eq!(
+        heard.await.expect("ran"),
+        32,
+        "it heard a nonce and nothing else"
+    );
+
+    running.daemon = daemon(&home);
+    let mut window = Window::open(&home).await;
+    window
+        .until("the backlog to end", |event| {
+            matches!(event, ToWindow::Live).then_some(())
+        })
+        .await;
+    assert_ne!(daemon_door(&home.join("pc.sqlite3")), Some(stale));
 }
 
 #[tokio::test(flavor = "multi_thread")]

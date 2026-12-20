@@ -74,6 +74,7 @@ async fn shared(alive: bool, names: &[&'static str]) -> (SharedTools, Tools) {
     };
     let running = Running {
         child,
+        screen: screen_door(),
         tools: Arc::clone(&tools),
         owner: Arc::clone(&owner),
         address,
@@ -83,13 +84,31 @@ async fn shared(alive: bool, names: &[&'static str]) -> (SharedTools, Tools) {
             specs: std::sync::Mutex::new(tools.specs()),
             owner_specs: std::sync::Mutex::new(owner.specs()),
             running: Mutex::new(running),
-            daemon: DaemonChannel {
+            daemon: Door {
+                name: Name::DaemonChannel,
                 port: 0,
-                token: Secret::default(),
+                secret: Secret::default(),
             },
         },
         offered,
     )
+}
+
+fn screen_door() -> Door {
+    Door {
+        name: Name::BrowserScreen,
+        port: 4242,
+        secret: Secret::from("screen"),
+    }
+}
+
+#[tokio::test]
+async fn the_browser_screen_is_found_only_while_its_server_runs() {
+    let (running, _) = shared(true, &[]).await;
+    let (ended, _) = shared(false, &[]).await;
+
+    assert_eq!(running.door().await, Some(screen_door()));
+    assert_eq!(ended.door().await, None);
 }
 
 fn names(shared: &SharedTools) -> Vec<String> {

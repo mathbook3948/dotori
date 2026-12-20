@@ -31,8 +31,8 @@ async fn search_memory_in_the_mcp_server_finds_through_the_daemons_memory() {
         .call(json!({ "query": "회의" }))
         .await
         .expect("searched");
-    let refused = MemorySearch::new(DaemonChannel {
-        token: Secret::from("not the token"),
+    let refused = MemorySearch::new(Door {
+        secret: Secret::from("not the token"),
         ..channel
     })
     .call(json!({ "query": "회의" }))

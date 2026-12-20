@@ -8,9 +8,9 @@ use serde_json::json;
 use crate::Tool;
 use crate::ToolFuture;
 use crate::daemon_channel::Ask;
-use crate::daemon_channel::DaemonChannel;
 use crate::daemon_channel::Search;
 use crate::daemon_channel::ask;
+use dotori_link::door::Door;
 
 /// How many hits a search shows when it does not say.
 pub const DEFAULT_LIMIT: u64 = 10;
@@ -25,11 +25,11 @@ pub(crate) fn limit_error() -> String {
 /// the daemon's channel.
 #[derive(Debug)]
 pub struct MemorySearch {
-    channel: DaemonChannel,
+    channel: Door,
 }
 
 impl MemorySearch {
-    pub fn new(channel: DaemonChannel) -> Self {
+    pub fn new(channel: Door) -> Self {
         Self { channel }
     }
 }

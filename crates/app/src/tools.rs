@@ -22,7 +22,6 @@ use dotori_mcp::Tool;
 use dotori_mcp::browser::Browser;
 use dotori_mcp::browser::BrowserConfig;
 use dotori_mcp::browser::owner_wait;
-use dotori_mcp::daemon_channel::DaemonChannel;
 use dotori_mcp::daemon_channel::ThroughDaemon;
 use dotori_mcp::fetch::WebFetch;
 use dotori_mcp::memory::MemorySearch;
@@ -52,12 +51,14 @@ use crate::connector_states;
 use crate::document::DocumentTool;
 use crate::door;
 use crate::door::Door;
+use crate::door::Name;
 use crate::home::Home;
 use crate::live;
 use crate::live::Looked;
 use crate::pc_store::PcStore;
 use crate::pc_store::Relayer;
 use crate::relay_retries::Retries;
+use crate::screen_relay::BrowserScreen;
 use crate::settings::Settings;
 use crate::vault;
 use crate::vault::Vault;
@@ -71,13 +72,15 @@ const LIST_WAIT: Duration = Duration::from_secs(5);
 
 /// Where the MCP server listens, as its first line of output: the tools every session and coding
 /// agent shares, and on a port and token of their own, which only the daemon reads here, the
-/// browser tools for the main session alone.
+/// browser tools for the main session alone, and the browser's screen. Only the daemon that
+/// started the server hears it, so these live exactly as long as the server.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Listening {
     pub(crate) port: u16,
     pub(crate) token: Secret<String>,
     pub(crate) owner_port: u16,
     pub(crate) owner_token: Secret<String>,
+    pub(crate) screen: Door,
 }
 
 /// Whether this PC holds `job` now, as the daemon said. Before it said, this PC alone does
@@ -95,7 +98,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         .read_line(&mut first)
         .await
         .map_err(|error| error.to_string())?;
-    let daemon: DaemonChannel = serde_json::from_str(first.trim())
+    let daemon: Door = serde_json::from_str(first.trim())
         .map_err(|error| format!("the daemon gave no channel: {error}"))?;
     let vault = Arc::new(Vault::new(&home));
     let store = PcStore::new(&home);
@@ -126,18 +129,9 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
                 .share_logins(move || holds_job(&jobs, "browser") && holds_job(&jobs, "linked")),
         );
     }
-    let shown = TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .map_err(|error| error.to_string())?;
-    let screen_door = Door {
-        port: shown
-            .local_addr()
-            .map_err(|error| error.to_string())?
-            .port(),
-        token: door::token()?,
-    };
-    store.open_door(door::BROWSER_SCREEN, &screen_door)?;
-    tokio::spawn(screen.serve(shown, screen_door.token));
+    let (screen_door, shown) =
+        dotori_link::door::open(Name::BrowserScreen).map_err(|error| error.to_string())?;
+    tokio::spawn(screen.serve(shown.admit().map_err(|error| error.to_string())?));
     let mut base: Vec<Arc<dyn Tool>> = vec![Arc::new(
         WebFetch::new()?
             .with_skills(home.skill_files())
@@ -189,6 +183,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         token: token.clone(),
         owner_port,
         owner_token: owner_token.clone(),
+        screen: screen_door,
     })
     .map_err(|error| error.to_string())?;
     let mut out = tokio::io::stdout();
@@ -303,11 +298,12 @@ pub(crate) struct SharedTools {
     specs: std::sync::Mutex<Vec<ToolSpec>>,
     owner_specs: std::sync::Mutex<Vec<ToolSpec>>,
     running: Mutex<Running>,
-    daemon: DaemonChannel,
+    daemon: Door,
 }
 
 struct Running {
     child: Child,
+    screen: Door,
     tools: Arc<McpTools>,
     owner: Arc<McpTools>,
     address: McpAddress,
@@ -363,7 +359,7 @@ impl fmt::Debug for SharedTools {
 
 impl SharedTools {
     /// Starts `dotori mcp`, which reaches the daemon on `daemon`, and again with it after a crash.
-    pub(crate) async fn start(daemon: DaemonChannel) -> Result<Self, String> {
+    pub(crate) async fn start(daemon: Door) -> Result<Self, String> {
         let running = launch(&daemon).await?;
         Ok(Self {
             specs: std::sync::Mutex::new(running.tools.specs()),
@@ -432,6 +428,15 @@ impl SharedTools {
     }
 }
 
+impl BrowserScreen for SharedTools {
+    fn door(&self) -> BoxFuture<'_, Option<Door>> {
+        Box::pin(async {
+            let mut running = self.running.lock().await;
+            matches!(running.child.try_wait(), Ok(None)).then(|| running.screen.clone())
+        })
+    }
+}
+
 impl InTab for SharedTools {
     fn run_in(&self, tab: String, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         Box::pin(async move {
@@ -468,7 +473,7 @@ impl Toolbox for SharedTools {
     }
 }
 
-async fn launch(daemon: &DaemonChannel) -> Result<Running, String> {
+async fn launch(daemon: &Door) -> Result<Running, String> {
     if cfg!(test) {
         return Err(String::from("tests never start the MCP server"));
     }
@@ -517,6 +522,7 @@ async fn launch(daemon: &DaemonChannel) -> Result<Running, String> {
     .waiting(owner_wait);
     Ok(Running {
         child,
+        screen: listening.screen,
         tools: Arc::new(tools),
         owner: Arc::new(owner),
         address,

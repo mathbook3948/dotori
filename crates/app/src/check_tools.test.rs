@@ -8,7 +8,6 @@ use dotori_core::tool::ToolSpec;
 use dotori_desktop::Answer;
 use dotori_desktop::Request;
 use dotori_desktop::Window;
-use dotori_secret::Secret;
 use serde_json::json;
 
 use super::*;
@@ -105,7 +104,7 @@ fn toolshed() -> Toolshed {
         "mcp": [{"name": "mail", "command": "mail-mcp", "ask": true}]
     }))
     .expect("settings");
-    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    let (app, _) = AppChannel::bind().expect("bound");
     let app = Arc::new(app);
     let asking = Arc::new(Asking::new(
         settings.asked(),

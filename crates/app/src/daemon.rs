@@ -6,7 +6,6 @@ use std::sync::OnceLock;
 use std::time::Duration;
 use std::time::Instant;
 
-use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::time;
 
@@ -56,7 +55,7 @@ use crate::confirm::Waits;
 use crate::connector_states;
 use crate::desktop::Desktops;
 use crate::door;
-use crate::door::Door;
+use crate::door::Name;
 use crate::extraction;
 use crate::extraction::Activity;
 use crate::extraction::Extraction;
@@ -144,7 +143,7 @@ const JOB_SEEN_FOR: Duration = Duration::from_secs(30);
 /// Runs the agent without a tray, for the end-to-end test, until Ctrl-C or a terminate signal.
 #[cfg(debug_assertions)]
 pub(crate) async fn run(home: Home) -> Result<(), String> {
-    let lock = Exclusive::take(&home.lock())?;
+    let lock = door::Opener::Daemon.take(&home)?;
     serve(home, lock, None::<fn()>, || {}, std::future::pending()).await
 }
 
@@ -294,16 +293,13 @@ pub(crate) async fn serve(
     };
     let browser = BrowserRoute::new(tabbed, owner);
     let _ = routed.set(Arc::clone(&browser));
-    let token = door::token()?;
-    let (app, address) = AppChannel::bind(token.clone()).map_err(|error| error.to_string())?;
+    let (app, door) = AppChannel::bind().map_err(|error| error.to_string())?;
     app.shape(crate::greeting::shown);
     if let Some(windows) = peers.as_ref().and_then(|(hub, _)| hub.windows()) {
         app.serve_windows(windows);
         let store = PcStore::new(&home);
         app.screen_door(ScreenDoor::new(move || {
-            Door::read(&store, door::SCREEN)
-                .ok()
-                .map(|door| (door.port, door.token))
+            store.door(Name::Screen).ok().flatten()
         }));
         let drawer = Drawer::new(
             Arc::clone(&routines),
@@ -503,26 +499,18 @@ pub(crate) async fn serve(
         slots.all(),
         room_names::Timing::DEFAULT,
     ));
-    let door = Door {
-        port: address.port(),
-        token,
-    };
     let (records, linked, heard) = link(peers, records, &app, &main_keeper, &store);
-    let screen = ScreenRelay::new(store.clone());
+    let screen = ScreenRelay::new(
+        shared
+            .clone()
+            .map(|shared| shared as Arc<dyn crate::screen_relay::BrowserScreen>),
+    );
     if let Some(linked) = &linked {
         screen.link(linked.clone());
     }
-    let screen_listener = TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .map_err(|error| error.to_string())?;
-    let screen_door = Door {
-        port: screen_listener
-            .local_addr()
-            .map_err(|error| error.to_string())?
-            .port(),
-        token: door::token()?,
-    };
-    tokio::spawn(Arc::clone(&screen).serve(screen_listener, screen_door.token.clone()));
+    let (screen_door, screen_way) =
+        dotori_link::door::open(Name::Screen).map_err(|error| error.to_string())?;
+    tokio::spawn(Arc::clone(&screen).serve(screen_way.admit().map_err(|error| error.to_string())?));
     tokio::spawn(asked::fill_forms(
         app.fills(),
         Arc::clone(&forms),
@@ -690,8 +678,8 @@ pub(crate) async fn serve(
         tool_timeout: TOOL_TIMEOUT,
         gather_for: GATHER_FOR,
     };
-    store.open_door(door::SCREEN, &screen_door)?;
-    store.open_door(door::DAEMON, &door)?;
+    store.open_door(&screen_door)?;
+    store.open_door(&door)?;
     eprintln!("dotori: running; open the chat window from the tray");
     ready();
     let stopped = loop {
@@ -749,10 +737,10 @@ pub(crate) async fn serve(
             Ended::Lost => eprintln!("dotori: another PC runs the assistant now"),
         }
     };
-    if let Err(error) = store.close_door(door::DAEMON, &door) {
+    if let Err(error) = store.close_door(&door) {
         eprintln!("dotori: windows may still try to reach this dotori: {error}");
     }
-    if let Err(error) = store.close_door(door::SCREEN, &screen_door) {
+    if let Err(error) = store.close_door(&screen_door) {
         eprintln!("dotori: windows may still try to reach the browser's screen: {error}");
     }
     if let Some(linked) = &linked {

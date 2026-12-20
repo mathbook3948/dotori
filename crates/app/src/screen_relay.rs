@@ -14,7 +14,8 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_connectors::peer::hub::Heard;
-use dotori_secret::Secret;
+use dotori_core::BoxFuture;
+use dotori_link::door::Proven;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
@@ -23,17 +24,14 @@ use tokio::io::AsyncRead;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::io::BufReader;
-use tokio::net::TcpListener;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
 use tokio::time;
 
 use crate::browser_route::BROWSER_JOB;
-use crate::door;
 use crate::door::Door;
 use crate::main_session::Linked;
-use crate::pc_store::PcStore;
 
 const OPEN: &str = "screen_open";
 const INPUT: &str = "screen_input";
@@ -41,7 +39,6 @@ const CLOSE: &str = "screen_close";
 const LINE: &str = "screen_line";
 const CLOSED: &str = "screen_closed";
 const HELLO_WAIT: Duration = Duration::from_secs(5);
-const CONNECT_WAIT: Duration = Duration::from_secs(5);
 const LINKED_EVERY: Duration = Duration::from_secs(5);
 const LONGEST_LINE: u64 = 8 * 1024 * 1024;
 const LONGEST_INPUT: u64 = 64 * 1024;
@@ -61,9 +58,16 @@ struct Viewing {
     frame: watch::Sender<Option<String>>,
 }
 
+/// Finds this PC's own browser screen: the door of the `dotori mcp` that runs now, or `None`
+/// while none does. The door lives as long as that process, so a door of one that ended is never
+/// dialed.
+pub(crate) trait BrowserScreen: Send + Sync {
+    fn door(&self) -> BoxFuture<'_, Option<Door>>;
+}
+
 /// The daemon's end of the browser's screen.
 pub(crate) struct ScreenRelay {
-    store: PcStore,
+    browser: Option<Arc<dyn BrowserScreen>>,
     linked: OnceLock<Linked>,
     viewing: Mutex<HashMap<u64, Viewing>>,
     shown: Mutex<HashMap<(String, u64), mpsc::UnboundedSender<String>>>,
@@ -71,10 +75,10 @@ pub(crate) struct ScreenRelay {
 }
 
 impl ScreenRelay {
-    /// The relay for this PC, whose `dotori mcp` keeps its screen door in `store`.
-    pub(crate) fn new(store: PcStore) -> Arc<Self> {
+    /// The relay for this PC, whose own browser screen `browser` finds.
+    pub(crate) fn new(browser: Option<Arc<dyn BrowserScreen>>) -> Arc<Self> {
         Arc::new(Self {
-            store,
+            browser,
             linked: OnceLock::new(),
             viewing: Mutex::new(HashMap::new()),
             shown: Mutex::new(HashMap::new()),
@@ -87,24 +91,21 @@ impl ScreenRelay {
         let _ = self.linked.set(linked);
     }
 
-    /// Serves the windows of this PC on `listener` until the process ends. A window proves itself
-    /// with `token`, as it would to `dotori mcp`.
-    pub(crate) async fn serve(self: Arc<Self>, listener: TcpListener, token: Secret<String>) {
-        let token = Arc::new(token);
+    /// Serves the windows of this PC that the screen door `proven` admits until the process
+    /// ends.
+    pub(crate) async fn serve(self: Arc<Self>, mut proven: Proven) {
         let open = Arc::new(tokio::sync::Semaphore::new(CONNECTIONS));
         loop {
             let Ok(permit) = Arc::clone(&open).acquire_owned().await else {
                 return;
             };
-            let Ok((stream, _)) = listener.accept().await else {
-                time::sleep(Duration::from_millis(50)).await;
-                continue;
+            let Some(stream) = proven.next().await else {
+                return;
             };
             let relay = Arc::clone(&self);
-            let token = Arc::clone(&token);
             tokio::spawn(async move {
                 let _permit = permit;
-                relay.window(stream, &token).await;
+                relay.window(stream).await;
             });
         }
     }
@@ -175,7 +176,7 @@ impl ScreenRelay {
         (holder, Some(watched))
     }
 
-    async fn window(&self, stream: TcpStream, token: &Secret<String>) {
+    async fn window(&self, stream: TcpStream) {
         let (read, mut write) = stream.into_split();
         let mut read = BufReader::new(read);
         let mut first = Vec::new();
@@ -192,9 +193,6 @@ impl ScreenRelay {
         let Ok(hello) = serde_json::from_slice::<Value>(&first) else {
             return;
         };
-        if hello.get("token").and_then(Value::as_str) != Some(token.expose().as_str()) {
-            return;
-        }
         let quiet = hello.get("quiet") == Some(&Value::Bool(true));
         let (holder, watched) = self.holder();
         match holder {
@@ -347,12 +345,9 @@ impl ScreenRelay {
     }
 
     async fn open_here(&self, quiet: bool) -> Option<TcpStream> {
-        let door = Door::read(&self.store, door::BROWSER_SCREEN).ok()?;
-        let mut stream = time::timeout(CONNECT_WAIT, TcpStream::connect(("127.0.0.1", door.port)))
-            .await
-            .ok()?
-            .ok()?;
-        let hello = json!({ "token": door.token.expose(), "quiet": quiet });
+        let door = self.browser.as_ref()?.door().await?;
+        let mut stream = door.dial().await.ok()?;
+        let hello = json!({ "quiet": quiet });
         stream
             .write_all(format!("{hello}\n").as_bytes())
             .await

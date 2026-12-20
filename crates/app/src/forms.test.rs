@@ -16,7 +16,7 @@ fn folder() -> PathBuf {
 }
 
 fn forms(folder: &std::path::Path) -> (Arc<Forms>, Arc<AppChannel>, Arc<Vault>) {
-    let (app, _) = AppChannel::bind(Secret::from("token")).expect("bound");
+    let (app, _) = AppChannel::bind().expect("bound");
     let app = Arc::new(app);
     let vault = Arc::new(Vault::without_keychain(folder));
     (

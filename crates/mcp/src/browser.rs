@@ -179,10 +179,16 @@ pub trait Logins: Send + Sync + std::fmt::Debug {
 }
 
 /// A copy of a browser's cookies and when it was made, in milliseconds since the Unix epoch.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct LoginCopy {
     pub at: i64,
     pub cookies: Secret<Vec<Value>>,
+}
+
+impl PartialEq for LoginCopy {
+    fn eq(&self, other: &Self) -> bool {
+        self.at == other.at && self.cookies.expose() == other.cookies.expose()
+    }
 }
 
 /// One browser shared by every browser tool. It starts on first use and starts again if it died.

@@ -6,7 +6,11 @@ use dotori_core::channel::Channel;
 use dotori_core::channel::Inbox;
 use dotori_core::channel::InboxClosedError;
 use dotori_core::message::Incoming;
-use dotori_secret::Secret;
+use std::time::Duration;
+
+use tokio::io::AsyncBufReadExt;
+use tokio::io::AsyncReadExt;
+use tokio::io::BufReader;
 
 use super::*;
 use crate::door::Door;
@@ -65,21 +69,15 @@ impl Drop for Running {
     }
 }
 
-fn running(name: &str, port: u16) -> Running {
+fn running(name: &str, door: &Door) -> Running {
     let root = std::env::temp_dir().join(format!("dotori-link-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("made");
     let home = Home { root };
-    let lock = Exclusive::take(&home.lock()).expect("locked");
-    PcStore::new(&home)
-        .open_door(
-            door::DAEMON,
-            &Door {
-                port,
-                token: Secret::from("secret"),
-            },
-        )
-        .expect("written");
+    let lock = Exclusive::try_take(&home.lock())
+        .expect("checked")
+        .expect("locked");
+    PcStore::new(&home).open_door(door).expect("written");
     Running { home, _lock: lock }
 }
 
@@ -97,8 +95,8 @@ async fn reach(home: &Home, build: &str) -> (Result<Ended, String>, Vec<Update>)
 
 #[tokio::test]
 async fn a_daemon_of_another_build_keeps_the_window_down_and_says_why() {
-    let (channel, address) = AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
-    let running = running("other-build", address.port());
+    let (channel, address) = AppChannel::bind().expect("bound");
+    let running = running("other-build", &address);
     tokio::spawn(async move {
         let _ = channel.run(Arc::new(Nobody)).await;
     });
@@ -111,12 +109,11 @@ async fn a_daemon_of_another_build_keeps_the_window_down_and_says_why() {
 
 #[tokio::test]
 async fn a_daemon_that_does_not_welcome_the_window_is_another_build() {
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .expect("bound");
-    let running = running("no-welcome", listener.local_addr().expect("address").port());
+    let (door, doorway) = dotori_link::door::open(Name::Daemon).expect("opened");
+    let running = running("no-welcome", &door);
+    let mut proven = doorway.admit().expect("admitting");
     tokio::spawn(async move {
-        let (mut stream, _) = listener.accept().await.expect("accepted");
+        let mut stream = proven.next().await.expect("proven");
         let mut hello = String::new();
         let (read, mut write) = stream.split();
         BufReader::new(read)
@@ -137,10 +134,65 @@ async fn a_daemon_that_does_not_welcome_the_window_is_another_build() {
     assert!(got.is_empty(), "{got:?}");
 }
 
+async fn squatter(listener: tokio::net::TcpListener) -> Vec<u8> {
+    let (mut stream, _) = listener.accept().await.expect("accepted");
+    let welcome = serde_json::to_string(&Welcome {
+        build: build().to_owned(),
+    })
+    .expect("json");
+    let mut answer = vec![0u8; 64];
+    answer.extend_from_slice(format!("{welcome}\n").as_bytes());
+    let _ = stream.write_all(&answer).await;
+    let mut heard = Vec::new();
+    let _ = time::timeout(Duration::from_secs(1), stream.read_to_end(&mut heard)).await;
+    heard
+}
+
+#[tokio::test]
+async fn a_window_never_talks_to_what_sits_on_a_stale_doors_port_and_reads_it_as_not_running() {
+    let (door, doorway) = dotori_link::door::open(Name::Daemon).expect("opened");
+    drop(doorway);
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bound");
+    let stale = Door {
+        port: listener.local_addr().expect("address").port(),
+        ..door
+    };
+    let running = running("squatted", &stale);
+    let heard = tokio::spawn(squatter(listener));
+
+    let (ended, got) = reach(&running.home, build()).await;
+    let heard = heard.await.expect("ran");
+
+    assert_eq!(ended.err().as_deref(), Some(NOT_RUNNING));
+    assert!(got.is_empty(), "{got:?}");
+    assert_eq!(heard.len(), 32, "it heard a nonce and nothing else");
+}
+
+#[tokio::test]
+async fn an_update_never_takes_a_quitting_word_from_what_sits_on_the_daemons_port() {
+    let (door, doorway) = dotori_link::door::open(Name::Daemon).expect("opened");
+    drop(doorway);
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bound");
+    let stale = Door {
+        port: listener.local_addr().expect("address").port(),
+        ..door
+    };
+    let running = running("squatted-quit", &stale);
+    tokio::spawn(squatter(listener));
+
+    let asked = ask_to_quit(&running.home).await;
+
+    assert_eq!(asked.err().as_deref(), Some(NOT_RUNNING));
+}
+
 #[tokio::test]
 async fn a_daemon_of_the_same_build_connects_the_window() {
-    let (channel, address) = AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
-    let running = running("same-build", address.port());
+    let (channel, address) = AppChannel::bind().expect("bound");
+    let running = running("same-build", &address);
     let channel = Arc::new(channel);
     let serving = Arc::clone(&channel);
     tokio::spawn(async move {
@@ -250,8 +302,8 @@ fn a_backlog_starting_over_reads_as_connecting_again() {
 
 #[tokio::test]
 async fn a_quitting_dotori_closes_the_window_at_once_while_it_still_holds_the_lock() {
-    let (channel, address) = AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
-    let running = running("quitting", address.port());
+    let (channel, address) = AppChannel::bind().expect("bound");
+    let running = running("quitting", &address);
     let channel = Arc::new(channel);
     let serving = Arc::clone(&channel);
     tokio::spawn(async move {
@@ -283,8 +335,8 @@ async fn a_quitting_dotori_closes_the_window_at_once_while_it_still_holds_the_lo
 
 #[tokio::test]
 async fn a_window_whose_first_word_is_that_dotori_quits_closes() {
-    let (channel, address) = AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
-    let running = running("quit-first", address.port());
+    let (channel, address) = AppChannel::bind().expect("bound");
+    let running = running("quit-first", &address);
     tokio::spawn(async move {
         let _ = channel.quit().await;
         let _ = channel.run(Arc::new(Nobody)).await;

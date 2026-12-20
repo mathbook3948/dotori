@@ -2,33 +2,33 @@
 //! that one process, so a second launch speaks to it over a line on this PC, and it opens the
 //! window or brings it to the front, instead of starting another.
 
-use std::io::BufRead;
-use std::io::BufReader;
-use std::io::Read;
-use std::io::Write;
-use std::net::SocketAddr;
-use std::net::TcpListener;
-use std::net::TcpStream;
-use std::sync::mpsc as std_mpsc;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_link::door::Lines;
+use dotori_link::door::Proven;
+use tokio::io::AsyncWriteExt;
+use tokio::net::TcpStream;
+use tokio::runtime::Runtime;
+use tokio::sync::Semaphore;
 use tokio::sync::mpsc;
+use tokio::sync::oneshot;
+use tokio::time;
 
 use crate::door;
 use crate::door::Door;
-use crate::door::token;
+use crate::door::Name;
 use crate::home::Home;
 use crate::pc_store::PcStore;
 use crate::window::Which;
 
-const CONNECT_WAIT: Duration = Duration::from_millis(500);
 const CALL_WAIT: Duration = Duration::from_secs(1);
 const ANSWER_WAIT: Duration = Duration::from_secs(2);
 const ASK_WAIT: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_millis(10);
 const LINE: u64 = 256;
+const LAUNCHES: usize = 8;
 
 /// What came of a launch's ask for a window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,7 +47,7 @@ pub(crate) enum Shown {
 #[derive(Debug)]
 pub(crate) struct Ask {
     pub(crate) which: Which,
-    shown: std_mpsc::Sender<Shown>,
+    shown: oneshot::Sender<Shown>,
 }
 
 impl Ask {
@@ -68,22 +68,18 @@ impl Front {
     /// Listens for another launch, handing `asked` each window it asks for, and writes the
     /// address at which it is reached.
     pub(crate) fn open(home: &Home, asked: mpsc::UnboundedSender<Ask>) -> Result<Self, String> {
-        let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
+        let (address, doorway) = dotori_link::door::open(Name::Windows)
             .map_err(|error| format!("cannot listen for another launch: {error}"))?;
-        let port = listener
-            .local_addr()
-            .map_err(|error| format!("cannot read the listener's address: {error}"))?
-            .port();
-        let address = Door {
-            port,
-            token: token()?,
+        let runtime = runtime()?;
+        let proven = {
+            let _entered = runtime.enter();
+            doorway
+                .admit()
+                .map_err(|error| format!("cannot listen for another launch: {error}"))?
         };
         let store = PcStore::new(home);
-        store.open_door(door::WINDOWS, &address)?;
-        thread::spawn({
-            let address = address.clone();
-            move || keep(listener, address, asked)
-        });
+        store.open_door(&address)?;
+        thread::spawn(move || runtime.block_on(keep(proven, asked)));
         Ok(Self {
             store,
             door: address,
@@ -93,7 +89,7 @@ impl Front {
 
 impl Drop for Front {
     fn drop(&mut self) {
-        let _ = self.store.close_door(door::WINDOWS, &self.door);
+        let _ = self.store.close_door(&self.door);
     }
 }
 
@@ -101,10 +97,11 @@ impl Drop for Front {
 /// came of it. `None` means no process took the call.
 pub(crate) fn ask(home: &Home, which: Which) -> Option<Shown> {
     let store = PcStore::new(home);
+    let runtime = runtime().ok()?;
     let until = Instant::now() + ASK_WAIT;
     loop {
-        if let Ok(address) = Door::read(&store, door::WINDOWS)
-            && let Some(shown) = call(&address, which)
+        if let Ok(address) = door::read(&store, Name::Windows)
+            && let Some(shown) = runtime.block_on(call(&address, which))
         {
             return Some(shown);
         }
@@ -115,60 +112,76 @@ pub(crate) fn ask(home: &Home, which: Which) -> Option<Shown> {
     }
 }
 
-fn keep(listener: TcpListener, address: Door, asked: mpsc::UnboundedSender<Ask>) {
-    for mut stream in listener.incoming().flatten() {
-        let Some(line) = line_sent(&mut stream) else {
-            continue;
+fn runtime() -> Result<Runtime, String> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| format!("cannot start the line for another launch: {error}"))
+}
+
+async fn keep(mut proven: Proven, asked: mpsc::UnboundedSender<Ask>) {
+    let launches = std::sync::Arc::new(Semaphore::new(LAUNCHES));
+    loop {
+        let Ok(permit) = std::sync::Arc::clone(&launches).acquire_owned().await else {
+            return;
         };
-        let Some((token, name)) = line.split_once(' ') else {
-            continue;
+        let Some(stream) = proven.next().await else {
+            return;
         };
-        if token != address.token.expose() {
-            continue;
-        }
-        let Some(which) = Which::named(name) else {
-            continue;
-        };
-        let (shown, showing) = std_mpsc::channel();
-        if asked.send(Ask { which, shown }).is_err() {
+        if asked.is_closed() {
             return;
         }
-        let answer: &[u8] = match showing.recv() {
-            Ok(Shown::Yes) => b"ok\n",
-            Ok(Shown::Closing) | Err(_) => b"closing\n",
-            Ok(Shown::Failed) => b"failed\n",
-        };
-        let _ = stream.write_all(answer);
+        let asked = asked.clone();
+        tokio::spawn(async move {
+            let _permit = permit;
+            serve(stream, &asked).await;
+        });
     }
 }
 
-fn line_sent(stream: &mut TcpStream) -> Option<String> {
-    stream.set_read_timeout(Some(CALL_WAIT)).ok()?;
-    read_line(stream)
+async fn serve(stream: TcpStream, asked: &mpsc::UnboundedSender<Ask>) {
+    let (read, mut write) = stream.into_split();
+    let Ok(Ok(Some(name))) = time::timeout(CALL_WAIT, Lines::new(read, LINE).next()).await else {
+        return;
+    };
+    let Some(which) = Which::named(&name) else {
+        return;
+    };
+    let (shown, showing) = oneshot::channel();
+    if asked.send(Ask { which, shown }).is_err() {
+        return;
+    }
+    let answer: &[u8] = match showing.await {
+        Ok(Shown::Yes) => b"ok\n",
+        Ok(Shown::Closing) | Err(_) => b"closing\n",
+        Ok(Shown::Failed) => b"failed\n",
+    };
+    let _ = write.write_all(answer).await;
 }
 
-fn call(address: &Door, which: Which) -> Option<Shown> {
-    let target = SocketAddr::from(([127, 0, 0, 1], address.port));
-    let mut stream = TcpStream::connect_timeout(&target, CONNECT_WAIT).ok()?;
-    stream.set_write_timeout(Some(CALL_WAIT)).ok()?;
-    stream.set_read_timeout(Some(ANSWER_WAIT)).ok()?;
-    stream
-        .write_all(format!("{} {}\n", address.token.expose(), which.name()).as_bytes())
-        .ok()?;
-    match read_line(&mut stream)?.as_str() {
+async fn call(address: &Door, which: Which) -> Option<Shown> {
+    let stream = address.dial().await.ok()?;
+    let (read, mut write) = stream.into_split();
+    let asked = async {
+        write
+            .write_all(format!("{}\n", which.name()).as_bytes())
+            .await
+            .ok()?;
+        time::timeout(ANSWER_WAIT, Lines::new(read, LINE).next())
+            .await
+            .ok()?
+            .ok()?
+    };
+    match time::timeout(CALL_WAIT + ANSWER_WAIT, asked)
+        .await
+        .ok()??
+        .as_str()
+    {
         "ok" => Some(Shown::Yes),
         "closing" => Some(Shown::Closing),
         "failed" => Some(Shown::Failed),
         _ => None,
     }
-}
-
-fn read_line(stream: &mut TcpStream) -> Option<String> {
-    let mut line = String::new();
-    BufReader::new(stream.take(LINE))
-        .read_line(&mut line)
-        .ok()?;
-    line.strip_suffix('\n').map(str::to_owned)
 }
 
 #[cfg(test)]

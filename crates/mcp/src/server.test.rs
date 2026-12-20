@@ -547,3 +547,28 @@ async fn a_run_named_after_the_path_gets_its_own_tab_and_a_bad_name_is_not_found
     assert_eq!(tab_of(&format!("{PATH}/a.b")).await.0, 404);
     assert_eq!(tab_of(&format!("{PATH}x")).await.0, 404);
 }
+
+#[tokio::test]
+async fn a_request_without_the_token_is_hung_up_on_after_its_answer() {
+    use tokio::io::AsyncReadExt;
+    use tokio::io::AsyncWriteExt;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let address = listener.local_addr().expect("address");
+    tokio::spawn(server().serve(listener));
+    let mut stream = tokio::net::TcpStream::connect(address)
+        .await
+        .expect("connected");
+
+    stream
+        .write_all(
+            format!("POST {PATH} HTTP/1.1\r\nhost: x\r\ncontent-length: 0\r\n\r\n").as_bytes(),
+        )
+        .await
+        .expect("sent");
+    let mut answer = Vec::new();
+    let read = time::timeout(Duration::from_secs(2), stream.read_to_end(&mut answer)).await;
+
+    assert!(read.is_ok(), "the connection stayed open");
+    assert!(String::from_utf8_lossy(&answer).starts_with("HTTP/1.1 401"));
+}

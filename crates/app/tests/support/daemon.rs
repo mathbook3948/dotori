@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
+use dotori_link::door::Door;
+use dotori_link::door::Name;
 use dotori_link::window::FromWindow;
 use dotori_link::window::Hello;
 use dotori_link::window::ToWindow;
@@ -13,7 +15,6 @@ use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::io::BufReader;
 use tokio::io::Lines;
-use tokio::net::TcpStream;
 use tokio::net::tcp::OwnedReadHalf;
 use tokio::net::tcp::OwnedWriteHalf;
 use tokio::process::Child;
@@ -49,7 +50,8 @@ impl Drop for Running {
 }
 
 /// The port and token the daemon keeps in this PC's store while it runs.
-fn daemon_door(store: &Path) -> Option<(u16, String)> {
+/// The daemon's door as the daemon of `home` last wrote it, if any.
+pub fn daemon_door(store: &Path) -> Option<Door> {
     if !store.exists() {
         return None;
     }
@@ -58,7 +60,13 @@ fn daemon_door(store: &Path) -> Option<(u16, String)> {
             store.query_row(
                 "SELECT port, token FROM doors WHERE name = 'daemon'",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| {
+                    Ok(Door {
+                        name: Name::Daemon,
+                        port: row.get(0)?,
+                        secret: Secret::new(row.get(1)?),
+                    })
+                },
             )
         })
         .ok()
@@ -83,30 +91,22 @@ impl Window {
         let store = home.join("pc.sqlite3");
         let stream = time::timeout(WAIT, async {
             loop {
-                if let Some((port, token)) = daemon_door(&store)
-                    && let Ok(stream) = TcpStream::connect(("127.0.0.1", port)).await
+                if let Some(door) = daemon_door(&store)
+                    && let Ok(stream) = door.dial().await
                 {
-                    return (stream, token);
+                    return stream;
                 }
                 time::sleep(Duration::from_millis(200)).await;
             }
         })
         .await
         .expect("the daemon opens its door in time");
-        let (stream, token) = stream;
         let (read, write) = stream.into_split();
         let mut window = Self {
             lines: BufReader::new(read).lines(),
             write,
         };
-        let token = Secret::new(token);
-        window
-            .send(&Hello {
-                token,
-                build: None,
-                quit,
-            })
-            .await;
+        window.send(&Hello { build: None, quit }).await;
         window
     }
 

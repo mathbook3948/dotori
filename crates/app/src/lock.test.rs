@@ -11,15 +11,13 @@ fn a_second_process_cannot_take_the_lock_until_the_first_lets_go() {
     let first = Exclusive::try_take(&path).expect("checked").expect("free");
     assert!(Exclusive::held(&path).expect("checked"));
     assert!(Exclusive::try_take(&path).expect("checked").is_none());
-    assert_eq!(
-        Exclusive::take(&path).expect_err("refused"),
-        "dotori is already running"
-    );
 
     drop(first);
 
     assert!(!Exclusive::held(&path).expect("checked"));
-    Exclusive::take(&path).expect("taken again");
+    Exclusive::try_take(&path)
+        .expect("checked")
+        .expect("taken again");
 }
 
 #[test]
@@ -29,7 +27,7 @@ fn a_lock_let_go_soon_is_taken_within_the_wait() {
         .join("window-chat.lock");
     let _ = fs::remove_file(&path);
 
-    let first = Exclusive::take(&path).expect("taken");
+    let first = Exclusive::try_take(&path).expect("checked").expect("taken");
     assert!(
         Exclusive::try_take_within(&path, Duration::from_millis(30))
             .expect("checked")
