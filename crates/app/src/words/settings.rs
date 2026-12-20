@@ -41,6 +41,8 @@ pub(crate) struct Settings {
     pub(crate) model_title: &'static str,
     /// The model that replies in the conversation.
     pub(crate) chat_model: &'static str,
+    pub(crate) chat_by: &'static str,
+    pub(crate) chat_by_model: &'static str,
     /// The model that does the background work: summaries, memory and site skills.
     pub(crate) summary_model: &'static str,
     /// The summary model's pick that follows the chat model, for a provider with no model of its
@@ -362,6 +364,8 @@ pub(crate) const KOREAN: Settings = Settings {
     models: "모델",
     model_title: "언어 모델",
     chat_model: "대화 모델",
+    chat_by: "대화 담당",
+    chat_by_model: "API 모델",
     summary_model: "요약 모델",
     same_as_chat: "대화 모델과 같게",
     openai_compatible: "OpenAI 호환",
@@ -675,6 +679,8 @@ pub(crate) const ENGLISH: Settings = Settings {
     models: "Models",
     model_title: "Language model",
     chat_model: "Chat model",
+    chat_by: "Conversation by",
+    chat_by_model: "API model",
     summary_model: "Summary model",
     same_as_chat: "Same as chat model",
     openai_compatible: "OpenAI compatible",
