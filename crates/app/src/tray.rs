@@ -37,7 +37,13 @@ use crate::window::identity;
 use crate::words::words;
 
 const POLL: Duration = Duration::from_millis(100);
-const ICON_SIZE: u32 = 32;
+const MACOS_MENU_BAR_POINTS: u32 = 22;
+const RETINA_PIXELS_PER_POINT: u32 = 2;
+const ICON_SIZE: u32 = if cfg!(target_os = "macos") {
+    MACOS_MENU_BAR_POINTS * RETINA_PIXELS_PER_POINT
+} else {
+    32
+};
 
 /// The argument of a start that only brings up the tray: the one at login, and the one a window or
 /// the link makes when it finds dotori not running. A launcher starts dotori with no argument.
@@ -228,13 +234,15 @@ fn tray() -> Result<(TrayIcon, Items), String> {
     let icon = tray_picture()?;
     let name = identity::name();
     autostart::name_after(&name);
-    let tray = TrayIconBuilder::new()
+    let builder = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
-        .with_tooltip(&name)
-        .with_icon(icon)
-        .build()
-        .map_err(|error| error.to_string())?;
+        .with_tooltip(&name);
+    #[cfg(target_os = "macos")]
+    let builder = builder.with_icon_templated(icon);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.with_icon(icon);
+    let tray = builder.build().map_err(|error| error.to_string())?;
     let items = Items {
         chat,
         settings,
@@ -269,10 +277,14 @@ fn launch(arguments: &[&str]) {
     }
 }
 
-/// The acorn as the tray shows it.
+/// The acorn as the tray shows it: in its colors, or on macOS as a template the menu bar tints.
 pub(crate) fn tray_picture() -> Result<Icon, String> {
-    Icon::from_rgba(app_icon::rgba(ICON_SIZE), ICON_SIZE, ICON_SIZE)
-        .map_err(|error| error.to_string())
+    let rgba = if cfg!(target_os = "macos") {
+        app_icon::template_rgba(ICON_SIZE)
+    } else {
+        app_icon::rgba(ICON_SIZE)
+    };
+    Icon::from_rgba(rgba, ICON_SIZE, ICON_SIZE).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

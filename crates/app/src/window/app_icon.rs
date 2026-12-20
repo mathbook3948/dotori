@@ -1,8 +1,10 @@
-//! The pictures the OS shows for dotori. The tray shows the acorn as it is. Everywhere else the app
-//! shows its icon, the acorn on the logo's tile like every other app's icon: on macOS, in the Dock
-//! while a window is open, and on Linux, from the desktop file, a raised tile on macOS's 1024-point
-//! icon grid; on Windows, on the program file, its shortcuts and each window's taskbar button, a
-//! flat tile that fills the icon. The build script draws the program file's from the same art.
+//! The pictures the OS shows for dotori. The tray shows the acorn as it is, but for macOS's menu
+//! bar, which shows it as a template, in one color of the bar's choosing like its own items.
+//! Everywhere else the app shows its icon, the acorn on the logo's tile like every other app's
+//! icon: on macOS, in the Dock while a window is open, and on Linux, from the desktop file, a
+//! raised tile on macOS's 1024-point icon grid; on Windows, on the program file, its shortcuts and
+//! each window's taskbar button, a flat tile that fills the icon. The build script draws the
+//! program file's from the same art.
 
 use image::RgbaImage;
 
@@ -18,6 +20,22 @@ pub(crate) fn rgba(side: u32) -> Vec<u8> {
 
 fn tray(side: u32) -> RgbaImage {
     image(in_logo_colors(|colors| art::acorn(side, colors)), side)
+}
+
+/// The acorn in black alone, `side` pixels square, as rows of RGBA. macOS draws a template from
+/// its shape alone, white on a dark or tinted menu bar and black on a light one.
+pub(crate) fn template_rgba(side: u32) -> Vec<u8> {
+    template(side).into_raw()
+}
+
+fn template(side: u32) -> RgbaImage {
+    let black = "#000000";
+    let colors = art::Colors {
+        cap: black,
+        nut: black,
+        tile: black,
+    };
+    image(art::acorn(side, colors), side)
 }
 
 fn icon(side: u32) -> RgbaImage {

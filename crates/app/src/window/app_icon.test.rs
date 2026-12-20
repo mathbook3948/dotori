@@ -14,6 +14,26 @@ fn the_tray_shows_the_acorn_alone_in_the_middle() {
 }
 
 #[test]
+fn the_menu_bar_template_is_the_acorn_in_black_alone() {
+    let side = 44;
+    let pixels = template(side);
+
+    assert_eq!(pixels.dimensions(), (side, side));
+    assert!(
+        pixels
+            .pixels()
+            .all(|pixel| pixel.0[3] == 0 || pixel.0[..3] == [0, 0, 0]),
+        "only the shape carries, in black"
+    );
+    let shape = |image: &RgbaImage| image.pixels().map(|pixel| pixel.0[3]).collect::<Vec<_>>();
+    assert_eq!(
+        shape(&pixels),
+        shape(&tray(side)),
+        "the shape is the tray's acorn"
+    );
+}
+
+#[test]
 fn the_raised_tile_sits_inside_the_grid_margin() {
     let side = 256;
     let icon = image(
