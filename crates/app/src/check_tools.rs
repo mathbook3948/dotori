@@ -42,7 +42,6 @@ use crate::desktop::SCREENSHOT_DESKTOP;
 use crate::routines;
 
 const FETCH_URL: &str = "fetch_url";
-/// The tools that read what is on this PC, such as a file or the screen.
 const PRIVATE: [&str; 4] = [READ_FILE, READ_DOCUMENT, READ_DESKTOP, SCREENSHOT_DESKTOP];
 
 /// What a run of a check is for.
