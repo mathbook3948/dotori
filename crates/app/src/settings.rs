@@ -432,6 +432,8 @@ pub(crate) enum RunnerKind {
     #[serde(rename = "opencode")]
     OpenCode,
     Pi,
+    Gemini,
+    Antigravity,
 }
 
 impl RunnerKind {
@@ -442,11 +444,13 @@ impl RunnerKind {
             Self::Codex => words.codex.to_owned(),
             Self::OpenCode => words.opencode.to_owned(),
             Self::Pi => words.pi.to_owned(),
+            Self::Gemini => words.gemini.to_owned(),
+            Self::Antigravity => words.antigravity.to_owned(),
         }
     }
 
-    /// Whether dotori signs this agent in and keeps accounts of it. OpenCode and Pi sign in with
-    /// their own tools.
+    /// Whether dotori signs this agent in and keeps accounts of it. The others sign in with their
+    /// own tools.
     pub(crate) fn has_accounts(self) -> bool {
         matches!(self, Self::ClaudeCode | Self::Codex)
     }

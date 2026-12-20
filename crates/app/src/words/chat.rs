@@ -35,6 +35,11 @@ pub(crate) struct Chat {
     pub(crate) asking_to_change_instructions: fn(&str) -> String,
     /// The title of a card that waits for the owner's OK to hand a job to a coding agent.
     pub(crate) asking_to_delegate: fn(&str) -> String,
+    /// The title of a card where a coding agent doing a job dotori handed out asks leave.
+    pub(crate) asking_in_sub_session: fn(&str) -> String,
+    pub(crate) job_field: &'static str,
+    pub(crate) details_field: &'static str,
+    pub(crate) paths_field: &'static str,
     pub(crate) fact_field: &'static str,
     pub(crate) fact_about_field: &'static str,
     /// The label of the line that says what an act on another app's window does, where a card
@@ -299,6 +304,10 @@ pub(crate) const KOREAN: Chat = Chat {
     asking_to_remember: |subject| format!("{subject} 이 내용을 기억해도 될지 물어요"),
     asking_to_change_instructions: |subject| format!("{subject} 지침을 바꿔도 될지 물어요"),
     asking_to_delegate: |subject| format!("{subject} 이 일을 맡겨도 될지 물어요"),
+    asking_in_sub_session: |subject| format!("{subject} 맡긴 일을 하다가 이걸 해도 될지 물어요"),
+    job_field: "맡긴 일",
+    details_field: "내용",
+    paths_field: "위치",
     fact_field: "기억할 내용",
     fact_about_field: "관련 대상",
     action_field: "할 일",
@@ -562,6 +571,10 @@ pub(crate) const ENGLISH: Chat = Chat {
     asking_to_remember: |_| String::from("Can I remember this?"),
     asking_to_change_instructions: |_| String::from("Can I change my instructions?"),
     asking_to_delegate: |_| String::from("Can I hand this off?"),
+    asking_in_sub_session: |_| String::from("Can the job I handed out do this?"),
+    job_field: "Job",
+    details_field: "Details",
+    paths_field: "Where",
     fact_field: "To remember",
     fact_about_field: "About",
     action_field: "Action",

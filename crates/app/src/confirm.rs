@@ -487,7 +487,8 @@ impl Asking {
     }
 
     /// Shows the owner a card for `tool` with `input`, as a call shows it, and says whether the
-    /// owner allowed it. A card that lapses, or that dotori stops waiting for, allows nothing.
+    /// owner allowed it. A card that lapses, or that dotori stops waiting for, allows nothing, and
+    /// a card nobody waits for any more lapses.
     pub(crate) fn allowed(
         &self,
         origin: Option<Origin>,
@@ -501,7 +502,29 @@ impl Asking {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(id, Held::Answer(answer));
         self.show(origin, id, tool.to_owned(), input);
-        Box::pin(async move { answered.await.unwrap_or(false) })
+        let pending = Pending { asking: self, id };
+        Box::pin(async move {
+            let ok = answered.await.unwrap_or(false);
+            drop(pending);
+            ok
+        })
+    }
+
+    fn lapse(&self, id: u64) {
+        let held = self
+            .waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&id);
+        if held.is_none() {
+            return;
+        }
+        self.decided
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id, None);
+        self.app.lapsed(id);
+        self.rooms.decided(id, None);
     }
 
     fn show(&self, origin: Option<Origin>, id: u64, tool: String, input: String) {
@@ -516,6 +539,17 @@ impl Asking {
             Some(sandbox) => !matches!(sandbox.ready().await, Ok(None)),
             None => true,
         }
+    }
+}
+
+struct Pending<'a> {
+    asking: &'a Asking,
+    id: u64,
+}
+
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        self.asking.lapse(self.id);
     }
 }
 

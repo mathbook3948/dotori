@@ -162,7 +162,9 @@ pub(crate) fn read(
         RunnerKind::ClaudeCode => claude(&program, account, hidden, version),
         RunnerKind::Codex => codex(&program, account, hidden, version),
         RunnerKind::OpenCode => open_code(&program, account, hidden, version),
-        RunnerKind::Pi => Status::Present { version },
+        RunnerKind::Pi | RunnerKind::Gemini | RunnerKind::Antigravity => {
+            Status::Present { version }
+        }
     }
 }
 
@@ -302,7 +304,11 @@ fn version(
     let line = said.lines().next().map(str::trim).ok_or(Status::Missing)?;
     match kind {
         RunnerKind::ClaudeCode => line.split_whitespace().next(),
-        RunnerKind::Codex | RunnerKind::OpenCode | RunnerKind::Pi => line.split_whitespace().last(),
+        RunnerKind::Codex
+        | RunnerKind::OpenCode
+        | RunnerKind::Pi
+        | RunnerKind::Gemini
+        | RunnerKind::Antigravity => line.split_whitespace().last(),
     }
     .map(str::to_owned)
     .ok_or(Status::Missing)
@@ -465,7 +471,7 @@ pub(crate) fn start(
     let arguments: &[&str] = match kind {
         RunnerKind::ClaudeCode => &["auth", "login"],
         RunnerKind::Codex => &["login", "--device-auth"],
-        RunnerKind::OpenCode | RunnerKind::Pi => {
+        RunnerKind::OpenCode | RunnerKind::Pi | RunnerKind::Gemini | RunnerKind::Antigravity => {
             eprintln!("dotori: {} signs in only in a terminal", agent.program());
             return Err(LoginTrouble::Failed);
         }
@@ -602,6 +608,8 @@ fn agent(kind: RunnerKind) -> CodingAgent {
         RunnerKind::Codex => CodingAgent::Codex,
         RunnerKind::OpenCode => CodingAgent::OpenCode,
         RunnerKind::Pi => CodingAgent::Pi,
+        RunnerKind::Gemini => CodingAgent::Gemini,
+        RunnerKind::Antigravity => CodingAgent::Antigravity,
     }
 }
 
@@ -622,19 +630,10 @@ fn account_command(
     for name in hidden {
         command.env_remove(name);
     }
-    if let Some(account) = account {
-        command.env(variable(kind), account);
+    if let (Some(account), Some(variable)) = (account, agent(kind).account_variable()) {
+        command.env(variable, account);
     }
     command
-}
-
-fn variable(kind: RunnerKind) -> &'static str {
-    match kind {
-        RunnerKind::ClaudeCode => "CLAUDE_CONFIG_DIR",
-        RunnerKind::Codex => "CODEX_HOME",
-        RunnerKind::OpenCode => "XDG_DATA_HOME",
-        RunnerKind::Pi => "PI_CODING_AGENT_DIR",
-    }
 }
 
 mod models;
