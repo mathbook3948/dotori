@@ -122,7 +122,7 @@ impl BrowserTool {
             (Action::Read, Some(url)) => {
                 let url = url.as_str().ok_or("`url` is an address")?;
                 let url = Url::parse(url).map_err(|error| format!("not a URL: {error}"))?;
-                super::events::openable(&url)?;
+                super::events::reachable(&url).await?;
                 Some(url)
             }
             _ => None,

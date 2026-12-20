@@ -438,6 +438,17 @@ impl Browser {
                 }
             }
         };
+        for network in ["local-network", "loopback-network"] {
+            cdp.send(
+                "Browser.setPermission",
+                json!({ "permission": { "name": network }, "setting": "denied" }),
+                None,
+            )
+            .await
+            .map_err(|error| {
+                format!("this browser cannot keep pages away from this PC and its network; update it ({error})")
+            })?;
+        }
         let targets = cdp.send("Target.getTargets", json!({}), None).await?;
         let existing = targets
             .get("targetInfos")

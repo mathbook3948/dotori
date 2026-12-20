@@ -9,7 +9,9 @@ use crate::playwright::Driver;
 use crate::script;
 use crate::script::value::Native;
 
-use super::events::document_allowed;
+use super::events::on_this_network;
+use super::events::openable;
+use super::events::private_among;
 use super::fill::CHOOSE;
 use super::fill::IN_POPUP;
 use super::fill::Looked;
@@ -498,6 +500,12 @@ fn a_headless_agent_reads_as_a_windowed_chrome() {
     assert_eq!(shown["userAgentMetadata"]["fullVersion"], "158.0.8127.36");
 }
 
+fn document_allowed(url: &str) -> Result<(), String> {
+    reqwest::Url::parse(url)
+        .map_err(|error| error.to_string())
+        .and_then(|url| openable(&url))
+}
+
 #[test]
 fn only_documents_from_public_addresses_may_load() {
     assert!(document_allowed("https://example.com/").is_ok());
@@ -509,6 +517,41 @@ fn only_documents_from_public_addresses_may_load() {
         "not a url",
     ] {
         assert!(document_allowed(refused).is_err(), "{refused}");
+    }
+}
+
+#[test]
+fn a_name_with_any_address_on_this_network_is_refused() {
+    let address = |text: &str| text.parse::<std::net::IpAddr>().expect("an address");
+    assert_eq!(
+        private_among(["93.184.216.34", "192.168.0.1"].map(address).into_iter()),
+        Some(address("192.168.0.1"))
+    );
+    assert_eq!(
+        private_among(["169.254.169.254"].map(address).into_iter()),
+        Some(address("169.254.169.254"))
+    );
+    assert_eq!(
+        private_among(["::1"].map(address).into_iter()),
+        Some(address("::1"))
+    );
+    assert_eq!(
+        private_among(
+            ["93.184.216.34", "2606:2800:220:1::1"]
+                .map(address)
+                .into_iter()
+        ),
+        None
+    );
+}
+
+#[test]
+fn a_document_chrome_reached_on_this_network_is_refused() {
+    for refused in ["Loopback", "Local", "Private"] {
+        assert!(on_this_network(Some(refused)), "{refused}");
+    }
+    for allowed in [Some("Public"), Some("Unknown"), None] {
+        assert!(!on_this_network(allowed), "{allowed:?}");
     }
 }
 
@@ -1156,6 +1199,71 @@ async fn a_frame_from_the_same_page_is_read_and_one_from_elsewhere_is_named() {
     assert!(!body.contains("Secret"), "{body}");
 }
 
+const INSIDE: &str = "<html><head><title>Inside</title></head><body>router secret</body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_name_that_leads_to_this_pc_is_refused_for_a_page_a_fetch_and_a_redirect() {
+    let site = site(&[
+        (
+            "/",
+            "<html><head><title>Shop</title></head><body><a href=\"https://inside.test/secret\" target=\"_blank\">Inside</a></body></html>",
+        ),
+        ("/away", "redirect:https://inside.test/secret"),
+        ("/secret", INSIDE),
+    ])
+    .await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let tools = browser.tools();
+
+    let fetched = tools[0]
+        .call(json!({ "code": "await page.goto('https://shop.test/');\n\
+            return await page.evaluate(async () => {\n\
+              const tried = (url) => fetch(url).then((answer) => answer.text(), () => 'refused');\n\
+              return [await tried('https://inside.test/secret'), await tried('https://shop.test/away')];\n\
+            });" }))
+        .await
+        .expect("ran");
+    assert!(
+        fetched.starts_with("Returned: [\"refused\",\"refused\"]"),
+        "{fetched}"
+    );
+    assert!(
+        site.asked_inside.lock().expect("unpoisoned").is_empty(),
+        "a fetch from the page reached this PC"
+    );
+
+    let opened = tools[0]
+        .call(json!({ "code": "await page.goto('https://inside.test/secret');" }))
+        .await;
+    let redirected = tools[0]
+        .call(json!({ "code": "await page.goto('https://shop.test/away');" }))
+        .await;
+    let moved = tools[0]
+        .call(json!({ "code": "await page.goto('https://shop.test/');\n\
+            await page.evaluate(() => { location.href = 'https://inside.test/secret'; });\n\
+            await page.waitForTimeout(1000);" }))
+        .await;
+    let read = tools[1]
+        .call(json!({ "url": "https://inside.test/secret" }))
+        .await;
+    let popped = tools[0]
+        .call(json!({ "code": "await page.goto('https://shop.test/');\n\
+            await page.getByRole('link', { name: 'Inside' }).click();\n\
+            await page.waitForTimeout(1000);" }))
+        .await;
+    let popup = tools[1].call(json!({})).await;
+    for shown in [opened, redirected, moved, read, popped, popup] {
+        let shown = format!("{shown:?}");
+        assert!(!shown.contains("router secret"), "{shown}");
+        assert!(!shown.contains("Title: Inside"), "{shown}");
+    }
+    assert!(
+        !site.asked.lock().expect("unpoisoned").is_empty(),
+        "the public site was reached"
+    );
+}
+
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn a_page_that_asks_for_a_login_waits_for_the_owners_answer() {
@@ -1413,6 +1521,8 @@ struct Site {
     port: u16,
     folder: PathBuf,
     asked: Arc<std::sync::Mutex<Vec<String>>>,
+    inside: u16,
+    asked_inside: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 const GUARDED: &str = "/guarded";
@@ -1442,7 +1552,6 @@ fn guarded(head: &str) -> String {
 }
 
 async fn site(pages: &[(&'static str, &'static str)]) -> Site {
-    use tokio::io::AsyncWriteExt;
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let folder = std::env::temp_dir().join(format!("dotori-https-test-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("a folder");
@@ -1470,14 +1579,30 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
     let acceptor = tokio_native_tls::TlsAcceptor::from(
         native_tls::TlsAcceptor::new(identity).expect("an acceptor"),
     );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bound");
-    let port = listener.local_addr().expect("address").port();
     let pages: Vec<(String, String)> = pages
         .iter()
         .map(|(path, html)| ((*path).to_owned(), (*html).to_owned()))
         .collect();
+    let (port, asked) = serve_site(acceptor.clone(), pages.clone()).await;
+    let (inside, asked_inside) = serve_site(acceptor, pages).await;
+    Site {
+        port,
+        folder,
+        asked,
+        inside,
+        asked_inside,
+    }
+}
+
+async fn serve_site(
+    acceptor: tokio_native_tls::TlsAcceptor,
+    pages: Vec<(String, String)>,
+) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::AsyncWriteExt;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bound");
+    let port = listener.local_addr().expect("address").port();
     let asked: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
     let heard = Arc::clone(&asked);
     tokio::spawn(async move {
@@ -1510,6 +1635,10 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
                     .find(|(page, _)| *page == path)
                     .map(|(_, html)| html.clone());
                 let reply = match body {
+                    Some(body) if body.starts_with("redirect:") => format!(
+                        "HTTP/1.1 302 Found\r\nlocation: {}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                        &body["redirect:".len()..]
+                    ),
                     Some(body) => format!(
                         "HTTP/1.1 200 OK\r\ncontent-type: {}; charset=utf-8\r\nset-login: logged-in\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                         if body.starts_with('{') {
@@ -1528,11 +1657,7 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
             });
         }
     });
-    Site {
-        port,
-        folder,
-        asked,
-    }
+    (port, asked)
 }
 
 impl Site {
@@ -1552,8 +1677,9 @@ impl Site {
         dotori_testing::program(
             &wrapper,
             &format!(
-                "#!/bin/sh\n{prelude}exec '{real}' --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}' --ignore-certificate-errors --no-proxy-server \"$@\"\n",
-                port = self.port
+                "#!/bin/sh\n{prelude}exec '{real}' --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}, MAP inside.test 127.0.0.1:{inside}' --ip-address-space-overrides=127.0.0.1:{port}=public --ignore-certificate-errors --no-proxy-server \"$@\"\n",
+                port = self.port,
+                inside = self.inside
             ),
         );
         wrapper

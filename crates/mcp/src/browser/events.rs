@@ -1,6 +1,8 @@
 //! Following the browser over the DevTools protocol: the pages it opens, the dialogs and choosers
 //! they show, and the tabs that attach to it.
 
+use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -39,6 +41,7 @@ pub(super) async fn watch(
     held: tokio::sync::watch::Receiver<Option<Tab>>,
 ) {
     let mut outside_checked = false;
+    let mut spaces: HashMap<String, Option<String>> = HashMap::new();
     while let Some(event) = events.recv().await {
         let session = event.get("sessionId").and_then(Value::as_str);
         let params = event.get("params").cloned().unwrap_or(Value::Null);
@@ -230,6 +233,33 @@ pub(super) async fn watch(
                 });
                 None
             }
+            Some("Fetch.requestPaused") if answered(&params) => {
+                let id = params.get("requestId").cloned().unwrap_or(Value::Null);
+                let space = params
+                    .get("networkId")
+                    .and_then(Value::as_str)
+                    .and_then(|network| spaces.remove(network))
+                    .flatten();
+                Some(if on_this_network(space.as_deref()) {
+                    (
+                        "Fetch.failRequest",
+                        json!({ "requestId": id, "errorReason": "BlockedByClient" }),
+                    )
+                } else {
+                    ("Fetch.continueRequest", json!({ "requestId": id }))
+                })
+            }
+            Some("Network.responseReceivedExtraInfo") => {
+                if let Some(network) = params.get("requestId").and_then(Value::as_str)
+                    && let Some(space) = spaces.get_mut(network)
+                {
+                    *space = params
+                        .get("resourceIPAddressSpace")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
+                }
+                None
+            }
             Some("Fetch.requestPaused") => {
                 let id = params.get("requestId").cloned().unwrap_or(Value::Null);
                 let url = params
@@ -256,17 +286,37 @@ pub(super) async fn watch(
                         }),
                     }
                 }
-                Some(match document_allowed(url) {
-                    Ok(()) if secret => (
+                if let Some(network) = params.get("networkId").and_then(Value::as_str) {
+                    if spaces.len() >= MOST_PAUSED {
+                        spaces.clear();
+                    }
+                    spaces.insert(network.to_owned(), None);
+                }
+                match Url::parse(url).map_err(|error| error.to_string()) {
+                    Ok(url) if !secret => {
+                        let cdp = Arc::clone(&cdp);
+                        let session = session.map(str::to_owned);
+                        tokio::spawn(async move {
+                            let (method, params) = match reachable(&url).await {
+                                Ok(()) => ("Fetch.continueRequest", json!({ "requestId": id })),
+                                Err(_) => (
+                                    "Fetch.failRequest",
+                                    json!({ "requestId": id, "errorReason": "BlockedByClient" }),
+                                ),
+                            };
+                            let _ = cdp.send(method, params, session.as_deref()).await;
+                        });
+                        None
+                    }
+                    Ok(url) if openable(&url).is_ok() => Some((
                         "Fetch.fulfillRequest",
                         json!({ "requestId": id, "responseCode": 204 }),
-                    ),
-                    Ok(()) => ("Fetch.continueRequest", json!({ "requestId": id })),
-                    Err(_) => (
+                    )),
+                    _ => Some((
                         "Fetch.failRequest",
                         json!({ "requestId": id, "errorReason": "BlockedByClient" }),
-                    ),
-                })
+                    )),
+                }
             }
             _ => None,
         };
@@ -414,6 +464,8 @@ pub(super) async fn window_closed(cdp: &Cdp, screen: &Screen, open: &OpenTab, ta
 }
 
 const AUTH_WAIT: Duration = Duration::from_secs(90);
+const LOOKUP_WAIT: Duration = Duration::from_secs(5);
+const MOST_PAUSED: usize = 256;
 
 const CHAT_SITES: [&str; 5] = [
     "slack.com",
@@ -423,10 +475,44 @@ const CHAT_SITES: [&str; 5] = [
     "telegram.org",
 ];
 
-/// Whether a page may be loaded from `url`, as [`openable`] says.
-pub(crate) fn document_allowed(url: &str) -> Result<(), String> {
-    let url = Url::parse(url).map_err(|error| error.to_string())?;
-    openable(&url)
+/// Whether the browser may load a page from `url`: [`openable`], and no address the host has
+/// now is on this PC or its local network. A name that does not resolve here is left to the
+/// check on the address Chrome reached.
+pub(crate) async fn reachable(url: &Url) -> Result<(), String> {
+    openable(url)?;
+    if fetch::proxied() {
+        return Ok(());
+    }
+    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
+        return Ok(());
+    };
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    let found = time::timeout(LOOKUP_WAIT, tokio::net::lookup_host((bare, port))).await;
+    let Ok(Ok(found)) = found else {
+        return Ok(());
+    };
+    match private_among(found.map(|address| address.ip())) {
+        Some(address) => Err(format!(
+            "{host} is at {address}, which is not a public address"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The first of `addresses` that is not on the public internet.
+pub(crate) fn private_among(mut addresses: impl Iterator<Item = IpAddr>) -> Option<IpAddr> {
+    addresses.find(|address| !fetch::public(*address))
+}
+
+/// Whether Chrome reached a document's server at an address on this PC or its local network, by
+/// the address space Chrome gave the connection it used. A proxy hides the address, which Chrome
+/// gives as unknown.
+pub(crate) fn on_this_network(space: Option<&str>) -> bool {
+    matches!(space, Some("Loopback" | "Local" | "Private"))
+}
+
+fn answered(params: &Value) -> bool {
+    params.get("responseStatusCode").is_some() || params.get("responseErrorReason").is_some()
 }
 
 /// Whether the browser may open a page at `url`: by the same rule as fetch_url, and never in a
