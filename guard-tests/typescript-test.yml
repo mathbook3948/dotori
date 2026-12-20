@@ -80,3 +80,11 @@ invalid:
   - 'await expect(page.getByTestId("join").isDisabled()).resolves.toBe(true);'
   - 'await expect(compile(source, file)).rejects.toThrow();'
   - 'await expect(reply.innerText()).resolves.not.toContain("|");'
+---
+id: what-hermes-lacks
+valid:
+  - 'const words = text.split(/\s+/u);'
+  - 'const plural = new Intl.PluralRules("ko");'
+invalid:
+  - 'const words = new Intl.Segmenter("ko", { granularity: "word" });'
+  - 'const found = /(?<year>\d+)/d.exec(text);'

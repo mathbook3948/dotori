@@ -12,6 +12,8 @@
 - `app/`의 라우트 파일은 그릴 화면을 고르기만 하고, 화면은 `src/`에서 가져온다.
 - JavaScript 도구는 bun 하나만 쓴다.
 - 설치는 `bun install`, 포맷은 `bun fmt`, 타입 검사는 `bun check`, 테스트는 `bun test`로 한다.
+- 폰에서 도는 `app/`과 `src/`는 `tsconfig.app.json`으로 Hermes가 가진 ES2022까지만 DOM 없이 타입 검사하고, 그 뒤 API는 Hermes에 있다고 확인한 것만 `hermes.d.ts`에 적는다.
+- 타입으로 못 잡는 Hermes의 빈 곳(`Intl.Segmenter`, 정규식 `d` 플래그)은 가드 `what-hermes-lacks`가 막는다.
 - ESLint, Prettier, Biome, Jest, Vitest는 들이지 않는다.
 - `package.json`에는 `scripts`를 두지 않는다.
 - 할 일은 `mise.toml`에 둔다.
@@ -75,6 +77,7 @@
 - 앱은 `src/link/index.native.ts`에서 실제 Rust pairing을, 웹 빌드는 `src/link/index.ts`에서 가짜를 쓴다.
 - 폰의 보관함은 `expo-secure-store`로 iOS Keychain과 Android Keystore에 두고, 이 기기에만 남긴다.
 - CI는 Android 디버그 APK와 iOS 시뮬레이터 앱을 Rust를 넣어 arm64 하나로만 빌드한다.
+- iOS 시뮬레이터 앱은 Keychain 권한이 들어가도록 인증서 없는 로컬 서명(`CODE_SIGN_IDENTITY=-`)으로 빌드한다.
 - CI는 모바일 검사와 Android 빌드를 Windows에서도 돌린다.
 - Android의 모든 네이티브 빌드에서 CMake는 `plugins/cmake.ts`에 따라 250자가 넘는 오브젝트 파일 경로를 줄여서, Windows의 긴 경로 설정 없이도 260자 안에 든다.
 - CI의 Windows Android 빌드는 긴 경로 설정을 끄고 돈다.
