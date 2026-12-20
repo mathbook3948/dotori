@@ -41,12 +41,35 @@ export type SiteLogin = {
 
 export type PageAsk = { readonly id: number; readonly text: string };
 
+export type PickOption = {
+  readonly id: string;
+  readonly label: string;
+  readonly disabled: boolean;
+};
+
+export type Picker = { readonly id: string } & (
+  | {
+      readonly kind: "select";
+      readonly selected: number;
+      readonly options: readonly PickOption[];
+    }
+  | { readonly kind: "value"; readonly type: string; readonly value: string }
+  | { readonly kind: "files" }
+  | {
+      readonly kind: "dialog";
+      readonly asks: boolean;
+      readonly message: string;
+      readonly value: string | null;
+    }
+);
+
 export type ScreenState = {
   readonly mode: Mode;
   readonly url: string | null;
   readonly asked: PageAsk | null;
   readonly login: SiteLogin | null;
   readonly card: BrowserCard | null;
+  readonly picker: Picker | null;
 };
 
 export type Picture = {
@@ -181,6 +204,49 @@ function loginOf(login: unknown): SiteLogin | null {
   };
 }
 
+function pickerOf(picker: unknown): Picker | null {
+  const kind = field(picker, "kind");
+  const id = `${String(kind)}@${String(field(picker, "x"))},${String(field(picker, "y"))}`;
+  if (kind === "files") {
+    return { id, kind };
+  }
+  if (kind === "dialog") {
+    const type = field(picker, "type");
+    return {
+      id: `${id}:${text(picker, "message")}`,
+      kind,
+      asks: type !== "alert",
+      message: text(picker, "message"),
+      value: type === "prompt" ? text(picker, "value") : null,
+    };
+  }
+  if (kind === "value") {
+    return {
+      id,
+      kind,
+      type: text(picker, "type"),
+      value: text(picker, "value"),
+    };
+  }
+  if (kind !== "select") {
+    return null;
+  }
+  const selected = field(picker, "selected");
+  return {
+    id,
+    kind,
+    selected:
+      typeof selected === "number" && Number.isInteger(selected)
+        ? selected
+        : -1,
+    options: list(picker, "options").map((one, n) => ({
+      id: String(n),
+      label: text(one, "label"),
+      disabled: field(one, "disabled") === true,
+    })),
+  };
+}
+
 function stateOf(said: unknown): ScreenState {
   const ask = whole(said, "ask");
   const asked = filledText(said, "asked");
@@ -190,6 +256,7 @@ function stateOf(said: unknown): ScreenState {
     asked: ask === null || asked === null ? null : { id: ask, text: asked },
     login: loginOf(field(said, "login")),
     card: cardOf(field(said, "card")),
+    picker: pickerOf(field(said, "picker")),
   };
 }
 
@@ -290,4 +357,136 @@ export function authLine(
       ? { kind: "auth", id, cancel: true }
       : { kind: "auth", id, username: given.name, password: given.secret },
   );
+}
+
+export function takeLine(): string {
+  return JSON.stringify({ kind: "take" });
+}
+
+export function giveLine(ask: number | null): string {
+  return JSON.stringify(
+    ask === null ? { kind: "give" } : { kind: "give", ask },
+  );
+}
+
+export type OnPage = { readonly x: number; readonly y: number };
+
+export type Button = "left" | "right";
+
+function mouseLine(
+  event: "move" | "down" | "up",
+  at: OnPage,
+  button: Button,
+): string {
+  return JSON.stringify({
+    kind: "mouse",
+    event,
+    x: at.x,
+    y: at.y,
+    button: event === "move" ? "none" : button,
+    clicks: event === "move" ? 0 : 1,
+  });
+}
+
+export function clickLines(at: OnPage, button: Button): readonly string[] {
+  return [
+    mouseLine("move", at, button),
+    mouseLine("down", at, button),
+    mouseLine("up", at, button),
+  ];
+}
+
+export function tapLines(at: OnPage): readonly string[] {
+  return clickLines(at, "left");
+}
+
+export function moveLine(at: OnPage): string {
+  return mouseLine("move", at, "left");
+}
+
+export function holdLines(at: OnPage): readonly string[] {
+  return [mouseLine("move", at, "left"), mouseLine("down", at, "left")];
+}
+
+export function letGoLine(at: OnPage): string {
+  return mouseLine("up", at, "left");
+}
+
+export function heldAfter(line: string, was: OnPage | null): OnPage | null {
+  let said: unknown;
+  try {
+    said = JSON.parse(line);
+  } catch {
+    return was;
+  }
+  const event = field(said, "event");
+  const x = field(said, "x");
+  const y = field(said, "y");
+  if (
+    field(said, "kind") !== "mouse" ||
+    typeof x !== "number" ||
+    typeof y !== "number"
+  ) {
+    return was;
+  }
+  const left = field(said, "button") === "left";
+  if (left && event === "up") {
+    return null;
+  }
+  if ((left && event === "down") || (event === "move" && was !== null)) {
+    return { x, y };
+  }
+  return was;
+}
+
+export function textLine(text: string): string {
+  return JSON.stringify({ kind: "text", text });
+}
+
+export function wheelLine(at: OnPage, dx: number, dy: number): string {
+  return JSON.stringify({ kind: "wheel", x: at.x, y: at.y, dx, dy });
+}
+
+export type NamedKey = "Backspace" | "Enter";
+
+const KEY_CODES: Readonly<Record<NamedKey, readonly [number, string]>> = {
+  Backspace: [8, ""],
+  Enter: [13, "\r"],
+};
+
+export function keyLines(key: NamedKey): readonly string[] {
+  const [code, typed] = KEY_CODES[key];
+  return [
+    JSON.stringify({ kind: "key", event: "down", key, code, text: typed }),
+    JSON.stringify({ kind: "key", event: "up", key, code }),
+  ];
+}
+
+export function typedLines(before: string, after: string): readonly string[] {
+  const was = Array.from(before);
+  const now = Array.from(after);
+  const longest = Math.min(was.length, now.length);
+  const kept = Array.from({ length: longest }).findIndex(
+    (_, at) => was[at] !== now[at],
+  );
+  const same = kept === -1 ? longest : kept;
+  const added = now.slice(same).join("");
+  const erased = was.slice(same).flatMap(() => keyLines("Backspace"));
+  return added === "" ? erased : [...erased, textLine(added)];
+}
+
+export function pickLine(value: number | string): string {
+  return JSON.stringify({ kind: "pick", value });
+}
+
+export function answerLine(accept: boolean, typed: string | null): string {
+  return JSON.stringify(
+    typed === null
+      ? { kind: "pick", accept }
+      : { kind: "pick", accept, text: typed },
+  );
+}
+
+export function pickCancelLine(): string {
+  return JSON.stringify({ kind: "pick", cancel: true });
 }

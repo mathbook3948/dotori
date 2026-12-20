@@ -223,6 +223,8 @@ pub(crate) struct Settings {
     pub(crate) instruction_example: &'static str,
     /// The refusal of instructions longer than the most characters they may take.
     pub(crate) instruction_too_long: fn(usize) -> String,
+    /// The refusal of a change a window on another device cannot make there.
+    pub(crate) not_on_phone: &'static str,
     /// What a channel turned on still needs, given the channel and the missing fields in order.
     pub(crate) channel_missing: fn(&str, &[&str]) -> String,
     pub(crate) missing_app_token: &'static str,
@@ -635,6 +637,7 @@ pub(crate) const KOREAN: Settings = Settings {
     sign_in_page_failed: "로그인을 마치지 못했어요",
     sign_in_page_failed_more: "앱으로 돌아가 다시 해 보세요",
     vault_title: "금고",
+    not_on_phone: "이 설정은 PC에서 바꿔 주세요",
     vault_about: "맡긴 값은 암호화해 보관하고, 대화하는 AI는 그 값을 보지 못해요",
     vault_empty: "아직 금고에 맡긴 것이 없어요",
     vault_search: "금고에서 찾기",
@@ -952,6 +955,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     sign_in_page_failed: "Signing in didn't finish",
     sign_in_page_failed_more: "Go back to the app and try again.",
     vault_title: "Vault",
+    not_on_phone: "Change this setting on the PC.",
     vault_about: "Everything here is kept encrypted, and the AI model never sees a value.",
     vault_empty: "Nothing in the vault yet.",
     vault_search: "Find in the vault",

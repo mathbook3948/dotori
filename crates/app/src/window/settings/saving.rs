@@ -18,10 +18,10 @@ use crate::settings::BrowserSettings;
 use crate::settings::PC_NAME_LONGEST;
 use crate::settings::PcSettings;
 use crate::settings::Settings;
+use crate::settings::checked_name;
 use crate::settings::optional_key;
 use crate::window::identity;
 use crate::window::identity::Identity;
-use crate::words::words;
 
 use super::ALL_PARTS;
 use super::ModelForm;
@@ -30,18 +30,8 @@ use super::SettingsView;
 use super::general::browser_file;
 use super::vault::vault_failed;
 
-fn a_name(typed: &str, longest: usize) -> Result<(), String> {
-    if typed.chars().count() > longest {
-        return Err((words().settings.name_too_long)(longest));
-    }
-    if typed.chars().any(char::is_control) {
-        return Err(String::from(words().settings.name_control));
-    }
-    Ok(())
-}
-
 fn pc_named(typed: &str) -> Result<Option<PcSettings>, String> {
-    a_name(typed, PC_NAME_LONGEST)?;
+    checked_name(typed, PC_NAME_LONGEST)?;
     Ok((!typed.is_empty()).then(|| PcSettings {
         name: Some(typed.to_owned()),
     }))
@@ -51,7 +41,7 @@ fn assistant_named(
     assistant: Option<AssistantSettings>,
     typed: &str,
 ) -> Result<Option<AssistantSettings>, String> {
-    a_name(typed, ASSISTANT_NAME_LONGEST)?;
+    checked_name(typed, ASSISTANT_NAME_LONGEST)?;
     let mut assistant = assistant.unwrap_or_default();
     assistant.name = (!typed.is_empty() && typed != ASSISTANT_NAME).then(|| typed.to_owned());
     Ok((assistant != AssistantSettings::default()).then_some(assistant))

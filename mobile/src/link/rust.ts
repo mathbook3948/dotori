@@ -26,6 +26,9 @@ import {
   FactPage,
   Figure,
   MemoryList,
+  SettingsPage,
+  SettingsPart,
+  SettingsValue,
   UsageReport,
   UsageSpan,
   SkillList,
@@ -438,6 +441,9 @@ export function heardEvent(
       ? { kind: "fact", id, fact: factPageOf(field(said, "fact")) }
       : null;
   }
+  if (field(said, "kind") === "settings_shown") {
+    return { kind: "settings", page: settingsPageOf(field(said, "page")) };
+  }
   if (field(said, "kind") === "usage_shown") {
     return { kind: "usage", usage: usageOf(field(said, "usage")) };
   }
@@ -530,6 +536,90 @@ export function factLine(id: string): string {
 
 export function usageLine(span: UsageSpan): string {
   return JSON.stringify({ kind: "usage", span });
+}
+
+export function settingsLine(part: SettingsPart): string {
+  return JSON.stringify({ kind: "settings", part });
+}
+
+export function setSettingLine(
+  part: SettingsPart,
+  row: string,
+  value: string,
+  was: string | null,
+): string {
+  return JSON.stringify(
+    was === null
+      ? { kind: "set_setting", part, row, value }
+      : { kind: "set_setting", part, row, value, was },
+  );
+}
+
+const PARTS: readonly SettingsPart[] = [
+  "index",
+  "general",
+  "instructions",
+  "model",
+  "connectors",
+  "vault",
+  "about",
+];
+
+function partOf(said: unknown): SettingsPart {
+  return PARTS.find((part) => part === said) ?? "index";
+}
+
+function settingsValueOf(said: object): SettingsValue {
+  const kind = field(said, "kind");
+  if (kind === "text") {
+    const longest = field(said, "longest");
+    return {
+      kind,
+      text: wordOf(said, "text"),
+      longest: typeof longest === "number" ? longest : 0,
+      lines: field(said, "lines") === true,
+    };
+  }
+  if (kind === "choice") {
+    return {
+      kind,
+      chosen: wordOf(said, "chosen"),
+      options: listed(said, "options").map((option) => ({
+        id: wordOf(option, "id"),
+        label: wordOf(option, "label"),
+      })),
+    };
+  }
+  if (kind === "toggle") {
+    return { kind, on: field(said, "on") === true };
+  }
+  if (kind === "secret") {
+    return { kind, set: field(said, "set") === true };
+  }
+  if (kind === "opens") {
+    return { kind, part: partOf(field(said, "part")) };
+  }
+  return { kind: "shown", text: wordOf(said, "text") };
+}
+
+function settingsPageOf(said: unknown): SettingsPage {
+  const page = typeof said === "object" && said !== null ? said : {};
+  return {
+    part: partOf(field(page, "part")),
+    title: wordOf(page, "title"),
+    rows: listed(page, "rows").map((row) => {
+      const value = field(row, "value");
+      return {
+        id: wordOf(row, "id"),
+        label: wordOf(row, "label"),
+        under: wordOrNull(row, "under"),
+        value: settingsValueOf(
+          typeof value === "object" && value !== null ? value : {},
+        ),
+      };
+    }),
+    note: wordOrNull(page, "note"),
+  };
 }
 
 export function watchedLine(watched: boolean): string {
@@ -878,6 +968,12 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     usage(span) {
       return line.say(usageLine(span));
+    },
+    settings(part) {
+      return line.say(settingsLine(part));
+    },
+    setSetting(part, row, value, was) {
+      return line.say(setSettingLine(part, row, value, was));
     },
     watched(watched) {
       return line.say(watchedLine(watched));

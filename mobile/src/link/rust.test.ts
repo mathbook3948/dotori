@@ -15,6 +15,8 @@ import {
   memoryLine,
   factLine,
   forgetFactLine,
+  setSettingLine,
+  settingsLine,
   splitFactLine,
   usageLine,
   skillLine,
@@ -621,7 +623,14 @@ test("the browser's screen reads through the line, and watching it is a line too
     kind: "screen",
     said: {
       kind: "state",
-      state: { mode: "owner", url: null, asked: null, login: null, card: null },
+      state: {
+        mode: "owner",
+        url: null,
+        asked: null,
+        login: null,
+        card: null,
+        picker: null,
+      },
     },
   });
   expect(heardEvent('{"kind":"screen","line":"nope"}', "1", read)).toBeNull();
@@ -947,4 +956,97 @@ test("the seal is made once and kept until the phone starts over", async () => {
   expect(stub.sealed()).toBe(1);
   await vault.write("seal", "not a seal");
   expect(await pairing.seal()).toBe(`${"2".repeat(43)}=`);
+});
+
+test("a settings part reads as the PC words it, and an unknown row only shows", () => {
+  const shown = {
+    kind: "settings_shown",
+    page: {
+      part: "general",
+      title: "General",
+      rows: [
+        {
+          id: "assistant",
+          label: "Name",
+          value: { kind: "text", text: "Dotori", longest: 20 },
+        },
+        {
+          id: "language",
+          label: "Language",
+          under: "Spoken everywhere",
+          value: {
+            kind: "choice",
+            chosen: "en",
+            options: [{ id: "en", label: "English" }],
+          },
+        },
+        { id: "later", label: "Later", value: { kind: "dial", text: "?" } },
+        { id: "more", label: "More", value: { kind: "opens", part: "nope" } },
+      ],
+      note: "Too long",
+    },
+  };
+
+  expect(heardEvent(JSON.stringify(shown), "1", read)).toEqual({
+    kind: "settings",
+    page: {
+      part: "general",
+      title: "General",
+      rows: [
+        {
+          id: "assistant",
+          label: "Name",
+          under: null,
+          value: { kind: "text", text: "Dotori", longest: 20, lines: false },
+        },
+        {
+          id: "language",
+          label: "Language",
+          under: "Spoken everywhere",
+          value: {
+            kind: "choice",
+            chosen: "en",
+            options: [{ id: "en", label: "English" }],
+          },
+        },
+        {
+          id: "later",
+          label: "Later",
+          under: null,
+          value: { kind: "shown", text: "?" },
+        },
+        {
+          id: "more",
+          label: "More",
+          under: null,
+          value: { kind: "opens", part: "index" },
+        },
+      ],
+      note: "Too long",
+    },
+  });
+});
+
+test("a phone asks for a settings part and sets one of its rows", () => {
+  expect(JSON.parse(settingsLine("general"))).toEqual({
+    kind: "settings",
+    part: "general",
+  });
+  expect(
+    JSON.parse(setSettingLine("general", "assistant", "밤톨", null)),
+  ).toEqual({
+    kind: "set_setting",
+    part: "general",
+    row: "assistant",
+    value: "밤톨",
+  });
+  expect(
+    JSON.parse(setSettingLine("instructions", "instructions", "b", "a")),
+  ).toEqual({
+    kind: "set_setting",
+    part: "instructions",
+    row: "instructions",
+    value: "b",
+    was: "a",
+  });
 });

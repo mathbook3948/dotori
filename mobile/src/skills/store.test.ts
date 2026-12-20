@@ -38,6 +38,8 @@ function shelving() {
     fact: () => false,
     forgetFact: () => false,
     splitFact: () => false,
+    settings: () => false,
+    setSetting: () => false,
     usage: () => false,
     watched: () => false,
     notices: () => false,

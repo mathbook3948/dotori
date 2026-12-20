@@ -37,7 +37,47 @@ const ko = {
   logIn: "로그인",
   later: "나중에",
   finishInBrowser: "브라우저에서 마저 해 주세요",
-  finishOnPc: "PC 대화창에서 브라우저를 열어 마저 해 주세요",
+  openBrowser: "브라우저 열기",
+  browserDone: "다 했어요",
+  taking: "넘겨받는 중이에요",
+  keyboard: "키보드",
+  keyboardAway: "키보드 닫기",
+  browserMore: "더 보기",
+  trackpad: "트랙패드 모드",
+  centerPointer: "포인터를 가운데로",
+  howTo: "브라우저 사용법",
+  howToSteps: [
+    {
+      id: "click",
+      title: "클릭",
+      body: "누른 곳을 클릭해요. 꾹 눌렀다 떼면 오른쪽 클릭이에요.",
+    },
+    { id: "drag", title: "드래그", body: "꾹 누른 채 움직이세요." },
+    {
+      id: "scroll",
+      title: "스크롤",
+      body: "손가락으로 밀면 페이지가 스크롤돼요. 확대한 동안에는 한 손가락으로 화면을 옮기고, 두 손가락으로 스크롤해요.",
+    },
+    { id: "zoom", title: "확대", body: "두 손가락을 벌리거나 오므려요." },
+    { id: "type", title: "입력", body: "아래 키보드 버튼을 누르세요." },
+    {
+      id: "paste",
+      title: "붙여넣기",
+      body: "클립보드 버튼을 누르면 폰에서 복사한 글을 붙여 넣어요.",
+    },
+    {
+      id: "trackpad",
+      title: "트랙패드 모드",
+      body: "더 보기 메뉴에서 켜면 손가락으로 포인터를 움직이고, 누르면 포인터 자리를 클릭해요.",
+    },
+  ],
+  selectTitle: "고르기",
+  valueTitle: "값 넣기",
+  put: "넣기",
+  filesOnPc: "파일은 PC에서 골라 주세요",
+  dialogTitle: "페이지 메시지",
+  ok: "확인",
+  close: "닫기",
   logInWithKept: "금고의 {host} ({site}) 계정으로 로그인해도 될까요?",
   logInNote:
     "도토리가 {host}{path} 로그인 칸에 직접 채워 넣어요. 대화하는 AI는 비밀번호를 보지 못해요.",
@@ -73,6 +113,7 @@ const ko = {
   settings: "설정",
   usage: "사용량",
   thisPc: "연결된 PC",
+  secretKept: "••••••••",
   usageBar: "{name} {count}",
   tooLarge: "한 번에 24MB까지 보낼 수 있어요",
   retry: "다시 해 보기",
@@ -126,7 +167,11 @@ const ko = {
   staying: "{pc}에 연결돼 있어요",
 };
 
-type Words = { readonly [Key in keyof typeof ko]: string };
+type Words = {
+  readonly [Key in keyof typeof ko]: (typeof ko)[Key] extends string
+    ? string
+    : (typeof ko)[Key];
+};
 
 const en: Words = {
   message: "What can I help with?",
@@ -169,7 +214,51 @@ const en: Words = {
   logIn: "Log in",
   later: "Later",
   finishInBrowser: "Finish this in the browser",
-  finishOnPc: "Open the browser from the chat window on your PC to finish this",
+  openBrowser: "Open browser",
+  browserDone: "I'm done",
+  taking: "Taking over",
+  keyboard: "Keyboard",
+  keyboardAway: "Hide keyboard",
+  browserMore: "More",
+  trackpad: "Trackpad mode",
+  centerPointer: "Center the pointer",
+  howTo: "Using the browser",
+  howToSteps: [
+    {
+      id: "click",
+      title: "Click",
+      body: "Tap where you want to click. Press and hold, then let go, to right-click.",
+    },
+    {
+      id: "drag",
+      title: "Drag",
+      body: "Press and hold, then move without letting go.",
+    },
+    {
+      id: "scroll",
+      title: "Scroll",
+      body: "Swipe to scroll the page. While zoomed in, one finger moves the view and two fingers scroll.",
+    },
+    { id: "zoom", title: "Zoom", body: "Pinch with two fingers." },
+    { id: "type", title: "Type", body: "Tap the keyboard button below." },
+    {
+      id: "paste",
+      title: "Paste",
+      body: "The clipboard button pastes what you copied on your phone.",
+    },
+    {
+      id: "trackpad",
+      title: "Trackpad mode",
+      body: "Turn it on from More to move the pointer with your finger and tap to click where it is.",
+    },
+  ],
+  selectTitle: "Choose an option",
+  valueTitle: "Enter a value",
+  put: "Fill in",
+  filesOnPc: "Pick files on your PC",
+  dialogTitle: "Message from the page",
+  ok: "OK",
+  close: "Close",
   logInWithKept:
     "Can I log in with the {host} ({site}) account from your vault?",
   logInNote:
@@ -206,6 +295,7 @@ const en: Words = {
   settings: "Settings",
   usage: "Usage",
   thisPc: "Connected PC",
+  secretKept: "••••••••",
   usageBar: "{name}, {count}",
   tooLarge: "You can send up to 24 MB at once",
   retry: "Try again",

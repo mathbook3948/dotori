@@ -21,6 +21,9 @@ import type {
   SkillPage,
   UsageReport,
   Word,
+  SettingsPage,
+  SettingsPart,
+  SettingsRow,
 } from "./link";
 import { encoded } from "../attach/read";
 
@@ -247,6 +250,8 @@ export const SAMPLE_SITE_LOGIN: SiteLogin = {
 
 export const SAMPLE_PAGE_ASK = "브라우저 샘플";
 
+export const SAMPLE_PAGE_URL = "https://shop.example.com/check";
+
 export const SAMPLE_PAGE: PageAsk = {
   id: 14,
   text: "로봇이 아니라는 확인을 눌러 주세요.",
@@ -275,6 +280,99 @@ export const SAMPLE_PICTURE: Picture = {
   width: 1280,
   height: 800,
 };
+
+export const SAMPLE_CITIES = ["서울", "부산", "제주"] as const;
+
+export type SamplePage = {
+  readonly checked: boolean;
+  readonly typing: boolean;
+  readonly name: string;
+  readonly city: number;
+  readonly sent: boolean;
+};
+
+export const SAMPLE_PAGE_START: SamplePage = {
+  checked: false,
+  typing: false,
+  name: "",
+  city: 0,
+  sent: false,
+};
+
+export const SAMPLE_CONFIRM = "Send it now?";
+
+export type SampleSpot = "check" | "name" | "city" | "go" | "elsewhere";
+
+const SPOTS: readonly (readonly [SampleSpot, number, number])[] = [
+  ["check", 140, 196],
+  ["name", 224, 268],
+  ["city", 300, 344],
+  ["go", 376, 424],
+];
+
+export function sampleSpot(y: number): SampleSpot {
+  const found = SPOTS.find(([, top, bottom]) => y >= top && y <= bottom);
+  return found === undefined ? "elsewhere" : found[0];
+}
+
+function escaped(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+const PHONE_PAGE_LOOK = [
+  "<style>",
+  "text{font-family:sans-serif;fill:#1f2a44}",
+  ".ground{fill:#f6f7f9}.bar{fill:#1f2a44}.brand{fill:#ffffff;font-weight:700}",
+  ".card{fill:#ffffff;stroke:#d5d9e0}.label{fill:#5b6476}",
+  ".box{fill:#ffffff;stroke:#9aa3b2;stroke-width:2}.ticked{fill:#2f6fed;stroke:#2f6fed;stroke-width:2}",
+  ".tick{fill:none;stroke:#ffffff;stroke-width:3}",
+  ".focused{fill:#ffffff;stroke:#2f6fed;stroke-width:2}",
+  ".go{fill:#2f6fed}.goText{fill:#ffffff;font-weight:700}",
+  "</style>",
+].join("");
+
+export const SAMPLE_HELD = { width: 1280, height: 800, left: 400 } as const;
+
+export function sampleHeldPage(page: SamplePage): Picture {
+  const { width, height, left } = SAMPLE_HELD;
+  const wide = width - left * 2;
+  const field = (top: number, label: string, value: string, on: boolean) =>
+    [
+      `<text x="${left}" y="${top - 8}" font-size="13" class="label">${label}</text>`,
+      `<rect x="${left}" y="${top}" width="${wide}" height="44" rx="8" class="${on ? "focused" : "card"}"/>`,
+      `<text x="${left + 12}" y="${top + 28}" font-size="16">${escaped(value)}</text>`,
+    ].join("");
+  const svg = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
+    PHONE_PAGE_LOOK,
+    `<rect width="${width}" height="${height}" class="ground"/>`,
+    `<rect width="${width}" height="56" class="bar"/>`,
+    '<text x="24" y="36" font-size="20" class="brand">SHOP</text>',
+    `<text x="${left}" y="104" font-size="22" font-weight="700">Security check</text>`,
+    `<rect x="${left}" y="140" width="${wide}" height="56" rx="8" class="card"/>`,
+    `<rect x="${left + 16}" y="154" width="28" height="28" rx="6" class="${page.checked ? "ticked" : "box"}"/>`,
+    page.checked
+      ? `<path d="M${left + 23} 168 l6 6 l11 -12" class="tick"/>`
+      : "",
+    `<text x="${left + 56}" y="174" font-size="16">I am not a robot</text>`,
+    field(224, "Name", page.name, page.typing),
+    field(300, "City", SAMPLE_CITIES[page.city] ?? "", false),
+    `<rect x="${left}" y="376" width="${wide}" height="48" rx="10" class="go"/>`,
+    `<text x="${width / 2}" y="406" text-anchor="middle" font-size="17" class="goText">Continue</text>`,
+    page.sent
+      ? `<text x="${left}" y="460" font-size="16" class="label">Sent</text>`
+      : "",
+    "</svg>",
+  ].join("");
+  return {
+    uri: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
+    width,
+    height,
+  };
+}
 
 export const SAMPLE_ROUTINES: RoutineList = {
   routines: [
@@ -583,3 +681,189 @@ export const SAMPLE_NO_USAGE: UsageReport = {
   models: { title: "", rows: [] },
   works: { title: "", rows: [] },
 };
+
+export type KeptSettings = Readonly<Record<string, string>>;
+
+export const SAMPLE_SETTINGS: KeptSettings = {
+  assistant: "도토리",
+  language: "ko",
+  pc: "서재 PC",
+  instructions: "",
+  chat_model: "claude-sonnet-5-5",
+  summary_model: "claude-haiku-5-5",
+  api_key: "kept",
+  "ask:notion": "off",
+};
+
+const NAME_LONGEST = 20;
+const INSTRUCTIONS_LONGEST = 2000;
+
+const TITLES: Readonly<Record<SettingsPart, string>> = {
+  index: "설정",
+  general: "일반",
+  instructions: "지침",
+  model: "모델",
+  connectors: "연결",
+  vault: "금고",
+  about: "정보",
+};
+
+function settingsRows(
+  part: SettingsPart,
+  kept: KeptSettings,
+): readonly SettingsRow[] {
+  if (part === "index") {
+    return (
+      [
+        "general",
+        "instructions",
+        "model",
+        "connectors",
+        "vault",
+        "about",
+      ] as const
+    ).map((opened) => ({
+      id: TITLES[opened],
+      label: TITLES[opened],
+      under: null,
+      value: { kind: "opens", part: opened },
+    }));
+  }
+  if (part === "general") {
+    return [
+      {
+        id: "assistant",
+        label: "이름",
+        under: null,
+        value: {
+          kind: "text",
+          text: kept["assistant"] ?? "",
+          longest: NAME_LONGEST,
+          lines: false,
+        },
+      },
+      {
+        id: "language",
+        label: "언어",
+        under: null,
+        value: {
+          kind: "choice",
+          chosen: kept["language"] ?? "ko",
+          options: [
+            { id: "ko", label: "한국어" },
+            { id: "en", label: "English" },
+          ],
+        },
+      },
+      {
+        id: "pc",
+        label: "이 PC",
+        under: null,
+        value: {
+          kind: "text",
+          text: kept["pc"] ?? "",
+          longest: NAME_LONGEST,
+          lines: false,
+        },
+      },
+    ];
+  }
+  if (part === "instructions") {
+    return [
+      {
+        id: "instructions",
+        label: "지침",
+        under:
+          "도토리가 늘 지키는 규칙이에요. 채팅창에서 바꿔 달라고 부탁해 보세요.",
+        value: {
+          kind: "text",
+          text: kept["instructions"] ?? "",
+          longest: INSTRUCTIONS_LONGEST,
+          lines: true,
+        },
+      },
+    ];
+  }
+  if (part === "model") {
+    return [
+      {
+        id: "provider",
+        label: "제공자",
+        under: null,
+        value: { kind: "shown", text: "Anthropic" },
+      },
+      ...(["chat_model", "summary_model"] as const).map((id) => ({
+        id,
+        label: id === "chat_model" ? "대화 모델" : "요약 모델",
+        under: null,
+        value: {
+          kind: "text" as const,
+          text: kept[id] ?? "",
+          longest: 200,
+          lines: false,
+        },
+      })),
+      {
+        id: "api_key",
+        label: "API 키",
+        under: null,
+        value: { kind: "secret", set: (kept["api_key"] ?? "") !== "" },
+      },
+    ];
+  }
+  if (part === "connectors") {
+    return [
+      {
+        id: "telegram",
+        label: "Telegram",
+        under: null,
+        value: { kind: "shown", text: "연결돼 있어요" },
+      },
+      {
+        id: "ask:notion",
+        label: "notion",
+        under: "다시 로그인해 주세요",
+        value: { kind: "toggle", on: kept["ask:notion"] === "on" },
+      },
+    ];
+  }
+  if (part === "vault") {
+    return [
+      {
+        id: "bank",
+        label: "bank",
+        under: null,
+        value: { kind: "shown", text: "bank.example.com" },
+      },
+    ];
+  }
+  if (part === "about") {
+    return [
+      {
+        id: "version",
+        label: "dotori",
+        under: null,
+        value: { kind: "shown", text: "0.1.6" },
+      },
+    ];
+  }
+  return [];
+}
+
+export function settingsPage(
+  part: SettingsPart,
+  kept: KeptSettings,
+  note: string | null,
+): SettingsPage {
+  return { part, title: TITLES[part], rows: settingsRows(part, kept), note };
+}
+
+export function settingsRefusal(row: string, value: string): string | null {
+  const longest = row === "instructions" ? INSTRUCTIONS_LONGEST : NAME_LONGEST;
+  if (value.trim().length <= longest) {
+    return null;
+  }
+  return row === "instructions"
+    ? `지침은 ${String(longest)}자까지 적을 수 있어요`
+    : `이름은 ${String(longest)}자까지 쓸 수 있어요`;
+}

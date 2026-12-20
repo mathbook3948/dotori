@@ -22,6 +22,13 @@ import {
   SAMPLE_PAGE,
   SAMPLE_PAGE_ASK,
   SAMPLE_PICTURE,
+  SAMPLE_PAGE_URL,
+  SAMPLE_CITIES,
+  SAMPLE_CONFIRM,
+  SAMPLE_PAGE_START,
+  sampleHeldPage,
+  sampleSpot,
+  type SamplePage,
   SAMPLE_SITE_LOGIN,
   SAMPLE_SITE_LOGIN_ASK,
   SAMPLE_BLOCKS,
@@ -48,6 +55,10 @@ import {
   SAMPLE_NO_MATCH,
   SAMPLE_NO_USAGE,
   SAMPLE_USAGE,
+  SAMPLE_SETTINGS,
+  settingsPage,
+  settingsRefusal,
+  type KeptSettings,
   SAMPLE_SKILL,
   SAMPLE_SKILLS,
   SAMPLE_ROUTINE_TOLD,
@@ -66,13 +77,17 @@ const IDLE: ScreenState = {
   asked: null,
   login: null,
   card: null,
+  picker: null,
 };
 
 const BROWSER_ASKS: ReadonlyMap<string, ScreenState> = new Map([
   [SAMPLE_FILL_ASK, { ...IDLE, mode: "agent", card: SAMPLE_FILL }],
   [SAMPLE_KEPT_ASK, { ...IDLE, mode: "agent", card: SAMPLE_KEPT }],
   [SAMPLE_SITE_LOGIN_ASK, { ...IDLE, mode: "agent", login: SAMPLE_SITE_LOGIN }],
-  [SAMPLE_PAGE_ASK, { ...IDLE, mode: "agent", asked: SAMPLE_PAGE }],
+  [
+    SAMPLE_PAGE_ASK,
+    { ...IDLE, mode: "agent", url: SAMPLE_PAGE_URL, asked: SAMPLE_PAGE },
+  ],
 ]);
 
 export function fakeLink(): Link {
@@ -85,6 +100,8 @@ export function fakeLink(): Link {
   let routines: RoutineList = SAMPLE_ROUTINES;
   let skills: SkillList = SAMPLE_SKILLS;
   let memory: MemoryList = SAMPLE_MEMORY;
+  let kept: KeptSettings = SAMPLE_SETTINGS;
+  let held: SamplePage = SAMPLE_PAGE_START;
   const split = new Set<string>();
 
   function listSkills(list: SkillList) {
@@ -121,6 +138,63 @@ export function fakeLink(): Link {
       broadcast("assistant", said, plainBlocks(said), null);
       tell({ kind: "working", busy: false });
     }, REPLY_DELAY_MS);
+  }
+
+  function heldPage(said: unknown) {
+    const field = (name: string): unknown => Reflect.get(Object(said), name);
+    const kind = field("kind");
+    if (kind === "mouse" && field("event") === "down") {
+      const spot = sampleSpot(Number(field("y")));
+      held = {
+        ...held,
+        checked: spot === "check" ? !held.checked : held.checked,
+        typing: spot === "name",
+      };
+      if (spot === "go") {
+        show({
+          ...screen,
+          picker: {
+            id: `dialog@${String(field("x"))},${String(field("y"))}`,
+            kind: "dialog",
+            asks: true,
+            message: SAMPLE_CONFIRM,
+            value: null,
+          },
+        });
+      }
+      if (spot === "city") {
+        show({
+          ...screen,
+          picker: {
+            id: `select@${String(field("x"))},${String(field("y"))}`,
+            kind: "select",
+            selected: held.city,
+            options: SAMPLE_CITIES.map((label, n) => ({
+              id: String(n),
+              label,
+              disabled: false,
+            })),
+          },
+        });
+      }
+    } else if (kind === "text" && held.typing) {
+      held = { ...held, name: held.name + String(field("text")) };
+    } else if (
+      kind === "key" &&
+      field("event") === "down" &&
+      field("key") === "Backspace" &&
+      held.typing
+    ) {
+      held = { ...held, name: Array.from(held.name).slice(0, -1).join("") };
+    } else if (kind === "pick") {
+      const value = field("value");
+      held = {
+        ...held,
+        city: typeof value === "number" ? value : held.city,
+        sent: held.sent || field("accept") === true,
+      };
+      show({ ...screen, picker: null });
+    }
   }
 
   let lastAsked = "";
@@ -282,10 +356,14 @@ export function fakeLink(): Link {
     },
     nextFrame() {
       setTimeout(() => {
-        if (screen.asked !== null) {
+        if (screen.asked !== null || screen.mode === "owner") {
           tell({
             kind: "screen",
-            said: { kind: "frame", picture: SAMPLE_PICTURE },
+            said: {
+              kind: "frame",
+              picture:
+                screen.mode === "owner" ? sampleHeldPage(held) : SAMPLE_PICTURE,
+            },
           });
         }
       }, REPLY_DELAY_MS);
@@ -374,6 +452,20 @@ export function fakeLink(): Link {
       setTimeout(() => tell({ kind: "usage", usage }), REPLY_DELAY_MS);
       return true;
     },
+    settings(part) {
+      const page = settingsPage(part, kept, null);
+      setTimeout(() => tell({ kind: "settings", page }), REPLY_DELAY_MS);
+      return true;
+    },
+    setSetting(part, row, value) {
+      const note = settingsRefusal(row, value);
+      if (note === null) {
+        kept = { ...kept, [row]: value.trim() };
+      }
+      const page = settingsPage(part, kept, note);
+      setTimeout(() => tell({ kind: "settings", page }), REPLY_DELAY_MS);
+      return true;
+    },
     watched: () => true,
     notices: () => true,
     splitFact(id) {
@@ -399,11 +491,23 @@ export function fakeLink(): Link {
       };
       return true;
     },
-    toScreen() {
+    toScreen(line) {
       if (screen === IDLE) {
         return false;
       }
-      browserAnswered();
+      const said: unknown = JSON.parse(line);
+      const kind = Reflect.get(Object(said), "kind");
+      if (kind === "take") {
+        show({ ...screen, mode: "waiting" });
+        setTimeout(() => show({ ...screen, mode: "owner" }), REPLY_DELAY_MS);
+      } else if (kind === "give") {
+        held = SAMPLE_PAGE_START;
+        browserAnswered();
+      } else if (screen.mode === "owner") {
+        heldPage(said);
+      } else {
+        browserAnswered();
+      }
       return true;
     },
     retry() {

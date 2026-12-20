@@ -29,6 +29,8 @@ function counting() {
     fact: () => false,
     forgetFact: () => false,
     splitFact: () => false,
+    settings: () => false,
+    setSetting: () => false,
     usage(span) {
       said.push(span);
       return true;

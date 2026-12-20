@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { GlassView } from "expo-glass-effect";
 import { useRef, useState, useSyncExternalStore } from "react";
 import {
   FlatList,
@@ -18,7 +19,7 @@ import Animated, {
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { Quote } from "../link/link";
-import { palettes, useScheme } from "../theme";
+import { palettes, placed, spacing, useScheme } from "../theme";
 import { words } from "../words";
 import { CardView } from "./CardView";
 import { ChatHead } from "./ChatHead";
@@ -30,6 +31,9 @@ import { ChatFoot } from "./ChatFoot";
 import {
   AWAY_FROM_LATEST,
   EXPAND_MS,
+  GLASS,
+  GLASS_IN,
+  GLASS_OUT,
   FOLLOW_SLACK,
   ICON,
   RISE,
@@ -74,11 +78,15 @@ export function Chat() {
   const shown = useRef(false);
   const [away, setAway] = useState(false);
   const [placing, setPlacing] = useState(false);
+  const [under, setUnder] = useState(0);
   const latest = useSharedValue(0);
   const aimed = useRef(false);
   const latestShown = useAnimatedStyle(() => ({
-    opacity: latest.get(),
+    opacity: GLASS ? 1 : latest.get(),
     transform: [{ translateY: (1 - latest.get()) * RISE }],
+  }));
+  const latestFace = useAnimatedStyle(() => ({
+    opacity: GLASS ? latest.get() : 1,
   }));
 
   function scrolled(event: NativeSyntheticEvent<NativeScrollEvent>) {
@@ -145,6 +153,7 @@ export function Chat() {
         <View style={styles.lineArea}>
           <FlatList
             ref={list}
+            testID="lines"
             style={styles.lineList}
             data={items}
             keyExtractor={(item) => item.id}
@@ -192,38 +201,62 @@ export function Chat() {
             }
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.lines}
+            contentContainerStyle={[
+              styles.lines,
+              placed({ paddingBottom: under }),
+            ]}
           />
           <Animated.View
+            testID="to-latest-place"
             pointerEvents={away ? "box-none" : "none"}
             accessibilityElementsHidden={!away}
             importantForAccessibility={away ? "auto" : "no-hide-descendants"}
-            style={[styles.toLatest, latestShown]}
+            style={[
+              styles.toLatest,
+              placed({ bottom: under + spacing.md }),
+              latestShown,
+            ]}
           >
-            <Pressable
-              testID="to-latest"
-              disabled={!away}
-              accessibilityRole="button"
-              accessibilityLabel={words.toLatest}
-              onPress={toLatest}
-              style={styles.toLatestButton}
+            <GlassView
+              glassEffectStyle={away ? GLASS_IN : GLASS_OUT}
+              isInteractive
+              style={[
+                styles.toLatestButton,
+                GLASS ? null : styles.toLatestSolid,
+              ]}
             >
-              <Ionicons
-                name="chevron-down"
-                size={ICON}
-                color={palettes[scheme].text}
-              />
-            </Pressable>
+              <Pressable
+                testID="to-latest"
+                disabled={!away}
+                accessibilityRole="button"
+                accessibilityLabel={words.toLatest}
+                onPress={toLatest}
+                style={styles.toLatestPress}
+              >
+                <Animated.View style={latestFace}>
+                  <Ionicons
+                    name="chevron-down"
+                    size={ICON}
+                    color={palettes[scheme].text}
+                  />
+                </Animated.View>
+              </Pressable>
+            </GlassView>
           </Animated.View>
+          <View
+            style={styles.composerFloat}
+            onLayout={(event) => setUnder(event.nativeEvent.layout.height)}
+          >
+            <Composer
+              replying={replying}
+              drafts={drafts}
+              tooLarge={tooLarge}
+              ready={phase === "open"}
+              styles={styles}
+              scheme={scheme}
+            />
+          </View>
         </View>
-        <Composer
-          replying={replying}
-          drafts={drafts}
-          tooLarge={tooLarge}
-          ready={phase === "open"}
-          styles={styles}
-          scheme={scheme}
-        />
       </KeyboardAvoidingView>
       {placing ? (
         <Places
