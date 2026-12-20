@@ -90,6 +90,14 @@ pub(crate) struct Installer {
     pub(crate) size: u64,
 }
 
+/// An installer fetched whole, with the hash the signed checksums give for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Fetched {
+    pub(crate) path: PathBuf,
+    /// Lowercase hex.
+    pub(crate) sha256: String,
+}
+
 /// Why an installer was not fetched.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Unfetched {
@@ -269,13 +277,13 @@ pub(crate) async fn asked(
     newer(&String::from_utf8_lossy(&answer), source, current, kind)
 }
 
-/// Fetches `installer` into `folder` and says where it is, telling `got` how many bytes came so
+/// Fetches `installer` into `folder` and says where it is and what its hash must be, telling `got` how many bytes came so
 /// far. Blocks while it fetches.
 pub(crate) fn fetch(
     folder: &Path,
     installer: &Installer,
     got: &dyn Fn(u64),
-) -> Result<PathBuf, Unfetched> {
+) -> Result<Fetched, Unfetched> {
     let web = HttpsStream::new(STALL).map_err(Unfetched::Failed)?;
     let key = VerifyingKey::from_bytes(&RELEASE_KEY)
         .map_err(|error| Unfetched::Failed(error.to_string()))?;
@@ -310,7 +318,7 @@ pub(crate) async fn fetched(
     installer: &Installer,
     key: &VerifyingKey,
     got: &dyn Fn(u64),
-) -> Result<PathBuf, Unfetched> {
+) -> Result<Fetched, Unfetched> {
     let failed = |error: std::io::Error| Unfetched::Failed(error.to_string());
     if !plain(&installer.name) {
         return Err(Unfetched::Failed(format!(
@@ -353,7 +361,10 @@ pub(crate) async fn fetched(
     }
     let path = folder.join(&installer.name);
     std::fs::rename(&part, &path).map_err(failed)?;
-    Ok(path)
+    Ok(Fetched {
+        path,
+        sha256: expected,
+    })
 }
 
 fn block_on<T>(work: impl Future<Output = T>) -> Option<T> {

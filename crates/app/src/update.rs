@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::fs::File;
+use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Child;
@@ -13,16 +14,24 @@ use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_connectors::sandbox::root_owned;
+use sha2::Digest;
+use sha2::Sha256;
+
 use crate::home::Home;
 use crate::link;
 use crate::lock::Exclusive;
 use crate::releases;
+use crate::releases::Fetched;
 use crate::releases::Installer;
 use crate::releases::Kind;
 use crate::releases::Unfetched;
 
 /// The command the helper runs as.
 pub(crate) const COMMAND: &str = "update";
+/// The command the installed dotori runs as root, through `pkexec`, to install a package.
+pub(crate) const PACKAGE_COMMAND: &str = "install-package";
+const APT: &str = "/usr/bin/apt-get";
 const STAGED: &str = ".dotori-update";
 const OLD: &str = ".dotori-old";
 const QUIT_WAIT: Duration = Duration::from_secs(120);
@@ -38,8 +47,9 @@ pub(crate) enum Swap {
     Bundle { staged: PathBuf, bundle: PathBuf },
     /// The files of the Linux archive, unpacked beside the program already, move into `folder`.
     Files { staged: PathBuf, folder: PathBuf },
-    /// The system installs the Debian package, after asking for the administrator's password.
-    Package { package: PathBuf },
+    /// The system installs the Debian package, after asking for the administrator's password,
+    /// only when its bytes still hash to `sha256`, the hash the signed checksums gave.
+    Package { package: PathBuf, sha256: String },
     /// The Windows installer runs without asking anything.
     Setup { setup: PathBuf },
 }
@@ -54,7 +64,9 @@ impl Swap {
             Self::Files { staged, folder } => {
                 vec![String::from("files"), text(staged), text(folder)]
             }
-            Self::Package { package } => vec![String::from("package"), text(package)],
+            Self::Package { package, sha256 } => {
+                vec![String::from("package"), text(package), sha256.clone()]
+            }
             Self::Setup { setup } => vec![String::from("setup"), text(setup)],
         }
     }
@@ -70,13 +82,16 @@ impl Swap {
                 staged: path(1)?,
                 folder: path(2)?,
             },
-            "package" => Self::Package { package: path(1)? },
+            "package" => Self::Package {
+                package: path(1)?,
+                sha256: arguments.get(2).filter(|hash| is_sha256(hash))?.clone(),
+            },
             "setup" => Self::Setup { setup: path(1)? },
             _ => return None,
         };
         let expected = match swap {
-            Self::Bundle { .. } | Self::Files { .. } => 3,
-            Self::Package { .. } | Self::Setup { .. } => 2,
+            Self::Bundle { .. } | Self::Files { .. } | Self::Package { .. } => 3,
+            Self::Setup { .. } => 2,
         };
         (arguments.len() == expected).then_some(swap)
     }
@@ -91,9 +106,20 @@ impl Swap {
         match self {
             Self::Bundle { staged, bundle } => trade(staged, bundle),
             Self::Files { staged, folder } => move_in(staged, folder),
-            Self::Package { package } => run(dotori_native::command("/usr/bin/pkexec")
-                .args(["apt-get", "install", "--yes"])
-                .arg(package)),
+            Self::Package { package, sha256 } => {
+                let program = std::env::current_exe().map_err(|error| error.to_string())?;
+                if !root_owned(&program) {
+                    return Err(format!(
+                        "{} is not a program only root can change",
+                        program.display()
+                    ));
+                }
+                run(dotori_native::command("/usr/bin/pkexec")
+                    .arg(program)
+                    .arg(PACKAGE_COMMAND)
+                    .arg(package)
+                    .arg(sha256))
+            }
             Self::Setup { setup } => run(dotori_native::command(setup).args([
                 "/VERYSILENT",
                 "/SUPPRESSMSGBOXES",
@@ -125,7 +151,7 @@ pub(crate) fn install(
     let fetched = releases::fetch(&home.updates(), installer, got)?;
     let swap = match prepare(installer.kind, &fetched, program, &home.updates()) {
         Ok(Some(swap)) => swap,
-        Ok(None) => return Ok(Updated::ByHand(fetched)),
+        Ok(None) => return Ok(Updated::ByHand(fetched.path)),
         Err(error) => return Err(Unfetched::Failed(error)),
     };
     let handed = hand_over(home, program, &swap).and_then(|mut helper| {
@@ -146,28 +172,29 @@ pub(crate) fn install(
     })
 }
 
-/// Readies the installer at `fetched` while dotori still runs: unpacks what has to be unpacked
+/// Readies the installer `fetched` while dotori still runs: unpacks what has to be unpacked
 /// beside the program, on the same disk, so putting it in place later only moves it. `None` when
 /// the program does not run from a place an update can replace.
 pub(crate) fn prepare(
     kind: Kind,
-    fetched: &Path,
+    fetched: &Fetched,
     program: &Path,
     folder: &Path,
 ) -> Result<Option<Swap>, String> {
     match kind {
         Kind::WindowsSetup => Ok(Some(Swap::Setup {
-            setup: fetched.to_owned(),
+            setup: fetched.path.clone(),
         })),
         Kind::LinuxPackage => Ok(Some(Swap::Package {
-            package: fetched.to_owned(),
+            package: fetched.path.clone(),
+            sha256: fetched.sha256.clone(),
         })),
         Kind::LinuxArchive => {
             let Some(place) = program.parent() else {
                 return Ok(None);
             };
             let staged = place.join(STAGED);
-            unpack(fetched, &staged)?;
+            unpack(&fetched.path, &staged)?;
             Ok(Some(Swap::Files {
                 staged,
                 folder: place.to_owned(),
@@ -178,7 +205,7 @@ pub(crate) fn prepare(
                 return Ok(None);
             };
             let staged = bundle.with_file_name(format!("{STAGED}.app"));
-            copy_from_disk(fetched, &folder.join("mounted"), &staged)?;
+            copy_from_disk(&fetched.path, &folder.join("mounted"), &staged)?;
             Ok(Some(Swap::Bundle { staged, bundle }))
         }
     }
@@ -269,6 +296,76 @@ fn move_in(staged: &Path, folder: &Path) -> Result<(), String> {
             .map_err(|error| format!("{}: {error}", target.display()))?;
     }
     fs::remove_dir(staged).map_err(|error| format!("{}: {error}", staged.display()))
+}
+
+fn is_sha256(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+/// `dotori install-package <package> <sha256>`, run as root: copies the package into a folder
+/// only root can change, and has apt install that copy only when it hashes to `sha256`. What the
+/// owner's account can still change after the check never reaches apt.
+pub(crate) fn install_package(arguments: &[String]) -> Result<(), String> {
+    let [package, sha256] = arguments else {
+        return Err(format!(
+            "usage: dotori {PACKAGE_COMMAND} <package> <sha256>"
+        ));
+    };
+    let folder = private_folder()?;
+    let installed = copy_verified(Path::new(package), sha256, &folder).and_then(|copy| {
+        run(dotori_native::command(APT)
+            .args(["install", "--yes"])
+            .arg(copy))
+    });
+    let _ = fs::remove_dir_all(&folder);
+    installed
+}
+
+fn private_folder() -> Result<PathBuf, String> {
+    let tag = getrandom::u64().map_err(|error| format!("no random source: {error}"))?;
+    let folder = std::env::temp_dir().join(format!("dotori-package-{tag:016x}"));
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder
+        .create(&folder)
+        .map_err(|error| format!("{}: {error}", folder.display()))?;
+    Ok(folder)
+}
+
+fn copy_verified(package: &Path, sha256: &str, folder: &Path) -> Result<PathBuf, String> {
+    let failed = |path: &Path, error: io::Error| format!("{}: {error}", path.display());
+    let mut from = File::open(package).map_err(|error| failed(package, error))?;
+    if !from
+        .metadata()
+        .map_err(|error| failed(package, error))?
+        .is_file()
+    {
+        return Err(format!("{} is not a file", package.display()));
+    }
+    let copy = folder.join("dotori.deb");
+    let mut to = File::create_new(&copy).map_err(|error| failed(&copy, error))?;
+    io::copy(&mut from, &mut to).map_err(|error| failed(&copy, error))?;
+    drop(to);
+    let bytes = fs::read(&copy).map_err(|error| failed(&copy, error))?;
+    let got: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if got != sha256 {
+        let _ = fs::remove_file(&copy);
+        return Err(format!(
+            "{} is not the package that was verified",
+            package.display()
+        ));
+    }
+    Ok(copy)
 }
 
 fn run(command: &mut std::process::Command) -> Result<(), String> {

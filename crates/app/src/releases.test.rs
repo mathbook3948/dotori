@@ -287,14 +287,20 @@ fn an_installer_the_checksums_vouch_for_lands_whole_in_the_folder() {
     let web = published(&vouching(body), body);
 
     let got = RefCell::new(Vec::new());
-    let path = run(fetched(&web, &folder, &dmg(), &key(), &|so_far| {
+    let fetched = run(fetched(&web, &folder, &dmg(), &key(), &|so_far| {
         got.borrow_mut().push(so_far)
     }))
     .expect("fetched");
 
     assert_eq!(got.into_inner(), [3, 6, 9, 12, 15, 16]);
-    assert_eq!(path, folder.join(&dmg().name));
-    assert_eq!(fs::read(&path).expect("read"), body);
+    assert_eq!(
+        fetched,
+        Fetched {
+            path: folder.join(&dmg().name),
+            sha256: sha(body),
+        }
+    );
+    assert_eq!(fs::read(&fetched.path).expect("read"), body);
     assert!(!folder.join(format!("{}.part", dmg().name)).exists());
     let _ = fs::remove_dir_all(&folder);
 }
