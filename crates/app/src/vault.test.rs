@@ -291,9 +291,7 @@ fn a_message_from_another_pc_never_empties_a_vault_that_lost_its_key() {
 fn a_full_vault_takes_no_new_name_but_still_removes() {
     let folder = folder();
     let vault = vault(&folder);
-    for n in 0..MAX_SECRETS {
-        vault.set(&format!("K{n}"), "v", 10).expect("kept");
-    }
+    vault.fill("K", 10).expect("kept");
 
     assert!(vault.set("ONE_MORE", "v", 20).is_err());
     vault.remove("K0", 30).expect("removed");

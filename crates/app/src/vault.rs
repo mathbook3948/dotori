@@ -203,6 +203,29 @@ impl Vault {
         self.write(name, Some(&sealed), now_ms)
     }
 
+    #[cfg(test)]
+    pub(crate) fn fill(&self, prefix: &str, now_ms: i64) -> Result<(), String> {
+        let key = self.key(Make::Recover)?;
+        let sealed = (0..MAX_SECRETS)
+            .map(|n| {
+                let name = format!("{prefix}{n}");
+                seal(&key, &name, "value").map(|sealed| (name, sealed))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        self.with(|connection| {
+            immediate(connection, |connection| {
+                for (name, sealed) in &sealed {
+                    connection.execute(
+                        &format!("INSERT INTO secrets (name, sealed, changed_ms) SELECT ?1, ?2, ?3 {ROOM} {UPSERT}"),
+                        params![name, sealed, now_ms, MAX_SECRETS],
+                    )?;
+                }
+                bump(connection)?;
+                Ok(())
+            })
+        })
+    }
+
     /// Removes what is kept under `name`. The other PCs remove it too.
     pub(crate) fn remove(&self, name: &str, now_ms: i64) -> Result<(), String> {
         let name = checked_name(name)?;
