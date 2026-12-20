@@ -1,5 +1,4 @@
 import type { Link } from "../link/link";
-import type { Area } from "./touch";
 import {
   allowLine,
   answerLine,
@@ -10,7 +9,6 @@ import {
   pickCancelLine,
   pickLine,
   pressLine,
-  sizeLine,
   takeLine,
   type BrowserCard,
   type CardAnswer,
@@ -54,7 +52,6 @@ export type BrowserStore = {
   readonly logIn: (id: number, given: Given | null) => void;
   readonly askLater: () => void;
   readonly hold: (on: boolean) => void;
-  readonly size: (area: Area, scale: number) => void;
   readonly input: (lines: readonly string[]) => void;
   readonly pick: (value: number | string) => void;
   readonly pickCancel: () => void;
@@ -97,8 +94,6 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
   let front = true;
   let heard: { readonly remove: () => void } | null = null;
   let taken = false;
-  let area: { readonly area: Area; readonly scale: number } | null = null;
-  let fitSent: string | null = null;
 
   function change(next: Browser) {
     browser = next;
@@ -141,16 +136,6 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
     return state !== null && state.mode === "owner";
   }
 
-  function fit() {
-    if (!holding || !owning() || area === null) {
-      return;
-    }
-    const line = sizeLine(area.area.width, area.area.height, area.scale);
-    if (line !== fitSent && link.toScreen(line)) {
-      fitSent = line;
-    }
-  }
-
   function takeOver() {
     if (!holding || taken || state === null) {
       return;
@@ -179,12 +164,8 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
 
   function stated(next: ScreenState | null) {
     state = next;
-    if (!owning()) {
-      fitSent = null;
-    }
     change(shown());
     takeOver();
-    fit();
     wantFrame();
   }
 
@@ -199,7 +180,6 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
       wantFrame();
       return;
     }
-    fitSent = null;
     if (taken && state !== null && link.toScreen(giveLine(null))) {
       taken = false;
     }
@@ -299,7 +279,6 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
       holding = false;
       const held = taken;
       taken = false;
-      fitSent = null;
       if (state === null) {
         return;
       }
@@ -311,10 +290,6 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
         state = { ...state, asked: null, picker: null };
         change(shown());
       }
-    },
-    size(next, scale) {
-      area = { area: next, scale };
-      fit();
     },
     input(lines) {
       if (!holding || !owning()) {

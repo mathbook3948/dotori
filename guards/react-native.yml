@@ -171,7 +171,7 @@ note: |
   - react-native-reanimated: the default `Animated`, `css`, `Easing`, `useSharedValue`,
     `useAnimatedStyle`, `withTiming`, `withSpring`, each under its own name.
   - react-native-gesture-handler: `GestureDetector`, `GestureHandlerRootView`, and the
-    `use...Gesture` and `use...Gestures` hooks.
+    `use...Gesture` hooks for pan, pinch, long press, tap and fling, and the `use...Gestures` hooks.
   - react-native-keyboard-controller: `KeyboardProvider`, `KeyboardAvoidingView`,
     `KeyboardStickyView`, `KeyboardAwareScrollView`.
   - react-native-worklets: nothing.
@@ -210,7 +210,7 @@ rule:
       not:
         has:
           field: name
-          regex: ^(GestureDetector|GestureHandlerRootView|use(Pan|LongPress|Tap|Fling)Gesture|use(Competing|Exclusive|Simultaneous)Gestures)$
+          regex: ^(GestureDetector|GestureHandlerRootView|use(Pan|Pinch|LongPress|Tap|Fling)Gesture|use(Competing|Exclusive|Simultaneous)Gestures)$
     - kind: import_specifier
       inside:
         stopBy: end

@@ -369,30 +369,51 @@ export function giveLine(ask: number | null): string {
   );
 }
 
-export function sizeLine(width: number, height: number, scale: number): string {
-  return JSON.stringify({
-    kind: "size",
-    width: Math.round(width),
-    height: Math.round(height),
-    scale,
-  });
-}
-
 export type OnPage = { readonly x: number; readonly y: number };
 
-function mouseLine(event: "move" | "down" | "up", at: OnPage): string {
+export type Button = "left" | "right";
+
+function mouseLine(
+  event: "move" | "down" | "up",
+  at: OnPage,
+  button: Button,
+): string {
   return JSON.stringify({
     kind: "mouse",
     event,
     x: at.x,
     y: at.y,
-    button: event === "move" ? "none" : "left",
+    button: event === "move" ? "none" : button,
     clicks: event === "move" ? 0 : 1,
   });
 }
 
+export function clickLines(at: OnPage, button: Button): readonly string[] {
+  return [
+    mouseLine("move", at, button),
+    mouseLine("down", at, button),
+    mouseLine("up", at, button),
+  ];
+}
+
 export function tapLines(at: OnPage): readonly string[] {
-  return [mouseLine("move", at), mouseLine("down", at), mouseLine("up", at)];
+  return clickLines(at, "left");
+}
+
+export function moveLine(at: OnPage): string {
+  return mouseLine("move", at, "left");
+}
+
+export function holdLines(at: OnPage): readonly string[] {
+  return [mouseLine("move", at, "left"), mouseLine("down", at, "left")];
+}
+
+export function letGoLine(at: OnPage): string {
+  return mouseLine("up", at, "left");
+}
+
+export function textLine(text: string): string {
+  return JSON.stringify({ kind: "text", text });
 }
 
 export function wheelLine(at: OnPage, dx: number, dy: number): string {
@@ -424,9 +445,7 @@ export function typedLines(before: string, after: string): readonly string[] {
   const same = kept === -1 ? longest : kept;
   const added = now.slice(same).join("");
   const erased = was.slice(same).flatMap(() => keyLines("Backspace"));
-  return added === ""
-    ? erased
-    : [...erased, JSON.stringify({ kind: "text", text: added })];
+  return added === "" ? erased : [...erased, textLine(added)];
 }
 
 export function pickLine(value: number | string): string {

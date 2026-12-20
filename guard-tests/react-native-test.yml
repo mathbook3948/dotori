@@ -80,6 +80,7 @@ id: motion-and-gestures-from-the-allowed-list
 valid:
   - 'import Animated, { css, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";'
   - 'import { GestureDetector, useCompetingGestures, useLongPressGesture, usePanGesture } from "react-native-gesture-handler";'
+  - 'import { usePinchGesture, useTapGesture } from "react-native-gesture-handler";'
   - 'import { KeyboardAvoidingView, KeyboardProvider } from "react-native-keyboard-controller";'
 invalid:
   - 'import { useAnimatedReaction } from "react-native-reanimated";'
@@ -94,6 +95,7 @@ invalid:
   - 'import { KeyboardEvents } from "react-native-keyboard-controller";'
   - 'import Handler from "react-native-gesture-handler";'
   - 'import { Gesture } from "react-native-gesture-handler";'
+  - 'import { useRotationGesture } from "react-native-gesture-handler";'
   - 'import { withTiming as wt } from "react-native-reanimated";'
   - 'import { useDerivedValue } from "react-native-reanimated";'
   - 'export { useAnimatedReaction, runOnJS } from "react-native-reanimated";'

@@ -26,7 +26,7 @@ import {
   SAMPLE_CITIES,
   SAMPLE_CONFIRM,
   SAMPLE_PAGE_START,
-  samplePhonePage,
+  sampleHeldPage,
   sampleSpot,
   type SamplePage,
   SAMPLE_SITE_LOGIN,
@@ -103,7 +103,6 @@ export function fakeLink(): Link {
   let memory: MemoryList = SAMPLE_MEMORY;
   let kept: KeptSettings = SAMPLE_SETTINGS;
   let held: SamplePage = SAMPLE_PAGE_START;
-  let fit: { readonly width: number; readonly height: number } | null = null;
   const split = new Set<string>();
 
   function listSkills(list: SkillList) {
@@ -145,9 +144,7 @@ export function fakeLink(): Link {
   function heldPage(said: unknown) {
     const field = (name: string): unknown => Reflect.get(Object(said), name);
     const kind = field("kind");
-    if (kind === "size") {
-      fit = { width: Number(field("width")), height: Number(field("height")) };
-    } else if (kind === "mouse" && field("event") === "down") {
+    if (kind === "mouse" && field("event") === "down") {
       const spot = sampleSpot(Number(field("y")));
       held = {
         ...held,
@@ -366,9 +363,7 @@ export function fakeLink(): Link {
             said: {
               kind: "frame",
               picture:
-                fit === null || screen.mode !== "owner"
-                  ? SAMPLE_PICTURE
-                  : samplePhonePage(fit.width, fit.height, held),
+                screen.mode === "owner" ? sampleHeldPage(held) : SAMPLE_PICTURE,
             },
           });
         }
@@ -515,7 +510,6 @@ export function fakeLink(): Link {
         setTimeout(() => show({ ...screen, mode: "owner" }), REPLY_DELAY_MS);
       } else if (kind === "give") {
         held = SAMPLE_PAGE_START;
-        fit = null;
         browserAnswered();
       } else if (screen.mode === "owner") {
         heldPage(said);

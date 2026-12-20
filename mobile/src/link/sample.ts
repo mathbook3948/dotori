@@ -335,35 +335,36 @@ const PHONE_PAGE_LOOK = [
   "</style>",
 ].join("");
 
-export function samplePhonePage(
-  width: number,
-  height: number,
-  page: SamplePage,
-): Picture {
-  const wide = width - 32;
+export const SAMPLE_HELD = { width: 1280, height: 800, left: 400 } as const;
+
+export function sampleHeldPage(page: SamplePage): Picture {
+  const { width, height, left } = SAMPLE_HELD;
+  const wide = width - left * 2;
   const field = (top: number, label: string, value: string, on: boolean) =>
     [
-      `<text x="16" y="${top - 8}" font-size="13" class="label">${label}</text>`,
-      `<rect x="16" y="${top}" width="${wide}" height="44" rx="8" class="${on ? "focused" : "card"}"/>`,
-      `<text x="28" y="${top + 28}" font-size="16">${escaped(value)}</text>`,
+      `<text x="${left}" y="${top - 8}" font-size="13" class="label">${label}</text>`,
+      `<rect x="${left}" y="${top}" width="${wide}" height="44" rx="8" class="${on ? "focused" : "card"}"/>`,
+      `<text x="${left + 12}" y="${top + 28}" font-size="16">${escaped(value)}</text>`,
     ].join("");
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
     PHONE_PAGE_LOOK,
     `<rect width="${width}" height="${height}" class="ground"/>`,
     `<rect width="${width}" height="56" class="bar"/>`,
-    '<text x="16" y="36" font-size="20" class="brand">SHOP</text>',
-    '<text x="16" y="104" font-size="22" font-weight="700">Security check</text>',
-    `<rect x="16" y="140" width="${wide}" height="56" rx="8" class="card"/>`,
-    `<rect x="32" y="154" width="28" height="28" rx="6" class="${page.checked ? "ticked" : "box"}"/>`,
-    page.checked ? '<path d="M39 168 l6 6 l11 -12" class="tick"/>' : "",
-    '<text x="72" y="174" font-size="16">I am not a robot</text>',
+    '<text x="24" y="36" font-size="20" class="brand">SHOP</text>',
+    `<text x="${left}" y="104" font-size="22" font-weight="700">Security check</text>`,
+    `<rect x="${left}" y="140" width="${wide}" height="56" rx="8" class="card"/>`,
+    `<rect x="${left + 16}" y="154" width="28" height="28" rx="6" class="${page.checked ? "ticked" : "box"}"/>`,
+    page.checked
+      ? `<path d="M${left + 23} 168 l6 6 l11 -12" class="tick"/>`
+      : "",
+    `<text x="${left + 56}" y="174" font-size="16">I am not a robot</text>`,
     field(224, "Name", page.name, page.typing),
     field(300, "City", SAMPLE_CITIES[page.city] ?? "", false),
-    `<rect x="16" y="376" width="${wide}" height="48" rx="10" class="go"/>`,
+    `<rect x="${left}" y="376" width="${wide}" height="48" rx="10" class="go"/>`,
     `<text x="${width / 2}" y="406" text-anchor="middle" font-size="17" class="goText">Continue</text>`,
     page.sent
-      ? '<text x="16" y="460" font-size="16" class="label">Sent</text>'
+      ? `<text x="${left}" y="460" font-size="16" class="label">Sent</text>`
       : "",
     "</svg>",
   ].join("");

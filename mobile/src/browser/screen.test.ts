@@ -5,13 +5,17 @@ import {
   askLaterLine,
   authLine,
   cardLaterLine,
+  clickLines,
   giveLine,
+  holdLines,
+  letGoLine,
+  moveLine,
+  textLine,
   keyLines,
   pickCancelLine,
   pickLine,
   pressLine,
   screenSaid,
-  sizeLine,
   takeLine,
   tapLines,
   typedLines,
@@ -254,6 +258,31 @@ test("a picker the page opened reads from the state", () => {
   expect(none?.kind === "state" ? none.state.picker : "?").toBeNull();
 });
 
+test("a right click, a held press and its release, and pasted text read as the browser reads them", () => {
+  expect(JSON.parse(clickLines({ x: 1, y: 2 }, "right")[1] ?? "")).toEqual({
+    kind: "mouse",
+    event: "down",
+    x: 1,
+    y: 2,
+    button: "right",
+    clicks: 1,
+  });
+  expect(
+    holdLines({ x: 1, y: 2 }).map((line) => JSON.parse(line).event),
+  ).toEqual(["move", "down"]);
+  expect(JSON.parse(letGoLine({ x: 3, y: 4 }))).toMatchObject({
+    event: "up",
+    x: 3,
+    y: 4,
+    button: "left",
+  });
+  expect(JSON.parse(moveLine({ x: 3, y: 4 }))).toMatchObject({
+    event: "move",
+    button: "none",
+  });
+  expect(JSON.parse(textLine("붙여"))).toEqual({ kind: "text", text: "붙여" });
+});
+
 test("a tap is a move, a press, and a release at one point on the page", () => {
   expect(tapLines({ x: 10, y: 20 }).map((line) => JSON.parse(line))).toEqual([
     { kind: "mouse", event: "move", x: 10, y: 20, button: "none", clicks: 0 },
@@ -281,12 +310,6 @@ test("the owner's lines ask the browser in the words it reads", () => {
   expect(JSON.parse(takeLine())).toEqual({ kind: "take" });
   expect(JSON.parse(giveLine(null))).toEqual({ kind: "give" });
   expect(JSON.parse(giveLine(7))).toEqual({ kind: "give", ask: 7 });
-  expect(JSON.parse(sizeLine(390.4, 700.6, 3))).toEqual({
-    kind: "size",
-    width: 390,
-    height: 701,
-    scale: 3,
-  });
   expect(JSON.parse(wheelLine({ x: 1, y: 2 }, 0, 30))).toEqual({
     kind: "wheel",
     x: 1,

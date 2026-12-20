@@ -27,6 +27,8 @@ export const PULL_TO_REPLY = 64;
 export const MENU_WIDTH = 220;
 export const MENU_ROW = 44;
 export const ASK_BUTTON = 44;
+export const ROUND = 48;
+export const POINTER = 22;
 export const AWAY_FROM_LATEST = 240;
 export const FOLLOW_SLACK = 48;
 export const EXPAND_MS = Number.parseInt(motion.expand.duration, 10);
@@ -762,12 +764,43 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.lg,
       backgroundColor: palette["danger-soft"],
     },
-    browserPage: {
-      flex: 1,
-      overflow: "hidden",
-      backgroundColor: palette.surface,
+    browserScreen: { flex: 1, backgroundColor: palette.canvas },
+    browserHead: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.xs,
+      paddingBottom: spacing.sm,
+    },
+    browserSpace: { flex: 1 },
+    browserRound: {
+      width: ROUND,
+      height: ROUND,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: rounded.full,
+      backgroundColor: palette.raised,
+    },
+    browserRoundOn: {
+      width: ROUND,
+      height: ROUND,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: rounded.full,
+      backgroundColor: palette.bubble,
+    },
+    browserArea: { flex: 1, overflow: "hidden" },
+    browserStage: {
+      position: "absolute",
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      transformOrigin: "0 0",
     },
     browserShot: { position: "absolute" },
+    browserPointer: { position: "absolute" },
     browserKeys: {
       position: "absolute",
       width: 1,
@@ -776,29 +809,16 @@ function sheet(scheme: Scheme) {
     },
     browserFoot: {
       flexDirection: "row",
-      justifyContent: "flex-end",
+      alignItems: "center",
+      justifyContent: "space-between",
       paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-    },
-    browserKey: {
-      width: BUTTON,
-      height: BUTTON,
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: rounded.full,
-    },
-    browserKeyOn: {
-      width: BUTTON,
-      height: BUTTON,
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: rounded.full,
-      backgroundColor: palette.bubble,
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.xs,
     },
     browserDone: {
-      height: BUTTON,
+      height: ROUND,
       justifyContent: "center",
-      paddingHorizontal: spacing.lg,
+      paddingHorizontal: spacing.group,
       borderRadius: rounded.full,
       backgroundColor: palette.text,
     },
@@ -807,6 +827,50 @@ function sheet(scheme: Scheme) {
       ...typography.body,
       fontWeight: 600,
     },
+    browserMenu: {
+      position: "absolute",
+      top: ROUND + spacing.md,
+      right: spacing.md,
+      paddingVertical: spacing.xs,
+      borderRadius: rounded.xl,
+      backgroundColor: palette.raised,
+      boxShadow: soft(scheme, 2),
+    },
+    browserMenuRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      height: MENU_ROW,
+    },
+    browserMenuText: { color: palette.text, ...typography.body },
+    browserHowTo: {
+      position: "absolute",
+      right: 0,
+      bottom: 0,
+      left: 0,
+      gap: spacing.lg,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
+      paddingBottom: spacing.group,
+      borderTopLeftRadius: rounded.xl,
+      borderTopRightRadius: rounded.xl,
+      backgroundColor: palette.surface,
+    },
+    browserHowToHead: { flexDirection: "row", alignItems: "center" },
+    browserHowToTitle: {
+      flex: 1,
+      color: palette.text,
+      ...typography.heading,
+    },
+    browserHowToStep: { gap: spacing.rise },
+    browserHowToGap: { height: spacing.lg },
+    browserHowToName: {
+      color: palette.text,
+      ...typography.body,
+      fontWeight: 600,
+    },
+    browserHowToBody: { color: palette.muted, ...typography.body },
     browserWaiting: {
       position: "absolute",
       top: 0,

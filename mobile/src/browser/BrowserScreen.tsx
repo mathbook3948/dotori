@@ -1,14 +1,16 @@
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { getStringAsync } from "expo-clipboard";
 import { useRouter } from "expo-router";
 import {
   useRef,
   useState,
   useSyncExternalStore,
   type ComponentRef,
+  type ReactNode,
 } from "react";
 import {
+  FlatList,
   Image,
-  PixelRatio,
   Pressable,
   Text,
   TextInput,
@@ -19,76 +21,242 @@ import {
   GestureDetector,
   useCompetingGestures,
   usePanGesture,
+  usePinchGesture,
+  useSimultaneousGestures,
   useTapGesture,
 } from "react-native-gesture-handler";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ICON, sheets } from "../chat/look";
-import { PageHead } from "../chat/PageHead";
+import { ICON, POINTER, sheets, type Sheet } from "../chat/look";
 import { tick } from "../feel";
-import { palettes, placed, useScheme } from "../theme";
+import { palettes, placed } from "../theme";
 import { words } from "../words";
 import {
+  clickLines,
+  holdLines,
   keyLines,
-  tapLines,
+  letGoLine,
+  moveLine,
+  textLine,
   typedLines,
   wheelLine,
-  type Picture,
+  type OnPage,
 } from "./screen";
 import { PickerSheet } from "./PickerSheet";
 import { SiteLogin } from "./SiteLogin";
-import { onPage, pageMoved, shownIn, type Area } from "./touch";
+import {
+  WHOLE,
+  nudged,
+  onPage,
+  pageMoved,
+  panned,
+  pointed,
+  shownIn,
+  unzoomed,
+  zoomed,
+  type Area,
+  type View as Shown,
+} from "./touch";
 import { browser } from ".";
 
+const LOOK = "dark";
+const HOLD_TO_DRAG_MS = 400;
+
 export function BrowserScreen() {
-  const scheme = useScheme();
-  const styles = sheets[scheme];
+  const styles = sheets[LOOK];
+  const palette = palettes[LOOK];
   const shown = useSyncExternalStore(browser.subscribe, browser.snapshot);
   const router = useRouter();
   const keys = useRef<ComponentRef<typeof TextInput>>(null);
+  const view = useRef<Shown>(WHOLE);
+  const held = useRef<OnPage | null>(null);
+  const dragged = useRef<OnPage | null>(null);
+  const zoom = useSharedValue(1);
+  const shiftX = useSharedValue(0);
+  const shiftY = useSharedValue(0);
   const [area, setArea] = useState<Area | null>(null);
   const [typed, setTyped] = useState("");
   const [typing, setTyping] = useState(false);
+  const [trackpad, setTrackpad] = useState(false);
+  const [pointer, setPointer] = useState<OnPage | null>(null);
+  const [menu, setMenu] = useState(false);
+  const [howTo, setHowTo] = useState(false);
   const picture = shown.picture;
+
+  const staged = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: shiftX.get() },
+      { translateY: shiftY.get() },
+      { scale: zoom.get() },
+    ],
+  }));
+
+  function show(next: Shown) {
+    view.current = next;
+    zoom.set(next.zoom);
+    shiftX.set(next.x);
+    shiftY.set(next.y);
+  }
 
   function laid(event: LayoutChangeEvent) {
     const { width, height } = event.nativeEvent.layout;
-    const next = { width, height };
-    setArea(next);
-    browser.size(next, PixelRatio.get());
+    setArea({ width, height });
+    show(WHOLE);
   }
 
-  function at(x: number, y: number, on: Picture | null) {
-    return area === null || on === null ? null : onPage({ x, y }, area, on);
+  function under(x: number, y: number): OnPage | null {
+    if (area === null || picture === null) {
+      return null;
+    }
+    return onPage(unzoomed({ x, y }, view.current), area, picture);
+  }
+
+  function aimed(x: number, y: number): OnPage | null {
+    return trackpad ? pointer : under(x, y);
+  }
+
+  function click(x: number, y: number) {
+    const at = aimed(x, y);
+    if (at !== null) {
+      setPointer(at);
+      browser.input(clickLines(at, "left"));
+    }
+  }
+
+  function byPage(x: number, y: number): OnPage | null {
+    if (area === null || picture === null) {
+      return null;
+    }
+    return pageMoved(
+      { x: x / view.current.zoom, y: y / view.current.zoom },
+      area,
+      picture,
+    );
+  }
+
+  function scroll(x: number, y: number, moved: OnPage) {
+    const at = under(x, y);
+    const by = byPage(moved.x, moved.y);
+    if (at !== null && by !== null) {
+      browser.input([wheelLine(at, -by.x, -by.y)]);
+    }
   }
 
   const tap = useTapGesture({
     runOnJS: true,
     onActivate(event) {
-      const point = at(event.x, event.y, picture);
-      if (point !== null) {
-        browser.input(tapLines(point));
-      }
+      click(event.x, event.y);
     },
   });
 
-  const pan = usePanGesture({
+  const drag = usePanGesture({
     runOnJS: true,
+    maxPointers: 1,
+    activateAfterLongPress: HOLD_TO_DRAG_MS,
+    onActivate(event) {
+      const at = aimed(event.x, event.y);
+      dragged.current = null;
+      if (at !== null) {
+        tick();
+        setPointer(at);
+        held.current = at;
+      }
+    },
     onUpdate(event) {
-      const point = at(event.x, event.y, picture);
-      if (point === null || area === null || picture === null) {
+      const from = held.current;
+      if (from === null) {
         return;
       }
-      const moved = pageMoved(
-        { x: event.changeX, y: event.changeY },
-        area,
-        picture,
-      );
-      browser.input([wheelLine(point, -moved.x, -moved.y)]);
+      if (dragged.current === null) {
+        dragged.current = from;
+        browser.input(holdLines(from));
+      }
+      const at = trackpad
+        ? pointer === null || picture === null
+          ? null
+          : nudged(
+              pointer,
+              byPage(event.changeX, event.changeY) ?? { x: 0, y: 0 },
+              picture,
+            )
+        : under(event.x, event.y);
+      if (at !== null) {
+        dragged.current = at;
+        setPointer(at);
+        browser.input([moveLine(at)]);
+      }
+    },
+    onDeactivate() {
+      const from = held.current;
+      const to = dragged.current;
+      held.current = null;
+      dragged.current = null;
+      if (to !== null) {
+        browser.input([letGoLine(to)]);
+      } else if (from !== null) {
+        browser.input(clickLines(from, "right"));
+      }
     },
   });
 
-  const touch = useCompetingGestures(pan, tap);
+  const slide = usePanGesture({
+    runOnJS: true,
+    maxPointers: 1,
+    onUpdate(event) {
+      if (trackpad) {
+        const by = byPage(event.changeX, event.changeY);
+        if (pointer === null || picture === null || by === null) {
+          return;
+        }
+        const at = nudged(pointer, by, picture);
+        setPointer(at);
+        browser.input([moveLine(at)]);
+        return;
+      }
+      if (view.current.zoom > 1 && area !== null) {
+        show(
+          panned(view.current, { x: event.changeX, y: event.changeY }, area),
+        );
+        return;
+      }
+      scroll(event.x, event.y, { x: event.changeX, y: event.changeY });
+    },
+  });
+
+  const twoSlide = usePanGesture({
+    runOnJS: true,
+    minPointers: 2,
+    onUpdate(event) {
+      scroll(event.x, event.y, { x: event.changeX, y: event.changeY });
+    },
+  });
+
+  const pinch = usePinchGesture({
+    runOnJS: true,
+    onUpdate(event) {
+      if (area !== null) {
+        show(
+          zoomed(
+            view.current,
+            { x: event.focalX, y: event.focalY },
+            event.scaleChange,
+            area,
+          ),
+        );
+      }
+    },
+  });
+
+  const touch = useCompetingGestures(
+    tap,
+    useSimultaneousGestures(pinch, twoSlide),
+    drag,
+    slide,
+  );
 
   function done() {
     tick();
@@ -101,6 +269,14 @@ export function BrowserScreen() {
       keys.current?.blur();
     } else {
       keys.current?.focus();
+    }
+  }
+
+  async function paste() {
+    tick();
+    const copied = await getStringAsync();
+    if (copied !== "") {
+      browser.input([textLine(copied)]);
     }
   }
 
@@ -125,44 +301,124 @@ export function BrowserScreen() {
     setTyped("");
   }
 
-  const site = siteOf(shown.url);
+  function openMenu() {
+    tick();
+    setMenu(!menu);
+  }
+
+  function turnTrackpad() {
+    tick();
+    setMenu(false);
+    setTrackpad(!trackpad);
+    if (pointer === null && picture !== null) {
+      setPointer({ x: picture.width / 2, y: picture.height / 2 });
+    }
+  }
+
+  function center() {
+    tick();
+    setMenu(false);
+    if (picture === null) {
+      return;
+    }
+    const at = { x: picture.width / 2, y: picture.height / 2 };
+    setPointer(at);
+    browser.input([moveLine(at)]);
+  }
+
+  function openHowTo() {
+    tick();
+    setMenu(false);
+    setHowTo(true);
+  }
+
+  function closeHowTo() {
+    tick();
+    setHowTo(false);
+  }
+
   const waiting = shown.mode === "waiting";
   const picker = shown.picker;
   const login = shown.login;
-  const sheet = picker !== null || login !== null;
   const image =
     area === null || picture === null ? null : shownIn(area, picture);
+  const marked =
+    !trackpad || pointer === null || area === null || picture === null
+      ? null
+      : pointed(pointer, area, picture);
 
   return (
     <SafeAreaView
       testID="browser-screen"
       edges={["top", "bottom"]}
-      style={styles.screen}
+      style={styles.browserScreen}
     >
-      <KeyboardAvoidingView behavior="padding" style={styles.screen}>
-        <PageHead title={site} styles={styles} scheme={scheme}>
-          <Pressable
-            testID="browser-done"
-            accessibilityRole="button"
+      <KeyboardAvoidingView behavior="padding" style={styles.browserScreen}>
+        <View style={styles.browserHead}>
+          <Round
+            id="back"
+            label={words.back}
+            on={false}
             onPress={done}
-            style={styles.browserDone}
+            styles={styles}
           >
-            <Text style={styles.browserDoneText}>{words.browserDone}</Text>
-          </Pressable>
-        </PageHead>
+            <Ionicons name="chevron-back" size={ICON} color={palette.text} />
+          </Round>
+          <View style={styles.browserSpace} />
+          <Round
+            id="browser-how-to"
+            label={words.howTo}
+            on={howTo}
+            onPress={openHowTo}
+            styles={styles}
+          >
+            <Ionicons name="help" size={ICON} color={palette.text} />
+          </Round>
+          <Round
+            id="browser-more"
+            label={words.browserMore}
+            on={menu}
+            onPress={openMenu}
+            styles={styles}
+          >
+            <Ionicons
+              name="ellipsis-horizontal"
+              size={ICON}
+              color={palette.text}
+            />
+          </Round>
+        </View>
         <GestureDetector gesture={touch}>
           <View
             testID="browser-page"
             onLayout={laid}
-            style={styles.browserPage}
+            style={styles.browserArea}
           >
-            {image === null || picture === null ? null : (
-              <Image
-                testID="browser-shot"
-                source={{ uri: picture.uri }}
-                style={[styles.browserShot, placed(image)]}
-              />
-            )}
+            <Animated.View style={[styles.browserStage, staged]}>
+              {image === null || picture === null ? null : (
+                <Image
+                  testID="browser-shot"
+                  source={{ uri: picture.uri }}
+                  style={[styles.browserShot, placed(image)]}
+                />
+              )}
+              {marked === null ? null : (
+                <View
+                  testID="browser-pointer"
+                  pointerEvents="none"
+                  style={[
+                    styles.browserPointer,
+                    placed({ left: marked.x, top: marked.y }),
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name="cursor-default"
+                    size={POINTER}
+                    color={palette.text}
+                  />
+                </View>
+              )}
+            </Animated.View>
             {waiting ? (
               <View style={styles.browserWaiting}>
                 <Text style={styles.browserWaitingText}>{words.taking}</Text>
@@ -189,23 +445,76 @@ export function BrowserScreen() {
             spellCheck={false}
             style={styles.browserKeys}
           />
-          {sheet ? null : (
-            <Pressable
-              testID="browser-keyboard"
-              accessibilityRole="button"
-              accessibilityLabel={words.keyboard}
-              aria-pressed={typing}
-              onPress={keyboard}
-              style={typing ? styles.browserKeyOn : styles.browserKey}
-            >
-              <Ionicons
-                name="keypad-outline"
+          <Round
+            id="browser-paste"
+            label={words.paste}
+            on={false}
+            onPress={() => void paste()}
+            styles={styles}
+          >
+            <Ionicons
+              name="clipboard-outline"
+              size={ICON}
+              color={palette.text}
+            />
+          </Round>
+          <Pressable
+            testID="browser-done"
+            accessibilityRole="button"
+            onPress={done}
+            style={styles.browserDone}
+          >
+            <Text style={styles.browserDoneText}>{words.browserDone}</Text>
+          </Pressable>
+          <Round
+            id="browser-keyboard"
+            label={typing ? words.keyboardAway : words.keyboard}
+            on={typing}
+            onPress={keyboard}
+            styles={styles}
+          >
+            {typing ? (
+              <Ionicons name="chevron-down" size={ICON} color={palette.text} />
+            ) : (
+              <MaterialCommunityIcons
+                name="keyboard-outline"
                 size={ICON}
-                color={palettes[scheme].text}
+                color={palette.text}
               />
-            </Pressable>
-          )}
+            )}
+          </Round>
         </View>
+        {menu ? (
+          <View testID="browser-menu" style={styles.browserMenu}>
+            <Pressable
+              testID="browser-trackpad"
+              role="switch"
+              aria-checked={trackpad}
+              onPress={turnTrackpad}
+              style={styles.browserMenuRow}
+            >
+              <MaterialCommunityIcons
+                name={trackpad ? "cursor-default" : "cursor-default-outline"}
+                size={ICON}
+                color={palette.text}
+              />
+              <Text style={styles.browserMenuText}>{words.trackpad}</Text>
+            </Pressable>
+            <Pressable
+              testID="browser-center"
+              accessibilityRole="button"
+              onPress={center}
+              style={styles.browserMenuRow}
+            >
+              <MaterialCommunityIcons
+                name="image-filter-center-focus"
+                size={ICON}
+                color={palette.text}
+              />
+              <Text style={styles.browserMenuText}>{words.centerPointer}</Text>
+            </Pressable>
+          </View>
+        ) : null}
         {picker === null ? null : (
           <View style={styles.browserSheet}>
             <PickerSheet key={picker.id} picker={picker} styles={styles} />
@@ -216,17 +525,67 @@ export function BrowserScreen() {
             <SiteLogin key={login.id} login={login} styles={styles} />
           </View>
         )}
+        {howTo ? (
+          <View testID="browser-how-to-sheet" style={styles.browserHowTo}>
+            <View style={styles.browserHowToHead}>
+              <Text accessibilityRole="header" style={styles.browserHowToTitle}>
+                {words.howTo}
+              </Text>
+              <Round
+                id="browser-how-to-close"
+                label={words.close}
+                on={false}
+                onPress={closeHowTo}
+                styles={styles}
+              >
+                <Ionicons name="close" size={ICON} color={palette.text} />
+              </Round>
+            </View>
+            <FlatList
+              data={words.howToSteps}
+              keyExtractor={(step) => step.id}
+              renderItem={({ item }) => (
+                <View style={styles.browserHowToStep}>
+                  <Text style={styles.browserHowToName}>{item.title}</Text>
+                  <Text style={styles.browserHowToBody}>{item.body}</Text>
+                </View>
+              )}
+              ItemSeparatorComponent={() => (
+                <View style={styles.browserHowToGap} />
+              )}
+            />
+          </View>
+        ) : null}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-function siteOf(url: string | null): string {
-  if (url === null) {
-    return "";
-  }
-  const start = url.indexOf("://");
-  const rest = start === -1 ? url : url.slice(start + 3);
-  const end = rest.indexOf("/");
-  return end === -1 ? rest : rest.slice(0, end);
+function Round({
+  id,
+  label,
+  on,
+  onPress,
+  styles,
+  children,
+}: {
+  readonly id: string;
+  readonly label: string;
+  readonly on: boolean;
+  readonly onPress: () => void;
+  readonly styles: Sheet;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Pressable
+      testID={id}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      aria-pressed={on}
+      onPress={onPress}
+      style={on ? styles.browserRoundOn : styles.browserRound}
+    >
+      {children}
+    </Pressable>
+  );
 }

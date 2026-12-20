@@ -5,6 +5,7 @@ import {
   SAMPLE_ASK,
   SAMPLE_BROWSER_DONE,
   SAMPLE_CONFIRM,
+  SAMPLE_HELD,
   SAMPLE_FILL_ASK,
   SAMPLE_FILLED,
   SAMPLE_KEPT_ASK,
@@ -439,21 +440,25 @@ async function pageShows(page: Page, part: string) {
 }
 
 async function touched(page: Page, x: number, y: number) {
-  const area = await page.getByTestId("browser-page").boundingBox();
-  await page.mouse.click((area?.x ?? 0) + x, (area?.y ?? 0) + y);
+  const shown = await page
+    .locator('[data-testid="browser-shot"] img')
+    .boundingBox();
+  const scale = (shown?.width ?? 0) / SAMPLE_HELD.width;
+  await page.mouse.click(
+    (shown?.x ?? 0) + x * scale,
+    (shown?.y ?? 0) + y * scale,
+  );
 }
 
-test("the phone takes the page over: a tap, typing and a picker reach the page, and done gives it back", async () => {
+test("the phone takes the page over, and a tap, typing, a picker and a dialog reach the page", async () => {
   const page = await opened("light");
   await browserAsks(page, SAMPLE_PAGE_ASK, "page-card");
   await page.getByTestId("page-open").click();
   await page.getByTestId("browser-screen").waitFor();
-  await pageShows(page, "Security check");
-  const area = await page.getByTestId("browser-page").boundingBox();
-  expect(await shot(page)).toContain(`width="${Math.round(area?.width ?? 0)}"`);
-  await touched(page, 40, 168);
+  await pageShows(page, `width="${SAMPLE_HELD.width}"`);
+  await touched(page, SAMPLE_HELD.left + 30, 168);
   await pageShows(page, 'class="ticked"');
-  await touched(page, 60, 246);
+  await touched(page, SAMPLE_HELD.left + 40, 246);
   await page.getByTestId("browser-keyboard").click();
   expect(
     await page.getByTestId("browser-keyboard").getAttribute("aria-pressed"),
@@ -461,16 +466,30 @@ test("the phone takes the page over: a tap, typing and a picker reach the page, 
   await page.keyboard.type("minaa");
   await page.keyboard.press("Backspace");
   await pageShows(page, ">mina<");
-  await touched(page, 60, 322);
+  await touched(page, SAMPLE_HELD.left + 40, 322);
   await page.getByTestId("browser-picker").waitFor();
   await page.getByTestId("picker-option-1").click();
   await pageShows(page, ">부산<");
   expect(await page.getByTestId("browser-picker").count()).toBe(0);
-  await touched(page, 60, 400);
+  await touched(page, SAMPLE_HELD.left + 40, 400);
   await page.getByTestId("picker-message").waitFor();
   expect(await read(page.getByTestId("picker-message"))).toBe(SAMPLE_CONFIRM);
   await page.getByTestId("picker-put").click();
   await pageShows(page, ">Sent<");
+});
+
+test("the browser's menu turns on the trackpad pointer, its help opens and closes, and done gives the page back", async () => {
+  const page = await opened("light");
+  await browserAsks(page, SAMPLE_PAGE_ASK, "page-card");
+  await page.getByTestId("page-open").click();
+  await pageShows(page, `width="${SAMPLE_HELD.width}"`);
+  await page.getByTestId("browser-more").click();
+  await page.getByTestId("browser-trackpad").click();
+  expect(await page.getByTestId("browser-pointer").count()).toBe(1);
+  await page.getByTestId("browser-how-to").click();
+  await page.getByTestId("browser-how-to-sheet").waitFor();
+  await page.getByTestId("browser-how-to-close").click();
+  expect(await page.getByTestId("browser-how-to-sheet").count()).toBe(0);
   await page.getByTestId("browser-done").click();
   await saying(page, SAMPLE_BROWSER_DONE).waitFor();
   expect(await page.getByTestId("page-card").count()).toBe(0);
