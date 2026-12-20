@@ -3888,6 +3888,11 @@ const account = () => ended(navigator.credentials.get({ identity: { providers: [
   { configURL: 'https://shop.test/fedcm.json', clientId: 'shop' }] } }));\
 const wallet = () => ended(navigator.credentials.get({ digital: { requests: [\
   { protocol: 'openid4vp', data: {} }] } }));\
+const looks = () => { const get = navigator.credentials.get;\
+  return [get.name, get.length, Function.prototype.toString.call(get).includes('[native code]')]; };\
+const modes = () => { let read = false;\
+  ended(navigator.credentials.get({ identity: Object.defineProperty({}, 'mode', { get() { read = true; } }) }));\
+  return read; };\
 </script></body></html>";
 
 const WEB_IDENTITY: &str = "{\"provider_urls\": [\"https://shop.test/fedcm.json\"]}";
@@ -3927,6 +3932,8 @@ async fn a_sign_in_the_os_or_browser_would_ask_for_ends_at_once_in_the_page() {
     assert_eq!(ended("platform()").await, false);
     assert!(ended("autofill()").await.is_boolean());
     assert_eq!(ended("account()").await, "NotSupportedError");
+    assert_eq!(ended("modes()").await, false);
+    assert_eq!(ended("looks()").await, json!(["get", 0, true]));
     assert_eq!(ended("wallet()").await, "NotSupportedError");
     drop(running);
     let _ = std::fs::remove_dir_all(used_profile(&browser));
@@ -3937,13 +3944,71 @@ addEventListener('message', (event) => { window.told[event.data[0]] = event.data
 <iframe src=\"https://other.test/fedcm-frame\" allow=\"identity-credentials-get\"></iframe></body></html>";
 
 const FEDCM_FRAME: &str = "<html><body><script>\
+let read = false;\
+navigator.credentials.get({ identity: Object.defineProperty({}, 'mode', { get() { read = true; } }) }).catch(() => {});\
 navigator.credentials.get({ identity: { providers: [{ configURL: 'https://shop.test/fedcm.json', clientId: 'shop' }] } })\
-  .then(() => 'given', (error) => error.name).then((said) => parent.postMessage(['frame', said], '*'));\
+  .then(() => 'given', (error) => error.name).then((said) => parent.postMessage(['frame', said + (read ? ' read' : '')], '*'));\
 </script></body></html>";
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn an_account_chooser_a_chrome_still_shows_is_closed_at_once() {
+    let site = site(&[
+        ("/sign-in", SIGN_IN_ASKS),
+        ("/.well-known/web-identity", WEB_IDENTITY),
+        ("/fedcm.json", FEDCM_CONFIG),
+        ("/accounts", FEDCM_ACCOUNTS),
+        ("/client", "{}"),
+    ])
+    .await;
+    let browser = Browser::new(config_in(
+        &site.folder,
+        Some(site.chrome_with_every_feature()),
+    ));
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    Page::new(&running, &main)
+        .go("https://shop.test/sign-in")
+        .await
+        .expect("opened");
+    let tree = running
+        .cdp
+        .send("Page.getFrameTree", json!({}), Some(&main.own.session))
+        .await
+        .expect("frames");
+    let world = running
+        .cdp
+        .send(
+            "Page.createIsolatedWorld",
+            json!({ "frameId": tree.pointer("/frameTree/frame/id").cloned().unwrap_or(Value::Null) }),
+            Some(&main.own.session),
+        )
+        .await
+        .expect("a world past the page's own scripts");
+    let asked = running.cdp.send(
+        "Runtime.evaluate",
+        json!({
+            "expression": "navigator.credentials.get({ identity: { providers: [\
+                { configURL: 'https://shop.test/fedcm.json', clientId: 'shop' }] } })\
+                .then(() => 'given', (error) => error.name)",
+            "contextId": world.get("executionContextId").cloned().unwrap_or(Value::Null),
+            "returnByValue": true,
+            "awaitPromise": true,
+        }),
+        Some(&main.own.session),
+    );
+    let said = time::timeout(Duration::from_secs(10), asked)
+        .await
+        .expect("the chooser closed")
+        .expect("evaluated");
+    assert_eq!(said.pointer("/result/value"), Some(&json!("NetworkError")));
+
+    drop(running);
+    let _ = std::fs::remove_dir_all(used_profile(&browser));
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_page_and_its_frames_find_no_account_chooser_to_ask_for() {
     let site = site(&[
         ("/sign-in", SIGN_IN_ASKS),
         ("/fedcm-page", FEDCM_PAGE),
@@ -3963,10 +4028,8 @@ async fn an_account_chooser_a_chrome_still_shows_is_closed_at_once() {
         .go("https://shop.test/sign-in")
         .await
         .expect("opened");
-    let said = time::timeout(Duration::from_secs(10), in_page(&running, "account()"))
-        .await
-        .expect("the chooser closed");
-    assert_eq!(said, "NetworkError");
+    assert_eq!(in_page(&running, "account()").await, "NotSupportedError");
+    assert_eq!(in_page(&running, "modes()").await, false);
 
     Page::new(&running, &main)
         .go("https://shop.test/fedcm-page")
@@ -3980,7 +4043,40 @@ async fn an_account_chooser_a_chrome_still_shows_is_closed_at_once() {
         }
         time::sleep(Duration::from_millis(100)).await;
     }
-    assert_eq!(told["frame"], "NetworkError", "{told}");
+    assert_eq!(told["frame"], "NotSupportedError", "{told}");
+
+    running
+        .cdp
+        .send(
+            "Runtime.evaluate",
+            json!({ "expression": "window.open('https://shop.test/sign-in')", "userGesture": true }),
+            Some(&main.own.session),
+        )
+        .await
+        .expect("opened a window");
+    let mut said = Value::Null;
+    for _ in 0..100 {
+        if let Some((_, popup)) = popup_of(&browser) {
+            let asked = running
+                .cdp
+                .send(
+                    "Runtime.evaluate",
+                    json!({ "expression": "typeof modes === 'function' ? modes() : null", "returnByValue": true }),
+                    Some(&popup),
+                )
+                .await
+                .expect("evaluated");
+            said = asked
+                .pointer("/result/value")
+                .cloned()
+                .unwrap_or(Value::Null);
+            if !said.is_null() {
+                break;
+            }
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(said, false);
     drop(running);
     let _ = std::fs::remove_dir_all(used_profile(&browser));
 }

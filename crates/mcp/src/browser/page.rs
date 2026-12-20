@@ -417,6 +417,39 @@ pub(super) async fn guard_documents(cdp: &Cdp, session: &str) -> Result<(), Stri
 pub(super) const OUTSIDE_SIGN_IN: &str =
     "['IdentityCredential', 'DigitalCredential'].filter((name) => name in globalThis)";
 
+const NO_ACCOUNT_REQUESTS: &str = "(() => {\
+if (!globalThis.CredentialsContainer) { return; }\
+const asked = CredentialsContainer.prototype.get;\
+CredentialsContainer.prototype.get = new Proxy(asked, { apply(get, credentials, given) {\
+const options = given[0];\
+if (options !== null && typeof options === 'object' && 'identity' in options) {\
+return Promise.reject(new DOMException('FedCM is not supported.', 'NotSupportedError'));\
+}\
+return Reflect.apply(get, credentials, given);\
+} });\
+})();";
+
+pub(super) async fn refuse_account_requests(cdp: &Cdp, session: &str) -> Result<Value, String> {
+    cdp.send(
+        "Page.addScriptToEvaluateOnNewDocument",
+        json!({ "source": NO_ACCOUNT_REQUESTS }),
+        Some(session),
+    )
+    .await
+}
+
+pub(super) async fn start_without_account_requests(cdp: &Cdp, session: &str) -> Result<(), String> {
+    let (enabled, added, started) = tokio::join!(
+        cdp.send("Page.enable", json!({}), Some(session)),
+        refuse_account_requests(cdp, session),
+        cdp.send("Runtime.runIfWaitingForDebugger", json!({}), Some(session)),
+    );
+    enabled?;
+    added?;
+    started?;
+    Ok(())
+}
+
 pub(super) async fn close_account_choosers(cdp: &Cdp, session: &str) -> Result<(), String> {
     cdp.send(
         "FedCm.enable",
@@ -462,7 +495,7 @@ pub(super) async fn follow_popup(
     let page = |method: &'static str, params: Value| cdp.send(method, params, Some(&session));
     guard_documents(cdp, &session).await?;
     keep_sign_in_in_page(cdp, &session).await?;
-    page("Runtime.runIfWaitingForDebugger", json!({})).await?;
+    start_without_account_requests(cdp, &session).await?;
     if let Some(agent) = agent {
         page("Emulation.setUserAgentOverride", agent.clone()).await?;
     }
