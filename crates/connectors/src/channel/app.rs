@@ -130,6 +130,7 @@ struct Hub {
     keeping: Mutex<Option<Arc<dyn Keeping>>>,
     phones: Mutex<HashMap<u64, Phone>>,
     seats: Mutex<Option<mpsc::UnboundedSender<Seated>>>,
+    shape: Mutex<fn(ToWindow) -> Option<ToWindow>>,
 }
 
 #[derive(Debug)]
@@ -247,6 +248,7 @@ impl AppChannel {
                 reveals: Mutex::new(Reveals::default()),
                 screen: Mutex::new(None),
                 keeping: Mutex::new(None),
+                shape: Mutex::new(Some),
                 phones: Mutex::new(HashMap::new()),
                 seats: Mutex::new(None),
             }),
@@ -335,6 +337,17 @@ impl AppChannel {
             .keeping
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(keeping);
+    }
+
+    /// Shapes every line this PC's windows are shown, live or earlier, as `shown` says, and
+    /// leaves out the lines it turns into nothing. Every window, a phone too, then sees the
+    /// same conversation. Give it before the channel runs.
+    pub fn shape(&self, shown: fn(ToWindow) -> Option<ToWindow>) {
+        *self
+            .hub
+            .shape
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = shown;
     }
 
     /// This daemon's run, which numbers its lines. A restarted daemon numbers them anew.
@@ -618,7 +631,10 @@ impl Hub {
     }
 
     fn publish(&self, event: &ToWindow) {
-        let Ok(line) = serde_json::to_string(event) else {
+        let Some(event) = self.shaped(event.clone()) else {
+            return;
+        };
+        let Ok(line) = serde_json::to_string(&event) else {
             return;
         };
         self.publish_line(line, None);
@@ -654,6 +670,14 @@ impl Hub {
         self.shown
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn shaped(&self, event: ToWindow) -> Option<ToWindow> {
+        let shown = *self
+            .shape
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        shown(event)
     }
 
     fn publish_line(&self, line: String, origin: Option<String>) {

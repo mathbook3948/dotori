@@ -306,9 +306,6 @@ impl ChatView {
     }
 
     fn show(&mut self, event: ToWindow) {
-        let Some(event) = crate::greeting::shown(event) else {
-            return;
-        };
         if let ToWindow::Traffic { channel, text, .. } = &event
             && channel == DECISION
             && self.ran.values().any(|ran| ran.trim() == text.trim())

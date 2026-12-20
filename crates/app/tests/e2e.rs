@@ -271,9 +271,7 @@ async fn a_model_changed_in_the_settings_answers_the_next_message_without_a_rest
         .until("the backlog to end and the first greeting", |event| {
             match event {
                 ToWindow::Live => live = true,
-                ToWindow::Traffic { channel, text, .. }
-                    if channel == "greeting" && text == model::GREETED =>
-                {
+                ToWindow::Reply { text, .. } if text == model::GREETED => {
                     greeted = true;
                 }
                 _ => {}
@@ -322,9 +320,7 @@ async fn a_long_conversation_is_summarized_and_what_the_owner_said_in_it_is_extr
         .until("the backlog to end and the first greeting", |event| {
             match event {
                 ToWindow::Live => live = true,
-                ToWindow::Traffic { channel, text, .. }
-                    if channel == "greeting" && text == model::GREETED =>
-                {
+                ToWindow::Reply { text, .. } if text == model::GREETED => {
                     greeted = true;
                 }
                 _ => {}
@@ -403,9 +399,7 @@ async fn a_model_that_fails_tells_the_window_and_answers_when_the_owner_tries_ag
         .until("the backlog to end and the first greeting", |event| {
             match event {
                 ToWindow::Live => live = true,
-                ToWindow::Traffic { channel, text, .. }
-                    if channel == "greeting" && text == model::GREETED =>
-                {
+                ToWindow::Reply { text, .. } if text == model::GREETED => {
                     greeted = true;
                 }
                 _ => {}

@@ -160,6 +160,11 @@ impl AppChannel {
     /// Puts lines said before dotori started ahead of everything windows are shown, without
     /// sending them to the other PCs.
     pub fn show_earlier(&self, lines: &[ToWindow]) {
+        let earlier: Vec<String> = lines
+            .iter()
+            .filter_map(|line| self.hub.shaped(line.clone()))
+            .filter_map(|line| serde_json::to_string(&line).ok())
+            .collect();
         let mut shown = self
             .hub
             .shown
@@ -167,10 +172,6 @@ impl AppChannel {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let backlog = &mut shown.lines;
         let room = BACKLOG.saturating_sub(backlog.len());
-        let earlier: Vec<String> = lines
-            .iter()
-            .filter_map(|line| serde_json::to_string(line).ok())
-            .collect();
         for line in earlier.into_iter().rev().take(room) {
             backlog.push_front(line);
         }
