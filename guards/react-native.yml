@@ -427,3 +427,19 @@ rule:
           regex: ^selectable
           not:
             regex: "false"
+---
+id: no-typed-array-from
+language: tsx
+severity: error
+message: Hermes has no `from` on typed arrays, so the app stops as the module loads.
+note: Build a plain array with `Array.from` and pass it to `new Uint8Array(...)`.
+files:
+  - mobile/app/**
+  - mobile/src/**
+ignores:
+  - mobile/src/**/*.test.ts
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: ^(Uint8|Uint8Clamped|Int8|Uint16|Int16|Uint32|Int32|Float32|Float64|BigInt64|BigUint64)Array\.from$

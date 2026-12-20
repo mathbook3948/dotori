@@ -276,7 +276,7 @@ const PAGE_SVG = [
 ].join("");
 
 export const SAMPLE_PICTURE: Picture = {
-  uri: `data:image/svg+xml;base64,${encoded(Uint8Array.from(PAGE_SVG, (letter) => letter.charCodeAt(0)))}`,
+  uri: `data:image/svg+xml;base64,${encoded(new Uint8Array(Array.from(PAGE_SVG, (letter) => letter.charCodeAt(0))))}`,
   width: 1280,
   height: 800,
 };
