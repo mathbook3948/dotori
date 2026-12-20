@@ -142,5 +142,24 @@ test("the PC sending everything again replaces the lines and keeps the reply", (
   store.reply(hi);
   fake.send({ kind: "again" });
   fake.send({ kind: "line", line: hi });
-  expect(store.snapshot()).toEqual({ lines: [hi], replying: hi, held: null });
+  expect(store.snapshot()).toEqual({
+    lines: [hi],
+    replying: hi,
+    held: null,
+    working: false,
+  });
+});
+
+test("dotori at work shows until the PC says it stopped or starts over", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link);
+  const stop = store.subscribe(() => {});
+  fake.send({ kind: "working", busy: true });
+  expect(store.snapshot().working).toBe(true);
+  fake.send({ kind: "working", busy: false });
+  expect(store.snapshot().working).toBe(false);
+  fake.send({ kind: "working", busy: true });
+  fake.send({ kind: "again" });
+  expect(store.snapshot().working).toBe(false);
+  stop();
 });

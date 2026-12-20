@@ -3,6 +3,7 @@ import { Platform, StyleSheet } from "react-native";
 import { css } from "react-native-reanimated";
 import {
   inkOn,
+  motion,
   palettes,
   soft,
   rounded,
@@ -30,12 +31,30 @@ const grow = css.keyframes({
   to: { transform: [{ scale: 1.04 }] },
 });
 
+const breathe = css.keyframes({
+  "0%": { opacity: 1 },
+  "50%": { opacity: 0.45 },
+  "100%": { opacity: 1 },
+});
+
 const rise = css.keyframes({
   from: { opacity: 0, transform: [{ scale: 0.92 }] },
   to: { opacity: 1, transform: [{ scale: 1 }] },
 });
 
 export const moving = css.create({
+  entering: {
+    animationName: fadeIn,
+    animationDuration: motion["message-enter"].duration,
+    animationTimingFunction: motion["message-enter"].timingFunction,
+    animationFillMode: "both",
+  },
+  breathing: {
+    animationName: breathe,
+    animationDuration: motion.working.duration,
+    animationTimingFunction: motion.working.timingFunction,
+    animationIterationCount: "infinite",
+  },
   scrim: {
     animationName: fadeIn,
     animationDuration: "160ms",
@@ -207,6 +226,22 @@ function sheet(scheme: Scheme) {
     },
     menuText: { color: palette.text, ...typography.body },
     rich: { gap: spacing.xs, flexShrink: 1 },
+    thinking: {
+      alignSelf: "flex-start",
+      marginTop: spacing.xs,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      borderRadius: rounded.xl,
+      backgroundColor: palette.surface,
+      boxShadow: soft(scheme, 1),
+    },
+    dots: { flexDirection: "row", gap: spacing.xs },
+    dot: {
+      width: spacing.rise,
+      height: spacing.rise,
+      borderRadius: rounded.full,
+      backgroundColor: palette.muted,
+    },
     richGap: { height: spacing.rise },
     heading: {
       color: palette.text,

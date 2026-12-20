@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import { build, start, type Web } from "../tools/web";
-import { SAMPLE_ASK } from "../src/link/sample";
+import { SAMPLE_ASK, SAMPLE_THINK } from "../src/link/sample";
 import { hold, said, say, swipe } from "../tools/touch";
 
 let web: Web | null = null;
@@ -169,4 +169,15 @@ test("a reply is drawn from its blocks: heading, list, code and table", async ()
     return box === null ? 0 : box.x + box.width;
   };
   expect(Math.abs((await right(time)) - (await right(head)))).toBeLessThan(2);
+});
+
+test("dotori at work shows a thinking bubble until the answer comes", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_THINK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("thinking").waitFor();
+  await page.getByTestId("composer").fill("뭐 해");
+  await page.getByTestId("send").click();
+  await page.getByTestId("thinking").waitFor({ state: "detached" });
+  expect(await said(page)).toEqual([SAMPLE_THINK, "뭐 해", "뭐 해?"]);
 });

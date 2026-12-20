@@ -5,7 +5,7 @@ import { tokens } from "./theme.gen";
 export type Scheme = "light" | "dark";
 
 export const palettes = tokens.colors.acorn;
-export const { rounded, spacing } = tokens;
+export const { motion, rounded, spacing } = tokens;
 
 export { FONT } from "./font";
 

@@ -13,6 +13,7 @@ function bold(text: string): Word[] {
 }
 
 export const SAMPLE_ASK = "샘플";
+export const SAMPLE_THINK = "생각 샘플";
 
 export const SAMPLE_TEXT = [
   "## 내일 할 일",
