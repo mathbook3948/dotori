@@ -229,6 +229,8 @@ pub(crate) fn field_label(key: &str) -> &str {
         "command" => chat.command_field,
         "folder" => chat.folder_field,
         "path" => chat.path_field,
+        "url" => chat.url_field,
+        "code" => chat.code_field,
         "files" => chat.files_field,
         "site" => chat.site_field,
         "content" => chat.content_field,
@@ -452,7 +454,7 @@ fn shown_value(value: &str, whole: bool) -> (String, bool) {
 
 /// Whether the field `key` of a call holds code, as a command or a file's text.
 pub(crate) fn is_code(key: &str) -> bool {
-    matches!(key, "command" | "content" | "old" | "new")
+    matches!(key, "command" | "content" | "old" | "new" | "code")
 }
 
 /// The card for a call to `tool` with `input` as a chat room or a phone shows it: its title, a

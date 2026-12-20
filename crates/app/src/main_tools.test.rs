@@ -64,6 +64,7 @@ impl Toolbox for Nothing {
 fn tools(folder: &Path, shared: Arc<dyn Toolbox>) -> MainTools {
     MainTools {
         turn: Arc::default(),
+        egress: Arc::default(),
         memory: Memory::new(MemoryConfig {
             record: folder.join("record"),
             graph: folder.join("graph.rhizodb"),
@@ -663,6 +664,7 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
     let model = MainModel {
         model: Arc::clone(&seen) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
+        egress: Arc::default(),
         instructions: Arc::new(Attach::new(settings.clone())),
         skills: Skills::new(folder.join("skills.sqlite3"), folder.join("skills")),
         recall: Arc::new(Recall::new(

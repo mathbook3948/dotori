@@ -214,6 +214,8 @@ fn ms(at: SystemTime) -> i64 {
 #[derive(Clone)]
 pub(crate) struct MainTools {
     pub(crate) turn: Arc<OwnerTurn>,
+    /// What the model carries that bears on what it may send to the web.
+    pub(crate) egress: Arc<Egress>,
     pub(crate) memory: Arc<Memory>,
     pub(crate) store: SqliteStore,
     pub(crate) settings: PathBuf,
@@ -422,7 +424,8 @@ impl Toolbox for MainTools {
         if OWN_TOOLS.contains(&call.name.as_str()) {
             return self.asks_after_outside(call).is_some();
         }
-        !room_reading::TOOLS.contains(&call.name.as_str()) && self.shared.waits_for_owner(call)
+        !room_reading::TOOLS.contains(&call.name.as_str())
+            && (self.shared.waits_for_owner(call) || self.egress.waits(call))
     }
 
     fn holds_words(&self, call: &ToolCall) -> bool {
@@ -462,6 +465,19 @@ impl Toolbox for MainTools {
             });
         }
         if !OWN_TOOLS.contains(&call.name.as_str()) {
+            if !self.shared.waits_for_owner(&call) && self.egress.waits(&call) {
+                let Some(leave) = &self.leave else {
+                    return Box::pin(async {
+                        Err(ToolError {
+                            detail: String::from(
+                                "this address could carry what you read on the owner's PC, \
+                                 and the owner cannot be asked here",
+                            ),
+                        })
+                    });
+                };
+                return leave.asking.ask(call, Arc::clone(&self.shared));
+            }
             return self.shared.run(call);
         }
         Box::pin(async move {
@@ -509,9 +525,11 @@ impl Toolbox for MainTools {
     }
 }
 
+mod egress;
 mod model;
 mod routine_changes;
 
+pub(crate) use egress::Egress;
 pub(crate) use model::MainModel;
 use routine_changes::routine_specs;
 

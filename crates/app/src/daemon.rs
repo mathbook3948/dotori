@@ -88,6 +88,7 @@ use crate::main_session::MAIN_JOB;
 use crate::main_session::Route;
 use crate::main_session::gained;
 use crate::main_session::lost;
+use crate::main_tools::Egress;
 use crate::main_tools::MainModel;
 use crate::main_tools::MainTools;
 use crate::memory_search;
@@ -257,6 +258,7 @@ pub(crate) async fn serve(
     let records = open_record(&home)?;
     let runs: Arc<dyn RunRecord> = Arc::new(records.clone());
     let turn = Arc::default();
+    let egress: Arc<Egress> = Arc::default();
     let routines = Routines::of(&home);
     let skills = Skills::of(&home);
     let web: Arc<dyn Web> = match WebFetch::new() {
@@ -271,6 +273,7 @@ pub(crate) async fn serve(
     let model: Arc<dyn Model> = Arc::new(MainModel {
         model: Arc::clone(&live_model) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
+        egress: Arc::clone(&egress),
         instructions: Arc::new(Attach::new(home.settings())),
         skills: Arc::clone(&skills),
         recall: Arc::new(Recall::new(
@@ -461,6 +464,7 @@ pub(crate) async fn serve(
     ));
     let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {
         turn,
+        egress,
         memory: Arc::clone(&memory),
         store: records.clone(),
         settings: home.settings(),
