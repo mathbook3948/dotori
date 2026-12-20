@@ -28,6 +28,7 @@ use crate::window::icons::ARROW_DOWN_ICON;
 use crate::window::motion::FOLLOW;
 use crate::window::motion::Fold;
 use crate::window::motion::GLIDE;
+use crate::window::motion::now;
 use crate::window::parts::ICON_BUTTON_ICON;
 use crate::window::parts::tip;
 use crate::window::surface::SurfaceExt;
@@ -113,20 +114,20 @@ impl ChatView {
     }
 
     fn go_to_latest(&mut self, cx: &mut Context<Self>) {
-        self.go_down();
+        self.go_down(now(cx));
         cx.notify();
     }
 
-    pub(super) fn go_down(&mut self) {
+    pub(super) fn go_down(&mut self, now: Instant) {
         self.wheel.stop();
         self.jump = None;
         self.follow = Follow::Going {
-            began: Instant::now(),
+            began: now,
             done: 0.0,
         };
     }
 
-    pub(super) fn step_follow(&mut self) -> bool {
+    pub(super) fn step_follow(&mut self, now: Instant) -> bool {
         if self.wheel.held() {
             self.follow = Follow::Off;
         }
@@ -146,16 +147,16 @@ impl ChatView {
                 false
             }
             Follow::Going { began, done } => {
-                let elapsed = began.elapsed();
+                let elapsed = now.saturating_duration_since(began);
                 if !FOLLOW.moving(elapsed) {
                     self.follow = Follow::Kept;
                     self.scroll.scroll_to_bottom();
                     return true;
                 }
-                let now = FOLLOW.at(elapsed);
-                let left = (1.0 - now) / (1.0 - done).max(f32::EPSILON);
+                let at = FOLLOW.at(elapsed);
+                let left = (1.0 - at) / (1.0 - done).max(f32::EPSILON);
                 self.scroll.scroll_by(self.below() * (1.0 - left));
-                self.follow = Follow::Going { began, done: now };
+                self.follow = Follow::Going { began, done: at };
                 true
             }
         }
@@ -180,11 +181,11 @@ impl ChatView {
             && !self.waits_on_the_owner()
     }
 
-    pub(super) fn step_jump(&mut self) -> bool {
+    pub(super) fn step_jump(&mut self, now: Instant) -> bool {
         let Some(jump) = self.jump else {
             return false;
         };
-        let elapsed = jump.began.elapsed();
+        let elapsed = now.saturating_duration_since(jump.began);
         let moving = GLIDE.moving(elapsed);
         let to = if moving {
             jump.distance * GLIDE.at(elapsed)

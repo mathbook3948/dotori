@@ -559,9 +559,9 @@ impl SettingsView {
             embedding,
             unused: Vec::new(),
             glide: None,
-            greeting_picture: cx.new(|_| Head::new(GREETING, |theme| theme.canvas)),
-            avatar_picture: cx.new(|_| Head::new(AVATAR, |theme| theme.surface)),
-            about_picture: cx.new(|_| Head::new(ABOUT, |theme| theme.surface)),
+            greeting_picture: cx.new(|cx| Head::new(GREETING, |theme| theme.canvas, now(cx))),
+            avatar_picture: cx.new(|cx| Head::new(AVATAR, |theme| theme.surface, now(cx))),
+            about_picture: cx.new(|cx| Head::new(ABOUT, |theme| theme.surface, now(cx))),
             starts_at_login,
             newer: Newer::Unasked,
             updating: None,
@@ -762,7 +762,7 @@ impl Render for SettingsView {
                 .keyboard_root()
                 .into_any_element();
         }
-        self.step_glide(window);
+        self.step_glide(window, now(cx));
         if self.section == Section::Model {
             self.ask_served_once(cx);
         }
@@ -968,6 +968,7 @@ mod vault;
 mod walking;
 mod wardrobe;
 
+use crate::window::motion::now;
 use about::ASK_RELEASES;
 use about::AskReleases;
 use about::INSTALL;

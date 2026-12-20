@@ -2730,7 +2730,8 @@ fn moved_while(
     cx: &mut VisualTestContext,
     act: impl FnOnce(&mut VisualTestContext),
 ) -> Vec<&'static str> {
-    std::thread::sleep(crate::window::motion::STEP.duration * 2);
+    cx.executor()
+        .advance_clock(crate::window::motion::STEP.duration * 2);
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let _ = crate::window::motion::seen::take();
@@ -2993,7 +2994,8 @@ fn glided(cx: &mut VisualTestContext) {
     for _ in 0..3 {
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
-        std::thread::sleep(crate::window::motion::GLIDE.duration / 2);
+        cx.executor()
+            .advance_clock(crate::window::motion::GLIDE.duration / 2);
     }
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
@@ -3011,7 +3013,8 @@ fn a_link_glides_down_to_its_part_from_the_top(cx: &mut TestAppContext) {
         view.update(cx, |view, cx| view.go_to(Part::Zone, cx));
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
-        std::thread::sleep(crate::window::motion::GLIDE.duration / 3);
+        cx.executor()
+            .advance_clock(crate::window::motion::GLIDE.duration / 3);
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
     });
@@ -6232,6 +6235,7 @@ fn newer_release(installer: bool) -> Release {
             name: String::from("dotori-v9.0.0-macos-arm64.dmg"),
             url: String::from("https://example.com/dotori.dmg"),
             sums: String::from("https://example.com/SHA256SUMS"),
+            signature: String::from("https://example.com/SHA256SUMS.sig"),
             size: 100,
         }),
     }

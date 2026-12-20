@@ -191,7 +191,8 @@ fn open_drawer(cx: &mut VisualTestContext) {
 }
 
 fn settle_drawer(cx: &mut VisualTestContext) {
-    std::thread::sleep(crate::window::motion::EXPAND.duration * 2);
+    cx.executor()
+        .advance_clock(crate::window::motion::EXPAND.duration * 2);
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
 }
@@ -1293,7 +1294,8 @@ fn moved_while(
     cx: &mut VisualTestContext,
     act: impl FnOnce(&mut VisualTestContext),
 ) -> Vec<&'static str> {
-    std::thread::sleep(crate::window::motion::MESSAGE_ENTER.duration * 2);
+    cx.executor()
+        .advance_clock(crate::window::motion::MESSAGE_ENTER.duration * 2);
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let _ = crate::window::motion::seen::take();
@@ -2936,11 +2938,15 @@ fn details_open_and_close_the_text_the_model_server_sent(cx: &mut TestAppContext
 fn open_settings_on_a_failure_shows_the_model_settings(cx: &mut TestAppContext) {
     let (view, cx, root) = open_at_home(cx, "failure");
     view.update(cx, |view, cx| {
-        view.show(ToWindow::ModelFailed {
-            failure: Failure::Key,
-            detail: String::new(),
-            at: 0,
-        });
+        let now = crate::window::motion::now(cx);
+        view.show(
+            ToWindow::ModelFailed {
+                failure: Failure::Key,
+                detail: String::new(),
+                at: 0,
+            },
+            now,
+        );
         cx.notify();
     });
     cx.run_until_parked();
@@ -3021,6 +3027,7 @@ fn a_morning_routine(home: &Home) {
             &serde_json::json!({
                 "name": "Morning",
                 "schedule": { "at": "08:00" },
+                "description": "d",
                 "task": "Say hi"
             }),
             0,
@@ -3576,6 +3583,13 @@ fn long_conversation(
     (view, cx, wired)
 }
 
+fn next_frame(cx: &mut VisualTestContext) {
+    cx.executor()
+        .advance_clock(crate::window::motion::WHEEL.duration / 8);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+}
+
 fn lines_built_by_a_wheel_turn(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> usize {
     let (center, before) = view.read_with(cx, |view, _| {
         (view.scroll.bounds().center(), view.selection.pens())
@@ -3586,7 +3600,7 @@ fn lines_built_by_a_wheel_turn(view: &Entity<ChatView>, cx: &mut VisualTestConte
         delta: gpui::ScrollDelta::Lines(point(0., 3.)),
         ..Default::default()
     });
-    cx.run_until_parked();
+    next_frame(cx);
     view.read_with(cx, |view, _| {
         assert!(view.scroll.offset().y > offset.y, "the wheel scrolled up");
         view.selection.pens() - before
@@ -3631,7 +3645,8 @@ fn a_fast_wheel_up_a_long_conversation_goes_as_far_as_it_turned_and_never_back(
             ..Default::default()
         });
         for _ in 0..3 {
-            std::thread::sleep(crate::window::motion::WHEEL.duration / 10);
+            cx.executor()
+                .advance_clock(crate::window::motion::WHEEL.duration / 10);
             cx.update(|window, _| window.refresh());
             cx.run_until_parked();
             let now = above_the_end(cx);
@@ -3646,7 +3661,8 @@ fn a_fast_wheel_up_a_long_conversation_goes_as_far_as_it_turned_and_never_back(
         if !wheel.gliding() {
             break;
         }
-        std::thread::sleep(crate::window::motion::WHEEL.duration / 8);
+        cx.executor()
+            .advance_clock(crate::window::motion::WHEEL.duration / 8);
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
     }
@@ -3679,7 +3695,7 @@ fn a_wheel_turn_over_a_table_scrolls_the_conversation(cx: &mut TestAppContext) {
         delta: gpui::ScrollDelta::Lines(point(0., 3.)),
         ..Default::default()
     });
-    cx.run_until_parked();
+    next_frame(cx);
 
     view.read_with(cx, |view, _| {
         assert!(
@@ -4135,7 +4151,8 @@ fn the_round_button_shows_only_above_the_latest_line_and_takes_the_conversation_
         });
     }
     for _ in 0..20 {
-        std::thread::sleep(crate::window::motion::WHEEL.duration / 8);
+        cx.executor()
+            .advance_clock(crate::window::motion::WHEEL.duration / 8);
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
     }
@@ -4143,7 +4160,8 @@ fn the_round_button_shows_only_above_the_latest_line_and_takes_the_conversation_
 
     click(cx, "to-latest");
     for _ in 0..20 {
-        std::thread::sleep(crate::window::motion::FOLLOW.duration / 8);
+        cx.executor()
+            .advance_clock(crate::window::motion::FOLLOW.duration / 8);
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
     }
@@ -4161,8 +4179,8 @@ fn the_round_button_fades_in_when_the_owner_scrolls_up_and_out_when_they_are_bac
 
     let (view, cx, _wired) = long_conversation(20, cx);
     let shown = |cx: &mut VisualTestContext| {
-        view.read_with(cx, |view, _| {
-            let now = Instant::now();
+        view.read_with(cx, |view, cx| {
+            let now = crate::window::motion::now(cx);
             view.latest_fade
                 .map(|fold| (fold.opens(), fold.shown_at(now)))
         })
@@ -4181,13 +4199,14 @@ fn the_round_button_fades_in_when_the_owner_scrolls_up_and_out_when_they_are_bac
     }
     let mut halfway = false;
     for _ in 0..20 {
-        std::thread::sleep(crate::window::motion::WHEEL.duration / 8);
+        cx.executor()
+            .advance_clock(crate::window::motion::WHEEL.duration / 8);
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
         halfway |= shown(cx).is_some_and(|(opens, at)| opens && at > 0.0 && at < 1.0);
     }
     assert!(halfway, "the button faded in instead of showing at once");
-    std::thread::sleep(EXPAND.duration);
+    cx.executor().advance_clock(EXPAND.duration);
     draw(cx);
     assert_eq!(shown(cx), Some((true, 1.0)), "it faded all the way in");
 
@@ -4208,11 +4227,12 @@ fn the_round_button_fades_in_when_the_owner_scrolls_up_and_out_when_they_are_bac
         "a press where it fades out reaches the conversation under it"
     );
     for _ in 0..20 {
-        std::thread::sleep(crate::window::motion::FOLLOW.duration / 8);
+        cx.executor()
+            .advance_clock(crate::window::motion::FOLLOW.duration / 8);
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
     }
-    std::thread::sleep(EXPAND.duration);
+    cx.executor().advance_clock(EXPAND.duration);
     draw(cx);
     assert_eq!(
         shown(cx),
@@ -4323,7 +4343,7 @@ fn an_edit_card_names_the_skill_without_the_description_it_keeps(cx: &mut TestAp
 
 fn settle(cx: &mut VisualTestContext, motion: crate::window::motion::Motion) {
     for _ in 0..20 {
-        std::thread::sleep(motion.duration / 8);
+        cx.executor().advance_clock(motion.duration / 8);
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
     }
