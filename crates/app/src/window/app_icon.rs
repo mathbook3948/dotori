@@ -1,9 +1,10 @@
 //! The pictures the OS shows for dotori. The tray shows the acorn as it is, but for macOS's menu
-//! bar, which shows it as a template, in one color of the bar's choosing like its own items. Everywhere else the app
-//! shows its icon, the acorn on the logo's tile like every other app's icon: on macOS, in the Dock
-//! while a window is open, and on Linux, from the desktop file, a raised tile on macOS's 1024-point
-//! icon grid; on Windows, on the program file, its shortcuts and each window's taskbar button, a
-//! flat tile that fills the icon. The build script draws the program file's from the same art.
+//! bar, which shows it as a template, in one color of the bar's choosing like its own items.
+//! Everywhere else the app shows its icon, the acorn on the logo's tile like every other app's
+//! icon: on macOS, in the Dock while a window is open, and on Linux, from the desktop file, a
+//! raised tile on macOS's 1024-point icon grid; on Windows, on the program file, its shortcuts and
+//! each window's taskbar button, a flat tile that fills the icon. The build script draws the
+//! program file's from the same art.
 
 use image::RgbaImage;
 
