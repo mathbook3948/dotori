@@ -47,10 +47,6 @@ function testLink() {
       said.push(`screen:${line}`);
       return true;
     },
-    glance() {
-      said.push("glance");
-      return true;
-    },
     routines() {
       said.push("routines");
       return true;
