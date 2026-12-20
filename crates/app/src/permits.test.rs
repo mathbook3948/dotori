@@ -141,8 +141,24 @@ async fn a_request_before_dotori_is_ready_is_refused() {
 #[tokio::test]
 async fn an_answer_from_the_main_pc_reaches_the_request_sent_there() {
     let (permits, _, _) = bound();
-    let (answer, answered) = oneshot::channel();
-    permits.lock_sent().insert(7, answer);
+    let (answer, mut answered) = oneshot::channel();
+    permits.lock_sent().insert(
+        7,
+        Waiting {
+            to: Some(String::from("main")),
+            answer,
+        },
+    );
+    let stranger = Heard {
+        public_key: String::from("laptop"),
+        device: String::from("Laptop"),
+        message: json!({ "kind": ANSWER, "id": 7, "ok": true }),
+    };
+    assert!(permits.hear(&stranger));
+    assert!(
+        answered.try_recv().is_err(),
+        "only the PC that was asked answers"
+    );
     let heard = Heard {
         public_key: String::from("main"),
         device: String::from("Desk"),
@@ -193,4 +209,34 @@ fn the_card_says_a_handed_out_job_asks() {
         face.title
     );
     assert!(face.rows.iter().all(|row| row.value != SUB_SESSION_ASK));
+}
+
+#[tokio::test]
+async fn another_pc_keeps_only_so_many_cards_open() {
+    let (permits, _, _) = bound();
+    for id in 0..40 {
+        let heard = Heard {
+            public_key: String::from("laptop"),
+            device: String::from("Laptop"),
+            message: json!({ "kind": ASK, "id": id, "input": "{}" }),
+        };
+        assert!(permits.hear(&heard));
+    }
+    assert_eq!(lock(&permits.shown).len(), OPEN_PER_PC);
+}
+
+#[test]
+fn the_card_shows_what_else_comes_with_a_command() {
+    let ask = PermissionAsk {
+        input: Some(
+            json!({ "command": "ls", "description": "List", "dangerouslyDisableSandbox": true }),
+        ),
+        ..removing()
+    };
+    let input: Value = serde_json::from_str(&card_input(&spec(), &ask)).expect("json");
+    assert_eq!(input["command"], "ls");
+    assert_eq!(
+        input["details"],
+        json!({ "dangerouslyDisableSandbox": true })
+    );
 }

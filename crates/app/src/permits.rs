@@ -31,6 +31,7 @@ const ASK: &str = "permit_ask";
 const ANSWER: &str = "permit_answer";
 const DROP: &str = "permit_drop";
 const LOOK_AGAIN: Duration = Duration::from_secs(2);
+const OPEN_PER_PC: usize = 16;
 
 struct Bound {
     asking: Arc<Asking>,
@@ -42,7 +43,12 @@ struct Bound {
 pub(crate) struct Permits {
     bound: OnceLock<Bound>,
     shown: Arc<Mutex<HashMap<(String, u64), AbortHandle>>>,
-    sent: Mutex<HashMap<u64, oneshot::Sender<bool>>>,
+    sent: Mutex<HashMap<u64, Waiting>>,
+}
+
+struct Waiting {
+    to: Option<String>,
+    answer: oneshot::Sender<bool>,
 }
 
 impl Permits {
@@ -68,8 +74,12 @@ impl Permits {
             }
             Some(ANSWER) => {
                 let ok = message.get("ok").and_then(Value::as_bool).unwrap_or(false);
-                if let Some(answer) = self.lock_sent().remove(&id) {
-                    let _ = answer.send(ok);
+                let mut sent = self.lock_sent();
+                let asked = sent
+                    .get(&id)
+                    .is_some_and(|waiting| waiting.to.as_deref() == Some(&heard.public_key));
+                if asked && let Some(waiting) = sent.remove(&id) {
+                    let _ = waiting.answer.send(ok);
                 }
                 true
             }
@@ -93,7 +103,8 @@ impl Permits {
         let shown = Arc::clone(&self.shown);
         let key = (pc, id);
         let mut held = lock(&self.shown);
-        if held.contains_key(&key) {
+        let open = held.keys().filter(|(from, _)| *from == key.0).count();
+        if held.contains_key(&key) || open >= OPEN_PER_PC {
             return;
         }
         let task = tokio::spawn({
@@ -119,12 +130,11 @@ impl Permits {
         };
         let id = bound.asking.next_id();
         let (answer, answered) = oneshot::channel();
-        self.lock_sent().insert(id, answer);
+        self.lock_sent().insert(id, Waiting { to: None, answer });
         let sent = Sent {
             permits: self,
             linked,
             id,
-            to: Mutex::new(None),
         };
         let mut answered = std::pin::pin!(answered);
         loop {
@@ -138,7 +148,7 @@ impl Permits {
         }
     }
 
-    fn lock_sent(&self) -> std::sync::MutexGuard<'_, HashMap<u64, oneshot::Sender<bool>>> {
+    fn lock_sent(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Waiting>> {
         lock(&self.sent)
     }
 }
@@ -160,20 +170,22 @@ struct Sent<'a> {
     permits: &'a Permits,
     linked: &'a Linked,
     id: u64,
-    to: Mutex<Option<String>>,
 }
 
 impl Sent<'_> {
     fn offer(&self, main: &str, input: &str) {
-        let mut to = lock(&self.to);
-        if to.as_deref() == Some(main) {
+        let mut sent = self.permits.lock_sent();
+        let Some(waiting) = sent.get_mut(&self.id) else {
+            return;
+        };
+        if waiting.to.as_deref() == Some(main) {
             return;
         }
         let hub = &self.linked.hub;
         if !hub.send(main, json!({ "kind": ASK, "id": self.id, "input": input })) {
             return;
         }
-        if let Some(before) = to.replace(main.to_owned()) {
+        if let Some(before) = waiting.to.replace(main.to_owned()) {
             hub.send(&before, json!({ "kind": DROP, "id": self.id }));
         }
     }
@@ -181,9 +193,8 @@ impl Sent<'_> {
 
 impl Drop for Sent<'_> {
     fn drop(&mut self) {
-        self.permits.lock_sent().remove(&self.id);
-        let to = lock(&self.to).take();
-        if let Some(to) = to {
+        let waiting = self.permits.lock_sent().remove(&self.id);
+        if let Some(to) = waiting.and_then(|waiting| waiting.to) {
             self.linked
                 .hub
                 .send(&to, json!({ "kind": DROP, "id": self.id }));
@@ -197,10 +208,13 @@ fn card_input(spec: &SubSessionSpec, ask: &PermissionAsk) -> String {
     fields.insert(String::from(PURPOSE), Value::from(ask.title.clone()));
     match &ask.input {
         Some(Value::Object(input)) => {
-            if let Some(command) = input.get("command").filter(|it| !it.is_null()) {
-                fields.insert(String::from("command"), command.clone());
-            } else {
-                fields.insert(String::from("details"), Value::Object(input.clone()));
+            let mut rest = input.clone();
+            if let Some(command) = rest.remove("command").filter(|it| !it.is_null()) {
+                fields.insert(String::from("command"), command);
+                rest.remove("description");
+            }
+            if !rest.is_empty() {
+                fields.insert(String::from("details"), Value::Object(rest));
             }
         }
         Some(Value::Null) | None => {}
