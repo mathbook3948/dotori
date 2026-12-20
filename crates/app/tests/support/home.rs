@@ -182,7 +182,7 @@ pub async fn identity(home: &Path) -> dotori_link::Identity {
     let opened = XChaCha20Poly1305::new_from_slice(&key)
         .expect("a key")
         .decrypt(
-            XNonce::from_slice(nonce),
+            &XNonce::try_from(nonce).expect("a nonce"),
             Payload {
                 msg: body,
                 aad: b"identity",

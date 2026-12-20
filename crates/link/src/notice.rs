@@ -61,9 +61,7 @@ pub fn seal(seal: &Secret<String>, preview: &Preview) -> Option<String> {
     let mut nonce = [0_u8; NONCE];
     getrandom::fill(&mut nonce).ok()?;
     let words = serde_json::to_vec(preview).ok()?;
-    let sealed = cipher
-        .encrypt(Nonce::from_slice(&nonce), words.as_slice())
-        .ok()?;
+    let sealed = cipher.encrypt(&Nonce::from(nonce), words.as_slice()).ok()?;
     let mut whole = nonce.to_vec();
     whole.extend(sealed);
     Some(STANDARD.encode(whole))
@@ -77,7 +75,7 @@ pub fn open(seal: &Secret<String>, sealed: &str) -> Option<Preview> {
         return None;
     }
     let (nonce, sealed) = whole.split_at(NONCE);
-    let words = cipher.decrypt(Nonce::from_slice(nonce), sealed).ok()?;
+    let words = cipher.decrypt(&Nonce::try_from(nonce).ok()?, sealed).ok()?;
     serde_json::from_slice(&words).ok()
 }
 

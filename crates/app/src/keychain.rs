@@ -71,7 +71,7 @@ pub(crate) fn seal(key: &Key, name: &str, value: &[u8]) -> Result<Vec<u8>, Strin
     let cipher = XChaCha20Poly1305::new(key.into());
     let sealed = cipher
         .encrypt(
-            XNonce::from_slice(&nonce),
+            &XNonce::from(nonce),
             Payload {
                 msg: value,
                 aad: name.as_bytes(),
@@ -87,10 +87,12 @@ pub(crate) fn open(key: &Key, name: &str, sealed: &[u8]) -> Result<Vec<u8>, Stri
         return Err(format!("the value kept under {name} is cut short"));
     }
     let (nonce, body) = sealed.split_at(NONCE_BYTES);
+    let nonce =
+        XNonce::try_from(nonce).map_err(|_| format!("the value kept under {name} is cut short"))?;
     let cipher = XChaCha20Poly1305::new(key.into());
     cipher
         .decrypt(
-            XNonce::from_slice(nonce),
+            &nonce,
             Payload {
                 msg: body,
                 aad: name.as_bytes(),
