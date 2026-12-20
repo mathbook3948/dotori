@@ -126,7 +126,7 @@ pub(crate) struct MemoryView {
     load_seq: usize,
     detail_seq: usize,
     shown: bool,
-    expand_first: bool,
+    wanted: Option<Wanted>,
     as_shown: Shown,
     map: Option<Entity<MapView>>,
     picked: Option<Open>,
@@ -134,6 +134,11 @@ pub(crate) struct MemoryView {
     picked_group: Option<GroupPicked>,
     wheels: Wheels,
     _refresh: Task<()>,
+}
+
+enum Wanted {
+    Newest,
+    Fact(String),
 }
 
 struct Open {
@@ -184,7 +189,7 @@ impl MemoryView {
             .unwrap_or_default();
         #[cfg(not(debug_assertions))]
         let asked = String::new();
-        let expand_first = asked.ends_with("first");
+        let wanted = asked.ends_with("first").then_some(Wanted::Newest);
         let refresh = cx.spawn(async move |view, cx| {
             loop {
                 cx.background_executor().timer(REFRESH).await;
@@ -211,7 +216,7 @@ impl MemoryView {
             load_seq: 0,
             detail_seq: 0,
             shown: true,
-            expand_first,
+            wanted,
             as_shown: Shown::default(),
             map: None,
             picked: None,
@@ -271,19 +276,17 @@ impl MemoryView {
                         let listed = |open: &Open| facts.iter().any(|fact| fact.id == open.id);
                         view.open.retain(listed);
                         view.facts = facts;
-                        if view.expand_first {
-                            view.expand_first = false;
-                            if view.as_shown == Shown::Map {
-                                if let Some(id) = view.facts.first().map(|fact| fact.id.clone()) {
-                                    view.choose(id, cx);
-                                }
-                            } else if view.open.get().is_none()
-                                && let Some(id) = view.facts.first().map(|fact| fact.id.clone())
-                            {
-                                view.open.open_only_held(id.clone(), || Open::new(id), cx);
-                            }
+                        let wanted = match view.wanted.take() {
+                            Some(Wanted::Newest) => view.facts.first().map(|fact| fact.id.clone()),
+                            Some(Wanted::Fact(id)) => Some(id),
+                            None => None,
+                        };
+                        if let Some(id) = wanted {
+                            view.open_wanted(id, cx);
                         }
-                        if let Some(id) = view.open.get().map(|open| open.id.clone()) {
+                        if view.as_shown == Shown::List
+                            && let Some(id) = view.open.get().map(|open| open.id.clone())
+                        {
                             view.load_detail(id, cx);
                         }
                     }
@@ -299,6 +302,22 @@ impl MemoryView {
             });
         })
         .detach();
+    }
+
+    /// Opens the fact `id` in the list, or chooses it on the map, as a press from outside the
+    /// page asks. The search is cleared first, so the fact is among those listed.
+    pub(crate) fn reveal(&mut self, id: String, cx: &mut Context<Self>) {
+        self.query.update(cx, |query, cx| query.set_text("", cx));
+        self.wanted = Some(Wanted::Fact(id));
+        self.reload(cx);
+    }
+
+    fn open_wanted(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.as_shown == Shown::Map {
+            self.choose(id, cx);
+        } else if self.facts.iter().any(|fact| fact.id == id) {
+            self.open.open_only_held(id.clone(), || Open::new(id), cx);
+        }
     }
 
     fn choose(&mut self, id: String, cx: &mut Context<Self>) {
@@ -472,6 +491,15 @@ impl MemoryView {
         if shown && !self.loading {
             self.reload(cx);
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn opened(&self) -> Option<&str> {
+        match self.as_shown {
+            Shown::Map => self.picked.as_ref(),
+            Shown::List => self.open.get(),
+        }
+        .map(|open| open.id.as_str())
     }
 
     #[cfg(test)]

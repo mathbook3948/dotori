@@ -11,7 +11,7 @@ fn a_failure_shows_even_when_no_routine_is_left(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
     let home = Home { root: root.clone() };
-    let (view, cx) = cx.add_window_view(|_, cx| RoutinesView::new(&home, cx));
+    let (view, cx) = cx.add_window_view(|_, cx| RoutinesView::new(&home, ScrollHandle::new(), cx));
     view.update(cx, |view, cx| {
         view.failed = Some(String::from("could not remove it"));
         cx.notify();

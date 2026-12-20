@@ -3262,28 +3262,83 @@ fn a_heading_of_the_drawer_opens_its_own_page(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn a_skill_named(home: &Home, name: &str) {
+    let folder = home.skill_files().join(name);
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(
+        folder.join("SKILL.md"),
+        format!("---\nname: {name}\ndescription: Does {name}.\n---\n\nBody\n"),
+    )
+    .expect("a skill");
+    crate::skills::Skills::of(home).scan(1).expect("scanned");
+}
+
+fn opened_on_the_card(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> Option<String> {
+    cx.run_until_parked();
+    view.read_with(cx, |view, cx| {
+        assert!(view.showing == Showing::Kept, "the card is open");
+        view.kept.as_ref().and_then(|kept| kept.read(cx).opened(cx))
+    })
+}
+
 #[gpui::test]
-fn a_row_of_the_drawer_opens_its_own_page(cx: &mut TestAppContext) {
-    let (home, _, root) = crate::window::memory::tests::seeded("side-rows");
+fn a_row_of_the_drawer_opens_its_own_thing_on_its_page(cx: &mut TestAppContext) {
+    let (home, fact, root) = crate::window::memory::tests::seeded("side-rows");
     a_morning_routine(&home);
+    a_skill_named(&home, "receipts");
     let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
     open_drawer(cx);
+    let routine = view.read_with(cx, |view, _| view.held.routines[0].stem.clone());
 
-    click(cx, "side-routines-0");
-    assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
+    click(cx, "side-skills-0");
     assert!(
-        cx.debug_bounds("page-routines").is_some(),
-        "a routine opens the routines"
+        cx.debug_bounds("page-skills").is_some(),
+        "a skill opens the skills"
+    );
+    assert_eq!(
+        opened_on_the_card(&view, cx).as_deref(),
+        Some("receipts"),
+        "at its own page, even before the folder was first read"
     );
 
     click(cx, "kept-close");
     open_drawer(cx);
     click(cx, "side-memory-0");
-    assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
     assert!(
         cx.debug_bounds("page-memory").is_some(),
         "a fact opens the memory"
     );
+    assert_eq!(
+        opened_on_the_card(&view, cx),
+        Some(fact),
+        "with the fact folded out"
+    );
+
+    click(cx, "kept-close");
+    open_drawer(cx);
+    click(cx, "side-routines-0");
+    assert!(
+        cx.debug_bounds("page-routines").is_some(),
+        "a routine opens the routines"
+    );
+    assert_eq!(
+        opened_on_the_card(&view, cx),
+        Some(routine),
+        "with its row marked"
+    );
+
+    click(cx, "kept-close");
+    open_drawer(cx);
+    click(cx, "side-skills");
+    assert_eq!(
+        opened_on_the_card(&view, cx),
+        None,
+        "a heading opens its page's list, not the thing a row opened before"
+    );
+    click(cx, "kept-close");
+    open_drawer(cx);
+    click(cx, "side-routines");
+    assert_eq!(opened_on_the_card(&view, cx), None, "with no row marked");
     let _ = std::fs::remove_dir_all(&root);
 }
 
