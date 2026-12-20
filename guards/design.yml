@@ -177,3 +177,41 @@ ignores:
   - crates/app/src/window/**/*.test.rs
 rule:
   pattern: $X.flex_wrap()
+---
+id: movements-read-the-gpui-clock
+language: rust
+severity: error
+message: A movement in a window is timed by `motion::now(cx)`, the clock GPUI keeps, never by the wall clock.
+note: |
+  A test moves GPUI's clock with `cx.executor().advance_clock(..)`, so a movement read from it
+  lands on the same frame on any machine. A movement read from `Instant::now()` depends on how
+  fast the machine runs, and its tests sleep and lose the race on a busy runner. Take
+  `motion::now(cx)` and measure with `now.saturating_duration_since(began)`. Move an element
+  with `Animate::animate`, which reads the same clock, instead of GPUI's `with_animation`.
+files:
+  - crates/app/src/window/**/*.rs
+ignores:
+  - crates/app/src/window/**/*.test.rs
+  - crates/app/src/window/front.rs
+rule:
+  any:
+    - pattern: Instant::now()
+    - pattern: std::time::Instant::now()
+    - pattern: $X.elapsed()
+    - pattern: $X.with_animation($$$)
+---
+id: window-tests-move-the-clock
+language: rust
+severity: error
+message: A window test waits for a movement by moving GPUI's clock with `cx.executor().advance_clock(..)`, not by sleeping.
+note: |
+  Movements read `motion::now(cx)`, which only moves when the test moves it, so a sleep waits
+  for nothing and makes the test slower.
+files:
+  - crates/app/src/window/**/*.test.rs
+rule:
+  pattern: std::thread::sleep($D)
+  has:
+    kind: field_identifier
+    regex: ^duration$
+    stopBy: end

@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 use std::time::Duration;
-use std::time::Instant;
 
 use gpui::AnyElement;
 use gpui::App;
@@ -29,6 +28,7 @@ use crate::window::browser;
 use crate::window::focus::TabStopExt;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
+use crate::window::motion::now;
 use crate::window::parts::prose;
 use crate::window::screen::CardShown;
 use crate::window::screen::ScreenView;
@@ -69,22 +69,24 @@ impl ChatView {
         };
         if key != self.card {
             if key.kind.is_some() && (self.follow != Follow::Off || self.at_bottom()) {
-                self.go_down();
+                self.go_down(now(cx));
             }
             self.focus_card = key.kind == Some("card") && !self.writing(cx);
             self.card = key;
             self.card_picture = picture;
-            self.preview_at = Some(Instant::now());
+            self.preview_at = Some(now(cx));
             cx.notify();
             return;
         }
         if picture == self.card_picture || self.preview_pending {
             return;
         }
-        let waited = self.preview_at.map_or(PREVIEW_EVERY, |at| at.elapsed());
+        let waited = self
+            .preview_at
+            .map_or(PREVIEW_EVERY, |at| now(cx).saturating_duration_since(at));
         if waited >= PREVIEW_EVERY {
             self.card_picture = picture;
-            self.preview_at = Some(Instant::now());
+            self.preview_at = Some(now(cx));
             cx.notify();
             return;
         }

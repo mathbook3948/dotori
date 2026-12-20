@@ -24,6 +24,7 @@ use crate::window::identity;
 use crate::window::motion::BUSY;
 use crate::window::motion::IDLE;
 use crate::window::motion::SETTLE;
+use crate::window::motion::now;
 use crate::window::theme::Theme;
 use gpui::px;
 
@@ -51,12 +52,12 @@ pub(crate) enum Next {
 }
 
 impl Head {
-    pub(crate) fn new(size: f32, ground: fn(&Theme) -> Rgba) -> Self {
+    pub(crate) fn new(size: f32, ground: fn(&Theme) -> Rgba, now: Instant) -> Self {
         Self {
             size,
             ground,
             working: false,
-            since: Instant::now(),
+            since: now,
             from: REST,
             wake: None,
             watching: None,
@@ -121,11 +122,11 @@ impl Head {
 impl Render for Head {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
-        let now = Instant::now();
+        let now = now(cx);
         let pose = self.pose(now);
         if self.watching.is_none() {
             self.watching = Some(cx.observe_window_activation(window, |head, _, cx| {
-                head.wake_up(Instant::now());
+                head.wake_up(crate::window::motion::now(cx));
                 cx.notify();
             }));
         }
