@@ -2,6 +2,7 @@
 //! into the settings they describe.
 
 use dotori_connectors::llm::anthropic::DEFAULT_MAX_TOKENS;
+use dotori_http::WebAddress;
 
 use crate::words::words;
 
@@ -208,6 +209,12 @@ impl Form {
     /// The settings this form describes. A reply limit equal to the one Anthropic applies anyway
     /// is not kept.
     pub(crate) fn settings(self) -> Result<ModelSettings, String> {
+        if self.provider != Provider::OpenaiCompatible
+            && let Some(address) = &self.base_url
+            && WebAddress::parse(address).is_err()
+        {
+            return Err(String::from(words().settings.key_address_not_https));
+        }
         match self.provider {
             Provider::Anthropic => Ok(ModelSettings::Anthropic {
                 model: self.model,

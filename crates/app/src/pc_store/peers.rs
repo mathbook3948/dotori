@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use dotori_connectors::peer::Book;
 use dotori_connectors::peer::Invite;
 use dotori_connectors::peer::Peer;
-use dotori_connectors::peer::Removed;
 use dotori_connectors::peer::hub::Keep;
 use dotori_connectors::peer::hub::LinkState;
 use dotori_connectors::peer::hub::Seen;
@@ -130,7 +129,8 @@ impl Keep for PcStore {
 impl PcStore {
     fn read_book(connection: &Connection) -> rusqlite::Result<Book> {
         let mut peers = connection.prepare(
-            "SELECT key, device, name, address, since_ms FROM peers ORDER BY since_ms, key",
+            "SELECT key, device, name, address, since_ms, heard_ms FROM peers \
+             ORDER BY since_ms, key",
         )?;
         let peers = peers
             .query_map([], |row| {
@@ -140,6 +140,7 @@ impl PcStore {
                     name: row.get(2)?,
                     address: row.get(3)?,
                     since: seconds(row.get(4)?),
+                    heard: seconds(row.get(5)?),
                     window: false,
                 })
             })?
@@ -155,25 +156,20 @@ impl PcStore {
                 peer.window = true;
             }
         }
-        let mut removed = connection
-            .prepare("SELECT key, removed_ms FROM removed_peers ORDER BY removed_ms, key")?;
+        let mut removed = connection.prepare("SELECT key FROM removed_peers")?;
         let removed = removed
-            .query_map([], |row| {
-                Ok(Removed {
-                    public_key: row.get(0)?,
-                    at: seconds(row.get(1)?),
-                })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(Book { peers, removed })
     }
 
     fn write_book(connection: &Connection, book: &Book) -> rusqlite::Result<()> {
-        connection.execute_batch("DELETE FROM peers; DELETE FROM removed_peers;")?;
+        connection.execute_batch("DELETE FROM peers;")?;
         connection.execute("DELETE FROM kept WHERE key LIKE ?1", [format!("{WINDOW}%")])?;
         let mut window = connection.prepare("INSERT INTO kept (key, value) VALUES (?1, '')")?;
         let mut peer = connection.prepare(
-            "INSERT INTO peers (key, device, name, address, since_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO peers (key, device, name, address, since_ms, heard_ms) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )?;
         for kept in &book.peers {
             peer.execute(params![
@@ -181,17 +177,26 @@ impl PcStore {
                 kept.device,
                 kept.name,
                 kept.address,
-                ms(kept.since)
+                ms(kept.since),
+                ms(kept.heard)
             ])?;
             if kept.window {
                 window.execute([format!("{WINDOW}{}", kept.public_key)])?;
             }
         }
-        let mut removed =
-            connection.prepare("INSERT INTO removed_peers (key, removed_ms) VALUES (?1, ?2)")?;
-        for kept in &book.removed {
-            removed.execute(params![kept.public_key, ms(kept.at)])?;
+        let mut removed = connection
+            .prepare("INSERT INTO removed_peers (key) VALUES (?1) ON CONFLICT (key) DO NOTHING")?;
+        for key in &book.removed {
+            removed.execute([key])?;
         }
+        connection.execute_batch(
+            "DELETE FROM push_seats WHERE phone IN (SELECT key FROM removed_peers); \
+             DELETE FROM links WHERE key IN (SELECT key FROM removed_peers);",
+        )?;
+        connection.execute(
+            "DELETE FROM kept WHERE key IN (SELECT ?1 || key FROM removed_peers)",
+            [VIA],
+        )?;
         Ok(())
     }
 }

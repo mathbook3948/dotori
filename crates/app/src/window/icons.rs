@@ -49,6 +49,7 @@ impl AssetSource for Assets {
             SharedString::new_static(GEMINI_ICON),
             SharedString::new_static(ANTIGRAVITY_ICON),
             SharedString::new_static(PERSON_ICON),
+            SharedString::new_static(BUILDING_ICON),
             SharedString::new_static(PIN_ICON),
             SharedString::new_static(BOX_ICON),
             SharedString::new_static(NOTEBOOK_ICON),
@@ -123,6 +124,8 @@ pub(crate) const GEMINI_ICON: &str = "icons/gemini.svg";
 pub(crate) const ANTIGRAVITY_ICON: &str = "icons/antigravity.svg";
 /// A head and shoulders, for the assistant's name, picture and instructions.
 pub(crate) const PERSON_ICON: &str = "icons/person.svg";
+/// A building, for an organization the memory knows.
+pub(crate) const BUILDING_ICON: &str = "icons/building.svg";
 /// A map pin, for a place the memory knows.
 pub(crate) const PIN_ICON: &str = "icons/pin.svg";
 /// A box, for a thing the memory knows.
@@ -232,7 +235,11 @@ pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
 pub(crate) const MENU_ICON: &str = "icons/menu.svg";
 /// An arrow turning back, for answering a line of the conversation.
 pub(crate) const REPLY_ICON: &str = "icons/reply.svg";
-const ICONS: [(&str, &str); 72] = [
+const ICONS: [(&str, &str); 73] = [
+    (
+        BUILDING_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5l8-2v18"/><path d="M12 9l8 2v10"/><path d="M3 21h18"/><path d="M8 8v.01M8 12v.01M8 16v.01M16 14v.01M16 17v.01"/></svg>"#,
+    ),
     (
         BARS_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M7 16v-4M12 16V6M17 16v-7"/></svg>"#,

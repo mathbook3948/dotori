@@ -88,8 +88,8 @@ pub struct JoinedPc {
 
 const DEVICE_BYTES: usize = 8;
 
-/// This phone as it first meets the owner's PCs: a new key pair, a device id taken from its public
-/// key, and `name`. Made once and kept with the key.
+/// This phone as it joins the owner's PCs: a new key pair, a device id taken from its public key,
+/// and `name`. Made for each join, since a key the owner took away is never approved again.
 #[uniffi::export]
 pub fn new_device(name: String) -> Result<Device, LinkError> {
     let identity = Identity::generate().map_err(|reason| LinkError::Failed { reason })?;

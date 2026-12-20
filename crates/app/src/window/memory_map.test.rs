@@ -127,6 +127,7 @@ fn two_facts(name: &str) -> (crate::home::Home, String, String, std::path::PathB
             .add_fact(fact("민수는 부산에 산다", vec![person("민수")], vec![]))
             .await
             .expect("added");
+        // ast-grep-ignore: window-tests-move-the-clock
         std::thread::sleep(std::time::Duration::from_millis(3));
         let newer = writer
             .add_fact(fact(

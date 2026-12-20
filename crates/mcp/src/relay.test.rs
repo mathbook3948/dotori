@@ -906,7 +906,8 @@ async fn a_login_whose_token_was_turned_away_is_refreshed_once_and_kept() {
     let kept = Arc::new(Kept::default());
     let stale = Credential {
         issuer: base.clone(),
-        token_endpoint: format!("{base}/token"),
+        token_endpoint: dotori_http::WebAddress::parse(&format!("{base}/token"))
+            .expect("a web address"),
         client_id: String::from("c1"),
         client_secret: None,
         resources: vec![format!("{base}/mcp")],
@@ -1367,7 +1368,8 @@ async fn a_call_the_server_turns_away_after_connecting_turns_the_state_into_need
     let kept = Arc::new(Kept::default());
     let early = Credential {
         issuer: String::from("https://auth.example"),
-        token_endpoint: String::from("https://auth.example/token"),
+        token_endpoint: dotori_http::WebAddress::parse("https://auth.example/token")
+            .expect("a web address"),
         client_id: String::from("c1"),
         client_secret: None,
         resources: vec![format!("{base}/mcp")],
@@ -1612,7 +1614,8 @@ impl Store for Elsewhere {
 fn mail_login(base: &str, access: &str, expires_at_ms: Option<i64>) -> Credential {
     Credential {
         issuer: base.to_owned(),
-        token_endpoint: format!("{base}/token"),
+        token_endpoint: dotori_http::WebAddress::parse(&format!("{base}/token"))
+            .expect("a web address"),
         client_id: String::from("c1"),
         client_secret: None,
         resources: vec![format!("{base}/mcp")],
@@ -1700,4 +1703,64 @@ async fn a_pc_that_does_not_refresh_never_spends_the_shared_refresh_token() {
         "3 unread",
         "the token the refreshing PC sends over is used at once"
     );
+}
+
+async fn flooding(kind: &'static str, length: Option<usize>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let address = listener.local_addr().expect("address");
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(async move {
+                let mut buffer = [0u8; 8192];
+                let _ = stream.read(&mut buffer).await;
+                let sized = length.map_or_else(String::new, |n| format!("content-length: {n}\r\n"));
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\n{sized}connection: close\r\n\r\ndata: "
+                );
+                let mut sent = head.len() - head.find("\r\n\r\n").expect("a head") - 4;
+                if tokio::io::AsyncWriteExt::write_all(&mut stream, head.as_bytes())
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+                let chunk = vec![b'a'; 1 << 20];
+                while length.is_none_or(|n| sent < n) {
+                    let part = length.map_or(chunk.len(), |n| chunk.len().min(n - sent));
+                    if tokio::io::AsyncWriteExt::write_all(&mut stream, &chunk[..part])
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                    sent += part;
+                }
+            });
+        }
+    });
+    format!("http://{address}/mcp")
+}
+
+#[tokio::test]
+async fn an_answer_or_an_event_past_the_line_limit_fails_plainly_instead_of_growing() {
+    for url in [
+        flooding("application/json", Some(link::LINE + 1)).await,
+        flooding("text/event-stream", None).await,
+    ] {
+        let started = std::time::Instant::now();
+        let (tools, failed) = relay(vec![RelayConfig {
+            name: String::from("flood"),
+            reach: Reach::Http {
+                url,
+                auth: Auth::None,
+            },
+        }])
+        .await;
+        assert!(tools.is_empty());
+        assert!(failed[0].contains("larger than"), "{failed:?}");
+        assert!(started.elapsed() < Duration::from_secs(60));
+    }
 }

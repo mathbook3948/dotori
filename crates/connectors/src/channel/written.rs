@@ -1,6 +1,7 @@
 //! dotori's Markdown as each chat app reads it. dotori writes one light Markdown everywhere
 //! (`dotori_core::markdown`), and a channel sends it in its app's own dialect, so a message reads
-//! the same in the app as in the chat window.
+//! the same in the app as in the chat window. An image written by its address goes as a link to
+//! it, so no app fetches an address the model wrote before anyone clicks it.
 
 use dotori_core::markdown;
 use dotori_core::markdown::Align;
@@ -14,13 +15,15 @@ pub(crate) fn discord(text: &str) -> String {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut written: Vec<String> = Vec::new();
     for span in markdown::spans(text) {
+        let source = lines[span.lines].iter();
         match span.block {
             Block::Table {
                 columns,
                 head,
                 rows,
             } => written.extend(lined_up(&columns, &head, &rows)),
-            _ => written.extend(lines[span.lines].iter().map(|line| (*line).to_owned())),
+            Block::Code(_) => written.extend(source.map(|line| (*line).to_owned())),
+            _ => written.extend(source.map(|line| outside_spans(line, &unimaged))),
         }
     }
     written.join("\n")
@@ -35,7 +38,8 @@ pub(crate) const SLACK_ESCAPED: [char; 3] = ['&', '<', '>'];
 /// as written, since a backslash there would show.
 pub(crate) fn slack(text: &str) -> String {
     outside_code(text, |part| {
-        part.chars()
+        unimaged(part)
+            .chars()
             .flat_map(|char| {
                 let escape = SLACK_ESCAPED.contains(&char).then_some('\\');
                 escape.into_iter().chain([char])
@@ -47,7 +51,23 @@ pub(crate) fn slack(text: &str) -> String {
 /// The message as Telegram's rich Markdown reads it. Telegram reads a dollar sign as the start of
 /// a formula, which dotori never means, so dollars outside code are escaped.
 pub(crate) fn telegram(text: &str) -> String {
-    outside_code(text, |part| part.replace('$', "\\$"))
+    outside_code(text, |part| unimaged(part).replace('$', "\\$"))
+}
+
+fn unimaged(text: &str) -> String {
+    let mut written = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("![") {
+        let after = &rest[at + 2..];
+        let image = after
+            .find("](")
+            .is_some_and(|close| after[close..].contains(')'));
+        written.push_str(&rest[..at]);
+        written.push_str(if image { "[" } else { "![" });
+        rest = after;
+    }
+    written.push_str(rest);
+    written
 }
 
 fn outside_code(text: &str, escape: impl Fn(&str) -> String) -> String {

@@ -12,6 +12,7 @@ categories.workspace = true
 publish = false
 
 [dependencies]
+dotori-http = { path = "../http" }
 dotori-native = { path = "../native" }
 dotori-secret = { path = "../secret" }
 lindera = { version = "7.0.0", default-features = false, features = ["mmap"] }

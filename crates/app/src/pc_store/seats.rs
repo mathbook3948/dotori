@@ -12,13 +12,15 @@ const GOOGLE: &str = "google";
 
 impl PcStore {
     /// Keeps `push` as where the phone `phone` wants its notifications pushed, or forgets it with
-    /// `None`.
+    /// `None`. A phone the owner took away keeps nothing.
     pub(crate) fn keep_seat(&self, phone: &str, push: Option<&Seat>) -> Result<(), String> {
         self.with(|connection| {
             match push {
                 Some(seat) => connection.execute(
                     "INSERT INTO push_seats (phone, address, seal, pusher) \
-                     VALUES (?1, ?2, ?3, ?4) ON CONFLICT (phone) DO UPDATE SET \
+                     SELECT ?1, ?2, ?3, ?4 \
+                     WHERE NOT EXISTS (SELECT 1 FROM removed_peers WHERE key = ?1) \
+                     ON CONFLICT (phone) DO UPDATE SET \
                      address = excluded.address, seal = excluded.seal, pusher = excluded.pusher",
                     params![
                         phone,

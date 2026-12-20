@@ -1837,6 +1837,7 @@ fn joined_laptop(
         public_key: String::from("aa"),
         address: Some(String::from("127.0.0.1:1")),
         since: 0,
+        heard: 0,
         window: false,
     }));
     told
@@ -2763,7 +2764,8 @@ fn moved_while(
     cx: &mut VisualTestContext,
     act: impl FnOnce(&mut VisualTestContext),
 ) -> Vec<&'static str> {
-    std::thread::sleep(crate::window::motion::STEP.duration * 2);
+    cx.executor()
+        .advance_clock(crate::window::motion::STEP.duration * 2);
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let _ = crate::window::motion::seen::take();
@@ -3026,7 +3028,8 @@ fn glided(cx: &mut VisualTestContext) {
     for _ in 0..3 {
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
-        std::thread::sleep(crate::window::motion::GLIDE.duration / 2);
+        cx.executor()
+            .advance_clock(crate::window::motion::GLIDE.duration / 2);
     }
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
@@ -3044,7 +3047,8 @@ fn a_link_glides_down_to_its_part_from_the_top(cx: &mut TestAppContext) {
         view.update(cx, |view, cx| view.go_to(Part::Zone, cx));
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
-        std::thread::sleep(crate::window::motion::GLIDE.duration / 3);
+        cx.executor()
+            .advance_clock(crate::window::motion::GLIDE.duration / 3);
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
     });
@@ -3607,6 +3611,7 @@ fn the_code_shows_until_a_pc_joins_with_it_and_then_that_pc_is_named(cx: &mut Te
                 public_key: "c".repeat(64),
                 address: None,
                 since: dotori_connectors::peer::now(),
+                heard: dotori_connectors::peer::now(),
                 window: false,
             })
         })
@@ -5048,7 +5053,8 @@ fn a_change_elsewhere_does_not_replace_what_the_owner_is_writing(cx: &mut TestAp
 fn signed_in_credential(token: &str) -> Credential {
     Credential {
         issuer: String::from("https://auth.example"),
-        token_endpoint: String::from("https://auth.example/token"),
+        token_endpoint: dotori_http::WebAddress::parse("https://auth.example/token")
+            .expect("a web address"),
         client_id: String::from("dotori"),
         client_secret: None,
         resources: vec![String::from("https://notes.example/mcp")],
@@ -5651,7 +5657,10 @@ fn the_sign_in_address_is_copied_with_an_icon_that_turns_into_a_check_for_a_whil
             .get_mut()
             .and_then(|form| form.signing.as_mut())
         {
-            signing.url = Some(String::from("https://auth.example/authorize?x=1"));
+            signing.url = Some(
+                dotori_http::WebAddress::parse("https://auth.example/authorize?x=1")
+                    .expect("a web address"),
+            );
         }
         cx.notify();
     });
@@ -6265,6 +6274,7 @@ fn newer_release(installer: bool) -> Release {
             name: String::from("dotori-v9.0.0-macos-arm64.dmg"),
             url: String::from("https://example.com/dotori.dmg"),
             sums: String::from("https://example.com/SHA256SUMS"),
+            signature: String::from("https://example.com/SHA256SUMS.sig"),
             size: 100,
         }),
     }
@@ -6577,5 +6587,32 @@ fn a_registered_coding_agent_is_picked_to_carry_the_conversation(cx: &mut TestAp
     click(cx, "chat-picker-default");
     let saved = Settings::load(&home.settings()).expect("saved");
     assert_eq!(saved.sub_sessions.expect("providers").chat, None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_key_step_never_puts_a_saved_key_back_in_its_field_and_goes_on_with_it(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("onboarding-kept-key", key_absent());
+    keep(&root, &[ANTHROPIC_KEY]);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
+    cx.run_until_parked();
+    walk_to(&view, cx, Step::Key);
+    let shown = |view: &Entity<SettingsView>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| view.api_key.read(cx).text().to_owned())
+    };
+    assert_eq!(shown(&view, cx), "");
+    click(cx, "openai");
+    click(cx, "anthropic");
+    assert_eq!(shown(&view, cx), "");
+    checked_as(&view, cx, |_, _, _| answered(Ok(())));
+
+    click(cx, "next");
+
+    assert_eq!(walked(&view, cx), Some(Step::Look));
+    assert_eq!(shown(&view, cx), "");
     let _ = std::fs::remove_dir_all(&root);
 }

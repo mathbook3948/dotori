@@ -6,7 +6,6 @@ use std::cell::Cell;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui::AnimationExt;
 use gpui::App;
 use gpui::ClickEvent;
 use gpui::FocusHandle;
@@ -21,6 +20,7 @@ use gpui::prelude::*;
 
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
+use crate::window::motion::Animate;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
 use crate::window::parts::prose;
@@ -216,12 +216,12 @@ impl Modal {
                     .absolute()
                     .inset_0()
                     .bg(theme.scrim)
-                    .with_animation("modal-scrim", MESSAGE_ENTER.animation(), |scrim, t| {
+                    .animate("modal-scrim", MESSAGE_ENTER.animation(), |scrim, t| {
                         scrim.opacity(t)
                     }),
             )
             .child(
-                card.with_animation("modal-card", MESSAGE_ENTER.animation(), |card, t| {
+                card.animate("modal-card", MESSAGE_ENTER.animation(), |card, t| {
                     card.opacity(t).top(px(RISE * (1. - t)))
                 }),
             )
