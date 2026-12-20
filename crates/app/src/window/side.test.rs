@@ -90,8 +90,14 @@ fn a_coming_run_is_named_by_its_day_from_today() {
         "a day in the coming year needs no year"
     );
     assert_eq!(
+        coming_day(jiff::civil::date(2027, 12, 6), today),
+        (words().routines.short_day)(jiff::civil::date(2027, 12, 6)),
+        "the day before a year from today is still in the coming year"
+    );
+    assert_eq!(
         coming_day(jiff::civil::date(2027, 12, 7), today),
-        "2027.12.07"
+        "2027.12.07",
+        "the same day a year on is written with its year"
     );
 }
 

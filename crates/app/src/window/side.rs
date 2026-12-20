@@ -76,7 +76,6 @@ const FACTS: usize = 2;
 const SKILLS: usize = 3;
 const SMALL: (f32, f32) = (13., 18.);
 const GAP: f32 = 8.;
-const XS: f32 = 4.;
 const PAD: f32 = 8.;
 const EMPTY_PAD: f32 = 12.;
 const MD: f32 = 8.;
@@ -525,7 +524,7 @@ fn section(
         .flex_col()
         .child(title)
         .children(nothing)
-        .child(div().flex().flex_col().gap(px(XS)).children(rows))
+        .child(div().flex().flex_col().gap_1().children(rows))
 }
 
 fn cut_at_word(text: &str, most: usize) -> String {

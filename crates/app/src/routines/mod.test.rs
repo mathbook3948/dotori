@@ -1117,10 +1117,11 @@ fn a_description_given_later_is_not_a_change_that_skips_runs() {
     );
     std::fs::create_dir_all(&routines.folder).expect("a folder");
     std::fs::write(routines.path_of("손으로"), &source).expect("written");
-    let since = routines.list().expect("listed").routines[0].run.since_ms;
+    let listed = routines.list().expect("listed").routines[0].clone();
+    let since = listed.run.since_ms;
 
     routines
-        .describe("손으로", "할 일을 알려 줘요", since + 60_000)
+        .describe("손으로", &listed.meta, "할 일을 알려 줘요", since + 60_000)
         .expect("described");
 
     let routine = routines.find("손으로").expect("found");
@@ -1128,12 +1129,60 @@ fn a_description_given_later_is_not_a_change_that_skips_runs() {
     assert_eq!(routine.meta.task, "a");
     assert_eq!(routine.run.since_ms, since);
 
+    let mut blank = routines.find("손으로").expect("found").meta;
+    blank.description.clear();
     routines
-        .describe("손으로", "다른 설명", since + 120_000)
+        .describe("손으로", &blank, "다른 설명", since + 120_000)
         .expect("left");
     assert_eq!(
         routines.find("손으로").expect("found").meta.description,
         "할 일을 알려 줘요",
         "one the owner or the model already wrote stays"
     );
+}
+
+#[test]
+fn a_description_written_for_an_older_task_is_dropped() {
+    let routines = routines();
+    let source = file::write(
+        &Meta::parse(&json!({ "name": "손으로", "schedule": { "at": "08:00" }, "task": "a" }))
+            .expect("meta"),
+        None,
+    );
+    std::fs::create_dir_all(&routines.folder).expect("a folder");
+    std::fs::write(routines.path_of("손으로"), &source).expect("written");
+    let seen = routines.list().expect("listed").routines[0].meta.clone();
+    edit(
+        &routines,
+        json!({ "name": "손으로", "task": "b" }),
+        Timestamp::now().as_millisecond(),
+    )
+    .expect("edited");
+
+    routines
+        .describe(
+            "손으로",
+            &seen,
+            "a를 해요",
+            Timestamp::now().as_millisecond(),
+        )
+        .expect("dropped");
+
+    let routine = routines.find("손으로").expect("found");
+    assert_eq!(routine.meta.task, "b");
+    assert!(routine.meta.description.is_empty());
+}
+
+#[test]
+fn what_a_routine_shows_holds_no_invisible_marks() {
+    let meta = Meta::parse(&json!({
+        "name": "\u{202E}가격\u{200B} 알림",
+        "description": "\u{2066}가격을 알려 줘요\u{2069}\u{FEFF}",
+        "schedule": { "at": "08:00" },
+        "task": "a",
+    }))
+    .expect("meta");
+
+    assert_eq!(meta.name, "가격 알림");
+    assert_eq!(meta.description, "가격을 알려 줘요");
 }

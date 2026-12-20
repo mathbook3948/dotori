@@ -552,17 +552,25 @@ impl Routines {
         Ok(())
     }
 
-    /// Gives the routine in the file `key` the description `description`, when it still has
-    /// none. Its runs stay as they were, since a description changes none of them.
-    pub(crate) fn describe(&self, key: &str, description: &str, now_ms: i64) -> Result<(), String> {
+    /// Gives the routine in the file `key` the description `description`, written for it as
+    /// `seen`, when it still has none and is still as `seen`. Its runs stay as they were, since a
+    /// description changes none of them.
+    pub(crate) fn describe(
+        &self,
+        key: &str,
+        seen: &Meta,
+        description: &str,
+        now_ms: i64,
+    ) -> Result<(), String> {
         let source = self.source(key)?;
-        let mut fields = match file::parse(&source)?.meta.to_json() {
+        let now = file::parse(&source)?.meta;
+        if now != *seen || !now.description.is_empty() {
+            return Ok(());
+        }
+        let mut fields = match now.to_json() {
             Value::Object(fields) => fields,
             _ => Map::new(),
         };
-        if fields.contains_key("description") {
-            return Ok(());
-        }
         fields.insert(String::from("description"), Value::from(description));
         let meta = Meta::parse(&Value::Object(fields))?;
         if meta.description.is_empty() {

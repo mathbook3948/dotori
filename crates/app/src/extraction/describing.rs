@@ -45,10 +45,12 @@ impl Extraction {
         };
         let routines = std::sync::Arc::clone(&self.routines);
         let stem = routine.stem.clone();
-        let described =
-            tokio::task::spawn_blocking(move || routines.describe(&stem, &description, now_ms()))
-                .await
-                .map_err(|error| error.to_string())?;
+        let seen = routine.meta.clone();
+        let described = tokio::task::spawn_blocking(move || {
+            routines.describe(&stem, &seen, &description, now_ms())
+        })
+        .await
+        .map_err(|error| error.to_string())?;
         if let Err(error) = described {
             eprintln!("dotori: a routine stays without a description: {error}");
             held(&self.undescribed).insert(routine.stem);
