@@ -7,15 +7,16 @@ use tokio::io::AsyncBufRead;
 use tokio::io::AsyncWrite;
 
 use super::PermissionAsk;
+use super::rpc::ANSWER_LIMIT;
 use super::rpc::CUT;
 use super::rpc::Ended;
 use super::rpc::Job;
 use super::rpc::Listener;
+use super::rpc::Stop;
 use super::rpc::Wire;
 
 const VERSION: u64 = 1;
 const AUTH_REQUIRED: i64 = -32000;
-const REPLY_LIMIT: usize = 1 << 20;
 
 /// Runs `job` with the agent that reads `writer` and writes `reader`, and gives its last answer.
 pub(crate) async fn run<R, W>(reader: R, writer: W, job: &Job<'_>) -> Result<String, Ended>
@@ -58,7 +59,7 @@ impl Reply {
                 if self.cut {
                     return;
                 }
-                if self.text.len() + text.len() <= REPLY_LIMIT {
+                if self.text.len() + text.len() <= ANSWER_LIMIT {
                     self.text.push_str(text);
                 } else {
                     self.cut = true;
@@ -233,7 +234,9 @@ impl Listener for Session<'_> {
         };
         wire.respond(id, json!({ "outcome": outcome })).await
     }
+}
 
+impl Stop for Session<'_> {
     async fn late<L, W>(&mut self, wire: &mut Wire<L, W>) -> Result<(), Ended>
     where
         L: AsyncBufRead + Unpin,

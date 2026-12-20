@@ -79,7 +79,7 @@ pub(crate) async fn ensure(folder: &Path) -> Result<PathBuf, String> {
 
 async fn latest(platform: &str) -> Result<(String, String), String> {
     let fail = |error: reqwest::Error| format!("cannot list Chrome for Testing builds: {error}");
-    let text = reqwest::Client::builder()
+    let text = dotori_http::credential_free(reqwest::redirect::Policy::limited(10))
         .timeout(LIST_WAIT)
         .build()
         .map_err(fail)?
@@ -125,7 +125,7 @@ pub(crate) fn pick(list: &Value, platform: &str) -> Result<(String, String), Str
 
 async fn download(url: &str, archive: &Path) -> Result<(), String> {
     let fail = |error: reqwest::Error| format!("cannot download Chrome for Testing: {error}");
-    let mut response = reqwest::Client::builder()
+    let mut response = dotori_http::credential_free(reqwest::redirect::Policy::limited(10))
         .timeout(DOWNLOAD_WAIT)
         .build()
         .map_err(fail)?

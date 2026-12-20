@@ -198,7 +198,7 @@ impl PcsView {
                                 id: INVITE,
                                 text: code.expose(),
                                 shown: None,
-                                opens: false,
+                                opens: None,
                                 mono: true,
                             },
                             (&self.copied, |view: &mut Self| &mut view.copied),

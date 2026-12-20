@@ -231,7 +231,7 @@ impl PcsView {
     }
 
     fn remove(&mut self, key: String, cx: &mut Context<Self>) {
-        let removed = PcStore::new(&self.home).edit_book(&mut |book| book.remove(&key, now()));
+        let removed = PcStore::new(&self.home).edit_book(&mut |book| book.remove(&key));
         if let Err(error) = removed {
             self.note = Some(Err(SharedString::from(error)));
         }

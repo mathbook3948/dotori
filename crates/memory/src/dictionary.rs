@@ -27,7 +27,7 @@ pub(crate) async fn fetch(folder: &Path) -> Result<PathBuf, String> {
     if ready(folder) {
         return Ok(path(folder));
     }
-    let client = reqwest::Client::builder()
+    let client = dotori_http::credential_free(reqwest::redirect::Policy::limited(10))
         .timeout(WAIT)
         .build()
         .map_err(|error| error.to_string())?;

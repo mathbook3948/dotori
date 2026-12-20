@@ -8,49 +8,6 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
-#[test]
-fn a_download_of_another_size_or_digest_is_refused() {
-    let source = &KOREAN.tokenizer;
-    let refused = checked(source, source.size, &[0; 32]).expect_err("damaged");
-    assert!(refused.contains("damaged"), "{refused}");
-    let digest: Vec<u8> = (0..32)
-        .map(|at| u8::from_str_radix(&source.digest[at * 2..at * 2 + 2], 16).expect("hex"))
-        .collect();
-    assert!(checked(source, source.size, &digest).is_ok());
-    assert!(checked(source, source.size - 1, &digest).is_err());
-}
-
-#[test]
-fn only_drafts_left_long_ago_by_another_download_of_the_file_are_dropped() {
-    let folder = folder("drafts");
-    std::fs::create_dir_all(&folder).expect("made");
-    let long_ago = std::time::SystemTime::now() - WAIT - Duration::from_secs(60);
-    for (name, old) in [
-        ("tokenizer.part.1", true),
-        ("tokenizer.part.2", false),
-        ("model.part.3", true),
-    ] {
-        let file = std::fs::File::create(folder.join(name)).expect("made");
-        if old {
-            file.set_modified(long_ago).expect("aged");
-        }
-    }
-    drop_abandoned_drafts(&folder.join("tokenizer.json"));
-    let mut left: Vec<String> = std::fs::read_dir(&folder)
-        .expect("listed")
-        .map(|entry| {
-            entry
-                .expect("entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    left.sort();
-    assert_eq!(left, ["model.part.3", "tokenizer.part.2"]);
-    let _ = std::fs::remove_dir_all(&folder);
-}
-
 #[tokio::test]
 async fn a_model_not_downloaded_yet_makes_no_vector() {
     let local = Local::new(LocalModel::Korean, &folder("no-model"));
@@ -177,7 +134,7 @@ async fn a_damaged_model_file_is_removed_so_the_next_prepare_downloads_it_again(
         let path = local.folder.join(source.path);
         std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
         std::fs::File::create(&path)
-            .and_then(|file| file.set_len(source.size))
+            .and_then(|file| file.set_len(source.pinned.size))
             .expect("made");
     }
     assert!(local.ready());

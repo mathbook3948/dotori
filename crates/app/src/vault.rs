@@ -27,6 +27,10 @@ use serde::Serialize;
 
 use crate::browser_route::BROWSER_JOB;
 use crate::home::Home;
+use crate::keychain;
+#[cfg(test)]
+use crate::keychain::KEY_BYTES;
+use crate::keychain::Key;
 use crate::pc_store::PcStore;
 use crate::settings::Settings;
 use dotori_connectors::versioned;
@@ -55,14 +59,11 @@ const ROOM: &str = "WHERE (SELECT COUNT(*) FROM secrets WHERE sealed IS NOT NULL
     OR ?2 IS NULL OR EXISTS (SELECT 1 FROM secrets WHERE name = ?1)";
 const UPSERT: &str = "ON CONFLICT (name) DO UPDATE SET sealed = excluded.sealed, \
     changed_ms = MAX(excluded.changed_ms, secrets.changed_ms + 1)";
-const KEY_BYTES: usize = 32;
 /// The longest name a value is kept under.
 pub(crate) const MAX_NAME: usize = 128;
 const MAX_VALUE: usize = 16 * 1024;
 const MAX_SECRETS: i64 = 256;
 const FUTURE_TAKEN: i64 = 24 * 60 * 60 * 1000;
-
-type Key = [u8; KEY_BYTES];
 
 /// One secret as a PC sends it to the others: its value, or `None` once it was removed, and
 /// when that happened there.
@@ -95,7 +96,7 @@ impl Vault {
     /// The vault of `home`, opened with a key from the keychain, or from the home's key file
     /// when the keychain cannot keep one. Tests never touch the keychain.
     pub(crate) fn new(home: &Home) -> Self {
-        Self::at(home, !cfg!(test))
+        Self::at(home, keychain::usable())
     }
 
     /// The vault of the dotori home at `root`, whose key is kept in the home's key file and never

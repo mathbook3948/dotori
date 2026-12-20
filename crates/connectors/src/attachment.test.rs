@@ -42,3 +42,46 @@ fn an_attachment_reads_back_as_written() {
     let read: AttachmentForm = serde_json::from_str(&line).expect("read");
     assert_eq!(read.into_attachment(), attachment);
 }
+
+#[test]
+fn a_file_the_assistant_names_is_taken_only_where_the_model_may_reach() {
+    let base = folder("named");
+    let home = base.join("home");
+    let dotori = home.join("dotori");
+    let sent = dotori.join("work").join("attachments").join("photo.png");
+    let mut files = vec![
+        home.join(".ssh").join("id_ed25519"),
+        home.join(".aws").join("credentials"),
+        dotori.join("data").join("vault.key"),
+        dotori.join("pc.sqlite3"),
+        sent.clone(),
+        home.join("report.pdf"),
+    ];
+    for file in &files {
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("made");
+        std::fs::write(file, b"bytes").expect("written");
+    }
+    let reach = Reach::new(
+        Some(dotori_reach::Private {
+            folder: dotori.clone(),
+            open: dotori.join("work"),
+        }),
+        &dotori_reach::Bases {
+            home: Some(home.clone()),
+            ..dotori_reach::Bases::default()
+        },
+    );
+    let kept = files.split_off(4);
+
+    for refused in files {
+        let error = named(&refused, &reach).expect_err("not sent");
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{refused:?}");
+    }
+    for taken in kept {
+        assert_eq!(
+            named(&taken, &reach).expect("sent").path,
+            taken.to_string_lossy()
+        );
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}

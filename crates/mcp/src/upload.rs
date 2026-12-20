@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use dotori_reach::Reach;
 use reqwest::Url;
 use serde_json::Value;
 
@@ -23,7 +24,9 @@ pub(crate) struct Upload {
 }
 
 impl Upload {
-    pub(crate) fn parse(arguments: &Value) -> Result<Self, String> {
+    /// The upload `arguments` ask for, with each file checked where `reach` lets the model take
+    /// files from.
+    pub(crate) fn parse(arguments: &Value, reach: &Reach) -> Result<Self, String> {
         let site = arguments
             .get("site")
             .and_then(Value::as_str)
@@ -60,7 +63,7 @@ impl Upload {
                 file.as_str()
                     .ok_or("each file is a path")
                     .map_err(String::from)
-                    .and_then(checked)
+                    .and_then(|file| checked(file, reach))
             })
             .collect::<Result<_, _>>()?;
         Ok(Self {
@@ -117,7 +120,7 @@ pub(crate) fn host_of(site: &str) -> String {
     site.trim_end_matches('/').to_lowercase()
 }
 
-fn checked(file: &str) -> Result<String, String> {
+fn checked(file: &str, reach: &Reach) -> Result<String, String> {
     let path = Path::new(file);
     if !path.is_absolute() {
         return Err(format!(
@@ -134,11 +137,8 @@ fn checked(file: &str) -> Result<String, String> {
     if found.is_dir() {
         return Err(format!("{file} is a folder; name the files in it"));
     }
-    if !found.is_file() {
-        return Err(format!("{file} is not a file"));
-    }
-    std::fs::File::open(path).map_err(|error| format!("{file} cannot be read: {error}"))?;
-    let real = std::fs::canonicalize(path).map_err(|error| format!("{file}: {error}"))?;
+    reach.open(path)?;
+    let real = reach.file(path)?;
     Ok(real.to_string_lossy().into_owned())
 }
 

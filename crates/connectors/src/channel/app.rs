@@ -65,6 +65,7 @@ const OWNER: &str = "owner";
 const BACKLOG: usize = 500;
 const LIVE: usize = 1024;
 const WINDOWS: usize = 32;
+const PHONES: usize = 8;
 const REVEAL_FOR: Duration = Duration::from_secs(30);
 const ACCEPT_PAUSE: Duration = Duration::from_millis(50);
 
@@ -797,13 +798,14 @@ impl Channel for AppChannel {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .take();
             let mut windows = JoinSet::new();
+            let mut phones = JoinSet::new();
             loop {
                 let accepted = tokio::select! {
                     accepted = listener.accept() => accepted,
                     window = next_away(&mut away) => {
-                        while windows.try_join_next().is_some() {}
-                        if windows.len() < WINDOWS {
-                            windows.spawn(serve_window(
+                        while phones.try_join_next().is_some() {}
+                        if phones.len() < PHONES {
+                            phones.spawn(serve_window(
                                 window,
                                 self.still,
                                 Arc::clone(&self.hub),

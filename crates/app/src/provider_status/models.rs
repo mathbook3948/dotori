@@ -49,6 +49,7 @@ pub(crate) fn models(
         RunnerKind::Codex => codex_models(program(agent, typed), account, hidden),
         RunnerKind::OpenCode => open_code_models(program(agent, typed), account, hidden),
         RunnerKind::Pi => pi_models(program(agent, typed), account, hidden),
+        RunnerKind::Gemini | RunnerKind::Antigravity => Vec::new(),
     }
 }
 

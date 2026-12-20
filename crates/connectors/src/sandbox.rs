@@ -1,6 +1,7 @@
-//! The sandbox the shell commands of dotori's own model run in. It hides dotori's folder, apart
-//! from its work folder, and the details of processes outside the sandbox, and leaves the
-//! rest of the PC and the network as they are. macOS has it built in; Linux uses bubblewrap once
+//! The sandbox the shell commands of dotori's own model and the coding agents of sub-sessions run
+//! in. It hides dotori's folder, apart from the folders it opens again, the places that hold the
+//! owner's credentials when asked to, and the details of processes outside the sandbox, and
+//! leaves the rest of the PC and the network as they are. macOS has it built in; Linux uses bubblewrap once
 //! it runs for the owner's user; Windows has none.
 
 use std::path::Path;
@@ -12,7 +13,9 @@ use std::time::Duration;
 use tokio::process::Command;
 use tokio::time;
 
-use crate::tool::basic::Private;
+use dotori_reach::Private;
+use dotori_reach::Reach;
+use dotori_reach::Secret;
 
 /// Where `dotori sandbox install` puts a copy of bubblewrap that the system lets make user
 /// namespaces, for a Linux that keeps them from other programs.
@@ -60,6 +63,8 @@ impl std::fmt::Display for Blocked {
 #[derive(Debug)]
 pub struct Sandbox {
     private: Private,
+    opened: Vec<PathBuf>,
+    secrets: Option<Reach>,
     found: OnceLock<Confinement>,
 }
 
@@ -68,8 +73,25 @@ impl Sandbox {
     pub fn new(private: &Private) -> Self {
         Self {
             private: private.clone(),
+            opened: Vec::new(),
+            secrets: None,
             found: OnceLock::new(),
         }
+    }
+
+    /// The same sandbox that also hides every place `reach` keeps out of reach for holding the
+    /// owner's credentials, as they are on this PC when a command starts.
+    #[must_use]
+    pub fn hiding_secrets(mut self, reach: Reach) -> Self {
+        self.secrets = Some(reach);
+        self
+    }
+
+    /// The same sandbox that also opens `folders` inside the hidden folder again.
+    #[must_use]
+    pub fn opening(mut self, folders: Vec<PathBuf>) -> Self {
+        self.opened = folders;
+        self
     }
 
     /// The confinement a command runs in now, `None` when this PC has none and commands run as
@@ -99,7 +121,23 @@ impl Sandbox {
 
     /// `line` for `sh` to run in `folder`, inside `confinement`.
     pub fn command(&self, confinement: &Confinement, line: &str, folder: &Path) -> Command {
-        let (hidden, open) = (real(&self.private.folder), real(&self.private.open));
+        let mut command = self.program(confinement, Path::new("/bin/sh"), folder);
+        command.arg("-c").arg(line);
+        command
+    }
+
+    /// `program` to run in `folder`, inside `confinement`, with its arguments still to add.
+    pub fn program(&self, confinement: &Confinement, program: &Path, folder: &Path) -> Command {
+        let hidden = real(&self.private.folder);
+        let open: Vec<PathBuf> = std::iter::once(&self.private.open)
+            .chain(&self.opened)
+            .map(|folder| real(folder))
+            .collect();
+        let secrets = self
+            .secrets
+            .as_ref()
+            .map(Reach::secrets)
+            .unwrap_or_default();
         let mut command = match confinement {
             Confinement::Seatbelt => {
                 let above: Vec<&Path> = hidden
@@ -107,16 +145,29 @@ impl Sandbox {
                     .skip(1)
                     .filter(|folder| folder.parent().is_some())
                     .collect();
+                let kept: Vec<PathBuf> = secrets.iter().flat_map(kept_files).collect();
                 let mut command = Command::from(dotori_native::command(SEATBELT));
-                command
-                    .arg("-D")
-                    .arg(param("HIDDEN", &hidden))
-                    .arg("-D")
-                    .arg(param("OPEN", &open));
+                command.arg("-D").arg(param("HIDDEN", &hidden));
+                for (n, folder) in open.iter().enumerate() {
+                    command.arg("-D").arg(param(&format!("OPEN{n}"), folder));
+                }
                 for (n, folder) in above.iter().enumerate() {
                     command.arg("-D").arg(param(&format!("ABOVE{n}"), folder));
                 }
-                command.arg("-p").arg(profile(above.len()));
+                for (n, secret) in secrets.iter().enumerate() {
+                    command
+                        .arg("-D")
+                        .arg(param(&format!("SECRET{n}"), &secret.at));
+                }
+                for (n, file) in kept.iter().enumerate() {
+                    command.arg("-D").arg(param(&format!("KEPT{n}"), file));
+                }
+                command.arg("-p").arg(profile(Counts {
+                    open: open.len(),
+                    above: above.len(),
+                    secrets: secrets.len(),
+                    kept: kept.len(),
+                }));
                 command
             }
             Confinement::Bubblewrap(program) => {
@@ -124,21 +175,25 @@ impl Sandbox {
                 command
                     .args(["--die-with-parent", "--new-session", "--unshare-pid"])
                     .args(["--dev-bind", "/", "/", "--proc", "/proc", "--tmpfs"])
-                    .arg(&hidden)
-                    .arg("--bind")
-                    .arg(&open)
-                    .arg(&open)
-                    .arg("--chdir")
-                    .arg(folder)
-                    .arg("--");
+                    .arg(&hidden);
+                for folder in &open {
+                    command.arg("--bind").arg(folder).arg(folder);
+                }
+                for secret in &secrets {
+                    if secret.at.is_dir() {
+                        command.arg("--tmpfs").arg(&secret.at);
+                        for file in kept_files(secret) {
+                            command.arg("--ro-bind").arg(&file).arg(&file);
+                        }
+                    } else {
+                        command.arg("--ro-bind").arg("/dev/null").arg(&secret.at);
+                    }
+                }
+                command.arg("--chdir").arg(folder).arg("--");
                 command
             }
         };
-        command
-            .arg("/bin/sh")
-            .arg("-c")
-            .arg(line)
-            .current_dir(folder);
+        command.arg(program).current_dir(folder);
         command
     }
 
@@ -159,25 +214,64 @@ impl Sandbox {
     }
 }
 
-fn profile(above: usize) -> String {
+struct Counts {
+    open: usize,
+    above: usize,
+    secrets: usize,
+    kept: usize,
+}
+
+fn profile(counts: Counts) -> String {
     let mut profile = String::from(
         "(version 1)\n\
          (allow default)\n\
          (deny file* (subpath (param \"HIDDEN\")))\n\
-         (allow file-read-metadata (literal (param \"HIDDEN\")))\n\
-         (allow file* (subpath (param \"OPEN\")))\n\
-         (deny file-write-unlink file-write-create (literal (param \"OPEN\")))\n\
-         (deny process-info*)\n\
+         (allow file-read-metadata (literal (param \"HIDDEN\")))\n",
+    );
+    for n in 0..counts.open {
+        profile.push_str(&format!(
+            "(allow file* (subpath (param \"OPEN{n}\")))\n\
+             (deny file-write-unlink file-write-create (literal (param \"OPEN{n}\")))\n"
+        ));
+    }
+    profile.push_str(
+        "(deny process-info*)\n\
          (allow process-info-listpids)\n\
          (allow process-info* (target same-sandbox))\n\
          (deny sysctl-read (sysctl-name-prefix \"kern.procargs\"))\n",
     );
-    for n in 0..above {
+    for n in 0..counts.above {
         profile.push_str(&format!(
             "(deny file-write-unlink file-write-create (literal (param \"ABOVE{n}\")))\n"
         ));
     }
+    for n in 0..counts.secrets {
+        profile.push_str(&format!(
+            "(deny file* (subpath (param \"SECRET{n}\")))\n\
+             (allow file-read-metadata (literal (param \"SECRET{n}\")))\n"
+        ));
+    }
+    for n in 0..counts.kept {
+        profile.push_str(&format!(
+            "(allow file-read* (literal (param \"KEPT{n}\")))\n"
+        ));
+    }
     profile
+}
+
+fn kept_files(secret: &Secret) -> Vec<PathBuf> {
+    if secret.keep.is_empty() {
+        return Vec::new();
+    }
+    let Ok(listed) = std::fs::read_dir(&secret.at) else {
+        return Vec::new();
+    };
+    listed
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .map(|entry| entry.path())
+        .filter(|path| secret.reaches(path))
+        .collect()
 }
 
 fn candidates() -> Vec<Confinement> {

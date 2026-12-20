@@ -9,6 +9,7 @@
 - [브라우저](architecture/browser.md): 에이전트가 쓰는 브라우저를 어떻게 띄우고, 모델과 사용자가 어떻게 움직이는지 정한다.
 - [데스크톱 읽기와 조작](architecture/desktop.md): 메인 세션이 PC에 열린 창을 어떻게 나열하고 읽고 찍고 다루는지 정한다.
 - [여러 PC](architecture/devices.md): 여러 PC에 설치한 dotori를 비서 하나로 묶는 방법을 정한다.
+- [받아쓰기](architecture/dictation.md): 대화창에서 주인이 말한 것을 어디서 어떻게 글로 옮겨 입력칸에 넣는지 정한다.
 - [Discord 연결](architecture/discord.md): Discord를 주인이 비서와 말하는 채널로 어떻게 쓰는지 정한다.
 - [문서 읽기](architecture/documents.md): 모델이 PDF, 워드, 한글 문서 파일을 어떻게 읽는지 정한다.
 - [그래프 DB](architecture/graph.md): 메모리의 대상과 관계를 저장하고 질의하는 그래프 DB를 Rust로 직접 만든다.
@@ -20,7 +21,7 @@
 - [알림](architecture/notifications.md): 주인이 대화창을 보지 않는 동안 일어난 일을 운영체제 알림으로 알리고, 알림을 누르면 그 자리로 가는 방식을 정한다.
 - [프로세스 구조](architecture/processes.md): dotori를 어떤 프로세스로 나눠 실행하는지 정한다.
 - [루틴](architecture/routines.md): 주인이 정해 둔 시간에 비서가 알아서 하는 일을 어떻게 다루는지 정한다.
-- [샌드박스](architecture/sandbox.md): dotori의 모델이 실행하는 셸 명령을 어떤 샌드박스에서 돌리는지 정한다.
+- [샌드박스](architecture/sandbox.md): dotori의 모델이 실행하는 셸 명령과 서브 세션의 코딩 에이전트를 어떤 샌드박스에서 돌리는지 정한다.
 - [세션](architecture/sessions.md): 주인이 어디서 비서와 말하고, 대화를 어떤 세션으로 나누는지 정한다.
 - [설정](architecture/settings.md): 주인의 설정을 어디에 어떤 모양으로 두고, 여러 프로세스가 어떻게 읽고 쓰는지 정한다.
 - [스킬](architecture/skills.md): 비서가 일하는 방법을 스킬로 남기고, 다시 찾아 읽고, 고치는 방법을 정한다.

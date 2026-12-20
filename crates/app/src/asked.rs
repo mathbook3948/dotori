@@ -2,6 +2,7 @@
 
 use dotori_connectors::tool::basic::PURPOSE;
 use dotori_connectors::tool::basic::VERSION;
+use dotori_core::sub_session::DELEGATE;
 use dotori_link::form;
 use dotori_link::form::Closed;
 use dotori_link::form::Entry;
@@ -11,9 +12,12 @@ use dotori_link::window::AskRow;
 use dotori_link::window::FormFace;
 use dotori_link::window::FormField;
 
+use crate::confirm::UNCONFINED;
 use crate::desktop::ACT_ON_DESKTOP;
 use crate::desktop::HIDDEN as ACT_HIDDEN;
 use crate::desktop::shown as act_shown;
+use crate::fleet::PC;
+use crate::fleet::RUNNER;
 use crate::forget::CARRIERS_SHOWN;
 use crate::forget::COUNTED;
 use crate::forget::FACTS_SHOWN;
@@ -21,6 +25,7 @@ use crate::forget::FORGET;
 use crate::forget::RECORDS_SHOWN;
 use crate::main_tools::ADD_FACT;
 use crate::main_tools::EDIT_INSTRUCTIONS;
+use crate::permits::SUB_SESSION_ASK;
 use crate::skill_tools;
 use crate::skill_tools::Draft;
 use crate::skill_tools::Edit;
@@ -65,6 +70,8 @@ pub(crate) fn is_own(tool: &str) -> bool {
             | ACT_ON_DESKTOP
             | ADD_FACT
             | EDIT_INSTRUCTIONS
+            | DELEGATE
+            | SUB_SESSION_ASK
     ) || is_skill_tool(tool)
 }
 
@@ -229,6 +236,13 @@ pub(crate) fn field_label(key: &str) -> &str {
         "command" => chat.command_field,
         "folder" => chat.folder_field,
         "path" => chat.path_field,
+        "title" => chat.title_field,
+        "url" => chat.url_field,
+        "code" => chat.code_field,
+        "brief" => chat.brief_field,
+        RUNNER => chat.runner_field,
+        PC => chat.pc_field,
+        UNCONFINED => chat.unconfined_field,
         "files" => chat.files_field,
         "site" => chat.site_field,
         "content" => chat.content_field,
@@ -251,6 +265,9 @@ pub(crate) fn field_label(key: &str) -> &str {
         CARRIERS_SHOWN => chat.carriers_shown_field,
         COUNTED => chat.counted_field,
         INPUT => chat.input_field,
+        "job" => chat.job_field,
+        "details" => chat.details_field,
+        "paths" => chat.paths_field,
         other => other,
     }
 }
@@ -452,7 +469,7 @@ fn shown_value(value: &str, whole: bool) -> (String, bool) {
 
 /// Whether the field `key` of a call holds code, as a command or a file's text.
 pub(crate) fn is_code(key: &str) -> bool {
-    matches!(key, "command" | "content" | "old" | "new")
+    matches!(key, "command" | "content" | "old" | "new" | "code")
 }
 
 /// The card for a call to `tool` with `input` as a chat room or a phone shows it: its title, a
@@ -498,6 +515,8 @@ pub(crate) fn title(tool: &str, subject: &str) -> String {
         ACT_ON_DESKTOP => (chat.asking_to_act)(subject),
         ADD_FACT => (chat.asking_to_remember)(subject),
         EDIT_INSTRUCTIONS => (chat.asking_to_change_instructions)(subject),
+        DELEGATE => (chat.asking_to_delegate)(subject),
+        SUB_SESSION_ASK => (chat.asking_in_sub_session)(subject),
         _ => (chat.asking)(subject),
     }
 }

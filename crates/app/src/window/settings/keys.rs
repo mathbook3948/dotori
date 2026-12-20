@@ -63,6 +63,7 @@ impl SettingsView {
         model_key
             .into_iter()
             .chain(self.typed_search_key(parts, cx))
+            .chain(self.typed_dictation_key(parts, cx))
             .chain(channels)
             .collect()
     }

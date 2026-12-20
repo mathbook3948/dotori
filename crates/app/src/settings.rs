@@ -65,10 +65,13 @@ pub(crate) const MODEL_KEY: &str = "DOTORI_MODEL_API_KEY";
 /// The name an embedding API key is kept under in the vault. The API is sent no key while none
 /// is kept.
 pub(crate) const EMBEDDING_KEY: &str = "DOTORI_EMBEDDING_API_KEY";
-/// Whether the key kept under `name` may be missing, as the key of a server or an embedding API
-/// that may take none.
+/// The name a transcription API key is kept under in the vault. The API is sent no key while
+/// none is kept.
+pub(crate) const DICTATION_KEY: &str = "DOTORI_DICTATION_API_KEY";
+/// Whether the key kept under `name` may be missing, as the key of a server, an embedding API or
+/// a transcription API that may take none.
 pub(crate) fn optional_key(name: &str) -> bool {
-    [MODEL_KEY, EMBEDDING_KEY].contains(&name)
+    [MODEL_KEY, EMBEDDING_KEY, DICTATION_KEY].contains(&name)
 }
 
 /// The largest context window the settings window takes, in tokens.
@@ -123,6 +126,8 @@ pub(crate) struct Settings {
     pub(crate) sub_sessions: Option<SubSessionSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) memory: Option<MemorySettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) dictation: Option<DictationSettings>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) mcp: Vec<RelaySettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -397,6 +402,23 @@ pub(crate) struct EmbeddingSettings {
     pub(crate) dimensions: Option<u32>,
 }
 
+/// What turns what the owner dictates into text. Without it, the speech model on this PC does.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DictationSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) api: Option<TranscriptionSettings>,
+}
+
+/// A transcription API in the OpenAI `/audio/transcriptions` shape, such as OpenAI's, Groq's or
+/// OpenRouter's. What the owner dictates is sent to it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TranscriptionSettings {
+    pub(crate) base_url: String,
+    pub(crate) model: String,
+}
+
 /// One way to run a sub-session. The main session names it by `id`, a UUIDv7 this PC gave it
 /// when it was registered, which stays as the label changes and tells it apart from every other
 /// PC's providers.
@@ -432,6 +454,8 @@ pub(crate) enum RunnerKind {
     #[serde(rename = "opencode")]
     OpenCode,
     Pi,
+    Gemini,
+    Antigravity,
 }
 
 impl RunnerKind {
@@ -442,11 +466,13 @@ impl RunnerKind {
             Self::Codex => words.codex.to_owned(),
             Self::OpenCode => words.opencode.to_owned(),
             Self::Pi => words.pi.to_owned(),
+            Self::Gemini => words.gemini.to_owned(),
+            Self::Antigravity => words.antigravity.to_owned(),
         }
     }
 
-    /// Whether dotori signs this agent in and keeps accounts of it. OpenCode and Pi sign in with
-    /// their own tools.
+    /// Whether dotori signs this agent in and keeps accounts of it. The others sign in with their
+    /// own tools.
     pub(crate) fn has_accounts(self) -> bool {
         matches!(self, Self::ClaudeCode | Self::Codex)
     }

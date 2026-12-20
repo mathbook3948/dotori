@@ -211,6 +211,7 @@ pub fn daemon(home: &Path) -> Child {
     let log = std::fs::File::create(home.join("daemon.log")).expect("a log");
     Command::new(env!("CARGO_BIN_EXE_dotori"))
         .env("DOTORI_TEST_WITHOUT_TRAY", "1")
+        .env("DOTORI_TEST_WITHOUT_KEYCHAIN", "1")
         .env("DOTORI_HOME", home)
         .env("DOTORI_PEER_PORT", peer_port(home).to_string())
         .env("DOTORI_LEASE_RENEW_MS", "500")

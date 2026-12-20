@@ -16,15 +16,34 @@ fn asked(path: &Path) -> Option<String> {
     Some(path.display().to_string())
 }
 
+fn dotori(root: &Path) -> Private {
+    Private {
+        folder: root.join("dotori"),
+        open: root.join("dotori").join("agents").join("work"),
+    }
+}
+
+fn worked_in(private: &Private, asked: Option<&str>) -> Result<PathBuf, String> {
+    working_folder(private, asked).map(|place| place.path().to_path_buf())
+}
+
 #[test]
-fn a_job_without_a_folder_works_in_the_work_folder_which_is_made_for_it() {
+fn a_job_without_a_folder_works_in_a_new_folder_outside_dotori_that_goes_with_the_job() {
     let root = root();
-    let work = root.join("dotori").join("work");
+    let private = dotori(&root);
+    std::fs::create_dir_all(&private.open).expect("made");
 
-    let folder = working_folder(&work, None);
+    let place = working_folder(&private, None).expect("a folder");
+    let path = place.path().to_path_buf();
 
-    assert_eq!(folder, Ok(work.clone()));
-    assert!(work.is_dir());
+    assert!(path.is_dir());
+    assert!(std::fs::read_dir(&path).expect("listed").next().is_none());
+    assert!(
+        !path.starts_with(&root),
+        "{path:?} is not in dotori's folder"
+    );
+    drop(place);
+    assert!(!path.exists(), "the folder dotori made goes after the job");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -32,14 +51,14 @@ fn a_job_without_a_folder_works_in_the_work_folder_which_is_made_for_it() {
 #[test]
 fn a_project_folder_and_a_folder_inside_the_work_folder_are_worked_in() {
     let root = root();
-    let work = root.join("dotori").join("work");
+    let private = dotori(&root);
     let project = root.join("project");
-    let scratch = work.join("scratch");
+    let scratch = private.open.join("scratch");
     std::fs::create_dir_all(&project).expect("made");
     std::fs::create_dir_all(&scratch).expect("made");
 
-    let there = working_folder(&work, asked(&project).as_deref());
-    let inside = working_folder(&work, asked(&scratch).as_deref());
+    let there = worked_in(&private, asked(&project).as_deref());
+    let inside = worked_in(&private, asked(&scratch).as_deref());
 
     assert_eq!(there, Ok(project.canonicalize().expect("exists")));
     assert_eq!(inside, Ok(scratch.canonicalize().expect("exists")));
@@ -49,7 +68,7 @@ fn a_project_folder_and_a_folder_inside_the_work_folder_are_worked_in() {
 #[test]
 fn a_folder_that_is_not_on_this_pc_is_refused() {
     let root = root();
-    let work = root.join("dotori").join("work");
+    let private = dotori(&root);
     std::fs::create_dir_all(root.join("project")).expect("made");
     std::fs::write(root.join("file.txt"), "a file").expect("written");
 
@@ -58,7 +77,7 @@ fn a_folder_that_is_not_on_this_pc_is_refused() {
         asked(&root.join("file.txt")),
         Some(String::from("project")),
     ] {
-        let folder = working_folder(&work, refused.as_deref());
+        let folder = worked_in(&private, refused.as_deref());
         assert!(
             folder
                 .as_ref()
@@ -72,11 +91,11 @@ fn a_folder_that_is_not_on_this_pc_is_refused() {
 #[test]
 fn hidden_folders_dotori_its_own_folders_home_and_the_root_are_refused() {
     let root = root();
-    let dotori = root.join("dotori");
-    let work = dotori.join("work");
+    let private = dotori(&root);
+    let dotori = private.folder.clone();
     let hidden = root.join(".secret").join("keys");
-    let record = dotori.join("record");
-    std::fs::create_dir_all(&work).expect("made");
+    let record = dotori.join("data").join("record");
+    std::fs::create_dir_all(&private.open).expect("made");
     std::fs::create_dir_all(&hidden).expect("made");
     std::fs::create_dir_all(&record).expect("made");
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
@@ -85,7 +104,7 @@ fn hidden_folders_dotori_its_own_folders_home_and_the_root_are_refused() {
     let top = home.ancestors().last().expect("a root").to_path_buf();
 
     for refused in [hidden, dotori, record, home, top] {
-        let folder = working_folder(&work, asked(&refused).as_deref());
+        let folder = worked_in(&private, asked(&refused).as_deref());
         assert!(
             folder
                 .as_ref()

@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use dotori_http::WebAddress;
 use dotori_link::form;
 use dotori_link::form::Closed;
 use dotori_link::form::Entry;
@@ -22,6 +23,7 @@ use crate::asked::form_lines as lines_under_the_title;
 use crate::asked::form_title as title;
 use crate::window::icons::PLUG_ICON;
 use crate::window::parts::Value;
+use crate::window::parts::open_web;
 use crate::window::parts::outcome;
 use crate::window::parts::short_url;
 use crate::window::parts::value_field;
@@ -40,7 +42,7 @@ pub(super) struct FormCard {
 }
 
 struct Signing {
-    url: Option<String>,
+    url: Option<WebAddress>,
     _run: Option<sign_in::Run>,
 }
 
@@ -179,7 +181,7 @@ impl ChatView {
                         .get_mut(&id)
                         .and_then(|card| card.signing.as_mut())
                     {
-                        cx.open_url(&url);
+                        open_web(&url, cx);
                         signing.url = Some(url);
                     }
                 },
@@ -379,15 +381,15 @@ impl ChatView {
         let link = card
             .signing
             .as_ref()
-            .and_then(|signing| signing.url.as_deref())
+            .and_then(|signing| signing.url.as_ref())
             .map(|url| {
                 value_field(
                     theme,
                     Value {
                         id: &format!("form-url-{id}"),
-                        text: url,
-                        shown: Some(&short_url(url)),
-                        opens: true,
+                        text: url.as_str(),
+                        shown: Some(&short_url(url.as_str())),
+                        opens: Some(url),
                         mono: false,
                     },
                     (&self.form_copied, |view: &mut Self| &mut view.form_copied),

@@ -241,6 +241,39 @@ fn an_openai_form_without_a_model_is_refused() {
 }
 
 #[test]
+fn a_key_goes_only_to_an_https_address_or_one_on_this_pc() {
+    for provider in [Provider::Anthropic, Provider::Openai] {
+        let form = |address: &str| Form {
+            provider,
+            model: Some(String::from("m")),
+            base_url: Some(address.to_owned()),
+            ..Form::default()
+        };
+        for refused in [
+            "http://proxy.example.com",
+            "http://192.168.0.5:8080",
+            "file:///tmp/x",
+        ] {
+            assert_eq!(
+                form(refused).settings(),
+                Err(String::from(words().settings.key_address_not_https)),
+                "{refused}"
+            );
+        }
+        for kept in ["https://proxy.example.com", "http://127.0.0.1:8080"] {
+            assert!(form(kept).settings().is_ok(), "{kept}");
+        }
+    }
+    let local = Form {
+        provider: Provider::OpenaiCompatible,
+        model: Some(String::from("m")),
+        base_url: Some(String::from("http://192.168.0.5:11434/v1")),
+        ..Form::default()
+    };
+    assert!(local.settings().is_ok());
+}
+
+#[test]
 fn a_key_in_the_settings_is_refused() {
     assert!(parse(json!({"model": {"provider": "anthropic", "api_key": "sk-ant"}})).is_err());
 }
@@ -661,6 +694,25 @@ fn embeddings_are_off_unless_named_and_take_the_key_kept_under_dotoris_name() {
         parse(json!({"memory": {"embeddings": {"model": "x", "base_url": "y", "api_key": "sk"}}}))
             .is_err()
     );
+}
+
+#[test]
+fn dictation_names_its_server_and_keeps_the_key_in_the_vault() {
+    let settings = parse(json!({
+        "dictation": {"api": {"base_url": "https://api.example.com/v1", "model": "whisper-1"}}
+    }))
+    .expect("parsed");
+    let api = settings
+        .dictation
+        .and_then(|dictation| dictation.api)
+        .expect("an api");
+    assert_eq!(api.base_url, "https://api.example.com/v1");
+    assert_eq!(api.model, "whisper-1");
+    assert!(
+        parse(json!({"dictation": {"api": {"base_url": "x", "model": "y", "api_key": "sk"}}}))
+            .is_err()
+    );
+    assert!(parse(json!({"dictation": {"engine": "local"}})).is_err());
 }
 
 #[test]
@@ -1117,6 +1169,12 @@ fn the_names_in_use_follow_what_is_set_up() {
                 "model": "e"
             }
         },
+        "dictation": {
+            "api": {
+                "base_url": "http://d",
+                "model": "d"
+            }
+        },
         "mcp": [
             {
                 "name": "notes",
@@ -1135,6 +1193,7 @@ fn the_names_in_use_follow_what_is_set_up() {
         [
             "ANTHROPIC_API_KEY",
             "DISCORD_BOT_TOKEN",
+            "DOTORI_DICTATION_API_KEY",
             "DOTORI_EMBEDDING_API_KEY",
             "SLACK_APP_TOKEN",
             "SLACK_BOT_TOKEN",
