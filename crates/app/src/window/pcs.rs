@@ -2,32 +2,23 @@
 //! linked so far. A PC joins only from the greeting, so two PCs already in use never merge their
 //! memos by accident.
 
-use std::thread;
 use std::time::Duration;
 
 use dotori_connectors::peer::Book;
-use dotori_connectors::peer::Peer;
-use dotori_connectors::peer::hub::JoinError;
 use dotori_connectors::peer::hub::Keep;
-use dotori_connectors::peer::hub::LinkState;
 use dotori_connectors::peer::hub::Seen;
-use dotori_connectors::peer::hub::join;
 use dotori_connectors::peer::now;
 use dotori_link::Code;
 use dotori_secret::Secret;
 use gpui::App;
 use gpui::Context;
 use gpui::Entity;
-use gpui::Focusable;
-use gpui::FontWeight;
-use gpui::MouseButton;
 use gpui::SharedString;
 use gpui::Task;
 use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
-use tokio::sync::oneshot;
 
 use crate::home::Home;
 use crate::pc_store::PcStore;
@@ -37,24 +28,9 @@ use crate::peers::Route;
 use crate::settings::Settings;
 use crate::window::focus::TabStopExt;
 use crate::window::form;
-use crate::window::icons::SCREEN_ICON;
 use crate::window::input::TextInput;
 use crate::window::parts::Copied;
-use crate::window::parts::MONO;
-use crate::window::parts::Value;
 use crate::window::parts::add_button;
-use crate::window::parts::prose;
-use crate::window::parts::value_field;
-use crate::window::qr;
-use crate::window::surface::SurfaceExt;
-use crate::window::surface::framed;
-use crate::window::surface::hairline;
-use crate::window::table;
-use crate::window::table::Column;
-use crate::window::table::Mark;
-use crate::window::table::Row;
-use crate::window::table::Width;
-use crate::window::table::table;
 use crate::window::theme::Theme;
 use crate::window::tokens::GROUP_GAP;
 use crate::words::words;
@@ -263,332 +239,6 @@ impl PcsView {
     }
 }
 
-/// Joins another PC from a window.
-pub(crate) type Joiner = fn(&Home, Code, Vec<String>) -> oneshot::Receiver<Result<Peer, JoinError>>;
-
-/// Why typed words cannot join another PC.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Unjoinable {
-    UnreadableCode,
-    NoAddress,
-}
-
-/// The code typed to join another PC and the addresses to try, or what is wrong with them. An
-/// address typed wins over those in the code. A code still reads when a chat app broke it across
-/// lines or put it in quotes.
-pub(crate) fn join_target(code: &str, address: &str) -> Result<(Code, Vec<String>), Unjoinable> {
-    let code = Code::read(&cleaned(code)).ok_or(Unjoinable::UnreadableCode)?;
-    let address = address.trim();
-    let addresses = if address.is_empty() {
-        code.addresses.clone()
-    } else {
-        vec![address.to_owned()]
-    };
-    if addresses.is_empty() {
-        return Err(Unjoinable::NoAddress);
-    }
-    Ok((code, addresses))
-}
-
-/// The link code on the clipboard, cleaned, when the clipboard holds one that reads.
-pub(crate) fn copied_code(cx: &App) -> Option<String> {
-    cx.read_from_clipboard()
-        .and_then(|item| item.text())
-        .map(|text| cleaned(&text))
-        .filter(|text| Code::read(text).is_some())
-}
-
-/// `text` without what a chat app or a copy adds around a code: spaces, line breaks, quotes,
-/// the angle brackets a link is wrapped in, and the brackets and marks a sentence ends it with.
-pub(crate) fn cleaned(text: &str) -> String {
-    let kept: String = text
-        .chars()
-        .filter(|letter| !letter.is_whitespace() && !matches!(letter, '`' | '"' | '\'' | '<' | '>'))
-        .collect();
-    kept.trim_start_matches('(')
-        .trim_end_matches(['.', ',', ';', ')'])
-        .to_owned()
-}
-
-/// Joins the PC that handed out `code` on a thread of its own, since a window runs no async
-/// runtime, and approves it in this PC's book. This PC lets the others reach it first, so its
-/// hello carries its address and the other PCs can link to it directly, not only through the PC
-/// it joined. If joining fails, it stops letting them again unless it already did.
-pub(crate) fn join_in_background(
-    home: &Home,
-    code: Code,
-    addresses: Vec<String>,
-) -> oneshot::Receiver<Result<Peer, JoinError>> {
-    let (done, result) = oneshot::channel();
-    let store = PcStore::new(home);
-    let prepared = store
-        .identity()
-        .and_then(|identity| {
-            let (was, settings) = peers::let_reach(home, true)?;
-            Ok((identity, peers::hello(home, &settings)?, was))
-        })
-        .map_err(JoinError::Here);
-    let home = home.clone();
-    thread::spawn(move || {
-        let joined = prepared.and_then(|(identity, hello, was)| {
-            let joined = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|error| JoinError::Here(error.to_string()))
-                .and_then(|runtime| {
-                    runtime.block_on(join(&identity, &hello, &code, &addresses, &store))
-                });
-            if joined.is_err()
-                && !was
-                && let Err(error) = peers::let_reach(&home, false)
-            {
-                eprintln!("dotori: the other PCs can still reach this one: {error}");
-            }
-            joined
-        });
-        let _ = done.send(joined);
-    });
-    result
-}
-
-/// What the windows call a PC: its name, or the start of its device id when it has none.
-pub(crate) fn shown_name(name: &str, device: &str) -> String {
-    if name.trim().is_empty() {
-        format!("PC {}", device.get(..6).unwrap_or(device))
-    } else {
-        name.to_owned()
-    }
-}
-
-impl PcsView {
-    fn ways(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let words = &words().pcs;
-        if self.reaches.is_empty() {
-            return None;
-        }
-        let choosing = self.reaches.len() > 1;
-        let picked = peers::picked(self.via, &self.reaches);
-        let mut ways = div().flex().flex_col().gap_1();
-        for reach in &self.reaches {
-            let (id, title, about) = match reach.route {
-                Route::Tailscale => (
-                    "via-tailscale",
-                    words.tailscale_route,
-                    words.tailscale_about,
-                ),
-                Route::Local => ("via-local", words.local_route, words.local_about),
-            };
-            let pick = reach.route;
-            let chosen = picked == Some(pick);
-            ways = ways.child(
-                div()
-                    .id(id)
-                    .debug_selector(move || id.to_owned())
-                    .flex()
-                    .items_start()
-                    .gap_3()
-                    .px_3()
-                    .py_2p5()
-                    .rounded_lg()
-                    .when(choosing && chosen, |way| way.raised(theme))
-                    .when(choosing && !chosen, |way| {
-                        way.hover(|way| way.bg(theme.bubble))
-                    })
-                    .when(choosing, |way| {
-                        way.cursor_pointer()
-                            .child(div().mt(px(2.)).child(radio(theme, chosen)))
-                            .in_tab_order(theme)
-                            .on_click(cx.listener(move |view, _, _, cx| view.choose_via(pick, cx)))
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .flex_none()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(theme.text)
-                                            .child(title),
-                                    )
-                                    .child(
-                                        div()
-                                            .font_family(MONO)
-                                            .text_xs()
-                                            .text_color(theme.muted)
-                                            .child(reach.address.clone()),
-                                    ),
-                            )
-                            .child(div().text_xs().text_color(theme.muted).child(prose(about))),
-                    ),
-            );
-        }
-        Some(ways)
-    }
-
-    fn new_pc(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let words = &words().pcs;
-        let panel = div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_4()
-            .rounded_xl()
-            .bg(theme.canvas);
-        let note = self.note.clone().map(|note| {
-            let (color, soft, words) = match note {
-                Ok(words) => (theme.ok, theme.ok_soft, words),
-                Err(words) => (theme.danger, theme.danger_soft, words),
-            };
-            div()
-                .px_3()
-                .py_1p5()
-                .rounded_lg()
-                .bg(soft)
-                .text_color(color)
-                .text_xs()
-                .child(prose(&words))
-        });
-        match &self.invite {
-            None => note,
-            Some((code, until)) => {
-                let left = if self.reaches.is_empty() {
-                    String::from(words.invite_without_address)
-                } else {
-                    (words.invite_left)(until.saturating_sub(now()).div_ceil(60))
-                };
-                Some(
-                    panel
-                        .children(qr::picture(theme, code.expose()))
-                        .child(value_field(
-                            theme,
-                            Value {
-                                id: INVITE,
-                                text: code.expose(),
-                                shown: None,
-                                opens: false,
-                                mono: true,
-                            },
-                            (&self.copied, |view: &mut Self| &mut view.copied),
-                            cx,
-                        ))
-                        .child(div().text_xs().text_color(theme.muted).child(prose(&left)))
-                        .children(self.ways(theme, cx))
-                        .children(note)
-                        .child(
-                            div().flex().child(
-                                div()
-                                    .id("revoke")
-                                    .debug_selector(|| "revoke".to_owned())
-                                    .px_4()
-                                    .py_1p5()
-                                    .rounded_md()
-                                    .cursor_pointer()
-                                    .bg(theme.bubble)
-                                    .text_color(theme.text)
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .hover(|button| button.bg(theme.selection))
-                                    .child(words.cancel_invite)
-                                    .in_tab_order(theme)
-                                    .on_click(cx.listener(|view, _, _, cx| view.revoke(cx))),
-                            ),
-                        ),
-                )
-            }
-        }
-    }
-
-    fn linked(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
-        let words = &words().pcs;
-        if self.book.peers.is_empty() {
-            return form::empty(theme, words.no_pcs);
-        }
-        let columns = [
-            Column {
-                name: words.pc_column,
-                width: Width::Share(0.5),
-            },
-            Column {
-                name: words.state_column,
-                width: Width::Rest,
-            },
-        ];
-        let rows = self
-            .book
-            .peers
-            .iter()
-            .map(|peer| {
-                let seen = self.seen.peers.get(&peer.public_key);
-                let (state, color) = match seen {
-                    Some(seen) => match seen.state {
-                        LinkState::Linked => match &seen.via {
-                            Some(via) => ((words.connected_through)(&self.name_of(via)), theme.ok),
-                            None => (String::from(words.connected), theme.ok),
-                        },
-                        LinkState::Dropped => {
-                            ((words.dropped)(now().saturating_sub(seen.at)), theme.muted)
-                        }
-                        LinkState::OtherVersion => {
-                            (String::from(words.other_version), theme.danger)
-                        }
-                    },
-                    None => (String::from(words.never_connected), theme.muted),
-                };
-                let name = shown_name(&peer.name, &peer.device);
-                let key = peer.public_key.clone();
-                let remove = table::remove(
-                    theme,
-                    SharedString::from(format!("remove-{}", peer.public_key)),
-                    words.remove,
-                )
-                .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _, _, cx| view.remove(key.clone(), cx)));
-                Row::new(
-                    peer.public_key.clone(),
-                    vec![
-                        table::named(
-                            theme,
-                            &Mark::Icon(SCREEN_ICON),
-                            &name,
-                            peer.address.as_deref().unwrap_or_default(),
-                        ),
-                        table::said(state, color),
-                    ],
-                )
-                .removed_by(remove)
-            })
-            .collect();
-        table(theme, &columns, rows)
-    }
-
-    fn this_pc(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
-        let words = &words().pcs;
-        let name_row = form::row(
-            theme,
-            words.name_title,
-            input_box(theme, window, cx, "pc-name", &self.name),
-            [form::about(prose(words.name_hint))],
-        );
-        let reach_row = form::row_beside(
-            theme,
-            words.reach_title,
-            super::settings::switch(theme, "reach-switch", self.reachable(), self.flips)
-                .in_tab_order(theme)
-                .on_click(cx.listener(|view, _, _, cx| view.set_reachable(!view.reachable(), cx))),
-            [],
-        );
-        form::filled(theme, form::rows(theme, [name_row, reach_row]))
-    }
-}
-
 impl Render for PcsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
@@ -624,50 +274,15 @@ impl Render for PcsView {
     }
 }
 
-fn radio(theme: &Theme, on: bool) -> gpui::Div {
-    div()
-        .flex_none()
-        .size(px(14.))
-        .rounded_full()
-        .when(on, |radio| {
-            radio
-                .border(px(4.))
-                .border_color(theme.primary)
-                .bg(theme.surface)
-        })
-        .when(!on, |radio| radio.bg(theme.bubble))
-}
+mod cards;
+mod joining;
 
-fn input_box(
-    theme: &Theme,
-    window: &Window,
-    cx: &App,
-    id: &'static str,
-    input: &Entity<TextInput>,
-) -> impl IntoElement {
-    let focus = input.focus_handle(cx);
-    let ring =
-        (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into());
-    let width = hairline(window);
-    framed(
-        ring,
-        8. - width,
-        width,
-        div()
-            .id(id)
-            .debug_selector(move || id.to_owned())
-            .px_3()
-            .py_2()
-            .rounded(px(8.) - px(width))
-            .bg(theme.canvas)
-            .cursor_text()
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                window.focus(&focus);
-                cx.stop_propagation();
-            })
-            .child(input.clone()),
-    )
-}
+pub(crate) use joining::Joiner;
+pub(crate) use joining::Unjoinable;
+pub(crate) use joining::copied_code;
+pub(crate) use joining::join_in_background;
+pub(crate) use joining::join_target;
+use joining::shown_name;
 
 #[cfg(test)]
 #[path = "pcs.test.rs"]
