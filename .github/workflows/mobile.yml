@@ -74,6 +74,11 @@ jobs:
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
           install_args: rust bun
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: native
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
       - run: mise run mobile-native
 
   android:
@@ -93,7 +98,32 @@ jobs:
       - if: runner.os == 'Windows'
         run: New-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 0 -PropertyType DWORD -Force
       - run: rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: android
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
       - run: cargo install cargo-ndk --version 4.1.2 --locked
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - id: ndk
+        shell: bash
+        working-directory: mobile
+        run: |
+          bun install --frozen-lockfile
+          echo "version=$(sed -n 's/^ndkVersion = "\(.*\)"$/\1/p' node_modules/react-native/gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/ndk/${{ steps.ndk.outputs.version }}
+            ${{ env.ANDROID_HOME }}/cmake/3.22.1
+          key: android-sdk-${{ runner.os }}-ndk-${{ steps.ndk.outputs.version }}-cmake-3.22.1
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
+        with:
+          key: android-${{ runner.os }}
+          max-size: 2G
+          save: ${{ github.ref == 'refs/heads/main' }}
       - run: mise run mobile-android
 
   ios:
@@ -107,4 +137,21 @@ jobs:
         with:
           install_args: rust bun
       - run: rustup target add aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ios
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: cocoapods-${{ hashFiles('mobile/bun.lock') }}
+          restore-keys: cocoapods-
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
+        with:
+          key: ios-${{ runner.os }}
+          max-size: 2G
+          save: ${{ github.ref == 'refs/heads/main' }}
       - run: mise run mobile-ios
+        env:
+          USE_CCACHE: "1"
