@@ -412,6 +412,33 @@ export function letGoLine(at: OnPage): string {
   return mouseLine("up", at, "left");
 }
 
+export function heldAfter(line: string, was: OnPage | null): OnPage | null {
+  let said: unknown;
+  try {
+    said = JSON.parse(line);
+  } catch {
+    return was;
+  }
+  const event = field(said, "event");
+  const x = field(said, "x");
+  const y = field(said, "y");
+  if (
+    field(said, "kind") !== "mouse" ||
+    typeof x !== "number" ||
+    typeof y !== "number"
+  ) {
+    return was;
+  }
+  const left = field(said, "button") === "left";
+  if (left && event === "up") {
+    return null;
+  }
+  if ((left && event === "down") || (event === "move" && was !== null)) {
+    return { x, y };
+  }
+  return was;
+}
+
 export function textLine(text: string): string {
   return JSON.stringify({ kind: "text", text });
 }

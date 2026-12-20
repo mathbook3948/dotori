@@ -6,6 +6,8 @@ import {
   authLine,
   cardLaterLine,
   giveLine,
+  heldAfter,
+  letGoLine,
   pickCancelLine,
   pickLine,
   pressLine,
@@ -14,6 +16,7 @@ import {
   type CardAnswer,
   type FillCard,
   type Mode,
+  type OnPage,
   type PageAsk,
   type Picker,
   type Picture,
@@ -42,7 +45,6 @@ export type BrowserStore = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly snapshot: () => Browser;
   readonly press: (card: FillCard, at: string, answer: CardAnswer) => void;
-  readonly cardLater: (id: number) => void;
   readonly allow: (
     id: number,
     allow: boolean,
@@ -50,7 +52,7 @@ export type BrowserStore = {
     account: number,
   ) => void;
   readonly logIn: (id: number, given: Given | null) => void;
-  readonly askLater: () => void;
+  readonly putOff: () => void;
   readonly hold: (on: boolean) => void;
   readonly input: (lines: readonly string[]) => void;
   readonly pick: (value: number | string) => void;
@@ -94,6 +96,7 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
   let front = true;
   let heard: { readonly remove: () => void } | null = null;
   let taken = false;
+  let pressed: OnPage | null = null;
 
   function change(next: Browser) {
     browser = next;
@@ -169,6 +172,13 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
     wantFrame();
   }
 
+  function letGo() {
+    if (pressed !== null && owning()) {
+      link.toScreen(letGoLine(pressed));
+    }
+    pressed = null;
+  }
+
   function settle() {
     const want = focused && front;
     if (want === holding) {
@@ -180,6 +190,7 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
       wantFrame();
       return;
     }
+    letGo();
     if (taken && state !== null && link.toScreen(giveLine(null))) {
       taken = false;
     }
@@ -213,8 +224,10 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
         });
         watch();
         heard = appState.addEventListener("change", (now) => {
-          front = now === "active";
-          settle();
+          if (now === "background" || now === "active") {
+            front = now === "active";
+            settle();
+          }
         });
       }
       return () => {
@@ -234,12 +247,6 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
         change(shown());
       }
     },
-    cardLater(id) {
-      if (link.toScreen(cardLaterLine(id))) {
-        answeredCards = kept(answeredCards, id);
-        change(shown());
-      }
-    },
     allow(id, allow, trust, account) {
       if (link.toScreen(allowLine(id, allow, trust, account))) {
         answeredCards = kept(answeredCards, id);
@@ -252,19 +259,25 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
         change(shown());
       }
     },
-    askLater() {
+    putOff() {
+      const before = browser;
+      const card = shown().card;
+      if (card !== null && link.toScreen(cardLaterLine(card.id))) {
+        answeredCards = kept(answeredCards, card.id);
+      }
       const asked = browser.asked;
       if (
-        asked === null ||
-        browser.mode === "owner" ||
-        browser.mode === "waiting" ||
-        state === null
+        asked !== null &&
+        state !== null &&
+        browser.mode !== "owner" &&
+        browser.mode !== "waiting" &&
+        link.toScreen(askLaterLine(asked.id))
       ) {
-        return;
-      }
-      if (link.toScreen(askLaterLine(asked.id))) {
         state = { ...state, asked: null };
-        change(shown());
+      }
+      const after = shown();
+      if (after.card !== before.card || after.asked !== before.asked) {
+        change(after);
       }
     },
     hold(on) {
@@ -276,6 +289,7 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
         settle();
         return;
       }
+      letGo();
       holding = false;
       const held = taken;
       taken = false;
@@ -296,7 +310,9 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
         return;
       }
       for (const line of lines) {
-        link.toScreen(line);
+        if (link.toScreen(line)) {
+          pressed = heldAfter(line, pressed);
+        }
       }
     },
     pick(value) {

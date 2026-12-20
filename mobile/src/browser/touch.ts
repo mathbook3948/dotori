@@ -57,7 +57,7 @@ export const WHOLE: View = { zoom: 1, x: 0, y: 0 };
 
 export const DEEPEST = 5;
 
-function kept(view: View, area: Area): View {
+export function kept(view: View, area: Area): View {
   const zoom = Math.min(DEEPEST, Math.max(1, view.zoom));
   const clamp = (at: number, side: number) =>
     Math.min(0, Math.max(side - side * zoom, at));

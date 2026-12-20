@@ -12,6 +12,7 @@ import { keptTogether } from "./keep";
 import { quoteOf } from "./quote";
 import type { Draft } from "./store";
 import { QuoteText } from "./Said";
+import { browser } from "../browser";
 import { chat } from ".";
 
 export function Composer({
@@ -41,6 +42,7 @@ export function Composer({
 
   function send() {
     if (chat.say(draft)) {
+      browser.putOff();
       tap();
       setDraft("");
     }

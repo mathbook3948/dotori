@@ -7,7 +7,6 @@ import { moving, type Sheet } from "../chat/look";
 import { words } from "../words";
 import type { PageAsk, Picture } from "./screen";
 import { BROWSER } from "./where";
-import { browser } from ".";
 
 export function PageCard({
   asked,
@@ -19,11 +18,6 @@ export function PageCard({
   readonly styles: Sheet;
 }) {
   const router = useRouter();
-
-  function later() {
-    tick();
-    browser.askLater();
-  }
 
   function open() {
     tick();
@@ -50,14 +44,6 @@ export function PageCard({
         )}
       </Pressable>
       <View style={styles.askButtons}>
-        <Pressable
-          testID="page-later"
-          accessibilityRole="button"
-          onPress={later}
-          style={styles.declineButton}
-        >
-          <Text style={styles.declineText}>{words.later}</Text>
-        </Pressable>
         <Pressable
           testID="page-open"
           accessibilityRole="button"

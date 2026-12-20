@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Link, LinkEvent } from "../link/link";
-import type { ScreenState } from "./screen";
+import { holdLines, letGoLine, moveLine, type ScreenState } from "./screen";
 import { asksOwner, browserStore, FRAME_EVERY_MS } from "./store";
 
 const IDLE: ScreenState = {
@@ -140,6 +140,33 @@ test("a screen that went away asks nothing", () => {
   unsubscribe();
 });
 
+test("a message puts off the card and the page the browser asks about", () => {
+  const { link, said, shows } = screenLink();
+  const store = browserStore(link, STILL);
+  const unsubscribe = store.subscribe(() => {});
+  const card = {
+    kind: "logIn",
+    id: 4,
+    site: "Shop",
+    accounts: [{ id: "0", name: "mina" }],
+    host: "shop.example.com",
+    path: "/",
+  } as const;
+  shows({ ...IDLE, card, asked: { id: 7, text: "check" } });
+  store.putOff();
+  expect(said.slice(-2)).toEqual([
+    JSON.stringify({ kind: "fill", id: 4, later: true }),
+    JSON.stringify({ kind: "ask", id: 7, later: true }),
+  ]);
+  expect(asksOwner(store.snapshot())).toBe(false);
+  store.putOff();
+  expect(said.filter((one) => one.includes("later"))).toHaveLength(2);
+  shows({ ...IDLE, mode: "owner", asked: { id: 8, text: "again" } });
+  store.putOff();
+  expect(said.filter((one) => one.includes("later"))).toHaveLength(2);
+  unsubscribe();
+});
+
 test("pictures are asked for one at a time while the page asks the owner", async () => {
   const { link, said, send, shows } = screenLink();
   const store = browserStore(link, STILL);
@@ -155,7 +182,7 @@ test("pictures are asked for one at a time while the page asks the owner", async
   expect(said.filter((one) => one === "frame")).toHaveLength(1);
   await Bun.sleep(FRAME_EVERY_MS + 50);
   expect(said.filter((one) => one === "frame")).toHaveLength(2);
-  store.askLater();
+  store.putOff();
   expect(said.at(-1)).toBe(JSON.stringify({ kind: "ask", id: 7, later: true }));
   expect(store.snapshot().asked).toBeNull();
   unsubscribe();
@@ -246,5 +273,37 @@ test("no picture is asked for while the phone is away", () => {
     said: { kind: "frame", picture: { uri: "data:,", width: 1, height: 1 } },
   });
   expect(said.filter((one) => one === "frame")).toHaveLength(frames);
+  unsubscribe();
+});
+
+test("a pulled-down menu or a call keeps the page, and leaving mid-drag lets the button go", () => {
+  const { link, said, shows } = screenLink();
+  const { appState, turn } = turning();
+  const store = browserStore(link, appState);
+  const unsubscribe = store.subscribe(() => {});
+  store.hold(true);
+  shows({ ...IDLE, mode: "owner" });
+  const gives = () => said.filter((one) => one.includes('"give"')).length;
+
+  turn("inactive");
+  expect(gives()).toBe(0);
+  turn("active");
+
+  store.input(holdLines({ x: 10, y: 20 }));
+  store.input([moveLine({ x: 30, y: 40 })]);
+  turn("background");
+  expect(said.slice(-2)).toEqual([
+    letGoLine({ x: 30, y: 40 }),
+    JSON.stringify({ kind: "give" }),
+  ]);
+
+  turn("active");
+  shows({ ...IDLE, mode: "owner" });
+  store.input(holdLines({ x: 5, y: 5 }));
+  store.input([letGoLine({ x: 6, y: 6 })]);
+  store.hold(false);
+  expect(said.filter((one) => one === letGoLine({ x: 6, y: 6 }))).toHaveLength(
+    1,
+  );
   unsubscribe();
 });

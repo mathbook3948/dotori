@@ -50,6 +50,7 @@ import { PickerSheet } from "./PickerSheet";
 import { SiteLogin } from "./SiteLogin";
 import {
   WHOLE,
+  kept,
   nudged,
   onPage,
   pageMoved,
@@ -83,6 +84,7 @@ export function BrowserScreen() {
   const [typing, setTyping] = useState(false);
   const [trackpad, setTrackpad] = useState(false);
   const [pointer, setPointer] = useState<OnPage | null>(null);
+  const pointerAt = useRef<OnPage | null>(null);
   const [menu, setMenu] = useState(false);
   const [howTo, setHowTo] = useState(false);
   const picture = shown.picture;
@@ -105,7 +107,12 @@ export function BrowserScreen() {
   function laid(event: LayoutChangeEvent) {
     const { width, height } = event.nativeEvent.layout;
     setArea({ width, height });
-    show(WHOLE);
+    show(kept(view.current, { width, height }));
+  }
+
+  function point(at: OnPage) {
+    pointerAt.current = at;
+    setPointer(at);
   }
 
   function under(x: number, y: number): OnPage | null {
@@ -116,13 +123,13 @@ export function BrowserScreen() {
   }
 
   function aimed(x: number, y: number): OnPage | null {
-    return trackpad ? pointer : under(x, y);
+    return trackpad ? pointerAt.current : under(x, y);
   }
 
   function click(x: number, y: number) {
     const at = aimed(x, y);
     if (at !== null) {
-      setPointer(at);
+      point(at);
       browser.input(clickLines(at, "left"));
     }
   }
@@ -136,6 +143,15 @@ export function BrowserScreen() {
       area,
       picture,
     );
+  }
+
+  function nudge(x: number, y: number): OnPage | null {
+    const from = pointerAt.current;
+    const by = byPage(x, y);
+    if (from === null || picture === null || by === null) {
+      return null;
+    }
+    return nudged(from, by, picture);
   }
 
   function scroll(x: number, y: number, moved: OnPage) {
@@ -162,7 +178,7 @@ export function BrowserScreen() {
       dragged.current = null;
       if (at !== null) {
         tick();
-        setPointer(at);
+        point(at);
         held.current = at;
       }
     },
@@ -176,28 +192,22 @@ export function BrowserScreen() {
         browser.input(holdLines(from));
       }
       const at = trackpad
-        ? pointer === null || picture === null
-          ? null
-          : nudged(
-              pointer,
-              byPage(event.changeX, event.changeY) ?? { x: 0, y: 0 },
-              picture,
-            )
+        ? nudge(event.changeX, event.changeY)
         : under(event.x, event.y);
       if (at !== null) {
         dragged.current = at;
-        setPointer(at);
+        point(at);
         browser.input([moveLine(at)]);
       }
     },
-    onDeactivate() {
+    onDeactivate(event) {
       const from = held.current;
       const to = dragged.current;
       held.current = null;
       dragged.current = null;
       if (to !== null) {
         browser.input([letGoLine(to)]);
-      } else if (from !== null) {
+      } else if (from !== null && !event.canceled) {
         browser.input(clickLines(from, "right"));
       }
     },
@@ -208,13 +218,11 @@ export function BrowserScreen() {
     maxPointers: 1,
     onUpdate(event) {
       if (trackpad) {
-        const by = byPage(event.changeX, event.changeY);
-        if (pointer === null || picture === null || by === null) {
-          return;
+        const at = nudge(event.changeX, event.changeY);
+        if (at !== null) {
+          point(at);
+          browser.input([moveLine(at)]);
         }
-        const at = nudged(pointer, by, picture);
-        setPointer(at);
-        browser.input([moveLine(at)]);
         return;
       }
       if (view.current.zoom > 1 && area !== null) {
@@ -310,8 +318,8 @@ export function BrowserScreen() {
     tick();
     setMenu(false);
     setTrackpad(!trackpad);
-    if (pointer === null && picture !== null) {
-      setPointer({ x: picture.width / 2, y: picture.height / 2 });
+    if (pointerAt.current === null && picture !== null) {
+      point({ x: picture.width / 2, y: picture.height / 2 });
     }
   }
 
@@ -322,7 +330,7 @@ export function BrowserScreen() {
       return;
     }
     const at = { x: picture.width / 2, y: picture.height / 2 };
-    setPointer(at);
+    point(at);
     browser.input([moveLine(at)]);
   }
 

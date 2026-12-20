@@ -38,11 +38,6 @@ export function FillCardView({
     });
   }
 
-  function later() {
-    tick();
-    browser.cardLater(card.id);
-  }
-
   return (
     <Animated.View testID="fill-card" style={[styles.ask, moving.entering]}>
       <View>
@@ -109,14 +104,6 @@ export function FillCardView({
         </View>
       )}
       <View style={styles.askButtons}>
-        <Pressable
-          testID="card-later"
-          accessibilityRole="button"
-          onPress={later}
-          style={styles.declineButton}
-        >
-          <Text style={styles.declineText}>{words.later}</Text>
-        </Pressable>
         <Pressable
           testID="card-submit"
           accessibilityRole="button"

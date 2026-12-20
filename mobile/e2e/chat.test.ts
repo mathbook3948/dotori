@@ -416,13 +416,15 @@ test("a site's own login can be put off", async () => {
   expect(await page.getByTestId("site-login").count()).toBe(0);
 });
 
-test("what dotori asks on a page shows the page as it is now", async () => {
+test("what dotori asks on a page shows the page as it is now, and a message puts it off", async () => {
   const page = await opened("light");
   await browserAsks(page, SAMPLE_PAGE_ASK, "page-card");
   const picture = page.locator('[data-testid="page-preview"] img');
   await picture.waitFor({ state: "attached" });
   expect(await picture.getAttribute("src")).toStartWith("data:image/");
-  await page.getByTestId("page-later").click();
+  expect(await page.getByTestId("page-open").count()).toBe(1);
+  await page.getByTestId("composer").fill("later");
+  await page.getByTestId("send").click();
   await saying(page, SAMPLE_BROWSER_DONE).waitFor();
   expect(await page.getByTestId("page-card").count()).toBe(0);
 });

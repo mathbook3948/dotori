@@ -1990,7 +1990,7 @@ fn the_owner_refuses_a_pages_confirm_in_the_browser_window(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn later_puts_the_card_away_until_dotori_asks_something_else(cx: &mut TestAppContext) {
+fn a_message_puts_the_page_away_until_dotori_asks_something_else(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
     browser_state(
@@ -2000,7 +2000,7 @@ fn later_puts_the_card_away_until_dotori_asks_something_else(cx: &mut TestAppCon
         serde_json::json!({"mode": "agent", "ask": 1, "asked": "인증 문자를 넣어 주세요"}),
     );
 
-    click(cx, "browser-later");
+    type_and_send(&view, cx, "잠깐만");
     assert_eq!(asks(&view, cx), "nothing");
     assert_eq!(
         wired.browser.try_recv().ok(),
@@ -2016,7 +2016,7 @@ fn later_puts_the_card_away_until_dotori_asks_something_else(cx: &mut TestAppCon
     );
     assert_eq!(asks(&view, cx), "page");
 
-    click(cx, "browser-later");
+    type_and_send(&view, cx, "나중에 할게");
     browser_state(&view, cx, &wired, serde_json::json!({"mode": "agent"}));
     browser_state(
         &view,
@@ -2051,7 +2051,7 @@ fn dotori_still_shows_it_works_after_the_owner_puts_the_card_away(cx: &mut TestA
         assert!(!view.shows_working(), "the card asks instead")
     });
 
-    click(cx, "browser-later");
+    type_and_send(&view, cx, "이건 나중에");
 
     view.read_with(cx, |view, _| assert!(view.shows_working()));
 }
@@ -2450,22 +2450,6 @@ fn a_link_on_the_card_sends_nothing_the_owner_typed(cx: &mut TestAppContext) {
     assert_eq!(answered["values"], serde_json::json!([]));
     assert!(answered["keep"].is_null(), "a link keeps no account");
     assert!(!answered.to_string().contains("me@example.com"));
-}
-
-#[gpui::test]
-fn later_on_a_card_fills_nothing(cx: &mut TestAppContext) {
-    let (view, cx, mut wired) = open(cx);
-    wired.updates.send(Update::Connected).expect("sent");
-    browser_state(&view, cx, &wired, fill_card());
-
-    click(cx, "card-later");
-
-    let answered = wired.browser.try_recv().expect("an answer");
-    assert_eq!(
-        answered,
-        serde_json::json!({ "kind": "fill", "id": 7, "later": true })
-    );
-    assert_eq!(asks(&view, cx), "nothing");
 }
 
 #[gpui::test]
