@@ -797,3 +797,88 @@ async fn lines_that_end_together_leave_every_pc_with_the_lines_there_are() {
     .await;
     assert!(reaches(&one_hub, &two) && reaches(&two_hub, &one));
 }
+
+async fn recorded_opening(from: &Pc, to: &Pc) -> Vec<u8> {
+    use tokio::io::AsyncReadExt;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bound");
+    let address = listener.local_addr().expect("address");
+    let recording = async {
+        let (mut stream, _) = listener.accept().await.expect("accepted");
+        let mut opening = vec![0u8; 3];
+        stream
+            .read_exact(&mut opening)
+            .await
+            .expect("kind and length");
+        let length = usize::from(u16::from_be_bytes([opening[1], opening[2]]));
+        let mut frame = vec![0u8; length];
+        stream.read_exact(&mut frame).await.expect("first message");
+        opening.extend_from_slice(&frame);
+        opening
+    };
+    let dialing = async {
+        let stream = TcpStream::connect(address).await.expect("connected");
+        let _ = time::timeout(
+            Duration::from_millis(500),
+            wire::dial(
+                stream,
+                &from.config.identity,
+                &to.config.identity.public,
+                Start::Link,
+                &hello(from),
+            ),
+        )
+        .await;
+    };
+    tokio::join!(recording, dialing).0
+}
+
+#[tokio::test]
+async fn an_opening_recorded_on_the_network_and_played_again_changes_nothing() {
+    use tokio::io::AsyncWriteExt;
+
+    let a = pc("a", true);
+    let b = pc("b", false);
+    let (a_hub, mut a_heard) = Hub::start(a.config.clone()).await.expect("a started");
+    let address = a_hub.listening().expect("listening").to_string();
+    joined(&a, &b, &address).await;
+    let (_b_hub, _b_heard) = Hub::start(b.config.clone()).await.expect("b started");
+    let b_key = hex(&b.config.identity.public);
+    heard_kind(&mut a_heard, "linked").await;
+    let line = a_hub.line_of(&b_key).expect("linked");
+    let opening = recorded_opening(&b, &a).await;
+    while a_heard.try_recv().is_ok() {}
+
+    let mut replays = Vec::new();
+    for _ in 0..3 {
+        let mut replay = TcpStream::connect(&address).await.expect("connected");
+        replay.write_all(&opening).await.expect("played");
+        replays.push(replay);
+    }
+    time::sleep(Duration::from_millis(1500)).await;
+    drop(replays);
+    time::sleep(Duration::from_millis(300)).await;
+
+    assert_eq!(a_hub.line_of(&b_key), Some(line));
+    while let Ok(heard) = a_heard.try_recv() {
+        assert_ne!(heard.message["kind"], "linked");
+    }
+}
+
+#[tokio::test]
+async fn a_connection_that_only_says_it_joins_does_not_hold_up_a_join() {
+    use tokio::io::AsyncWriteExt;
+
+    let a = pc("a", true);
+    let b = pc("b", false);
+    let (a_hub, _a_heard) = Hub::start(a.config.clone()).await.expect("a started");
+    let address = a_hub.listening().expect("listening").to_string();
+    let mut silent = TcpStream::connect(&address).await.expect("connected");
+    silent.write_all(b"J").await.expect("said");
+    time::sleep(Duration::from_millis(200)).await;
+
+    joined(&a, &b, &address).await;
+    drop(silent);
+}

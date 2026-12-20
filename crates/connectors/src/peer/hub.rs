@@ -161,7 +161,8 @@ pub struct Hub {
 }
 
 /// A line an approved window, such as a phone, opened to this PC. `cut` turns true once the owner
-/// takes the window away, so whoever serves the line ends it.
+/// takes the window away, or the same window opens a newer line, so whoever serves the line ends
+/// it.
 #[derive(Debug)]
 pub struct Window {
     pub line: Line,
@@ -233,7 +234,12 @@ impl Hub {
         if !self.book().find(&key).is_some_and(|peer| peer.window) {
             return;
         }
-        cuts.retain(|(_, cutting)| !cutting.is_closed());
+        cuts.retain(|(other, cutting)| {
+            if *other == key {
+                cutting.send_replace(true);
+            }
+            !cutting.is_closed()
+        });
         cuts.push((key.clone(), cutting.clone()));
         drop(cuts);
         if self.windows.send(Window { line, cut }).is_err() {

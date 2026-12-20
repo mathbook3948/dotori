@@ -33,7 +33,7 @@ const JOIN: &str = "Noise_IKpsk1_25519_ChaChaPoly_BLAKE2s";
 /// What both sides mix into every handshake, so a handshake meant for something else fails.
 pub const PROLOGUE: &[u8] = b"dotori peers";
 /// The version of what PCs say to each other. Two PCs link only when theirs is the same.
-pub const PROTOCOL: u32 = 10;
+pub const PROTOCOL: u32 = 11;
 const FRAME: usize = 65535;
 const TAG: usize = 16;
 const PIECE: usize = FRAME - TAG - 1;
@@ -43,6 +43,7 @@ pub const QUEUE_COUNT: usize = 4096;
 const QUEUE_BYTES: usize = 2 * MESSAGE_LONGEST;
 const PING_MESSAGE: &[u8] = br#"{"kind":"ping"}"#;
 const HANDSHAKE_WAIT: Duration = Duration::from_secs(10);
+const OPENING_WAIT: Duration = Duration::from_secs(3);
 const PING: Duration = Duration::from_secs(15);
 const SILENCE: Duration = Duration::from_secs(45);
 const LAST: u8 = 1;
@@ -229,7 +230,8 @@ impl Drop for Aborted {
     }
 }
 
-/// Opens a line to the PC with `key` on `stream`.
+/// Opens a line to the PC with `key` on `stream`. A join returns once the other PC hung up, which
+/// it does after it approved this one.
 pub async fn dial(
     stream: TcpStream,
     identity: &Identity,
@@ -268,21 +270,29 @@ async fn dial_now(
         .map_err(io)?;
     send_handshake(&mut handshake, &mut write, &said(hello)?).await?;
     let heard = read_handshake(&mut handshake, &mut read).await?;
-    finish(read, write, handshake, &heard)
+    let mut line = finish(read, write, handshake, &heard)?;
+    line.confirm().await?;
+    if let Start::Join(_) = start {
+        line.hung_up().await;
+    }
+    Ok(line)
 }
 
-/// Answers a line another PC opened on `stream`. `approved` says whether a key may link, and
-/// `invite` gives the secret of the invite this PC handed out, if one is good now.
+/// Answers a line another PC opened on `stream`. `admit` says whether the key that opened it
+/// may, once its first message proved the key, and the invite secret when it joins with one.
+/// `invite` gives the secret of the invite this PC handed out, if one is good now. The line counts
+/// only once the other PC answered this PC's reply, which a recording of an earlier opening
+/// cannot do.
 pub async fn answer(
     stream: TcpStream,
     identity: &Identity,
-    approved: impl Fn(&[u8; KEY]) -> bool,
+    admit: impl FnOnce(&[u8; KEY], &Start) -> bool,
     invite: impl FnOnce() -> Option<Secret<[u8; SECRET]>>,
     hello: &Hello,
 ) -> Result<(Line, Start), Refused> {
     time::timeout(
         HANDSHAKE_WAIT,
-        answer_now(stream, identity, approved, invite, hello),
+        answer_now(stream, identity, admit, invite, hello),
     )
     .await
     .map_err(|_| Refused::from("the other PC did not finish in time"))?
@@ -291,29 +301,36 @@ pub async fn answer(
 async fn answer_now(
     stream: TcpStream,
     identity: &Identity,
-    approved: impl Fn(&[u8; KEY]) -> bool,
+    admit: impl FnOnce(&[u8; KEY], &Start) -> bool,
     invite: impl FnOnce() -> Option<Secret<[u8; SECRET]>>,
     hello: &Hello,
 ) -> Result<(Line, Start), Refused> {
     let (mut read, mut write) = stream.into_split();
-    let mut kind = [0u8];
-    read.read_exact(&mut kind).await.map_err(io)?;
-    let start = match kind[0] {
-        b'L' => Start::Link,
-        b'J' => Start::Join(invite().ok_or("no invite is open")?),
-        _ => return Err(Refused::from("not a dotori PC")),
-    };
-    let psk = start_psk(start);
-    let mut handshake = builder(start, identity, psk.as_ref())?
-        .build_responder()
-        .map_err(noise)?;
-    let heard = read_handshake(&mut handshake, &mut read).await?;
+    let (start, mut handshake, heard) = time::timeout(OPENING_WAIT, async {
+        let mut kind = [0u8];
+        read.read_exact(&mut kind).await.map_err(io)?;
+        let start = match kind[0] {
+            b'L' => Start::Link,
+            b'J' => Start::Join(invite().ok_or("no invite is open")?),
+            _ => return Err(Refused::from("not a dotori PC")),
+        };
+        let psk = start_psk(start);
+        let mut handshake = builder(start, identity, psk.as_ref())?
+            .build_responder()
+            .map_err(noise)?;
+        let heard = read_handshake(&mut handshake, &mut read).await?;
+        Ok::<_, Refused>((start, handshake, heard))
+    })
+    .await
+    .map_err(|_| Refused::from("the other PC did not open in time"))??;
     let key = remote(&handshake)?;
-    if start == Start::Link && !approved(&key) {
+    if !admit(&key, &start) {
         return Err(Refused::from("a PC the owner has not approved"));
     }
     send_handshake(&mut handshake, &mut write, &said(hello)?).await?;
-    Ok((finish(read, write, handshake, &heard)?, start))
+    let mut line = finish(read, write, handshake, &heard)?;
+    line.confirmed().await?;
+    Ok((line, start))
 }
 
 fn start_psk(start: Start) -> Option<[u8; 32]> {
@@ -431,6 +448,28 @@ async fn read_frame(read: &mut OwnedReadHalf) -> Result<Vec<u8>, String> {
 }
 
 impl Line {
+    async fn confirm(&mut self) -> Result<(), String> {
+        let mut frame = vec![0u8; FRAME];
+        let length = self
+            .transport
+            .write_message(&[], &mut frame)
+            .map_err(noise)?;
+        write_frame(&mut self.write, &frame[..length]).await
+    }
+
+    async fn hung_up(&mut self) {
+        while read_frame(&mut self.read).await.is_ok() {}
+    }
+
+    async fn confirmed(&mut self) -> Result<(), String> {
+        let frame = read_frame(&mut self.read).await?;
+        let mut plain = vec![0u8; FRAME];
+        match self.transport.read_message(&frame, &mut plain) {
+            Ok(0) => Ok(()),
+            _ => Err(String::from("the other PC failed the handshake")),
+        }
+    }
+
     /// Carries messages until either side stops: what comes out of `outgoing` goes to the other
     /// PC, and what the other PC sends goes into `heard`. A quiet line is pinged, and a line silent
     /// for too long is closed. A line whose outbox overflowed closes at once, even mid-message.

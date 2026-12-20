@@ -1322,6 +1322,30 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
 }
 
 #[tokio::test]
+async fn a_phone_that_opens_again_ends_its_older_line_and_keeps_the_newer() {
+    let home = home_with_phones().await;
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let older = phone.open(&home).await.expect("opened");
+    assert_eq!(
+        time::timeout(WAIT, older.next()).await.expect("in time"),
+        Some(ToWindow::Working { busy: false })
+    );
+
+    let newer = phone.open(&home).await.expect("opened again");
+
+    let ended = time::timeout(Duration::from_secs(15), async {
+        while older.next().await.is_some() {}
+    })
+    .await;
+    assert!(ended.is_ok(), "the older line was not ended");
+    assert_eq!(
+        time::timeout(WAIT, newer.next()).await.expect("in time"),
+        Some(ToWindow::Working { busy: false })
+    );
+}
+
+#[tokio::test]
 async fn a_phone_that_never_joined_is_refused() {
     let home = home_with_phones().await;
 
