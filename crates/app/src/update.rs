@@ -6,6 +6,8 @@
 use std::fs;
 use std::fs::File;
 use std::io;
+use std::io::Read;
+use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Child;
@@ -327,16 +329,23 @@ pub(crate) fn install_package(arguments: &[String]) -> Result<(), String> {
 fn private_folder() -> Result<PathBuf, String> {
     let tag = getrandom::u64().map_err(|error| format!("no random source: {error}"))?;
     let folder = std::env::temp_dir().join(format!("dotori-package-{tag:016x}"));
-    let mut builder = fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder
+    owner_only()
         .create(&folder)
         .map_err(|error| format!("{}: {error}", folder.display()))?;
     Ok(folder)
+}
+
+#[cfg(unix)]
+fn owner_only() -> fs::DirBuilder {
+    use std::os::unix::fs::DirBuilderExt;
+    let mut builder = fs::DirBuilder::new();
+    builder.mode(0o700);
+    builder
+}
+
+#[cfg(not(unix))]
+fn owner_only() -> fs::DirBuilder {
+    fs::DirBuilder::new()
 }
 
 fn copy_verified(package: &Path, sha256: &str, folder: &Path) -> Result<PathBuf, String> {
@@ -351,10 +360,29 @@ fn copy_verified(package: &Path, sha256: &str, folder: &Path) -> Result<PathBuf,
     }
     let copy = folder.join("dotori.deb");
     let mut to = File::create_new(&copy).map_err(|error| failed(&copy, error))?;
-    io::copy(&mut from, &mut to).map_err(|error| failed(&copy, error))?;
+    let mut hasher = Sha256::new();
+    let mut chunk = vec![0; 64 * 1024];
+    let mut copied = 0;
+    loop {
+        let read = from
+            .read(&mut chunk)
+            .map_err(|error| failed(package, error))?;
+        if read == 0 {
+            break;
+        }
+        copied += read;
+        if copied > releases::INSTALLER_LONGEST {
+            drop(to);
+            let _ = fs::remove_file(&copy);
+            return Err(format!("{} is too large", package.display()));
+        }
+        hasher.update(&chunk[..read]);
+        to.write_all(&chunk[..read])
+            .map_err(|error| failed(&copy, error))?;
+    }
     drop(to);
-    let bytes = fs::read(&copy).map_err(|error| failed(&copy, error))?;
-    let got: String = Sha256::digest(&bytes)
+    let got: String = hasher
+        .finalize()
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();

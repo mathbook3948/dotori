@@ -22,7 +22,7 @@ use crate::about;
 const STALL: Duration = Duration::from_secs(30);
 const ANSWER_LONGEST: usize = 1024 * 1024;
 const SUMS_LONGEST: usize = 64 * 1024;
-const INSTALLER_LONGEST: usize = 512 * 1024 * 1024;
+pub(crate) const INSTALLER_LONGEST: usize = 512 * 1024 * 1024;
 const SIGNATURE_LONGEST: usize = 1024;
 const SUMS: &str = "SHA256SUMS";
 const SIGNATURE: &str = "SHA256SUMS.sig";
