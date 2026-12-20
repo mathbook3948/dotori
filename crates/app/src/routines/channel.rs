@@ -22,9 +22,11 @@ use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
+use dotori_mcp::fetch::WebRequest;
 use dotori_mcp::routine::CheckTools;
 use dotori_mcp::routine::Secrets;
 use dotori_mcp::routine::Web;
+use dotori_mcp::routine::WebFuture;
 use jiff::Timestamp;
 use serde_json::Map;
 use serde_json::Value;
@@ -33,6 +35,7 @@ use tokio::time;
 use crate::check_tools::CheckToolbox;
 use crate::check_tools::Mode;
 use crate::grants;
+use crate::routines::Meta;
 use crate::routines::file::Deliver;
 use crate::vault::Vault;
 use crate::words::words;
@@ -217,11 +220,11 @@ async fn run_check(
 ) -> Result<dotori_mcp::routine::Checked, String> {
     let state: Map<String, Value> = serde_json::from_str(&routine.run.state).unwrap_or_default();
     let secrets = grants::secrets_for(vault, &grants::Uses::of(&routine.meta), source)?;
-    let tools = checks.tools_for(&routine.meta.tool_names, Mode::Run)?;
+    let tools = checks.tools_for(&routine.meta.tool_names, &routine.meta.hosts, Mode::Run)?;
     dotori_mcp::routine::check(
         source,
         &state,
-        web,
+        &reach(&routine.meta, web),
         secrets.as_ref(),
         tools.as_ref(),
         now_ms,
@@ -373,15 +376,56 @@ impl Web for NoWeb {
     }
 }
 
-/// Tries a check the model wrote before its routine is saved, and says what it came to in words
-/// the model can act on.
+struct Reach<'a> {
+    web: &'a dyn Web,
+    hosts: Option<&'a [String]>,
+}
+
+impl Web for Reach<'_> {
+    fn send(&self, request: WebRequest) -> WebFuture<'_> {
+        if let Some(hosts) = self.hosts
+            && let Err(refused) = reaches(hosts, &request.url)
+        {
+            return Box::pin(async move { Err(refused) });
+        }
+        self.web.send(request)
+    }
+}
+
+/// Whether a check that calls tools may send to `url`: only when its host is one of `hosts`, the
+/// hosts its routine lists.
+pub(crate) fn reaches(hosts: &[String], url: &str) -> Result<(), String> {
+    let host = reqwest::Url::parse(url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_ascii_lowercase));
+    if host.as_ref().is_some_and(|host| hosts.contains(host)) {
+        return Ok(());
+    }
+    Err(format!(
+        "a check that calls tools reaches only the hosts its routine's `hosts` lists, and {} is \
+         not one of them",
+        host.unwrap_or_default()
+    ))
+}
+
+fn reach<'a>(meta: &'a Meta, web: &'a dyn Web) -> Reach<'a> {
+    Reach {
+        web,
+        hosts: (!meta.tool_names.is_empty()).then_some(meta.hosts.as_slice()),
+    }
+}
+
+/// Tries the check in `source` of a routine with `meta` before the routine is saved, and says
+/// what it came to in words the model can act on.
 pub(crate) async fn try_check(
     source: &str,
+    meta: &Meta,
     web: &dyn Web,
     secrets: &dyn Secrets,
     tools: &dyn CheckTools,
 ) -> Result<String, String> {
-    let checked = dotori_mcp::routine::check(source, &Map::new(), web, secrets, tools, now_ms())
+    let reach = reach(meta, web);
+    let checked = dotori_mcp::routine::check(source, &Map::new(), &reach, secrets, tools, now_ms())
         .await
         .map_err(|error| format!("the check failed when tried: {error}"))?;
     let mut said = match (&checked.stopped_before, &checked.fired) {

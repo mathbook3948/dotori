@@ -695,7 +695,7 @@ export const SAMPLE_SETTINGS: KeptSettings = {
   chat_model: "claude-sonnet-5-5",
   summary_model: "claude-haiku-5-5",
   api_key: "kept",
-  "ask:notion": "off",
+  "ask:notion": "every",
 };
 
 const NAME_LONGEST = 20;
@@ -826,7 +826,15 @@ function settingsRows(
         id: "ask:notion",
         label: "notion",
         under: "다시 로그인해 주세요",
-        value: { kind: "toggle", on: kept["ask:notion"] === "on" },
+        value: {
+          kind: "choice",
+          chosen: kept["ask:notion"] ?? "",
+          options: [
+            { id: "never", label: "안 물어요" },
+            { id: "changes", label: "바꿀 때만" },
+            { id: "every", label: "매번" },
+          ],
+        },
       },
     ];
   }

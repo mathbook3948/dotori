@@ -49,6 +49,7 @@ struct Desk {
     cards: HashMap<String, Open>,
     closed: VecDeque<String>,
     calls: HashMap<u64, BrowserCall>,
+    showing: bool,
 }
 
 struct BrowserCall {

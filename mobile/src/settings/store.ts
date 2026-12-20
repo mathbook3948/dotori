@@ -12,17 +12,11 @@ function changed(value: SettingsValue, to: string): SettingsValue {
   if (value.kind === "choice") {
     return { ...value, chosen: to };
   }
-  if (value.kind === "toggle") {
-    return { ...value, on: to === ON };
-  }
   if (value.kind === "secret") {
     return { ...value, set: to !== "" };
   }
   return value;
 }
-
-export const ON = "on";
-export const OFF = "off";
 
 export type Desk = {
   readonly index: SettingsPage | null;

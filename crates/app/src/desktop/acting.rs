@@ -218,6 +218,12 @@ impl Desktops {
         heeds: bool,
     ) -> Result<ToolOutput, String> {
         let _hand = self.hand.lock().await;
+        if self.cards.get().is_some_and(|cards| cards()) {
+            return Err(String::from(
+                "a card waits for the owner's answer, and no window is acted on while one waits, \
+                 so nothing was done; ask for this again once the owner answered",
+            ));
+        }
         if heeds && self.heed.spoke_since() {
             return Err(String::from(
                 "the owner said something new after you asked for this, so it was not done; \

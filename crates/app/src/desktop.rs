@@ -348,9 +348,17 @@ pub(crate) struct Desktops {
     pictures: Mutex<VecDeque<Pictured>>,
     allowed: Mutex<HashMap<Allowance, Instant>>,
     heed: Arc<Heed>,
-    hand: tokio::sync::Mutex<()>,
+    hand: Hand,
     unchanged: Mutex<Option<Bound>>,
+    cards: OnceLock<CardsWait>,
 }
+
+/// Whether any card still waits for the owner's answer, wherever it shows.
+pub(crate) type CardsWait = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// Held while an act is done on a window. A card shows only between acts, so an act that began
+/// before a card cannot land on it.
+pub(crate) type Hand = Arc<tokio::sync::Mutex<()>>;
 
 type Allowance = (Option<String>, String, String);
 
@@ -381,9 +389,21 @@ impl Desktops {
             pictures: Mutex::new(VecDeque::new()),
             allowed: Mutex::new(HashMap::new()),
             heed: Arc::new(Heed::default()),
-            hand: tokio::sync::Mutex::new(()),
+            hand: Hand::default(),
             unchanged: Mutex::new(None),
+            cards: OnceLock::new(),
         })
+    }
+
+    /// Does no act from now on while `cards` says a card waits for the owner, so no act can
+    /// press, or type into, a card that asks the owner, wherever that card shows.
+    pub(crate) fn hold_for(&self, cards: CardsWait) {
+        let _ = self.cards.set(cards);
+    }
+
+    /// What an act holds while it is done, for whoever shows a card to wait on.
+    pub(crate) fn hand(&self) -> Hand {
+        Arc::clone(&self.hand)
     }
 
     /// What tells the acts that the owner spoke since the model asked for them.
