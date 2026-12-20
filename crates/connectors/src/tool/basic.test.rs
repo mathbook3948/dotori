@@ -5,6 +5,9 @@ use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 
+use dotori_reach::Bases;
+use dotori_reach::Private;
+
 use super::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -34,10 +37,13 @@ fn tools() -> (WithBasic, PathBuf) {
             folder: folder.join("work"),
             limit: Duration::from_secs(5),
             hidden_env: vec![String::from("DOTORI_TEST_SECRET")],
-            private: Some(Private {
-                folder: folder.clone(),
-                open: folder.join("work"),
-            }),
+            reach: Reach::new(
+                Some(Private {
+                    folder: folder.clone(),
+                    open: folder.join("work"),
+                }),
+                &Bases::default(),
+            ),
             sandbox: None,
         },
         rest: Arc::new(Nothing),
@@ -688,4 +694,49 @@ async fn read_file_names_a_file_that_is_not_text_by_its_content() {
         .await
         .expect("read");
     assert!(text.contains("MZ is how this note starts"), "{text}");
+}
+
+#[tokio::test]
+async fn the_file_tools_read_no_place_that_holds_the_owner_s_credentials() {
+    let (mut tools, folder) = tools();
+    let home = PathBuf::from(format!("{}-home", folder.display()));
+    std::fs::create_dir_all(home.join(".aws")).expect("made");
+    std::fs::create_dir_all(home.join(".ssh")).expect("made");
+    std::fs::write(home.join(".aws").join("credentials"), "aws_secret").expect("written");
+    std::fs::write(home.join(".ssh").join("id_ed25519.pub"), "ssh-ed25519 A").expect("written");
+    tools.basic.reach = Reach::new(
+        tools.basic.reach.private().cloned(),
+        &Bases {
+            home: Some(home.clone()),
+            ..Bases::default()
+        },
+    );
+
+    let refused = run(
+        &tools,
+        READ_FILE,
+        json!({ "path": home.join(".aws").join("credentials") }),
+    )
+    .await
+    .expect_err("credentials are not read");
+    let written = run(
+        &tools,
+        WRITE_FILE,
+        json!({ "path": home.join(".ssh").join("authorized_keys"), "content": "ssh-ed25519 B" }),
+    )
+    .await
+    .expect_err("nothing is written among the keys");
+    let public = run(
+        &tools,
+        READ_FILE,
+        json!({ "path": home.join(".ssh").join("id_ed25519.pub") }),
+    )
+    .await
+    .expect("a public key is read");
+
+    assert!(refused.contains("keys, tokens or logins"), "{refused}");
+    assert!(written.contains("keys, tokens or logins"), "{written}");
+    assert!(public.contains("ssh-ed25519 A"));
+    let _ = std::fs::remove_dir_all(&folder);
+    let _ = std::fs::remove_dir_all(&home);
 }

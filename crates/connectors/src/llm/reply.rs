@@ -18,7 +18,7 @@ use crate::attachment;
 
 pub(crate) const SAY: &str = "say";
 const MAX_FILES: usize = 10;
-pub(crate) const DELEGATE: &str = "delegate";
+pub(crate) use dotori_core::sub_session::DELEGATE;
 
 /// One tool call as the provider wrote it. `input` is JSON text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,7 +100,7 @@ fn action_of(call: &Use) -> Result<Action, String> {
                 .files
                 .iter()
                 .map(|path| {
-                    attachment::describe(Path::new(path))
+                    attachment::named(Path::new(path), dotori_reach::installed())
                         .map_err(|error| format!("cannot send {path}: {error}"))
                 })
                 .collect::<Result<Vec<_>, _>>()?;

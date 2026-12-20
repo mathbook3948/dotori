@@ -2,10 +2,16 @@ import { getLinkingURL } from "expo-linking";
 import { FAKE_PC, fakePairing } from "./fake";
 
 const FIRST_RUN = "first";
+const TALK = "say";
 
-function firstRun(): boolean {
+function asked(): URLSearchParams {
   const url = getLinkingURL();
-  return url !== null && new URL(url).searchParams.has(FIRST_RUN);
+  return url === null ? new URLSearchParams() : new URL(url).searchParams;
 }
 
-export const pairing = fakePairing(firstRun() ? null : FAKE_PC);
+const params = asked();
+
+export const pairing = fakePairing(
+  params.has(FIRST_RUN) ? null : FAKE_PC,
+  params.getAll(TALK),
+);

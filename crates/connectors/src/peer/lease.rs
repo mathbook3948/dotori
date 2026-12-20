@@ -28,6 +28,32 @@ pub const RENEW: Duration = Duration::from_secs(5);
 /// How long a job stays with a PC no one has heard from.
 pub const TTL: Duration = Duration::from_secs(20);
 
+/// How fast leases move: how often a holder says it still holds its jobs, and how long a job
+/// stays with a PC no one has heard from. Every linked PC must use the same pace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pace {
+    pub renew: Duration,
+    pub ttl: Duration,
+}
+
+impl Pace {
+    /// The pace of real PCs.
+    pub const USUAL: Self = Self {
+        renew: RENEW,
+        ttl: TTL,
+    };
+
+    /// A pace that renews every `renew` and keeps a silent holder's job four times as long, as
+    /// the usual pace does.
+    #[must_use]
+    pub fn renewing_every(renew: Duration) -> Self {
+        Self {
+            renew,
+            ttl: renew * 4,
+        }
+    }
+}
+
 /// A moment, kept on two clocks: one that never goes back and one that keeps counting while the
 /// PC sleeps. Time since a moment is the longer of the two, so a PC that slept knows it did.
 #[derive(Clone, Copy, Debug)]
@@ -76,6 +102,7 @@ impl Holding {
 #[derive(Debug)]
 pub struct Book {
     own: String,
+    pace: Pace,
     started: Moment,
     awake: Moment,
     jobs: BTreeMap<String, Holding>,
@@ -84,8 +111,13 @@ pub struct Book {
 
 impl Book {
     pub fn new(own: impl Into<String>, now: Moment) -> Self {
+        Self::paced(own, now, Pace::USUAL)
+    }
+
+    pub fn paced(own: impl Into<String>, now: Moment, pace: Pace) -> Self {
         Self {
             own: own.into(),
+            pace,
             started: now,
             awake: now,
             jobs: BTreeMap::new(),
@@ -97,7 +129,9 @@ impl Book {
     pub fn holder(&self, job: &str, now: Moment) -> Option<&str> {
         self.jobs
             .get(job)
-            .filter(|holding| holding.holder == self.own || now.since(&holding.heard) < TTL)
+            .filter(|holding| {
+                holding.holder == self.own || now.since(&holding.heard) < self.pace.ttl
+            })
             .map(|holding| holding.holder.as_str())
     }
 
@@ -122,7 +156,7 @@ impl Book {
             Some(known) => {
                 (term, std::cmp::Reverse(holder)) > (known.term, std::cmp::Reverse(&known.holder))
                     || (term == known.term && holder == known.holder)
-                    || (known.holder != self.own && now.since(&known.heard) >= TTL)
+                    || (known.holder != self.own && now.since(&known.heard) >= self.pace.ttl)
             }
         };
         if wins {
@@ -159,7 +193,7 @@ impl Book {
         if self.holder(job, now).is_some() {
             return None;
         }
-        if !everyone_told && now.since(&self.started) < TTL {
+        if !everyone_told && now.since(&self.started) < self.pace.ttl {
             return None;
         }
         let term = self
@@ -246,7 +280,7 @@ impl Book {
     /// hear them again as if it just started, and its keeper hangs up those lines so they link
     /// again.
     pub fn woke(&mut self, now: Moment) -> bool {
-        let slept = now.since(&self.awake) >= TTL;
+        let slept = now.since(&self.awake) >= self.pace.ttl;
         self.awake = now;
         if slept {
             self.started = now;
@@ -260,7 +294,9 @@ impl Book {
         let lapsed: Vec<String> = self
             .jobs
             .iter()
-            .filter(|(_, holding)| holding.holder == self.own && now.since(&holding.heard) >= TTL)
+            .filter(|(_, holding)| {
+                holding.holder == self.own && now.since(&holding.heard) >= self.pace.ttl
+            })
             .map(|(job, _)| job.clone())
             .collect();
         for job in &lapsed {
@@ -289,7 +325,9 @@ impl Book {
     pub fn known(&self, now: Moment) -> Vec<(String, String, u64, bool)> {
         self.jobs
             .iter()
-            .filter(|(_, holding)| holding.holder == self.own || now.since(&holding.heard) < TTL)
+            .filter(|(_, holding)| {
+                holding.holder == self.own || now.since(&holding.heard) < self.pace.ttl
+            })
             .map(|(job, holding)| {
                 (
                     job.clone(),
@@ -307,6 +345,7 @@ impl Book {
 #[derive(Debug)]
 pub struct Keeper {
     hub: Arc<Hub>,
+    pace: Pace,
     book: Mutex<Book>,
     wanted: Mutex<BTreeSet<String>>,
     told: Mutex<BTreeSet<String>>,
@@ -317,13 +356,19 @@ pub struct Keeper {
 impl Keeper {
     /// Starts keeping the jobs in `wanted` and watching who holds them.
     pub fn start(hub: Arc<Hub>, own: String, wanted: &[&str]) -> Arc<Self> {
+        Self::start_paced(hub, own, wanted, Pace::USUAL)
+    }
+
+    /// Starts keeping the jobs in `wanted` at `pace`, which every linked PC must share.
+    pub fn start_paced(hub: Arc<Hub>, own: String, wanted: &[&str], pace: Pace) -> Arc<Self> {
         let holders = wanted
             .iter()
             .map(|job| ((*job).to_owned(), watch::channel(None).0))
             .collect();
         let keeper = Arc::new(Self {
             hub,
-            book: Mutex::new(Book::new(own, Moment::now())),
+            pace,
+            book: Mutex::new(Book::paced(own, Moment::now(), pace)),
             wanted: Mutex::new(wanted.iter().map(|job| (*job).to_owned()).collect()),
             told: Mutex::new(BTreeSet::new()),
             stopping: AtomicBool::new(false),
@@ -512,7 +557,7 @@ impl Keeper {
     }
 
     async fn keep(self: Arc<Self>) {
-        let mut every = time::interval(RENEW);
+        let mut every = time::interval(self.pace.renew);
         loop {
             every.tick().await;
             self.step();

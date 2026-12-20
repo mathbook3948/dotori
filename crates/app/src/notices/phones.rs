@@ -42,7 +42,7 @@ impl Phones {
             app,
             store,
             endpoint: endpoint.to_owned(),
-            client: reqwest::Client::new(),
+            client: dotori_http::client().build().unwrap_or_default(),
             logged: Arc::new(AtomicBool::new(false)),
         }
     }

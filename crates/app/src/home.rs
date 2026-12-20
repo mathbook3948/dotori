@@ -1,6 +1,8 @@
 use std::env;
 use std::path::PathBuf;
 
+use dotori_reach::Private;
+
 /// Overrides the folder that holds every dotori file, such as for a second instance or tests.
 pub(crate) const HOME_VARIABLE: &str = "DOTORI_HOME";
 
@@ -108,6 +110,16 @@ impl Home {
         self.root.join("pc.sqlite3")
     }
 
+    /// The key that seals this PC's own secrets in `pc`, on a PC whose keychain cannot keep it.
+    pub(crate) fn pc_key(&self) -> PathBuf {
+        self.data().join("pc.key")
+    }
+
+    /// The lock a process holds while it makes the key that seals this PC's own secrets.
+    pub(crate) fn pc_lock(&self) -> PathBuf {
+        self.run().join("pc.lock")
+    }
+
     /// The browser profile, which keeps the owner's logins.
     pub(crate) fn browser(&self) -> PathBuf {
         self.root.join("browser")
@@ -116,6 +128,14 @@ impl Home {
     /// The folder coding agents work in.
     pub(crate) fn work(&self) -> PathBuf {
         self.agents().join("work")
+    }
+
+    /// dotori's folder as the model's tools leave it alone, apart from the work folder.
+    pub(crate) fn private(&self) -> Private {
+        Private {
+            folder: self.root.clone(),
+            open: self.work(),
+        }
     }
 
     /// The folders coding agents sign in with, one for each account.

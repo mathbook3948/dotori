@@ -7,6 +7,8 @@ use dotori_connectors::peer::hub::Keep;
 use dotori_connectors::peer::hub::LinkState;
 use dotori_connectors::peer::hub::Seen;
 use dotori_connectors::peer::hub::SeenPeer;
+use dotori_link::notice::Pusher;
+use dotori_link::notice::Seat;
 use dotori_mcp::browser::LoginCopy;
 use dotori_mcp::browser::Logins;
 use dotori_mcp::trail::Footprint;
@@ -157,6 +159,69 @@ fn only_logins_newer_than_any_here_are_kept_and_each_is_taken_once() {
     assert_eq!(store.ours(), Some(copy(10)));
 }
 
+fn copied(from: &Scratch) -> Scratch {
+    let to = Scratch::new();
+    std::fs::create_dir_all(&to.home.root).expect("made");
+    for name in ["pc.sqlite3", "pc.sqlite3-wal", "pc.sqlite3-shm"] {
+        let file = from.home.root.join(name);
+        if file.exists() {
+            std::fs::copy(&file, to.home.root.join(name)).expect("copied");
+        }
+    }
+    to
+}
+
+#[test]
+fn a_copy_of_the_store_without_this_pcs_key_is_a_new_pc_with_no_logins() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let here = store.identity().expect("made");
+    store.keep_ours(&copy(10)).expect("kept");
+    assert!(store.keep_theirs(&copy(20)).expect("kept"));
+
+    let copy_elsewhere = copied(&scratch);
+    let there = copy_elsewhere.store();
+
+    assert_ne!(there.identity().expect("made").public, here.public);
+    assert_eq!(there.ours(), None);
+    assert_eq!(there.newer(), None);
+    assert_eq!(store.identity().expect("read").public, here.public);
+    assert_eq!(store.ours(), Some(copy(10)));
+}
+
+#[test]
+fn the_store_holds_neither_the_link_key_nor_the_cookies_in_plain_text() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let written = store.identity().expect("made").written();
+    let cookie = |at: i64, value: &str| LoginCopy {
+        at,
+        cookies: Secret::new(vec![json!({ "name": "sid", "value": value })]),
+    };
+    store
+        .keep_ours(&cookie(10, "ours-session-0f3a9c"))
+        .expect("kept");
+    assert!(
+        store
+            .keep_theirs(&cookie(20, "theirs-session-7b21e4"))
+            .expect("kept")
+    );
+    store
+        .with(|connection| connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())))
+        .expect("checkpointed");
+
+    let file = std::fs::read(scratch.home.root.join("pc.sqlite3")).expect("read");
+    let holds = |text: &str| {
+        file.windows(text.len())
+            .any(|window| window == text.as_bytes())
+    };
+
+    assert!(holds("logins"));
+    assert!(!holds(&written.expose()[..16]));
+    assert!(!holds("ours-session-0f3a9c"));
+    assert!(!holds("theirs-session-7b21e4"));
+}
+
 #[test]
 fn the_book_of_pcs_reads_back_as_edited() {
     let scratch = Scratch::new();
@@ -167,6 +232,7 @@ fn the_book_of_pcs_reads_back_as_edited() {
         public_key: String::from("bb"),
         address: Some(String::from("100.64.0.2:47820")),
         since: 1_700_000_000,
+        heard: 1_700_000_050,
         window: false,
     };
 
@@ -175,14 +241,13 @@ fn the_book_of_pcs_reads_back_as_edited() {
         .expect("edited");
     assert_eq!(store.edit_book(&mut |_| false).expect("read"), None);
     store
-        .edit_book(&mut |book| book.remove("cc", 1_700_000_100))
+        .edit_book(&mut |book| book.remove("cc"))
         .expect("edited");
 
     let book = store.book().expect("read");
     assert_eq!(edited.map(|book| book.peers), Some(vec![peer.clone()]));
     assert_eq!(book.peers, vec![peer]);
-    assert_eq!(book.removed[0].public_key, "cc");
-    assert_eq!(book.removed[0].at, 1_700_000_100);
+    assert_eq!(book.removed.iter().collect::<Vec<_>>(), ["cc"]);
 }
 
 #[test]
@@ -195,6 +260,7 @@ fn a_phone_in_the_book_reads_back_as_a_window_until_removed() {
         public_key: String::from("dd"),
         address: None,
         since: 1_700_000_000,
+        heard: 1_700_000_000,
         window: true,
     };
 
@@ -204,11 +270,37 @@ fn a_phone_in_the_book_reads_back_as_a_window_until_removed() {
 
     assert_eq!(store.book().expect("read").peers, vec![phone]);
     store
-        .edit_book(&mut |book| book.remove("dd", 1_700_000_100))
+        .edit_book(&mut |book| book.remove("dd"))
         .expect("edited");
     let kept = scratch.store();
     assert!(kept.book().expect("read").peers.is_empty());
     assert_eq!(kept.kept("window:dd").expect("read"), None);
+}
+
+#[test]
+fn a_removed_phone_leaves_no_push_seat_and_cannot_keep_one_again() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let seat = || Seat {
+        address: Secret::new(String::from("ExponentPushToken[dd]")),
+        seal: Secret::new(String::from("seal")),
+        pusher: Pusher::Apple,
+    };
+    store.keep_seat("dd", Some(&seat())).expect("kept");
+    store.keep_seat("ee", Some(&seat())).expect("kept");
+
+    store
+        .edit_book(&mut |book| book.remove("dd"))
+        .expect("edited");
+    store.keep_seat("dd", Some(&seat())).expect("asked");
+
+    let phones: Vec<String> = store
+        .seats()
+        .expect("read")
+        .into_iter()
+        .map(|(phone, _)| phone)
+        .collect();
+    assert_eq!(phones, ["ee"]);
 }
 
 #[test]

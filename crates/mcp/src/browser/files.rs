@@ -22,7 +22,7 @@ use crate::upload::Upload;
 
 impl Browser {
     pub(super) async fn upload(&self, arguments: Value) -> Result<String, String> {
-        let upload = Upload::parse(&arguments)?;
+        let upload = Upload::parse(&arguments, dotori_reach::installed())?;
         if self.owner.lock().await.is_some() {
             return Err(owner_holds());
         }

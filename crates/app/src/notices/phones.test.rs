@@ -148,6 +148,7 @@ fn approve(store: &PcStore, phone: &str) {
                 device: String::from("phone"),
                 public_key: phone.to_owned(),
                 since: 1,
+                heard: 1,
                 window: true,
                 ..Peer::default()
             })

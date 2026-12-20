@@ -9,6 +9,7 @@ use std::time::UNIX_EPOCH;
 use dotori_core::message::Attachment;
 use dotori_core::message::ImageFormat;
 use dotori_core::message::Missed;
+use dotori_reach::Reach;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -43,13 +44,31 @@ pub(crate) fn test_work() -> &'static Path {
 
 /// The file at `path` as the owner sends it now. It must be an absolute path to a file.
 pub fn describe(path: &Path) -> io::Result<Attachment> {
-    if !path.is_absolute() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "not an absolute path",
-        ));
+    absolute(path)?;
+    described(path, File::open(path)?)
+}
+
+/// The file at `path` as the assistant names it to send, only where `reach` lets the model take
+/// files from. It must be an absolute path to a file.
+pub fn named(path: &Path, reach: &Reach) -> io::Result<Attachment> {
+    absolute(path)?;
+    let file = reach
+        .open(path)
+        .map_err(|refused| io::Error::new(io::ErrorKind::PermissionDenied, refused))?;
+    described(path, file)
+}
+
+fn absolute(path: &Path) -> io::Result<()> {
+    if path.is_absolute() {
+        return Ok(());
     }
-    let mut file = File::open(path)?;
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "not an absolute path",
+    ))
+}
+
+fn described(path: &Path, mut file: File) -> io::Result<Attachment> {
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a file"));

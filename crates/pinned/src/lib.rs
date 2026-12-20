@@ -59,7 +59,7 @@ impl Pinned {
     }
 
     async fn download(&self, url: &str, draft: &Path, what: &str) -> Result<(), String> {
-        let client = reqwest::Client::builder()
+        let client = dotori_http::credential_free(reqwest::redirect::Policy::limited(10))
             .timeout(WAIT)
             .build()
             .map_err(|error| error.to_string())?;

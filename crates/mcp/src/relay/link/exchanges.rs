@@ -15,6 +15,7 @@ use tokio::sync::Mutex;
 use tokio::sync::oneshot;
 use tokio::time;
 
+use crate::fetch;
 use crate::oauth;
 
 use super::super::Auth;
@@ -40,7 +41,11 @@ pub(super) async fn read_lines(
     let mut lines = BufReader::new(output);
     loop {
         let mut bytes = Vec::new();
-        match (&mut lines).take(LINE).read_until(b'\n', &mut bytes).await {
+        match (&mut lines)
+            .take(LINE as u64)
+            .read_until(b'\n', &mut bytes)
+            .await
+        {
             Ok(0) | Err(_) => {
                 waiting.lock().expect("unpoisoned").take();
                 return;
@@ -74,14 +79,24 @@ pub(super) async fn read_lines(
     }
 }
 
-async fn read_events<F, Fut>(mut response: reqwest::Response, id: u64, answer: F) -> Option<Value>
+async fn read_events<F, Fut>(
+    mut response: reqwest::Response,
+    id: u64,
+    answer: F,
+) -> Result<Option<Value>, String>
 where
     F: Fn(Value) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
     let mut pending = String::new();
+    let mut scanned = 0;
     loop {
-        while let Some(end) = pending.find("\n\n") {
+        while let Some(end) = pending.as_bytes()[scanned..]
+            .windows(2)
+            .position(|pair| pair == b"\n\n")
+            .map(|at| at + scanned)
+        {
+            scanned = 0;
             let event: String = pending.drain(..end + 2).collect();
             if let Some(message) = event_message(&event) {
                 if message.get("method").is_some() {
@@ -89,16 +104,20 @@ where
                         answer(reply).await;
                     }
                 } else if message.get("id").and_then(Value::as_u64) == Some(id) {
-                    return Some(message);
+                    return Ok(Some(message));
                 }
             }
+        }
+        scanned = pending.len().saturating_sub(1);
+        if pending.len() > LINE {
+            return Err(format!("the server sent an event larger than {LINE} bytes"));
         }
         match response.chunk().await {
             Ok(Some(chunk)) => pending.push_str(&String::from_utf8_lossy(&chunk).replace('\r', "")),
             _ => {
                 pending.push_str("\n\n");
-                return event_message(&pending)
-                    .filter(|message| message.get("id").and_then(Value::as_u64) == Some(id));
+                return Ok(event_message(&pending)
+                    .filter(|message| message.get("id").and_then(Value::as_u64) == Some(id)));
             }
         }
     }
@@ -250,13 +269,15 @@ impl Remote {
                             }
                         }
                     };
-                    read_events(response, id, answer).await
-                } else {
-                    let text = response
-                        .text()
+                    read_events(response, id, answer)
                         .await
-                        .map_err(|error| Failure::Other(error.to_string()))?;
-                    serde_json::from_str(&text).ok()
+                        .map_err(Failure::Other)?
+                } else {
+                    let mut response = response;
+                    let bytes = fetch::body(&mut response, LINE)
+                        .await
+                        .map_err(Failure::Other)?;
+                    serde_json::from_slice(&bytes).ok()
                 };
                 if !status.is_success() {
                     return Err(Failure::Status {

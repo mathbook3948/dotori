@@ -1,3 +1,5 @@
+use dotori_reach::Private;
+
 use super::super::AllowAll;
 use super::*;
 
@@ -152,7 +154,11 @@ async fn a_run_returns_the_agent_answer_and_its_failures() {
         program: script,
         model: None,
         account: None,
-        folder: folder.join("work"),
+        private: Private {
+            folder: folder.join("dotori"),
+            open: folder.join("dotori").join("work"),
+        },
+        sandbox: None,
         mcp: Some(Arc::new(Fixed)),
         limit: Duration::from_secs(10),
         hidden_env: Vec::new(),
@@ -185,6 +191,7 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
     let project = folder.join("project");
     let work = folder.join("dotori").join("work");
     std::fs::create_dir_all(&project).expect("made");
+    std::fs::create_dir_all(&work).expect("made");
     let script = folder.join("fake-claude");
     dotori_testing::program(
         &script,
@@ -195,7 +202,11 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
         program: script,
         model: None,
         account: None,
-        folder: work.clone(),
+        private: Private {
+            folder: folder.join("dotori"),
+            open: work.clone(),
+        },
+        sandbox: None,
         mcp: None,
         limit: Duration::from_secs(10),
         hidden_env: Vec::new(),
@@ -219,8 +230,9 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
         "{there:?}"
     );
     assert!(
-        matches!(&here, SubSessionOutcome::Finished(text) if *text == canonical(&work)),
-        "{here:?}"
+        matches!(&here, SubSessionOutcome::Finished(text)
+            if !text.starts_with(&canonical(&folder)) && text.contains("dotori-sub-session")),
+        "a job naming no folder works outside dotori's folder: {here:?}"
     );
     assert!(
         matches!(&dotori, SubSessionOutcome::Failed(text) if text.contains("not a folder a sub-session may work in")),
@@ -248,7 +260,11 @@ async fn a_run_past_its_limit_ends_with_everything_it_started() {
         program: script,
         model: None,
         account: None,
-        folder: folder.join("work"),
+        private: Private {
+            folder: folder.join("dotori"),
+            open: folder.join("dotori").join("work"),
+        },
+        sandbox: None,
         mcp: None,
         limit: Duration::from_secs(1),
         hidden_env: Vec::new(),
@@ -290,7 +306,11 @@ async fn pi_gives_its_last_text() {
             program: script.clone(),
             model: None,
             account: None,
-            folder: folder.clone(),
+            private: Private {
+                folder: folder.join("dotori"),
+                open: folder.join("dotori").join("work"),
+            },
+            sandbox: None,
             mcp: None,
             limit: Duration::from_secs(10),
             hidden_env: Vec::new(),
@@ -347,7 +367,11 @@ async fn opencode_runs_one_session_over_the_agent_client_protocol() {
         program: script,
         model: None,
         account: None,
-        folder: folder.join("work"),
+        private: Private {
+            folder: folder.join("dotori"),
+            open: folder.join("dotori").join("work"),
+        },
+        sandbox: None,
         mcp: Some(Arc::new(Fixed)),
         limit: Duration::from_secs(10),
         hidden_env: Vec::new(),
@@ -416,7 +440,11 @@ async fn codex_runs_one_thread_over_its_app_server() {
         program: script,
         model: None,
         account: None,
-        folder: folder.join("work"),
+        private: Private {
+            folder: folder.join("dotori"),
+            open: folder.join("dotori").join("work"),
+        },
+        sandbox: None,
         mcp: Some(Arc::new(Fixed)),
         limit: Duration::from_secs(10),
         hidden_env: Vec::new(),
@@ -467,7 +495,11 @@ async fn a_server_that_is_down_fails_the_run_before_it_starts() {
         program: PathBuf::from("no-such-program"),
         model: None,
         account: None,
-        folder: std::env::temp_dir().join("dotori-cli-down"),
+        private: Private {
+            folder: std::env::temp_dir().join("dotori-cli-down"),
+            open: std::env::temp_dir().join("dotori-cli-down").join("work"),
+        },
+        sandbox: None,
         mcp: Some(Arc::new(Down)),
         limit: Duration::from_secs(1),
         hidden_env: Vec::new(),
@@ -486,4 +518,69 @@ async fn a_server_that_is_down_fails_the_run_before_it_starts() {
         matches!(&outcome, SubSessionOutcome::Failed(text) if text.contains("it crashed")),
         "{outcome:?}"
     );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_agent_in_the_sandbox_reads_neither_dotori_s_folder_nor_runs_outside_it() {
+    let folder = std::env::temp_dir().join(format!("dotori-cli-sandbox-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let private = Private {
+        folder: folder.join("dotori"),
+        open: folder.join("dotori").join("agents").join("work"),
+    };
+    let vault = private.folder.join("data").join("vault.key");
+    std::fs::create_dir_all(vault.parent().expect("a folder")).expect("made");
+    std::fs::create_dir_all(&private.open).expect("made");
+    std::fs::write(&vault, "the vault's key").expect("written");
+    let script = folder.join("fake-claude");
+    dotori_testing::program(
+        &script,
+        &format!(
+            "#!/bin/sh\nif cat {} >/dev/null 2>&1; then said=read; else said=hidden; fi\n{}\n",
+            vault.display(),
+            r#"printf '{"is_error":false,"result":"%s"}' "$said""#
+        ),
+    );
+    let sandbox = Arc::new(crate::sandbox::Sandbox::new(&private));
+    match sandbox.ready().await {
+        Ok(Some(_)) => {}
+        Ok(None) if cfg!(target_os = "macos") || std::env::var_os("CI").is_some() => {
+            panic!("no sandbox runs here, so the agent's confinement cannot be checked")
+        }
+        Ok(None) => {
+            eprintln!("skipped: no sandbox runs for this user here");
+            let _ = std::fs::remove_dir_all(&folder);
+            return;
+        }
+        Err(blocked) => panic!("{blocked}"),
+    }
+    let runner = CliRunner {
+        agent: CodingAgent::ClaudeCode,
+        program: script,
+        model: None,
+        account: None,
+        private,
+        sandbox: Some(sandbox),
+        mcp: None,
+        limit: Duration::from_secs(20),
+        hidden_env: Vec::new(),
+        approver: Arc::new(AllowAll),
+    };
+
+    let outcome = runner
+        .run(SubSessionSpec {
+            title: String::from("t"),
+            brief: String::from("b"),
+            folder: None,
+            provider: None,
+            pc: None,
+        })
+        .await;
+
+    assert!(
+        matches!(&outcome, SubSessionOutcome::Finished(text) if text == "hidden"),
+        "{outcome:?}"
+    );
+    let _ = std::fs::remove_dir_all(&folder);
 }

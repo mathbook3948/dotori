@@ -46,6 +46,7 @@ pub(crate) enum Effect {
     SpawnSubSession {
         sub_session: SubSessionId,
         spec: SubSessionSpec,
+        origin: Option<Origin>,
     },
     /// Says whether a result handed in from outside was taken, once it is recorded.
     Acknowledge(u64, bool),

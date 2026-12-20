@@ -8,4 +8,9 @@ disallowed-methods = [
     { path = "tokio::process::Command::spawn", reason = "start programs with dotori_native::spawn_async, so after_starts can wait for it" },
     { path = "tokio::process::Command::output", reason = "start programs with dotori_native::spawn_async and wait with wait_with_output, so after_starts can wait for it" },
     { path = "tokio::process::Command::status", reason = "start programs with dotori_native::spawn_async and wait for the child, so after_starts can wait for it" },
+    { path = "reqwest::Client::new", reason = "make clients with dotori_http::client, which follows no redirect, or dotori_http::credential_free" },
+    { path = "reqwest::Client::builder", reason = "make clients with dotori_http::client, which follows no redirect, or dotori_http::credential_free" },
+    { path = "reqwest::ClientBuilder::new", reason = "make clients with dotori_http::client, which follows no redirect, or dotori_http::credential_free" },
+    { path = "reqwest::ClientBuilder::redirect", reason = "a client that carries a credential follows no redirect; one that carries none names its policy in dotori_http::credential_free" },
+    { path = "reqwest::get", reason = "make clients with dotori_http::client, which follows no redirect, or dotori_http::credential_free" },
 ]

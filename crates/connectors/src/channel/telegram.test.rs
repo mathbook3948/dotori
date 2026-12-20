@@ -527,6 +527,7 @@ async fn a_card_is_posted_with_its_keyboard_and_settled_by_editing_it_away() {
     assert_eq!(sent["reply_parameters"]["message_id"], 31);
     assert_eq!(sent["reply_markup"], keyboard(&log_in_card()));
     assert!(sent.get("parse_mode").is_none());
+    assert_eq!(sent["link_preview_options"], json!({ "is_disabled": true }));
     let edit = requests.recv().await.expect("editMessageText");
     assert!(edit.head.contains("/editMessageText"), "{}", edit.head);
     let edited: Value = serde_json::from_str(&edit.body).expect("json");
@@ -535,6 +536,10 @@ async fn a_card_is_posted_with_its_keyboard_and_settled_by_editing_it_away() {
         (&json!(-100), &json!(77))
     );
     assert!(edited.get("reply_markup").is_none());
+    assert_eq!(
+        edited["link_preview_options"],
+        json!({ "is_disabled": true })
+    );
     assert!(
         edited["text"]
             .as_str()

@@ -39,7 +39,7 @@ pub struct McpTools {
 impl McpTools {
     /// Starts a session with the server at `url` and reads its tools.
     pub async fn connect(url: impl Into<String>, token: Secret<String>) -> Result<Self, String> {
-        let client = Client::builder()
+        let client = dotori_http::client()
             .timeout(CALL_WAIT)
             .no_proxy()
             .build()

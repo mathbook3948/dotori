@@ -78,7 +78,7 @@ impl Embedder {
     pub(crate) fn new(embedding: Embedding) -> Result<Self, String> {
         match embedding {
             Embedding::Api(config) => {
-                let client = Client::builder()
+                let client = dotori_http::client()
                     .timeout(TIMEOUT)
                     .build()
                     .map_err(|error| error.to_string())?;

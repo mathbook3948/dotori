@@ -1075,7 +1075,10 @@ export function rustPairing(
     },
     async join(code) {
       try {
-        const joined = await calls.join(await me(), code);
+        const fresh = calls.newDevice(name);
+        const joined = await calls.join(fresh, code);
+        await vault.write(DEVICE, JSON.stringify(fresh));
+        made = Promise.resolve(fresh);
         return {
           kind: "joined",
           pc: {

@@ -328,10 +328,14 @@ impl Shell {
                         .await;
                 }));
             }
-            Effect::SpawnSubSession { sub_session, spec } => {
+            Effect::SpawnSubSession {
+                sub_session,
+                spec,
+                origin,
+            } => {
                 let runner = Arc::clone(&self.sub_sessions);
                 let tx = self.tx.clone();
-                self.tasks.spawn(async move {
+                self.tasks.spawn(asked_from(origin, async move {
                     let outcome = caught(|| runner.run(spec))
                         .await
                         .unwrap_or_else(SubSessionOutcome::Failed);
@@ -341,7 +345,7 @@ impl Shell {
                             outcome,
                         })
                         .await;
-                });
+                }));
             }
             Effect::Failed {
                 failure,

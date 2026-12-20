@@ -241,6 +241,39 @@ fn an_openai_form_without_a_model_is_refused() {
 }
 
 #[test]
+fn a_key_goes_only_to_an_https_address_or_one_on_this_pc() {
+    for provider in [Provider::Anthropic, Provider::Openai] {
+        let form = |address: &str| Form {
+            provider,
+            model: Some(String::from("m")),
+            base_url: Some(address.to_owned()),
+            ..Form::default()
+        };
+        for refused in [
+            "http://proxy.example.com",
+            "http://192.168.0.5:8080",
+            "file:///tmp/x",
+        ] {
+            assert_eq!(
+                form(refused).settings(),
+                Err(String::from(words().settings.key_address_not_https)),
+                "{refused}"
+            );
+        }
+        for kept in ["https://proxy.example.com", "http://127.0.0.1:8080"] {
+            assert!(form(kept).settings().is_ok(), "{kept}");
+        }
+    }
+    let local = Form {
+        provider: Provider::OpenaiCompatible,
+        model: Some(String::from("m")),
+        base_url: Some(String::from("http://192.168.0.5:11434/v1")),
+        ..Form::default()
+    };
+    assert!(local.settings().is_ok());
+}
+
+#[test]
 fn a_key_in_the_settings_is_refused() {
     assert!(parse(json!({"model": {"provider": "anthropic", "api_key": "sk-ant"}})).is_err());
 }

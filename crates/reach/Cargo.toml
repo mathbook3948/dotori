@@ -1,0 +1,18 @@
+[package]
+name = "dotori-reach"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The one gate every file the model hands on goes through, which keeps dotori's folder and the owner's credentials out of reach"
+rust-version.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", features = ["fs"] }
+
+[lints]
+workspace = true

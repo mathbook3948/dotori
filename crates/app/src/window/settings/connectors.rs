@@ -1,6 +1,7 @@
 //! The connectors section of the settings: the connector list with each one's state and site icon,
 //! the form that adds or edits one, and signing in to it.
 
+use dotori_http::WebAddress;
 use dotori_mcp::relay::State;
 use gpui::App;
 use gpui::Context;
@@ -162,7 +163,7 @@ impl SettingsView {
                             .children(button),
                     )
                 });
-                if let Some(url) = login.and_then(|login| login.url.as_deref()) {
+                if let Some(url) = login.and_then(|login| login.url.as_ref()) {
                     has_below = true;
                     below = below.child(self.login_url_box(theme, &format!("-{name}"), url, cx));
                 }
@@ -324,13 +325,13 @@ struct ClientFields {
 pub(super) struct ConnectorLogin {
     name: String,
     asks_client: Option<ClientFields>,
-    url: Option<String>,
+    url: Option<WebAddress>,
     _run: Option<sign_in::Run>,
 }
 
 pub(super) struct FormSignIn {
     pub(super) draft: Draft,
-    pub(super) url: Option<String>,
+    pub(super) url: Option<WebAddress>,
     pub(super) _run: Option<sign_in::Run>,
 }
 

@@ -36,7 +36,7 @@ impl Api {
             .text("model", self.model.clone())
             .text("language", language.code())
             .text("response_format", "json");
-        let client = reqwest::Client::builder()
+        let client = dotori_http::client()
             .timeout(WAIT)
             .build()
             .map_err(|error| error.to_string())?;

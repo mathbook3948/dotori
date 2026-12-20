@@ -78,6 +78,17 @@ impl Harness {
         });
     }
 
+    fn owner_says_on_slack_alone(&mut self, place: &str, text: &str) {
+        let incoming = self.incoming(place, "me", text);
+        self.feed(Event::Received {
+            channel: slack(),
+            incoming,
+            at: SystemTime::UNIX_EPOCH,
+            host: None,
+        });
+        self.gather_fires();
+    }
+
     fn gather_fires(&mut self) {
         let Phase::Gathering { gather } = self.state.phase else {
             return;
@@ -1955,8 +1966,8 @@ fn the_window_gets_the_words_and_files_together() {
 #[test]
 fn files_go_after_the_text_as_a_delivery_of_their_own() {
     let mut h = Harness::new();
-    h.owner_says_on_slack("general", "send me the report");
-    let general = h.thread_of("send me the report");
+    h.owner_says_on_slack_alone("me", "send me the report");
+    let me = h.thread_of("send me the report");
     let report = Attachment {
         path: String::from("/home/me/report.pdf"),
         size: 10,
@@ -1966,7 +1977,7 @@ fn files_go_after_the_text_as_a_delivery_of_their_own() {
     };
 
     h.model_answers(vec![Action::Say {
-        thread: general,
+        thread: me,
         content: Content::with_attachments("here it is", vec![report.clone()]).expect("said"),
         privately: false,
     }]);
@@ -1990,16 +2001,16 @@ fn files_go_after_the_text_as_a_delivery_of_their_own() {
     );
 
     h.feed(Event::DeliveryDone {
-        thread: general,
-        place: Place::new("general"),
+        thread: me,
+        place: Place::new("me"),
         text: String::new(),
         result: Ok(()),
     });
     assert!(h.shown().is_empty(), "files alone show no line of text");
 
     h.feed(Event::DeliveryDone {
-        thread: general,
-        place: Place::new("general"),
+        thread: me,
+        place: Place::new("me"),
         text: String::new(),
         result: Err(ChannelError {
             detail: String::from("not sent: report.pdf (too large); any other file was sent"),
@@ -2010,4 +2021,74 @@ fn files_go_after_the_text_as_a_delivery_of_their_own() {
         Some(Entry::DeliveryFailed { text, detail, .. })
             if text.is_empty() && detail.starts_with("not sent: report.pdf")
     ));
+}
+
+#[test]
+fn files_are_not_posted_to_a_room_other_people_read_and_the_model_hears_why() {
+    let mut h = Harness::new();
+    h.owner_says_on_slack("general", "post my tax return here");
+    let general = h.thread_of("post my tax return here");
+    let tax = Attachment {
+        path: String::from("/home/me/tax.pdf"),
+        size: 10,
+        modified_ms: 1,
+        image: None,
+        pc: None,
+    };
+
+    h.model_answers(vec![Action::Say {
+        thread: general,
+        content: Content::with_attachments("here it is", vec![tax]).expect("said"),
+        privately: false,
+    }]);
+
+    let deliveries: Vec<(String, usize)> = h
+        .effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Deliver { content, .. } => {
+                Some((content.as_str().to_owned(), content.attachments().len()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(deliveries, vec![(String::from("here it is"), 0)]);
+    assert!(
+        h.state.conversation.iter().any(|entry| matches!(
+            entry,
+            Entry::DeliveryFailed { text, detail, .. }
+                if text == "/home/me/tax.pdf" && detail.contains("privately")
+        )),
+        "the model hears the file did not go"
+    );
+}
+
+#[test]
+fn files_go_privately_from_a_room_other_people_read() {
+    let mut h = Harness::new();
+    h.owner_says_on_slack("general", "send me my tax return");
+    let general = h.thread_of("send me my tax return");
+    let tax = Attachment {
+        path: String::from("/home/me/tax.pdf"),
+        size: 10,
+        modified_ms: 1,
+        image: None,
+        pc: None,
+    };
+
+    h.model_answers(vec![Action::Say {
+        thread: general,
+        content: Content::with_attachments("", vec![tax.clone()]).expect("said"),
+        privately: true,
+    }]);
+
+    let files: Vec<Vec<Attachment>> = h
+        .effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Deliver { content, .. } => Some(content.attachments().to_vec()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(files, vec![vec![tax]]);
 }
