@@ -1,6 +1,6 @@
 import { StyleSheet } from "react-native";
 import { css } from "react-native-reanimated";
-import { FEET, FIRST, shapes } from "../character.gen";
+import { FEET } from "../character.gen";
 import { motion } from "../theme";
 
 export const SQUARE = 512;
@@ -74,8 +74,6 @@ function share(of: number): string {
   return `${((of / SQUARE) * 100).toFixed(2)}%`;
 }
 
-const shape = shapes[FIRST.kind];
-
 function idle(name: ReturnType<typeof css.keyframes>) {
   return {
     animationName: name,
@@ -94,7 +92,7 @@ export function moves(side: number) {
     looking: idle(css.keyframes(looks(side))),
     blinking: {
       ...idle(css.keyframes(blinks())),
-      transformOrigin: `50% ${share(shape.eyeMiddle)}`,
+      transformOrigin: "50% 50%",
     },
   });
 }

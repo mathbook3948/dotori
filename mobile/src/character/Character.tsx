@@ -1,7 +1,9 @@
+import { useSyncExternalStore } from "react";
 import { View } from "react-native";
 import Animated from "react-native-reanimated";
 import { SvgXml } from "react-native-svg";
-import { FIRST, shapes } from "../character.gen";
+import { shapes, textures } from "../character.gen";
+import { persona } from "../persona";
 import {
   contrast,
   paints,
@@ -13,7 +15,11 @@ import {
 import { EYE_CONTRAST, SQUARE, sheet as styles, type moves } from "./look";
 
 function drawn(markup: string, color: string): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SQUARE} ${SQUARE}"><g fill="${color}">${markup}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SQUARE} ${SQUARE}"><g fill="${color}">${markup.replaceAll("currentColor", color)}</g></svg>`;
+}
+
+function textured(body: string, marks: string): string {
+  return `<defs><clipPath id="body"><path d="${body}"/></clipPath></defs><g clip-path="url(#body)">${marks}</g>`;
 }
 
 export function Character({
@@ -27,9 +33,11 @@ export function Character({
   readonly scheme: Scheme;
   readonly moving: ReturnType<typeof moves>;
 }) {
-  const shape = shapes[FIRST.kind];
+  const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
+  const shape = shapes[look.kind];
   const paint = paints[scheme];
-  const body = paint[FIRST.body];
+  const body = paint[look.body];
+  const lid = (shape.eyeMiddle / SQUARE - 1 / 2) * side;
   const eyes =
     contrast(body, ground) >= EYE_CONTRAST ? ground : palettes[scheme].text;
   return (
@@ -40,7 +48,7 @@ export function Character({
     >
       <Animated.View style={[styles.piece, moving.tilting]}>
         <SvgXml
-          xml={drawn(shape.top, paint[FIRST.top])}
+          xml={drawn(shape.top, paint[look.top])}
           width={side}
           height={side}
         />
@@ -53,15 +61,26 @@ export function Character({
         </View>
         <View style={styles.piece}>
           <SvgXml
-            xml={drawn(shape.mark, shaded(body))}
+            xml={drawn(
+              textured(shape.body, shape.mark + textures[look.texture]),
+              shaded(body),
+            )}
             width={side}
             height={side}
           />
         </View>
         <Animated.View style={[styles.piece, moving.looking]}>
-          <Animated.View style={[styles.piece, moving.blinking]}>
-            <SvgXml xml={drawn(shape.eyes, eyes)} width={side} height={side} />
-          </Animated.View>
+          <View style={[styles.piece, placed({ top: lid, bottom: -lid })]}>
+            <Animated.View style={[styles.piece, moving.blinking]}>
+              <View style={[styles.piece, placed({ top: -lid, bottom: lid })]}>
+                <SvgXml
+                  xml={drawn(shape.eyes, eyes)}
+                  width={side}
+                  height={side}
+                />
+              </View>
+            </Animated.View>
+          </View>
         </Animated.View>
       </Animated.View>
     </View>

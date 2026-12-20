@@ -93,6 +93,14 @@ export type FormField = {
   readonly hidden: boolean;
 };
 
+export type Persona = {
+  readonly name: string;
+  readonly kind: string;
+  readonly texture: string;
+  readonly body: string;
+  readonly top: string;
+};
+
 export type FormAsk = {
   readonly id: number;
   readonly title: string;
@@ -359,6 +367,7 @@ export type LinkEvent =
     }
   | { readonly kind: "usage"; readonly usage: UsageReport }
   | { readonly kind: "settings"; readonly page: SettingsPage }
+  | { readonly kind: "persona"; readonly persona: Persona }
   | {
       readonly kind: "named";
       readonly channel: string;
