@@ -1,4 +1,7 @@
-import { isLiquidGlassAvailable } from "expo-glass-effect";
+import {
+  isGlassEffectAPIAvailable,
+  isLiquidGlassAvailable,
+} from "expo-glass-effect";
 import { Platform, StyleSheet } from "react-native";
 import { css } from "react-native-reanimated";
 import { moves } from "../character/look";
@@ -14,7 +17,7 @@ import {
   type Scheme,
 } from "../theme";
 
-export const GLASS = isLiquidGlassAvailable();
+export const GLASS = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
 
 export const INPUT_ROWS = Platform.select({ web: 1 });
 
@@ -26,6 +29,14 @@ export const BUTTON = 36;
 export const PULL_TO_REPLY = 64;
 export const MENU_WIDTH = 220;
 export const MENU_ROW = 44;
+export const PLACES_WIDTH = 236;
+export const PLACE_ROW = 50;
+export const PLACES_TOP =
+  spacing.xs +
+  size.picture +
+  spacing.xs * 2 +
+  typography.small.lineHeight +
+  spacing.md;
 export const ASK_BUTTON = 44;
 export const AWAY_FROM_LATEST = 240;
 export const FOLLOW_SLACK = 48;
@@ -50,14 +61,14 @@ const breathe = css.keyframes({
   "100%": { opacity: 1 },
 });
 
-const slideIn = css.keyframes({
-  from: { transform: [{ translateX: -size.drawer }] },
-  to: { transform: [{ translateX: 0 }] },
+const rise = css.keyframes({
+  from: { transform: [{ scale: 0.92 }] },
+  to: { transform: [{ scale: 1 }] },
 });
 
-const rise = css.keyframes({
-  from: { opacity: 0, transform: [{ scale: 0.92 }] },
-  to: { opacity: 1, transform: [{ scale: 1 }] },
+const unfold = css.keyframes({
+  from: { transform: [{ scale: 0.6 }] },
+  to: { transform: [{ scale: 1 }] },
 });
 
 export const moving = css.create({
@@ -73,11 +84,12 @@ export const moving = css.create({
     animationTimingFunction: motion.working.timingFunction,
     animationIterationCount: "infinite",
   },
-  drawer: {
-    animationName: slideIn,
-    animationDuration: motion.step.duration,
-    animationTimingFunction: motion.step.timingFunction,
+  places: {
+    animationName: unfold,
+    animationDuration: motion.greet.duration,
+    animationTimingFunction: motion.greet.timingFunction,
     animationFillMode: "both",
+    transformOrigin: "50% 0%",
   },
   scrim: {
     animationName: fadeIn,
@@ -747,64 +759,39 @@ function sheet(scheme: Scheme) {
       ...typography.caption,
       fontWeight: 500,
     },
-    menuButton: {
-      position: "absolute",
-      left: spacing.md,
-      top: spacing.xs,
-      width: BUTTON,
-      height: BUTTON,
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: rounded.full,
-    },
-    sheet: {
+    placesSpot: {
       position: "absolute",
       left: 0,
-      top: 0,
-      bottom: 0,
-      width: size.drawer,
-      paddingHorizontal: spacing.lg,
-      borderTopRightRadius: rounded.xl,
-      borderBottomRightRadius: rounded.xl,
-      backgroundColor: palette.surface,
-      boxShadow: soft(scheme, 2),
+      right: 0,
+      top: PLACES_TOP,
+      alignItems: "center",
     },
-    sheetBody: {
-      flex: 1,
-      gap: spacing.slide,
-      paddingTop: spacing.group,
-      paddingBottom: spacing.lg,
+    places: {
+      width: PLACES_WIDTH,
+      paddingVertical: spacing.sm,
+      borderRadius: rounded.group,
+      overflow: "hidden",
     },
-    sideFoot: {
-      marginTop: "auto",
+    placesHead: {
       flexDirection: "row",
       alignItems: "center",
-      gap: spacing.sm,
-      paddingVertical: spacing.sm,
+      paddingLeft: spacing.lg,
+      paddingRight: spacing.xs,
     },
-    sideSection: { gap: spacing.sm },
-    sideHead: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
-    sideHeadText: {
-      color: palette.muted,
-      ...typography.small,
-      fontWeight: 600,
-    },
-    sideHeadOpens: {
+    placesName: {
       flex: 1,
       color: palette.muted,
       ...typography.small,
       fontWeight: 600,
     },
-    sideRow: {
+    placeRow: {
+      height: PLACE_ROW,
       flexDirection: "row",
-      alignItems: "flex-start",
-      gap: spacing.sm,
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
     },
-    sideMain: { flex: 1 },
-    sideText: { color: palette.text, ...typography.body, fontWeight: 500 },
-    sideQuiet: { color: palette.muted, ...typography.small },
-    sideTime: { flexDirection: "row", alignItems: "baseline", gap: spacing.xs },
-    sideTimeFace: { color: palette.text, ...typography.body, fontWeight: 600 },
+    placeText: { color: palette.text, ...typography.title, fontWeight: 500 },
     name: {
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.xs,
@@ -861,15 +848,17 @@ function sheet(scheme: Scheme) {
       paddingBottom: spacing.sm,
     },
     composer: {
-      ...rim,
       borderRadius: rounded.composer,
-      boxShadow: soft(scheme, 1.6),
       paddingLeft: spacing.xs,
       paddingRight: spacing.xs,
       paddingVertical: spacing.xs,
-      gap: spacing.xs,
     },
-    solid: { backgroundColor: palette.surface },
+    composerInside: { gap: spacing.xs },
+    solid: {
+      ...rim,
+      boxShadow: soft(scheme, 1.6),
+      backgroundColor: palette.surface,
+    },
     waiting: { opacity: 0.5 },
     replying: {
       flexDirection: "row",
@@ -963,11 +952,13 @@ function sheet(scheme: Scheme) {
     menu: {
       width: MENU_WIDTH,
       paddingVertical: spacing.xs,
-      ...rim,
       borderRadius: rounded.lg,
-      boxShadow: soft(scheme, 1),
     },
-    solidMenu: { backgroundColor: palette.raised },
+    solidMenu: {
+      ...rim,
+      boxShadow: soft(scheme, 1),
+      backgroundColor: palette.raised,
+    },
     menuItem: {
       height: MENU_ROW,
       flexDirection: "row",

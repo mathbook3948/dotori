@@ -14,7 +14,6 @@ import {
   SAMPLE_FAILURE_DETAIL,
   SAMPLE_FORM_ASK,
   SAMPLE_FORM_KEPT,
-  SAMPLE_GLANCE,
   SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_ROOM_NAME,
@@ -424,10 +423,10 @@ test("what dotori asks on a page shows the page as it is now", async () => {
   expect(await page.getByTestId("page-card").count()).toBe(0);
 });
 
-test("the drawer opens the routines page, where a routine turns off and swipes away", async () => {
+test("the avatar menu opens the routines page, where a routine turns off and swipes away", async () => {
   const page = await opened("light");
-  await page.getByTestId("menu").click();
-  await page.getByTestId("side-routines-open").click();
+  await page.getByTestId("avatar").click();
+  await page.getByTestId("place-routines").click();
   await page.getByTestId("routines").waitFor();
   await page.getByTestId("routine").nth(2).waitFor();
   const [first, second] = SAMPLE_ROUTINES.routines;
@@ -456,10 +455,10 @@ test("the drawer opens the routines page, where a routine turns off and swipes a
   await page.getByTestId("composer").waitFor();
 });
 
-test("the drawer opens the skills, where a skill reads and is removed once asked", async () => {
+test("the avatar menu opens the skills, where a skill reads and is removed once asked", async () => {
   const page = await opened("light");
-  await page.getByTestId("menu").click();
-  await page.getByTestId("side-skills-open").click();
+  await page.getByTestId("avatar").click();
+  await page.getByTestId("place-skills").click();
   await page.getByTestId("skills").waitFor();
   const [first, second] = SAMPLE_SKILLS.skills;
   await page.getByTestId(`skill-${first?.id ?? "?"}`).click();
@@ -482,10 +481,10 @@ test("the drawer opens the skills, where a skill reads and is removed once asked
   expect(await page.getByTestId(`skill-${second?.id ?? "?"}`).count()).toBe(1);
 });
 
-test("the drawer opens the memory, where a search narrows it", async () => {
+test("the avatar menu opens the memory, where a search narrows it", async () => {
   const page = await opened("light");
-  await page.getByTestId("menu").click();
-  await page.getByTestId("side-memory-open").click();
+  await page.getByTestId("avatar").click();
+  await page.getByTestId("place-memory").click();
   await page.getByTestId("memory").waitFor();
   expect(await read(page.getByTestId("memory-overview"))).toBe(
     SAMPLE_MEMORY.overview,
@@ -498,8 +497,8 @@ test("the drawer opens the memory, where a search narrows it", async () => {
 
 test("a fact shows the words it rests on, leads to the one it replaced and is erased once asked", async () => {
   const page = await opened("light");
-  await page.getByTestId("menu").click();
-  await page.getByTestId("side-memory-open").click();
+  await page.getByTestId("avatar").click();
+  await page.getByTestId("place-memory").click();
   await page.getByTestId("memory-search").fill("판교");
   await page.getByTestId("fact-f5").waitFor({ state: "detached" });
   await page.getByTestId("fact-f3").click();
@@ -527,8 +526,8 @@ test("a fact shows the words it rests on, leads to the one it replaced and is er
 
 test("a fact tidying merged into another splits back off and is listed again", async () => {
   const page = await opened("light");
-  await page.getByTestId("menu").click();
-  await page.getByTestId("side-memory-open").click();
+  await page.getByTestId("avatar").click();
+  await page.getByTestId("place-memory").click();
   await page.getByTestId("memory-search").fill("판교");
   await page.getByTestId("fact-f3").click();
   await page.getByTestId("fact-undo-f6").click();
@@ -539,10 +538,10 @@ test("a fact tidying merged into another splits back off and is listed again", a
   await page.getByTestId("fact-f6").waitFor();
 });
 
-test("the drawer opens the settings, where the usage counts over the span chosen", async () => {
+test("the avatar menu opens the settings, where the usage counts over the span chosen", async () => {
   const page = await opened("light");
-  await page.getByTestId("menu").click();
-  await page.getByTestId("side-settings").click();
+  await page.getByTestId("avatar").click();
+  await page.getByTestId("place-settings").click();
   await page.getByTestId("settings").waitFor();
   await page.getByTestId("settings-usage").click();
   await page.getByTestId("usage-empty").waitFor();
@@ -556,22 +555,12 @@ test("the drawer opens the settings, where the usage counts over the span chosen
   );
 });
 
-test("the menu opens a drawer of what comes next and what dotori learned", async () => {
+test("the avatar opens a menu of places, and a press beside it closes it", async () => {
   const page = await opened("light");
-  await page.getByTestId("menu").click();
-  await page.getByTestId("side-routines").getByText("8:00").first().waitFor();
-  const [coming, learned, skill] = [
-    SAMPLE_GLANCE.routines[0]?.name,
-    SAMPLE_GLANCE.facts[0]?.text,
-    SAMPLE_GLANCE.skills[1]?.name,
-  ];
-  expect(await read(page.getByTestId("side-routines"))).toContain(
-    coming ?? "?",
-  );
-  expect(await read(page.getByTestId("side-memory"))).toContain(learned ?? "?");
-  expect(await read(page.getByTestId("side-skills"))).toContain(skill ?? "?");
-  await page
-    .getByTestId("drawer-scrim")
-    .click({ position: { x: 360, y: 400 } });
-  await page.getByTestId("drawer").waitFor({ state: "detached" });
+  await page.getByTestId("avatar").click();
+  for (const place of ["routines", "memory", "skills", "settings"]) {
+    await page.getByTestId(`place-${place}`).waitFor();
+  }
+  await page.getByTestId("places-away").click({ position: { x: 200, y: 700 } });
+  await page.getByTestId("places").waitFor({ state: "detached" });
 });

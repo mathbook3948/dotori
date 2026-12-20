@@ -24,8 +24,8 @@ import { CardView } from "./CardView";
 import { ChatHead } from "./ChatHead";
 import { ChatLine } from "./ChatLine";
 import { Composer } from "./Composer";
-import { Drawer } from "../drawer/Drawer";
 import { LineMenu } from "./LineMenu";
+import { Places } from "./Places";
 import { ChatFoot } from "./ChatFoot";
 import {
   AWAY_FROM_LATEST,
@@ -73,6 +73,7 @@ export function Chat() {
   const viewHeight = useRef(0);
   const shown = useRef(false);
   const [away, setAway] = useState(false);
+  const [placing, setPlacing] = useState(false);
   const latest = useSharedValue(0);
   const aimed = useRef(false);
   const latestShown = useAnimatedStyle(() => ({
@@ -136,7 +137,11 @@ export function Chat() {
   return (
     <SafeAreaView testID="screen" style={styles.screen}>
       <KeyboardAvoidingView behavior="padding" style={styles.screen}>
-        <ChatHead styles={styles} scheme={scheme} />
+        <ChatHead
+          styles={styles}
+          scheme={scheme}
+          onOpen={() => setPlacing(true)}
+        />
         <View style={styles.lineArea}>
           <FlatList
             ref={list}
@@ -220,7 +225,13 @@ export function Chat() {
           scheme={scheme}
         />
       </KeyboardAvoidingView>
-      <Drawer styles={styles} scheme={scheme} />
+      {placing ? (
+        <Places
+          styles={styles}
+          scheme={scheme}
+          onClose={() => setPlacing(false)}
+        />
+      ) : null}
       {held === null ? null : (
         <LineMenu
           held={held}

@@ -8,7 +8,6 @@ import {
   heardLine,
   decideLine,
   fillLine,
-  GLANCE,
   NEXT_FRAME,
   removeRoutineLine,
   ROUTINES,
@@ -637,46 +636,7 @@ test("the browser's screen reads through the line, and watching it is a line too
   });
 });
 
-test("what the drawer lists reads as the PC worded it, numbered for the list", () => {
-  expect(
-    heardEvent(
-      JSON.stringify({
-        kind: "glanced",
-        glance: {
-          routines: [
-            {
-              name: "Brief",
-              before: "",
-              time: "8:00",
-              after: "AM",
-              day: "Tomorrow",
-            },
-          ],
-          facts: [{ text: "Mina likes tea" }, "not a fact"],
-          skills: ["receipts", 3],
-        },
-      }),
-      "1",
-      read,
-    ),
-  ).toEqual({
-    kind: "glanced",
-    glance: {
-      routines: [
-        {
-          id: "0",
-          name: "Brief",
-          before: "",
-          time: "8:00",
-          after: "AM",
-          day: "Tomorrow",
-        },
-      ],
-      facts: [{ id: "0", text: "Mina likes tea", day: null }],
-      skills: [{ id: "0", name: "receipts" }],
-    },
-  });
-  expect(JSON.parse(GLANCE)).toEqual({ kind: "glance" });
+test("the routines lines read as the PC expects", () => {
   expect(JSON.parse(ROUTINES)).toEqual({ kind: "routines" });
   expect(JSON.parse(turnRoutineLine("a", false))).toEqual({
     kind: "turn_routine",
