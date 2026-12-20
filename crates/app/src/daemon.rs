@@ -20,7 +20,6 @@ use dotori_connectors::peer::lease::Keeper;
 use dotori_connectors::record::sqlite::SqliteStore;
 use dotori_connectors::sandbox::Sandbox;
 use dotori_connectors::tool::basic::BasicTools;
-use dotori_connectors::tool::basic::Private;
 use dotori_connectors::tool::basic::WithBasic;
 use dotori_core::channel::Channel;
 use dotori_core::channel::Inbox;
@@ -38,6 +37,7 @@ use dotori_mcp::Tool;
 use dotori_mcp::daemon_channel::Browse;
 use dotori_mcp::daemon_channel::Browser;
 use dotori_mcp::relay::RelaySet;
+use dotori_reach::Reach;
 
 use crate::accounts::VaultListing;
 use crate::browser_route::BROWSER_JOB;
@@ -70,6 +70,7 @@ use crate::forget::Forget;
 use crate::forget::Previewed;
 use crate::forms::Forms;
 use crate::grants::Leave;
+use crate::handoff::Allows;
 use crate::handoff::HandedOff;
 use crate::handoff::Handoff;
 use crate::history;
@@ -207,6 +208,7 @@ pub(crate) async fn serve(
     }
     let secrets = vault::secret_names(&settings, &vault);
     let basic = basic(&home, &secrets);
+    dotori_reach::install(basic.reach.clone());
     let routed: Arc<OnceLock<Arc<BrowserRoute>>> = Arc::default();
     let browse: Browser = {
         let routed = Arc::clone(&routed);
@@ -250,11 +252,6 @@ pub(crate) async fn serve(
             chosen_sub_sessions(&home, settings, shared.clone())
         }
     };
-    let sub_sessions = Arc::new(HandedOff::new(
-        Arc::clone(&handoff),
-        build_sub_sessions(&settings),
-        Arc::clone(&fleet),
-    ));
     let records = open_record(&home)?;
     let runs: Arc<dyn RunRecord> = Arc::new(records.clone());
     let turn = Arc::default();
@@ -373,7 +370,8 @@ pub(crate) async fn serve(
         guarded_tools,
         Arc::clone(&browser) as Arc<dyn Toolbox>,
     ));
-    let asking = Arc::new(Asking::new(
+    let shell_sandbox = basic.sandbox.clone();
+    let mut asking = Asking::new(
         asked,
         Arc::new(WithBasic {
             basic,
@@ -381,6 +379,20 @@ pub(crate) async fn serve(
         }),
         Arc::clone(&app),
         Arc::clone(&rooms),
+    );
+    if let Some(sandbox) = shell_sandbox {
+        asking = asking.confined_by(Arc::clone(&sandbox));
+        let fleet = Arc::clone(&fleet);
+        tokio::spawn(async move {
+            fleet.set_unconfined(matches!(sandbox.ready().await, Ok(None)));
+        });
+    }
+    let asking = Arc::new(asking);
+    let sub_sessions = Arc::new(HandedOff::new(
+        Arc::clone(&handoff),
+        build_sub_sessions(&settings),
+        Arc::clone(&fleet),
+        Arc::clone(&asking) as Arc<dyn Allows>,
     ));
     let checks: Arc<dyn CheckToolbox> = Arc::new(DaemonCheckToolbox {
         asking: Arc::clone(&asking),
@@ -932,16 +944,15 @@ pub(crate) fn keep_to_itself() {
 }
 
 fn basic(home: &Home, secrets: &[String]) -> BasicTools {
-    let private = Private {
-        folder: home.root.clone(),
-        open: home.work(),
-    };
+    let reach = Reach::here(Some(home.private()));
     BasicTools {
         folder: home.work(),
         limit: SHELL_LIMIT,
         hidden_env: secrets.to_vec(),
-        sandbox: Some(Arc::new(Sandbox::new(&private))),
-        private: Some(private),
+        sandbox: Some(Arc::new(
+            Sandbox::new(&home.private()).hiding_secrets(reach.clone()),
+        )),
+        reach,
     }
 }
 

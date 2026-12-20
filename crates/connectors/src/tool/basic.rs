@@ -33,7 +33,7 @@ use crate::tool::document::READ_DOCUMENT;
 pub use paths::Files;
 pub use shell::outputs;
 
-use paths::opening;
+use dotori_reach::Reach;
 
 pub const READ_FILE: &str = "read_file";
 /// The name of the tool that writes a whole file.
@@ -62,35 +62,11 @@ pub struct BasicTools {
     /// Environment variables a command must not see, such as tokens only the main session's
     /// guarded tools use.
     pub hidden_env: Vec<String>,
-    /// A folder whose files these tools leave alone, such as dotori's own.
-    pub private: Option<Private>,
+    /// Where the file tools may reach: not dotori's own folder, apart from its work folder, nor
+    /// the places that hold the owner's credentials.
+    pub reach: Reach,
     /// The sandbox commands run in when it works on this PC, which hides the private folder.
     pub sandbox: Option<Arc<Sandbox>>,
-}
-
-/// A folder the basic tools leave alone, apart from `open` inside it.
-#[derive(Clone, Debug)]
-pub struct Private {
-    pub folder: PathBuf,
-    pub open: PathBuf,
-}
-
-impl Private {
-    /// Whether the work folder is a plain folder, not a link, whose real place is inside the
-    /// private folder. It is made first when it is not there yet.
-    pub fn plain_work(&self) -> bool {
-        if std::fs::symlink_metadata(&self.open)
-            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-        {
-            let _ = std::fs::create_dir_all(&self.open);
-        }
-        let plain =
-            std::fs::symlink_metadata(&self.open).is_ok_and(|meta| meta.file_type().is_dir());
-        let (Ok(open), Ok(folder)) = (self.open.canonicalize(), self.folder.canonicalize()) else {
-            return false;
-        };
-        plain && open != folder && open.starts_with(&folder)
-    }
 }
 
 /// The basic tools in front of `rest`, which gets every other call.
@@ -132,8 +108,8 @@ impl BasicTools {
     /// What the model is told about each basic tool.
     pub fn specs(&self) -> Vec<ToolSpec> {
         let folder = if self
-            .private
-            .as_ref()
+            .reach
+            .private()
             .is_some_and(|private| private.open == self.folder)
         {
             String::from("dotori's work folder")
@@ -251,7 +227,7 @@ impl BasicTools {
     fn files(&self) -> Files {
         Files {
             folder: self.folder.clone(),
-            private: self.private.clone(),
+            reach: self.reach.clone(),
         }
     }
 
@@ -264,7 +240,7 @@ impl BasicTools {
     }
 
     fn held(&self, opened: &File, real: &Path, shown: &Path) -> Result<(), String> {
-        self.files().held(opened, real, shown)
+        self.reach.held(opened, real, shown)
     }
 
     fn file_call(&self, call: &ToolCall) -> Result<String, String> {
@@ -273,20 +249,6 @@ impl BasicTools {
             WRITE_FILE => self.write(parse(&call.input)?),
             _ => self.edit(parse(&call.input)?),
         }
-    }
-
-    fn opened(&self, path: &Path, real: &Path) -> Result<File, String> {
-        let shown = path.display();
-        let fail = |error: std::io::Error| format!("{shown}: {error}");
-        if !std::fs::metadata(real).map_err(fail)?.is_file() {
-            return Err(format!("{shown} is not a file"));
-        }
-        let file = opening(real).map_err(fail)?;
-        self.held(&file, real, path)?;
-        if !file.metadata().map_err(fail)?.is_file() {
-            return Err(format!("{shown} is not a file"));
-        }
-        Ok(file)
     }
 
     fn contents(path: &Path, file: File) -> Result<Vec<u8>, String> {
@@ -316,9 +278,9 @@ impl BasicTools {
     }
 
     fn read(&self, input: ReadInput) -> Result<String, String> {
-        let (path, real) = self.file(&input.path)?;
+        let path = self.resolve(&input.path)?;
         let shown = path.display();
-        let mut file = self.opened(&path, &real)?;
+        let mut file = self.reach.open(&path)?;
         let mut known = None;
         match dotori_document::sniff(&mut file).map_err(|error| format!("{shown}: {error}"))? {
             Kind::Document(format) => {
@@ -382,7 +344,7 @@ impl BasicTools {
         };
         match (there, &input.version) {
             (true, Some(version)) => {
-                let bytes = Self::contents(&path, self.opened(&path, &real)?)?;
+                let bytes = Self::contents(&path, self.reach.open(&path)?)?;
                 Self::unchanged(&path, &bytes, version)?;
             }
             (true, None) => {
@@ -422,7 +384,7 @@ impl BasicTools {
                 path.display()
             ));
         };
-        let bytes = Self::contents(&path, self.opened(&path, &real)?)?;
+        let bytes = Self::contents(&path, self.reach.open(&path)?)?;
         Self::unchanged(&path, &bytes, version)?;
         let text = String::from_utf8(bytes).map_err(|_| {
             Told::happened(format!(

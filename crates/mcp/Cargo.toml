@@ -16,6 +16,7 @@ dotori-core = { path = "../core" }
 dotori-document = { path = "../document" }
 dotori-link = { path = "../link" }
 dotori-native = { path = "../native" }
+dotori-reach = { path = "../reach" }
 dotori-secret = { path = "../secret" }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 htmd = "0.6.0"

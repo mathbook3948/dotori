@@ -31,6 +31,8 @@ use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::sub_session::open_here;
+use dotori_core::tool::Origin;
+use dotori_core::tool::origin;
 use serde_json::Value;
 use serde_json::json;
 use tokio::task::AbortHandle;
@@ -51,6 +53,7 @@ const FORWARD_TRIES: usize = 120;
 const READY_WAIT: Duration = Duration::from_secs(30);
 const GO_WAIT: Duration = Duration::from_secs(60);
 const STOPPED: &str = "stopped by a restart";
+const DECLINED: &str = "not started: the owner did not allow it";
 
 /// Runs sub-sessions as tasks of the daemon and brings each result to the agent that runs the
 /// main session: the one here, or, once this PC no longer runs it, the one on the PC that does,
@@ -273,12 +276,20 @@ impl Handoff {
     }
 }
 
-/// The sub-session runner the agent sees. It starts the real one through `Handoff`, whose result
-/// reaches the agent through `Returns`, so the future the agent waits on never ends by itself.
+/// Asks the owner whether a job may start, on a card that shows `card`, the job as the card
+/// shows it.
+pub(crate) trait Allows: Send + Sync {
+    fn allows(&self, origin: Option<Origin>, card: String) -> BoxFuture<'_, bool>;
+}
+
+/// The sub-session runner the agent sees. Each job waits for the owner's OK first, and then
+/// starts the real runner through `Handoff`, whose result reaches the agent through `Returns`, so
+/// the future the agent waits on never ends by itself.
 pub(crate) struct HandedOff {
     handoff: Arc<Handoff>,
     inner: RwLock<Arc<dyn SubSessionRunner>>,
     fleet: Arc<Fleet>,
+    allows: Arc<dyn Allows>,
 }
 
 impl HandedOff {
@@ -286,11 +297,13 @@ impl HandedOff {
         handoff: Arc<Handoff>,
         inner: Arc<dyn SubSessionRunner>,
         fleet: Arc<Fleet>,
+        allows: Arc<dyn Allows>,
     ) -> Self {
         Self {
             handoff,
             inner: RwLock::new(inner),
             fleet,
+            allows,
         }
     }
 
@@ -389,12 +402,25 @@ impl HandedOff {
 
 impl SubSessionRunner for HandedOff {
     fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
-        match self.fleet.place(spec.provider.as_deref()) {
-            Place::Here => self.handoff.start(spec, self.inner()),
-            Place::There(key) => self.handoff.offer(key, spec),
-            Place::Nowhere(why) => self.handoff.fail(spec, why),
+        let place = self.fleet.place(spec.provider.as_deref());
+        if let Place::Nowhere(why) = place {
+            self.handoff.fail(spec, why);
+            return Box::pin(std::future::pending());
         }
-        Box::pin(std::future::pending())
+        let card = self.fleet.card(&spec);
+        let asked = self.allows.allows(origin(), card);
+        let handoff = Arc::clone(&self.handoff);
+        let inner = self.inner();
+        Box::pin(async move {
+            if !asked.await {
+                handoff.fail(spec, String::from(DECLINED));
+            } else if let Place::There(key) = place {
+                handoff.offer(key, spec);
+            } else {
+                handoff.start(spec, inner);
+            }
+            std::future::pending().await
+        })
     }
 }
 

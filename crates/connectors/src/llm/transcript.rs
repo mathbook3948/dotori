@@ -26,7 +26,8 @@ use crate::llm::reply::Trace;
 use crate::llm::reply::Use;
 
 const SAID: &str = "Queued for delivery. A failure arrives as a message of its own.";
-const DELEGATED: &str = "Started. The result arrives as a message of its own.";
+const DELEGATED: &str = "A card asks the owner to allow it. The result, or that the owner did \
+                         not allow it, arrives as a message of its own.";
 const LOST: &str = "No result was recorded for this call.";
 const NOTHING_NEW: &str = "Nothing new has happened.";
 const UNSENT: &str = "Only you saw this text from your last reply, because it was not sent \
