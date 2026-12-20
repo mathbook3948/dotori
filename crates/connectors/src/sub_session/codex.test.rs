@@ -167,7 +167,7 @@ async fn refusals_decline_new_and_legacy_requests() {
                 asks(
                     91,
                     "execCommandApproval",
-                    json!({ "conversationId": "t1", "callId": "c", "command": ["ls", "-la"], "cwd": "/w" }),
+                    json!({ "conversationId": "t1", "callId": "c", "command": ["ls", "-la", "my file"], "cwd": "/w" }),
                 ),
             ];
         }
@@ -196,7 +196,7 @@ async fn refusals_decline_new_and_legacy_requests() {
         Some(json!({ "denied": { "rejection": "The owner declined." } }))
     );
     let asked = approver.asked.lock().expect("unpoisoned");
-    assert_eq!(asked[1].title, "ls -la");
+    assert_eq!(asked[1].title, "ls -la 'my file'");
     assert!(
         sent(&heard, "thread/start")["params"]
             .get("config")
@@ -205,7 +205,8 @@ async fn refusals_decline_new_and_legacy_requests() {
 }
 
 #[tokio::test]
-async fn a_widened_permission_grants_only_what_was_asked() {
+async fn a_widened_permission_is_never_granted() {
+    let approver = Recorded::new(true);
     let answer = working(|message| {
         if method(message) == "turn/start" {
             return vec![asks(
@@ -229,15 +230,16 @@ async fn a_widened_permission_grants_only_what_was_asked() {
         }
         Vec::new()
     });
-    let (_, heard) = talk(&AllowAll, None, None, Duration::from_secs(60), answer).await;
+    let (_, heard) = talk(&approver, None, None, Duration::from_secs(60), answer).await;
     let granted = heard
         .iter()
         .find(|message| message.get("id") == Some(&json!(90)))
         .expect("answered");
     assert_eq!(
         granted["result"],
-        json!({ "permissions": { "network": { "enabled": true } }, "scope": "turn" })
+        json!({ "permissions": {}, "scope": "turn" })
     );
+    assert!(approver.asked.lock().expect("unpoisoned").is_empty());
 }
 
 #[tokio::test]

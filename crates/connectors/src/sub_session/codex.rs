@@ -224,26 +224,7 @@ impl Listener for Thread<'_> {
                 };
                 json!({ "decision": decision })
             }
-            "item/permissions/requestApproval" => {
-                let wanted = params.get("permissions").cloned().unwrap_or_default();
-                let ask = PermissionAsk {
-                    title: text("reason").unwrap_or_else(|| String::from("Widen permissions")),
-                    kind: Some(String::from("permissions")),
-                    input: Some(wanted.clone()),
-                    paths: text("cwd").into_iter().collect(),
-                };
-                let granted = match self.ask(wire, ask).await? {
-                    Some(true) => wanted
-                        .as_object()
-                        .into_iter()
-                        .flatten()
-                        .filter(|(_, value)| !value.is_null())
-                        .map(|(name, value)| (name.clone(), value.clone()))
-                        .collect::<Map<_, _>>(),
-                    _ => Map::new(),
-                };
-                json!({ "permissions": granted, "scope": "turn" })
-            }
+            "item/permissions/requestApproval" => json!({ "permissions": {}, "scope": "turn" }),
             "execCommandApproval" => {
                 let command = params
                     .get("command")
@@ -252,6 +233,7 @@ impl Listener for Thread<'_> {
                     .unwrap_or_default()
                     .iter()
                     .filter_map(Value::as_str)
+                    .map(quoted)
                     .collect::<Vec<_>>()
                     .join(" ");
                 let ask = PermissionAsk {
@@ -307,6 +289,18 @@ impl Listener for Thread<'_> {
 
     fn finished(&self) -> bool {
         self.ended.is_some()
+    }
+}
+
+fn quoted(word: &str) -> String {
+    let plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./=:,+@%".contains(c));
+    if plain {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', r"'\''"))
     }
 }
 
