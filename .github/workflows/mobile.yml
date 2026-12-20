@@ -77,7 +77,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: native
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: true
           cache-on-failure: true
       - run: mise run mobile-native
 
@@ -101,12 +101,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: android
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: true
           cache-on-failure: true
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          cache-read-only: false
       - id: ndk
         shell: bash
         working-directory: mobile
@@ -123,7 +123,7 @@ jobs:
         with:
           key: android-${{ runner.os }}
           max-size: 2G
-          save: ${{ github.ref == 'refs/heads/main' }}
+          save: true
       - run: mise run mobile-android
 
   ios:
@@ -140,7 +140,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: ios
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: true
           cache-on-failure: true
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -151,7 +151,7 @@ jobs:
         with:
           key: ios-${{ runner.os }}
           max-size: 2G
-          save: ${{ github.ref == 'refs/heads/main' }}
+          save: true
       - run: mise run mobile-ios
         env:
           USE_CCACHE: "1"
