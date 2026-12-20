@@ -16,13 +16,20 @@ import { Character } from "../character/Character";
 import { welcoming } from "../pc";
 import { HOME } from "../pc/code";
 import type { Step } from "../pc/store";
-import { palettes, useScheme } from "../theme";
+import { palettes, spacing, useScheme } from "../theme";
 import { FaceSlot } from "./Flying";
 import { Greeting } from "./Greeting";
 import { Joining } from "./Joining";
 import { face, FACE, FLIGHT_MS, moving, sheets } from "./look";
 
-const FLIGHT = { duration: FLIGHT_MS, easing: Easing.inOut(Easing.cubic) };
+const FLIGHT = {
+  duration: FLIGHT_MS,
+  easing: Easing.bezier(0.45, 0, 0.2, 1.18),
+};
+
+const HOP = spacing.xl;
+
+const LANDING = 1.2;
 
 export function Welcome() {
   const step = useSyncExternalStore(welcoming.subscribe, welcoming.snapshot);
@@ -33,13 +40,32 @@ export function Welcome() {
   const placed = useRef(false);
   const slotTop = useRef(0);
   const scrolled = useRef(0);
-  const left = useSharedValue(0);
-  const top = useSharedValue(0);
+  const fromLeft = useSharedValue(0);
+  const fromTop = useSharedValue(0);
+  const toLeft = useSharedValue(0);
+  const toTop = useSharedValue(0);
+  const flown = useSharedValue(1);
   const shown = useSharedValue(0);
-  const carried = useAnimatedStyle(() => ({
-    opacity: shown.get(),
-    transform: [{ translateX: left.get() }, { translateY: top.get() }],
-  }));
+  const carried = useAnimatedStyle(() => {
+    const p = flown.get();
+    const along = Math.min(p, 1);
+    const landed = Math.max(p - 1, 0) * LANDING;
+    return {
+      opacity: shown.get(),
+      transformOrigin: "bottom",
+      transform: [
+        { translateX: fromLeft.get() + (toLeft.get() - fromLeft.get()) * p },
+        {
+          translateY:
+            fromTop.get() +
+            (toTop.get() - fromTop.get()) * p -
+            HOP * Math.sin(Math.PI * along),
+        },
+        { scaleX: 1 + landed },
+        { scaleY: 1 - landed },
+      ],
+    };
+  });
 
   function place(slotLeft: number, slotWindowTop: number) {
     root.current?.measureInWindow((rootLeft, rootTop) => {
@@ -47,20 +73,28 @@ export function Welcome() {
       const y = slotWindowTop - rootTop;
       slotTop.current = y + scrolled.current;
       if (placed.current) {
-        left.set(withTiming(x, FLIGHT));
-        top.set(withTiming(y, FLIGHT));
+        const p = flown.get();
+        fromLeft.set(fromLeft.get() + (toLeft.get() - fromLeft.get()) * p);
+        fromTop.set(fromTop.get() + (toTop.get() - fromTop.get()) * p);
+        toLeft.set(x);
+        toTop.set(y);
+        flown.set(0);
+        flown.set(withTiming(1, FLIGHT));
         return;
       }
       placed.current = true;
-      left.set(x);
-      top.set(y);
+      fromLeft.set(x);
+      fromTop.set(y);
+      toLeft.set(x);
+      toTop.set(y);
       shown.set(1);
     });
   }
 
   function scroll(by: number) {
     scrolled.current = by;
-    top.set(slotTop.current - by);
+    toTop.set(slotTop.current - by);
+    fromTop.set(slotTop.current - by);
   }
 
   function leave(to: Step) {

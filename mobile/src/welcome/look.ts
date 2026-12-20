@@ -19,7 +19,7 @@ export const TILE = 28;
 export const ROW = 48;
 export const DOT = 6;
 export const FACE = size.greeting;
-export const FLIGHT_MS = 380;
+export const FLIGHT_MS = 620;
 
 export const GREET_FIRST = 400;
 export const GREET_EVERY = 1200;
