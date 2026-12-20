@@ -1,6 +1,5 @@
 use super::*;
 
-#[cfg(unix)]
 #[test]
 fn the_home_and_its_top_folders_are_closed_to_other_users_even_when_made_before() {
     use std::os::unix::fs::PermissionsExt;

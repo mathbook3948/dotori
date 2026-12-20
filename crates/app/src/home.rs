@@ -240,6 +240,6 @@ fn platform_root() -> Option<PathBuf> {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "home.test.rs"]
 mod tests;
