@@ -40,6 +40,7 @@ export function Welcome() {
   const placed = useRef(false);
   const slotTop = useRef(0);
   const scrolled = useRef(0);
+  const placedFor = useRef<Step | null>(null);
   const fromLeft = useSharedValue(0);
   const fromTop = useSharedValue(0);
   const toLeft = useSharedValue(0);
@@ -68,6 +69,10 @@ export function Welcome() {
   });
 
   function place(slotLeft: number, slotWindowTop: number) {
+    if (placedFor.current !== step) {
+      placedFor.current = step;
+      scrolled.current = 0;
+    }
     root.current?.measureInWindow((rootLeft, rootTop) => {
       const x = slotLeft - rootLeft;
       const y = slotWindowTop - rootTop;
@@ -98,7 +103,6 @@ export function Welcome() {
   }
 
   function leave(to: Step) {
-    scrolled.current = 0;
     setAgain(true);
     welcoming.go(to);
   }

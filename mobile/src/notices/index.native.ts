@@ -8,7 +8,7 @@ import {
 } from "expo-notifications";
 import { router } from "expo-router";
 import { AppState, Platform } from "react-native";
-import { stayConnected } from "../../modules/stay";
+import { stayConnected, stopStaying } from "../../modules/stay";
 import { pairing } from "../link";
 import type { Seat } from "../link/link";
 import { connection } from "../pc";
@@ -65,4 +65,12 @@ export const notices = noticesStore(connection.link, {
   appState: AppState,
   tapped: addNotificationResponseReceivedListener,
   openChat: () => router.navigate("/"),
+  paired: {
+    subscribe: connection.subscribe,
+    snapshot: () => {
+      const { phase } = connection.snapshot();
+      return phase !== "stuck" && phase !== "unpaired";
+    },
+  },
+  leave: stopStaying,
 });

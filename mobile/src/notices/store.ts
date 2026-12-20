@@ -20,6 +20,11 @@ export type Phone = {
   };
   readonly tapped: (listener: () => void) => Removable;
   readonly openChat: () => void;
+  readonly paired: {
+    readonly subscribe: (listener: () => void) => () => void;
+    readonly snapshot: () => boolean;
+  };
+  readonly leave: () => void;
 };
 
 export type Notices = {
@@ -37,9 +42,17 @@ export function noticesStore(link: Link, phone: Phone): Notices {
   let inFront = true;
   let chatOpen = false;
   let watched = false;
+  let staying = false;
+  let push: Seat | null = null;
+
+  function tellHow() {
+    staying = stays() || inFront;
+    link.notices(staying, push);
+  }
 
   function front(now: boolean) {
     inFront = now;
+    tellHow();
     look();
   }
 
@@ -60,15 +73,16 @@ export function noticesStore(link: Link, phone: Phone): Notices {
 
   async function greet() {
     link.watched(watched);
-    const push = await seat().catch(() => null);
-    link.notices(stays(), push);
+    staying = stays() || inFront;
+    push = await seat().catch(() => null);
+    tellHow();
   }
 
   function hear(event: LinkEvent) {
     if (event.kind === "again") {
       void greet();
     } else if (event.kind === "notice") {
-      if (!watched) {
+      if (staying && !watched) {
         shelf.show(event.preview);
       }
     } else if (event.kind === "noticeGone") {
@@ -88,6 +102,13 @@ export function noticesStore(link: Link, phone: Phone): Notices {
             front(state === "active");
           }),
           phone.tapped(phone.openChat),
+          {
+            remove: phone.paired.subscribe(() => {
+              if (!phone.paired.snapshot()) {
+                phone.leave();
+              }
+            }),
+          },
         ];
         void greet();
       }

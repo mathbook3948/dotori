@@ -10,4 +10,6 @@ export const notices = noticesStore(connection.link, {
   appState: AppState,
   tapped: () => ({ remove: () => {} }),
   openChat: () => router.navigate("/"),
+  paired: { subscribe: () => () => {}, snapshot: () => true },
+  leave: () => {},
 });

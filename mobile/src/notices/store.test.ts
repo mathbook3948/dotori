@@ -73,6 +73,9 @@ function testPhone(
   stays = false,
 ) {
   let changed: ((state: string) => void) | null = null;
+  let pairedNow = true;
+  let pairing: (() => void) | null = null;
+  let left = 0;
   let tap: (() => void) | null = null;
   let chats = 0;
   const phone: Phone = {
@@ -100,13 +103,30 @@ function testPhone(
     openChat: () => {
       chats += 1;
     },
+    paired: {
+      subscribe(listener) {
+        pairing = listener;
+        return () => {
+          pairing = null;
+        };
+      },
+      snapshot: () => pairedNow,
+    },
+    leave: () => {
+      left += 1;
+    },
   };
   return {
     phone,
     state: (state: string) => changed?.(state),
     tap: () => tap?.(),
     chats: () => chats,
-    listening: () => changed !== null && tap !== null,
+    listening: () => changed !== null && tap !== null && pairing !== null,
+    unpair: () => {
+      pairedNow = false;
+      pairing?.();
+    },
+    left: () => left,
   };
 }
 
@@ -135,7 +155,7 @@ test("each connect tells the PC whether the chat is watched and how notices reac
   expect(fake.open()).toBe(false);
 });
 
-test("a phone with no push address still says it stays", async () => {
+test("a phone in front stays on the line, with or without a push address", async () => {
   const fake = testLink();
   const notices = noticesStore(
     fake.link,
@@ -144,7 +164,7 @@ test("a phone with no push address still says it stays", async () => {
   );
   notices.subscribe(() => {});
   await settled();
-  expect(fake.said).toEqual(["watched:false", "notices:false:none"]);
+  expect(fake.said).toEqual(["watched:false", "notices:true:none"]);
 });
 
 test("the chat in front is watched, and anything else is not", () => {
@@ -164,7 +184,9 @@ test("the chat in front is watched, and anything else is not", () => {
 
   expect(fake.said).toEqual([
     "watched:true",
+    "notices:false:none",
     "watched:false",
+    "notices:true:none",
     "watched:true",
     "watched:false",
   ]);
@@ -214,4 +236,20 @@ test("the phone going to the background stops watching, and a tap opens the chat
 
   leave();
   expect(device.listening()).toBe(false);
+});
+
+test("a phone away from the screen leaves notices to push, and one that is no longer paired stops staying", () => {
+  const fake = testLink();
+  const { shelf, shown } = testShelf();
+  const device = testPhone(shelf);
+  const notices = noticesStore(fake.link, device.phone);
+  notices.subscribe(() => {});
+
+  device.state("background");
+  fake.send({ kind: "notice", preview: REPLY });
+  expect(shown).toEqual([]);
+  expect(fake.said.at(-1)).toBe("notices:false:none");
+
+  device.unpair();
+  expect(device.left()).toBe(1);
 });
