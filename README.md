@@ -27,7 +27,7 @@ dotori is young, and what it keeps on disk may change between versions.
 
 ## Building from source
 
-With Rust 1.100 or later (on Linux, `libxkbcommon-dev` and `libxkbcommon-x11-dev` first):
+With Rust 1.100 or later (on Linux, `libxkbcommon-dev`, `libxkbcommon-x11-dev`, and `libasound2-dev` first):
 
 ```bash
 cargo install --locked --git https://github.com/mathbook3948/dotori dotori

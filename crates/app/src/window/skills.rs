@@ -270,6 +270,7 @@ pub(crate) struct SkillsView {
     selection: Selection,
     page: ScrollHandle,
     edits: u64,
+    wanted: Option<String>,
     _refresh: Task<()>,
 }
 
@@ -331,6 +332,7 @@ impl SkillsView {
             selection: Selection::default(),
             page,
             edits: 0,
+            wanted: None,
             _refresh: refresh,
         }
     }
@@ -424,10 +426,28 @@ impl SkillsView {
             self.shelf = Some(shelf);
             cx.notify();
         }
+        if let Some(name) = self.wanted.take() {
+            self.reveal(name, cx);
+        }
+    }
+
+    /// Opens the page of the skill `name`, or does once the folder is first read, for a skill
+    /// asked for from outside the page. A skill the folder no longer holds leaves the list.
+    pub(crate) fn reveal(&mut self, name: String, cx: &mut Context<Self>) {
+        let Some(shelf) = &self.shelf else {
+            self.wanted = Some(name);
+            return;
+        };
+        if shelf.named(&name).is_some() {
+            self.open_skill(&name, cx);
+        } else {
+            self.go_back(cx);
+        }
     }
 
     /// Turns back to the list, once the owner lets go of a text they changed.
     pub(crate) fn go_back(&mut self, cx: &mut Context<Self>) {
+        self.wanted = None;
         self.leave(AfterEdit::List, cx);
     }
 

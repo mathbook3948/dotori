@@ -35,7 +35,7 @@ use super::CONNECTOR_KIND;
 use super::ConnectorBad;
 use super::ConnectorForm;
 use super::presets_left;
-use super::spinner;
+use crate::window::parts::spinner;
 
 impl SettingsView {
     pub(super) fn connector_form(
@@ -192,7 +192,7 @@ impl SettingsView {
                             .items_center()
                             .gap_1p5()
                             .debug_selector(|| String::from("connector-signing"))
-                            .child(spinner(theme, SharedString::from("connector-spin")))
+                            .child(spinner(theme, 14., SharedString::from("connector-spin")))
                             .child(div().text_xs().text_color(theme.muted).child(
                                 if signing.url.is_some() {
                                     said.connector_logging_in

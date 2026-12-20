@@ -39,12 +39,64 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: mobile-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      ios: ${{ steps.files.outputs.ios }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Find whether the pull request touches what only the iOS build checks
+        id: files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.number }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files?per_page=100" --paginate \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+          count=$(grep -c . <<<"$files" || true)
+          linked=$(cargo metadata --no-deps --format-version 1 --offline | python3 -c '
+          import json, os, sys
+          meta = json.load(sys.stdin)
+          packages = {package["name"]: package for package in meta["packages"]}
+          seen, todo = {"dotori-mobile-ffi"}, ["dotori-mobile-ffi"]
+          while todo:
+              for dependency in packages[todo.pop()]["dependencies"]:
+                  name = dependency.get("package") or dependency["name"]
+                  if dependency.get("path") and name in packages and name not in seen and dependency["kind"] != "dev":
+                      seen.add(name)
+                      todo.append(name)
+          for name in sorted(seen):
+              print(os.path.relpath(os.path.dirname(packages[name]["manifest_path"]), meta["workspace_root"]))
+          ')
+          [ -n "$linked" ] || { echo "no crates found for the phone's link"; exit 1; }
+          from_rust=$(grep -F -f <(sed 's|$|/|' <<<"$linked") <<<"$files" | grep -E '^crates/[^/]+/' || true)
+          native=$(grep -E \
+            -e '^mobile/(src|app)/.*\.(native|ios)\.tsx?$' \
+            -e '^mobile/tools/(device|ffi|ubrn)\.ts$' \
+            -e '^mobile/[^/]+$' \
+            -e '^mobile/(plugins|link|native|modules|ios)/' \
+            -e '^(Cargo\.toml|Cargo\.lock|mise\.toml|\.github/workflows/mobile\.yml)$' \
+            <<<"$files" | grep -Ev '\.(test\.tsx?|md)$' || true)
+          if [ "$count" -eq 0 ] || [ "$count" -ge 3000 ] || [ -n "$native$from_rust" ]; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ios=false" >> "$GITHUB_OUTPUT"
+          fi
+
   mobile:
     strategy:
       fail-fast: false
@@ -76,6 +128,11 @@ jobs:
         with:
           version: 2026.12.10
           install_args: rust bun
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: native
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
       - run: mise run mobile-native
 
   android:
@@ -96,10 +153,39 @@ jobs:
       - if: runner.os == 'Windows'
         run: New-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 0 -PropertyType DWORD -Force
       - run: rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: android
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
       - run: cargo install cargo-ndk --version 4.1.2 --locked
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - id: ndk
+        shell: bash
+        working-directory: mobile
+        run: |
+          bun install --frozen-lockfile
+          version=$(sed -n 's/^ndkVersion = "\(.*\)"$/\1/p' node_modules/react-native/gradle/libs.versions.toml)
+          [ -n "$version" ] || { echo "React Native's NDK version was not found"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/ndk/${{ steps.ndk.outputs.version }}
+            ${{ env.ANDROID_HOME }}/cmake/3.22.1
+          key: android-sdk-${{ runner.os }}-ndk-${{ steps.ndk.outputs.version }}-cmake-3.22.1
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
+        with:
+          key: android-${{ runner.os }}
+          max-size: 2G
+          save: ${{ github.ref == 'refs/heads/main' }}
       - run: mise run mobile-android
 
   ios:
+    needs: scope
+    if: needs.scope.outputs.ios == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -111,7 +197,24 @@ jobs:
           version: 2026.12.10
           install_args: rust bun
       - run: rustup target add aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ios
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: cocoapods-${{ hashFiles('mobile/bun.lock') }}
+          restore-keys: cocoapods-
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
+        with:
+          key: ios-${{ runner.os }}
+          max-size: 2G
+          save: ${{ github.ref == 'refs/heads/main' }}
       - run: mise run mobile-ios
+        env:
+          USE_CCACHE: "1"
       - run: bun tools/device.ts ios-shot
         working-directory: mobile
         timeout-minutes: 15
