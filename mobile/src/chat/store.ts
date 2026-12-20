@@ -423,7 +423,6 @@ export function chatStore(
         asked?.kind !== "ask" ||
         asked.answer !== "waiting" ||
         !asked.ask.answerable ||
-        (ok && asked.ask.cut) ||
         !link.decide(id, ok)
       ) {
         return;

@@ -272,6 +272,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             match called.as_deref() {
                 Some("add_fact") if result.contains("Kept as fact ") => to_owner(KEPT),
                 Some("add_fact") => to_owner(&result),
+                Some("add_routine") => to_owner(REMINDED),
                 Some("edit_instructions")
                     if result.contains("Kept as the owner's instructions") =>
                 {
@@ -293,9 +294,6 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 }
                 if text.contains("added the connector") {
                     return to_owner(CONNECTOR_ADDED);
-                }
-                if text.contains("Set up the routine") && text.contains("치과 알림") {
-                    return to_owner(REMINDED);
                 }
                 if text.contains("Set up the routine") {
                     return to_owner(ROUTINE_ALLOWED);

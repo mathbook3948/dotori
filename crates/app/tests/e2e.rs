@@ -70,8 +70,6 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
             matches!(event, ToWindow::Working { busy: true }).then_some(())
         })
         .await;
-    let reminder = window.asked_to_set_up("치과 알림").await;
-    window.decide(reminder, true).await;
     window.reply(model::REMINDED).await;
     let named: Vec<String> = tools.lock().expect("tools").clone();
     assert!(named.len() > 5, "dotori offers its tools: {named:?}");

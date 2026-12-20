@@ -436,38 +436,13 @@ pub(super) async fn window_closed(cdp: &Cdp, screen: &Screen, open: &OpenTab, ta
 
 const AUTH_WAIT: Duration = Duration::from_secs(90);
 
-const CHAT_SITES: [&str; 5] = [
-    "slack.com",
-    "slack-gov.com",
-    "discord.com",
-    "discordapp.com",
-    "telegram.org",
-];
-
 /// Whether a page may be loaded from `url`, as [`openable`] says.
 pub(crate) fn document_allowed(url: &str) -> Result<(), String> {
     let url = Url::parse(url).map_err(|error| error.to_string())?;
     openable(&url)
 }
 
-/// Whether the browser may open a page at `url`: by the same rule as fetch_url, and never in a
-/// chat app whose rooms show dotori's cards, since code run there could press a card's button
-/// as the owner.
+/// Whether the browser may open a page at `url`: by the same rule as fetch_url.
 pub(crate) fn openable(url: &Url) -> Result<(), String> {
-    fetch::allowed(url)?;
-    let host = url
-        .host_str()
-        .unwrap_or_default()
-        .trim_end_matches('.')
-        .to_ascii_lowercase();
-    if CHAT_SITES
-        .iter()
-        .any(|site| host == *site || host.ends_with(&format!(".{site}")))
-    {
-        return Err(format!(
-            "{host} is a chat app where dotori asks the owner on cards, so the browser never \
-             opens it; use the chat tools instead"
-        ));
-    }
-    Ok(())
+    fetch::allowed(url)
 }

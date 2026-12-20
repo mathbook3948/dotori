@@ -493,8 +493,7 @@ pub(crate) fn is_code(key: &str) -> bool {
 
 /// The card for a call to `tool` with `input` as a chat room or a phone shows it: its title, a
 /// row naming another app's tool, then the rows of what it would do. A call to act on the screen
-/// that points at a spot is answered in the chat window on a PC, so it is not answerable here,
-/// and a card with a value cut short is declined here but allowed only where it shows whole.
+/// that points at a spot is answered in the chat window on a PC, so it is not answerable here.
 pub(crate) fn face(tool: &str, input: &str) -> AskFace {
     let (fields, cut) = asked_fields(tool, input, false);
     let named = (!is_own(tool)).then(|| AskRow {

@@ -414,7 +414,7 @@ impl Toolbox for MainTools {
     }
 
     fn waits_for_owner(&self, call: &ToolCall) -> bool {
-        if routine_changes::carded(&call.name, &call.input) {
+        if self.carded(call) {
             return true;
         }
         if OWN_TOOLS.contains(&call.name.as_str()) {
@@ -439,7 +439,7 @@ impl Toolbox for MainTools {
             };
             return Box::pin(async move { asking.ask(call, Arc::new(allowed)).await });
         }
-        if routine_changes::carded(&call.name, &call.input) {
+        if self.carded(&call) {
             return Box::pin(self.ask_routine(call));
         }
         if OWNER_TURN_TOOLS.contains(&call.name.as_str()) {
@@ -485,7 +485,7 @@ impl Toolbox for MainTools {
             })?;
             let done = match call.name.as_str() {
                 ADD_FACT => self.add_fact(&input).await,
-                routines::ADD | routines::EDIT => self.pause_routine(input).await,
+                routines::ADD | routines::EDIT => self.change_routine(&call.name, input).await,
                 _ => {
                     let turn = Arc::clone(&self.turn);
                     let routines = Arc::clone(&self.routines);
