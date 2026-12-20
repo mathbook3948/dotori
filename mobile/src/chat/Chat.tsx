@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { GlassView } from "expo-glass-effect";
 import { useRef, useState, useSyncExternalStore } from "react";
 import {
   FlatList,
@@ -30,6 +31,9 @@ import { ChatFoot } from "./ChatFoot";
 import {
   AWAY_FROM_LATEST,
   EXPAND_MS,
+  GLASS,
+  GLASS_IN,
+  GLASS_OUT,
   FOLLOW_SLACK,
   ICON,
   RISE,
@@ -78,8 +82,11 @@ export function Chat() {
   const latest = useSharedValue(0);
   const aimed = useRef(false);
   const latestShown = useAnimatedStyle(() => ({
-    opacity: latest.get(),
+    opacity: GLASS ? 1 : latest.get(),
     transform: [{ translateY: (1 - latest.get()) * RISE }],
+  }));
+  const latestFace = useAnimatedStyle(() => ({
+    opacity: GLASS ? latest.get() : 1,
   }));
 
   function scrolled(event: NativeSyntheticEvent<NativeScrollEvent>) {
@@ -200,6 +207,7 @@ export function Chat() {
             ]}
           />
           <Animated.View
+            testID="to-latest-place"
             pointerEvents={away ? "box-none" : "none"}
             accessibilityElementsHidden={!away}
             importantForAccessibility={away ? "auto" : "no-hide-descendants"}
@@ -209,20 +217,31 @@ export function Chat() {
               latestShown,
             ]}
           >
-            <Pressable
-              testID="to-latest"
-              disabled={!away}
-              accessibilityRole="button"
-              accessibilityLabel={words.toLatest}
-              onPress={toLatest}
-              style={styles.toLatestButton}
+            <GlassView
+              glassEffectStyle={away ? GLASS_IN : GLASS_OUT}
+              isInteractive
+              style={[
+                styles.toLatestButton,
+                GLASS ? null : styles.toLatestSolid,
+              ]}
             >
-              <Ionicons
-                name="chevron-down"
-                size={ICON}
-                color={palettes[scheme].text}
-              />
-            </Pressable>
+              <Pressable
+                testID="to-latest"
+                disabled={!away}
+                accessibilityRole="button"
+                accessibilityLabel={words.toLatest}
+                onPress={toLatest}
+                style={styles.toLatestPress}
+              >
+                <Animated.View style={latestFace}>
+                  <Ionicons
+                    name="chevron-down"
+                    size={ICON}
+                    color={palettes[scheme].text}
+                  />
+                </Animated.View>
+              </Pressable>
+            </GlassView>
           </Animated.View>
           <View
             style={styles.composerFloat}

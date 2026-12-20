@@ -170,11 +170,9 @@ test("the button to the latest line fades in when reading back and out at the bo
   const page = await opened("light");
   await talked(page, "first", "long ".repeat(400));
   const button = page.getByTestId("to-latest");
+  const place = page.getByTestId("to-latest-place");
   const drawn = (property: "opacity" | "pointerEvents") =>
-    button.evaluate(
-      (node, name) => getComputedStyle(node.parentElement ?? node)[name],
-      property,
-    );
+    place.evaluate((node, name) => getComputedStyle(node)[name], property);
   expect(await soon(async () => (await drawn("opacity")) === "0")).toBe(true);
   expect(await drawn("pointerEvents")).toBe("none");
   await saying(page, "first").scrollIntoViewIfNeeded();

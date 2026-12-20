@@ -374,6 +374,8 @@ rule:
         has:
           kind: property_identifier
           regex: ^(style|\w+Style)$
+          not:
+            regex: ^glassEffectStyle$
     - not:
         regex: ^(null|undefined)$
     - not:
