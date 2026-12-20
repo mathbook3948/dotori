@@ -99,6 +99,40 @@ export function foreignSources(paths: readonly string[]): string[] {
     );
 }
 
+const PLATFORM_FILE = /^(.*)\.(native|ios|android|web)(\.tsx?)$/;
+
+const VALUE_EXPORT =
+  /^export (?:async )?(?:function\*? |const |let |class |enum )(\w+)/gm;
+
+function exported(text: string): Set<string> {
+  return new Set(
+    [...text.matchAll(VALUE_EXPORT)].map((found) => found[1] ?? ""),
+  );
+}
+
+export function unmatchedPlatforms(
+  sources: ReadonlyMap<string, string>,
+): string[] {
+  return [...sources.keys()].flatMap((path) => {
+    const parts = PLATFORM_FILE.exec(path);
+    const base = [".ts", ".tsx"]
+      .map((ending) => `${parts?.[1] ?? ""}${ending}`)
+      .find((candidate) => parts !== null && sources.has(candidate));
+    const own = sources.get(path);
+    const shared = base === undefined ? undefined : sources.get(base);
+    if (base === undefined || own === undefined || shared === undefined) {
+      return [];
+    }
+    const has = exported(own);
+    return [...exported(shared)]
+      .filter((name) => !has.has(name))
+      .map(
+        (name) =>
+          `mobile/${path} does not export \`${name}\`, which mobile/${base} does: the type checker reads only ${base}, so an import of it is undefined on that platform`,
+      );
+  });
+}
+
 if (import.meta.main) {
   const manifest: Manifest = await Bun.file(`${root}package.json`).json();
   const tracked = (
@@ -116,6 +150,18 @@ if (import.meta.main) {
       await Bun.file(`${guards}mobile-entries.txt`).text(),
     ),
     ...foreignSources(tracked),
+    ...unmatchedPlatforms(
+      new Map(
+        await Promise.all(
+          tracked
+            .filter((path) => /\.tsx?$/.test(path))
+            .map(
+              async (path) =>
+                [path, await Bun.file(`${root}${path}`).text()] as const,
+            ),
+        ),
+      ),
+    ),
   ];
   for (const problem of problems) {
     process.stderr.write(`${problem}\n`);
