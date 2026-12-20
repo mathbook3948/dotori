@@ -19,6 +19,7 @@ use gpui::div;
 use gpui::px;
 
 use crate::window::motion::Fold;
+use crate::window::motion::now;
 
 /// The parts of a table that fold out of its rows, each under the key of its row.
 pub(crate) struct Folding<T> {
@@ -47,10 +48,6 @@ impl<T> Part<T> {
             height: Rc::new(Cell::new(0.)),
         }
     }
-}
-
-fn now(cx: &App) -> Instant {
-    cx.background_executor().now()
 }
 
 fn start(fold: &mut Option<Fold>, now: Instant) {

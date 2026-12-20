@@ -15,7 +15,6 @@ use dotori_link::window::RanNote;
 use dotori_link::window::RanOutput;
 use dotori_link::window::RanTone;
 use dotori_link::window::ToWindow;
-use gpui::AnimationExt;
 use gpui::AnyElement;
 use gpui::AnyView;
 use gpui::App;
@@ -76,9 +75,11 @@ use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::kept::Kept;
 use crate::window::kept::KeptView;
+use crate::window::motion::Animate;
 use crate::window::motion::Fold;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
+use crate::window::motion::now;
 use crate::window::parts::Copied;
 use crate::window::parts::lock;
 use crate::window::parts::prose;
@@ -311,7 +312,7 @@ impl ChatView {
         view
     }
 
-    fn show(&mut self, event: ToWindow) {
+    fn show(&mut self, event: ToWindow, now: Instant) {
         if let ToWindow::Traffic { channel, text, .. } = &event
             && channel == DECISION
             && self.ran.values().any(|ran| ran.trim() == text.trim())
@@ -328,13 +329,12 @@ impl ChatView {
             self.lines.push(event);
             return;
         }
-        let now = Instant::now();
         let owner = matches!(event, ToWindow::Owner { .. });
         if !owner {
             self.entered.insert(self.lines.len(), now);
         }
         if owner || self.follow != Follow::Off || self.at_bottom() {
-            self.go_down();
+            self.go_down(now);
         }
         self.lines.push(event);
     }
@@ -413,7 +413,7 @@ impl ChatView {
                 .size_full(),
             )
             .children(
-                self.fade_to_latest(window, Instant::now())
+                self.fade_to_latest(window, now(cx))
                     .map(|shown| self.to_latest(theme, shown, cx)),
             )
             .into_any_element()
@@ -440,8 +440,8 @@ impl ChatView {
             return div().flex_1().into_any_element();
         }
         let failed = self.link == LinkState::CouldNotStart;
-        self.loading
-            .update(cx, |head, _| head.work(!failed, Instant::now()));
+        let now = now(cx);
+        self.loading.update(cx, |head, _| head.work(!failed, now));
         div()
             .id("splash")
             .debug_selector(|| String::from("splash"))
@@ -493,15 +493,16 @@ impl Render for ChatView {
         self.look_at_sent(cx);
         self.load_thumbs(cx);
         self.load_spots(cx);
+        let now = now(cx);
         self.entered
-            .retain(|_, at| MESSAGE_ENTER.moving(at.elapsed()));
-        let following = self.step_follow();
-        let jumping = self.step_jump();
+            .retain(|_, at| MESSAGE_ENTER.moving(now.saturating_duration_since(*at)));
+        let following = self.step_follow(now);
+        let jumping = self.step_jump(now);
         let unfolding = self
             .unfolded
             .values()
             .chain(self.failure_open.as_ref().map(|(_, at)| at))
-            .any(|at| MESSAGE_ENTER.moving(at.elapsed()));
+            .any(|at| MESSAGE_ENTER.moving(now.saturating_duration_since(*at)));
         if following || jumping || unfolding || !self.entered.is_empty() {
             window.request_animation_frame();
         }
@@ -548,8 +549,7 @@ impl Render for ChatView {
             window.request_animation_frame();
         }
         self.working_shown = working;
-        self.head
-            .update(cx, |head, _| head.work(working, Instant::now()));
+        self.head.update(cx, |head, _| head.work(working, now));
         let working_at = if working {
             if !self.scroll.laid_out() {
                 window.request_animation_frame();
@@ -608,7 +608,7 @@ impl Render for ChatView {
                 .leading()
                 .strip(&theme, side::menu_button(&theme, cx), div())
         };
-        let drawer = self.drawer_shown(window, Instant::now());
+        let drawer = self.drawer_shown(window, now);
         let canvas = Hsla::from(theme.canvas);
         let (strip, body) = match settings {
             Some(settings) => (Some(strip), settings),
@@ -733,7 +733,7 @@ impl Render for WorkingView {
                     .raised(&theme)
                     .child(thinking(theme.muted, "working-dots")),
             )
-            .with_animation("working", MESSAGE_ENTER.animation(), entering)
+            .animate("working", MESSAGE_ENTER.animation(), entering)
     }
 }
 

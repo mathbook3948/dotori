@@ -15,8 +15,12 @@ use rusqlite::params;
 use super::*;
 
 pub(in crate::window) fn recorded(name: &str) -> (Home, PathBuf) {
-    let root =
-        std::env::temp_dir().join(format!("dotori-memory-view-{name}-{}", std::process::id()));
+    static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!(
+        "dotori-memory-view-{name}-{}-{n}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&root);
     let home = Home { root: root.clone() };
     std::fs::create_dir_all(home.record()).expect("a record folder");

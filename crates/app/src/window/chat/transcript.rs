@@ -1,8 +1,6 @@
 //! The conversation itself: each row, its time and channel, the line of a message, and the
 //! traffic heard on other channels.
 
-use std::time::Instant;
-
 use dotori_connectors::channel::DECISION;
 use dotori_link::form;
 use dotori_link::room::RoomName;
@@ -10,7 +8,6 @@ use dotori_link::room::Thread;
 use dotori_link::window::ToWindow;
 use dotori_mcp::browser::OWNER_TOOLS;
 use dotori_mcp::card::Shown;
-use gpui::AnimationExt;
 use gpui::AnyElement;
 use gpui::ClickEvent;
 use gpui::Context;
@@ -60,6 +57,8 @@ use super::entering;
 use super::form_card;
 use super::tool_lines::Hover;
 use super::tool_lines::failure_line;
+use crate::window::motion::Animate;
+use crate::window::motion::now;
 
 const META_ICON: f32 = 14.;
 
@@ -192,7 +191,10 @@ impl ChatView {
         }
         if let Some(line) = self.line(theme, n, &self.lines[n], mark, window, cx) {
             let line = match self.entered.get(&n) {
-                Some(at) => entering(div().child(line), MESSAGE_ENTER.at(at.elapsed())),
+                Some(at) => entering(
+                    div().child(line),
+                    MESSAGE_ENTER.at(now(cx).saturating_duration_since(*at)),
+                ),
                 None => div().child(line),
             };
             row.push(line.into_any_element());
@@ -247,12 +249,12 @@ impl ChatView {
             .children(copy)
             .children(time);
         Some(if shown {
-            row.with_animation(("meta", n), HOVER.animation(), |meta, t| {
+            row.animate(("meta", n), HOVER.animation(), |meta, t| {
                 meta.opacity(t).top(px(RISE * (1. - t)))
             })
             .into_any_element()
         } else {
-            row.with_animation(("meta-leaving", n), HOVER.animation(), |meta, t| {
+            row.animate(("meta-leaving", n), HOVER.animation(), |meta, t| {
                 meta.opacity(1. - t)
             })
             .into_any_element()
@@ -266,7 +268,7 @@ impl ChatView {
         if self.turned == Some(n) {
             self.turned = None;
         }
-        let left = Instant::now();
+        let left = now(cx);
         self.leaving.insert(n, left);
         cx.spawn(async move |view, cx| {
             cx.background_executor().timer(HOVER.duration).await;

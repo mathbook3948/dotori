@@ -110,7 +110,9 @@ impl SettingsView {
                         Fetch::Ready
                     }
                     Err(Unfetched::Unverified) => {
-                        eprintln!("dotori: the release's checksums do not vouch for the installer");
+                        eprintln!(
+                            "dotori: the release's signed checksums do not vouch for the installer"
+                        );
                         cx.open_url(&release.page);
                         Fetch::Failed
                     }

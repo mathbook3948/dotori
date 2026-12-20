@@ -525,6 +525,10 @@ test("the avatar menu opens the routines page, where a routine turns off and swi
   expect(await read(page.getByTestId("routine").first())).toContain(
     first?.name ?? "?",
   );
+  expect(await read(page.getByTestId("routine").first())).toContain(
+    first?.about ?? "?",
+  );
+  expect(await page.getByTestId("routine-about").count()).toBe(2);
   const row = page.getByTestId("routine").first();
   const box = await row.boundingBox();
   if (box === null) {
