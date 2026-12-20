@@ -78,7 +78,7 @@ export function Chat() {
   const list = useRef<FlatList<Item>>(null);
   const behind = useRef<ComponentRef<typeof View>>(null);
   const following = useRef(true);
-  const driving = useRef(false);
+  const steered = useRef(false);
   const contentHeight = useRef(0);
   const viewHeight = useRef(0);
   const shown = useRef(false);
@@ -102,8 +102,7 @@ export function Chat() {
       contentSize.height - layoutMeasurement.height - contentOffset.y;
     if (left <= FOLLOW_SLACK) {
       following.current = true;
-      driving.current = false;
-    } else if (!driving.current) {
+    } else if (steered.current) {
       following.current = false;
     }
     const far = left > AWAY_FROM_LATEST;
@@ -114,12 +113,12 @@ export function Chat() {
     setAway(far);
   }
 
-  function dragged() {
-    driving.current = false;
+  function steering() {
+    steered.current = true;
   }
 
   function toEnd(animated: boolean) {
-    driving.current = animated;
+    steered.current = false;
     list.current?.scrollToOffset({
       offset: Math.max(0, contentHeight.current - viewHeight.current),
       animated,
@@ -155,7 +154,7 @@ export function Chat() {
     const index = items.findIndex((item) => item.id === target?.id);
     if (index >= 0) {
       following.current = false;
-      driving.current = false;
+      steered.current = false;
       list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
     }
   }
@@ -192,7 +191,8 @@ export function Chat() {
                 )
               }
               onScroll={scrolled}
-              onScrollBeginDrag={dragged}
+              onScrollBeginDrag={steering}
+              onTouchMove={steering}
               onContentSizeChange={grew}
               onLayout={resized}
               scrollEventThrottle={64}
