@@ -491,7 +491,7 @@ async fn the_owner_asks_and_the_model_reads_before_routines_change() {
         .await
         .expect_err("refused");
     assert!(
-        refused.detail.contains("only the owner"),
+        refused.detail.contains("owner's turn"),
         "{}",
         refused.detail
     );
