@@ -250,7 +250,9 @@ async fn an_hwp_and_an_hwpx_are_read_whole() {
     let hwpx = ask(&tools, json!({ "path": "sample.hwpx" }))
         .await
         .expect("read");
-    assert!(hwpx.contains("우리는 *수학* 이다."), "{hwpx}");
+    // `수학` is the guide of a click-here field never filled in, which
+    // hwpleaf leaves out as Hancom does not print it.
+    assert!(hwpx.contains("우리는  이다."), "{hwpx}");
 }
 
 #[tokio::test]
