@@ -2,8 +2,9 @@
 //!
 //! The standard library starts a program with every inheritable handle of this process, so a
 //! pipe end made inheritable for one child would also reach any program another thread starts
-//! at the same moment. Here the child gets an explicit list of the two ends, and the parent
-//! closes its copies of them once the child runs.
+//! at the same moment. Here the child gets an explicit list of the two ends, the ends are
+//! inheritable only while no other program starts through this crate, and the parent closes its
+//! copies of them once the child runs.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -96,11 +97,14 @@ impl Drop for PipedChild {
 /// Starts `command`, made with [`crate::command`], with two pipes of its own: one it reads and
 /// one it writes. They are the only handles it inherits, and it learns their numbers from the
 /// argument `named(read, write)` makes, added after the command's own arguments. Gives the
-/// program, the end that writes to what it reads, and the end that reads what it writes.
+/// program, the end that writes to what it reads, and the end that reads what it writes. The
+/// program gets this process's environment as `command` changes it one variable at a time; a
+/// command whose environment was cleared cannot be told apart and is not supported.
 pub fn spawn_with_pipes(
     command: &Command,
     named: impl FnOnce(usize, usize) -> OsString,
 ) -> io::Result<(PipedChild, File, File)> {
+    let alone = crate::starts_alone();
     let (child_reads, to_child) = pipe()?;
     let (from_child, child_writes) = pipe()?;
     for end in [&child_reads, &child_writes] {
@@ -159,6 +163,7 @@ pub fn spawn_with_pipes(
         Ok(started)
     })?;
     drop((child_reads, child_writes));
+    drop(alone);
     // ast-grep-ignore
     // SAFETY: CreateProcessW handed back these two handles for this process to close.
     let (process, _thread) = unsafe {

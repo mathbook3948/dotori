@@ -210,12 +210,17 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
 
 static STARTS: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
-fn starts_shared() -> Option<std::sync::RwLockReadGuard<'static, ()>> {
-    cfg!(unix).then(|| {
-        STARTS
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    })
+fn starts_shared() -> std::sync::RwLockReadGuard<'static, ()> {
+    STARTS
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(windows)]
+fn starts_alone() -> std::sync::RwLockWriteGuard<'static, ()> {
+    STARTS
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Starts `command`, made with [`command`], and returns once the program runs. No program starts

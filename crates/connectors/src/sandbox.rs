@@ -336,6 +336,12 @@ fn parser_profile(secrets: usize) -> String {
          (allow file-write-data (literal \"/dev/null\"))\n\
          (deny process-fork)\n\
          (deny process-exec)\n\
+         (deny mach-lookup)\n\
+         (deny mach-register)\n\
+         (deny ipc-posix-shm*)\n\
+         (deny ipc-posix-sem*)\n\
+         (deny iokit-open)\n\
+         (deny user-preference*)\n\
          (allow process-exec (literal (param \"PROGRAM\")))\n\
          (deny file-read* (subpath \"/Users\") (subpath \"/Volumes\") (subpath \"/private/tmp\") \
          (subpath \"/private/var/folders\") (subpath \"/opt\"))\n\
