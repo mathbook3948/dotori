@@ -137,7 +137,7 @@ fn link_entities(tx: &mut WriteTransaction<'_>, id: &str, fact: &NewFact) -> Res
     Ok(())
 }
 
-fn entity_id(
+pub(crate) fn entity_id(
     tx: &mut WriteTransaction<'_>,
     entity: &EntityName,
 ) -> Result<(String, Option<String>), String> {

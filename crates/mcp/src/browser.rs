@@ -59,6 +59,8 @@ const SHOWN: usize = 20_000;
 const CLOSE_WAIT: Duration = Duration::from_secs(10);
 const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 800;
+const SCREEN_WIDTH: u32 = 1920;
+const SCREEN_HEIGHT: u32 = 1080;
 /// The tool that runs Playwright-style code in dotori's browser.
 pub const RUN: &str = "run_in_browser";
 /// The tool that reads the page open in dotori's browser.
@@ -587,9 +589,17 @@ fn screencast(fit: Option<Fit>) -> Value {
 }
 
 fn metrics(fit: Fit) -> Value {
-    json!({ "width": fit.width, "height": fit.height, "deviceScaleFactor": fit.scale, "mobile": false })
+    json!({
+        "width": fit.width,
+        "height": fit.height,
+        "deviceScaleFactor": fit.scale,
+        "mobile": false,
+        "screenWidth": fit.width.max(SCREEN_WIDTH),
+        "screenHeight": fit.height.max(SCREEN_HEIGHT),
+    })
 }
 
+mod agent;
 mod events;
 mod files;
 mod fill;

@@ -19,7 +19,6 @@ use dotori_connectors::peer::lease::Keeper;
 use dotori_connectors::record::sqlite::SqliteStore;
 use dotori_connectors::sandbox::Sandbox;
 use dotori_connectors::tool::basic::BasicTools;
-use dotori_connectors::tool::basic::Private;
 use dotori_connectors::tool::basic::WithBasic;
 use dotori_core::channel::Channel;
 use dotori_core::channel::Inbox;
@@ -37,6 +36,7 @@ use dotori_mcp::Tool;
 use dotori_mcp::daemon_channel::Browse;
 use dotori_mcp::daemon_channel::Browser;
 use dotori_mcp::relay::RelaySet;
+use dotori_reach::Reach;
 
 use crate::accounts::VaultListing;
 use crate::browser_route::BROWSER_JOB;
@@ -69,6 +69,7 @@ use crate::forget::Forget;
 use crate::forget::Previewed;
 use crate::forms::Forms;
 use crate::grants::Leave;
+use crate::handoff::Allows;
 use crate::handoff::HandedOff;
 use crate::handoff::Handoff;
 use crate::history;
@@ -87,6 +88,7 @@ use crate::main_session::MAIN_JOB;
 use crate::main_session::Route;
 use crate::main_session::gained;
 use crate::main_session::lost;
+use crate::main_tools::Egress;
 use crate::main_tools::MainModel;
 use crate::main_tools::MainTools;
 use crate::memory_search;
@@ -139,6 +141,15 @@ const RELEASE_SENT: Duration = Duration::from_millis(300);
 const WINDOWS_TOLD: Duration = Duration::from_secs(1);
 const WAIT_FOR_SETUP: Duration = Duration::from_secs(2);
 const JOB_SEEN_FOR: Duration = Duration::from_secs(30);
+
+fn gather_for() -> Duration {
+    std::env::var("DOTORI_GATHER_MS")
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+        .and_then(|gather| gather.parse().ok())
+        .filter(|gather| *gather <= 60_000)
+        .map_or(GATHER_FOR, Duration::from_millis)
+}
 
 /// Runs the agent without a tray, for the end-to-end test, until Ctrl-C or a terminate signal.
 #[cfg(debug_assertions)]
@@ -205,6 +216,7 @@ pub(crate) async fn serve(
     }
     let secrets = vault::secret_names(&settings, &vault);
     let basic = basic(&home, &secrets);
+    dotori_reach::install(basic.reach.clone());
     let routed: Arc<OnceLock<Arc<BrowserRoute>>> = Arc::default();
     let browse: Browser = {
         let routed = Arc::clone(&routed);
@@ -248,14 +260,10 @@ pub(crate) async fn serve(
             chosen_sub_sessions(&home, settings, shared.clone())
         }
     };
-    let sub_sessions = Arc::new(HandedOff::new(
-        Arc::clone(&handoff),
-        build_sub_sessions(&settings),
-        Arc::clone(&fleet),
-    ));
     let records = open_record(&home)?;
     let runs: Arc<dyn RunRecord> = Arc::new(records.clone());
     let turn = Arc::default();
+    let egress: Arc<Egress> = Arc::default();
     let routines = Routines::of(&home);
     let skills = Skills::of(&home);
     let web: Arc<dyn Web> = match WebFetch::new() {
@@ -270,6 +278,7 @@ pub(crate) async fn serve(
     let model: Arc<dyn Model> = Arc::new(MainModel {
         model: Arc::clone(&live_model) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
+        egress: Arc::clone(&egress),
         instructions: Arc::new(Attach::new(home.settings())),
         skills: Arc::clone(&skills),
         recall: Arc::new(Recall::new(
@@ -366,7 +375,8 @@ pub(crate) async fn serve(
         guarded_tools,
         Arc::clone(&browser) as Arc<dyn Toolbox>,
     ));
-    let asking = Arc::new(Asking::new(
+    let shell_sandbox = basic.sandbox.clone();
+    let mut asking = Asking::new(
         asked,
         Arc::new(WithBasic {
             basic,
@@ -374,6 +384,20 @@ pub(crate) async fn serve(
         }),
         Arc::clone(&app),
         Arc::clone(&rooms),
+    );
+    if let Some(sandbox) = shell_sandbox {
+        asking = asking.confined_by(Arc::clone(&sandbox));
+        let fleet = Arc::clone(&fleet);
+        tokio::spawn(async move {
+            fleet.set_unconfined(matches!(sandbox.ready().await, Ok(None)));
+        });
+    }
+    let asking = Arc::new(asking);
+    let sub_sessions = Arc::new(HandedOff::new(
+        Arc::clone(&handoff),
+        build_sub_sessions(&settings),
+        Arc::clone(&fleet),
+        Arc::clone(&asking) as Arc<dyn Allows>,
     ));
     let checks: Arc<dyn CheckToolbox> = Arc::new(DaemonCheckToolbox {
         asking: Arc::clone(&asking),
@@ -457,6 +481,7 @@ pub(crate) async fn serve(
     ));
     let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {
         turn,
+        egress,
         memory: Arc::clone(&memory),
         store: records.clone(),
         settings: home.settings(),
@@ -676,7 +701,7 @@ pub(crate) async fn serve(
         queue_capacity: QUEUE,
         seen_capacity: SEEN,
         tool_timeout: TOOL_TIMEOUT,
-        gather_for: GATHER_FOR,
+        gather_for: gather_for(),
     };
     store.open_door(&screen_door)?;
     store.open_door(&door)?;
@@ -875,7 +900,12 @@ fn link(
     };
     let own = hub.own().to_owned();
     let copies = Copies::start(Arc::clone(&hub), records.clone());
-    let keeper = Keeper::start(Arc::clone(&hub), own.clone(), &[BROWSER_JOB]);
+    let keeper = Keeper::start_paced(
+        Arc::clone(&hub),
+        own.clone(),
+        &[BROWSER_JOB],
+        crate::peers::lease_pace(),
+    );
     let _ = kept.set(Arc::clone(&keeper));
     if first_run::read(store) != FirstRun::Joined {
         keeper.want(MAIN_JOB, true);
@@ -916,16 +946,15 @@ pub(crate) fn keep_to_itself() {
 }
 
 fn basic(home: &Home, secrets: &[String]) -> BasicTools {
-    let private = Private {
-        folder: home.root.clone(),
-        open: home.work(),
-    };
+    let reach = Reach::here(Some(home.private()));
     BasicTools {
         folder: home.work(),
         limit: SHELL_LIMIT,
         hidden_env: secrets.to_vec(),
-        sandbox: Some(Arc::new(Sandbox::new(&private))),
-        private: Some(private),
+        sandbox: Some(Arc::new(
+            Sandbox::new(&home.private()).hiding_secrets(reach.clone()),
+        )),
+        reach,
     }
 }
 

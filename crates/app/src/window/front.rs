@@ -98,6 +98,7 @@ impl Drop for Front {
 pub(crate) fn ask(home: &Home, which: Which) -> Option<Shown> {
     let store = PcStore::new(home);
     let runtime = runtime().ok()?;
+    // ast-grep-ignore: movements-read-the-gpui-clock
     let until = Instant::now() + ASK_WAIT;
     loop {
         if let Ok(address) = door::read(&store, Name::Windows)
@@ -105,6 +106,7 @@ pub(crate) fn ask(home: &Home, which: Which) -> Option<Shown> {
         {
             return Some(shown);
         }
+        // ast-grep-ignore: movements-read-the-gpui-clock
         if Instant::now() >= until {
             return None;
         }

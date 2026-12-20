@@ -279,7 +279,8 @@ async fn a_connector_signed_in_through_the_browser_keeps_its_login_and_waits_for
     let mut lines = app.published();
     let login = dotori_mcp::oauth::Credential {
         issuer: String::from("https://auth.example.com"),
-        token_endpoint: String::from("https://auth.example.com/token"),
+        token_endpoint: dotori_http::WebAddress::parse("https://auth.example.com/token")
+            .expect("a web address"),
         client_id: String::from("client"),
         client_secret: None,
         resources: vec![String::from("https://mcp.example.com/mcp")],

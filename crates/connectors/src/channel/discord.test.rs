@@ -339,9 +339,11 @@ async fn a_reply_answers_the_mention_without_pinging_anyone() {
     let body: Value = serde_json::from_str(&first.body).expect("json");
     assert_eq!(body["message_reference"]["message_id"], "500");
     assert_eq!(body["allowed_mentions"], json!({ "parse": [] }));
+    assert_eq!(body["flags"], SUPPRESS_EMBEDS);
     let second = requests.recv().await.expect("second");
     let body: Value = serde_json::from_str(&second.body).expect("json");
     assert!(body.get("message_reference").is_none());
+    assert_eq!(body["flags"], SUPPRESS_EMBEDS);
 }
 
 #[tokio::test]
@@ -765,6 +767,7 @@ async fn a_card_is_posted_as_an_answer_and_edited_without_its_buttons() {
     let body: Value = serde_json::from_str(&sent.body).expect("json");
     assert_eq!(body["message_reference"]["message_id"], "500");
     assert_eq!(body["components"][0]["components"][1]["label"], "허락");
+    assert_eq!(body["flags"], SUPPRESS_EMBEDS);
     let edited = requests.recv().await.expect("edit");
     assert!(
         edited.head.starts_with("PATCH /channels/300/messages/650"),
@@ -773,6 +776,7 @@ async fn a_card_is_posted_as_an_answer_and_edited_without_its_buttons() {
     );
     let body: Value = serde_json::from_str(&edited.body).expect("json");
     assert_eq!(body["components"], json!([]));
+    assert_eq!(body["flags"], SUPPRESS_EMBEDS);
     assert!(
         body["content"]
             .as_str()
@@ -1347,6 +1351,7 @@ async fn files_go_together_as_an_answer_and_alone_when_too_large_together() {
             .contains("name=\"files[1]\"; filename=\"big.bin\"")
     );
     assert!(together.body.contains("\"message_reference\""));
+    assert!(together.body.contains("\"flags\":4"), "{}", together.body);
     let alone = requests.recv().await.expect("small alone");
     assert!(alone.body.contains("filename=\"small.txt\""));
     assert!(alone.body.contains("\"message_reference\""));

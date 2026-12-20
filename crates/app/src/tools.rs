@@ -92,6 +92,7 @@ pub(crate) fn holds_job(store: &PcStore, job: &str) -> bool {
 /// `dotori mcp`: serves the shared tools until its input closes.
 pub(crate) async fn serve(home: Home) -> Result<(), String> {
     crate::daemon::keep_to_itself();
+    dotori_reach::install(dotori_reach::Reach::here(Some(home.private())));
     let mut input = BufReader::new(tokio::io::stdin());
     let mut first = String::new();
     input

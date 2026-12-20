@@ -18,6 +18,8 @@ use std::time::UNIX_EPOCH;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Decision;
 use dotori_connectors::peer::hub::Heard;
+use dotori_connectors::sandbox::Sandbox;
+use dotori_connectors::tool::basic::RUN_SHELL;
 use dotori_core::BoxFuture;
 use dotori_core::channel::Channel;
 use dotori_core::channel::ChannelError;
@@ -29,6 +31,8 @@ use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
+use dotori_core::sub_session::DELEGATE;
+use dotori_core::tool::Origin;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
@@ -45,20 +49,26 @@ use dotori_mcp::browser::UPLOAD;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::mpsc;
+use tokio::sync::oneshot;
 use tokio::time;
 
 use crate::forms;
 use crate::forms::Forms;
+use crate::handoff::Allows;
 use crate::main_session::Linked;
 use crate::room_cards::RoomCards;
 use crate::settings::Asked;
 use crate::window::ran_face;
+use crate::words::words;
 
 pub(crate) use dotori_connectors::channel::DECISION;
 
 /// What an allowed call's input carries when the owner also let dotori act on its app from now
 /// on without asking.
 pub(crate) const APP_WIDE: &str = "app_wide";
+
+/// The field of a card that says the command or the coding agent runs with no sandbox.
+pub(crate) const UNCONFINED: &str = "unconfined";
 
 /// What a call that now waits for the owner's OK returns: marked as waiting, with what the model
 /// is told of it.
@@ -224,12 +234,16 @@ impl Toolbox for Guarded {
     }
 }
 
-type Held = (ToolCall, Arc<dyn Toolbox>);
+enum Held {
+    Call(ToolCall, Arc<dyn Toolbox>),
+    Answer(oneshot::Sender<bool>),
+}
 
 /// The tools the main session uses, where the owner must allow each call the settings name.
 pub(crate) struct Asking {
     asked: RwLock<Asked>,
     inner: Arc<dyn Toolbox>,
+    sandbox: Option<Arc<Sandbox>>,
     app: Arc<AppChannel>,
     rooms: Arc<RoomCards>,
     waiting: Mutex<HashMap<u64, Held>>,
@@ -254,12 +268,20 @@ impl Asking {
         Self {
             asked: RwLock::new(asked),
             inner,
+            sandbox: None,
             app,
             rooms,
             waiting: Mutex::new(HashMap::new()),
             decided: Mutex::new(HashMap::new()),
             next: AtomicU64::new(start),
         }
+    }
+
+    /// The same asking whose cards for commands say when `sandbox` does not confine them.
+    #[must_use]
+    pub(crate) fn confined_by(mut self, sandbox: Arc<Sandbox>) -> Self {
+        self.sandbox = Some(sandbox);
+        self
     }
 
     /// A number no other call this dotori asks about has.
@@ -338,17 +360,25 @@ impl Asking {
             decided.insert(id, call.is_some().then_some(ok));
             call
         };
-        let Some((mut call, runs)) = call else {
-            self.app.lapsed(id);
-            return Some(Outcome {
-                id,
-                call: None,
-                tool: String::from("?"),
-                text: String::from(
-                    "The owner answered a call that no longer waits, as dotori started again or \
+        let (mut call, runs) = match call {
+            Some(Held::Call(call, runs)) => (call, runs),
+            Some(Held::Answer(answer)) => {
+                self.app.decided(id, ok);
+                let _ = answer.send(ok);
+                return None;
+            }
+            None => {
+                self.app.lapsed(id);
+                return Some(Outcome {
+                    id,
+                    call: None,
+                    tool: String::from("?"),
+                    text: String::from(
+                        "The owner answered a call that no longer waits, as dotori started again or \
                      moved to another PC since, so it did not run. Ask again if it is still wanted.",
-                ),
-            });
+                    ),
+                });
+            }
         };
         self.app.decided(id, ok);
         let tool = call.name.clone();
@@ -444,13 +474,68 @@ impl Asking {
         self.waiting
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id, (call, runs));
+            .insert(id, Held::Call(call, runs));
         Box::pin(async move {
-            self.rooms.ask(origin, id, &tool, &input);
-            let face = crate::asked::face(&tool, &input);
-            self.app.ask(id, tool, input, face);
+            let input = if tool == RUN_SHELL && !self.confines().await {
+                unconfined(&input)
+            } else {
+                input
+            };
+            self.show(origin, id, tool, input);
             Ok(waiting())
         })
+    }
+
+    /// Shows the owner a card for `tool` with `input`, as a call shows it, and says whether the
+    /// owner allowed it. A card that lapses, or that dotori stops waiting for, allows nothing.
+    pub(crate) fn allowed(
+        &self,
+        origin: Option<Origin>,
+        tool: &str,
+        input: String,
+    ) -> BoxFuture<'_, bool> {
+        let id = self.next_id();
+        let (answer, answered) = oneshot::channel();
+        self.waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id, Held::Answer(answer));
+        self.show(origin, id, tool.to_owned(), input);
+        Box::pin(async move { answered.await.unwrap_or(false) })
+    }
+
+    fn show(&self, origin: Option<Origin>, id: u64, tool: String, input: String) {
+        self.rooms.ask(origin, id, &tool, &input);
+        let face = crate::asked::face(&tool, &input);
+        self.app.ask(id, tool, input, face);
+    }
+
+    /// Whether commands run confined on this PC now.
+    pub(crate) async fn confines(&self) -> bool {
+        match &self.sandbox {
+            Some(sandbox) => !matches!(sandbox.ready().await, Ok(None)),
+            None => true,
+        }
+    }
+}
+
+impl Allows for Asking {
+    fn allows(&self, origin: Option<Origin>, card: String) -> BoxFuture<'_, bool> {
+        self.allowed(origin, DELEGATE, card)
+    }
+}
+
+/// `input` with the fact that it runs with no sandbox, as a card shows it.
+pub(crate) fn unconfined(input: &str) -> String {
+    match serde_json::from_str::<Value>(input) {
+        Ok(Value::Object(mut fields)) => {
+            fields.insert(
+                String::from(UNCONFINED),
+                Value::from(words().chat.unconfined_value),
+            );
+            Value::Object(fields).to_string()
+        }
+        _ => input.to_owned(),
     }
 }
 

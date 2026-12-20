@@ -129,6 +129,7 @@ fn a_launch_told_the_windows_are_closing_reaches_the_process_that_comes_next() {
         std::thread::spawn(move || take_or_hand_over(&home, Which::Chat))
     };
 
+    // ast-grep-ignore: window-tests-move-the-clock
     std::thread::sleep(Duration::from_millis(100));
     drop(closing);
     let _next = answering(Shown::Yes);

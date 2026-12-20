@@ -681,6 +681,7 @@ function routineListOf(said: unknown): RoutineList {
             {
               id,
               name: wordOf(row, "name"),
+              about: wordOf(row, "about"),
               under: wordOf(row, "under"),
               next: wordOrNull(row, "next"),
               on: field(row, "on") === true,

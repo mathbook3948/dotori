@@ -112,7 +112,7 @@ async fn http_needs_the_token_the_path_and_a_local_origin() {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
     let address = listener.local_addr().expect("address");
     tokio::spawn(server().serve(listener));
-    let client = reqwest::Client::new();
+    let client = dotori_http::client().build().expect("a client");
     let url = format!("http://{address}{PATH}");
     let ping = json!({"jsonrpc":"2.0","id":1,"method":"ping"}).to_string();
     let send = |request: reqwest::RequestBuilder| {
@@ -269,7 +269,9 @@ async fn serving() -> (String, Tools) {
 }
 
 fn post(url: &str, message: &Value) -> reqwest::RequestBuilder {
-    reqwest::Client::new()
+    dotori_http::client()
+        .build()
+        .expect("a client")
         .post(url)
         .bearer_auth("secret")
         .header("content-type", "application/json")

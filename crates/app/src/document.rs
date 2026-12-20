@@ -5,7 +5,6 @@
 use std::time::Duration;
 
 use dotori_connectors::tool::basic::Files;
-use dotori_connectors::tool::basic::Private;
 use dotori_connectors::tool::document::Documents;
 use dotori_connectors::tool::document::Parser;
 use dotori_connectors::tool::document::READ_DOCUMENT;
@@ -13,6 +12,7 @@ use dotori_connectors::tool::document::ReadDocument;
 use dotori_core::tool::ToolName;
 use dotori_mcp::Tool;
 use dotori_mcp::ToolFuture;
+use dotori_reach::Reach;
 use serde_json::Value;
 
 use crate::home::Home;
@@ -36,10 +36,7 @@ impl DocumentTool {
             tool: ReadDocument {
                 files: Files {
                     folder: home.work(),
-                    private: Some(Private {
-                        folder: home.root.clone(),
-                        open: home.work(),
-                    }),
+                    reach: Reach::here(Some(home.private())),
                 },
                 documents: Documents {
                     cache: home.documents(),

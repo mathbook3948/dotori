@@ -1761,6 +1761,7 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
  "curve25519-dalek-derive",
+ "digest 0.11.3",
  "fiat-crypto",
  "rustc_version",
  "subtle",
@@ -2038,12 +2039,15 @@ dependencies = [
  "dotori-core",
  "dotori-desktop",
  "dotori-document",
+ "dotori-http",
  "dotori-link",
  "dotori-mcp",
  "dotori-memory",
  "dotori-native",
+ "dotori-reach",
  "dotori-secret",
  "dotori-testing",
+ "ed25519-dalek",
  "embed-resource",
  "getrandom 0.4.3",
  "gpui",
@@ -2079,9 +2083,11 @@ dependencies = [
  "dotori-core",
  "dotori-desktop",
  "dotori-document",
+ "dotori-http",
  "dotori-link",
  "dotori-mcp",
  "dotori-native",
+ "dotori-reach",
  "dotori-secret",
  "dotori-testing",
  "futures-util",
@@ -2137,6 +2143,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dotori-http"
+version = "0.1.6"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "dotori-link"
 version = "0.1.6"
 dependencies = [
@@ -2159,8 +2176,10 @@ dependencies = [
  "base64 0.22.1",
  "dotori-core",
  "dotori-document",
+ "dotori-http",
  "dotori-link",
  "dotori-native",
+ "dotori-reach",
  "dotori-secret",
  "dotori-testing",
  "futures-util",
@@ -2187,6 +2206,7 @@ dependencies = [
 name = "dotori-memory"
 version = "0.1.6"
 dependencies = [
+ "dotori-http",
  "dotori-native",
  "dotori-secret",
  "lindera",
@@ -2236,6 +2256,13 @@ dependencies = [
  "tokio",
  "windows 0.61.3",
  "zbus",
+]
+
+[[package]]
+name = "dotori-reach"
+version = "0.1.6"
+dependencies = [
+ "rustix 1.1.6",
 ]
 
 [[package]]
@@ -2328,6 +2355,27 @@ dependencies = [
  "signature",
  "spki",
  "zeroize",
+]
+
+[[package]]
+name = "ed25519"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29fcf32e6c73d1079f83ab4d782de2d81620346a5f38c6237a86a22f8368980a"
+dependencies = [
+ "signature",
+]
+
+[[package]]
+name = "ed25519-dalek"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de"
+dependencies = [
+ "curve25519-dalek",
+ "ed25519",
+ "sha2 0.11.1",
+ "subtle",
 ]
 
 [[package]]

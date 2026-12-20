@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use dotori_connectors::sandbox::Blocked;
 use dotori_connectors::sandbox::Sandbox;
-use dotori_connectors::tool::basic::Private;
 use gpui::Context;
 use gpui::Task;
 
@@ -151,10 +150,7 @@ impl SandboxSetup {
 }
 
 fn works(home: &Home) -> Result<bool, Blocked> {
-    let private = Private {
-        folder: home.root.clone(),
-        open: home.work(),
-    };
+    let private = home.private();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

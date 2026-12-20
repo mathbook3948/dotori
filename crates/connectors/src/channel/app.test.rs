@@ -1850,6 +1850,7 @@ fn shelf() -> Arc<Shelf> {
             routines: vec![RoutineRow {
                 id: String::from("brief"),
                 name: String::from("Morning brief"),
+                about: String::from("Sums up the day's schedule and weather"),
                 under: String::from("Every day at 8:00"),
                 next: Some(String::from("Tomorrow 8:00 AM")),
                 on: true,

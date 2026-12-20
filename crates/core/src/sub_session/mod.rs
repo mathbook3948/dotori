@@ -18,6 +18,9 @@ pub struct SubSessionSpec {
     pub pc: Option<String>,
 }
 
+/// The tool that hands a job to a sub-session.
+pub const DELEGATE: &str = "delegate";
+
 /// The tool that lists the providers the main session may name, on this PC and on the linked
 /// ones. The main session gets `delegate` only along with it.
 pub const LIST_PROVIDERS: &str = "list_providers";

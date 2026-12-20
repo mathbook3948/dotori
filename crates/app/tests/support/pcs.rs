@@ -17,20 +17,33 @@ use crate::support::home::part;
 use crate::support::home::until_kept;
 
 /// The port the PC at `home` listens on for the others: a free one of its own for each home, so
-/// that tests whose PCs listen run side by side.
+/// that tests whose PCs listen run side by side, in one test process or in several. A process
+/// holds a lock on a file named for each port it hands out until it ends, so no other test
+/// process takes the same port meanwhile.
 pub fn peer_port(home: &Path) -> u16 {
-    static PORTS: Mutex<BTreeMap<PathBuf, u16>> = Mutex::new(BTreeMap::new());
+    static PORTS: Mutex<BTreeMap<PathBuf, (u16, std::fs::File)>> = Mutex::new(BTreeMap::new());
     let mut ports = PORTS.lock().expect("unpoisoned");
-    if let Some(port) = ports.get(home) {
+    if let Some((port, _)) = ports.get(home) {
         return *port;
     }
+    let claims = std::env::temp_dir().join("dotori-e2e-ports");
+    std::fs::create_dir_all(&claims).expect("a folder for claimed ports");
     loop {
         let port = std::net::TcpListener::bind(("0.0.0.0", 0))
             .and_then(|free| free.local_addr())
             .expect("a free port")
             .port();
-        if !ports.values().any(|taken| *taken == port) {
-            ports.insert(home.to_path_buf(), port);
+        if ports.values().any(|(taken, _)| *taken == port) {
+            continue;
+        }
+        let claim = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(claims.join(port.to_string()))
+            .expect("a claim file");
+        if claim.try_lock().is_ok() {
+            ports.insert(home.to_path_buf(), (port, claim));
             return port;
         }
     }

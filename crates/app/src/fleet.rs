@@ -1,16 +1,19 @@
 //! The sub-session providers the main session may name: this PC's and the linked PCs'. Each PC
-//! tells the others only each provider's id, label and kind, when they link and when its
-//! providers change. Accounts, sign-ins, models and commands stay with the PC. What another PC
+//! tells the others only each provider's id, label and kind, and whether its coding agents run
+//! with no sandbox, when they link and when its providers change. Accounts, sign-ins, models and commands stay with the PC. What another PC
 //! told is kept only while it stays linked.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 
 use dotori_connectors::peer::hub::Heard;
 use dotori_core::BoxFuture;
 use dotori_core::sub_session::LIST_PROVIDERS;
+use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolName;
@@ -22,11 +25,16 @@ use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::confirm;
 use crate::main_session::Linked;
 use crate::settings::ProviderSettings;
 use crate::settings::RunnerKind;
 
 const PROVIDERS: &str = "providers";
+/// The field of a job's card that names the provider that runs it.
+pub(crate) const RUNNER: &str = "runner";
+/// The field of a job's card that names the PC that runs it.
+pub(crate) const PC: &str = "pc";
 
 /// A provider as the PCs tell each other of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,6 +42,8 @@ pub(crate) struct Listed {
     pub(crate) id: String,
     pub(crate) label: String,
     pub(crate) kind: RunnerKind,
+    #[serde(default)]
+    pub(crate) unconfined: bool,
 }
 
 impl Listed {
@@ -42,6 +52,7 @@ impl Listed {
             id: provider.id.clone(),
             label: provider.label.clone(),
             kind: provider.kind,
+            unconfined: false,
         }
     }
 }
@@ -61,6 +72,7 @@ pub(crate) struct Fleet {
     own: Mutex<Vec<Listed>>,
     others: Mutex<HashMap<String, Vec<Listed>>>,
     linked: OnceLock<Linked>,
+    unconfined: AtomicBool,
 }
 
 impl Fleet {
@@ -70,7 +82,11 @@ impl Fleet {
     }
 
     /// Takes this PC's providers, and tells the linked PCs when they changed.
-    pub(crate) fn set_own(&self, listed: Vec<Listed>) {
+    pub(crate) fn set_own(&self, mut listed: Vec<Listed>) {
+        let unconfined = self.unconfined.load(Ordering::SeqCst);
+        for one in &mut listed {
+            one.unconfined = unconfined;
+        }
         let mut own = self.own.lock().expect("unpoisoned");
         if *own == listed {
             return;
@@ -78,6 +94,60 @@ impl Fleet {
         *own = listed;
         if let Some(linked) = self.linked.get() {
             linked.hub.broadcast(&message(&own));
+        }
+    }
+
+    /// Takes whether this PC's coding agents run with no sandbox, and tells the linked PCs when it
+    /// changed.
+    pub(crate) fn set_unconfined(&self, unconfined: bool) {
+        self.unconfined.store(unconfined, Ordering::SeqCst);
+        let own = self.own.lock().expect("unpoisoned").clone();
+        self.set_own(own);
+    }
+
+    /// The job `spec` as the card that asks the owner to allow it shows it: all of its brief, the
+    /// folder it names, the provider and the PC that run it, and whether it runs with no sandbox
+    /// there.
+    pub(crate) fn card(&self, spec: &SubSessionSpec) -> String {
+        let pick = |listed: &[Listed]| {
+            listed
+                .iter()
+                .find(|one| Some(one.id.as_str()) == spec.provider.as_deref())
+                .or_else(|| spec.provider.is_none().then(|| listed.first()).flatten())
+                .cloned()
+        };
+        let (listed, key) = match self.place(spec.provider.as_deref()) {
+            Place::Here => (
+                pick(&self.own.lock().expect("unpoisoned")),
+                self.linked.get().map(|linked| linked.own.clone()),
+            ),
+            Place::There(key) => (
+                self.others
+                    .lock()
+                    .expect("unpoisoned")
+                    .get(&key)
+                    .and_then(|listed| pick(listed)),
+                Some(key),
+            ),
+            Place::Nowhere(_) => (None, None),
+        };
+        let mut card = serde_json::Map::new();
+        card.insert(String::from("title"), Value::from(spec.title.clone()));
+        card.insert(String::from("brief"), Value::from(spec.brief.clone()));
+        if let Some(folder) = &spec.folder {
+            card.insert(String::from("folder"), Value::from(folder.clone()));
+        }
+        if let Some(listed) = &listed {
+            card.insert(String::from(RUNNER), Value::from(listed.label.clone()));
+        }
+        if let (Some(key), Some(linked)) = (key, self.linked.get()) {
+            card.insert(String::from(PC), Value::from(linked.hub.name_of(&key)));
+        }
+        let card = Value::Object(card).to_string();
+        if listed.is_some_and(|listed| listed.unconfined) {
+            confirm::unconfined(&card)
+        } else {
+            card
         }
     }
 

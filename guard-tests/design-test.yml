@@ -74,3 +74,20 @@ valid:
   - 'fn shown() -> Spaced { spaced::words().children(words) }'
 invalid:
   - 'fn shown() -> Div { div().flex().flex_wrap().gap_2().children(chips) }'
+---
+id: movements-read-the-gpui-clock
+valid:
+  - 'fn step(&mut self, cx: &App) { let elapsed = now(cx).saturating_duration_since(self.began); }'
+  - 'fn shown() -> Animated<Div> { div().animate("in", MESSAGE_ENTER.animation(), |div, t| div.opacity(t)) }'
+invalid:
+  - 'fn step(&mut self) { self.began = Instant::now(); }'
+  - 'fn step(&mut self) { let elapsed = self.began.elapsed(); }'
+  - 'fn shown() -> AnimationElement<Div> { div().with_animation("in", MESSAGE_ENTER.animation(), |div, t| div.opacity(t)) }'
+---
+id: window-tests-move-the-clock
+valid:
+  - 'fn waits(cx: &mut VisualTestContext) { cx.executor().advance_clock(WHEEL.duration / 8); }'
+invalid:
+  - 'fn waits() { std::thread::sleep(Duration::from_millis(3)); }'
+  - 'fn waits() { std::thread::sleep(WHEEL.duration / 8); }'
+  - 'fn waits() { std::thread::sleep(crate::window::motion::STEP.duration * 2); }'
