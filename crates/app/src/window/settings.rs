@@ -109,6 +109,7 @@ pub(crate) struct SettingsView {
     max_tokens: Entity<TextInput>,
     effort: Entity<TextInput>,
     providers: Vec<ProviderDraft>,
+    chat: Option<String>,
     provider_status: Vec<ProviderStatus>,
     provider_status_tasks: Vec<Task<()>>,
     provider_form_task: Option<Task<()>>,
@@ -470,6 +471,7 @@ impl SettingsView {
             max_tokens: field("", form.max_tokens.map(|tokens| tokens.to_string()), cx),
             effort: field("", form.effort, cx),
             providers,
+            chat: sessions.chat.clone(),
             provider_status,
             provider_status_tasks: Vec::new(),
             provider_form_task: None,
@@ -935,7 +937,7 @@ fn check_model(
                     model,
                     ..Settings::default()
                 }
-                .model(key)
+                .model(&home, key)
                 .map_err(|error| unbuilt(error.to_string()))?;
                 runtime.block_on(model.check())
             });

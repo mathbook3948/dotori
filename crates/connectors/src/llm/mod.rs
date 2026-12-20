@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
+pub mod agent;
 pub mod anthropic;
 pub mod openai;
 pub mod openai_compatible;

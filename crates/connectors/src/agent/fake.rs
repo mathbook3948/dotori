@@ -104,6 +104,7 @@ pub(crate) async fn talk(setup: Setup<'_>, mut answer: Answer) -> (SubSessionOut
             mcp: setup.mcp,
             model: setup.model,
             system: Some("Be a sub-session."),
+            only: None,
         },
         brief: String::from("# Tidy\n\nTidy the folder."),
         asker: setup.approver,

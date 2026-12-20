@@ -64,6 +64,10 @@ impl SettingsView {
                     account: provider.account.clone(),
                 })
                 .collect(),
+            chat: self
+                .chat
+                .clone()
+                .filter(|chat| self.providers.iter().any(|provider| provider.id == *chat)),
         })
     }
 

@@ -13,6 +13,8 @@ use dotori_connectors::channel::telegram::TelegramChannel;
 use dotori_connectors::channel::telegram::TelegramConfig;
 use dotori_connectors::llm::DEFAULT_SYSTEM;
 use dotori_connectors::llm::FALLBACK_LANGUAGE;
+use dotori_connectors::llm::agent::AgentConfig;
+use dotori_connectors::llm::agent::AgentModel;
 use dotori_connectors::llm::anthropic::Anthropic;
 use dotori_connectors::llm::anthropic::AnthropicConfig;
 use dotori_connectors::llm::openai::OpenAi;
@@ -31,6 +33,7 @@ use dotori_memory::Embedding;
 use dotori_memory::EmbeddingConfig;
 use dotori_secret::Secret;
 
+use crate::home::Home;
 use crate::language::Language;
 use crate::split_model::Split;
 
@@ -65,20 +68,49 @@ impl Settings {
     /// no call, such as one built only to check a key.
     pub(crate) fn model(
         &self,
+        home: &Home,
         key: impl Fn(&str) -> Option<Secret<String>>,
     ) -> Result<Arc<dyn Model>, ModelError> {
-        self.counted_model(key, None)
+        self.counted_model(home, key, None)
     }
 
     /// Builds the main session's model, reading keys through `key` and counting the tokens of
     /// every call on `meter`. While the summary model is not the chat model, the work behind the
-    /// conversation goes to a second model.
+    /// conversation goes to a second model. A coding agent chosen to carry the conversation does
+    /// all of it, and needs no key.
     pub(crate) fn counted_model(
         &self,
+        home: &Home,
         key: impl Fn(&str) -> Option<Secret<String>>,
         meter: Option<Arc<dyn Meter>>,
     ) -> Result<Arc<dyn Model>, ModelError> {
         let system = self.named(DEFAULT_SYSTEM);
+        if let Some(chosen) = self
+            .sub_sessions
+            .as_ref()
+            .and_then(|sessions| sessions.chat_provider())
+        {
+            let provider = chosen.map_err(ModelError::Other)?;
+            let agent = provider.kind.agent();
+            let model = AgentModel::new(AgentConfig {
+                agent,
+                program: provider
+                    .command
+                    .clone()
+                    .or_else(|| agent.find())
+                    .unwrap_or_else(|| PathBuf::from(agent.program())),
+                model: provider.model.clone(),
+                account: provider
+                    .account
+                    .as_deref()
+                    .map(|account| home.account(account)),
+                folder: home.chat_agent(),
+                hidden_env: self.guarded_secrets(),
+                system,
+            })
+            .map_err(ModelError::Other)?;
+            return Ok(Arc::new(model));
+        }
         let chat = self.model_named(self.model.chat_model(), &system, &key, meter.clone())?;
         if self.model.summary_model() == self.model.chat_model() {
             return Ok(chat);
@@ -244,7 +276,14 @@ impl Settings {
     /// The names the settings read a key under now. The sub-session model reads the main
     /// session's key, so it adds none.
     pub(crate) fn used_secrets(&self) -> Vec<String> {
-        let mut names = vec![self.model.provider().key_name()];
+        let chats = self
+            .sub_sessions
+            .as_ref()
+            .is_some_and(|sessions| sessions.chat.is_some());
+        let mut names: Vec<&str> = (!chats)
+            .then(|| self.model.provider().key_name())
+            .into_iter()
+            .collect();
         if self
             .memory
             .as_ref()

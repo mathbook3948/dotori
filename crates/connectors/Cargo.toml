@@ -16,6 +16,7 @@ dotori-core = { path = "../core" }
 dotori-desktop = { path = "../desktop" }
 dotori-document = { path = "../document" }
 dotori-link = { path = "../link" }
+dotori-mcp = { path = "../mcp" }
 dotori-native = { path = "../native" }
 dotori-reach = { path = "../reach" }
 dotori-secret = { path = "../secret" }
@@ -39,7 +40,6 @@ uuid = { version = "1.29.3", features = ["v7"] }
 rustix = { version = "1.1.6", features = ["fs"] }
 
 [dev-dependencies]
-dotori-mcp = { path = "../mcp" }
 dotori-testing = { path = "../testing" }
 snow = "0.10.3"
 tokio = { version = "1.54.1", features = ["rt", "macros", "net", "io-util", "time", "test-util"] }

@@ -181,3 +181,73 @@ fn a_long_error_keeps_its_end() {
     let shown = tail(&long);
     assert!(shown.ends_with('끝') && shown.len() <= SHOWN_ERROR);
 }
+
+#[test]
+fn claude_chats_with_dotoris_instructions_and_only_dotoris_tools() {
+    let arguments =
+        chat_arguments(CodingAgent::ClaudeCode, SYSTEM, Some("chosen-model")).expect("chats");
+    let at = |flag: &str| {
+        let at = arguments
+            .iter()
+            .position(|argument| argument == flag)
+            .unwrap_or_else(|| panic!("no {flag}"));
+        arguments[at + 1].as_str()
+    };
+    assert_eq!(at("--system-prompt"), SYSTEM);
+    assert_eq!(at("--tools"), "");
+    assert_eq!(at("--setting-sources"), "");
+    assert_eq!(at("--allowedTools"), "mcp__dotori__*");
+    assert_eq!(at("--model"), "chosen-model");
+    let config: Value = serde_json::from_str(at("--mcp-config")).expect("json");
+    assert_eq!(config["mcpServers"]["dotori"]["type"], "sdk");
+    assert!(arguments.contains(&String::from("--strict-mcp-config")));
+    assert!(!arguments.contains(&String::from("--append-system-prompt")));
+}
+
+#[test]
+fn only_agents_that_may_chat_get_chat_arguments() {
+    assert_eq!(
+        chat_arguments(CodingAgent::Codex, SYSTEM, Some("m")),
+        Some(vec![String::from("app-server")])
+    );
+    assert_eq!(
+        chat_arguments(CodingAgent::Gemini, SYSTEM, Some("m")),
+        Some(vec![
+            String::from("--acp"),
+            String::from("--model"),
+            String::from("m")
+        ])
+    );
+    for agent in [
+        CodingAgent::OpenCode,
+        CodingAgent::Pi,
+        CodingAgent::Antigravity,
+    ] {
+        assert_eq!(chat_arguments(agent, SYSTEM, None), None, "{agent:?}");
+        assert!(!agent.chats());
+    }
+}
+
+#[test]
+fn gemini_reads_dotoris_instructions_and_allows_only_dotoris_tools() {
+    let folder = std::env::temp_dir().join(format!("dotori-gemini-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let env = gemini_chat_files(&folder, SYSTEM, &["say", "read_file"]).expect("written");
+    let path = |name: &str| {
+        env.iter()
+            .find(|(variable, _)| *variable == name)
+            .map(|(_, path)| PathBuf::from(path))
+            .unwrap_or_else(|| panic!("no {name}"))
+    };
+    let system = std::fs::read_to_string(path("GEMINI_SYSTEM_MD")).expect("read");
+    assert_eq!(system, SYSTEM);
+    let settings: Value = serde_json::from_str(
+        &std::fs::read_to_string(path("GEMINI_CLI_SYSTEM_SETTINGS_PATH")).expect("read"),
+    )
+    .expect("json");
+    assert_eq!(
+        settings["tools"]["core"],
+        serde_json::json!(["mcp_dotori_say", "mcp_dotori_read_file"])
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}

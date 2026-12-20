@@ -9,6 +9,7 @@ use tokio::io::AsyncWrite;
 use super::Asker;
 use super::Opening;
 use super::PermissionAsk;
+use super::Piece;
 use super::wire::ANSWER_LIMIT;
 use super::wire::CUT;
 use super::wire::Ended;
@@ -18,6 +19,7 @@ use super::wire::Wire;
 
 const VERSION: u64 = 1;
 const AUTH_REQUIRED: i64 = -32000;
+const NO_IMAGES: &str = "[A picture was here, but this agent cannot take pictures.]";
 
 #[derive(Default)]
 struct Reply {
@@ -66,6 +68,7 @@ impl Reply {
 pub(crate) struct Session {
     id: String,
     system: Option<String>,
+    images: bool,
 }
 
 impl Session {
@@ -120,6 +123,7 @@ impl Session {
             }
             None => json!([]),
         };
+        let images = capabilities.pointer("/promptCapabilities/image") == Some(&Value::Bool(true));
         let own_system = capabilities
             .pointer("/sessionCapabilities/systemPrompt")
             .is_some_and(Value::is_object);
@@ -159,7 +163,7 @@ impl Session {
                 )
             })?;
         }
-        Ok(Self { id, system })
+        Ok(Self { id, system, images })
     }
 
     /// Sends `prompt`, answers what the agent asks until the turn ends, and gives the agent's
@@ -167,7 +171,7 @@ impl Session {
     pub(crate) async fn prompt<L, W>(
         &mut self,
         wire: &mut Wire<L, W>,
-        prompt: &str,
+        prompt: &[Piece],
         asker: &dyn Asker,
     ) -> Result<String, Ended>
     where
@@ -176,27 +180,35 @@ impl Session {
     {
         let mut heard = Heard::new(asker, Some(self.id.clone()));
         let agent = wire.agent.clone();
-        let prompt = match self.system.take() {
-            Some(system) => format!("{system}\n\n{prompt}"),
-            None => prompt.to_owned(),
-        };
+        let mut content: Vec<Value> = Vec::new();
+        for piece in prompt {
+            content.push(match piece {
+                Piece::Text(text) => json!({ "type": "text", "text": text }),
+                Piece::Image { media_type, data } if self.images => {
+                    json!({ "type": "image", "mimeType": media_type, "data": data })
+                }
+                Piece::Image { .. } => json!({ "type": "text", "text": NO_IMAGES }),
+            });
+        }
+        if let Some(system) = self.system.take() {
+            match content.first_mut() {
+                Some(first) if first["type"] == "text" => {
+                    let text = first["text"].as_str().unwrap_or_default();
+                    first["text"] = json!(format!("{system}\n\n{text}"));
+                }
+                _ => content.insert(0, json!({ "type": "text", "text": system })),
+            }
+        }
         let answered = wire
             .call(
                 &mut heard,
                 "session/prompt",
-                json!({ "sessionId": self.id, "prompt": [{ "type": "text", "text": prompt }] }),
+                json!({ "sessionId": self.id, "prompt": content }),
             )
             .await?
             .map_err(|refused| format!("{agent} failed: {}", refused.message))?;
         match answered.get("stopReason").and_then(Value::as_str) {
-            Some("end_turn") => {
-                let text = heard.reply.text.trim();
-                if text.is_empty() {
-                    Err(Ended::Failed(format!("{agent} gave no final answer")))
-                } else {
-                    Ok(text.to_owned())
-                }
-            }
+            Some("end_turn") => Ok(heard.reply.text.trim().to_owned()),
             Some("cancelled") if wire.stopping() => Err(Ended::Late),
             Some(reason) => Err(Ended::Failed(format!("{agent} stopped: {reason}"))),
             None => Err(Ended::Failed(format!("{agent} stopped without a reason"))),

@@ -1,6 +1,10 @@
 //! Codex's app-server protocol: dotori is the client of `codex app-server`, which answers on its
 //! standard input and output, one JSON-RPC message a line.
 
+use std::sync::Arc;
+use std::sync::LazyLock;
+
+use dotori_mcp::server::Server;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
@@ -10,12 +14,28 @@ use tokio::io::AsyncWrite;
 use super::Asker;
 use super::Opening;
 use super::PermissionAsk;
+use super::Piece;
 use super::launch::TOKEN_VARIABLE;
 use super::wire::Ended;
 use super::wire::Listener;
 use super::wire::Stop;
 use super::wire::Wire;
 use super::wire::capped;
+
+static CHAT_CONFIG: LazyLock<Value> = LazyLock::new(|| {
+    json!({
+        "features": {
+            "shell_tool": false,
+            "unified_exec": false,
+            "multi_agent": false,
+            "image_generation": false,
+            "apps": false,
+            "plugins": false,
+            "tool_suggest": false,
+        },
+        "web_search": "disabled",
+    })
+});
 
 const TOOLS: [&str; 6] = [
     "commandExecution",
@@ -29,6 +49,7 @@ const TOOLS: [&str; 6] = [
 /// A thread of `codex app-server`.
 pub(crate) struct Session {
     id: String,
+    only: Option<Arc<Server>>,
 }
 
 impl Session {
@@ -41,7 +62,8 @@ impl Session {
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
     {
-        let mut thread = Thread::new(asker, None);
+        let only = opening.only.cloned();
+        let mut thread = Thread::new(asker, None, None);
         let agent = opening.agent;
         wire.call(
             &mut thread,
@@ -52,21 +74,38 @@ impl Session {
                     "title": "dotori",
                     "version": env!("CARGO_PKG_VERSION"),
                 },
-                "capabilities": { "experimentalApi": false, "requestAttestation": false },
+                "capabilities": {
+                    "experimentalApi": only.is_some(),
+                    "requestAttestation": false,
+                },
             }),
         )
         .await?
         .map_err(|refused| format!("{agent} did not start: {}", refused.message))?;
         wire.notify("initialized", Value::Null).await?;
-        let mut start = json!({
-            "cwd": opening.folder,
-            "approvalPolicy": "on-request",
-            "approvalsReviewer": "user",
-            "sandbox": "workspace-write",
-        });
-        if let Some(system) = opening.system {
-            start["developerInstructions"] = json!(system);
-        }
+        let mut start = match &only {
+            Some(server) => json!({
+                "cwd": opening.folder,
+                "approvalPolicy": "never",
+                "sandbox": "read-only",
+                "ephemeral": true,
+                "baseInstructions": opening.system.unwrap_or_default(),
+                "config": CHAT_CONFIG.clone(),
+                "dynamicTools": dynamic_tools(server).await,
+            }),
+            None => {
+                let mut start = json!({
+                    "cwd": opening.folder,
+                    "approvalPolicy": "on-request",
+                    "approvalsReviewer": "user",
+                    "sandbox": "workspace-write",
+                });
+                if let Some(system) = opening.system {
+                    start["developerInstructions"] = json!(system);
+                }
+                start
+            }
+        };
         if let Some(model) = opening.model {
             start["model"] = json!(model);
         }
@@ -86,7 +125,7 @@ impl Session {
             .and_then(Value::as_str)
             .ok_or_else(|| format!("{agent} opened a session without an id"))?
             .to_owned();
-        Ok(Self { id })
+        Ok(Self { id, only })
     }
 
     /// Starts a turn with `prompt`, answers what the agent asks until the turn ends, and gives
@@ -94,23 +133,30 @@ impl Session {
     pub(crate) async fn prompt<L, W>(
         &mut self,
         wire: &mut Wire<L, W>,
-        prompt: &str,
+        prompt: &[Piece],
         asker: &dyn Asker,
     ) -> Result<String, Ended>
     where
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
     {
-        let mut thread = Thread::new(asker, Some(self.id.clone()));
+        let mut thread = Thread::new(asker, self.only.as_deref(), Some(self.id.clone()));
         let agent = wire.agent.clone();
+        let input: Vec<Value> = prompt
+            .iter()
+            .map(|piece| match piece {
+                Piece::Text(text) => json!({ "type": "text", "text": text, "text_elements": [] }),
+                Piece::Image { media_type, data } => json!({
+                    "type": "image",
+                    "url": format!("data:{media_type};base64,{data}"),
+                }),
+            })
+            .collect();
         let turned = wire
             .call(
                 &mut thread,
                 "turn/start",
-                json!({
-                    "threadId": self.id,
-                    "input": [{ "type": "text", "text": prompt, "text_elements": [] }],
-                }),
+                json!({ "threadId": self.id, "input": input }),
             )
             .await?
             .map_err(|refused| format!("{agent} failed: {}", refused.message))?;
@@ -124,13 +170,13 @@ impl Session {
         wire.serve(&mut thread).await?;
         let turn = thread.ended.take().unwrap_or_default();
         match turn.get("status").and_then(Value::as_str) {
-            Some("completed") => thread
+            Some("completed") => Ok(thread
                 .answer
                 .take()
-                .or_else(|| thread.last.take())
                 .filter(|text| !text.trim().is_empty())
+                .or_else(|| thread.last.take())
                 .map(|text| text.trim().to_owned())
-                .ok_or_else(|| Ended::Failed(format!("{agent} gave no final answer"))),
+                .unwrap_or_default()),
             Some("interrupted") if wire.stopping() => Err(Ended::Late),
             Some("failed") => {
                 let why = turn
@@ -147,6 +193,7 @@ impl Session {
 
 struct Thread<'a> {
     asker: &'a dyn Asker,
+    only: Option<&'a Server>,
     id: Option<String>,
     turn: Option<String>,
     last: Option<String>,
@@ -155,9 +202,10 @@ struct Thread<'a> {
 }
 
 impl<'a> Thread<'a> {
-    fn new(asker: &'a dyn Asker, id: Option<String>) -> Self {
+    fn new(asker: &'a dyn Asker, only: Option<&'a Server>, id: Option<String>) -> Self {
         Self {
             asker,
+            only,
             id,
             turn: None,
             last: None,
@@ -215,6 +263,24 @@ impl Listener for Thread<'_> {
         };
         let text = |name: &str| params.get(name).and_then(Value::as_str).map(str::to_owned);
         let answer = match method {
+            "item/tool/call" => {
+                let Some(server) = self.only else {
+                    return wire.refuse(id, method).await;
+                };
+                let call = json!({
+                    "jsonrpc": "2.0",
+                    "id": 0,
+                    "method": "tools/call",
+                    "params": {
+                        "name": params.get("tool").cloned().unwrap_or_default(),
+                        "arguments": params.get("arguments").cloned().unwrap_or_else(|| json!({})),
+                    },
+                })
+                .to_string();
+                let reply: Option<Option<Value>> =
+                    wire.within(self, server.answer(call.as_bytes())).await?;
+                tool_answer(reply.flatten())
+            }
             "item/commandExecution/requestApproval" => {
                 let ask = PermissionAsk {
                     title: text("command")
@@ -332,6 +398,58 @@ impl Stop for Thread<'_> {
         .await
         .map(drop)
     }
+}
+
+async fn dynamic_tools(server: &Server) -> Value {
+    let listed = server
+        .answer(br#"{"jsonrpc":"2.0","id":0,"method":"tools/list"}"#)
+        .await
+        .unwrap_or_default();
+    let tools = listed
+        .pointer("/result/tools")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    tools
+        .iter()
+        .map(|tool| {
+            json!({
+                "name": tool.get("name").cloned().unwrap_or_default(),
+                "description": tool.get("description").cloned().unwrap_or_default(),
+                "inputSchema": tool.get("inputSchema").cloned().unwrap_or_else(|| json!({})),
+            })
+        })
+        .collect()
+}
+
+fn tool_answer(reply: Option<Value>) -> Value {
+    let reply = reply.unwrap_or_default();
+    let (failed, text) = match reply.get("result") {
+        Some(result) => {
+            let text = result
+                .get("content")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|part| part.get("text").and_then(Value::as_str))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let failed = result.get("isError").and_then(Value::as_bool) == Some(true);
+            (failed, text)
+        }
+        None => {
+            let why = reply
+                .pointer("/error/message")
+                .and_then(Value::as_str)
+                .unwrap_or("The call did not finish.");
+            (true, why.to_owned())
+        }
+    };
+    json!({
+        "success": !failed,
+        "contentItems": [{ "type": "inputText", "text": text }],
+    })
 }
 
 fn quoted(word: &str) -> String {

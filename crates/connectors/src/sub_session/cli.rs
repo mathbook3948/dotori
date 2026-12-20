@@ -122,6 +122,7 @@ impl CliRunner {
                 mcp: address.as_ref(),
                 model: protocol_model(self.agent, model),
                 system: (protocol != crate::agent::Protocol::Claude).then_some(SUB_SESSION_SYSTEM),
+                only: None,
             },
             brief,
             asker: &asking,

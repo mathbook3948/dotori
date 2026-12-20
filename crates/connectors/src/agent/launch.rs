@@ -22,6 +22,7 @@ use tokio::time;
 
 use super::CodingAgent;
 use super::McpAddress;
+use super::claude::SERVER;
 use crate::process::Tree;
 use crate::sandbox::Sandbox;
 
@@ -301,6 +302,88 @@ pub(crate) fn work_arguments(
         }
     }
     arguments
+}
+
+/// The arguments that start `agent` to carry dotori's conversation, with `system` in place of
+/// its own instructions and dotori's tools in place of its own, or `None` for an agent that
+/// cannot.
+pub(crate) fn chat_arguments(
+    agent: CodingAgent,
+    system: &str,
+    model: Option<&str>,
+) -> Option<Vec<String>> {
+    let mut arguments: Vec<String> = match agent {
+        CodingAgent::ClaudeCode => {
+            let config = json!({ "mcpServers": { SERVER: { "type": "sdk", "name": SERVER } } });
+            let mut arguments: Vec<String> = [
+                "--print",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--permission-prompt-tool",
+                "stdio",
+                "--setting-sources",
+                "",
+                "--tools",
+                "",
+                "--strict-mcp-config",
+                "--allowedTools",
+            ]
+            .map(String::from)
+            .into();
+            arguments.push(format!("mcp__{SERVER}__*"));
+            arguments.push(String::from("--mcp-config"));
+            arguments.push(config.to_string());
+            arguments.push(String::from("--system-prompt"));
+            arguments.push(system.to_owned());
+            arguments
+        }
+        CodingAgent::Codex => vec![String::from("app-server")],
+        CodingAgent::Gemini => vec![String::from("--acp")],
+        CodingAgent::OpenCode | CodingAgent::Pi | CodingAgent::Antigravity => return None,
+    };
+    if agent != CodingAgent::Codex
+        && let Some(model) = model
+    {
+        arguments.push(String::from("--model"));
+        arguments.push(model.to_owned());
+    }
+    Some(arguments)
+}
+
+/// Writes the files Gemini CLI reads its instructions and settings from into `folder`, which
+/// must sit where nobody else may write, and gives the variables that point Gemini at them. The
+/// settings leave Gemini no tools but dotori's `tools`.
+pub(crate) fn gemini_chat_files(
+    folder: &Path,
+    system: &str,
+    tools: &[&str],
+) -> Result<Vec<(&'static str, OsString)>, String> {
+    let written = |name: &str, text: &str| {
+        let path = folder.join(name);
+        match std::fs::write(&path, text) {
+            Ok(()) => Ok(path.into_os_string()),
+            Err(error) => Err(format!("cannot write {}: {error}", path.display())),
+        }
+    };
+    let core: Vec<String> = tools
+        .iter()
+        .map(|tool| format!("mcp_{SERVER}_{tool}"))
+        .collect();
+    let settings = json!({
+        "tools": { "core": core },
+        "skills": { "enabled": false },
+        "security": { "folderTrust": { "enabled": false } },
+    });
+    Ok(vec![
+        ("GEMINI_SYSTEM_MD", written("system.md", system)?),
+        (
+            "GEMINI_CLI_SYSTEM_SETTINGS_PATH",
+            written("settings.json", &settings.to_string())?,
+        ),
+    ])
 }
 
 /// The model the agent's protocol is told, for an agent that does not take it on its command

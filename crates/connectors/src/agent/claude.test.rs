@@ -80,7 +80,10 @@ async fn a_turn_gives_its_result_after_an_approved_tool() {
         .iter()
         .find(|message| kind(message) == "user")
         .expect("a brief");
-    assert_eq!(brief["message"]["content"], "# Tidy\n\nTidy the folder.");
+    assert_eq!(
+        brief["message"]["content"][0]["text"],
+        "# Tidy\n\nTidy the folder."
+    );
     let decision = &answered(&heard, "r1")["response"];
     assert_eq!(decision["subtype"], "success");
     assert_eq!(decision["response"]["behavior"], "allow");

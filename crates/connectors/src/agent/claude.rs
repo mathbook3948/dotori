@@ -2,6 +2,9 @@
 //! `claude --print`, answers the requests it sends back on the same channel, and takes the
 //! answer from its result.
 
+use std::sync::Arc;
+
+use dotori_mcp::server::Server;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncBufRead;
@@ -10,6 +13,7 @@ use tokio::io::AsyncWrite;
 use super::Asker;
 use super::Opening;
 use super::PermissionAsk;
+use super::Piece;
 use super::launch::tail;
 use super::wire::Ended;
 use super::wire::Stop;
@@ -18,19 +22,34 @@ use super::wire::capped;
 
 const STOP_ID: &str = "dotori-stop";
 
+/// The name dotori's own tools go by when they are answered over the protocol.
+pub(crate) const SERVER: &str = "dotori";
+const INIT_ID: &str = "dotori-init";
+
 /// A session with `claude --print`, which takes its instructions and tools on the command line.
-pub(crate) struct Session;
+pub(crate) struct Session {
+    only: Option<Arc<Server>>,
+}
 
 impl Session {
     pub(crate) async fn open<L, W>(
-        _wire: &mut Wire<L, W>,
-        _opening: &Opening<'_>,
+        wire: &mut Wire<L, W>,
+        opening: &Opening<'_>,
     ) -> Result<Self, Ended>
     where
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
     {
-        Ok(Self)
+        let only = opening.only.cloned();
+        if only.is_some() {
+            wire.send(json!({
+                "type": "control_request",
+                "request_id": INIT_ID,
+                "request": { "subtype": "initialize", "sdkMcpServers": [SERVER] },
+            }))
+            .await?;
+        }
+        Ok(Self { only })
     }
 
     /// Writes `prompt` as one user message, answers what the agent asks until its result, and
@@ -38,7 +57,7 @@ impl Session {
     pub(crate) async fn prompt<L, W>(
         &mut self,
         wire: &mut Wire<L, W>,
-        prompt: &str,
+        prompt: &[Piece],
         asker: &dyn Asker,
     ) -> Result<String, Ended>
     where
@@ -46,16 +65,29 @@ impl Session {
         W: AsyncWrite + Unpin,
     {
         let mut turn = Turn;
+        let content: Vec<Value> = prompt
+            .iter()
+            .map(|piece| match piece {
+                Piece::Text(text) => json!({ "type": "text", "text": text }),
+                Piece::Image { media_type, data } => json!({
+                    "type": "image",
+                    "source": { "type": "base64", "media_type": media_type, "data": data },
+                }),
+            })
+            .collect();
         wire.send(json!({
             "type": "user",
-            "message": { "role": "user", "content": prompt },
+            "message": { "role": "user", "content": content },
         }))
         .await?;
         let agent = wire.agent.clone();
         loop {
             let message = wire.receive(&mut turn).await?;
             match message.get("type").and_then(Value::as_str) {
-                Some("control_request") => answer(wire, &mut turn, asker, &message).await?,
+                Some("control_request") => {
+                    let only = self.only.as_deref();
+                    answer(wire, &mut turn, asker, only, &message).await?;
+                }
                 Some("result") => return result(&agent, &message, wire.stopping()),
                 _ => {}
             }
@@ -84,6 +116,7 @@ async fn answer<L, W>(
     wire: &mut Wire<L, W>,
     turn: &mut Turn,
     asker: &dyn Asker,
+    only: Option<&Server>,
     message: &Value,
 ) -> Result<(), Ended>
 where
@@ -93,6 +126,31 @@ where
     let id = message.get("request_id").cloned().unwrap_or_default();
     let request = message.get("request").unwrap_or(&Value::Null);
     let kind = request.get("subtype").and_then(Value::as_str).unwrap_or("");
+    if kind == "mcp_message"
+        && let Some(server) = only
+        && request.get("server_name").and_then(Value::as_str) == Some(SERVER)
+    {
+        let body = request.get("message").unwrap_or(&Value::Null).to_string();
+        let reply = match wire.within(turn, server.answer(body.as_bytes())).await? {
+            Some(Some(reply)) => reply,
+            Some(None) => json!({ "jsonrpc": "2.0", "id": 0, "result": {} }),
+            None => json!({
+                "jsonrpc": "2.0",
+                "id": request.pointer("/message/id").cloned().unwrap_or_default(),
+                "error": { "code": -32000, "message": "The session ran out of time." },
+            }),
+        };
+        return wire
+            .send(json!({
+                "type": "control_response",
+                "response": {
+                    "subtype": "success",
+                    "request_id": id,
+                    "response": { "mcp_response": reply },
+                },
+            }))
+            .await;
+    }
     if kind != "can_use_tool" {
         return wire
             .send(json!({
@@ -136,18 +194,17 @@ fn result(agent: &str, message: &Value, stopping: bool) -> Result<String, Ended>
         .and_then(Value::as_str)
         .unwrap_or_default()
         .trim();
-    if message.get("is_error").and_then(Value::as_bool) == Some(true) || text.is_empty() {
-        if stopping {
-            return Err(Ended::Late);
-        }
-        if text.is_empty() {
-            let kind = message.get("subtype").and_then(Value::as_str);
-            return Err(Ended::Failed(match kind {
-                Some("success") | None => format!("{agent} gave no final answer"),
-                Some(kind) => format!("{agent} failed: {kind}"),
-            }));
-        }
-        return Err(Ended::Failed(format!("{agent} failed: {}", tail(text))));
+    let failed = message.get("is_error").and_then(Value::as_bool) == Some(true);
+    let kind = message.get("subtype").and_then(Value::as_str);
+    if stopping && (failed || text.is_empty()) {
+        return Err(Ended::Late);
+    }
+    if failed || !matches!(kind, Some("success") | None) {
+        return Err(Ended::Failed(match (text, kind) {
+            ("", Some(kind)) => format!("{agent} failed: {kind}"),
+            ("", None) => format!("{agent} failed"),
+            (text, _) => format!("{agent} failed: {}", tail(text)),
+        }));
     }
     Ok(capped(text))
 }

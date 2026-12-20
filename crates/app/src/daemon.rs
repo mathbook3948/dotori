@@ -820,7 +820,7 @@ async fn model_when_set_up(
     let mut told = false;
     loop {
         let settings = Settings::load(&home.settings())?;
-        let model = match settings.counted_model(vault::lookup(vault), meter.clone()) {
+        let model = match settings.counted_model(home, vault::lookup(vault), meter.clone()) {
             Ok(model) => Ok(model),
             Err(missing @ ModelError::MissingKey { .. }) => Err(missing),
             Err(error) => return Err(error.to_string()),

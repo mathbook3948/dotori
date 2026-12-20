@@ -3,10 +3,12 @@
 
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
 use dotori_core::sub_session::SubSessionOutcome;
+use dotori_mcp::server::Server;
 use dotori_secret::Secret;
 use serde_json::Value;
 use tokio::io::AsyncBufRead;
@@ -22,7 +24,7 @@ pub(crate) mod fake;
 mod wire;
 
 pub(crate) use wire::Ended;
-use wire::Wire;
+pub(crate) use wire::Wire;
 
 /// Where dotori's MCP server listens now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,6 +89,13 @@ impl CodingAgent {
             Self::Pi => None,
         }
     }
+
+    /// Whether the agent may carry dotori's own conversation, with dotori's tools as its only
+    /// ones. Antigravity's terms forbid driving it from another agent's loop, and the rest are
+    /// not set up for it.
+    pub fn chats(self) -> bool {
+        matches!(self, Self::ClaudeCode | Self::Codex | Self::Gemini)
+    }
 }
 
 /// How dotori talks to a running agent.
@@ -134,7 +143,22 @@ pub(crate) struct Opening<'a> {
     /// The model the protocol is told, when the command line does not name it.
     pub(crate) model: Option<&'a str>,
     /// What dotori adds to the agent's own instructions, when the command line does not carry it.
+    /// With `only` it replaces them.
     pub(crate) system: Option<&'a str>,
+    /// The only tools the agent may use, in place of its own, answered over its protocol. An
+    /// agent over the Agent Client Protocol reaches them at `mcp` instead.
+    pub(crate) only: Option<&'a Arc<Server>>,
+}
+
+/// One part of a prompt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Piece {
+    Text(String),
+    /// A picture as base64 `data` of type `media_type`.
+    Image {
+        media_type: String,
+        data: String,
+    },
 }
 
 /// One session with an agent, over its own protocol.
@@ -162,11 +186,12 @@ impl Session {
         })
     }
 
-    /// Sends `prompt` and gives the agent's answer once its turn ends.
+    /// Sends `prompt` and gives the agent's last words once its turn ends, which are empty when
+    /// it ended the turn without any. Each prompt starts with nothing heard.
     pub(crate) async fn prompt<L, W>(
         &mut self,
         wire: &mut Wire<L, W>,
-        prompt: &str,
+        prompt: &[Piece],
         asker: &dyn Asker,
     ) -> Result<String, Ended>
     where
@@ -205,7 +230,13 @@ impl Job<'_> {
         let tagged = protocol == Protocol::Acp;
         let mut wire = Wire::new(self.opening.agent, reader, writer, tagged, Some(self.limit));
         let mut session = Session::open(protocol, &mut wire, &self.opening, self.asker).await?;
-        session.prompt(&mut wire, &self.brief, self.asker).await
+        let brief = [Piece::Text(self.brief.clone())];
+        let answer = session.prompt(&mut wire, &brief, self.asker).await?;
+        if answer.is_empty() {
+            let agent = self.opening.agent;
+            return Err(Ended::Failed(format!("{agent} gave no final answer")));
+        }
+        Ok(answer)
     }
 
     /// The outcome of a run that gave `answer`.
