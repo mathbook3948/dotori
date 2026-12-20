@@ -1307,7 +1307,7 @@ async fn a_fact_names_an_entity_memory_knows_by_its_id_even_under_another_name()
         .to_string())
     });
     setup.extraction(&first).batch().await.expect("read");
-    setup.owner("회사 메일은 아웃룩이야").await;
+    setup.owner("회사 프린터는 3층에 있어").await;
     let second = Scripted::new(|request| {
         let known = request
             .input
@@ -1316,7 +1316,7 @@ async fn a_fact_names_an_entity_memory_knows_by_its_id_even_under_another_name()
         Ok(json!({
             "entities": [{ "id": "n1", "kind": "thing", "name": "회사" }],
             "facts": [{
-                "text": "회사 메일은 아웃룩을 쓴다",
+                "text": "회사 프린터는 3층에 있다",
                 "scope": "life",
                 "evidence": ["m1"],
                 "about": [about]
@@ -1332,7 +1332,7 @@ async fn a_fact_names_an_entity_memory_knows_by_its_id_even_under_another_name()
         input.contains("<known_entities>\n<entity id=\"e1\""),
         "{input}"
     );
-    let facts = setup.facts("아웃룩").await;
+    let facts = setup.facts("3층").await;
     assert_eq!(facts[0].about, ["누리상사"]);
     let map = setup.memory.latest_map(10).expect("mapped");
     assert_eq!(
@@ -1434,13 +1434,15 @@ fn an_entity_is_named_once_and_an_unknown_id_names_none() {
 #[tokio::test]
 async fn facts_kept_before_are_linked_once_to_what_they_lack() {
     let mut setup = Setup::new();
-    setup.owner("누리상사 다니고, 회사 메일은 아웃룩이야").await;
+    setup
+        .owner("누리상사 다니고, 회사 프린터는 3층에 있어")
+        .await;
     let extracted = Scripted::new(|_| {
         Ok(json!({
             "entities": [{ "id": "n1", "kind": "organization", "name": "누리상사" }],
             "facts": [
                 { "text": "누리상사에서 일한다", "scope": "life", "evidence": ["m1"], "about": ["n1"] },
-                { "text": "회사 메일은 아웃룩을 쓴다", "scope": "life", "evidence": ["m1"] }
+                { "text": "회사 프린터는 3층에 있다", "scope": "life", "evidence": ["m1"] }
             ]
         })
         .to_string())
@@ -1466,6 +1468,6 @@ async fn facts_kept_before_are_linked_once_to_what_they_lack() {
 
     assert_eq!(linking.asked().len(), 1);
     assert_eq!(linking.asked()[0].tool.name, relinking::TOOL);
-    let mail = setup.facts("아웃룩").await;
+    let mail = setup.facts("3층").await;
     assert_eq!(mail[0].about, ["누리상사"]);
 }

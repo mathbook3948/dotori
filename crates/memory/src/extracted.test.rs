@@ -316,7 +316,7 @@ async fn extraction_sees_the_entities_the_owner_names_then_those_of_known_facts_
     let trip = ("place", "오사카");
     for (text, about) in [
         ("누리상사에서 일한다", vec![organization]),
-        ("누리상사 메일은 아웃룩이다", vec![organization]),
+        ("누리상사 점심시간은 열두 시다", vec![organization]),
         ("누리상사 사내 포털은 두 개다", vec![organization]),
         ("오사카 여행을 간다", vec![trip]),
         ("동생 이름은 하늘이다", vec![("person", "하늘")]),

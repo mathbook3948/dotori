@@ -55,8 +55,9 @@ impl Memory {
         .map_err(|error| error.to_string())?
     }
 
-    /// Adds the links in `linked` and counts every fact in `read` as linked in the round
-    /// `round`, in one write.
+    /// Adds the links in `linked` to the facts that still hold, so a fact erased or ended
+    /// while the model thought names nothing new, and counts every fact in `read` as linked in
+    /// the round `round`, in one write.
     pub async fn link_facts(
         self: &Arc<Self>,
         round: i64,
@@ -71,11 +72,23 @@ impl Memory {
             let mut state = memory.lock();
             let (graph, _) = memory.writer(&mut state)?;
             let mut tx = graph.begin_write()?;
+            let ids: Vec<String> = linked.iter().map(|linked| linked.id.clone()).collect();
+            let holding = graph::ids(
+                &tx.execute(
+                    concat!(
+                        "MATCH (f:Fact) WHERE f.id IN $ids AND ",
+                        graph::live!(),
+                        " RETURN f.id"
+                    ),
+                    &Parameters::from([("ids", graph::strings(&ids)), graph::now()]),
+                )
+                .map_err(fail)?,
+            )?;
             for Linked {
                 id,
                 about,
                 mentions,
-            } in &linked
+            } in linked.iter().filter(|linked| holding.contains(&linked.id))
             {
                 for (naming, entities) in [("ABOUT", about), ("MENTIONS", mentions)] {
                     for entity in entities {

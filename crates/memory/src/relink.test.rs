@@ -29,13 +29,13 @@ async fn a_fact_linked_again_keeps_its_links_and_takes_the_new_ones_once() {
     let config = config();
     record(
         &config,
-        &[("heard", Some("owner"), Some("회사 메일은 아웃룩이야"))],
+        &[("heard", Some("owner"), Some("회사 프린터는 3층에 있어"))],
     );
     let memory = memory(config);
     let mail = memory
         .add_fact(fact(
-            "회사 메일은 아웃룩을 쓴다",
-            vec![entity("thing", "회사 메일")],
+            "회사 프린터는 3층에 있다",
+            vec![entity("thing", "회사 프린터")],
         ))
         .await
         .expect("added");
@@ -49,7 +49,7 @@ async fn a_fact_linked_again_keeps_its_links_and_takes_the_new_ones_once() {
 
     let unlinked = memory.facts_to_link(1, 10).await.expect("read");
     assert_eq!(unlinked.len(), 2);
-    assert_eq!(unlinked[0].said, ["회사 메일은 아웃룩이야"]);
+    assert_eq!(unlinked[0].said, ["회사 프린터는 3층에 있어"]);
 
     memory
         .link_facts(
@@ -59,9 +59,9 @@ async fn a_fact_linked_again_keeps_its_links_and_takes_the_new_ones_once() {
                 id: mail.clone(),
                 about: vec![
                     entity("organization", "누리상사"),
-                    entity("thing", "회사 메일"),
+                    entity("thing", "회사 프린터"),
                 ],
-                mentions: vec![entity("thing", "아웃룩")],
+                mentions: vec![entity("thing", "3층")],
             }],
         )
         .await
@@ -70,7 +70,7 @@ async fn a_fact_linked_again_keeps_its_links_and_takes_the_new_ones_once() {
     let linked = memory.facts(std::slice::from_ref(&mail)).expect("read");
     let mut about = linked[0].about.clone();
     about.sort();
-    assert_eq!(about, ["누리상사", "회사 메일"]);
+    assert_eq!(about, ["누리상사", "회사 프린터"]);
     let map = memory.latest_map(10).expect("mapped");
     assert_eq!(
         map.entities
@@ -79,7 +79,38 @@ async fn a_fact_linked_again_keeps_its_links_and_takes_the_new_ones_once() {
             .count(),
         1
     );
-    assert!(map.entities.iter().any(|entity| entity.name == "아웃룩"));
+    assert!(map.entities.iter().any(|entity| entity.name == "3층"));
     assert!(memory.facts_to_link(1, 10).await.expect("read").is_empty());
     assert_eq!(memory.facts_to_link(2, 10).await.expect("read").len(), 2);
+}
+
+#[tokio::test]
+async fn a_fact_erased_while_the_model_thinks_names_nothing_new() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("owner"), Some("고양이 이름은 나비야"))],
+    );
+    let memory = memory(config);
+    let cat = memory
+        .add_fact(fact("고양이 이름은 나비다", Vec::new()))
+        .await
+        .expect("added");
+    let read = memory.facts_to_link(1, 10).await.expect("read");
+    assert!(memory.erase_fact(&cat).expect("erased"));
+
+    memory
+        .link_facts(
+            1,
+            read.into_iter().map(|old| old.fact.id).collect(),
+            vec![Linked {
+                id: cat,
+                about: vec![entity("thing", "나비")],
+                mentions: Vec::new(),
+            }],
+        )
+        .await
+        .expect("linked");
+
+    assert!(memory.latest_map(10).expect("mapped").entities.is_empty());
 }
