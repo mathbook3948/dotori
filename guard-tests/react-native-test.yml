@@ -132,6 +132,7 @@ valid:
   - '<View style={[styles.place, placed({ left, top })]} />'
   - "function Line() {\n  const sliding = useAnimatedStyle(() => ({ opacity: 1 }));\n  return <Animated.View style={[styles.row, sliding]} />;\n}"
   - "function Menu() {\n  const at = placed({ left: 1 });\n  return <View style={[styles.menu, at]} />;\n}"
+  - '<GlassView glassEffectStyle={away ? GLASS_IN : GLASS_OUT} />'
 invalid:
   - "function Menu() {\n  const at = { left: 1, padding: 3 };\n  return <View style={[styles.menu, at]} />;\n}"
   - "function Menu() {\n  const at = { left: 1 };\n  return <View style={at} />;\n}"

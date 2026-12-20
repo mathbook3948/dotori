@@ -41,6 +41,12 @@ export const ASK_BUTTON = 44;
 export const AWAY_FROM_LATEST = 240;
 export const FOLLOW_SLACK = 48;
 export const EXPAND_MS = Number.parseInt(motion.expand.duration, 10);
+export const GLASS_IN = {
+  style: "regular",
+  animate: true,
+  animationDuration: EXPAND_MS / 1000,
+} as const;
+export const GLASS_OUT = { ...GLASS_IN, style: "none" } as const;
 export const RISE = spacing.rise;
 export const CHART = 120;
 export const TOGGLE_WIDTH = 46;
@@ -826,23 +832,21 @@ function sheet(scheme: Scheme) {
     quoteSaid: { flexShrink: 1 },
     quoteBy: { color: palette.text, ...typography.caption, fontWeight: 600 },
     quoteText: { color: palette.muted, ...typography.caption },
-    toLatest: {
-      position: "absolute",
-      right: spacing.lg,
-      bottom: spacing.md,
-    },
+    toLatest: { position: "absolute", right: spacing.lg },
     toLatestButton: {
       width: BUTTON,
       height: BUTTON,
       borderRadius: rounded.full,
-      alignItems: "center",
-      justifyContent: "center",
+      overflow: "hidden",
+    },
+    toLatestPress: { flex: 1, alignItems: "center", justifyContent: "center" },
+    toLatestSolid: {
       borderWidth: 1,
       borderColor: palette.line,
       backgroundColor: palette.raised,
     },
+    composerFloat: { position: "absolute", left: 0, right: 0, bottom: 0 },
     composerArea: {
-      backgroundColor: palette.raised,
       paddingHorizontal: spacing.md,
       paddingTop: spacing.xs,
       paddingBottom: spacing.sm,

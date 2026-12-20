@@ -38,8 +38,10 @@ export function useScheme(): Scheme {
 export type Place = {
   readonly left?: number;
   readonly top?: number;
+  readonly bottom?: number;
   readonly width?: number;
   readonly height?: number;
+  readonly paddingBottom?: number;
 };
 
 export function placed(place: Place): Place {

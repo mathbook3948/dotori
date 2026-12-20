@@ -170,11 +170,9 @@ test("the button to the latest line fades in when reading back and out at the bo
   const page = await opened("light");
   await talked(page, "first", "long ".repeat(400));
   const button = page.getByTestId("to-latest");
+  const place = page.getByTestId("to-latest-place");
   const drawn = (property: "opacity" | "pointerEvents") =>
-    button.evaluate(
-      (node, name) => getComputedStyle(node.parentElement ?? node)[name],
-      property,
-    );
+    place.evaluate((node, name) => getComputedStyle(node)[name], property);
   expect(await soon(async () => (await drawn("opacity")) === "0")).toBe(true);
   expect(await drawn("pointerEvents")).toBe("none");
   await saying(page, "first").scrollIntoViewIfNeeded();
@@ -182,6 +180,23 @@ test("the button to the latest line fades in when reading back and out at the bo
   await button.click();
   expect(await soon(async () => (await drawn("opacity")) === "0")).toBe(true);
   expect(await drawn("pointerEvents")).toBe("none");
+});
+
+test("the lines run on under the composer, and the latest one stops above it", async () => {
+  const page = await opened("light");
+  await talked(page, "first", "long ".repeat(400), "last");
+  const composer = await page.getByTestId("composer-area").boundingBox();
+  const list = await page.getByTestId("lines").boundingBox();
+  if (composer === null || list === null) {
+    throw new Error("the chat is not drawn");
+  }
+  expect(list.y + list.height).toBeGreaterThan(composer.y);
+  expect(
+    await soon(async () => {
+      const latest = await saying(page, "last").last().boundingBox();
+      return latest !== null && latest.y + latest.height <= composer.y;
+    }),
+  ).toBe(true);
 });
 
 test("a quote leads back to the line it answers", async () => {
