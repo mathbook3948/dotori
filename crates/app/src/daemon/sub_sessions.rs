@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_connectors::sub_session::AllowAll;
 use dotori_connectors::sub_session::cli::CliRunner;
 use dotori_connectors::sub_session::cli::CodingAgent;
 use dotori_connectors::sub_session::cli::McpServer;
@@ -85,6 +86,7 @@ impl Providers {
                 .map(|shared| shared as Arc<dyn McpServer>),
             limit: SUB_SESSION_LIMIT,
             hidden_env: self.hidden_env.clone(),
+            approver: Arc::new(AllowAll),
         }
         .run(spec)
         .await
