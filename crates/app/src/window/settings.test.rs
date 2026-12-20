@@ -6512,3 +6512,30 @@ fn a_phone_reads_the_usage_worded_as_the_section_shows_it() {
     assert_eq!(week.works.rows[0].name, words().usage.reply);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn the_key_step_never_puts_a_saved_key_back_in_its_field_and_goes_on_with_it(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("onboarding-kept-key", key_absent());
+    keep(&root, &[ANTHROPIC_KEY]);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
+    cx.run_until_parked();
+    walk_to(&view, cx, Step::Key);
+    let shown = |view: &Entity<SettingsView>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| view.api_key.read(cx).text().to_owned())
+    };
+    assert_eq!(shown(&view, cx), "");
+    click(cx, "openai");
+    click(cx, "anthropic");
+    assert_eq!(shown(&view, cx), "");
+    checked_as(&view, cx, |_, _, _| answered(Ok(())));
+
+    click(cx, "next");
+
+    assert_eq!(walked(&view, cx), Some(Step::Look));
+    assert_eq!(shown(&view, cx), "");
+    let _ = std::fs::remove_dir_all(&root);
+}
