@@ -42,6 +42,14 @@ function remembering() {
       said.push(`split:${id}`);
       return true;
     },
+    settings(part) {
+      said.push(`settings:${part}`);
+      return true;
+    },
+    setSetting(part, row, value) {
+      said.push(`set:${part}:${row}:${value}`);
+      return true;
+    },
     usage: () => false,
     watched: () => false,
     notices: () => false,

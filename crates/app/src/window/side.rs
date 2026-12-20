@@ -12,6 +12,8 @@ use dotori_link::window::FactPage;
 use dotori_link::window::Glance;
 use dotori_link::window::MemoryList;
 use dotori_link::window::RoutineList;
+use dotori_link::window::SettingsPage;
+use dotori_link::window::SettingsPart;
 use dotori_link::window::SkillList;
 use dotori_link::window::SkillPage;
 use dotori_link::window::UsageReport;
@@ -37,6 +39,7 @@ use jiff::civil::DateTime;
 
 use crate::home::Home;
 use crate::routines::Routines;
+use crate::settings::pages::Pages;
 use crate::skills::Skills;
 use crate::usage::Usage;
 use crate::window::chat::ChatView;
@@ -109,6 +112,7 @@ pub(crate) struct Keeper {
     memory: Arc<Memory>,
     skills: Arc<Skills>,
     usage: Arc<Usage>,
+    pages: Pages,
 }
 
 impl Keeper {
@@ -118,6 +122,7 @@ impl Keeper {
             memory::shared(home, cx),
             Skills::of(home),
             Usage::of(home),
+            Pages::new(home.settings()),
         )
     }
 
@@ -126,12 +131,14 @@ impl Keeper {
         memory: Arc<Memory>,
         skills: Arc<Skills>,
         usage: Arc<Usage>,
+        pages: Pages,
     ) -> Self {
         Self {
             routines,
             memory,
             skills,
             usage,
+            pages,
         }
     }
 
@@ -241,6 +248,14 @@ impl Keeping for Keeper {
 
     fn usage(&self, span: UsageSpan) -> UsageReport {
         settings::usage_worded(&self.usage, &self.routines.zone(), span)
+    }
+
+    fn settings(&self, part: SettingsPart) -> SettingsPage {
+        self.pages.page(part)
+    }
+
+    fn set_setting(&self, part: SettingsPart, row: &str, value: &str) -> SettingsPage {
+        self.pages.set(part, row, value)
     }
 }
 

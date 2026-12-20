@@ -19,6 +19,10 @@ use dotori_link::window::Learned;
 use dotori_link::window::MemoryList;
 use dotori_link::window::RoutineList;
 use dotori_link::window::RoutineRow;
+use dotori_link::window::SettingsPage;
+use dotori_link::window::SettingsPart;
+use dotori_link::window::SettingsRow;
+use dotori_link::window::SettingsValue;
 use dotori_link::window::SkillList;
 use dotori_link::window::SkillPage;
 use dotori_link::window::SkillRow;
@@ -1777,6 +1781,32 @@ impl Keeping for Shelf {
             ..UsageReport::default()
         }
     }
+
+    fn settings(&self, part: SettingsPart) -> SettingsPage {
+        SettingsPage {
+            part,
+            title: String::from("General"),
+            ..SettingsPage::default()
+        }
+    }
+
+    fn set_setting(&self, part: SettingsPart, row: &str, value: &str) -> SettingsPage {
+        SettingsPage {
+            part,
+            title: String::from("General"),
+            rows: vec![SettingsRow {
+                id: row.to_owned(),
+                label: String::from("Name"),
+                under: None,
+                value: SettingsValue::Text {
+                    text: value.to_owned(),
+                    longest: 20,
+                    lines: false,
+                },
+            }],
+            note: None,
+        }
+    }
 }
 
 fn shelf() -> Arc<Shelf> {
@@ -1915,6 +1945,27 @@ async fn a_phone_asks_for_the_usage_of_a_span() {
         panic!("the usage page");
     };
     assert_eq!(usage.span, UsageSpan::Week);
+}
+
+#[tokio::test]
+async fn a_phone_opens_a_settings_part_and_hears_it_again_after_a_change() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+
+    assert!(window.say(&FromWindow::SetSetting {
+        part: SettingsPart::General,
+        row: String::from("assistant"),
+        value: String::from("밤톨"),
+    }));
+    let Some(ToWindow::SettingsShown { page }) = heard(&window).await else {
+        panic!("the settings part");
+    };
+
+    assert_eq!(page.part, SettingsPart::General);
+    assert_eq!(page.rows[0].id, "assistant");
 }
 
 #[tokio::test]

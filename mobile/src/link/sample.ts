@@ -22,6 +22,9 @@ import type {
   SkillPage,
   UsageReport,
   Word,
+  SettingsPage,
+  SettingsPart,
+  SettingsRow,
 } from "./link";
 import { encoded } from "../attach/read";
 
@@ -613,3 +616,113 @@ export const SAMPLE_NO_USAGE: UsageReport = {
   models: { title: "", rows: [] },
   works: { title: "", rows: [] },
 };
+
+export type KeptSettings = Readonly<Record<string, string>>;
+
+export const SAMPLE_SETTINGS: KeptSettings = {
+  assistant: "도토리",
+  language: "ko",
+  pc: "서재 PC",
+  instructions: "",
+};
+
+const NAME_LONGEST = 20;
+const INSTRUCTIONS_LONGEST = 2000;
+
+const TITLES: Readonly<Record<SettingsPart, string>> = {
+  index: "설정",
+  general: "일반",
+  instructions: "지침",
+  model: "모델",
+  connectors: "연결",
+  vault: "금고",
+  about: "정보",
+};
+
+function settingsRows(
+  part: SettingsPart,
+  kept: KeptSettings,
+): readonly SettingsRow[] {
+  if (part === "index") {
+    return (["general", "instructions"] as const).map((opened) => ({
+      id: TITLES[opened],
+      label: TITLES[opened],
+      under: null,
+      value: { kind: "opens", part: opened },
+    }));
+  }
+  if (part === "general") {
+    return [
+      {
+        id: "assistant",
+        label: "이름",
+        under: null,
+        value: {
+          kind: "text",
+          text: kept["assistant"] ?? "",
+          longest: NAME_LONGEST,
+          lines: false,
+        },
+      },
+      {
+        id: "language",
+        label: "언어",
+        under: null,
+        value: {
+          kind: "choice",
+          chosen: kept["language"] ?? "ko",
+          options: [
+            { id: "ko", label: "한국어" },
+            { id: "en", label: "English" },
+          ],
+        },
+      },
+      {
+        id: "pc",
+        label: "이 PC",
+        under: null,
+        value: {
+          kind: "text",
+          text: kept["pc"] ?? "",
+          longest: NAME_LONGEST,
+          lines: false,
+        },
+      },
+    ];
+  }
+  if (part === "instructions") {
+    return [
+      {
+        id: "instructions",
+        label: "지침",
+        under:
+          "도토리가 늘 지키는 규칙이에요. 채팅창에서 바꿔 달라고 부탁해 보세요.",
+        value: {
+          kind: "text",
+          text: kept["instructions"] ?? "",
+          longest: INSTRUCTIONS_LONGEST,
+          lines: true,
+        },
+      },
+    ];
+  }
+  return [];
+}
+
+export function settingsPage(
+  part: SettingsPart,
+  kept: KeptSettings,
+  note: string | null,
+): SettingsPage {
+  return { part, title: TITLES[part], rows: settingsRows(part, kept), note };
+}
+
+export function settingsRefusal(row: string, value: string): string | null {
+  const longest = row === "instructions" ? INSTRUCTIONS_LONGEST : NAME_LONGEST;
+  if (value.trim().length <= longest) {
+    return null;
+  }
+  return row === "instructions"
+    ? `지침은 ${String(longest)}자까지 적을 수 있어요`
+    : `이름은 ${String(longest)}자까지 쓸 수 있어요`;
+}

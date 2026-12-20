@@ -32,6 +32,7 @@ export const FOLLOW_SLACK = 48;
 export const EXPAND_MS = Number.parseInt(motion.expand.duration, 10);
 export const RISE = spacing.rise;
 export const CHART = 120;
+export const SETTING_LINES = 160;
 export const TOGGLE_WIDTH = 46;
 export const TOGGLE_HEIGHT = 28;
 export const TOGGLE_KNOB = 24;
@@ -712,6 +713,54 @@ function sheet(scheme: Scheme) {
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.md,
       backgroundColor: palette.surface,
+    },
+    settingField: {
+      gap: spacing.sm,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      backgroundColor: palette.surface,
+    },
+    settingLines: {
+      color: palette.text,
+      ...typography.body,
+      minHeight: SETTING_LINES,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: rounded.lg,
+      backgroundColor: palette.canvas,
+      textAlignVertical: "top",
+      outlineStyle: "solid",
+      outlineWidth: 0,
+    },
+    settingChoices: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+    settingChoice: {
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+      borderRadius: rounded.full,
+      borderWidth: 1,
+      borderColor: palette.line,
+    },
+    settingChosen: {
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+      borderRadius: rounded.full,
+      borderWidth: 1,
+      borderColor: palette.text,
+      backgroundColor: palette.text,
+    },
+    settingChoiceText: { color: palette.text, ...typography.body },
+    settingChosenText: {
+      color: palette.canvas,
+      ...typography.body,
+      fontWeight: 600,
+    },
+    settingShown: { color: palette.muted, ...typography.body },
+    settingNote: {
+      marginBottom: spacing.md,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: rounded.lg,
+      backgroundColor: palette["danger-soft"],
     },
     routineSlot: { justifyContent: "center" },
     routineGone: {

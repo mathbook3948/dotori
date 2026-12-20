@@ -64,3 +64,72 @@ fn a_card_from_a_window_that_words_it_itself_carries_no_face() {
     .expect("written");
     assert!(written.get("face").is_none());
 }
+
+#[test]
+fn a_settings_part_and_a_change_to_it_travel_in_the_words_a_phone_reads() {
+    let shown = ToWindow::SettingsShown {
+        page: SettingsPage {
+            part: SettingsPart::General,
+            title: String::from("General"),
+            rows: vec![
+                SettingsRow {
+                    id: String::from("assistant"),
+                    label: String::from("Name"),
+                    under: None,
+                    value: SettingsValue::Text {
+                        text: String::from("Dotori"),
+                        longest: 20,
+                        lines: false,
+                    },
+                },
+                SettingsRow {
+                    id: String::from("general"),
+                    label: String::from("General"),
+                    under: None,
+                    value: SettingsValue::Opens {
+                        part: SettingsPart::Instructions,
+                    },
+                },
+            ],
+            note: None,
+        },
+    };
+
+    assert_eq!(
+        serde_json::to_value(&shown).expect("json"),
+        json!({
+            "kind": "settings_shown",
+            "page": {
+                "part": "general",
+                "title": "General",
+                "rows": [
+                    {
+                        "id": "assistant",
+                        "label": "Name",
+                        "value": { "kind": "text", "text": "Dotori", "longest": 20 }
+                    },
+                    {
+                        "id": "general",
+                        "label": "General",
+                        "value": { "kind": "opens", "part": "instructions" }
+                    }
+                ]
+            }
+        })
+    );
+    let set: FromWindow = serde_json::from_value(json!({
+        "kind": "set_setting",
+        "part": "general",
+        "row": "assistant",
+        "value": "밤톨"
+    }))
+    .expect("a change");
+    assert_eq!(
+        set,
+        FromWindow::SetSetting {
+            part: SettingsPart::General,
+            row: String::from("assistant"),
+            value: String::from("밤톨"),
+        }
+    );
+}

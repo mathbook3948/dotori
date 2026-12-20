@@ -243,6 +243,9 @@ export function connectionStore(
       fact: (id) => current?.fact(id) ?? false,
       forgetFact: (id) => current?.forgetFact(id) ?? false,
       splitFact: (id) => current?.splitFact(id) ?? false,
+      settings: (part) => current?.settings(part) ?? false,
+      setSetting: (part, row, value) =>
+        current?.setSetting(part, row, value) ?? false,
       usage: (span) => current?.usage(span) ?? false,
       watched: (watched) => current?.watched(watched) ?? false,
       notices: (stays, push) => current?.notices(stays, push) ?? false,

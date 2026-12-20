@@ -24,6 +24,7 @@ import {
   SAMPLE_MEMORY,
   SAMPLE_NO_MATCH,
   SAMPLE_SKILL,
+  SAMPLE_SETTINGS,
   SAMPLE_USAGE,
   SAMPLE_SKILLS,
   SAMPLE_TRAFFIC_ASK,
@@ -537,6 +538,45 @@ test("a fact tidying merged into another splits back off and is listed again", a
   await page.getByTestId("back").filter({ visible: true }).click();
   await page.getByTestId("memory-search").fill("판교 사무실");
   await page.getByTestId("fact-f6").waitFor();
+});
+
+test("the settings rename the assistant, pick a language and stop a name at its length", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-settings").click();
+  await page.getByTestId("settings-general").click();
+  const name = page.getByTestId("setting-assistant");
+  await name.waitFor();
+  expect(await name.inputValue()).toBe(SAMPLE_SETTINGS["assistant"] ?? "?");
+  await name.fill("밤톨");
+  await name.press("Enter");
+  await page.getByTestId("setting-language-en").click();
+  expect(
+    await page.getByTestId("setting-language-en").getAttribute("aria-checked"),
+  ).toBe("true");
+  await page.getByTestId("setting-pc").fill("가".repeat(21));
+  await page.getByTestId("setting-pc").press("Enter");
+  expect(await page.getByTestId("setting-pc").inputValue()).toBe(
+    "가".repeat(20),
+  );
+  await page.getByTestId("back").filter({ visible: true }).click();
+  await page.getByTestId("settings-general").click();
+  expect(await page.getByTestId("setting-assistant").inputValue()).toBe("밤톨");
+});
+
+test("the instructions are written on many lines and kept", async () => {
+  const page = await opened("dark");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-settings").click();
+  await page.getByTestId("settings-instructions").click();
+  const told = page.getByTestId("setting-instructions");
+  await told.fill("존댓말로 말해 줘\n밤에는 짧게");
+  await told.blur();
+  await page.getByTestId("back").filter({ visible: true }).click();
+  await page.getByTestId("settings-instructions").click();
+  expect(await page.getByTestId("setting-instructions").inputValue()).toBe(
+    "존댓말로 말해 줘\n밤에는 짧게",
+  );
 });
 
 test("the drawer opens the settings, where the usage counts over the span chosen", async () => {

@@ -49,6 +49,10 @@ import {
   SAMPLE_NO_MATCH,
   SAMPLE_NO_USAGE,
   SAMPLE_USAGE,
+  SAMPLE_SETTINGS,
+  settingsPage,
+  settingsRefusal,
+  type KeptSettings,
   SAMPLE_SKILL,
   SAMPLE_SKILLS,
   SAMPLE_ROUTINE_TOLD,
@@ -86,6 +90,7 @@ export function fakeLink(): Link {
   let routines: RoutineList = SAMPLE_ROUTINES;
   let skills: SkillList = SAMPLE_SKILLS;
   let memory: MemoryList = SAMPLE_MEMORY;
+  let kept: KeptSettings = SAMPLE_SETTINGS;
   const split = new Set<string>();
 
   function listSkills(list: SkillList) {
@@ -373,6 +378,20 @@ export function fakeLink(): Link {
       const usage =
         span === "today" ? SAMPLE_NO_USAGE : { ...SAMPLE_USAGE, span };
       setTimeout(() => tell({ kind: "usage", usage }), REPLY_DELAY_MS);
+      return true;
+    },
+    settings(part) {
+      const page = settingsPage(part, kept, null);
+      setTimeout(() => tell({ kind: "settings", page }), REPLY_DELAY_MS);
+      return true;
+    },
+    setSetting(part, row, value) {
+      const note = settingsRefusal(row, value);
+      if (note === null) {
+        kept = { ...kept, [row]: value.trim() };
+      }
+      const page = settingsPage(part, kept, note);
+      setTimeout(() => tell({ kind: "settings", page }), REPLY_DELAY_MS);
       return true;
     },
     watched: () => true,

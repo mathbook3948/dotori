@@ -19,7 +19,6 @@ use gpui::prelude::*;
 use super::SettingsView;
 use super::fields::inline_field;
 use crate::instructions;
-use crate::instructions::MAX_LENGTH;
 use crate::instructions::Refused;
 use crate::settings;
 use crate::settings::Settings;
@@ -110,12 +109,7 @@ impl Instructions {
 }
 
 fn refusal_words(refused: &Refused) -> SharedString {
-    let said = &words().settings;
-    match refused {
-        Refused::TooLong => (said.instruction_too_long)(MAX_LENGTH).into(),
-        Refused::Unsaved(error) => SharedString::from(error.clone()),
-        Refused::Empty | Refused::NotFound | Refused::Ambiguous => SharedString::default(),
-    }
+    SharedString::from(refused.worded())
 }
 
 impl SettingsView {
