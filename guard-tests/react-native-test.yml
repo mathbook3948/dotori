@@ -145,6 +145,9 @@ id: selectable-text-copies-as-said
 valid:
   - '<Text selectable>{page.text}</Text>'
   - '<Text>{keptTogether(page.text)}</Text>'
+  - '<Text selectable={false}>{keptTogether(page.text)}</Text>'
 invalid:
   - '<Text selectable>{keptTogether(page.text)}</Text>'
+  - '<Text selectable={true}>{keptTogether(page.text)}</Text>'
+  - '<Text selectable children={keptTogether(page.text)} />'
   - '<Text selectable style={styles.fact}>{keptTogether(page.text)}</Text>'

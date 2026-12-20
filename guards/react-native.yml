@@ -410,9 +410,18 @@ rule:
     regex: ^keptTogether$
   inside:
     stopBy: end
-    kind: jsx_element
-    has:
-      field: open_tag
-      has:
-        kind: jsx_attribute
-        regex: ^selectable
+    any:
+      - kind: jsx_element
+        has:
+          field: open_tag
+          has:
+            kind: jsx_attribute
+            regex: ^selectable
+            not:
+              regex: "false"
+      - kind: jsx_self_closing_element
+        has:
+          kind: jsx_attribute
+          regex: ^selectable
+          not:
+            regex: "false"
