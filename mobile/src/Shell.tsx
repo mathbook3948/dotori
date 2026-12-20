@@ -5,6 +5,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { browser } from "./browser";
 import { notices } from "./notices";
+import { persona } from "./persona";
 
 export const settings = { initialRouteName: "index" } as const;
 
@@ -23,6 +24,7 @@ const chatSeen = {
 
 export function Shell() {
   useSyncExternalStore(notices.subscribe, notices.snapshot);
+  useSyncExternalStore(persona.subscribe, persona.snapshot);
   return (
     <GestureHandlerRootView style={styles.root}>
       <KeyboardProvider>

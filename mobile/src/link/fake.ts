@@ -64,6 +64,8 @@ import {
   SAMPLE_ROUTINE_TOLD,
   SAMPLE_TEXT,
   SAMPLE_THINK,
+  SAMPLE_PERSONA,
+  SAMPLE_PERSONA_ASK,
   SAMPLE_TRAFFIC_ASK,
   SAMPLE_TRAFFIC_ASKED,
   SAMPLE_TRAFFIC_TOLD,
@@ -299,6 +301,11 @@ export function fakeLink(talk: readonly string[] = []): Link {
         }
         if (browserAsked(text)) {
           lastAsked = text;
+          return;
+        }
+        if (text === SAMPLE_PERSONA_ASK) {
+          tell({ kind: "persona", persona: SAMPLE_PERSONA });
+          tell({ kind: "working", busy: false });
           return;
         }
         if (text === SAMPLE_TRAFFIC_ASK) {

@@ -63,6 +63,20 @@ const UPSERT: &str = "ON CONFLICT (name) DO UPDATE SET sealed = excluded.sealed,
 pub(crate) const MAX_NAME: usize = 128;
 const MAX_VALUE: usize = 16 * 1024;
 const MAX_SECRETS: i64 = 256;
+
+fn insert(
+    connection: &Connection,
+    name: &str,
+    sealed: Option<&[u8]>,
+    now_ms: i64,
+) -> rusqlite::Result<usize> {
+    connection.execute(
+        &format!(
+            "INSERT INTO secrets (name, sealed, changed_ms) SELECT ?1, ?2, ?3 {ROOM} {UPSERT}"
+        ),
+        params![name, sealed, now_ms, MAX_SECRETS],
+    )
+}
 const FUTURE_TAKEN: i64 = 24 * 60 * 60 * 1000;
 
 /// One secret as a PC sends it to the others: its value, or `None` once it was removed, and
@@ -203,6 +217,31 @@ impl Vault {
         self.write(name, Some(&sealed), now_ms)
     }
 
+    #[cfg(test)]
+    pub(crate) fn fill(&self, prefix: &str, now_ms: i64) -> Result<(), String> {
+        let key = self.key(Make::Recover)?;
+        let sealed = (0..MAX_SECRETS)
+            .map(|n| {
+                let name = format!("{prefix}{n}");
+                seal(&key, &name, "value").map(|sealed| (name, sealed))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let written = self.with(|connection| {
+            immediate(connection, |connection| {
+                let mut written = 0;
+                for (name, sealed) in &sealed {
+                    written += insert(connection, name, Some(sealed), now_ms)?;
+                }
+                bump(connection)?;
+                Ok(written)
+            })
+        })?;
+        if written != sealed.len() {
+            return Err(format!("{written} of {} names went in", sealed.len()));
+        }
+        Ok(())
+    }
+
     /// Removes what is kept under `name`. The other PCs remove it too.
     pub(crate) fn remove(&self, name: &str, now_ms: i64) -> Result<(), String> {
         let name = checked_name(name)?;
@@ -212,10 +251,7 @@ impl Vault {
     fn write(&self, name: &str, sealed: Option<&[u8]>, now_ms: i64) -> Result<(), String> {
         let written = self.with(|connection| {
             immediate(connection, |connection| {
-                let written = connection.execute(
-                    &format!("INSERT INTO secrets (name, sealed, changed_ms) SELECT ?1, ?2, ?3 {ROOM} {UPSERT}"),
-                    params![name, sealed, now_ms, MAX_SECRETS],
-                )?;
+                let written = insert(connection, name, sealed, now_ms)?;
                 if written > 0 {
                     bump(connection)?;
                 }
