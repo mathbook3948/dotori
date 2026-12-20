@@ -12,7 +12,8 @@
 - A card for an app's window can say not to ask again for that app, and dotori can press a key such as Enter in it, so it can send a KakaoTalk message. Where an app shows no control to press, dotori can click a point of the window's picture, and the card shows where.
 - On Windows dotori clicks KakaoTalk and other apps that draw their own controls with the real pointer, and says so when an app runs as administrator.
 - The browser follows a window a page opens, such as a certificate window in an identity check, and goes back to the page when it closes.
-- Settings > Vault has a search field.
+- The vault and skills pages in Settings have a search field.
+- 나중에 on a card asking you to finish something in the browser puts it off, where the card kept coming back.
 - The instructions field is taller.
 - The round button down to the latest line fades in and out.
 - The Windows taskbar and Linux launchers show the acorn on its tile, and the macOS menu bar shows the acorn tinted like the items beside it.
