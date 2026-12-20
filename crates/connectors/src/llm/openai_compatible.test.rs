@@ -79,9 +79,17 @@ fn config() -> OpenAiCompatibleConfig {
     OpenAiCompatibleConfig::new("http://localhost:11434/v1/", "qwen")
 }
 
+fn room(config: &OpenAiCompatibleConfig) -> Room {
+    OpenAiCompatible::new(config.clone())
+        .expect("client")
+        .room()
+}
+
 fn sent(config: &OpenAiCompatibleConfig, request: &ModelRequest) -> Value {
-    serde_json::from_str(&body(config, request, &Files::default(), ALL).expect("body"))
-        .expect("json")
+    serde_json::from_str(
+        &body(config, request, &Files::default(), ALL, room(config)).expect("body"),
+    )
+    .expect("json")
 }
 
 #[test]
@@ -479,7 +487,14 @@ fn the_summary_request_is_a_system_prompt_and_one_user_message_without_tools() {
     config.max_tokens = Some(900);
 
     let body: Value = serde_json::from_str(
-        &summary_body(&config, &summary_request(), &Files::default(), ALL).expect("body"),
+        &summary_body(
+            &config,
+            &summary_request(),
+            &Files::default(),
+            ALL,
+            Room::DEFAULT,
+        )
+        .expect("body"),
     )
     .expect("json");
 
@@ -631,15 +646,15 @@ async fn a_task_answers_with_the_arguments_of_its_tool_call() {
     );
 }
 
-fn twelve_long_messages() -> Vec<Entry> {
-    (0..12)
+fn nine_long_messages() -> Vec<Entry> {
+    (0..9)
         .map(|n| heard(&format!("m{n:02}{}", "가".repeat(20_000))))
         .collect()
 }
 
 #[test]
 fn a_context_window_makes_the_request_carry_less() {
-    let conversation = twelve_long_messages();
+    let conversation = nine_long_messages();
     let mut small = config();
     small.context_window = Some(130_000);
 
@@ -648,7 +663,7 @@ fn a_context_window_makes_the_request_carry_less() {
 
     assert!(whole.contains("m00"));
     assert!(!cut.contains("m00"));
-    assert!(cut.contains("m11"));
+    assert!(cut.contains("m08"));
 }
 
 #[test]
@@ -714,7 +729,14 @@ fn a_summary_asked_as_the_next_turn_starts_with_the_last_request_and_asks_at_its
     let main = sent(&config(), &request(last_asked()));
 
     let branch: Value = serde_json::from_str(
-        &summary_body(&config(), &branched("two"), &Files::default(), ALL).expect("body"),
+        &summary_body(
+            &config(),
+            &branched("two"),
+            &Files::default(),
+            ALL,
+            Room::DEFAULT,
+        )
+        .expect("body"),
     )
     .expect("json");
 
@@ -736,7 +758,14 @@ fn a_summary_asked_as_the_next_turn_starts_with_the_last_request_and_asks_at_its
 #[test]
 fn a_summary_whose_message_is_not_in_the_conversation_is_asked_on_its_own() {
     let body: Value = serde_json::from_str(
-        &summary_body(&config(), &branched("gone"), &Files::default(), ALL).expect("body"),
+        &summary_body(
+            &config(),
+            &branched("gone"),
+            &Files::default(),
+            ALL,
+            Room::DEFAULT,
+        )
+        .expect("body"),
     )
     .expect("json");
 
@@ -835,9 +864,10 @@ async fn a_server_is_taken_to_cache_for_five_minutes_once_its_usage_shows_a_cach
 #[test]
 fn a_picture_the_owner_sent_goes_as_an_image_url_part_after_the_message() {
     let (heard, files) = Files::picture_sent(heard("look"));
-    let body: Value =
-        serde_json::from_str(&body(&config(), &request(vec![heard]), &files, ALL).expect("body"))
-            .expect("json");
+    let body: Value = serde_json::from_str(
+        &body(&config(), &request(vec![heard]), &files, ALL, Room::DEFAULT).expect("body"),
+    )
+    .expect("json");
 
     let content = &body["messages"][1]["content"];
     assert_eq!(content[0]["type"], "text");
@@ -890,4 +920,31 @@ async fn a_reply_counts_its_tokens_on_the_meter() {
             }
         )]
     );
+}
+
+#[tokio::test]
+async fn a_server_that_lists_no_window_is_asked_for_its_props() {
+    let listing = r#"{"data":[{"id":"gpt"}]}"#;
+    let props = r#"{"default_generation_settings":{"n_ctx":32768}}"#;
+    let (base_url, mut requests) = mock::serve(vec![(200, listing), (200, props)]).await;
+    let model = OpenAiCompatible::new(OpenAiCompatibleConfig::new(format!("{base_url}/v1"), "gpt"))
+        .expect("client");
+
+    model.measure().await;
+
+    let first = requests
+        .recv()
+        .await
+        .expect("listing")
+        .head
+        .to_ascii_lowercase();
+    let second = requests
+        .recv()
+        .await
+        .expect("props")
+        .head
+        .to_ascii_lowercase();
+    assert!(first.starts_with("get /v1/models http/1.1"));
+    assert!(second.starts_with("get /props http/1.1"));
+    assert_eq!(model.room(), Room::for_window(32_768, DEFAULT_REPLY_TOKENS));
 }

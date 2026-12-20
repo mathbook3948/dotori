@@ -65,6 +65,7 @@ pub(crate) struct LiveModel {
 
 impl LiveModel {
     pub(crate) fn new(model: Arc<dyn Model>) -> Arc<Self> {
+        measure(&model);
         Arc::new(Self {
             now: RwLock::new(model),
         })
@@ -75,7 +76,15 @@ impl LiveModel {
     }
 
     fn swap(&self, model: Arc<dyn Model>) {
+        measure(&model);
         *self.now.write().expect("unpoisoned") = model;
+    }
+}
+
+fn measure(model: &Arc<dyn Model>) {
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        let model = Arc::clone(model);
+        runtime.spawn(async move { model.measure().await });
     }
 }
 
@@ -106,6 +115,11 @@ impl Model for LiveModel {
     fn check(&self) -> BoxFuture<'_, Result<(), CheckError>> {
         let model = self.now();
         Box::pin(async move { model.check().await })
+    }
+
+    fn measure(&self) -> BoxFuture<'_, ()> {
+        let model = self.now();
+        Box::pin(async move { model.measure().await })
     }
 }
 

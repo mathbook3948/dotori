@@ -5,6 +5,11 @@ use crate::conversation::Entry;
 use crate::conversation::MessageRef;
 use crate::sub_session::SubSessionOutcome;
 
+/// The context window, in tokens, of a model whose owner set none.
+pub const DEFAULT_CONTEXT_WINDOW: u32 = 256_000;
+/// The reply length, in tokens, counted for a model whose reply limit is not known.
+pub const DEFAULT_REPLY_TOKENS: u32 = 16_000;
+
 const PROMPT_AND_TOOLS_TOKENS: u32 = 30_000;
 const LEAST_CHARS: usize = 20_000;
 
@@ -16,17 +21,33 @@ pub struct Room {
 }
 
 impl Room {
-    pub const DEFAULT: Room = Room { kept: 300_000 };
+    /// The room of [`DEFAULT_CONTEXT_WINDOW`] with a reply of [`DEFAULT_REPLY_TOKENS`].
+    pub const DEFAULT: Room = Room::for_window(DEFAULT_CONTEXT_WINDOW, DEFAULT_REPLY_TOKENS);
 
     /// The room a model's context window leaves after its reply and the reserve. One token is
     /// counted as one character, which is a cautious estimate: text takes fewer tokens than that
-    /// in most languages.
-    pub fn for_window(context_tokens: u32, output_tokens: u32) -> Room {
-        let free = context_tokens
-            .saturating_sub(output_tokens)
-            .saturating_sub(PROMPT_AND_TOOLS_TOKENS);
+    /// in most languages. In a small window the reply and the reserve take at most a quarter each,
+    /// and the floor at most a quarter, so every window leaves room the model can take.
+    pub const fn for_window(context_tokens: u32, output_tokens: u32) -> Room {
+        let quarter = context_tokens / 4;
+        let reply = if output_tokens < quarter {
+            output_tokens
+        } else {
+            quarter
+        };
+        let reserve = if PROMPT_AND_TOOLS_TOKENS < quarter {
+            PROMPT_AND_TOOLS_TOKENS
+        } else {
+            quarter
+        };
+        let free = (context_tokens - reply - reserve) as usize;
+        let least = if LEAST_CHARS < quarter as usize {
+            LEAST_CHARS
+        } else {
+            quarter as usize
+        };
         Room {
-            kept: (free as usize).max(LEAST_CHARS),
+            kept: if free > least { free } else { least },
         }
     }
 

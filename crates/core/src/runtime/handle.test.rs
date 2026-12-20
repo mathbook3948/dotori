@@ -14,6 +14,7 @@ use tokio::time;
 
 use super::*;
 use crate::BoxFuture;
+use crate::carried::Room;
 use crate::channel::Channel;
 use crate::conversation::Action;
 use crate::conversation::Entry;
@@ -1518,8 +1519,9 @@ fn a_long_conversation_is_summarized_in_the_background_and_the_summary_is_record
             .await
             .expect("valid");
 
+        let long = "가".repeat(Room::DEFAULT.kept() * 3 / 10);
         for n in 0..3 {
-            owner_says(&probe, &format!("m{n}"), &"가".repeat(90_000));
+            owner_says(&probe, &format!("m{n}"), &long);
             next(&mut asked).await;
             next(&mut probe.delivered).await;
         }

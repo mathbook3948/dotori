@@ -84,6 +84,12 @@ impl Model for Split {
     fn check(&self) -> BoxFuture<'_, Result<(), CheckError>> {
         self.chat.check()
     }
+
+    fn measure(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {
+            tokio::join!(self.chat.measure(), self.summary.measure());
+        })
+    }
 }
 
 #[cfg(test)]

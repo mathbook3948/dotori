@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
+use dotori_core::carried::DEFAULT_REPLY_TOKENS;
 use dotori_core::carried::Room;
 use dotori_core::llm::CheckError;
 use dotori_core::llm::Failure;
@@ -25,6 +26,8 @@ use serde_json::value::RawValue;
 use crate::llm::ConnectorError;
 use crate::llm::DEFAULT_SYSTEM;
 use crate::llm::SUMMARY_SYSTEM;
+use crate::llm::capacity;
+use crate::llm::capacity::Capacity;
 use crate::llm::files;
 use crate::llm::files::Files;
 use crate::llm::http;
@@ -47,7 +50,7 @@ pub const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
 /// quick and cheap, and its answers are read by dotori, not by the owner.
 pub const DEFAULT_SUMMARY_MODEL: &str = "claude-haiku-5-5";
 /// How many tokens a reply may have when the config names none.
-pub const DEFAULT_MAX_TOKENS: u32 = 16_000;
+pub const DEFAULT_MAX_TOKENS: u32 = DEFAULT_REPLY_TOKENS;
 
 /// Settings for the Claude API. `new` fills in everything but the key.
 #[derive(Clone, Debug)]
@@ -80,15 +83,6 @@ impl AnthropicConfig {
     }
 }
 
-impl AnthropicConfig {
-    fn room(&self) -> Room {
-        match self.context_window {
-            Some(window) => Room::for_window(window, self.max_tokens),
-            None => Room::DEFAULT,
-        }
-    }
-}
-
 /// The main session's model on the Claude API.
 /// A request a model declines is re-run server-side on Anthropic's recommended fallback model,
 /// except for a model that has none, such as Claude Haiku.
@@ -97,12 +91,14 @@ pub struct Anthropic {
     config: AnthropicConfig,
     client: Client,
     retry: Retry,
+    capacity: Capacity,
 }
 
 impl Anthropic {
     pub fn new(config: AnthropicConfig) -> Result<Self, ConnectorError> {
         let client = http::client().map_err(|detail| ConnectorError { detail })?;
         Ok(Self {
+            capacity: Capacity::new(config.context_window),
             config,
             client,
             retry: http::RETRY,
@@ -127,7 +123,9 @@ impl Anthropic {
         let files = files::look(&request.conversation).await;
         parse(
             &self
-                .post(Work::Reply, body(&self.config, &request, &files)?)
+                .post_sized(Work::Reply, |room| {
+                    body(&self.config, &request, &files, room)
+                })
                 .await?,
         )
     }
@@ -135,7 +133,9 @@ impl Anthropic {
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
         let files = files::look_branch(&request).await;
         let answer = self
-            .post(Work::Summary, summary_body(&self.config, &request, &files)?)
+            .post_sized(Work::Summary, |room| {
+                summary_body(&self.config, &request, &files, room)
+            })
             .await?;
         if request.branch.is_some()
             && let Some(line) = cache_line(&answer)
@@ -152,6 +152,26 @@ impl Anthropic {
                 .await?,
             request.tool.name.as_str(),
         )
+    }
+
+    async fn post_sized(
+        &self,
+        work: Work,
+        write: impl Fn(Room) -> Result<String, ModelError>,
+    ) -> Result<String, ModelError> {
+        let mut resizes = 0;
+        loop {
+            match self.post(work, write(self.room())?).await {
+                Err(error) if resizes < capacity::RESIZES && self.capacity.shrink(&error) => {
+                    resizes += 1;
+                }
+                answer => return answer,
+            }
+        }
+    }
+
+    fn room(&self) -> Room {
+        self.capacity.room(self.config.max_tokens)
     }
 
     async fn post(&self, work: Work, body: String) -> Result<String, ModelError> {
@@ -189,7 +209,29 @@ impl Model for Anthropic {
     }
 
     fn room(&self) -> Room {
-        self.config.room()
+        Anthropic::room(self)
+    }
+
+    fn measure(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {
+            let url = format!(
+                "{}/v1/models/{}",
+                self.config.base_url.trim_end_matches('/'),
+                self.config.model
+            );
+            let request = self
+                .client
+                .get(url)
+                .header("x-api-key", self.config.api_key.expose())
+                .header("anthropic-version", VERSION);
+            if let Some(tokens) = http::fetch(request)
+                .await
+                .ok()
+                .and_then(|body| capacity::described(&body))
+            {
+                self.capacity.hold(tokens);
+            }
+        })
     }
 
     fn cache(&self) -> Option<Duration> {
@@ -214,6 +256,7 @@ fn body(
     config: &AnthropicConfig,
     request: &ModelRequest,
     files: &Files,
+    room: Room,
 ) -> Result<String, ModelError> {
     let turns = transcript::build(
         &request.conversation,
@@ -221,7 +264,7 @@ fn body(
         files,
         PROVIDER,
         &reply::zone(request.time_zone.as_deref()),
-        config.room(),
+        room,
     );
     Ok(body_of(config, request, turns)?.to_string())
 }
@@ -274,6 +317,7 @@ fn summary_body(
     config: &AnthropicConfig,
     request: &SummaryRequest,
     files: &Files,
+    room: Room,
 ) -> Result<String, ModelError> {
     if let Some(branch) = &request.branch
         && let Some(turns) = transcript::branched(
@@ -281,7 +325,7 @@ fn summary_body(
             files,
             PROVIDER,
             &reply::zone(branch.request.time_zone.as_deref()),
-            config.room(),
+            room,
         )
     {
         return Ok(body_of(config, &branch.request, turns)?.to_string());

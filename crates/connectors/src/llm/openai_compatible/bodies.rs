@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use dotori_core::carried::Room;
 use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelRequest;
 use dotori_core::llm::SummaryRequest;
@@ -28,6 +29,7 @@ pub(super) fn body(
     request: &ModelRequest,
     files: &Files,
     extras: Extras,
+    room: Room,
 ) -> Result<String, ModelError> {
     let turns = transcript::build(
         &request.conversation,
@@ -35,7 +37,7 @@ pub(super) fn body(
         files,
         PROVIDER,
         &reply::zone(request.time_zone.as_deref()),
-        config.room(),
+        room,
     );
     Ok(body_of(config, request, turns, extras)?.to_string())
 }
@@ -89,6 +91,7 @@ pub(super) fn summary_body(
     request: &SummaryRequest,
     files: &Files,
     extras: Extras,
+    room: Room,
 ) -> Result<String, ModelError> {
     if let Some(branch) = &request.branch
         && let Some(turns) = transcript::branched(
@@ -96,7 +99,7 @@ pub(super) fn summary_body(
             files,
             PROVIDER,
             &reply::zone(branch.request.time_zone.as_deref()),
-            config.room(),
+            room,
         )
     {
         return Ok(body_of(config, &branch.request, turns, extras)?.to_string());
