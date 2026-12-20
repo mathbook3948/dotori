@@ -104,6 +104,15 @@ impl Forms {
         }
     }
 
+    /// Whether a form card still waits for the owner.
+    pub(crate) fn waits(&self) -> bool {
+        !self
+            .waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .is_empty()
+    }
+
     /// Takes what the owner typed on the card `id`. A card that no longer waits is passed over.
     pub(crate) fn fill(&self, (id, typed): Filled) {
         let waiting = self

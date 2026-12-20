@@ -350,7 +350,11 @@ pub(crate) struct Desktops {
     heed: Arc<Heed>,
     hand: tokio::sync::Mutex<()>,
     unchanged: Mutex<Option<Bound>>,
+    cards: OnceLock<CardsWait>,
 }
+
+/// Whether any card still waits for the owner's answer, wherever it shows.
+pub(crate) type CardsWait = Arc<dyn Fn() -> bool + Send + Sync>;
 
 type Allowance = (Option<String>, String, String);
 
@@ -383,7 +387,14 @@ impl Desktops {
             heed: Arc::new(Heed::default()),
             hand: tokio::sync::Mutex::new(()),
             unchanged: Mutex::new(None),
+            cards: OnceLock::new(),
         })
+    }
+
+    /// Does no act from now on while `cards` says a card waits for the owner, so no act can
+    /// press, or type into, a card that asks the owner, wherever that card shows.
+    pub(crate) fn hold_for(&self, cards: CardsWait) {
+        let _ = self.cards.set(cards);
     }
 
     /// What tells the acts that the owner spoke since the model asked for them.

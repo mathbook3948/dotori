@@ -474,6 +474,10 @@ pub(crate) async fn serve(
         Arc::clone(&vault),
         home.settings(),
     ));
+    desktops.hold_for({
+        let (asking, forms) = (Arc::clone(&asking), Arc::clone(&forms));
+        Arc::new(move || asking.cards_wait() || forms.waits())
+    });
     let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {
         turn,
         egress,

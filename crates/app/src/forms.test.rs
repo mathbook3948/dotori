@@ -375,3 +375,30 @@ fn closed_of(line: ToWindow) -> (u64, Closed) {
     assert!(said.is_some_and(|said| !said.is_empty()));
     (id, closed)
 }
+
+#[tokio::test]
+async fn a_form_card_waits_for_the_owner_until_it_is_answered() {
+    let folder = folder();
+    let (forms, app, _vault) = forms(&folder);
+    let mut lines = app.published();
+    assert!(!forms.waits());
+    let running = {
+        let forms = Arc::clone(&forms);
+        tokio::spawn(async move {
+            let asked = Asked::parse(
+                r#"{"what":"connector","name":"notes","address":"https://notes.example/mcp"}"#,
+            )
+            .expect("asked");
+            forms.run(9, asked).await
+        })
+    };
+    let ToWindow::Form { id, .. } = shown(&mut lines).await else {
+        panic!("a form card is shown");
+    };
+    assert!(forms.waits(), "the card waits while it shows");
+
+    forms.fill((id, None));
+    running.await.expect("ran").expect("answered");
+    assert!(!forms.waits());
+    let _ = std::fs::remove_dir_all(&folder);
+}

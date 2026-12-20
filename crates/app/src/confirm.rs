@@ -307,6 +307,17 @@ impl Asking {
         self.rooms.lapse_calls();
     }
 
+    /// Whether any card still waits for the owner: a call's, a delegated job's, or one the
+    /// browser shows.
+    pub(crate) fn cards_wait(&self) -> bool {
+        !self
+            .waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .is_empty()
+            || self.rooms.browser_waits()
+    }
+
     /// Whether the call `id` still waits for the owner, and if not, what came of it.
     pub(crate) fn status(&self, id: u64) -> Status {
         let waiting = self

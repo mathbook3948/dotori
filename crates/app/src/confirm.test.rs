@@ -534,11 +534,13 @@ async fn a_job_starts_only_on_the_owner_s_yes_and_a_lapsed_card_allows_nothing()
         };
         assert_eq!(tool, DELEGATE);
         assert_eq!(input, card, "the card shows the job as it is");
+        assert!(asking.cards_wait(), "no window is acted on while it waits");
         match answer {
             Some(ok) => assert_eq!(asking.decide(id, ok).await, None, "nothing for the model"),
             None => asking.lapse_waiting(),
         }
         assert_eq!(waiting.await.expect("answered"), allowed);
+        assert!(!asking.cards_wait());
         while published.try_recv().is_ok() {}
     }
 }
