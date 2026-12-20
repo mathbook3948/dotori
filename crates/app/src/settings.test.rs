@@ -697,6 +697,25 @@ fn embeddings_are_off_unless_named_and_take_the_key_kept_under_dotoris_name() {
 }
 
 #[test]
+fn dictation_names_its_server_and_keeps_the_key_in_the_vault() {
+    let settings = parse(json!({
+        "dictation": {"api": {"base_url": "https://api.example.com/v1", "model": "whisper-1"}}
+    }))
+    .expect("parsed");
+    let api = settings
+        .dictation
+        .and_then(|dictation| dictation.api)
+        .expect("an api");
+    assert_eq!(api.base_url, "https://api.example.com/v1");
+    assert_eq!(api.model, "whisper-1");
+    assert!(
+        parse(json!({"dictation": {"api": {"base_url": "x", "model": "y", "api_key": "sk"}}}))
+            .is_err()
+    );
+    assert!(parse(json!({"dictation": {"engine": "local"}})).is_err());
+}
+
+#[test]
 fn relayed_servers_come_by_address_or_command_and_take_the_tokens_kept_for_them() {
     let settings = parse(json!({
         "mcp": [
@@ -1150,6 +1169,12 @@ fn the_names_in_use_follow_what_is_set_up() {
                 "model": "e"
             }
         },
+        "dictation": {
+            "api": {
+                "base_url": "http://d",
+                "model": "d"
+            }
+        },
         "mcp": [
             {
                 "name": "notes",
@@ -1168,6 +1193,7 @@ fn the_names_in_use_follow_what_is_set_up() {
         [
             "ANTHROPIC_API_KEY",
             "DISCORD_BOT_TOKEN",
+            "DOTORI_DICTATION_API_KEY",
             "DOTORI_EMBEDDING_API_KEY",
             "SLACK_APP_TOKEN",
             "SLACK_BOT_TOKEN",

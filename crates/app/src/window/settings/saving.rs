@@ -61,6 +61,9 @@ impl SettingsView {
         if part == "memory" && self.search_unfinished(cx) {
             return;
         }
+        if part == "dictation" && self.dictation_unfinished(cx) {
+            return;
+        }
         let gaps = self.gaps(&[part], cx);
         if !quiet || gaps.is_empty() {
             self.gaps.retain(|gap| gap.part != part);
@@ -131,8 +134,10 @@ impl SettingsView {
         let typed_name = self.name.read(cx).text().trim().to_owned();
         let typed_pc = self.pcs.read(cx).typed_name(cx);
         let memory = self.memory_settings(cx);
+        let dictation = self.dictation_settings(cx);
         let owns = |part: &str| parts.contains(&part);
         let owns_search = owns("memory") && !self.search_unfinished(cx);
+        let owns_dictation = owns("dictation") && !self.dictation_unfinished(cx);
         let wanted = Settings::load(&self.home.settings()).and_then(|on_disk| {
             Ok(Settings {
                 model: if owns("model") {
@@ -149,6 +154,11 @@ impl SettingsView {
                     memory.clone()
                 } else {
                     on_disk.memory.clone()
+                },
+                dictation: if owns_dictation {
+                    dictation.clone()
+                } else {
+                    on_disk.dictation.clone()
                 },
                 slack: if owns("slack") {
                     slack.settings()?

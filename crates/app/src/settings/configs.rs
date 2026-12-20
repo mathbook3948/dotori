@@ -37,6 +37,7 @@ use crate::split_model::Split;
 use super::ANTHROPIC_KEY;
 use super::Asked;
 use super::AssistantSettings;
+use super::DICTATION_KEY;
 use super::DISCORD_KEY;
 use super::EMBEDDING_KEY;
 use super::MODEL_KEY;
@@ -226,6 +227,7 @@ impl Settings {
         let mut names = [
             MODEL_KEY,
             EMBEDDING_KEY,
+            DICTATION_KEY,
             ANTHROPIC_KEY,
             OPENAI_KEY,
             SLACK_APP_KEY,
@@ -251,6 +253,13 @@ impl Settings {
             .is_some_and(|memory| memory.embeddings.is_some())
         {
             names.push(EMBEDDING_KEY);
+        }
+        if self
+            .dictation
+            .as_ref()
+            .is_some_and(|dictation| dictation.api.is_some())
+        {
+            names.push(DICTATION_KEY);
         }
         if self.slack.is_some() {
             names.extend([SLACK_APP_KEY, SLACK_BOT_KEY]);

@@ -23,6 +23,7 @@ dotori-memory = { path = "../memory" }
 dotori-native = { path = "../native" }
 dotori-reach = { path = "../reach" }
 dotori-secret = { path = "../secret" }
+dotori-voice = { path = "../voice" }
 chacha20poly1305 = "0.11.0"
 getrandom = "0.4"
 mimalloc = "0.1.48"
