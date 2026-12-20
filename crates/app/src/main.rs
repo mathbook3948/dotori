@@ -40,6 +40,7 @@ mod history;
 mod home;
 mod idle;
 mod instructions;
+mod keychain;
 mod language;
 mod link;
 mod live;

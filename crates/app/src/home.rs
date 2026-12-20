@@ -108,6 +108,16 @@ impl Home {
         self.root.join("pc.sqlite3")
     }
 
+    /// The key that seals this PC's own secrets in `pc`, on a PC whose keychain cannot keep it.
+    pub(crate) fn pc_key(&self) -> PathBuf {
+        self.data().join("pc.key")
+    }
+
+    /// The lock a process holds while it makes the key that seals this PC's own secrets.
+    pub(crate) fn pc_lock(&self) -> PathBuf {
+        self.run().join("pc.lock")
+    }
+
     /// The browser profile, which keeps the owner's logins.
     pub(crate) fn browser(&self) -> PathBuf {
         self.root.join("browser")

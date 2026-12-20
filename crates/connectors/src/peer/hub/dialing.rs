@@ -1,8 +1,11 @@
 //! The lines themselves: listening for the other PCs, dialing those whose address is known,
 //! waiting longer after each failed dial, and taking each new line until it ends.
 
+use std::collections::HashMap;
+use std::net::IpAddr;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -34,6 +37,7 @@ use super::LinkState;
 use super::Linked;
 use super::ROUTES;
 use super::encoded;
+use super::hearing::routes;
 
 const DIAL_TICK: Duration = Duration::from_millis(500);
 const REDIAL_FIRST: Duration = Duration::from_secs(2);
@@ -41,6 +45,39 @@ const REDIAL_LONGEST: Duration = Duration::from_secs(60);
 const STEADY: Duration = Duration::from_secs(60);
 const BOOK_EVERY: u32 = 10;
 pub(super) const GREETING: usize = 16;
+pub(super) const GREETING_FROM_ONE: usize = 4;
+
+struct Source {
+    opening: Arc<Mutex<HashMap<IpAddr, usize>>>,
+    from: IpAddr,
+}
+
+impl Source {
+    fn take(opening: &Arc<Mutex<HashMap<IpAddr, usize>>>, from: IpAddr) -> Option<Self> {
+        let mut counts = opening.lock().expect("unpoisoned");
+        let count = counts.entry(from).or_default();
+        if *count >= GREETING_FROM_ONE {
+            return None;
+        }
+        *count += 1;
+        Some(Self {
+            opening: Arc::clone(opening),
+            from,
+        })
+    }
+}
+
+impl Drop for Source {
+    fn drop(&mut self) {
+        let mut counts = self.opening.lock().expect("unpoisoned");
+        if let Some(count) = counts.get_mut(&self.from) {
+            *count -= 1;
+            if *count == 0 {
+                counts.remove(&self.from);
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Redial {
@@ -100,9 +137,14 @@ impl Hub {
 
     async fn listen(self: Arc<Self>, listener: TcpListener) {
         let greeting = Arc::new(Semaphore::new(GREETING));
+        let opening: Arc<Mutex<HashMap<IpAddr, usize>>> = Arc::default();
         loop {
-            let Ok((stream, _)) = listener.accept().await else {
+            let Ok((stream, from)) = listener.accept().await else {
                 time::sleep(Duration::from_millis(50)).await;
+                continue;
+            };
+            let Some(source) = Source::take(&opening, from.ip()) else {
+                drop(stream);
                 continue;
             };
             let Ok(turn) = Arc::clone(&greeting).try_acquire_owned() else {
@@ -113,25 +155,33 @@ impl Hub {
             tokio::spawn(async move {
                 let book = hub.book();
                 let took = AtomicBool::new(false);
-                let invite = || {
-                    if hub.joining.swap(true, Ordering::SeqCst) {
-                        return None;
+                let admit = |key: &[u8; KEY], start: &Start| match start {
+                    Start::Link => book.find(&hex(key)).is_some(),
+                    Start::Join(_) => {
+                        if book.removed.contains(&hex(key))
+                            || hub.joining.swap(true, Ordering::SeqCst)
+                        {
+                            return false;
+                        }
+                        took.store(true, Ordering::SeqCst);
+                        true
                     }
-                    took.store(true, Ordering::SeqCst);
-                    hub.config
-                        .keep
-                        .invite()
-                        .and_then(|invite| invite.open(now()))
                 };
                 let answered = wire::answer(
                     stream,
                     &hub.config.identity,
-                    |key| book.find(&hex(key)).is_some(),
-                    invite,
+                    admit,
+                    || {
+                        hub.config
+                            .keep
+                            .invite()
+                            .and_then(|invite| invite.open(now()))
+                    },
                     &hub.hello(),
                 )
                 .await;
                 drop(turn);
+                drop(source);
                 if let Ok((line, Start::Join(_))) = &answered {
                     hub.welcome(line);
                 }
@@ -169,6 +219,7 @@ impl Hub {
             public_key: hex(&line.public_key),
             address: line.hello.address.clone(),
             since: now(),
+            heard: now(),
             window: line.hello.window,
         };
         if let Some(book) = self.edit_book(|book| book.approve(peer)) {
@@ -303,15 +354,7 @@ impl Hub {
         if let Some(message) = encoded(&json!({ "kind": BOOK, "book": book })) {
             outbox.put(message);
         }
-        let known: Vec<Value> = self
-            .routes
-            .lock()
-            .expect("unpoisoned")
-            .all()
-            .into_iter()
-            .map(|lines| json!({ "pc": lines.pc, "seq": lines.seq, "linked": lines.linked }))
-            .collect();
-        if let Some(message) = encoded(&json!({ "kind": ROUTES, "said": known })) {
+        if let Some(message) = routes(&self.routes.lock().expect("unpoisoned").all()) {
             outbox.put(message);
         }
         drop(outbox);
@@ -326,7 +369,7 @@ impl Hub {
         while let Some(message) = heard.recv().await {
             match message.get("kind").and_then(Value::as_str) {
                 Some(BOOK) => self.hear_book(&key, &message),
-                Some(ROUTES) => self.hear_routes(&message),
+                Some(ROUTES) => self.hear_routes(&key, &message),
                 Some(CARRIED) => self.hear_carried(&key, message),
                 _ => {}
             }

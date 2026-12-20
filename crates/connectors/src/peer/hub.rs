@@ -29,6 +29,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
+use serde_json::value::RawValue;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
 
@@ -160,7 +161,8 @@ pub struct Hub {
 }
 
 /// A line an approved window, such as a phone, opened to this PC. `cut` turns true once the owner
-/// takes the window away, so whoever serves the line ends it.
+/// takes the window away, or the same window opens a newer line, so whoever serves the line ends
+/// it.
 #[derive(Debug)]
 pub struct Window {
     pub line: Line,
@@ -232,7 +234,12 @@ impl Hub {
         if !self.book().find(&key).is_some_and(|peer| peer.window) {
             return;
         }
-        cuts.retain(|(_, cutting)| !cutting.is_closed());
+        cuts.retain(|(other, cutting)| {
+            if *other == key {
+                cutting.send_replace(true);
+            }
+            !cutting.is_closed()
+        });
         cuts.push((key.clone(), cutting.clone()));
         drop(cuts);
         if self.windows.send(Window { line, cut }).is_err() {
@@ -261,7 +268,8 @@ impl Hub {
         let Some(by) = self.way_to(key) else {
             return false;
         };
-        let Some(message) = self.carried(Some(key), message, None) else {
+        let Some(message) = raw(&message).and_then(|message| self.carried(key, &message, None))
+        else {
             return false;
         };
         self.put(&by, message)
@@ -273,7 +281,9 @@ impl Hub {
         let Some(by) = self.way_to(key) else {
             return false;
         };
-        let Some(message) = self.carried(Some(key), message.clone(), Some(room)) else {
+        let Some(message) =
+            raw(message).and_then(|message| self.carried(key, &message, Some(room)))
+        else {
             return false;
         };
         self.offer_on(&by, message, room)
@@ -287,13 +297,26 @@ impl Hub {
             .is_some_and(|line| line.outbox.offer(message, room))
     }
 
-    /// Queues `message` for every PC reached, linked or through others, without waiting. A line
-    /// too far behind to take it is ended, as with `send`.
+    /// Queues `message` for every approved PC reached, linked or through others, without
+    /// waiting. Each copy names the PC it is for, so a PC between that has not yet heard that a PC
+    /// was taken away passes nothing on to it. A line too far behind to take it is ended, as with
+    /// `send`.
     pub fn broadcast(&self, message: &Value) {
-        let Some(message) = self.carried(None, message.clone(), None) else {
+        let Some(message) = raw(message) else {
             return;
         };
-        self.put_all(&message, |_| true);
+        let ways: Vec<(String, String)> = self
+            .reached
+            .lock()
+            .expect("unpoisoned")
+            .iter()
+            .map(|(key, way)| (key.clone(), way.by.clone()))
+            .collect();
+        for (key, by) in ways {
+            if let Some(message) = self.carried(&key, &message, None) {
+                self.put(&by, message);
+            }
+        }
     }
 
     fn way_to(&self, key: &str) -> Option<String> {
@@ -304,16 +327,15 @@ impl Hub {
             .map(|way| way.by.clone())
     }
 
-    fn carried(&self, to: Option<&str>, message: Value, room: Option<usize>) -> Option<Arc<[u8]>> {
-        let id = self.carrying.fetch_add(1, Ordering::Relaxed);
-        encoded(&json!({
-            "kind": CARRIED,
-            "from": self.own,
-            "to": to,
-            "id": id,
-            "room": room,
-            "message": message,
-        }))
+    fn carried(&self, to: &str, message: &RawValue, room: Option<usize>) -> Option<Arc<[u8]>> {
+        encoded(&Carried {
+            kind: CARRIED,
+            from: &self.own,
+            to,
+            id: self.carrying.fetch_add(1, Ordering::Relaxed),
+            room,
+            message,
+        })
     }
 
     fn put(&self, by: &str, message: Arc<[u8]>) -> bool {
@@ -328,18 +350,6 @@ impl Hub {
         drop(lines);
         self.lines_changed();
         false
-    }
-
-    fn put_all(&self, message: &Arc<[u8]>, wanted: impl Fn(&str) -> bool) {
-        let ended = {
-            let mut lines = self.lines.lock().expect("unpoisoned");
-            let before = lines.len();
-            lines.retain(|key, line| !wanted(key) || line.outbox.put(Arc::clone(message)));
-            lines.len() < before
-        };
-        if ended {
-            self.lines_changed();
-        }
     }
 
     /// What the owner calls the PC with `key`, this one included.
@@ -378,11 +388,7 @@ impl Hub {
 
     /// The keys of every PC the owner took away.
     pub fn removed(&self) -> Vec<String> {
-        self.book()
-            .removed
-            .into_iter()
-            .map(|removed| removed.public_key)
-            .collect()
+        self.book().removed.into_iter().collect()
     }
 
     /// Where this PC listens for the others, if it does.
@@ -515,10 +521,17 @@ impl Hub {
     }
 
     fn drop_unapproved(&self, book: &Book) {
-        self.lines
-            .lock()
-            .expect("unpoisoned")
-            .retain(|key, _| book.find(key).is_some());
+        let dropped = {
+            let mut lines = self.lines.lock().expect("unpoisoned");
+            let before = lines.len();
+            lines.retain(|key, _| book.find(key).is_some());
+            lines.len() < before
+        };
+        if dropped {
+            self.lines_changed();
+        } else {
+            self.rerouted();
+        }
         self.cuts
             .lock()
             .expect("unpoisoned")
@@ -532,7 +545,23 @@ impl Hub {
     }
 }
 
-fn encoded(message: &Value) -> Option<Arc<[u8]>> {
+#[derive(Serialize)]
+struct Carried<'a> {
+    kind: &'static str,
+    from: &'a str,
+    to: &'a str,
+    id: u64,
+    room: Option<usize>,
+    message: &'a RawValue,
+}
+
+fn raw(message: &Value) -> Option<Box<RawValue>> {
+    serde_json::value::to_raw_value(message)
+        .inspect_err(|error| eprintln!("dotori: not sent to the other PCs: {error}"))
+        .ok()
+}
+
+fn encoded(message: &impl Serialize) -> Option<Arc<[u8]>> {
     wire::encode(message)
         .inspect_err(|error| eprintln!("dotori: not sent to the other PCs: {error}"))
         .ok()
