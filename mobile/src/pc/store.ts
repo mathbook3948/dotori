@@ -242,6 +242,7 @@ export function connectionStore(
       memory: (query) => current?.memory(query) ?? false,
       fact: (id) => current?.fact(id) ?? false,
       forgetFact: (id) => current?.forgetFact(id) ?? false,
+      splitFact: (id) => current?.splitFact(id) ?? false,
       usage: (span) => current?.usage(span) ?? false,
       watched: (watched) => current?.watched(watched) ?? false,
       notices: (stays, push) => current?.notices(stays, push) ?? false,

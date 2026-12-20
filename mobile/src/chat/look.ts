@@ -618,6 +618,13 @@ function sheet(scheme: Scheme) {
     heardMark: { color: palette.muted, ...typography.title },
     heardMain: { flex: 1, gap: spacing.ring },
     heardSaid: { flexDirection: "row", gap: spacing.sm },
+    takeBack: {
+      width: BUTTON,
+      height: BUTTON,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: rounded.full,
+    },
     around: {
       flexDirection: "row",
       alignItems: "center",

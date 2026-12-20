@@ -313,7 +313,8 @@ pub struct Heard {
 }
 
 /// Something around a fact, under a label: a fact it took in, replaced or was replaced by, or
-/// the last day it held. `opens` is set when the row names a fact the page can open.
+/// the last day it held. `opens` is set when the row names a fact the page can open, and `undo`
+/// when the owner can take back what tidying memory did there.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Around {
     pub id: String,
@@ -323,6 +324,16 @@ pub struct Around {
     pub when: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub opens: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo: Option<Undo>,
+}
+
+/// Taking back what tidying memory did: the fact to send in [`FromWindow::SplitFact`], and the
+/// words on the button.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Undo {
+    pub fact: String,
+    pub label: String,
 }
 
 /// The usage page worded by this PC for one span: the spans to choose from, the totals, a bar

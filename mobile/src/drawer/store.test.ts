@@ -32,6 +32,7 @@ function glancing() {
     memory: () => false,
     fact: () => false,
     forgetFact: () => false,
+    splitFact: () => false,
     usage: () => false,
     watched: () => false,
     notices: () => false,

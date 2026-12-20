@@ -86,6 +86,7 @@ export function fakeLink(): Link {
   let routines: RoutineList = SAMPLE_ROUTINES;
   let skills: SkillList = SAMPLE_SKILLS;
   let memory: MemoryList = SAMPLE_MEMORY;
+  const split = new Set<string>();
 
   function listSkills(list: SkillList) {
     skills = list;
@@ -352,9 +353,19 @@ export function fakeLink(): Link {
     },
     fact(id) {
       const row = memory.facts.find((one) => one.id === id);
+      const sample = SAMPLE_FACTS.get(id);
       const fact =
-        SAMPLE_FACTS.get(id) ??
-        (row === undefined ? null : { ...row, heard: [], around: [] });
+        sample === undefined
+          ? row === undefined
+            ? null
+            : { ...row, heard: [], around: [] }
+          : {
+              ...sample,
+              around: sample.around.filter(
+                (around) =>
+                  around.undo === null || !split.has(around.undo.fact),
+              ),
+            };
       setTimeout(() => tell({ kind: "fact", id, fact }), REPLY_DELAY_MS);
       return true;
     },
@@ -366,6 +377,22 @@ export function fakeLink(): Link {
     },
     watched: () => true,
     notices: () => true,
+    splitFact(id) {
+      split.add(id);
+      const taken = [...SAMPLE_FACTS.values()]
+        .flatMap((page) => page.around)
+        .find((around) => around.undo?.fact === id);
+      if (taken !== undefined) {
+        memory = {
+          ...memory,
+          facts: [
+            { id, text: taken.text, learned: taken.when },
+            ...memory.facts,
+          ],
+        };
+      }
+      return true;
+    },
     forgetFact(id) {
       memory = {
         ...memory,

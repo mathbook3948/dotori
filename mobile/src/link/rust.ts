@@ -35,6 +35,7 @@ import {
   Tone,
   Traffic,
   Speaker,
+  Undo,
 } from "./link";
 import type { JoinFailure, Pairing } from "./pairing";
 import { DEVICE, deviceOf, PC, pcOf, SEAL, sealOf, type Vault } from "./vault";
@@ -549,6 +550,18 @@ export function forgetFactLine(id: string): string {
   return JSON.stringify({ kind: "forget_fact", id });
 }
 
+export function splitFactLine(id: string): string {
+  return JSON.stringify({ kind: "split_fact", id });
+}
+
+function undoOf(said: unknown): Undo | null {
+  if (typeof said !== "object" || said === null) {
+    return null;
+  }
+  const fact = wordOf(said, "fact");
+  return fact === "" ? null : { fact, label: wordOf(said, "label") };
+}
+
 function listed(said: unknown, name: string): readonly object[] {
   const value =
     typeof said === "object" && said !== null ? field(said, name) : null;
@@ -739,6 +752,7 @@ function factPageOf(said: unknown): FactPage | null {
       text: wordOf(around, "text"),
       when: wordOf(around, "when"),
       opens: field(around, "opens") === true ? wordOf(around, "id") : null,
+      undo: undoOf(field(around, "undo")),
     })),
   };
 }
@@ -895,6 +909,9 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     forgetFact(id) {
       return line.say(forgetFactLine(id));
+    },
+    splitFact(id) {
+      return line.say(splitFactLine(id));
     },
     usage(span) {
       return line.say(usageLine(span));

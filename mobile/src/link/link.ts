@@ -233,6 +233,12 @@ export type Around = {
   readonly text: string;
   readonly when: string;
   readonly opens: string | null;
+  readonly undo: Undo | null;
+};
+
+export type Undo = {
+  readonly fact: string;
+  readonly label: string;
 };
 
 export type FactPage = {
@@ -378,6 +384,7 @@ export type Link = {
   readonly memory: (query: string) => boolean;
   readonly fact: (id: string) => boolean;
   readonly forgetFact: (id: string) => boolean;
+  readonly splitFact: (id: string) => boolean;
   readonly usage: (span: UsageSpan) => boolean;
   readonly watched: (watched: boolean) => boolean;
   readonly notices: (stays: boolean, push: Seat | null) => boolean;

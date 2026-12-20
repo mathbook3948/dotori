@@ -17,6 +17,7 @@ export type MemoryStore = {
   readonly search: (query: string) => void;
   readonly open: (id: string) => void;
   readonly forget: (id: string) => void;
+  readonly split: (page: string, fact: string) => void;
 };
 
 const NOTHING: Kept = { query: "", list: null, facts: {} };
@@ -77,6 +78,21 @@ export function memoryStore(link: Link): MemoryStore {
       const shown = kept.facts[id] ?? { page: null, gone: false };
       change({ ...kept, facts: { ...kept.facts, [id]: shown } });
       link.fact(id);
+    },
+    split(page, fact) {
+      const shown = kept.facts[page];
+      const opened = shown?.page ?? null;
+      if (shown === undefined || opened === null || !link.splitFact(fact)) {
+        return;
+      }
+      const around = opened.around.filter((row) => row.undo?.fact !== fact);
+      change({
+        ...kept,
+        facts: {
+          ...kept.facts,
+          [page]: { ...shown, page: { ...opened, around } },
+        },
+      });
     },
     forget(id) {
       if (!link.forgetFact(id)) {

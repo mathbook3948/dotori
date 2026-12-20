@@ -38,6 +38,10 @@ function remembering() {
       said.push(`forget:${id}`);
       return true;
     },
+    splitFact(id) {
+      said.push(`split:${id}`);
+      return true;
+    },
     usage: () => false,
     watched: () => false,
     notices: () => false,
@@ -108,5 +112,46 @@ test("forgetting leaves the list at once and marks the fact gone", () => {
   expect(said.at(-1)).toBe("forget:b");
   expect(store.snapshot().list?.facts.map((row) => row.id)).toEqual(["a"]);
   expect(store.snapshot().facts["b"]).toEqual({ page: null, gone: true });
+  unsubscribe();
+});
+
+test("taking back what tidying merged tells the PC and drops the row at once", () => {
+  const { link, said, send } = remembering();
+  const store = memoryStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  store.open("kept");
+  send({
+    kind: "fact",
+    id: "kept",
+    fact: {
+      id: "kept",
+      text: "lives in Busan",
+      learned: "2026-12-19",
+      heard: [],
+      around: [
+        {
+          id: "0:taken",
+          label: "Merged",
+          text: "Busan is home",
+          when: "2026-12-18",
+          opens: null,
+          undo: { fact: "taken", label: "Split" },
+        },
+        {
+          id: "1:old",
+          label: "Replaced",
+          text: "lives in Seoul",
+          when: "2026",
+          opens: "old",
+          undo: null,
+        },
+      ],
+    },
+  });
+  store.split("kept", "taken");
+  expect(said.at(-1)).toBe("split:taken");
+  expect(
+    store.snapshot().facts["kept"]?.page?.around.map((row) => row.id),
+  ).toEqual(["1:old"]);
   unsubscribe();
 });

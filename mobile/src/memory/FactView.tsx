@@ -85,7 +85,12 @@ function Opened({
       data={page.around}
       keyExtractor={(around) => around.id}
       renderItem={({ item }) => (
-        <AroundRow around={item} styles={styles} scheme={scheme} />
+        <AroundRow
+          page={page.id}
+          around={item}
+          styles={styles}
+          scheme={scheme}
+        />
       )}
       ItemSeparatorComponent={() => <View style={styles.factGap} />}
       ListHeaderComponent={<Head page={page} styles={styles} />}
@@ -146,10 +151,12 @@ function HeardRow({
 }
 
 function AroundRow({
+  page,
   around,
   styles,
   scheme,
 }: {
+  readonly page: string;
   readonly around: Around;
   readonly styles: Sheet;
   readonly scheme: Scheme;
@@ -169,6 +176,7 @@ function AroundRow({
   return opens === null ? (
     <View testID="fact-around" style={styles.around}>
       <AroundSaid around={around} styles={styles} />
+      <TakeBack page={page} around={around} styles={styles} scheme={scheme} />
     </View>
   ) : (
     <Pressable
@@ -178,9 +186,48 @@ function AroundRow({
       style={styles.around}
     >
       <AroundSaid around={around} styles={styles} />
+      <TakeBack page={page} around={around} styles={styles} scheme={scheme} />
       <Ionicons
         name="chevron-forward"
         size={ICON_SMALL}
+        color={palettes[scheme].muted}
+      />
+    </Pressable>
+  );
+}
+
+function TakeBack({
+  page,
+  around,
+  styles,
+  scheme,
+}: {
+  readonly page: string;
+  readonly around: Around;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+}) {
+  if (around.undo === null) {
+    return null;
+  }
+  const { fact, label } = around.undo;
+
+  function took() {
+    tick();
+    memory.split(page, fact);
+  }
+
+  return (
+    <Pressable
+      testID={`fact-undo-${fact}`}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={took}
+      style={styles.takeBack}
+    >
+      <Ionicons
+        name="arrow-undo-outline"
+        size={ICON_SMALL + 2}
         color={palettes[scheme].muted}
       />
     </Pressable>

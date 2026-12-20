@@ -37,6 +37,7 @@ function testLink() {
     memory: () => false,
     fact: () => false,
     forgetFact: () => false,
+    splitFact: () => false,
     usage: () => false,
     watched(watched) {
       said.push(`watched:${String(watched)}`);

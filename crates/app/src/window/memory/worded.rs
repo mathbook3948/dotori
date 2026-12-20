@@ -7,9 +7,11 @@ use dotori_link::window::FactRow;
 use dotori_link::window::Heard;
 use dotori_link::window::Hinted;
 use dotori_link::window::MemoryList;
+use dotori_link::window::Undo;
 use dotori_memory::FactDetail;
 use dotori_memory::FoundFact;
 use dotori_memory::Memory;
+use dotori_memory::Replaced;
 
 use crate::words::words;
 
@@ -91,6 +93,12 @@ fn page(detail: &FactDetail) -> FactPage {
             at: stamp(record.at_ms),
         })
         .collect();
+    let undo = |fact: &str, label: &str| {
+        Some(Undo {
+            fact: fact.to_owned(),
+            label: label.to_owned(),
+        })
+    };
     let mut around: Vec<Around> = detail
         .absorbed
         .iter()
@@ -100,29 +108,35 @@ fn page(detail: &FactDetail) -> FactPage {
             text: fact.text.clone(),
             when: date(fact.valid_from_ms),
             opens: false,
+            undo: undo(&fact.id, said.split),
         })
         .collect();
-    let related = |label: &str, fact: &FoundFact| Around {
-        id: fact.id.clone(),
+    let related = |label: &str, replaced: &Replaced, taken_back: &str| Around {
+        id: replaced.fact.id.clone(),
         label: label.to_owned(),
-        text: fact.text.clone(),
-        when: match fact.valid_to_ms {
-            Some(end) => format!("{} ~ {}", date(fact.valid_from_ms), date(end)),
-            None => date(fact.valid_from_ms),
+        text: replaced.fact.text.clone(),
+        when: match replaced.fact.valid_to_ms {
+            Some(end) => format!("{} ~ {}", date(replaced.fact.valid_from_ms), date(end)),
+            None => date(replaced.fact.valid_from_ms),
         },
         opens: true,
+        undo: if replaced.by_tidying {
+            undo(taken_back, said.undo_change)
+        } else {
+            None
+        },
     };
     around.extend(
         detail
             .previous
             .iter()
-            .map(|previous| related(said.previous, &previous.fact)),
+            .map(|previous| related(said.previous, previous, &previous.fact.id)),
     );
     around.extend(
         detail
             .next
             .iter()
-            .map(|next| related(said.next, &next.fact)),
+            .map(|next| related(said.next, next, &detail.fact.id)),
     );
     if detail.passed
         && let Some(end) = detail.fact.valid_to_ms
@@ -133,6 +147,7 @@ fn page(detail: &FactDetail) -> FactPage {
             text: date(end - 1),
             when: String::new(),
             opens: false,
+            undo: undo(&detail.fact.id, said.undo_change),
         });
     }
     FactPage {

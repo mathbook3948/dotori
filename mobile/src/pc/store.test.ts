@@ -87,6 +87,10 @@ function testLink() {
       said.push(`forget:${id}`);
       return true;
     },
+    splitFact(id) {
+      said.push(`split:${id}`);
+      return true;
+    },
     usage(span) {
       said.push(`usage:${span}`);
       return true;

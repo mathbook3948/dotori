@@ -16,6 +16,7 @@ import {
   memoryLine,
   factLine,
   forgetFactLine,
+  splitFactLine,
   usageLine,
   skillLine,
   SKILLS,
@@ -861,7 +862,12 @@ test("the memory page and an opened fact read as the PC words them", () => {
           when: "2026",
           opens: true,
         },
-        { id: "passed", label: "Last day", text: "2026-12-20" },
+        {
+          id: "passed",
+          label: "Last day",
+          text: "2026-12-20",
+          undo: { fact: "f1", label: "Undo" },
+        },
       ],
     },
   };
@@ -887,6 +893,7 @@ test("the memory page and an opened fact read as the PC words them", () => {
           text: "likes coffee",
           when: "2026",
           opens: "f0",
+          undo: null,
         },
         {
           id: "1:passed",
@@ -894,6 +901,7 @@ test("the memory page and an opened fact read as the PC words them", () => {
           text: "2026-12-20",
           when: "",
           opens: null,
+          undo: { fact: "f1", label: "Undo" },
         },
       ],
     },
@@ -911,6 +919,10 @@ test("the memory page and an opened fact read as the PC words them", () => {
   expect(JSON.parse(forgetFactLine("f1"))).toEqual({
     kind: "forget_fact",
     id: "f1",
+  });
+  expect(JSON.parse(splitFactLine("f2"))).toEqual({
+    kind: "split_fact",
+    id: "f2",
   });
 });
 

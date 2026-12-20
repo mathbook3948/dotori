@@ -507,6 +507,20 @@ test("a fact shows the words it rests on, leads to the one it replaced and is er
   );
 });
 
+test("a fact tidying merged into another splits back off and is listed again", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-memory-open").click();
+  await page.getByTestId("memory-search").fill("판교");
+  await page.getByTestId("fact-f3").click();
+  await page.getByTestId("fact-undo-f6").click();
+  await page.getByTestId("fact-undo-f6").waitFor({ state: "detached" });
+  await page.getByTestId("fact-around-f0").waitFor();
+  await page.getByTestId("back").filter({ visible: true }).click();
+  await page.getByTestId("memory-search").fill("판교 사무실");
+  await page.getByTestId("fact-f6").waitFor();
+});
+
 test("the drawer opens the settings, where the usage counts over the span chosen", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();

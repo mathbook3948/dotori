@@ -986,3 +986,68 @@ fn a_phone_reads_the_facts_and_one_fact_with_the_words_it_rests_on() {
     assert_eq!(shown(&memory, "missing"), None);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_phone_sees_the_facts_tidying_merged_with_a_button_to_take_each_back() {
+    let (home, kept, root) = seeded("phone-merged");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let taken = runtime.block_on(async {
+        let writer = Memory::new(MemoryConfig {
+            record: home.record(),
+            graph: home.graph(),
+            dictionaries: home.dictionaries(),
+            embedding: None,
+            follows: false,
+            read_only: false,
+        });
+        let taken = writer
+            .add_fact(NewFact {
+                text: String::from("민수는 부산 산다"),
+                valid_from_ms: 1_000,
+                source: FactSource::Extracted,
+                about: Vec::new(),
+                mentions: Vec::new(),
+                evidence: vec![String::from("r0001")],
+                style: 0,
+            })
+            .await
+            .expect("added");
+        writer
+            .tidy_facts(
+                1,
+                Vec::new(),
+                Tidying {
+                    merges: vec![(kept.clone(), vec![taken.clone()])],
+                    ..Tidying::default()
+                },
+            )
+            .await
+            .expect("absorbed");
+        taken
+    });
+    drop(runtime);
+    let memory = Memory::read_only(MemoryConfig {
+        record: home.record(),
+        graph: home.graph(),
+        dictionaries: home.dictionaries(),
+        embedding: None,
+        follows: false,
+        read_only: true,
+    });
+
+    let page = shown(&memory, &kept).expect("the fact");
+    assert_eq!(page.around.len(), 1);
+    assert_eq!(page.around[0].label, words().memory.absorbed);
+    assert_eq!(page.around[0].text, "민수는 부산 산다");
+    assert_eq!(
+        page.around[0].undo,
+        Some(dotori_link::window::Undo {
+            fact: taken,
+            label: words().memory.split.to_owned(),
+        })
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
