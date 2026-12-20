@@ -635,7 +635,22 @@ impl Browser {
         if let Some(open) = self.shown_tab() {
             open.chooser.lock().expect("unpoisoned").take();
         }
-        if input.get("cancel").and_then(Value::as_bool) == Some(true) || picker.is_null() {
+        let cancel = input.get("cancel").and_then(Value::as_bool) == Some(true);
+        if picker.get("kind").and_then(Value::as_str) == Some("dialog") {
+            let at = picker
+                .get("session")
+                .and_then(Value::as_str)
+                .unwrap_or(session);
+            let mut answer = json!({ "accept": !cancel && input.get("accept").and_then(Value::as_bool) == Some(true) });
+            if let Some(text) = input.get("text").and_then(Value::as_str) {
+                answer["promptText"] = json!(text);
+            }
+            return cdp
+                .send("Page.handleJavaScriptDialog", answer, Some(at))
+                .await
+                .map(drop);
+        }
+        if cancel || picker.is_null() {
             return Ok(());
         }
         match picker.get("kind").and_then(Value::as_str) {

@@ -1940,6 +1940,56 @@ fn done_in_the_browser_window_gives_the_browser_back_once(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn the_owner_answers_a_pages_prompt_in_the_browser_window(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = hand_over(cx);
+    let _ = told_browser(&mut wired);
+    let browser = view
+        .read_with(cx, |view, _| view.browser)
+        .expect("a window");
+    let mut shown = VisualTestContext::from_window(browser.into(), cx);
+    browser_state(
+        &view,
+        &mut shown,
+        &wired,
+        serde_json::json!({"mode": "owner", "picker": {
+            "kind": "dialog", "type": "prompt", "message": "이름은?", "value": "Yuno",
+        }}),
+    );
+
+    click(&mut shown, "accept");
+
+    assert_eq!(
+        told_browser(&mut wired),
+        [serde_json::json!({"kind": "pick", "accept": true, "text": "Yuno"})]
+    );
+}
+
+#[gpui::test]
+fn the_owner_refuses_a_pages_confirm_in_the_browser_window(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = hand_over(cx);
+    let _ = told_browser(&mut wired);
+    let browser = view
+        .read_with(cx, |view, _| view.browser)
+        .expect("a window");
+    let mut shown = VisualTestContext::from_window(browser.into(), cx);
+    browser_state(
+        &view,
+        &mut shown,
+        &wired,
+        serde_json::json!({"mode": "owner", "picker": {
+            "kind": "dialog", "type": "confirm", "message": "지울까요?",
+        }}),
+    );
+
+    click(&mut shown, "refuse");
+
+    assert_eq!(
+        told_browser(&mut wired),
+        [serde_json::json!({"kind": "pick", "accept": false})]
+    );
+}
+
+#[gpui::test]
 fn later_puts_the_card_away_until_dotori_asks_something_else(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
