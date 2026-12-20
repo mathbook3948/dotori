@@ -18,6 +18,8 @@ const IOS_PHONE = "iPhone 17 Pro";
 const BUNDLER = "http://localhost:8081";
 const SAMPLE_TALK = ["샘플", "샘플", "샘플"];
 const SETTLE_MS = 20_000;
+const LOGGED_SIDE = 1200;
+const LOGGED_QUALITY = 70;
 const SCHEMES = ["light", "dark"] as const;
 
 const { positionals } = parseArgs({
@@ -119,7 +121,13 @@ async function iosShot(): Promise<void> {
     await $`xcrun simctl terminate ${udid} io.github.mathbook3948.dotori`.nothrow();
     await $`xcrun simctl openurl ${udid} ${url}`;
     await Bun.sleep(SETTLE_MS);
-    await $`xcrun simctl io ${udid} screenshot ${mobile}shots/ios-chat-${scheme}.png`;
+    const shot = `${mobile}shots/ios-chat-${scheme}`;
+    await $`xcrun simctl io ${udid} screenshot ${shot}.png`;
+    await $`sips -Z ${LOGGED_SIDE} -s format jpeg -s formatOptions ${LOGGED_QUALITY} ${shot}.png --out ${shot}.jpg`.quiet();
+    const logged = Buffer.from(await Bun.file(`${shot}.jpg`).arrayBuffer());
+    process.stdout.write(
+      `shot ios-chat-${scheme} ${logged.toString("base64")}\n`,
+    );
   }
   bundler.kill();
 }
