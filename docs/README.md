@@ -41,4 +41,3 @@
 ## product
 
 - [제품 방향](product/direction.md): dotori가 어떤 제품인지 정의한다.
-
