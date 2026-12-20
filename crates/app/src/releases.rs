@@ -1,7 +1,8 @@
 //! Whether a newer dotori is out, and fetching its installer for this PC. dotori asks only
 //! GitHub, where its releases are published, over `https` alone, and only when the owner opens
 //! the About page. An installer is opened only when it came from the release's own download
-//! address and its hash matches the release's `SHA256SUMS`.
+//! address, the release's `SHA256SUMS` carries a signature by the release key built in here, and
+//! the installer's hash matches the one those signed checksums give.
 
 use std::future::Future;
 use std::io::Write;
@@ -10,6 +11,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use dotori_mcp::fetch::HttpsStream;
+use ed25519_dalek::Signature;
+use ed25519_dalek::VerifyingKey;
 use serde_json::Value;
 use sha2::Digest;
 use sha2::Sha256;
@@ -20,7 +23,16 @@ const STALL: Duration = Duration::from_secs(30);
 const ANSWER_LONGEST: usize = 1024 * 1024;
 const SUMS_LONGEST: usize = 64 * 1024;
 const INSTALLER_LONGEST: usize = 512 * 1024 * 1024;
+const SIGNATURE_LONGEST: usize = 1024;
 const SUMS: &str = "SHA256SUMS";
+const SIGNATURE: &str = "SHA256SUMS.sig";
+
+/// The public half of the key the release workflow signs `SHA256SUMS` with, as the raw 32 bytes
+/// of the Ed25519 key in `.github/assets/release-key.pem`.
+pub(crate) const RELEASE_KEY: [u8; 32] = [
+    0xce, 0xbb, 0x3b, 0xac, 0x3d, 0x3c, 0x18, 0x85, 0x05, 0x74, 0xea, 0xcf, 0xc0, 0xa5, 0xf1, 0x24,
+    0x36, 0x68, 0xfb, 0xce, 0xa1, 0x97, 0x54, 0x93, 0x82, 0x39, 0xbc, 0x1b, 0x4c, 0x41, 0xa2, 0x4e,
+];
 
 /// Reads from the web chunk by chunk. The windows read through [`HttpsStream`], tests through a
 /// stand-in.
@@ -66,13 +78,14 @@ pub(crate) struct Release {
 }
 
 /// One file of a release that installs dotori, at the release's own download address, with
-/// the address of the checksums that vouch for it.
+/// the addresses of the checksums that vouch for it and of their signature.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Installer {
     pub(crate) kind: Kind,
     pub(crate) name: String,
     pub(crate) url: String,
     pub(crate) sums: String,
+    pub(crate) signature: String,
     /// Its size in bytes, as the release gives it, or 0 when it does not.
     pub(crate) size: u64,
 }
@@ -82,7 +95,7 @@ pub(crate) struct Installer {
 pub(crate) enum Unfetched {
     /// The file could not be read or kept.
     Failed(String),
-    /// The release's checksums do not vouch for the file.
+    /// The release key did not sign the release's checksums, or they do not vouch for the file.
     Unverified,
 }
 
@@ -152,6 +165,13 @@ fn download_address(source: &str, tag: &str, name: &str) -> Option<String> {
     ))
 }
 
+fn page_address(source: &str, tag: &str) -> Option<String> {
+    let (owner, repo) = repository(source)?;
+    Some(format!(
+        "https://github.com/{owner}/{repo}/releases/tag/{tag}"
+    ))
+}
+
 fn numbers(version: &str) -> Option<Vec<u64>> {
     let version = version.strip_prefix('v').unwrap_or(version);
     let core = version.split(['-', '+']).next()?;
@@ -160,7 +180,8 @@ fn numbers(version: &str) -> Option<Vec<u64>> {
 
 /// The release GitHub's `answer` names when it is newer than `current`, with the installer a PC
 /// of `kind` takes. An asset counts only at the download address of `source`'s own release of
-/// that tag, and an installer only when the release also carries its checksums.
+/// that tag, and an installer only when its name carries that tag and the release also carries
+/// its checksums and their signature.
 pub(crate) fn newer(
     answer: &str,
     source: &str,
@@ -169,10 +190,10 @@ pub(crate) fn newer(
 ) -> Option<Release> {
     let release: Value = serde_json::from_str(answer).ok()?;
     let tag = release.get("tag_name")?.as_str()?;
-    let page = release.get("html_url")?.as_str()?;
     if !plain(tag) || numbers(tag)? <= numbers(current)? {
         return None;
     }
+    let page = page_address(source, tag)?;
     let assets: Vec<(&str, &str, u64)> = release
         .get("assets")
         .and_then(Value::as_array)
@@ -186,22 +207,27 @@ pub(crate) fn newer(
                 .then_some((name, url, size))
         })
         .collect();
-    let sums = assets.iter().find(|(name, _, _)| *name == SUMS);
-    let installer = kind.zip(sums).and_then(|(kind, (_, sums, _))| {
+    let url_of = |wanted: &str| {
         assets
             .iter()
-            .find(|(name, _, _)| name.ends_with(kind.ending()))
-            .map(|(name, url, size)| Installer {
-                kind,
-                name: (*name).to_owned(),
-                url: (*url).to_owned(),
-                sums: (*sums).to_owned(),
-                size: *size,
-            })
+            .find(|(name, _, _)| *name == wanted)
+            .map(|(_, url, size)| ((*url).to_owned(), *size))
+    };
+    let installer = kind.and_then(|kind| {
+        let name = format!("dotori-{tag}{}", kind.ending());
+        let (url, size) = url_of(&name)?;
+        Some(Installer {
+            kind,
+            name,
+            url,
+            sums: url_of(SUMS)?.0,
+            signature: url_of(SIGNATURE)?.0,
+            size,
+        })
     });
     Some(Release {
         version: tag.strip_prefix('v').unwrap_or(tag).to_owned(),
-        page: page.to_owned(),
+        page,
         installer,
     })
 }
@@ -251,17 +277,38 @@ pub(crate) fn fetch(
     got: &dyn Fn(u64),
 ) -> Result<PathBuf, Unfetched> {
     let web = HttpsStream::new(STALL).map_err(Unfetched::Failed)?;
-    block_on(fetched(&web, folder, installer, got))
+    let key = VerifyingKey::from_bytes(&RELEASE_KEY)
+        .map_err(|error| Unfetched::Failed(error.to_string()))?;
+    block_on(fetched(&web, folder, installer, &key, got))
         .ok_or_else(|| Unfetched::Failed(String::from("no runtime")))?
 }
 
-/// Reads the release's checksums first, then streams the installer into a `.part` file while
-/// hashing it, and gives it its own name only when the hash is the one the checksums give.
-/// The folder keeps only the installer fetched last, so older ones never pile up.
+async fn signed_sums(
+    web: &impl Web,
+    installer: &Installer,
+    key: &VerifyingKey,
+) -> Result<String, Unfetched> {
+    let sums = whole(web, &installer.sums, SUMS_LONGEST)
+        .await
+        .map_err(Unfetched::Failed)?;
+    let signature = whole(web, &installer.signature, SIGNATURE_LONGEST)
+        .await
+        .map_err(Unfetched::Failed)?;
+    let signature = Signature::from_slice(&signature).map_err(|_| Unfetched::Unverified)?;
+    key.verify_strict(&sums, &signature)
+        .map_err(|_| Unfetched::Unverified)?;
+    String::from_utf8(sums).map_err(|_| Unfetched::Unverified)
+}
+
+/// Reads the release's checksums and their signature first and trusts the checksums only when
+/// `key` signed exactly them. Then streams the installer into a `.part` file while hashing it,
+/// and gives it its own name only when the hash is the one the checksums give. The folder keeps
+/// only the installer fetched last, so older ones never pile up.
 pub(crate) async fn fetched(
     web: &impl Web,
     folder: &Path,
     installer: &Installer,
+    key: &VerifyingKey,
     got: &dyn Fn(u64),
 ) -> Result<PathBuf, Unfetched> {
     let failed = |error: std::io::Error| Unfetched::Failed(error.to_string());
@@ -271,10 +318,7 @@ pub(crate) async fn fetched(
             installer.name
         )));
     }
-    let sums = whole(web, &installer.sums, SUMS_LONGEST)
-        .await
-        .map_err(Unfetched::Failed)?;
-    let sums = String::from_utf8_lossy(&sums);
+    let sums = signed_sums(web, installer, key).await?;
     let expected = sum_of(&sums, &installer.name)
         .ok_or(Unfetched::Unverified)?
         .to_ascii_lowercase();
