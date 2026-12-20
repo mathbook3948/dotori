@@ -7,6 +7,8 @@
 pub mod desktop;
 pub mod notice;
 mod password;
+#[cfg(target_os = "windows")]
+mod pipes;
 mod programs;
 
 pub use programs::find_program;
@@ -14,6 +16,10 @@ pub use programs::read_search_path_soon;
 pub use programs::search_folders;
 
 pub use password::PasswordTyping;
+#[cfg(target_os = "windows")]
+pub use pipes::PipedChild;
+#[cfg(target_os = "windows")]
+pub use pipes::spawn_with_pipes;
 
 use std::time::Duration;
 

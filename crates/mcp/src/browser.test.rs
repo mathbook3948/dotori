@@ -386,10 +386,9 @@ async fn a_playwright_script_fills_clicks_and_reads_the_page() {
 async fn a_page_is_read_and_a_move_to_a_refused_address_is_undone() {
     let browser = browser();
     let (running, main) = browser.open(&Tab::Main).await.expect("started");
-    assert_eq!(
-        used_profile(&browser).join("DevToolsActivePort").exists(),
-        cfg!(windows),
-        "only Windows opens a DevTools port another program could find"
+    assert!(
+        !used_profile(&browser).join("DevToolsActivePort").exists(),
+        "the browser opened a DevTools port another program could find"
     );
     if cfg!(target_os = "linux")
         && let Some(id) = running.child.lock().await.id()

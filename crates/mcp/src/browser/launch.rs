@@ -1,16 +1,12 @@
 //! Starting the browser with its profile, opening a tab for each run, and closing tabs left idle.
 
+use std::ffi::OsString;
 use std::path::Path;
-use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use serde_json::Value;
 use serde_json::json;
-use tokio::io::AsyncBufReadExt;
-use tokio::io::BufReader;
-use tokio::process::Child;
-use tokio::process::Command;
 use tokio::sync::Mutex;
 use tokio::time;
 
@@ -24,7 +20,6 @@ use super::CLOSE_WAIT;
 use super::HEIGHT;
 use super::Logins;
 use super::MOST_TABS;
-use super::POLL;
 use super::SETTLE;
 use super::START_WAIT;
 use super::Shown;
@@ -41,10 +36,8 @@ use super::screencast;
 use super::tabs::OpenTab;
 use super::tabs::Tabs;
 
-const PIPED: &str = r#"exec "$0" "$@" 3<&0 4>&1 </dev/null >/dev/null"#;
-
 pub(crate) struct Running {
-    pub(super) child: Mutex<Child>,
+    pub(super) child: Mutex<Process>,
     pub(super) cdp: Arc<Cdp>,
     pub(super) watcher: tokio::task::JoinHandle<()>,
     pub(super) screen: Arc<Screen>,
@@ -283,47 +276,79 @@ pub(crate) fn plain_agent(agent: &str) -> Value {
     })
 }
 
-fn devtools_command(executable: &Path) -> Command {
-    if cfg!(windows) {
-        let mut command = Command::from(dotori_native::command(executable));
-        command
-            .arg("--remote-debugging-port=0")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
-        return command;
-    }
-    let mut command = Command::from(dotori_native::command("/bin/sh"));
+#[cfg(not(windows))]
+pub(super) type Process = tokio::process::Child;
+
+#[cfg(not(windows))]
+fn start(
+    executable: &Path,
+    args: Vec<OsString>,
+    hidden: &[String],
+) -> std::io::Result<(Process, Cdp)> {
+    use std::process::Stdio;
+    const PIPED: &str = r#"exec "$0" "$@" 3<&0 4>&1 </dev/null >/dev/null"#;
+
+    let mut command = tokio::process::Command::from(dotori_native::command("/bin/sh"));
     command
         .arg("-c")
         .arg(PIPED)
         .arg(executable)
+        .args(args)
         .arg("--remote-debugging-pipe")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    command
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    for hidden in hidden {
+        command.env_remove(hidden);
+    }
+    let mut child = dotori_native::spawn_async(&mut command)?;
+    let (Some(to), Some(from)) = (child.stdin.take(), child.stdout.take()) else {
+        return Err(std::io::Error::other("the browser has no pipe"));
+    };
+    Ok((child, Cdp::pipe(from, to)))
 }
 
-async fn devtools(child: &mut Child) -> Result<Cdp, String> {
-    if let (Some(to), Some(from)) = (child.stdin.take(), child.stdout.take()) {
-        return Ok(Cdp::pipe(from, to));
+#[cfg(windows)]
+pub(super) struct Process(dotori_native::PipedChild);
+
+#[cfg(windows)]
+impl Process {
+    #[cfg(test)]
+    pub(super) fn id(&self) -> Option<u32> {
+        Some(self.0.id())
     }
-    let stderr = child.stderr.take().ok_or("the browser has no output")?;
-    let mut lines = BufReader::new(stderr).lines();
-    let url = time::timeout(START_WAIT, async {
-        while let Ok(Some(line)) = lines.next_line().await {
-            if let Some(url) = line.strip_prefix("DevTools listening on ") {
-                return Some(url.trim().to_owned());
+
+    async fn kill(&mut self) -> std::io::Result<()> {
+        self.0.kill()?;
+        self.wait().await.map(drop)
+    }
+
+    async fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
+        loop {
+            if let Some(status) = self.0.try_wait()? {
+                return Ok(status);
             }
+            time::sleep(super::POLL).await;
         }
-        None
-    })
-    .await
-    .map_err(|_| String::from("the browser did not start in time"))?
-    .ok_or_else(ended_at_once)?;
-    tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
-    Cdp::connect(&url).await
+    }
+}
+
+#[cfg(windows)]
+fn start(
+    executable: &Path,
+    args: Vec<OsString>,
+    hidden: &[String],
+) -> std::io::Result<(Process, Cdp)> {
+    let mut command = dotori_native::command(executable);
+    command.args(args).arg("--remote-debugging-pipe");
+    for hidden in hidden {
+        command.env_remove(hidden);
+    }
+    let (child, to, from) = dotori_native::spawn_with_pipes(&command, |read, write| {
+        OsString::from(format!("--remote-debugging-io-pipes={read},{write}"))
+    })?;
+    Ok((Process(child), Cdp::blocking_pipe(from, to)))
 }
 
 fn ended_at_once() -> String {
@@ -374,59 +399,30 @@ impl Browser {
         }
     }
 
-    async fn close_left_over(&self, profile: &Path) {
-        let Ok(port) = std::fs::read_to_string(profile.join("DevToolsActivePort")) else {
-            return;
-        };
-        let mut lines = port.lines();
-        let (Some(port), Some(path)) = (lines.next(), lines.next()) else {
-            return;
-        };
-        let Ok(cdp) = Cdp::connect(&format!("ws://127.0.0.1:{}{}", port.trim(), path.trim())).await
-        else {
-            return;
-        };
-        let _ = cdp.send("Browser.close", json!({}), None).await;
-        let _ = time::timeout(CLOSE_WAIT, async {
-            while cdp.open() {
-                time::sleep(POLL).await;
-            }
-        })
-        .await;
-        time::sleep(SETTLE).await;
-    }
-
     async fn launch(&self) -> Result<Running, String> {
         let chosen = self.executable()?;
         let executable = chosen.executable;
         let profile = profile_for(&self.config.profiles, chosen.kind);
         std::fs::create_dir_all(&profile).map_err(|error| error.to_string())?;
-        self.close_left_over(&profile).await;
         set_preferences(&profile)?;
         let trying = time::Instant::now();
         let (child, cdp, version) = loop {
-            let mut command = devtools_command(&executable);
-            command
-                .arg(format!("--user-data-dir={}", profile.display()))
-                .arg(format!(
-                    "--disk-cache-dir={}",
-                    profile.join("Cache").display()
-                ))
-                .arg("--no-first-run")
-                .arg("--no-default-browser-check")
-                .arg("--disable-blink-features=AutomationControlled")
-                .arg("--disable-features=FedCm,WebIdentityDigitalCredentials")
-                .arg("about:blank")
-                .kill_on_drop(true);
-            command
-                .arg("--headless=new")
-                .arg(format!("--window-size={WIDTH},{HEIGHT}"));
-            for hidden in &self.config.hidden_env {
-                command.env_remove(hidden);
-            }
-            let mut child = dotori_native::spawn_async(&mut command)
+            let args = [
+                format!("--user-data-dir={}", profile.display()),
+                format!("--disk-cache-dir={}", profile.join("Cache").display()),
+                String::from("--no-first-run"),
+                String::from("--no-default-browser-check"),
+                String::from("--disable-blink-features=AutomationControlled"),
+                String::from("--disable-features=FedCm,WebIdentityDigitalCredentials"),
+                String::from("about:blank"),
+                String::from("--headless=new"),
+                format!("--window-size={WIDTH},{HEIGHT}"),
+            ]
+            .map(OsString::from)
+            .into();
+            let (mut child, cdp) = start(&executable, args, &self.config.hidden_env)
                 .map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
-            let cdp = Arc::new(devtools(&mut child).await?);
+            let cdp = Arc::new(cdp);
             let started =
                 time::timeout(START_WAIT, cdp.send("Browser.getVersion", json!({}), None))
                     .await
