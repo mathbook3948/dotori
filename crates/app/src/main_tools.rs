@@ -1,7 +1,8 @@
 //! The main session's own tools: memory the owner asks for, the owner's instructions, routines,
-//! and linked sites. Only the main session has them, and what changes memory, instructions or
-//! routines runs only right after the owner spoke. A card that asks the owner to add something
-//! opens at any point of the owner's turn, since the owner answers it themselves.
+//! and linked sites. Only the main session has them, and what changes memory or instructions, or
+//! pauses or removes a routine, runs only right after the owner spoke. A routine set up or
+//! changed always waits for the owner on a card that shows all of it. A card opens at any point
+//! of the owner's turn, since the owner answers it themselves.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -176,9 +177,8 @@ fn owner_turn(conversation: &[Entry]) -> Option<(&Message, bool)> {
         .flatten()
         .filter_map(|action| match action {
             Action::UseTool(call)
-                if (OWN_TOOLS.contains(&call.name.as_str())
-                    || OWNER_TURN_TOOLS.contains(&call.name.as_str()))
-                    && !brings_the_web(call) =>
+                if OWN_TOOLS.contains(&call.name.as_str())
+                    || OWNER_TURN_TOOLS.contains(&call.name.as_str()) =>
             {
                 Some(call.id.as_str())
             }
@@ -191,16 +191,6 @@ fn owner_turn(conversation: &[Entry]) -> Option<(&Message, bool)> {
         _ => true,
     });
     Some((message, outside))
-}
-
-fn brings_the_web(call: &ToolCall) -> bool {
-    [routines::ADD, routines::EDIT].contains(&call.name.as_str())
-        && serde_json::from_str::<Value>(&call.input).is_ok_and(|input| {
-            input
-                .get("check")
-                .and_then(Value::as_str)
-                .is_some_and(|check| !check.trim().is_empty())
-        })
 }
 
 fn ms(at: SystemTime) -> i64 {
@@ -421,6 +411,9 @@ impl Toolbox for MainTools {
     }
 
     fn waits_for_owner(&self, call: &ToolCall) -> bool {
+        if routine_changes::carded(&call.name, &call.input) {
+            return true;
+        }
         if OWN_TOOLS.contains(&call.name.as_str()) {
             return self.asks_after_outside(call).is_some();
         }
@@ -442,6 +435,9 @@ impl Toolbox for MainTools {
                 ..self.clone()
             };
             return Box::pin(async move { asking.ask(call, Arc::new(allowed)).await });
+        }
+        if routine_changes::carded(&call.name, &call.input) {
+            return Box::pin(self.ask_routine(call));
         }
         if OWNER_TURN_TOOLS.contains(&call.name.as_str()) {
             if let Err(detail) = self.turn.owners() {
@@ -486,7 +482,7 @@ impl Toolbox for MainTools {
             })?;
             let done = match call.name.as_str() {
                 ADD_FACT => self.add_fact(&input).await,
-                routines::ADD | routines::EDIT => self.change_routine(&call.name, input).await,
+                routines::ADD | routines::EDIT => self.pause_routine(input).await,
                 _ => {
                     let turn = Arc::clone(&self.turn);
                     let routines = Arc::clone(&self.routines);
@@ -530,8 +526,11 @@ mod model;
 mod routine_changes;
 
 pub(crate) use egress::Egress;
+pub(crate) use egress::FETCH_URL;
+pub(crate) use egress::PRIVATE;
 pub(crate) use model::MainModel;
 use routine_changes::routine_specs;
+pub(crate) use routine_changes::shown as routine_shown;
 
 #[cfg(test)]
 #[path = "main_tools.test.rs"]

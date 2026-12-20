@@ -45,6 +45,7 @@ pub(crate) use channel::RoutineChannel;
 pub(crate) use channel::RunRecord;
 pub(crate) use channel::delivered_to;
 pub(crate) use channel::delivery;
+pub(crate) use channel::reaches;
 pub(crate) use channel::try_check;
 pub(crate) use state::hear;
 pub(crate) use state::share;
@@ -370,6 +371,7 @@ impl Routines {
             "deliver_to",
             "secrets",
             "tools",
+            "hosts",
         ] {
             if let Some(value) = input.get(key) {
                 fields.insert(key.to_owned(), value.clone());
@@ -426,6 +428,7 @@ impl Routines {
             "enabled",
             "secrets",
             "tools",
+            "hosts",
         ] {
             if let Some(value) = input.get(key) {
                 fields.insert(key.to_owned(), value.clone());

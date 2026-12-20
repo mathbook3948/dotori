@@ -189,6 +189,16 @@ impl Window {
         .await
     }
 
+    pub async fn asked_to_set_up(&mut self, routine: &str) -> u64 {
+        self.until("a card that shows the routine", |event| match event {
+            ToWindow::Ask {
+                id, tool, input, ..
+            } if tool == "add_routine" && input.contains(routine) => Some(*id),
+            _ => None,
+        })
+        .await
+    }
+
     pub async fn decide(&mut self, id: u64, ok: bool) {
         self.send(&FromWindow::Decide {
             id,

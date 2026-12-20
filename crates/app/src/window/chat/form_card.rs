@@ -76,7 +76,7 @@ impl FormCard {
     }
 
     fn puts_off(&self) -> bool {
-        self.waits() && self.signing.is_none() && !matches!(self.form, Form::Grant { .. })
+        self.waits() && self.signing.is_none()
     }
 
     fn title(&self) -> String {
@@ -91,7 +91,7 @@ fn mark(theme: &Theme, form: &Form) -> gpui::Svg {
             .flex_none()
             .size(px(14.))
             .text_color(theme.muted),
-        Form::Secret { .. } | Form::Grant { .. } => lock(theme, 14.),
+        Form::Secret { .. } => lock(theme, 14.),
     }
 }
 
@@ -324,7 +324,6 @@ impl ChatView {
         let chat = &words().chat;
         let (later, keep) = match &card.form {
             Form::Secret { .. } => (chat.later, chat.form_keep),
-            Form::Grant { .. } => (chat.decline, chat.allow),
             Form::Connector { .. } => (chat.later, chat.connect),
         };
         let said = &words().settings;
@@ -438,7 +437,3 @@ impl ChatView {
         )
     }
 }
-
-#[cfg(test)]
-#[path = "form_card.test.rs"]
-mod tests;

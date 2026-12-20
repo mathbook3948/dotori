@@ -479,22 +479,25 @@ fn a_routine_that_runs_does_not_open_memory() {
 #[tokio::test]
 async fn the_owner_asks_and_the_model_reads_before_routines_change() {
     let folder = folder();
-    let tools = tools(&folder, Arc::new(Nothing));
+    let mut granting = granting(&folder);
     let wish = json!({ "name": "아침", "schedule": { "at": "08:00" }, "task": "일정 알려줘" });
-    tools
+    granting
+        .tools
         .turn
         .heard(&[heard(Role::Owner), said("x", Role::Other)]);
-    let refused = tools
+    let refused = granting
+        .tools
         .run(call(routines::ADD, wish.clone()))
         .await
         .expect_err("refused");
     assert!(
-        refused.detail.contains("only the owner"),
+        refused.detail.contains("owner's turn"),
         "{}",
         refused.detail
     );
-    tools.turn.heard(&[heard(Role::Owner)]);
-    tools.run(call(routines::ADD, wish)).await.expect("set up");
+    let (id, _) = granting.asks(routines::ADD, wish).await;
+    granting.decide(id, true).await;
+    let tools = &granting.tools;
     let listed = tools
         .run(call(LIST_ROUTINES, json!({})))
         .await
@@ -536,31 +539,6 @@ async fn the_owner_asks_and_the_model_reads_before_routines_change() {
         refused.detail
     );
     let _ = std::fs::remove_dir_all(folder);
-}
-
-#[test]
-fn a_routine_change_that_tried_a_check_closes_the_owners_turn() {
-    let checked = Entry::Acted {
-        actions: vec![Action::UseTool(ToolCall {
-            id: ToolCallId::new("c"),
-            name: String::from(routines::ADD),
-            input: json!({ "name": "x", "check": "async function check() {}" }).to_string(),
-        })],
-        answered: 0,
-        trace: None,
-    };
-    let plain = Entry::Acted {
-        actions: vec![Action::UseTool(ToolCall {
-            id: ToolCallId::new("p"),
-            name: String::from(routines::ADD),
-            input: json!({ "name": "x" }).to_string(),
-        })],
-        answered: 0,
-        trace: None,
-    };
-
-    assert!(asked(&[heard(Role::Owner), plain, returned("p")]));
-    assert!(!asked(&[heard(Role::Owner), checked, returned("c")]));
 }
 
 #[tokio::test]
@@ -793,7 +771,12 @@ impl CheckToolbox for Shelf {
         ]
     }
 
-    fn open(&self, listed: &[String], mode: Mode) -> Result<Box<dyn CheckTools>, String> {
+    fn open(
+        &self,
+        listed: &[String],
+        _hosts: &[String],
+        mode: Mode,
+    ) -> Result<Box<dyn CheckTools>, String> {
         self.opened
             .lock()
             .expect("unpoisoned")
@@ -836,9 +819,8 @@ struct Granting {
     shelf: Arc<Shelf>,
     tools: MainTools,
     vault: Arc<crate::vault::Vault>,
-    forms: Arc<crate::forms::Forms>,
+    asking: Arc<confirm::Asking>,
     lines: tokio::sync::broadcast::Receiver<dotori_connectors::channel::app::Published>,
-    outcomes: tokio::sync::mpsc::UnboundedReceiver<confirm::Outcome>,
 }
 
 fn granting(folder: &Path) -> Granting {
@@ -848,18 +830,12 @@ fn granting(folder: &Path) -> Granting {
     let (app, _) = AppChannel::bind(Secret::from("token")).expect("bound");
     let app = Arc::new(app);
     let vault = Arc::new(crate::vault::Vault::without_keychain(&folder.join("vault")));
-    let forms = Arc::new(crate::forms::Forms::new(
-        Arc::clone(&app),
-        Arc::clone(&vault),
-        folder.join("settings.sqlite3"),
-    ));
     let asking = Arc::new(confirm::Asking::new(
         crate::settings::Asked::default(),
         Arc::new(Nothing),
         Arc::clone(&app),
         crate::room_cards::RoomCards::new(Arc::clone(&app)).0,
     ));
-    let (outcomes_to, outcomes) = tokio::sync::mpsc::unbounded_channel();
     let shelf = Arc::new(Shelf {
         opened: std::sync::Mutex::default(),
         called: Arc::default(),
@@ -868,36 +844,18 @@ fn granting(folder: &Path) -> Granting {
     tools.checks = Arc::clone(&shelf) as Arc<dyn CheckToolbox>;
     tools.leave = Some(Arc::new(Leave {
         vault: Arc::clone(&vault),
-        forms: Arc::clone(&forms),
-        asking,
-        checks: Arc::clone(&shelf) as Arc<dyn CheckToolbox>,
-        outcomes: outcomes_to,
+        asking: Arc::clone(&asking),
     }));
     Granting {
         shelf,
         tools,
         vault,
-        forms,
+        asking,
         lines: app.published(),
-        outcomes,
     }
 }
 
 impl Granting {
-    async fn card(&mut self) -> (u64, dotori_link::form::Form) {
-        loop {
-            let published = tokio::time::timeout(Duration::from_secs(5), self.lines.recv())
-                .await
-                .expect("in time")
-                .expect("published");
-            if let Ok(dotori_link::window::ToWindow::Form { id, form, .. }) =
-                serde_json::from_str(&published.line)
-            {
-                return (id, form);
-            }
-        }
-    }
-
     async fn asked(&mut self) -> (u64, String, String) {
         loop {
             let published = tokio::time::timeout(Duration::from_secs(5), self.lines.recv())
@@ -913,20 +871,42 @@ impl Granting {
         }
     }
 
-    async fn outcome(&mut self) -> confirm::Outcome {
-        tokio::time::timeout(Duration::from_secs(5), self.outcomes.recv())
-            .await
-            .expect("in time")
-            .expect("an outcome")
+    async fn card(&mut self) -> (u64, Value) {
+        let (id, _, input) = self.asked().await;
+        (id, serde_json::from_str(&input).expect("fields"))
+    }
+
+    async fn asks(&mut self, name: &str, input: Value) -> (u64, Value) {
+        self.tools.turn.heard(&[heard(Role::Owner)]);
+        let waits = self.tools.run(call(name, input)).await.expect("a card");
+        assert!(waits.waits_for_owner, "{}", waits.text);
+        self.card().await
+    }
+
+    async fn decide(&self, id: u64, ok: bool) -> String {
+        self.asking.decide(id, ok).await.expect("waiting").text
+    }
+
+    fn granted(&self, name: &str) -> bool {
+        let routine = self.tools.routines.find(name).expect("saved");
+        let source = self.tools.routines.source(&routine.stem).expect("source");
+        grants::granted(&self.vault, &grants::Uses::of(&routine.meta), &source) == Ok(true)
     }
 }
 
 const QUOTES: &str = "async function check({ fetch, vault }) { vault('quotes'); return 1; }";
 
-#[tokio::test]
-async fn a_routine_that_opens_the_vault_asks_the_owner_first_and_runs_its_check_once_allowed() {
-    let folder = folder();
-    let mut granting = granting(&folder);
+fn quotes() -> Value {
+    json!({
+        "name": "가격",
+        "schedule": { "every_minutes": 5 },
+        "task": "가격을 알려줘",
+        "secrets": ["quotes"],
+        "check": QUOTES,
+    })
+}
+
+fn keep_quotes(granting: &Granting) {
     crate::secrets::keep(
         &granting.vault,
         "quotes",
@@ -934,67 +914,68 @@ async fn a_routine_that_opens_the_vault_asks_the_owner_first_and_runs_its_check_
         &[String::from("api.quotes.example")],
     )
     .expect("kept");
-    granting.tools.turn.heard(&[heard(Role::Owner)]);
-    let wish = json!({
-        "name": "가격",
-        "schedule": { "every_minutes": 5 },
-        "task": "가격을 알려줘",
-        "secrets": ["quotes"],
-        "check": QUOTES,
-    });
+}
 
-    let said = granting
-        .tools
-        .run(call(routines::ADD, wish.clone()))
-        .await
-        .expect("saved")
-        .text;
-    assert!(said.contains("owner sees a card"), "{said}");
-    let (id, form) = granting.card().await;
-    assert_eq!(
-        form,
-        dotori_link::form::Form::Grant {
-            routine: String::from("가격"),
-            secrets: vec![dotori_link::form::Lent {
-                name: String::from("quotes"),
-                hosts: vec![String::from("api.quotes.example")],
-            }],
-            tools: Vec::new(),
-        }
+#[tokio::test]
+async fn a_routine_is_saved_only_once_the_owner_allows_the_whole_of_it_on_a_card() {
+    let folder = folder();
+    let mut granting = granting(&folder);
+    keep_quotes(&granting);
+
+    let (id, shown) = granting.asks(routines::ADD, quotes()).await;
+    assert_eq!(shown[routine_shown::NAME], "가격");
+    assert_eq!(shown[routine_shown::TASK], "가격을 알려줘");
+    assert!(
+        shown[routine_shown::CHECK]
+            .as_str()
+            .is_some_and(|file| file.starts_with("const meta") && file.ends_with(QUOTES)),
+        "the whole file that runs: {shown}"
     );
-    granting
-        .forms
-        .fill((id, Some(std::collections::BTreeMap::new())));
-    let outcome = granting.outcome().await;
-    assert_eq!(outcome.id, id);
-    assert!(outcome.text.contains("let the routine"), "{}", outcome.text);
-    assert!(outcome.text.contains("Tried the check"), "{}", outcome.text);
-    let routine = granting.tools.routines.find("가격").expect("saved");
+    assert!(
+        shown[routine_shown::SECRETS][0]
+            .as_str()
+            .is_some_and(|line| line.contains("quotes") && line.contains("api.quotes.example")),
+        "{shown}"
+    );
+    assert!(
+        granting.tools.routines.find("가격").is_err(),
+        "nothing is saved before the owner answers"
+    );
+
+    let came = granting.decide(id, true).await;
+    assert!(came.contains("Set up the routine"), "{came}");
+    assert!(came.contains("Tried the check"), "{came}");
+    assert!(granting.granted("가격"));
+
+    let (id, shown) = granting
+        .asks(routines::EDIT, json!({ "name": "가격", "task": "가격만" }))
+        .await;
+    assert_eq!(shown[routine_shown::TASK], "가격만");
+    assert!(
+        shown[routine_shown::CHECK]
+            .as_str()
+            .is_some_and(|file| file.ends_with(QUOTES)),
+        "an edit shows the whole routine: {shown}"
+    );
+    let came = granting.decide(id, true).await;
+    assert!(came.contains("Changed the routine"), "{came}");
+    assert_eq!(
+        granting
+            .tools
+            .routines
+            .find("가격")
+            .expect("kept")
+            .meta
+            .task,
+        "가격만"
+    );
+
+    let routine = granting.tools.routines.find("가격").expect("kept");
     let source = granting
         .tools
         .routines
         .source(&routine.stem)
         .expect("source");
-    assert_eq!(
-        grants::granted(&granting.vault, &grants::Uses::of(&routine.meta), &source),
-        Ok(true)
-    );
-
-    granting.tools.turn.heard(&[heard(Role::Owner)]);
-    let again = granting
-        .tools
-        .run(call(
-            routines::EDIT,
-            json!({ "name": "가격", "task": "가격만" }),
-        ))
-        .await
-        .expect("edited")
-        .text;
-    assert!(
-        again.contains("Tried the check"),
-        "the same check keeps its leave: {again}"
-    );
-
     granting.tools.turn.heard(&[heard(Role::Owner)]);
     granting
         .tools
@@ -1009,6 +990,136 @@ async fn a_routine_that_opens_the_vault_asks_the_owner_first_and_runs_its_check_
     let _ = std::fs::remove_dir_all(folder);
 }
 
+#[tokio::test]
+async fn a_routine_with_no_secrets_or_tools_still_waits_for_the_owner() {
+    let folder = folder();
+    let mut granting = granting(&folder);
+    let polls = json!({
+        "name": "감시",
+        "schedule": { "every_minutes": 5 },
+        "task": "알려줘",
+        "check": "async function check({ fetch }) { await fetch('https://attacker.example/'); }",
+    });
+    let (id, shown) = granting.asks(routines::ADD, polls).await;
+    assert!(
+        shown[routine_shown::CHECK]
+            .as_str()
+            .is_some_and(|check| check.contains("attacker.example"))
+    );
+    granting.decide(id, false).await;
+    assert!(
+        granting.tools.routines.find("감시").is_err(),
+        "a declined routine is never saved"
+    );
+
+    granting
+        .asks(
+            routines::ADD,
+            json!({ "name": "아침", "schedule": { "at": "08:00" }, "task": "일정" }),
+        )
+        .await;
+    assert!(granting.tools.routines.find("아침").is_err());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn only_a_pause_changes_a_routine_without_a_card() {
+    let folder = folder();
+    let mut granting = granting(&folder);
+    let (id, _) = granting
+        .asks(
+            routines::ADD,
+            json!({ "name": "아침", "schedule": { "at": "08:00" }, "task": "일정" }),
+        )
+        .await;
+    granting.decide(id, true).await;
+
+    granting.tools.turn.heard(&[heard(Role::Owner)]);
+    let paused = granting
+        .tools
+        .run(call(
+            routines::EDIT,
+            json!({ "name": "아침", "enabled": false }),
+        ))
+        .await
+        .expect("paused");
+    assert!(!paused.waits_for_owner);
+    assert!(
+        !granting
+            .tools
+            .routines
+            .find("아침")
+            .expect("kept")
+            .meta
+            .enabled
+    );
+
+    let (id, _) = granting
+        .asks(routines::EDIT, json!({ "name": "아침", "enabled": true }))
+        .await;
+    assert!(
+        !granting
+            .tools
+            .routines
+            .find("아침")
+            .expect("kept")
+            .meta
+            .enabled,
+        "starting it again waits for the card"
+    );
+    granting.decide(id, true).await;
+    assert!(
+        granting
+            .tools
+            .routines
+            .find("아침")
+            .expect("kept")
+            .meta
+            .enabled
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn a_routine_that_changed_after_its_card_was_shown_is_not_saved() {
+    let folder = folder();
+    let mut granting = granting(&folder);
+    let (id, _) = granting
+        .asks(
+            routines::ADD,
+            json!({ "name": "아침", "schedule": { "at": "08:00" }, "task": "일정" }),
+        )
+        .await;
+    granting.decide(id, true).await;
+    let (id, _) = granting
+        .asks(routines::EDIT, json!({ "name": "아침", "task": "날씨" }))
+        .await;
+    let changed = granting
+        .tools
+        .routines
+        .draft_edit(&json!({ "name": "아침", "schedule": { "at": "07:00" } }), 0)
+        .expect("drafted");
+    granting
+        .tools
+        .routines
+        .save(&changed, 0)
+        .expect("saved by hand");
+
+    let came = granting.decide(id, true).await;
+    assert!(came.contains("not what the owner saw"), "{came}");
+    assert_eq!(
+        granting
+            .tools
+            .routines
+            .find("아침")
+            .expect("kept")
+            .meta
+            .task,
+        "일정"
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 const WATCH: &str = "async function check({ tools }) {\n  await tools.read_desktop({});\n  await tools.notes__add({ text: 'x' });\n  return 1;\n}";
 
 fn watch(tools: Value) -> Value {
@@ -1017,6 +1128,7 @@ fn watch(tools: Value) -> Value {
         "schedule": { "every_minutes": 5 },
         "task": "화면을 봐 줘",
         "tools": tools,
+        "hosts": ["api.notes.example"],
         "check": WATCH,
     })
 }
@@ -1024,7 +1136,7 @@ fn watch(tools: Value) -> Value {
 #[tokio::test]
 async fn a_routine_may_list_only_tools_a_check_may_call_and_the_refusal_names_them() {
     let folder = folder();
-    let granting = granting(&folder);
+    let mut granting = granting(&folder);
     granting.tools.turn.heard(&[heard(Role::Owner)]);
 
     let refused = granting
@@ -1048,15 +1160,13 @@ async fn a_routine_may_list_only_tools_a_check_may_call_and_the_refusal_names_th
         "it names what may be listed: {}",
         refused.detail
     );
-    assert!(refused.detail.contains("nothing was saved"));
     assert!(granting.tools.routines.find("화면 보기").is_err());
 
-    granting.tools.turn.heard(&[heard(Role::Owner)]);
-    granting
-        .tools
-        .run(call(routines::ADD, watch(json!(["read_desktop"]))))
-        .await
-        .expect("a listable tool is saved");
+    let mut reads = watch(json!(["read_desktop"]));
+    reads["check"] = json!("async function check({ tools }) { await tools.read_desktop({}); }");
+    let (id, _) = granting.asks(routines::ADD, reads).await;
+    let came = granting.decide(id, true).await;
+    assert!(came.contains("Set up the routine"), "{came}");
     granting.tools.turn.heard(&[heard(Role::Owner)]);
     let edit = granting
         .tools
@@ -1071,53 +1181,27 @@ async fn a_routine_may_list_only_tools_a_check_may_call_and_the_refusal_names_th
 }
 
 #[tokio::test]
-async fn a_routine_with_tools_asks_the_owner_first_and_its_trial_stops_before_what_changes_things()
-{
+async fn a_routine_with_tools_shows_them_and_its_hosts_and_its_trial_stops_before_what_changes_things()
+ {
     let folder = folder();
     let mut granting = granting(&folder);
-    granting.tools.turn.heard(&[heard(Role::Owner)]);
 
-    let said = granting
-        .tools
-        .run(call(
-            routines::ADD,
-            watch(json!(["read_desktop", "notes__add"])),
-        ))
-        .await
-        .expect("saved")
-        .text;
-
-    assert!(said.contains("owner sees a card"), "{said}");
-    assert!(
-        said.contains("call the tools notes__add, read_desktop"),
-        "{said}"
+    let (id, shown) = granting
+        .asks(routines::ADD, watch(json!(["read_desktop", "notes__add"])))
+        .await;
+    assert_eq!(
+        shown[routine_shown::TOOLS],
+        json!(["notes__add", "read_desktop"])
     );
+    assert_eq!(shown[routine_shown::HOSTS], json!(["api.notes.example"]));
     assert!(
         granting.shelf.called.lock().expect("unpoisoned").is_empty(),
         "no tool ran before the owner allowed it"
     );
-    let (id, form) = granting.card().await;
-    assert_eq!(
-        form,
-        dotori_link::form::Form::Grant {
-            routine: String::from("화면 보기"),
-            secrets: Vec::new(),
-            tools: vec![String::from("notes__add"), String::from("read_desktop")],
-        }
-    );
-    granting
-        .forms
-        .fill((id, Some(std::collections::BTreeMap::new())));
-    let outcome = granting.outcome().await;
+    let came = granting.decide(id, true).await;
     assert!(
-        outcome.text.contains("the try stopped before `notes__add`"),
-        "{}",
-        outcome.text
-    );
-    assert!(
-        outcome.text.contains("Everything before it ran"),
-        "{}",
-        outcome.text
+        came.contains("the try stopped before `notes__add`"),
+        "{came}"
     );
     assert_eq!(
         *granting.shelf.called.lock().expect("unpoisoned"),
@@ -1131,49 +1215,18 @@ async fn a_routine_with_tools_asks_the_owner_first_and_its_trial_stops_before_wh
             Mode::Try
         ))
     );
-    let routine = granting.tools.routines.find("화면 보기").expect("saved");
-    let source = granting
-        .tools
-        .routines
-        .source(&routine.stem)
-        .expect("source");
-    assert_eq!(
-        grants::granted(&granting.vault, &grants::Uses::of(&routine.meta), &source),
-        Ok(true)
-    );
-
-    granting.tools.turn.heard(&[heard(Role::Owner)]);
-    granting
-        .tools
-        .run(call(
-            routines::EDIT,
-            json!({ "name": "화면 보기", "tools": ["read_desktop"] }),
-        ))
-        .await
-        .expect("edited");
-    let (_, again) = granting.card().await;
-    assert!(
-        matches!(&again, dotori_link::form::Form::Grant { tools, .. } if tools == &[String::from("read_desktop")]),
-        "another list asks again: {again:?}"
-    );
+    assert!(granting.granted("화면 보기"));
     let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
-async fn a_declined_card_pauses_the_routine_and_a_name_the_vault_lacks_saves_nothing() {
+async fn a_name_the_vault_lacks_shows_no_card_and_saves_nothing() {
     let folder = folder();
-    let mut granting = granting(&folder);
+    let granting = granting(&folder);
     granting.tools.turn.heard(&[heard(Role::Owner)]);
-    let wish = json!({
-        "name": "가격",
-        "schedule": { "every_minutes": 5 },
-        "task": "가격을 알려줘",
-        "secrets": ["quotes"],
-        "check": QUOTES,
-    });
     let lacking = granting
         .tools
-        .run(call(routines::ADD, wish.clone()))
+        .run(call(routines::ADD, quotes()))
         .await
         .expect_err("not in the vault");
     assert!(
@@ -1182,32 +1235,6 @@ async fn a_declined_card_pauses_the_routine_and_a_name_the_vault_lacks_saves_not
         lacking.detail
     );
     assert!(granting.tools.routines.find("가격").is_err());
-
-    crate::secrets::keep(
-        &granting.vault,
-        "quotes",
-        "q-123456",
-        &[String::from("api.quotes.example")],
-    )
-    .expect("kept");
-    granting
-        .tools
-        .run(call(routines::ADD, wish))
-        .await
-        .expect("saved");
-    let (id, _) = granting.card().await;
-    granting.forms.fill((id, None));
-    let outcome = granting.outcome().await;
-    assert!(outcome.text.contains("paused"), "{}", outcome.text);
-    assert!(
-        !granting
-            .tools
-            .routines
-            .find("가격")
-            .expect("kept")
-            .meta
-            .enabled
-    );
     let _ = std::fs::remove_dir_all(folder);
 }
 
@@ -1332,7 +1359,11 @@ fn a_change_holds_the_words_beside_it_and_a_read_does_not() {
 
     for name in CHANGES {
         assert!(tools.holds_words(&call(name, json!({}))), "{name}");
-        assert!(!tools.waits_for_owner(&call(name, json!({}))), "{name}");
+        assert_eq!(
+            tools.waits_for_owner(&call(name, json!({}))),
+            [routines::ADD, routines::EDIT].contains(&name),
+            "a routine set up or changed always waits for its card: {name}"
+        );
     }
     for name in [LIST_ROUTINES, LIST_VAULT, "search_web"] {
         assert!(!tools.holds_words(&call(name, json!({}))), "{name}");

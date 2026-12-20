@@ -747,66 +747,6 @@ fn a_connector_card_signs_in_from_this_window_and_sends_only_what_came_of_it(
     );
 }
 
-#[gpui::test]
-fn a_routine_asks_for_the_vault_on_a_card_the_owner_allows_with_one_press(cx: &mut TestAppContext) {
-    use dotori_link::form::Closed;
-    use dotori_link::form::Form;
-    use dotori_link::form::Lent;
-
-    let (view, cx, mut wired) = open(cx);
-    wired.updates.send(Update::Connected).expect("sent");
-    let form = Form::Grant {
-        routine: String::from("할 일 알림"),
-        secrets: vec![Lent {
-            name: String::from("todoist"),
-            hosts: vec![String::from("api.todoist.com")],
-        }],
-        tools: vec![String::from("read_desktop")],
-    };
-    wired
-        .updates
-        .send(Update::Event(ToWindow::Form {
-            id: 8,
-            form: form.clone(),
-            at: 0,
-            face: None,
-        }))
-        .expect("sent");
-    cx.run_until_parked();
-    view.read_with(cx, |view, _| {
-        assert!(view.waits_on_the_owner());
-        assert!(view.forms[&8].inputs.is_empty());
-    });
-
-    click(cx, "form-keep-8");
-    assert_eq!(
-        wired.said.try_recv().ok(),
-        Some(FromWindow::Fill {
-            id: 8,
-            values: Some(BTreeMap::new()),
-        })
-    );
-    let came = dotori_link::form::Came {
-        id: 8,
-        form,
-        closed: Closed::Kept,
-    };
-    wired
-        .updates
-        .send(Update::Event(ToWindow::Traffic {
-            channel: String::from(DECISION),
-            place: String::from(crate::routines::ADD),
-            who: String::from("dotori"),
-            text: came.told("The owner let the routine open todoist."),
-            at: 0,
-        }))
-        .expect("sent");
-    cx.run_until_parked();
-    view.read_with(cx, |view, _| {
-        assert!(view.came.contains(&8), "the result takes the card's place");
-    });
-}
-
 fn owner(text: &str) -> Update {
     Update::Event(ToWindow::Owner {
         quote: None,
@@ -2216,38 +2156,20 @@ fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
 
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
-    for (id, form) in [
-        (
-            5,
-            Form::Secret {
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Form {
+            id: 5,
+            form: Form::Secret {
                 name: String::from("todoist"),
                 hosts: vec![String::from("api.todoist.com")],
                 login: false,
                 replaces: None,
             },
-        ),
-        (
-            6,
-            Form::Grant {
-                routine: String::from("morning"),
-                secrets: vec![dotori_link::form::Lent {
-                    name: String::from("todoist"),
-                    hosts: vec![String::from("api.todoist.com")],
-                }],
-                tools: Vec::new(),
-            },
-        ),
-    ] {
-        wired
-            .updates
-            .send(Update::Event(ToWindow::Form {
-                id,
-                form,
-                at: 0,
-                face: None,
-            }))
-            .expect("sent");
-    }
+            at: 0,
+            face: None,
+        }))
+        .expect("sent");
     browser_state(
         &view,
         cx,
@@ -2273,10 +2195,7 @@ fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
             values: None
         })
     );
-    assert!(
-        wired.said.try_recv().is_err(),
-        "a grant waits for its own answer"
-    );
+    assert!(wired.said.try_recv().is_err());
     assert_eq!(
         wired.browser.try_recv().ok(),
         Some(serde_json::json!({"kind": "ask", "id": 1, "later": true}))

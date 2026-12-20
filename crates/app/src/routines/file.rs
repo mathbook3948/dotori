@@ -17,6 +17,7 @@ const MAX_KEY: usize = 40;
 const MAX_DEPTH: usize = 16;
 const MAX_SECRETS: usize = 8;
 const MAX_TOOLS: usize = 12;
+const MAX_HOSTS: usize = 8;
 const FEWEST_MINUTES_WITHOUT_CHECK: u16 = 30;
 const HEAD: &str = "const meta";
 
@@ -64,6 +65,9 @@ pub(crate) struct Meta {
     pub(crate) vault_names: Vec<String>,
     /// The tools its check calls as `tools.<name>(...)`, once the owner allowed them.
     pub(crate) tool_names: Vec<String>,
+    /// The only hosts a check that calls tools fetches from, so what a tool read reaches no
+    /// other place.
+    pub(crate) hosts: Vec<String>,
 }
 
 impl Meta {
@@ -79,6 +83,7 @@ impl Meta {
             "enabled",
             "secrets",
             "tools",
+            "hosts",
         ];
         if let Some(unknown) = fields.keys().find(|key| !known.contains(&key.as_str())) {
             return Err(format!(
@@ -116,6 +121,7 @@ impl Meta {
             },
             vault_names: secrets_of(fields.get("secrets"))?,
             tool_names: tools_of(fields.get("tools"))?,
+            hosts: hosts_of(fields.get("hosts"))?,
         })
     }
 
@@ -147,6 +153,9 @@ impl Meta {
         }
         if !self.tool_names.is_empty() {
             fields.insert(String::from("tools"), Value::from(self.tool_names.clone()));
+        }
+        if !self.hosts.is_empty() {
+            fields.insert(String::from("hosts"), Value::from(self.hosts.clone()));
         }
         Value::Object(fields)
     }
@@ -198,6 +207,43 @@ fn tools_of(given: Option<&Value>) -> Result<Vec<String>, String> {
     }
     tools.sort();
     Ok(tools)
+}
+
+fn hosts_of(given: Option<&Value>) -> Result<Vec<String>, String> {
+    let Some(given) = given else {
+        return Ok(Vec::new());
+    };
+    let names = given
+        .as_array()
+        .filter(|names| names.len() <= MAX_HOSTS)
+        .ok_or(format!(
+            "`hosts` is a list of at most {MAX_HOSTS} host names, such as `api.example.com`"
+        ))?;
+    let mut hosts: Vec<String> = Vec::new();
+    for name in names {
+        let name = name
+            .as_str()
+            .ok_or("each of `hosts` is a host name")?
+            .trim()
+            .to_ascii_lowercase();
+        let plain = !name.is_empty()
+            && name.contains('.')
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
+            && !name.starts_with(['.', '-'])
+            && !name.ends_with(['.', '-']);
+        if !plain {
+            return Err(format!(
+                "`{name}` is not a host name; give only the host, such as `api.example.com`"
+            ));
+        }
+        if !hosts.contains(&name) {
+            hosts.push(name);
+        }
+    }
+    hosts.sort();
+    Ok(hosts)
 }
 
 /// Everything in a routine's file but its `meta` literal: the code that runs, wherever it is.

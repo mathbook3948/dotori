@@ -26,6 +26,8 @@ use crate::forget::FORGET;
 use crate::forget::RECORDS_SHOWN;
 use crate::main_tools::ADD_FACT;
 use crate::main_tools::EDIT_INSTRUCTIONS;
+use crate::main_tools::routine_shown;
+use crate::routines;
 use crate::skill_tools;
 use crate::skill_tools::Draft;
 use crate::skill_tools::Edit;
@@ -55,6 +57,7 @@ const HIDDEN_FIELDS: [&str; 3] = ["records", "carriers", "facts"];
 const SHELL_HIDDEN: [&str; 1] = ["seconds"];
 const FILE_HIDDEN: [&str; 1] = [VERSION];
 const UPLOAD_HIDDEN: [&str; 2] = ["ref", "drop"];
+const ROUTINE_HIDDEN: [&str; 1] = [routine_shown::ASKED];
 const FACT: &str = "fact";
 const FACT_ABOUT: &str = "fact_about";
 
@@ -71,6 +74,8 @@ pub(crate) fn is_own(tool: &str) -> bool {
             | ADD_FACT
             | EDIT_INSTRUCTIONS
             | DELEGATE
+            | routines::ADD
+            | routines::EDIT
     ) || is_skill_tool(tool)
 }
 
@@ -263,6 +268,14 @@ pub(crate) fn field_label(key: &str) -> &str {
         RECORDS_SHOWN => chat.records_shown_field,
         CARRIERS_SHOWN => chat.carriers_shown_field,
         COUNTED => chat.counted_field,
+        routine_shown::NAME => chat.routine_name_field,
+        routine_shown::SCHEDULE => chat.routine_schedule_field,
+        routine_shown::TASK => chat.routine_task_field,
+        routine_shown::DELIVER => chat.routine_deliver_field,
+        routine_shown::CHECK => chat.routine_check_field,
+        routine_shown::SECRETS => chat.routine_secrets_field,
+        routine_shown::TOOLS => chat.routine_tools_field,
+        routine_shown::HOSTS => chat.routine_hosts_field,
         INPUT => chat.input_field,
         other => other,
     }
@@ -294,6 +307,7 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
         "write_file" | "edit_file" => &FILE_HIDDEN,
         UPLOAD => &UPLOAD_HIDDEN,
         ACT_ON_DESKTOP => &ACT_HIDDEN,
+        routines::ADD | routines::EDIT => &ROUTINE_HIDDEN,
         _ => &[],
     };
     let skilled = skill_card(tool, input).map(|card| skill_fields(&card));
@@ -466,7 +480,10 @@ fn shown_value(value: &str, whole: bool) -> (String, bool) {
 
 /// Whether the field `key` of a call holds code, as a command or a file's text.
 pub(crate) fn is_code(key: &str) -> bool {
-    matches!(key, "command" | "content" | "old" | "new" | "code")
+    matches!(
+        key,
+        "command" | "content" | "old" | "new" | "code" | routine_shown::CHECK
+    )
 }
 
 /// The card for a call to `tool` with `input` as a chat room or a phone shows it: its title, a
@@ -514,6 +531,8 @@ pub(crate) fn title(tool: &str, subject: &str) -> String {
         ADD_FACT => (chat.asking_to_remember)(subject),
         EDIT_INSTRUCTIONS => (chat.asking_to_change_instructions)(subject),
         DELEGATE => (chat.asking_to_delegate)(subject),
+        routines::ADD => (chat.asking_to_add_routine)(subject),
+        routines::EDIT => (chat.asking_to_change_routine)(subject),
         _ => (chat.asking)(subject),
     }
 }
@@ -522,18 +541,7 @@ pub(crate) fn title(tool: &str, subject: &str) -> String {
 pub(crate) fn form_title(form: &Form) -> String {
     match form {
         Form::Secret { name, login, .. } => (words().chat.form_title)(name, *login),
-        Form::Grant { routine, .. } => (words().chat.grant_title)(routine, &form_lends(form)),
         Form::Connector { name, .. } => (words().chat.connector_title)(name),
-    }
-}
-
-/// What a routine's grant lends, in the words its card uses, or nothing for any other card.
-pub(crate) fn form_lends(form: &Form) -> String {
-    match form {
-        Form::Grant { secrets, tools, .. } => {
-            (words().chat.grant_what)(!secrets.is_empty(), !tools.is_empty()).to_owned()
-        }
-        _ => String::new(),
     }
 }
 
@@ -571,8 +579,7 @@ pub(crate) fn form_field_label(key: &str) -> &'static str {
     }
 }
 
-/// The lines under a form card's title: where a secret goes, what a grant lends, or a
-/// connector's address.
+/// The lines under a form card's title: where a secret goes, or a connector's address.
 pub(crate) fn form_lines(form: &Form) -> Vec<String> {
     let chat = &words().chat;
     match form {
@@ -589,16 +596,6 @@ pub(crate) fn form_lines(form: &Form) -> Vec<String> {
             }
             lines
         }
-        Form::Grant { secrets, tools, .. } => {
-            let mut lines: Vec<String> = secrets
-                .iter()
-                .map(|lent| (chat.grant_line)(&lent.name, &lent.hosts.join(", ")))
-                .collect();
-            if !tools.is_empty() {
-                lines.push((chat.grant_tools_line)(&tools.join(", ")));
-            }
-            lines
-        }
         Form::Connector { address, .. } => vec![short_url(address)],
     }
 }
@@ -608,12 +605,6 @@ pub(crate) fn form_came(form: &Form, closed: &Closed) -> String {
     let chat = &words().chat;
     match (form, closed) {
         (Form::Secret { name, login, .. }, Closed::Kept) => (chat.form_kept)(name, *login),
-        (Form::Grant { routine, .. }, Closed::Kept) => {
-            (chat.grant_kept)(routine, &form_lends(form))
-        }
-        (Form::Grant { routine, .. }, Closed::Later) => {
-            (chat.grant_declined)(routine, &form_lends(form))
-        }
         (Form::Connector { name, .. }, Closed::Kept) => (chat.connector_kept)(name),
         (Form::Connector { .. }, Closed::Failed { .. }) => String::from(chat.connector_failed),
         (_, Closed::Later) => String::from(chat.chose_later),
@@ -627,7 +618,6 @@ pub(crate) fn form_face(form: &Form) -> FormFace {
     let chat = &words().chat;
     let (later, keep) = match form {
         Form::Secret { .. } => (chat.later, chat.form_keep),
-        Form::Grant { .. } => (chat.decline, chat.allow),
         Form::Connector { .. } => (chat.later, chat.connect),
     };
     FormFace {

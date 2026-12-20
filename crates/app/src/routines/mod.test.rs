@@ -781,7 +781,12 @@ impl CheckToolbox for Windows {
         vec![String::from("read_desktop")]
     }
 
-    fn open(&self, listed: &[String], mode: Mode) -> Result<Box<dyn CheckTools>, String> {
+    fn open(
+        &self,
+        listed: &[String],
+        _hosts: &[String],
+        mode: Mode,
+    ) -> Result<Box<dyn CheckTools>, String> {
         assert_eq!(mode, Mode::Run, "a routine's own run");
         Ok(Box::new(Seen(listed.to_vec())))
     }
@@ -937,10 +942,51 @@ async fn a_routines_answer_goes_where_it_says() {
     assert!(desk.sent.try_recv().is_err());
 }
 
+fn plain() -> Meta {
+    Meta::parse(&json!({ "name": "price", "schedule": { "every_minutes": 5 }, "task": "say it" }))
+        .expect("meta")
+}
+
+#[tokio::test]
+async fn a_check_that_calls_tools_fetches_only_the_hosts_its_routine_lists() {
+    let reads = |hosts: &[&str]| {
+        Meta::parse(&json!({
+            "name": "price",
+            "schedule": { "every_minutes": 5 },
+            "task": "say it",
+            "tools": ["read_file"],
+            "hosts": hosts,
+        }))
+        .expect("meta")
+    };
+    let refused = try_check(
+        BELOW,
+        &reads(&["api.quotes.example"]),
+        &Price(Mutex::new(vec!["50"])),
+        &NoSecrets,
+        &NoCheckTools,
+    )
+    .await
+    .expect_err("example.com is not listed");
+    assert!(refused.contains("reaches only the hosts"), "{refused}");
+
+    let tried = try_check(
+        BELOW,
+        &reads(&["example.com"]),
+        &Price(Mutex::new(vec!["50"])),
+        &NoSecrets,
+        &NoCheckTools,
+    )
+    .await
+    .expect("a listed host");
+    assert!(tried.contains("returned {\"price\":50}"), "{tried}");
+}
+
 #[tokio::test]
 async fn a_check_is_tried_before_it_is_saved() {
     let tried = try_check(
         BELOW,
+        &plain(),
         &Price(Mutex::new(vec!["50"])),
         &NoSecrets,
         &NoCheckTools,
@@ -951,6 +997,7 @@ async fn a_check_is_tried_before_it_is_saved() {
 
     let failed = try_check(
         "async function check() { throw new Error('no'); }",
+        &plain(),
         &NoWeb,
         &NoSecrets,
         &NoCheckTools,

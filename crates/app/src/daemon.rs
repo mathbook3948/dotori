@@ -494,10 +494,7 @@ pub(crate) async fn serve(
         checks: Arc::clone(&checks),
         leave: Some(Arc::new(Leave {
             vault: Arc::clone(&vault),
-            forms: Arc::clone(&forms),
             asking: Arc::clone(&asking),
-            checks: Arc::clone(&checks),
-            outcomes: outcomes.clone(),
         })),
         shared: Arc::new(Drafted {
             inner: Arc::new(Previewed {
