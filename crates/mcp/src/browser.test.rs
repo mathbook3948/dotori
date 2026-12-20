@@ -9,6 +9,7 @@ use crate::playwright::Driver;
 use crate::script;
 use crate::script::value::Native;
 
+use super::events::DOWNLOAD_SPAN;
 use super::events::Downloads;
 use super::events::MOST_DOWNLOADED;
 use super::events::MOST_DOWNLOADS;
@@ -1269,23 +1270,35 @@ async fn a_download_lands_in_dotoris_folder_under_a_name_that_runs_nothing() {
 }
 
 #[test]
-fn downloads_past_the_limits_are_stopped() {
+fn downloads_past_the_limits_are_stopped_until_the_span_passes() {
+    let now = tokio::time::Instant::now();
+    let file = |name: &str| json!({ "guid": name });
     let mut downloads = Downloads::default();
-    assert!((0..MOST_DOWNLOADS).all(|_| !downloads.began()));
-    assert!(downloads.began());
+    assert!((0..MOST_DOWNLOADS).all(|n| !downloads.began(&file(&n.to_string()), now)));
+    assert!(downloads.began(&file("one more"), now));
+    assert!(
+        downloads.grew(&json!({ "guid": "one more", "receivedBytes": 1.0 }), now),
+        "a download that was refused stays refused"
+    );
+    assert!(!downloads.began(&file("later"), now + DOWNLOAD_SPAN));
 
     let mut downloads = Downloads::default();
     let half = MOST_DOWNLOADED / 2.0;
-    assert!(!downloads.grew(&json!({ "guid": "a", "receivedBytes": 10.0, "totalBytes": 0.0 })));
-    assert!(!downloads.grew(&json!({ "guid": "a", "receivedBytes": half })));
-    assert!(!downloads.grew(&json!({ "guid": "a", "receivedBytes": half })));
+    assert!(!downloads.began(&file("a"), now));
+    assert!(!downloads.began(&file("b"), now));
+    assert!(!downloads.grew(&json!({ "guid": "a", "receivedBytes": half }), now));
+    assert!(!downloads.grew(&json!({ "guid": "a", "receivedBytes": half }), now));
     assert!(
-        downloads.grew(&json!({ "guid": "b", "receivedBytes": half + 1.0 })),
-        "two files together go past what one run keeps"
+        downloads.grew(&json!({ "guid": "b", "receivedBytes": half + 1.0 }), now),
+        "two files together go past what the span keeps"
     );
-    assert!(
-        Downloads::default().grew(&json!({ "guid": "c", "totalBytes": MOST_DOWNLOADED * 2.0 }))
-    );
+    let later = now + DOWNLOAD_SPAN;
+    assert!(!downloads.began(&file("c"), later));
+    assert!(!downloads.grew(&json!({ "guid": "c", "receivedBytes": half + 1.0 }), later));
+    assert!(downloads.grew(
+        &json!({ "guid": "c", "totalBytes": MOST_DOWNLOADED * 2.0 }),
+        later
+    ));
 }
 
 const INSIDE: &str = "<html><head><title>Inside</title></head><body>router secret</body></html>";

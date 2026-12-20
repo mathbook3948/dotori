@@ -251,18 +251,22 @@ pub(super) async fn watch(
                 });
                 None
             }
-            Some("Browser.downloadWillBegin") => downloads.began().then(|| {
-                (
-                    "Browser.cancelDownload",
-                    json!({ "guid": params.get("guid") }),
-                )
-            }),
-            Some("Browser.downloadProgress") => downloads.grew(&params).then(|| {
-                (
-                    "Browser.cancelDownload",
-                    json!({ "guid": params.get("guid") }),
-                )
-            }),
+            Some("Browser.downloadWillBegin") => {
+                downloads.began(&params, time::Instant::now()).then(|| {
+                    (
+                        "Browser.cancelDownload",
+                        json!({ "guid": params.get("guid") }),
+                    )
+                })
+            }
+            Some("Browser.downloadProgress") => {
+                downloads.grew(&params, time::Instant::now()).then(|| {
+                    (
+                        "Browser.cancelDownload",
+                        json!({ "guid": params.get("guid") }),
+                    )
+                })
+            }
             Some("Fetch.requestPaused") if answered(&params) => {
                 let pause = Pause {
                     request: params
@@ -555,6 +559,7 @@ const AUTH_WAIT: Duration = Duration::from_secs(90);
 const LOOKUP_WAIT: Duration = Duration::from_secs(5);
 const ADDRESS_WAIT: Duration = Duration::from_secs(2);
 pub(crate) const MOST_DOWNLOADS: usize = 20;
+pub(crate) const DOWNLOAD_SPAN: Duration = Duration::from_secs(60 * 60);
 pub(crate) const MOST_DOWNLOADED: f64 = 2.0 * 1024.0 * 1024.0 * 1024.0;
 
 /// Whether the browser may load a page from `url`: [`openable`], and no address the host has
@@ -586,36 +591,53 @@ pub(crate) fn private_among(mut addresses: impl Iterator<Item = IpAddr>) -> Opti
     addresses.find(|address| !fetch::public(*address))
 }
 
-/// What pages downloaded while the browser was up: how many files, and how many bytes of each.
+/// What pages downloaded in the last [`DOWNLOAD_SPAN`]: each file by its id, with when it began
+/// and how many bytes it has or says it will have.
 #[derive(Default)]
 pub(crate) struct Downloads {
-    files: usize,
-    bytes: HashMap<String, f64>,
+    files: HashMap<String, (time::Instant, f64)>,
 }
 
 impl Downloads {
-    /// Counts a download that begins, and says whether it is one past [`MOST_DOWNLOADS`].
-    pub(crate) fn began(&mut self) -> bool {
-        self.files += 1;
-        self.files > MOST_DOWNLOADS
+    /// Counts the download that begins in `params` at `now`, and says whether it is one past
+    /// [`MOST_DOWNLOADS`], which is then not counted.
+    pub(crate) fn began(&mut self, params: &Value, now: time::Instant) -> bool {
+        self.files
+            .retain(|_, (began, _)| now.duration_since(*began) < DOWNLOAD_SPAN);
+        if self.files.len() >= MOST_DOWNLOADS {
+            return true;
+        }
+        self.files.insert(guid(params), (now, 0.0));
+        false
     }
 
-    /// Notes how far the download in the progress event `params` got, and says whether every
-    /// download together, counting what this one says it will be, goes past
-    /// [`MOST_DOWNLOADED`] bytes.
-    pub(crate) fn grew(&mut self, params: &Value) -> bool {
+    /// Notes how far the download in the progress event `params` got, and says whether the
+    /// downloads of the span together, counting what this one says it will be, go past
+    /// [`MOST_DOWNLOADED`] bytes. A download that was never counted is past it.
+    pub(crate) fn grew(&mut self, params: &Value, now: time::Instant) -> bool {
         let bytes = ["receivedBytes", "totalBytes"]
             .iter()
             .filter_map(|key| params.get(key).and_then(Value::as_f64))
             .fold(0.0, f64::max);
-        let guid = params
-            .get("guid")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let kept = self.bytes.entry(guid.to_owned()).or_default();
+        let Some((_, kept)) = self.files.get_mut(&guid(params)) else {
+            return true;
+        };
         *kept = kept.max(bytes);
-        self.bytes.values().sum::<f64>() > MOST_DOWNLOADED
+        self.files
+            .values()
+            .filter(|(began, _)| now.duration_since(*began) < DOWNLOAD_SPAN)
+            .map(|(_, bytes)| bytes)
+            .sum::<f64>()
+            > MOST_DOWNLOADED
     }
+}
+
+fn guid(params: &Value) -> String {
+    params
+        .get("guid")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
 }
 
 async fn tell(cdp: &Cdp, verdict: Verdict) {
