@@ -1276,3 +1276,76 @@ async fn tidying_joins_a_group_known_under_two_names() {
         "the group kept is alone once the other joined it"
     );
 }
+
+fn hand_written(setup: &Setup, name: &str) -> String {
+    let meta = crate::routines::Meta::parse(&json!({
+        "name": name,
+        "schedule": { "at": "08:00" },
+        "task": "캘린더의 오늘 일정과 날씨를 tools.read_calendar로 읽고 요약해",
+    }))
+    .expect("a routine");
+    let folder = setup.folder.join("routines");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let stem = crate::routines::file::key_for(name);
+    std::fs::write(
+        folder.join(format!("{stem}.js")),
+        crate::routines::file::write(&meta, None),
+    )
+    .expect("written");
+    stem
+}
+
+#[tokio::test]
+async fn a_routine_without_a_description_gets_one_and_keeps_its_runs() {
+    let setup = Setup::new();
+    let stem = hand_written(&setup, "아침 브리핑");
+    let since = setup.routines.list().expect("listed").routines[0]
+        .run
+        .since_ms;
+    let model = Scripted::new(|_| {
+        Ok(json!({ "description": "오늘 일정과 날씨를 정리해 알려 줘요" }).to_string())
+    });
+    let extraction = setup.extraction(&model);
+
+    assert!(extraction.describe_routine().await.expect("described"));
+
+    let routine = setup.routines.find(&stem).expect("found");
+    assert_eq!(
+        routine.meta.description,
+        "오늘 일정과 날씨를 정리해 알려 줘요"
+    );
+    assert_eq!(
+        routine.run.since_ms, since,
+        "a description skips no run that was due"
+    );
+    let asked = &model.asked()[0];
+    assert_eq!(asked.tool.name, crate::routines::describing::TOOL);
+    assert!(
+        asked.input.contains("<name>아침 브리핑</name>"),
+        "{}",
+        asked.input
+    );
+    assert!(
+        !extraction.describe_routine().await.expect("none left"),
+        "a routine with a description is not asked about again"
+    );
+    assert_eq!(model.asked().len(), 1);
+}
+
+#[tokio::test]
+async fn a_routine_the_model_cannot_describe_is_left_until_the_next_start() {
+    let setup = Setup::new();
+    hand_written(&setup, "아침 브리핑");
+    let model = Scripted::new(|_| Ok(String::from("not json")));
+    let extraction = setup.extraction(&model);
+
+    assert!(extraction.describe_routine().await.expect("passed over"));
+    assert!(!extraction.describe_routine().await.expect("nothing else"));
+    assert_eq!(model.asked().len(), 1);
+    assert!(
+        setup.routines.list().expect("listed").routines[0]
+            .meta
+            .description
+            .is_empty()
+    );
+}

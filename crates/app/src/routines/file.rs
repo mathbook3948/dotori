@@ -55,6 +55,8 @@ impl Deliver {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Meta {
     pub(crate) name: String,
+    /// What it does, on one line the owner reads under its name. A routine made before every
+    /// routine had one, or written by hand, has none until the model writes it.
     pub(crate) description: String,
     pub(crate) schedule: Schedule,
     pub(crate) task: String,

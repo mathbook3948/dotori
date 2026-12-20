@@ -1,7 +1,8 @@
 //! Automatic extraction: on the PC that runs the main session, the records memory has not read
 //! yet become facts the owner stated, in the background and apart from the conversation. It
 //! runs when the main session writes a summary and when it has been quiet for a while. Once every
-//! record is read, it tidies the facts.
+//! record is read, it tidies the facts. Before them, it gives each routine without a description
+//! one.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -160,6 +161,7 @@ pub(crate) struct Extraction {
     reword_narrowed: Mutex<Option<Narrowed>>,
     restyled: AtomicBool,
     tidy_failed: Mutex<Option<(String, u32)>>,
+    undescribed: Mutex<HashSet<String>>,
 }
 
 enum Missed {
@@ -261,6 +263,7 @@ impl Extraction {
             reword_narrowed: Mutex::default(),
             restyled: AtomicBool::new(false),
             tidy_failed: Mutex::default(),
+            undescribed: Mutex::default(),
         }
     }
 
@@ -281,7 +284,11 @@ impl Extraction {
         self.memory
             .end_passed_facts(dotori_core::clock::now_ms())
             .await?;
-        if self.reword().await? || self.batch().await? || self.tidy().await? {
+        if self.describe_routine().await?
+            || self.reword().await?
+            || self.batch().await?
+            || self.tidy().await?
+        {
             return Ok(true);
         }
         if self.tidy_entities().await? {
@@ -687,6 +694,7 @@ fn stamped(at_ms: i64, zone: &TimeZone, format: &str) -> String {
         .unwrap_or_default()
 }
 
+mod describing;
 mod tidying;
 
 #[cfg(test)]
