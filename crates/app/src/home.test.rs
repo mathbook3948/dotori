@@ -8,7 +8,7 @@ fn the_home_and_its_top_folders_are_closed_to_other_users_even_when_made_before(
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("run")).expect("made with the usual mode");
 
-    let home = Home::private(root.clone()).expect("made private");
+    let home = Home::closed(root.clone()).expect("made private");
 
     for folder in [
         home.root.clone(),

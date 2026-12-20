@@ -32,13 +32,13 @@ impl Home {
                 .map(|base| base.join(FOLDER))
                 .ok_or_else(|| format!("cannot find a home folder; set {HOME_VARIABLE}"))?,
         };
-        Self::private(root)
+        Self::closed(root)
     }
 
     /// The home at `root`, with it and its top folders made or closed so that only this user can
     /// go in, whatever made them before. Every file inside is then the user's alone, whatever
     /// mode it was made with. On Windows the user's profile already keeps it so.
-    pub(crate) fn private(root: PathBuf) -> Result<Self, String> {
+    pub(crate) fn closed(root: PathBuf) -> Result<Self, String> {
         let home = Self { root };
         for folder in [home.root.clone(), home.data(), home.run(), home.cache()] {
             only_the_user(&folder)?;
