@@ -5764,6 +5764,94 @@ fn a_kept_connector_cannot_take_the_name_of_another(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_vault_is_searched_by_every_word_typed(cx: &mut TestAppContext) {
+    use dotori_mcp::card::Account;
+    use dotori_mcp::card::Accounts;
+
+    let (home, root) = onboarding_home("vault-search", json!({}));
+    let vault = Arc::new(Vault::without_keychain(&root));
+    secrets::keep(
+        &vault,
+        "todoist",
+        "tok-1",
+        &[String::from("api.todoist.com")],
+    )
+    .expect("kept");
+    let kept = accounts::VaultAccounts {
+        vault: Arc::clone(&vault),
+    };
+    let coupang = Account {
+        site: String::from("쿠팡"),
+        origin: String::from("https://www.coupang.com"),
+        id_label: Some(String::from("아이디")),
+        id: Some(String::from("minji.example@mail.com")),
+        password_label: String::from("비밀번호"),
+        password: Secret::from("hunter22!"),
+        trusted: false,
+        page: Some(String::from("/login")),
+        kept_ms: 0,
+    };
+    kept.keep(&coupang).expect("kept");
+    kept.keep(&Account {
+        id: Some(String::from("family@mail.com")),
+        ..coupang.clone()
+    })
+    .expect("kept");
+    kept.keep(&Account {
+        site: String::from("네이버"),
+        origin: String::from("https://nid.naver.com"),
+        ..coupang
+    })
+    .expect("kept");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    cx.run_until_parked();
+    view.update(cx, |view, _| view.read_site_icons = |_, _| false);
+    click(cx, "section-vault");
+    assert!(
+        cx.debug_bounds("page-search").is_some(),
+        "the vault's head has a search"
+    );
+
+    let shown = |query: &str, cx: &mut gpui::VisualTestContext| {
+        view.update(cx, |view, cx| {
+            view.vault_search
+                .update(cx, |input, cx| input.set_text(query, cx));
+        });
+        cx.run_until_parked();
+        view.read_with(cx, |view, cx| {
+            let (named, sites) = view.shown_vault(cx);
+            let mut shown: Vec<String> = named.iter().map(|named| named.name.clone()).collect();
+            shown.extend(
+                sites
+                    .iter()
+                    .map(|site| format!("{} {}", site.site, site.id.as_deref().unwrap_or(""))),
+            );
+            shown
+        })
+    };
+    assert_eq!(shown("", cx).len(), 4, "an empty search shows everything");
+    assert_eq!(shown("TODOIST", cx), ["todoist"], "a secret by its name");
+    assert_eq!(
+        shown("api.todoist", cx),
+        ["todoist"],
+        "a secret by its host"
+    );
+    assert_eq!(
+        shown("쿠팡 family", cx),
+        ["쿠팡 family@mail.com"],
+        "an account by its site and id together"
+    );
+    assert_eq!(
+        shown("naver", cx),
+        ["네이버 minji.example@mail.com"],
+        "a site by its host"
+    );
+    assert!(shown("없는것", cx).is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_keep(
     cx: &mut TestAppContext,
 ) {

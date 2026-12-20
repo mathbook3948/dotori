@@ -146,6 +146,16 @@ impl SearchField {
     }
 }
 
+/// Whether every word of `query` shows up in one of `texts`, letter case aside, so "coupang
+/// minji" finds the Coupang account whose id is minji. A query of no words finds everything.
+pub(crate) fn finds(query: &str, texts: &[&str]) -> bool {
+    let texts: Vec<String> = texts.iter().map(|text| text.to_lowercase()).collect();
+    query
+        .to_lowercase()
+        .split_whitespace()
+        .all(|word| texts.iter().any(|text| text.contains(word)))
+}
+
 /// Puts `search` at the foot of a page's `head`, so the field stays where it is while the list
 /// it searches scrolls under it. The list is cut off `spacing.md` under the field, and before it
 /// scrolls it starts `spacing.group` under it, with the scrolling part's own top room.
@@ -192,3 +202,7 @@ fn head(
         )
         .children(about)
 }
+
+#[cfg(test)]
+#[path = "pages.test.rs"]
+mod tests;

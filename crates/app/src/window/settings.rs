@@ -136,6 +136,7 @@ pub(crate) struct SettingsView {
     vault_form: Folding<VaultForm>,
     connector_picking: bool,
     connector_search: Entity<TextInput>,
+    vault_search: Entity<TextInput>,
     connector_note: Option<SharedString>,
     connector_bad: Option<ConnectorBad>,
     connector_states: BTreeMap<String, State>,
@@ -322,6 +323,8 @@ impl SettingsView {
         let connector_search = cx.new(|cx| TextInput::new(words().settings.connector_search, cx));
         cx.observe(&connector_search, |_, _, cx| cx.notify())
             .detach();
+        let vault_search = cx.new(|cx| TextInput::new(words().settings.vault_search, cx));
+        cx.observe(&vault_search, |_, _, cx| cx.notify()).detach();
         let embedding = search::Search::of(&settings, cx);
         let instructions = instructions::Instructions::of(&settings, home.settings(), cx);
         let slack = SlackForm::of(settings.slack.as_ref());
@@ -498,6 +501,7 @@ impl SettingsView {
             vault_form: Folding::default(),
             connector_picking: false,
             connector_search,
+            vault_search,
             connector_note: None,
             connector_bad: None,
             connector_states,

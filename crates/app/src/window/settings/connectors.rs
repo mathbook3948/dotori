@@ -30,6 +30,7 @@ use crate::window::form;
 use crate::window::icons::SPINNER_ICON;
 use crate::window::input::TextInput;
 use crate::window::motion::SPIN;
+use crate::window::pages::finds;
 use crate::window::sign_in;
 use crate::window::surface::SurfaceExt;
 use crate::window::table;
@@ -435,16 +436,11 @@ fn origin_of(url: &str) -> Option<String> {
 }
 
 pub(super) fn presets_left(connectors: &[RelaySettings], query: &str) -> Vec<usize> {
-    let query = query.trim().to_lowercase();
     PRESETS
         .iter()
         .enumerate()
         .filter(|(_, preset)| !connectors.iter().any(|server| server.name == preset.name))
-        .filter(|(at, preset)| {
-            [preset.title, preset.name, words().connectors[*at]]
-                .iter()
-                .any(|text| text.to_lowercase().contains(&query))
-        })
+        .filter(|(at, preset)| finds(query, &[preset.title, preset.name, words().connectors[*at]]))
         .map(|(at, _)| at)
         .collect()
 }
