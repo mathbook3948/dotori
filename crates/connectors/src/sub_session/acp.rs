@@ -1,84 +1,35 @@
 //! A sub-session over the Agent Client Protocol, version 1: dotori is the client, and the coding
 //! agent it started answers on its standard input and output, one JSON-RPC message a line.
 
-use std::path::Path;
-use std::time::Duration;
-
-use dotori_core::sub_session::SubSessionOutcome;
-use dotori_core::sub_session::SubSessionSpec;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncBufRead;
-use tokio::io::AsyncBufReadExt;
-use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWrite;
-use tokio::io::AsyncWriteExt;
-use tokio::time;
-use tokio::time::Instant;
 
-use super::Approver;
 use super::PermissionAsk;
-use super::cli::McpAddress;
+use super::rpc::CUT;
+use super::rpc::Ended;
+use super::rpc::Job;
+use super::rpc::Listener;
+use super::rpc::Wire;
 
 const VERSION: u64 = 1;
 const AUTH_REQUIRED: i64 = -32000;
-const METHOD_NOT_FOUND: i64 = -32601;
-const WIND_DOWN: Duration = Duration::from_secs(5);
-const LINE_LIMIT: usize = 8 << 20;
 const REPLY_LIMIT: usize = 1 << 20;
-const CUT: &str = "\n\n[The rest of this answer was cut at 1 MiB.]";
-
-/// What one sub-session asks of the agent.
-pub(crate) struct Job<'a> {
-    pub(crate) agent: &'a str,
-    pub(crate) spec: &'a SubSessionSpec,
-    pub(crate) folder: &'a Path,
-    pub(crate) mcp: Option<&'a McpAddress>,
-    pub(crate) model: Option<&'a str>,
-    pub(crate) system: &'a str,
-    pub(crate) approver: &'a dyn Approver,
-    pub(crate) limit: Duration,
-}
 
 /// Runs `job` with the agent that reads `writer` and writes `reader`, and gives its last answer.
-pub(crate) async fn run<R, W>(reader: R, writer: W, job: Job<'_>) -> SubSessionOutcome
+pub(crate) async fn run<R, W>(reader: R, writer: W, job: &Job<'_>) -> Result<String, Ended>
 where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
 {
-    let mut peer = Peer {
-        reader,
-        line: Vec::new(),
-        writer,
-        next: 0,
+    let mut wire = Wire::new(job.agent, reader, writer, true, job.limit);
+    let mut session = Session {
+        job,
         reply: Reply::default(),
-        session: None,
-        deadline: Instant::now() + job.limit,
-        stopping: false,
+        id: None,
     };
-    match peer.work(&job).await {
-        Ok(text) => SubSessionOutcome::Finished(text),
-        Err(Ended::Failed(why)) => SubSessionOutcome::Failed(why),
-        Err(Ended::Late) => {
-            SubSessionOutcome::Failed(format!("the sub-session did not finish in {:?}", job.limit))
-        }
-    }
-}
-
-enum Ended {
-    Failed(String),
-    Late,
-}
-
-impl From<String> for Ended {
-    fn from(why: String) -> Self {
-        Self::Failed(why)
-    }
-}
-
-struct Refused {
-    code: i64,
-    message: String,
+    session.work(&mut wire).await
 }
 
 #[derive(Default)]
@@ -124,27 +75,23 @@ impl Reply {
     }
 }
 
-struct Peer<L, W> {
-    reader: L,
-    line: Vec<u8>,
-    writer: W,
-    next: u64,
+struct Session<'a> {
+    job: &'a Job<'a>,
     reply: Reply,
-    session: Option<String>,
-    deadline: Instant,
-    stopping: bool,
+    id: Option<String>,
 }
 
-impl<L, W> Peer<L, W>
-where
-    L: AsyncBufRead + Unpin,
-    W: AsyncWrite + Unpin,
-{
-    async fn work(&mut self, job: &Job<'_>) -> Result<String, Ended> {
+impl Session<'_> {
+    async fn work<L, W>(&mut self, wire: &mut Wire<L, W>) -> Result<String, Ended>
+    where
+        L: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        let job = self.job;
         let agent = job.agent;
-        let started = self
+        let started = wire
             .call(
-                job,
+                self,
                 "initialize",
                 json!({
                     "protocolVersion": VERSION,
@@ -193,7 +140,7 @@ where
             });
         }
         let opened =
-            self.call(job, "session/new", session)
+            wire.call(self, "session/new", session)
                 .await?
                 .map_err(|refused| match refused.code {
                     AUTH_REQUIRED => format!("{agent} is not signed in: {}", refused.message),
@@ -204,11 +151,11 @@ where
             .and_then(Value::as_str)
             .ok_or_else(|| format!("{agent} opened a session without an id"))?
             .to_owned();
-        self.session = Some(id.clone());
+        self.id = Some(id.clone());
         if let Some(model) = job.model {
             let config = model_option(&opened, model).map_err(|why| format!("{agent} {why}"))?;
-            self.call(
-                job,
+            wire.call(
+                self,
                 "session/set_config_option",
                 json!({ "sessionId": id, "configId": config, "value": model }),
             )
@@ -226,9 +173,9 @@ where
         } else {
             format!("{}\n\n{brief}", job.system)
         };
-        let answered = self
+        let answered = wire
             .call(
-                job,
+                self,
                 "session/prompt",
                 json!({ "sessionId": id, "prompt": [{ "type": "text", "text": prompt }] }),
             )
@@ -243,95 +190,19 @@ where
                     Ok(text.to_owned())
                 }
             }
-            Some("cancelled") if self.stopping => Err(Ended::Late),
+            Some("cancelled") if wire.stopping() => Err(Ended::Late),
             Some(reason) => Err(Ended::Failed(format!("{agent} stopped: {reason}"))),
             None => Err(Ended::Failed(format!("{agent} stopped without a reason"))),
         }
     }
+}
 
-    async fn call(
-        &mut self,
-        job: &Job<'_>,
-        method: &str,
-        params: Value,
-    ) -> Result<Result<Value, Refused>, Ended> {
-        self.next += 1;
-        let id = self.next;
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
-            .await?;
-        loop {
-            let message = self.receive(job.agent).await?;
-            if message.get("method").is_some() {
-                self.answer(job, message).await?;
-                continue;
-            }
-            if message.get("id").and_then(Value::as_u64) != Some(id) {
-                continue;
-            }
-            if let Some(result) = message.get("result") {
-                return Ok(Ok(result.clone()));
-            }
-            let error = message.get("error").unwrap_or(&Value::Null);
-            return Ok(Err(Refused {
-                code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
-                message: error
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("no reason given")
-                    .to_owned(),
-            }));
-        }
-    }
-
-    async fn receive(&mut self, agent: &str) -> Result<Value, Ended> {
-        loop {
-            let room = (LINE_LIMIT + 1).saturating_sub(self.line.len()) as u64;
-            let read = tokio::select! {
-                read = read_capped(&mut self.reader, &mut self.line, room) => read,
-                () = time::sleep_until(self.deadline) => {
-                    self.stop().await?;
-                    continue;
-                }
-            };
-            let read = read.map_err(|error| format!("{agent} could not be read: {error}"))?;
-            if self.line.last() != Some(&b'\n') {
-                if read == 0 {
-                    return Err(Ended::Failed(format!("{agent} ended before it answered")));
-                }
-                if self.line.len() > LINE_LIMIT {
-                    return Err(Ended::Failed(format!(
-                        "{agent} sent a message over {LINE_LIMIT} bytes"
-                    )));
-                }
-                continue;
-            }
-            let line = std::mem::take(&mut self.line);
-            if let Ok(message @ Value::Object(_)) = serde_json::from_slice::<Value>(&line) {
-                return Ok(message);
-            }
-        }
-    }
-
-    async fn stop(&mut self) -> Result<(), Ended> {
-        if self.stopping {
-            return Err(Ended::Late);
-        }
-        self.stopping = true;
-        self.deadline = Instant::now() + WIND_DOWN;
-        match self.session.clone() {
-            Some(session) => {
-                self.send(&json!({
-                    "jsonrpc": "2.0",
-                    "method": "session/cancel",
-                    "params": { "sessionId": session },
-                }))
-                .await
-            }
-            None => Err(Ended::Late),
-        }
-    }
-
-    async fn answer(&mut self, job: &Job<'_>, message: Value) -> Result<(), Ended> {
+impl Listener for Session<'_> {
+    async fn heard<L, W>(&mut self, wire: &mut Wire<L, W>, message: Value) -> Result<(), Ended>
+    where
+        L: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
         let method = message.get("method").and_then(Value::as_str).unwrap_or("");
         let params = message.get("params").unwrap_or(&Value::Null);
         if method == "session/update" {
@@ -344,58 +215,38 @@ where
             return Ok(());
         };
         if method != "session/request_permission" {
-            return self
-                .send(&json!({
-                    "jsonrpc": "2.0",
-                    "id": id,
-                    "error": { "code": METHOD_NOT_FOUND, "message": format!("dotori does not offer {method}") },
-                }))
-                .await;
+            return wire.refuse(id, method).await;
         }
         let options = params
             .get("options")
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        let allowed = if self.stopping {
-            None
-        } else {
-            let ask = permission_ask(params.get("toolCall").unwrap_or(&Value::Null));
-            tokio::select! {
-                allowed = job.approver.approve(job.spec, ask) => Some(allowed),
-                () = time::sleep_until(self.deadline) => {
-                    self.stop().await?;
-                    None
-                }
-            }
-        };
+        let job = self.job;
+        let ask = permission_ask(params.get("toolCall").unwrap_or(&Value::Null));
+        let allowed = wire
+            .within(self, job.approver.approve(job.spec, ask))
+            .await?;
         let outcome = match allowed.and_then(|allowed| chosen(&options, allowed)) {
             Some(option) => json!({ "outcome": "selected", "optionId": option }),
             None => json!({ "outcome": "cancelled" }),
         };
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "result": { "outcome": outcome } }))
-            .await
+        wire.respond(id, json!({ "outcome": outcome })).await
     }
 
-    async fn send(&mut self, message: &Value) -> Result<(), Ended> {
-        let mut line = message.to_string();
-        line.push('\n');
-        self.writer
-            .write_all(line.as_bytes())
-            .await
-            .map_err(|error| Ended::Failed(format!("the agent stopped listening: {error}")))?;
-        self.writer
-            .flush()
-            .await
-            .map_err(|error| Ended::Failed(format!("the agent stopped listening: {error}")))
+    async fn late<L, W>(&mut self, wire: &mut Wire<L, W>) -> Result<(), Ended>
+    where
+        L: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        match self.id.clone() {
+            Some(session) => {
+                wire.notify("session/cancel", json!({ "sessionId": session }))
+                    .await
+            }
+            None => Err(Ended::Late),
+        }
     }
-}
-
-async fn read_capped<L>(reader: &mut L, line: &mut Vec<u8>, room: u64) -> std::io::Result<usize>
-where
-    L: AsyncBufRead + Unpin,
-{
-    reader.take(room).read_until(b'\n', line).await
 }
 
 fn model_option(opened: &Value, model: &str) -> Result<String, String> {

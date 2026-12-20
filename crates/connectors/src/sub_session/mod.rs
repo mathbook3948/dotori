@@ -10,6 +10,10 @@ use serde_json::Value;
 
 mod acp;
 pub mod cli;
+mod codex;
+#[cfg(test)]
+pub(crate) mod fake;
+mod rpc;
 
 const PRIVATE: [&str; 2] = ["AppData", "Library"];
 

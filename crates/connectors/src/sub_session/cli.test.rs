@@ -10,12 +10,7 @@ fn address() -> McpAddress {
 
 #[test]
 fn claude_runs_in_auto_mode_with_the_server_and_no_token_on_the_command_line() {
-    let arguments = arguments(
-        CodingAgent::ClaudeCode,
-        Some(&address()),
-        Path::new("last"),
-        None,
-    );
+    let arguments = arguments(CodingAgent::ClaudeCode, Some(&address()), None);
     let at = |flag: &str| arguments.iter().position(|argument| argument == flag);
     let mode = at("--permission-mode").expect("a mode");
     assert_eq!(arguments[mode + 1], "auto");
@@ -33,30 +28,15 @@ fn claude_runs_in_auto_mode_with_the_server_and_no_token_on_the_command_line() {
 }
 
 #[test]
-fn codex_writes_its_last_message_and_reads_the_brief_from_input() {
-    let arguments = arguments(
-        CodingAgent::Codex,
-        Some(&address()),
-        Path::new("last"),
-        None,
-    );
-    assert_eq!(arguments[..2], ["exec", "--approve-for-me"]);
-    assert!(arguments.contains(&String::from(
-        "mcp_servers.dotori.url=\"http://127.0.0.1:4000/mcp\""
-    )));
-    assert!(arguments.contains(&String::from(
-        "mcp_servers.dotori.bearer_token_env_var=\"DOTORI_MCP_TOKEN\""
-    )));
-    assert_eq!(arguments.last().map(String::as_str), Some("-"));
-    assert!(!arguments.iter().any(|argument| argument.contains("secret")));
+fn codex_serves_its_app_server_protocol() {
+    let arguments = arguments(CodingAgent::Codex, Some(&address()), Some("chosen-model"));
+    assert_eq!(arguments, ["app-server"]);
 }
 
 #[test]
 fn no_server_means_no_server_arguments() {
-    let claude = arguments(CodingAgent::ClaudeCode, None, Path::new("last"), None);
+    let claude = arguments(CodingAgent::ClaudeCode, None, None);
     assert!(!claude.contains(&String::from("--mcp-config")));
-    let codex = arguments(CodingAgent::Codex, None, Path::new("last"), None);
-    assert!(!codex.contains(&String::from("-c")));
 }
 
 #[test]
@@ -64,7 +44,6 @@ fn opencode_speaks_the_agent_client_protocol() {
     let arguments = arguments(
         CodingAgent::OpenCode,
         Some(&address()),
-        Path::new("last"),
         Some("chosen-model"),
     );
     assert_eq!(arguments, ["acp"]);
@@ -72,7 +51,7 @@ fn opencode_speaks_the_agent_client_protocol() {
 
 #[test]
 fn pi_prints_one_shot_with_dotoris_instructions() {
-    let arguments = arguments(CodingAgent::Pi, None, Path::new("last"), None);
+    let arguments = arguments(CodingAgent::Pi, None, None);
     assert!(arguments.contains(&String::from("--print")));
     assert!(arguments.contains(&String::from("--no-session")));
     assert!(arguments.contains(&String::from("--no-approve")));
@@ -93,14 +72,14 @@ fn pi_reaches_dotoris_tools_through_a_throwaway_extension() {
 
 #[test]
 fn a_model_is_asked_for_when_the_provider_names_one() {
-    for agent in [CodingAgent::ClaudeCode, CodingAgent::Codex, CodingAgent::Pi] {
-        let with = arguments(agent, None, Path::new("last"), Some("chosen-model"));
+    for agent in [CodingAgent::ClaudeCode, CodingAgent::Pi] {
+        let with = arguments(agent, None, Some("chosen-model"));
         let at = with
             .iter()
             .position(|argument| argument == "--model")
             .expect("a model");
         assert_eq!(with[at + 1], "chosen-model");
-        let without = arguments(agent, None, Path::new("last"), None);
+        let without = arguments(agent, None, None);
         assert!(!without.contains(&String::from("--model")));
     }
 }
@@ -393,6 +372,79 @@ async fn opencode_runs_one_session_over_the_agent_client_protocol() {
         methods,
         ["\"initialize\"", "\"session/new\"", "\"session/prompt\""]
     );
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn codex_runs_one_thread_over_its_app_server() {
+    let folder = std::env::temp_dir().join(format!("dotori-cli-codex-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("made");
+    let script = folder.join("fake-codex");
+    let said = folder.join("said");
+    let token = folder.join("token");
+    dotori_testing::program(
+        &script,
+        &format!(
+            "#!/bin/sh\n\
+             [ \"$1\" = app-server ] || exit 9\n\
+             printf %s \"$DOTORI_MCP_TOKEN\" > {token}\n\
+             read line; echo \"$line\" >> {said}\n\
+             echo '{{\"id\":1,\"result\":{{}}}}'\n\
+             read line; echo \"$line\" >> {said}\n\
+             read line; echo \"$line\" >> {said}\n\
+             echo '{{\"id\":2,\"result\":{{\"thread\":{{\"id\":\"t\"}}}}}}'\n\
+             read line; echo \"$line\" >> {said}\n\
+             echo '{{\"id\":3,\"result\":{{\"turn\":{{\"id\":\"u\",\"status\":\"inProgress\"}}}}}}'\n\
+             echo '{{\"method\":\"item/completed\",\"params\":{{\"threadId\":\"t\",\"turnId\":\"u\",\"item\":{{\"type\":\"agentMessage\",\"id\":\"m\",\"text\":\"done\",\"phase\":\"final_answer\"}}}}}}'\n\
+             echo '{{\"method\":\"turn/completed\",\"params\":{{\"threadId\":\"t\",\"turn\":{{\"id\":\"u\",\"status\":\"completed\"}}}}}}'\n\
+             cat > /dev/null\n",
+            said = said.display(),
+            token = token.display(),
+        ),
+    );
+    struct Fixed;
+    impl McpServer for Fixed {
+        fn address(&self) -> BoxFuture<'_, Result<McpAddress, String>> {
+            Box::pin(async { Ok(address()) })
+        }
+    }
+    let runner = CliRunner {
+        agent: CodingAgent::Codex,
+        program: script,
+        model: None,
+        account: None,
+        folder: folder.join("work"),
+        mcp: Some(Arc::new(Fixed)),
+        limit: Duration::from_secs(10),
+        hidden_env: Vec::new(),
+        approver: Arc::new(AllowAll),
+    };
+    let outcome = runner
+        .run(SubSessionSpec {
+            title: String::from("t"),
+            brief: String::from("b"),
+            folder: None,
+            provider: None,
+            pc: None,
+        })
+        .await;
+    assert_eq!(outcome, SubSessionOutcome::Finished(String::from("done")));
+    let said = std::fs::read_to_string(&said).expect("the agent heard dotori");
+    let methods: Vec<String> = said
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("json")["method"].to_string())
+        .collect();
+    assert_eq!(
+        methods,
+        [
+            "\"initialize\"",
+            "\"initialized\"",
+            "\"thread/start\"",
+            "\"turn/start\""
+        ]
+    );
+    assert_eq!(std::fs::read_to_string(&token).expect("written"), "secret");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
