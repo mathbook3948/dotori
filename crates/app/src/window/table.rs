@@ -152,7 +152,7 @@ impl Row {
         self
     }
 
-    /// Fills the row as one under the pointer, for the row the owner asked for from outside the
+    /// Fills the row with the selection color, for the row the owner asked for from outside the
     /// table, with `over` drawn across it, such as what brings it into view.
     pub(crate) fn sought(mut self, over: impl IntoElement) -> Self {
         self.sought = Some(over.into_any_element());
@@ -250,7 +250,7 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
             .flex_col()
             .border_t_1()
             .border_color(theme.line)
-            .when(sought, |row| row.bg(theme.bubble))
+            .when(sought, |row| row.bg(theme.selection))
             .children(row.sought)
             .child(cells)
             .children(row.below.map(|below| div().px_4().pb_4().child(below)))
