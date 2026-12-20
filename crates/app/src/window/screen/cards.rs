@@ -1,6 +1,7 @@
 //! The browser's cards as the screen holds them: the fields and ticks the owner fills, and the
 //! answers that go back when they press a button or put the card off.
 
+use dotori_link::screen::ScreenLine;
 use gpui::Context;
 use gpui::prelude::*;
 use serde_json::Value;
@@ -149,9 +150,9 @@ impl ScreenView {
         } else {
             Vec::new()
         };
-        self.say(
-            json!({ "kind": "fill", "id": id, "press": at, "values": values, "checks": checks, "keep": keep }),
-        );
+        self.say(ScreenLine::Fill.line(
+            json!({ "id": id, "press": at, "values": values, "checks": checks, "keep": keep }),
+        ));
         self.close_card(id, cx);
     }
 
@@ -160,7 +161,7 @@ impl ScreenView {
         let Some(id) = self.card_id() else {
             return;
         };
-        self.say(json!({ "kind": "fill", "id": id, "later": true }));
+        self.say(ScreenLine::Fill.line(json!({ "id": id, "later": true })));
         self.close_card(id, cx);
     }
 
@@ -172,7 +173,7 @@ impl ScreenView {
         if matches!(self.mode, Mode::Owner | Mode::Waiting) {
             return;
         }
-        self.say(json!({ "kind": "ask", "id": id, "later": true }));
+        self.say(ScreenLine::Ask.line(json!({ "id": id, "later": true })));
         self.asked = None;
         cx.notify();
     }
@@ -188,13 +189,12 @@ impl ScreenView {
         let Some(id) = self.card_id() else {
             return;
         };
-        self.say(json!({
-            "kind": "fill",
+        self.say(ScreenLine::Fill.line(json!({
             "id": id,
             "allow": allow,
             "trust": allow && self.trust,
             "account": self.chosen,
-        }));
+        })));
         self.close_card(id, cx);
     }
 

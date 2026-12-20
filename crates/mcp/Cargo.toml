@@ -14,6 +14,7 @@ publish = false
 [dependencies]
 dotori-core = { path = "../core" }
 dotori-document = { path = "../document" }
+dotori-link = { path = "../link" }
 dotori-native = { path = "../native" }
 dotori-secret = { path = "../secret" }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }

@@ -42,6 +42,18 @@ pub(crate) fn marks(lines: &[ToWindow], zone: &TimeZone, today: Date) -> Vec<Mar
                 | ToWindow::Retried
                 | ToWindow::Again
                 | ToWindow::Reveal { .. }
+                | ToWindow::Screen { .. }
+                | ToWindow::ScreenDown
+                | ToWindow::Notice { .. }
+                | ToWindow::NoticeGone { .. }
+                | ToWindow::NoticesGone
+                | ToWindow::Glanced { .. }
+                | ToWindow::RoutinesListed { .. }
+                | ToWindow::SkillsListed { .. }
+                | ToWindow::SkillShown { .. }
+                | ToWindow::MemoryListed { .. }
+                | ToWindow::FactShown { .. }
+                | ToWindow::UsageShown { .. }
                 | ToWindow::Quitting => return Mark::default(),
             };
             let Some(at) = local(at, zone) else {

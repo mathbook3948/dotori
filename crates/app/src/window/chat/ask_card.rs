@@ -246,7 +246,7 @@ impl ChatView {
                     skill_view(theme, &self.wheels, id, card, pen)
                 } else {
                     let field = |(key, value): &(String, String)| {
-                        let code = matches!(key.as_str(), "command" | "content" | "old" | "new");
+                        let code = asked::is_code(key);
                         div()
                             .flex()
                             .flex_col()

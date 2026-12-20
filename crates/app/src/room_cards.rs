@@ -29,8 +29,6 @@ use tokio::sync::mpsc;
 
 use crate::asked;
 use crate::confirm::Status;
-use crate::window::identity::Particle;
-use crate::window::identity::called;
 use crate::words::words;
 
 const CLOSED_KEPT: usize = 256;
@@ -144,27 +142,8 @@ impl RoomCards {
         let Some(room) = self.room(&origin) else {
             return;
         };
-        let (fields, cut) = asked::asked_fields(tool, input, false);
-        let named = (!asked::is_own(tool)).then(|| {
-            (
-                String::from(words().chat.tool_row),
-                tool.replacen("__", " ", 1),
-            )
-        });
-        let rows = named
-            .into_iter()
-            .chain(
-                fields
-                    .into_iter()
-                    .map(|(key, value)| (asked::field_label(&key).to_owned(), value)),
-            )
-            .collect();
-        let spot = tool == crate::desktop::ACT_ON_DESKTOP
-            && serde_json::from_str::<Value>(input)
-                .is_ok_and(|input| input.get(crate::desktop::shown::SPOT).is_some());
-        let (notes, choices) = if spot {
-            (vec![String::from(words().chat.spot_in_window)], Vec::new())
-        } else {
+        let face = asked::face(tool, input);
+        let (notes, choices) = if face.answerable {
             (
                 Vec::new(),
                 [(words().chat.decline, false), (words().chat.allow, true)]
@@ -172,11 +151,16 @@ impl RoomCards {
                     .map(|(label, ok)| (button(label, ok), Answer::Call { id, ok }))
                     .collect(),
             )
+        } else {
+            (vec![String::from(words().chat.spot_in_window)], Vec::new())
         };
         let face = (
-            asked::title(tool, &called(Particle::Subject)),
-            rows,
-            cut,
+            face.title,
+            face.rows
+                .into_iter()
+                .map(|row| (row.label, row.value))
+                .collect(),
+            face.cut,
             notes,
         );
         let key = Key::Call(id);

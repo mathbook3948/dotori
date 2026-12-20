@@ -395,3 +395,33 @@ rule:
             any:
               - pattern: const $NAME = useAnimatedStyle($$$)
               - pattern: const $NAME = placed($$$)
+---
+id: selectable-text-copies-as-said
+language: tsx
+severity: error
+message: Text the owner can select is copied as drawn, so it never carries the joiners `keptTogether` puts between Hangul syllables.
+note: Draw selectable text as it is, and use `keptTogether` only where nothing can be copied.
+files:
+  - mobile/**/*.tsx
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: ^keptTogether$
+  inside:
+    stopBy: end
+    any:
+      - kind: jsx_element
+        has:
+          field: open_tag
+          has:
+            kind: jsx_attribute
+            regex: ^selectable
+            not:
+              regex: "false"
+      - kind: jsx_self_closing_element
+        has:
+          kind: jsx_attribute
+          regex: ^selectable
+          not:
+            regex: "false"

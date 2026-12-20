@@ -216,3 +216,47 @@ async fn a_fetch_given_up_midway_leaves_nothing_behind() {
 
     assert!(!kept.exists(), "the half-written file is gone");
 }
+
+fn carried(name: &str, bytes: &[u8]) -> Carried {
+    Carried {
+        name: name.to_owned(),
+        data: BASE64.encode(bytes),
+    }
+}
+
+#[test]
+fn a_file_a_phone_carries_is_kept_under_its_own_name_and_handed_on_by_path() {
+    work();
+    let png = [
+        0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', 0, 0, 0, 0,
+    ];
+
+    let kept = keep_carried(vec![
+        carried("beach.png", &png),
+        carried("broken.txt", b"x"),
+        Carried {
+            name: String::from("not base64.txt"),
+            data: String::from("%%%"),
+        },
+    ]);
+
+    assert_eq!(kept.len(), 2);
+    let photo = Path::new(&kept[0].path);
+    assert_eq!(photo.parent(), attachment::attachments_folder());
+    assert!(photo.file_name().is_some_and(|name| {
+        name.to_string_lossy().starts_with("beach") && name.to_string_lossy().ends_with(".png")
+    }));
+    assert_eq!(std::fs::read(photo).expect("kept"), png);
+    assert!(kept[0].image.is_some());
+    assert_eq!(kept[1].size, 1);
+}
+
+#[test]
+fn files_a_phone_carries_past_the_most_are_all_left_behind() {
+    work();
+    let half = vec![0u8; CARRIED_MOST / 2 + 1];
+
+    let kept = keep_carried(vec![carried("one.bin", &half), carried("two.bin", &half)]);
+
+    assert!(kept.is_empty());
+}

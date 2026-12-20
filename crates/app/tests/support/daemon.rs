@@ -123,6 +123,7 @@ impl Window {
         self.send(&FromWindow::Say {
             quote: None,
             files: Vec::new(),
+            carried: Vec::new(),
             text: text.to_owned(),
         })
         .await;

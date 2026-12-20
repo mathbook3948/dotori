@@ -121,6 +121,8 @@ use crate::usage;
 use crate::usage::Usage;
 use crate::vault;
 use crate::vault::Vault;
+use crate::window::side::Keeper as Drawer;
+use dotori_connectors::channel::app::ScreenDoor;
 use dotori_mcp::fetch::WebFetch;
 use dotori_mcp::routine::Web;
 
@@ -295,6 +297,19 @@ pub(crate) async fn serve(
     let (app, address) = AppChannel::bind(token.clone()).map_err(|error| error.to_string())?;
     if let Some(windows) = peers.as_ref().and_then(|(hub, _)| hub.windows()) {
         app.serve_windows(windows);
+        let store = PcStore::new(&home);
+        app.screen_door(ScreenDoor::new(move || {
+            Door::read(&store, door::SCREEN)
+                .ok()
+                .map(|door| (door.port, door.token))
+        }));
+        let drawer = Drawer::new(
+            Arc::clone(&routines),
+            Arc::clone(&memory),
+            Arc::clone(&skills),
+            Arc::clone(&usage),
+        );
+        app.keeping(Arc::new(drawer));
     }
     let app = Arc::new(app);
     let asked = app.quit_asked();
@@ -408,9 +423,17 @@ pub(crate) async fn serve(
             move |id| asking.status(id),
         ));
     }
+    tokio::spawn(notices::phones::keep_seats(app.seats(), store.clone()));
     tokio::spawn(notices::follow(
         Arc::clone(&app),
-        Arc::new(notices::Desktop::new(Arc::clone(&app))),
+        Arc::new(notices::Everywhere(vec![
+            Arc::new(notices::Desktop::new(Arc::clone(&app))),
+            Arc::new(notices::phones::Phones::new(
+                Arc::clone(&app),
+                store.clone(),
+                notices::phones::EXPO,
+            )),
+        ])),
     ));
     let main_keeper: Arc<OnceLock<Arc<Keeper>>> = Arc::default();
     let _live = Following(tokio::spawn(live::follow(Followed {

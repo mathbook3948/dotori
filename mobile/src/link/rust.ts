@@ -1,7 +1,44 @@
+import { screenSaid } from "../browser/screen";
 import { blocksOf } from "./blocks";
-import type { Block, Line, Link, LinkEvent, Quote, Speaker } from "./link";
+import {
+  ROUTINE,
+  type Ask,
+  AskRow,
+  Block,
+  Came,
+  Carried,
+  Failure,
+  FormAsk,
+  FormField,
+  Glance,
+  Hinted,
+  Line,
+  Link,
+  LinkEvent,
+  Note,
+  Output,
+  Preview,
+  Quote,
+  Room,
+  Seat,
+  RoutineList,
+  SentFile,
+  Counted,
+  FactPage,
+  Figure,
+  MemoryList,
+  UsageReport,
+  UsageSpan,
+  SkillList,
+  SkillPage,
+  Thread,
+  Tone,
+  Traffic,
+  Speaker,
+  Undo,
+} from "./link";
 import type { JoinFailure, Pairing } from "./pairing";
-import { DEVICE, deviceOf, PC, pcOf, type Vault } from "./vault";
+import { DEVICE, deviceOf, PC, pcOf, SEAL, sealOf, type Vault } from "./vault";
 
 export type WindowLine = {
   readonly say: (line: string) => boolean;
@@ -44,12 +81,283 @@ function heardQuote(quote: unknown): Quote | null {
   return { by, text, at: time(field(quote, "at")) };
 }
 
+function nameOf(path: string): string {
+  return path.split(/[\\/]/).at(-1) ?? path;
+}
+
+function filesOf(files: unknown): SentFile[] {
+  return Array.isArray(files)
+    ? files
+        .filter((file) => typeof file === "string")
+        .map((path) => ({ id: path, name: nameOf(path) }))
+    : [];
+}
+
 function parsed(heard: string): object | null {
   const said: unknown = JSON.parse(heard);
   return typeof said === "object" && said !== null ? said : null;
 }
 
+function cardId(said: object): number | null {
+  const id = field(said, "id");
+  return typeof id === "number" && Number.isSafeInteger(id) ? id : null;
+}
+
+function rowOf(row: unknown, index: number): AskRow | null {
+  if (typeof row !== "object" || row === null) {
+    return null;
+  }
+  const label = field(row, "label");
+  const value = field(row, "value");
+  return typeof label === "string" && typeof value === "string"
+    ? {
+        id: `${String(index)}:${label}`,
+        label,
+        value,
+        code: field(row, "code") === true,
+      }
+    : null;
+}
+
+function askOf(said: object): Ask | null {
+  const id = cardId(said);
+  const face = field(said, "face");
+  if (id === null || typeof face !== "object" || face === null) {
+    return null;
+  }
+  const title = field(face, "title");
+  const rows = field(face, "rows");
+  if (typeof title !== "string" || !Array.isArray(rows)) {
+    return null;
+  }
+  const read = rows.map(rowOf);
+  if (read.includes(null)) {
+    return null;
+  }
+  return {
+    id,
+    title,
+    rows: read.filter((row) => row !== null),
+    cut: field(face, "cut") === true,
+    answerable: field(face, "answerable") !== false,
+  };
+}
+
+const TONES: ReadonlyMap<unknown, Tone> = new Map([
+  ["quiet", "quiet"],
+  ["warn", "warn"],
+  ["danger", "danger"],
+]);
+
+function noteOf(note: unknown): Note | null {
+  if (typeof note !== "object" || note === null) {
+    return null;
+  }
+  const text = field(note, "text");
+  const tone = TONES.get(field(note, "tone"));
+  return typeof text === "string" && tone !== undefined ? { text, tone } : null;
+}
+
+function outputOf(output: unknown, index: number): Output | null {
+  if (typeof output !== "object" || output === null) {
+    return null;
+  }
+  const label = field(output, "label");
+  const text = field(output, "text");
+  return typeof label === "string" && typeof text === "string"
+    ? { id: `${String(index)}:${label}`, label, text }
+    : null;
+}
+
+function cameOf(face: unknown, read: Read): Came | null {
+  if (typeof face !== "object" || face === null) {
+    return null;
+  }
+  const body = field(face, "body");
+  const outputs = field(face, "outputs");
+  const told = Array.isArray(outputs) ? outputs.map(outputOf) : [];
+  const came: Came = {
+    note: noteOf(field(face, "note")),
+    body: typeof body === "string" && body.trim() !== "" ? read(body) : [],
+    outputs: told.filter((output) => output !== null),
+  };
+  const empty =
+    came.note === null && came.body.length === 0 && came.outputs.length === 0;
+  return empty ? null : came;
+}
+
+function cardEvent(said: object, read: Read): LinkEvent | null {
+  const kind = field(said, "kind");
+  if (kind === "ask") {
+    const ask = askOf(said);
+    return ask === null ? null : { kind: "ask", ask };
+  }
+  const id = cardId(said);
+  if (id === null) {
+    return null;
+  }
+  if (kind === "decided") {
+    return { kind: "decided", id, ok: field(said, "ok") === true };
+  }
+  if (kind === "lapsed") {
+    return { kind: "lapsed", id };
+  }
+  return kind === "ran"
+    ? { kind: "ran", id, came: cameOf(field(said, "face"), read) }
+    : null;
+}
+
+const FAILURES_HEARD: ReadonlyMap<unknown, Failure> = new Map([
+  ["key", "key"],
+  ["missing", "missing"],
+  ["busy", "busy"],
+  ["unreachable", "unreachable"],
+  ["unfinished", "unfinished"],
+  ["other", "other"],
+]);
+
+function failedOf(said: object): LinkEvent {
+  const detail = field(said, "detail");
+  return {
+    kind: "failed",
+    failure: FAILURES_HEARD.get(field(said, "failure")) ?? "other",
+    detail: typeof detail === "string" ? detail : "",
+  };
+}
+
+function formFieldOf(entry: unknown): FormField | null {
+  if (typeof entry !== "object" || entry === null) {
+    return null;
+  }
+  const name = field(entry, "name");
+  const label = field(entry, "label");
+  return typeof name === "string" && typeof label === "string"
+    ? { id: name, label, hidden: field(entry, "hidden") === true }
+    : null;
+}
+
+function strings(value: unknown): string[] | null {
+  return Array.isArray(value) && value.every((one) => typeof one === "string")
+    ? value
+    : null;
+}
+
+function formOf(said: object): FormAsk | null {
+  const id = cardId(said);
+  const face = field(said, "face");
+  if (id === null || typeof face !== "object" || face === null) {
+    return null;
+  }
+  const title = field(face, "title");
+  const keep = field(face, "keep");
+  const later = field(face, "later");
+  const lines = strings(field(face, "lines"));
+  const listed = field(face, "fields");
+  const fields = Array.isArray(listed) ? listed.map(formFieldOf) : null;
+  if (
+    typeof title !== "string" ||
+    typeof keep !== "string" ||
+    typeof later !== "string" ||
+    lines === null ||
+    fields === null ||
+    fields.includes(null)
+  ) {
+    return null;
+  }
+  return {
+    id,
+    title,
+    lines,
+    fields: fields.filter((one) => one !== null),
+    keep,
+    later,
+    onPc: field(face, "on_pc") === true,
+  };
+}
+
+function formEvent(said: object): LinkEvent | null {
+  if (field(said, "kind") === "form") {
+    const form = formOf(said);
+    return form === null ? null : { kind: "form", form };
+  }
+  const id = cardId(said);
+  const told = field(said, "said");
+  return id === null
+    ? null
+    : { kind: "formClosed", id, said: typeof told === "string" ? told : "" };
+}
+
+const FORMS: ReadonlySet<unknown> = new Set(["form", "form_closed"]);
+
+const CARDS: ReadonlySet<unknown> = new Set([
+  "ask",
+  "decided",
+  "lapsed",
+  "ran",
+]);
+
 export type Read = (text: string) => readonly Block[];
+
+const DECISION = "decision";
+const DELIVERY = /^<routine_delivery>([a-z]+)<\/routine_delivery>\n?/;
+
+function threadOf(thread: unknown): Thread | null {
+  if (typeof thread !== "object" || thread === null) {
+    return null;
+  }
+  const title = field(thread, "title");
+  return field(thread, "kind") === "titled" && typeof title === "string"
+    ? { kind: "titled", title }
+    : { kind: "untitled" };
+}
+
+export function roomOf(room: unknown): Room | null {
+  if (typeof room !== "object" || room === null) {
+    return null;
+  }
+  if (field(room, "kind") === "direct") {
+    return { kind: "direct" };
+  }
+  const name = field(room, "name");
+  const group = field(room, "group");
+  return typeof name === "string"
+    ? {
+        kind: "shared",
+        group: typeof group === "string" ? group : null,
+        name,
+        thread: threadOf(field(room, "thread")),
+      }
+    : null;
+}
+
+function trafficOf(said: object, read: Read): Traffic | null {
+  const channel = field(said, "channel");
+  const place = field(said, "place");
+  const who = field(said, "who");
+  const text = field(said, "text");
+  if (
+    typeof channel !== "string" ||
+    typeof place !== "string" ||
+    typeof who !== "string" ||
+    typeof text !== "string" ||
+    channel === DECISION ||
+    (channel === ROUTINE && who !== "dotori")
+  ) {
+    return null;
+  }
+  const tagged = channel === ROUTINE ? DELIVERY.exec(text) : null;
+  const told = tagged === null ? text : text.slice(tagged[0].length);
+  const deliver = tagged?.[1] ?? null;
+  return {
+    channel,
+    place,
+    mine: who !== "dotori",
+    text: told,
+    blocks: read(told),
+    at: time(field(said, "at")),
+    alsoTo: deliver === null || deliver === "chat" ? null : deliver,
+  };
+}
 
 export function heardLine(heard: string, id: string, read: Read): Line | null {
   const said = parsed(heard);
@@ -66,10 +374,25 @@ function lineOf(said: object, id: string, read: Read): Line | null {
     id,
     speaker,
     text,
+    files: filesOf(field(said, "files")),
     blocks: read(text),
     at: time(field(said, "at")),
     quote: heardQuote(field(said, "quote")),
   };
+}
+
+export function previewOf(preview: unknown): Preview | null {
+  if (typeof preview !== "object" || preview === null) {
+    return null;
+  }
+  const tag = field(preview, "tag");
+  const title = field(preview, "title");
+  const body = field(preview, "body");
+  return typeof tag === "string" &&
+    typeof title === "string" &&
+    typeof body === "string"
+    ? { tag, title, body }
+    : null;
 }
 
 export function heardEvent(
@@ -87,19 +410,415 @@ export function heardEvent(
   if (field(said, "kind") === "working") {
     return { kind: "working", busy: field(said, "busy") === true };
   }
+  if (field(said, "kind") === "model_failed") {
+    return failedOf(said);
+  }
+  if (field(said, "kind") === "retried") {
+    return { kind: "retried" };
+  }
+  if (field(said, "kind") === "screen") {
+    const line = field(said, "line");
+    const screen = typeof line === "string" ? screenSaid(line) : null;
+    return screen === null ? null : { kind: "screen", said: screen };
+  }
+  if (field(said, "kind") === "skills_listed") {
+    return { kind: "skills", list: skillListOf(field(said, "list")) };
+  }
+  if (field(said, "kind") === "skill_shown") {
+    const name = field(said, "name");
+    return typeof name === "string"
+      ? { kind: "skill", name, skill: skillPageOf(field(said, "skill"), read) }
+      : null;
+  }
+  if (field(said, "kind") === "memory_listed") {
+    return { kind: "memory", list: memoryListOf(field(said, "list")) };
+  }
+  if (field(said, "kind") === "fact_shown") {
+    const id = field(said, "id");
+    return typeof id === "string"
+      ? { kind: "fact", id, fact: factPageOf(field(said, "fact")) }
+      : null;
+  }
+  if (field(said, "kind") === "usage_shown") {
+    return { kind: "usage", usage: usageOf(field(said, "usage")) };
+  }
+  if (field(said, "kind") === "routines_listed") {
+    return { kind: "routines", list: routineListOf(field(said, "list")) };
+  }
+  if (field(said, "kind") === "glanced") {
+    return { kind: "glanced", glance: glanceOf(field(said, "glance")) };
+  }
+  if (field(said, "kind") === "screen_down") {
+    return { kind: "screenDown" };
+  }
+  if (field(said, "kind") === "notice") {
+    const preview = previewOf(field(said, "preview"));
+    return preview === null ? null : { kind: "notice", preview };
+  }
+  if (field(said, "kind") === "notice_gone") {
+    const tag = field(said, "tag");
+    return typeof tag === "string" ? { kind: "noticeGone", tag } : null;
+  }
+  if (field(said, "kind") === "notices_gone") {
+    return { kind: "noticesGone" };
+  }
+  if (field(said, "kind") === "traffic") {
+    const traffic = trafficOf(said, read);
+    return traffic === null ? null : { kind: "traffic", traffic };
+  }
+  if (field(said, "kind") === "named") {
+    const channel = field(said, "channel");
+    const place = field(said, "place");
+    return typeof channel === "string" && typeof place === "string"
+      ? { kind: "named", channel, place, room: roomOf(field(said, "room")) }
+      : null;
+  }
+  if (FORMS.has(field(said, "kind"))) {
+    return formEvent(said);
+  }
+  if (CARDS.has(field(said, "kind"))) {
+    return cardEvent(said, read);
+  }
   const line = lineOf(said, id, read);
   return line === null ? null : { kind: "line", line };
 }
 
-export function sayLine(text: string, quote: Quote | null): string {
-  if (quote === null) {
-    return JSON.stringify({ kind: "say", text });
-  }
+export function sayLine(
+  text: string,
+  quote: Quote | null,
+  carried: readonly Carried[] = [],
+): string {
   return JSON.stringify({
     kind: "say",
     text,
-    quote: { by: QUOTING[quote.by], text: quote.text, at: quote.at },
+    ...(carried.length === 0 ? {} : { carried }),
+    ...(quote === null
+      ? {}
+      : { quote: { by: QUOTING[quote.by], text: quote.text, at: quote.at } }),
   });
+}
+
+export const RETRY = JSON.stringify({ kind: "retry" });
+
+export const WATCH_SCREEN = JSON.stringify({ kind: "watch_screen" });
+
+export const NEXT_FRAME = JSON.stringify({ kind: "next_frame" });
+
+export const GLANCE = JSON.stringify({ kind: "glance" });
+
+export const ROUTINES = JSON.stringify({ kind: "routines" });
+
+export function turnRoutineLine(id: string, on: boolean): string {
+  return JSON.stringify({ kind: "turn_routine", id, on });
+}
+
+export function removeRoutineLine(id: string): string {
+  return JSON.stringify({ kind: "remove_routine", id });
+}
+
+export const SKILLS = JSON.stringify({ kind: "skills" });
+
+export function skillLine(name: string): string {
+  return JSON.stringify({ kind: "skill", name });
+}
+
+export function removeSkillLine(name: string, base: string): string {
+  return JSON.stringify({ kind: "remove_skill", name, base });
+}
+
+export function memoryLine(query: string): string {
+  return JSON.stringify({ kind: "memory", query });
+}
+
+export function factLine(id: string): string {
+  return JSON.stringify({ kind: "fact", id });
+}
+
+export function usageLine(span: UsageSpan): string {
+  return JSON.stringify({ kind: "usage", span });
+}
+
+export function watchedLine(watched: boolean): string {
+  return JSON.stringify({ kind: "watched", watched });
+}
+
+export function noticesLine(stays: boolean, push: Seat | null): string {
+  return JSON.stringify({ kind: "notices", stays, push });
+}
+
+export function forgetFactLine(id: string): string {
+  return JSON.stringify({ kind: "forget_fact", id });
+}
+
+export function splitFactLine(id: string): string {
+  return JSON.stringify({ kind: "split_fact", id });
+}
+
+function undoOf(said: unknown): Undo | null {
+  if (typeof said !== "object" || said === null) {
+    return null;
+  }
+  const fact = wordOf(said, "fact");
+  return fact === "" ? null : { fact, label: wordOf(said, "label") };
+}
+
+function listed(said: unknown, name: string): readonly object[] {
+  const value =
+    typeof said === "object" && said !== null ? field(said, name) : null;
+  return Array.isArray(value)
+    ? value.filter(
+        (one): one is object => typeof one === "object" && one !== null,
+      )
+    : [];
+}
+
+function wordOf(said: object, name: string): string {
+  const value = field(said, name);
+  return typeof value === "string" ? value : "";
+}
+
+function dayOf(said: object): string | null {
+  const day = field(said, "day");
+  return typeof day === "string" ? day : null;
+}
+
+function wordOrNull(said: object, name: string): string | null {
+  const value = field(said, name);
+  return typeof value === "string" ? value : null;
+}
+
+function hintedOf(said: object, id: string): Hinted {
+  return { id, title: wordOf(said, "title"), hint: wordOf(said, "hint") };
+}
+
+function routineListOf(said: unknown): RoutineList {
+  const list = typeof said === "object" && said !== null ? said : {};
+  return {
+    routines: listed(list, "routines").flatMap((row) => {
+      const id = wordOrNull(row, "id");
+      return id === null
+        ? []
+        : [
+            {
+              id,
+              name: wordOf(row, "name"),
+              under: wordOf(row, "under"),
+              next: wordOrNull(row, "next"),
+              on: field(row, "on") === true,
+              failed: wordOrNull(row, "failed"),
+              app: wordOrNull(row, "app"),
+            },
+          ];
+    }),
+    broken: listed(list, "broken").map((broken, n) =>
+      hintedOf(broken, String(n)),
+    ),
+    empty: emptyOf(list),
+    failed: wordOrNull(list, "failed"),
+  };
+}
+
+function countOf(said: unknown): number {
+  return typeof said === "number" && Number.isSafeInteger(said) && said >= 0
+    ? said
+    : 0;
+}
+
+function emptyOf(list: object): Hinted {
+  const empty = field(list, "empty");
+  return hintedOf(
+    typeof empty === "object" && empty !== null ? empty : {},
+    "empty",
+  );
+}
+
+function skillListOf(said: unknown): SkillList {
+  const list = typeof said === "object" && said !== null ? said : {};
+  return {
+    skills: listed(list, "skills").flatMap((row) => {
+      const name = wordOrNull(row, "name");
+      return name === null
+        ? []
+        : [
+            {
+              id: name,
+              name,
+              summary: wordOf(row, "summary"),
+              files: countOf(field(row, "files")),
+              site: wordOrNull(row, "site"),
+            },
+          ];
+    }),
+    broken: listed(list, "broken").map((broken, n) =>
+      hintedOf(broken, String(n)),
+    ),
+    empty: emptyOf(list),
+    failed: wordOrNull(list, "failed"),
+  };
+}
+
+const SPANS: readonly UsageSpan[] = ["today", "week", "month", "all"];
+
+function spanOf(said: unknown): UsageSpan {
+  return SPANS.find((span) => span === said) ?? "today";
+}
+
+function figuresOf(said: object, name: string): readonly Figure[] {
+  return listed(said, name).map((figure, n) => ({
+    id: String(n),
+    label: wordOf(figure, "label"),
+    value: wordOf(figure, "value"),
+  }));
+}
+
+function countedOf(said: object): Counted {
+  return {
+    title: wordOf(said, "title"),
+    rows: listed(said, "rows").map((row, n) => ({
+      id: `${String(n)}:${wordOf(row, "name")}`,
+      first: n === 0,
+      name: wordOf(row, "name"),
+      figures: figuresOf(row, "figures"),
+    })),
+  };
+}
+
+function usageOf(said: unknown): UsageReport {
+  const usage = typeof said === "object" && said !== null ? said : {};
+  const part = (name: string): object => {
+    const value = field(usage, name);
+    return typeof value === "object" && value !== null ? value : {};
+  };
+  return {
+    span: spanOf(field(usage, "span")),
+    spans: listed(usage, "spans").map((named) => {
+      const span = spanOf(field(named, "span"));
+      return { id: span, span, label: wordOf(named, "label") };
+    }),
+    empty: wordOrNull(usage, "empty"),
+    totals: figuresOf(usage, "totals"),
+    bars: listed(usage, "bars").map((bar, n) => {
+      const height = field(bar, "height");
+      return {
+        id: String(n),
+        name: wordOf(bar, "name"),
+        count: wordOf(bar, "count"),
+        height:
+          typeof height === "number" ? Math.min(Math.max(height, 0), 1000) : 0,
+      };
+    }),
+    models: countedOf(part("models")),
+    works: countedOf(part("works")),
+  };
+}
+
+function memoryListOf(said: unknown): MemoryList {
+  const list = typeof said === "object" && said !== null ? said : {};
+  return {
+    query: wordOf(list, "query"),
+    overview: wordOf(list, "overview"),
+    facts: listed(list, "facts").flatMap((row) => {
+      const id = wordOrNull(row, "id");
+      return id === null
+        ? []
+        : [{ id, text: wordOf(row, "text"), learned: wordOf(row, "learned") }];
+    }),
+    empty: emptyOf(list),
+    failed: wordOrNull(list, "failed"),
+  };
+}
+
+function factPageOf(said: unknown): FactPage | null {
+  if (typeof said !== "object" || said === null) {
+    return null;
+  }
+  const id = wordOrNull(said, "id");
+  if (id === null) {
+    return null;
+  }
+  return {
+    id,
+    text: wordOf(said, "text"),
+    learned: wordOf(said, "learned"),
+    heard: listed(said, "heard").map((heard, n) => ({
+      id: wordOrNull(heard, "id") ?? String(n),
+      text: wordOf(heard, "text"),
+      channel: wordOrNull(heard, "channel"),
+      at: wordOf(heard, "at"),
+    })),
+    around: listed(said, "around").map((around, n) => ({
+      id: `${String(n)}:${wordOf(around, "id")}`,
+      label: wordOf(around, "label"),
+      text: wordOf(around, "text"),
+      when: wordOf(around, "when"),
+      opens: field(around, "opens") === true ? wordOf(around, "id") : null,
+      undo: undoOf(field(around, "undo")),
+    })),
+  };
+}
+
+function skillPageOf(said: unknown, read: Read): SkillPage | null {
+  if (typeof said !== "object" || said === null) {
+    return null;
+  }
+  const name = wordOrNull(said, "name");
+  const base = wordOrNull(said, "base");
+  if (name === null || base === null) {
+    return null;
+  }
+  const text = wordOf(said, "body");
+  return {
+    name,
+    description: wordOf(said, "description"),
+    site: wordOrNull(said, "site"),
+    body: read(text),
+    text,
+    base,
+    files: listed(said, "files").map((file, n, all) => ({
+      id: `${String(n)}:${wordOf(file, "path")}`,
+      path: wordOf(file, "path"),
+      text: wordOf(file, "text"),
+      last: n === all.length - 1,
+    })),
+  };
+}
+
+function glanceOf(said: unknown): Glance {
+  const skills =
+    typeof said === "object" && said !== null ? field(said, "skills") : null;
+  return {
+    routines: listed(said, "routines").map((coming, n) => ({
+      id: String(n),
+      name: wordOf(coming, "name"),
+      before: wordOf(coming, "before"),
+      time: wordOf(coming, "time"),
+      after: wordOf(coming, "after"),
+      day: dayOf(coming),
+    })),
+    facts: listed(said, "facts").map((learned, n) => ({
+      id: String(n),
+      text: wordOf(learned, "text"),
+      day: dayOf(learned),
+    })),
+    skills: (Array.isArray(skills) ? skills : []).flatMap((name, n) =>
+      typeof name === "string" ? [{ id: String(n), name }] : [],
+    ),
+  };
+}
+
+export function screenLine(line: string): string {
+  return JSON.stringify({ kind: "to_screen", line });
+}
+
+export function fillLine(
+  id: number,
+  values: Readonly<Record<string, string>> | null,
+): string {
+  return JSON.stringify({ kind: "fill", id, values });
+}
+
+export function decideLine(id: number, ok: boolean): string {
+  return JSON.stringify({ kind: "decide", id, ok });
 }
 
 export function rustLink(line: WindowLine, read: Read): Link {
@@ -140,8 +859,68 @@ export function rustLink(line: WindowLine, read: Read): Link {
         receivers.delete(receive);
       };
     },
-    say(text, quote) {
-      return line.say(sayLine(text, quote));
+    say(text, quote, carried) {
+      return line.say(sayLine(text, quote, carried));
+    },
+    decide(id, ok) {
+      return line.say(decideLine(id, ok));
+    },
+    retry() {
+      return line.say(RETRY);
+    },
+    answerForm(id, values) {
+      return line.say(fillLine(id, values));
+    },
+    watchScreen() {
+      return line.say(WATCH_SCREEN);
+    },
+    nextFrame() {
+      return line.say(NEXT_FRAME);
+    },
+    toScreen(said) {
+      return line.say(screenLine(said));
+    },
+    glance() {
+      return line.say(GLANCE);
+    },
+    routines() {
+      return line.say(ROUTINES);
+    },
+    turnRoutine(id, on) {
+      return line.say(turnRoutineLine(id, on));
+    },
+    removeRoutine(id) {
+      return line.say(removeRoutineLine(id));
+    },
+    skills() {
+      return line.say(SKILLS);
+    },
+    skill(name) {
+      return line.say(skillLine(name));
+    },
+    removeSkill(name, base) {
+      return line.say(removeSkillLine(name, base));
+    },
+    memory(query) {
+      return line.say(memoryLine(query));
+    },
+    fact(id) {
+      return line.say(factLine(id));
+    },
+    forgetFact(id) {
+      return line.say(forgetFactLine(id));
+    },
+    splitFact(id) {
+      return line.say(splitFactLine(id));
+    },
+    usage(span) {
+      return line.say(usageLine(span));
+    },
+    watched(watched) {
+      return line.say(watchedLine(watched));
+    },
+    notices(stays, push) {
+      return line.say(noticesLine(stays, push));
     },
     close() {
       receivers.clear();
@@ -171,6 +950,7 @@ export type RustCalls = {
     address: string,
   ) => Promise<WindowLine>;
   readonly blocks: (text: string) => string;
+  readonly newSeal: () => string;
 };
 
 const FAILURES: ReadonlyMap<unknown, JoinFailure> = new Map([
@@ -196,6 +976,7 @@ export function rustPairing(
   async function startOver() {
     await vault.forget(PC);
     await vault.forget(DEVICE);
+    await vault.forget(SEAL);
   }
 
   async function device(): Promise<Device> {
@@ -246,6 +1027,15 @@ export function rustPairing(
       } catch (thrown) {
         return { kind: "failed", why: failureOf(thrown) };
       }
+    },
+    async seal() {
+      const kept = sealOf(await vault.read(SEAL));
+      if (kept !== null) {
+        return kept;
+      }
+      const fresh = calls.newSeal();
+      await vault.write(SEAL, fresh);
+      return fresh;
     },
     async open(pc) {
       try {

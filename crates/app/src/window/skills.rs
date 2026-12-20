@@ -9,6 +9,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::clock::now_ms;
+use dotori_link::window::Hinted;
+use dotori_link::window::SkillFile;
+use dotori_link::window::SkillList;
+use dotori_link::window::SkillPage;
+use dotori_link::window::SkillRow;
 use dotori_mcp::skills;
 use dotori_mcp::skills::Broken;
 use dotori_mcp::skills::Listing;
@@ -36,8 +41,12 @@ use crate::skills::Skills;
 use crate::vault::Vault;
 use crate::window::focus::TabStopExt;
 use crate::window::fold::Folding;
+use crate::window::form;
 use crate::window::icons::SKILL_ICON;
 use crate::window::input::TextInput;
+use crate::window::pages::SearchField;
+use crate::window::pages::finds;
+use crate::window::pages::search_field;
 use crate::window::parts::empty_state;
 use crate::window::parts::prose;
 use crate::window::select::Selection;
@@ -177,12 +186,75 @@ fn kept_icons(
         .collect()
 }
 
+/// The skills page worded for a window on another device, with why the owner's last change did
+/// not take, if it did not.
+pub(crate) fn listed(folder: &Path, failed: Option<String>) -> SkillList {
+    let said = &words().skills;
+    let listing = skills::list(folder);
+    SkillList {
+        skills: listing
+            .skills
+            .iter()
+            .map(|skill| SkillRow {
+                name: skill.name.clone(),
+                summary: skill.summary(),
+                files: skill.files.len(),
+                site: skill.origin.as_deref().map(accounts::host),
+            })
+            .collect(),
+        broken: listing
+            .broken
+            .iter()
+            .map(|broken| Hinted {
+                title: broken.name.clone(),
+                hint: String::from(said.broken),
+            })
+            .collect(),
+        empty: Hinted {
+            title: String::from(said.empty),
+            hint: String::from(said.empty_hint),
+        },
+        failed,
+    }
+}
+
+/// The skill `name` opened for a window on another device, or `None` when there is none by that
+/// name.
+pub(crate) fn shown(folder: &Path, name: &str) -> Option<SkillPage> {
+    let skill = skills::list(folder)
+        .skills
+        .into_iter()
+        .find(|skill| skill.name == name)?;
+    Some(SkillPage {
+        base: skills::fingerprint(&skill.files),
+        files: skill
+            .files
+            .iter()
+            .filter(|entry| entry.path != skills::MAIN)
+            .map(|entry| SkillFile {
+                path: entry.path.clone(),
+                text: entry.text.clone(),
+            })
+            .collect(),
+        name: skill.name,
+        description: skill.description,
+        site: skill.origin.as_deref().map(accounts::host),
+        body: skill.body,
+    })
+}
+
+/// Why the skill was not removed, as the skills page says it.
+pub(crate) fn not_removed(refusal: &Refusal) -> String {
+    (words().skills.remove_failed)(refusal.trouble).to_owned()
+}
+
 /// The skills page. Its list is read in the background, so the page draws at once as waiting.
 pub(crate) struct SkillsView {
     home: Home,
     store: Arc<Skills>,
     vault: Arc<Vault>,
     shelf: Option<Shelf>,
+    query: Entity<TextInput>,
     open: Option<Detail>,
     failed: Option<String>,
     selection: Selection,
@@ -236,11 +308,14 @@ impl SkillsView {
                 cx.background_executor().timer(REFRESH).await;
             }
         });
+        let query = cx.new(|cx| TextInput::new(words().skills.search, cx));
+        cx.observe(&query, |_, _, cx| cx.notify()).detach();
         Self {
             home: home.clone(),
             store: Skills::of(home),
             vault: Arc::new(Vault::new(home)),
             shelf: None,
+            query,
             open: None,
             failed: None,
             selection: Selection::default(),
@@ -268,6 +343,19 @@ impl SkillsView {
             .is_some_and(|shelf| shelf.listing.skills.is_empty() && shelf.listing.broken.is_empty())
     }
 
+    /// The search field over the list of skills, while the list shows. It stays while a query is
+    /// typed even when the folder empties, so a query never hides a skill kept after it.
+    pub(crate) fn search_box(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &gpui::App,
+    ) -> Option<SearchField> {
+        let listed = self.shelf.is_some() && self.open.is_none();
+        let worth = !self.holds_nothing() || !self.query.read(cx).text().is_empty();
+        (listed && worth).then(|| search_field(theme, window, cx, &self.query))
+    }
+
     /// Whether the open skill's text is being changed.
     pub(crate) fn is_editing(&self) -> bool {
         self.open
@@ -282,24 +370,42 @@ impl SkillsView {
     }
 
     #[cfg(test)]
-    pub(crate) fn rows(&self) -> Vec<String> {
+    pub(crate) fn rows(&self, cx: &gpui::App) -> Vec<String> {
         self.shelf
             .iter()
             .flat_map(|shelf| {
-                shelf
-                    .listing
-                    .skills
-                    .iter()
+                let (skills, broken) = self.found(shelf, cx);
+                skills
+                    .into_iter()
                     .map(|skill| skill.name.clone())
-                    .chain(
-                        shelf
-                            .listing
-                            .broken
-                            .iter()
-                            .map(|broken| broken.name.clone()),
-                    )
+                    .chain(broken.into_iter().map(|broken| broken.name.clone()))
+                    .collect::<Vec<_>>()
             })
             .collect()
+    }
+
+    fn found<'a>(&self, shelf: &'a Shelf, cx: &gpui::App) -> (Vec<&'a Skill>, Vec<&'a Broken>) {
+        let query = self.query.read(cx).text();
+        let skills = shelf
+            .listing
+            .skills
+            .iter()
+            .filter(|skill| {
+                let host = skill
+                    .origin
+                    .as_deref()
+                    .map(accounts::host)
+                    .unwrap_or_default();
+                finds(query, &[&skill.name, &skill.description, &host])
+            })
+            .collect();
+        let broken = shelf
+            .listing
+            .broken
+            .iter()
+            .filter(|broken| finds(query, &[&broken.name]))
+            .collect();
+        (skills, broken)
     }
 
     fn show(&mut self, shelf: Shelf, cx: &mut Context<Self>) {
@@ -360,7 +466,7 @@ impl SkillsView {
             }
             Err(refusal) => {
                 eprintln!("dotori: a skill was not removed: {refusal}");
-                self.failed = Some((words().skills.remove_failed)(refusal.trouble).to_owned());
+                self.failed = Some(not_removed(&refusal));
             }
         }
         cx.notify();
@@ -410,16 +516,17 @@ impl SkillsView {
 
     fn list(&self, shelf: &Shelf, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let said = &words().skills;
-        let rows: Vec<Row> = shelf
-            .listing
-            .skills
-            .iter()
+        let (skills, broken) = self.found(shelf, cx);
+        if skills.is_empty() && broken.is_empty() {
+            return form::empty(theme, said.no_match)
+                .debug_selector(|| "skills-no-match".to_owned());
+        }
+        let rows: Vec<Row> = skills
+            .into_iter()
             .map(|skill| self.row(skill, shelf, theme, cx))
             .chain(
-                shelf
-                    .listing
-                    .broken
-                    .iter()
+                broken
+                    .into_iter()
                     .map(|broken| self.broken_row(broken, theme)),
             )
             .collect();

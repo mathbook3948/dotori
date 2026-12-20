@@ -132,3 +132,123 @@ fn the_skills_come_by_name_newest_first_and_at_most_three(cx: &mut gpui::TestApp
     assert_eq!(held.skills, ["alpha", "bravo", "charlie"]);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_phone_reads_the_drawer_worded_as_the_pc_draws_it() {
+    let today = jiff::civil::date(2026, 12, 7);
+    let held = Held {
+        today,
+        routines: vec![
+            Coming {
+                name: String::from("Morning brief"),
+                at: today.at(8, 5, 0, 0),
+            },
+            Coming {
+                name: String::from("Plants"),
+                at: jiff::civil::date(2026, 12, 8).at(19, 30, 0, 0),
+            },
+        ],
+        remembered: vec![
+            Learned {
+                text: String::from("Mina likes tea"),
+                on: today,
+            },
+            Learned {
+                text: String::from("The dentist is on Friday"),
+                on: jiff::civil::date(2026, 12, 6),
+            },
+        ],
+        skills: vec![String::from("receipts")],
+    };
+    let glance = worded(&held);
+    let morning = (words().routines.clock_apart)(8, 5);
+    assert_eq!(
+        glance.routines[0],
+        link::Coming {
+            name: String::from("Morning brief"),
+            before: String::from(morning.before),
+            time: morning.face,
+            after: String::from(morning.after),
+            day: None,
+        }
+    );
+    assert_eq!(
+        glance.routines[1].day.as_deref(),
+        Some(words().routines.tomorrow)
+    );
+    assert_eq!(glance.facts[0].day, None);
+    assert_eq!(
+        glance.facts[1].day,
+        Some(day_name(jiff::civil::date(2026, 12, 6), today))
+    );
+    assert_eq!(glance.skills, ["receipts"]);
+}
+
+#[gpui::test]
+fn a_phone_turns_a_routine_off_and_removes_it_as_the_routines_page_does(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (home, root) = home("phone-routines");
+    add(&home, "Morning", "08:00");
+    let keeper = cx.update(|cx| Keeper::of(&home, cx));
+
+    let listed = Keeping::routines(&keeper);
+    assert_eq!(listed.routines.len(), 1);
+    let row = &listed.routines[0];
+    assert_eq!((row.id.as_str(), row.name.as_str()), ("morning", "Morning"));
+    assert!(row.on && row.next.is_some() && row.app.is_none());
+    assert_eq!(listed.empty.title, words().routines.empty);
+
+    let off = keeper.turn_routine("morning", false);
+    assert!(!off.routines[0].on);
+    assert_eq!(off.routines[0].next, None, "an off routine has no next run");
+    assert!(
+        !Routines::of(&home).list().expect("listed").routines[0]
+            .meta
+            .enabled
+    );
+
+    let gone = keeper.remove_routine("morning");
+    assert!(gone.routines.is_empty() && gone.failed.is_none());
+    let missing = keeper.turn_routine("morning", true);
+    assert!(
+        missing.failed.is_some(),
+        "a change that did not take says why"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_phone_opens_a_skill_and_removes_it_only_as_it_saw_it(cx: &mut gpui::TestAppContext) {
+    let (home, root) = home("phone-skills");
+    let store = Skills::of(&home);
+    let folder = home.skill_files().join("receipts");
+    std::fs::create_dir_all(folder.join("references")).expect("a folder");
+    std::fs::write(
+        folder.join("SKILL.md"),
+        "---\nname: receipts\ndescription: Files receipts. Then more.\nmetadata:\n  dotori-origin: https://shop.example.com\n---\n\n# Steps\n",
+    )
+    .expect("a skill");
+    std::fs::write(folder.join("references/form.md"), "Fill the form").expect("a file");
+    store.scan(1).expect("scanned");
+    let keeper = cx.update(|cx| Keeper::of(&home, cx));
+
+    let listed = Keeping::skills(&keeper);
+    assert_eq!(listed.skills.len(), 1);
+    assert_eq!(listed.skills[0].name, "receipts");
+    assert_eq!(listed.skills[0].files, 2);
+    assert_eq!(listed.skills[0].site.as_deref(), Some("shop.example.com"));
+
+    let page = keeper.skill("receipts").expect("the skill");
+    assert_eq!(page.body.trim(), "# Steps");
+    assert_eq!(page.files.len(), 1);
+    assert_eq!(page.files[0].path, "references/form.md");
+    assert_eq!(keeper.skill("nothing"), None);
+
+    let stale = keeper.remove_skill("receipts", "not what the owner saw");
+    assert_eq!(stale.skills.len(), 1, "a changed skill stays");
+    assert!(stale.failed.is_some());
+    let gone = keeper.remove_skill("receipts", &page.base);
+    assert!(gone.skills.is_empty() && gone.failed.is_none());
+    let _ = std::fs::remove_dir_all(&root);
+}

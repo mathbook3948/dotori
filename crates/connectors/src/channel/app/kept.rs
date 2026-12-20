@@ -1,0 +1,110 @@
+//! What this PC keeps, as a window on another device, such as a phone, sees it: the drawer's
+//! lists, the routines page, the skills page, the memory page and the usage page. Such a window cannot read this PC's files, so this PC reads and
+//! changes them for it and words what it shows the way its own windows draw it.
+
+use std::sync::Arc;
+
+use dotori_link::window::FactPage;
+use dotori_link::window::Glance;
+use dotori_link::window::MemoryList;
+use dotori_link::window::RoutineList;
+use dotori_link::window::SkillList;
+use dotori_link::window::SkillPage;
+use dotori_link::window::ToWindow;
+use dotori_link::window::UsageReport;
+use dotori_link::window::UsageSpan;
+use tokio::sync::mpsc;
+
+/// Reads and changes what this PC keeps for a window on another device.
+pub trait Keeping: Send + Sync + 'static {
+    /// What the drawer lists now.
+    fn glance(&self) -> Glance;
+    /// The routines page now.
+    fn routines(&self) -> RoutineList;
+    /// Turns the routine `id` on or off, then the page, saying why when that did not take.
+    fn turn_routine(&self, id: &str, on: bool) -> RoutineList;
+    /// Removes the routine `id`, then the page, saying why when that did not take.
+    fn remove_routine(&self, id: &str) -> RoutineList;
+    /// The skills page now.
+    fn skills(&self) -> SkillList;
+    /// The skill `name`, or `None` when there is none by that name.
+    fn skill(&self, name: &str) -> Option<SkillPage>;
+    /// Removes the skill `name` if it is still the one `base` is the fingerprint of, then the
+    /// page, saying why when that did not take.
+    fn remove_skill(&self, name: &str, base: &str) -> SkillList;
+    /// The memory page now: the newest facts, or those `query` finds when it is not empty.
+    fn memory(&self, query: &str) -> MemoryList;
+    /// The fact `id`, or `None` when there is none by that id.
+    fn fact(&self, id: &str) -> Option<FactPage>;
+    /// How many tokens the models used over `span`.
+    fn usage(&self, span: UsageSpan) -> UsageReport;
+}
+
+impl std::fmt::Debug for dyn Keeping {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Keeping")
+    }
+}
+
+/// What a window on another device asks of what this PC keeps.
+pub(super) enum Asked {
+    Glance,
+    Routines,
+    Turn { id: String, on: bool },
+    Remove { id: String },
+    Skills,
+    Skill { name: String },
+    RemoveSkill { name: String, base: String },
+    Memory { query: String },
+    Fact { id: String },
+    Usage { span: UsageSpan },
+}
+
+/// Answers `asked` on `out`, reading or changing this PC's files off the line's task.
+pub(super) async fn answer(
+    keeping: &Arc<dyn Keeping>,
+    asked: Asked,
+    out: &mpsc::UnboundedSender<String>,
+) {
+    let keeping = Arc::clone(keeping);
+    let said = tokio::task::spawn_blocking(move || match asked {
+        Asked::Glance => ToWindow::Glanced {
+            glance: keeping.glance(),
+        },
+        Asked::Routines => ToWindow::RoutinesListed {
+            list: keeping.routines(),
+        },
+        Asked::Turn { id, on } => ToWindow::RoutinesListed {
+            list: keeping.turn_routine(&id, on),
+        },
+        Asked::Remove { id } => ToWindow::RoutinesListed {
+            list: keeping.remove_routine(&id),
+        },
+        Asked::Skills => ToWindow::SkillsListed {
+            list: keeping.skills(),
+        },
+        Asked::Skill { name } => ToWindow::SkillShown {
+            skill: keeping.skill(&name),
+            name,
+        },
+        Asked::RemoveSkill { name, base } => ToWindow::SkillsListed {
+            list: keeping.remove_skill(&name, &base),
+        },
+        Asked::Memory { query } => ToWindow::MemoryListed {
+            list: keeping.memory(&query),
+        },
+        Asked::Fact { id } => ToWindow::FactShown {
+            fact: keeping.fact(&id),
+            id,
+        },
+        Asked::Usage { span } => ToWindow::UsageShown {
+            usage: keeping.usage(span),
+        },
+    })
+    .await;
+    if let Ok(said) = said
+        && let Ok(line) = serde_json::to_string(&said)
+    {
+        let _ = out.send(line);
+    }
+}

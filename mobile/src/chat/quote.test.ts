@@ -3,7 +3,15 @@ import type { Line } from "../link/link";
 import { QUOTE_KEPT, quoteOf, quotedLine } from "./quote";
 
 function line(id: string, text: string, at: number): Line {
-  return { id, speaker: "assistant", text, blocks: [], at, quote: null };
+  return {
+    id,
+    speaker: "assistant",
+    text,
+    files: [],
+    blocks: [],
+    at,
+    quote: null,
+  };
 }
 
 test("a quote keeps the first words of a long line, as the PC does", () => {

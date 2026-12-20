@@ -23,4 +23,5 @@ export type Pairing = {
   readonly keep: (pc: Pc) => Promise<void>;
   readonly join: (code: string) => Promise<Joined>;
   readonly open: (pc: Pc) => Promise<Opened>;
+  readonly seal: () => Promise<string>;
 };

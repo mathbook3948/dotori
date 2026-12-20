@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Camera } from "expo-camera";
 import { getStringAsync } from "expo-clipboard";
 import { useRouter } from "expo-router";
-import { useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -19,8 +19,8 @@ import { connection, draft, joined, scanning } from "../pc";
 import { HOME, SCAN } from "../pc/code";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
-import { Character } from "../character/Character";
-import { face, FACE, ICON, moving, sheets } from "./look";
+import { keptTogether } from "../chat/keep";
+import { ICON, moving, sheets } from "./look";
 
 const FAILURES: Readonly<Record<JoinFailure, string>> = {
   unreadable: words.unreadable,
@@ -29,7 +29,13 @@ const FAILURES: Readonly<Record<JoinFailure, string>> = {
   failed: words.joinFailed,
 };
 
-export function Joining({ onBack }: { readonly onBack: () => void }) {
+export function Joining({
+  children,
+  onBack,
+}: {
+  readonly children: ReactNode;
+  readonly onBack: () => void;
+}) {
   const { joining, failure, blocked } = useSyncExternalStore(
     connection.subscribe,
     connection.snapshot,
@@ -72,53 +78,50 @@ export function Joining({ onBack }: { readonly onBack: () => void }) {
   return (
     <SafeAreaView testID="screen" style={styles.screen}>
       <KeyboardAvoidingView behavior="padding" style={styles.page}>
-        <Animated.View style={[styles.joinPage, moving.forward]}>
-          <Character
-            side={FACE}
-            ground={palette.canvas}
-            scheme={scheme}
-            moving={face}
-          />
-          <Text style={styles.title}>{words.connectTitle}</Text>
-          <Text style={styles.hint}>{words.connectHint}</Text>
-          <Text style={styles.label}>{words.code}</Text>
-          <View style={failure === null ? styles.field : styles.fieldWrong}>
-            <TextInput
-              testID="code"
-              style={styles.input}
-              value={code}
-              onChangeText={draft.write}
-              placeholderTextColor={palette.muted}
-              autoCapitalize="none"
-              autoCorrect={false}
-              editable={!joining}
-            />
-            <Pressable
-              testID="paste"
-              accessibilityRole="button"
-              accessibilityLabel={words.paste}
-              onPress={paste}
-              disabled={joining}
-              style={styles.iconButton}
-            >
-              <Ionicons
-                name="clipboard-outline"
-                size={ICON}
-                color={palette.muted}
+        <View style={styles.joinPage}>
+          {children}
+          <Animated.View style={moving.forward}>
+            <Text style={styles.title}>{words.connectTitle}</Text>
+            <Text style={styles.hint}>{keptTogether(words.connectHint)}</Text>
+            <Text style={styles.label}>{words.code}</Text>
+            <View style={failure === null ? styles.field : styles.fieldWrong}>
+              <TextInput
+                testID="code"
+                style={styles.input}
+                value={code}
+                onChangeText={draft.write}
+                placeholderTextColor={palette.muted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!joining}
               />
-            </Pressable>
-          </View>
-          {said === null ? null : (
-            <Text testID="failure" style={styles.failure}>
-              {FAILURES[said]}
-            </Text>
-          )}
-          {cameraOff ? (
-            <Text testID="camera-off" style={styles.failure}>
-              {words.cameraOff}
-            </Text>
-          ) : null}
-        </Animated.View>
+              <Pressable
+                testID="paste"
+                accessibilityRole="button"
+                accessibilityLabel={words.paste}
+                onPress={paste}
+                disabled={joining}
+                style={styles.iconButton}
+              >
+                <Ionicons
+                  name="clipboard-outline"
+                  size={ICON}
+                  color={palette.muted}
+                />
+              </Pressable>
+            </View>
+            {said === null ? null : (
+              <Text testID="failure" style={styles.failure}>
+                {keptTogether(FAILURES[said])}
+              </Text>
+            )}
+            {cameraOff ? (
+              <Text testID="camera-off" style={styles.failure}>
+                {keptTogether(words.cameraOff)}
+              </Text>
+            ) : null}
+          </Animated.View>
+        </View>
         <View style={[styles.foot, styles.buttons]}>
           <Pressable
             testID="back"

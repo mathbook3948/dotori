@@ -314,13 +314,16 @@ impl KeptView {
 
     fn head(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let head = self.named_head(theme, cx);
-        let search = self
-            .memory
-            .as_ref()
-            .filter(|_| self.page == Kept::Memory)
-            .and_then(|memory| {
+        let search = match self.page {
+            Kept::Memory => self.memory.as_ref().and_then(|memory| {
                 memory.update(cx, |memory, cx| memory.search_box(theme, window, cx))
-            });
+            }),
+            Kept::Skills => self
+                .skills
+                .as_ref()
+                .and_then(|skills| skills.read(cx).search_box(theme, window, cx)),
+            Kept::Routines => None,
+        };
         match search {
             Some(search) => searched(head, search),
             None => head,

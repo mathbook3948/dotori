@@ -7,7 +7,9 @@ bunfig.toml
 checks
 e2e
 hermes.d.ts
+index.ts
 link
+modules
 native
 package.json
 plugins

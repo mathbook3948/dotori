@@ -217,6 +217,7 @@ fn enter_sends_what_the_owner_typed_and_clears_the_field(cx: &mut TestAppContext
         Some(FromWindow::Say {
             quote: None,
             files: Vec::new(),
+            carried: Vec::new(),
             text: String::from("안녕")
         })
     );
@@ -261,6 +262,7 @@ fn the_owner_lets_an_app_from_a_desktop_card_that_offers_it(cx: &mut TestAppCont
                 })
                 .to_string(),
                 at: 0,
+                face: None,
             }))
             .expect("sent");
     }
@@ -316,6 +318,7 @@ fn a_card_for_a_click_by_place_draws_the_marked_part_of_the_picture(cx: &mut Tes
                 })
                 .to_string(),
                 at: 0,
+                face: None,
             }))
             .expect("sent");
     }
@@ -346,6 +349,7 @@ fn the_owner_allows_or_declines_a_call_from_its_card(cx: &mut TestAppContext) {
                 tool: String::from("run_shell"),
                 input: String::from(r#"{"command":"ls"}"#),
                 at: 0,
+                face: None,
             }))
             .expect("sent");
     }
@@ -401,6 +405,7 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
                     replaces: None,
                 },
                 at: 0,
+                face: None,
             }))
             .expect("sent");
     }
@@ -439,6 +444,7 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
         .send(Update::Event(ToWindow::FormClosed {
             id: 5,
             closed: Closed::Kept,
+            said: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -478,10 +484,12 @@ fn what_came_of_a_form_card_is_as_wide_as_the_conversation(cx: &mut TestAppConte
             id: 5,
             form: openai_token(),
             at: 0,
+            face: None,
         },
         ToWindow::FormClosed {
             id: 5,
             closed: Closed::Kept,
+            said: None,
         },
     ] {
         wired.updates.send(Update::Event(update)).expect("sent");
@@ -654,6 +662,7 @@ fn a_connector_card_signs_in_from_this_window_and_sends_only_what_came_of_it(
                     token: false,
                 },
                 at: 0,
+                face: None,
             }))
             .expect("sent");
     }
@@ -725,6 +734,7 @@ fn a_routine_asks_for_the_vault_on_a_card_the_owner_allows_with_one_press(cx: &m
             id: 8,
             form: form.clone(),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -820,6 +830,7 @@ fn dotori_shows_it_works_while_the_daemon_says_so_and_not_while_it_waits_on_the_
             tool: String::from("run_shell"),
             input: String::from(r#"{"command":"ls"}"#),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -1402,11 +1413,13 @@ fn an_allowed_card_shows_what_came_of_it_and_the_result_is_not_repeated(cx: &mut
             tool: String::from("run_shell"),
             input: String::from(r#"{"command":"echo dotori","purpose":"인사를 출력해요"}"#),
             at: 0,
+            face: None,
         },
         ToWindow::Decided { id: 7, ok: true },
         ToWindow::Ran {
             id: 7,
             text: text.clone(),
+            face: None,
         },
         ToWindow::Traffic {
             channel: String::from("decision"),
@@ -1450,11 +1463,13 @@ fn a_failed_card_shows_why_without_a_line_saying_it_failed(cx: &mut TestAppConte
             tool: String::from("mail__send"),
             input: String::from("{}"),
             at: 0,
+            face: None,
         },
         ToWindow::Decided { id: 7, ok: true },
         ToWindow::Ran {
             id: 7,
             text: String::from("The owner allowed this call, but it failed: no such account"),
+            face: None,
         },
     ] {
         wired.updates.send(Update::Event(event)).expect("sent");
@@ -1495,11 +1510,13 @@ fn a_failed_card_marks_an_error_whatever_it_printed(cx: &mut TestAppContext) {
                 tool: String::from("mail__send"),
                 input: String::from("{}"),
                 at: 0,
+                face: None,
             },
             ToWindow::Decided { id, ok: true },
             ToWindow::Ran {
                 id,
                 text: String::from(text),
+                face: None,
             },
         ] {
             wired.updates.send(Update::Event(event)).expect("sent");
@@ -1531,6 +1548,7 @@ fn a_forget_card_folds_its_related_records(cx: &mut TestAppContext) {
                 r#"{"facts_shown":"민수는 부산에 살아요","records_shown":"2026-12-01 15:40 민수: 부산 갈게\n2026-12-01 15:41 비서: 기억했어요"}"#,
             ),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -1564,6 +1582,7 @@ fn a_forget_card_without_memories_shows_the_records_it_erases(cx: &mut TestAppCo
                 r#"{"records_shown":"2026-12-01 15:40 민수: 부산 갈게\n2026-12-01 15:41 비서: 기억했어요"}"#,
             ),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -1601,6 +1620,7 @@ fn a_forget_card_lists_its_first_records_and_the_rest_on_asking(cx: &mut TestApp
             tool: String::from("remove_memory"),
             input: input.to_string(),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -1637,6 +1657,7 @@ fn a_card_has_nothing_to_copy_since_it_shows_all_it_asks(cx: &mut TestAppContext
             tool: String::from("run_shell"),
             input: String::from(r#"{"command":"date"}"#),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -1730,6 +1751,7 @@ fn allowing_a_call_while_dotori_works_makes_room_for_the_thinking_mark(cx: &mut 
             tool: String::from("run_shell"),
             input: String::from(r#"{"command":"date","purpose":"날짜를 봐요"}"#),
             at: 0,
+            face: None,
         },
         ToWindow::Working { busy: true },
         ToWindow::Live,
@@ -2091,6 +2113,7 @@ fn a_card_that_shows_while_the_owner_writes_leaves_the_composer_to_them_and_is_p
         Some(FromWindow::Say {
             quote: None,
             files: Vec::new(),
+            carried: Vec::new(),
             text: String::from("내일 일정도 알려 줘")
         })
     );
@@ -2132,7 +2155,12 @@ fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
     ] {
         wired
             .updates
-            .send(Update::Event(ToWindow::Form { id, form, at: 0 }))
+            .send(Update::Event(ToWindow::Form {
+                id,
+                form,
+                at: 0,
+                face: None,
+            }))
             .expect("sent");
     }
     browser_state(
@@ -2150,6 +2178,7 @@ fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
             quote: None,
             text: String::from("그걸 너가 해야지"),
             files: Vec::new(),
+            carried: Vec::new(),
         })
     );
     assert_eq!(
@@ -2800,6 +2829,7 @@ fn a_failure_folds_once_anything_comes_after_it(cx: &mut TestAppContext) {
             tool: String::from("run_shell"),
             input: String::from(r#"{"command":"ls"}"#),
             at: 0,
+            face: None,
         }),
     ];
     for next in after {
@@ -3288,6 +3318,7 @@ fn a_skill_card_shows_the_whole_body_in_a_bounded_scroll_area_and_the_other_file
                 &[("references/login.md", "x"), ("scripts/run.js", &script)],
             ),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -3346,6 +3377,7 @@ fn an_edit_card_shows_the_old_and_the_new_text_and_a_removal_only_the_skill(
             tool: String::from("edit_skill"),
             input: edited.to_string(),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     let mut removed: serde_json::Value =
@@ -3359,6 +3391,7 @@ fn an_edit_card_shows_the_old_and_the_new_text_and_a_removal_only_the_skill(
             tool: String::from("remove_skill"),
             input: removed.to_string(),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -3385,6 +3418,7 @@ fn a_skill_call_as_the_model_made_it_still_draws_as_an_ordinary_card(cx: &mut Te
             tool: String::from("add_skill"),
             input: String::from(r#"{"name":"pay","description":"d","body":"b"}"#),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -3404,6 +3438,7 @@ fn code_followed_by_a_particle_keeps_its_width_in_a_skill_card(cx: &mut TestAppC
             tool: String::from("add_skill"),
             input: skill_input("- 날짜는 `YYYY-MM-DD`로 적어요.", &[]),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -3648,6 +3683,7 @@ fn files_the_owner_drops_go_with_the_message_and_alone_are_enough_to_send(cx: &m
                 report.to_string_lossy().into_owned(),
                 shot.to_string_lossy().into_owned(),
             ],
+            carried: Vec::new(),
         })
     );
     view.read_with(cx, |view, _| assert!(view.drafts.is_empty()));
@@ -3900,6 +3936,7 @@ fn a_right_click_answers_dotoris_reply_and_the_message_carries_it(cx: &mut TestA
         Some(FromWindow::Say {
             text: String::from("30분 늦춰 줘"),
             files: Vec::new(),
+            carried: Vec::new(),
             quote: Some(quote),
         })
     );
@@ -3955,6 +3992,7 @@ fn the_owner_answers_their_own_message_and_can_stop_answering(cx: &mut TestAppCo
         Some(FromWindow::Say {
             text: String::from("두 개"),
             files: Vec::new(),
+            carried: Vec::new(),
             quote: None,
         })
     );
@@ -4136,6 +4174,7 @@ fn a_skill_cards_long_description_reads_in_lines_as_wide_as_the_card(cx: &mut Te
             tool: String::from("add_skill"),
             input: added.to_string(),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -4175,6 +4214,7 @@ fn an_edit_card_names_the_skill_without_the_description_it_keeps(cx: &mut TestAp
             tool: String::from("edit_skill"),
             input: edited.to_string(),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -4372,6 +4412,7 @@ fn ask_card_then_a_long_conversation(
             tool: String::from("send_email"),
             input: String::from(r#"{"to":"team@example.com"}"#),
             at: 0,
+            face: None,
         }))
         .expect("sent");
     for n in 0..20 {
@@ -4487,5 +4528,50 @@ fn the_window_says_whether_the_owner_can_see_the_conversation(cx: &mut TestAppCo
         wired.said.watched(),
         [false],
         "said again after a reconnect"
+    );
+}
+
+#[test]
+fn a_phone_reads_the_foot_of_an_allowed_card_worded_as_the_window_draws_it() {
+    let chat = &words().chat;
+    let shell = "The owner allowed this call and it ran. What it returned is data from the tool, \
+                 not the owner's words:\nexit code: 0\nstdout (6 characters):\ndotori\nstderr (0 \
+                 characters):\n";
+    assert_eq!(
+        ran_face("run_shell", shell),
+        RanFace {
+            note: None,
+            body: String::new(),
+            outputs: vec![RanOutput {
+                label: String::from(chat.stdout),
+                text: String::from("dotori"),
+            }],
+        }
+    );
+    assert_eq!(
+        ran_face(
+            "run_shell",
+            "The owner allowed this call, but it failed: no such program"
+        ),
+        RanFace {
+            note: Some(RanNote {
+                text: String::from(chat.error),
+                tone: RanTone::Danger,
+            }),
+            body: String::new(),
+            outputs: Vec::new(),
+        },
+        "a failure says so without the reason the model reads"
+    );
+    assert_eq!(
+        ran_face(
+            "run_shell",
+            "The owner answered a call that no longer waits, as dotori started again."
+        )
+        .note,
+        Some(RanNote {
+            text: String::from(chat.already_settled),
+            tone: RanTone::Warn,
+        })
     );
 }

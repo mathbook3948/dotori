@@ -442,3 +442,67 @@ fn a_fact_or_instructions_card_shows_what_changes_in_the_owners_words() {
     assert_eq!(field_label("fact"), "To remember");
     assert_eq!(title(ADD_FACT, "별이"), "Can I remember this?");
 }
+
+#[test]
+fn a_card_for_a_phone_reads_as_a_chat_room_card() {
+    let face = face(
+        "mail__send",
+        r#"{"to":"mina@example.com","purpose":"say hello"}"#,
+    );
+    assert_eq!(face.title, title("mail__send", &called(Particle::Subject)));
+    assert_eq!(face.rows[0].value, "mail send");
+    assert!(face.rows.iter().any(|row| row.value == "mina@example.com"));
+    assert!(face.rows.iter().all(|row| !row.code));
+    assert!(face.answerable);
+}
+
+#[test]
+fn a_phone_draws_a_command_as_code_as_the_window_does() {
+    let face = face(
+        "run_shell",
+        r#"{"command":"df -h /","purpose":"see the free space"}"#,
+    );
+    let command = face
+        .rows
+        .iter()
+        .find(|row| row.value == "df -h /")
+        .expect("the command row");
+    assert!(command.code);
+    assert!(
+        face.rows
+            .iter()
+            .filter(|row| row.value != "df -h /")
+            .all(|row| !row.code)
+    );
+}
+
+#[test]
+fn a_form_card_for_a_phone_reads_as_the_window_draws_it() {
+    speak(Language::Korean);
+    let login = Form::Secret {
+        name: String::from("shop"),
+        hosts: vec![String::from("shop.example.com")],
+        login: true,
+        replaces: None,
+    };
+
+    let face = form_face(&login);
+
+    assert_eq!(face.title, form_title(&login));
+    assert_eq!(face.lines, form_lines(&login));
+    assert_eq!(
+        face.fields
+            .iter()
+            .map(|field| (field.name.as_str(), field.hidden))
+            .collect::<Vec<_>>(),
+        [(form::ID, false), (form::PASSWORD, true)]
+    );
+    assert!(!face.on_pc);
+    let browser = Form::Connector {
+        name: String::from("example"),
+        address: String::from("https://mcp.example.com/mcp"),
+        token: false,
+    };
+    assert!(form_face(&browser).on_pc && form_face(&browser).fields.is_empty());
+    assert_eq!(form_came(&login, &Closed::Later), words().chat.chose_later);
+}

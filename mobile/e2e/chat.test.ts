@@ -1,8 +1,39 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import { build, start, type Web } from "../tools/web";
-import { SAMPLE_ASK, SAMPLE_THINK } from "../src/link/sample";
-import { hold, said, say, swipe } from "../tools/touch";
+import {
+  SAMPLE_ASK,
+  SAMPLE_BROWSER_DONE,
+  SAMPLE_FILL_ASK,
+  SAMPLE_FILLED,
+  SAMPLE_KEPT_ASK,
+  SAMPLE_PAGE_ASK,
+  SAMPLE_SITE_LOGIN_ASK,
+  SAMPLE_CARD_ASK,
+  SAMPLE_FAILURE_ASK,
+  SAMPLE_FAILURE_DETAIL,
+  SAMPLE_FORM_ASK,
+  SAMPLE_FORM_KEPT,
+  SAMPLE_GLANCE,
+  SAMPLE_GOT,
+  SAMPLE_RETRIED,
+  SAMPLE_ROOM_NAME,
+  SAMPLE_ROUTINE,
+  SAMPLE_ROUTINES,
+  SAMPLE_FACTS,
+  SAMPLE_MEMORY,
+  SAMPLE_NO_MATCH,
+  SAMPLE_SKILL,
+  SAMPLE_USAGE,
+  SAMPLE_SKILLS,
+  SAMPLE_TRAFFIC_ASK,
+  SAMPLE_SENT,
+  SAMPLE_SHELL_ASK,
+  SAMPLE_SHELL_SAID,
+  SAMPLE_THINK,
+} from "../src/link/sample";
+import { filled, wordsFor } from "../src/words";
+import { drawnAs, hold, read, said, say, swipe } from "../tools/touch";
 
 let web: Web | null = null;
 
@@ -15,7 +46,7 @@ async function opened(scheme: "light" | "dark") {
 
 function saying(page: Page, text: string) {
   return page.getByTestId("line").filter({
-    has: page.getByTestId("said").getByText(text, { exact: true }),
+    has: page.getByTestId("said").getByText(drawnAs(text), { exact: true }),
   });
 }
 
@@ -72,15 +103,11 @@ test("pulling a line to the left answers it, and the answer carries its quote", 
   await talked(page, "점심 뭐 먹지");
   await swipe(page, 1);
   await page.getByTestId("replying").waitFor();
-  expect(await page.getByTestId("replying").innerText()).toContain(
-    "점심 뭐 먹지?",
-  );
+  expect(await read(page.getByTestId("replying"))).toContain("점심 뭐 먹지?");
   await say(page, "김밥");
   expect(await page.getByTestId("replying").count()).toBe(0);
   const answer = saying(page, "김밥");
-  expect(await answer.getByTestId("quote").innerText()).toContain(
-    "점심 뭐 먹지?",
-  );
+  expect(await read(answer.getByTestId("quote"))).toContain("점심 뭐 먹지?");
 });
 
 test("a short pull does not answer the line", async () => {
@@ -105,7 +132,7 @@ test("holding a line opens its menu, and the menu answers it", async () => {
   await page.getByTestId("line-menu").waitFor();
   await page.getByTestId("menu-reply").click();
   expect(await page.getByTestId("line-menu").count()).toBe(0);
-  expect(await page.getByTestId("replying").innerText()).toContain("hello?");
+  expect(await read(page.getByTestId("replying"))).toContain("hello?");
 });
 
 test("the menu copies the line and closes on a tap outside", async () => {
@@ -155,15 +182,15 @@ test("a quote leads back to the line it answers", async () => {
 test("a reply is drawn from its blocks: heading, list, code and table", async () => {
   const page = await opened("light");
   await say(page, SAMPLE_ASK);
-  await page.getByText("걸리는 시간", { exact: true }).waitFor();
+  await page.getByText(drawnAs("걸리는 시간"), { exact: true }).waitFor();
   const reply = page.getByTestId("said").last();
-  const text = await reply.innerText();
+  const text = await read(reply);
   expect(text).toContain("내일 할 일");
   expect(text).not.toContain("**");
   expect(text).not.toContain("|");
   expect(text).toContain("알람 7:00");
-  const time = reply.getByText("30분", { exact: true });
-  const head = reply.getByText("걸리는 시간", { exact: true });
+  const time = reply.getByText(drawnAs("30분"), { exact: true });
+  const head = reply.getByText(drawnAs("걸리는 시간"), { exact: true });
   const right = async (locator: Locator) => {
     const box = await locator.boundingBox();
     return box === null ? 0 : box.x + box.width;
@@ -180,4 +207,353 @@ test("dotori at work shows a thinking bubble until the answer comes", async () =
   await page.getByTestId("send").click();
   await page.getByTestId("thinking").waitFor({ state: "detached" });
   expect(await said(page)).toEqual([SAMPLE_THINK, "뭐 해", "뭐 해?"]);
+});
+
+test("the chat wears dotori's face and names the day above its first line", async () => {
+  const page = await opened("light");
+  await page.getByTestId("head").waitFor();
+  expect(await page.getByTestId("day").count()).toBe(0);
+  await say(page, "hello");
+  expect(await page.getByTestId("day").allInnerTexts()).toEqual([
+    wordsFor("ko-KR").today,
+  ]);
+  await say(page, "again");
+  expect(await page.getByTestId("day").count()).toBe(1);
+});
+
+async function asked(page: Page) {
+  await page.getByTestId("composer").fill(SAMPLE_CARD_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("allow").waitFor();
+}
+
+test("a call that waits for the owner is allowed on its card", async () => {
+  const page = await opened("light");
+  await asked(page);
+  const card = page.getByTestId("ask");
+  expect(await read(card)).toContain("mina@example.com");
+  expect(await page.getByTestId("thinking").count()).toBe(0);
+  await page.getByTestId("allow").click();
+  expect(await page.getByTestId("allow").count()).toBe(0);
+  await page.getByTestId("ask-working").waitFor();
+  await page.getByTestId("ask-working").waitFor({ state: "detached" });
+  await saying(page, SAMPLE_SENT).waitFor();
+  expect(await page.getByTestId("ask-ended").count()).toBe(0);
+});
+
+test("an allowed command shows what it printed on its card", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_SHELL_ASK);
+  await page.getByTestId("send").click();
+  expect(await page.getByTestId("came").count()).toBe(0);
+  await page.getByTestId("allow").click();
+  await saying(page, SAMPLE_SHELL_SAID).waitFor();
+  expect(await read(page.getByTestId("came-output"))).toContain("244G");
+  expect(await read(page.getByTestId("came"))).toContain("결과");
+});
+
+test("a declined call says so on its card and runs nothing", async () => {
+  const page = await opened("light");
+  await asked(page);
+  await page.getByTestId("decline").click();
+  const ended = page.getByTestId("ask-ended");
+  await ended.waitFor();
+  expect(await read(ended)).toBe(wordsFor("ko-KR").declined);
+  expect(await said(page)).toEqual([SAMPLE_CARD_ASK]);
+});
+
+test("a failed answer says why, shows the details, and tries again", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_FAILURE_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("retry").waitFor();
+  expect(await read(page.getByTestId("failed"))).toContain(
+    wordsFor("ko-KR").failedBusy,
+  );
+  expect(await page.getByTestId("failed-detail").count()).toBe(0);
+  await page.getByTestId("failed-details").click();
+  expect(await page.getByTestId("failed-detail").innerText()).toBe(
+    SAMPLE_FAILURE_DETAIL,
+  );
+  await page.getByTestId("retry").click();
+  await saying(page, SAMPLE_RETRIED).waitFor();
+  expect(await page.getByTestId("failed").count()).toBe(0);
+  expect(await page.getByTestId("failed-line").count()).toBe(1);
+});
+
+const DOT = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+async function chose(page: Page, from: string, name: string, kind: string) {
+  await page.getByTestId("attach").click();
+  const choosing = page.waitForEvent("filechooser");
+  await page.getByTestId(from).click();
+  await (await choosing).setFiles({ name, mimeType: kind, buffer: DOT });
+  await page.getByTestId("draft").filter({ hasText: name }).waitFor();
+}
+
+test("a photo and a file picked on the phone go with the words", async () => {
+  const page = await opened("light");
+  await chose(page, "pick-photos", "dot.png", "image/png");
+  await chose(page, "pick-files", "plan.pdf", "application/pdf");
+  expect(await page.getByTestId("pick-tray").count()).toBe(0);
+  await page.getByTestId("composer").fill("이거 봐 줘");
+  await page.getByTestId("send").click();
+  await saying(page, SAMPLE_GOT).waitFor();
+  expect(await page.getByTestId("draft").count()).toBe(0);
+  expect(
+    await page.getByTestId("sent-picture").getAttribute("aria-label"),
+  ).toBe("dot.png");
+  expect(await read(page.getByTestId("sent-file"))).toContain("plan.pdf");
+});
+
+test("a picked file can be taken off before sending", async () => {
+  const page = await opened("light");
+  await chose(page, "pick-files", "plan.pdf", "application/pdf");
+  await page.getByTestId("take-off").click();
+  expect(await page.getByTestId("draft").count()).toBe(0);
+  expect(await page.getByTestId("send").isDisabled()).toBe(true);
+});
+
+test("a card asking for a token takes it on the phone and says it was kept", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_FORM_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("form-value").waitFor();
+  expect(await page.getByTestId("form-value").getAttribute("type")).toBe(
+    "password",
+  );
+  await page.getByTestId("form-value").fill("hunter2");
+  await page.getByTestId("form-keep").click();
+  const came = page.getByTestId("form-came");
+  await came.waitFor();
+  expect(await read(came)).toContain(SAMPLE_FORM_KEPT);
+  expect(await page.getByText("hunter2").count()).toBe(0);
+});
+
+test("lines from Slack and routines show where they were said", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_TRAFFIC_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("also-sent").waitFor();
+  const heads = await page.getByTestId("traffic").allInnerTexts();
+  expect(heads).toHaveLength(3);
+  const ko = wordsFor("ko-KR");
+  const name = `Slack ${SAMPLE_ROOM_NAME}`;
+  expect(heads[0]).toContain(filled(ko.sentFrom, { name }));
+  expect(heads[1]).toContain(filled(ko.sentTo, { name }));
+  expect(heads[2]).toContain(SAMPLE_ROUTINE);
+  expect(heads[2]).toContain(filled(ko.alsoSent, { name: "Telegram" }));
+});
+
+async function browserAsks(page: Page, text: string, card: string) {
+  await page.getByTestId("composer").fill(text);
+  await page.getByTestId("send").click();
+  await page.getByTestId(card).waitFor();
+}
+
+test("a login form the browser shows is filled on the phone", async () => {
+  const page = await opened("light");
+  await browserAsks(page, SAMPLE_FILL_ASK, "fill-card");
+  expect(await page.getByTestId("card-field-4").getAttribute("type")).toBe(
+    "password",
+  );
+  await page.getByTestId("card-field-3").fill("mina");
+  await page.getByTestId("card-field-4").fill("hunter2");
+  await page.getByTestId("card-check-5").click();
+  expect(
+    await page.getByTestId("card-check-5").getAttribute("aria-checked"),
+  ).toBe("true");
+  await page.getByTestId("card-submit").click();
+  await saying(page, SAMPLE_FILLED).waitFor();
+  expect(await page.getByTestId("fill-card").count()).toBe(0);
+  expect(await page.getByText("hunter2").count()).toBe(0);
+});
+
+test("a kept account logs in once the owner picks it and allows", async () => {
+  const page = await opened("light");
+  await browserAsks(page, SAMPLE_KEPT_ASK, "kept-login");
+  await page.getByTestId("card-account-1").click();
+  expect(
+    await page.getByTestId("card-account-1").getAttribute("aria-checked"),
+  ).toBe("true");
+  await page.getByTestId("card-allow").click();
+  await saying(page, SAMPLE_BROWSER_DONE).waitFor();
+  expect(await page.getByTestId("kept-login").count()).toBe(0);
+});
+
+test("a site's own login can be put off", async () => {
+  const page = await opened("light");
+  await browserAsks(page, SAMPLE_SITE_LOGIN_ASK, "site-login");
+  expect(await page.getByTestId("login-secret").getAttribute("type")).toBe(
+    "password",
+  );
+  await page.getByTestId("login-cancel").click();
+  await saying(page, SAMPLE_BROWSER_DONE).waitFor();
+  expect(await page.getByTestId("site-login").count()).toBe(0);
+});
+
+test("what dotori asks on a page shows the page as it is now", async () => {
+  const page = await opened("light");
+  await browserAsks(page, SAMPLE_PAGE_ASK, "page-card");
+  const picture = page.locator('[data-testid="page-preview"] img');
+  await picture.waitFor({ state: "attached" });
+  expect(await picture.getAttribute("src")).toStartWith("data:image/");
+  await page.getByTestId("page-later").click();
+  await saying(page, SAMPLE_BROWSER_DONE).waitFor();
+  expect(await page.getByTestId("page-card").count()).toBe(0);
+});
+
+test("the drawer opens the routines page, where a routine turns off and swipes away", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-routines-open").click();
+  await page.getByTestId("routines").waitFor();
+  await page.getByTestId("routine").nth(2).waitFor();
+  const [first, second] = SAMPLE_ROUTINES.routines;
+  const toggle = page.getByTestId("routine-switch").first();
+  expect(await toggle.getAttribute("aria-checked")).toBe("true");
+  await toggle.click();
+  expect(await toggle.getAttribute("aria-checked")).toBe("false");
+  expect(await read(page.getByTestId("routine").first())).toContain(
+    first?.name ?? "?",
+  );
+  const row = page.getByTestId("routine").first();
+  const box = await row.boundingBox();
+  if (box === null) {
+    throw new Error("the routine is not drawn");
+  }
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 140, y, { steps: 12 });
+  await page.mouse.up();
+  await page.getByTestId("routine").nth(2).waitFor({ state: "detached" });
+  expect(await read(page.getByTestId("routine").first())).toContain(
+    second?.name ?? "?",
+  );
+  await page.getByTestId("back").click();
+  await page.getByTestId("composer").waitFor();
+});
+
+test("the drawer opens the skills, where a skill reads and is removed once asked", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-skills-open").click();
+  await page.getByTestId("skills").waitFor();
+  const [first, second] = SAMPLE_SKILLS.skills;
+  await page.getByTestId(`skill-${first?.id ?? "?"}`).click();
+  await page.getByTestId("skill-body").waitFor();
+  expect(await read(page.getByTestId("skill-body"))).toContain("PDF");
+  expect(await page.getByTestId("skill-file-text").count()).toBe(0);
+  await page.getByTestId("skill-file").click();
+  expect(await read(page.getByTestId("skill-file-text"))).toContain(
+    SAMPLE_SKILL.files[0]?.text ?? "?",
+  );
+  await page.getByTestId("skill-remove").click();
+  await page.getByTestId("skill-remove-no").click();
+  expect(await page.getByTestId("skill-remove-ask").count()).toBe(0);
+  await page.getByTestId("skill-remove").click();
+  await page.getByTestId("skill-remove-yes").click();
+  await page.getByTestId("skills").waitFor();
+  await page
+    .getByTestId(`skill-${first?.id ?? "?"}`)
+    .waitFor({ state: "detached" });
+  expect(await page.getByTestId(`skill-${second?.id ?? "?"}`).count()).toBe(1);
+});
+
+test("the drawer opens the memory, where a search narrows it", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-memory-open").click();
+  await page.getByTestId("memory").waitFor();
+  expect(await read(page.getByTestId("memory-overview"))).toBe(
+    SAMPLE_MEMORY.overview,
+  );
+  await page.getByTestId("memory-search").fill("판교");
+  await page.getByTestId("fact-f5").waitFor({ state: "detached" });
+  await page.getByTestId("memory-search-clear").click();
+  await page.getByTestId("fact-f5").waitFor();
+});
+
+test("a fact shows the words it rests on, leads to the one it replaced and is erased once asked", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-memory-open").click();
+  await page.getByTestId("memory-search").fill("판교");
+  await page.getByTestId("fact-f5").waitFor({ state: "detached" });
+  await page.getByTestId("fact-f3").click();
+  const moved = SAMPLE_FACTS.get("f3");
+  await page.getByTestId("fact-heard").first().waitFor();
+  expect(await read(page.getByTestId("fact-text"))).toBe(moved?.text ?? "?");
+  expect(await page.getByTestId("fact-heard").count()).toBe(
+    moved?.heard.length ?? 0,
+  );
+  await page.getByTestId("fact-around-f0").click();
+  await page.getByTestId("fact-around-f3").waitFor();
+  expect(await read(page.getByTestId("fact-text").last())).toBe(
+    SAMPLE_FACTS.get("f0")?.text ?? "?",
+  );
+  await page.getByTestId("back").filter({ visible: true }).click();
+  await page.getByTestId("fact-around-f0").waitFor();
+  await page.getByTestId("fact-forget").filter({ visible: true }).click();
+  await page.getByTestId("fact-forget-yes").click();
+  await page.getByTestId("fact-page").waitFor({ state: "detached" });
+  await page.getByTestId("fact-f3").waitFor({ state: "detached" });
+  expect(await read(page.getByTestId("memory-overview"))).toBe(
+    SAMPLE_NO_MATCH.title,
+  );
+});
+
+test("a fact tidying merged into another splits back off and is listed again", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-memory-open").click();
+  await page.getByTestId("memory-search").fill("판교");
+  await page.getByTestId("fact-f3").click();
+  await page.getByTestId("fact-undo-f6").click();
+  await page.getByTestId("fact-undo-f6").waitFor({ state: "detached" });
+  await page.getByTestId("fact-around-f0").waitFor();
+  await page.getByTestId("back").filter({ visible: true }).click();
+  await page.getByTestId("memory-search").fill("판교 사무실");
+  await page.getByTestId("fact-f6").waitFor();
+});
+
+test("the drawer opens the settings, where the usage counts over the span chosen", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-settings").click();
+  await page.getByTestId("settings").waitFor();
+  await page.getByTestId("settings-usage").click();
+  await page.getByTestId("usage-empty").waitFor();
+  await page.getByTestId("usage-span-week").click();
+  await page.getByTestId("usage-totals").waitFor();
+  expect(await read(page.getByTestId("usage-totals"))).toContain(
+    SAMPLE_USAGE.totals[0]?.value ?? "?",
+  );
+  expect(await read(page.getByTestId("usage-models"))).toContain(
+    SAMPLE_USAGE.models.rows[1]?.name ?? "?",
+  );
+});
+
+test("the menu opens a drawer of what comes next and what dotori learned", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("side-routines").getByText("8:00").first().waitFor();
+  const [coming, learned, skill] = [
+    SAMPLE_GLANCE.routines[0]?.name,
+    SAMPLE_GLANCE.facts[0]?.text,
+    SAMPLE_GLANCE.skills[1]?.name,
+  ];
+  expect(await read(page.getByTestId("side-routines"))).toContain(
+    coming ?? "?",
+  );
+  expect(await read(page.getByTestId("side-memory"))).toContain(learned ?? "?");
+  expect(await read(page.getByTestId("side-skills"))).toContain(skill ?? "?");
+  await page
+    .getByTestId("drawer-scrim")
+    .click({ position: { x: 360, y: 400 } });
+  await page.getByTestId("drawer").waitFor({ state: "detached" });
 });

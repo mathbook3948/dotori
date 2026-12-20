@@ -951,3 +951,103 @@ fn a_chosen_subject_lists_its_facts_and_one_opens_with_a_click(cx: &mut TestAppC
     });
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_phone_reads_the_facts_and_one_fact_with_the_words_it_rests_on() {
+    let (home, id, root) = seeded("phone");
+    let memory = Memory::read_only(MemoryConfig {
+        record: home.record(),
+        graph: home.graph(),
+        dictionaries: home.dictionaries(),
+        embedding: None,
+        follows: false,
+        read_only: true,
+    });
+
+    let list = listed(&memory, "");
+    assert_eq!(list.failed, None);
+    assert_eq!(list.facts.len(), 1);
+    assert_eq!(list.facts[0].id, id);
+    assert_eq!(list.facts[0].text, "민수는 부산에 살아요");
+    assert_eq!(list.empty.title, words().memory.empty);
+    assert_eq!(list.overview, (words().memory.overview)(1, 1));
+
+    let missed = listed(&memory, "제주");
+    assert_eq!(missed.query, "제주");
+    assert!(missed.facts.is_empty());
+    assert_eq!(missed.empty.title, words().memory.no_match);
+
+    let page = shown(&memory, &id).expect("the fact");
+    assert_eq!(page.text, "민수는 부산에 살아요");
+    assert_eq!(page.heard.len(), 1);
+    assert_eq!(page.heard[0].text, "나 부산으로 이사했어");
+    assert_eq!(page.heard[0].channel.as_deref(), Some("telegram"));
+    assert!(page.around.is_empty());
+    assert_eq!(shown(&memory, "missing"), None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_phone_sees_the_facts_tidying_merged_with_a_button_to_take_each_back() {
+    let (home, kept, root) = seeded("phone-merged");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let taken = runtime.block_on(async {
+        let writer = Memory::new(MemoryConfig {
+            record: home.record(),
+            graph: home.graph(),
+            dictionaries: home.dictionaries(),
+            embedding: None,
+            follows: false,
+            read_only: false,
+        });
+        let taken = writer
+            .add_fact(NewFact {
+                text: String::from("민수는 부산 산다"),
+                valid_from_ms: 1_000,
+                source: FactSource::Extracted,
+                about: Vec::new(),
+                mentions: Vec::new(),
+                evidence: vec![String::from("r0001")],
+                style: 0,
+            })
+            .await
+            .expect("added");
+        writer
+            .tidy_facts(
+                1,
+                Vec::new(),
+                Tidying {
+                    merges: vec![(kept.clone(), vec![taken.clone()])],
+                    ..Tidying::default()
+                },
+            )
+            .await
+            .expect("absorbed");
+        taken
+    });
+    drop(runtime);
+    let memory = Memory::read_only(MemoryConfig {
+        record: home.record(),
+        graph: home.graph(),
+        dictionaries: home.dictionaries(),
+        embedding: None,
+        follows: false,
+        read_only: true,
+    });
+
+    let page = shown(&memory, &kept).expect("the fact");
+    assert_eq!(page.around.len(), 1);
+    assert_eq!(page.around[0].label, words().memory.absorbed);
+    assert_eq!(page.around[0].text, "민수는 부산 산다");
+    assert_eq!(
+        page.around[0].undo,
+        Some(dotori_link::window::Undo {
+            fact: taken,
+            label: words().memory.split.to_owned(),
+        })
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

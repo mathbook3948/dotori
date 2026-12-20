@@ -3,6 +3,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::clock::now_ms;
+use dotori_link::window::Hinted;
+use dotori_link::window::RoutineList;
+use dotori_link::window::RoutineRow;
 use gpui::Context;
 use gpui::FontWeight;
 use gpui::SharedString;
@@ -151,32 +154,19 @@ impl RoutinesView {
         let strings = &words().routines;
         let key = routine.stem.clone();
         let on = routine.meta.enabled;
-        let sent = channel_icon(routine.meta.deliver_to.name());
-        let mark = sent.unwrap_or(BUBBLE_ICON);
-        let schedule = routine.meta.schedule.said();
-        let under = match sent {
-            Some(_) => format!(
-                "{schedule}, {}",
-                (strings.sent_to)(brand(routine.meta.deliver_to))
-            ),
-            None => schedule,
-        };
-        let next = next_run(routine, &self.zone, Timestamp::now())
-            .filter(|_| on && !routine.meta.schedule.once())
-            .unwrap_or_default();
-        let next = table::said(next, theme.text);
-        let error = routine
-            .run
-            .error
-            .as_ref()
-            .filter(|_| routine.checks)
-            .map(|_| {
-                div()
-                    .text_xs()
-                    .text_color(theme.danger)
-                    .child(prose(strings.failed))
-                    .into_any_element()
-            });
+        let mark = channel_icon(routine.meta.deliver_to.name()).unwrap_or(BUBBLE_ICON);
+        let under = under(routine);
+        let next = table::said(
+            shown_next(routine, &self.zone, Timestamp::now()).unwrap_or_default(),
+            theme.text,
+        );
+        let error = failed(routine).map(|failed| {
+            div()
+                .text_xs()
+                .text_color(theme.danger)
+                .child(prose(failed))
+                .into_any_element()
+        });
         let remove = table::remove(
             theme,
             SharedString::from(format!("routine-remove-{key}")),
@@ -208,6 +198,68 @@ impl RoutinesView {
         )
         .removed_by(remove)
         .below(error)
+    }
+}
+
+fn under(routine: &Routine) -> String {
+    let schedule = routine.meta.schedule.said();
+    match channel_icon(routine.meta.deliver_to.name()) {
+        Some(_) => format!(
+            "{schedule}, {}",
+            (words().routines.sent_to)(brand(routine.meta.deliver_to))
+        ),
+        None => schedule,
+    }
+}
+
+fn shown_next(routine: &Routine, zone: &TimeZone, now: Timestamp) -> Option<String> {
+    next_run(routine, zone, now).filter(|_| routine.meta.enabled && !routine.meta.schedule.once())
+}
+
+fn failed(routine: &Routine) -> Option<&'static str> {
+    routine
+        .run
+        .error
+        .as_ref()
+        .filter(|_| routine.checks)
+        .map(|_| words().routines.failed)
+}
+
+/// The routines page worded for a window on another device, with why the owner's last change
+/// did not take, if it did not.
+pub(crate) fn listed(routines: &Routines, failed_change: Option<String>) -> RoutineList {
+    let strings = &words().routines;
+    let shown = routines.list().unwrap_or_default();
+    let zone = routines.zone();
+    let now = Timestamp::now();
+    RoutineList {
+        routines: shown
+            .routines
+            .iter()
+            .map(|routine| RoutineRow {
+                id: routine.stem.clone(),
+                name: routine.meta.name.clone(),
+                under: under(routine),
+                next: shown_next(routine, &zone, now),
+                on: routine.meta.enabled,
+                failed: failed(routine).map(String::from),
+                app: channel_icon(routine.meta.deliver_to.name())
+                    .map(|_| String::from(routine.meta.deliver_to.name())),
+            })
+            .collect(),
+        broken: shown
+            .broken
+            .iter()
+            .map(|broken| Hinted {
+                title: (strings.broken)(&broken.stem),
+                hint: String::from(strings.broken_hint),
+            })
+            .collect(),
+        empty: Hinted {
+            title: String::from(strings.empty),
+            hint: String::from(strings.empty_hint),
+        },
+        failed: failed_change,
     }
 }
 

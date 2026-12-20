@@ -12,6 +12,13 @@ const KEY_PAIR = /^[0-9a-f]{64}:[0-9a-f]{64}$/;
 
 export const DEVICE = "device";
 export const PC = "pc";
+export const SEAL = "seal";
+
+const SEAL_FORM = /^[A-Za-z0-9+/]{43}=$/;
+
+export function sealOf(kept: string | null): string | null {
+  return kept !== null && SEAL_FORM.test(kept) ? kept : null;
+}
 
 function text(said: object, name: string): string | null {
   const value: unknown = name in said ? Reflect.get(said, name) : null;

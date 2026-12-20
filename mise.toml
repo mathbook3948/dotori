@@ -77,7 +77,7 @@ dir = "mobile"
 run = [
   "bun install --frozen-lockfile",
   "bun tools/ffi.ts",
-  "bun check native/*.ts src/link/index.native.ts",
+  "bun check native/*.ts src/link/index.native.ts src/notices/task.native.ts",
   "bun test ./native",
 ]
 
@@ -89,10 +89,15 @@ run = ["bun install --frozen-lockfile", "bun tools/device.ts android"]
 [tasks.mobile-ios]
 description = "Build the app for the iOS simulator with the Rust link inside (needs Xcode on macOS)"
 dir = "mobile"
-run = ["bun install --frozen-lockfile", "bun tools/device.ts ios"]
+run = [
+  "bun install --frozen-lockfile",
+  "swiftc plugins/notice/Sealed.swift plugins/notice/main.swift -o /tmp/dotori-sealed-check",
+  "/tmp/dotori-sealed-check",
+  "bun tools/device.ts ios",
+]
 
 [tasks.mobile-shot]
-description = "Screenshot a mobile screen: mise run mobile-shot -- [route] [--scheme dark] [--scale 2] [--say words]... [--swipe n] [--draft words] [--hold n] [--tap testID]... [--wait ms]"
+description = "Screenshot a mobile screen: mise run mobile-shot -- [route] [--scheme dark] [--scale 2] [--say words] [--draft words] [--tap testID] [--swipe n] [--hold n] [--photo path] [--file path] [--wait ms]..., run in the order given"
 dir = "mobile"
 run = "bun tools/shot.ts"
 

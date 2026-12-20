@@ -219,7 +219,8 @@ impl Forms {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(id, typed);
-        self.app.form(id, form.clone());
+        self.app
+            .form(id, form.clone(), crate::asked::form_face(form));
         let typed = time::timeout(WAIT, answer).await;
         self.waiting
             .lock()
@@ -235,7 +236,8 @@ impl Forms {
     /// Closes the card `id` in the windows, and gives `said` for the model headed by what came
     /// of the card.
     pub(crate) fn close(&self, id: u64, form: Form, closed: Closed, said: &Told) -> String {
-        self.app.form_closed(id, closed.clone());
+        self.app
+            .form_closed(id, closed.clone(), crate::asked::form_came(&form, &closed));
         Came { id, form, closed }.told(&said.text())
     }
 }

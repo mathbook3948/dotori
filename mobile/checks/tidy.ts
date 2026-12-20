@@ -76,11 +76,23 @@ export function strayEntries(
 
 const BUILT_FOLDERS: ReadonlySet<string> = new Set(["link"]);
 
+const NATIVE_FOLDERS: ReadonlySet<string> = new Set(["modules", "plugins"]);
+
+const NATIVE_SOURCE =
+  /(\.(kt|swift|gradle|xml|plist|pbxproj)|\/expo-module\.config\.json)$/;
+
+function native(path: string): boolean {
+  return (
+    NATIVE_FOLDERS.has(path.split("/")[0] ?? "") && NATIVE_SOURCE.test(path)
+  );
+}
+
 export function foreignSources(paths: readonly string[]): string[] {
   return paths
     .filter((path) => path.includes("/"))
     .filter((path) => !BUILT_FOLDERS.has(path.split("/")[0] ?? ""))
     .filter((path) => !/\.tsx?$/.test(path))
+    .filter((path) => !native(path))
     .map(
       (path) =>
         `mobile/${path} is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx`,

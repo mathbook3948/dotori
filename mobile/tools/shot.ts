@@ -4,18 +4,21 @@ import { build, start, type Scheme } from "./web";
 
 const SETTLE_MS = 400;
 
-const { values, positionals } = parseArgs({
+const { values, positionals, tokens } = parseArgs({
   args: Bun.argv.slice(2),
   allowPositionals: true,
+  tokens: true,
   options: {
     scheme: { type: "string", default: "light" },
     scale: { type: "string", default: "1" },
-    say: { type: "string", multiple: true, default: [] },
-    swipe: { type: "string" },
-    draft: { type: "string" },
-    hold: { type: "string" },
-    tap: { type: "string", multiple: true, default: [] },
-    wait: { type: "string", default: String(SETTLE_MS) },
+    say: { type: "string", multiple: true },
+    swipe: { type: "string", multiple: true },
+    draft: { type: "string", multiple: true },
+    hold: { type: "string", multiple: true },
+    tap: { type: "string", multiple: true },
+    wait: { type: "string", multiple: true },
+    photo: { type: "string", multiple: true },
+    file: { type: "string", multiple: true },
     out: { type: "string" },
     "no-build": { type: "boolean", default: false },
   },
@@ -31,22 +34,29 @@ if (!values["no-build"]) {
 }
 const web = await start();
 const page = await web.open(route, { scheme, scale: Number(values.scale) });
-for (const words of values.say) {
-  await say(page, words);
+async function chosen(from: string, path: string) {
+  await page.getByTestId("attach").click();
+  const choosing = page.waitForEvent("filechooser");
+  await page.getByTestId(from).click();
+  await (await choosing).setFiles(path);
 }
-for (const target of values.tap) {
-  await page.getByTestId(target).click();
+
+const steps: Readonly<Record<string, (value: string) => Promise<void>>> = {
+  say: (words) => say(page, words),
+  tap: (target) => page.getByTestId(target).click(),
+  swipe: (line) => swipe(page, Number(line)),
+  draft: (words) => page.getByTestId("composer").fill(words),
+  hold: (line) => hold(page, Number(line)),
+  wait: (ms) => page.waitForTimeout(Number(ms)),
+  photo: (path) => chosen("pick-photos", path),
+  file: (path) => chosen("pick-files", path),
+};
+for (const token of tokens) {
+  if (token.kind === "option") {
+    await steps[token.name]?.(token.value ?? "");
+  }
 }
-if (values.swipe !== undefined) {
-  await swipe(page, Number(values.swipe));
-}
-if (values.draft !== undefined) {
-  await page.getByTestId("composer").fill(values.draft);
-}
-if (values.hold !== undefined) {
-  await hold(page, Number(values.hold));
-}
-await page.waitForTimeout(Number(values.wait));
+await page.waitForTimeout(SETTLE_MS);
 await page.screenshot({ path: out });
 await web.close();
 process.stdout.write(`${out}\n`);

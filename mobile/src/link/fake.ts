@@ -1,13 +1,130 @@
+import type { ScreenState } from "../browser/screen";
 import { plainBlocks } from "./blocks";
-import type { Block, Line, Link, LinkEvent, Quote } from "./link";
+import type {
+  Block,
+  Line,
+  Link,
+  LinkEvent,
+  MemoryList,
+  Quote,
+  RoutineList,
+  SkillList,
+} from "./link";
 import type { Pairing, Pc } from "./pairing";
-import { SAMPLE_ASK, SAMPLE_BLOCKS, SAMPLE_TEXT, SAMPLE_THINK } from "./sample";
+import {
+  SAMPLE_ASK,
+  SAMPLE_BROWSER_DONE,
+  SAMPLE_FILL,
+  SAMPLE_FILL_ASK,
+  SAMPLE_FILLED,
+  SAMPLE_KEPT,
+  SAMPLE_KEPT_ASK,
+  SAMPLE_PAGE,
+  SAMPLE_PAGE_ASK,
+  SAMPLE_PICTURE,
+  SAMPLE_SITE_LOGIN,
+  SAMPLE_SITE_LOGIN_ASK,
+  SAMPLE_BLOCKS,
+  SAMPLE_CARD,
+  SAMPLE_CARD_ASK,
+  SAMPLE_FAILURE_ASK,
+  SAMPLE_FAILURE_DETAIL,
+  SAMPLE_FORM,
+  SAMPLE_FORM_ASK,
+  SAMPLE_FORM_KEPT,
+  SAMPLE_FORM_LATER,
+  SAMPLE_GLANCE,
+  SAMPLE_GOT,
+  SAMPLE_RETRIED,
+  SAMPLE_SENT,
+  SAMPLE_SHELL,
+  SAMPLE_SHELL_ASK,
+  SAMPLE_SHELL_CAME,
+  SAMPLE_SHELL_SAID,
+  SAMPLE_ROOM,
+  SAMPLE_ROUTINE,
+  SAMPLE_ROUTINES,
+  SAMPLE_FACTS,
+  SAMPLE_MEMORY,
+  SAMPLE_NO_MATCH,
+  SAMPLE_NO_USAGE,
+  SAMPLE_USAGE,
+  SAMPLE_SKILL,
+  SAMPLE_SKILLS,
+  SAMPLE_ROUTINE_TOLD,
+  SAMPLE_TEXT,
+  SAMPLE_THINK,
+  SAMPLE_TRAFFIC_ASK,
+  SAMPLE_TRAFFIC_ASKED,
+  SAMPLE_TRAFFIC_TOLD,
+} from "./sample";
 
 export const REPLY_DELAY_MS = 300;
+
+const IDLE: ScreenState = {
+  mode: "idle",
+  url: null,
+  asked: null,
+  login: null,
+  card: null,
+};
+
+const BROWSER_ASKS: ReadonlyMap<string, ScreenState> = new Map([
+  [SAMPLE_FILL_ASK, { ...IDLE, mode: "agent", card: SAMPLE_FILL }],
+  [SAMPLE_KEPT_ASK, { ...IDLE, mode: "agent", card: SAMPLE_KEPT }],
+  [SAMPLE_SITE_LOGIN_ASK, { ...IDLE, mode: "agent", login: SAMPLE_SITE_LOGIN }],
+  [SAMPLE_PAGE_ASK, { ...IDLE, mode: "agent", asked: SAMPLE_PAGE }],
+]);
 
 export function fakeLink(): Link {
   const receivers = new Set<(event: LinkEvent) => void>();
   let count = 0;
+  const waiting = new Set<number>();
+  let failed = false;
+  let asking = false;
+  let screen: ScreenState = IDLE;
+  let routines: RoutineList = SAMPLE_ROUTINES;
+  let skills: SkillList = SAMPLE_SKILLS;
+  let memory: MemoryList = SAMPLE_MEMORY;
+  const split = new Set<string>();
+
+  function listSkills(list: SkillList) {
+    skills = list;
+    setTimeout(() => tell({ kind: "skills", list }), REPLY_DELAY_MS);
+    return true;
+  }
+
+  function listRoutines(list: RoutineList) {
+    routines = list;
+    setTimeout(() => tell({ kind: "routines", list }), REPLY_DELAY_MS);
+    return true;
+  }
+
+  function show(next: ScreenState) {
+    screen = next;
+    tell({ kind: "screen", said: { kind: "state", state: screen } });
+  }
+
+  function browserAsked(text: string): boolean {
+    const next = BROWSER_ASKS.get(text);
+    if (next === undefined) {
+      return false;
+    }
+    show(next);
+    return true;
+  }
+
+  function browserAnswered() {
+    show(IDLE);
+    setTimeout(() => {
+      const said =
+        lastAsked === SAMPLE_FILL_ASK ? SAMPLE_FILLED : SAMPLE_BROWSER_DONE;
+      broadcast("assistant", said, plainBlocks(said), null);
+      tell({ kind: "working", busy: false });
+    }, REPLY_DELAY_MS);
+  }
+
+  let lastAsked = "";
 
   function tell(event: LinkEvent) {
     for (const receive of receivers) {
@@ -20,12 +137,49 @@ export function fakeLink(): Link {
     text: string,
     blocks: readonly Block[],
     quote: Quote | null,
+    files: readonly string[] = [],
   ) {
     count += 1;
     tell({
       kind: "line",
-      line: { id: String(count), speaker, text, blocks, at: Date.now(), quote },
+      line: {
+        id: String(count),
+        speaker,
+        text,
+        files: files.map((name) => ({ id: `${String(count)}/${name}`, name })),
+        blocks,
+        at: Date.now(),
+        quote,
+      },
     });
+  }
+
+  function heard(
+    channel: string,
+    place: string,
+    mine: boolean,
+    text: string,
+    alsoTo: string | null = null,
+  ) {
+    tell({
+      kind: "traffic",
+      traffic: {
+        channel,
+        place,
+        mine,
+        text,
+        blocks: plainBlocks(text),
+        at: Date.now(),
+        alsoTo,
+      },
+    });
+  }
+
+  function heardElsewhere() {
+    tell({ kind: "named", channel: "slack", place: "C1", room: SAMPLE_ROOM });
+    heard("slack", "C1", true, SAMPLE_TRAFFIC_ASKED);
+    heard("slack", "C1", false, SAMPLE_TRAFFIC_TOLD);
+    heard("routine", SAMPLE_ROUTINE, false, SAMPLE_ROUTINE_TOLD, "telegram");
   }
 
   return {
@@ -35,14 +189,51 @@ export function fakeLink(): Link {
         receivers.delete(receive);
       };
     },
-    say(text, quote) {
-      broadcast("owner", text, plainBlocks(text), quote);
+    say(text, quote, carried) {
+      const files = carried.map((file) => file.name);
+      broadcast("owner", text, plainBlocks(text), quote, files);
       tell({ kind: "working", busy: true });
       if (text === SAMPLE_THINK) {
         return true;
       }
       setTimeout(() => {
-        if (text === SAMPLE_ASK) {
+        if (text === SAMPLE_FAILURE_ASK) {
+          failed = true;
+          tell({
+            kind: "failed",
+            failure: "busy",
+            detail: SAMPLE_FAILURE_DETAIL,
+          });
+          tell({ kind: "working", busy: false });
+          return;
+        }
+        if (text === SAMPLE_FORM_ASK) {
+          asking = true;
+          tell({ kind: "form", form: SAMPLE_FORM });
+          return;
+        }
+        if (browserAsked(text)) {
+          lastAsked = text;
+          return;
+        }
+        if (text === SAMPLE_TRAFFIC_ASK) {
+          heardElsewhere();
+          tell({ kind: "working", busy: false });
+          return;
+        }
+        if (text === SAMPLE_CARD_ASK) {
+          waiting.add(SAMPLE_CARD.id);
+          tell({ kind: "ask", ask: SAMPLE_CARD });
+          return;
+        }
+        if (text === SAMPLE_SHELL_ASK) {
+          waiting.add(SAMPLE_SHELL.id);
+          tell({ kind: "ask", ask: SAMPLE_SHELL });
+          return;
+        }
+        if (files.length > 0) {
+          broadcast("assistant", SAMPLE_GOT, plainBlocks(SAMPLE_GOT), null);
+        } else if (text === SAMPLE_ASK) {
           broadcast("assistant", SAMPLE_TEXT, SAMPLE_BLOCKS, null);
         } else {
           broadcast("assistant", `${text}?`, plainBlocks(`${text}?`), null);
@@ -51,11 +242,205 @@ export function fakeLink(): Link {
       }, REPLY_DELAY_MS);
       return true;
     },
+    decide(id, ok) {
+      if (!waiting.delete(id)) {
+        return false;
+      }
+      setTimeout(() => {
+        tell({ kind: "decided", id, ok });
+        if (!ok) {
+          tell({ kind: "working", busy: false });
+          return;
+        }
+        const shell = id === SAMPLE_SHELL.id;
+        const said = shell ? SAMPLE_SHELL_SAID : SAMPLE_SENT;
+        setTimeout(() => {
+          tell({ kind: "ran", id, came: shell ? SAMPLE_SHELL_CAME : null });
+          broadcast("assistant", said, plainBlocks(said), null);
+          tell({ kind: "working", busy: false });
+        }, REPLY_DELAY_MS);
+      }, REPLY_DELAY_MS);
+      return true;
+    },
+    answerForm(id, values) {
+      if (!asking || id !== SAMPLE_FORM.id) {
+        return false;
+      }
+      asking = false;
+      setTimeout(() => {
+        tell({
+          kind: "formClosed",
+          id,
+          said: values === null ? SAMPLE_FORM_LATER : SAMPLE_FORM_KEPT,
+        });
+        tell({ kind: "working", busy: false });
+      }, REPLY_DELAY_MS);
+      return true;
+    },
+    watchScreen() {
+      setTimeout(() => show(screen), 0);
+      return true;
+    },
+    nextFrame() {
+      setTimeout(() => {
+        if (screen.asked !== null) {
+          tell({
+            kind: "screen",
+            said: { kind: "frame", picture: SAMPLE_PICTURE },
+          });
+        }
+      }, REPLY_DELAY_MS);
+      return true;
+    },
+    routines() {
+      return listRoutines(routines);
+    },
+    turnRoutine(id, on) {
+      return listRoutines({
+        ...routines,
+        routines: routines.routines.map((row) =>
+          row.id === id
+            ? {
+                ...row,
+                on,
+                next: on
+                  ? (SAMPLE_ROUTINES.routines.find((was) => was.id === id)
+                      ?.next ?? null)
+                  : null,
+              }
+            : row,
+        ),
+      });
+    },
+    removeRoutine(id) {
+      return listRoutines({
+        ...routines,
+        routines: routines.routines.filter((row) => row.id !== id),
+      });
+    },
+    skills() {
+      return listSkills(skills);
+    },
+    skill(name) {
+      setTimeout(
+        () =>
+          tell({
+            kind: "skill",
+            name,
+            skill: name === SAMPLE_SKILL.name ? SAMPLE_SKILL : null,
+          }),
+        REPLY_DELAY_MS,
+      );
+      return true;
+    },
+    removeSkill(name) {
+      return listSkills({
+        ...skills,
+        skills: skills.skills.filter((row) => row.name !== name),
+      });
+    },
+    memory(query) {
+      const found = query.trim();
+      const facts = memory.facts.filter((row) => row.text.includes(found));
+      const list: MemoryList = {
+        ...memory,
+        query: found,
+        facts,
+        empty: found === "" ? memory.empty : SAMPLE_NO_MATCH,
+      };
+      setTimeout(() => tell({ kind: "memory", list }), REPLY_DELAY_MS);
+      return true;
+    },
+    fact(id) {
+      const row = memory.facts.find((one) => one.id === id);
+      const sample = SAMPLE_FACTS.get(id);
+      const fact =
+        sample === undefined
+          ? row === undefined
+            ? null
+            : { ...row, heard: [], around: [] }
+          : {
+              ...sample,
+              around: sample.around.filter(
+                (around) =>
+                  around.undo === null || !split.has(around.undo.fact),
+              ),
+            };
+      setTimeout(() => tell({ kind: "fact", id, fact }), REPLY_DELAY_MS);
+      return true;
+    },
+    usage(span) {
+      const usage =
+        span === "today" ? SAMPLE_NO_USAGE : { ...SAMPLE_USAGE, span };
+      setTimeout(() => tell({ kind: "usage", usage }), REPLY_DELAY_MS);
+      return true;
+    },
+    watched: () => true,
+    notices: () => true,
+    splitFact(id) {
+      split.add(id);
+      const taken = [...SAMPLE_FACTS.values()]
+        .flatMap((page) => page.around)
+        .find((around) => around.undo?.fact === id);
+      if (taken !== undefined) {
+        memory = {
+          ...memory,
+          facts: [
+            { id, text: taken.text, learned: taken.when },
+            ...memory.facts,
+          ],
+        };
+      }
+      return true;
+    },
+    forgetFact(id) {
+      memory = {
+        ...memory,
+        facts: memory.facts.filter((row) => row.id !== id),
+      };
+      return true;
+    },
+    glance() {
+      setTimeout(
+        () => tell({ kind: "glanced", glance: SAMPLE_GLANCE }),
+        REPLY_DELAY_MS,
+      );
+      return true;
+    },
+    toScreen() {
+      if (screen === IDLE) {
+        return false;
+      }
+      browserAnswered();
+      return true;
+    },
+    retry() {
+      if (!failed) {
+        return false;
+      }
+      failed = false;
+      setTimeout(() => {
+        tell({ kind: "retried" });
+        tell({ kind: "working", busy: true });
+        setTimeout(() => {
+          broadcast(
+            "assistant",
+            SAMPLE_RETRIED,
+            plainBlocks(SAMPLE_RETRIED),
+            null,
+          );
+          tell({ kind: "working", busy: false });
+        }, REPLY_DELAY_MS);
+      }, REPLY_DELAY_MS);
+      return true;
+    },
     close() {
       receivers.clear();
     },
   };
 }
+
+export const FAKE_SEAL = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 
 export const FAKE_PC: Pc = {
   key: "fake-pc",
@@ -74,6 +459,7 @@ export function fakePairing(first: Pc | null = FAKE_PC): Pairing {
 
   return {
     kept: () => Promise.resolve(kept),
+    seal: () => Promise.resolve(FAKE_SEAL),
     keep(pc) {
       kept = pc;
       return Promise.resolve();

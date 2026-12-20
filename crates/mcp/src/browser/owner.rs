@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use dotori_core::tool::Told;
+use dotori_link::screen::ScreenLine;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -65,11 +66,11 @@ impl Browser {
                     self.screen.update(json!({ "mode": "idle", "error": null }));
                     Ok(())
                 }
-                Ask::Input(input) if input.get("kind").and_then(Value::as_str) == Some("auth") => {
+                Ask::Input(input) if ScreenLine::of(&input) == Some(ScreenLine::Auth) => {
                     self.auth(&input).await
                 }
                 Ask::Input(input)
-                    if input.get("kind").and_then(Value::as_str) == Some("ask")
+                    if ScreenLine::of(&input) == Some(ScreenLine::Ask)
                         && input.get("later").and_then(Value::as_bool) == Some(true) =>
                 {
                     if let Some(ask) = input.get("id").and_then(Value::as_u64) {
@@ -77,7 +78,7 @@ impl Browser {
                     }
                     Ok(())
                 }
-                Ask::Input(input) if input.get("kind").and_then(Value::as_str) == Some("fill") => {
+                Ask::Input(input) if ScreenLine::of(&input) == Some(ScreenLine::Fill) => {
                     self.answer_card(&input);
                     Ok(())
                 }
@@ -156,14 +157,14 @@ impl Browser {
             return Ok(());
         };
         let (cdp, session) = (shown.cdp.clone(), shown.session());
-        if input.get("kind").and_then(Value::as_str) == Some("pick") {
+        if ScreenLine::of(input) == Some(ScreenLine::Pick) {
             return self.pick(&cdp, &session, input).await;
         }
-        if input.get("kind").and_then(Value::as_str) == Some("size") {
+        if ScreenLine::of(input) == Some(ScreenLine::Size) {
             self.sizes.send_replace(Fit::of(input));
             return Ok(());
         }
-        if input.get("kind").and_then(Value::as_str) == Some("mouse")
+        if ScreenLine::of(input) == Some(ScreenLine::Mouse)
             && input.get("event").and_then(Value::as_str) == Some("down")
         {
             let x = input.get("x").and_then(Value::as_f64).unwrap_or(0.0);
@@ -525,8 +526,8 @@ pub(super) const PICKABLE: &str = "(x, y) => {
 pub(crate) fn owner_event(input: &Value) -> Option<(&'static str, Value)> {
     let number = |name: &str| input.get(name).and_then(Value::as_f64).unwrap_or(0.0);
     let modifiers = input.get("modifiers").and_then(Value::as_i64).unwrap_or(0);
-    match input.get("kind").and_then(Value::as_str)? {
-        "mouse" => {
+    match ScreenLine::of(input)? {
+        ScreenLine::Mouse => {
             let kind = match input.get("event").and_then(Value::as_str)? {
                 "move" => "mouseMoved",
                 "down" => "mousePressed",
@@ -549,7 +550,7 @@ pub(crate) fn owner_event(input: &Value) -> Option<(&'static str, Value)> {
                 }),
             ))
         }
-        "wheel" => Some((
+        ScreenLine::Wheel => Some((
             "Input.dispatchMouseEvent",
             json!({
                 "type": "mouseWheel",
@@ -560,7 +561,7 @@ pub(crate) fn owner_event(input: &Value) -> Option<(&'static str, Value)> {
                 "modifiers": modifiers
             }),
         )),
-        "key" => {
+        ScreenLine::Key => {
             let key = input.get("key").and_then(Value::as_str)?;
             let text = input
                 .get("text")
@@ -598,11 +599,11 @@ pub(crate) fn owner_event(input: &Value) -> Option<(&'static str, Value)> {
             }
             Some(("Input.dispatchKeyEvent", event))
         }
-        "text" => Some((
+        ScreenLine::Text => Some((
             "Input.insertText",
             json!({ "text": input.get("text").and_then(Value::as_str)? }),
         )),
-        "compose" => {
+        ScreenLine::Compose => {
             let text = input.get("text").and_then(Value::as_str)?;
             let end = text.encode_utf16().count();
             Some((
