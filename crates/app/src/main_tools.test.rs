@@ -1017,7 +1017,7 @@ async fn a_routine_with_no_secrets_or_tools_still_waits_for_the_owner() {
     granting
         .asks(
             routines::ADD,
-            json!({ "name": "아침", "schedule": { "at": "08:00" }, "task": "일정" }),
+            json!({ "name": "아침", "schedule": { "at": "08:00" }, "description": "d", "task": "일정" }),
         )
         .await;
     assert!(granting.tools.routines.find("아침").is_err());
@@ -1031,7 +1031,7 @@ async fn only_a_pause_changes_a_routine_without_a_card() {
     let (id, _) = granting
         .asks(
             routines::ADD,
-            json!({ "name": "아침", "schedule": { "at": "08:00" }, "task": "일정" }),
+            json!({ "name": "아침", "schedule": { "at": "08:00" }, "description": "d", "task": "일정" }),
         )
         .await;
     granting.decide(id, true).await;
@@ -1089,7 +1089,7 @@ async fn a_routine_that_changed_after_its_card_was_shown_is_not_saved() {
     let (id, _) = granting
         .asks(
             routines::ADD,
-            json!({ "name": "아침", "schedule": { "at": "08:00" }, "task": "일정" }),
+            json!({ "name": "아침", "schedule": { "at": "08:00" }, "description": "d", "task": "일정" }),
         )
         .await;
     granting.decide(id, true).await;
