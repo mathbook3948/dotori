@@ -2,7 +2,6 @@ use dotori_reach::Private;
 
 use super::super::AllowAll;
 use super::*;
-use crate::sandbox::Sandbox;
 
 fn address() -> McpAddress {
     McpAddress {
@@ -543,7 +542,7 @@ async fn an_agent_in_the_sandbox_reads_neither_dotori_s_folder_nor_runs_outside_
             r#"printf '{"is_error":false,"result":"%s"}' "$said""#
         ),
     );
-    let sandbox = Arc::new(Sandbox::new(&private));
+    let sandbox = Arc::new(crate::sandbox::Sandbox::new(&private));
     match sandbox.ready().await {
         Ok(Some(_)) => {}
         Ok(None) if cfg!(target_os = "macos") || std::env::var_os("CI").is_some() => {
