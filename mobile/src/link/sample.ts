@@ -23,6 +23,7 @@ import type {
   UsageReport,
   Word,
 } from "./link";
+import { encoded } from "../attach/read";
 
 function run(text: string, bold = false, code = false): Run {
   return { text, bold, code };
@@ -271,7 +272,7 @@ const PAGE_SVG = [
 ].join("");
 
 export const SAMPLE_PICTURE: Picture = {
-  uri: `data:image/svg+xml;base64,${btoa(PAGE_SVG)}`,
+  uri: `data:image/svg+xml;base64,${encoded(Uint8Array.from(PAGE_SVG, (letter) => letter.charCodeAt(0)))}`,
   width: 1280,
   height: 800,
 };

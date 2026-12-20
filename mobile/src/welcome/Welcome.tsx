@@ -53,7 +53,6 @@ export function Welcome() {
     const landed = Math.max(p - 1, 0) * LANDING;
     return {
       opacity: shown.get(),
-      transformOrigin: "bottom",
       transform: [
         { translateX: fromLeft.get() + (toLeft.get() - fromLeft.get()) * p },
         {

@@ -1,14 +1,20 @@
-const CHUNK = 0x8000;
+const ALPHABET =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+const SHIFTS = [18, 12, 6, 0] as const;
 
 export function encoded(bytes: Uint8Array): string {
-  const chunks = Array.from(
-    { length: Math.ceil(bytes.length / CHUNK) },
-    (_, chunk) =>
-      String.fromCharCode(
-        ...bytes.subarray(chunk * CHUNK, (chunk + 1) * CHUNK),
-      ),
-  );
-  return btoa(chunks.join(""));
+  return Array.from({ length: Math.ceil(bytes.length / 3) }, (_, n) => {
+    const kept = Math.min(3, bytes.length - n * 3);
+    const triple =
+      ((bytes[n * 3] ?? 0) << 16) |
+      ((bytes[n * 3 + 1] ?? 0) << 8) |
+      (bytes[n * 3 + 2] ?? 0);
+    const letters = SHIFTS.slice(0, kept + 1)
+      .map((shift) => ALPHABET.charAt((triple >> shift) & 63))
+      .join("");
+    return letters.padEnd(4, "=");
+  }).join("");
 }
 
 export async function base64Of(

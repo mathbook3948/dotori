@@ -135,7 +135,12 @@ function sheet(scheme: Scheme) {
     start: { ...main, backgroundColor: palette.text },
     startText: { color: palette.canvas, ...typography.title },
     faceSlot: { width: FACE, height: FACE },
-    carried: { position: "absolute", top: 0, left: 0 },
+    carried: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      transformOrigin: "bottom",
+    },
     joinPage: {
       flex: 1,
       justifyContent: "center",

@@ -140,3 +140,11 @@ invalid:
   - '<TextInput placeholderStyle={custom} />'
   - '<View style={bag.pos} />'
   - '<View style={[styles.row, bag.pos]} />'
+---
+id: selectable-text-copies-as-said
+valid:
+  - '<Text selectable>{page.text}</Text>'
+  - '<Text>{keptTogether(page.text)}</Text>'
+invalid:
+  - '<Text selectable>{keptTogether(page.text)}</Text>'
+  - '<Text selectable style={styles.fact}>{keptTogether(page.text)}</Text>'

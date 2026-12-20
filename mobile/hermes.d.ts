@@ -21,6 +21,3 @@ interface ReadonlyArray<T> {
     predicate: (value: T, index: number, array: readonly T[]) => unknown,
   ): number;
 }
-
-declare function atob(data: string): string;
-declare function btoa(data: string): string;

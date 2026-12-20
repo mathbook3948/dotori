@@ -2,10 +2,12 @@ import { expect, test } from "bun:test";
 import { isImage, kindOf, namedAs, sizeOf } from "./names";
 import { encoded } from "./read";
 
-test("bytes read as standard base64, in chunks too", () => {
+test("bytes read as standard base64, whatever their count", () => {
   expect(encoded(new TextEncoder().encode("hi"))).toBe("aGk=");
-  const many = new Uint8Array(0x8000 * 2 + 5).fill(65);
-  expect(atob(encoded(many))).toBe("A".repeat(many.length));
+  for (const length of [0, 1, 2, 3, 4, 5, 6, 255, 0x10001]) {
+    const bytes = Uint8Array.from({ length }, (_, n) => (n * 37 + 11) % 256);
+    expect(encoded(bytes)).toBe(Buffer.from(bytes).toString("base64"));
+  }
 });
 
 test("a file's size is counted from its base64", () => {

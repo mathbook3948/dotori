@@ -110,7 +110,7 @@ function Head({
     <View>
       <View style={styles.factHead}>
         <Text testID="fact-text" selectable style={styles.factText}>
-          {keptTogether(page.text)}
+          {page.text}
         </Text>
         <Text style={styles.memoryDay}>{page.learned}</Text>
       </View>
@@ -137,7 +137,7 @@ function HeardRow({
       <Text style={styles.heardMark}>{words.openQuote}</Text>
       <View style={styles.heardMain}>
         <Text selectable style={styles.memoryText}>
-          {keptTogether(heard.text)}
+          {heard.text}
         </Text>
         <View style={styles.heardSaid}>
           {heard.channel === null ? null : (

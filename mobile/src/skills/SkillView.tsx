@@ -4,7 +4,6 @@ import { useRouter } from "expo-router";
 import { useState, useSyncExternalStore } from "react";
 import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { keptTogether } from "../chat/keep";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
 import { Rich } from "../chat/Rich";
@@ -117,7 +116,7 @@ function Head({
   return (
     <View style={styles.skillHead}>
       <Text selectable style={styles.skillAbout}>
-        {keptTogether(page.description)}
+        {page.description}
       </Text>
       {page.site === null ? null : (
         <View testID="skill-site" style={styles.skillSite}>
