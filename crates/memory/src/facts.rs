@@ -695,6 +695,7 @@ pub(crate) fn new_id() -> String {
 
 mod putting;
 
+pub(crate) use putting::entity_id;
 pub(crate) use putting::put_in;
 
 #[cfg(test)]

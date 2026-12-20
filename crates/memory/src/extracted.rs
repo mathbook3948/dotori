@@ -7,6 +7,8 @@ use std::sync::Arc;
 use rhizodb::Parameters;
 
 use super::Memory;
+use super::alias::EntityCard;
+use super::alias::card;
 use super::facts;
 use super::facts::NewFact;
 use super::graph;
@@ -66,6 +68,70 @@ impl Memory {
                     })
                 })
                 .collect())
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+
+    /// The entities extraction shows with a part of the conversation, at most `most`: first
+    /// those whose name or other name the owner's words `said` hold, then those the known
+    /// `facts` name, then those most facts that hold name, so a fact names one already known
+    /// instead of making it again under another name.
+    pub async fn known_entities(
+        self: &Arc<Self>,
+        said: Vec<String>,
+        facts: Vec<String>,
+        most: usize,
+    ) -> Result<Vec<EntityCard>, String> {
+        let memory = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            let mut state = memory.lock();
+            let Some(graph) = memory.caught_up(&mut state)? else {
+                return Ok(Vec::new());
+            };
+            let said: Vec<String> = said.iter().map(|text| text.to_lowercase()).collect();
+            let found = [
+                graph.execute(
+                    "MATCH (e:Entity) WHERE size(e.name) >= 2 \
+                     AND any(t IN $said WHERE t CONTAINS toLower(e.name)) \
+                     OPTIONAL MATCH (f:Fact)-->(e) WITH e, count(f) AS named \
+                     RETURN e.id ORDER BY named DESC, e.id",
+                    &Parameters::from([("said", graph::strings(&said))]),
+                )?,
+                graph.execute(
+                    "MATCH (a:Alias)-[:ALIAS_OF*1..]->(e:Entity) WHERE size(a.name) >= 2 \
+                     AND any(t IN $said WHERE t CONTAINS toLower(a.name)) \
+                     WITH DISTINCT e OPTIONAL MATCH (f:Fact)-->(e) WITH e, count(f) AS named \
+                     RETURN e.id ORDER BY named DESC, e.id",
+                    &Parameters::from([("said", graph::strings(&said))]),
+                )?,
+                graph.execute(
+                    "MATCH (f:Fact)-->(e:Entity) WHERE f.id IN $facts \
+                     RETURN DISTINCT e.id ORDER BY e.id",
+                    &Parameters::from([("facts", graph::strings(&facts))]),
+                )?,
+                graph.execute(
+                    concat!(
+                        "MATCH (f:Fact)-->(e:Entity) WHERE ",
+                        graph::live!(),
+                        " WITH e, count(DISTINCT f) AS named \
+                         RETURN e.id ORDER BY named DESC, e.id LIMIT $most"
+                    ),
+                    &Parameters::from([("most", graph::count_value(most)), graph::now()]),
+                )?,
+            ];
+            let mut ids: Vec<String> = Vec::new();
+            for found in &found {
+                for id in graph::ids(found)? {
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                }
+            }
+            ids.truncate(most);
+            ids.iter()
+                .filter_map(|id| card(graph, id).transpose())
+                .collect()
         })
         .await
         .map_err(|error| error.to_string())?

@@ -24,12 +24,15 @@ use tokio::process::Command;
 use tokio::time;
 
 use super::Approver;
+use super::DeclineAll;
 use super::SUB_SESSION_SYSTEM;
 use super::acp;
+use super::codex;
+use super::rpc::Job;
 use super::working_folder;
 use crate::process::Tree;
 
-const TOKEN_VARIABLE: &str = "DOTORI_MCP_TOKEN";
+pub(crate) const TOKEN_VARIABLE: &str = "DOTORI_MCP_TOKEN";
 const URL_VARIABLE: &str = "DOTORI_MCP_URL";
 const SHOWN_ERROR: usize = 2000;
 const TEXT_FILE_BUSY: i32 = if cfg!(unix) { 26 } else { -1 };
@@ -88,8 +91,8 @@ impl CodingAgent {
         dotori_native::find_program(self.program())
     }
 
-    fn speaks_acp(self) -> bool {
-        self == Self::OpenCode
+    fn converses(self) -> bool {
+        matches!(self, Self::Codex | Self::OpenCode)
     }
 }
 
@@ -102,7 +105,7 @@ impl Drop for Removed {
 }
 
 /// Runs each sub-session as one run of a coding agent in `folder`: one non-interactive command,
-/// or one session over the Agent Client Protocol for an agent that speaks it.
+/// or one conversation over the agent's own protocol for an agent that has one.
 pub struct CliRunner {
     pub agent: CodingAgent,
     pub program: PathBuf,
@@ -153,17 +156,6 @@ impl CliRunner {
             ),
             None => None,
         };
-        let last = std::env::temp_dir().join(format!(
-            "dotori-sub-session-{}-{}.txt",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&last)
-            .map_err(|error| format!("cannot make {}: {error}", last.display()))?;
-        let last = Removed(last);
         let mut command = Command::from(dotori_native::command(&self.program));
         command
             .current_dir(&folder)
@@ -178,18 +170,16 @@ impl CliRunner {
         }
         set_account(&mut command, self.agent, self.account.as_deref());
         let extension = match &address {
-            Some(address) if !self.agent.speaks_acp() => {
-                configure_mcp(&mut command, self.agent, address)?
-            }
-            _ => None,
+            Some(address) => configure_mcp(&mut command, self.agent, address)?,
+            None => None,
         };
-        let mut arguments = arguments(self.agent, address.as_ref(), &last.0, self.model.as_deref());
+        let mut arguments = arguments(self.agent, address.as_ref(), self.model.as_deref());
         if let Some(extension) = &extension {
             arguments.push(String::from("--extension"));
             arguments.push(extension.0.display().to_string());
         }
-        let prompt = prompt(self.agent, &spec);
-        let input = if self.agent.speaks_acp() {
+        let prompt = format!("# {}\n\n{}", spec.title, spec.brief);
+        let input = if self.agent.converses() {
             None
         } else if self.agent == CodingAgent::Pi {
             arguments.push(String::from("--"));
@@ -215,7 +205,7 @@ impl CliRunner {
             }
         };
         let mut tree = Tree(child.id());
-        if self.agent.speaks_acp() {
+        if self.agent.converses() {
             return Ok(self.converse(child, &spec, &folder, address.as_ref()).await);
         }
         if let Some(prompt) = input {
@@ -231,7 +221,6 @@ impl CliRunner {
             .map_err(|_| format!("the sub-session did not finish in {:?}", self.limit))?
             .map_err(|error| error.to_string())?;
         tree.0 = None;
-        let written = std::fs::read_to_string(&last.0).ok();
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             let stdout = String::from_utf8_lossy(&output.stdout);
@@ -247,24 +236,15 @@ impl CliRunner {
                 tail(shown.trim())
             )));
         }
-        Ok(match self.agent {
-            CodingAgent::ClaudeCode => claude_result(&String::from_utf8_lossy(&output.stdout)),
-            CodingAgent::Codex => match written.filter(|text| !text.trim().is_empty()) {
-                Some(text) => SubSessionOutcome::Finished(text.trim().to_owned()),
-                None => SubSessionOutcome::Failed(String::from("codex gave no final answer")),
-            },
-            CodingAgent::OpenCode | CodingAgent::Pi => {
-                let text = String::from_utf8_lossy(&output.stdout);
-                let text = text.trim();
-                if text.is_empty() {
-                    SubSessionOutcome::Failed(format!(
-                        "{} gave no final answer",
-                        self.agent.program()
-                    ))
-                } else {
-                    SubSessionOutcome::Finished(text.to_owned())
-                }
-            }
+        if self.agent == CodingAgent::ClaudeCode {
+            return Ok(claude_result(&String::from_utf8_lossy(&output.stdout)));
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        let text = text.trim();
+        Ok(if text.is_empty() {
+            SubSessionOutcome::Failed(format!("{} gave no final answer", self.agent.program()))
+        } else {
+            SubSessionOutcome::Finished(text.to_owned())
         })
     }
 }
@@ -293,21 +273,24 @@ impl CliRunner {
             })
         });
         let agent = self.agent.program();
-        let outcome = acp::run(
-            BufReader::new(stdout),
-            stdin,
-            acp::Job {
-                agent,
-                spec,
-                folder,
-                mcp: address,
-                model: self.model.as_deref(),
-                system: SUB_SESSION_SYSTEM,
-                approver: self.approver.as_ref(),
-                limit: self.limit,
+        let job = Job {
+            agent,
+            spec,
+            folder,
+            mcp: address,
+            model: self.model.as_deref(),
+            system: SUB_SESSION_SYSTEM,
+            approver: match self.agent {
+                CodingAgent::Codex => &DeclineAll,
+                _ => self.approver.as_ref(),
             },
-        )
-        .await;
+            limit: self.limit,
+        };
+        let answer = match self.agent {
+            CodingAgent::Codex => codex::run(BufReader::new(stdout), stdin, &job).await,
+            _ => acp::run(BufReader::new(stdout), stdin, &job).await,
+        };
+        let outcome = job.outcome(answer);
         let SubSessionOutcome::Failed(why) = outcome else {
             return outcome;
         };
@@ -353,6 +336,9 @@ fn configure_mcp(
     agent: CodingAgent,
     address: &McpAddress,
 ) -> Result<Option<Removed>, String> {
+    if agent == CodingAgent::OpenCode {
+        return Ok(None);
+    }
     command.env(TOKEN_VARIABLE, address.token.expose());
     match agent {
         CodingAgent::ClaudeCode | CodingAgent::Codex | CodingAgent::OpenCode => Ok(None),
@@ -370,12 +356,7 @@ fn configure_mcp(
     }
 }
 
-fn arguments(
-    agent: CodingAgent,
-    address: Option<&McpAddress>,
-    last: &Path,
-    model: Option<&str>,
-) -> Vec<String> {
+fn arguments(agent: CodingAgent, address: Option<&McpAddress>, model: Option<&str>) -> Vec<String> {
     let mut arguments: Vec<String> = Vec::new();
     match agent {
         CodingAgent::ClaudeCode => {
@@ -411,26 +392,7 @@ fn arguments(
                 arguments.push(config.to_string());
             }
         }
-        CodingAgent::Codex => {
-            arguments
-                .extend(["exec", "--approve-for-me", "--skip-git-repo-check"].map(String::from));
-            if let Some(model) = model {
-                arguments.push(String::from("--model"));
-                arguments.push(model.to_owned());
-            }
-            arguments.push(String::from("--output-last-message"));
-            arguments.push(last.display().to_string());
-            if let Some(address) = address {
-                arguments.push(String::from("-c"));
-                arguments.push(format!("mcp_servers.dotori.url={}", json!(address.url)));
-                arguments.push(String::from("-c"));
-                arguments.push(format!(
-                    "mcp_servers.dotori.bearer_token_env_var={}",
-                    json!(TOKEN_VARIABLE)
-                ));
-            }
-            arguments.push(String::from("-"));
-        }
+        CodingAgent::Codex => arguments.push(String::from("app-server")),
         CodingAgent::OpenCode => arguments.push(String::from("acp")),
         CodingAgent::Pi => {
             arguments.extend(
@@ -450,17 +412,6 @@ fn arguments(
         }
     }
     arguments
-}
-
-fn prompt(agent: CodingAgent, spec: &SubSessionSpec) -> String {
-    match agent {
-        CodingAgent::ClaudeCode | CodingAgent::Pi => {
-            format!("# {}\n\n{}", spec.title, spec.brief)
-        }
-        CodingAgent::Codex | CodingAgent::OpenCode => {
-            format!("{SUB_SESSION_SYSTEM}\n\n# {}\n\n{}", spec.title, spec.brief)
-        }
-    }
 }
 
 fn claude_result(stdout: &str) -> SubSessionOutcome {
