@@ -1,7 +1,7 @@
 import { plainBlocks } from "./blocks";
 import type { Block, Line, Link, LinkEvent, Quote } from "./link";
 import type { Pairing, Pc } from "./pairing";
-import { SAMPLE_ASK, SAMPLE_BLOCKS, SAMPLE_TEXT } from "./sample";
+import { SAMPLE_ASK, SAMPLE_BLOCKS, SAMPLE_TEXT, SAMPLE_THINK } from "./sample";
 
 export const REPLY_DELAY_MS = 300;
 
@@ -38,6 +38,9 @@ export function fakeLink(): Link {
     say(text, quote) {
       broadcast("owner", text, plainBlocks(text), quote);
       tell({ kind: "working", busy: true });
+      if (text === SAMPLE_THINK) {
+        return true;
+      }
       setTimeout(() => {
         if (text === SAMPLE_ASK) {
           broadcast("assistant", SAMPLE_TEXT, SAMPLE_BLOCKS, null);
