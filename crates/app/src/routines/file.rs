@@ -94,7 +94,7 @@ impl Meta {
                 None => return Err(format!("`{key}` is required")),
                 Some(found) => found.as_str().ok_or(format!("`{key}` is text"))?,
             };
-            let found = shown(&one_line(found));
+            let found = without_invisible_marks(&one_line(found));
             if needed && found.is_empty() {
                 return Err(format!("`{key}` is required"));
             }
@@ -303,9 +303,7 @@ pub(crate) fn key_for(name: &str) -> String {
     }
 }
 
-// Drops the invisible characters that change how the text around them shows, such as a
-// right-to-left override or a zero-width space, since what a routine's meta holds is shown.
-fn shown(text: &str) -> String {
+fn without_invisible_marks(text: &str) -> String {
     text.chars()
         .filter(|c| {
             !matches!(
