@@ -33,6 +33,8 @@ function counting() {
       said.push(span);
       return true;
     },
+    watched: () => false,
+    notices: () => false,
     close() {},
   };
   return { link, said, send: (event: LinkEvent) => receive?.(event) };

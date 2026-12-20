@@ -14,6 +14,8 @@ use std::collections::BTreeMap;
 use crate::failure::FailureForm;
 use crate::form::Closed;
 use crate::form::Form;
+use crate::notice::Preview;
+use crate::notice::Seat;
 use crate::quote::QuoteForm;
 use crate::room::RoomName;
 
@@ -111,6 +113,15 @@ pub enum FromWindow {
     /// the conversation. Sent whenever it changes and again after each connect. It is not the
     /// owner's words to the agent.
     Watched { watched: bool },
+    /// How a window on another device, such as a phone, hears notifications: as lines while it
+    /// `stays` connected in the background, and through `push` while it sleeps. Sent after each
+    /// connect and whenever either changes.
+    Notices {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        stays: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        push: Option<Seat>,
+    },
     /// A window on another device, such as a phone, starts hearing the browser's screen through
     /// this line: what dotori's browser asks the owner now, without the page's pictures.
     WatchScreen,
@@ -620,6 +631,14 @@ pub enum ToWindow {
     /// The browser's screen went away, as when another PC took the browser. The window that
     /// watches it hears it again once it is back.
     ScreenDown,
+    /// A notification to show, worded as this PC's own, for a window on another device that
+    /// stays connected while the owner is away from the conversation. It replaces the one with
+    /// the same tag. Never kept in the conversation.
+    Notice { preview: Preview },
+    /// The notification `tag` is no longer news, as when its card was answered.
+    NoticeGone { tag: String },
+    /// The owner sees the conversation again, so every notification is taken back.
+    NoticesGone,
     /// What the drawer lists now, worded for a window that cannot read this PC's files. Sent
     /// only to the window that asked, and never kept in the conversation.
     Glanced { glance: Glance },

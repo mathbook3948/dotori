@@ -19,6 +19,7 @@
     "native",
     "ffi",
     "link",
-    "src/link/index.native.ts"
+    "src/link/index.native.ts",
+    "src/notices/task.native.ts"
   ]
 }

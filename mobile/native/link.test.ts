@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
-import { blocks, join, newDevice, open } from "../ffi/index";
+import {
+  blocks,
+  join,
+  newDevice,
+  newSeal,
+  open,
+  openNotice,
+} from "../ffi/index";
 import { PC } from "../ffi/pc";
 import { blocksOf } from "../src/link/blocks";
 import type { Line, Link } from "../src/link/link";
@@ -8,11 +15,13 @@ import { rustPairing, type RustCalls } from "../src/link/rust";
 import { SAMPLE_BLOCKS, SAMPLE_TEXT } from "../src/link/sample";
 import { memoryVault } from "../src/link/vault";
 import { quoteOf } from "../src/chat/quote";
+import { openedPreview } from "../src/notices/sealed";
+import { FAKE_SEAL } from "../src/link/fake";
 
 const WAIT_MS = 10_000;
 const DOT =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
-const CALLS: RustCalls = { newDevice, join, open, blocks };
+const CALLS: RustCalls = { newDevice, join, open, blocks, newSeal };
 
 const pc = Bun.spawn([PC], { stdin: "pipe", stdout: "pipe" });
 let code = "";
@@ -162,4 +171,21 @@ test(
 
 test("the web build's sample reply has the blocks Rust reads from it", () => {
   expect(blocksOf(blocks(SAMPLE_TEXT))).toEqual([...SAMPLE_BLOCKS]);
+});
+
+test("a notice another implementation sealed opens through the phone's Rust", () => {
+  const sealed =
+    "ZGVmZ2hpamtsbW5vTzPPq/+HTHCJu2UTi6v0sQSv5lj6ctGPLbByX3ySJ1Vmm57CzVUuCr3V6AZqFwRVePu28ZT32n7OnwYMiFrMafj8tURzK+iEffKAIUD9bnc9bhxqhgqHHqv3vilWDq8=";
+  expect(openedPreview(openNotice(FAKE_SEAL, sealed))).toEqual({
+    tag: "reply",
+    title: "도토리",
+    body: "내일 9시에 회의가 있어요",
+  });
+  expect(openNotice(newSeal(), sealed)).toBeUndefined();
+});
+
+test("each new seal is a fresh 32-byte key", () => {
+  const seal = newSeal();
+  expect(atob(seal)).toHaveLength(32);
+  expect(newSeal()).not.toBe(seal);
 });

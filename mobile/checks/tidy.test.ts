@@ -34,7 +34,7 @@ test("top-level entries must be listed, and each is reported once", () => {
   ]);
 });
 
-test("every folder but the built link holds only TypeScript, so no file slips past the guards", () => {
+test("every folder but the built link holds only TypeScript, besides native code where the native builds read it, so no file slips past the guards", () => {
   expect(
     foreignSources([
       "app/index.tsx",
@@ -45,12 +45,20 @@ test("every folder but the built link holds only TypeScript, so no file slips pa
       "plugins/d.js",
       "link/package.json",
       "app.json",
+      "modules/stay/android/src/main/java/Stay.kt",
+      "modules/stay/expo-module.config.json",
+      "modules/stay/index.js",
+      "plugins/notice/Sealed.swift",
+      "plugins/notice/Info.plist",
+      "src/Sneaky.swift",
     ]),
   ).toEqual([
     "mobile/app/probe.js is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx",
     "mobile/src/b.mjs is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx",
     "mobile/tools/c.jsx is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx",
     "mobile/plugins/d.js is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx",
+    "mobile/modules/stay/index.js is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx",
+    "mobile/src/Sneaky.swift is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx",
   ]);
 });
 

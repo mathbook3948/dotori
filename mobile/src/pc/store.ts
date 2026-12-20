@@ -243,6 +243,8 @@ export function connectionStore(
       fact: (id) => current?.fact(id) ?? false,
       forgetFact: (id) => current?.forgetFact(id) ?? false,
       usage: (span) => current?.usage(span) ?? false,
+      watched: (watched) => current?.watched(watched) ?? false,
+      notices: (stays, push) => current?.notices(stays, push) ?? false,
       close() {
         receivers.clear();
       },

@@ -15,6 +15,7 @@ use dotori_link::Identity;
 use dotori_link::KEY;
 use dotori_link::away;
 use dotori_link::hex;
+use dotori_link::notice;
 use dotori_link::unhex;
 use dotori_link::window::FromWindow;
 use dotori_link::wire::Hello;
@@ -171,6 +172,23 @@ impl WindowLine {
         let line = self.window.next().await?;
         serde_json::to_string(&line).ok()
     }
+}
+
+/// A new key for the PC to seal this phone's notifications with, in base64. Made once and kept
+/// with the phone's key.
+#[uniffi::export]
+pub fn new_seal() -> Result<String, LinkError> {
+    notice::new_seal()
+        .map(Secret::into_inner)
+        .map_err(|reason| LinkError::Failed { reason })
+}
+
+/// The notification a push carried, as JSON with its `tag`, `title` and `body`, opened with the
+/// key [`new_seal`] made. `None` when `sealed` was not sealed with it.
+#[uniffi::export]
+pub fn open_notice(seal: String, sealed: String) -> Option<String> {
+    let preview = notice::open(&Secret::new(seal), &sealed)?;
+    serde_json::to_string(&preview).ok()
 }
 
 /// The blocks of a reply as JSON, read by the same rules a chat window on a PC draws it by.

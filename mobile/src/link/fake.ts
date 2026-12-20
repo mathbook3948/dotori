@@ -364,6 +364,8 @@ export function fakeLink(): Link {
       setTimeout(() => tell({ kind: "usage", usage }), REPLY_DELAY_MS);
       return true;
     },
+    watched: () => true,
+    notices: () => true,
     forgetFact(id) {
       memory = {
         ...memory,
@@ -411,6 +413,8 @@ export function fakeLink(): Link {
   };
 }
 
+export const FAKE_SEAL = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+
 export const FAKE_PC: Pc = {
   key: "fake-pc",
   name: "PC",
@@ -428,6 +432,7 @@ export function fakePairing(first: Pc | null = FAKE_PC): Pairing {
 
   return {
     kept: () => Promise.resolve(kept),
+    seal: () => Promise.resolve(FAKE_SEAL),
     keep(pc) {
       kept = pc;
       return Promise.resolve();

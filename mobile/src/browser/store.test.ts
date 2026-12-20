@@ -48,6 +48,8 @@ function screenLink() {
     fact: () => false,
     forgetFact: () => false,
     usage: () => false,
+    watched: () => false,
+    notices: () => false,
     close() {},
   };
   function send(event: LinkEvent) {

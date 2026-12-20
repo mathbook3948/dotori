@@ -423,9 +423,17 @@ pub(crate) async fn serve(
             move |id| asking.status(id),
         ));
     }
+    tokio::spawn(notices::phones::keep_seats(app.seats(), store.clone()));
     tokio::spawn(notices::follow(
         Arc::clone(&app),
-        Arc::new(notices::Desktop::new(Arc::clone(&app))),
+        Arc::new(notices::Everywhere(vec![
+            Arc::new(notices::Desktop::new(Arc::clone(&app))),
+            Arc::new(notices::phones::Phones::new(
+                Arc::clone(&app),
+                store.clone(),
+                notices::phones::EXPO,
+            )),
+        ])),
     ));
     let main_keeper: Arc<OnceLock<Arc<Keeper>>> = Arc::default();
     let _live = Following(tokio::spawn(live::follow(Followed {

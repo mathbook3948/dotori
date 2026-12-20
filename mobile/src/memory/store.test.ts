@@ -39,6 +39,8 @@ function remembering() {
       return true;
     },
     usage: () => false,
+    watched: () => false,
+    notices: () => false,
     close() {},
   };
   return { link, said, send: (event: LinkEvent) => receive?.(event) };

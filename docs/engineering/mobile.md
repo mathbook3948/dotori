@@ -18,6 +18,7 @@
 - `package.json`에는 `scripts`를 두지 않는다.
 - 할 일은 `mise.toml`에 둔다.
 - `app/`, `src/`, `checks/`, `tools/`, `e2e/`, `native/`에는 `.ts`와 `.tsx` 파일만 둔다.
+- 네이티브 코드는 Expo 모듈(`modules/`)과 설정 플러그인(`plugins/`)에만 두고, Kotlin, Swift, plist처럼 네이티브 빌드가 읽는 파일만 둔다.
 - 쓸 수 있는 패키지는 `guards/mobile-deps.txt`에 적은 것뿐이다.
 - `mobile/` 바로 아래에 둘 수 있는 것은 `guards/mobile-entries.txt`에 적은 것뿐이다.
 - `any`, `as const`가 아닌 `as` 변환, `!` 단언, enum, 주석은 쓰지 않는다.

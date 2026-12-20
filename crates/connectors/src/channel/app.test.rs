@@ -6,6 +6,9 @@ use dotori_link::Code;
 use dotori_link::Identity;
 use dotori_link::away;
 use dotori_link::hex;
+use dotori_link::notice;
+use dotori_link::notice::Preview;
+use dotori_link::notice::Pusher;
 use dotori_link::window::Carried;
 use dotori_link::window::FactPage;
 use dotori_link::window::FactRow;
@@ -1912,4 +1915,73 @@ async fn a_phone_asks_for_the_usage_of_a_span() {
         panic!("the usage page");
     };
     assert_eq!(usage.span, UsageSpan::Week);
+}
+
+#[tokio::test]
+async fn a_phone_says_how_it_hears_notices_and_hears_them_until_it_goes() {
+    let home = home_with_phones().await;
+    let mut seats = home.channel.seats();
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    let seat = Seat {
+        address: Secret::from("ExponentPushToken[phone]"),
+        seal: notice::new_seal().expect("seal"),
+        pusher: Pusher::Google,
+    };
+    assert!(window.say(&FromWindow::Notices {
+        stays: true,
+        push: Some(seat.clone()),
+    }));
+    let seated = time::timeout(WAIT, seats.recv())
+        .await
+        .expect("in time")
+        .expect("seated");
+    let id = hex(&phone.identity.public);
+    assert_eq!(
+        seated,
+        Seated {
+            phone: id.clone(),
+            push: Some(seat),
+        }
+    );
+    assert_eq!(home.channel.staying(), HashSet::from([id]));
+    let preview = Preview {
+        tag: String::from("reply"),
+        title: String::from("dotori"),
+        body: String::from("Done"),
+    };
+    home.channel.tell_phones(&ToWindow::Notice {
+        preview: preview.clone(),
+    });
+    assert_eq!(heard(&window).await, Some(ToWindow::Notice { preview }));
+    drop(window);
+    time::timeout(WAIT, async {
+        while !home.channel.staying().is_empty() {
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the phone leaves");
+}
+
+#[tokio::test]
+async fn a_window_on_this_pc_never_counts_as_a_phone() {
+    let mut home = home_with_phones().await;
+    let mut seats = home.channel.seats();
+    let mut window = Window::open(home.address, "secret").await;
+    let line = serde_json::to_string(&FromWindow::Notices {
+        stays: true,
+        push: None,
+    })
+    .expect("json");
+    send(&mut window.write, &line).await.expect("sent");
+    window.say("after").await;
+
+    time::timeout(WAIT, home.inbox.recv())
+        .await
+        .expect("in time")
+        .expect("heard");
+    assert!(seats.try_recv().is_err());
+    assert!(home.channel.staying().is_empty());
 }

@@ -137,6 +137,7 @@ const PAIR = `${"1".repeat(64)}:${"2".repeat(64)}`;
 
 function stubCalls(fail: unknown = null) {
   let made = 0;
+  let sealed = 0;
   const calls: RustCalls = {
     newDevice(name) {
       made += 1;
@@ -160,8 +161,12 @@ function stubCalls(fail: unknown = null) {
           })
         : Promise.reject(fail),
     blocks: () => "[]",
+    newSeal() {
+      sealed += 1;
+      return `${String(sealed).repeat(43)}=`;
+    },
   };
-  return { calls, made: () => made };
+  return { calls, made: () => made, sealed: () => sealed };
 }
 
 test("a phone is made once, kept, and joins as itself", async () => {
@@ -959,4 +964,15 @@ test("the usage page reads as the PC words it", () => {
     kind: "usage",
     span: "month",
   });
+});
+
+test("the seal is made once and kept until the phone starts over", async () => {
+  const stub = stubCalls();
+  const vault = memoryVault();
+  const pairing = rustPairing(stub.calls, vault, "Phone");
+  const first = await pairing.seal();
+  expect(await pairing.seal()).toBe(first);
+  expect(stub.sealed()).toBe(1);
+  await vault.write("seal", "not a seal");
+  expect(await pairing.seal()).toBe(`${"2".repeat(43)}=`);
 });

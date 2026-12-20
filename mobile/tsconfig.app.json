@@ -13,5 +13,10 @@
     ".expo/types/**/*.ts",
     "expo-env.d.ts"
   ],
-  "exclude": ["**/*.test.ts", "**/*.test.tsx", "src/link/index.native.ts"]
+  "exclude": [
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "src/link/index.native.ts",
+    "src/notices/task.native.ts"
+  ]
 }

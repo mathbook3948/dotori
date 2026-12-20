@@ -44,6 +44,9 @@ pub(crate) fn marks(lines: &[ToWindow], zone: &TimeZone, today: Date) -> Vec<Mar
                 | ToWindow::Reveal { .. }
                 | ToWindow::Screen { .. }
                 | ToWindow::ScreenDown
+                | ToWindow::Notice { .. }
+                | ToWindow::NoticeGone { .. }
+                | ToWindow::NoticesGone
                 | ToWindow::Glanced { .. }
                 | ToWindow::RoutinesListed { .. }
                 | ToWindow::SkillsListed { .. }

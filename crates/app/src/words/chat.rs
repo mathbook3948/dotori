@@ -176,6 +176,8 @@ pub(crate) struct Chat {
     pub(crate) details: &'static str,
     /// What a chat room's failure card says once the given owner tried again.
     pub(crate) retried_by: fn(&str) -> String,
+    /// What a phone's notification says until the phone opens the sealed words it carries.
+    pub(crate) sealed_notice: &'static str,
     /// Why the model could not answer, and what to do, as the window says it.
     pub(crate) failure_reason: fn(Failure) -> &'static str,
     /// What a chat room says in place of `failure_reason` where that sends the owner to the
@@ -427,6 +429,7 @@ pub(crate) const KOREAN: Chat = Chat {
     open_settings: "설정 열기",
     details: "자세히",
     retried_by: |owner| format!("{owner} 님이 다시 해 봤어요"),
+    sealed_notice: "새 소식이 있어요",
     failure_reason: |failure| match failure {
         Failure::Key => "모델 서버가 키를 받지 않았어요. 설정에서 키를 다시 넣어 주세요.",
         Failure::Missing => {
@@ -678,6 +681,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     open_settings: "Open settings",
     details: "Details",
     retried_by: |owner| format!("{owner} tried again"),
+    sealed_notice: "Something new",
     failure_reason: |failure| match failure {
         Failure::Key => "The model server didn't accept the key. Enter the key again in settings.",
         Failure::Missing => {

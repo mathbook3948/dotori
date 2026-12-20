@@ -31,6 +31,7 @@ use dotori_core::message::Place;
 use dotori_core::tool::Origin;
 use dotori_link::form::Closed;
 use dotori_link::form::Form;
+use dotori_link::notice::Seat;
 use dotori_link::quote::QuoteForm;
 use dotori_link::room::RoomName;
 use dotori_link::window::AskFace;
@@ -127,6 +128,23 @@ struct Hub {
     reveals: Mutex<Reveals>,
     screen: Mutex<Option<ScreenDoor>>,
     keeping: Mutex<Option<Arc<dyn Keeping>>>,
+    phones: Mutex<HashMap<u64, Phone>>,
+    seats: Mutex<Option<mpsc::UnboundedSender<Seated>>>,
+}
+
+#[derive(Debug)]
+struct Phone {
+    id: String,
+    stays: bool,
+    lines: mpsc::UnboundedSender<String>,
+}
+
+/// Where the phone `phone`, by its public key in hex, wants its notifications pushed while it
+/// sleeps, or `None` when it no longer wants them pushed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seated {
+    pub phone: String,
+    pub push: Option<Seat>,
 }
 
 #[derive(Debug, Default)]
@@ -229,6 +247,8 @@ impl AppChannel {
                 reveals: Mutex::new(Reveals::default()),
                 screen: Mutex::new(None),
                 keeping: Mutex::new(None),
+                phones: Mutex::new(HashMap::new()),
+                seats: Mutex::new(None),
             }),
         };
         Ok((channel, address))
@@ -384,6 +404,40 @@ impl AppChannel {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(forgets);
         heard
+    }
+
+    /// Where each phone wants its notifications pushed, as phones say it, from now on. Only the
+    /// last caller hears.
+    pub fn seats(&self) -> mpsc::UnboundedReceiver<Seated> {
+        let (seats, heard) = mpsc::unbounded_channel();
+        *self
+            .hub
+            .seats
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(seats);
+        heard
+    }
+
+    /// The phones, by public key in hex, that are connected now and stay connected while in the
+    /// background, so a notice line reaches them without a push.
+    pub fn staying(&self) -> HashSet<String> {
+        self.hub
+            .phones()
+            .values()
+            .filter(|phone| phone.stays)
+            .map(|phone| phone.id.clone())
+            .collect()
+    }
+
+    /// Sends `line` to every phone connected now that said how it hears notifications. It is
+    /// not kept in the conversation and no window on a PC hears it.
+    pub fn tell_phones(&self, line: &ToWindow) {
+        let Ok(line) = serde_json::to_string(line) else {
+            return;
+        };
+        for phone in self.hub.phones().values() {
+            let _ = phone.lines.send(line.clone());
+        }
     }
 
     /// What the owner splits apart on the memory page, from now on. Only the last caller hears.
@@ -653,6 +707,39 @@ impl Hub {
 
     fn leave(&self, window: u64) {
         self.reveals().windows.remove(&window);
+        self.phones().remove(&window);
+    }
+
+    fn phones(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Phone>> {
+        self.phones
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn notices(
+        &self,
+        window: u64,
+        phone: String,
+        stays: bool,
+        push: Option<Seat>,
+        lines: mpsc::UnboundedSender<String>,
+    ) {
+        self.phones().insert(
+            window,
+            Phone {
+                id: phone.clone(),
+                stays,
+                lines,
+            },
+        );
+        if let Some(seats) = self
+            .seats
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+        {
+            let _ = seats.send(Seated { phone, push });
+        }
     }
 
     fn message_id(&self) -> ExternalMessageId {

@@ -286,6 +286,20 @@ export type UsageReport = {
   readonly works: Counted;
 };
 
+export type Preview = {
+  readonly tag: string;
+  readonly title: string;
+  readonly body: string;
+};
+
+export type Pusher = "apple" | "google";
+
+export type Seat = {
+  readonly address: string;
+  readonly seal: string;
+  readonly pusher: Pusher;
+};
+
 export type Failure =
   "key" | "missing" | "busy" | "unreachable" | "unfinished" | "other";
 
@@ -331,6 +345,9 @@ export type LinkEvent =
       readonly id: number;
       readonly said: string;
     }
+  | { readonly kind: "notice"; readonly preview: Preview }
+  | { readonly kind: "noticeGone"; readonly tag: string }
+  | { readonly kind: "noticesGone" }
   | { readonly kind: "again" }
   | { readonly kind: "working"; readonly busy: boolean }
   | { readonly kind: "closed" };
@@ -362,5 +379,7 @@ export type Link = {
   readonly fact: (id: string) => boolean;
   readonly forgetFact: (id: string) => boolean;
   readonly usage: (span: UsageSpan) => boolean;
+  readonly watched: (watched: boolean) => boolean;
+  readonly notices: (stays: boolean, push: Seat | null) => boolean;
   readonly close: () => void;
 };

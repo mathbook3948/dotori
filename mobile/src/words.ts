@@ -130,6 +130,9 @@ const ko = {
   refused: "PC가 연결을 받지 않았어요. PC에서 새 코드를 만들어 다시 해 보세요.",
   joinFailed:
     "연결하지 못했어요. PC에서 도토리가 켜져 있는지 보고 새 코드로 다시 해 보세요.",
+  noticesChannel: "답과 카드",
+  stayChannel: "PC 연결",
+  staying: "{pc}에 연결돼 있어요",
 };
 
 type Words = { readonly [Key in keyof typeof ko]: string };
@@ -270,6 +273,9 @@ const en: Words = {
     "Your PC didn't take the connection. Make a new code on your PC and try again.",
   joinFailed:
     "Couldn't connect. Check that dotori is running on your PC and try again with a new code.",
+  noticesChannel: "Replies and cards",
+  stayChannel: "PC connection",
+  staying: "Connected to {pc}",
 };
 
 export function wordsFor(locale: string): Words {

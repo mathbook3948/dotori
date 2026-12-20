@@ -33,6 +33,8 @@ function glancing() {
     fact: () => false,
     forgetFact: () => false,
     usage: () => false,
+    watched: () => false,
+    notices: () => false,
     close() {},
   };
   return {

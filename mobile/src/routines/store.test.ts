@@ -39,6 +39,8 @@ function listing() {
     fact: () => false,
     forgetFact: () => false,
     usage: () => false,
+    watched: () => false,
+    notices: () => false,
     close() {},
   };
   return { link, said, send: (event: LinkEvent) => receive?.(event) };

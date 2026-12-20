@@ -91,6 +91,14 @@ function testLink() {
       said.push(`usage:${span}`);
       return true;
     },
+    watched(watched) {
+      said.push(`watched:${String(watched)}`);
+      return true;
+    },
+    notices(stays, push) {
+      said.push(`notices:${String(stays)}:${push?.pusher ?? "none"}`);
+      return true;
+    },
     close() {
       closed = true;
     },
@@ -115,6 +123,7 @@ function testPairing(
   let stuck: JoinFailure | null = null;
   const pairing: Pairing = {
     kept: () => Promise.resolve(keep),
+    seal: () => Promise.resolve("seal"),
     keep(pc) {
       keep = pc;
       return Promise.resolve();

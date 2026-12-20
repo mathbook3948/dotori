@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["io.github.mathbook3948.dotori.stay.StayModule"]
+  }
+}

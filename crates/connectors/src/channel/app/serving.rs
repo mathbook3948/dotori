@@ -110,6 +110,7 @@ pub(super) async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: A
             still: gate.still,
             cut: kept,
             on_this_pc: true,
+            phone: None,
         },
         hub,
         inbox,
@@ -127,6 +128,7 @@ pub(super) async fn serve_window(
     inbox: Arc<dyn Inbox>,
 ) {
     let Window { line, cut } = window;
+    let phone = dotori_link::hex(&line.public_key);
     let (outbox, outgoing) = wire::outbox();
     let (heard, hearing) = mpsc::unbounded_channel();
     let carrying = line.carry(outgoing, heard);
@@ -138,6 +140,7 @@ pub(super) async fn serve_window(
             still,
             cut,
             on_this_pc: false,
+            phone: Some(phone),
         },
         hub,
         inbox,
@@ -155,6 +158,7 @@ struct Talk {
     still: Duration,
     cut: watch::Receiver<bool>,
     on_this_pc: bool,
+    phone: Option<String>,
 }
 
 enum Out {
@@ -223,6 +227,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
         still: every,
         mut cut,
         on_this_pc,
+        phone,
     } = talk;
     let (reveals, mut revealed) = mpsc::unbounded_channel();
     let reveals = on_this_pc.then_some(reveals);
@@ -365,6 +370,12 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 }
                 Some(FromWindow::Watched { watched }) => {
                     watching.set(watched);
+                    continue;
+                }
+                Some(FromWindow::Notices { stays, push }) => {
+                    if let Some(phone) = &phone {
+                        hub.notices(window, phone.clone(), stays, push, own_out.clone());
+                    }
                     continue;
                 }
                 Some(FromWindow::WatchScreen) => {

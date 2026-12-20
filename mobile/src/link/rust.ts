@@ -17,8 +17,10 @@ import {
   LinkEvent,
   Note,
   Output,
+  Preview,
   Quote,
   Room,
+  Seat,
   RoutineList,
   SentFile,
   Counted,
@@ -35,7 +37,7 @@ import {
   Speaker,
 } from "./link";
 import type { JoinFailure, Pairing } from "./pairing";
-import { DEVICE, deviceOf, PC, pcOf, type Vault } from "./vault";
+import { DEVICE, deviceOf, PC, pcOf, SEAL, sealOf, type Vault } from "./vault";
 
 export type WindowLine = {
   readonly say: (line: string) => boolean;
@@ -378,6 +380,20 @@ function lineOf(said: object, id: string, read: Read): Line | null {
   };
 }
 
+export function previewOf(preview: unknown): Preview | null {
+  if (typeof preview !== "object" || preview === null) {
+    return null;
+  }
+  const tag = field(preview, "tag");
+  const title = field(preview, "title");
+  const body = field(preview, "body");
+  return typeof tag === "string" &&
+    typeof title === "string" &&
+    typeof body === "string"
+    ? { tag, title, body }
+    : null;
+}
+
 export function heardEvent(
   heard: string,
   id: string,
@@ -433,6 +449,17 @@ export function heardEvent(
   }
   if (field(said, "kind") === "screen_down") {
     return { kind: "screenDown" };
+  }
+  if (field(said, "kind") === "notice") {
+    const preview = previewOf(field(said, "preview"));
+    return preview === null ? null : { kind: "notice", preview };
+  }
+  if (field(said, "kind") === "notice_gone") {
+    const tag = field(said, "tag");
+    return typeof tag === "string" ? { kind: "noticeGone", tag } : null;
+  }
+  if (field(said, "kind") === "notices_gone") {
+    return { kind: "noticesGone" };
   }
   if (field(said, "kind") === "traffic") {
     const traffic = trafficOf(said, read);
@@ -508,6 +535,14 @@ export function factLine(id: string): string {
 
 export function usageLine(span: UsageSpan): string {
   return JSON.stringify({ kind: "usage", span });
+}
+
+export function watchedLine(watched: boolean): string {
+  return JSON.stringify({ kind: "watched", watched });
+}
+
+export function noticesLine(stays: boolean, push: Seat | null): string {
+  return JSON.stringify({ kind: "notices", stays, push });
 }
 
 export function forgetFactLine(id: string): string {
@@ -864,6 +899,12 @@ export function rustLink(line: WindowLine, read: Read): Link {
     usage(span) {
       return line.say(usageLine(span));
     },
+    watched(watched) {
+      return line.say(watchedLine(watched));
+    },
+    notices(stays, push) {
+      return line.say(noticesLine(stays, push));
+    },
     close() {
       receivers.clear();
       line.close();
@@ -892,6 +933,7 @@ export type RustCalls = {
     address: string,
   ) => Promise<WindowLine>;
   readonly blocks: (text: string) => string;
+  readonly newSeal: () => string;
 };
 
 const FAILURES: ReadonlyMap<unknown, JoinFailure> = new Map([
@@ -917,6 +959,7 @@ export function rustPairing(
   async function startOver() {
     await vault.forget(PC);
     await vault.forget(DEVICE);
+    await vault.forget(SEAL);
   }
 
   async function device(): Promise<Device> {
@@ -967,6 +1010,15 @@ export function rustPairing(
       } catch (thrown) {
         return { kind: "failed", why: failureOf(thrown) };
       }
+    },
+    async seal() {
+      const kept = sealOf(await vault.read(SEAL));
+      if (kept !== null) {
+        return kept;
+      }
+      const fresh = calls.newSeal();
+      await vault.write(SEAL, fresh);
+      return fresh;
     },
     async open(pc) {
       try {
