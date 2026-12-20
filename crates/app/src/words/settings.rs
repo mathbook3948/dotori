@@ -317,6 +317,7 @@ pub(crate) struct Settings {
     /// The caption under that section's title.
     pub(crate) vault_about: &'static str,
     pub(crate) vault_empty: &'static str,
+    pub(crate) vault_search: &'static str,
     pub(crate) no_id: &'static str,
     /// The names of the vault table's columns: the site, and the account kept for it.
     pub(crate) vault_site: &'static str,
@@ -636,6 +637,7 @@ pub(crate) const KOREAN: Settings = Settings {
     vault_title: "금고",
     vault_about: "맡긴 값은 암호화해 보관하고, 대화하는 AI는 그 값을 보지 못해요",
     vault_empty: "아직 금고에 맡긴 것이 없어요",
+    vault_search: "금고에서 찾기",
     no_id: "아이디 없는 계정",
     vault_site: "사이트",
     vault_account: "계정",
@@ -952,6 +954,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     vault_title: "Vault",
     vault_about: "Everything here is kept encrypted, and the AI model never sees a value.",
     vault_empty: "Nothing in the vault yet.",
+    vault_search: "Find in the vault",
     no_id: "No username",
     vault_site: "Site",
     vault_account: "Account",

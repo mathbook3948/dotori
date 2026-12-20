@@ -1,6 +1,7 @@
 //! The vault section of the settings, where the owner sees the secrets and site accounts dotori
 //! keeps and edits, unlinks or forgets each one.
 
+use gpui::App;
 use gpui::Context;
 use gpui::Div;
 use gpui::Entity;
@@ -19,13 +20,16 @@ use super::fields::save_button;
 use super::fields::switch;
 use super::fields::text_button;
 use crate::accounts;
+use crate::accounts::Site;
 use crate::accounts::Unchanged;
 use crate::secrets;
+use crate::secrets::Named;
 use crate::site_icons::Source;
 use crate::window::focus::TabStopExt;
 use crate::window::fold::Folded;
 use crate::window::form;
 use crate::window::input::TextInput;
+use crate::window::pages::finds;
 use crate::window::table;
 use crate::window::table::Column;
 use crate::window::table::Mark;
@@ -289,6 +293,41 @@ impl SettingsView {
             ))
     }
 
+    /// Whether the vault's head shows its search: while the vault keeps anything, and while a
+    /// query is typed, so a query never hides what is kept after it.
+    pub(super) fn searches_vault(&self, cx: &App) -> bool {
+        !(self.sites.is_empty() && self.named.is_empty())
+            || !self.vault_search.read(cx).text().is_empty()
+    }
+
+    /// The secrets and site accounts that every word of the vault's query finds, by a secret's
+    /// name or hosts and by a site's name, host or id.
+    pub(super) fn shown_vault(&self, cx: &App) -> (Vec<&Named>, Vec<&Site>) {
+        let query = self.vault_search.read(cx).text().to_owned();
+        let named: Vec<&Named> = self
+            .named
+            .iter()
+            .filter(|named| {
+                let texts: Vec<&str> = std::iter::once(named.name.as_str())
+                    .chain(named.hosts.iter().map(String::as_str))
+                    .collect();
+                finds(&query, &texts)
+            })
+            .collect();
+        let sites: Vec<&Site> = self
+            .sites
+            .iter()
+            .filter(|site| {
+                let host = accounts::host(&site.origin);
+                finds(
+                    &query,
+                    &[site.site.as_str(), &host, site.id.as_deref().unwrap_or("")],
+                )
+            })
+            .collect();
+        (named, sites)
+    }
+
     pub(super) fn vault_card(
         &self,
         theme: &Theme,
@@ -298,6 +337,10 @@ impl SettingsView {
         let said = &words().settings;
         if self.sites.is_empty() && self.named.is_empty() {
             return form::empty(theme, said.vault_empty);
+        }
+        let (named, sites) = self.shown_vault(cx);
+        if named.is_empty() && sites.is_empty() {
+            return form::empty(theme, said.no_match);
         }
         let columns = [
             Column {
@@ -309,7 +352,7 @@ impl SettingsView {
                 width: Width::Rest,
             },
         ];
-        let secrets = self.named.iter().map(|named| {
+        let secrets = named.into_iter().map(|named| {
             let name = named.name.clone();
             let forget = table::remove(
                 theme,
@@ -350,7 +393,7 @@ impl SettingsView {
             .folds(form, |form| self.vault_edit_body(theme, window, cx, form))
         });
         let mut rows: Vec<Row> = secrets.collect();
-        let sites = self.sites.iter().map(|site| {
+        let sites = sites.into_iter().map(|site| {
             let name = site.name.clone();
             let mark = Mark::looked_up(
                 self.site_icon(&Source::Site(site.origin.clone())),

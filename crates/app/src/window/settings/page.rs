@@ -53,6 +53,9 @@ impl SettingsView {
                 search_field(theme, window, cx, &self.connector_search),
             );
         }
+        if self.section == Section::Vault && self.searches_vault(cx) {
+            return searched(head, search_field(theme, window, cx, &self.vault_search));
+        }
         head
     }
 
