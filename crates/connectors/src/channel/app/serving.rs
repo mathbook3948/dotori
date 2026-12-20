@@ -252,6 +252,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     let mut still = time::interval_at(time::Instant::now() + every, every);
     still.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
     let mut browser = hub.browser.subscribe();
+    let mut persona = hub.persona.subscribe();
     let mut working = hub.working.subscribe();
     let mut again = hub.again.subscribe();
     again.mark_unchanged();
@@ -262,7 +263,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
             &joining,
             (window, reveals.as_ref()),
             &mut write,
-            &mut browser,
+            [&mut browser, &mut persona],
             &mut working,
         )
         .await?;
@@ -285,7 +286,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                         &joining,
                         (window, reveals.as_ref()),
                         &mut write,
-                        &mut browser,
+                        [&mut browser, &mut persona],
                         &mut working,
                     )
                     .await?;
@@ -303,6 +304,15 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                         return Ok(());
                     }
                     let now = browser.borrow_and_update().clone();
+                    if let Some(line) = now {
+                        write.send(&line).await?;
+                    }
+                }
+                changed = persona.changed() => {
+                    if changed.is_err() {
+                        return Ok(());
+                    }
+                    let now = persona.borrow_and_update().clone();
                     if let Some(line) = now {
                         write.send(&line).await?;
                     }
@@ -547,16 +557,18 @@ async fn catch_up(
     hub: &Hub,
     (window, reveals): (u64, Option<&mpsc::UnboundedSender<String>>),
     write: &mut Out,
-    browser: &mut watch::Receiver<Option<String>>,
+    standing: [&mut watch::Receiver<Option<String>>; 2],
     working: &mut watch::Receiver<bool>,
 ) -> io::Result<broadcast::Receiver<Published>> {
     let (backlog, live, revealed) = hub.join(window, reveals);
     for line in backlog {
         write.send(&line).await?;
     }
-    let now = browser.borrow_and_update().clone();
-    if let Some(line) = now {
-        write.send(&line).await?;
+    for kept in standing {
+        let now = kept.borrow_and_update().clone();
+        if let Some(line) = now {
+            write.send(&line).await?;
+        }
     }
     let busy = *working.borrow_and_update();
     if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {

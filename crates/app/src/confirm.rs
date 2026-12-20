@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::LazyLock;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::sync::RwLock;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
@@ -52,6 +53,7 @@ use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 use tokio::time;
 
+use crate::desktop::Hand;
 use crate::forms;
 use crate::forms::Forms;
 use crate::handoff::Allows;
@@ -159,7 +161,8 @@ pub(crate) struct Outcome {
     pub(crate) text: String,
 }
 
-/// The tools of the servers only the daemon relays, ahead of the other tools.
+/// The tools of the servers only the daemon relays beside the other tools. A name two tools
+/// share is neither listed nor run.
 pub(crate) struct Guarded {
     tools: RwLock<Vec<Arc<dyn Tool>>>,
     pub(crate) rest: Arc<dyn Toolbox>,
@@ -181,26 +184,50 @@ impl Guarded {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = tools;
     }
 
-    fn relayed(&self, call: &ToolCall) -> Option<Arc<dyn Tool>> {
-        self.tools
+    fn pick(&self, name: &str) -> Pick {
+        let tools = self
+            .tools
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .iter()
-            .find(|tool| tool.name() == call.name)
-            .cloned()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut named = tools.iter().filter(|tool| tool.name() == name);
+        let Some(tool) = named.next() else {
+            return Pick::Rest;
+        };
+        if named.next().is_some() || self.rest_names().iter().any(|rest| *rest == name) {
+            return Pick::Clash;
+        }
+        Pick::Relayed(Arc::clone(tool))
     }
+
+    fn rest_names(&self) -> Vec<ToolName> {
+        self.rest
+            .specs()
+            .into_iter()
+            .map(|spec| spec.name)
+            .collect()
+    }
+}
+
+enum Pick {
+    Relayed(Arc<dyn Tool>),
+    Rest,
+    Clash,
 }
 
 impl Toolbox for Guarded {
     fn specs(&self) -> Vec<ToolSpec> {
-        let mut specs = self.rest.specs();
-        let taken: Vec<ToolName> = specs.iter().map(|spec| spec.name.clone()).collect();
+        let mut specs: Vec<ToolSpec> = self
+            .rest
+            .specs()
+            .into_iter()
+            .filter(|spec| !matches!(self.pick(spec.name.as_str()), Pick::Clash))
+            .collect();
         specs.extend(
             self.tools
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .iter()
-                .filter(|tool| !taken.contains(&tool.name()))
+                .filter(|tool| matches!(self.pick(tool.name().as_str()), Pick::Relayed(_)))
                 .map(|tool| ToolSpec {
                     name: tool.name(),
                     description: tool.description().to_owned(),
@@ -211,15 +238,24 @@ impl Toolbox for Guarded {
     }
 
     fn only_reads(&self, call: &ToolCall) -> bool {
-        match self.relayed(call) {
-            Some(tool) => tool.only_reads(),
-            None => self.rest.only_reads(call),
+        match self.pick(call.name.as_str()) {
+            Pick::Relayed(tool) => tool.only_reads(),
+            Pick::Rest => self.rest.only_reads(call),
+            Pick::Clash => false,
         }
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        let Some(tool) = self.relayed(&call) else {
-            return self.rest.run(call);
+        let tool = match self.pick(call.name.as_str()) {
+            Pick::Relayed(tool) => tool,
+            Pick::Rest => return self.rest.run(call),
+            Pick::Clash => {
+                let detail = format!(
+                    "more than one tool goes by the name {}, so none of them runs",
+                    call.name
+                );
+                return Box::pin(async move { Err(ToolError { detail }) });
+            }
         };
         Box::pin(async move {
             let arguments: Value =
@@ -249,6 +285,7 @@ pub(crate) struct Asking {
     waiting: Mutex<HashMap<u64, Held>>,
     decided: Mutex<HashMap<u64, Option<bool>>>,
     next: AtomicU64,
+    hand: OnceLock<Hand>,
 }
 
 impl Asking {
@@ -274,6 +311,19 @@ impl Asking {
             waiting: Mutex::new(HashMap::new()),
             decided: Mutex::new(HashMap::new()),
             next: AtomicU64::new(start),
+            hand: OnceLock::new(),
+        }
+    }
+
+    /// Shows each card from now on only once no act holds `hand`.
+    pub(crate) fn show_between_acts(&self, hand: Hand) {
+        let _ = self.hand.set(hand);
+    }
+
+    async fn still(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        match self.hand.get() {
+            Some(hand) => Some(hand.lock().await),
+            None => None,
         }
     }
 
@@ -305,6 +355,17 @@ impl Asking {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clear();
         self.rooms.lapse_calls();
+    }
+
+    /// Whether any card still waits for the owner: a call's, a delegated job's, or one the
+    /// browser shows.
+    pub(crate) fn cards_wait(&self) -> bool {
+        !self
+            .waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .is_empty()
+            || self.rooms.browser_waits()
     }
 
     /// Whether the call `id` still waits for the owner, and if not, what came of it.
@@ -481,13 +542,16 @@ impl Asking {
             } else {
                 input
             };
+            let still = self.still().await;
             self.show(origin, id, tool, input);
+            drop(still);
             Ok(waiting())
         })
     }
 
     /// Shows the owner a card for `tool` with `input`, as a call shows it, and says whether the
-    /// owner allowed it. A card that lapses, or that dotori stops waiting for, allows nothing.
+    /// owner allowed it. A card that lapses, or that dotori stops waiting for, allows nothing, and
+    /// a card nobody waits for any more lapses.
     pub(crate) fn allowed(
         &self,
         origin: Option<Origin>,
@@ -500,8 +564,33 @@ impl Asking {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(id, Held::Answer(answer));
-        self.show(origin, id, tool.to_owned(), input);
-        Box::pin(async move { answered.await.unwrap_or(false) })
+        let tool = tool.to_owned();
+        let pending = Pending { asking: self, id };
+        Box::pin(async move {
+            let still = self.still().await;
+            self.show(origin, id, tool, input);
+            drop(still);
+            let ok = answered.await.unwrap_or(false);
+            drop(pending);
+            ok
+        })
+    }
+
+    fn lapse(&self, id: u64) {
+        let held = self
+            .waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&id);
+        if held.is_none() {
+            return;
+        }
+        self.decided
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id, None);
+        self.app.lapsed(id);
+        self.rooms.decided(id, None);
     }
 
     fn show(&self, origin: Option<Origin>, id: u64, tool: String, input: String) {
@@ -516,6 +605,17 @@ impl Asking {
             Some(sandbox) => !matches!(sandbox.ready().await, Ok(None)),
             None => true,
         }
+    }
+}
+
+struct Pending<'a> {
+    asking: &'a Asking,
+    id: u64,
+}
+
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        self.asking.lapse(self.id);
     }
 }
 

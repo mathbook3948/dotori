@@ -713,66 +713,6 @@ fn a_connector_card_signs_in_from_this_window_and_sends_only_what_came_of_it(
     );
 }
 
-#[gpui::test]
-fn a_routine_asks_for_the_vault_on_a_card_the_owner_allows_with_one_press(cx: &mut TestAppContext) {
-    use dotori_link::form::Closed;
-    use dotori_link::form::Form;
-    use dotori_link::form::Lent;
-
-    let (view, cx, mut wired) = open(cx);
-    wired.updates.send(Update::Connected).expect("sent");
-    let form = Form::Grant {
-        routine: String::from("할 일 알림"),
-        secrets: vec![Lent {
-            name: String::from("todoist"),
-            hosts: vec![String::from("api.todoist.com")],
-        }],
-        tools: vec![String::from("read_desktop")],
-    };
-    wired
-        .updates
-        .send(Update::Event(ToWindow::Form {
-            id: 8,
-            form: form.clone(),
-            at: 0,
-            face: None,
-        }))
-        .expect("sent");
-    cx.run_until_parked();
-    view.read_with(cx, |view, _| {
-        assert!(view.waits_on_the_owner());
-        assert!(view.forms[&8].inputs.is_empty());
-    });
-
-    click(cx, "form-keep-8");
-    assert_eq!(
-        wired.said.try_recv().ok(),
-        Some(FromWindow::Fill {
-            id: 8,
-            values: Some(BTreeMap::new()),
-        })
-    );
-    let came = dotori_link::form::Came {
-        id: 8,
-        form,
-        closed: Closed::Kept,
-    };
-    wired
-        .updates
-        .send(Update::Event(ToWindow::Traffic {
-            channel: String::from(DECISION),
-            place: String::from(crate::routines::ADD),
-            who: String::from("dotori"),
-            text: came.told("The owner let the routine open todoist."),
-            at: 0,
-        }))
-        .expect("sent");
-    cx.run_until_parked();
-    view.read_with(cx, |view, _| {
-        assert!(view.came.contains(&8), "the result takes the card's place");
-    });
-}
-
 fn owner(text: &str) -> Update {
     Update::Event(ToWindow::Owner {
         quote: None,
@@ -2183,38 +2123,20 @@ fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
 
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
-    for (id, form) in [
-        (
-            5,
-            Form::Secret {
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Form {
+            id: 5,
+            form: Form::Secret {
                 name: String::from("todoist"),
                 hosts: vec![String::from("api.todoist.com")],
                 login: false,
                 replaces: None,
             },
-        ),
-        (
-            6,
-            Form::Grant {
-                routine: String::from("morning"),
-                secrets: vec![dotori_link::form::Lent {
-                    name: String::from("todoist"),
-                    hosts: vec![String::from("api.todoist.com")],
-                }],
-                tools: Vec::new(),
-            },
-        ),
-    ] {
-        wired
-            .updates
-            .send(Update::Event(ToWindow::Form {
-                id,
-                form,
-                at: 0,
-                face: None,
-            }))
-            .expect("sent");
-    }
+            at: 0,
+            face: None,
+        }))
+        .expect("sent");
     browser_state(
         &view,
         cx,
@@ -2240,10 +2162,7 @@ fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
             values: None
         })
     );
-    assert!(
-        wired.said.try_recv().is_err(),
-        "a grant waits for its own answer"
-    );
+    assert!(wired.said.try_recv().is_err());
     assert_eq!(
         wired.browser.try_recv().ok(),
         Some(serde_json::json!({"kind": "ask", "id": 1, "later": true}))
@@ -3269,28 +3188,83 @@ fn a_heading_of_the_drawer_opens_its_own_page(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn a_skill_named(home: &Home, name: &str) {
+    let folder = home.skill_files().join(name);
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(
+        folder.join("SKILL.md"),
+        format!("---\nname: {name}\ndescription: Does {name}.\n---\n\nBody\n"),
+    )
+    .expect("a skill");
+    crate::skills::Skills::of(home).scan(1).expect("scanned");
+}
+
+fn opened_on_the_card(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> Option<String> {
+    cx.run_until_parked();
+    view.read_with(cx, |view, cx| {
+        assert!(view.showing == Showing::Kept, "the card is open");
+        view.kept.as_ref().and_then(|kept| kept.read(cx).opened(cx))
+    })
+}
+
 #[gpui::test]
-fn a_row_of_the_drawer_opens_its_own_page(cx: &mut TestAppContext) {
-    let (home, _, root) = crate::window::memory::tests::seeded("side-rows");
+fn a_row_of_the_drawer_opens_its_own_thing_on_its_page(cx: &mut TestAppContext) {
+    let (home, fact, root) = crate::window::memory::tests::seeded("side-rows");
     a_morning_routine(&home);
+    a_skill_named(&home, "receipts");
     let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
     open_drawer(cx);
+    let routine = view.read_with(cx, |view, _| view.held.routines[0].stem.clone());
 
-    click(cx, "side-routines-0");
-    assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
+    click(cx, "side-skills-0");
     assert!(
-        cx.debug_bounds("page-routines").is_some(),
-        "a routine opens the routines"
+        cx.debug_bounds("page-skills").is_some(),
+        "a skill opens the skills"
+    );
+    assert_eq!(
+        opened_on_the_card(&view, cx).as_deref(),
+        Some("receipts"),
+        "at its own page, even before the folder was first read"
     );
 
     click(cx, "kept-close");
     open_drawer(cx);
     click(cx, "side-memory-0");
-    assert!(view.read_with(cx, |view, _| view.showing == Showing::Kept));
     assert!(
         cx.debug_bounds("page-memory").is_some(),
         "a fact opens the memory"
     );
+    assert_eq!(
+        opened_on_the_card(&view, cx),
+        Some(fact),
+        "with the fact folded out"
+    );
+
+    click(cx, "kept-close");
+    open_drawer(cx);
+    click(cx, "side-routines-0");
+    assert!(
+        cx.debug_bounds("page-routines").is_some(),
+        "a routine opens the routines"
+    );
+    assert_eq!(
+        opened_on_the_card(&view, cx),
+        Some(routine),
+        "with its row marked"
+    );
+
+    click(cx, "kept-close");
+    open_drawer(cx);
+    click(cx, "side-skills");
+    assert_eq!(
+        opened_on_the_card(&view, cx),
+        None,
+        "a heading opens its page's list, not the thing a row opened before"
+    );
+    click(cx, "kept-close");
+    open_drawer(cx);
+    click(cx, "side-routines");
+    assert_eq!(opened_on_the_card(&view, cx), None, "with no row marked");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -4627,5 +4601,251 @@ fn a_phone_reads_the_foot_of_an_allowed_card_worded_as_the_window_draws_it() {
             text: String::from(chat.already_settled),
             tone: RanTone::Warn,
         })
+    );
+}
+
+struct Mic {
+    level: f32,
+    failure: Option<String>,
+    seconds: f32,
+}
+
+impl dotori_voice::Listening for Mic {
+    fn level(&self) -> f32 {
+        self.level
+    }
+
+    fn failure(&self) -> Option<String> {
+        self.failure.clone()
+    }
+
+    fn finish(self: Box<Self>) -> dotori_voice::Sound {
+        dotori_voice::Sound {
+            samples: vec![0.1; (16_000. * self.seconds) as usize],
+            rate: 16_000,
+        }
+    }
+}
+
+fn hearing(
+    view: &Entity<ChatView>,
+    cx: &mut VisualTestContext,
+    seconds: f32,
+    heard: &'static str,
+) -> std::rc::Rc<std::cell::Cell<usize>> {
+    let asked = std::rc::Rc::new(std::cell::Cell::new(0));
+    let counted = std::rc::Rc::clone(&asked);
+    view.update(cx, |view, cx| {
+        view.ears = Some(crate::dictation::Ears::made(
+            move || {
+                Ok(Box::new(Mic {
+                    level: 0.3,
+                    failure: None,
+                    seconds,
+                }) as Box<dyn dotori_voice::Listening>)
+            },
+            move |_| {
+                counted.set(counted.get() + 1);
+                Ok(String::from(heard))
+            },
+        ));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    asked
+}
+
+fn press_microphone_for(cx: &mut VisualTestContext, held: std::time::Duration) {
+    let button = cx.debug_bounds("dictate").expect("the microphone is drawn");
+    cx.simulate_mouse_down(button.center(), MouseButton::Left, Modifiers::none());
+    cx.executor().advance_clock(held);
+    cx.run_until_parked();
+    cx.simulate_mouse_up(button.center(), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn let_the_recording_end(cx: &mut VisualTestContext) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn holding_the_microphone_puts_the_words_at_the_caret_without_sending(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let asked = hearing(&view, cx, 2., "세 시에 알려 줘");
+    cx.update(|window, cx| {
+        let field = view.read(cx).input.focus_handle(cx);
+        window.focus(&field);
+    });
+    cx.simulate_input("내일");
+
+    press_microphone_for(cx, dictation::HELD * 2);
+    assert!(view.read_with(cx, |view, _| view.dictating.level().is_some()));
+    let_the_recording_end(cx);
+
+    assert_eq!(asked.get(), 1);
+    assert_eq!(
+        view.read_with(cx, |view, cx| view.input.read(cx).text().to_owned()),
+        "내일 세 시에 알려 줘"
+    );
+    assert!(wired.said.try_recv().is_err(), "a held press only writes");
+    assert!(!view.read_with(cx, |view, _| view.dictating.on()));
+}
+
+#[gpui::test]
+fn a_short_press_records_until_the_next_and_then_sends(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    hearing(&view, cx, 2., "내일 세 시에 알려 줘");
+
+    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    let_the_recording_end(cx);
+    assert!(
+        view.read_with(cx, |view, _| view.dictating.level().is_some()),
+        "a short press keeps recording"
+    );
+    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    let_the_recording_end(cx);
+
+    assert!(matches!(
+        wired.said.try_recv(),
+        Ok(FromWindow::Say { text, .. }) if text == "내일 세 시에 알려 줘"
+    ));
+    assert_eq!(
+        view.read_with(cx, |view, cx| view.input.read(cx).text().to_owned()),
+        ""
+    );
+}
+
+#[gpui::test]
+fn a_tapped_recording_sends_what_was_typed_around_the_words_too(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    hearing(&view, cx, 2., "세 시에 알려 줘");
+    cx.update(|window, cx| {
+        let field = view.read(cx).input.focus_handle(cx);
+        window.focus(&field);
+    });
+
+    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    cx.simulate_input("내일");
+    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    let_the_recording_end(cx);
+
+    assert!(matches!(
+        wired.said.try_recv(),
+        Ok(FromWindow::Say { text, .. }) if text == "내일 세 시에 알려 줘"
+    ));
+}
+
+#[gpui::test]
+fn fewer_than_three_words_stay_in_the_composer(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    hearing(&view, cx, 2., "알려 줘");
+
+    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    let_the_recording_end(cx);
+
+    assert!(wired.said.try_recv().is_err());
+    assert_eq!(
+        view.read_with(cx, |view, cx| view.input.read(cx).text().to_owned()),
+        "알려 줘"
+    );
+}
+
+#[gpui::test]
+fn escape_drops_the_recording_unheard(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let asked = hearing(&view, cx, 2., "내일 세 시에 알려 줘");
+    cx.update(|window, cx| {
+        let field = view.read(cx).input.focus_handle(cx);
+        window.focus(&field);
+    });
+
+    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    cx.simulate_keystrokes("escape");
+    let_the_recording_end(cx);
+
+    assert!(!view.read_with(cx, |view, _| view.dictating.on()));
+    assert_eq!(asked.get(), 0);
+    assert!(wired.said.try_recv().is_err());
+}
+
+#[gpui::test]
+fn a_press_too_short_to_hold_speech_is_not_heard(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let asked = hearing(&view, cx, 0.1, "음");
+
+    press_microphone_for(cx, dictation::HELD * 2);
+    let_the_recording_end(cx);
+
+    assert_eq!(asked.get(), 0);
+    assert!(!view.read_with(cx, |view, _| view.dictating.on()));
+}
+
+#[gpui::test]
+fn a_tapped_recording_stops_by_itself_after_a_quiet_minute_and_keeps_the_words(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    view.update(cx, |view, cx| {
+        view.ears = Some(crate::dictation::Ears::made(
+            || {
+                Ok(Box::new(Mic {
+                    level: 0.,
+                    failure: None,
+                    seconds: 2.,
+                }) as Box<dyn dotori_voice::Listening>)
+            },
+            |_| Ok(String::from("내일 세 시에 알려 줘")),
+        ));
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    for _ in 0..13 {
+        cx.executor().advance_clock(dictation::QUIET_LIMIT / 12);
+        cx.run_until_parked();
+    }
+    let_the_recording_end(cx);
+
+    assert!(!view.read_with(cx, |view, _| view.dictating.on()));
+    assert!(
+        wired.said.try_recv().is_err(),
+        "a recording that stopped itself is not sent"
+    );
+    assert_eq!(
+        view.read_with(cx, |view, cx| view.input.read(cx).text().to_owned()),
+        "내일 세 시에 알려 줘"
+    );
+}
+
+#[gpui::test]
+fn a_microphone_that_cannot_open_says_so_under_the_composer(cx: &mut TestAppContext) {
+    speak(Language::Korean);
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    view.update(cx, |view, cx| {
+        view.ears = Some(crate::dictation::Ears::made(
+            || Err(String::from("this PC has no microphone")),
+            |_| Ok(String::new()),
+        ));
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    press_microphone_for(cx, dictation::HELD * 2);
+
+    assert_eq!(
+        view.read_with(cx, |view, _| view.status()),
+        Some(String::from(words().chat.microphone_failed))
     );
 }

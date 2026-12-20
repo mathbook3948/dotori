@@ -697,6 +697,25 @@ fn embeddings_are_off_unless_named_and_take_the_key_kept_under_dotoris_name() {
 }
 
 #[test]
+fn dictation_names_its_server_and_keeps_the_key_in_the_vault() {
+    let settings = parse(json!({
+        "dictation": {"api": {"base_url": "https://api.example.com/v1", "model": "whisper-1"}}
+    }))
+    .expect("parsed");
+    let api = settings
+        .dictation
+        .and_then(|dictation| dictation.api)
+        .expect("an api");
+    assert_eq!(api.base_url, "https://api.example.com/v1");
+    assert_eq!(api.model, "whisper-1");
+    assert!(
+        parse(json!({"dictation": {"api": {"base_url": "x", "model": "y", "api_key": "sk"}}}))
+            .is_err()
+    );
+    assert!(parse(json!({"dictation": {"engine": "local"}})).is_err());
+}
+
+#[test]
 fn relayed_servers_come_by_address_or_command_and_take_the_tokens_kept_for_them() {
     let settings = parse(json!({
         "mcp": [
@@ -843,7 +862,7 @@ fn every_tool_of_a_server_that_asks_waits_for_the_owner_and_only_the_daemon_rela
             {
                 "name": "mail",
                 "command": "mail-mcp",
-                "ask": true
+                "ask": "changes"
             },
             {
                 "name": "notes",
@@ -894,7 +913,7 @@ fn a_connector_of_parts_is_one_server_per_part_under_one_login_and_one_ask() {
         "client_id": "mine.apps",
         "client_secret_name": "connector:google#2",
         "scope": "mail calendar",
-        "ask": true
+        "ask": "changes"
     }]}))
     .expect("parsed");
 
@@ -1097,7 +1116,7 @@ fn every_name_a_secret_is_read_under_is_a_secret_name() {
                 {
                     "name": "mail",
                     "url": "https://mail.example/mcp",
-                    "ask": true,
+                    "ask": "changes",
                     "token_name": "connector:mail#1"
                 },
                 {"name": "notes", "command": "notes-mcp", "token_name": "connector:notes#1"}
@@ -1150,6 +1169,12 @@ fn the_names_in_use_follow_what_is_set_up() {
                 "model": "e"
             }
         },
+        "dictation": {
+            "api": {
+                "base_url": "http://d",
+                "model": "d"
+            }
+        },
         "mcp": [
             {
                 "name": "notes",
@@ -1168,6 +1193,7 @@ fn the_names_in_use_follow_what_is_set_up() {
         [
             "ANTHROPIC_API_KEY",
             "DISCORD_BOT_TOKEN",
+            "DOTORI_DICTATION_API_KEY",
             "DOTORI_EMBEDDING_API_KEY",
             "SLACK_APP_TOKEN",
             "SLACK_BOT_TOKEN",
@@ -1623,4 +1649,29 @@ fn a_model_is_built_with_or_without_a_summary_model_of_its_own() {
         };
         assert!(settings.model(key).is_ok());
     }
+}
+
+#[test]
+fn a_server_that_asks_every_time_holds_even_the_calls_it_says_only_read() {
+    let settings = parse(json!({
+        "mcp": [
+            { "name": "mail", "command": "mail-mcp", "ask": "changes" },
+            { "name": "shop", "url": "https://shop.example/mcp", "ask": "every" },
+            { "name": "notes", "command": "notes-mcp" }
+        ]
+    }))
+    .expect("parsed");
+
+    let asked = settings.asked();
+
+    assert!(!asked.needs("mail__read", true));
+    assert!(asked.needs("mail__send", false));
+    assert!(asked.needs("shop__read", true));
+    assert!(asked.needs("shop__buy", false));
+    assert!(!asked.needs("notes__read", true));
+    assert_eq!(
+        settings.relays(|_| None, true, &[], &no_logins()).0.len(),
+        2,
+        "both servers that ask stay with the daemon"
+    );
 }

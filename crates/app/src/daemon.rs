@@ -96,6 +96,7 @@ use crate::notices;
 use crate::pc_store::PcStore;
 use crate::pc_store::Relayer;
 use crate::peers;
+use crate::permits::Permits;
 use crate::recall;
 use crate::recall::Recall;
 use crate::replication::Replication;
@@ -123,6 +124,7 @@ use crate::usage;
 use crate::usage::Usage;
 use crate::vault;
 use crate::vault::Vault;
+use crate::window::identity;
 use crate::window::side::Keeper as Drawer;
 use dotori_connectors::channel::app::ScreenDoor;
 use dotori_mcp::fetch::WebFetch;
@@ -196,10 +198,12 @@ pub(crate) async fn serve(
         );
         (hub, rest)
     });
+    let (persona, mut told) = tokio::sync::watch::channel(identity::persona());
     let _following = Following(tokio::spawn(follow_settings(
         home.clone(),
         seen,
         peers.as_ref().map(|(hub, _)| Arc::clone(hub)),
+        persona,
     )));
     let mut stop = std::pin::pin!(stop);
     let mut quit = std::pin::pin!(quit);
@@ -246,10 +250,12 @@ pub(crate) async fn serve(
     let handoff = Arc::new(Handoff::default());
     let fleet = Arc::new(Fleet::default());
     let desktops = Desktops::new(Desktops::helper(), home.work(), home.settings());
+    let permits = Arc::new(Permits::default());
     let build_sub_sessions = {
         let home = home.clone();
         let shared = shared.clone();
         let fleet = Arc::clone(&fleet);
+        let permits = Arc::clone(&permits);
         move |settings: &Settings| -> Arc<dyn SubSessionRunner> {
             let providers = settings
                 .sub_sessions
@@ -257,7 +263,7 @@ pub(crate) async fn serve(
                 .unwrap_or_default()
                 .effective();
             fleet.set_own(providers.iter().map(Listed::of).collect());
-            chosen_sub_sessions(&home, settings, shared.clone())
+            chosen_sub_sessions(&home, settings, shared.clone(), permits.clone())
         }
     };
     let records = open_record(&home)?;
@@ -320,6 +326,14 @@ pub(crate) async fn serve(
         app.keeping(Arc::new(drawer));
     }
     let app = Arc::new(app);
+    app.persona(identity::persona());
+    let telling = Arc::clone(&app);
+    let _telling = Following(tokio::spawn(async move {
+        while told.changed().await.is_ok() {
+            let persona = told.borrow_and_update().clone();
+            telling.persona(persona);
+        }
+    }));
     let asked = app.quit_asked();
     let mut quit = std::pin::pin!(async move {
         tokio::select! {
@@ -479,6 +493,12 @@ pub(crate) async fn serve(
         Arc::clone(&vault),
         home.settings(),
     ));
+    asking.show_between_acts(desktops.hand());
+    forms.show_between_acts(desktops.hand());
+    desktops.hold_for({
+        let (asking, forms) = (Arc::clone(&asking), Arc::clone(&forms));
+        Arc::new(move || asking.cards_wait() || forms.waits())
+    });
     let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {
         turn,
         egress,
@@ -495,10 +515,7 @@ pub(crate) async fn serve(
         checks: Arc::clone(&checks),
         leave: Some(Arc::new(Leave {
             vault: Arc::clone(&vault),
-            forms: Arc::clone(&forms),
             asking: Arc::clone(&asking),
-            checks: Arc::clone(&checks),
-            outcomes: outcomes.clone(),
         })),
         shared: Arc::new(Drafted {
             inner: Arc::new(Previewed {
@@ -591,6 +608,7 @@ pub(crate) async fn serve(
     tokio::spawn(asked::retry_when_asked(app.retries(), Arc::clone(&route)));
     let (decide_tx, decisions) = mpsc::unbounded_channel::<(Decision, bool)>();
     tokio::spawn(asked::pass_clicks(app.decisions(), decide_tx.clone()));
+    permits.bind(Arc::clone(&asking), linked.clone());
     tokio::spawn(asked::decide(
         decisions,
         Arc::clone(&asking),
@@ -635,6 +653,7 @@ pub(crate) async fn serve(
                 fleet: Arc::clone(&fleet),
                 desktops: Arc::clone(&desktops),
                 sub_sessions: Arc::clone(&sub_sessions),
+                permits: Arc::clone(&permits),
                 decisions: decide_tx,
                 forms: Arc::clone(&forms),
                 handoff: Arc::clone(&handoff),

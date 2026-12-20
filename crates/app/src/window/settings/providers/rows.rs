@@ -17,9 +17,11 @@ use crate::settings::RunnerKind;
 use crate::window::focus::TabStopExt;
 use crate::window::fold::Folded;
 use crate::window::form;
+use crate::window::icons::ANTIGRAVITY_ICON;
 use crate::window::icons::CLAUDE_ICON;
 use crate::window::icons::CLOSE_ICON;
 use crate::window::icons::CODEX_ICON;
+use crate::window::icons::GEMINI_ICON;
 use crate::window::icons::OPENCODE_ICON;
 use crate::window::icons::PI_ICON;
 use crate::window::line::line;
@@ -47,6 +49,8 @@ pub(super) fn provider_placeholder(kind: RunnerKind) -> &'static str {
         RunnerKind::Codex => "codex",
         RunnerKind::OpenCode => "opencode",
         RunnerKind::Pi => "pi",
+        RunnerKind::Gemini => "gemini",
+        RunnerKind::Antigravity => "agy",
     }
 }
 
@@ -55,6 +59,8 @@ pub(super) fn provider_model_placeholder(kind: RunnerKind) -> &'static str {
         RunnerKind::ClaudeCode => "sonnet",
         RunnerKind::Codex => "gpt-6.2-sol",
         RunnerKind::OpenCode | RunnerKind::Pi => "provider/model",
+        RunnerKind::Gemini => "pro",
+        RunnerKind::Antigravity => "model",
     }
 }
 
@@ -64,6 +70,8 @@ fn provider_icon(kind: RunnerKind) -> &'static str {
         RunnerKind::Codex => CODEX_ICON,
         RunnerKind::OpenCode => OPENCODE_ICON,
         RunnerKind::Pi => PI_ICON,
+        RunnerKind::Gemini => GEMINI_ICON,
+        RunnerKind::Antigravity => ANTIGRAVITY_ICON,
     }
 }
 
@@ -74,6 +82,8 @@ fn provider_about(kind: RunnerKind) -> &'static str {
         RunnerKind::Codex => words.runner_about_codex,
         RunnerKind::OpenCode => words.runner_about_opencode,
         RunnerKind::Pi => words.runner_about_pi,
+        RunnerKind::Gemini => words.runner_about_gemini,
+        RunnerKind::Antigravity => words.runner_about_antigravity,
     }
 }
 
@@ -301,6 +311,24 @@ impl SettingsView {
             )
             .with_icon(PI_ICON)
             .with_detail(words.runner_about_pi),
+            picker::Action::new(
+                "provider-preset-gemini",
+                words.gemini,
+                |view: &mut Self, cx: &mut Context<Self>| {
+                    view.begin_provider(RunnerKind::Gemini, None, cx);
+                },
+            )
+            .with_icon(GEMINI_ICON)
+            .with_detail(words.runner_about_gemini),
+            picker::Action::new(
+                "provider-preset-antigravity",
+                words.antigravity,
+                |view: &mut Self, cx: &mut Context<Self>| {
+                    view.begin_provider(RunnerKind::Antigravity, None, cx);
+                },
+            )
+            .with_icon(ANTIGRAVITY_ICON)
+            .with_detail(words.runner_about_antigravity),
         ];
         let menu = (self.open_picker == Some("provider-add"))
             .then(|| self.actions_menu(theme, window, cx, "provider-add", actions))

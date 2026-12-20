@@ -279,12 +279,13 @@ fn the_about_part_says_the_version_and_the_vault_part_only_names() {
 }
 
 #[test]
-fn a_phone_makes_a_connector_ask_before_each_call_and_sees_only_messengers_turned_on() {
+fn a_phone_chooses_how_a_connector_asks_as_the_window_does_and_sees_only_messengers_turned_on() {
     let (_folder, pages) = pages();
     Settings::change_part(&pages.path, CONNECTORS, |settings| {
         settings.mcp = vec![super::super::RelaySettings {
             name: String::from("notion"),
             url: Some(String::from("https://mcp.notion.example")),
+            ask: Ask::Every,
             ..super::super::RelaySettings::default()
         }];
     })
@@ -294,15 +295,37 @@ fn a_phone_makes_a_connector_ask_before_each_call_and_sees_only_messengers_turne
     })
     .expect("saved");
 
-    let page = pages.set(SettingsPart::Connectors, "ask:notion", "on", None);
-
-    assert_eq!(page.note, None);
-    let ids: Vec<&str> = page.rows.iter().map(|row| row.id.as_str()).collect();
+    let shown = pages.page(SettingsPart::Connectors);
+    let ids: Vec<&str> = shown.rows.iter().map(|row| row.id.as_str()).collect();
     assert_eq!(ids, ["telegram", "ask:notion"]);
+    let SettingsValue::Choice { chosen, options } = &shown.rows[1].value else {
+        panic!("a choice of three");
+    };
+    assert_eq!(chosen, "every");
+    let said = &words().settings;
+    let labels: Vec<&str> = options.iter().map(|option| option.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            said.connector_ask_never,
+            said.connector_ask_changes,
+            said.connector_ask_every
+        ]
+    );
+
+    for unchosen in ["on", "off", "", "Never"] {
+        let page = pages.set(SettingsPart::Connectors, "ask:notion", unchosen, None);
+        assert!(page.note.is_some(), "{unchosen:?} is no choice");
+        let kept = Settings::load(&pages.path).expect("settings");
+        assert_eq!(kept.mcp[0].ask, Ask::Every, "{unchosen:?} changes nothing");
+    }
+
+    let page = pages.set(SettingsPart::Connectors, "ask:notion", "changes", None);
+    assert_eq!(page.note, None);
     assert!(matches!(
-        page.rows[1].value,
-        SettingsValue::Toggle { on: true }
+        &page.rows[1].value,
+        SettingsValue::Choice { chosen, .. } if chosen == "changes"
     ));
     let kept = Settings::load(&pages.path).expect("settings");
-    assert!(kept.mcp[0].ask);
+    assert_eq!(kept.mcp[0].ask, Ask::Changes);
 }

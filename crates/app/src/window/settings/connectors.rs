@@ -3,35 +3,29 @@
 
 use dotori_http::WebAddress;
 use dotori_mcp::relay::State;
-use gpui::Animation;
 use gpui::App;
 use gpui::Context;
 use gpui::Div;
 use gpui::Entity;
 use gpui::FontWeight;
 use gpui::SharedString;
-use gpui::Transformation;
 use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
-use gpui::px;
-use gpui::radians;
-use gpui::svg;
 
 use super::SettingsView;
 use super::fields::field_ringed;
 use super::fields::text_button;
 use crate::connector_add;
 use crate::connector_add::Draft;
+use crate::settings::Ask;
 use crate::settings::RelaySettings;
 use crate::window::focus::TabStopExt;
 use crate::window::fold::Folded;
 use crate::window::form;
-use crate::window::icons::SPINNER_ICON;
 use crate::window::input::TextInput;
-use crate::window::motion::Animate;
-use crate::window::motion::SPIN;
 use crate::window::pages::finds;
+use crate::window::parts::spinner;
 use crate::window::sign_in;
 use crate::window::surface::SurfaceExt;
 use crate::window::table;
@@ -102,6 +96,7 @@ impl SettingsView {
                             })
                             .child(spinner(
                                 theme,
+                                14.,
                                 SharedString::from(format!("connector-spin-{name}")),
                             ))
                             .child(
@@ -357,7 +352,7 @@ pub(super) struct ConnectorForm {
     pub(super) client_id: Entity<TextInput>,
     pub(super) client_secret: Entity<TextInput>,
     pub(super) by_program: bool,
-    pub(super) ask: bool,
+    pub(super) ask: Ask,
     pub(super) asks_client: bool,
     pub(super) signing: Option<FormSignIn>,
     pub(super) editing: Option<RelaySettings>,
@@ -455,19 +450,4 @@ fn worst_state<'a>(states: impl Iterator<Item = &'a State>) -> Option<&'a State>
 }
 
 const CONNECTOR_KIND: &str = "connector-kind";
-
-fn spinner(theme: &Theme, id: impl Into<gpui::ElementId>) -> impl IntoElement {
-    svg()
-        .path(SPINNER_ICON)
-        .size(px(14.))
-        .text_color(theme.muted)
-        .animate(
-            id,
-            Animation::new(SPIN.duration)
-                .repeat()
-                .with_easing(|t| SPIN.curve.ease(t)),
-            |icon, t| {
-                icon.with_transformation(Transformation::rotate(radians(t * std::f32::consts::TAU)))
-            },
-        )
-}
+const CONNECTOR_ASK: &str = "connector-ask";

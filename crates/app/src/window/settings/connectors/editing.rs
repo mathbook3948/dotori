@@ -14,6 +14,7 @@ use gpui::px;
 use crate::connector_add;
 use crate::connector_add::Draft;
 use crate::connector_add::Refused;
+use crate::settings::Ask;
 use crate::settings::RelaySettings;
 use crate::settings::Settings;
 use crate::window::input::TextInput;
@@ -24,6 +25,7 @@ use crate::words::words;
 use super::super::SettingsView;
 use super::super::fields::masked_field;
 use super::super::vault::vault_failed;
+use super::CONNECTOR_ASK;
 use super::CONNECTOR_KIND;
 use super::ConnectorBad;
 use super::ConnectorForm;
@@ -122,7 +124,8 @@ impl SettingsView {
             by_program: program.is_some(),
             ask: match &editing {
                 Some(server) => server.ask,
-                None => preset.is_some_and(|preset| preset.asks),
+                None if preset.is_some_and(|preset| preset.asks) => Ask::Changes,
+                None => Ask::Never,
             },
             asks_client: client_id.is_some(),
             signing: None,
@@ -132,6 +135,7 @@ impl SettingsView {
         self.connector_note = None;
         self.connector_bad = None;
         self.slides.remove(CONNECTOR_KIND);
+        self.slides.remove(CONNECTOR_ASK);
         cx.notify();
     }
 
@@ -140,6 +144,7 @@ impl SettingsView {
         self.connector_note = None;
         self.connector_bad = None;
         self.slides.remove(CONNECTOR_KIND);
+        self.slides.remove(CONNECTOR_ASK);
         cx.notify();
     }
 

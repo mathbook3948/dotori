@@ -279,6 +279,40 @@ async fn windows_hear_when_dotori_starts_and_stops_working() {
     );
 }
 
+fn persona(name: &str) -> Persona {
+    Persona {
+        name: name.to_owned(),
+        kind: String::from("acorn"),
+        texture: String::from("plain"),
+        body: String::from("acorn"),
+        top: String::from("bark"),
+    }
+}
+
+#[tokio::test]
+async fn a_window_hears_the_assistant_as_it_joins_and_again_once_it_changes() {
+    let (channel, address, _inbox) = start().await;
+    channel.persona(persona("밤톨"));
+    let mut window = Window::open(address, "secret").await;
+
+    assert_eq!(
+        window.next().await,
+        Some(ToWindow::Persona {
+            persona: persona("밤톨")
+        })
+    );
+
+    channel.persona(persona("밤톨"));
+    channel.persona(persona("도토리"));
+    assert_eq!(
+        window.next().await,
+        Some(ToWindow::Persona {
+            persona: persona("도토리")
+        }),
+        "the same assistant is not told twice"
+    );
+}
+
 #[tokio::test]
 async fn windows_hear_again_whether_dotori_works_while_nothing_changes() {
     let (channel, address, _inbox) = start_telling_every(Duration::from_millis(50)).await;

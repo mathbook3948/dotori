@@ -610,6 +610,8 @@ pub(crate) mod page;
 mod tabs;
 mod tool;
 
+pub(crate) use events::openable;
+
 #[cfg(test)]
 #[path = "browser.test.rs"]
 mod tests;

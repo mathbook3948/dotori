@@ -205,7 +205,7 @@ async fn refusals_decline_new_and_legacy_requests() {
 }
 
 #[tokio::test]
-async fn a_widened_permission_is_never_granted() {
+async fn a_widened_permission_grants_only_what_the_owner_allowed() {
     let approver = Recorded::new(true);
     let answer = working(|message| {
         if method(message) == "turn/start" {
@@ -237,9 +237,10 @@ async fn a_widened_permission_is_never_granted() {
         .expect("answered");
     assert_eq!(
         granted["result"],
-        json!({ "permissions": {}, "scope": "turn" })
+        json!({ "permissions": { "network": { "enabled": true } }, "scope": "turn" })
     );
-    assert!(approver.asked.lock().expect("unpoisoned").is_empty());
+    let asked = approver.asked.lock().expect("unpoisoned");
+    assert_eq!(asked[0].title, "Reach the network");
 }
 
 #[tokio::test]

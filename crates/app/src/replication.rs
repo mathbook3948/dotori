@@ -95,6 +95,7 @@ pub(crate) struct Replication {
     memory: Arc<Memory>,
     graph: PathBuf,
     place: Mutex<Place>,
+    taking_file: tokio::sync::Mutex<()>,
     answers: watch::Sender<u64>,
 }
 
@@ -109,6 +110,7 @@ impl Replication {
             memory,
             graph,
             place: Mutex::new(Place::default()),
+            taking_file: tokio::sync::Mutex::new(()),
             answers: watch::channel(0).0,
         });
         replication.clear_copies();

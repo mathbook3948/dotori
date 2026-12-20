@@ -9,7 +9,7 @@ import {
 import { router } from "expo-router";
 import { AppState, Platform } from "react-native";
 import { isStaying, stayConnected, stopStaying } from "../../modules/stay";
-import { pairing } from "../link";
+import { pairing, sampling } from "../link";
 import type { Seat } from "../link/link";
 import { connection } from "../pc";
 import { filled, words } from "../words";
@@ -23,6 +23,9 @@ const shelf: Shelf = {
 };
 
 async function seat(): Promise<Seat | null> {
+  if (sampling) {
+    return null;
+  }
   const asked = await requestPermissionsAsync();
   if (!asked.granted) {
     return null;

@@ -14,6 +14,7 @@ pub mod record;
 pub mod runtime;
 pub mod sub_session;
 pub mod tool;
+pub mod unseen;
 
 mod agent;
 
