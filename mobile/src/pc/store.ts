@@ -260,3 +260,43 @@ export function scanGate(): ScanGate {
     },
   };
 }
+
+export type Step = "greeting" | "joining";
+
+export type StepStore = {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly snapshot: () => Step;
+  readonly go: (step: Step) => void;
+  readonly forget: () => void;
+};
+
+export function stepStore(connection: ConnectionStore): StepStore {
+  let chosen: Step | null = null;
+  const listeners = new Set<() => void>();
+  function tell() {
+    for (const listener of listeners) {
+      listener();
+    }
+  }
+  return {
+    subscribe(listener) {
+      listeners.add(listener);
+      const leave = connection.subscribe(listener);
+      return () => {
+        listeners.delete(listener);
+        leave();
+      };
+    },
+    snapshot: () =>
+      chosen ??
+      (connection.snapshot().phase === "stuck" ? "joining" : "greeting"),
+    go(step) {
+      chosen = step;
+      tell();
+    },
+    forget() {
+      chosen = null;
+      tell();
+    },
+  };
+}

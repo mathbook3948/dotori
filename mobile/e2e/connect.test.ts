@@ -33,13 +33,25 @@ test("with no code typed the main button scans, and a code turns it to joining",
   expect(await page.getByTestId("join").isEnabled()).toBe(true);
 });
 
-test("the greeting walks to the step that joins a PC and back", async () => {
-  const page = await connecting();
-  await page.getByTestId("back").click();
+test("a first run greets, walks to the step that joins a PC, and back", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?first", { scheme: "light", scale: 1 });
   await page.getByTestId("greeting").waitFor();
   await page.getByText(wordsFor("ko-KR").pcReply, { exact: true }).waitFor();
   await page.getByTestId("start").click();
   await page.getByTestId("code").waitFor();
+  expect(await page.getByTestId("greeting").count()).toBe(0);
+  await page.getByTestId("back").click();
+  await page.getByTestId("greeting").waitFor();
+  expect(await page.getByTestId("code").count()).toBe(0);
+});
+
+test("a paired phone going back from joining another PC returns to its chat", async () => {
+  const page = await connecting();
+  await page.getByTestId("back").click();
+  await page.getByTestId("composer").waitFor();
   expect(await page.getByTestId("greeting").count()).toBe(0);
 });
 

@@ -65,8 +65,8 @@ export const FAKE_PC: Pc = {
 
 const READABLE = /^dotori:\/\/\S+#\S+$/;
 
-export function fakePairing(): Pairing {
-  let kept: Pc | null = FAKE_PC;
+export function fakePairing(first: Pc | null = FAKE_PC): Pairing {
+  let kept = first;
 
   function soon<T>(value: T): Promise<T> {
     return new Promise((done) => setTimeout(() => done(value), REPLY_DELAY_MS));

@@ -77,6 +77,7 @@
 - 바인딩은 커밋하지 않고 `mobile/ffi/`에 만든다.
 - 앱 안의 Rust는 `mobile/link`의 turbo module로 들어가고, 커밋하는 것은 그 설정뿐이며 나머지는 빌드할 때 uniffi-bindgen-react-native가 만든다.
 - 앱은 `src/link/index.native.ts`에서 실제 Rust pairing을, 웹 빌드는 `src/link/index.ts`에서 가짜를 쓴다.
+- 웹 빌드의 가짜는 PC를 짝지은 채로 시작하고, 주소에 `?first`를 붙이면 짝지은 PC 없는 첫 실행으로 시작한다.
 - 폰의 보관함은 `expo-secure-store`로 iOS Keychain과 Android Keystore에 두고, 이 기기에만 남긴다.
 - CI는 Android 디버그 APK와 iOS 시뮬레이터 앱을 Rust를 넣어 arm64 하나로만 빌드한다.
 - iOS 시뮬레이터 앱은 Keychain 권한이 들어가도록 인증서 없는 로컬 서명(`CODE_SIGN_IDENTITY=-`)으로 빌드한다.

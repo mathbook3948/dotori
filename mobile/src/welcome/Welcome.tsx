@@ -1,20 +1,19 @@
-import { useState } from "react";
+import { useRouter } from "expo-router";
+import { useSyncExternalStore } from "react";
+import { welcoming } from "../pc";
+import { HOME } from "../pc/code";
 import { Greeting } from "./Greeting";
 import { Joining } from "./Joining";
 
-export function Welcome({
-  initialStep = "greeting",
-}: {
-  readonly initialStep?: "greeting" | "joining";
-}) {
-  const [step, setStep] = useState(initialStep);
+export function Welcome() {
+  const step = useSyncExternalStore(welcoming.subscribe, welcoming.snapshot);
 
   function start() {
-    setStep("joining");
+    welcoming.go("joining");
   }
 
   function back() {
-    setStep("greeting");
+    welcoming.go("greeting");
   }
 
   return step === "greeting" ? (
@@ -25,5 +24,15 @@ export function Welcome({
 }
 
 export function Connecting() {
-  return <Welcome initialStep="joining" />;
+  const router = useRouter();
+
+  function back() {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.dismissTo(HOME);
+    }
+  }
+
+  return <Joining onBack={back} />;
 }
