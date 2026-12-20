@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use dotori_link::screen::ScreenLine;
 use gpui::Bounds;
 use gpui::Context;
 use gpui::EntityInputHandler;
@@ -103,7 +104,7 @@ impl EntityInputHandler for ScreenView {
         if text == "\r" || text == "\n" {
             return;
         }
-        self.say(json!({ "kind": "text", "text": text }));
+        self.say(ScreenLine::Text.line(json!({ "text": text })));
     }
 
     fn replace_and_mark_text_in_range(
@@ -118,7 +119,7 @@ impl EntityInputHandler for ScreenView {
             return;
         }
         self.composing = !text.is_empty();
-        self.say(json!({ "kind": "compose", "text": text }));
+        self.say(ScreenLine::Compose.line(json!({ "text": text })));
     }
 
     fn bounds_for_range(
@@ -171,10 +172,10 @@ impl ScreenView {
             MouseButton::Middle => "middle",
             _ => "left",
         };
-        self.say(json!({
-            "kind": "mouse", "event": event, "x": x, "y": y, "button": button,
+        self.say(ScreenLine::Mouse.line(json!({
+            "event": event, "x": x, "y": y, "button": button,
             "clicks": clicks, "modifiers": bits(modifiers)
-        }));
+        })));
     }
 
     pub(super) fn key(
@@ -190,7 +191,7 @@ impl ScreenView {
         let held = stroke.modifiers.control || stroke.modifiers.alt || stroke.modifiers.platform;
         if held && stroke.key == "v" {
             if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                self.say(json!({ "kind": "text", "text": text }));
+                self.say(ScreenLine::Text.line(json!({ "text": text })));
             }
             cx.stop_propagation();
             return;
@@ -203,8 +204,11 @@ impl ScreenView {
         }
         let modifiers = bits(stroke.modifiers);
         let text = if held { None } else { typed };
-        self.say(json!({ "kind": "key", "event": "down", "key": key, "code": code, "text": text.unwrap_or_default(), "modifiers": modifiers }));
-        self.say(json!({ "kind": "key", "event": "up", "key": key, "code": code, "modifiers": modifiers }));
+        self.say(ScreenLine::Key.line(json!({ "event": "down", "key": key, "code": code, "text": text.unwrap_or_default(), "modifiers": modifiers })));
+        self.say(
+            ScreenLine::Key
+                .line(json!({ "event": "up", "key": key, "code": code, "modifiers": modifiers })),
+        );
         cx.stop_propagation();
     }
 
@@ -224,6 +228,6 @@ impl ScreenView {
             ScrollDelta::Pixels(delta) => (f32::from(delta.x), f32::from(delta.y)),
             ScrollDelta::Lines(delta) => (delta.x * 40.0, delta.y * 40.0),
         };
-        self.say(json!({ "kind": "wheel", "x": x, "y": y, "dx": -dx, "dy": -dy }));
+        self.say(ScreenLine::Wheel.line(json!({ "x": x, "y": y, "dx": -dx, "dy": -dy })));
     }
 }

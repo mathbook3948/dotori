@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_link::screen::ScreenLine;
 use dotori_mcp::fetch::Url;
 use gpui::AnyWindowHandle;
 use gpui::App;
@@ -203,7 +204,7 @@ impl ScreenView {
         if matches!(self.mode, Mode::Owner | Mode::Waiting) || self.down {
             return;
         }
-        self.say(json!({ "kind": "take" }));
+        self.say(ScreenLine::Take.line(json!({})));
         self.mode = Mode::Waiting;
         window.focus(&self.focus);
         cx.notify();
@@ -216,7 +217,7 @@ impl ScreenView {
         if !matches!(self.mode, Mode::Owner | Mode::Waiting) && ask.is_none() {
             return;
         }
-        let mut give = json!({ "kind": "give" });
+        let mut give = ScreenLine::Give.line(json!({}));
         if let Some(ask) = ask {
             give["ask"] = json!(ask);
         }
@@ -442,7 +443,10 @@ fn refit(fit: &Cell<Option<Fit>>, size: gpui::Size<Pixels>, scale: f32) -> Optio
         return None;
     }
     fit.set(Some(now));
-    Some(json!({ "kind": "size", "width": now.width, "height": now.height, "scale": now.scale }))
+    Some(
+        ScreenLine::Size
+            .line(json!({ "width": now.width, "height": now.height, "scale": now.scale })),
+    )
 }
 
 fn fitted(area: Bounds<Pixels>, page: (f64, f64)) -> Bounds<Pixels> {

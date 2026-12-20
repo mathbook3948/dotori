@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use dotori_link::screen::ScreenLine;
 use dotori_secret::Secret;
 use serde_json::Value;
 use serde_json::json;
@@ -272,29 +273,34 @@ async fn read_line(
 /// account, and whether to stop asking. A listener never types into a card.
 pub(crate) fn allowed(line: &str) -> Option<Value> {
     let value: Value = serde_json::from_str(line).ok()?;
-    if value.get("kind").and_then(Value::as_str) != Some("fill") {
+    if ScreenLine::of(&value) != Some(ScreenLine::Fill) {
         return None;
     }
-    Some(json!({
-        "kind": "fill",
+    Some(ScreenLine::Fill.line(json!({
         "id": value.get("id").and_then(Value::as_u64)?,
         "allow": value.get("allow").and_then(Value::as_bool)?,
         "trust": value.get("trust").and_then(Value::as_bool).unwrap_or(false),
         "account": value.get("account").and_then(Value::as_u64).unwrap_or(0),
-    }))
+    })))
 }
 
 /// What a window's line asks for, if it is something the browser does.
 pub(crate) fn ask_of(line: &str) -> Option<Ask> {
     let value: Value = serde_json::from_str(line).ok()?;
-    match value.get("kind").and_then(Value::as_str)? {
-        "take" => Some(Ask::Take),
-        "give" => Some(Ask::Give(value.get("ask").and_then(Value::as_u64))),
-        "mouse" | "wheel" | "key" | "text" | "compose" | "pick" | "auth" | "fill" | "size" => {
-            Some(Ask::Input(value))
-        }
-        _ => None,
-    }
+    Some(match ScreenLine::of(&value)? {
+        ScreenLine::Take => Ask::Take,
+        ScreenLine::Give => Ask::Give(value.get("ask").and_then(Value::as_u64)),
+        ScreenLine::Mouse
+        | ScreenLine::Wheel
+        | ScreenLine::Key
+        | ScreenLine::Text
+        | ScreenLine::Compose
+        | ScreenLine::Pick
+        | ScreenLine::Auth
+        | ScreenLine::Fill
+        | ScreenLine::Ask
+        | ScreenLine::Size => Ask::Input(value),
+    })
 }
 
 #[cfg(test)]

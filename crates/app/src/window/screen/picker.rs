@@ -1,6 +1,7 @@
 //! The pickers a page opens: the options of a select, a typed value for date, time and color
 //! fields, and the OS file chooser for a file input while the owner holds the browser.
 
+use dotori_link::screen::ScreenLine;
 use gpui::AnyElement;
 use gpui::Context;
 use gpui::Focusable;
@@ -75,9 +76,9 @@ impl ScreenView {
                         .collect();
                     let _ = view.update(cx, |view, _| {
                         if files.is_empty() {
-                            view.say(json!({ "kind": "pick", "cancel": true }));
+                            view.say(ScreenLine::Pick.line(json!({ "cancel": true })));
                         } else {
-                            view.say(json!({ "kind": "pick", "files": files }));
+                            view.say(ScreenLine::Pick.line(json!({ "files": files })));
                         }
                     });
                 })
@@ -88,7 +89,7 @@ impl ScreenView {
     }
 
     pub(super) fn pick(&mut self, chosen: Value, cx: &mut Context<Self>) {
-        self.say(json!({ "kind": "pick", "value": chosen }));
+        self.say(ScreenLine::Pick.line(json!({ "value": chosen })));
         self.picker = None;
         self.typed = None;
         cx.notify();
@@ -241,7 +242,7 @@ impl ScreenView {
                                 .child(words().screen.close)
                                 .in_tab_order(theme)
                                 .on_click(cx.listener(|view, _, _, cx| {
-                                    view.say(json!({ "kind": "pick", "cancel": true }));
+                                    view.say(ScreenLine::Pick.line(json!({ "cancel": true })));
                                     view.picker = None;
                                     view.typed = None;
                                     cx.notify();

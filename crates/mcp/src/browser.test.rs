@@ -36,6 +36,7 @@ use super::tool::chooser;
 use super::tool::crossed;
 use super::tool::recorded;
 use super::*;
+use crate::screen::ask_of;
 
 const FORM: &str = "data:text/html,<html><head><title>Form</title><style>p{color:red}</style></head><body>\
 <h1>Hello</h1><p>Some text</p><input id=q placeholder=Search><input type=password value=hunter2>\
@@ -711,7 +712,8 @@ async fn an_ask_the_owner_puts_off_ends_and_leaves_the_window() {
     );
     let ask = browser.screen.state.lock().expect("unpoisoned")["ask"].clone();
 
-    asks.send(Ask::Input(
+    let window_says = |line: Value| ask_of(&line.to_string()).expect("the browser hears it");
+    asks.send(window_says(
         json!({ "kind": "ask", "id": ask.as_u64().expect("numbered") + 1, "later": true }),
     ))
     .expect("sent");
@@ -722,7 +724,7 @@ async fn an_ask_the_owner_puts_off_ends_and_leaves_the_window() {
         "putting off another ask leaves this one"
     );
 
-    asks.send(Ask::Input(
+    asks.send(window_says(
         json!({ "kind": "ask", "id": ask, "later": true }),
     ))
     .expect("sent");
