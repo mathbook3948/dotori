@@ -2403,7 +2403,7 @@ fn the_owner_fills_a_card_with_tab_space_and_enter_alone(cx: &mut TestAppContext
     cx.simulate_input("hunter22");
     cx.simulate_keystrokes("tab");
     press_key(cx, "space");
-    cx.simulate_keystrokes("tab tab tab tab");
+    cx.simulate_keystrokes("tab tab tab");
     press_key(cx, "enter");
 
     let answered = wired.browser.try_recv().expect("an answer");
