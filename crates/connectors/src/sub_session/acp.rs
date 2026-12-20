@@ -26,6 +26,7 @@ const METHOD_NOT_FOUND: i64 = -32601;
 const WIND_DOWN: Duration = Duration::from_secs(5);
 const LINE_LIMIT: usize = 8 << 20;
 const REPLY_LIMIT: usize = 1 << 20;
+const CUT: &str = "\n\n[The rest of this answer was cut at 1 MiB.]";
 
 /// What one sub-session asks of the agent.
 pub(crate) struct Job<'a> {
@@ -84,6 +85,7 @@ struct Refused {
 struct Reply {
     message: Option<String>,
     text: String,
+    cut: bool,
 }
 
 impl Reply {
@@ -99,14 +101,22 @@ impl Reply {
                     .map(str::to_owned);
                 if message.is_some() && message != self.message {
                     self.text.clear();
+                    self.cut = false;
                 }
                 self.message = message;
+                if self.cut {
+                    return;
+                }
                 if self.text.len() + text.len() <= REPLY_LIMIT {
                     self.text.push_str(text);
+                } else {
+                    self.cut = true;
+                    self.text.push_str(CUT);
                 }
             }
             Some("tool_call" | "tool_call_update") => {
                 self.text.clear();
+                self.cut = false;
                 self.message = None;
             }
             _ => {}

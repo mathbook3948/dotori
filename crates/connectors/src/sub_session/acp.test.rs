@@ -394,6 +394,31 @@ async fn a_session_silent_after_its_last_tool_call_gives_no_answer() {
     );
 }
 
+#[tokio::test]
+async fn an_answer_past_its_limit_says_it_was_cut() {
+    let answer = working(true, move |message| {
+        if method(message) != "session/prompt" {
+            return Vec::new();
+        }
+        vec![
+            chunk(&"a".repeat(600_000), "m1"),
+            chunk(&"b".repeat(600_000), "m1"),
+            chunk("c", "m1"),
+            reply(&message["id"], json!({ "stopReason": "end_turn" })),
+        ]
+    });
+    let (outcome, _) = talk(&AllowAll, None, None, Duration::from_secs(60), answer).await;
+    let SubSessionOutcome::Finished(text) = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert!(text.starts_with(&"a".repeat(600_000)), "{}", text.len());
+    assert!(
+        text.ends_with("cut at 1 MiB.]"),
+        "{}",
+        &text[text.len() - 60..]
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_session_past_its_limit_is_cancelled() {
     let mut prompt_id = Value::Null;
