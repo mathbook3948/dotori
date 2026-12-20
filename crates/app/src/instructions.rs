@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::settings;
 use crate::settings::Settings;
+use crate::words::words;
 
 /// The name of the settings part the instructions are kept in.
 pub(crate) const PART: &str = "instructions";
@@ -31,6 +32,15 @@ pub(crate) enum Refused {
 }
 
 impl Refused {
+    /// Why the owner's change did not take, in words for the owner.
+    pub(crate) fn worded(&self) -> String {
+        match self {
+            Self::TooLong => (words().settings.instruction_too_long)(MAX_LENGTH),
+            Self::Unsaved(error) => error.clone(),
+            Self::Empty | Self::NotFound | Self::Ambiguous => String::new(),
+        }
+    }
+
     fn told(&self) -> String {
         match self {
             Self::Empty => String::from("`to` is required"),

@@ -1,5 +1,5 @@
 //! What this PC keeps, as a window on another device, such as a phone, sees it: the drawer's
-//! lists, the routines page, the skills page, the memory page and the usage page. Such a window cannot read this PC's files, so this PC reads and
+//! lists, the routines page, the skills page, the memory page, the usage page and the settings. Such a window cannot read this PC's files, so this PC reads and
 //! changes them for it and words what it shows the way its own windows draw it.
 
 use std::sync::Arc;
@@ -8,6 +8,8 @@ use dotori_link::window::FactPage;
 use dotori_link::window::Glance;
 use dotori_link::window::MemoryList;
 use dotori_link::window::RoutineList;
+use dotori_link::window::SettingsPage;
+use dotori_link::window::SettingsPart;
 use dotori_link::window::SkillList;
 use dotori_link::window::SkillPage;
 use dotori_link::window::ToWindow;
@@ -38,6 +40,17 @@ pub trait Keeping: Send + Sync + 'static {
     fn fact(&self, id: &str) -> Option<FactPage>;
     /// How many tokens the models used over `span`.
     fn usage(&self, span: UsageSpan) -> UsageReport;
+    /// The settings part `part` now.
+    fn settings(&self, part: SettingsPart) -> SettingsPage;
+    /// Sets the row `row` of the settings part `part` to `value`, then the part, saying why
+    /// when that did not take.
+    fn set_setting(
+        &self,
+        part: SettingsPart,
+        row: &str,
+        value: &str,
+        was: Option<&str>,
+    ) -> SettingsPage;
 }
 
 impl std::fmt::Debug for dyn Keeping {
@@ -50,14 +63,39 @@ impl std::fmt::Debug for dyn Keeping {
 pub(super) enum Asked {
     Glance,
     Routines,
-    Turn { id: String, on: bool },
-    Remove { id: String },
+    Turn {
+        id: String,
+        on: bool,
+    },
+    Remove {
+        id: String,
+    },
     Skills,
-    Skill { name: String },
-    RemoveSkill { name: String, base: String },
-    Memory { query: String },
-    Fact { id: String },
-    Usage { span: UsageSpan },
+    Skill {
+        name: String,
+    },
+    RemoveSkill {
+        name: String,
+        base: String,
+    },
+    Memory {
+        query: String,
+    },
+    Fact {
+        id: String,
+    },
+    Usage {
+        span: UsageSpan,
+    },
+    Settings {
+        part: SettingsPart,
+    },
+    Set {
+        part: SettingsPart,
+        row: String,
+        value: String,
+        was: Option<String>,
+    },
 }
 
 /// Answers `asked` on `out`, reading or changing this PC's files off the line's task.
@@ -99,6 +137,17 @@ pub(super) async fn answer(
         },
         Asked::Usage { span } => ToWindow::UsageShown {
             usage: keeping.usage(span),
+        },
+        Asked::Settings { part } => ToWindow::SettingsShown {
+            page: keeping.settings(part),
+        },
+        Asked::Set {
+            part,
+            row,
+            value,
+            was,
+        } => ToWindow::SettingsShown {
+            page: keeping.set_setting(part, &row, &value, was.as_deref()),
         },
     })
     .await;

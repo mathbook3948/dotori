@@ -228,6 +228,48 @@ export type FactPage = {
 
 export type UsageSpan = "today" | "week" | "month" | "all";
 
+export type SettingsPart =
+  | "index"
+  | "general"
+  | "instructions"
+  | "model"
+  | "connectors"
+  | "vault"
+  | "about";
+
+export type SettingsOption = { readonly id: string; readonly label: string };
+
+export type SettingsValue =
+  | {
+      readonly kind: "text";
+      readonly text: string;
+      readonly longest: number;
+      readonly lines: boolean;
+    }
+  | {
+      readonly kind: "choice";
+      readonly chosen: string;
+      readonly options: readonly SettingsOption[];
+    }
+  | { readonly kind: "toggle"; readonly on: boolean }
+  | { readonly kind: "secret"; readonly set: boolean }
+  | { readonly kind: "shown"; readonly text: string }
+  | { readonly kind: "opens"; readonly part: SettingsPart };
+
+export type SettingsRow = {
+  readonly id: string;
+  readonly label: string;
+  readonly under: string | null;
+  readonly value: SettingsValue;
+};
+
+export type SettingsPage = {
+  readonly part: SettingsPart;
+  readonly title: string;
+  readonly rows: readonly SettingsRow[];
+  readonly note: string | null;
+};
+
 export type SpanName = {
   readonly id: UsageSpan;
   readonly span: UsageSpan;
@@ -316,6 +358,7 @@ export type LinkEvent =
       readonly fact: FactPage | null;
     }
   | { readonly kind: "usage"; readonly usage: UsageReport }
+  | { readonly kind: "settings"; readonly page: SettingsPage }
   | {
       readonly kind: "named";
       readonly channel: string;
@@ -361,6 +404,13 @@ export type Link = {
   readonly forgetFact: (id: string) => boolean;
   readonly splitFact: (id: string) => boolean;
   readonly usage: (span: UsageSpan) => boolean;
+  readonly settings: (part: SettingsPart) => boolean;
+  readonly setSetting: (
+    part: SettingsPart,
+    row: string,
+    value: string,
+    was: string | null,
+  ) => boolean;
   readonly watched: (watched: boolean) => boolean;
   readonly notices: (stays: boolean, push: Seat | null) => boolean;
   readonly close: () => void;

@@ -157,6 +157,18 @@ pub(crate) struct AssistantSettings {
     pub(crate) character: Option<Character>,
 }
 
+/// Refuses a name for the assistant or a PC longer than `longest` characters or holding a
+/// control character, in words for the owner.
+pub(crate) fn checked_name(typed: &str, longest: usize) -> Result<(), String> {
+    if typed.chars().count() > longest {
+        return Err((words().settings.name_too_long)(longest));
+    }
+    if typed.chars().any(char::is_control) {
+        return Err(String::from(words().settings.name_control));
+    }
+    Ok(())
+}
+
 /// The name the assistant goes by when the owner gives none.
 pub(crate) const ASSISTANT_NAME: &str = "Dotori";
 /// The longest name the assistant may be given, in characters.
@@ -624,6 +636,7 @@ pub(crate) fn new_provider_id() -> String {
 
 mod configs;
 mod forms;
+pub(crate) mod pages;
 mod store;
 
 #[cfg(test)]

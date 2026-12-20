@@ -358,31 +358,13 @@ impl ChatView {
                 .child(prose(&asked))
                 .child(preview)
                 .child(
-                    div()
+                    button("browser-open", words().chat.open_browser, true)
+                        .w_full()
                         .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_xs()
-                                .text_color(theme.muted)
-                                .child(words().chat.preview_hint),
-                        )
-                        .child(
-                            button("browser-later", words().chat.later, false)
-                                .in_tab_order(theme)
-                                .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
-                                    view.screen.update(cx, |screen, cx| screen.put_off_ask(cx));
-                                    view.screen_changed(cx);
-                                })),
-                        )
-                        .child(
-                            button("browser-open", words().chat.open_browser, true)
-                                .in_tab_order(theme)
-                                .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
-                                    view.open_browser(true, cx)
-                                })),
+                        .justify_center()
+                        .in_tab_order(theme)
+                        .on_click(
+                            cx.listener(|view, _: &ClickEvent, _, cx| view.open_browser(true, cx)),
                         ),
                 )
                 .into_any_element(),

@@ -86,7 +86,6 @@ pub(crate) struct Chat {
     pub(crate) cancel: &'static str,
     pub(crate) log_in: &'static str,
     pub(crate) finish_in_browser: &'static str,
-    pub(crate) preview_hint: &'static str,
     pub(crate) later: &'static str,
     pub(crate) open_browser: &'static str,
     /// The splash's first line, under the assistant's picture, when it did not come up.
@@ -335,7 +334,6 @@ pub(crate) const KOREAN: Chat = Chat {
     cancel: "취소",
     log_in: "로그인",
     finish_in_browser: "브라우저에서 마저 해 주세요",
-    preview_hint: "화면을 눌러도 크게 열려요",
     later: "나중에",
     open_browser: "브라우저 열기",
     could_not_start: "켜지 못했어요",
@@ -595,7 +593,6 @@ pub(crate) const ENGLISH: Chat = Chat {
     cancel: "Cancel",
     log_in: "Log in",
     finish_in_browser: "Finish this in the browser",
-    preview_hint: "Or click the preview.",
     later: "Later",
     open_browser: "Open browser",
     could_not_start: "It couldn't start.",

@@ -1,15 +1,24 @@
 import type { Link } from "../link/link";
 import {
   allowLine,
+  answerLine,
   askLaterLine,
   authLine,
   cardLaterLine,
+  giveLine,
+  heldAfter,
+  letGoLine,
+  pickCancelLine,
+  pickLine,
   pressLine,
+  takeLine,
   type BrowserCard,
   type CardAnswer,
   type FillCard,
   type Mode,
+  type OnPage,
   type PageAsk,
+  type Picker,
   type Picture,
   type ScreenState,
   type SiteLogin,
@@ -26,6 +35,8 @@ export type Browser = {
   readonly login: SiteLogin | null;
   readonly asked: PageAsk | null;
   readonly picture: Picture | null;
+  readonly url: string | null;
+  readonly picker: Picker | null;
 };
 
 export type Given = { readonly name: string; readonly secret: string };
@@ -34,7 +45,6 @@ export type BrowserStore = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly snapshot: () => Browser;
   readonly press: (card: FillCard, at: string, answer: CardAnswer) => void;
-  readonly cardLater: (id: number) => void;
   readonly allow: (
     id: number,
     allow: boolean,
@@ -42,7 +52,12 @@ export type BrowserStore = {
     account: number,
   ) => void;
   readonly logIn: (id: number, given: Given | null) => void;
-  readonly askLater: () => void;
+  readonly putOff: () => void;
+  readonly hold: (on: boolean) => void;
+  readonly input: (lines: readonly string[]) => void;
+  readonly pick: (value: number | string) => void;
+  readonly pickCancel: () => void;
+  readonly answer: (accept: boolean, typed: string | null) => void;
 };
 
 const DOWN: Browser = {
@@ -52,13 +67,22 @@ const DOWN: Browser = {
   login: null,
   asked: null,
   picture: null,
+  url: null,
+  picker: null,
 };
 
 function kept(answered: readonly number[], id: number): readonly number[] {
   return [...answered, id].slice(-ANSWERED_KEPT);
 }
 
-export function browserStore(link: Link): BrowserStore {
+export type AppStates = {
+  readonly addEventListener: (
+    type: "change",
+    listener: (state: string) => void,
+  ) => { readonly remove: () => void };
+};
+
+export function browserStore(link: Link, appState: AppStates): BrowserStore {
   const listeners = new Set<() => void>();
   let browser = DOWN;
   let state: ScreenState | null = null;
@@ -67,6 +91,12 @@ export function browserStore(link: Link): BrowserStore {
   let close: (() => void) | null = null;
   let asking = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let holding = false;
+  let focused = false;
+  let front = true;
+  let heard: { readonly remove: () => void } | null = null;
+  let taken = false;
+  let pressed: OnPage | null = null;
 
   function change(next: Browser) {
     browser = next;
@@ -88,19 +118,45 @@ export function browserStore(link: Link): BrowserStore {
       login: login !== null && answeredLogins.includes(login.id) ? null : login,
       asked: state.asked,
       picture: browser.picture,
+      url: state.url,
+      picker: state.mode === "owner" ? state.picker : null,
     };
   }
 
   function wantFrame() {
-    if (asking || timer !== null || browser.asked === null) {
+    if (
+      asking ||
+      timer !== null ||
+      !front ||
+      (!holding && browser.asked === null)
+    ) {
       return;
     }
     asking = link.nextFrame();
   }
 
+  function owning(): boolean {
+    return state !== null && state.mode === "owner";
+  }
+
+  function takeOver() {
+    if (!holding || taken || state === null) {
+      return;
+    }
+    if (state.mode === "owner" || state.mode === "waiting") {
+      taken = true;
+      return;
+    }
+    taken = link.toScreen(takeLine());
+  }
+
   function framed(picture: Picture) {
     asking = false;
     change({ ...browser, picture });
+    if (holding) {
+      wantFrame();
+      return;
+    }
     if (timer === null) {
       timer = setTimeout(() => {
         timer = null;
@@ -112,7 +168,32 @@ export function browserStore(link: Link): BrowserStore {
   function stated(next: ScreenState | null) {
     state = next;
     change(shown());
+    takeOver();
     wantFrame();
+  }
+
+  function letGo() {
+    if (pressed !== null && owning()) {
+      link.toScreen(letGoLine(pressed));
+    }
+    pressed = null;
+  }
+
+  function settle() {
+    const want = focused && front;
+    if (want === holding) {
+      return;
+    }
+    holding = want;
+    if (want) {
+      takeOver();
+      wantFrame();
+      return;
+    }
+    letGo();
+    if (taken && state !== null && link.toScreen(giveLine(null))) {
+      taken = false;
+    }
   }
 
   function watch() {
@@ -126,10 +207,12 @@ export function browserStore(link: Link): BrowserStore {
       if (close === null) {
         close = link.open((event) => {
           if (event.kind === "again") {
+            taken = false;
             stated(null);
             watch();
           } else if (event.kind === "screenDown") {
             asking = false;
+            taken = false;
             stated(null);
           } else if (event.kind === "screen") {
             if (event.said.kind === "state") {
@@ -140,12 +223,20 @@ export function browserStore(link: Link): BrowserStore {
           }
         });
         watch();
+        heard = appState.addEventListener("change", (now) => {
+          if (now === "background" || now === "active") {
+            front = now === "active";
+            settle();
+          }
+        });
       }
       return () => {
         listeners.delete(listener);
         if (listeners.size === 0) {
           close?.();
           close = null;
+          heard?.remove();
+          heard = null;
         }
       };
     },
@@ -153,12 +244,6 @@ export function browserStore(link: Link): BrowserStore {
     press(card, at, answer) {
       if (link.toScreen(pressLine(card, at, answer))) {
         answeredCards = kept(answeredCards, card.id);
-        change(shown());
-      }
-    },
-    cardLater(id) {
-      if (link.toScreen(cardLaterLine(id))) {
-        answeredCards = kept(answeredCards, id);
         change(shown());
       }
     },
@@ -174,22 +259,80 @@ export function browserStore(link: Link): BrowserStore {
         change(shown());
       }
     },
-    askLater() {
+    putOff() {
+      const before = browser;
+      const card = shown().card;
+      if (card !== null && link.toScreen(cardLaterLine(card.id))) {
+        answeredCards = kept(answeredCards, card.id);
+      }
       const asked = browser.asked;
       if (
-        asked === null ||
-        browser.mode === "owner" ||
-        browser.mode === "waiting" ||
-        state === null
+        asked !== null &&
+        state !== null &&
+        browser.mode !== "owner" &&
+        browser.mode !== "waiting" &&
+        link.toScreen(askLaterLine(asked.id))
       ) {
+        state = { ...state, asked: null };
+      }
+      const after = shown();
+      if (after.card !== before.card || after.asked !== before.asked) {
+        change(after);
+      }
+    },
+    hold(on) {
+      if (on === focused) {
         return;
       }
-      if (link.toScreen(askLaterLine(asked.id))) {
-        state = { ...state, asked: null };
+      focused = on;
+      if (on) {
+        settle();
+        return;
+      }
+      letGo();
+      holding = false;
+      const held = taken;
+      taken = false;
+      if (state === null) {
+        return;
+      }
+      const ask = state.asked?.id ?? null;
+      if (!held && ask === null) {
+        return;
+      }
+      if (link.toScreen(giveLine(ask))) {
+        state = { ...state, asked: null, picker: null };
         change(shown());
       }
     },
+    input(lines) {
+      if (!holding || !owning()) {
+        return;
+      }
+      for (const line of lines) {
+        if (link.toScreen(line)) {
+          pressed = heldAfter(line, pressed);
+        }
+      }
+    },
+    pick(value) {
+      picked(pickLine(value));
+    },
+    pickCancel() {
+      picked(pickCancelLine());
+    },
+    answer(accept, typed) {
+      picked(answerLine(accept, typed));
+    },
   };
+
+  function picked(line: string) {
+    if (state === null || !owning() || !link.toScreen(line)) {
+      return;
+    }
+    state = { ...state, picker: null };
+    change(shown());
+  }
 }
 
 export function asksOwner(browser: Browser): boolean {

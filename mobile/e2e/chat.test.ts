@@ -4,6 +4,8 @@ import { build, start, type Web } from "../tools/web";
 import {
   SAMPLE_ASK,
   SAMPLE_BROWSER_DONE,
+  SAMPLE_CONFIRM,
+  SAMPLE_HELD,
   SAMPLE_FILL_ASK,
   SAMPLE_FILLED,
   SAMPLE_KEPT_ASK,
@@ -23,6 +25,7 @@ import {
   SAMPLE_MEMORY,
   SAMPLE_NO_MATCH,
   SAMPLE_SKILL,
+  SAMPLE_SETTINGS,
   SAMPLE_USAGE,
   SAMPLE_SKILLS,
   SAMPLE_TRAFFIC_ASK,
@@ -427,13 +430,83 @@ test("a site's own login can be put off", async () => {
   expect(await page.getByTestId("site-login").count()).toBe(0);
 });
 
-test("what dotori asks on a page shows the page as it is now", async () => {
+test("what dotori asks on a page shows the page as it is now, and a message puts it off", async () => {
   const page = await opened("light");
   await browserAsks(page, SAMPLE_PAGE_ASK, "page-card");
   const picture = page.locator('[data-testid="page-preview"] img');
   await picture.waitFor({ state: "attached" });
   expect(await picture.getAttribute("src")).toStartWith("data:image/");
-  await page.getByTestId("page-later").click();
+  expect(await page.getByTestId("page-open").count()).toBe(1);
+  await page.getByTestId("composer").fill("later");
+  await page.getByTestId("send").click();
+  await saying(page, SAMPLE_BROWSER_DONE).waitFor();
+  expect(await page.getByTestId("page-card").count()).toBe(0);
+});
+
+async function shot(page: Page): Promise<string> {
+  const picture = page.locator('[data-testid="browser-shot"] img');
+  if ((await picture.count()) === 0) {
+    return "";
+  }
+  return decodeURIComponent((await picture.getAttribute("src")) ?? "");
+}
+
+async function pageShows(page: Page, part: string) {
+  expect(await soon(async () => (await shot(page)).includes(part))).toBe(true);
+}
+
+async function touched(page: Page, x: number, y: number) {
+  const shown = await page
+    .locator('[data-testid="browser-shot"] img')
+    .boundingBox();
+  const scale = (shown?.width ?? 0) / SAMPLE_HELD.width;
+  await page.mouse.click(
+    (shown?.x ?? 0) + x * scale,
+    (shown?.y ?? 0) + y * scale,
+  );
+}
+
+test("the phone takes the page over, and a tap, typing, a picker and a dialog reach the page", async () => {
+  const page = await opened("light");
+  await browserAsks(page, SAMPLE_PAGE_ASK, "page-card");
+  await page.getByTestId("page-open").click();
+  await page.getByTestId("browser-screen").waitFor();
+  await pageShows(page, `width="${SAMPLE_HELD.width}"`);
+  await touched(page, SAMPLE_HELD.left + 30, 168);
+  await pageShows(page, 'class="ticked"');
+  await touched(page, SAMPLE_HELD.left + 40, 246);
+  await page.getByTestId("browser-keyboard").click();
+  expect(
+    await page.getByTestId("browser-keyboard").getAttribute("aria-pressed"),
+  ).toBe("true");
+  await page.keyboard.type("minaa");
+  await page.keyboard.press("Backspace");
+  await pageShows(page, ">mina<");
+  await touched(page, SAMPLE_HELD.left + 40, 322);
+  await page.getByTestId("browser-picker").waitFor();
+  await page.getByTestId("picker-option-1").click();
+  await pageShows(page, ">부산<");
+  expect(await page.getByTestId("browser-picker").count()).toBe(0);
+  await touched(page, SAMPLE_HELD.left + 40, 400);
+  await page.getByTestId("picker-message").waitFor();
+  expect(await read(page.getByTestId("picker-message"))).toBe(SAMPLE_CONFIRM);
+  await page.getByTestId("picker-put").click();
+  await pageShows(page, ">Sent<");
+});
+
+test("the browser's menu turns on the trackpad pointer, its help opens and closes, and done gives the page back", async () => {
+  const page = await opened("light");
+  await browserAsks(page, SAMPLE_PAGE_ASK, "page-card");
+  await page.getByTestId("page-open").click();
+  await pageShows(page, `width="${SAMPLE_HELD.width}"`);
+  await page.getByTestId("browser-more").click();
+  await page.getByTestId("browser-trackpad").click();
+  expect(await page.getByTestId("browser-pointer").count()).toBe(1);
+  await page.getByTestId("browser-how-to").click();
+  await page.getByTestId("browser-how-to-sheet").waitFor();
+  await page.getByTestId("browser-how-to-close").click();
+  expect(await page.getByTestId("browser-how-to-sheet").count()).toBe(0);
+  await page.getByTestId("browser-done").click();
   await saying(page, SAMPLE_BROWSER_DONE).waitFor();
   expect(await page.getByTestId("page-card").count()).toBe(0);
 });
@@ -551,6 +624,72 @@ test("a fact tidying merged into another splits back off and is listed again", a
   await page.getByTestId("back").filter({ visible: true }).click();
   await page.getByTestId("memory-search").fill("판교 사무실");
   await page.getByTestId("fact-f6").waitFor();
+});
+
+test("the settings rename the assistant, pick a language and stop a name at its length", async () => {
+  const page = await opened("light");
+  await page.getByTestId("avatar").click();
+  await page.getByTestId("place-settings").click();
+  await page.getByTestId("settings-general").click();
+  const name = page.getByTestId("setting-assistant");
+  await name.waitFor();
+  expect(await name.inputValue()).toBe(SAMPLE_SETTINGS["assistant"] ?? "?");
+  await name.fill("밤톨");
+  await name.press("Enter");
+  await page.getByTestId("setting-language-en").click();
+  expect(
+    await page.getByTestId("setting-language-en").getAttribute("aria-checked"),
+  ).toBe("true");
+  await page.getByTestId("setting-pc").fill("가".repeat(21));
+  await page.getByTestId("setting-pc").press("Enter");
+  expect(await page.getByTestId("setting-pc").inputValue()).toBe(
+    "가".repeat(20),
+  );
+  await page.getByTestId("back").filter({ visible: true }).click();
+  await page.getByTestId("settings-general").click();
+  expect(await page.getByTestId("setting-assistant").inputValue()).toBe("밤톨");
+});
+
+test("the instructions are written on many lines and kept", async () => {
+  const page = await opened("dark");
+  await page.getByTestId("avatar").click();
+  await page.getByTestId("place-settings").click();
+  await page.getByTestId("settings-instructions").click();
+  const told = page.getByTestId("setting-instructions");
+  await told.fill("존댓말로 말해 줘\n밤에는 짧게");
+  await told.blur();
+  await page.getByTestId("back").filter({ visible: true }).click();
+  await page.getByTestId("settings-instructions").click();
+  expect(await page.getByTestId("setting-instructions").inputValue()).toBe(
+    "존댓말로 말해 줘\n밤에는 짧게",
+  );
+});
+
+test("the model part takes a new key without showing the one kept", async () => {
+  const page = await opened("light");
+  await page.getByTestId("avatar").click();
+  await page.getByTestId("place-settings").click();
+  await page.getByTestId("settings-model").click();
+  const key = page.getByTestId("setting-api_key");
+  await key.waitFor();
+  expect(await key.inputValue()).toBe("");
+  expect(await key.getAttribute("placeholder")).toBe(
+    wordsFor("ko-KR").secretKept,
+  );
+  await key.fill("sk-new");
+  await key.press("Enter");
+  expect(await key.inputValue()).toBe("");
+  await page.getByTestId("setting-chat_model").fill("claude-opus-5-5");
+  await page.getByTestId("setting-chat_model").press("Enter");
+  await page.getByTestId("back").filter({ visible: true }).click();
+  await page.getByTestId("settings-connectors").click();
+  const asks = page.getByTestId("setting-ask:notion");
+  expect(await asks.getAttribute("aria-checked")).toBe("false");
+  await asks.click();
+  expect(await asks.getAttribute("aria-checked")).toBe("true");
+  await page.getByTestId("back").filter({ visible: true }).click();
+  await page.getByTestId("settings-about").click();
+  await page.getByText("0.1.6").waitFor();
 });
 
 test("the avatar menu opens the settings, where the usage counts over the span chosen", async () => {

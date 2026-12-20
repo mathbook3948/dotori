@@ -158,6 +158,89 @@ pub enum FromWindow {
     /// A window on another device asks how many tokens the models used over `span`, as
     /// [`ToWindow::UsageShown`].
     Usage { span: UsageSpan },
+    /// A window on another device opens the settings part `part`, as
+    /// [`ToWindow::SettingsShown`].
+    Settings { part: SettingsPart },
+    /// A window on another device sets the row `row` of the settings part `part` to `value`,
+    /// and hears the part again, as [`ToWindow::SettingsShown`]. `was` is the text the window
+    /// showed before the change, so a change made elsewhere meanwhile is merged, not lost.
+    SetSetting {
+        part: SettingsPart,
+        row: String,
+        value: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        was: Option<String>,
+    },
+}
+
+/// A part of this PC's settings a window on another device opens. `Index` lists the others.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SettingsPart {
+    #[default]
+    Index,
+    General,
+    Instructions,
+    Model,
+    Connectors,
+    Vault,
+    About,
+}
+
+/// A settings part worded by this PC: its title, its rows, and `note`, which says why the last
+/// change did not take when it did not.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsPage {
+    pub part: SettingsPart,
+    pub title: String,
+    #[serde(default)]
+    pub rows: Vec<SettingsRow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// One row of a settings part: what [`FromWindow::SetSetting`] names it by, its label, words
+/// under the label, and what it holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsRow {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub under: Option<String>,
+    pub value: SettingsValue,
+}
+
+/// What a settings row holds and how a window changes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SettingsValue {
+    /// Words the owner types, at most `longest` characters, on many lines when `lines`.
+    Text {
+        text: String,
+        longest: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        lines: bool,
+    },
+    /// One of `options`, by id.
+    Choice {
+        chosen: String,
+        options: Vec<SettingsOption>,
+    },
+    /// On or off.
+    Toggle { on: bool },
+    /// A secret the owner can replace but never read back: `set` says whether one is kept.
+    Secret { set: bool },
+    /// Words only to read.
+    Shown { text: String },
+    /// Opens the settings part `part`.
+    Opens { part: SettingsPart },
+}
+
+/// A choice in a [`SettingsValue::Choice`] row: its id and its words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsOption {
+    pub id: String,
+    pub label: String,
 }
 
 /// How far back the usage page counts: today by the hour, the last 7 or 30 days by the day, or
@@ -675,6 +758,8 @@ pub enum ToWindow {
     },
     /// The usage page, worded by this PC, for the window on another device that asked.
     UsageShown { usage: UsageReport },
+    /// A settings part, worded by this PC, for the window on another device that asked.
+    SettingsShown { page: SettingsPage },
     /// dotori is quitting, so the window closes now instead of waiting to reconnect. The last
     /// line a window hears, never kept in the conversation.
     Quitting,

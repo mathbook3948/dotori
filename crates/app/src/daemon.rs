@@ -108,6 +108,7 @@ use crate::routines::RunRecord;
 use crate::screen_relay::ScreenRelay;
 use crate::settings::ModelError;
 use crate::settings::Settings;
+use crate::settings::pages::Pages;
 use crate::settings_copies::SettingsCopies;
 use crate::site_skills;
 use crate::site_skills::SiteSkills;
@@ -309,6 +310,7 @@ pub(crate) async fn serve(
             Arc::clone(&memory),
             Arc::clone(&skills),
             Arc::clone(&usage),
+            Pages::new(&home),
         );
         app.keeping(Arc::new(drawer));
     }

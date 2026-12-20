@@ -37,6 +37,8 @@ function testLink() {
     fact: () => false,
     forgetFact: () => false,
     splitFact: () => false,
+    settings: () => false,
+    setSetting: () => false,
     usage: () => false,
     watched(watched) {
       said.push(`watched:${String(watched)}`);

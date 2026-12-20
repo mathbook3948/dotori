@@ -282,7 +282,6 @@ impl ChatView {
                     })
                     .collect();
                 let press = self.screen.clone();
-                let later = self.screen.clone();
                 div()
                     .flex()
                     .child(
@@ -328,40 +327,15 @@ impl ChatView {
                                     .then(|| spaced::wrapping().gap_x_3().children(links)),
                             )
                             .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_end()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .id("card-later")
-                                            .debug_selector(|| String::from("card-later"))
-                                            .px_3()
-                                            .py_1p5()
-                                            .rounded_md()
-                                            .text_xs()
-                                            .text_color(theme.muted)
-                                            .cursor_pointer()
-                                            .hover(|later| {
-                                                later.bg(theme.bubble).text_color(theme.text)
-                                            })
-                                            .child(words().chat.later)
-                                            .in_tab_order(theme)
-                                            .on_click(move |_, _, cx| {
-                                                later
-                                                    .update(cx, |screen, cx| screen.card_later(cx));
-                                            }),
-                                    )
-                                    .child(
-                                        card_button(theme, "card-submit", submit.1, true)
-                                            .in_tab_order(theme)
-                                            .on_click(move |_, _, cx| {
-                                                press.update(cx, |screen, cx| {
-                                                    screen.press_card(submit_at, cx);
-                                                });
-                                            }),
-                                    ),
+                                div().flex().items_center().justify_end().gap_2().child(
+                                    card_button(theme, "card-submit", submit.1, true)
+                                        .in_tab_order(theme)
+                                        .on_click(move |_, _, cx| {
+                                            press.update(cx, |screen, cx| {
+                                                screen.press_card(submit_at, cx);
+                                            });
+                                        }),
+                                ),
                             ),
                     )
                     .into_any_element()
