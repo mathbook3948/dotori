@@ -13,6 +13,7 @@ use dotori_core::sub_session::SubSessionSpec;
 use serde_json::Value;
 
 mod acp;
+mod claude;
 pub mod cli;
 mod codex;
 #[cfg(test)]

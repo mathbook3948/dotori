@@ -1,4 +1,5 @@
 use dotori_reach::Private;
+use serde_json::Value;
 
 use super::super::AllowAll;
 use super::*;
@@ -12,11 +13,15 @@ fn address() -> McpAddress {
 }
 
 #[test]
-fn claude_runs_in_auto_mode_with_the_server_and_no_token_on_the_command_line() {
+fn claude_runs_in_auto_mode_over_stream_json_with_the_server_and_no_token_on_the_command_line() {
     let arguments = arguments(CodingAgent::ClaudeCode, Some(&address()), None);
     let at = |flag: &str| arguments.iter().position(|argument| argument == flag);
     let mode = at("--permission-mode").expect("a mode");
     assert_eq!(arguments[mode + 1], "auto");
+    let prompts = at("--permission-prompt-tool").expect("permission prompts");
+    assert_eq!(arguments[prompts + 1], "stdio");
+    let input = at("--input-format").expect("an input format");
+    assert_eq!(arguments[input + 1], "stream-json");
     let config = at("--mcp-config").expect("the server");
     let config: Value = serde_json::from_str(&arguments[config + 1]).expect("json");
     assert_eq!(
@@ -115,16 +120,6 @@ fn an_account_points_the_agent_at_its_own_folder() {
 }
 
 #[test]
-fn claude_output_becomes_an_outcome() {
-    let finished = claude_result(r#"{"type":"result","is_error":false,"result":" done "}"#);
-    assert!(matches!(finished, SubSessionOutcome::Finished(text) if text == "done"));
-    let failed = claude_result(r#"{"type":"result","is_error":true,"result":"out of credit"}"#);
-    assert!(matches!(failed, SubSessionOutcome::Failed(text) if text.contains("out of credit")));
-    let garbled = claude_result("not json");
-    assert!(matches!(garbled, SubSessionOutcome::Failed(text) if text.contains("not json")));
-}
-
-#[test]
 fn a_long_error_keeps_its_end() {
     let long = format!("{}끝", "가".repeat(3000));
     let shown = tail(&long);
@@ -140,8 +135,8 @@ async fn a_run_returns_the_agent_answer_and_its_failures() {
     dotori_testing::program(
         &script,
         "#!/bin/sh\nread first\ncase \"$first\" in\n\
-         '# fail') echo broken >&2; exit 3;;\n\
-         *) printf '{\"is_error\":false,\"result\":\"%s from %s\"}' \"$first\" \"$DOTORI_MCP_TOKEN\";;\nesac\n",
+         *'# fail'*) echo broken >&2; exit 3;;\n\
+         *) printf '{\"type\":\"result\",\"is_error\":false,\"result\":\"hi from %s\"}\\n' \"$DOTORI_MCP_TOKEN\";;\nesac\ncat >/dev/null\n",
     );
 
     struct Fixed;
@@ -174,7 +169,7 @@ async fn a_run_returns_the_agent_answer_and_its_failures() {
     };
     let done = runner.run(spec("hi")).await;
     assert!(
-        matches!(&done, SubSessionOutcome::Finished(text) if text == "# hi from secret"),
+        matches!(&done, SubSessionOutcome::Finished(text) if text == "hi from secret"),
         "{done:?}"
     );
     let failed = runner.run(spec("fail")).await;
@@ -196,7 +191,7 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
     let script = folder.join("fake-claude");
     dotori_testing::program(
         &script,
-        "#!/bin/sh\nprintf '{\"is_error\":false,\"result\":\"%s\"}' \"$(pwd)\"\n",
+        "#!/bin/sh\nread first\nprintf '{\"type\":\"result\",\"is_error\":false,\"result\":\"%s\"}\\n' \"$(pwd)\"\ncat >/dev/null\n",
     );
     let runner = CliRunner {
         agent: CodingAgent::ClaudeCode,
@@ -257,7 +252,7 @@ async fn a_run_past_its_limit_ends_with_everything_it_started() {
         ),
     );
     let runner = CliRunner {
-        agent: CodingAgent::ClaudeCode,
+        agent: CodingAgent::Pi,
         program: script,
         model: None,
         account: None,
