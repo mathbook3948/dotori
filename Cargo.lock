@@ -2072,6 +2072,7 @@ dependencies = [
  "dotori-core",
  "dotori-desktop",
  "dotori-document",
+ "dotori-http",
  "dotori-link",
  "dotori-mcp",
  "dotori-memory",
@@ -2170,6 +2171,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dotori-http"
+version = "0.1.6"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "dotori-link"
 version = "0.1.6"
 dependencies = [
@@ -2191,6 +2203,7 @@ dependencies = [
  "base64 0.22.1",
  "dotori-core",
  "dotori-document",
+ "dotori-http",
  "dotori-link",
  "dotori-native",
  "dotori-secret",

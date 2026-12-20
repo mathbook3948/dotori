@@ -310,15 +310,8 @@ pub struct HttpsStream {
 impl HttpsStream {
     /// A reader that gives up when the server sends nothing for `stall`.
     pub fn new(stall: Duration) -> Result<Self, String> {
-        let mut builder = Client::builder()
-            .connect_timeout(stall)
-            .read_timeout(stall)
-            .user_agent(AGENT);
-        if !proxied() {
-            builder = builder.dns_resolver(PublicOnly);
-        }
-        let client = builder
-            .redirect(redirect::Policy::custom(|attempt| {
+        let client = public_only(
+            dotori_http::credential_free(redirect::Policy::custom(|attempt| {
                 if attempt.previous().len() >= MAX_REDIRECTS {
                     attempt.error("too many redirects")
                 } else if let Err(error) = https(attempt.url()) {
@@ -327,8 +320,12 @@ impl HttpsStream {
                     attempt.follow()
                 }
             }))
-            .build()
-            .map_err(|error| error.to_string())?;
+            .connect_timeout(stall)
+            .read_timeout(stall)
+            .user_agent(AGENT),
+        )
+        .build()
+        .map_err(|error| error.to_string())?;
         Ok(Self { client })
     }
 
@@ -395,14 +392,23 @@ fn public_client(timeout: Duration) -> Result<Client, String> {
 }
 
 fn client(timeout: Duration, redirects: redirect::Policy) -> Result<Client, String> {
-    let mut builder = Client::builder().timeout(timeout).user_agent(AGENT);
-    if !proxied() {
-        builder = builder.dns_resolver(PublicOnly);
+    public_only(
+        dotori_http::credential_free(redirects)
+            .timeout(timeout)
+            .user_agent(AGENT),
+    )
+    .build()
+    .map_err(|error| error.to_string())
+}
+
+/// `builder` made to reach only public addresses, whatever a name resolves to. With a proxy the
+/// proxy resolves names, so only addresses written in a URL can be checked.
+pub(crate) fn public_only(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    if proxied() {
+        builder
+    } else {
+        builder.dns_resolver(PublicOnly)
     }
-    builder
-        .redirect(redirects)
-        .build()
-        .map_err(|error| error.to_string())
 }
 
 async fn body(response: &mut reqwest::Response, longest: usize) -> Result<Vec<u8>, String> {

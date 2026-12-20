@@ -5015,7 +5015,8 @@ fn a_change_elsewhere_does_not_replace_what_the_owner_is_writing(cx: &mut TestAp
 fn signed_in_credential(token: &str) -> Credential {
     Credential {
         issuer: String::from("https://auth.example"),
-        token_endpoint: String::from("https://auth.example/token"),
+        token_endpoint: dotori_http::WebAddress::parse("https://auth.example/token")
+            .expect("a web address"),
         client_id: String::from("dotori"),
         client_secret: None,
         resources: vec![String::from("https://notes.example/mcp")],
@@ -5618,7 +5619,10 @@ fn the_sign_in_address_is_copied_with_an_icon_that_turns_into_a_check_for_a_whil
             .get_mut()
             .and_then(|form| form.signing.as_mut())
         {
-            signing.url = Some(String::from("https://auth.example/authorize?x=1"));
+            signing.url = Some(
+                dotori_http::WebAddress::parse("https://auth.example/authorize?x=1")
+                    .expect("a web address"),
+            );
         }
         cx.notify();
     });

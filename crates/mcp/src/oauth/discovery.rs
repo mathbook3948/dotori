@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use dotori_http::WebAddress;
 use reqwest::Url;
 use reqwest::header::WWW_AUTHENTICATE;
 use serde_json::Value;
@@ -12,8 +13,49 @@ use super::Credential;
 use super::NotStarted;
 use super::Snag;
 use super::Unsigned;
+use crate::fetch;
 
 const PUBLISH_WAIT: Duration = Duration::from_secs(5);
+
+/// Where the requests of a sign-in may go. Every address in it comes from a server, so each one
+/// must be a web address, and for a connector off this machine also a public one: a server cannot
+/// point dotori's sign-in at this machine or the local network.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Reach {
+    Public,
+    /// The connector itself is on this machine or the local network, as the owner set it up.
+    Local,
+}
+
+impl Reach {
+    pub(super) fn of(servers: &[String]) -> Self {
+        let local =
+            |server: &String| Url::parse(server).is_ok_and(|url| fetch::allowed(&url).is_err());
+        if !servers.is_empty() && servers.iter().all(local) {
+            Self::Local
+        } else {
+            Self::Public
+        }
+    }
+
+    pub(super) fn admit(self, named: &str) -> Result<WebAddress, String> {
+        let address = WebAddress::parse(named)?;
+        if self == Self::Public {
+            fetch::allowed(address.url())?;
+        }
+        Ok(address)
+    }
+
+    pub(super) fn client(self, wait: Duration) -> Result<reqwest::Client, String> {
+        let builder = dotori_http::client().timeout(wait);
+        match self {
+            Self::Public => fetch::public_only(builder),
+            Self::Local => builder,
+        }
+        .build()
+        .map_err(|error| error.to_string())
+    }
+}
 
 /// What a server's `WWW-Authenticate` challenge says.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -154,9 +196,9 @@ pub fn scopes(
     (!wanted.is_empty()).then(|| wanted.join(" "))
 }
 
-pub(super) async fn fetch_json(client: &reqwest::Client, url: &str) -> Option<Value> {
+pub(super) async fn fetch_json(client: &reqwest::Client, url: &WebAddress) -> Option<Value> {
     let response = client
-        .get(url)
+        .get(url.url().clone())
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await
@@ -184,16 +226,17 @@ pub(super) fn strings(value: &Value, key: &str) -> Vec<String> {
 /// Whether a server publishes where to sign in, which says it takes a login even when it
 /// answers without one.
 pub async fn publishes_login(server: &str) -> bool {
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(PUBLISH_WAIT)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-    else {
+    let reach = Reach::of(&[server.to_owned()]);
+    let Ok(client) = reach.client(PUBLISH_WAIT) else {
         return false;
     };
     let Ok(urls) = resource_metadata_urls(server) else {
         return false;
     };
+    let urls: Vec<WebAddress> = urls
+        .iter()
+        .filter_map(|url| reach.admit(url).ok())
+        .collect();
     futures_util::future::join_all(urls.iter().map(|url| fetch_json(&client, url)))
         .await
         .iter()
@@ -209,12 +252,14 @@ pub(super) struct Found {
 
 pub(super) async fn protected_resource(
     client: &reqwest::Client,
+    reach: Reach,
     server: &str,
     earlier: Option<&Credential>,
 ) -> Result<Found, NotStarted> {
     let failed = |why: String| NotStarted::Failed(Unsigned::new(Snag::Unusable, why));
+    let server_address = reach.admit(server).map_err(failed)?;
     let mut probe = client
-        .post(server)
+        .post(server_address.url().clone())
         .header(
             reqwest::header::ACCEPT,
             "application/json, text/event-stream",
@@ -254,7 +299,11 @@ pub(super) async fn protected_resource(
     let resource_urls = match &challenge.resource_metadata {
         Some(url) => vec![url.clone()],
         None => resource_metadata_urls(server).map_err(failed)?,
-    };
+    }
+    .iter()
+    .map(|url| reach.admit(url))
+    .collect::<Result<Vec<_>, _>>()
+    .map_err(|why| failed(format!("the server names where to sign in badly: {why}")))?;
     let mut protected = None;
     for url in &resource_urls {
         if let Some(found) = fetch_json(client, url).await {
@@ -288,6 +337,11 @@ pub(super) async fn protected_resource(
         .into_iter()
         .next()
         .ok_or_else(|| failed(String::from("the server names no authorization server")))?;
+    reach.admit(&issuer).map_err(|why| {
+        failed(format!(
+            "the server names an authorization server dotori does not use: {why}"
+        ))
+    })?;
     let supported = strings(&protected, "scopes_supported");
     let scope = scopes(
         &challenge,

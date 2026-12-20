@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
+use dotori_http::WebAddress;
 use dotori_secret::Secret;
 use reqwest::Url;
 use serde::Deserialize;
@@ -28,6 +29,7 @@ pub use discovery::resource_metadata_urls;
 pub use discovery::scopes;
 
 use discovery::Found;
+use discovery::Reach;
 use discovery::fetch_json;
 use discovery::joined;
 use discovery::protected_resource;
@@ -55,7 +57,7 @@ pub trait Store: Send + Sync {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Credential {
     pub issuer: String,
-    pub token_endpoint: String,
+    pub token_endpoint: WebAddress,
     pub client_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_secret: Option<Secret<String>>,
@@ -108,12 +110,13 @@ pub fn code_challenge(verifier: &str) -> String {
 #[derive(Debug)]
 pub struct Started {
     /// The page the owner opens to sign in.
-    pub authorize_url: String,
+    pub authorize_url: WebAddress,
     listener: TcpListener,
     back: Back,
     verifier: Secret<String>,
     redirect_uri: String,
-    token_endpoint: String,
+    token_endpoint: WebAddress,
+    reach: Reach,
     client_id: String,
     client_secret: Option<Secret<String>>,
     resources: Vec<String>,
@@ -226,17 +229,14 @@ pub struct Wanted<'a> {
 pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, NotStarted> {
     let failed = |why: String| NotStarted::Failed(Unsigned::new(Snag::Unusable, why));
     let here = |why: String| NotStarted::Failed(Unsigned::new(Snag::Other, why));
-    let client = reqwest::Client::builder()
-        .timeout(FETCH_WAIT)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|error| here(error.to_string()))?;
     if servers.is_empty() {
         return Err(here(String::from("there is no server to sign in to")));
     }
+    let reach = Reach::of(servers);
+    let client = reach.client(FETCH_WAIT).map_err(here)?;
     let mut found: Vec<Found> = Vec::new();
     for server in servers {
-        match protected_resource(&client, server, wanted.earlier).await {
+        match protected_resource(&client, reach, server, wanted.earlier).await {
             Ok(guarded) => found.push(guarded),
             Err(NotStarted::NotNeeded) => {}
             Err(other) => return Err(other),
@@ -255,7 +255,7 @@ pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, No
     let issuer_url = first.issuer.clone();
     let mut metadata = None;
     for url in authorization_metadata_urls(&issuer_url).map_err(failed)? {
-        if let Some(found) = fetch_json(&client, &url).await {
+        if let Some(found) = fetch_json(&client, &reach.admit(&url).map_err(failed)?).await {
             metadata = Some(found);
             break;
         }
@@ -275,11 +275,13 @@ pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, No
         return Err(failed(format!("{issuer} does not offer PKCE with S256")));
     }
     let endpoint = |key: &str| {
-        metadata
+        let named = metadata
             .get(key)
             .and_then(Value::as_str)
-            .map(str::to_owned)
-            .ok_or_else(|| failed(format!("{issuer} gives no {key}")))
+            .ok_or_else(|| failed(format!("{issuer} gives no {key}")))?;
+        reach
+            .admit(named)
+            .map_err(|why| failed(format!("{issuer} names a {key} dotori does not use: {why}")))
     };
     let authorization_endpoint = endpoint("authorization_endpoint")?;
     let token_endpoint = endpoint("token_endpoint")?;
@@ -303,19 +305,18 @@ pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, No
     let (client_id, client_secret) = match wanted.client {
         Some(own) => (own.id.clone(), own.secret.clone()),
         None => {
-            let registration = metadata
-                .get("registration_endpoint")
-                .and_then(Value::as_str)
-                .ok_or(NotStarted::NeedsClientId)?;
-            register(&client, registration, &redirect_uri, scope.as_deref())
+            if metadata.get("registration_endpoint").is_none() {
+                return Err(NotStarted::NeedsClientId);
+            }
+            let registration = endpoint("registration_endpoint")?;
+            register(&client, &registration, &redirect_uri, scope.as_deref())
                 .await
                 .map_err(NotStarted::Failed)?
         }
     };
     let state = random(32).map_err(here)?;
     let verifier = Secret::new(random(48).map_err(here)?);
-    let mut authorize =
-        Url::parse(&authorization_endpoint).map_err(|error| failed(error.to_string()))?;
+    let mut authorize = authorization_endpoint.url().clone();
     {
         let mut query = authorize.query_pairs_mut();
         query
@@ -333,7 +334,7 @@ pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, No
         }
     }
     Ok(Started {
-        authorize_url: authorize.to_string(),
+        authorize_url: WebAddress::parse(authorize.as_str()).map_err(failed)?,
         listener,
         back: Back {
             state,
@@ -344,6 +345,7 @@ pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, No
         verifier,
         redirect_uri,
         token_endpoint,
+        reach,
         client_id,
         client_secret,
         resources,
@@ -353,7 +355,7 @@ pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, No
 
 async fn register(
     client: &reqwest::Client,
-    endpoint: &str,
+    endpoint: &WebAddress,
     redirect_uri: &str,
     scope: Option<&str>,
 ) -> Result<(String, Option<Secret<String>>), Unsigned> {
@@ -369,7 +371,7 @@ async fn register(
         asked["scope"] = json!(scope);
     }
     let response = client
-        .post(endpoint)
+        .post(endpoint.url().clone())
         .json(&asked)
         .send()
         .await
@@ -414,10 +416,10 @@ impl Started {
         let code = time::timeout(wait, self.code())
             .await
             .map_err(|_| Unsigned::new(Snag::Late, "the sign-in was not finished in time"))??;
-        let client = reqwest::Client::builder()
-            .timeout(FETCH_WAIT)
-            .build()
-            .map_err(|error| Unsigned::new(Snag::Other, error.to_string()))?;
+        let client = self
+            .reach
+            .client(FETCH_WAIT)
+            .map_err(|why| Unsigned::new(Snag::Other, why))?;
         let mut form = vec![
             ("grant_type", String::from("authorization_code")),
             ("code", code),
@@ -562,11 +564,11 @@ impl Back {
 
 async fn token_request(
     client: &reqwest::Client,
-    endpoint: &str,
+    endpoint: &WebAddress,
     form: &[(&str, String)],
 ) -> Result<Value, RefreshFailed> {
     let response = client
-        .post(endpoint)
+        .post(endpoint.url().clone())
         .header(reqwest::header::ACCEPT, "application/json")
         .form(form)
         .send()
@@ -616,10 +618,11 @@ pub async fn refresh(credential: &Credential, now_ms: i64) -> Result<Credential,
             "the login has no refresh token",
         )));
     };
-    let client = reqwest::Client::builder()
-        .timeout(FETCH_WAIT)
-        .build()
-        .map_err(|error| RefreshFailed::Unreached(error.to_string()))?;
+    let reach = Reach::of(&credential.resources);
+    reach
+        .admit(credential.token_endpoint.as_str())
+        .map_err(RefreshFailed::Refused)?;
+    let client = reach.client(FETCH_WAIT).map_err(RefreshFailed::Unreached)?;
     let mut form = vec![
         ("grant_type", String::from("refresh_token")),
         ("refresh_token", refresh_token.expose().clone()),

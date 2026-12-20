@@ -14,6 +14,7 @@ publish = false
 [dependencies]
 dotori-core = { path = "../core" }
 dotori-document = { path = "../document" }
+dotori-http = { path = "../http" }
 dotori-link = { path = "../link" }
 dotori-native = { path = "../native" }
 dotori-secret = { path = "../secret" }

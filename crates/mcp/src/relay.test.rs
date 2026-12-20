@@ -906,7 +906,8 @@ async fn a_login_whose_token_was_turned_away_is_refreshed_once_and_kept() {
     let kept = Arc::new(Kept::default());
     let stale = Credential {
         issuer: base.clone(),
-        token_endpoint: format!("{base}/token"),
+        token_endpoint: dotori_http::WebAddress::parse(&format!("{base}/token"))
+            .expect("a web address"),
         client_id: String::from("c1"),
         client_secret: None,
         resources: vec![format!("{base}/mcp")],
@@ -1367,7 +1368,8 @@ async fn a_call_the_server_turns_away_after_connecting_turns_the_state_into_need
     let kept = Arc::new(Kept::default());
     let early = Credential {
         issuer: String::from("https://auth.example"),
-        token_endpoint: String::from("https://auth.example/token"),
+        token_endpoint: dotori_http::WebAddress::parse("https://auth.example/token")
+            .expect("a web address"),
         client_id: String::from("c1"),
         client_secret: None,
         resources: vec![format!("{base}/mcp")],
@@ -1612,7 +1614,8 @@ impl Store for Elsewhere {
 fn mail_login(base: &str, access: &str, expires_at_ms: Option<i64>) -> Credential {
     Credential {
         issuer: base.to_owned(),
-        token_endpoint: format!("{base}/token"),
+        token_endpoint: dotori_http::WebAddress::parse(&format!("{base}/token"))
+            .expect("a web address"),
         client_id: String::from("c1"),
         client_secret: None,
         resources: vec![format!("{base}/mcp")],

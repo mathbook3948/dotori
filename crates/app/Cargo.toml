@@ -16,6 +16,7 @@ dotori-connectors = { path = "../connectors" }
 dotori-desktop = { path = "../desktop" }
 dotori-document = { path = "../document" }
 dotori-core = { path = "../core" }
+dotori-http = { path = "../http" }
 dotori-link = { path = "../link" }
 dotori-mcp = { path = "../mcp" }
 dotori-memory = { path = "../memory" }
