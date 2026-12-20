@@ -19,7 +19,7 @@
 - The instructions field is taller.
 - The round button down to the latest line fades in and out.
 - The Windows taskbar and Linux launchers show the acorn on its tile, and the macOS menu bar shows the acorn tinted like the items beside it.
-- Reading a PDF keeps struck-out text, reads Korean lists lettered 가, 나, 다 and numbered Ⅰ, Ⅱ, keeps Korean words that a line break split, drops page numbers in wide margins, and reads drop caps, two-level table headers and text set along a curve.
+- Reading a PDF keeps struck-out text, reads Korean lists lettered 가, 나, 다 and numbered Ⅰ, Ⅱ, keeps Korean words that a line break split, drops page numbers in wide margins, reads drop caps, two-level table headers, text set along a curve, superscripts, fractions and letter-spaced headings, and reads tables that a browser printed with a border on every cell.
 
 ## 0.1.6
 

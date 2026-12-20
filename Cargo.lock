@@ -5630,9 +5630,9 @@ dependencies = [
 
 [[package]]
 name = "pdfleaf"
-version = "0.1.23"
+version = "0.1.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ad956a95d0c14d1737c0f8f897a67aeaf80241f784eff39f309ae5b3d506191"
+checksum = "d2ac7e34a4d28f7a63b357356fa1978291a94fb7c45ae2b6c4417e96794b67a2"
 dependencies = [
  "miniz_oxide 0.8.9",
 ]
