@@ -143,7 +143,7 @@ async fn a_login_registers_dotori_and_trades_the_browsers_code_for_tokens_bound_
     )
     .await
     .expect("started");
-    let url = started.authorize_url.clone();
+    let url = started.authorize_url.to_string();
     assert!(url.starts_with(&format!("{base}/auth/authorize?")), "{url}");
     assert_eq!(param(&url, "client_id").as_deref(), Some("c1"));
     assert_eq!(
@@ -156,7 +156,7 @@ async fn a_login_registers_dotori_and_trades_the_browsers_code_for_tokens_bound_
     assert!(back.starts_with("http://127.0.0.1:"), "{back}");
     let state = param(&url, "state").expect("a state");
 
-    let browser = reqwest::Client::new();
+    let browser = dotori_http::client().build().expect("a client");
     let issuer = format!("{base}/auth");
     let visits = tokio::spawn(async move {
         let stranger = browser
@@ -240,15 +240,23 @@ async fn the_way_back_shows_the_apps_pages_and_nothing_else() {
     )
     .await
     .expect("started");
-    let back = param(&started.authorize_url, "redirect_uri").expect("a way back");
+    let back = param(started.authorize_url.as_str(), "redirect_uri").expect("a way back");
     let origin = back.trim_end_matches("/callback").to_owned();
-    let state = param(&started.authorize_url, "state").expect("a state");
+    let state = param(started.authorize_url.as_str(), "state").expect("a state");
     let visits = tokio::spawn(async move {
-        let other = reqwest::get(format!("{origin}/other"))
+        let other = dotori_http::client()
+            .build()
+            .expect("a client")
+            .get(format!("{origin}/other"))
+            .send()
             .await
             .expect("answered")
             .status();
-        let wrong = reqwest::get(format!("{back}?error=access_denied&state={state}"))
+        let wrong = dotori_http::client()
+            .build()
+            .expect("a client")
+            .get(format!("{back}?error=access_denied&state={state}"))
+            .send()
             .await
             .expect("answered")
             .text()
@@ -273,10 +281,15 @@ async fn a_way_back_from_another_issuer_or_without_one_ends_the_login() {
         let started = start(&[format!("{base}/mcp")], Wanted::default())
             .await
             .expect("started");
-        let back = param(&started.authorize_url, "redirect_uri").expect("a way back");
-        let state = param(&started.authorize_url, "state").expect("a state");
+        let back = param(started.authorize_url.as_str(), "redirect_uri").expect("a way back");
+        let state = param(started.authorize_url.as_str(), "state").expect("a state");
         tokio::spawn(async move {
-            let _ = reqwest::get(format!("{back}?code=x&state={state}{iss}")).await;
+            let _ = dotori_http::client()
+                .build()
+                .expect("a client")
+                .get(format!("{back}?code=x&state={state}{iss}"))
+                .send()
+                .await;
         });
         let ended = started.finish(Duration::from_secs(10), 0).await;
         assert!(ended.is_err(), "{ended:?}");
@@ -355,7 +368,7 @@ async fn a_connection_that_sends_nothing_does_not_hold_up_the_sign_in() {
     let started = start(&[format!("{base}/mcp")], Wanted::default())
         .await
         .expect("started");
-    let url = started.authorize_url.clone();
+    let url = started.authorize_url.to_string();
     let back = param(&url, "redirect_uri").expect("a way back");
     let state = param(&url, "state").expect("a state");
     let issuer = format!("{base}/auth");
@@ -367,7 +380,9 @@ async fn a_connection_that_sends_nothing_does_not_hold_up_the_sign_in() {
         .await
         .expect("connected");
     let visits = tokio::spawn(async move {
-        reqwest::Client::new()
+        dotori_http::client()
+            .build()
+            .expect("a client")
             .get(format!("{back}?code=good&state={state}&iss={issuer}"))
             .send()
             .await
@@ -525,7 +540,7 @@ async fn one_login_covers_servers_that_answer_without_a_challenge_and_name_the_i
     .await
     .expect("started");
 
-    let url = started.authorize_url.clone();
+    let url = started.authorize_url.to_string();
     assert!(
         url.starts_with(&format!("{base}/google/authorize?")),
         "{url}"
@@ -540,8 +555,7 @@ async fn one_login_covers_servers_that_answer_without_a_challenge_and_name_the_i
     assert_eq!(param(&url, "scope").as_deref(), Some(GOOGLE_SCOPES));
     assert_eq!(param(&url, "client_id").as_deref(), Some("mine.apps"));
 
-    let walked = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+    let walked = dotori_http::client()
         .build()
         .expect("a client")
         .get(&url)
@@ -554,7 +568,15 @@ async fn one_login_covers_servers_that_answer_without_a_challenge_and_name_the_i
         .and_then(|value| value.to_str().ok())
         .expect("sent back")
         .to_owned();
-    let visit = tokio::spawn(async move { reqwest::get(back).await.expect("answered") });
+    let visit = tokio::spawn(async move {
+        dotori_http::client()
+            .build()
+            .expect("a client")
+            .get(back)
+            .send()
+            .await
+            .expect("answered")
+    });
     let credential = started
         .finish(Duration::from_secs(10), 1_000)
         .await
@@ -645,7 +667,7 @@ async fn a_part_that_takes_no_login_is_left_out_of_the_sign_in_of_the_others() {
     )
     .await
     .expect("the guarded part signs in");
-    let url = Url::parse(&started.authorize_url).expect("an address");
+    let url = started.authorize_url.url().clone();
     let resources: Vec<String> = url
         .query_pairs()
         .filter(|(key, _)| key == "resource")
@@ -663,7 +685,8 @@ async fn a_part_that_takes_no_login_is_left_out_of_the_sign_in_of_the_others() {
 fn secrets_stay_out_of_debug_output() {
     let credential = Credential {
         issuer: String::from("https://issuer.example"),
-        token_endpoint: String::from("https://issuer.example/token"),
+        token_endpoint: dotori_http::WebAddress::parse("https://issuer.example/token")
+            .expect("a web address"),
         client_id: String::from("client"),
         client_secret: Some(Secret::new(String::from("client-secret-value"))),
         resources: vec![String::from("https://server.example/mcp")],
@@ -686,4 +709,162 @@ fn secrets_stay_out_of_debug_output() {
         assert!(!shown.contains(secret), "{shown}");
     }
     assert!(shown.contains("client"));
+}
+
+async fn refused_naming(key: &'static str, named: &'static str) -> String {
+    let (base, _seen) = serve(move |base, method, path, body| {
+        let (status, headers, reply) = sign_in(base, method, path, body);
+        if path.starts_with("/.well-known/oauth-authorization-server") {
+            let mut metadata: Value = serde_json::from_str(&reply).expect("json");
+            metadata[key] = json!(named);
+            return (status, headers, metadata.to_string());
+        }
+        if path.starts_with("/.well-known/oauth-protected-resource")
+            && key == "authorization_servers"
+        {
+            let mut metadata: Value = serde_json::from_str(&reply).expect("json");
+            metadata[key] = json!([named]);
+            return (status, headers, metadata.to_string());
+        }
+        if method == "POST" && path == "/mcp" && key == "resource_metadata" {
+            return (
+                401,
+                format!("www-authenticate: Bearer resource_metadata=\"{named}\"\r\n"),
+                String::new(),
+            );
+        }
+        (status, headers, reply)
+    })
+    .await;
+    match start(&[format!("{base}/mcp")], Wanted::default()).await {
+        Err(NotStarted::Failed(Unsigned {
+            snag: Snag::Unusable,
+            why,
+        })) => why,
+        other => panic!("{key} = {named} was not refused: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_sign_in_that_names_anything_but_a_web_page_is_refused_before_anything_opens() {
+    for key in [
+        "authorization_endpoint",
+        "token_endpoint",
+        "registration_endpoint",
+        "authorization_servers",
+        "resource_metadata",
+    ] {
+        for named in [
+            "file:///C:/Windows/System32/calc.exe",
+            "search-ms:query=x&crumb=location:\\\\evil\\share",
+            "smb://evil.example/share",
+            "javascript:alert(1)",
+            "ms-settings:privacy",
+            "dotori-custom://open",
+            "http://auth.example.com/authorize",
+            "https://owner:pass@auth.example.com/authorize",
+        ] {
+            let why = refused_naming(key, named).await;
+            assert!(!why.is_empty(), "{key} = {named}");
+        }
+    }
+}
+
+#[test]
+fn a_connector_off_this_machine_signs_in_only_at_public_addresses() {
+    let public = Reach::of(&[String::from("https://mcp.example.com/mcp")]);
+    assert_eq!(public, Reach::Public);
+    assert!(public.admit("https://auth.example.com/token").is_ok());
+    for private in [
+        "https://10.0.0.1/token",
+        "https://192.168.1.1/token",
+        "https://169.254.169.254/latest",
+        "https://[::1]/token",
+        "https://127.0.0.1/token",
+        "http://127.0.0.1:8080/token",
+        "https://localhost/token",
+    ] {
+        assert!(public.admit(private).is_err(), "{private}");
+    }
+    let local = Reach::of(&[String::from("http://127.0.0.1:3000/mcp")]);
+    assert_eq!(local, Reach::Local);
+    assert!(local.admit("http://127.0.0.1:3000/token").is_ok());
+    assert!(local.admit("file:///etc/passwd").is_err());
+    assert_eq!(
+        Reach::of(&[
+            String::from("http://127.0.0.1:3000/mcp"),
+            String::from("https://mcp.example.com/mcp"),
+        ]),
+        Reach::Public
+    );
+}
+
+#[tokio::test]
+async fn a_kept_login_of_a_public_server_is_not_refreshed_at_a_private_address() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let port = listener.local_addr().expect("address").port();
+    let credential = Credential {
+        issuer: String::from("https://issuer.example"),
+        token_endpoint: dotori_http::WebAddress::parse(&format!("http://127.0.0.1:{port}/token"))
+            .expect("a web address"),
+        client_id: String::from("client"),
+        client_secret: None,
+        resources: vec![String::from("https://server.example/mcp")],
+        scope: None,
+        access_token: Secret::new(String::from("a1")),
+        refresh_token: Some(Secret::new(String::from("r1"))),
+        expires_at_ms: None,
+    };
+    assert!(matches!(
+        refresh(&credential, 0).await,
+        Err(RefreshFailed::Refused(_))
+    ));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), listener.accept())
+            .await
+            .is_err(),
+        "nothing was sent"
+    );
+}
+
+#[tokio::test]
+async fn a_sign_in_answer_larger_than_any_sign_in_sends_is_not_read() {
+    let padded = |reply: String| format!("{reply}{}", " ".repeat(256 * 1024 + 1 - reply.len()));
+    let (base, _seen) = serve(move |base, method, path, body| {
+        let (status, headers, reply) = sign_in(base, method, path, body);
+        if path.starts_with("/.well-known/oauth-authorization-server") {
+            return (status, headers, padded(reply));
+        }
+        (status, headers, reply)
+    })
+    .await;
+    assert!(matches!(
+        start(&[format!("{base}/mcp")], Wanted::default()).await,
+        Err(NotStarted::Failed(Unsigned { snag: Snag::Unusable, why })) if why.contains("does not describe")
+    ));
+
+    let (base, _seen) = serve(move |base, method, path, body| {
+        let (status, headers, reply) = sign_in(base, method, path, body);
+        if path == "/auth/token" {
+            return (status, headers, padded(reply));
+        }
+        (status, headers, reply)
+    })
+    .await;
+    let credential = Credential {
+        issuer: format!("{base}/auth"),
+        token_endpoint: dotori_http::WebAddress::parse(&format!("{base}/auth/token"))
+            .expect("a web address"),
+        client_id: String::from("c1"),
+        client_secret: None,
+        resources: vec![format!("{base}/mcp")],
+        scope: None,
+        access_token: Secret::new(String::from("a1")),
+        refresh_token: Some(Secret::new(String::from("r1"))),
+        expires_at_ms: None,
+    };
+    assert!(matches!(
+        refresh(&credential, 0).await,
+        Err(RefreshFailed::Unreached(why)) if why.contains("larger than")
+    ));
 }

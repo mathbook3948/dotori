@@ -49,6 +49,7 @@ use crate::window::chrome::Frame;
 use crate::window::focus::TabStopExt;
 use crate::window::input::TextInput;
 use crate::window::line::line;
+use crate::window::motion::now;
 use crate::window::parts::ICON_BUTTON_SIDE;
 use crate::window::parts::lock;
 use crate::window::parts::prose;
@@ -317,7 +318,7 @@ impl ScreenView {
                 self.page = (page_width, page_height);
             }
             Seen::Pointer { x, y } => {
-                self.pointer = Some((x, y, Instant::now()));
+                self.pointer = Some((x, y, now(cx)));
                 cx.spawn(async move |view, cx| {
                     cx.background_executor().timer(POINTER_SHOWN).await;
                     let _ = view.update(cx, |_, cx| cx.notify());
@@ -513,7 +514,7 @@ impl Render for ScreenView {
         };
         let marker = self
             .pointer
-            .filter(|(_, _, at)| at.elapsed() < POINTER_SHOWN)
+            .filter(|(_, _, at)| now(cx).saturating_duration_since(*at) < POINTER_SHOWN)
             .map(|(x, y, _)| {
                 let shown = fitted(self.area.get(), self.page);
                 let local = self.area.get().origin;

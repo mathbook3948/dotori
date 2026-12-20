@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_http::WebAddress;
 use dotori_mcp::fetch::Url;
-use gpui::AnimationExt;
 use gpui::AnyElement;
 use gpui::AnyView;
 use gpui::App;
@@ -38,6 +38,8 @@ use crate::window::icons::PLUS_ICON;
 use crate::window::icons::THINKING_ICON;
 use crate::window::line::line;
 use crate::window::modal;
+use crate::window::motion::Animate;
+use crate::window::motion::Animated;
 use crate::window::motion::CROSS_FADE;
 use crate::window::motion::WORKING;
 use crate::window::motion::breath;
@@ -135,12 +137,12 @@ pub(crate) fn copy_mark(
         .relative()
         .flex_none()
         .size(px(size))
-        .child(mark(!copied).absolute().top_0().left_0().with_animation(
+        .child(mark(!copied).absolute().top_0().left_0().animate(
             key("going"),
             CROSS_FADE.animation(),
             move |mark, t| mark.opacity(1. - t).with_transformation(turning(1. - t)),
         ))
-        .child(mark(copied).absolute().top_0().left_0().with_animation(
+        .child(mark(copied).absolute().top_0().left_0().animate(
             key("coming"),
             CROSS_FADE.animation(),
             move |mark, t| mark.opacity(t).with_transformation(turning(t)),
@@ -183,8 +185,8 @@ pub(crate) struct Value<'a> {
     pub(crate) text: &'a str,
     /// What the field shows instead, such as a shortened address.
     pub(crate) shown: Option<&'a str>,
-    /// Whether the value is an address the browser opens.
-    pub(crate) opens: bool,
+    /// The address the browser opens, for a value that is one.
+    pub(crate) opens: Option<&'a WebAddress>,
     /// Whether it is code, a command or a key, written in the fixed-width font.
     pub(crate) mono: bool,
 }
@@ -204,8 +206,7 @@ pub(crate) fn value_field<V: 'static>(
     let copy_id = SharedString::from(format!("{id}-copy"));
     let open_id = format!("{id}-open");
     let taken = value.text.to_owned();
-    let opened = value.text.to_owned();
-    let opens = value.opens;
+    let opens = value.opens.cloned();
     div()
         .flex()
         .items_center()
@@ -233,7 +234,7 @@ pub(crate) fn value_field<V: 'static>(
                     Copied::copy(view, own, copy_id.clone(), taken.clone(), cx);
                 })),
         )
-        .children(opens.then(|| {
+        .children(opens.map(|opened| {
             let selector = open_id.clone();
             div()
                 .id(SharedString::from(open_id))
@@ -256,8 +257,15 @@ pub(crate) fn value_field<V: 'static>(
                         .text_color(theme.muted),
                 )
                 .in_tab_order(theme)
-                .on_click(move |_, _, cx| cx.open_url(&opened))
+                .on_click(move |_, _, cx| open_web(&opened, cx))
         }))
+}
+
+/// Opens `page` in the system's browser. An address a server, a page or a model named reaches
+/// the browser only through here, as a checked web address, so it can never start another
+/// program the way a `file:` or `search-ms:` address would.
+pub(crate) fn open_web(page: &WebAddress, cx: &App) {
+    cx.open_url(page.as_str());
 }
 
 /// `address` cut to fit one line of a field. Its scheme and host are always whole, so the owner
@@ -448,7 +456,7 @@ pub(crate) fn link_line(
 pub(crate) fn thinking(
     color: impl Into<gpui::Hsla>,
     id: impl Into<gpui::ElementId>,
-) -> gpui::AnimationElement<Div> {
+) -> Animated<Div> {
     div()
         .flex()
         .items_center()
@@ -460,7 +468,7 @@ pub(crate) fn thinking(
                 .h(px(6.))
                 .text_color(color.into()),
         )
-        .with_animation(
+        .animate(
             id,
             WORKING.animation().repeat().with_easing(|t| t),
             |dots, progress| dots.opacity(breath(progress)),

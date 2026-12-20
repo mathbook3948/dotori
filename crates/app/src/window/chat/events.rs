@@ -34,6 +34,7 @@ use super::Showing;
 use super::WorkingView;
 use super::form_card::FormCard;
 use super::page_card::CardKey;
+use crate::window::motion::now;
 
 impl ChatView {
     pub(super) fn talking(link: Link, screen: ScreenLink, cx: &mut Context<Self>) -> Self {
@@ -64,8 +65,8 @@ impl ChatView {
             }
         });
         let working = cx.new(|_| WorkingView);
-        let head = cx.new(|_| Head::new(PICTURE, |theme| theme.canvas));
-        let loading = cx.new(|_| Head::new(PICTURE, |theme| theme.canvas));
+        let head = cx.new(|cx| Head::new(PICTURE, |theme| theme.canvas, now(cx)));
+        let loading = cx.new(|cx| Head::new(PICTURE, |theme| theme.canvas, now(cx)));
         cx.on_app_quit(|chat, cx| {
             chat.keep_settings(cx);
             async {}
@@ -220,7 +221,7 @@ impl ChatView {
             }
             ToWindow::Form { id, ref form, .. } => {
                 self.forms.insert(id, FormCard::new(form.clone(), cx));
-                self.show(event);
+                self.show(event, now(cx));
             }
             ToWindow::BrowserAt { pc, here } => self.browser_at = Some((pc, here)),
             ToWindow::Named {
@@ -233,7 +234,7 @@ impl ChatView {
             ToWindow::Live => self.live = true,
             ToWindow::Reveal { at } => self.reveal(at, cx),
             ToWindow::Working { busy } => self.busy = busy,
-            event => self.show(event),
+            event => self.show(event, now(cx)),
         }
     }
 }

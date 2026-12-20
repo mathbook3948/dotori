@@ -148,6 +148,7 @@ fn a_routine_is_a_file_that_is_added_edited_and_removed() {
         json!({
             "name": "아침 브리핑",
             "schedule": { "at": "08:00", "days": ["mon", "tue", "wed", "thu", "fri"] },
+            "description": "d",
             "task": "오늘 일정 알려줘",
             "deliver_to": "telegram",
         }),
@@ -200,6 +201,7 @@ fn an_edit_keeps_the_check_unless_it_brings_a_new_one() {
         json!({
             "name": "가격",
             "schedule": { "every_minutes": 5 },
+            "description": "d",
             "task": "알려줘",
             "check": check,
         }),
@@ -232,19 +234,19 @@ fn a_time_already_past_a_name_already_used_and_a_busy_schedule_are_refused() {
     let now = Timestamp::now().as_millisecond();
 
     let past = routines.draft_add(
-        &json!({ "name": "지난 일", "schedule": { "date": "2020-01-01", "at": "08:00" }, "task": "a" }),
+        &json!({ "name": "지난 일", "schedule": { "date": "2020-01-01", "at": "08:00" }, "description": "d", "task": "a" }),
         now,
     );
     assert!(past.expect_err("past").contains("already passed"));
 
     add(
         &routines,
-        json!({ "name": "브리핑", "schedule": { "at": "08:00" }, "task": "a" }),
+        json!({ "name": "브리핑", "schedule": { "at": "08:00" }, "description": "d", "task": "a" }),
         now,
     )
     .expect("added");
     let again = routines.draft_add(
-        &json!({ "name": "브리핑", "schedule": { "at": "09:00" }, "task": "b" }),
+        &json!({ "name": "브리핑", "schedule": { "at": "09:00" }, "description": "d", "task": "b" }),
         now,
     );
     assert!(
@@ -254,7 +256,7 @@ fn a_time_already_past_a_name_already_used_and_a_busy_schedule_are_refused() {
     );
 
     let busy = routines.draft_add(
-        &json!({ "name": "자주", "schedule": { "every_minutes": 10 }, "task": "b" }),
+        &json!({ "name": "자주", "schedule": { "every_minutes": 10 }, "description": "d", "task": "b" }),
         now,
     );
     assert!(busy.expect_err("busy").contains("`check`"));
@@ -271,6 +273,7 @@ fn every_other_week_counts_from_the_day_it_was_made() {
             &json!({
                 "name": "격주",
                 "schedule": { "at": "08:00", "days": ["mon"], "every_weeks": 2 },
+                "description": "d",
                 "task": "a",
             }),
             made,
@@ -285,7 +288,7 @@ fn a_file_changed_by_hand_starts_again_and_a_broken_one_is_listed() {
     let routines = routines();
     add(
         &routines,
-        json!({ "name": "아침", "schedule": { "at": "08:00" }, "task": "a" }),
+        json!({ "name": "아침", "schedule": { "at": "08:00" }, "description": "d", "task": "a" }),
         100,
     )
     .expect("added");
@@ -316,7 +319,7 @@ fn a_one_time_routine_goes_away_once_it_ran() {
     let now = Timestamp::now().as_millisecond();
     add(
         &routines,
-        json!({ "name": "한 번", "schedule": { "date": "2099-01-01", "at": "08:00" }, "task": "a" }),
+        json!({ "name": "한 번", "schedule": { "date": "2099-01-01", "at": "08:00" }, "description": "d", "task": "a" }),
         now,
     )
     .expect("added");
@@ -334,13 +337,13 @@ fn the_files_changed_last_win_and_a_new_pc_takes_nothing_away() {
     let fresh = routines();
     add(
         &here,
-        json!({ "name": "여기", "schedule": { "at": "08:00" }, "task": "a" }),
+        json!({ "name": "여기", "schedule": { "at": "08:00" }, "description": "d", "task": "a" }),
         100,
     )
     .expect("added");
     add(
         &there,
-        json!({ "name": "저기", "schedule": { "at": "09:00" }, "task": "b" }),
+        json!({ "name": "저기", "schedule": { "at": "09:00" }, "description": "d", "task": "b" }),
         200,
     )
     .expect("added");
@@ -360,7 +363,7 @@ fn a_newer_copy_never_takes_back_a_run_or_a_checks_state() {
     let there = routines();
     add(
         &here,
-        json!({ "name": "매일", "schedule": { "at": "08:00" }, "task": "a" }),
+        json!({ "name": "매일", "schedule": { "at": "08:00" }, "description": "d", "task": "a" }),
         100,
     )
     .expect("added");
@@ -378,7 +381,7 @@ fn a_newer_copy_never_takes_back_a_run_or_a_checks_state() {
     .expect("checked");
     add(
         &there,
-        json!({ "name": "다른 것", "schedule": { "at": "09:00" }, "task": "b" }),
+        json!({ "name": "다른 것", "schedule": { "at": "09:00" }, "description": "d", "task": "b" }),
         400,
     )
     .expect("added");
@@ -680,7 +683,7 @@ const BELOW: &str = "async function check({ fetch, state }) {\n  \
 #[tokio::test]
 async fn a_routine_without_a_check_hands_its_task_to_the_model() {
     let mut desk = Desk::new(Vec::new());
-    desk.add(json!({ "name": "매분", "schedule": { "every_minutes": 30 }, "task": "할 일" }));
+    desk.add(json!({ "name": "매분", "schedule": { "every_minutes": 30 }, "description": "d", "task": "할 일" }));
     desk.routines
         .with(|connection| connection.execute("UPDATE runs SET since_ms = 0", []))
         .expect("reset");
@@ -705,6 +708,7 @@ async fn a_check_wakes_the_model_only_when_it_returns_something() {
     desk.add(json!({
         "name": "가격",
         "schedule": { "every_minutes": 1 },
+        "description": "d",
         "task": "가격을 알려줘",
         "check": BELOW,
     }));
@@ -748,6 +752,7 @@ async fn a_check_opens_the_vault_only_once_the_owner_allowed_it() {
     desk.add(json!({
         "name": "가격",
         "schedule": { "every_minutes": 1 },
+        "description": "d",
         "task": "가격을 알려줘",
         "secrets": ["quotes"],
         "check": check,
@@ -810,6 +815,7 @@ fn sees() -> Value {
     json!({
         "name": "화면",
         "schedule": { "every_minutes": 1 },
+        "description": "d",
         "task": "창을 알려줘",
         "tools": ["read_desktop"],
         "check": SEES,
@@ -870,6 +876,7 @@ async fn a_check_that_keeps_failing_pauses_its_routine_and_says_so() {
     desk.add(json!({
         "name": "가격",
         "schedule": { "every_minutes": 1 },
+        "description": "d",
         "task": "가격을 알려줘",
         "deliver_to": "telegram",
         "check": "async function check() { throw new Error('no price'); }",
@@ -907,10 +914,11 @@ async fn a_routines_answer_goes_where_it_says() {
     desk.add(json!({
         "name": "텔레그램",
         "schedule": { "every_minutes": 30 },
+        "description": "d",
         "task": "a",
         "deliver_to": "telegram",
     }));
-    desk.add(json!({ "name": "채팅", "schedule": { "every_minutes": 30 }, "task": "b" }));
+    desk.add(json!({ "name": "채팅", "schedule": { "every_minutes": 30 }, "description": "d", "task": "b" }));
     desk.again();
     desk.look().await;
 
@@ -970,6 +978,7 @@ async fn a_one_time_routines_answer_goes_where_it_said_after_its_file_is_gone() 
             "date": due.date().to_string(),
             "at": format!("{:02}:{:02}", due.hour(), due.minute()),
         },
+        "description": "d",
         "task": "a",
         "deliver_to": "telegram",
     }))
@@ -1003,7 +1012,7 @@ fn a_check_is_a_declared_function_and_not_words_in_the_task() {
     let routines = routines();
     let now = Timestamp::now().as_millisecond();
     let input = |task: &str, check: Option<&str>| {
-        let mut input = json!({ "name": "가격", "schedule": { "every_minutes": 5 }, "task": task });
+        let mut input = json!({ "name": "가격", "schedule": { "every_minutes": 5 }, "description": "d", "task": task });
         if let Some(check) = check {
             input["check"] = json!(check);
         }
@@ -1012,7 +1021,7 @@ fn a_check_is_a_declared_function_and_not_words_in_the_task() {
 
     let draft = routines
         .draft_add(
-            &json!({ "name": "회의", "schedule": { "at": "08:00" }, "task": "function check(x) 설명해 줘" }),
+            &json!({ "name": "회의", "schedule": { "at": "08:00" }, "description": "d", "task": "function check(x) 설명해 줘" }),
             now,
         )
         .expect("a plain routine");
@@ -1078,4 +1087,102 @@ fn a_busy_file_without_a_check_is_not_a_routine_however_it_came() {
             .iter()
             .all(|broken| broken.error.contains("at most every 30 minutes"))
     );
+}
+
+#[test]
+fn a_new_routine_says_what_it_does() {
+    let routines = routines();
+    let now = Timestamp::now().as_millisecond();
+
+    let bare = routines.draft_add(
+        &json!({ "name": "브리핑", "schedule": { "at": "08:00" }, "task": "a" }),
+        now,
+    );
+    assert!(bare.expect_err("no description").contains("`description`"));
+
+    let blank = routines.draft_add(
+        &json!({ "name": "브리핑", "schedule": { "at": "08:00" }, "description": "  ", "task": "a" }),
+        now,
+    );
+    assert!(blank.is_err(), "a blank description is none");
+}
+
+#[test]
+fn a_description_given_later_is_not_a_change_that_skips_runs() {
+    let routines = routines();
+    let source = file::write(
+        &Meta::parse(&json!({ "name": "손으로", "schedule": { "at": "08:00" }, "task": "a" }))
+            .expect("meta"),
+        None,
+    );
+    std::fs::create_dir_all(&routines.folder).expect("a folder");
+    std::fs::write(routines.path_of("손으로"), &source).expect("written");
+    let listed = routines.list().expect("listed").routines[0].clone();
+    let since = listed.run.since_ms;
+
+    routines
+        .describe("손으로", &listed.meta, "할 일을 알려 줘요", since + 60_000)
+        .expect("described");
+
+    let routine = routines.find("손으로").expect("found");
+    assert_eq!(routine.meta.description, "할 일을 알려 줘요");
+    assert_eq!(routine.meta.task, "a");
+    assert_eq!(routine.run.since_ms, since);
+
+    let mut blank = routines.find("손으로").expect("found").meta;
+    blank.description.clear();
+    routines
+        .describe("손으로", &blank, "다른 설명", since + 120_000)
+        .expect("left");
+    assert_eq!(
+        routines.find("손으로").expect("found").meta.description,
+        "할 일을 알려 줘요",
+        "one the owner or the model already wrote stays"
+    );
+}
+
+#[test]
+fn a_description_written_for_an_older_task_is_dropped() {
+    let routines = routines();
+    let source = file::write(
+        &Meta::parse(&json!({ "name": "손으로", "schedule": { "at": "08:00" }, "task": "a" }))
+            .expect("meta"),
+        None,
+    );
+    std::fs::create_dir_all(&routines.folder).expect("a folder");
+    std::fs::write(routines.path_of("손으로"), &source).expect("written");
+    let seen = routines.list().expect("listed").routines[0].meta.clone();
+    edit(
+        &routines,
+        json!({ "name": "손으로", "task": "b" }),
+        Timestamp::now().as_millisecond(),
+    )
+    .expect("edited");
+
+    routines
+        .describe(
+            "손으로",
+            &seen,
+            "a를 해요",
+            Timestamp::now().as_millisecond(),
+        )
+        .expect("dropped");
+
+    let routine = routines.find("손으로").expect("found");
+    assert_eq!(routine.meta.task, "b");
+    assert!(routine.meta.description.is_empty());
+}
+
+#[test]
+fn what_a_routine_shows_holds_no_invisible_marks() {
+    let meta = Meta::parse(&json!({
+        "name": "\u{202E}가격\u{200B} 알림",
+        "description": "\u{2066}가격을 알려 줘요\u{2069}\u{FEFF}",
+        "schedule": { "at": "08:00" },
+        "task": "a",
+    }))
+    .expect("meta");
+
+    assert_eq!(meta.name, "가격 알림");
+    assert_eq!(meta.description, "가격을 알려 줘요");
 }

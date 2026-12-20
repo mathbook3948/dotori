@@ -205,6 +205,7 @@ pub(crate) struct Settings {
     pub(crate) discord_owner_hint: &'static str,
     pub(crate) discord_owner_shape: &'static str,
     pub(crate) openai_needs_address: &'static str,
+    pub(crate) key_address_not_https: &'static str,
     pub(crate) openai_needs_model: &'static str,
     pub(crate) search_title: &'static str,
     /// The caption under the search card's title, which calls the assistant by its name.
@@ -532,6 +533,7 @@ pub(crate) const KOREAN: Settings = Settings {
     discord_owner_hint: "설정의 고급에서 개발자 모드를 켜고, 내 프로필을 눌러 \"사용자 ID 복사\"로 얻어요. 내 말에만 답해요.",
     discord_owner_shape: "Discord 사용자 ID는 123456789012345678처럼 긴 숫자예요",
     openai_needs_address: "주소를 넣고 모델을 골라 주세요",
+    key_address_not_https: "이 PC가 아닌 주소는 https://로 시작해야 해요",
     openai_needs_model: "모델을 골라 주세요",
     search_title: "임베딩 모델",
     search_about: || {
@@ -848,6 +850,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     discord_owner_hint: "Turn on Developer Mode under Advanced in Discord's settings, then click your profile and choose \"Copy User ID\". Only your messages get an answer.",
     discord_owner_shape: "A Discord user ID is a long number, like 123456789012345678.",
     openai_needs_address: "Enter the address and choose a model.",
+    key_address_not_https: "An address off this PC starts with https://.",
     openai_needs_model: "Choose a model.",
     search_title: "Embedding model",
     search_about: || {

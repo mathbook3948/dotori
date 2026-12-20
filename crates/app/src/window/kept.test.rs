@@ -19,7 +19,8 @@ fn moved_while(
     cx: &mut VisualTestContext,
     act: impl FnOnce(&mut VisualTestContext),
 ) -> Vec<&'static str> {
-    std::thread::sleep(crate::window::motion::STEP.duration * 2);
+    cx.executor()
+        .advance_clock(crate::window::motion::STEP.duration * 2);
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let _ = crate::window::motion::seen::take();
@@ -197,7 +198,7 @@ fn a_routine_turns_off_with_its_switch(cx: &mut TestAppContext) {
     let routines = crate::routines::Routines::of(&home);
     let draft = routines
         .draft_add(
-            &json!({ "name": "Morning", "schedule": { "at": "08:00" }, "task": "Say hi" }),
+            &json!({ "name": "Morning", "schedule": { "at": "08:00" }, "description": "d", "task": "Say hi" }),
             0,
         )
         .expect("a routine");

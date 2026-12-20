@@ -78,6 +78,8 @@ const BUILT_FOLDERS: ReadonlySet<string> = new Set(["link"]);
 
 const NATIVE_FOLDERS: ReadonlySet<string> = new Set(["modules", "plugins"]);
 
+const UBRN_LOCK = "tools/ubrn.Cargo.lock";
+
 const NATIVE_SOURCE =
   /(\.(kt|swift|gradle|xml|plist|pbxproj)|\/expo-module\.config\.json)$/;
 
@@ -93,10 +95,27 @@ export function foreignSources(paths: readonly string[]): string[] {
     .filter((path) => !BUILT_FOLDERS.has(path.split("/")[0] ?? ""))
     .filter((path) => !/\.tsx?$/.test(path))
     .filter((path) => !native(path))
+    .filter((path) => path !== UBRN_LOCK)
     .map(
       (path) =>
         `mobile/${path} is not TypeScript: the guards, the type checker and the compiler check read only .ts and .tsx`,
     );
+}
+
+export function ubrnLockProblems(bunLock: string, cargoLock: string): string[] {
+  const installed =
+    /"uniffi-bindgen-react-native": \["uniffi-bindgen-react-native@([^"]+)"/.exec(
+      bunLock,
+    )?.[1];
+  const locked =
+    /\[\[package\]\]\r?\nname = "uniffi-bindgen-react-native"\r?\nversion = "([^"]+)"/.exec(
+      cargoLock,
+    )?.[1];
+  return installed !== undefined && installed === locked
+    ? []
+    : [
+        `mobile/${UBRN_LOCK} locks the binding generator at ${locked ?? "no version"}, but bun.lock installs ${installed ?? "none"}: generate the lock again from that version's crates`,
+      ];
 }
 
 if (import.meta.main) {
@@ -116,6 +135,10 @@ if (import.meta.main) {
       await Bun.file(`${guards}mobile-entries.txt`).text(),
     ),
     ...foreignSources(tracked),
+    ...ubrnLockProblems(
+      await Bun.file(`${root}bun.lock`).text(),
+      await Bun.file(`${root}${UBRN_LOCK}`).text(),
+    ),
   ];
   for (const problem of problems) {
     process.stderr.write(`${problem}\n`);

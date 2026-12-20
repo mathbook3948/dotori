@@ -1,6 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
-import { GlassView } from "expo-glass-effect";
-import { useRef, useState, useSyncExternalStore } from "react";
+import {
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentRef,
+} from "react";
+import { BlurTargetView } from "expo-blur";
 import {
   FlatList,
   Pressable,
@@ -32,13 +37,13 @@ import {
   AWAY_FROM_LATEST,
   EXPAND_MS,
   GLASS,
-  GLASS_IN,
-  GLASS_OUT,
+  TOUCHES_STEER,
   FOLLOW_SLACK,
   ICON,
   RISE,
   sheets,
 } from "./look";
+import { Glass } from "./Glass";
 import { quotedLine } from "./quote";
 import { waitsOnOwner, type Item } from "./store";
 import { connection } from "../pc";
@@ -72,13 +77,16 @@ export function Chat() {
   const scheme = useScheme();
   const styles = sheets[scheme];
   const list = useRef<FlatList<Item>>(null);
+  const behind = useRef<ComponentRef<typeof View>>(null);
   const following = useRef(true);
+  const steered = useRef(false);
   const contentHeight = useRef(0);
   const viewHeight = useRef(0);
   const shown = useRef(false);
   const [away, setAway] = useState(false);
-  const [placing, setPlacing] = useState(false);
+  const [placesAt, setPlacesAt] = useState<number | null>(null);
   const [under, setUnder] = useState(0);
+  const [over, setOver] = useState(0);
   const latest = useSharedValue(0);
   const aimed = useRef(false);
   const latestShown = useAnimatedStyle(() => ({
@@ -93,13 +101,31 @@ export function Chat() {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     const left =
       contentSize.height - layoutMeasurement.height - contentOffset.y;
-    following.current = left <= FOLLOW_SLACK;
+    if (left <= FOLLOW_SLACK) {
+      following.current = true;
+    } else if (steered.current) {
+      following.current = false;
+    }
     const far = left > AWAY_FROM_LATEST;
     if (far !== aimed.current) {
       aimed.current = far;
       latest.set(withTiming(far ? 1 : 0, EXPAND));
     }
     setAway(far);
+  }
+
+  function steering() {
+    steered.current = true;
+  }
+
+  function letGo() {
+    steered.current = false;
+  }
+
+  function letGoUnflung(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    if ((event.nativeEvent.velocity?.y ?? 0) === 0) {
+      letGo();
+    }
   }
 
   function toEnd(animated: boolean) {
@@ -145,67 +171,80 @@ export function Chat() {
   return (
     <SafeAreaView testID="screen" style={styles.screen}>
       <KeyboardAvoidingView behavior="padding" style={styles.screen}>
-        <ChatHead
-          styles={styles}
-          scheme={scheme}
-          onOpen={() => setPlacing(true)}
-        />
         <View style={styles.lineArea}>
-          <FlatList
-            ref={list}
-            testID="lines"
-            style={styles.lineList}
-            data={items}
-            keyExtractor={(item) => item.id}
-            renderItem={({ item }) =>
-              item.kind === "line" ? (
-                <ChatLine
-                  line={item.line}
-                  day={days.get(item.line.id) ?? null}
-                  pictures={pictures}
-                  styles={styles}
-                  scheme={scheme}
-                  onQuote={toQuoted}
+          <BlurTargetView ref={behind} style={styles.lineList}>
+            <FlatList
+              ref={list}
+              testID="lines"
+              style={styles.lineList}
+              data={items}
+              keyExtractor={(item) => item.id}
+              renderItem={({ item }) =>
+                item.kind === "line" ? (
+                  <ChatLine
+                    line={item.line}
+                    day={days.get(item.line.id) ?? null}
+                    pictures={pictures}
+                    styles={styles}
+                    scheme={scheme}
+                    onQuote={toQuoted}
+                  />
+                ) : (
+                  <CardView
+                    card={item.card}
+                    last={item.id === items.at(-1)?.id}
+                    rooms={rooms}
+                    styles={styles}
+                    scheme={scheme}
+                  />
+                )
+              }
+              onScroll={scrolled}
+              onScrollBeginDrag={steering}
+              onScrollEndDrag={letGoUnflung}
+              onMomentumScrollEnd={letGo}
+              onTouchMove={TOUCHES_STEER ? steering : undefined}
+              onTouchEnd={TOUCHES_STEER ? letGo : undefined}
+              onContentSizeChange={grew}
+              onLayout={resized}
+              scrollEventThrottle={64}
+              onScrollToIndexFailed={(failed) =>
+                list.current?.scrollToOffset({
+                  offset: failed.averageItemLength * failed.index,
+                  animated: true,
+                })
+              }
+              ListFooterComponent={
+                <ChatFoot thinking={thinking} styles={styles} scheme={scheme} />
+              }
+              refreshControl={
+                <RefreshControl
+                  refreshing={pulling}
+                  onRefresh={pulled}
+                  tintColor={palettes[scheme].muted}
+                  colors={[palettes[scheme].muted]}
+                  progressBackgroundColor={palettes[scheme].surface}
                 />
-              ) : (
-                <CardView
-                  card={item.card}
-                  last={item.id === items.at(-1)?.id}
-                  rooms={rooms}
-                  styles={styles}
-                  scheme={scheme}
-                />
-              )
-            }
-            onScroll={scrolled}
-            onContentSizeChange={grew}
-            onLayout={resized}
-            scrollEventThrottle={64}
-            onScrollToIndexFailed={(failed) =>
-              list.current?.scrollToOffset({
-                offset: failed.averageItemLength * failed.index,
-                animated: true,
-              })
-            }
-            ListFooterComponent={
-              <ChatFoot thinking={thinking} styles={styles} scheme={scheme} />
-            }
-            refreshControl={
-              <RefreshControl
-                refreshing={pulling}
-                onRefresh={pulled}
-                tintColor={palettes[scheme].muted}
-                colors={[palettes[scheme].muted]}
-                progressBackgroundColor={palettes[scheme].surface}
-              />
-            }
-            keyboardDismissMode="interactive"
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={[
-              styles.lines,
-              placed({ paddingBottom: under }),
-            ]}
+              }
+              keyboardDismissMode="interactive"
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={[
+                styles.lines,
+                placed({ paddingTop: over, paddingBottom: under }),
+              ]}
+            />
+          </BlurTargetView>
+          <View
+            style={[styles.headFade, placed({ height: over })]}
+            pointerEvents="none"
           />
+          <View
+            style={styles.headFloat}
+            pointerEvents="box-none"
+            onLayout={(event) => setOver(event.nativeEvent.layout.height)}
+          >
+            <ChatHead styles={styles} scheme={scheme} onOpen={setPlacesAt} />
+          </View>
           <Animated.View
             testID="to-latest-place"
             pointerEvents={away ? "box-none" : "none"}
@@ -217,13 +256,13 @@ export function Chat() {
               latestShown,
             ]}
           >
-            <GlassView
-              glassEffectStyle={away ? GLASS_IN : GLASS_OUT}
-              isInteractive
-              style={[
-                styles.toLatestButton,
-                GLASS ? null : styles.toLatestSolid,
-              ]}
+            <Glass
+              styles={styles}
+              scheme={scheme}
+              shape="toLatestButton"
+              shown={away}
+              interactive
+              behind={behind}
             >
               <Pressable
                 testID="to-latest"
@@ -241,7 +280,7 @@ export function Chat() {
                   />
                 </Animated.View>
               </Pressable>
-            </GlassView>
+            </Glass>
           </Animated.View>
           <View
             style={styles.composerFloat}
@@ -252,19 +291,21 @@ export function Chat() {
               drafts={drafts}
               tooLarge={tooLarge}
               ready={phase === "open"}
+              behind={behind}
               styles={styles}
               scheme={scheme}
             />
           </View>
         </View>
       </KeyboardAvoidingView>
-      {placing ? (
+      {placesAt === null ? null : (
         <Places
           styles={styles}
           scheme={scheme}
-          onClose={() => setPlacing(false)}
+          under={placesAt}
+          onClose={() => setPlacesAt(null)}
         />
-      ) : null}
+      )}
       {held === null ? null : (
         <LineMenu
           held={held}

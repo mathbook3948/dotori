@@ -43,7 +43,7 @@ struct ErrorDetail {
 }
 
 pub(crate) fn client() -> Result<Client, String> {
-    Client::builder()
+    dotori_http::client()
         .timeout(REQUEST_TIMEOUT)
         .build()
         .map_err(|error| chain(&error))
