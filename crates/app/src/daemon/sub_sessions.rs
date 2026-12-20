@@ -71,6 +71,8 @@ impl Providers {
             RunnerKind::Codex => CodingAgent::Codex,
             RunnerKind::OpenCode => CodingAgent::OpenCode,
             RunnerKind::Pi => CodingAgent::Pi,
+            RunnerKind::Gemini => CodingAgent::Gemini,
+            RunnerKind::Antigravity => CodingAgent::Antigravity,
         };
         CliRunner {
             agent,

@@ -9,12 +9,13 @@
 ## 내용
 
 - LLM은 Anthropic, OpenAI, OpenAI 호환 API를 지원하고, OpenAI와 OpenAI 호환은 따로 둔다.
-- 서브 세션 실행기는 Claude Code, Codex, OpenCode, Pi를 지원하고, 다른 코딩 에이전트는 실행기를 추가해서 붙인다.
+- 서브 세션 실행기는 Claude Code, Codex, OpenCode, Pi, Gemini CLI, Antigravity를 지원하고, 다른 코딩 에이전트는 실행기를 추가해서 붙인다.
 - 서브 세션을 dotori가 직접 돌리는 내장 루프는 없다.
 - Agent Client Protocol을 내장한 에이전트는 그 프로토콜로 붙인다.
 - Codex는 공식 app-server 프로토콜로 붙인다.
 - Claude Code는 stream-json 입출력의 제어 메시지로 권한 요청을 주고받는다.
 - 실행할 때 npx로 내려받는 어댑터는 쓰지 않는다.
+- Gemini CLI의 모델은 명령줄로 고른다.
 - OpenCode 서브 세션은 보관되지 않고 주인의 OpenCode 세션 목록에 남는다.
 - 서브 세션의 에이전트가 묻는 권한은 메인 세션을 돌리는 PC의 창에서 카드로 주인에게 묻는다.
 - 에이전트는 스스로 판단하는 모드로 돌리고, 그 모드가 사람에게 넘기는 요청만 카드가 된다.

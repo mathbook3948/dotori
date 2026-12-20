@@ -58,6 +58,49 @@ fn opencode_speaks_the_agent_client_protocol() {
 }
 
 #[test]
+fn gemini_speaks_the_agent_client_protocol_with_its_model_on_the_command_line() {
+    let chosen = arguments(CodingAgent::Gemini, Some(&address()), Some("chosen-model"));
+    assert_eq!(chosen, ["--acp", "--model", "chosen-model"]);
+    let default = arguments(CodingAgent::Gemini, None, None);
+    assert_eq!(default, ["--acp"]);
+}
+
+#[test]
+fn antigravity_speaks_the_agent_client_protocol() {
+    let arguments = arguments(
+        CodingAgent::Antigravity,
+        Some(&address()),
+        Some("chosen-model"),
+    );
+    assert_eq!(arguments, ["acp"]);
+}
+
+#[test]
+fn agents_speaking_the_agent_client_protocol_get_the_server_in_the_session() {
+    for agent in [
+        CodingAgent::OpenCode,
+        CodingAgent::Gemini,
+        CodingAgent::Antigravity,
+    ] {
+        let mut command = Command::new("agent");
+        let made = configure_mcp(&mut command, agent, &address()).expect("set up");
+        assert!(made.is_none());
+        assert_eq!(command.as_std().get_envs().count(), 0, "{agent:?}");
+    }
+}
+
+#[test]
+fn antigravity_has_no_folder_of_its_own_to_point_at() {
+    let mut command = Command::new("agent");
+    set_account(
+        &mut command,
+        CodingAgent::Antigravity,
+        Some(Path::new("account")),
+    );
+    assert_eq!(command.as_std().get_envs().count(), 0);
+}
+
+#[test]
 fn pi_prints_one_shot_with_dotoris_instructions() {
     let arguments = arguments(CodingAgent::Pi, None, None);
     assert!(arguments.contains(&String::from("--print")));
@@ -100,6 +143,7 @@ fn an_account_points_the_agent_at_its_own_folder() {
         (CodingAgent::Codex, "CODEX_HOME"),
         (CodingAgent::OpenCode, "XDG_DATA_HOME"),
         (CodingAgent::Pi, "PI_CODING_AGENT_DIR"),
+        (CodingAgent::Gemini, "GEMINI_CLI_HOME"),
     ] {
         let mut command = Command::new("agent");
         set_account(&mut command, agent, Some(&folder));
