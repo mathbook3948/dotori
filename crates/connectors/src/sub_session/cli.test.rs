@@ -1,3 +1,4 @@
+use super::super::AllowAll;
 use super::*;
 
 fn address() -> McpAddress {
@@ -59,12 +60,14 @@ fn no_server_means_no_server_arguments() {
 }
 
 #[test]
-fn opencode_runs_privately_with_auto_approval() {
-    let arguments = arguments(CodingAgent::OpenCode, None, Path::new("last"), None);
-    assert_eq!(
-        arguments[..4],
-        ["run", "--standalone", "--auto", "--archived"]
+fn opencode_speaks_the_agent_client_protocol() {
+    let arguments = arguments(
+        CodingAgent::OpenCode,
+        Some(&address()),
+        Path::new("last"),
+        Some("chosen-model"),
     );
+    assert_eq!(arguments, ["acp"]);
 }
 
 #[test]
@@ -81,35 +84,6 @@ fn pi_prints_one_shot_with_dotoris_instructions() {
 }
 
 #[test]
-fn opencode_gets_dotori_as_a_remote_server_in_its_own_config() {
-    let config = open_code_config(&address(), None).expect("config");
-    let config: Value = serde_json::from_str(&config).expect("json");
-    let server = &config["mcp"]["servers"]["dotori"];
-    assert_eq!(server["type"], "remote");
-    assert_eq!(server["url"], "http://127.0.0.1:4000/mcp");
-    assert_eq!(server["oauth"], false);
-    assert_eq!(
-        server["headers"]["Authorization"],
-        "Bearer {env:DOTORI_MCP_TOKEN}"
-    );
-    assert!(!config.to_string().contains("secret"));
-}
-
-#[test]
-fn opencode_keeps_a_config_it_already_had() {
-    let existing = r#"{"permission":{"*":{"*":"allow"}}}"#;
-    let config = open_code_config(&address(), Some(existing)).expect("config");
-    let config: Value = serde_json::from_str(&config).expect("json");
-    assert_eq!(config["permission"]["*"]["*"], "allow");
-    assert_eq!(
-        config["mcp"]["servers"]["dotori"]["url"],
-        "http://127.0.0.1:4000/mcp"
-    );
-    let broken = open_code_config(&address(), Some("{not json")).expect_err("refused");
-    assert!(broken.contains("does not read as JSON"), "{broken}");
-}
-
-#[test]
 fn pi_reaches_dotoris_tools_through_a_throwaway_extension() {
     assert!(PI_MCP_EXTENSION.contains("registerMcpServer"));
     assert!(PI_MCP_EXTENSION.contains("DOTORI_MCP_URL"));
@@ -119,12 +93,7 @@ fn pi_reaches_dotoris_tools_through_a_throwaway_extension() {
 
 #[test]
 fn a_model_is_asked_for_when_the_provider_names_one() {
-    for agent in [
-        CodingAgent::ClaudeCode,
-        CodingAgent::Codex,
-        CodingAgent::OpenCode,
-        CodingAgent::Pi,
-    ] {
+    for agent in [CodingAgent::ClaudeCode, CodingAgent::Codex, CodingAgent::Pi] {
         let with = arguments(agent, None, Path::new("last"), Some("chosen-model"));
         let at = with
             .iter()
@@ -208,6 +177,7 @@ async fn a_run_returns_the_agent_answer_and_its_failures() {
         mcp: Some(Arc::new(Fixed)),
         limit: Duration::from_secs(10),
         hidden_env: Vec::new(),
+        approver: Arc::new(AllowAll),
     };
     let spec = |title: &str| SubSessionSpec {
         title: String::from(title),
@@ -250,6 +220,7 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
         mcp: None,
         limit: Duration::from_secs(10),
         hidden_env: Vec::new(),
+        approver: Arc::new(AllowAll),
     };
     let spec = |at: Option<&Path>| SubSessionSpec {
         title: String::from("t"),
@@ -302,6 +273,7 @@ async fn a_run_past_its_limit_ends_with_everything_it_started() {
         mcp: None,
         limit: Duration::from_secs(1),
         hidden_env: Vec::new(),
+        approver: Arc::new(AllowAll),
     };
     let outcome = runner
         .run(SubSessionSpec {
@@ -328,14 +300,14 @@ async fn a_run_past_its_limit_ends_with_everything_it_started() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn opencode_and_pi_give_their_last_text() {
+async fn pi_gives_its_last_text() {
     let folder = std::env::temp_dir().join(format!("dotori-cli-text-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("made");
     let script = folder.join("fake-agent");
     dotori_testing::program(&script, "#!/bin/sh\ncat >/dev/null\nprintf '  done  \\n'\n");
-    for agent in [CodingAgent::OpenCode, CodingAgent::Pi] {
+    {
         let runner = CliRunner {
-            agent,
+            agent: CodingAgent::Pi,
             program: script.clone(),
             model: None,
             account: None,
@@ -343,6 +315,7 @@ async fn opencode_and_pi_give_their_last_text() {
             mcp: None,
             limit: Duration::from_secs(10),
             hidden_env: Vec::new(),
+            approver: Arc::new(AllowAll),
         };
         let outcome = runner
             .run(SubSessionSpec {
@@ -355,9 +328,71 @@ async fn opencode_and_pi_give_their_last_text() {
             .await;
         assert!(
             matches!(&outcome, SubSessionOutcome::Finished(text) if text == "done"),
-            "{agent:?}: {outcome:?}"
+            "{outcome:?}"
         );
     }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn opencode_runs_one_session_over_the_agent_client_protocol() {
+    let folder = std::env::temp_dir().join(format!("dotori-cli-acp-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("made");
+    let script = folder.join("fake-opencode");
+    let said = folder.join("said");
+    dotori_testing::program(
+        &script,
+        &format!(
+            "#!/bin/sh\n\
+             [ \"$1\" = acp ] || exit 9\n\
+             read line; echo \"$line\" >> {said}\n\
+             echo '{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{{\"protocolVersion\":1,\"agentCapabilities\":{{\"mcpCapabilities\":{{\"http\":true}}}}}}}}'\n\
+             read line; echo \"$line\" >> {said}\n\
+             echo '{{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{{\"sessionId\":\"s\"}}}}'\n\
+             read line; echo \"$line\" >> {said}\n\
+             echo '{{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{{\"sessionId\":\"s\",\"update\":{{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{{\"type\":\"text\",\"text\":\"done\"}}}}}}}}'\n\
+             echo '{{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{{\"stopReason\":\"end_turn\"}}}}'\n\
+             cat > /dev/null\n",
+            said = said.display()
+        ),
+    );
+    struct Fixed;
+    impl McpServer for Fixed {
+        fn address(&self) -> BoxFuture<'_, Result<McpAddress, String>> {
+            Box::pin(async { Ok(address()) })
+        }
+    }
+    let runner = CliRunner {
+        agent: CodingAgent::OpenCode,
+        program: script,
+        model: None,
+        account: None,
+        folder: folder.join("work"),
+        mcp: Some(Arc::new(Fixed)),
+        limit: Duration::from_secs(10),
+        hidden_env: Vec::new(),
+        approver: Arc::new(AllowAll),
+    };
+    let outcome = runner
+        .run(SubSessionSpec {
+            title: String::from("t"),
+            brief: String::from("b"),
+            folder: None,
+            provider: None,
+            pc: None,
+        })
+        .await;
+    assert_eq!(outcome, SubSessionOutcome::Finished(String::from("done")));
+    let said = std::fs::read_to_string(&said).expect("the agent heard dotori");
+    let methods: Vec<String> = said
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("json")["method"].to_string())
+        .collect();
+    assert_eq!(
+        methods,
+        ["\"initialize\"", "\"session/new\"", "\"session/prompt\""]
+    );
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -378,6 +413,7 @@ async fn a_server_that_is_down_fails_the_run_before_it_starts() {
         mcp: Some(Arc::new(Down)),
         limit: Duration::from_secs(1),
         hidden_env: Vec::new(),
+        approver: Arc::new(AllowAll),
     };
     let outcome = runner
         .run(SubSessionSpec {
