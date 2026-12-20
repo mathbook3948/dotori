@@ -26,6 +26,7 @@ use super::screencast;
 use super::tabs::OpenTab;
 use super::tabs::Tabs;
 use crate::Tab;
+use crate::auth::asker;
 use crate::card::Hidden;
 use crate::cdp::Cdp;
 use crate::fetch;
@@ -198,19 +199,32 @@ pub(super) async fn watch(
                 None
             }
             Some("Fetch.authRequired") => {
-                let challenge = params.get("authChallenge").cloned().unwrap_or(Value::Null);
+                let request = params.get("requestId").cloned().unwrap_or(Value::Null);
+                let main_frame = tabs
+                    .of_session(session)
+                    .zip(session)
+                    .and_then(|(open, session)| open.window_of(session))
+                    .map(|window| window.frame.clone());
+                let Some(origin) = asker(&params, main_frame.as_deref()) else {
+                    let _ = cdp
+                        .send(
+                            "Fetch.continueWithAuth",
+                            json!({
+                                "requestId": request,
+                                "authChallengeResponse": { "response": "CancelAuth" },
+                            }),
+                            session,
+                        )
+                        .await;
+                    continue;
+                };
                 let id = {
                     let mut waiting = logins.lock().expect("unpoisoned");
                     let id = waiting.ask(
                         Arc::clone(&cdp),
-                        params.get("requestId").cloned().unwrap_or(Value::Null),
+                        request,
                         session.map(str::to_owned),
-                        challenge
-                            .get("origin")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_owned(),
-                        challenge.get("realm").cloned().unwrap_or(Value::Null),
+                        origin,
                     );
                     screen.update(json!({ "login": waiting.shown() }));
                     id

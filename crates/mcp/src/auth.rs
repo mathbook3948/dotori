@@ -1,6 +1,10 @@
 //! Challenges a page asks for over HTTP authentication. Each waits for the owner's answer in the chat
 //! window under a number of its own, so an answer only ever reaches the request it was typed for.
 
+use std::net::IpAddr;
+
+use dotori_core::unseen;
+use reqwest::Url;
 use serde_json::Value;
 use serde_json::json;
 
@@ -14,7 +18,6 @@ pub(crate) struct Challenge<T> {
     pub(crate) request: Value,
     pub(crate) session: Option<String>,
     pub(crate) origin: String,
-    pub(crate) realm: Value,
     pub(crate) again: bool,
 }
 
@@ -45,7 +48,6 @@ impl<T> Challenges<T> {
         request: Value,
         session: Option<String>,
         origin: String,
-        realm: Value,
     ) -> u64 {
         let id = self.next;
         self.next += 1;
@@ -56,7 +58,6 @@ impl<T> Challenges<T> {
             request,
             session,
             origin,
-            realm,
             again,
         });
         id
@@ -85,11 +86,45 @@ impl<T> Challenges<T> {
             json!({
                 "id": login.id,
                 "origin": login.origin,
-                "realm": login.realm,
                 "again": login.again,
             })
         })
     }
+}
+
+/// The origin the owner is asked to log in to for the `Fetch.authRequired` event `params`, or
+/// `None` when the owner is not asked at all: a proxy is named by its own origin, and a server
+/// only when it answered the document of the window whose main frame is `main_frame`, over
+/// https or on this PC. What the server calls its realm is never used.
+pub(crate) fn asker(params: &Value, main_frame: Option<&str>) -> Option<String> {
+    let challenge = params.get("authChallenge")?;
+    if challenge.get("source").and_then(Value::as_str) == Some("Proxy") {
+        let origin = challenge.get("origin").and_then(Value::as_str)?;
+        let url = Url::parse(origin).ok()?;
+        return Some(unseen::shown(&url.origin().ascii_serialization()).into_owned());
+    }
+    let document = params.get("resourceType").and_then(Value::as_str) == Some("Document");
+    let frame = params.get("frameId").and_then(Value::as_str);
+    if !document || frame.is_none() || frame != main_frame {
+        return None;
+    }
+    let url = Url::parse(params.pointer("/request/url").and_then(Value::as_str)?).ok()?;
+    let asks = match url.scheme() {
+        "https" => true,
+        "http" => {
+            let host = url.host_str()?.trim_end_matches('.').to_ascii_lowercase();
+            match host
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .parse::<IpAddr>()
+            {
+                Ok(address) => address.is_loopback(),
+                Err(_) => host == "localhost" || host.ends_with(".localhost"),
+            }
+        }
+        _ => false,
+    };
+    asks.then(|| unseen::shown(&url.origin().ascii_serialization()).into_owned())
 }
 
 #[cfg(test)]

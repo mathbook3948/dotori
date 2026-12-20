@@ -1266,6 +1266,34 @@ async fn a_name_that_leads_to_this_pc_is_refused_for_a_page_a_fetch_and_a_redire
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_frame_from_another_site_never_asks_the_owner_to_log_in() {
+    let site = site(&[(
+        "/framed",
+        "<html><head><title>Framed</title></head><body><iframe src=\"https://other.test/guarded\"></iframe></body></html>",
+    )])
+    .await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let page = Page::new(&running, &main);
+    page.go("https://shop.test/framed").await.expect("opened");
+    time::sleep(Duration::from_millis(1500)).await;
+
+    assert!(
+        site.asked
+            .lock()
+            .expect("unpoisoned")
+            .iter()
+            .any(|path| path == GUARDED),
+        "the frame asked"
+    );
+    assert!(
+        browser.screen.state.lock().expect("unpoisoned")["login"].is_null(),
+        "a frame raised the login card"
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn a_page_that_asks_for_a_login_waits_for_the_owners_answer() {
     let site = site(&[]).await;
     let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
@@ -1294,6 +1322,7 @@ async fn a_page_that_asks_for_a_login_waits_for_the_owners_answer() {
     };
     let asked = waited(Arc::clone(&browser), 0).await;
     assert_eq!(asked["origin"], SHOP_ORIGIN, "{asked}");
+    assert!(asked.get("realm").is_none(), "{asked}");
     assert_eq!(asked["again"], false);
     let first = asked["id"].as_u64().expect("numbered");
 
