@@ -166,6 +166,24 @@ test("the menu hands the line to the system's share sheet", async () => {
   );
 });
 
+test("the button to the latest line fades in when reading back and out at the bottom", async () => {
+  const page = await opened("light");
+  await talked(page, "first", "long ".repeat(400));
+  const button = page.getByTestId("to-latest");
+  const drawn = (property: "opacity" | "pointerEvents") =>
+    button.evaluate(
+      (node, name) => getComputedStyle(node.parentElement ?? node)[name],
+      property,
+    );
+  expect(await soon(async () => (await drawn("opacity")) === "0")).toBe(true);
+  expect(await drawn("pointerEvents")).toBe("none");
+  await saying(page, "first").scrollIntoViewIfNeeded();
+  expect(await soon(async () => (await drawn("opacity")) === "1")).toBe(true);
+  await button.click();
+  expect(await soon(async () => (await drawn("opacity")) === "0")).toBe(true);
+  expect(await drawn("pointerEvents")).toBe("none");
+});
+
 test("a quote leads back to the line it answers", async () => {
   const page = await opened("light");
   await talked(page, "first", "long ".repeat(400));

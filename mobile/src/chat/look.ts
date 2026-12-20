@@ -40,6 +40,8 @@ export const PLACES_TOP =
 export const ASK_BUTTON = 44;
 export const AWAY_FROM_LATEST = 240;
 export const FOLLOW_SLACK = 48;
+export const EXPAND_MS = Number.parseInt(motion.expand.duration, 10);
+export const RISE = spacing.rise;
 export const CHART = 120;
 export const TOGGLE_WIDTH = 46;
 export const TOGGLE_HEIGHT = 28;
@@ -828,6 +830,8 @@ function sheet(scheme: Scheme) {
       position: "absolute",
       right: spacing.lg,
       bottom: spacing.md,
+    },
+    toLatestButton: {
       width: BUTTON,
       height: BUTTON,
       borderRadius: rounded.full,
