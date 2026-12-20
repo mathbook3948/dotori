@@ -158,6 +158,7 @@ impl ChatView {
             menu_focus: cx.focus_handle(),
             replying: None,
             jump: None,
+            latest_fade: None,
             watched_sent: None,
         }
     }

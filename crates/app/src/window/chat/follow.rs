@@ -8,6 +8,7 @@ use gpui::Context;
 use gpui::MouseButton;
 use gpui::Pixels;
 use gpui::SharedString;
+use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
@@ -21,9 +22,11 @@ use super::Jump;
 use super::LinkState;
 use super::SEND_SIDE;
 use super::WORKING_ROW;
+use super::entering;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::ARROW_DOWN_ICON;
 use crate::window::motion::FOLLOW;
+use crate::window::motion::Fold;
 use crate::window::motion::GLIDE;
 use crate::window::parts::ICON_BUTTON_ICON;
 use crate::window::parts::tip;
@@ -41,7 +44,64 @@ impl ChatView {
         self.scroll.laid_out() && self.follow == Follow::Off && !self.at_bottom()
     }
 
-    pub(super) fn to_latest(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    /// How far the round button down to the latest line shows at `now`, from 0 to 1, or nothing
+    /// once it faded out. It fades in when the owner scrolls up and out when they are back down,
+    /// with `motion.expand`, turning back from where it is if they change their mind halfway.
+    pub(super) fn fade_to_latest(&mut self, window: &mut Window, now: Instant) -> Option<f32> {
+        let wanted = self.shows_to_latest();
+        match &mut self.latest_fade {
+            Some(fold) if fold.opens() != wanted => fold.turn(wanted, now),
+            Some(_) => {}
+            None if wanted => self.latest_fade = Some(Fold::opening(now)),
+            None => return None,
+        }
+        let fold = self.latest_fade?;
+        if fold.shut(now) {
+            self.latest_fade = None;
+            return None;
+        }
+        if fold.moving(now) {
+            fold.seen(now);
+            window.request_animation_frame();
+        }
+        Some(fold.shown_at(now))
+    }
+
+    pub(super) fn to_latest(
+        &self,
+        theme: &Theme,
+        shown: f32,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let opens = self.latest_fade.is_some_and(|fold| fold.opens());
+        let button = entering(div(), shown)
+            .id("to-latest")
+            .debug_selector(|| String::from("to-latest"))
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(SEND_SIDE))
+            .rounded_full()
+            .card(theme)
+            .child(
+                svg()
+                    .path(ARROW_DOWN_ICON)
+                    .size(px(ICON_BUTTON_ICON))
+                    .text_color(theme.text),
+            );
+        let button = if opens {
+            button
+                .cursor_pointer()
+                .hover(|button| button.bg(theme.bubble))
+                .tooltip(tip(vec![SharedString::new_static(words().chat.to_latest)]))
+                .in_tab_order(theme)
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                    view.go_to_latest(cx);
+                }))
+        } else {
+            button
+        };
         div()
             .absolute()
             .bottom_3()
@@ -49,31 +109,7 @@ impl ChatView {
             .right_0()
             .flex()
             .justify_center()
-            .child(
-                div()
-                    .id("to-latest")
-                    .debug_selector(|| String::from("to-latest"))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(SEND_SIDE))
-                    .rounded_full()
-                    .card(theme)
-                    .cursor_pointer()
-                    .hover(|button| button.bg(theme.bubble))
-                    .tooltip(tip(vec![SharedString::new_static(words().chat.to_latest)]))
-                    .child(
-                        svg()
-                            .path(ARROW_DOWN_ICON)
-                            .size(px(ICON_BUTTON_ICON))
-                            .text_color(theme.text),
-                    )
-                    .in_tab_order(theme)
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
-                        view.go_to_latest(cx);
-                    })),
-            )
+            .child(button)
     }
 
     fn go_to_latest(&mut self, cx: &mut Context<Self>) {
