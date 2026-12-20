@@ -7,6 +7,7 @@ use std::time::SystemTime;
 
 use super::*;
 use crate::carried::Room;
+use crate::channel::ChannelError;
 use crate::id::ExternalMessageId;
 use crate::id::ExternalUserId;
 use crate::llm::Failure;
