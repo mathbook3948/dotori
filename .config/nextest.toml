@@ -7,7 +7,7 @@ test-threads = 16
 default-filter = "not (binary_id(dotori::bin/dotori) & test(/^window::/))"
 
 [[profile.default.overrides]]
-filter = "binary_id(dotori::desktop)"
+filter = "binary_id(dotori::desktop) | (package(dotori-desktop) & test(/^atspi::/))"
 test-group = "screen"
 
 [profile.window]
