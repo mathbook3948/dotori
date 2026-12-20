@@ -286,13 +286,16 @@ pub struct RoutineList {
     pub failed: Option<String>,
 }
 
-/// One routine on the routines page: the id that names it back, its name, when it runs and
-/// where it sends what it finds, when it runs next, whether it is on, why its last run failed,
-/// and the app it sends to, as `telegram`, or `None` when it tells the conversation.
+/// One routine on the routines page: the id that names it back, its name, what it does, empty
+/// while it has no description, when it runs and where it sends what it finds, when it runs
+/// next, whether it is on, why its last run failed, and the app it sends to, as `telegram`, or
+/// `None` when it tells the conversation.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoutineRow {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub about: String,
     pub under: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<String>,

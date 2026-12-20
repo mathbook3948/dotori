@@ -25,7 +25,7 @@ import type {
   SettingsPart,
   SettingsRow,
 } from "./link";
-import { encoded } from "../attach/read";
+import { encoded } from "../attach/base64";
 
 function run(text: string, bold = false, code = false): Run {
   return { text, bold, code };
@@ -379,6 +379,7 @@ export const SAMPLE_ROUTINES: RoutineList = {
     {
       id: "아침-브리핑",
       name: "아침 브리핑",
+      about: "오늘 일정과 날씨를 정리해 알려 줘요",
       under: "매일 오전 8:00, Telegram에도 보내요",
       next: "내일 오전 8:00",
       on: true,
@@ -388,6 +389,7 @@ export const SAMPLE_ROUTINES: RoutineList = {
     {
       id: "주간-정리",
       name: "주간 정리",
+      about: "이번 주에 한 일과 다음 주 할 일을 정리해요",
       under: "일 오후 9:00, Slack에도 보내요",
       next: null,
       on: false,
@@ -397,6 +399,7 @@ export const SAMPLE_ROUTINES: RoutineList = {
     {
       id: "화분-물-주기-알림",
       name: "화분 물 주기 알림",
+      about: "",
       under: "매일 오후 7:30",
       next: "내일 오후 7:30",
       on: true,

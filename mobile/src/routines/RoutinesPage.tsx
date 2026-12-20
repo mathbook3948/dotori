@@ -195,7 +195,9 @@ function Routine({
       <GestureDetector gesture={pan}>
         <Animated.View
           accessible
-          accessibilityLabel={row.name}
+          accessibilityLabel={
+            row.about === "" ? row.name : `${row.name}, ${row.about}`
+          }
           accessibilityActions={REMOVING}
           onAccessibilityAction={() => routines.remove(row.id)}
           style={[styles.routineRow, sliding]}
@@ -205,6 +207,11 @@ function Routine({
           </View>
           <View style={styles.routineMain}>
             <Text style={styles.routineName}>{keptTogether(row.name)}</Text>
+            {row.about === "" ? null : (
+              <Text testID="routine-about" style={styles.routineAbout}>
+                {keptTogether(row.about)}
+              </Text>
+            )}
             <Text style={styles.routineUnder}>{keptTogether(row.under)}</Text>
             {row.next === null ? null : (
               <Text testID="routine-next" style={styles.routineNext}>

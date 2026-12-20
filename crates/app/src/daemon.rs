@@ -143,6 +143,15 @@ const WINDOWS_TOLD: Duration = Duration::from_secs(1);
 const WAIT_FOR_SETUP: Duration = Duration::from_secs(2);
 const JOB_SEEN_FOR: Duration = Duration::from_secs(30);
 
+fn gather_for() -> Duration {
+    std::env::var("DOTORI_GATHER_MS")
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+        .and_then(|gather| gather.parse().ok())
+        .filter(|gather| *gather <= 60_000)
+        .map_or(GATHER_FOR, Duration::from_millis)
+}
+
 /// Runs the agent without a tray, for the end-to-end test, until Ctrl-C or a terminate signal.
 #[cfg(debug_assertions)]
 pub(crate) async fn run(home: Home) -> Result<(), String> {
@@ -707,7 +716,7 @@ pub(crate) async fn serve(
         queue_capacity: QUEUE,
         seen_capacity: SEEN,
         tool_timeout: TOOL_TIMEOUT,
-        gather_for: GATHER_FOR,
+        gather_for: gather_for(),
     };
     store.open_door(door::SCREEN, &screen_door)?;
     store.open_door(door::DAEMON, &door)?;
@@ -906,7 +915,12 @@ fn link(
     };
     let own = hub.own().to_owned();
     let copies = Copies::start(Arc::clone(&hub), records.clone());
-    let keeper = Keeper::start(Arc::clone(&hub), own.clone(), &[BROWSER_JOB]);
+    let keeper = Keeper::start_paced(
+        Arc::clone(&hub),
+        own.clone(),
+        &[BROWSER_JOB],
+        crate::peers::lease_pace(),
+    );
     let _ = kept.set(Arc::clone(&keeper));
     if first_run::read(store) != FirstRun::Joined {
         keeper.want(MAIN_JOB, true);

@@ -15,5 +15,7 @@ package.json
 plugins
 src
 tools
+tsconfig.android.json
 tsconfig.app.json
+tsconfig.ios.json
 tsconfig.json

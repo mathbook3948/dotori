@@ -10,6 +10,7 @@ use gpui::Window;
 use super::ChatView;
 use super::LinkState;
 use super::Showing;
+use crate::window::motion::now;
 
 impl ChatView {
     pub(super) fn report_watch(&mut self, window: &Window) {
@@ -40,7 +41,7 @@ impl ChatView {
         match card {
             Some(n) => self.go_to_line(n, cx),
             None => {
-                self.go_down();
+                self.go_down(now(cx));
                 cx.notify();
             }
         }

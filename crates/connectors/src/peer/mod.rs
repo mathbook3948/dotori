@@ -6,6 +6,7 @@ pub mod hub;
 pub mod lease;
 mod route;
 
+use std::collections::BTreeSet;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
@@ -17,17 +18,18 @@ use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 
-/// Which PCs the owner approved, and which they took away. Every PC keeps a copy and the copies
-/// are merged, so a later approval or removal wins.
+/// Which devices the owner approved, and which they took away. Every PC keeps a copy and the
+/// copies are merged. Only an invite approves a device, and a key taken away stays away in every
+/// merge, whatever the clocks say, so a device comes back only with a new key and a new invite.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Book {
     #[serde(default)]
     pub peers: Vec<Peer>,
     #[serde(default)]
-    pub removed: Vec<Removed>,
+    pub removed: BTreeSet<String>,
 }
 
-/// An approved PC.
+/// An approved device.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Peer {
     pub device: String,
@@ -37,19 +39,36 @@ pub struct Peer {
     pub public_key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// When the device joined with an invite.
     pub since: u64,
+    /// When a PC last heard the device's name and address from the device itself. The latest
+    /// wins when books are merged, and it approves nothing.
+    #[serde(default)]
+    pub heard: u64,
     /// The device is a chat window, such as a phone, that joined with a code. It opens lines to
     /// a PC only as a window and is never dialed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub window: bool,
 }
 
-/// A PC the owner took away, and when.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Removed {
-    #[serde(rename = "key")]
-    pub public_key: String,
-    pub at: u64,
+impl Peer {
+    fn hear(&mut self, other: &Peer) -> bool {
+        if other.heard <= self.heard {
+            if self.address.is_none() && other.address.is_some() {
+                self.address.clone_from(&other.address);
+                return true;
+            }
+            return false;
+        }
+        let address = other.address.clone().or_else(|| self.address.clone());
+        let changed =
+            self.device != other.device || self.name != other.name || self.address != address;
+        self.device.clone_from(&other.device);
+        self.name.clone_from(&other.name);
+        self.address = address;
+        self.heard = other.heard;
+        changed
+    }
 }
 
 impl Book {
@@ -57,35 +76,18 @@ impl Book {
         self.peers.iter().find(|peer| peer.public_key == key)
     }
 
-    /// Approves `peer`, unless it was removed later than it was approved. Says whether the book
-    /// changed.
+    /// Approves `peer`, which just joined with an invite, unless its key was ever taken away.
+    /// Says whether the book changed.
     pub fn approve(&mut self, peer: Peer) -> bool {
-        if let Some(removed) = self
-            .removed
-            .iter()
-            .position(|removed| removed.public_key == peer.public_key)
-        {
-            if self.removed[removed].at >= peer.since {
-                return false;
-            }
-            self.removed.remove(removed);
+        if self.removed.contains(&peer.public_key) {
+            return false;
         }
         match self
             .peers
             .iter_mut()
             .find(|known| known.public_key == peer.public_key)
         {
-            Some(known) if *known == peer => false,
-            Some(known) if peer.since > known.since => {
-                let address = peer.address.clone().or_else(|| known.address.clone());
-                *known = Peer { address, ..peer };
-                true
-            }
-            Some(known) if known.address.is_none() && peer.address.is_some() => {
-                known.address = peer.address;
-                true
-            }
-            Some(_) => false,
+            Some(known) => known.hear(&peer),
             None => {
                 self.peers.push(peer);
                 true
@@ -93,68 +95,45 @@ impl Book {
         }
     }
 
-    /// Takes a PC away at `at`, unless it was approved again later.
-    pub fn remove(&mut self, key: &str, at: u64) -> bool {
-        if self.find(key).is_some_and(|peer| peer.since > at) {
-            return false;
-        }
+    /// Takes the device with `key` away for good.
+    pub fn remove(&mut self, key: &str) -> bool {
         let before = self.peers.len();
         self.peers.retain(|peer| peer.public_key != key);
-        match self
-            .removed
-            .iter_mut()
-            .find(|removed| removed.public_key == key)
-        {
-            Some(removed) if removed.at >= at => before != self.peers.len(),
-            Some(removed) => {
-                removed.at = at;
-                true
-            }
-            None => {
-                self.removed.push(Removed {
-                    public_key: key.to_owned(),
-                    at,
-                });
-                true
-            }
-        }
+        self.removed.insert(key.to_owned()) || before != self.peers.len()
     }
 
-    /// Takes in what another PC's book says, leaving out this PC's own key. Says whether this
-    /// book changed.
-    /// Times from the future are taken as now, so no PC can make an approval that later
-    /// removals cannot undo.
-    pub fn merge(&mut self, other: &Book, own: &str, now: u64) -> bool {
+    /// Takes in the book the PC with key `from` sent, leaving out what it says about this PC,
+    /// `own`, and about itself. Says whether this book changed. Times from the future are taken
+    /// as `now`.
+    pub fn merge(&mut self, other: &Book, own: &str, from: &str, now: u64) -> bool {
         let mut changed = false;
-        for removed in &other.removed {
-            changed |= self.remove(&removed.public_key, removed.at.min(now));
+        for key in &other.removed {
+            changed |= self.remove(key);
         }
         for peer in &other.peers {
-            if peer.public_key != own {
-                changed |= self.approve(Peer {
-                    since: peer.since.min(now),
-                    ..peer.clone()
-                });
+            if peer.public_key == own || peer.public_key == from {
+                continue;
             }
+            changed |= self.approve(Peer {
+                heard: peer.heard.min(now),
+                ..peer.clone()
+            });
         }
         changed
     }
 
-    /// Records where a linked PC says it can be reached now.
+    /// Records the name and address a linked device gives for itself now.
     pub fn moved(&mut self, key: &str, hello: &wire::Hello) -> bool {
         let Some(peer) = self.peers.iter_mut().find(|peer| peer.public_key == key) else {
             return false;
         };
-        let address = hello.address.clone().or_else(|| peer.address.clone());
-        let changed =
-            peer.device != hello.device || peer.name != hello.name || peer.address != address;
-        if changed {
-            peer.device = hello.device.clone();
-            peer.name = hello.name.clone();
-            peer.address = address;
-            peer.since = peer.since.max(now());
-        }
-        changed
+        peer.hear(&Peer {
+            device: hello.device.clone(),
+            name: hello.name.clone(),
+            address: hello.address.clone(),
+            heard: now().max(peer.heard.saturating_add(1)),
+            ..peer.clone()
+        })
     }
 }
 

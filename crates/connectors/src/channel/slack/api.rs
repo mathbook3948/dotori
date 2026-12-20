@@ -93,7 +93,7 @@ impl Api {
         app_token: Secret<String>,
         bot_token: Secret<String>,
     ) -> Result<Self, String> {
-        let client = Client::builder()
+        let client = dotori_http::client()
             .timeout(TIMEOUT)
             .build()
             .map_err(|error| error.to_string())?;
@@ -473,6 +473,11 @@ impl Api {
     }
 
     async fn send(&self, method: &str, body: &Value) -> Result<Value, ApiError> {
+        let mut body = body.clone();
+        if method == "chat.postMessage" {
+            body["unfurl_links"] = json!(false);
+            body["unfurl_media"] = json!(false);
+        }
         let body = body.to_string();
         self.call(method, || {
             self.post(method)

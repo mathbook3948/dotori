@@ -68,6 +68,11 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
         "maxItems": 12,
         "description": "The names of the tools the check calls as `tools.<name>(input)`, such as read_desktop or a connector's read tool. Only tools that need nobody's OK are allowed: not the ones that reach the owner in the browser, change files or run commands, or that the owner set to ask. The one exception is fill_login, which in a check never asks the owner. A check that lists tools reaches only the `hosts` it lists, with `fetch`, fetch_url or read_page, and one that lists a tool that reads this PC, such as read_file or read_desktop, cannot run run_in_browser, whose code reaches any host."
     });
+    let description = json!({
+        "type": "string",
+        "maxLength": 200,
+        "description": routines::ABOUT_DESCRIPTION
+    });
     [
         ToolSpec {
             name: ToolName::own(routines::ADD),
@@ -90,13 +95,13 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
                     "schedule": schedule,
                     "task": { "type": "string", "maxLength": 1000, "description": "What to do when it runs, in the owner's words." },
                     "deliver_to": deliver,
-                    "description": { "type": "string", "maxLength": 200 },
+                    "description": description,
                     "check": check,
                     "secrets": secrets,
                     "tools": tools,
                     "hosts": hosts
                 },
-                "required": ["name", "schedule", "task"]
+                "required": ["name", "schedule", "task", "description"]
             })
             .to_string(),
         },
@@ -105,7 +110,8 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
             description: String::from(
                 "Changes a routine when the owner asks: give its `name` now and only the fields \
                  that change. `new_name` renames it, `enabled` false pauses it and true starts \
-                 it again, `check` replaces its check, and an empty `check` removes it. Any \
+                 it again, `check` replaces its check, and an empty `check` removes it. When \
+                 a change alters what the routine does, give a `description` that says it. Any \
                  change but a pause shows the owner the whole routine on a card and is saved \
                  only when they allow it.",
             ),
@@ -118,7 +124,7 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
                     "task": { "type": "string", "maxLength": 1000 },
                     "deliver_to": deliver,
                     "enabled": { "type": "boolean" },
-                    "description": { "type": "string", "maxLength": 200 },
+                    "description": description,
                     "check": check,
                     "secrets": secrets,
                     "tools": tools,

@@ -364,12 +364,33 @@ fn attached(
                     screen.update(json!({ "error": error }));
                     return;
                 }
-                let _ = start_without_account_requests(&cdp, &attached).await;
+                let agent = async {
+                    if let Some(agent) = agent {
+                        let _ = cdp
+                            .send("Emulation.setUserAgentOverride", agent, Some(&attached))
+                            .await;
+                    }
+                };
+                let _ = tokio::join!(agent, start_without_account_requests(&cdp, &attached));
             }
             (Some("page"), None) => {
                 let _ = cdp
                     .send("Target.closeTarget", json!({ "targetId": target }), None)
                     .await;
+            }
+            (Some("worker" | "shared_worker" | "service_worker"), _) if agent.is_some() => {
+                let _ = tokio::join!(
+                    cdp.send(
+                        "Network.setUserAgentOverride",
+                        agent.unwrap_or_default(),
+                        Some(&attached)
+                    ),
+                    cdp.send(
+                        "Runtime.runIfWaitingForDebugger",
+                        json!({}),
+                        Some(&attached)
+                    ),
+                );
             }
             _ => {
                 let _ = cdp

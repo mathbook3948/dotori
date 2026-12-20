@@ -559,9 +559,9 @@ impl SettingsView {
             embedding,
             unused: Vec::new(),
             glide: None,
-            greeting_picture: cx.new(|_| Head::new(GREETING, |theme| theme.canvas)),
-            avatar_picture: cx.new(|_| Head::new(AVATAR, |theme| theme.surface)),
-            about_picture: cx.new(|_| Head::new(ABOUT, |theme| theme.surface)),
+            greeting_picture: cx.new(|cx| Head::new(GREETING, |theme| theme.canvas, now(cx))),
+            avatar_picture: cx.new(|cx| Head::new(AVATAR, |theme| theme.surface, now(cx))),
+            about_picture: cx.new(|cx| Head::new(ABOUT, |theme| theme.surface, now(cx))),
             starts_at_login,
             newer: Newer::Unasked,
             updating: None,
@@ -570,24 +570,12 @@ impl SettingsView {
             got: Arc::default(),
             open_file: OPEN_FILE,
         };
-        view.show_saved_key(cx);
         view.saved = ALL_PARTS
             .iter()
             .map(|part| (*part, view.shown_part(part, cx)))
             .collect();
         view.watch_fields(window, cx);
         view
-    }
-
-    fn show_saved_key(&mut self, cx: &mut Context<Self>) {
-        if self.walk.is_none() || !self.api_key.read(cx).text().is_empty() {
-            return;
-        }
-        let saved = self.vault.get(self.api_key_name()).ok().flatten();
-        if let Some(saved) = saved {
-            self.api_key
-                .update(cx, |input, cx| input.set_text(saved.expose(), cx));
-        }
     }
 
     fn choose(&mut self, provider: Provider, cx: &mut Context<Self>) {
@@ -625,7 +613,6 @@ impl SettingsView {
         self.served = Served::Unasked;
         self.served_for = None;
         self.open_picker = None;
-        self.show_saved_key(cx);
         self.note = None;
         self.save_part("model", true, cx);
         cx.notify();
@@ -762,7 +749,7 @@ impl Render for SettingsView {
                 .keyboard_root()
                 .into_any_element();
         }
-        self.step_glide(window);
+        self.step_glide(window, now(cx));
         if self.section == Section::Model {
             self.ask_served_once(cx);
         }
@@ -968,6 +955,7 @@ mod vault;
 mod walking;
 mod wardrobe;
 
+use crate::window::motion::now;
 use about::ASK_RELEASES;
 use about::AskReleases;
 use about::INSTALL;

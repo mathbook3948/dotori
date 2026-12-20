@@ -22,7 +22,7 @@ pub struct MapFact {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapEntity {
     pub id: String,
-    /// `person`, `place` or `thing`, as extraction names them.
+    /// `person`, `organization`, `place` or `thing`, as extraction names them.
     pub kind: String,
     pub name: String,
     /// Named like a PC the owner typed on.

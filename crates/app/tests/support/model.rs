@@ -228,7 +228,13 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
         return done();
     };
     if asked["tool_choice"]["function"]["name"] == "add_facts" {
-        return call("add_facts", json!({ "facts": extracted(&text_of(last)) }));
+        let facts = extracted(&text_of(last));
+        let entities = if facts.is_empty() {
+            json!([])
+        } else {
+            json!([{ "id": "n1", "kind": "thing", "name": "커피" }])
+        };
+        return call("add_facts", json!({ "entities": entities, "facts": facts }));
     }
     if asked["tools"].is_null() {
         let count = text_of(last).matches("<message ").count();
@@ -315,6 +321,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                     "add_routine",
                     json!({
                         "name": "치과 알림",
+                        "description": "치과 예약을 알려 줘요",
                         "task": "오전 10시 30분 치과 예약을 알려 주기",
                         "schedule": { "date": REMINDER_DATE, "at": "08:00" }
                     }),
@@ -331,6 +338,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                     "add_routine",
                     json!({
                         "name": "할 일",
+                        "description": "오늘 할 일을 알려 줘요",
                         "task": "오늘 할 일을 알려 주기",
                         "schedule": { "every_minutes": 30 },
                         "secrets": ["todoist"],
@@ -432,8 +440,9 @@ fn extracted(input: &str) -> Vec<Value> {
             said.contains("커피").then(|| {
                 json!({
                     "text": FACT,
+                    "scope": "life",
                     "evidence": [id],
-                    "about": [{ "kind": "thing", "name": "커피" }]
+                    "about": ["n1"]
                 })
             })
         })
