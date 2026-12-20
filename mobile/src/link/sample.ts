@@ -251,6 +251,8 @@ export const SAMPLE_SITE_LOGIN: SiteLogin = {
 
 export const SAMPLE_PAGE_ASK = "브라우저 샘플";
 
+export const SAMPLE_PAGE_URL = "https://shop.example.com/check";
+
 export const SAMPLE_PAGE: PageAsk = {
   id: 14,
   text: "로봇이 아니라는 확인을 눌러 주세요.",
@@ -279,6 +281,90 @@ export const SAMPLE_PICTURE: Picture = {
   width: 1280,
   height: 800,
 };
+
+export const SAMPLE_CITIES = ["서울", "부산", "제주"] as const;
+
+export type SamplePage = {
+  readonly checked: boolean;
+  readonly typing: boolean;
+  readonly name: string;
+  readonly city: number;
+};
+
+export const SAMPLE_PAGE_START: SamplePage = {
+  checked: false,
+  typing: false,
+  name: "",
+  city: 0,
+};
+
+export type SampleSpot = "check" | "name" | "city" | "elsewhere";
+
+const SPOTS: readonly (readonly [SampleSpot, number, number])[] = [
+  ["check", 140, 196],
+  ["name", 224, 268],
+  ["city", 300, 344],
+];
+
+export function sampleSpot(y: number): SampleSpot {
+  const found = SPOTS.find(([, top, bottom]) => y >= top && y <= bottom);
+  return found === undefined ? "elsewhere" : found[0];
+}
+
+function escaped(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+const PHONE_PAGE_LOOK = [
+  "<style>",
+  "text{font-family:sans-serif;fill:#1f2a44}",
+  ".ground{fill:#f6f7f9}.bar{fill:#1f2a44}.brand{fill:#ffffff;font-weight:700}",
+  ".card{fill:#ffffff;stroke:#d5d9e0}.label{fill:#5b6476}",
+  ".box{fill:#ffffff;stroke:#9aa3b2;stroke-width:2}.ticked{fill:#2f6fed;stroke:#2f6fed;stroke-width:2}",
+  ".tick{fill:none;stroke:#ffffff;stroke-width:3}",
+  ".focused{fill:#ffffff;stroke:#2f6fed;stroke-width:2}",
+  ".go{fill:#2f6fed}.goText{fill:#ffffff;font-weight:700}",
+  "</style>",
+].join("");
+
+export function samplePhonePage(
+  width: number,
+  height: number,
+  page: SamplePage,
+): Picture {
+  const wide = width - 32;
+  const field = (top: number, label: string, value: string, on: boolean) =>
+    [
+      `<text x="16" y="${top - 8}" font-size="13" class="label">${label}</text>`,
+      `<rect x="16" y="${top}" width="${wide}" height="44" rx="8" class="${on ? "focused" : "card"}"/>`,
+      `<text x="28" y="${top + 28}" font-size="16">${escaped(value)}</text>`,
+    ].join("");
+  const svg = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
+    PHONE_PAGE_LOOK,
+    `<rect width="${width}" height="${height}" class="ground"/>`,
+    `<rect width="${width}" height="56" class="bar"/>`,
+    '<text x="16" y="36" font-size="20" class="brand">SHOP</text>',
+    '<text x="16" y="104" font-size="22" font-weight="700">Security check</text>',
+    `<rect x="16" y="140" width="${wide}" height="56" rx="8" class="card"/>`,
+    `<rect x="32" y="154" width="28" height="28" rx="6" class="${page.checked ? "ticked" : "box"}"/>`,
+    page.checked ? '<path d="M39 168 l6 6 l11 -12" class="tick"/>' : "",
+    '<text x="72" y="174" font-size="16">I am not a robot</text>',
+    field(224, "Name", page.name, page.typing),
+    field(300, "City", SAMPLE_CITIES[page.city] ?? "", false),
+    `<rect x="16" y="376" width="${wide}" height="48" rx="10" class="go"/>`,
+    `<text x="${width / 2}" y="406" text-anchor="middle" font-size="17" class="goText">Continue</text>`,
+    "</svg>",
+  ].join("");
+  return {
+    uri: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
+    width,
+    height,
+  };
+}
 
 export const SAMPLE_ROUTINES: RoutineList = {
   routines: [

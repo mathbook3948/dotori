@@ -9,6 +9,7 @@ const IDLE: ScreenState = {
   asked: null,
   login: null,
   card: null,
+  picker: null,
 };
 
 function screenLink() {
@@ -136,5 +137,54 @@ test("pictures are asked for one at a time while the page asks the owner", async
   store.askLater();
   expect(said.at(-1)).toBe(JSON.stringify({ kind: "ask", id: 7, later: true }));
   expect(store.snapshot().asked).toBeNull();
+  unsubscribe();
+});
+
+test("holding the page takes it, fits it to the phone, and gives it back with the ask", () => {
+  const { link, said, send, shows } = screenLink();
+  const store = browserStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  const asked = { id: 7, text: "check" };
+  shows({ ...IDLE, asked });
+  store.size({ width: 390, height: 700 }, 3);
+  store.input(['{"kind":"text","text":"early"}']);
+  expect(said).not.toContain('{"kind":"text","text":"early"}');
+  store.hold(true);
+  expect(said.filter((one) => one === '{"kind":"take"}')).toHaveLength(1);
+  shows({ ...IDLE, mode: "waiting", asked });
+  expect(said.filter((one) => one.includes('"size"'))).toHaveLength(0);
+  shows({ ...IDLE, mode: "owner", asked });
+  shows({ ...IDLE, mode: "owner", asked });
+  expect(said.filter((one) => one.includes('"size"'))).toEqual([
+    JSON.stringify({ kind: "size", width: 390, height: 700, scale: 3 }),
+  ]);
+  expect(said.filter((one) => one === '{"kind":"take"}')).toHaveLength(1);
+  const frames = said.filter((one) => one === "frame").length;
+  const picture = { uri: "data:,", width: 390, height: 700 };
+  send({ kind: "screen", said: { kind: "frame", picture } });
+  expect(said.filter((one) => one === "frame")).toHaveLength(frames + 1);
+  store.input(['{"kind":"text","text":"a"}']);
+  expect(said.at(-1)).toBe('{"kind":"text","text":"a"}');
+  store.hold(false);
+  expect(said.at(-1)).toBe(JSON.stringify({ kind: "give", ask: 7 }));
+  expect(store.snapshot().asked).toBeNull();
+  unsubscribe();
+});
+
+test("a picker shows only while the owner holds the page, and a pick closes it", () => {
+  const { link, said, shows } = screenLink();
+  const store = browserStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  const picker = { id: "files@1,2", kind: "files" } as const;
+  shows({ ...IDLE, picker });
+  expect(store.snapshot().picker).toBeNull();
+  store.hold(true);
+  shows({ ...IDLE, mode: "owner", picker });
+  expect(store.snapshot().picker).toEqual(picker);
+  store.pickCancel();
+  expect(said.at(-1)).toBe(JSON.stringify({ kind: "pick", cancel: true }));
+  expect(store.snapshot().picker).toBeNull();
+  store.hold(false);
+  expect(said.at(-1)).toBe(JSON.stringify({ kind: "give" }));
   unsubscribe();
 });

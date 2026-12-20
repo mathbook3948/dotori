@@ -1,15 +1,22 @@
 import type { Link } from "../link/link";
+import type { Area } from "./touch";
 import {
   allowLine,
   askLaterLine,
   authLine,
   cardLaterLine,
+  giveLine,
+  pickCancelLine,
+  pickLine,
   pressLine,
+  sizeLine,
+  takeLine,
   type BrowserCard,
   type CardAnswer,
   type FillCard,
   type Mode,
   type PageAsk,
+  type Picker,
   type Picture,
   type ScreenState,
   type SiteLogin,
@@ -26,6 +33,8 @@ export type Browser = {
   readonly login: SiteLogin | null;
   readonly asked: PageAsk | null;
   readonly picture: Picture | null;
+  readonly url: string | null;
+  readonly picker: Picker | null;
 };
 
 export type Given = { readonly name: string; readonly secret: string };
@@ -43,6 +52,11 @@ export type BrowserStore = {
   ) => void;
   readonly logIn: (id: number, given: Given | null) => void;
   readonly askLater: () => void;
+  readonly hold: (on: boolean) => void;
+  readonly size: (area: Area, scale: number) => void;
+  readonly input: (lines: readonly string[]) => void;
+  readonly pick: (value: number | string) => void;
+  readonly pickCancel: () => void;
 };
 
 const DOWN: Browser = {
@@ -52,6 +66,8 @@ const DOWN: Browser = {
   login: null,
   asked: null,
   picture: null,
+  url: null,
+  picker: null,
 };
 
 function kept(answered: readonly number[], id: number): readonly number[] {
@@ -67,6 +83,10 @@ export function browserStore(link: Link): BrowserStore {
   let close: (() => void) | null = null;
   let asking = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let holding = false;
+  let taken = false;
+  let area: { readonly area: Area; readonly scale: number } | null = null;
+  let fitSent: string | null = null;
 
   function change(next: Browser) {
     browser = next;
@@ -88,19 +108,50 @@ export function browserStore(link: Link): BrowserStore {
       login: login !== null && answeredLogins.includes(login.id) ? null : login,
       asked: state.asked,
       picture: browser.picture,
+      url: state.url,
+      picker: state.mode === "owner" ? state.picker : null,
     };
   }
 
   function wantFrame() {
-    if (asking || timer !== null || browser.asked === null) {
+    if (asking || timer !== null || (!holding && browser.asked === null)) {
       return;
     }
     asking = link.nextFrame();
   }
 
+  function owning(): boolean {
+    return state !== null && state.mode === "owner";
+  }
+
+  function fit() {
+    if (!holding || !owning() || area === null) {
+      return;
+    }
+    const line = sizeLine(area.area.width, area.area.height, area.scale);
+    if (line !== fitSent && link.toScreen(line)) {
+      fitSent = line;
+    }
+  }
+
+  function takeOver() {
+    if (!holding || taken || state === null) {
+      return;
+    }
+    if (state.mode === "owner" || state.mode === "waiting") {
+      taken = true;
+      return;
+    }
+    taken = link.toScreen(takeLine());
+  }
+
   function framed(picture: Picture) {
     asking = false;
     change({ ...browser, picture });
+    if (holding) {
+      wantFrame();
+      return;
+    }
     if (timer === null) {
       timer = setTimeout(() => {
         timer = null;
@@ -111,7 +162,12 @@ export function browserStore(link: Link): BrowserStore {
 
   function stated(next: ScreenState | null) {
     state = next;
+    if (!owning()) {
+      fitSent = null;
+    }
     change(shown());
+    takeOver();
+    fit();
     wantFrame();
   }
 
@@ -126,10 +182,12 @@ export function browserStore(link: Link): BrowserStore {
       if (close === null) {
         close = link.open((event) => {
           if (event.kind === "again") {
+            taken = false;
             stated(null);
             watch();
           } else if (event.kind === "screenDown") {
             asking = false;
+            taken = false;
             stated(null);
           } else if (event.kind === "screen") {
             if (event.said.kind === "state") {
@@ -189,7 +247,58 @@ export function browserStore(link: Link): BrowserStore {
         change(shown());
       }
     },
+    hold(on) {
+      if (on === holding) {
+        return;
+      }
+      holding = on;
+      if (on) {
+        takeOver();
+        wantFrame();
+        return;
+      }
+      const held = taken;
+      taken = false;
+      fitSent = null;
+      if (state === null) {
+        return;
+      }
+      const ask = state.asked?.id ?? null;
+      if (!held && ask === null) {
+        return;
+      }
+      if (link.toScreen(giveLine(ask))) {
+        state = { ...state, asked: null, picker: null };
+        change(shown());
+      }
+    },
+    size(next, scale) {
+      area = { area: next, scale };
+      fit();
+    },
+    input(lines) {
+      if (!holding || !owning()) {
+        return;
+      }
+      for (const line of lines) {
+        link.toScreen(line);
+      }
+    },
+    pick(value) {
+      picked(pickLine(value));
+    },
+    pickCancel() {
+      picked(pickCancelLine());
+    },
   };
+
+  function picked(line: string) {
+    if (state === null || !owning() || !link.toScreen(line)) {
+      return;
+    }
+    state = { ...state, picker: null };
+    change(shown());
+  }
 }
 
 export function asksOwner(browser: Browser): boolean {

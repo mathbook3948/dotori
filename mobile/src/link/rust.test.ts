@@ -624,7 +624,14 @@ test("the browser's screen reads through the line, and watching it is a line too
     kind: "screen",
     said: {
       kind: "state",
-      state: { mode: "owner", url: null, asked: null, login: null, card: null },
+      state: {
+        mode: "owner",
+        url: null,
+        asked: null,
+        login: null,
+        card: null,
+        picker: null,
+      },
     },
   });
   expect(heardEvent('{"kind":"screen","line":"nope"}', "1", read)).toBeNull();

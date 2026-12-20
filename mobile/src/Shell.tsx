@@ -3,12 +3,21 @@ import { useSyncExternalStore } from "react";
 import { StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
+import { browser } from "./browser";
 import { notices } from "./notices";
 
 export const settings = { initialRouteName: "index" } as const;
 
+const browserHeld = {
+  focus: () => browser.hold(true),
+  blur: () => browser.hold(false),
+};
+
 const chatSeen = {
-  focus: () => notices.onChat(true),
+  focus: () => {
+    browser.hold(false);
+    notices.onChat(true);
+  },
   blur: () => notices.onChat(false),
 };
 
@@ -20,6 +29,7 @@ export function Shell() {
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="index" listeners={chatSeen} />
           <Stack.Screen name="fact" dangerouslySingular={eachFact} />
+          <Stack.Screen name="browser" listeners={browserHeld} />
         </Stack>
       </KeyboardProvider>
     </GestureHandlerRootView>

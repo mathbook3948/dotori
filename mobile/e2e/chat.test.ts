@@ -425,6 +425,51 @@ test("what dotori asks on a page shows the page as it is now", async () => {
   expect(await page.getByTestId("page-card").count()).toBe(0);
 });
 
+async function shot(page: Page): Promise<string> {
+  const picture = page.locator('[data-testid="browser-shot"] img');
+  if ((await picture.count()) === 0) {
+    return "";
+  }
+  return decodeURIComponent((await picture.getAttribute("src")) ?? "");
+}
+
+async function pageShows(page: Page, part: string) {
+  expect(await soon(async () => (await shot(page)).includes(part))).toBe(true);
+}
+
+async function touched(page: Page, x: number, y: number) {
+  const area = await page.getByTestId("browser-page").boundingBox();
+  await page.mouse.click((area?.x ?? 0) + x, (area?.y ?? 0) + y);
+}
+
+test("the phone takes the page over: a tap, typing and a picker reach the page, and done gives it back", async () => {
+  const page = await opened("light");
+  await browserAsks(page, SAMPLE_PAGE_ASK, "page-card");
+  await page.getByTestId("page-open").click();
+  await page.getByTestId("browser-screen").waitFor();
+  await pageShows(page, "Security check");
+  const area = await page.getByTestId("browser-page").boundingBox();
+  expect(await shot(page)).toContain(`width="${Math.round(area?.width ?? 0)}"`);
+  await touched(page, 40, 168);
+  await pageShows(page, 'class="ticked"');
+  await touched(page, 60, 246);
+  await page.getByTestId("browser-keyboard").click();
+  expect(
+    await page.getByTestId("browser-keyboard").getAttribute("aria-pressed"),
+  ).toBe("true");
+  await page.keyboard.type("minaa");
+  await page.keyboard.press("Backspace");
+  await pageShows(page, ">mina<");
+  await touched(page, 60, 322);
+  await page.getByTestId("browser-picker").waitFor();
+  await page.getByTestId("picker-option-1").click();
+  await pageShows(page, ">부산<");
+  expect(await page.getByTestId("browser-picker").count()).toBe(0);
+  await page.getByTestId("browser-done").click();
+  await saying(page, SAMPLE_BROWSER_DONE).waitFor();
+  expect(await page.getByTestId("page-card").count()).toBe(0);
+});
+
 test("the drawer opens the routines page, where a routine turns off and swipes away", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();

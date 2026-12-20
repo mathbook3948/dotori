@@ -4,8 +4,17 @@ import {
   askLaterLine,
   authLine,
   cardLaterLine,
+  giveLine,
+  keyLines,
+  pickCancelLine,
+  pickLine,
   pressLine,
   screenSaid,
+  sizeLine,
+  takeLine,
+  tapLines,
+  typedLines,
+  wheelLine,
   type FillCard,
 } from "./screen";
 
@@ -103,6 +112,7 @@ test("a site's login and what dotori asks on the page read from the state", () =
       asked: { id: 7, text: "Press the check" },
       login: { id: 2, site: "intra.example.com", realm: null, again: true },
       card: null,
+      picker: null,
     },
   });
   expect(screenSaid("not json")).toBeNull();
@@ -181,4 +191,90 @@ test("answers go back as the screen door reads them", () => {
     id: 2,
     cancel: true,
   });
+});
+
+test("a picker the page opened reads from the state", () => {
+  const select = screenSaid(
+    state({
+      mode: "owner",
+      picker: {
+        kind: "select",
+        selected: 1,
+        options: [{ label: "Seoul" }, { label: "Busan", disabled: true }],
+        x: 4,
+        y: 9,
+      },
+    }),
+  );
+  expect(select?.kind === "state" ? select.state.picker : null).toEqual({
+    id: "select@4,9",
+    kind: "select",
+    selected: 1,
+    options: [
+      { id: "0", label: "Seoul", disabled: false },
+      { id: "1", label: "Busan", disabled: true },
+    ],
+  });
+  const value = screenSaid(
+    state({ picker: { kind: "value", type: "date", value: "2026-12-20" } }),
+  );
+  expect(value?.kind === "state" ? value.state.picker : null).toEqual({
+    id: "value@null,null",
+    kind: "value",
+    type: "date",
+    value: "2026-12-20",
+  });
+  const none = screenSaid(state({ picker: { kind: "camera" } }));
+  expect(none?.kind === "state" ? none.state.picker : "?").toBeNull();
+});
+
+test("a tap is a move, a press, and a release at one point on the page", () => {
+  expect(tapLines({ x: 10, y: 20 }).map((line) => JSON.parse(line))).toEqual([
+    { kind: "mouse", event: "move", x: 10, y: 20, button: "none", clicks: 0 },
+    { kind: "mouse", event: "down", x: 10, y: 20, button: "left", clicks: 1 },
+    { kind: "mouse", event: "up", x: 10, y: 20, button: "left", clicks: 1 },
+  ]);
+});
+
+test("typing sends only what changed, erasing back to where the text differs", () => {
+  const sent = (before: string, after: string) =>
+    typedLines(before, after).map((line) => JSON.parse(line));
+  expect(sent("", "a")).toEqual([{ kind: "text", text: "a" }]);
+  expect(sent("ab", "abc")).toEqual([{ kind: "text", text: "c" }]);
+  const erase = [
+    { kind: "key", event: "down", key: "Backspace", code: 8, text: "" },
+    { kind: "key", event: "up", key: "Backspace", code: 8 },
+  ];
+  expect(sent("abc", "ab")).toEqual(erase);
+  expect(sent("ㅎ", "하")).toEqual([...erase, { kind: "text", text: "하" }]);
+  expect(sent("한", "한")).toEqual([]);
+  expect(sent("😀", "")).toEqual(erase);
+});
+
+test("the owner's lines ask the browser in the words it reads", () => {
+  expect(JSON.parse(takeLine())).toEqual({ kind: "take" });
+  expect(JSON.parse(giveLine(null))).toEqual({ kind: "give" });
+  expect(JSON.parse(giveLine(7))).toEqual({ kind: "give", ask: 7 });
+  expect(JSON.parse(sizeLine(390.4, 700.6, 3))).toEqual({
+    kind: "size",
+    width: 390,
+    height: 701,
+    scale: 3,
+  });
+  expect(JSON.parse(wheelLine({ x: 1, y: 2 }, 0, 30))).toEqual({
+    kind: "wheel",
+    x: 1,
+    y: 2,
+    dx: 0,
+    dy: 30,
+  });
+  expect(keyLines("Enter").map((line) => JSON.parse(line))[0]).toEqual({
+    kind: "key",
+    event: "down",
+    key: "Enter",
+    code: 13,
+    text: "\r",
+  });
+  expect(JSON.parse(pickLine(2))).toEqual({ kind: "pick", value: 2 });
+  expect(JSON.parse(pickCancelLine())).toEqual({ kind: "pick", cancel: true });
 });
