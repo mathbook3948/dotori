@@ -187,6 +187,7 @@ function sheet(scheme: Scheme) {
     declineButton: { ...answer, backgroundColor: palette.surface },
     declineText: { color: palette.text, ...typography.body, fontWeight: 500 },
     allowButton: { ...answer, backgroundColor: palette.text },
+    allowOff: { ...answer, backgroundColor: palette.text, opacity: 0.5 },
     allowText: {
       color: inkOn(palette, palette.text),
       ...typography.body,

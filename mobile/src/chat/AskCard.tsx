@@ -115,8 +115,10 @@ function Ending({
       <Pressable
         testID="allow"
         accessibilityRole="button"
+        accessibilityState={{ disabled: ask.cut }}
+        disabled={ask.cut}
         onPress={() => decide(true)}
-        style={styles.allowButton}
+        style={ask.cut ? styles.allowOff : styles.allowButton}
       >
         <Text style={styles.allowText}>{words.allow}</Text>
       </Pressable>

@@ -359,6 +359,11 @@ async fn a_long_value_is_shortened_and_the_card_says_the_window_shows_it_whole()
     let (_, card) = desk.posted().await;
     assert!(card.cut);
     assert!(card.text(None, 4000).contains(card::WHOLE_ON_PC));
+    assert_eq!(
+        labels(&card),
+        [words().chat.decline],
+        "what the room cannot show whole is declined there and never allowed"
+    );
 }
 
 #[tokio::test]

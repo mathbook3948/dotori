@@ -144,11 +144,13 @@ impl RoomCards {
             return;
         };
         let face = asked::face(tool, input);
+        let allowable = face.allowable();
         let (notes, choices) = if face.answerable {
             (
                 Vec::new(),
                 [(words().chat.decline, false), (words().chat.allow, true)]
                     .into_iter()
+                    .filter(|(_, ok)| allowable || !ok)
                     .map(|(label, ok)| (button(label, ok), Answer::Call { id, ok }))
                     .collect(),
             )

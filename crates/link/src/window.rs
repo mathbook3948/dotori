@@ -529,6 +529,14 @@ pub struct AskFace {
     pub answerable: bool,
 }
 
+impl AskFace {
+    /// Whether the owner may allow the call where this face shows: never once a value is cut
+    /// short, since nobody allows what they could not read whole.
+    pub fn allowable(&self) -> bool {
+        self.answerable && !self.cut
+    }
+}
+
 /// One row of an [`AskFace`]: what it is, its value, and whether the value is code, as a command
 /// or a file's text, drawn in a fixed-width face.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

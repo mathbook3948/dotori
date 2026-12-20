@@ -83,6 +83,7 @@ impl ChatView {
                       label: &'static str,
                       (ok, app_wide): (bool, bool),
                       cx: &mut Context<Self>| {
+            let held = ok && cut;
             div()
                 .id(SharedString::from(format!("{key}-{id}")))
                 .debug_selector(|| format!("{key}-{id}"))
@@ -90,28 +91,34 @@ impl ChatView {
                 .px_4()
                 .py_1p5()
                 .rounded_md()
-                .cursor_pointer()
                 .when(ok && !app_wide, |button| {
-                    button
-                        .main_button(theme)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .hover(|button| button.opacity(0.9))
+                    button.main_button(theme).font_weight(FontWeight::SEMIBOLD)
                 })
                 .when(!ok || app_wide, |button| {
                     button
                         .bg(theme.surface)
                         .text_color(theme.text)
                         .font_weight(FontWeight::MEDIUM)
-                        .hover(|button| button.bg(theme.bubble))
                 })
                 .child(label)
-                .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                    if view.clicked.insert(id) {
-                        let _ = view.say.send(FromWindow::Decide { id, ok, app_wide });
-                    }
-                    cx.notify();
-                }))
+                .when(held, |button| button.opacity(0.5))
+                .when(!held, |button| {
+                    button
+                        .cursor_pointer()
+                        .when(ok && !app_wide, |button| {
+                            button.hover(|button| button.opacity(0.9))
+                        })
+                        .when(!ok || app_wide, |button| {
+                            button.hover(|button| button.bg(theme.bubble))
+                        })
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                            if view.clicked.insert(id) {
+                                let _ = view.say.send(FromWindow::Decide { id, ok, app_wide });
+                            }
+                            cx.notify();
+                        }))
+                })
         };
         let pill = |ink, soft, words: &'static str| {
             div().flex().child(
@@ -371,6 +378,7 @@ impl ChatView {
                                 div().flex().justify_end().child(
                                     div()
                                         .id(SharedString::from(format!("whole-{id}")))
+                                        .debug_selector(move || format!("whole-{id}"))
                                         .px_2()
                                         .py_0p5()
                                         .rounded_md()

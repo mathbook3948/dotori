@@ -3,6 +3,7 @@
 use dotori_connectors::tool::basic::PURPOSE;
 use dotori_connectors::tool::basic::VERSION;
 use dotori_core::sub_session::DELEGATE;
+use dotori_core::unseen;
 use dotori_link::form;
 use dotori_link::form::Closed;
 use dotori_link::form::Entry;
@@ -280,7 +281,8 @@ fn named(value: serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// The fields of a waiting call as the card shows them, and whether any was shortened. An erase
+/// The fields of a waiting call as the card shows them, and whether any was shortened, with
+/// every character that hides or reorders text written out where it sits. An erase
 /// shows what the facts and records say, not their numbers, a command leaves out how long it
 /// may run, and a file change leaves out the version it was made against. A fact shows what it
 /// says first and then the names of what it is about, and a change to the instructions only the
@@ -345,9 +347,9 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
         .into_iter()
         .chain(rest)
         .map(|(key, value)| {
-            let (shown, shortened) = shown_value(&value, whole);
+            let (shown, shortened) = shown_value(&unseen::shown(&value), whole);
             cut |= shortened;
-            (key, shown)
+            (unseen::shown(&key).into_owned(), shown)
         })
         .collect();
     (fields, cut)
@@ -469,7 +471,8 @@ pub(crate) fn is_code(key: &str) -> bool {
 
 /// The card for a call to `tool` with `input` as a chat room or a phone shows it: its title, a
 /// row naming another app's tool, then the rows of what it would do. A call to act on the screen
-/// that points at a spot is answered in the chat window on a PC, so it is not answerable here.
+/// that points at a spot is answered in the chat window on a PC, so it is not answerable here,
+/// and a card with a value cut short is declined here but allowed only where it shows whole.
 pub(crate) fn face(tool: &str, input: &str) -> AskFace {
     let (fields, cut) = asked_fields(tool, input, false);
     let named = (!is_own(tool)).then(|| AskRow {
