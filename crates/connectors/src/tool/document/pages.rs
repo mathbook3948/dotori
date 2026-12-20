@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use sha2::Digest;
 use sha2::Sha256;
 
+use super::Confined;
 use super::Documents;
 use super::Opened;
 use super::cache::Cache;
@@ -18,6 +19,7 @@ pub(crate) trait Source {
 /// process started on the first page it lacks, keeping each page it parses.
 pub(crate) struct Pages<'a> {
     pub(crate) documents: &'a Documents,
+    pub(crate) confined: Option<&'a Confined>,
     pub(crate) opened: &'a Opened,
     pub(crate) hash: String,
     pub(crate) cache: Option<Cache>,
@@ -90,6 +92,7 @@ impl Pages<'_> {
         if self.session.is_none() {
             self.session = Some(Session::start(
                 &self.documents.parser,
+                self.confined,
                 self.opened.format,
                 &self.opened.bytes,
             )?);

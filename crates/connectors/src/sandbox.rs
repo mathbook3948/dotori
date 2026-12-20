@@ -1,7 +1,9 @@
-//! The sandbox the shell commands of dotori's own model and the coding agents of sub-sessions run
-//! in. It hides dotori's folder, apart from the folders it opens again, the places that hold the
-//! owner's credentials when asked to, and the details of processes outside the sandbox, and
-//! leaves the rest of the PC and the network as they are. macOS has it built in; Linux uses bubblewrap once
+//! The sandboxes the shell commands of dotori's own model, the coding agents of sub-sessions and
+//! the document parser run in. The one for commands hides dotori's folder, apart from the
+//! folders it opens again, the places that hold the owner's credentials when asked to, and the
+//! details of processes outside the sandbox, and leaves the rest of the PC and the network as
+//! they are. The parser's gets no network, writes nothing, and reads little more than its own
+//! program and the system's libraries. macOS has a sandbox built in; Linux uses bubblewrap once
 //! it runs for the owner's user; Windows has none.
 
 use std::path::Path;
@@ -197,6 +199,72 @@ impl Sandbox {
         command
     }
 
+    /// `program` to run as the document parser inside `confinement`, with its arguments still
+    /// to add: no network, nothing to write, and nothing to read but the program and the
+    /// system's libraries.
+    pub fn parser(&self, confinement: &Confinement, program: &Path) -> std::process::Command {
+        let program = real(program);
+        let mut command = match confinement {
+            Confinement::Seatbelt => {
+                let hidden = real(&self.private.folder);
+                let secrets = self
+                    .secrets
+                    .as_ref()
+                    .map(Reach::secrets)
+                    .unwrap_or_default();
+                let beside = program
+                    .parent()
+                    .map(|folder| match folder.file_name() {
+                        Some(name) if name == "MacOS" => folder.parent().unwrap_or(folder),
+                        _ => folder,
+                    })
+                    .unwrap_or(&program)
+                    .to_path_buf();
+                let mut command = dotori_native::command(SEATBELT);
+                command
+                    .arg("-D")
+                    .arg(param("PROGRAM", &program))
+                    .arg("-D")
+                    .arg(param("BESIDE", &beside))
+                    .arg("-D")
+                    .arg(param("HIDDEN", &hidden));
+                for (n, secret) in secrets.iter().enumerate() {
+                    command
+                        .arg("-D")
+                        .arg(param(&format!("SECRET{n}"), &secret.at));
+                }
+                command.arg("-p").arg(parser_profile(secrets.len()));
+                command
+            }
+            Confinement::Bubblewrap(bubblewrap) => {
+                let mut command = dotori_native::command(bubblewrap);
+                command
+                    .args(["--die-with-parent", "--new-session", "--unshare-all"])
+                    .args(["--ro-bind", "/usr", "/usr"]);
+                for top in ["/lib", "/lib64", "/lib32"] {
+                    match std::fs::read_link(top) {
+                        Ok(target) => {
+                            command.arg("--symlink").arg(target).arg(top);
+                        }
+                        Err(_) => {
+                            command.args(["--ro-bind-try", top, top]);
+                        }
+                    }
+                }
+                command
+                    .args(["--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache"])
+                    .arg("--ro-bind")
+                    .arg(&program)
+                    .arg(&program)
+                    .args(["--proc", "/proc", "--dev", "/dev", "--remount-ro", "/"])
+                    .args(["--chdir", "/", "--"]);
+                command
+            }
+        };
+        command.arg(&program).current_dir("/");
+        command
+    }
+
     async fn works(&self, candidate: &Confinement) -> bool {
         let mut probe = self.command(candidate, "exit 0", &self.private.open);
         probe
@@ -256,6 +324,29 @@ fn profile(counts: Counts) -> String {
             "(allow file-read* (literal (param \"KEPT{n}\")))\n"
         ));
     }
+    profile
+}
+
+fn parser_profile(secrets: usize) -> String {
+    let mut profile = String::from(
+        "(version 1)\n\
+         (allow default)\n\
+         (deny network*)\n\
+         (deny file-write*)\n\
+         (allow file-write-data (literal \"/dev/null\"))\n\
+         (deny process-fork)\n\
+         (deny process-exec)\n\
+         (allow process-exec (literal (param \"PROGRAM\")))\n\
+         (deny file-read* (subpath \"/Users\") (subpath \"/Volumes\") (subpath \"/private/tmp\") \
+         (subpath \"/private/var/folders\") (subpath \"/opt\"))\n\
+         (allow file-read-metadata)\n\
+         (allow file-read* (subpath (param \"BESIDE\")))\n\
+         (deny file* (subpath (param \"HIDDEN\")))\n",
+    );
+    for n in 0..secrets {
+        profile.push_str(&format!("(deny file* (subpath (param \"SECRET{n}\")))\n"));
+    }
+    profile.push_str("(allow file-read* process-exec (literal (param \"PROGRAM\")))\n");
     profile
 }
 

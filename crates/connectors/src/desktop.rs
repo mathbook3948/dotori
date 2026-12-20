@@ -43,7 +43,7 @@ impl Helper {
 
     fn run(&self, request: &Request) -> Result<Answer, String> {
         let mut child = dotori_native::spawn(&mut process::capped(
-            &self.program,
+            dotori_native::command(&self.program),
             &self.args,
             self.memory,
             dotori_desktop::KEPT_ENVIRONMENT,

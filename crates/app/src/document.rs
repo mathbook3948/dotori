@@ -2,8 +2,10 @@
 //! parser process it starts for each read. The parser parses the file the MCP server sends on
 //! its input and answers on its output, within the memory cap its environment sets.
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_connectors::sandbox::Sandbox;
 use dotori_connectors::tool::basic::Files;
 use dotori_connectors::tool::document::Documents;
 use dotori_connectors::tool::document::Parser;
@@ -45,6 +47,10 @@ impl DocumentTool {
                         args: vec![String::from(COMMAND)],
                         limit: LIMIT,
                         memory: dotori_document::MEMORY,
+                        sandbox: Some(Arc::new(
+                            Sandbox::new(&home.private())
+                                .hiding_secrets(Reach::here(Some(home.private()))),
+                        )),
                     },
                 },
             },
