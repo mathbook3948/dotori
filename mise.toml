@@ -11,8 +11,8 @@ postinstall = "git config core.hooksPath .githooks"
 description = "The local check: format, lint, test, and guard checks, without the window tests and licenses"
 run = [
   "cargo fmt --all --check",
-  "cargo clippy --workspace --all-targets -- -D warnings",
-  "cargo test --workspace -- --skip window::",
+  "cargo clippy --workspace --all-targets --locked -- -D warnings",
+  "cargo test --workspace --locked -- --skip window::",
   "ast-grep scan --no-ignore hidden",
   "ast-grep test --skip-snapshot-tests",
   "cargo run --quiet --package xtask -- forbidden-chars",
@@ -27,14 +27,14 @@ run = [
 
 [tasks.window-test]
 description = "The window tests, which drive GPUI windows"
-run = "cargo test --package dotori --bin dotori -- window::"
+run = "cargo test --package dotori --bin dotori --locked -- window::"
 
 [tasks.check]
 description = "Everything CI checks: quick, the window tests, and licenses"
 run = [
   "mise run quick",
   "mise run window-test",
-  "cargo deny check licenses",
+  "cargo deny check licenses sources",
 ]
 
 [tasks.docs]
