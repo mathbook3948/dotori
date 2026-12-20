@@ -1191,3 +1191,7 @@ fn document(element: &IUIAutomationElement, keep: Ends) -> Result<Option<Text>, 
         }))
     }
 }
+
+#[cfg(test)]
+#[path = "windows_desktop.test.rs"]
+mod tests;
