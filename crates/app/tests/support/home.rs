@@ -148,6 +148,50 @@ pub fn keep(home: &Path, key: &str, value: &str) {
         .expect("kept");
 }
 
+/// The key pair the PC at `home` links with, opened from its store with the key file a test
+/// daemon keeps in place of the keychain.
+pub async fn identity(home: &Path) -> dotori_link::Identity {
+    use chacha20poly1305::KeyInit;
+    use chacha20poly1305::XChaCha20Poly1305;
+    use chacha20poly1305::XNonce;
+    use chacha20poly1305::aead::Aead;
+    use chacha20poly1305::aead::Payload;
+
+    let sealed: Vec<u8> = time::timeout(WAIT, async {
+        loop {
+            let found = rusqlite::Connection::open(home.join("pc.sqlite3"))
+                .and_then(|store| {
+                    store.busy_timeout(WAIT)?;
+                    store.query_row(
+                        "SELECT sealed FROM sealed WHERE name = 'identity'",
+                        [],
+                        |row| row.get(0),
+                    )
+                })
+                .ok();
+            if let Some(found) = found {
+                return found;
+            }
+            time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .expect("the identity kept in time");
+    let key = std::fs::read(home.join("data").join("pc.key")).expect("the PC's key file");
+    let (nonce, body) = sealed.split_at(24);
+    let opened = XChaCha20Poly1305::new_from_slice(&key)
+        .expect("a key")
+        .decrypt(
+            XNonce::from_slice(nonce),
+            Payload {
+                msg: body,
+                aad: b"identity",
+            },
+        )
+        .expect("the identity opens");
+    dotori_link::Identity::read(&String::from_utf8(opened).expect("text")).expect("a key pair")
+}
+
 pub async fn until_kept(home: &Path, key: &str) -> String {
     time::timeout(WAIT, async {
         loop {

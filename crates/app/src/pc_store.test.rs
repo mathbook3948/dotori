@@ -159,6 +159,69 @@ fn only_logins_newer_than_any_here_are_kept_and_each_is_taken_once() {
     assert_eq!(store.ours(), Some(copy(10)));
 }
 
+fn copied(from: &Scratch) -> Scratch {
+    let to = Scratch::new();
+    std::fs::create_dir_all(&to.home.root).expect("made");
+    for name in ["pc.sqlite3", "pc.sqlite3-wal", "pc.sqlite3-shm"] {
+        let file = from.home.root.join(name);
+        if file.exists() {
+            std::fs::copy(&file, to.home.root.join(name)).expect("copied");
+        }
+    }
+    to
+}
+
+#[test]
+fn a_copy_of_the_store_without_this_pcs_key_is_a_new_pc_with_no_logins() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let here = store.identity().expect("made");
+    store.keep_ours(&copy(10)).expect("kept");
+    assert!(store.keep_theirs(&copy(20)).expect("kept"));
+
+    let copy_elsewhere = copied(&scratch);
+    let there = copy_elsewhere.store();
+
+    assert_ne!(there.identity().expect("made").public, here.public);
+    assert_eq!(there.ours(), None);
+    assert_eq!(there.newer(), None);
+    assert_eq!(store.identity().expect("read").public, here.public);
+    assert_eq!(store.ours(), Some(copy(10)));
+}
+
+#[test]
+fn the_store_holds_neither_the_link_key_nor_the_cookies_in_plain_text() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let written = store.identity().expect("made").written();
+    let cookie = |at: i64, value: &str| LoginCopy {
+        at,
+        cookies: Secret::new(vec![json!({ "name": "sid", "value": value })]),
+    };
+    store
+        .keep_ours(&cookie(10, "ours-session-0f3a9c"))
+        .expect("kept");
+    assert!(
+        store
+            .keep_theirs(&cookie(20, "theirs-session-7b21e4"))
+            .expect("kept")
+    );
+    store
+        .with(|connection| connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())))
+        .expect("checkpointed");
+
+    let file = std::fs::read(scratch.home.root.join("pc.sqlite3")).expect("read");
+    let holds = |text: &str| {
+        file.windows(text.len())
+            .any(|window| window == text.as_bytes())
+    };
+
+    assert!(holds("logins"));
+    assert!(!holds(&written.expose()[..16]));
+    assert!(!holds("ours-session-0f3a9c"));
+    assert!(!holds("theirs-session-7b21e4"));
+}
+
 #[test]
 fn the_book_of_pcs_reads_back_as_edited() {
     let scratch = Scratch::new();

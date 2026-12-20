@@ -23,6 +23,7 @@ use rusqlite::params;
 use crate::door;
 use crate::door::Door;
 use crate::home::Home;
+use crate::keychain;
 use dotori_connectors::versioned;
 use dotori_connectors::versioned::immediate;
 
@@ -35,6 +36,7 @@ const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value);
 CREATE TABLE IF NOT EXISTS kept (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sealed (name TEXT PRIMARY KEY, sealed BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS peers (
     key TEXT PRIMARY KEY,
     device TEXT NOT NULL,
@@ -72,7 +74,7 @@ CREATE TABLE IF NOT EXISTS connector_states (
     PRIMARY KEY (relay, name)
 );
 CREATE TABLE IF NOT EXISTS channel_states (kind TEXT PRIMARY KEY, state TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS logins (side TEXT PRIMARY KEY, made_ms INTEGER NOT NULL, cookies TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS logins (side TEXT PRIMARY KEY, made_ms INTEGER NOT NULL, sealed BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS accounts (
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
@@ -114,7 +116,7 @@ const LINKS: [(&str, Link); 8] = [
     ("refused", Link::Blocked(Block::Refused)),
 ];
 
-const PEER_KEY: &str = "peer_key";
+const IDENTITY: &str = "identity";
 const FIRST_RUN: &str = "first_run";
 const START_AT_LOGIN: &str = "start_at_login";
 const MS: u64 = 1000;
@@ -160,6 +162,9 @@ pub(crate) struct WindowPlace {
 #[derive(Clone, Debug)]
 pub(crate) struct PcStore {
     path: PathBuf,
+    keychain: bool,
+    key_file: PathBuf,
+    lock_file: PathBuf,
 }
 
 type Held = Arc<Mutex<Option<versioned::Scrubbing>>>;
@@ -168,7 +173,12 @@ static HELD: Mutex<BTreeMap<PathBuf, Held>> = Mutex::new(BTreeMap::new());
 
 impl PcStore {
     pub(crate) fn new(home: &Home) -> Self {
-        Self { path: home.pc() }
+        Self {
+            path: home.pc(),
+            keychain: keychain::usable(),
+            key_file: home.pc_key(),
+            lock_file: home.pc_lock(),
+        }
     }
 
     fn with<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
@@ -244,12 +254,13 @@ impl PcStore {
         self.kept_or_made(DEVICE, door::random_hex)
     }
 
-    /// This PC's lasting key, which the owner's other PCs know it by, made the first time.
+    /// This PC's lasting key, which the owner's other PCs know it by, made the first time. It is
+    /// sealed with the key the keychain keeps, so a copy of this store is a new PC.
     pub(crate) fn identity(&self) -> Result<Identity, String> {
-        let text = self.kept_or_made(PEER_KEY, || {
-            Identity::generate().map(|made| made.written().expose().clone())
-        })?;
-        Identity::read(&text).ok_or_else(|| format!("{} holds no key pair", self.path.display()))
+        let text =
+            self.sealed_or_made(IDENTITY, || Identity::generate().map(|made| made.written()))?;
+        Identity::read(text.expose())
+            .ok_or_else(|| format!("{} holds no key pair", self.path.display()))
     }
 
     /// How far the owner got through first run, as `first_run` wrote it.
@@ -578,6 +589,7 @@ fn only_the_user(path: &Path) -> Result<(), String> {
 mod footprints;
 mod logins;
 mod peers;
+mod sealed;
 mod seats;
 
 #[cfg(test)]

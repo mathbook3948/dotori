@@ -11,6 +11,7 @@ use tokio::time;
 
 use crate::support::daemon::WAIT;
 use crate::support::daemon::Window;
+use crate::support::home::identity;
 use crate::support::home::keep;
 use crate::support::home::part;
 use crate::support::home::until_kept;
@@ -43,10 +44,9 @@ pub async fn join_from(first: &Path, later: &Path) {
     use dotori_connectors::peer::hub::join;
     use dotori_connectors::peer::now;
     use dotori_link::Code;
-    use dotori_link::Identity;
     use dotori_link::wire::Hello;
 
-    let inviting = Identity::read(&until_kept(first, "peer_key").await).expect("a key pair");
+    let inviting = identity(first).await;
     let (invite, secret) = Invite::new(now() + 600).expect("an invite");
     let store = rusqlite::Connection::open(first.join("pc.sqlite3")).expect("the PC's store");
     store.busy_timeout(WAIT).expect("waits");
@@ -64,7 +64,7 @@ pub async fn join_from(first: &Path, later: &Path) {
         secret,
         addresses: vec![format!("127.0.0.1:{}", peer_port(first))],
     };
-    let joining = Identity::read(&until_kept(later, "peer_key").await).expect("a key pair");
+    let joining = identity(later).await;
     let hello = Hello {
         device: until_kept(later, "device").await,
         name: String::from("later"),
