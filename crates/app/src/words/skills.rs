@@ -15,6 +15,9 @@ pub(crate) struct Skills {
     pub(crate) empty: &'static str,
     /// Under that title: how to make one.
     pub(crate) empty_hint: &'static str,
+    /// What the search field above the skills says while empty, and what shows when it finds none.
+    pub(crate) search: &'static str,
+    pub(crate) no_match: &'static str,
     /// The names of the skills table's columns: the skill and its files.
     pub(crate) skill_column: &'static str,
     pub(crate) files_column: &'static str,
@@ -58,6 +61,8 @@ pub(crate) const KOREAN: Skills = Skills {
     },
     empty: "아직 스킬이 없어요",
     empty_hint: "채팅창에서 \"경비 보고서 올리는 법을 스킬로 만들어 줘\"처럼 부탁해 보세요",
+    search: "스킬 찾기",
+    no_match: "찾는 스킬이 없어요",
     skill_column: "스킬",
     files_column: "파일",
     files: |count| format!("{count}개"),
@@ -101,6 +106,8 @@ pub(crate) const ENGLISH: Skills = Skills {
     },
     empty: "No skills yet",
     empty_hint: "Ask in the chat, like \"Make a skill for filing expense reports\".",
+    search: "Find a skill",
+    no_match: "No skill matches.",
     skill_column: "Skill",
     files_column: "Files",
     files: |count| {

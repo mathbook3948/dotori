@@ -280,6 +280,10 @@ fn the_skills_page_lists_the_skills_and_opens_one_behind_a_back_arrow(cx: &mut T
     let (view, cx, _said) = opened(cx, home, Kept::Skills);
 
     assert!(cx.debug_bounds("page-skills").is_some());
+    assert!(
+        cx.debug_bounds("page-search").is_some(),
+        "the list of skills has a search"
+    );
     assert!(cx.debug_bounds("skill-back").is_none());
     click(cx, "skill-expense-report");
     assert!(cx.debug_bounds("skill-back").is_some());

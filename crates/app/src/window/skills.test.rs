@@ -117,11 +117,54 @@ fn type_into_editor(view: &Entity<SkillsView>, cx: &mut VisualTestContext, text:
 }
 
 #[gpui::test]
+fn the_list_is_searched_by_every_word_typed(cx: &mut TestAppContext) {
+    let (home, root) = seeded("search");
+    let (view, cx) = opened(cx, &home);
+    let shown = |query: &str, cx: &mut VisualTestContext| {
+        let field = view.read_with(cx, |view, _| view.query.clone());
+        field.update(cx, |field, cx| field.set_text(query, cx));
+        cx.run_until_parked();
+        let mut rows = view.read_with(cx, |view, cx| view.rows(cx));
+        rows.sort();
+        rows
+    };
+
+    assert_eq!(shown("", cx).len(), 4, "an empty search shows everything");
+    assert_eq!(
+        shown("MEETING", cx),
+        ["meeting-notes"],
+        "a skill by its name"
+    );
+    assert_eq!(
+        shown("경비", cx),
+        ["expense-report"],
+        "a skill by what it is for"
+    );
+    assert_eq!(
+        shown("coupang.com 주문", cx),
+        ["coupang-com"],
+        "by its site and what it is for"
+    );
+    assert_eq!(
+        shown("draft", cx),
+        ["draft-notes"],
+        "a broken folder by its name"
+    );
+    assert!(shown("없는것", cx).is_empty());
+    assert!(
+        cx.debug_bounds("skills-no-match").is_some(),
+        "a search that finds nothing says so"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn the_list_is_one_table_of_every_skill_and_the_broken_folder(cx: &mut TestAppContext) {
     let (home, root) = seeded("one-table");
     let (view, cx) = opened(cx, &home);
 
-    let mut rows = view.read_with(cx, |view, _| view.rows());
+    let mut rows = view.read_with(cx, |view, cx| view.rows(cx));
     rows.sort();
     assert_eq!(
         rows,
@@ -407,7 +450,7 @@ fn removing_a_skill_deletes_its_folder_and_leaves_the_page(cx: &mut TestAppConte
 
     assert!(!home.skill_files().join("meeting-notes").exists());
     assert!(view.read_with(cx, |view, _| view.open_name().is_none()));
-    let rows = view.read_with(cx, |view, _| view.rows());
+    let rows = view.read_with(cx, |view, cx| view.rows(cx));
     assert!(!rows.contains(&String::from("meeting-notes")));
     let _ = std::fs::remove_dir_all(&root);
 }
