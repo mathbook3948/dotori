@@ -1,5 +1,4 @@
 import { Ionicons } from "@expo/vector-icons";
-import { GlassView } from "expo-glass-effect";
 import { useRouter } from "expo-router";
 import { Modal, Pressable, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
@@ -10,7 +9,8 @@ import { SKILLS } from "../skills/where";
 import { palettes, placed, spacing, type Scheme } from "../theme";
 import { SETTINGS } from "../usage/where";
 import { words } from "../words";
-import { GLASS, ICON, moving, type Sheet } from "./look";
+import { ICON, moving, type Sheet } from "./look";
+import { Glass } from "./Glass";
 
 type Glyph = keyof typeof Ionicons.glyphMap;
 
@@ -80,10 +80,7 @@ export function Places({
           pointerEvents="box-none"
         >
           <Animated.View style={moving.places}>
-            <GlassView
-              glassEffectStyle="regular"
-              style={[styles.places, GLASS ? null : styles.solidMenu]}
-            >
+            <Glass styles={styles} scheme={scheme} shape="places">
               <View style={styles.placesHead}>
                 <Text style={styles.placesName}>{words.assistant}</Text>
                 <Pressable
@@ -116,7 +113,7 @@ export function Places({
                   <Text style={styles.placeText}>{place.name}</Text>
                 </Pressable>
               ))}
-            </GlassView>
+            </Glass>
           </Animated.View>
         </View>
       </View>

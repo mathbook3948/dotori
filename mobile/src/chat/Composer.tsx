@@ -1,13 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
-import { GlassView } from "expo-glass-effect";
-import { useState } from "react";
+import { useState, type ComponentRef, type RefObject } from "react";
 import { Image, Pressable, Text, TextInput, View } from "react-native";
 import { files, photos } from "../attach/pick";
 import type { Line } from "../link/link";
 import { palettes, type Scheme } from "../theme";
 import { tap } from "../feel";
 import { words } from "../words";
-import { GLASS, ICON, INPUT_ROWS, type Sheet } from "./look";
+import { ICON, INPUT_ROWS, type Sheet } from "./look";
+import { Glass } from "./Glass";
 import { keptTogether } from "./keep";
 import { quoteOf } from "./quote";
 import type { Draft } from "./store";
@@ -20,6 +20,7 @@ export function Composer({
   drafts,
   tooLarge,
   ready,
+  behind,
   styles,
   scheme,
 }: {
@@ -27,6 +28,7 @@ export function Composer({
   readonly drafts: readonly Draft[];
   readonly tooLarge: boolean;
   readonly ready: boolean;
+  readonly behind: RefObject<ComponentRef<typeof View> | null>;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
@@ -50,10 +52,12 @@ export function Composer({
 
   return (
     <View testID="composer-area" style={styles.composerArea}>
-      <GlassView
-        glassEffectStyle="regular"
-        isInteractive
-        style={[styles.composer, GLASS ? null : styles.solid]}
+      <Glass
+        styles={styles}
+        scheme={scheme}
+        shape="composer"
+        interactive
+        behind={behind}
       >
         <View style={[styles.composerInside, ready ? null : styles.waiting]}>
           {replying === null ? null : (
@@ -165,7 +169,7 @@ export function Composer({
             </Pressable>
           </View>
         </View>
-      </GlassView>
+      </Glass>
     </View>
   );
 }

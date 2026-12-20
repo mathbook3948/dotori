@@ -8,6 +8,7 @@
 babel-plugin-react-compiler
 dotori-link
 expo
+expo-blur
 expo-camera
 expo-clipboard
 expo-constants

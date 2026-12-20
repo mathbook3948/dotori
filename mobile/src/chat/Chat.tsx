@@ -1,6 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
-import { GlassView } from "expo-glass-effect";
-import { useRef, useState, useSyncExternalStore } from "react";
+import {
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentRef,
+} from "react";
+import { BlurTargetView } from "expo-blur";
 import {
   FlatList,
   Pressable,
@@ -32,13 +37,12 @@ import {
   AWAY_FROM_LATEST,
   EXPAND_MS,
   GLASS,
-  GLASS_IN,
-  GLASS_OUT,
   FOLLOW_SLACK,
   ICON,
   RISE,
   sheets,
 } from "./look";
+import { Glass } from "./Glass";
 import { quotedLine } from "./quote";
 import { waitsOnOwner, type Item } from "./store";
 import { connection } from "../pc";
@@ -72,6 +76,7 @@ export function Chat() {
   const scheme = useScheme();
   const styles = sheets[scheme];
   const list = useRef<FlatList<Item>>(null);
+  const behind = useRef<ComponentRef<typeof View>>(null);
   const following = useRef(true);
   const contentHeight = useRef(0);
   const viewHeight = useRef(0);
@@ -147,61 +152,63 @@ export function Chat() {
     <SafeAreaView testID="screen" style={styles.screen}>
       <KeyboardAvoidingView behavior="padding" style={styles.screen}>
         <View style={styles.lineArea}>
-          <FlatList
-            ref={list}
-            testID="lines"
-            style={styles.lineList}
-            data={items}
-            keyExtractor={(item) => item.id}
-            renderItem={({ item }) =>
-              item.kind === "line" ? (
-                <ChatLine
-                  line={item.line}
-                  day={days.get(item.line.id) ?? null}
-                  pictures={pictures}
-                  styles={styles}
-                  scheme={scheme}
-                  onQuote={toQuoted}
+          <BlurTargetView ref={behind} style={styles.lineList}>
+            <FlatList
+              ref={list}
+              testID="lines"
+              style={styles.lineList}
+              data={items}
+              keyExtractor={(item) => item.id}
+              renderItem={({ item }) =>
+                item.kind === "line" ? (
+                  <ChatLine
+                    line={item.line}
+                    day={days.get(item.line.id) ?? null}
+                    pictures={pictures}
+                    styles={styles}
+                    scheme={scheme}
+                    onQuote={toQuoted}
+                  />
+                ) : (
+                  <CardView
+                    card={item.card}
+                    last={item.id === items.at(-1)?.id}
+                    rooms={rooms}
+                    styles={styles}
+                    scheme={scheme}
+                  />
+                )
+              }
+              onScroll={scrolled}
+              onContentSizeChange={grew}
+              onLayout={resized}
+              scrollEventThrottle={64}
+              onScrollToIndexFailed={(failed) =>
+                list.current?.scrollToOffset({
+                  offset: failed.averageItemLength * failed.index,
+                  animated: true,
+                })
+              }
+              ListFooterComponent={
+                <ChatFoot thinking={thinking} styles={styles} scheme={scheme} />
+              }
+              refreshControl={
+                <RefreshControl
+                  refreshing={pulling}
+                  onRefresh={pulled}
+                  tintColor={palettes[scheme].muted}
+                  colors={[palettes[scheme].muted]}
+                  progressBackgroundColor={palettes[scheme].surface}
                 />
-              ) : (
-                <CardView
-                  card={item.card}
-                  last={item.id === items.at(-1)?.id}
-                  rooms={rooms}
-                  styles={styles}
-                  scheme={scheme}
-                />
-              )
-            }
-            onScroll={scrolled}
-            onContentSizeChange={grew}
-            onLayout={resized}
-            scrollEventThrottle={64}
-            onScrollToIndexFailed={(failed) =>
-              list.current?.scrollToOffset({
-                offset: failed.averageItemLength * failed.index,
-                animated: true,
-              })
-            }
-            ListFooterComponent={
-              <ChatFoot thinking={thinking} styles={styles} scheme={scheme} />
-            }
-            refreshControl={
-              <RefreshControl
-                refreshing={pulling}
-                onRefresh={pulled}
-                tintColor={palettes[scheme].muted}
-                colors={[palettes[scheme].muted]}
-                progressBackgroundColor={palettes[scheme].surface}
-              />
-            }
-            keyboardDismissMode="interactive"
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={[
-              styles.lines,
-              placed({ paddingTop: over, paddingBottom: under }),
-            ]}
-          />
+              }
+              keyboardDismissMode="interactive"
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={[
+                styles.lines,
+                placed({ paddingTop: over, paddingBottom: under }),
+              ]}
+            />
+          </BlurTargetView>
           <View
             style={[styles.headFade, placed({ height: over })]}
             pointerEvents="none"
@@ -224,13 +231,13 @@ export function Chat() {
               latestShown,
             ]}
           >
-            <GlassView
-              glassEffectStyle={away ? GLASS_IN : GLASS_OUT}
-              isInteractive
-              style={[
-                styles.toLatestButton,
-                GLASS ? null : styles.toLatestSolid,
-              ]}
+            <Glass
+              styles={styles}
+              scheme={scheme}
+              shape="toLatestButton"
+              shown={away}
+              interactive
+              behind={behind}
             >
               <Pressable
                 testID="to-latest"
@@ -248,7 +255,7 @@ export function Chat() {
                   />
                 </Animated.View>
               </Pressable>
-            </GlassView>
+            </Glass>
           </Animated.View>
           <View
             style={styles.composerFloat}
@@ -259,6 +266,7 @@ export function Chat() {
               drafts={drafts}
               tooLarge={tooLarge}
               ready={phase === "open"}
+              behind={behind}
               styles={styles}
               scheme={scheme}
             />
