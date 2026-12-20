@@ -378,3 +378,27 @@ fn what_is_kept_for_a_source_says_whether_a_look_still_has_to_ask() {
     assert_eq!(kept(&folder, &unasked), Kept::Due);
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn only_the_formats_sites_serve_icons_in_are_decoded() {
+    let opaque = DynamicImage::ImageRgba8(RgbaImage::from_pixel(16, 16, Rgba([9, 99, 199, 255])));
+    let written = |format: ImageFormat| {
+        let mut bytes = Vec::new();
+        opaque
+            .write_to(&mut Cursor::new(&mut bytes), format)
+            .expect("written");
+        bytes
+    };
+
+    for taken in [
+        ImageFormat::Png,
+        ImageFormat::Bmp,
+        ImageFormat::Gif,
+        ImageFormat::Ico,
+    ] {
+        assert!(shrink(&written(taken)).is_some(), "{taken:?}");
+    }
+    for refused in [ImageFormat::Tiff, ImageFormat::Pnm, ImageFormat::Qoi] {
+        assert_eq!(shrink(&written(refused)), None, "{refused:?}");
+    }
+}

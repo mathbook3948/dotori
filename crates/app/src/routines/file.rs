@@ -55,6 +55,8 @@ impl Deliver {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Meta {
     pub(crate) name: String,
+    /// What it does, on one line the owner reads under its name. A routine made before every
+    /// routine had one, or written by hand, has none until the model writes it.
     pub(crate) description: String,
     pub(crate) schedule: Schedule,
     pub(crate) task: String,
@@ -92,7 +94,7 @@ impl Meta {
                 None => return Err(format!("`{key}` is required")),
                 Some(found) => found.as_str().ok_or(format!("`{key}` is text"))?,
             };
-            let found = one_line(found);
+            let found = without_invisible_marks(&one_line(found));
             if needed && found.is_empty() {
                 return Err(format!("`{key}` is required"));
             }
@@ -299,6 +301,23 @@ pub(crate) fn key_for(name: &str) -> String {
     } else {
         key
     }
+}
+
+fn without_invisible_marks(text: &str) -> String {
+    text.chars()
+        .filter(|c| {
+            !matches!(
+                c,
+                '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{2064}'
+                    | '\u{2066}'..='\u{2069}'
+                    | '\u{FEFF}'
+            )
+        })
+        .collect::<String>()
+        .trim()
+        .to_owned()
 }
 
 /// Text on one line, with control characters as spaces.

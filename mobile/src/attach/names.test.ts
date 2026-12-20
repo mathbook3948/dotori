@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { isImage, kindOf, namedAs, sizeOf } from "./names";
-import { encoded } from "./read";
+import { encoded } from "./base64";
 
 test("bytes read as standard base64, whatever their count", () => {
   expect(encoded(new TextEncoder().encode("hi"))).toBe("aGk=");

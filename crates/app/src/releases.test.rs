@@ -2,6 +2,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
 
+use base64::Engine;
+use ed25519_dalek::Signer;
+use ed25519_dalek::SigningKey;
+
 use super::*;
 
 const SOURCE: &str = "https://github.com/acme/dotori";
@@ -52,6 +56,7 @@ fn release(tag: &str) -> String {
             asset(format!("dotori-{tag}-linux-amd64.deb")),
             asset(format!("dotori-{tag}-linux-x86_64.tar.gz")),
             asset(String::from("SHA256SUMS")),
+            asset(String::from("SHA256SUMS.sig")),
         ]
     })
     .to_string()
@@ -74,8 +79,40 @@ fn dmg() -> Installer {
         name: String::from("dotori-v0.1.2-macos-arm64.dmg"),
         url: download("v0.1.2", "dotori-v0.1.2-macos-arm64.dmg"),
         sums: download("v0.1.2", "SHA256SUMS"),
+        signature: download("v0.1.2", "SHA256SUMS.sig"),
         size: 7,
     }
+}
+
+fn signer() -> SigningKey {
+    SigningKey::from_bytes(&[7; 32])
+}
+
+fn key() -> VerifyingKey {
+    signer().verifying_key()
+}
+
+fn signed(sums: &[u8]) -> Vec<u8> {
+    signer().sign(sums).to_bytes().to_vec()
+}
+
+fn published(sums: &str, body: &[u8]) -> Stand {
+    Stand::default()
+        .with(&dmg().sums, sums.as_bytes())
+        .with(&dmg().signature, &signed(sums.as_bytes()))
+        .with(&dmg().url, body)
+}
+
+fn vouching(body: &[u8]) -> String {
+    format!("{}  {}\n", sha(body), dmg().name)
+}
+
+fn refused_before_download(web: &Stand, folder: &Path) {
+    assert!(
+        !web.asked.borrow().contains(&dmg().url),
+        "the installer was asked for"
+    );
+    assert!(!folder.exists(), "the update folder was touched");
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -247,20 +284,23 @@ fn checksums_are_read_the_way_sha256sum_writes_them() {
 fn an_installer_the_checksums_vouch_for_lands_whole_in_the_folder() {
     let folder = scratch("whole");
     let body = b"disk image bytes";
-    let sums = format!("{}  {}\n", sha(body), dmg().name);
-    let web = Stand::default()
-        .with(&dmg().sums, sums.as_bytes())
-        .with(&dmg().url, body);
+    let web = published(&vouching(body), body);
 
     let got = RefCell::new(Vec::new());
-    let path = run(fetched(&web, &folder, &dmg(), &|so_far| {
+    let fetched = run(fetched(&web, &folder, &dmg(), &key(), &|so_far| {
         got.borrow_mut().push(so_far)
     }))
     .expect("fetched");
 
     assert_eq!(got.into_inner(), [3, 6, 9, 12, 15, 16]);
-    assert_eq!(path, folder.join(&dmg().name));
-    assert_eq!(fs::read(&path).expect("read"), body);
+    assert_eq!(
+        fetched,
+        Fetched {
+            path: folder.join(&dmg().name),
+            sha256: sha(body),
+        }
+    );
+    assert_eq!(fs::read(&fetched.path).expect("read"), body);
     assert!(!folder.join(format!("{}.part", dmg().name)).exists());
     let _ = fs::remove_dir_all(&folder);
 }
@@ -268,13 +308,10 @@ fn an_installer_the_checksums_vouch_for_lands_whole_in_the_folder() {
 #[test]
 fn an_installer_whose_hash_differs_is_not_kept() {
     let folder = scratch("differs");
-    let sums = format!("{}  {}\n", sha(b"what was published"), dmg().name);
-    let web = Stand::default()
-        .with(&dmg().sums, sums.as_bytes())
-        .with(&dmg().url, b"something else");
+    let web = published(&vouching(b"what was published"), b"something else");
 
     assert_eq!(
-        run(fetched(&web, &folder, &dmg(), &|_| {})),
+        run(fetched(&web, &folder, &dmg(), &key(), &|_| {})),
         Err(Unfetched::Unverified)
     );
     assert_eq!(fs::read_dir(&folder).expect("listed").count(), 0);
@@ -285,16 +322,13 @@ fn an_installer_whose_hash_differs_is_not_kept() {
 fn an_installer_the_checksums_do_not_name_is_not_fetched() {
     let folder = scratch("unnamed");
     let sums = format!("{}  another-file.dmg\n", "a".repeat(64));
-    let web = Stand::default()
-        .with(&dmg().sums, sums.as_bytes())
-        .with(&dmg().url, b"disk image");
+    let web = published(&sums, b"disk image");
 
     assert_eq!(
-        run(fetched(&web, &folder, &dmg(), &|_| {})),
+        run(fetched(&web, &folder, &dmg(), &key(), &|_| {})),
         Err(Unfetched::Unverified)
     );
-    assert_eq!(*web.asked.borrow(), vec![dmg().sums]);
-    assert!(!folder.join(&dmg().name).exists());
+    refused_before_download(&web, &folder);
 }
 
 #[test]
@@ -302,12 +336,9 @@ fn a_fetched_installer_takes_the_place_of_the_one_before() {
     let folder = scratch("old");
     fs::create_dir_all(&folder).expect("folder made");
     fs::write(folder.join("dotori-v0.1.1-macos-arm64.dmg"), "old").expect("written");
-    let sums = format!("{}  {}\n", sha(b"new"), dmg().name);
-    let web = Stand::default()
-        .with(&dmg().sums, sums.as_bytes())
-        .with(&dmg().url, b"new");
+    let web = published(&vouching(b"new"), b"new");
 
-    run(fetched(&web, &folder, &dmg(), &|_| {})).expect("fetched");
+    run(fetched(&web, &folder, &dmg(), &key(), &|_| {})).expect("fetched");
 
     let left: Vec<String> = fs::read_dir(&folder)
         .expect("listed")
@@ -332,7 +363,14 @@ fn an_installer_name_that_leaves_the_folder_is_refused() {
             ..dmg()
         };
         assert!(
-            run(fetched(&Stand::default(), &folder, &installer, &|_| {})).is_err(),
+            run(fetched(
+                &Stand::default(),
+                &folder,
+                &installer,
+                &key(),
+                &|_| {}
+            ))
+            .is_err(),
             "{name}"
         );
     }
@@ -342,13 +380,207 @@ fn an_installer_name_that_leaves_the_folder_is_refused() {
 #[test]
 fn a_failed_download_leaves_no_installer_behind() {
     let folder = scratch("gone");
-    let sums = format!("{}  {}\n", sha(b"x"), dmg().name);
-    let web = Stand::default().with(&dmg().sums, sums.as_bytes());
+    let sums = vouching(b"x");
+    let web = Stand::default()
+        .with(&dmg().sums, sums.as_bytes())
+        .with(&dmg().signature, &signed(sums.as_bytes()));
 
     assert!(matches!(
-        run(fetched(&web, &folder, &dmg(), &|_| {})),
+        run(fetched(&web, &folder, &dmg(), &key(), &|_| {})),
         Err(Unfetched::Failed(_))
     ));
     assert_eq!(fs::read_dir(&folder).expect("listed").count(), 0);
     let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn checksums_with_any_byte_changed_are_refused_before_the_installer_is_asked_for() {
+    let body = b"disk image bytes";
+    let sums = vouching(body);
+    let signature = signed(sums.as_bytes());
+    for at in 0..sums.len() {
+        let folder = scratch("changed");
+        let mut changed = sums.clone().into_bytes();
+        changed[at] ^= 1;
+        let web = Stand::default()
+            .with(&dmg().sums, &changed)
+            .with(&dmg().signature, &signature)
+            .with(&dmg().url, body);
+
+        assert_eq!(
+            run(fetched(&web, &folder, &dmg(), &key(), &|_| {})),
+            Err(Unfetched::Unverified),
+            "byte {at}"
+        );
+        refused_before_download(&web, &folder);
+    }
+}
+
+#[test]
+fn checksums_signed_by_another_key_are_refused() {
+    let folder = scratch("stranger");
+    let body = b"disk image bytes";
+    let sums = vouching(body);
+    let stranger = SigningKey::from_bytes(&[9; 32]).sign(sums.as_bytes());
+    let web = Stand::default()
+        .with(&dmg().sums, sums.as_bytes())
+        .with(&dmg().signature, &stranger.to_bytes())
+        .with(&dmg().url, body);
+
+    assert_eq!(
+        run(fetched(&web, &folder, &dmg(), &key(), &|_| {})),
+        Err(Unfetched::Unverified)
+    );
+    refused_before_download(&web, &folder);
+}
+
+#[test]
+fn checksums_without_their_signature_are_refused() {
+    let folder = scratch("unsigned");
+    let body = b"disk image bytes";
+    let web = Stand::default()
+        .with(&dmg().sums, vouching(body).as_bytes())
+        .with(&dmg().url, body);
+
+    assert!(run(fetched(&web, &folder, &dmg(), &key(), &|_| {})).is_err());
+    refused_before_download(&web, &folder);
+}
+
+#[test]
+fn a_release_without_a_signature_offers_only_its_page() {
+    let name = "dotori-v0.2.0-macos-arm64.dmg";
+    let answer = serde_json::json!({
+        "tag_name": "v0.2.0",
+        "assets": [
+            json_asset(name, &download("v0.2.0", name)),
+            json_asset("SHA256SUMS", &download("v0.2.0", "SHA256SUMS")),
+        ]
+    })
+    .to_string();
+
+    let found = newer(&answer, SOURCE, "0.1.1", Some(Kind::MacDisk)).expect("newer");
+
+    assert_eq!(found.installer, None);
+}
+
+#[test]
+fn a_signature_of_the_wrong_length_is_refused() {
+    let body = b"disk image bytes";
+    let sums = vouching(body);
+    let signature = signed(sums.as_bytes());
+    let longer = [signature.as_slice(), &[0]].concat();
+    for wrong in [
+        &signature[..63],
+        &longer[..],
+        &[],
+        &vec![0; SIGNATURE_LONGEST + 1][..],
+    ] {
+        let folder = scratch("length");
+        let web = Stand::default()
+            .with(&dmg().sums, sums.as_bytes())
+            .with(&dmg().signature, wrong)
+            .with(&dmg().url, body);
+
+        assert!(
+            run(fetched(&web, &folder, &dmg(), &key(), &|_| {})).is_err(),
+            "{} bytes",
+            wrong.len()
+        );
+        refused_before_download(&web, &folder);
+    }
+}
+
+#[test]
+fn an_older_release_republished_under_a_newer_tag_is_not_installed() {
+    let old = "dotori-v0.1.2-macos-arm64.dmg";
+    let body = b"old disk image";
+    let sums = format!("{}  {old}\n", sha(body));
+    let signature = signed(sums.as_bytes());
+    let answer = |installer: &str| {
+        serde_json::json!({
+            "tag_name": "v0.1.3",
+            "assets": [
+                json_asset(installer, &download("v0.1.3", installer)),
+                json_asset("SHA256SUMS", &download("v0.1.3", "SHA256SUMS")),
+                json_asset("SHA256SUMS.sig", &download("v0.1.3", "SHA256SUMS.sig")),
+            ]
+        })
+        .to_string()
+    };
+
+    let as_it_was = newer(&answer(old), SOURCE, "0.1.2", Some(Kind::MacDisk)).expect("newer");
+    assert_eq!(as_it_was.installer, None);
+
+    let renamed = "dotori-v0.1.3-macos-arm64.dmg";
+    let installer = newer(&answer(renamed), SOURCE, "0.1.2", Some(Kind::MacDisk))
+        .expect("newer")
+        .installer
+        .expect("an installer named for the tag");
+    let folder = scratch("replay");
+    let web = Stand::default()
+        .with(&installer.sums, sums.as_bytes())
+        .with(&installer.signature, &signature)
+        .with(&installer.url, body);
+
+    assert_eq!(
+        run(fetched(&web, &folder, &installer, &key(), &|_| {})),
+        Err(Unfetched::Unverified)
+    );
+    assert!(!web.asked.borrow().contains(&installer.url));
+    assert!(!folder.exists());
+}
+
+#[test]
+fn the_release_page_is_built_from_the_source_not_taken_from_the_answer() {
+    let answer = serde_json::json!({
+        "tag_name": "v0.2.0",
+        "html_url": "file:///etc/passwd",
+        "assets": []
+    })
+    .to_string();
+
+    let found = newer(&answer, SOURCE, "0.1.1", None).expect("newer");
+
+    assert_eq!(
+        found.page,
+        "https://github.com/acme/dotori/releases/tag/v0.2.0"
+    );
+}
+
+#[test]
+fn the_built_in_release_key_is_the_one_in_the_repository() {
+    let pem = include_str!("../../../.github/assets/release-key.pem");
+    let body: String = pem
+        .lines()
+        .filter(|line| !line.starts_with("-----"))
+        .collect();
+    let der = base64::engine::general_purpose::STANDARD
+        .decode(body)
+        .expect("base64");
+    let (prefix, raw) = der.split_at(der.len() - 32);
+
+    assert_eq!(
+        prefix,
+        [
+            0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00
+        ]
+    );
+    assert_eq!(raw, RELEASE_KEY);
+    assert!(VerifyingKey::from_bytes(&RELEASE_KEY).is_ok());
+}
+
+#[test]
+fn a_signature_openssl_writes_the_way_the_release_workflow_does_is_accepted() {
+    let sums = b"abc  dotori-v0.1.2-macos-arm64.dmg\n";
+    let from_openssl = "48373b5045e165c3982b85f9b8a66d517a4007b7be56eef7444723a5f864c7cc\
+                        b92c8dc6c93724ffac0d0753194e744dc48f85aa80c59a85aaa786833a6e300a";
+    let bytes: Vec<u8> = (0..from_openssl.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&from_openssl[at..at + 2], 16).expect("hex"))
+        .collect();
+
+    let signature = Signature::from_slice(&bytes).expect("64 bytes");
+
+    assert!(key().verify_strict(sums, &signature).is_ok());
+    assert_eq!(bytes, signed(sums));
 }

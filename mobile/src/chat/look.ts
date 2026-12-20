@@ -20,6 +20,7 @@ import {
 export const GLASS = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
 
 export const INPUT_ROWS = Platform.select({ web: 1 });
+export const TOUCHES_STEER = Platform.OS === "web";
 
 export const ICON = 20;
 export const ICON_SMALL = 14;
@@ -31,12 +32,6 @@ export const MENU_WIDTH = 220;
 export const MENU_ROW = 44;
 export const PLACES_WIDTH = 236;
 export const PLACE_ROW = 50;
-export const PLACES_TOP =
-  spacing.xs +
-  size.picture +
-  spacing.xs * 2 +
-  typography.small.lineHeight +
-  spacing.md;
 export const ASK_BUTTON = 44;
 export const ROUND = 48;
 export const POINTER = 22;
@@ -47,6 +42,11 @@ export const GLASS_IN = {
   style: "regular",
   animate: true,
   animationDuration: EXPAND_MS / 1000,
+} as const;
+export const FROST = {
+  light: "systemChromeMaterialLight",
+  dark: "systemChromeMaterialDark",
+  intensity: 80,
 } as const;
 export const GLASS_OUT = { ...GLASS_IN, style: "none" } as const;
 export const RISE = spacing.rise;
@@ -434,6 +434,14 @@ function sheet(scheme: Scheme) {
     },
     dayText: { color: palette.muted, ...typography.caption, fontWeight: 500 },
     head: { alignItems: "center", paddingTop: spacing.xs },
+    headFloat: { position: "absolute", top: 0, left: 0, right: 0 },
+    headFade: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      backgroundImage: `linear-gradient(${palette.canvas} 35%, ${palette.canvas}00)`,
+    },
     pageHead: {
       flexDirection: "row",
       alignItems: "center",
@@ -795,17 +803,18 @@ function sheet(scheme: Scheme) {
     browserRound: {
       width: ROUND,
       height: ROUND,
+      borderRadius: rounded.full,
+      overflow: "hidden",
+    },
+    browserRoundPress: {
+      flex: 1,
       alignItems: "center",
       justifyContent: "center",
-      borderRadius: rounded.full,
-      backgroundColor: palette.raised,
     },
     browserRoundOn: {
-      width: ROUND,
-      height: ROUND,
+      flex: 1,
       alignItems: "center",
       justifyContent: "center",
-      borderRadius: rounded.full,
       backgroundColor: palette.bubble,
     },
     browserArea: { flex: 1, overflow: "hidden" },
@@ -851,8 +860,7 @@ function sheet(scheme: Scheme) {
       right: spacing.md,
       paddingVertical: spacing.xs,
       borderRadius: rounded.xl,
-      backgroundColor: palette.raised,
-      boxShadow: soft(scheme, 2),
+      overflow: "hidden",
     },
     browserMenuRow: {
       flexDirection: "row",
@@ -964,6 +972,7 @@ function sheet(scheme: Scheme) {
     },
     routineMain: { flex: 1, gap: spacing.ring },
     routineName: { color: palette.text, ...typography.body, fontWeight: 600 },
+    routineAbout: { color: palette.text, ...typography.small },
     routineUnder: { color: palette.muted, ...typography.caption },
     routineNext: {
       color: palette.text,
@@ -979,7 +988,6 @@ function sheet(scheme: Scheme) {
       position: "absolute",
       left: 0,
       right: 0,
-      top: PLACES_TOP,
       alignItems: "center",
     },
     places: {
@@ -1042,7 +1050,12 @@ function sheet(scheme: Scheme) {
     quoteSaid: { flexShrink: 1 },
     quoteBy: { color: palette.text, ...typography.caption, fontWeight: 600 },
     quoteText: { color: palette.muted, ...typography.caption },
-    toLatest: { position: "absolute", right: spacing.lg },
+    toLatest: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      alignItems: "center",
+    },
     toLatestButton: {
       width: BUTTON,
       height: BUTTON,
@@ -1050,11 +1063,6 @@ function sheet(scheme: Scheme) {
       overflow: "hidden",
     },
     toLatestPress: { flex: 1, alignItems: "center", justifyContent: "center" },
-    toLatestSolid: {
-      borderWidth: 1,
-      borderColor: palette.line,
-      backgroundColor: palette.raised,
-    },
     composerFloat: { position: "absolute", left: 0, right: 0, bottom: 0 },
     composerArea: {
       paddingHorizontal: spacing.md,
@@ -1068,11 +1076,6 @@ function sheet(scheme: Scheme) {
       paddingVertical: spacing.xs,
     },
     composerInside: { gap: spacing.xs },
-    solid: {
-      ...rim,
-      boxShadow: soft(scheme, 1.6),
-      backgroundColor: palette.surface,
-    },
     waiting: { opacity: 0.5 },
     replying: {
       flexDirection: "row",
@@ -1168,10 +1171,10 @@ function sheet(scheme: Scheme) {
       paddingVertical: spacing.xs,
       borderRadius: rounded.lg,
     },
-    solidMenu: {
-      ...rim,
-      boxShadow: soft(scheme, 1),
-      backgroundColor: palette.raised,
+    frost: {
+      overflow: "hidden",
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.line,
     },
     menuItem: {
       height: MENU_ROW,

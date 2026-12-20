@@ -213,6 +213,8 @@ pub fn daemon(home: &Path) -> Child {
         .env("DOTORI_TEST_WITHOUT_TRAY", "1")
         .env("DOTORI_HOME", home)
         .env("DOTORI_PEER_PORT", peer_port(home).to_string())
+        .env("DOTORI_LEASE_RENEW_MS", "500")
+        .env("DOTORI_GATHER_MS", "100")
         .env("HTTPS_PROXY", OFFLINE)
         .env("HTTP_PROXY", OFFLINE)
         .env("ALL_PROXY", OFFLINE)
