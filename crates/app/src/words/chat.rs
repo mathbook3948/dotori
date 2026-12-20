@@ -104,6 +104,12 @@ pub(crate) struct Chat {
     pub(crate) welcome: &'static str,
     /// The composer's button that picks files to send.
     pub(crate) attach: &'static str,
+    /// The composer's microphone button, held to speak or pressed to start and again to send.
+    pub(crate) dictate: &'static str,
+    /// The line under the composer when the microphone could not be used.
+    pub(crate) microphone_failed: &'static str,
+    /// The line under the composer when what the owner said could not be written down.
+    pub(crate) dictation_failed: &'static str,
     /// The name of the round button that takes the conversation down to its latest line.
     pub(crate) to_latest: &'static str,
     /// The button on a file waiting to be sent that takes it off.
@@ -364,6 +370,9 @@ pub(crate) const KOREAN: Chat = Chat {
     },
     welcome: "무엇을 도와드릴까요?",
     attach: "파일 첨부",
+    dictate: "말로 입력",
+    microphone_failed: "마이크를 쓰지 못했어요. 시스템 설정에서 마이크 권한을 확인해 보세요.",
+    dictation_failed: "말한 내용을 받아쓰지 못했어요. 다시 해 보세요.",
     to_latest: "맨 아래로 이동",
     take_off: "빼기",
     reply: "답글",
@@ -608,6 +617,9 @@ pub(crate) const ENGLISH: Chat = Chat {
     },
     welcome: "What can I help with?",
     attach: "Attach files",
+    dictate: "Dictate",
+    microphone_failed: "Couldn't use the microphone. Check the microphone permission in your system settings.",
+    dictation_failed: "Couldn't write down what you said. Try again.",
     to_latest: "Scroll to bottom",
     take_off: "Remove",
     reply: "Reply",

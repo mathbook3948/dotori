@@ -211,6 +211,13 @@ pub(crate) struct Settings {
     pub(crate) search_for_english: &'static str,
     /// What sending the recorded conversations to an API costs the owner.
     pub(crate) search_api_about: &'static str,
+    pub(crate) dictation_title: &'static str,
+    /// The caption under the dictation card's title.
+    pub(crate) dictation_about: &'static str,
+    /// Under the name of the speech model on this PC.
+    pub(crate) dictation_for: &'static str,
+    /// What sending what the owner says to an API means.
+    pub(crate) dictation_api_about: &'static str,
     pub(crate) dimensions: &'static str,
     /// The refusal of a vector size that is not a whole number of at least 1.
     pub(crate) whole_number: &'static str,
@@ -536,6 +543,10 @@ pub(crate) const KOREAN: Settings = Settings {
     search_for_korean: "한국어에 맞춘 모델이에요",
     search_for_english: "영어에 맞춘 모델이에요",
     search_api_about: "기록한 대화의 글이 이 서버로 나가요",
+    dictation_title: "받아쓰기",
+    dictation_about: "입력칸의 마이크 버튼으로 말한 내용을 글로 옮기는 모델이에요",
+    dictation_for: "한국어와 영어를 알아들어요",
+    dictation_api_about: "말한 소리가 이 서버로 나가요",
     dimensions: "벡터 길이",
     whole_number: "1 이상의 정수를 적어 주세요",
     instructions_title: "지침",
@@ -848,6 +859,10 @@ pub(crate) const ENGLISH: Settings = Settings {
     search_for_korean: "Made for Korean",
     search_for_english: "Made for English",
     search_api_about: "Your recorded conversations are sent to this server.",
+    dictation_title: "Dictation",
+    dictation_about: "The model that writes down what you say with the composer's microphone button.",
+    dictation_for: "Understands Korean and English",
+    dictation_api_about: "What you say is sent to this server as audio.",
     dimensions: "Vector size",
     whole_number: "Enter a whole number of at least 1.",
     instructions_title: "Instructions",

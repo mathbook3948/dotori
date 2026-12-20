@@ -160,6 +160,7 @@ impl SettingsView {
                     Part::Discord => self.discord_card(theme, window, cx).into_any_element(),
                     Part::Connectors => self.connectors_card(theme, window, cx).into_any_element(),
                     Part::Search => self.search_card(theme, window, cx).into_any_element(),
+                    Part::Dictation => self.dictation_card(theme, window, cx).into_any_element(),
                     Part::Instructions => {
                         self.instructions_card(theme, window, cx).into_any_element()
                     }

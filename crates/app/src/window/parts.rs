@@ -1,7 +1,9 @@
+use std::f32::consts::TAU;
 use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_mcp::fetch::Url;
+use gpui::Animation;
 use gpui::AnimationExt;
 use gpui::AnyElement;
 use gpui::AnyView;
@@ -23,6 +25,7 @@ use gpui::Transformation;
 use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
+use gpui::radians;
 use gpui::svg;
 
 use crate::character::Character;
@@ -35,10 +38,12 @@ use crate::window::icons::COPY_ICON;
 use crate::window::icons::LOCK_ICON;
 use crate::window::icons::OPEN_ICON;
 use crate::window::icons::PLUS_ICON;
+use crate::window::icons::SPINNER_ICON;
 use crate::window::icons::THINKING_ICON;
 use crate::window::line::line;
 use crate::window::modal;
 use crate::window::motion::CROSS_FADE;
+use crate::window::motion::SPIN;
 use crate::window::motion::WORKING;
 use crate::window::motion::breath;
 use crate::window::select::Joint;
@@ -734,6 +739,21 @@ pub(crate) fn glyph_button(
                 .size(px(ICON_BUTTON_ICON))
                 .text_color(theme.muted)
                 .group_hover(id, move |icon| icon.text_color(text)),
+        )
+}
+
+/// The icon that turns while something is on its way, `side` points across.
+pub(crate) fn spinner(theme: &Theme, side: f32, id: impl Into<ElementId>) -> impl IntoElement {
+    svg()
+        .path(SPINNER_ICON)
+        .size(px(side))
+        .text_color(theme.muted)
+        .with_animation(
+            id,
+            Animation::new(SPIN.duration)
+                .repeat()
+                .with_easing(|t| SPIN.curve.ease(t)),
+            |icon, t| icon.with_transformation(Transformation::rotate(radians(t * TAU))),
         )
 }
 

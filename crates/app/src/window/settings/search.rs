@@ -267,7 +267,7 @@ impl SettingsView {
     }
 }
 
-fn model_chip(theme: &Theme, title: &'static str, made_for: &'static str) -> Div {
+pub(super) fn model_chip(theme: &Theme, title: &'static str, made_for: &'static str) -> Div {
     div()
         .debug_selector(move || format!("search-model-{title}"))
         .flex()

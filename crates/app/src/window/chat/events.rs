@@ -32,6 +32,7 @@ use super::LinkState;
 use super::Rows;
 use super::Showing;
 use super::WorkingView;
+use super::dictation::Dictating;
 use super::form_card::FormCard;
 use super::page_card::CardKey;
 
@@ -160,6 +161,9 @@ impl ChatView {
             jump: None,
             latest_fade: None,
             watched_sent: None,
+            ears: None,
+            dictating: Dictating::Off,
+            dictation_failed: None,
         }
     }
 

@@ -57,6 +57,7 @@ use jiff::tz::TimeZone;
 use tokio::sync::mpsc;
 
 use crate::asked;
+use crate::dictation::Ears;
 use crate::home::Home;
 use crate::link;
 use crate::link::Link;
@@ -103,6 +104,7 @@ use crate::window::when::Mark;
 use crate::window::when::marks;
 use crate::window::when::today;
 use crate::words::words;
+use dictation::Dictating;
 use form_card::FormCard;
 use header::cover;
 use header::head;
@@ -209,6 +211,9 @@ pub(crate) struct ChatView {
     jump: Option<Jump>,
     latest_fade: Option<Fold>,
     watched_sent: Option<bool>,
+    ears: Option<Ears>,
+    dictating: Dictating,
+    dictation_failed: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -286,6 +291,7 @@ impl ChatView {
         cx.observe_window_activation(window, |_, _, cx| cx.notify())
             .detach();
         view.keeper = home.as_ref().map(|home| Keeper::of(home, cx));
+        view.ears = home.clone().map(Ears::of);
         view.home = home;
         if settings_first {
             view.open_settings(None, window, cx);
@@ -415,7 +421,7 @@ impl ChatView {
 
     fn status(&self) -> Option<String> {
         let LinkState::Down(reason) = &self.link else {
-            return None;
+            return self.dictation_failed.map(String::from);
         };
         let chat = &words().chat;
         Some(if reason == link::OTHER_BUILD {
@@ -825,6 +831,7 @@ pub(crate) fn ran_face(tool: &str, text: &str) -> RanFace {
 
 mod ask_card;
 mod composer;
+mod dictation;
 mod events;
 mod files;
 mod follow;

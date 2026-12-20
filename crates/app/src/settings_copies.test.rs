@@ -1,5 +1,7 @@
 use super::*;
+use crate::settings::DictationSettings;
 use crate::settings::PeerSettings;
+use crate::settings::TranscriptionSettings;
 
 fn pc(name: &str) -> SettingsCopies {
     let folder =
@@ -32,6 +34,12 @@ fn a_new_pc_takes_a_configured_pcs_settings_and_one_part_changed_leaves_the_othe
         &Settings {
             slack: Some(slack("U1")),
             memory: Some(MemorySettings::default()),
+            dictation: Some(DictationSettings {
+                api: Some(TranscriptionSettings {
+                    base_url: String::from("http://d"),
+                    model: String::from("d"),
+                }),
+            }),
             peers: Some(PeerSettings { off: true }),
             ..Settings::default()
         },
@@ -55,6 +63,14 @@ fn a_new_pc_takes_a_configured_pcs_settings_and_one_part_changed_leaves_the_othe
     assert_eq!(
         Settings::load(&fresh.settings).expect("loaded").slack,
         Some(slack("U1"))
+    );
+    assert!(
+        Settings::load(&fresh.settings)
+            .expect("loaded")
+            .dictation
+            .and_then(|dictation| dictation.api)
+            .is_some(),
+        "a dictation server is shared with every PC"
     );
 
     let mut changed = Settings::load(&fresh.settings).expect("loaded");

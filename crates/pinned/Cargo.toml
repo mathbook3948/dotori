@@ -1,0 +1,22 @@
+[package]
+name = "dotori-pinned"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Files dotori downloads on first use, checked against the size and SHA-256 it pinned"
+rust-version.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[dependencies]
+reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "http2"] }
+sha2 = "0.11.1"
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["rt", "macros", "net", "io-util", "time"] }
+
+[lints]
+workspace = true

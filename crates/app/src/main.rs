@@ -24,6 +24,7 @@ mod daemon;
 mod desktop;
 mod desktop_apps;
 mod desktop_spot;
+mod dictation;
 mod document;
 mod door;
 mod episode;
