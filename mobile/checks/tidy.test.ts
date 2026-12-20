@@ -1,10 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  foreignSources,
-  manifestProblems,
-  strayEntries,
-  unmatchedPlatforms,
-} from "./tidy";
+import { foreignSources, manifestProblems, strayEntries } from "./tidy";
 
 test("a dependency missing from the list is refused, wherever it is declared", () => {
   expect(
@@ -72,26 +67,4 @@ test("the only workspace is the Rust link's turbo module", () => {
   expect(manifestProblems({ workspaces: ["link", "other"] }, "")).toHaveLength(
     1,
   );
-});
-
-test("a platform file exports every value its shared file does, since imports are checked against the shared one", () => {
-  expect(
-    unmatchedPlatforms(
-      new Map([
-        [
-          "src/read.ts",
-          "export function encoded() {}\nexport async function base64Of() {}\nexport type Kind = string;",
-        ],
-        ["src/read.native.ts", "export function base64Of() {}"],
-        [
-          "src/menu.tsx",
-          "export type Choices = {};\nexport function Menu() {}",
-        ],
-        ["src/menu.ios.tsx", "export function Menu() {}"],
-        ["src/lone.native.ts", "export const lone = 1;"],
-      ]),
-    ),
-  ).toEqual([
-    "mobile/src/read.native.ts does not export `encoded`, which mobile/src/read.ts does: the type checker reads only src/read.ts, so an import of it is undefined on that platform",
-  ]);
 });

@@ -1,7 +1,7 @@
 import { Button, Host, Image, Menu } from "@expo/ui/swift-ui";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
-import type { Choices } from "./AttachMenu";
+import type { Choices } from "./choices";
 import { ICON, type Sheet } from "./look";
 
 export function AttachMenu({

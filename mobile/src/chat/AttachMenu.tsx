@@ -3,13 +3,8 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
+import type { Choices } from "./choices";
 import { ICON, type Sheet } from "./look";
-
-export type Choices = {
-  readonly photos: () => void;
-  readonly camera: () => void;
-  readonly files: () => void;
-};
 
 export function AttachMenu({
   choices,

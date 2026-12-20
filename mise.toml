@@ -78,6 +78,8 @@ run = [
   "bun install --frozen-lockfile",
   "bun tools/ffi.ts",
   "bun check native/*.ts src/link/index.native.ts src/notices/task.native.ts",
+  "bun check -p tsconfig.ios.json",
+  "bun check -p tsconfig.android.json",
   "bun test ./native",
 ]
 
