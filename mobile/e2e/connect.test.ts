@@ -24,9 +24,9 @@ afterAll(async () => {
 
 test("joining waits for a code", async () => {
   const page = await connecting();
-  await expect(page.getByTestId("join").isDisabled()).resolves.toBe(true);
+  expect(await page.getByTestId("join").isDisabled()).toBe(true);
   await page.getByTestId("code").fill("   ");
-  await expect(page.getByTestId("join").isDisabled()).resolves.toBe(true);
+  expect(await page.getByTestId("join").isDisabled()).toBe(true);
 });
 
 test("a code the PC cannot read says so and stays on the screen", async () => {
@@ -34,10 +34,10 @@ test("a code the PC cannot read says so and stays on the screen", async () => {
   await page.getByTestId("code").fill("nope");
   await page.getByTestId("join").click();
   await page.getByTestId("failure").waitFor();
-  await expect(page.getByTestId("failure").textContent()).resolves.toBe(
+  expect(await page.getByTestId("failure").textContent()).toBe(
     wordsFor("ko-KR").unreadable,
   );
-  await expect(page.getByTestId("code").inputValue()).resolves.toBe("nope");
+  expect(await page.getByTestId("code").inputValue()).toBe("nope");
 });
 
 test("a good code opens the chat", async () => {
@@ -46,7 +46,7 @@ test("a good code opens the chat", async () => {
   await page.getByTestId("join").click();
   await page.getByTestId("composer").waitFor();
   expect(new URL(page.url()).pathname).toBe("/");
-  await expect(page.getByTestId("failure").count()).resolves.toBe(0);
+  expect(await page.getByTestId("failure").count()).toBe(0);
 });
 
 test("a page opened for the next test closes the one before it", async () => {
@@ -59,7 +59,7 @@ test("a camera the phone keeps from dotori says so on the screen", async () => {
   const page = await connecting();
   await page.getByTestId("scan").click();
   await page.getByTestId("camera-off").waitFor();
-  await expect(page.getByTestId("camera-off").textContent()).resolves.toBe(
+  expect(await page.getByTestId("camera-off").textContent()).toBe(
     wordsFor("ko-KR").cameraOff,
   );
   expect(new URL(page.url()).pathname).toBe("/connect");

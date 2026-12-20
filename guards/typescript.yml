@@ -111,3 +111,20 @@ rule:
       regex: uniffi-bindgen-react-native(/bin| |$)
     - kind: string_fragment
       regex: (^| |\.bin/)ubrn( |$)
+---
+id: await-before-expect
+language: tsx
+severity: error
+message: 'Await the value, then expect it: `expect(await value).toBe(...)`. `expect(promise).resolves` and `.rejects` make bun stall its event loop for up to a second per assertion while Playwright waits on the browser.'
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+rule:
+  kind: property_identifier
+  regex: ^(resolves|rejects)$
+  inside:
+    kind: member_expression
+    has:
+      field: object
+      kind: call_expression
+      regex: ^expect\(

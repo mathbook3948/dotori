@@ -15,6 +15,7 @@ publish = false
 crate-type = ["lib", "cdylib", "staticlib"]
 
 [dependencies]
+dotori-core = { path = "../core" }
 dotori-link = { path = "../link" }
 dotori-secret = { path = "../secret" }
 serde_json = "1"
@@ -22,7 +23,6 @@ uniffi = { version = "=0.31.2", features = ["tokio"] }
 
 [dev-dependencies]
 dotori-connectors = { path = "../connectors" }
-dotori-core = { path = "../core" }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "io-std", "io-util"] }
 
 [lints]

@@ -1,10 +1,10 @@
 import { deviceName, modelName } from "expo-device";
-import { join, newDevice, open } from "dotori-link";
+import { blocks, join, newDevice, open } from "dotori-link";
 import { rustPairing } from "./rust";
 import { secureVault } from "./secure";
 
 export const pairing = rustPairing(
-  { newDevice, join, open },
+  { newDevice, join, open, blocks },
   secureVault,
   deviceName ?? modelName ?? "Phone",
 );

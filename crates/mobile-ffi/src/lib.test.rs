@@ -191,3 +191,29 @@ fn a_new_device_is_named_by_its_own_key() {
     assert_ne!(one.device, other.device);
     assert_eq!(one.name, "Phone");
 }
+
+#[test]
+fn a_reply_crosses_as_the_blocks_a_window_draws() {
+    let read: Value = serde_json::from_str(&blocks(String::from(
+        "# Plan\n\n- **one** `a`\n\n```\nx\n```\n| A | B |\n|:-|-:|\n| 1 | 2 |",
+    )))
+    .expect("json");
+    let run =
+        |text: &str, bold: bool, code: bool| json!({ "text": text, "bold": bold, "code": code });
+    assert_eq!(
+        read,
+        json!([
+            { "kind": "heading", "words": [[run("Plan", false, false)]] },
+            { "kind": "gap" },
+            { "kind": "item", "depth": 0, "mark": "•", "words": [[run("one", true, false)], [run("a", false, true)]] },
+            { "kind": "gap" },
+            { "kind": "code", "lines": ["x"] },
+            {
+                "kind": "table",
+                "columns": ["start", "end"],
+                "head": [[[run("A", false, false)]], [[run("B", false, false)]]],
+                "rows": [[[[run("1", false, false)]], [[run("2", false, false)]]]],
+            },
+        ])
+    );
+}

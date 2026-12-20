@@ -1,4 +1,5 @@
-import type { Line, Link, LinkEvent, Quote, Speaker } from "./link";
+import { blocksOf } from "./blocks";
+import type { Block, Line, Link, LinkEvent, Quote, Speaker } from "./link";
 import type { JoinFailure, Pairing } from "./pairing";
 import { DEVICE, deviceOf, PC, pcOf, type Vault } from "./vault";
 
@@ -48,12 +49,14 @@ function parsed(heard: string): object | null {
   return typeof said === "object" && said !== null ? said : null;
 }
 
-export function heardLine(heard: string, id: string): Line | null {
+export type Read = (text: string) => readonly Block[];
+
+export function heardLine(heard: string, id: string, read: Read): Line | null {
   const said = parsed(heard);
-  return said === null ? null : lineOf(said, id);
+  return said === null ? null : lineOf(said, id, read);
 }
 
-function lineOf(said: object, id: string): Line | null {
+function lineOf(said: object, id: string, read: Read): Line | null {
   const speaker = SPEAKERS.get(field(said, "kind"));
   const text = field(said, "text");
   if (speaker === undefined || typeof text !== "string") {
@@ -63,12 +66,17 @@ function lineOf(said: object, id: string): Line | null {
     id,
     speaker,
     text,
+    blocks: read(text),
     at: time(field(said, "at")),
     quote: heardQuote(field(said, "quote")),
   };
 }
 
-export function heardEvent(heard: string, id: string): LinkEvent | null {
+export function heardEvent(
+  heard: string,
+  id: string,
+  read: Read,
+): LinkEvent | null {
   const said = parsed(heard);
   if (said === null) {
     return null;
@@ -76,7 +84,7 @@ export function heardEvent(heard: string, id: string): LinkEvent | null {
   if (field(said, "kind") === "again") {
     return { kind: "again" };
   }
-  const line = lineOf(said, id);
+  const line = lineOf(said, id, read);
   return line === null ? null : { kind: "line", line };
 }
 
@@ -91,7 +99,7 @@ export function sayLine(text: string, quote: Quote | null): string {
   });
 }
 
-export function rustLink(line: WindowLine): Link {
+export function rustLink(line: WindowLine, read: Read): Link {
   const receivers = new Set<(event: LinkEvent) => void>();
   let count = 0;
   let reading = false;
@@ -102,7 +110,7 @@ export function rustLink(line: WindowLine): Link {
       heard !== undefined;
       heard = await line.next()
     ) {
-      const event = heardEvent(heard, String(count + 1));
+      const event = heardEvent(heard, String(count + 1), read);
       if (event === null) {
         continue;
       }
@@ -159,6 +167,7 @@ export type RustCalls = {
     pcKey: string,
     address: string,
   ) => Promise<WindowLine>;
+  readonly blocks: (text: string) => string;
 };
 
 const FAILURES: ReadonlyMap<unknown, JoinFailure> = new Map([
@@ -179,6 +188,7 @@ export function rustPairing(
   name: string,
 ): Pairing {
   let made: Promise<Device> | null = null;
+  const read: Read = (text) => blocksOf(calls.blocks(text));
 
   async function startOver() {
     await vault.forget(PC);
@@ -237,7 +247,7 @@ export function rustPairing(
     async open(pc) {
       try {
         const line = await calls.open(await me(), pc.key, pc.address);
-        return { kind: "opened", link: rustLink(line) };
+        return { kind: "opened", link: rustLink(line, read) };
       } catch (thrown) {
         return { kind: "failed", why: failureOf(thrown) };
       }
