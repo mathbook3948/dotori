@@ -25,10 +25,7 @@ fn a_failure_shows_even_when_no_routine_is_left(cx: &mut TestAppContext) {
 
 #[test]
 fn a_phone_reads_what_a_routine_does_but_never_its_task() {
-    let root = std::env::temp_dir().join(format!(
-        "dotori-routines-listed-{}",
-        std::process::id()
-    ));
+    let root = std::env::temp_dir().join(format!("dotori-routines-listed-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let home = Home { root: root.clone() };
     let routines = Routines::of(&home);
