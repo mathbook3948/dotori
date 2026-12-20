@@ -110,7 +110,7 @@ fn only_known_asks_are_taken() {
         ask_of(r#"{"kind":"size","width":900,"height":600,"scale":2}"#),
         Some(Ask::Input(_))
     ));
-    for kind in ScreenLine::ALL {
+    for &kind in ScreenLine::ALL {
         let line = kind.line(json!({ "id": 3, "later": true })).to_string();
         assert!(ask_of(&line).is_some(), "{line}");
     }
