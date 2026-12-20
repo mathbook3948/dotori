@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use dotori_connectors::channel::app::AppChannel;
@@ -30,6 +31,7 @@ use tokio::time;
 use crate::connector_add;
 use crate::connector_add::Draft;
 use crate::connector_add::Refused;
+use crate::desktop::Hand;
 use crate::main_session::Linked;
 use crate::secrets;
 use crate::settings::Ask;
@@ -56,6 +58,7 @@ pub(crate) struct Forms {
     vault: Arc<Vault>,
     settings: PathBuf,
     waiting: Mutex<HashMap<u64, oneshot::Sender<Typed>>>,
+    hand: OnceLock<Hand>,
 }
 
 impl Forms {
@@ -65,7 +68,13 @@ impl Forms {
             vault,
             settings,
             waiting: Mutex::new(HashMap::new()),
+            hand: OnceLock::new(),
         }
+    }
+
+    /// Shows each form card from now on only once no act holds `hand`.
+    pub(crate) fn show_between_acts(&self, hand: Hand) {
+        let _ = self.hand.set(hand);
     }
 
     pub(crate) fn spec() -> ToolSpec {
@@ -229,8 +238,13 @@ impl Forms {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(id, typed);
+        let still = match self.hand.get() {
+            Some(hand) => Some(hand.lock().await),
+            None => None,
+        };
         self.app
             .form(id, form.clone(), crate::asked::form_face(form));
+        drop(still);
         let typed = time::timeout(WAIT, answer).await;
         self.waiting
             .lock()

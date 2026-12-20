@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::LazyLock;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::sync::RwLock;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
@@ -52,6 +53,7 @@ use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 use tokio::time;
 
+use crate::desktop::Hand;
 use crate::forms;
 use crate::forms::Forms;
 use crate::handoff::Allows;
@@ -283,6 +285,7 @@ pub(crate) struct Asking {
     waiting: Mutex<HashMap<u64, Held>>,
     decided: Mutex<HashMap<u64, Option<bool>>>,
     next: AtomicU64,
+    hand: OnceLock<Hand>,
 }
 
 impl Asking {
@@ -308,6 +311,19 @@ impl Asking {
             waiting: Mutex::new(HashMap::new()),
             decided: Mutex::new(HashMap::new()),
             next: AtomicU64::new(start),
+            hand: OnceLock::new(),
+        }
+    }
+
+    /// Shows each card from now on only once no act holds `hand`.
+    pub(crate) fn show_between_acts(&self, hand: Hand) {
+        let _ = self.hand.set(hand);
+    }
+
+    async fn still(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        match self.hand.get() {
+            Some(hand) => Some(hand.lock().await),
+            None => None,
         }
     }
 
@@ -526,7 +542,9 @@ impl Asking {
             } else {
                 input
             };
+            let still = self.still().await;
             self.show(origin, id, tool, input);
+            drop(still);
             Ok(waiting())
         })
     }
@@ -545,8 +563,13 @@ impl Asking {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(id, Held::Answer(answer));
-        self.show(origin, id, tool.to_owned(), input);
-        Box::pin(async move { answered.await.unwrap_or(false) })
+        let tool = tool.to_owned();
+        Box::pin(async move {
+            let still = self.still().await;
+            self.show(origin, id, tool, input);
+            drop(still);
+            answered.await.unwrap_or(false)
+        })
     }
 
     fn show(&self, origin: Option<Origin>, id: u64, tool: String, input: String) {

@@ -546,6 +546,33 @@ async fn a_job_starts_only_on_the_owner_s_yes_and_a_lapsed_card_allows_nothing()
 }
 
 #[tokio::test]
+async fn a_card_shows_only_once_the_act_under_way_is_done() {
+    let (asking, _, app) = asking();
+    let asking = Arc::new(asking);
+    let hand = crate::desktop::Hand::default();
+    asking.show_between_acts(Arc::clone(&hand));
+    let mut published = app.published();
+
+    let acting = hand.lock().await;
+    let waiting = tokio::spawn({
+        let asking = Arc::clone(&asking);
+        async move { asking.allowed(None, DELEGATE, String::from("{}")).await }
+    });
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    assert!(asking.cards_wait(), "the next act is already held back");
+    assert!(published.try_recv().is_err(), "nothing shows under an act");
+
+    drop(acting);
+    let ToWindow::Ask { id, .. } = shown(&published.recv().await.expect("asked").line) else {
+        panic!("an ask once the act is done");
+    };
+    asking.decide(id, false).await;
+    assert!(!waiting.await.expect("answered"));
+}
+
+#[tokio::test]
 async fn a_command_card_says_so_when_the_command_runs_with_no_sandbox() {
     let folder =
         std::env::temp_dir().join(format!("dotori-confirm-sandbox-{}", std::process::id()));

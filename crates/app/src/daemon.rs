@@ -474,6 +474,8 @@ pub(crate) async fn serve(
         Arc::clone(&vault),
         home.settings(),
     ));
+    asking.show_between_acts(desktops.hand());
+    forms.show_between_acts(desktops.hand());
     desktops.hold_for({
         let (asking, forms) = (Arc::clone(&asking), Arc::clone(&forms));
         Arc::new(move || asking.cards_wait() || forms.waits())
