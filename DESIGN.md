@@ -312,7 +312,7 @@ size:
   dot: 22px
   bar: 6px
   bar-least: 32px
-  field-tall: 96px
+  field-tall: 160px
   attachment: 56px
   attachment-file: 200px
   qr: 200px
