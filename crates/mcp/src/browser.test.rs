@@ -4729,3 +4729,97 @@ fn a_window_that_closed_before_dotori_followed_it_is_never_acted_on() {
     assert!(Arc::ptr_eq(&main.window(), &main.own));
     assert!(*late.gone.borrow());
 }
+
+const ASKS_THE_OWNER: &str = "<html><body style=\"margin:0\">\
+<button id=go style=\"position:absolute;left:0;top:0;width:200px;height:50px\">delete</button>\
+<p id=said>none</p>\
+<script>document.getElementById('go').addEventListener('click', () => {\
+  const sure = confirm('Delete it?');\
+  const name = prompt('Your name?', 'Yuno');\
+  document.getElementById('said').textContent = sure + ' ' + name;\
+});</script></body></html>";
+
+impl Watched {
+    async fn click_as_owner(&mut self, x: f64, y: f64) {
+        for event in ["down", "up"] {
+            self.answer(
+                json!({ "kind": "mouse", "event": event, "x": x, "y": y, "button": "left" }),
+            )
+            .await;
+        }
+    }
+
+    async fn dialog(&self, kind: &str) -> Value {
+        for _ in 0..100 {
+            if let Some(dialog) = self.chooser()
+                && dialog["kind"] == "dialog"
+                && dialog["type"] == kind
+            {
+                return dialog;
+            }
+            time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("no {kind} reached the owner");
+    }
+
+    async fn said(&self) -> Value {
+        for _ in 0..100 {
+            let said = self
+                .in_page("document.getElementById('said').textContent")
+                .await;
+            if said != "none" {
+                return said;
+            }
+            time::sleep(Duration::from_millis(100)).await;
+        }
+        Value::Null
+    }
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn the_owner_answers_the_pages_confirm_and_prompt_while_holding_the_browser() {
+    let mut window = watched(&[("/asks", ASKS_THE_OWNER)], None).await;
+    window.open("https://shop.test/asks").await;
+    window.answer(json!({ "kind": "take" })).await;
+    for _ in 0..100 {
+        if window.browser.held.borrow().is_some() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    window.click_as_owner(20.0, 20.0).await;
+
+    let sure = window.dialog("confirm").await;
+    assert_eq!(sure["message"], "Delete it?");
+    window
+        .answer(json!({ "kind": "pick", "accept": true }))
+        .await;
+    let name = window.dialog("prompt").await;
+    assert_eq!(name["value"], "Yuno");
+    window
+        .answer(json!({ "kind": "pick", "accept": true, "text": "Kim" }))
+        .await;
+    assert_eq!(window.said().await, "true Kim");
+    assert!(window.chooser().is_none());
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_dialog_the_owner_leaves_open_is_refused_when_they_give_the_browser_back() {
+    let mut window = watched(&[("/asks", ASKS_THE_OWNER)], None).await;
+    window.open("https://shop.test/asks").await;
+    window.answer(json!({ "kind": "take" })).await;
+    for _ in 0..100 {
+        if window.browser.held.borrow().is_some() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    window.click_as_owner(20.0, 20.0).await;
+    window.dialog("confirm").await;
+
+    window.answer(json!({ "kind": "give" })).await;
+    assert_eq!(window.said().await, "false null");
+    assert!(window.chooser().is_none());
+}

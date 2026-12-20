@@ -1,5 +1,6 @@
 //! The pickers a page opens: the options of a select, a typed value for date, time and color
-//! fields, and the OS file chooser for a file input while the owner holds the browser.
+//! fields, the OS file chooser for a file input, and the page's alert, confirm and prompt while
+//! the owner holds the browser.
 
 use dotori_link::screen::ScreenLine;
 use gpui::AnyElement;
@@ -52,6 +53,18 @@ impl ScreenView {
                     input
                 }));
             }
+            Some("dialog") if picker.get("type").and_then(Value::as_str) == Some("prompt") => {
+                let now = picker
+                    .get("value")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                self.typed = Some(cx.new(|cx| {
+                    let mut input = TextInput::new("", cx);
+                    input.set_text(&now, cx);
+                    input
+                }));
+            }
             Some("files") if self.mode == Mode::Owner => {
                 self.prompted = true;
                 let multiple = picker
@@ -95,15 +108,103 @@ impl ScreenView {
         cx.notify();
     }
 
+    fn answer_dialog(&mut self, accept: bool, cx: &mut Context<Self>) {
+        let mut answer = json!({ "accept": accept });
+        if accept && let Some(typed) = &self.typed {
+            answer["text"] = json!(typed.read(cx).text());
+        }
+        self.say(ScreenLine::Pick.line(answer));
+        self.picker = None;
+        self.typed = None;
+        cx.notify();
+    }
+
+    fn dialog_body(&self, picker: &Value, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let message = picker
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let asks = picker.get("type").and_then(Value::as_str) != Some("alert");
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(div().child(SharedString::from(message)))
+            .when_some(self.typed.clone(), |body, typed| {
+                body.child(
+                    div()
+                        .id("typed")
+                        .px_3()
+                        .py_1p5()
+                        .rounded_lg()
+                        .bg(theme.canvas)
+                        .border_1()
+                        .border_color(theme.primary)
+                        .cursor_text()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|view, _, window, cx| {
+                                if let Some(typed) = &view.typed {
+                                    window.focus(&typed.focus_handle(cx));
+                                }
+                                cx.stop_propagation();
+                            }),
+                        )
+                        .child(typed),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .when(asks, |row| {
+                        row.child(
+                            div()
+                                .id("refuse")
+                                .debug_selector(|| String::from("refuse"))
+                                .px_3()
+                                .py_1p5()
+                                .rounded_lg()
+                                .cursor_pointer()
+                                .hover(|button| button.bg(theme.canvas))
+                                .child(words().screen.cancel)
+                                .in_tab_order(theme)
+                                .on_click(
+                                    cx.listener(|view, _, _, cx| view.answer_dialog(false, cx)),
+                                ),
+                        )
+                    })
+                    .child(
+                        div()
+                            .id("accept")
+                            .debug_selector(|| String::from("accept"))
+                            .px_3()
+                            .py_1p5()
+                            .rounded_lg()
+                            .cursor_pointer()
+                            .main_button(theme)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(words().screen.ok)
+                            .in_tab_order(theme)
+                            .on_click(cx.listener(|view, _, _, cx| view.answer_dialog(true, cx))),
+                    ),
+            )
+            .into_any_element()
+    }
+
     pub(super) fn picker_card(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let picker = self.picker.as_ref()?;
         let kind = picker.get("kind").and_then(Value::as_str)?;
         let title = match kind {
             "select" => words().screen.select_title,
             "value" => words().screen.value_title,
+            "dialog" => words().screen.dialog_title,
             _ => words().screen.files_title,
         };
         let body = match kind {
+            "dialog" => self.dialog_body(picker, theme, cx),
             "select" => {
                 let selected = picker.get("selected").and_then(Value::as_i64).unwrap_or(-1);
                 let options = picker

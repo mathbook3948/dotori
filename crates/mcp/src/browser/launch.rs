@@ -487,6 +487,7 @@ impl Browser {
             Arc::clone(&self.logins),
             (Arc::clone(&tabs), Arc::clone(&self.hidden)),
             agent.clone(),
+            self.held.subscribe(),
         ));
         cdp.send(
             "Target.setDiscoverTargets",
