@@ -166,7 +166,7 @@ async fn a_loop_that_never_ends_is_stopped() {
     let started = Instant::now();
     let error = run_code("while (true) {}").await.expect_err("stopped");
     assert!(error.contains("was stopped"), "{error}");
-    assert!(started.elapsed() < Duration::from_secs(15), "took too long");
+    assert!(started.elapsed() < BUSY_WALL * 2, "took too long");
 }
 
 #[tokio::test]
