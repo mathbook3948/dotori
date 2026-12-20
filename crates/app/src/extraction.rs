@@ -166,6 +166,8 @@ pub(crate) struct Extraction {
     narrowed: Mutex<Option<Narrowed>>,
     reword_narrowed: Mutex<Option<Narrowed>>,
     restyled: AtomicBool,
+    relink_narrowed: Mutex<Option<Narrowed>>,
+    relinked: AtomicBool,
     tidy_failed: Mutex<Option<(String, u32)>>,
 }
 
@@ -267,6 +269,8 @@ impl Extraction {
             narrowed: Mutex::default(),
             reword_narrowed: Mutex::default(),
             restyled: AtomicBool::new(false),
+            relink_narrowed: Mutex::default(),
+            relinked: AtomicBool::new(false),
             tidy_failed: Mutex::default(),
         }
     }
@@ -288,7 +292,11 @@ impl Extraction {
         self.memory
             .end_passed_facts(dotori_core::clock::now_ms())
             .await?;
-        if self.reword().await? || self.batch().await? || self.tidy().await? {
+        if self.reword().await?
+            || self.batch().await?
+            || self.relink().await?
+            || self.tidy().await?
+        {
             return Ok(true);
         }
         if self.tidy_entities().await? {
@@ -470,21 +478,9 @@ impl Batch {
                 escape(&one_line(&fact.text))
             ));
         }
-        input.push_str("</known_facts>\n<known_entities>\n");
-        for (index, entity) in entities.iter().enumerate() {
-            let names = std::iter::once(&entity.name)
-                .chain(&entity.aliases)
-                .map(|name| one_line(name))
-                .collect::<Vec<_>>()
-                .join(", ");
-            input.push_str(&format!(
-                "<entity id=\"e{}\" kind=\"{}\">{}</entity>\n",
-                index + 1,
-                escape(&entity.kind),
-                escape(&names)
-            ));
-        }
-        input.push_str("</known_entities>\n<conversation>\n");
+        input.push_str("</known_facts>\n");
+        input.push_str(&known_entities(entities));
+        input.push_str("<conversation>\n");
         for line in &self.lines {
             let at = moment(line.at_ms, zone);
             let text = escape(&line.text);
@@ -504,6 +500,25 @@ impl Batch {
         input.push_str("</conversation>");
         input
     }
+}
+
+fn known_entities(entities: &[EntityCard]) -> String {
+    let mut shown = String::from("<known_entities>\n");
+    for (index, entity) in entities.iter().enumerate() {
+        let names = std::iter::once(&entity.name)
+            .chain(&entity.aliases)
+            .map(|name| one_line(name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        shown.push_str(&format!(
+            "<entity id=\"e{}\" kind=\"{}\">{}</entity>\n",
+            index + 1,
+            escape(&entity.kind),
+            escape(&names)
+        ));
+    }
+    shown.push_str("</known_entities>\n");
+    shown
 }
 
 fn shown(record: &Unread) -> Option<(Said, String)> {
@@ -531,13 +546,32 @@ fn shown(record: &Unread) -> Option<(Said, String)> {
     Some((said, clipped))
 }
 
-fn spec() -> ToolSpec {
-    let ids = json!({
+fn ids_schema() -> Value {
+    json!({
         "type": "array",
         "maxItems": MAX_ABOUT,
         "items": { "type": "string" },
         "description": "Ids from <known_entities> or `entities`, such as e1 or n1."
-    });
+    })
+}
+
+fn entities_schema() -> Value {
+    json!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "id": { "type": "string", "description": "n1, n2 and on." },
+                "kind": { "enum": KINDS, "description": KIND_MEANING },
+                "name": { "type": "string", "maxLength": MAX_NAME }
+            },
+            "required": ["id", "kind", "name"]
+        }
+    })
+}
+
+fn spec() -> ToolSpec {
+    let ids = ids_schema();
     ToolSpec {
         name: ToolName::own(TOOL),
         description: String::from(
@@ -546,18 +580,7 @@ fn spec() -> ToolSpec {
         input_schema: json!({
             "type": "object",
             "properties": {
-                "entities": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "id": { "type": "string", "description": "n1, n2 and on." },
-                            "kind": { "enum": KINDS, "description": KIND_MEANING },
-                            "name": { "type": "string", "maxLength": MAX_NAME }
-                        },
-                        "required": ["id", "kind", "name"]
-                    }
-                },
+                "entities": entities_schema(),
                 "facts": {
                     "type": "array",
                     "maxItems": MOST_FACTS,
@@ -614,9 +637,9 @@ struct Item {
     #[serde(default)]
     replaces: Option<String>,
     #[serde(default)]
-    about: Vec<String>,
+    about: Vec<Value>,
     #[serde(default)]
-    mentions: Vec<String>,
+    mentions: Vec<Value>,
 }
 
 struct Named<'a> {
@@ -643,9 +666,13 @@ impl Named<'_> {
             .map(|(_, entity)| entity.clone())
     }
 
-    fn all(&self, handles: &[String], except: &[EntityName]) -> Vec<EntityName> {
+    fn all(&self, handles: &[Value], except: &[EntityName]) -> Vec<EntityName> {
         let mut named: Vec<EntityName> = Vec::new();
-        for entity in handles.iter().filter_map(|handle| self.get(handle)) {
+        for entity in handles
+            .iter()
+            .filter_map(Value::as_str)
+            .filter_map(|handle| self.get(handle))
+        {
             if !named.contains(&entity) && !except.contains(&entity) && named.len() < MAX_ABOUT {
                 named.push(entity);
             }
@@ -789,6 +816,7 @@ fn stamped(at_ms: i64, zone: &TimeZone, format: &str) -> String {
         .unwrap_or_default()
 }
 
+mod relinking;
 mod tidying;
 
 #[cfg(test)]

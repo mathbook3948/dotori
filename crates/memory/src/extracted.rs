@@ -93,16 +93,21 @@ impl Memory {
             let found = [
                 graph.execute(
                     "MATCH (e:Entity) WHERE size(e.name) >= 2 \
-                     AND any(t IN $said WHERE t CONTAINS toLower(e.name)) RETURN e.id",
+                     AND any(t IN $said WHERE t CONTAINS toLower(e.name)) \
+                     OPTIONAL MATCH (f:Fact)-->(e) WITH e, count(f) AS named \
+                     RETURN e.id ORDER BY named DESC, e.id",
                     &Parameters::from([("said", graph::strings(&said))]),
                 )?,
                 graph.execute(
                     "MATCH (a:Alias)-[:ALIAS_OF*1..]->(e:Entity) WHERE size(a.name) >= 2 \
-                     AND any(t IN $said WHERE t CONTAINS toLower(a.name)) RETURN DISTINCT e.id",
+                     AND any(t IN $said WHERE t CONTAINS toLower(a.name)) \
+                     WITH DISTINCT e OPTIONAL MATCH (f:Fact)-->(e) WITH e, count(f) AS named \
+                     RETURN e.id ORDER BY named DESC, e.id",
                     &Parameters::from([("said", graph::strings(&said))]),
                 )?,
                 graph.execute(
-                    "MATCH (f:Fact)-->(e:Entity) WHERE f.id IN $facts RETURN DISTINCT e.id",
+                    "MATCH (f:Fact)-->(e:Entity) WHERE f.id IN $facts \
+                     RETURN DISTINCT e.id ORDER BY e.id",
                     &Parameters::from([("facts", graph::strings(&facts))]),
                 )?,
                 graph.execute(

@@ -860,11 +860,12 @@ async fn a_run_writes_older_facts_again_before_it_reads_records() {
     let asked = model.asked();
     assert_eq!(
         asked.len(),
-        4,
-        "rewording, the records, tidying the fact, then its one entity alone"
+        5,
+        "rewording, the records, linking the fact, tidying it, then its one entity alone"
     );
-    assert_eq!(asked[2].tool.name.as_str(), tidy::TOOL);
-    assert_eq!(asked[3].tool.name.as_str(), tidy::ENTITY_TOOL);
+    assert_eq!(asked[2].tool.name.as_str(), relinking::TOOL);
+    assert_eq!(asked[3].tool.name.as_str(), tidy::TOOL);
+    assert_eq!(asked[4].tool.name.as_str(), tidy::ENTITY_TOOL);
     assert_ne!(asked[0].tool.name, TOOL);
     assert!(
         asked[0]
@@ -1347,8 +1348,8 @@ async fn a_fact_names_an_entity_memory_knows_by_its_id_even_under_another_name()
 fn only_facts_of_the_owners_life_are_kept() {
     let answer = json!({ "facts": [
         { "text": "고양이를 키운다", "scope": "life", "evidence": ["m1"] },
-        { "text": "광고 메일은 지워도 된다", "scope": "task", "evidence": ["m1"] },
-        { "text": "아침 7시에 브리핑을 받는다", "scope": "dotori", "evidence": ["m1"] },
+        { "text": "이 사진들은 지워도 된다", "scope": "task", "evidence": ["m1"] },
+        { "text": "밤 10시에 일기 쓸 때를 알려 준다", "scope": "dotori", "evidence": ["m1"] },
         { "text": "범위를 말하지 않은 사실", "evidence": ["m1"] }
     ]})
     .to_string();
@@ -1428,4 +1429,43 @@ fn an_entity_is_named_once_and_an_unknown_id_names_none() {
         ]
     );
     assert!(found[0].fact.mentions.is_empty());
+}
+
+#[tokio::test]
+async fn facts_kept_before_are_linked_once_to_what_they_lack() {
+    let mut setup = Setup::new();
+    setup.owner("누리상사 다니고, 회사 메일은 아웃룩이야").await;
+    let extracted = Scripted::new(|_| {
+        Ok(json!({
+            "entities": [{ "id": "n1", "kind": "organization", "name": "누리상사" }],
+            "facts": [
+                { "text": "누리상사에서 일한다", "scope": "life", "evidence": ["m1"], "about": ["n1"] },
+                { "text": "회사 메일은 아웃룩을 쓴다", "scope": "life", "evidence": ["m1"] }
+            ]
+        })
+        .to_string())
+    });
+    setup.extraction(&extracted).batch().await.expect("read");
+    let linking = Scripted::new(|request| {
+        let mail = request
+            .input
+            .lines()
+            .find(|line| line.starts_with("<fact ") && line.contains("about=\"\""))
+            .is_some();
+        let facts = if mail {
+            json!([{ "fact": "f2", "about": ["e1"] }])
+        } else {
+            json!([])
+        };
+        Ok(json!({ "facts": facts }).to_string())
+    });
+    let extraction = setup.extraction(&linking);
+
+    assert!(extraction.relink().await.expect("linked"));
+    assert!(!extraction.relink().await.expect("none left"));
+
+    assert_eq!(linking.asked().len(), 1);
+    assert_eq!(linking.asked()[0].tool.name, relinking::TOOL);
+    let mail = setup.facts("아웃룩").await;
+    assert_eq!(mail[0].about, ["누리상사"]);
 }
