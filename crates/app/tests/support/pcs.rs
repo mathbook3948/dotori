@@ -79,7 +79,8 @@ pub async fn join_from(first: &Path, later: &Path) {
     store.busy_timeout(WAIT).expect("waits");
     store
         .execute(
-            "INSERT INTO peers (key, device, name, address, since_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO peers (key, device, name, address, since_ms, heard_ms) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
             rusqlite::params![
                 peer.public_key,
                 peer.device,

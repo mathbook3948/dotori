@@ -33,7 +33,7 @@ const JOIN: &str = "Noise_IKpsk1_25519_ChaChaPoly_BLAKE2s";
 /// What both sides mix into every handshake, so a handshake meant for something else fails.
 pub const PROLOGUE: &[u8] = b"dotori peers";
 /// The version of what PCs say to each other. Two PCs link only when theirs is the same.
-pub const PROTOCOL: u32 = 9;
+pub const PROTOCOL: u32 = 10;
 const FRAME: usize = 65535;
 const TAG: usize = 16;
 const PIECE: usize = FRAME - TAG - 1;
@@ -171,7 +171,7 @@ pub fn outbox() -> (Outbox, Outgoing) {
 }
 
 /// `message` as it goes on a line, made once for as many outboxes as it goes to.
-pub fn encode(message: &Value) -> Result<Arc<[u8]>, String> {
+pub fn encode(message: &impl Serialize) -> Result<Arc<[u8]>, String> {
     let bytes = serde_json::to_vec(message).map_err(|error| error.to_string())?;
     if bytes.len() > MESSAGE_LONGEST {
         return Err(String::from("a message too long to send"));

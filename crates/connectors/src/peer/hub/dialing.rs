@@ -34,6 +34,7 @@ use super::LinkState;
 use super::Linked;
 use super::ROUTES;
 use super::encoded;
+use super::hearing::routes;
 
 const DIAL_TICK: Duration = Duration::from_millis(500);
 const REDIAL_FIRST: Duration = Duration::from_secs(2);
@@ -169,6 +170,7 @@ impl Hub {
             public_key: hex(&line.public_key),
             address: line.hello.address.clone(),
             since: now(),
+            heard: now(),
             window: line.hello.window,
         };
         if let Some(book) = self.edit_book(|book| book.approve(peer)) {
@@ -303,15 +305,7 @@ impl Hub {
         if let Some(message) = encoded(&json!({ "kind": BOOK, "book": book })) {
             outbox.put(message);
         }
-        let known: Vec<Value> = self
-            .routes
-            .lock()
-            .expect("unpoisoned")
-            .all()
-            .into_iter()
-            .map(|lines| json!({ "pc": lines.pc, "seq": lines.seq, "linked": lines.linked }))
-            .collect();
-        if let Some(message) = encoded(&json!({ "kind": ROUTES, "said": known })) {
+        if let Some(message) = routes(&self.routes.lock().expect("unpoisoned").all()) {
             outbox.put(message);
         }
         drop(outbox);
@@ -326,7 +320,7 @@ impl Hub {
         while let Some(message) = heard.recv().await {
             match message.get("kind").and_then(Value::as_str) {
                 Some(BOOK) => self.hear_book(&key, &message),
-                Some(ROUTES) => self.hear_routes(&message),
+                Some(ROUTES) => self.hear_routes(&key, &message),
                 Some(CARRIED) => self.hear_carried(&key, message),
                 _ => {}
             }

@@ -28,7 +28,7 @@ use dotori_connectors::versioned::immediate;
 
 pub(crate) use footprints::Stored;
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 
 const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
 
@@ -40,9 +40,10 @@ CREATE TABLE IF NOT EXISTS peers (
     device TEXT NOT NULL,
     name TEXT NOT NULL,
     address TEXT,
-    since_ms INTEGER NOT NULL
+    since_ms INTEGER NOT NULL,
+    heard_ms INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS removed_peers (key TEXT PRIMARY KEY, removed_ms INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS removed_peers (key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS push_seats (
     phone TEXT PRIMARY KEY,
     address TEXT NOT NULL,

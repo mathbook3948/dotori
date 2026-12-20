@@ -184,7 +184,7 @@ async fn a_pc_learns_of_another_through_a_third_and_a_removal_unlinks_it() {
 
     a.config
         .keep
-        .edit_book(&mut |book| book.remove(&hex(&b.config.identity.public), now() + 1))
+        .edit_book(&mut |book| book.remove(&hex(&b.config.identity.public)))
         .expect("saved");
     until("a drops b", || a_hub.linked().is_empty()).await;
     drop(b_hub);
@@ -240,6 +240,7 @@ fn approve(keep: &dyn Keep, other: &Pc, address: Option<String>) {
             public_key: hex(&other.config.identity.public),
             address: address.clone(),
             since: now(),
+            heard: now(),
             window: false,
         })
     })
@@ -583,6 +584,78 @@ async fn a_message_meant_for_one_pc_is_not_heard_by_the_pcs_that_pass_it_on() {
     }
 }
 
+#[derive(Debug, Default)]
+struct Deaf {
+    kept: KeptInMemory,
+    deaf: std::sync::atomic::AtomicBool,
+}
+
+impl Keep for Deaf {
+    fn book(&self) -> Result<Book, String> {
+        self.kept.book()
+    }
+
+    fn edit_book(&self, edit: &mut dyn FnMut(&mut Book) -> bool) -> Result<Option<Book>, String> {
+        if self.deaf.load(Ordering::SeqCst) {
+            return Err(String::from("deaf"));
+        }
+        self.kept.edit_book(edit)
+    }
+
+    fn invite(&self) -> Option<crate::peer::Invite> {
+        self.kept.invite()
+    }
+
+    fn put_invite(&self, invite: &crate::peer::Invite) -> Result<(), String> {
+        self.kept.put_invite(invite)
+    }
+
+    fn close_invite(&self) {
+        self.kept.close_invite();
+    }
+
+    fn seen(&self) -> Seen {
+        self.kept.seen()
+    }
+
+    fn keep_seen(&self, seen: &Seen) -> Result<(), String> {
+        self.kept.keep_seen(seen)
+    }
+}
+
+#[tokio::test]
+async fn a_pc_taken_away_gets_nothing_through_a_pc_that_has_not_heard_of_it() {
+    let deaf = Arc::new(Deaf::default());
+    let middle = Pc {
+        config: HubConfig {
+            keep: Arc::clone(&deaf) as Arc<dyn Keep>,
+            ..pc("middle", true).config
+        },
+    };
+    let (one, two) = (pc("one", false), pc("two", false));
+    let [
+        (_middle_hub, _middle_heard),
+        (one_hub, _one_heard),
+        (_two_hub, mut two_heard),
+    ] = chain(&middle, &one, &two).await;
+    let two_key = hex(&two.config.identity.public);
+    deaf.deaf.store(true, Ordering::SeqCst);
+
+    one.config
+        .keep
+        .edit_book(&mut |book| book.remove(&two_key))
+        .expect("saved");
+    until("one no longer reaches two", || !reaches(&one_hub, &two)).await;
+    one_hub.broadcast(&json!({ "kind": "secret" }));
+    assert!(!one_hub.send(&two_key, json!({ "kind": "secret" })));
+    time::sleep(Duration::from_millis(500)).await;
+
+    assert!(deaf.kept.book().expect("book").find(&two_key).is_some());
+    while let Ok(heard) = two_heard.try_recv() {
+        assert_ne!(heard.message["kind"], "secret");
+    }
+}
+
 #[tokio::test]
 async fn a_pc_reached_through_another_is_lost_when_the_pc_between_loses_it() {
     let (middle, one, two) = (pc("middle", true), pc("one", false), pc("two", false));
@@ -596,7 +669,7 @@ async fn a_pc_reached_through_another_is_lost_when_the_pc_between_loses_it() {
     middle
         .config
         .keep
-        .edit_book(&mut |book| book.remove(&two_key, now() + 1))
+        .edit_book(&mut |book| book.remove(&two_key))
         .expect("saved");
 
     until("one no longer reaches two", || !reaches(&one_hub, &two)).await;

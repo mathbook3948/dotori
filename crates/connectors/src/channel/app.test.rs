@@ -1342,7 +1342,7 @@ async fn a_phone_the_owner_takes_away_is_cut_off() {
     );
 
     home.keep
-        .edit_book(&mut |book| book.remove(&hex(&phone.identity.public), now_secs() + 1))
+        .edit_book(&mut |book| book.remove(&hex(&phone.identity.public)))
         .expect("removed");
 
     let cut = time::timeout(Duration::from_secs(15), async {

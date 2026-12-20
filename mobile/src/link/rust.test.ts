@@ -171,22 +171,40 @@ function stubCalls(fail: unknown = null) {
   return { calls, made: () => made, sealed: () => sealed };
 }
 
-test("a phone is made once, kept, and joins as itself", async () => {
+test("each join makes a new key, and the phone opens with the one it joined with", async () => {
   const stub = stubCalls();
   const vault = memoryVault();
   const pairing = rustPairing(stub.calls, vault, "Phone");
-  const [joined, link] = await Promise.all([
-    pairing.join("dotori://x#y"),
-    pairing.open({ key: "k", name: "Desk", address: "a" }),
-  ]);
+  const joined = await pairing.join("dotori://x#y");
   expect(joined).toEqual({
     kind: "joined",
     pc: { key: "pc-of-phone-1", name: "Desk", address: "10.0.0.2:7000" },
   });
-  expect(link.kind).toBe("opened");
+  expect(JSON.parse((await vault.read(DEVICE)) ?? "{}").device).toBe("phone-1");
+  expect(
+    (await pairing.open({ key: "k", name: "Desk", address: "a" })).kind,
+  ).toBe("opened");
   expect(stub.made()).toBe(1);
-  await rustPairing(stub.calls, vault, "Phone").join("dotori://x#y");
-  expect(stub.made()).toBe(1);
+
+  const again = await rustPairing(stub.calls, vault, "Phone").join("c");
+  expect(again.kind === "joined" && again.pc.key).toBe("pc-of-phone-2");
+  expect(JSON.parse((await vault.read(DEVICE)) ?? "{}").device).toBe("phone-2");
+});
+
+test("a join that fails keeps the key the phone had", async () => {
+  const vault = memoryVault();
+  await rustPairing(stubCalls().calls, vault, "Phone").join("c");
+  const kept = await vault.read(DEVICE);
+  const refusing = stubCalls({ tag: "Refused" }).calls;
+  await rustPairing(
+    {
+      ...refusing,
+      newDevice: (name) => ({ key: PAIR, device: "phone-other", name }),
+    },
+    vault,
+    "Phone",
+  ).join("c");
+  expect(await vault.read(DEVICE)).toBe(kept);
 });
 
 test("join failures are named by the link's error tag", async () => {

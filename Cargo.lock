@@ -2122,6 +2122,7 @@ dependencies = [
  "getrandom 0.4.3",
  "image",
  "jiff 1.0.2",
+ "proptest",
  "regex",
  "reqwest",
  "rusqlite",

@@ -1804,6 +1804,7 @@ fn joined_laptop(
         public_key: String::from("aa"),
         address: Some(String::from("127.0.0.1:1")),
         since: 0,
+        heard: 0,
         window: false,
     }));
     told
@@ -3574,6 +3575,7 @@ fn the_code_shows_until_a_pc_joins_with_it_and_then_that_pc_is_named(cx: &mut Te
                 public_key: "c".repeat(64),
                 address: None,
                 since: dotori_connectors::peer::now(),
+                heard: dotori_connectors::peer::now(),
                 window: false,
             })
         })
