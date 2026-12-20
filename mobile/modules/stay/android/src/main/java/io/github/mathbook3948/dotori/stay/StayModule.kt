@@ -12,6 +12,10 @@ class StayModule : Module() {
       StayService.start(context, title, text, channel)
     }
 
+    Function("staying") {
+      StayService.running
+    }
+
     Function("stop") {
       appContext.reactContext?.let { StayService.stop(it) }
       Unit

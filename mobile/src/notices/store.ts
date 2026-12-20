@@ -11,7 +11,7 @@ export type Removable = { readonly remove: () => void };
 export type Phone = {
   readonly shelf: Shelf;
   readonly seat: () => Promise<Seat | null>;
-  readonly stays: () => boolean;
+  readonly stays: (front: boolean) => boolean;
   readonly appState: {
     readonly addEventListener: (
       type: "change",
@@ -46,7 +46,7 @@ export function noticesStore(link: Link, phone: Phone): Notices {
   let push: Seat | null = null;
 
   function tellHow() {
-    staying = stays() || inFront;
+    staying = stays(inFront) || inFront;
     link.notices(staying, push);
   }
 
@@ -73,7 +73,7 @@ export function noticesStore(link: Link, phone: Phone): Notices {
 
   async function greet() {
     link.watched(watched);
-    staying = stays() || inFront;
+    staying = stays(inFront) || inFront;
     push = await seat().catch(() => null);
     tellHow();
   }

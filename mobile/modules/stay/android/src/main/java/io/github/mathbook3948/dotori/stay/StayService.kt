@@ -50,7 +50,13 @@ class StayService : Service() {
     } else {
       startForeground(ID, notification)
     }
+    running = true
     return START_NOT_STICKY
+  }
+
+  override fun onDestroy() {
+    running = false
+    super.onDestroy()
   }
 
   companion object {
@@ -59,6 +65,10 @@ class StayService : Service() {
     private const val TITLE = "title"
     private const val TEXT = "text"
     private const val CHANNEL_NAME = "channel"
+
+    @Volatile
+    var running = false
+      private set
 
     fun start(context: Context, title: String, text: String, channel: String): Boolean {
       val intent = Intent(context, StayService::class.java)

@@ -8,7 +8,7 @@ import {
 } from "expo-notifications";
 import { router } from "expo-router";
 import { AppState, Platform } from "react-native";
-import { stayConnected, stopStaying } from "../../modules/stay";
+import { isStaying, stayConnected, stopStaying } from "../../modules/stay";
 import { pairing } from "../link";
 import type { Seat } from "../link/link";
 import { connection } from "../pc";
@@ -35,17 +35,18 @@ async function seat(): Promise<Seat | null> {
   };
 }
 
-function stays(): boolean {
+function stays(front: boolean): boolean {
   const pc = connection.snapshot().pc;
-  return (
-    Platform.OS === "android" &&
-    pc !== null &&
-    stayConnected(
-      pc.name,
-      filled(words.staying, { pc: pc.name }),
-      words.stayChannel,
-    )
-  );
+  if (Platform.OS !== "android" || pc === null) {
+    return false;
+  }
+  return front
+    ? stayConnected(
+        pc.name,
+        filled(words.staying, { pc: pc.name }),
+        words.stayChannel,
+      )
+    : isStaying();
 }
 
 setNotificationHandler({

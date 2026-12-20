@@ -80,7 +80,11 @@ export function Welcome() {
       if (placed.current) {
         const p = flown.get();
         fromLeft.set(fromLeft.get() + (toLeft.get() - fromLeft.get()) * p);
-        fromTop.set(fromTop.get() + (toTop.get() - fromTop.get()) * p);
+        fromTop.set(
+          fromTop.get() +
+            (toTop.get() - fromTop.get()) * p -
+            HOP * Math.sin(Math.PI * Math.min(p, 1)),
+        );
         toLeft.set(x);
         toTop.set(y);
         flown.set(0);

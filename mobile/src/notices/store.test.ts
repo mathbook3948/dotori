@@ -253,3 +253,25 @@ test("a phone away from the screen leaves notices to push, and one that is no lo
   device.unpair();
   expect(device.left()).toBe(1);
 });
+
+test("an Android phone in the background asks whether its service still runs, and keeps showing lines", () => {
+  const fake = testLink();
+  const { shelf, shown } = testShelf();
+  const device = testPhone(shelf);
+  const asked: boolean[] = [];
+  const notices = noticesStore(fake.link, {
+    ...device.phone,
+    stays(front) {
+      asked.push(front);
+      return true;
+    },
+  });
+  notices.subscribe(() => {});
+
+  device.state("background");
+  fake.send({ kind: "notice", preview: REPLY });
+
+  expect(asked).toEqual([true, false]);
+  expect(fake.said.at(-1)).toBe("notices:true:none");
+  expect(shown).toEqual(["show:reply:다 했어요"]);
+});
