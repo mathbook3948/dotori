@@ -1,6 +1,7 @@
 //! Following the browser over the DevTools protocol: the pages it opens, the dialogs and choosers
 //! they show, and the tabs that attach to it.
 
+use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -45,7 +46,7 @@ pub(super) async fn watch(
 ) {
     let mut outside_checked = false;
     let documents = Arc::new(std::sync::Mutex::new(Documents::new(fetch::proxied())));
-    let mut downloads = 0;
+    let mut downloads = Downloads::default();
     while let Some(event) = events.recv().await {
         let session = event.get("sessionId").and_then(Value::as_str);
         let params = event.get("params").cloned().unwrap_or(Value::Null);
@@ -250,16 +251,13 @@ pub(super) async fn watch(
                 });
                 None
             }
-            Some("Browser.downloadWillBegin") => {
-                downloads += 1;
-                too_much(downloads, &params).then(|| {
-                    (
-                        "Browser.cancelDownload",
-                        json!({ "guid": params.get("guid") }),
-                    )
-                })
-            }
-            Some("Browser.downloadProgress") => too_much(0, &params).then(|| {
+            Some("Browser.downloadWillBegin") => downloads.began().then(|| {
+                (
+                    "Browser.cancelDownload",
+                    json!({ "guid": params.get("guid") }),
+                )
+            }),
+            Some("Browser.downloadProgress") => downloads.grew(&params).then(|| {
                 (
                     "Browser.cancelDownload",
                     json!({ "guid": params.get("guid") }),
@@ -557,7 +555,7 @@ const AUTH_WAIT: Duration = Duration::from_secs(90);
 const LOOKUP_WAIT: Duration = Duration::from_secs(5);
 const ADDRESS_WAIT: Duration = Duration::from_secs(2);
 pub(crate) const MOST_DOWNLOADS: usize = 20;
-pub(crate) const LARGEST_DOWNLOAD: f64 = 2.0 * 1024.0 * 1024.0 * 1024.0;
+pub(crate) const MOST_DOWNLOADED: f64 = 2.0 * 1024.0 * 1024.0 * 1024.0;
 
 /// Whether the browser may load a page from `url`: [`openable`], and no address the host has
 /// now is on this PC or its local network. A name that does not resolve here is left to the
@@ -588,14 +586,36 @@ pub(crate) fn private_among(mut addresses: impl Iterator<Item = IpAddr>) -> Opti
     addresses.find(|address| !fetch::public(*address))
 }
 
-/// Whether a page's download goes past what the browser keeps: more than [`MOST_DOWNLOADS`] in
-/// one run, or more than [`LARGEST_DOWNLOAD`] bytes, by the download event `params`.
-pub(crate) fn too_much(downloads: usize, params: &Value) -> bool {
-    let bytes = ["receivedBytes", "totalBytes"]
-        .iter()
-        .filter_map(|key| params.get(key).and_then(Value::as_f64))
-        .fold(0.0, f64::max);
-    downloads > MOST_DOWNLOADS || bytes > LARGEST_DOWNLOAD
+/// What pages downloaded while the browser was up: how many files, and how many bytes of each.
+#[derive(Default)]
+pub(crate) struct Downloads {
+    files: usize,
+    bytes: HashMap<String, f64>,
+}
+
+impl Downloads {
+    /// Counts a download that begins, and says whether it is one past [`MOST_DOWNLOADS`].
+    pub(crate) fn began(&mut self) -> bool {
+        self.files += 1;
+        self.files > MOST_DOWNLOADS
+    }
+
+    /// Notes how far the download in the progress event `params` got, and says whether every
+    /// download together, counting what this one says it will be, goes past
+    /// [`MOST_DOWNLOADED`] bytes.
+    pub(crate) fn grew(&mut self, params: &Value) -> bool {
+        let bytes = ["receivedBytes", "totalBytes"]
+            .iter()
+            .filter_map(|key| params.get(key).and_then(Value::as_f64))
+            .fold(0.0, f64::max);
+        let guid = params
+            .get("guid")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let kept = self.bytes.entry(guid.to_owned()).or_default();
+        *kept = kept.max(bytes);
+        self.bytes.values().sum::<f64>() > MOST_DOWNLOADED
+    }
 }
 
 async fn tell(cdp: &Cdp, verdict: Verdict) {
