@@ -19,7 +19,6 @@ use super::tabs::OpenTab;
 use super::tabs::Tabs;
 use super::tabs::Window;
 use crate::cdp::Cdp;
-use crate::fetch;
 use crate::screen::Screen;
 
 /// One page of the browser, for the tools and for scripts.
@@ -199,7 +198,7 @@ impl Page<'_> {
             return Ok(());
         }
         let refused = match Url::parse(at) {
-            Ok(url) => fetch::allowed(&url).err(),
+            Ok(url) => super::events::openable(&url).err(),
             Err(error) => Some(error.to_string()),
         };
         let Some(refused) = refused else {

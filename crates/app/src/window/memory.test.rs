@@ -98,6 +98,61 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
 }
 
 #[gpui::test]
+fn a_fact_asked_for_clears_the_search_and_opens_or_is_chosen_on_the_map(cx: &mut TestAppContext) {
+    let (home, id, root) = seeded("fact-sought");
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    view.update(cx, |view, cx| {
+        view.query
+            .update(cx, |query, cx| query.set_text("nothing like it", cx));
+        view.reload(cx);
+    });
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |view, _| view.facts.is_empty()),
+        "the search hides it"
+    );
+
+    view.update(cx, |view, cx| view.reveal(id.clone(), cx));
+    view.update(cx, |view, cx| view.reveal(id.clone(), cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, cx| {
+        assert!(view.query.read(cx).text().is_empty(), "the search is gone");
+        let open = view.open.get().expect("the fact is open");
+        assert_eq!(open.id, id);
+        assert!(open.detail.is_some(), "with its records");
+        assert!(view.open.opens(&id), "asked twice, it stays open");
+    });
+
+    view.update(cx, |view, cx| {
+        view.query
+            .update(cx, |query, cx| query.set_text("부산", cx));
+        view.reload(cx);
+        view.reveal(id.clone(), cx);
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, cx| {
+        assert_eq!(
+            view.query.read(cx).text(),
+            "부산",
+            "a search that lists it stays"
+        );
+        assert!(view.open.opens(&id));
+    });
+
+    view.update(cx, |view, cx| view.show_as(Shown::Map, cx));
+    cx.run_until_parked();
+    view.update(cx, |view, cx| view.reveal(id.clone(), cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        let picked = view.picked.as_ref().expect("chosen on the map");
+        assert_eq!(picked.id, id);
+        assert!(picked.detail.is_some());
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
     let (home, id, root) = seeded("facts");
     let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));

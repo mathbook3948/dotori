@@ -27,6 +27,7 @@ use crate::vault::Vault;
 use crate::words::words;
 
 use super::ASSISTANT_NAME_LONGEST;
+use super::Ask;
 use super::AssistantSettings;
 use super::ModelSettings;
 use super::PC_NAME_LONGEST;
@@ -199,15 +200,26 @@ impl Pages {
             })
             .collect();
         let states = connector_states::read(&self.store);
-        rows.extend(settings.mcp.iter().map(|relay| SettingsRow {
-            id: format!("{ASKS}{}", relay.name),
-            label: relay.name.clone(),
-            under: match states.get(&relay.name) {
-                Some(State::NeedsLogin) => Some(said.connector_needs_login.to_owned()),
-                Some(State::Failed(why)) => Some((said.connector_failed)(*why)),
-                _ => None,
-            },
-            value: SettingsValue::Toggle { on: relay.ask },
+        rows.extend(settings.mcp.iter().map(|relay| {
+            SettingsRow {
+                id: format!("{ASKS}{}", relay.name),
+                label: relay.name.clone(),
+                under: match states.get(&relay.name) {
+                    Some(State::NeedsLogin) => Some(said.connector_needs_login.to_owned()),
+                    Some(State::Failed(why)) => Some((said.connector_failed)(*why)),
+                    _ => None,
+                },
+                value: SettingsValue::Choice {
+                    chosen: relay.ask.id().to_owned(),
+                    options: Ask::ALL
+                        .into_iter()
+                        .map(|ask| SettingsOption {
+                            id: ask.id().to_owned(),
+                            label: ask.word().to_owned(),
+                        })
+                        .collect(),
+                },
+            }
         }));
         rows
     }
@@ -435,7 +447,10 @@ fn set(
         }
         (SettingsPart::Connectors, row) if row.starts_with(ASKS) => {
             let name = &row[ASKS.len()..];
-            let ask = value == ON;
+            let ask = Ask::ALL
+                .into_iter()
+                .find(|ask| ask.id() == value)
+                .ok_or_else(|| value.to_owned())?;
             Settings::change_part(path, CONNECTORS, |settings| {
                 settings
                     .mcp
@@ -448,8 +463,6 @@ fn set(
         _ => Err(String::from(words().settings.not_on_phone)),
     }
 }
-
-const ON: &str = "on";
 
 fn changed_model(model: &mut ModelSettings, row: &str, typed: &str) -> Result<(), String> {
     let said = &words().settings;

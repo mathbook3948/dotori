@@ -86,13 +86,7 @@ impl EntityInputHandler for TextInput {
         } else {
             self.record(&range, new_text);
         }
-        self.held = Held::default();
-        self.content =
-            (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
-                .into();
-        self.selected_range = range.start + new_text.len()..range.start + new_text.len();
-        self.marked_range.take();
-        cx.notify();
+        self.place(range, new_text, cx);
     }
 
     fn replace_and_mark_text_in_range(

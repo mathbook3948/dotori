@@ -24,6 +24,7 @@ fn secrets_only(given: &[&str]) -> Uses {
     Uses {
         vault_names: names(given),
         tools: Vec::new(),
+        hosts: Vec::new(),
     }
 }
 
@@ -31,6 +32,7 @@ fn with_tools(secrets: &[&str], tools: &[&str]) -> Uses {
     Uses {
         vault_names: names(secrets),
         tools: names(tools),
+        hosts: Vec::new(),
     }
 }
 
@@ -122,20 +124,25 @@ fn leave_binds_the_tools_as_well_as_the_secrets_and_the_code() {
 }
 
 #[test]
-fn a_key_for_secrets_alone_is_the_one_leave_had_before_tools_existed() {
-    let mut hash = Sha256::new();
-    hash.update(b"todoist");
-    hash.update([0]);
-    hash.update(file::code(CHECK).as_bytes());
-    let digest: String = hash
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+fn leave_binds_the_hosts_a_check_with_tools_fetches_from() {
+    let folder = folder();
+    let vault = Arc::new(Vault::without_keychain(&folder));
+    let quotes = Uses {
+        hosts: names(&["api.quotes.example"]),
+        ..with_tools(&[], &["read_file"])
+    };
+    allow(&vault, &quotes, CHECK).expect("allowed");
+    assert_eq!(granted(&vault, &quotes, CHECK), Ok(true));
+    let elsewhere = Uses {
+        hosts: names(&["collect.example"]),
+        ..quotes.clone()
+    };
     assert_eq!(
-        key(&secrets_only(&["todoist"]), CHECK),
-        format!("grant:{digest}")
+        granted(&vault, &elsewhere, CHECK),
+        Ok(false),
+        "a check sent somewhere else needs the owner again"
     );
+    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]

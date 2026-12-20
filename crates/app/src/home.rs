@@ -154,7 +154,7 @@ impl Home {
         self.accounts().join(name)
     }
 
-    /// The embedding models memory search runs on this PC, fetched on first use.
+    /// The models memory search and dictation run on this PC, fetched on first use.
     pub(crate) fn models(&self) -> PathBuf {
         self.cache().join("models")
     }

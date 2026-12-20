@@ -1,17 +1,26 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use dotori_core::BoxFuture;
+use dotori_core::tool::ToolCall;
+use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolName;
+use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
+use dotori_core::tool::Toolbox;
+use dotori_link::form::Lent;
 use dotori_mcp::routine::NoSecrets;
+use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 
 use crate::check_tools::Mode;
+use crate::confirm::APP_WIDE;
 use crate::grants;
-use crate::grants::Opening;
 use crate::grants::Uses;
 use crate::routines;
+use crate::routines::Draft;
+use crate::words::words;
 
 use super::MainTools;
 use super::ms;
@@ -45,13 +54,19 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
         "type": "array",
         "items": { "type": "string" },
         "maxItems": 8,
-        "description": "The names in the vault the check opens with `vault(name)`, as list_vault lists them. The owner allows them on a card before the check runs, and again when the check changes."
+        "description": "The names in the vault the check opens with `vault(name)`, as list_vault lists them."
+    });
+    let hosts = json!({
+        "type": "array",
+        "items": { "type": "string" },
+        "maxItems": 8,
+        "description": "Only with `tools`: the host names, such as api.example.com, the check's `fetch`, fetch_url and read_page may reach. A check that lists tools reaches nowhere else."
     });
     let tools = json!({
         "type": "array",
         "items": { "type": "string" },
         "maxItems": 12,
-        "description": "The names of the tools the check calls as `tools.<name>(input)`, such as read_desktop or a connector's read tool. Only tools that need nobody's OK are allowed: not the ones that reach the owner in the browser, change files or run commands, or that the owner set to ask. The one exception is fill_login, which in a check never asks the owner. The owner allows them on a card before the check runs, and again when the check changes."
+        "description": "The names of the tools the check calls as `tools.<name>(input)`, such as read_desktop or a connector's read tool. Only tools that need nobody's OK are allowed: not the ones that reach the owner in the browser, change files or run commands, or that the owner set to ask. The one exception is fill_login, which in a check never asks the owner. A check that lists tools reaches only the `hosts` it lists, with `fetch`, fetch_url or read_page, and one that lists a tool that reads this PC, such as read_file or read_desktop, cannot run run_in_browser, whose code reaches any host."
     });
     let description = json!({
         "type": "string",
@@ -68,9 +83,10 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
                  named after the routine, with what the check returned if it has one: do the \
                  task then and say the result in that thread. The message starts with \
                  `<routine_delivery>`, which names where that answer also goes. A routine \
-                 that watches for a change has a `check`, which is tried once before it is \
-                 saved, and runs every few minutes without you. A routine without a check runs \
-                 at most every 30 minutes.",
+                 that watches for a change has a `check`, which runs every few minutes without \
+                 you. A routine without a check runs at most every 30 minutes. A routine \
+                 whose check opens the vault or calls tools is shown to the owner on a card \
+                 first and saved only when they allow it; any other is saved at once.",
             ),
             input_schema: json!({
                 "type": "object",
@@ -82,7 +98,8 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
                     "description": description,
                     "check": check,
                     "secrets": secrets,
-                    "tools": tools
+                    "tools": tools,
+                    "hosts": hosts
                 },
                 "required": ["name", "schedule", "task", "description"]
             })
@@ -94,7 +111,9 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
                 "Changes a routine when the owner asks: give its `name` now and only the fields \
                  that change. `new_name` renames it, `enabled` false pauses it and true starts \
                  it again, `check` replaces its check, and an empty `check` removes it. When \
-                 a change alters what the routine does, give a `description` that says it.",
+                 a change alters what the routine does, give a `description` that says it. A \
+                 change that makes the check open the vault or call tools it was not allowed \
+                 before is shown to the owner on a card first; any other is saved at once.",
             ),
             input_schema: json!({
                 "type": "object",
@@ -108,7 +127,8 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
                     "description": description,
                     "check": check,
                     "secrets": secrets,
-                    "tools": tools
+                    "tools": tools,
+                    "hosts": hosts
                 },
                 "required": ["name"]
             })
@@ -127,105 +147,245 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
     ]
 }
 
+/// The fields of the card that asks the owner to set up or change a routine. It shows the whole
+/// routine as it would be saved, its check in full, and never only what changed.
+pub(crate) mod shown {
+    pub(crate) const NAME: &str = "routine_name";
+    pub(crate) const SCHEDULE: &str = "routine_schedule";
+    pub(crate) const TASK: &str = "routine_task";
+    pub(crate) const DELIVER: &str = "routine_deliver";
+    pub(crate) const CHECK: &str = "routine_check";
+    pub(crate) const SECRETS: &str = "routine_secrets";
+    pub(crate) const TOOLS: &str = "routine_tools";
+    pub(crate) const HOSTS: &str = "routine_hosts";
+    /// The call as the model made it, which only dotori reads.
+    pub(crate) const ASKED: &str = "routine_asked";
+}
+
+fn pauses(input: &Value) -> bool {
+    input.get("enabled") == Some(&Value::Bool(false))
+        && input
+            .as_object()
+            .is_some_and(|fields| fields.keys().all(|key| key == "name" || key == "enabled"))
+}
+
+fn card(draft: &Draft, lent: &[Lent]) -> Map<String, Value> {
+    let meta = &draft.meta;
+    let mut fields = Map::new();
+    fields.insert(String::from(shown::NAME), json!(meta.name));
+    fields.insert(String::from(shown::SCHEDULE), json!(meta.schedule.said()));
+    fields.insert(String::from(shown::TASK), json!(meta.task));
+    if meta.deliver_to != routines::Deliver::Chat {
+        fields.insert(String::from(shown::DELIVER), json!(meta.deliver_to.name()));
+    }
+    if let Some(check) = draft.check() {
+        fields.insert(String::from(shown::CHECK), json!(check.trim()));
+    }
+    if !lent.is_empty() {
+        let lines: Vec<String> = lent
+            .iter()
+            .map(|lent| (words().chat.grant_line)(&lent.name, &lent.hosts.join(", ")))
+            .collect();
+        fields.insert(String::from(shown::SECRETS), json!(lines));
+    }
+    if !meta.tool_names.is_empty() {
+        fields.insert(String::from(shown::TOOLS), json!(meta.tool_names));
+        fields.insert(String::from(shown::HOSTS), json!(meta.hosts));
+    }
+    fields
+}
+
+struct Allowed {
+    tools: MainTools,
+}
+
+impl Toolbox for Allowed {
+    fn specs(&self) -> Vec<ToolSpec> {
+        Vec::new()
+    }
+
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(async move {
+            let saved = async {
+                let mut shown: Map<String, Value> =
+                    serde_json::from_str(&call.input).map_err(|error| error.to_string())?;
+                shown.remove(APP_WIDE);
+                let asked = shown
+                    .remove(shown::ASKED)
+                    .and_then(|asked| asked.as_str().map(str::to_owned))
+                    .ok_or("the allowed routine could not be read")?;
+                let input: Value =
+                    serde_json::from_str(&asked).map_err(|error| error.to_string())?;
+                let (draft, lent) = self.tools.drafted(&call.name, input).await?;
+                if card(&draft, &lent) != shown {
+                    return Err(String::from(
+                        "the routine is not what the owner saw on the card any more, so nothing \
+                         was saved; ask again",
+                    ));
+                }
+                self.tools.save_routine(&call.name, draft).await
+            };
+            saved
+                .await
+                .map(ToolOutput::from)
+                .map_err(|detail| ToolError { detail })
+        })
+    }
+}
+
 impl MainTools {
-    pub(super) async fn change_routine(&self, name: &str, input: Value) -> Result<String, String> {
-        self.turn.spoke()?;
+    /// Sets up or changes a routine as `call` asks. One whose check opens the vault or calls
+    /// tools the owner has not yet let that same check use goes on a card and is saved only once
+    /// they allow it there. Any other is saved right after the owner spoke. Both come from the
+    /// one draft made here.
+    pub(super) async fn routine(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
+        let failed = |detail| ToolError { detail };
+        self.turn.owners().map_err(failed)?;
+        let input: Value = serde_json::from_str(&call.input)
+            .map_err(|error| failed(format!("the input is not JSON: {error}")))?;
+        let pauses = call.name == routines::EDIT && pauses(&input);
+        let (draft, lent) = self.drafted(&call.name, input).await.map_err(failed)?;
+        if pauses {
+            self.turn.spoke().map_err(failed)?;
+            let routines = Arc::clone(&self.routines);
+            let name = draft.meta.name.clone();
+            tokio::task::spawn_blocking(move || routines.save(&draft, ms(SystemTime::now())))
+                .await
+                .map_err(|error| failed(error.to_string()))?
+                .map_err(failed)?;
+            return Ok(ToolOutput::from(format!("Paused the routine \"{name}\".")));
+        }
+        if self.granted(&draft).await.map_err(failed)? {
+            self.turn.spoke().map_err(failed)?;
+            return self
+                .save_routine(&call.name, draft)
+                .await
+                .map(ToolOutput::from)
+                .map_err(failed);
+        }
+        let leave = self
+            .leave
+            .clone()
+            .ok_or_else(|| failed(String::from("a routine cannot be set up here")))?;
+        let mut fields = card(&draft, &lent);
+        fields.insert(String::from(shown::ASKED), Value::from(call.input.clone()));
+        let card = ToolCall {
+            input: Value::Object(fields).to_string(),
+            ..call
+        };
+        let allowed = Arc::new(Allowed {
+            tools: self.clone(),
+        });
+        leave.asking.ask(card, allowed).await
+    }
+
+    async fn granted(&self, draft: &Draft) -> Result<bool, String> {
+        let uses = Uses::of(&draft.meta);
+        if uses.is_empty() {
+            return Ok(true);
+        }
+        let Some(leave) = &self.leave else {
+            return Ok(false);
+        };
+        let (vault, source) = (Arc::clone(&leave.vault), draft.source.clone());
+        tokio::task::spawn_blocking(move || grants::granted(&vault, &uses, &source))
+            .await
+            .map_err(|error| error.to_string())?
+    }
+
+    async fn drafted(&self, name: &str, input: Value) -> Result<(Draft, Vec<Lent>), String> {
         let routines = Arc::clone(&self.routines);
         let adding = name == routines::ADD;
         let lists_tools = adding || input.get("tools").is_some();
         let now = ms(SystemTime::now());
-        let draft = {
-            let routines = Arc::clone(&routines);
-            tokio::task::spawn_blocking(move || {
-                if adding {
-                    routines.draft_add(&input, now)
-                } else {
-                    routines.draft_edit(&input, now)
+        let vault = self.leave.as_ref().map(|leave| Arc::clone(&leave.vault));
+        let (draft, lent) = tokio::task::spawn_blocking(move || {
+            let draft = if adding {
+                routines.draft_add(&input, now)
+            } else {
+                routines.draft_edit(&input, now)
+            }?;
+            let lent = match (&vault, draft.meta.vault_names.is_empty()) {
+                (_, true) => Vec::new(),
+                (Some(vault), false) => grants::lent(vault, &draft.meta.vault_names)?,
+                (None, false) => {
+                    return Err(String::from(
+                        "a routine here cannot open the vault; leave out `secrets`",
+                    ));
                 }
-            })
-            .await
-            .map_err(|error| error.to_string())??
-        };
+            };
+            Ok::<_, String>((draft, lent))
+        })
+        .await
+        .map_err(|error| error.to_string())??;
         if lists_tools {
             self.listable(&draft.meta.tool_names)?;
         }
+        Ok((draft, lent))
+    }
+
+    async fn save_routine(&self, tool: &str, draft: Draft) -> Result<String, String> {
         let uses = Uses::of(&draft.meta);
-        let opening = if uses.is_empty() {
-            Opening::Allowed(Box::new(NoSecrets))
-        } else {
-            let vault = self
-                .leave
-                .as_ref()
-                .map(|leave| Arc::clone(&leave.vault))
-                .ok_or("a routine here cannot ask the owner for leave; leave out `secrets` and `tools`")?;
-            let source = draft.source.clone();
-            tokio::task::spawn_blocking(move || grants::opening(&vault, &uses, &source))
+        let vault = self.leave.as_ref().map(|leave| Arc::clone(&leave.vault));
+        if !uses.is_empty() {
+            let vault = vault
+                .clone()
+                .ok_or("a routine here cannot be allowed to use the vault or tools")?;
+            let (uses, source) = (uses.clone(), draft.source.clone());
+            tokio::task::spawn_blocking(move || grants::allow(&vault, &uses, &source))
                 .await
-                .map_err(|error| error.to_string())??
-        };
-        let tried = match (draft.check(), &opening) {
-            (Some(source), Opening::Allowed(secrets)) => {
-                let tools = self
-                    .checks
-                    .tools_for(&draft.meta.tool_names, Mode::Try)
-                    .map_err(|error| format!("{error}; nothing was saved"))?;
+                .map_err(|error| error.to_string())??;
+        }
+        let tried = match draft.check() {
+            Some(source) => {
+                let secrets = match &vault {
+                    Some(vault) => grants::secrets_for(vault, &uses, &draft.source)?,
+                    None => Box::new(NoSecrets),
+                };
+                let tools =
+                    self.checks
+                        .tools_for(&draft.meta.tool_names, &draft.meta.hosts, Mode::Try)?;
                 Some(
                     routines::try_check(
                         source,
+                        &draft.meta,
                         self.web.as_ref(),
                         secrets.as_ref(),
                         tools.as_ref(),
                     )
-                    .await
-                    .map_err(|error| format!("{error}; nothing was saved"))?,
+                    .await,
                 )
             }
-            _ => None,
+            None => None,
         };
+        let routines = Arc::clone(&self.routines);
         let saved = draft.clone();
-        let kept_routines = Arc::clone(&routines);
-        let vault = self.leave.as_ref().map(|leave| Arc::clone(&leave.vault));
+        let save = !matches!(tried, Some(Err(_)));
         tokio::task::spawn_blocking(move || {
-            kept_routines.save(&saved, ms(SystemTime::now()))?;
+            if save {
+                routines.save(&saved, ms(SystemTime::now()))?;
+            }
             if let Some(vault) = vault {
-                grants::keep_only(&vault, &grants::in_use(&kept_routines)?)?;
+                grants::keep_only(&vault, &grants::in_use(&routines)?)?;
             }
             Ok::<(), String>(())
         })
         .await
         .map_err(|error| error.to_string())??;
-        let mut said = if adding {
-            format!(
-                "Set up the routine \"{}\": {}.",
-                draft.meta.name,
-                draft.meta.schedule.said()
-            )
-        } else {
-            format!(
-                "Changed the routine \"{}\": {}.",
-                draft.meta.name,
-                draft.meta.schedule.said()
-            )
+        let tried = match tried {
+            Some(Err(error)) => return Err(format!("{error}; nothing was saved")),
+            Some(Ok(tried)) => format!("\n{tried}"),
+            None => String::new(),
         };
-        if let Some(tried) = tried {
-            said.push('\n');
-            said.push_str(&tried);
-        }
-        if let (Opening::Asks(lending), Some(leave)) = (opening, &self.leave) {
-            leave.ask(
-                name,
-                draft.clone(),
-                lending,
-                Arc::clone(&self.web),
-                routines,
-            );
-            said.push_str(&format!(
-                "\nIts check wants to {}, so the owner sees a card to allow it, and the check \
-                 runs only once they do. You hear what came of it, with a trial of the check, \
-                 when they answer.",
-                Uses::of(&draft.meta).said()
-            ));
-        }
-        Ok(said)
+        let done = if tool == routines::ADD {
+            "Set up"
+        } else {
+            "Changed"
+        };
+        Ok(format!(
+            "{done} the routine \"{}\": {}.{tried}",
+            draft.meta.name,
+            draft.meta.schedule.said()
+        ))
     }
 }

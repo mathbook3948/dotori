@@ -226,8 +226,6 @@ pub enum SettingsValue {
         chosen: String,
         options: Vec<SettingsOption>,
     },
-    /// On or off.
-    Toggle { on: bool },
     /// A secret the owner can replace but never read back: `set` says whether one is kept.
     Secret { set: bool },
     /// Words only to read.

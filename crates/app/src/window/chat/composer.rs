@@ -43,7 +43,7 @@ impl ChatView {
         self.send(cx);
     }
 
-    fn send(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn send(&mut self, cx: &mut Context<Self>) {
         if !matches!(self.link, LinkState::Connected) {
             return;
         }
@@ -132,7 +132,9 @@ impl ChatView {
                         }),
                     )
                     .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
-                        if event.keystroke.key == "escape" && view.replying.is_some() {
+                        if event.keystroke.key == "escape" && view.cancel_dictating(cx) {
+                            cx.stop_propagation();
+                        } else if event.keystroke.key == "escape" && view.replying.is_some() {
                             view.stop_replying(window, cx);
                             cx.stop_propagation();
                         }
@@ -203,6 +205,7 @@ impl ChatView {
                                     .py(px(6.))
                                     .child(self.input.clone()),
                             )
+                            .children(self.ears.is_some().then(|| self.microphone(theme, cx)))
                             .child(
                                 div()
                                     .id("send")
