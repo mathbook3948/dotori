@@ -10,7 +10,6 @@ import {
   Failure,
   FormAsk,
   FormField,
-  Glance,
   Hinted,
   Line,
   Link,
@@ -445,9 +444,6 @@ export function heardEvent(
   if (field(said, "kind") === "routines_listed") {
     return { kind: "routines", list: routineListOf(field(said, "list")) };
   }
-  if (field(said, "kind") === "glanced") {
-    return { kind: "glanced", glance: glanceOf(field(said, "glance")) };
-  }
   if (field(said, "kind") === "screen_down") {
     return { kind: "screenDown" };
   }
@@ -503,8 +499,6 @@ export const RETRY = JSON.stringify({ kind: "retry" });
 export const WATCH_SCREEN = JSON.stringify({ kind: "watch_screen" });
 
 export const NEXT_FRAME = JSON.stringify({ kind: "next_frame" });
-
-export const GLANCE = JSON.stringify({ kind: "glance" });
 
 export const ROUTINES = JSON.stringify({ kind: "routines" });
 
@@ -575,11 +569,6 @@ function listed(said: unknown, name: string): readonly object[] {
 function wordOf(said: object, name: string): string {
   const value = field(said, name);
   return typeof value === "string" ? value : "";
-}
-
-function dayOf(said: object): string | null {
-  const day = field(said, "day");
-  return typeof day === "string" ? day : null;
 }
 
 function wordOrNull(said: object, name: string): string | null {
@@ -783,29 +772,6 @@ function skillPageOf(said: unknown, read: Read): SkillPage | null {
   };
 }
 
-function glanceOf(said: unknown): Glance {
-  const skills =
-    typeof said === "object" && said !== null ? field(said, "skills") : null;
-  return {
-    routines: listed(said, "routines").map((coming, n) => ({
-      id: String(n),
-      name: wordOf(coming, "name"),
-      before: wordOf(coming, "before"),
-      time: wordOf(coming, "time"),
-      after: wordOf(coming, "after"),
-      day: dayOf(coming),
-    })),
-    facts: listed(said, "facts").map((learned, n) => ({
-      id: String(n),
-      text: wordOf(learned, "text"),
-      day: dayOf(learned),
-    })),
-    skills: (Array.isArray(skills) ? skills : []).flatMap((name, n) =>
-      typeof name === "string" ? [{ id: String(n), name }] : [],
-    ),
-  };
-}
-
 export function screenLine(line: string): string {
   return JSON.stringify({ kind: "to_screen", line });
 }
@@ -879,9 +845,6 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     toScreen(said) {
       return line.say(screenLine(said));
-    },
-    glance() {
-      return line.say(GLANCE);
     },
     routines() {
       return line.say(ROUTINES);

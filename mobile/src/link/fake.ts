@@ -33,7 +33,6 @@ import {
   SAMPLE_FORM_ASK,
   SAMPLE_FORM_KEPT,
   SAMPLE_FORM_LATER,
-  SAMPLE_GLANCE,
   SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_SENT,
@@ -398,13 +397,6 @@ export function fakeLink(): Link {
         ...memory,
         facts: memory.facts.filter((row) => row.id !== id),
       };
-      return true;
-    },
-    glance() {
-      setTimeout(
-        () => tell({ kind: "glanced", glance: SAMPLE_GLANCE }),
-        REPLY_DELAY_MS,
-      );
       return true;
     },
     toScreen() {

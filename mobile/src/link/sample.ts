@@ -13,7 +13,6 @@ import type {
   FactPage,
   Figure,
   FormAsk,
-  Glance,
   Hinted,
   MemoryList,
   RoutineList,
@@ -389,35 +388,6 @@ export const SAMPLE_SKILL: SkillPage = {
       text: "영수증/연-월/날짜_가게.pdf",
       last: true,
     },
-  ],
-};
-
-export const SAMPLE_GLANCE: Glance = {
-  routines: [
-    {
-      id: "0",
-      name: "아침 브리핑",
-      before: "오전",
-      time: "8:00",
-      after: "",
-      day: "내일",
-    },
-    {
-      id: "1",
-      name: "화분 물 주기 알림",
-      before: "오후",
-      time: "7:30",
-      after: "",
-      day: "내일",
-    },
-  ],
-  facts: [
-    { id: "0", text: "민아는 따뜻한 보리차를 좋아한다", day: null },
-    { id: "1", text: "치과 예약은 금요일 오전 10시 30분", day: "어제" },
-  ],
-  skills: [
-    { id: "0", name: "shop-receipts" },
-    { id: "1", name: "weekly-schedule" },
   ],
 };
 
