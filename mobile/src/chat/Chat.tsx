@@ -5,9 +5,16 @@ import {
   Pressable,
   RefreshControl,
   View,
+  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { Quote } from "../link/link";
@@ -20,11 +27,23 @@ import { Composer } from "./Composer";
 import { Drawer } from "../drawer/Drawer";
 import { LineMenu } from "./LineMenu";
 import { ChatFoot } from "./ChatFoot";
-import { AWAY_FROM_LATEST, FOLLOW_SLACK, ICON, sheets } from "./look";
+import {
+  AWAY_FROM_LATEST,
+  EXPAND_MS,
+  FOLLOW_SLACK,
+  ICON,
+  RISE,
+  sheets,
+} from "./look";
 import { quotedLine } from "./quote";
 import { waitsOnOwner, type Item } from "./store";
 import { connection } from "../pc";
 import { chat } from ".";
+
+const EXPAND = {
+  duration: EXPAND_MS,
+  easing: Easing.bezier(0.42, 0, 0.58, 1),
+};
 
 export function Chat() {
   const {
@@ -50,27 +69,47 @@ export function Chat() {
   const styles = sheets[scheme];
   const list = useRef<FlatList<Item>>(null);
   const following = useRef(true);
+  const contentHeight = useRef(0);
+  const viewHeight = useRef(0);
   const shown = useRef(false);
   const [away, setAway] = useState(false);
+  const latest = useSharedValue(0);
+  const latestShown = useAnimatedStyle(() => ({
+    opacity: latest.get(),
+    transform: [{ translateY: (1 - latest.get()) * RISE }],
+  }));
 
   function scrolled(event: NativeSyntheticEvent<NativeScrollEvent>) {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     const left =
       contentSize.height - layoutMeasurement.height - contentOffset.y;
     following.current = left <= FOLLOW_SLACK;
-    setAway(left > AWAY_FROM_LATEST);
+    const far = left > AWAY_FROM_LATEST;
+    if (far !== away) {
+      latest.set(withTiming(far ? 1 : 0, EXPAND));
+    }
+    setAway(far);
   }
 
-  function grew() {
+  function toEnd(animated: boolean) {
+    list.current?.scrollToOffset({
+      offset: Math.max(0, contentHeight.current - viewHeight.current),
+      animated,
+    });
+  }
+
+  function grew(_width: number, height: number) {
+    contentHeight.current = height;
     if (following.current) {
-      list.current?.scrollToEnd({ animated: shown.current });
+      toEnd(shown.current);
       shown.current = true;
     }
   }
 
-  function resized() {
+  function resized(event: LayoutChangeEvent) {
+    viewHeight.current = event.nativeEvent.layout.height;
     if (following.current) {
-      list.current?.scrollToEnd({ animated: false });
+      toEnd(false);
     }
   }
 
@@ -80,7 +119,7 @@ export function Chat() {
 
   function toLatest() {
     following.current = true;
-    list.current?.scrollToEnd({ animated: true });
+    toEnd(true);
   }
 
   function toQuoted(quote: Quote) {
@@ -148,13 +187,19 @@ export function Chat() {
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.lines}
           />
-          {away ? (
+          <Animated.View
+            pointerEvents={away ? "box-none" : "none"}
+            accessibilityElementsHidden={!away}
+            importantForAccessibility={away ? "auto" : "no-hide-descendants"}
+            style={[styles.toLatest, latestShown]}
+          >
             <Pressable
               testID="to-latest"
+              disabled={!away}
               accessibilityRole="button"
               accessibilityLabel={words.toLatest}
               onPress={toLatest}
-              style={styles.toLatest}
+              style={styles.toLatestButton}
             >
               <Ionicons
                 name="chevron-down"
@@ -162,7 +207,7 @@ export function Chat() {
                 color={palettes[scheme].text}
               />
             </Pressable>
-          ) : null}
+          </Animated.View>
         </View>
         <Composer
           replying={replying}
