@@ -55,6 +55,7 @@ pub(crate) fn marks(lines: &[ToWindow], zone: &TimeZone, today: Date) -> Vec<Mar
                 | ToWindow::FactShown { .. }
                 | ToWindow::UsageShown { .. }
                 | ToWindow::SettingsShown { .. }
+                | ToWindow::Persona { .. }
                 | ToWindow::Quitting => return Mark::default(),
             };
             let Some(at) = local(at, zone) else {
