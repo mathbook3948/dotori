@@ -290,9 +290,8 @@ pub(crate) fn ask_of(line: &str) -> Option<Ask> {
     match value.get("kind").and_then(Value::as_str)? {
         "take" => Some(Ask::Take),
         "give" => Some(Ask::Give(value.get("ask").and_then(Value::as_u64))),
-        "mouse" | "wheel" | "key" | "text" | "compose" | "pick" | "auth" | "fill" | "size" => {
-            Some(Ask::Input(value))
-        }
+        "mouse" | "wheel" | "key" | "text" | "compose" | "pick" | "auth" | "fill" | "ask"
+        | "size" => Some(Ask::Input(value)),
         _ => None,
     }
 }

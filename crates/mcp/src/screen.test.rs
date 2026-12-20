@@ -110,6 +110,10 @@ fn only_known_asks_are_taken() {
         ask_of(r#"{"kind":"size","width":900,"height":600,"scale":2}"#),
         Some(Ask::Input(_))
     ));
+    assert!(matches!(
+        ask_of(r#"{"kind":"ask","id":3,"later":true}"#),
+        Some(Ask::Input(_))
+    ));
     assert_eq!(ask_of(r#"{"kind":"watch"}"#), None);
     assert_eq!(ask_of("not json"), None);
 }
