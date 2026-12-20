@@ -293,7 +293,7 @@ fn persona(name: &str) -> Persona {
 async fn a_window_hears_the_assistant_as_it_joins_and_again_once_it_changes() {
     let (channel, address, _inbox) = start().await;
     channel.persona(persona("밤톨"));
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
 
     assert_eq!(
         window.next().await,

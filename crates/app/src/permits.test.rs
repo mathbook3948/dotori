@@ -1,7 +1,6 @@
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Decision;
 use dotori_link::window::ToWindow;
-use dotori_secret::Secret;
 use tokio::sync::mpsc;
 
 use super::*;
@@ -10,7 +9,7 @@ use crate::room_cards::RoomCards;
 use crate::settings::Settings;
 
 fn bound() -> (Arc<Permits>, Arc<Asking>, Arc<AppChannel>) {
-    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    let (app, _) = AppChannel::bind().expect("bound");
     let app = Arc::new(app);
     let settings = Settings::default();
     let asking = Arc::new(Asking::new(
