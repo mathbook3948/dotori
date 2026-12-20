@@ -19,7 +19,6 @@ function desk() {
     watchScreen: () => false,
     nextFrame: () => false,
     toScreen: () => false,
-    glance: () => false,
     routines: () => false,
     turnRoutine: () => false,
     removeRoutine: () => false,

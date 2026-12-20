@@ -49,118 +49,121 @@ export function Composer({
   }
 
   return (
-    <View
-      testID="composer-area"
-      style={[styles.composerArea, ready ? null : styles.waiting]}
-    >
+    <View testID="composer-area" style={styles.composerArea}>
       <GlassView
         glassEffectStyle="regular"
         isInteractive
         style={[styles.composer, GLASS ? null : styles.solid]}
       >
-        {replying === null ? null : (
-          <View testID="replying" style={styles.replying}>
-            <View style={styles.replyingSaid}>
-              <QuoteText
-                quote={quoteOf(replying)}
-                styles={styles}
-                scheme={scheme}
-              />
+        <View style={[styles.composerInside, ready ? null : styles.waiting]}>
+          {replying === null ? null : (
+            <View testID="replying" style={styles.replying}>
+              <View style={styles.replyingSaid}>
+                <QuoteText
+                  quote={quoteOf(replying)}
+                  styles={styles}
+                  scheme={scheme}
+                />
+              </View>
+              <Pressable
+                testID="reply-off"
+                accessibilityRole="button"
+                accessibilityLabel={words.replyOff}
+                onPress={chat.stopReplying}
+                style={styles.iconButton}
+              >
+                <Ionicons name="close" size={ICON} color={palette.muted} />
+              </Pressable>
             </View>
+          )}
+          {drafts.length === 0 ? null : (
+            <View testID="drafts" style={styles.drafts}>
+              {drafts.map((picked) => (
+                <DraftChip
+                  key={picked.id}
+                  picked={picked}
+                  styles={styles}
+                  scheme={scheme}
+                />
+              ))}
+            </View>
+          )}
+          {tooLarge ? (
+            <Text testID="too-large" style={styles.composerNote}>
+              {words.tooLarge}
+            </Text>
+          ) : null}
+          {picking ? (
+            <View testID="pick-tray" style={styles.pickTray}>
+              <Pressable
+                testID="pick-photos"
+                accessibilityRole="button"
+                onPress={() => pick(photos)}
+                style={styles.pickButton}
+              >
+                <Ionicons
+                  name="image-outline"
+                  size={ICON}
+                  color={palette.text}
+                />
+                <Text style={styles.pickText}>{words.photos}</Text>
+              </Pressable>
+              <Pressable
+                testID="pick-files"
+                accessibilityRole="button"
+                onPress={() => pick(files)}
+                style={styles.pickButton}
+              >
+                <Ionicons
+                  name="document-outline"
+                  size={ICON}
+                  color={palette.text}
+                />
+                <Text style={styles.pickText}>{words.files}</Text>
+              </Pressable>
+            </View>
+          ) : null}
+          <View style={styles.typing}>
             <Pressable
-              testID="reply-off"
+              testID="attach"
               accessibilityRole="button"
-              accessibilityLabel={words.replyOff}
-              onPress={chat.stopReplying}
+              accessibilityLabel={words.attach}
+              accessibilityState={{ expanded: picking }}
+              onPress={() => setPicking(!picking)}
               style={styles.iconButton}
             >
-              <Ionicons name="close" size={ICON} color={palette.muted} />
-            </Pressable>
-          </View>
-        )}
-        {drafts.length === 0 ? null : (
-          <View testID="drafts" style={styles.drafts}>
-            {drafts.map((picked) => (
-              <DraftChip
-                key={picked.id}
-                picked={picked}
-                styles={styles}
-                scheme={scheme}
+              <Ionicons
+                name={picking ? "close" : "add"}
+                size={ICON}
+                color={palette.muted}
               />
-            ))}
-          </View>
-        )}
-        {tooLarge ? (
-          <Text testID="too-large" style={styles.composerNote}>
-            {words.tooLarge}
-          </Text>
-        ) : null}
-        {picking ? (
-          <View testID="pick-tray" style={styles.pickTray}>
-            <Pressable
-              testID="pick-photos"
-              accessibilityRole="button"
-              onPress={() => pick(photos)}
-              style={styles.pickButton}
-            >
-              <Ionicons name="image-outline" size={ICON} color={palette.text} />
-              <Text style={styles.pickText}>{words.photos}</Text>
             </Pressable>
+            <TextInput
+              testID="composer"
+              style={styles.input}
+              value={draft}
+              onChangeText={setDraft}
+              placeholder={words.message}
+              placeholderTextColor={palette.muted}
+              multiline
+              rows={INPUT_ROWS}
+            />
             <Pressable
-              testID="pick-files"
+              testID="send"
               accessibilityRole="button"
-              onPress={() => pick(files)}
-              style={styles.pickButton}
+              accessibilityLabel={words.send}
+              accessibilityState={{ disabled: off }}
+              disabled={off}
+              onPress={send}
+              style={off ? styles.sendOff : styles.send}
             >
               <Ionicons
-                name="document-outline"
+                name="arrow-up"
                 size={ICON}
-                color={palette.text}
+                color={off ? palette.muted : palette.canvas}
               />
-              <Text style={styles.pickText}>{words.files}</Text>
             </Pressable>
           </View>
-        ) : null}
-        <View style={styles.typing}>
-          <Pressable
-            testID="attach"
-            accessibilityRole="button"
-            accessibilityLabel={words.attach}
-            accessibilityState={{ expanded: picking }}
-            onPress={() => setPicking(!picking)}
-            style={styles.iconButton}
-          >
-            <Ionicons
-              name={picking ? "close" : "add"}
-              size={ICON}
-              color={palette.muted}
-            />
-          </Pressable>
-          <TextInput
-            testID="composer"
-            style={styles.input}
-            value={draft}
-            onChangeText={setDraft}
-            placeholder={words.message}
-            placeholderTextColor={palette.muted}
-            multiline
-            rows={INPUT_ROWS}
-          />
-          <Pressable
-            testID="send"
-            accessibilityRole="button"
-            accessibilityLabel={words.send}
-            accessibilityState={{ disabled: off }}
-            disabled={off}
-            onPress={send}
-            style={off ? styles.sendOff : styles.send}
-          >
-            <Ionicons
-              name="arrow-up"
-              size={ICON}
-              color={off ? palette.muted : palette.canvas}
-            />
-          </Pressable>
         </View>
       </GlassView>
     </View>
