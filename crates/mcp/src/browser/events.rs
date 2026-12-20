@@ -18,6 +18,7 @@ use super::page::close_account_choosers;
 use super::page::follow_popup;
 use super::page::guard_documents;
 use super::page::in_world;
+use super::page::start_without_account_requests;
 use super::screencast;
 use super::tabs::OpenTab;
 use super::tabs::Tabs;
@@ -325,13 +326,7 @@ fn attached(
                     screen.update(json!({ "error": error }));
                     return;
                 }
-                let _ = cdp
-                    .send(
-                        "Runtime.runIfWaitingForDebugger",
-                        json!({}),
-                        Some(&attached),
-                    )
-                    .await;
+                let _ = start_without_account_requests(&cdp, &attached).await;
             }
             (Some("page"), None) => {
                 let _ = cdp
