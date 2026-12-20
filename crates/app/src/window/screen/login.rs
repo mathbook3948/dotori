@@ -1,5 +1,6 @@
 //! A site's HTTP login prompt, shown over the page, and the name and password the owner gives it.
 
+use dotori_link::screen::ScreenLine;
 use gpui::AnyElement;
 use gpui::Context;
 use gpui::Entity;
@@ -305,10 +306,9 @@ impl ScreenView {
             return;
         };
         self.say(match given {
-            Some((username, password)) => {
-                json!({ "kind": "auth", "id": id, "username": username, "password": password })
-            }
-            None => json!({ "kind": "auth", "id": id, "cancel": true }),
+            Some((username, password)) => ScreenLine::Auth
+                .line(json!({ "id": id, "username": username, "password": password })),
+            None => ScreenLine::Auth.line(json!({ "id": id, "cancel": true })),
         });
         if self.answered.len() >= ANSWERED_KEPT {
             self.answered.remove(0);

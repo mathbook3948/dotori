@@ -2187,6 +2187,7 @@ dependencies = [
  "base64 0.22.1",
  "dotori-core",
  "dotori-document",
+ "dotori-link",
  "dotori-native",
  "dotori-secret",
  "dotori-testing",
