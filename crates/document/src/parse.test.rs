@@ -73,7 +73,9 @@ fn an_hwp_and_an_hwpx_are_read_whole() {
     let Answer::Page(page) = &answers[1] else {
         panic!("not a page: {answers:?}");
     };
-    assert!(page.contains("우리는 *수학* 이다."), "{page}");
+    // `수학` is the guide of a click-here field never filled in, which
+    // hwpleaf leaves out as Hancom does not print it.
+    assert!(page.contains("우리는  이다."), "{page}");
 }
 
 #[test]
