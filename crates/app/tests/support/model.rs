@@ -229,7 +229,13 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
         return done();
     };
     if asked["tool_choice"]["function"]["name"] == "add_facts" {
-        return call("add_facts", json!({ "facts": extracted(&text_of(last)) }));
+        let facts = extracted(&text_of(last));
+        let entities = if facts.is_empty() {
+            json!([])
+        } else {
+            json!([{ "id": "n1", "kind": "thing", "name": "커피" }])
+        };
+        return call("add_facts", json!({ "entities": entities, "facts": facts }));
     }
     if asked["tools"].is_null() {
         let count = text_of(last).matches("<message ").count();
@@ -434,8 +440,9 @@ fn extracted(input: &str) -> Vec<Value> {
             said.contains("커피").then(|| {
                 json!({
                     "text": FACT,
+                    "scope": "life",
                     "evidence": [id],
-                    "about": [{ "kind": "thing", "name": "커피" }]
+                    "about": ["n1"]
                 })
             })
         })

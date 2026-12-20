@@ -47,6 +47,7 @@ impl AssetSource for Assets {
             SharedString::new_static(OPENCODE_ICON),
             SharedString::new_static(PI_ICON),
             SharedString::new_static(PERSON_ICON),
+            SharedString::new_static(BUILDING_ICON),
             SharedString::new_static(PIN_ICON),
             SharedString::new_static(BOX_ICON),
             SharedString::new_static(NOTEBOOK_ICON),
@@ -118,6 +119,8 @@ pub(crate) const OPENCODE_ICON: &str = "icons/opencode.svg";
 pub(crate) const PI_ICON: &str = "icons/pi.svg";
 /// A head and shoulders, for the assistant's name, picture and instructions.
 pub(crate) const PERSON_ICON: &str = "icons/person.svg";
+/// A building, for an organization the memory knows.
+pub(crate) const BUILDING_ICON: &str = "icons/building.svg";
 /// A map pin, for a place the memory knows.
 pub(crate) const PIN_ICON: &str = "icons/pin.svg";
 /// A box, for a thing the memory knows.
@@ -229,10 +232,14 @@ pub(crate) const MENU_ICON: &str = "icons/menu.svg";
 pub(crate) const REPLY_ICON: &str = "icons/reply.svg";
 /// A microphone, for the composer's button that writes down what the owner says.
 pub(crate) const MIC_ICON: &str = "icons/mic.svg";
-const ICONS: [(&str, &str); 71] = [
+const ICONS: [(&str, &str); 72] = [
     (
         MIC_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/></svg>"#,
+    ),
+    (
+        BUILDING_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5l8-2v18"/><path d="M12 9l8 2v10"/><path d="M3 21h18"/><path d="M8 8v.01M8 12v.01M8 16v.01M16 14v.01M16 17v.01"/></svg>"#,
     ),
     (
         BARS_ICON,

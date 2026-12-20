@@ -9,6 +9,7 @@ use rhizodb::Value;
 use super::Memory;
 use super::facts::FoundFact;
 use super::graph;
+use super::graph::Graph;
 use super::graph::fail;
 
 /// A fact written in an older way, with the owner's words it rests on.
@@ -51,27 +52,7 @@ impl Memory {
                     ("count", graph::count_value(count)),
                 ]),
             )?;
-            graph
-                .found_facts(&graph::ids(&found)?)?
-                .into_iter()
-                .map(|fact| {
-                    let mut mentions = graph::ids(&graph.execute(
-                        "MATCH (:Fact {id: $id})-[:MENTIONS]->(e:Entity) RETURN e.name",
-                        &Parameters::from([("id", fact.id.as_str())]),
-                    )?)?;
-                    mentions.sort();
-                    let said = graph
-                        .hits(&fact.evidence)?
-                        .into_iter()
-                        .filter_map(|hit| hit.text)
-                        .collect();
-                    Ok(OldFact {
-                        fact,
-                        mentions,
-                        said,
-                    })
-                })
-                .collect()
+            graph.old_facts(&graph::ids(&found)?)
         })
         .await
         .map_err(|error| error.to_string())?
@@ -133,6 +114,32 @@ impl Memory {
             self.wake_fill.notify_one();
         }
         Ok(())
+    }
+}
+
+impl Graph {
+    /// The facts `ids`, each with what it mentions and the owner's words it rests on.
+    pub(crate) fn old_facts(&self, ids: &[String]) -> Result<Vec<OldFact>, String> {
+        self.found_facts(ids)?
+            .into_iter()
+            .map(|fact| {
+                let mut mentions = graph::ids(&self.execute(
+                    "MATCH (:Fact {id: $id})-[:MENTIONS]->(e:Entity) RETURN e.name",
+                    &Parameters::from([("id", fact.id.as_str())]),
+                )?)?;
+                mentions.sort();
+                let said = self
+                    .hits(&fact.evidence)?
+                    .into_iter()
+                    .filter_map(|hit| hit.text)
+                    .collect();
+                Ok(OldFact {
+                    fact,
+                    mentions,
+                    said,
+                })
+            })
+            .collect()
     }
 }
 
