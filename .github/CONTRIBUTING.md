@@ -21,7 +21,7 @@ dotori uses [mise](https://mise.jdx.dev) to pin the Rust toolchain and the check
 	sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev
 	```
 
-3. In the repository, install the pinned tools. This also turns on the Git hooks. The `commit-msg` hook checks the commit subject, and the `pre-push` hook runs every check.
+3. In the repository, install the pinned tools. This also turns on the Git hooks. The `commit-msg` hook checks the commit subject, the `pre-commit` hook checks dependency licenses when you stage a change to `Cargo.toml`, `Cargo.lock`, or `deny.toml`, and the `pre-push` hook runs `mise run quick`.
 
 	```bash
 	mise install
@@ -35,7 +35,7 @@ mise run quick
 
 This runs `rustfmt`, `clippy`, the tests, the `ast-grep` rules in `guards/`, and the `xtask` checks. It leaves out the window tests, which drive GPUI windows and take longer. Run them with `mise run window-test` when you change a window.
 
-CI runs `mise run check` on Linux, macOS, and Windows. That is `mise run quick`, the window tests, and `cargo deny`. A pull request merges only when all three pass.
+CI runs `mise run check` on Linux, macOS, and Windows. That is `mise run quick`, the window tests, and the license check of `cargo deny`. A pull request merges only when all three pass.
 
 The checks enforce these rules, so you do not need to remember them:
 
