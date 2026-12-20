@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::Once;
 
 use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::Foundation::ERROR_TIMEOUT;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Foundation::LPARAM;
@@ -169,7 +170,7 @@ fn failed(error: windows::core::Error) -> Unread {
 }
 
 fn timed_out(error: &windows::core::Error) -> bool {
-    error.code().0.cast_unsigned() == UIA_E_TIMEOUT
+    error.code().0.cast_unsigned() == UIA_E_TIMEOUT || error.code() == ERROR_TIMEOUT.to_hresult()
 }
 
 fn unopened(window: HWND, error: &windows::core::Error) -> Unread {
