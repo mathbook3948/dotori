@@ -420,13 +420,13 @@ pub(super) const OUTSIDE_SIGN_IN: &str =
 const NO_ACCOUNT_REQUESTS: &str = "(() => {\
 if (!globalThis.CredentialsContainer) { return; }\
 const asked = CredentialsContainer.prototype.get;\
-Object.defineProperty(CredentialsContainer.prototype, 'get', { configurable: true, enumerable: true, writable: true,\
-value: { get(options) {\
+CredentialsContainer.prototype.get = new Proxy(asked, { apply(get, credentials, given) {\
+const options = given[0];\
 if (options !== null && typeof options === 'object' && 'identity' in options) {\
 return Promise.reject(new DOMException('FedCM is not supported.', 'NotSupportedError'));\
 }\
-return Reflect.apply(asked, this, arguments);\
-} }.get });\
+return Reflect.apply(get, credentials, given);\
+} });\
 })();";
 
 pub(super) async fn refuse_account_requests(cdp: &Cdp, session: &str) -> Result<Value, String> {

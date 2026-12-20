@@ -3888,6 +3888,8 @@ const account = () => ended(navigator.credentials.get({ identity: { providers: [
   { configURL: 'https://shop.test/fedcm.json', clientId: 'shop' }] } }));\
 const wallet = () => ended(navigator.credentials.get({ digital: { requests: [\
   { protocol: 'openid4vp', data: {} }] } }));\
+const looks = () => { const get = navigator.credentials.get;\
+  return [get.name, get.length, Function.prototype.toString.call(get).includes('[native code]')]; };\
 const modes = () => { let read = false;\
   ended(navigator.credentials.get({ identity: Object.defineProperty({}, 'mode', { get() { read = true; } }) }));\
   return read; };\
@@ -3931,6 +3933,7 @@ async fn a_sign_in_the_os_or_browser_would_ask_for_ends_at_once_in_the_page() {
     assert!(ended("autofill()").await.is_boolean());
     assert_eq!(ended("account()").await, "NotSupportedError");
     assert_eq!(ended("modes()").await, false);
+    assert_eq!(ended("looks()").await, json!(["get", 0, true]));
     assert_eq!(ended("wallet()").await, "NotSupportedError");
     drop(running);
     let _ = std::fs::remove_dir_all(used_profile(&browser));
