@@ -1042,7 +1042,12 @@ function sheet(scheme: Scheme) {
     quoteSaid: { flexShrink: 1 },
     quoteBy: { color: palette.text, ...typography.caption, fontWeight: 600 },
     quoteText: { color: palette.muted, ...typography.caption },
-    toLatest: { position: "absolute", right: spacing.lg },
+    toLatest: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      alignItems: "center",
+    },
     toLatestButton: {
       width: BUTTON,
       height: BUTTON,
