@@ -74,6 +74,7 @@ export function Chat() {
   const shown = useRef(false);
   const [away, setAway] = useState(false);
   const latest = useSharedValue(0);
+  const aimed = useRef(false);
   const latestShown = useAnimatedStyle(() => ({
     opacity: latest.get(),
     transform: [{ translateY: (1 - latest.get()) * RISE }],
@@ -85,7 +86,8 @@ export function Chat() {
       contentSize.height - layoutMeasurement.height - contentOffset.y;
     following.current = left <= FOLLOW_SLACK;
     const far = left > AWAY_FROM_LATEST;
-    if (far !== away) {
+    if (far !== aimed.current) {
+      aimed.current = far;
       latest.set(withTiming(far ? 1 : 0, EXPAND));
     }
     setAway(far);
