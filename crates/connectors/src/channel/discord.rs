@@ -64,6 +64,7 @@ const SEND_TRIES: usize = 4;
 const SENT_MOST: u64 = 100 << 20;
 const BASE_MOST: u64 = 10 << 20;
 const UPLOAD_WAIT: Duration = Duration::from_secs(10 * 60);
+const SUPPRESS_EMBEDS: u64 = 1 << 2;
 
 /// What the Discord channel needs. The owner is the one Discord user id whose messages are
 /// heard.
@@ -280,14 +281,13 @@ impl DiscordChannel {
         let path = format!("/channels/{channel}/messages");
         let mut tries = 1;
         loop {
-            let mut payload = json!({
-                "allowed_mentions": { "parse": [] },
+            let mut payload = quiet(json!({
                 "attachments": files
                     .iter()
                     .enumerate()
                     .map(|(n, file)| json!({ "id": n, "filename": file.name }))
                     .collect::<Vec<_>>(),
-            });
+            }));
             if let Some(message) = answering {
                 payload["message_reference"] =
                     json!({ "message_id": message, "fail_if_not_exists": false });
@@ -319,6 +319,7 @@ impl DiscordChannel {
     }
 
     async fn patiently(&self, method: Method, path: &str, body: Value) -> Result<Value, Failed> {
+        let body = quiet(body);
         let mut tries = 1;
         loop {
             match self.call(method.clone(), path, Some(body.clone())).await {
@@ -330,6 +331,13 @@ impl DiscordChannel {
             }
         }
     }
+}
+
+fn quiet(mut body: Value) -> Value {
+    let flags = body.get("flags").and_then(Value::as_u64).unwrap_or(0);
+    body["flags"] = json!(flags | SUPPRESS_EMBEDS);
+    body["allowed_mentions"] = json!({ "parse": [] });
+    body
 }
 
 impl Channel for DiscordChannel {
@@ -356,11 +364,7 @@ impl Channel for DiscordChannel {
             };
             let pieces = pieces(content.as_str());
             for (n, piece) in pieces.iter().enumerate() {
-                let mut body = json!({
-                    "content": piece,
-                    "allowed_mentions": { "parse": [] },
-                    "flags": 1 << 2,
-                });
+                let mut body = json!({ "content": piece });
                 if n == 0
                     && let Some(message) = &answering
                 {

@@ -87,6 +87,7 @@ const SENT_MOST: u64 = 50 << 20;
 const PHOTO_MOST: u64 = 10 << 20;
 const UPLOAD_WAIT: Duration = Duration::from_secs(10 * 60);
 const UNCOUNTED: &str = "this Telegram group, whose members could not be counted";
+const WRITES: [&str; 3] = ["sendMessage", "sendRichMessage", "editMessageText"];
 
 /// What the Telegram channel needs. The owner is the one Telegram user id whose messages are
 /// heard.
@@ -249,9 +250,12 @@ async fn api(
     base: &str,
     token: &Secret<String>,
     method: &str,
-    body: Value,
+    mut body: Value,
     wait: Duration,
 ) -> Result<Value, Failed> {
+    if WRITES.contains(&method) {
+        body["link_preview_options"] = json!({ "is_disabled": true });
+    }
     let request = client
         .post(format!("{base}/bot{}/{method}", token.expose()))
         .timeout(wait)
