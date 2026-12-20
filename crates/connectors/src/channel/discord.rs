@@ -122,9 +122,11 @@ enum Failed {
 
 impl DiscordChannel {
     pub fn new(config: DiscordConfig) -> Result<Self, ChannelError> {
-        let client = Client::builder().build().map_err(|error| ChannelError {
-            detail: error.to_string(),
-        })?;
+        let client = dotori_http::client()
+            .build()
+            .map_err(|error| ChannelError {
+                detail: error.to_string(),
+            })?;
         Ok(Self {
             id: ChannelId::parse(DISCORD).map_err(|error| ChannelError {
                 detail: error.to_string(),

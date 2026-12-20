@@ -530,7 +530,7 @@ fn drop_abandoned_drafts(path: &Path) {
 }
 
 async fn fetch(url: &str, source: &Source, draft: &Path) -> Result<(), String> {
-    let client = reqwest::Client::builder()
+    let client = dotori_http::credential_free(reqwest::redirect::Policy::limited(10))
         .timeout(WAIT)
         .build()
         .map_err(|error| error.to_string())?;

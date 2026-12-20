@@ -2114,6 +2114,7 @@ dependencies = [
  "dotori-core",
  "dotori-desktop",
  "dotori-document",
+ "dotori-http",
  "dotori-link",
  "dotori-mcp",
  "dotori-native",
@@ -2232,6 +2233,7 @@ dependencies = [
 name = "dotori-memory"
 version = "0.1.6"
 dependencies = [
+ "dotori-http",
  "dotori-native",
  "dotori-secret",
  "lindera",

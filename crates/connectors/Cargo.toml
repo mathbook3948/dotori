@@ -15,6 +15,7 @@ publish = false
 dotori-core = { path = "../core" }
 dotori-desktop = { path = "../desktop" }
 dotori-document = { path = "../document" }
+dotori-http = { path = "../http" }
 dotori-link = { path = "../link" }
 dotori-native = { path = "../native" }
 dotori-secret = { path = "../secret" }

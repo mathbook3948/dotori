@@ -140,9 +140,11 @@ enum Failed {
 
 impl TelegramChannel {
     pub fn new(config: TelegramConfig) -> Result<Self, ChannelError> {
-        let client = Client::builder().build().map_err(|error| ChannelError {
-            detail: error.to_string(),
-        })?;
+        let client = dotori_http::client()
+            .build()
+            .map_err(|error| ChannelError {
+                detail: error.to_string(),
+            })?;
         Ok(Self {
             id: ChannelId::parse(TELEGRAM).map_err(|error| ChannelError {
                 detail: error.to_string(),

@@ -81,7 +81,7 @@ impl Remote {
     pub(super) async fn open(&self) -> Result<(), Unconnected> {
         let link = match &self.config.reach {
             Reach::Http { .. } => Link::Http {
-                client: reqwest::Client::builder()
+                client: dotori_http::client()
                     .timeout(CALL_WAIT)
                     .build()
                     .map_err(|error| error.to_string())?,

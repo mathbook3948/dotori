@@ -22,6 +22,10 @@ pub fn credential_free(redirects: Policy) -> ClientBuilder {
     builder(redirects)
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the one place a client is made and its redirects are chosen"
+)]
 fn builder(redirects: Policy) -> ClientBuilder {
     reqwest::Client::builder().redirect(redirects)
 }
