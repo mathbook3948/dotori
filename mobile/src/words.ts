@@ -45,6 +45,8 @@ const ko = {
   valueTitle: "값 넣기",
   put: "넣기",
   filesOnPc: "파일은 PC에서 골라 주세요",
+  dialogTitle: "페이지 메시지",
+  ok: "확인",
   close: "닫기",
   logInWithKept: "금고의 {host} ({site}) 계정으로 로그인해도 될까요?",
   logInNote:
@@ -195,6 +197,8 @@ const en: Words = {
   valueTitle: "Enter a value",
   put: "Fill in",
   filesOnPc: "Pick files on your PC",
+  dialogTitle: "Message from the page",
+  ok: "OK",
   close: "Close",
   logInWithKept:
     "Can I log in with the {host} ({site}) account from your vault?",

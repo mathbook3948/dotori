@@ -289,6 +289,7 @@ export type SamplePage = {
   readonly typing: boolean;
   readonly name: string;
   readonly city: number;
+  readonly sent: boolean;
 };
 
 export const SAMPLE_PAGE_START: SamplePage = {
@@ -296,14 +297,18 @@ export const SAMPLE_PAGE_START: SamplePage = {
   typing: false,
   name: "",
   city: 0,
+  sent: false,
 };
 
-export type SampleSpot = "check" | "name" | "city" | "elsewhere";
+export const SAMPLE_CONFIRM = "Send it now?";
+
+export type SampleSpot = "check" | "name" | "city" | "go" | "elsewhere";
 
 const SPOTS: readonly (readonly [SampleSpot, number, number])[] = [
   ["check", 140, 196],
   ["name", 224, 268],
   ["city", 300, 344],
+  ["go", 376, 424],
 ];
 
 export function sampleSpot(y: number): SampleSpot {
@@ -357,6 +362,9 @@ export function samplePhonePage(
     field(300, "City", SAMPLE_CITIES[page.city] ?? "", false),
     `<rect x="16" y="376" width="${wide}" height="48" rx="10" class="go"/>`,
     `<text x="${width / 2}" y="406" text-anchor="middle" font-size="17" class="goText">Continue</text>`,
+    page.sent
+      ? '<text x="16" y="460" font-size="16" class="label">Sent</text>'
+      : "",
     "</svg>",
   ].join("");
   return {

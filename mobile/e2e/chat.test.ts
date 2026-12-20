@@ -4,6 +4,7 @@ import { build, start, type Web } from "../tools/web";
 import {
   SAMPLE_ASK,
   SAMPLE_BROWSER_DONE,
+  SAMPLE_CONFIRM,
   SAMPLE_FILL_ASK,
   SAMPLE_FILLED,
   SAMPLE_KEPT_ASK,
@@ -465,6 +466,11 @@ test("the phone takes the page over: a tap, typing and a picker reach the page, 
   await page.getByTestId("picker-option-1").click();
   await pageShows(page, ">부산<");
   expect(await page.getByTestId("browser-picker").count()).toBe(0);
+  await touched(page, 60, 400);
+  await page.getByTestId("picker-message").waitFor();
+  expect(await read(page.getByTestId("picker-message"))).toBe(SAMPLE_CONFIRM);
+  await page.getByTestId("picker-put").click();
+  await pageShows(page, ">Sent<");
   await page.getByTestId("browser-done").click();
   await saying(page, SAMPLE_BROWSER_DONE).waitFor();
   expect(await page.getByTestId("page-card").count()).toBe(0);

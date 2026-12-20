@@ -55,6 +55,12 @@ export type Picker = { readonly id: string } & (
     }
   | { readonly kind: "value"; readonly type: string; readonly value: string }
   | { readonly kind: "files" }
+  | {
+      readonly kind: "dialog";
+      readonly asks: boolean;
+      readonly message: string;
+      readonly value: string | null;
+    }
 );
 
 export type ScreenState = {
@@ -203,6 +209,16 @@ function pickerOf(picker: unknown): Picker | null {
   const id = `${String(kind)}@${String(field(picker, "x"))},${String(field(picker, "y"))}`;
   if (kind === "files") {
     return { id, kind };
+  }
+  if (kind === "dialog") {
+    const type = field(picker, "type");
+    return {
+      id: `${id}:${text(picker, "message")}`,
+      kind,
+      asks: type !== "alert",
+      message: text(picker, "message"),
+      value: type === "prompt" ? text(picker, "value") : null,
+    };
   }
   if (kind === "value") {
     return {
@@ -415,6 +431,14 @@ export function typedLines(before: string, after: string): readonly string[] {
 
 export function pickLine(value: number | string): string {
   return JSON.stringify({ kind: "pick", value });
+}
+
+export function answerLine(accept: boolean, typed: string | null): string {
+  return JSON.stringify(
+    typed === null
+      ? { kind: "pick", accept }
+      : { kind: "pick", accept, text: typed },
+  );
 }
 
 export function pickCancelLine(): string {

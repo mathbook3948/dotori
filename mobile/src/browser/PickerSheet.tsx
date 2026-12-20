@@ -32,15 +32,41 @@ export function PickerSheet({
   }
 
   const select = picker.kind === "select" ? picker : null;
-  const value = picker.kind === "value" ? picker.value : null;
+  const dialog = picker.kind === "dialog" ? picker : null;
+  const value =
+    picker.kind === "value" ? picker.value : (dialog?.value ?? null);
   const files = picker.kind === "files";
   const title =
     select !== null
       ? words.selectTitle
-      : value !== null
-        ? words.valueTitle
-        : words.filesOnPc;
+      : dialog !== null
+        ? words.dialogTitle
+        : value !== null
+          ? words.valueTitle
+          : words.filesOnPc;
   const shut = files ? words.close : words.cancel;
+  const refuses = dialog === null || dialog.asks;
+
+  function answered(accept: boolean) {
+    tick();
+    browser.answer(accept, accept && value !== null ? (typed ?? value) : null);
+  }
+
+  function done() {
+    if (dialog !== null) {
+      answered(true);
+    } else if (value !== null) {
+      put(typed ?? value);
+    }
+  }
+
+  function refused() {
+    if (dialog !== null) {
+      answered(false);
+    } else {
+      cancel();
+    }
+  }
 
   return (
     <Animated.View
@@ -48,6 +74,11 @@ export function PickerSheet({
       style={[styles.pickerCard, moving.entering]}
     >
       <Text style={styles.askTitle}>{title}</Text>
+      {dialog === null ? null : (
+        <Text testID="picker-message" style={styles.askValue}>
+          {dialog.message}
+        </Text>
+      )}
       {select === null ? null : (
         <FlatList
           data={select.options}
@@ -80,7 +111,7 @@ export function PickerSheet({
           testID="picker-value"
           value={typed ?? value}
           onChangeText={setTyped}
-          onSubmitEditing={() => put(typed ?? value)}
+          onSubmitEditing={done}
           autoCapitalize="none"
           autoCorrect={false}
           autoFocus
@@ -88,22 +119,26 @@ export function PickerSheet({
         />
       )}
       <View style={styles.askButtons}>
-        <Pressable
-          testID="picker-cancel"
-          accessibilityRole="button"
-          onPress={cancel}
-          style={styles.declineButton}
-        >
-          <Text style={styles.declineText}>{shut}</Text>
-        </Pressable>
-        {value === null ? null : (
+        {refuses ? (
+          <Pressable
+            testID="picker-cancel"
+            accessibilityRole="button"
+            onPress={refused}
+            style={styles.declineButton}
+          >
+            <Text style={styles.declineText}>{shut}</Text>
+          </Pressable>
+        ) : null}
+        {value === null && dialog === null ? null : (
           <Pressable
             testID="picker-put"
             accessibilityRole="button"
-            onPress={() => put(typed ?? value)}
+            onPress={done}
             style={styles.allowButton}
           >
-            <Text style={styles.allowText}>{words.put}</Text>
+            <Text style={styles.allowText}>
+              {dialog === null ? words.put : words.ok}
+            </Text>
           </Pressable>
         )}
       </View>

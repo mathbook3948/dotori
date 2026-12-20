@@ -24,6 +24,7 @@ import {
   SAMPLE_PICTURE,
   SAMPLE_PAGE_URL,
   SAMPLE_CITIES,
+  SAMPLE_CONFIRM,
   SAMPLE_PAGE_START,
   samplePhonePage,
   sampleSpot,
@@ -153,6 +154,18 @@ export function fakeLink(): Link {
         checked: spot === "check" ? !held.checked : held.checked,
         typing: spot === "name",
       };
+      if (spot === "go") {
+        show({
+          ...screen,
+          picker: {
+            id: `dialog@${String(field("x"))},${String(field("y"))}`,
+            kind: "dialog",
+            asks: true,
+            message: SAMPLE_CONFIRM,
+            value: null,
+          },
+        });
+      }
       if (spot === "city") {
         show({
           ...screen,
@@ -179,7 +192,11 @@ export function fakeLink(): Link {
       held = { ...held, name: Array.from(held.name).slice(0, -1).join("") };
     } else if (kind === "pick") {
       const value = field("value");
-      held = { ...held, city: typeof value === "number" ? value : held.city };
+      held = {
+        ...held,
+        city: typeof value === "number" ? value : held.city,
+        sent: held.sent || field("accept") === true,
+      };
       show({ ...screen, picker: null });
     }
   }

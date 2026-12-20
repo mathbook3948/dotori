@@ -2,6 +2,7 @@ import type { Link } from "../link/link";
 import type { Area } from "./touch";
 import {
   allowLine,
+  answerLine,
   askLaterLine,
   authLine,
   cardLaterLine,
@@ -57,6 +58,7 @@ export type BrowserStore = {
   readonly input: (lines: readonly string[]) => void;
   readonly pick: (value: number | string) => void;
   readonly pickCancel: () => void;
+  readonly answer: (accept: boolean, typed: string | null) => void;
 };
 
 const DOWN: Browser = {
@@ -327,6 +329,9 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
     },
     pickCancel() {
       picked(pickCancelLine());
+    },
+    answer(accept, typed) {
+      picked(answerLine(accept, typed));
     },
   };
 

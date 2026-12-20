@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   allowLine,
+  answerLine,
   askLaterLine,
   authLine,
   cardLaterLine,
@@ -224,6 +225,31 @@ test("a picker the page opened reads from the state", () => {
     type: "date",
     value: "2026-12-20",
   });
+  const dialog = screenSaid(
+    state({
+      picker: {
+        kind: "dialog",
+        type: "prompt",
+        message: "Name?",
+        value: "Yuno",
+      },
+    }),
+  );
+  expect(dialog?.kind === "state" ? dialog.state.picker : null).toEqual({
+    id: "dialog@null,null:Name?",
+    kind: "dialog",
+    asks: true,
+    message: "Name?",
+    value: "Yuno",
+  });
+  const alert = screenSaid(
+    state({ picker: { kind: "dialog", type: "alert", message: "Saved" } }),
+  );
+  expect(
+    alert?.kind === "state" && alert.state.picker?.kind === "dialog"
+      ? [alert.state.picker.asks, alert.state.picker.value]
+      : null,
+  ).toEqual([false, null]);
   const none = screenSaid(state({ picker: { kind: "camera" } }));
   expect(none?.kind === "state" ? none.state.picker : "?").toBeNull();
 });
@@ -277,4 +303,13 @@ test("the owner's lines ask the browser in the words it reads", () => {
   });
   expect(JSON.parse(pickLine(2))).toEqual({ kind: "pick", value: 2 });
   expect(JSON.parse(pickCancelLine())).toEqual({ kind: "pick", cancel: true });
+  expect(JSON.parse(answerLine(true, "Yuno"))).toEqual({
+    kind: "pick",
+    accept: true,
+    text: "Yuno",
+  });
+  expect(JSON.parse(answerLine(false, null))).toEqual({
+    kind: "pick",
+    accept: false,
+  });
 });
