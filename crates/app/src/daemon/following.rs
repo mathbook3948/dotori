@@ -68,7 +68,10 @@ fn look_at_settings(home: &Home, seen: Option<i64>, ticks: u32, for_hub: bool) -
     let wanted = for_hub && (changed || ticks.is_multiple_of(ADDRESS_EVERY));
     Looked {
         changes,
-        persona: changed.then(|| Identity::read(&home.settings()).persona()),
+        persona: changed
+            .then(|| Settings::load(&home.settings()).ok())
+            .flatten()
+            .map(|settings| Identity::of(settings).persona()),
         settings: wanted.then(|| Settings::load(&home.settings())),
     }
 }

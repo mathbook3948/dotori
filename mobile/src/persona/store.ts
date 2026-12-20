@@ -41,7 +41,7 @@ function known<T extends string>(
 export function lookOf(persona: Persona): Look {
   return {
     name: persona.name.trim() === "" ? FIRST_LOOK.name : persona.name,
-    kind: known(shapes, persona.kind.replaceAll("-", "_"), FIRST_LOOK.kind),
+    kind: known(shapes, persona.kind, FIRST_LOOK.kind),
     texture: known(textures, persona.texture, FIRST_LOOK.texture),
     body: known(paints.light, persona.body, FIRST_LOOK.body),
     top: known(paints.light, persona.top, FIRST_LOOK.top),

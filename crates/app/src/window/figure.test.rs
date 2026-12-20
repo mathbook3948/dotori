@@ -195,6 +195,14 @@ fn quoted(text: &str) -> String {
     }
 }
 
+fn key(name: &str) -> String {
+    if name.contains('-') {
+        quoted(name)
+    } else {
+        name.to_owned()
+    }
+}
+
 fn phone_module() -> String {
     let shapes: String = Kind::ALL
         .into_iter()
@@ -202,7 +210,7 @@ fn phone_module() -> String {
             let shape = shape(kind);
             format!(
                 "  {}: {{\n    top: {},\n    body: {},\n    mark: {},\n    eyes: {},\n    topFoot: {},\n    eyeMiddle: {},\n  }},\n",
-                kind.name().replace('-', "_"),
+                key(kind.name()),
                 quoted(shape.top),
                 quoted(shape.body),
                 quoted(shape.marks),
@@ -225,7 +233,7 @@ fn phone_module() -> String {
     let first = crate::character::PRESETS[0];
     format!(
         "export const FEET = {FEET};\n\nexport const shapes = {{\n{shapes}}} as const;\n\nexport const textures = {{\n{textures}}} as const;\n\nexport const FIRST = {{\n  kind: {},\n  texture: {},\n  body: {},\n  top: {},\n}} as const;\n",
-        quoted(&first.kind.name().replace('-', "_")),
+        quoted(first.kind.name()),
         quoted(first.texture.name()),
         quoted(first.body.name()),
         quoted(first.top.name()),

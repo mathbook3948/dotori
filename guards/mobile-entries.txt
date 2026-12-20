@@ -1,4 +1,5 @@
 .gitignore
+.prettierignore
 app
 app.json
 babel.config.js

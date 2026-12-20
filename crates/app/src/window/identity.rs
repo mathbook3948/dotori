@@ -41,9 +41,14 @@ thread_local! {
 impl Identity {
     /// The assistant as the settings at `settings` name and dress it.
     pub(crate) fn read(settings: &Path) -> Self {
-        let assistant = Settings::load(settings)
-            .ok()
-            .and_then(|settings| settings.assistant);
+        Settings::load(settings)
+            .map(Self::of)
+            .unwrap_or_else(|_| Self::of(Settings::default()))
+    }
+
+    /// The assistant as `settings` name and dress it.
+    pub(crate) fn of(settings: Settings) -> Self {
+        let assistant = settings.assistant;
         Self {
             name: Some(AssistantSettings::name_of(assistant.as_ref())),
             character: assistant
