@@ -2064,7 +2064,7 @@ dependencies = [
 
 [[package]]
 name = "dotori"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305 0.10.1",
@@ -2106,7 +2106,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-connectors"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "base64 0.22.1",
  "dotori-core",
@@ -2137,7 +2137,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-core"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "proptest",
  "tokio",
@@ -2145,7 +2145,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-desktop"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "atspi-common",
  "atspi-proxies",
@@ -2160,7 +2160,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-document"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "docxleaf",
  "hwpleaf",
@@ -2170,7 +2170,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-link"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "dotori-core",
  "dotori-secret",
@@ -2182,7 +2182,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-mcp"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "base64 0.22.1",
  "dotori-core",
@@ -2212,7 +2212,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-memory"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "dotori-native",
  "dotori-secret",
@@ -2232,7 +2232,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-mobile-ffi"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "dotori-connectors",
  "dotori-core",
@@ -2245,7 +2245,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-native"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "block2",
  "dotori-testing",
@@ -2267,7 +2267,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-secret"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "serde",
  "serde_json",
@@ -2275,7 +2275,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-testing"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "dotori-native",
 ]
@@ -3695,9 +3695,9 @@ checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 
 [[package]]
 name = "hwpleaf"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6962a442f2dc70ddf9e776f0d6b3326696b394efe7b767e9a34249dcc5f87587"
+checksum = "b38b74a5c70fbe43f9d3a6ada77736514462fdf8054b8e3675904d6fd98befc1"
 dependencies = [
  "miniz_oxide 0.9.1",
  "quick-xml 0.42.0",
@@ -5625,9 +5625,9 @@ dependencies = [
 
 [[package]]
 name = "pdfleaf"
-version = "0.1.17"
+version = "0.1.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12e21e1df25d6442d6bd5ad72f9bce884459c2af5f64dcb51f0642c022957e0a"
+checksum = "3ad956a95d0c14d1737c0f8f897a67aeaf80241f784eff39f309ae5b3d506191"
 dependencies = [
  "miniz_oxide 0.8.9",
 ]
@@ -10148,7 +10148,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.6"
+version = "0.1.7"
 
 [[package]]
 name = "y4m"
