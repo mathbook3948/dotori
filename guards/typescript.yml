@@ -141,13 +141,24 @@ ignores:
   - mobile/src/**/*.test.ts
 rule:
   any:
-    - kind: member_expression
-      all:
-        - has:
-            field: object
-            regex: ^Intl$
-        - has:
-            field: property
-            regex: ^Segmenter$
+    - kind: property_identifier
+      regex: ^Segmenter$
+    - kind: identifier
+      regex: ^Segmenter$
+    - kind: shorthand_property_identifier_pattern
+      regex: ^Segmenter$
+    - kind: string_fragment
+      regex: ^Segmenter$
     - kind: regex_flags
       regex: d
+    - kind: new_expression
+      all:
+        - has:
+            field: constructor
+            regex: ^RegExp$
+        - has:
+            field: arguments
+            has:
+              nthChild: 2
+              kind: string
+              regex: d
