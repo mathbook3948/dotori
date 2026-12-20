@@ -552,8 +552,13 @@ export function setSettingLine(
   part: SettingsPart,
   row: string,
   value: string,
+  was: string | null,
 ): string {
-  return JSON.stringify({ kind: "set_setting", part, row, value });
+  return JSON.stringify(
+    was === null
+      ? { kind: "set_setting", part, row, value }
+      : { kind: "set_setting", part, row, value, was },
+  );
 }
 
 const PARTS: readonly SettingsPart[] = [
@@ -1004,8 +1009,8 @@ export function rustLink(line: WindowLine, read: Read): Link {
     settings(part) {
       return line.say(settingsLine(part));
     },
-    setSetting(part, row, value) {
-      return line.say(setSettingLine(part, row, value));
+    setSetting(part, row, value, was) {
+      return line.say(setSettingLine(part, row, value, was));
     },
     watched(watched) {
       return line.say(watchedLine(watched));

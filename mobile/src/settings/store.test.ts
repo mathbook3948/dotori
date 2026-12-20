@@ -34,8 +34,8 @@ function desk() {
       said.push(`open:${part}`);
       return true;
     },
-    setSetting(part, row, value) {
-      said.push(`set:${part}:${row}:${value}`);
+    setSetting(part, row, value, was) {
+      said.push(`set:${part}:${row}:${value}:${was ?? "-"}`);
       return true;
     },
     usage: () => false,
@@ -74,7 +74,7 @@ test("a change goes to the opened part and its answer, note and all, replaces th
   store.set("assistant", "밤톨");
   send({ kind: "settings", page: page("general", "too long") });
 
-  expect(said.at(-1)).toBe("set:general:assistant:밤톨");
+  expect(said.at(-1)).toBe("set:general:assistant:밤톨:-");
   expect(store.snapshot().opened?.note).toBe("too long");
   stop();
 });
@@ -94,8 +94,8 @@ test("a page for a part no longer open is not shown, and a reconnect asks again"
   stop();
 });
 
-test("a change shows at once, before the PC answers", () => {
-  const { link, send } = desk();
+test("a change shows at once, before the PC answers, and says what it changed from", () => {
+  const { link, said, send } = desk();
   const store = settingsStore(link);
   const stop = store.subscribe(() => {});
   store.open("general");
@@ -125,5 +125,6 @@ test("a change shows at once, before the PC answers", () => {
     lines: false,
   });
   expect(store.snapshot().opened?.note).toBeNull();
+  expect(said.at(-1)).toBe("set:general:assistant:밤톨:도토리");
   stop();
 });

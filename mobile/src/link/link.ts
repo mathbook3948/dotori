@@ -434,6 +434,7 @@ export type Link = {
     part: SettingsPart,
     row: string,
     value: string,
+    was: string | null,
   ) => boolean;
   readonly watched: (watched: boolean) => boolean;
   readonly notices: (stays: boolean, push: Seat | null) => boolean;

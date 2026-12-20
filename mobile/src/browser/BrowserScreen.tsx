@@ -129,6 +129,7 @@ export function BrowserScreen() {
   const waiting = shown.mode === "waiting";
   const picker = shown.picker;
   const login = shown.login;
+  const sheet = picker !== null || login !== null;
   const image =
     area === null || picture === null ? null : shownIn(area, picture);
 
@@ -182,23 +183,28 @@ export function BrowserScreen() {
             submitBehavior="submit"
             autoCapitalize="none"
             autoCorrect={false}
+            autoComplete="off"
+            importantForAutofill="no"
+            keyboardType="visible-password"
             spellCheck={false}
             style={styles.browserKeys}
           />
-          <Pressable
-            testID="browser-keyboard"
-            accessibilityRole="button"
-            accessibilityLabel={words.keyboard}
-            aria-pressed={typing}
-            onPress={keyboard}
-            style={typing ? styles.browserKeyOn : styles.browserKey}
-          >
-            <Ionicons
-              name="keypad-outline"
-              size={ICON}
-              color={palettes[scheme].text}
-            />
-          </Pressable>
+          {sheet ? null : (
+            <Pressable
+              testID="browser-keyboard"
+              accessibilityRole="button"
+              accessibilityLabel={words.keyboard}
+              aria-pressed={typing}
+              onPress={keyboard}
+              style={typing ? styles.browserKeyOn : styles.browserKey}
+            >
+              <Ionicons
+                name="keypad-outline"
+                size={ICON}
+                color={palettes[scheme].text}
+              />
+            </Pressable>
+          )}
         </View>
         {picker === null ? null : (
           <View style={styles.browserSheet}>

@@ -74,7 +74,14 @@ function kept(answered: readonly number[], id: number): readonly number[] {
   return [...answered, id].slice(-ANSWERED_KEPT);
 }
 
-export function browserStore(link: Link): BrowserStore {
+export type AppStates = {
+  readonly addEventListener: (
+    type: "change",
+    listener: (state: string) => void,
+  ) => { readonly remove: () => void };
+};
+
+export function browserStore(link: Link, appState: AppStates): BrowserStore {
   const listeners = new Set<() => void>();
   let browser = DOWN;
   let state: ScreenState | null = null;
@@ -84,6 +91,9 @@ export function browserStore(link: Link): BrowserStore {
   let asking = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let holding = false;
+  let focused = false;
+  let front = true;
+  let heard: { readonly remove: () => void } | null = null;
   let taken = false;
   let area: { readonly area: Area; readonly scale: number } | null = null;
   let fitSent: string | null = null;
@@ -114,7 +124,12 @@ export function browserStore(link: Link): BrowserStore {
   }
 
   function wantFrame() {
-    if (asking || timer !== null || (!holding && browser.asked === null)) {
+    if (
+      asking ||
+      timer !== null ||
+      !front ||
+      (!holding && browser.asked === null)
+    ) {
       return;
     }
     asking = link.nextFrame();
@@ -171,6 +186,23 @@ export function browserStore(link: Link): BrowserStore {
     wantFrame();
   }
 
+  function settle() {
+    const want = focused && front;
+    if (want === holding) {
+      return;
+    }
+    holding = want;
+    if (want) {
+      takeOver();
+      wantFrame();
+      return;
+    }
+    fitSent = null;
+    if (taken && state !== null && link.toScreen(giveLine(null))) {
+      taken = false;
+    }
+  }
+
   function watch() {
     asking = false;
     link.watchScreen();
@@ -198,12 +230,18 @@ export function browserStore(link: Link): BrowserStore {
           }
         });
         watch();
+        heard = appState.addEventListener("change", (now) => {
+          front = now === "active";
+          settle();
+        });
       }
       return () => {
         listeners.delete(listener);
         if (listeners.size === 0) {
           close?.();
           close = null;
+          heard?.remove();
+          heard = null;
         }
       };
     },
@@ -248,15 +286,15 @@ export function browserStore(link: Link): BrowserStore {
       }
     },
     hold(on) {
-      if (on === holding) {
+      if (on === focused) {
         return;
       }
-      holding = on;
+      focused = on;
       if (on) {
-        takeOver();
-        wantFrame();
+        settle();
         return;
       }
+      holding = false;
       const held = taken;
       taken = false;
       fitSent = null;

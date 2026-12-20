@@ -50,7 +50,6 @@ const FOLDER: &str = "folder";
 const ASKS: &str = "ask:";
 const CONNECTORS: &str = "mcp";
 const MODEL_LONGEST: u32 = 200;
-const ADDRESS_LONGEST: u32 = 2000;
 
 /// Reads and changes the settings and the vault of one dotori home.
 #[derive(Clone)]
@@ -78,10 +77,16 @@ impl Pages {
 
     /// Sets the row `row` of `part` to `value`, then the part, with a note when that did not
     /// take.
-    pub(crate) fn set(&self, part: SettingsPart, row: &str, value: &str) -> SettingsPage {
+    pub(crate) fn set(
+        &self,
+        part: SettingsPart,
+        row: &str,
+        value: &str,
+        was: Option<&str>,
+    ) -> SettingsPage {
         let note = match (part, row) {
             (SettingsPart::Model, API_KEY) => self.keep_key(value).err(),
-            _ => set(&self.path, part, row, value).err(),
+            _ => set(&self.path, part, row, value, was).err(),
         };
         self.worded(part, note)
     }
@@ -134,7 +139,14 @@ impl Pages {
             },
         }];
         if let ModelSettings::OpenaiCompatible { base_url, .. } = model {
-            rows.push(text_row(ADDRESS, said.base_url, base_url, ADDRESS_LONGEST));
+            rows.push(SettingsRow {
+                id: String::from(ADDRESS),
+                label: said.base_url.to_owned(),
+                under: None,
+                value: SettingsValue::Shown {
+                    text: base_url.clone(),
+                },
+            });
         }
         rows.push(text_row(
             CHAT_MODEL,
@@ -373,7 +385,13 @@ fn count(most: usize) -> u32 {
     u32::try_from(most).unwrap_or(u32::MAX)
 }
 
-fn set(path: &Path, part: SettingsPart, row: &str, value: &str) -> Result<(), String> {
+fn set(
+    path: &Path,
+    part: SettingsPart,
+    row: &str,
+    value: &str,
+    was: Option<&str>,
+) -> Result<(), String> {
     match (part, row) {
         (SettingsPart::General, ASSISTANT) => {
             let typed = value.trim();
@@ -402,12 +420,15 @@ fn set(path: &Path, part: SettingsPart, row: &str, value: &str) -> Result<(), St
             })
         }
         (SettingsPart::Instructions, INSTRUCTIONS) => {
-            let base = instructions::read(path)?;
+            let base = match was {
+                Some(was) => was.to_owned(),
+                None => instructions::read(path)?,
+            };
             instructions::save_from(path, &base, value)
                 .map(|_| ())
                 .map_err(|refused| refused.worded())
         }
-        (SettingsPart::Model, CHAT_MODEL | SUMMARY_MODEL | ADDRESS) => {
+        (SettingsPart::Model, CHAT_MODEL | SUMMARY_MODEL) => {
             Settings::change_part(path, MODEL, |settings| {
                 changed_model(&mut settings.model, row, value.trim())
             })?
@@ -449,12 +470,6 @@ fn changed_model(model: &mut ModelSettings, row: &str, typed: &str) -> Result<()
                 return Err(String::from(said.openai_needs_model));
             }
             typed.clone_into(model);
-        }
-        (ModelSettings::OpenaiCompatible { base_url, .. }, ADDRESS) => {
-            if typed.is_empty() {
-                return Err(String::from(said.openai_needs_address));
-            }
-            typed.clone_into(base_url);
         }
         _ => return Err(String::from(said.not_on_phone)),
     }

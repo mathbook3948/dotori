@@ -130,6 +130,7 @@ fn a_settings_part_and_a_change_to_it_travel_in_the_words_a_phone_reads() {
             part: SettingsPart::General,
             row: String::from("assistant"),
             value: String::from("밤톨"),
+            was: None,
         }
     );
 }

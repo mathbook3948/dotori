@@ -254,8 +254,14 @@ impl Keeping for Keeper {
         self.pages.page(part)
     }
 
-    fn set_setting(&self, part: SettingsPart, row: &str, value: &str) -> SettingsPage {
-        self.pages.set(part, row, value)
+    fn set_setting(
+        &self,
+        part: SettingsPart,
+        row: &str,
+        value: &str,
+        was: Option<&str>,
+    ) -> SettingsPage {
+        self.pages.set(part, row, value, was)
     }
 }
 

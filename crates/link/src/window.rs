@@ -162,11 +162,14 @@ pub enum FromWindow {
     /// [`ToWindow::SettingsShown`].
     Settings { part: SettingsPart },
     /// A window on another device sets the row `row` of the settings part `part` to `value`,
-    /// and hears the part again, as [`ToWindow::SettingsShown`].
+    /// and hears the part again, as [`ToWindow::SettingsShown`]. `was` is the text the window
+    /// showed before the change, so a change made elsewhere meanwhile is merged, not lost.
     SetSetting {
         part: SettingsPart,
         row: String,
         value: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        was: Option<String>,
     },
 }
 

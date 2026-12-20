@@ -465,9 +465,19 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     }
                     continue;
                 }
-                Some(FromWindow::SetSetting { part, row, value }) => {
+                Some(FromWindow::SetSetting {
+                    part,
+                    row,
+                    value,
+                    was,
+                }) => {
                     if let Some(keeping) = &keeping {
-                        let asked = kept::Asked::Set { part, row, value };
+                        let asked = kept::Asked::Set {
+                            part,
+                            row,
+                            value,
+                            was,
+                        };
                         kept::answer(keeping, asked, &own_out).await;
                     }
                     continue;

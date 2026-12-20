@@ -44,7 +44,13 @@ pub trait Keeping: Send + Sync + 'static {
     fn settings(&self, part: SettingsPart) -> SettingsPage;
     /// Sets the row `row` of the settings part `part` to `value`, then the part, saying why
     /// when that did not take.
-    fn set_setting(&self, part: SettingsPart, row: &str, value: &str) -> SettingsPage;
+    fn set_setting(
+        &self,
+        part: SettingsPart,
+        row: &str,
+        value: &str,
+        was: Option<&str>,
+    ) -> SettingsPage;
 }
 
 impl std::fmt::Debug for dyn Keeping {
@@ -88,6 +94,7 @@ pub(super) enum Asked {
         part: SettingsPart,
         row: String,
         value: String,
+        was: Option<String>,
     },
 }
 
@@ -134,8 +141,13 @@ pub(super) async fn answer(
         Asked::Settings { part } => ToWindow::SettingsShown {
             page: keeping.settings(part),
         },
-        Asked::Set { part, row, value } => ToWindow::SettingsShown {
-            page: keeping.set_setting(part, &row, &value),
+        Asked::Set {
+            part,
+            row,
+            value,
+            was,
+        } => ToWindow::SettingsShown {
+            page: keeping.set_setting(part, &row, &value, was.as_deref()),
         },
     })
     .await;

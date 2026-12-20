@@ -1790,7 +1790,13 @@ impl Keeping for Shelf {
         }
     }
 
-    fn set_setting(&self, part: SettingsPart, row: &str, value: &str) -> SettingsPage {
+    fn set_setting(
+        &self,
+        part: SettingsPart,
+        row: &str,
+        value: &str,
+        _: Option<&str>,
+    ) -> SettingsPage {
         SettingsPage {
             part,
             title: String::from("General"),
@@ -1959,6 +1965,7 @@ async fn a_phone_opens_a_settings_part_and_hears_it_again_after_a_change() {
         part: SettingsPart::General,
         row: String::from("assistant"),
         value: String::from("밤톨"),
+        was: None,
     }));
     let Some(ToWindow::SettingsShown { page }) = heard(&window).await else {
         panic!("the settings part");

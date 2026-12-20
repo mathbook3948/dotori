@@ -89,6 +89,8 @@ export function settingsStore(link: Link): SettingsStore {
       if (desk.part === null) {
         return;
       }
+      const before = desk.opened?.rows.find((shown) => shown.id === row);
+      const was = before?.value.kind === "text" ? before.value.text : null;
       if (desk.opened !== null) {
         change({
           ...desk,
@@ -103,7 +105,7 @@ export function settingsStore(link: Link): SettingsStore {
           },
         });
       }
-      link.setSetting(desk.part, row, value);
+      link.setSetting(desk.part, row, value, was);
     },
   };
 }

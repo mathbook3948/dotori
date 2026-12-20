@@ -1072,10 +1072,21 @@ test("a phone asks for a settings part and sets one of its rows", () => {
     kind: "settings",
     part: "general",
   });
-  expect(JSON.parse(setSettingLine("general", "assistant", "밤톨"))).toEqual({
+  expect(
+    JSON.parse(setSettingLine("general", "assistant", "밤톨", null)),
+  ).toEqual({
     kind: "set_setting",
     part: "general",
     row: "assistant",
     value: "밤톨",
+  });
+  expect(
+    JSON.parse(setSettingLine("instructions", "instructions", "b", "a")),
+  ).toEqual({
+    kind: "set_setting",
+    part: "instructions",
+    row: "instructions",
+    value: "b",
+    was: "a",
   });
 });
