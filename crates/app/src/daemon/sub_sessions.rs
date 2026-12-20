@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_connectors::sandbox::Sandbox;
-use dotori_connectors::sub_session::AllowAll;
+use dotori_connectors::sub_session::Approver;
 use dotori_connectors::sub_session::cli::CliRunner;
 use dotori_connectors::sub_session::cli::CodingAgent;
 use dotori_connectors::sub_session::cli::McpServer;
@@ -35,6 +35,7 @@ struct Providers {
     shared: Option<Arc<tools::SharedTools>>,
     hidden_env: Vec<String>,
     entries: Vec<Provider>,
+    approver: Arc<dyn Approver>,
 }
 
 impl Providers {
@@ -70,6 +71,8 @@ impl Providers {
             RunnerKind::Codex => CodingAgent::Codex,
             RunnerKind::OpenCode => CodingAgent::OpenCode,
             RunnerKind::Pi => CodingAgent::Pi,
+            RunnerKind::Gemini => CodingAgent::Gemini,
+            RunnerKind::Antigravity => CodingAgent::Antigravity,
         };
         CliRunner {
             agent,
@@ -91,7 +94,7 @@ impl Providers {
                 .map(|shared| shared as Arc<dyn McpServer>),
             limit: SUB_SESSION_LIMIT,
             hidden_env: self.hidden_env.clone(),
-            approver: Arc::new(AllowAll),
+            approver: Arc::clone(&self.approver),
         }
         .run(spec)
         .await
@@ -108,6 +111,7 @@ pub(super) fn chosen_sub_sessions(
     home: &Home,
     settings: &Settings,
     shared: Option<Arc<tools::SharedTools>>,
+    approver: Arc<dyn Approver>,
 ) -> Arc<dyn SubSessionRunner> {
     let sessions = settings.sub_sessions.clone().unwrap_or_default();
     let entries = sessions
@@ -126,6 +130,7 @@ pub(super) fn chosen_sub_sessions(
         shared,
         hidden_env: settings.guarded_secrets(),
         entries,
+        approver,
     })
 }
 

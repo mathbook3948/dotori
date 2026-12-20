@@ -313,19 +313,6 @@ test("the owner answers a card once, and the PC's word settles it", () => {
   unsubscribe();
 });
 
-test("a card cut short is declined on the phone but never allowed", () => {
-  const { link, send, decided } = recordingLink();
-  const store = chatStore(link);
-  const unsubscribe = store.subscribe(() => {});
-  send({ kind: "ask", ask: { ...ask(7), cut: true } });
-  store.decide(7, true);
-  expect(decided).toEqual([]);
-  expect(answerOf(store, 0)).toBe("waiting");
-  store.decide(7, false);
-  expect(decided).toEqual([[7, false]]);
-  unsubscribe();
-});
-
 test("an allowed card keeps what came of it, as the PC words it", () => {
   const { link, send } = recordingLink();
   const store = chatStore(link);

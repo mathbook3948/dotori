@@ -304,9 +304,9 @@ async fn a_connector_signed_in_through_the_browser_keeps_its_login_and_waits_for
 
     assert!(matches!(form, Form::Connector { token: false, .. }));
     let said = said.expect("said");
-    assert!(said.contains("waits for the owner's OK"), "{said}");
+    assert!(said.contains("wait for the owner's OK"), "{said}");
     let kept = connectors(&folder);
-    assert_eq!(kept[0].ask, Ask::Every);
+    assert_eq!(kept[0].ask, Ask::Changes);
     assert!(kept[0].token_name.is_none());
     let stored = vault
         .get(kept[0].login.as_deref().expect("a login"))

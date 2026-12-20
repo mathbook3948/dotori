@@ -22,6 +22,7 @@ use super::cli::McpAddress;
 const WIND_DOWN: Duration = Duration::from_secs(5);
 const LINE_LIMIT: usize = 8 << 20;
 pub(crate) const METHOD_NOT_FOUND: i64 = -32601;
+pub(crate) const ANSWER_LIMIT: usize = 1 << 20;
 pub(crate) const CUT: &str = "\n\n[The rest of this answer was cut at 1 MiB.]";
 
 /// What one sub-session asks of the agent.
@@ -68,17 +69,20 @@ pub(crate) struct Refused {
     pub(crate) message: String,
 }
 
-/// What hears the agent's own requests and notifications while dotori waits for an answer.
-pub(crate) trait Listener {
-    /// Takes one request or notification from the agent.
-    async fn heard<L, W>(&mut self, wire: &mut Wire<L, W>, message: Value) -> Result<(), Ended>
+/// What asks the agent to stop once the deadline passed.
+pub(crate) trait Stop {
+    /// Asks the agent to stop. The agent then has a little while to wind down before the
+    /// conversation ends as late.
+    async fn late<L, W>(&mut self, wire: &mut Wire<L, W>) -> Result<(), Ended>
     where
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin;
+}
 
-    /// Asks the agent to stop, once the deadline passed. The agent then has a little while to
-    /// wind down before the conversation ends as late.
-    async fn late<L, W>(&mut self, wire: &mut Wire<L, W>) -> Result<(), Ended>
+/// What hears the agent's own requests and notifications while dotori waits for an answer.
+pub(crate) trait Listener: Stop {
+    /// Takes one request or notification from the agent.
+    async fn heard<L, W>(&mut self, wire: &mut Wire<L, W>, message: Value) -> Result<(), Ended>
     where
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin;
@@ -173,7 +177,7 @@ where
     /// Waits for `asked`, or for the deadline, when it asks the agent to stop and gives `None`.
     pub(crate) async fn within<T>(
         &mut self,
-        listener: &mut impl Listener,
+        listener: &mut impl Stop,
         asked: impl Future<Output = T>,
     ) -> Result<Option<T>, Ended> {
         if self.stopping {
@@ -223,7 +227,9 @@ where
         .await
     }
 
-    async fn receive(&mut self, listener: &mut impl Listener) -> Result<Value, Ended> {
+    /// The next message from the agent, asking it to stop through `listener` once the deadline
+    /// passed.
+    pub(crate) async fn receive(&mut self, listener: &mut impl Stop) -> Result<Value, Ended> {
         loop {
             let room = (LINE_LIMIT + 1).saturating_sub(self.line.len()) as u64;
             let read = tokio::select! {
@@ -253,7 +259,7 @@ where
         }
     }
 
-    async fn give_notice(&mut self, listener: &mut impl Listener) -> Result<(), Ended> {
+    async fn give_notice(&mut self, listener: &mut impl Stop) -> Result<(), Ended> {
         if self.stopping {
             return Err(Ended::Late);
         }
@@ -262,7 +268,8 @@ where
         listener.late(self).await
     }
 
-    async fn send(&mut self, mut message: Value) -> Result<(), Ended> {
+    /// Sends one message as it is.
+    pub(crate) async fn send(&mut self, mut message: Value) -> Result<(), Ended> {
         if self.tagged {
             message["jsonrpc"] = json!("2.0");
         }
@@ -277,6 +284,18 @@ where
         self.writer.flush().await.map_err(stopped)?;
         Ok(())
     }
+}
+
+/// `text`, cut at the most dotori keeps of one answer.
+pub(crate) fn capped(text: &str) -> String {
+    if text.len() <= ANSWER_LIMIT {
+        return text.to_owned();
+    }
+    let mut end = ANSWER_LIMIT;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{CUT}", &text[..end])
 }
 
 async fn read_capped<L>(reader: &mut L, line: &mut Vec<u8>, room: u64) -> std::io::Result<usize>

@@ -27,6 +27,7 @@ use crate::forget::RECORDS_SHOWN;
 use crate::main_tools::ADD_FACT;
 use crate::main_tools::EDIT_INSTRUCTIONS;
 use crate::main_tools::routine_shown;
+use crate::permits::SUB_SESSION_ASK;
 use crate::routines;
 use crate::skill_tools;
 use crate::skill_tools::Draft;
@@ -76,6 +77,7 @@ pub(crate) fn is_own(tool: &str) -> bool {
             | DELEGATE
             | routines::ADD
             | routines::EDIT
+            | SUB_SESSION_ASK
     ) || is_skill_tool(tool)
 }
 
@@ -277,6 +279,9 @@ pub(crate) fn field_label(key: &str) -> &str {
         routine_shown::TOOLS => chat.routine_tools_field,
         routine_shown::HOSTS => chat.routine_hosts_field,
         INPUT => chat.input_field,
+        "job" => chat.job_field,
+        "details" => chat.details_field,
+        "paths" => chat.paths_field,
         other => other,
     }
 }
@@ -488,8 +493,7 @@ pub(crate) fn is_code(key: &str) -> bool {
 
 /// The card for a call to `tool` with `input` as a chat room or a phone shows it: its title, a
 /// row naming another app's tool, then the rows of what it would do. A call to act on the screen
-/// that points at a spot is answered in the chat window on a PC, so it is not answerable here,
-/// and a card with a value cut short is declined here but allowed only where it shows whole.
+/// that points at a spot is answered in the chat window on a PC, so it is not answerable here.
 pub(crate) fn face(tool: &str, input: &str) -> AskFace {
     let (fields, cut) = asked_fields(tool, input, false);
     let named = (!is_own(tool)).then(|| AskRow {
@@ -533,6 +537,7 @@ pub(crate) fn title(tool: &str, subject: &str) -> String {
         DELEGATE => (chat.asking_to_delegate)(subject),
         routines::ADD => (chat.asking_to_add_routine)(subject),
         routines::EDIT => (chat.asking_to_change_routine)(subject),
+        SUB_SESSION_ASK => (chat.asking_in_sub_session)(subject),
         _ => (chat.asking)(subject),
     }
 }
