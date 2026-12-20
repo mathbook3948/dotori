@@ -1,3 +1,4 @@
+import { useRef, type ComponentRef } from "react";
 import { Pressable, Text, View } from "react-native";
 import { tick } from "../feel";
 import { Character } from "../character/Character";
@@ -12,15 +13,19 @@ export function ChatHead({
 }: {
   readonly styles: Sheet;
   readonly scheme: Scheme;
-  readonly onOpen: () => void;
+  readonly onOpen: (under: number) => void;
 }) {
+  const shown = useRef<ComponentRef<typeof View>>(null);
+
   function opened() {
     tick();
-    onOpen();
+    shown.current?.measureInWindow((_x, y, _width, height) => {
+      onOpen(y + height);
+    });
   }
 
   return (
-    <View testID="head" style={styles.head}>
+    <View ref={shown} testID="head" style={styles.head}>
       <Pressable
         testID="avatar"
         accessibilityRole="button"

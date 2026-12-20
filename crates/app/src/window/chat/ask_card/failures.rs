@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use dotori_core::llm::Failure;
 use dotori_link::window::FromWindow;
 use gpui::ClickEvent;
@@ -26,6 +24,7 @@ use super::super::ChatView;
 use super::super::ROW_ICON;
 use super::super::entering;
 use super::super::tool_lines::output_box;
+use crate::window::motion::now;
 
 fn remedies(failure: Failure) -> (Remedy, Option<Remedy>) {
     match failure {
@@ -125,13 +124,14 @@ impl ChatView {
             .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                 view.failure_open = match view.failure_open {
                     Some((at, _)) if at == n => None,
-                    _ => Some((n, Instant::now())),
+                    _ => Some((n, now(cx))),
                 };
                 cx.notify();
             }));
         let raw = opened.map(|at| {
-            let progress = if MESSAGE_ENTER.moving(at.elapsed()) {
-                MESSAGE_ENTER.at(at.elapsed())
+            let elapsed = now(cx).saturating_duration_since(at);
+            let progress = if MESSAGE_ENTER.moving(elapsed) {
+                MESSAGE_ENTER.at(elapsed)
             } else {
                 1.0
             };

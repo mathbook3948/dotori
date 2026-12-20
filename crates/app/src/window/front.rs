@@ -101,6 +101,7 @@ impl Drop for Front {
 /// came of it. `None` means no process took the call.
 pub(crate) fn ask(home: &Home, which: Which) -> Option<Shown> {
     let store = PcStore::new(home);
+    // ast-grep-ignore: movements-read-the-gpui-clock
     let until = Instant::now() + ASK_WAIT;
     loop {
         if let Ok(address) = Door::read(&store, door::WINDOWS)
@@ -108,6 +109,7 @@ pub(crate) fn ask(home: &Home, which: Which) -> Option<Shown> {
         {
             return Some(shown);
         }
+        // ast-grep-ignore: movements-read-the-gpui-clock
         if Instant::now() >= until {
             return None;
         }

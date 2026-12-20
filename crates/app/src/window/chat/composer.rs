@@ -33,6 +33,7 @@ use crate::words::words;
 use super::ChatView;
 use super::LinkState;
 use super::SEND_SIDE;
+use crate::window::motion::now;
 
 const STATUS_HEIGHT: f32 = 20.;
 const COMPOSER_INSET: f32 = 6.;
@@ -67,7 +68,7 @@ impl ChatView {
                 carried: Vec::new(),
                 quote,
             });
-            self.go_down();
+            self.go_down(now(cx));
             self.put_off_cards(cx);
             cx.notify();
         }
