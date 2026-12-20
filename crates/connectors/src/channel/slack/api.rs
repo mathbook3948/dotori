@@ -473,11 +473,6 @@ impl Api {
     }
 
     async fn send(&self, method: &str, body: &Value) -> Result<Value, ApiError> {
-        let mut body = body.clone();
-        if method == "chat.postMessage" {
-            body["unfurl_links"] = json!(false);
-            body["unfurl_media"] = json!(false);
-        }
         let body = body.to_string();
         self.call(method, || {
             self.post(method)
