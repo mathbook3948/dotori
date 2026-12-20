@@ -99,6 +99,7 @@ export function fakeLink(): Link {
   let screen: ScreenState = IDLE;
   let routines: RoutineList = SAMPLE_ROUTINES;
   let skills: SkillList = SAMPLE_SKILLS;
+  let confirmed = SAMPLE_SKILL.confirmed;
   let memory: MemoryList = SAMPLE_MEMORY;
   let kept: KeptSettings = SAMPLE_SETTINGS;
   let held: SamplePage = SAMPLE_PAGE_START;
@@ -404,7 +405,10 @@ export function fakeLink(): Link {
           tell({
             kind: "skill",
             name,
-            skill: name === SAMPLE_SKILL.name ? SAMPLE_SKILL : null,
+            skill:
+              name === SAMPLE_SKILL.name
+                ? { ...SAMPLE_SKILL, confirmed }
+                : null,
           }),
         REPLY_DELAY_MS,
       );
@@ -415,6 +419,10 @@ export function fakeLink(): Link {
         ...skills,
         skills: skills.skills.filter((row) => row.name !== name),
       });
+    },
+    confirmSkill(name) {
+      confirmed = confirmed || name === SAMPLE_SKILL.name;
+      return listSkills(skills);
     },
     memory(query) {
       const found = query.trim();

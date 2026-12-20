@@ -16,6 +16,7 @@ export type SkillsStore = {
   readonly snapshot: () => Shelf;
   readonly open: (name: string) => void;
   readonly remove: (page: SkillPage) => void;
+  readonly confirm: (page: SkillPage) => void;
 };
 
 export function skillsStore(link: Link): SkillsStore {
@@ -70,6 +71,11 @@ export function skillsStore(link: Link): SkillsStore {
     open(name) {
       change({ ...shelf, opened: { name, page: null, gone: false } });
       link.skill(name);
+    },
+    confirm(page) {
+      if (link.confirmSkill(page.name, page.base)) {
+        link.skill(page.name);
+      }
     },
     remove(page) {
       if (!link.removeSkill(page.name, page.base)) {

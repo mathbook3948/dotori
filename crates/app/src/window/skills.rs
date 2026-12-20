@@ -197,7 +197,11 @@ pub(crate) fn listed(folder: &Path, failed: Option<String>) -> SkillList {
             .iter()
             .map(|skill| SkillRow {
                 name: skill.name.clone(),
-                summary: skill.summary(),
+                summary: if skill.confirmed {
+                    skill.summary()
+                } else {
+                    String::from(said.unconfirmed)
+                },
                 files: skill.files.len(),
                 site: skill.origin.as_deref().map(accounts::host),
             })
@@ -239,6 +243,7 @@ pub(crate) fn shown(folder: &Path, name: &str) -> Option<SkillPage> {
         name: skill.name,
         description: skill.description,
         site: skill.origin.as_deref().map(accounts::host),
+        confirmed: skill.confirmed,
         body: skill.body,
     })
 }
@@ -246,6 +251,11 @@ pub(crate) fn shown(folder: &Path, name: &str) -> Option<SkillPage> {
 /// Why the skill was not removed, as the skills page says it.
 pub(crate) fn not_removed(refusal: &Refusal) -> String {
     (words().skills.remove_failed)(refusal.trouble).to_owned()
+}
+
+/// Why the skill was not confirmed, as the skills page says it.
+pub(crate) fn not_confirmed(refusal: &Refusal) -> String {
+    (words().skills.save_failed)(refusal.trouble).to_owned()
 }
 
 /// The skills page. Its list is read in the background, so the page draws at once as waiting.
@@ -483,7 +493,7 @@ impl SkillsView {
                 }
                 Err(refusal) => {
                     eprintln!("dotori: a skill was not confirmed: {refusal}");
-                    view.failed = Some((words().skills.save_failed)(refusal.trouble).to_owned());
+                    view.failed = Some(not_confirmed(&refusal));
                     cx.notify();
                 }
             });

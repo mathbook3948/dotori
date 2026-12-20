@@ -71,6 +71,10 @@ function testLink() {
       said.push(`remove-skill:${name}:${base}`);
       return true;
     },
+    confirmSkill(name, base) {
+      said.push(`confirm-skill:${name}:${base}`);
+      return true;
+    },
     memory(query) {
       said.push(`memory:${query}`);
       return true;

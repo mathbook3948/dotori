@@ -34,6 +34,10 @@ function shelving() {
       said.push(`remove:${name}:${base}`);
       return true;
     },
+    confirmSkill(name, base) {
+      said.push(`confirm:${name}:${base}`);
+      return true;
+    },
     memory: () => false,
     fact: () => false,
     forgetFact: () => false,
@@ -65,6 +69,7 @@ const PAGE: SkillPage = {
   body: [],
   text: "",
   base: "seen",
+  confirmed: false,
   files: [],
 };
 
@@ -100,5 +105,19 @@ test("removing names the skill as it was seen and leaves the list at once", () =
   expect(said.at(-1)).toBe("remove:b:seen");
   expect(store.snapshot().opened).toBeNull();
   expect(store.snapshot().list?.skills.map((row) => row.id)).toEqual(["a"]);
+  unsubscribe();
+});
+
+test("confirming names the skill as it was seen and asks for it again", () => {
+  const { link, said, send } = shelving();
+  const store = skillsStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  send({ kind: "skills", list: LIST });
+  store.open("b");
+  send({ kind: "skill", name: "b", skill: PAGE });
+  store.confirm(PAGE);
+  expect(said.slice(-2)).toEqual(["confirm:b:seen", "skill:b"]);
+  send({ kind: "skill", name: "b", skill: { ...PAGE, confirmed: true } });
+  expect(store.snapshot().opened?.page?.confirmed).toBe(true);
   unsubscribe();
 });

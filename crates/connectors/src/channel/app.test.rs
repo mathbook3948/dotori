@@ -1732,6 +1732,7 @@ impl Keeping for Shelf {
             site: None,
             body: String::from("# Steps"),
             base: String::from("seen"),
+            confirmed: false,
             files: Vec::new(),
         })
     }
@@ -1744,6 +1745,13 @@ impl Keeping for Shelf {
                 failed: Some(String::from("changed")),
                 ..self.skills()
             }
+        }
+    }
+
+    fn confirm_skill(&self, _: &str, base: &str) -> SkillList {
+        SkillList {
+            failed: (base != "seen").then(|| String::from("changed")),
+            ..self.skills()
         }
     }
 
@@ -1910,6 +1918,31 @@ async fn a_phone_opens_a_skill_and_removes_it() {
         panic!("the skills page");
     };
     assert!(list.skills.is_empty());
+}
+
+#[tokio::test]
+async fn a_phone_confirms_a_skill_only_as_it_saw_it() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::ConfirmSkill {
+        name: String::from("receipts"),
+        base: String::from("changed since"),
+    }));
+    let Some(ToWindow::SkillsListed { list }) = heard(&window).await else {
+        panic!("the skills page");
+    };
+    assert!(list.failed.is_some());
+    assert!(window.say(&FromWindow::ConfirmSkill {
+        name: String::from("receipts"),
+        base: String::from("seen"),
+    }));
+    let Some(ToWindow::SkillsListed { list }) = heard(&window).await else {
+        panic!("the skills page");
+    };
+    assert_eq!(list.failed, None);
 }
 
 #[tokio::test]

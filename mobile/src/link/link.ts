@@ -180,6 +180,7 @@ export type SkillPage = {
   readonly body: readonly Block[];
   readonly text: string;
   readonly base: string;
+  readonly confirmed: boolean;
   readonly files: readonly SkillFile[];
 };
 
@@ -398,6 +399,7 @@ export type Link = {
   readonly skills: () => boolean;
   readonly skill: (name: string) => boolean;
   readonly removeSkill: (name: string, base: string) => boolean;
+  readonly confirmSkill: (name: string, base: string) => boolean;
   readonly memory: (query: string) => boolean;
   readonly fact: (id: string) => boolean;
   readonly forgetFact: (id: string) => boolean;

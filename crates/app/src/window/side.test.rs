@@ -219,6 +219,39 @@ fn a_phone_turns_a_routine_off_and_removes_it_as_the_routines_page_does(
 }
 
 #[gpui::test]
+fn a_phone_sees_a_site_note_unconfirmed_and_confirms_only_what_it_saw(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (home, root) = home("phone-unconfirmed");
+    let store = Skills::of(&home);
+    let folder = home.skill_files().join("receipts");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(
+        folder.join("SKILL.md"),
+        "---\nname: receipts\ndescription: Files receipts.\nmetadata:\n  dotori-origin: https://shop.example.com\n  dotori-unconfirmed: 'true'\n---\n\n# Steps\n",
+    )
+    .expect("a skill");
+    store.scan(1).expect("scanned");
+    let keeper = cx.update(|cx| Keeper::of(&home, cx));
+
+    let listed = Keeping::skills(&keeper);
+    assert_eq!(listed.skills[0].summary, words().skills.unconfirmed);
+    let page = keeper.skill("receipts").expect("the skill");
+    assert!(!page.confirmed);
+
+    let stale = keeper.confirm_skill("receipts", "not what the owner saw");
+    assert!(stale.failed.is_some());
+    assert_eq!(stale.skills[0].summary, words().skills.unconfirmed);
+    assert!(!keeper.skill("receipts").expect("the skill").confirmed);
+
+    let confirmed = keeper.confirm_skill("receipts", &page.base);
+    assert!(confirmed.failed.is_none(), "{:?}", confirmed.failed);
+    assert_eq!(confirmed.skills[0].summary, "Files receipts.");
+    assert!(keeper.skill("receipts").expect("the skill").confirmed);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_phone_opens_a_skill_and_removes_it_only_as_it_saw_it(cx: &mut gpui::TestAppContext) {
     let (home, root) = home("phone-skills");
     let store = Skills::of(&home);
