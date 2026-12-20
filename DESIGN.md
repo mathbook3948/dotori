@@ -379,74 +379,58 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 ## Colors
 
-- The owner picks a theme in the settings window and every window changes at once. Each theme has a light and a dark set, chosen by the system look or by the owner.
-- The themes are acorn, graphite, paper, forest and indigo. Acorn is the default: a warm off-white or a warm charcoal canvas, white or dark cards, and an amber `primary`.
+- The owner picks a theme in the settings window and every window changes at once. Each theme has a light and a dark set, chosen by the system look or by the owner. Acorn is the default.
 - `canvas` is the window background. `surface` is anything that sits on it, such as a card or a button. A field on a card takes `canvas`. `raised` is a window's top bar and the composer area.
 - The owner's message is filled with `primary`, its words in `text` or `surface`, whichever stands further from it, so the owner's side reads apart from dotori's at a glance. Words selected in it are marked in the color of its words at the strength of `selection`, since `selection` would not show on `primary`.
-- `bubble` is a neutral shade of the canvas for quiet fills, such as the pill under the assistant's name and the code in dotori's words, inline or fenced, which would not show on the `surface` they are drawn on.
-- The main button is the `text` color filled in, with `canvas` words: warm black in the light look and warm white in the dark. Each screen has at most one, for the action the owner most likely takes next.
-- `primary` colors small marks only: a step done in the onboarding, the check by a chosen item, list bullets, a focused field's line and the ring of a control the keys reached. A mark drawn on `primary` would not stand out in every theme, so a filled mark such as a ticked checkbox takes the main button's colors. Apart from the owner's message it never fills a large area or a button, and it is never text.
+- `bubble` is a neutral shade of the canvas for quiet fills that must show on `surface`, such as code in dotori's words.
+- The main button is the `text` color filled in, with `canvas` words. Each screen has at most one, for the action the owner most likely takes next.
+- `primary` colors small marks only, such as a check by a chosen item, list bullets, a focused field's line and the ring of a control the keys reached. A mark drawn on `primary` would not stand out in every theme, so a filled mark such as a ticked checkbox takes the main button's colors. Apart from the owner's message it never fills a large area or a button, and it is never text.
 - `selection` is the background of selected text.
 - `ok`, `warn` and `danger` say a result worked, waits for the owner, or failed. Each has a `-soft` fill for a card that carries that meaning. They are used as words, icons and fills, never as dots.
 - Every color used for text reaches 4.5:1 against every background it sits on, placeholders included.
 - An icon or a mark that carries meaning reaches 3:1 against what it sits on, such as `feature.icon` on each `feature` tile.
-- The logo keeps its own colors, `logo.light` on a light theme and `logo.dark` on a dark one. As the app's icon it sits on `logo.light.tile` in a rounded square, whatever the theme, since the app's icon does not follow it: in the Dock and on Linux the raised square of macOS's icon grid, and on Windows a flat square nearly as wide as the icon, edged with a faint rim. The tray shows the logo alone, except in macOS's menu bar, which shows its shape as a template in the bar's own color, white on a dark or tinted bar and black on a light one, as it shows its own items. `logo.dark.tile` is the ground of the logo for dark pages, such as the README's. The assistant is dotori's character, as the owner dressed it: one of a few kinds of nut, plain or with a pattern, each part in a paint of `character`, which has a light and a dark look like a theme. Its first preset wears colors close to the logo's. A pattern is the body's paint 20% toward black. Every kind leaves a gap between its top and its body, so the top shows apart however close the two paints are. Every paint stands apart from each theme's `canvas` and `surface`, 1.5:1 at least. The eyes are holes in the color of what the character stands on where that is 3:1 against the body, and `text` where it is not.
+- The logo keeps its own colors, `logo.light` on a light theme and `logo.dark` on a dark one. The app's icon does not follow the theme: it is the logo on `logo.light.tile` in every theme. Where the OS draws its tray or menu bar as a template, the logo follows the bar's own color as the OS's own items do.
+- The assistant is dotori's character, as the owner dressed it, each part in a paint of `character`. Every paint stands apart from each theme's `canvas` and `surface`, 1.5:1 at least, and the top always shows apart from the body however close their paints are.
 - Another service's mark, such as Telegram's on a line that came through it, is its own shape in one color, `muted`, never its brand colors, with a few words beside it that say where the line went or came from.
-- A row that stands for a site, such as a linked account, opens with the site's own icon in its colors on a `bubble` tile, or the first letter of the site's name in `muted` where the site gave none.
+- A site the owner linked is shown with the site's own icon in its colors on a `bubble` tile, or the first letter of the site's name in `muted` where the site gave none.
 
 ## Typography
 
 - The windows write in Kakao Small Sans, bundled with the app under the SIL Open Font License, with its ligatures off. Code uses the fixed-width font each OS has.
 - Kakao Small Sans has a regular and a bold weight, so a `fontWeight` of 600 draws bold.
-- Everything in the conversation uses `body`, dotori's replies and the owner's messages alike, so both sides read at one size. Labels and notes use `small` or `caption`. Hints under fields use `hint`.
-- Headings in replies and window titles inside a window use `title`. The greeting of the onboarding window uses `display` and its other screens use `heading`. Headings are never colored.
-- The settings window names the open section in `heading` above its pane, the same for every section, and no part inside repeats that name.
-- A section whose parts carry no titles of their own says what it is for in `small` `muted` words right under its name, never in a loose line above its first part. An add action for the whole section sits at the right of the name.
+- Everything in the conversation uses `body`, dotori's replies and the owner's messages alike, so both sides read at one size.
+- Headings are never colored.
 - Korean text breaks only between words, and words stand one space of their own font and size apart, rounded to a whole pixel, wherever they are drawn.
 - A sentence wraps, and the card or row around it grows to hold it. A name, an address or a command stays on one line and ends in "…" where it does not fit. A path loses its middle instead, so the file or folder it names stays whole. A field of one line does the same while it does not hold the focus, and scrolls to the caret while it does. No text is cut through a letter.
 - Bold marks a few words that matter, such as the time of an event.
 
 ## Layout
 
-- Every part draws at its own size on every screen. How large words read is the display scale the owner set in the system, which already grows every window on a dense or distant screen, so a wide screen gives the windows more room, never larger words. The room goes to the groupings below, which keep what belongs together side by side.
-- Every window opens at `size.window` and can shrink down to `size.window-min`. A quiet strip at the top carries the window's buttons and no title or status. They are `muted` icons flat on the strip that show `bubble` under the pointer. The chat window's menu is the one icon in `text`, and it sits `spacing.md` further from macOS's own buttons than the strip's other buttons do, or at the left where the window draws its own. Its buttons sit `spacing.sm` from the window's top and side edges alike, and macOS's own buttons share their center line. What a window button takes presses on reaches past what it draws, with no gap to the next button, and up to the window's top and side edges wherever those don't resize the window, so a press thrown into the top right corner of a window that fills the screen closes it. The strip moves the window from its top edge the same way.
-- The chat window alone shows who it is: the assistant's picture standing on the canvas with no tile behind it, centered at the top over the conversation, with its name on one line in `small` semibold on a `bubble` pill that rises `spacing.xs` over the foot of the picture. The conversation passes under them on solid `canvas` down to the foot of the pill, which then fades out over `spacing.turn`, so no text shows through the picture or the name. An empty conversation shows it alone, with no greeting in its place.
-- What is read stays at a readable width however wide the window is: the conversation and the composer sit in a column of at most `size.column`, a settings section, its name and its lists included, sits centered in its pane in a column of at most `size.page`, and each onboarding step sits in a column of `size.walk`.
-- An onboarding step and its buttons are one block, the buttons right under the step, centered across and down the room there is, so on a wide window the buttons never fall to its far edge. A step taller than the room scrolls with its buttons. The greeting's words and its sample conversation are one group at most `size.settings` wide, centered in the window.
-- A page's name, what it is for and the search field of its list stay at the top of the page, and only what is under them scrolls. A search field is part of the page's head, never the first row of what scrolls, so the owner can change the search at any point in a long list. `pages::searched` puts every one there.
-- A list of sections or steps sits `size.sidebar` wide on the canvas on the left, and the chosen one fills a `surface` pane on the right, rounded on every corner and `spacing.xl` from the window's right and bottom edges. The list and the pane are one group at most `size.settings` wide, centered in the window, so on a wide window the list stays next to what it opens instead of at the window's far edge.
-- The conversation column is always centered in the window, so nothing beside it pulls the conversation to one side.
-- What the chat window holds besides the conversation, the next routines, the newest facts, the newest skills and the way to the settings, sits in a drawer. The menu button slides it in from the window's left edge with `motion.expand`, over a `scrim` that fades in with it: a `surface` sheet `size.drawer` wide and as tall as the window, rounded `rounded.xl` on its right corners, with the soft shadow and no `rim`. Its own strip is empty and keeps the sheet clear of macOS's buttons. The settings are its last row, at its foot, and each heading opens its own card. A press on the scrim or Escape closes it, and opening a card or the settings closes it at once. Leaving the settings opened from the drawer finds the drawer open again, as it was; settings opened another way leave to the bare conversation. A card over the conversation is a modal, so closing it always leaves to the bare conversation, wherever it was opened from. The drawer reads what it lists only while it is open, and it is the same in a window of any width, so nothing beside the conversation pulls it off center.
-- What dotori keeps, such as its memory and its routines, is not a setting: each opens on a wide `surface` card over the conversation, on a `scrim`, with no list of sections. Its name and its close button sit the same distance from the card's left and right edges, and the close button, a press outside the card or Escape closes it. The settings hold only what the owner sets, under group names in `caption` `muted` in their list of sections.
+- Every part draws at its own size on every screen. How large words read is the display scale the owner set in the system, so a wide screen gives the windows more room, never larger words. The room goes to keeping what belongs together side by side, centered, so nothing is left pinned to a far edge.
+- What is read stays at a readable width however wide the window is.
+- A window's top strip carries its buttons and no title or status. What a window button takes presses on reaches past what it draws, with no gap to the next button, and up to the window's edges wherever those don't resize the window, so a press thrown into the corner of a window that fills the screen still lands.
+- A page's head, its name, what it is for and the search field of its list, stays at the top, and only what is under it scrolls, so the owner can change the search at any point in a long list.
+- The conversation column is always centered in the window. What the chat window holds besides the conversation opens over it, never beside it.
+- What dotori keeps, such as its memory and its routines, is not a setting: each opens on a card over the conversation. The settings hold only what the owner sets.
 - The chat window says nothing while things work. It speaks only when something needs the owner, in one quiet line or a card.
-- The owner's message is on the right, at most four fifths of the conversation's width. dotori's reply is a raised `surface` bubble on the left, at most 85% of the width, with no picture beside it.
-- Everything on dotori's side of the conversation, replies, cards, results and other channels' lines, starts at the left edge of the conversation column.
 - What dotori needs from the owner, such as a permission, a login or a look at its browser, comes as a card at the end of the conversation, never as a pane or a tab of its own.
-- The conversation keeps `spacing.turn` below every turn, whatever it is: a message, a tool line, a card, what came of a card or a day's date. What shows under a message on hover, its time and copy button, sits in that space, so no line keeps room of its own. The conversation keeps `spacing.xl` around its edge.
-- Messages carry no time of their own. A line such as "오늘" separates days, and the time of a message shows when the pointer rests on it.
-- A list of things that share the same facts, such as the linked sites, is a table on one card: a header row of column names in `caption` `muted`, then a row for each thing that opens with its mark, its name and under it one `muted` line. A column holds one or two lines, the second a `muted` fact, so a narrow window keeps every column readable. `window/table.rs` draws every table.
-- A settings section is built from groups: a group card holds rows, one setting per row, with a `line` between rows. A group's name and what it is for sit above its card in `title` and `caption` `muted`, with an action for the whole group, such as adding, at their right. Settings that need no name of their own share one card. A list is a group whose card is its table, and an empty list is a card that says so in `muted`. Groups sit `spacing.group` apart, so a group's name always sits nearer its own card than the card above it.
-- A settings row has two columns: each label sits in a column `size.label` wide on the left, on the line of its field's text, and a field fills the rest. A control that keeps its own size, such as a switch, a choice track or a picker `size.picker` wide, sits at the row's right end, centered on a field's height, and never stretches across the row. Every choice in a track is as wide as the others: `size.choice`, or the widest label with its padding where that is wider. The track narrows to fit where the form is narrower. Forms in the onboarding and in the chat keep their labels above their fields, since their columns are narrow.
-- A field that holds a path has a Choose button at its right. The system's picker it opens starts in the folder of the path the field holds, or of the one it suggests while empty.
-- A settings row's words beyond its label, whether a caption, a warning or what to fix, sit in one place in every row: on their own lines under the whole row, starting at the label's left edge, never under the field alone or beside the label. The kind of control a row holds never moves them.
-- A form keeps `spacing.lg` between its fields and between its other rows, such as a switch, and its buttons sit `spacing.xl` below the last row. A line that belongs to one field, such as the link to where its value comes from, is that row's caption, not a row of its own.
+- A list of things that share the same facts, such as the linked sites, is a table on one card. A column holds one or two lines, the second a `muted` fact, so a narrow window keeps every column readable.
+- In a settings form each row holds one setting. A control that keeps its own size, such as a switch, a choice track or a picker, sits at the row's right end and never stretches across the row. A row's words beyond its label sit on their own lines under the whole row, whatever control it holds. Narrow forms keep their labels above their fields.
+- A field that holds a path has a Choose button. The system's picker it opens starts in the folder of the path the field holds, or of the one it suggests while empty.
 - The settings have no save button. A choice saves when it is made and a field when the owner leaves it. A save says nothing unless it failed.
 
 ## Elevation & Depth
 
 - Windows are solid on every OS: the canvas is opaque.
-- Cards, fields, the composer and lists are `surface` with a soft two-layer shadow and no border. In the dark look a faint `rim` runs along their top edge.
-- A control raised inside a card, such as the chosen segment of a switch, is `surface` with a smaller shadow.
-- A card that carries a meaning keeps its color and takes the same soft shadow.
+- Cards, fields, the composer and lists are `surface` with a soft two-layer shadow and no border. In the dark look a faint `rim` runs along their top edge. A card that carries a meaning keeps its color and the same shadow.
 - Cards and fields are set apart by fill and shadow, not by borders around them.
-- A small round mark, such as a theme color or the badge on the picture, never has a line around it. A mark whose fill can match what it sits on takes a soft shade all around it instead.
-- Lines are used only to divide large areas, inside a card to set the records it folds out apart from what it asks, and between the rows of a table.
+- A small round mark, such as a theme color or a badge, never has a line around it. A mark whose fill can match what it sits on takes a soft shade all around it instead.
+- Lines are used only to divide large areas, to set apart what a card folds out from what it asks, and between the rows of a table.
 - The composer floats lowest and carries the deepest shadow, so it reads as the place to type.
 
 ## Shapes
 
-- Messages and cards use `rounded.lg` or `rounded.xl`. Buttons and fields inside them use `rounded.md`. The composer uses `rounded.composer`, half its height on one line, so a single line reads as a pill.
-- The send button is round. The onboarding window's buttons and switches are pills (`rounded.full`), and its fields and rows use `rounded.field`.
+- Messages and cards use `rounded.lg` or `rounded.xl`. Buttons and fields inside them use `rounded.md`. A single line in the composer reads as a pill.
 - A rounded box clips what is inside it to a square, so what fills it to its edge rounds its own corners to match. Nothing is drawn past its own box, not even a badge on a corner: the box keeps room for the badge, since whatever is drawn after it paints over the part that pokes out.
 
 ## Motion & Micro-interaction
@@ -455,24 +439,23 @@ This file holds the tokens and the rules that every window follows. It does not 
 - A new reply, tool line or card fades in and rises by `spacing.rise` with `motion.message-enter`.
 - Something that opens or closes in place changes its height and opacity together with `motion.expand`.
 - When the pointer enters or leaves a button or a message, its color and anything that shows on hover change with `motion.hover`.
-- When the conversation is at the bottom, it follows new text with `motion.follow`. When the owner has scrolled up to read, it stays where it is. A round button down to the latest line then fades in and rises by `spacing.rise` with `motion.expand`, and it fades out the same way once the conversation is back at the bottom.
-- The only motions that repeat are the thinking mark breathing with `motion.working`, dotori's character wherever it stands for dotori, a spinner while dotori checks something, and a skeleton's breath while a list, or a value such as a model's name, waits.
-- dotori's character is alive wherever it stands for dotori: at the top of the chat window, on the splash, on the onboarding greeting, above the wardrobe and on the about page. A character offered as a choice in the wardrobe stands still. At rest it blinks now and then and turns its head and eyes to each side once in a while, one round taking `motion.idle`, and stands still between. At rest in a window that is not in front it stands still. While dotori works, and on the splash while dotori starts, it hops, sways as if busy and rocks back and forth in turn, with no shadow under it, one round taking `motion.busy`, easing through standing still between one and the next. Going from rest to work and back it moves from where it is with `motion.settle`, never jumping. The owner's own picture only rises and sways with the work.
+- When the conversation is at the bottom, it follows new text with `motion.follow`. When the owner has scrolled up to read, it stays where it is.
+- The only motions that repeat are the thinking mark breathing with `motion.working`, dotori's character, a spinner while dotori checks something, and a skeleton's breath while a value waits.
+- dotori's character is alive wherever it stands for dotori: at rest with `motion.idle`, busy with `motion.busy` while dotori works, and moving between the two with `motion.settle`, never jumping. It stands still where it is offered as a choice and in a window that is not in front.
 - Switching themes and swapping one icon for another use `motion.cross-fade`.
-- In a switch, the raised segment or the knob slides to the new choice with `motion.switch`. The labels change at once. What the switch changes below it fades in and rises with `motion.message-enter`.
-- Every part that scrolls glides with `motion.wheel` to where a turn of the mouse wheel sends it, and a turn that comes while it glides adds to where it is going. A trackpad moves it with the fingers, with no motion of its own. `window/wheel.rs` makes every scrolled part.
-- Every part that scrolls shows a thin `muted` bar along its right edge while it holds more than fits, `size.bar` wide and never shorter than `size.bar-least`. It turns `text` under the pointer, and dragging it moves the part. The chat's bar runs down the window's right edge and counts lines, not pixels, because lines out of view are not measured.
+- In a switch, the raised segment or the knob slides to the new choice with `motion.switch`. The labels change at once.
+- Every part that scrolls glides with `motion.wheel` to where a turn of the mouse wheel sends it, and a turn that comes while it glides adds to where it is going. A trackpad moves it with the fingers, with no motion of its own.
+- Every part that scrolls shows a thin `muted` bar while it holds more than fits, and dragging the bar moves the part.
 - A link to another place scrolls there with `motion.glide`, so the owner sees where it leads instead of landing there at once.
-- An onboarding step comes in as one screen: it fades in and slides `spacing.slide` from the side it comes from with `motion.step`.
-- Finishing onboarding turns its window into the chat in place once dotori answers. Until then the step stays as it is and its button shows a spinner, so no splash, empty chat or second window comes between.
 - Nothing bounces, overshoots or spins without a label, apart from dotori's character. Apart from `motion.working`, `motion.idle`, `motion.busy`, `motion.settle`, `motion.greet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
 - A click anywhere but a field takes the focus away from the field.
-- Tab and Shift+Tab move the focus through every field and everything that takes a click, in the order they are drawn, and never out of an open modal. A control the keys reached shows a `primary` ring `spacing.ring` wide just inside its edge, on its corners, so whatever clips the control never cuts the ring alone, and Enter or Space presses it. Only the control that holds the focus itself shows one, never the controls inside a part that holds it, such as the drawer. A click shows no ring.
+- Tab and Shift+Tab move the focus through every field and everything that takes a click, in the order they are drawn, and never out of an open modal. A control the keys reached shows a `primary` ring `spacing.ring` wide just inside its edge, so whatever clips the control never cuts the ring alone, and Enter or Space presses it. Only the control that holds the focus itself shows one. A click shows no ring.
 - When the system asks for less motion, things change in place without moving.
 - Work that waits on a disk or the network never runs on the thread that draws the window.
 - A value still being read, such as the name a model goes by, shows a skeleton in its place, never a stand-in such as the raw value it will replace. The skeleton takes the height of the words that come after it, so nothing moves when they come.
 
 ## Voice & Content Strategy
+
 
 - The windows speak Korean or English: the language saved in the settings, which dotori first picks from the system's. Every string is written in both, each to its own rules below, not translated word for word.
 - dotori sounds like one calm, capable person: short, warm, and plain. It never pleads, gushes, apologizes for nothing or uses exclamation marks.
@@ -506,7 +489,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - A step dotori waits on to go on is asked with ~해 주세요: "브라우저에서 로그인을 마쳐 주세요".
 - ~할 수 있어요 stays for a limit or for where something can be undone later, such as "이름은 20자까지 쓸 수 있어요", never to invite an action.
 - Buttons that do something are short noun or verb phrases without 요, such as 저장, 다음, 키 만들기. Buttons that answer dotori end in 요, such as 다 했어요.
-- The particle after the assistant's name follows the name's last sound, through `Particle` in `identity.rs`.
+- The particle after the assistant's name follows the name's last sound.
 - Spelling and spacing follow the standard: 돼요, not 되요.
 
 ### English
@@ -520,24 +503,18 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 ## Components
 
-These parts are shared by every window. Build a screen from them before making a new one.
+These parts are shared by every window. Build a screen from them before making a new one, and keep one drawing of each in code so every screen shows it the same way.
 
 - **Main button**: the `text` color filled in with `canvas` words, at most one per screen.
-- **Group card**: `raised` with a `line` border, `rounded.lg`, its rows `spacing.xl` in from its edges.
-- **Field**: a `canvas` fill on a `surface` card, a label beside it in a settings form or above it elsewhere, and at most one `caption` line under it, or in a settings form under its row. Only the focused field shows a `primary` outline. A field the owner must fix is ringed in `danger` with one `danger` line under it.
-- **Picker**: a field that names its choice with a `muted` chevron, opening its list right under or above it.
-- **Switch**: a raised segment or a knob that slides with `motion.switch`.
-- **Code picture**: a link code a phone takes also stands as a QR code `size.qr` wide above its value field, its modules in whichever of `text` and `canvas` is darker on a `rounded.md` tile of the other, with a quiet zone of four modules, so a camera reads it in either look.
-- **Value field**: an address, a code or a command the owner takes elsewhere sits on one line in a read-only field (`canvas`, `rounded.md`), code in the fixed-width font. Its buttons sit inside the field at its right: copy, and open for an address. They are icon buttons named in a tooltip, never words such as 복사 or 열기. After a copy the icon turns into a check in `text` for a moment and back, the two cross-fading with `motion.cross-fade`.
-- **Link**: a page outside the windows that words name, such as an address or a bot to message, is a link in `text` with a line under it, opening in the system's browser. It shows `bubble` under the pointer and stays on one line with the words it touches, such as a particle after it. `parts::link` draws every link, and `parts::linked` draws words with links in them.
-- **List row**: a title over one `muted` `caption` line that carries its facts, with the row's control at its right edge and a `line` between rows. Rows start at the same edge as the text above them, with no fill or inset of their own.
+- **Field**: a `canvas` fill on a `surface` card with at most one `caption` line under it. Only the focused field shows a `primary` outline. A field the owner must fix is ringed in `danger` with one `danger` line under it.
+- **Value field**: an address, a code or a command the owner takes elsewhere sits on one line in a read-only field, code in the fixed-width font, with icon buttons inside it at its right, copy and open for an address, named in a tooltip rather than in words.
+- **Link**: a page outside the windows that words name is a link in `text` with a line under it, opening in the system's browser. It stays on one line with the words it touches, such as a particle after it.
+- **List row**: a title over one `muted` `caption` line that carries its facts, with the row's control at its right edge and a `line` between rows.
 - **Checkbox and radio button**: `bubble` when clear. A ticked checkbox takes the main button's colors, and a chosen radio button a `primary` ring.
-- **Card with a meaning**: `warn-soft` when it waits for the owner and `danger-soft` when something failed, with the same soft shadow as any card.
-- **Result line**: what came of a card, such as a token kept in the vault, a login made with a kept account, or a card put off or left unanswered, takes the card's place as one `surface` line as wide as the conversation column, its mark at the left. `parts::outcome` draws every one.
-- **Modal**: one plain `surface` card that floats over the whole window, top strip included, on a `scrim`, asking the owner to allow or turn down one thing. Its quiet button is `bubble` with no shadow. It fades in and rises with `motion.message-enter`, and a click on the `scrim` or its quiet button turns it down.
-- **Thinking**: three 6px `muted` dots breathing with `motion.working` in a bubble of their own.
-- **Assistant picture**: the character right on what holds it, with no tile or shadow under it, the same in every window, and alive as Motion says. The splash shows it alone, with no name under it.
-- **Wardrobe**: rows of what the owner can dress the character in, each choice drawn as what it makes: characters `size.swatch` wide standing on the card and paints as `size.dot` circles. The one worn has a `primary` ring with a `spacing.ring` gap. A choice takes effect as it is pressed. Rows that change the whole character come first, then each part's rows in the order the parts stand on the character from top to bottom: the top's paint, then the body's paint and pattern.
+- **Card with a meaning**: `warn-soft` when it waits for the owner and `danger-soft` when something failed.
+- **Result line**: what came of a card takes the card's place as one line, its mark at the left.
+- **Modal**: one plain `surface` card over the whole window on a `scrim`, asking the owner to allow or turn down one thing. A click on the `scrim` or its quiet button turns it down.
+- **Assistant picture**: the character right on what holds it, with no tile or shadow under it, the same in every window.
 
 ## Do's and Don'ts
 
