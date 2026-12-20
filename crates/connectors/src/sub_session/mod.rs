@@ -53,6 +53,16 @@ impl Approver for AllowAll {
     }
 }
 
+/// Refuses everything a sub-session asks, for an agent whose own review used to answer.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct DeclineAll;
+
+impl Approver for DeclineAll {
+    fn approve(&self, _spec: &SubSessionSpec, _ask: PermissionAsk) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
+}
+
 /// The folder a sub-session works in: the one its job is about, or dotori's work folder `work`
 /// when the job names none. A folder no sub-session may work in is refused with the reason.
 pub fn working_folder(work: &Path, asked: Option<&str>) -> Result<PathBuf, String> {

@@ -396,6 +396,8 @@ async fn codex_runs_one_thread_over_its_app_server() {
              echo '{{\"id\":2,\"result\":{{\"thread\":{{\"id\":\"t\"}}}}}}'\n\
              read line; echo \"$line\" >> {said}\n\
              echo '{{\"id\":3,\"result\":{{\"turn\":{{\"id\":\"u\",\"status\":\"inProgress\"}}}}}}'\n\
+             echo '{{\"id\":50,\"method\":\"item/commandExecution/requestApproval\",\"params\":{{\"threadId\":\"t\",\"turnId\":\"u\",\"itemId\":\"c\",\"command\":\"sudo ls\"}}}}'\n\
+             read line; echo \"$line\" >> {said}\n\
              echo '{{\"method\":\"item/completed\",\"params\":{{\"threadId\":\"t\",\"turnId\":\"u\",\"item\":{{\"type\":\"agentMessage\",\"id\":\"m\",\"text\":\"done\",\"phase\":\"final_answer\"}}}}}}'\n\
              echo '{{\"method\":\"turn/completed\",\"params\":{{\"threadId\":\"t\",\"turn\":{{\"id\":\"u\",\"status\":\"completed\"}}}}}}'\n\
              cat > /dev/null\n",
@@ -441,9 +443,13 @@ async fn codex_runs_one_thread_over_its_app_server() {
             "\"initialize\"",
             "\"initialized\"",
             "\"thread/start\"",
-            "\"turn/start\""
+            "\"turn/start\"",
+            "null"
         ]
     );
+    let answered: Value =
+        serde_json::from_str(said.lines().last().expect("answered")).expect("json");
+    assert_eq!(answered["result"]["decision"], "decline");
     assert_eq!(std::fs::read_to_string(&token).expect("written"), "secret");
     let _ = std::fs::remove_dir_all(&folder);
 }
