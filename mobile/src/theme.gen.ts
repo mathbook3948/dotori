@@ -326,7 +326,7 @@ export const tokens = {
     dot: 22,
     bar: 6,
     "bar-least": 32,
-    "field-tall": 96,
+    "field-tall": 160,
     attachment: 56,
     "attachment-file": 200,
     qr: 200,
