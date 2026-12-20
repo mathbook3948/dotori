@@ -32,6 +32,7 @@ use gpui::div;
 use gpui::prelude::*;
 
 use crate::window::icons::BOX_ICON;
+use crate::window::icons::BUILDING_ICON;
 use crate::window::icons::PERSON_ICON;
 use crate::window::icons::PIN_ICON;
 use crate::window::icons::SCREEN_ICON;
@@ -80,6 +81,7 @@ pub(crate) struct ChoseGroup(pub(crate) Option<GroupPicked>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Person,
+    Organization,
     Place,
     Thing,
 }
@@ -88,6 +90,7 @@ impl Kind {
     fn named(kind: &str) -> Self {
         match kind {
             "person" => Self::Person,
+            "organization" => Self::Organization,
             "place" => Self::Place,
             _ => Self::Thing,
         }
@@ -96,6 +99,7 @@ impl Kind {
     fn ink(self, theme: &Theme) -> Rgba {
         match self {
             Self::Person => theme.primary,
+            Self::Organization => theme.warn,
             Self::Place => theme.ok,
             Self::Thing => theme.muted,
         }
@@ -107,6 +111,7 @@ impl Kind {
         }
         match self {
             Self::Person => PERSON_ICON,
+            Self::Organization => BUILDING_ICON,
             Self::Place => PIN_ICON,
             Self::Thing => BOX_ICON,
         }

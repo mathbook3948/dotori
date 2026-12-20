@@ -2,6 +2,7 @@
 rust = { version = "1.100.0", components = "rustfmt,clippy" }
 ast-grep = "0.51.3"
 cargo-deny = "0.22.0"
+cargo-nextest = "0.9.154"
 bun = "1.5.0"
 
 [hooks]
@@ -12,7 +13,8 @@ description = "The local check: format, lint, test, and guard checks, without th
 run = [
   "cargo fmt --all --check",
   "cargo clippy --workspace --all-targets -- -D warnings",
-  "cargo test --workspace -- --skip window::",
+  "cargo nextest run --workspace",
+  "cargo test --workspace --doc",
   "ast-grep scan --no-ignore hidden",
   "ast-grep test --skip-snapshot-tests",
   "cargo run --quiet --package xtask -- forbidden-chars",
@@ -27,7 +29,7 @@ run = [
 
 [tasks.window-test]
 description = "The window tests, which drive GPUI windows"
-run = "cargo test --package dotori --bin dotori -- window::"
+run = "cargo nextest run --workspace --profile window"
 
 [tasks.check]
 description = "Everything CI checks: quick, the window tests, and licenses"
