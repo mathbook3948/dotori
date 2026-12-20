@@ -17,6 +17,7 @@ const IOS_APP = `${IOS_BUILT}Build/Products/Debug-iphonesimulator/dotori.app`;
 const IOS_PHONE = "iPhone 17 Pro";
 const IOS_ID = "io.github.mathbook3948.dotori";
 const BUNDLER = "http://localhost:8081";
+const BUNDLER_TRIES = 180;
 const SAMPLE_TALK = ["샘플", "샘플", "샘플"];
 const SETTLE_MS = 20_000;
 const LOGGED_SIDE = 1200;
@@ -89,14 +90,15 @@ async function phone(): Promise<string> {
 }
 
 async function bundlerUp(): Promise<void> {
-  for (;;) {
+  for (let tries = 0; tries < BUNDLER_TRIES; tries += 1) {
     const answer = await fetch(`${BUNDLER}/status`).catch(() => null);
     if (answer?.ok === true) {
-      break;
+      await fetch(`${BUNDLER}/index.bundle?platform=ios&dev=true&minify=false`);
+      return;
     }
     await Bun.sleep(1000);
   }
-  await fetch(`${BUNDLER}/index.bundle?platform=ios&dev=true&minify=false`);
+  throw new Error(`the bundler did not answer at ${BUNDLER}`);
 }
 
 async function iosShot(): Promise<void> {
