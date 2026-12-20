@@ -69,6 +69,10 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ),
         ("chat.asking_to_upload", (chat.asking_to_upload)("Dotori")),
         ("chat.asking_to_act", (chat.asking_to_act)("Dotori")),
+        (
+            "chat.asking_in_sub_session",
+            (chat.asking_in_sub_session)("Dotori"),
+        ),
         ("chat.act_in", (chat.act_in)(Some("Laptop"), "KakaoTalk")),
         (
             "chat.act_press",

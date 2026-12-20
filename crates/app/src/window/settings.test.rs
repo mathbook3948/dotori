@@ -363,6 +363,39 @@ fn a_runners_row_names_its_model_as_the_picker_does(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn gemini_cli_and_antigravity_are_offered_and_saved_as_their_own_kinds(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-acp-presets", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    for (preset, label) in [
+        ("provider-preset-gemini", "Gemini"),
+        ("provider-preset-antigravity", "Antigravity"),
+    ] {
+        click(cx, "provider-add");
+        click(cx, preset);
+        settle(cx);
+        fill_provider(&view, cx, label, "", "");
+        click(cx, "provider-save");
+        settle(cx);
+    }
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let kinds: Vec<RunnerKind> = saved
+        .sub_sessions
+        .expect("a section")
+        .providers
+        .iter()
+        .map(|provider| provider.kind)
+        .collect();
+    assert_eq!(kinds, [RunnerKind::Gemini, RunnerKind::Antigravity]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_runners_row_waits_for_its_models_name_instead_of_showing_the_value(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-model-waits", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");

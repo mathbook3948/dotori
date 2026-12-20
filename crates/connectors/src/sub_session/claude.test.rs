@@ -1,0 +1,185 @@
+use std::time::Duration;
+
+use dotori_core::sub_session::SubSessionOutcome;
+
+use super::super::AllowAll;
+use super::super::Approver;
+use super::super::fake;
+use super::super::fake::Answer;
+use super::super::fake::Protocol;
+use super::super::fake::Recorded;
+use super::super::fake::Setup;
+use super::*;
+
+async fn talk(
+    approver: &dyn Approver,
+    limit: Duration,
+    answer: Answer,
+) -> (SubSessionOutcome, Vec<Value>) {
+    let setup = Setup {
+        protocol: Protocol::Claude,
+        approver,
+        mcp: None,
+        model: None,
+        limit,
+    };
+    fake::talk(setup, answer).await
+}
+
+fn kind(message: &Value) -> &str {
+    message.get("type").and_then(Value::as_str).unwrap_or("")
+}
+
+fn finished(text: &str) -> Value {
+    json!({ "type": "result", "subtype": "success", "is_error": false, "result": text })
+}
+
+fn may_use(id: &str) -> Value {
+    json!({
+        "type": "control_request",
+        "request_id": id,
+        "request": {
+            "subtype": "can_use_tool",
+            "tool_name": "Bash",
+            "display_name": "Bash",
+            "input": { "command": "rm -f old.txt", "description": "Remove old file" },
+            "description": "Remove old file",
+            "blocked_path": "/w/old.txt",
+            "tool_use_id": "toolu_1",
+        },
+    })
+}
+
+fn answered<'a>(heard: &'a [Value], id: &str) -> &'a Value {
+    heard
+        .iter()
+        .find(|message| message["response"]["request_id"] == id)
+        .unwrap_or_else(|| panic!("no answer to {id} in {heard:?}"))
+}
+
+fn asking(allow_reply: &'static str) -> Answer {
+    Box::new(move |message| match kind(message) {
+        "user" => vec![
+            json!({ "type": "system", "subtype": "init", "session_id": "s" }),
+            may_use("r1"),
+        ],
+        "control_response" => vec![finished(allow_reply)],
+        _ => Vec::new(),
+    })
+}
+
+#[tokio::test]
+async fn a_turn_gives_its_result_after_an_approved_tool() {
+    let approver = Recorded::new(true);
+    let (outcome, heard) = talk(&approver, Duration::from_secs(60), asking("Tidied it.")).await;
+    assert_eq!(
+        outcome,
+        SubSessionOutcome::Finished(String::from("Tidied it."))
+    );
+    let brief = heard
+        .iter()
+        .find(|message| kind(message) == "user")
+        .expect("a brief");
+    assert_eq!(brief["message"]["content"], "# Tidy\n\nTidy the folder.");
+    let decision = &answered(&heard, "r1")["response"];
+    assert_eq!(decision["subtype"], "success");
+    assert_eq!(decision["response"]["behavior"], "allow");
+    assert_eq!(
+        decision["response"]["updatedInput"]["command"],
+        "rm -f old.txt"
+    );
+    let asked = approver.asked.lock().expect("unpoisoned");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].title, "Remove old file");
+    assert_eq!(asked[0].kind.as_deref(), Some("Bash"));
+    assert_eq!(asked[0].paths, ["/w/old.txt"]);
+}
+
+#[tokio::test]
+async fn a_refused_tool_is_denied() {
+    let approver = Recorded::new(false);
+    let (outcome, heard) = talk(&approver, Duration::from_secs(60), asking("Could not.")).await;
+    assert_eq!(
+        outcome,
+        SubSessionOutcome::Finished(String::from("Could not."))
+    );
+    let decision = &answered(&heard, "r1")["response"]["response"];
+    assert_eq!(decision["behavior"], "deny");
+    assert_eq!(decision["message"], "The owner declined.");
+}
+
+#[tokio::test]
+async fn an_error_result_fails_with_its_text() {
+    let answer: Answer = Box::new(|message| match kind(message) {
+        "user" => vec![json!({
+            "type": "result",
+            "subtype": "success",
+            "is_error": true,
+            "result": "Invalid API key",
+        })],
+        _ => Vec::new(),
+    });
+    let (outcome, _) = talk(&AllowAll, Duration::from_secs(60), answer).await;
+    assert_eq!(
+        outcome,
+        SubSessionOutcome::Failed(String::from("fake failed: Invalid API key"))
+    );
+}
+
+#[tokio::test]
+async fn an_empty_result_gives_no_answer() {
+    let answer: Answer = Box::new(|message| match kind(message) {
+        "user" => vec![finished("  ")],
+        _ => Vec::new(),
+    });
+    let (outcome, _) = talk(&AllowAll, Duration::from_secs(60), answer).await;
+    assert_eq!(
+        outcome,
+        SubSessionOutcome::Failed(String::from("fake gave no final answer"))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_turn_past_its_limit_is_interrupted() {
+    let answer: Answer = Box::new(|message| {
+        if message["request"]["subtype"] != "interrupt" {
+            return Vec::new();
+        }
+        vec![
+            json!({
+                "type": "control_response",
+                "response": { "subtype": "success", "request_id": message["request_id"] },
+            }),
+            json!({ "type": "result", "subtype": "error_during_execution", "is_error": true }),
+        ]
+    });
+    let (outcome, heard) = talk(&AllowAll, Duration::from_millis(200), answer).await;
+    assert!(
+        matches!(&outcome, SubSessionOutcome::Failed(why) if why.contains("did not finish")),
+        "{outcome:?}"
+    );
+    assert!(
+        heard
+            .iter()
+            .any(|message| message["request"]["subtype"] == "interrupt")
+    );
+}
+
+#[tokio::test]
+async fn a_request_dotori_does_not_offer_is_refused() {
+    let answer: Answer = Box::new(|message| match kind(message) {
+        "user" => vec![json!({
+            "type": "control_request",
+            "request_id": "r9",
+            "request": { "subtype": "elicitation", "message": "Pick one" },
+        })],
+        "control_response" => vec![finished("Went on.")],
+        _ => Vec::new(),
+    });
+    let (outcome, heard) = talk(&AllowAll, Duration::from_secs(60), answer).await;
+    assert_eq!(
+        outcome,
+        SubSessionOutcome::Finished(String::from("Went on."))
+    );
+    assert_eq!(answered(&heard, "r9")["response"]["subtype"], "error");
+}

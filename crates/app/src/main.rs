@@ -54,6 +54,7 @@ mod memory_search;
 mod notices;
 mod pc_store;
 mod peers;
+mod permits;
 mod provider_status;
 mod recall;
 mod relay_retries;

@@ -1,0 +1,242 @@
+use dotori_connectors::channel::app::AppChannel;
+use dotori_connectors::channel::app::Decision;
+use dotori_link::window::ToWindow;
+use dotori_secret::Secret;
+use tokio::sync::mpsc;
+
+use super::*;
+use crate::confirm;
+use crate::room_cards::RoomCards;
+use crate::settings::Settings;
+
+fn bound() -> (Arc<Permits>, Arc<Asking>, Arc<AppChannel>) {
+    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    let app = Arc::new(app);
+    let settings = Settings::default();
+    let asking = Arc::new(Asking::new(
+        settings.asked(),
+        Arc::new(crate::idle::NoTools),
+        Arc::clone(&app),
+        RoomCards::new(Arc::clone(&app)).0,
+    ));
+    let permits = Arc::new(Permits::default());
+    permits.bind(Arc::clone(&asking), None);
+    (permits, asking, app)
+}
+
+fn spec() -> SubSessionSpec {
+    SubSessionSpec {
+        title: String::from("Tidy the downloads"),
+        brief: String::from("Tidy."),
+        folder: None,
+        provider: None,
+        pc: None,
+    }
+}
+
+fn removing() -> PermissionAsk {
+    PermissionAsk {
+        title: String::from("Remove old file"),
+        kind: Some(String::from("Bash")),
+        input: Some(json!({ "command": "rm -f old.txt", "description": "Remove old file" })),
+        paths: vec![String::from("/w/old.txt")],
+    }
+}
+
+fn shown(line: &str) -> ToWindow {
+    serde_json::from_str(line).expect("a window line")
+}
+
+#[tokio::test]
+async fn a_request_waits_for_the_owner_on_a_card_of_its_own() {
+    let (permits, asking, app) = bound();
+    let mut published = app.published();
+    let asked = tokio::spawn({
+        let permits = Arc::clone(&permits);
+        async move { permits.approve(&spec(), removing()).await }
+    });
+    let ToWindow::Ask {
+        id, tool, input, ..
+    } = shown(&published.recv().await.expect("asked").line)
+    else {
+        panic!("an ask first");
+    };
+    assert_eq!(tool, SUB_SESSION_ASK);
+    let input: Value = serde_json::from_str(&input).expect("json");
+    assert_eq!(
+        input,
+        json!({
+            "job": "Tidy the downloads",
+            PURPOSE: "Remove old file",
+            "command": "rm -f old.txt",
+            "paths": ["/w/old.txt"],
+        })
+    );
+    assert!(!asked.is_finished());
+
+    assert!(asking.decide(id, true).await.is_none());
+    assert!(asked.await.expect("answered"));
+    assert_eq!(
+        shown(&published.recv().await.expect("decided").line),
+        ToWindow::Decided { id, ok: true }
+    );
+    assert!(
+        asking.decide(id, true).await.is_none(),
+        "a second click is ignored"
+    );
+}
+
+#[tokio::test]
+async fn a_decision_on_a_sub_sessions_card_never_reaches_the_main_session() {
+    let (permits, asking, app) = bound();
+    let mut published = app.published();
+    let asked = tokio::spawn({
+        let permits = Arc::clone(&permits);
+        async move { permits.approve(&spec(), removing()).await }
+    });
+    let ToWindow::Ask { id, .. } = shown(&published.recv().await.expect("asked").line) else {
+        panic!("an ask first");
+    };
+    let (outcomes, mut told) = mpsc::unbounded_channel();
+    let decision = Decision {
+        id,
+        ok: false,
+        app_wide: false,
+    };
+    confirm::decided(&asking, &outcomes, None, decision, false).await;
+    assert!(!asked.await.expect("answered"));
+    drop(outcomes);
+    assert!(told.recv().await.is_none());
+}
+
+#[tokio::test]
+async fn a_card_lapses_when_its_sub_session_stops_waiting() {
+    let (permits, asking, app) = bound();
+    let mut published = app.published();
+    let asked = tokio::spawn({
+        let permits = Arc::clone(&permits);
+        async move { permits.approve(&spec(), removing()).await }
+    });
+    let ToWindow::Ask { id, .. } = shown(&published.recv().await.expect("asked").line) else {
+        panic!("an ask first");
+    };
+    asked.abort();
+    let _ = asked.await;
+    assert_eq!(
+        shown(&published.recv().await.expect("lapsed").line),
+        ToWindow::Lapsed { id }
+    );
+    assert!(
+        asking.decide(id, true).await.is_none(),
+        "a late click tells the main session nothing"
+    );
+}
+
+#[tokio::test]
+async fn a_request_before_dotori_is_ready_is_refused() {
+    let permits = Permits::default();
+    assert!(!permits.approve(&spec(), removing()).await);
+}
+
+#[tokio::test]
+async fn an_answer_from_the_main_pc_reaches_the_request_sent_there() {
+    let (permits, _, _) = bound();
+    let (answer, mut answered) = oneshot::channel();
+    permits.lock_sent().insert(
+        7,
+        Waiting {
+            to: Some(String::from("main")),
+            answer,
+        },
+    );
+    let stranger = Heard {
+        public_key: String::from("laptop"),
+        device: String::from("Laptop"),
+        message: json!({ "kind": ANSWER, "id": 7, "ok": true }),
+    };
+    assert!(permits.hear(&stranger));
+    assert!(
+        answered.try_recv().is_err(),
+        "only the PC that was asked answers"
+    );
+    let heard = Heard {
+        public_key: String::from("main"),
+        device: String::from("Desk"),
+        message: json!({ "kind": ANSWER, "id": 7, "ok": true }),
+    };
+    assert!(permits.hear(&heard));
+    assert_eq!(answered.await, Ok(true));
+    let other = Heard {
+        message: json!({ "kind": "decide", "id": 7, "ok": true }),
+        ..heard
+    };
+    assert!(!permits.hear(&other));
+}
+
+#[tokio::test]
+async fn a_request_from_another_pc_shows_here_and_lapses_when_dropped() {
+    let (permits, _, app) = bound();
+    let mut published = app.published();
+    let input = card_input(&spec(), &removing());
+    let heard = Heard {
+        public_key: String::from("laptop"),
+        device: String::from("Laptop"),
+        message: json!({ "kind": ASK, "id": 9, "input": input }),
+    };
+    assert!(permits.hear(&heard));
+    let ToWindow::Ask { id, tool, .. } = shown(&published.recv().await.expect("asked").line) else {
+        panic!("an ask first");
+    };
+    assert_eq!(tool, SUB_SESSION_ASK);
+    assert!(permits.hear(&heard), "a request heard twice shows once");
+    let dropped = Heard {
+        message: json!({ "kind": DROP, "id": 9 }),
+        ..heard
+    };
+    assert!(permits.hear(&dropped));
+    assert_eq!(
+        shown(&published.recv().await.expect("lapsed").line),
+        ToWindow::Lapsed { id }
+    );
+}
+
+#[test]
+fn the_card_says_a_handed_out_job_asks() {
+    let face = crate::asked::face(SUB_SESSION_ASK, &card_input(&spec(), &removing()));
+    assert!(
+        face.title.contains("맡긴 일") || face.title.contains("handed out"),
+        "{}",
+        face.title
+    );
+    assert!(face.rows.iter().all(|row| row.value != SUB_SESSION_ASK));
+}
+
+#[tokio::test]
+async fn another_pc_keeps_only_so_many_cards_open() {
+    let (permits, _, _) = bound();
+    for id in 0..40 {
+        let heard = Heard {
+            public_key: String::from("laptop"),
+            device: String::from("Laptop"),
+            message: json!({ "kind": ASK, "id": id, "input": "{}" }),
+        };
+        assert!(permits.hear(&heard));
+    }
+    assert_eq!(lock(&permits.shown).len(), OPEN_PER_PC);
+}
+
+#[test]
+fn the_card_shows_what_else_comes_with_a_command() {
+    let ask = PermissionAsk {
+        input: Some(
+            json!({ "command": "ls", "description": "List", "dangerouslyDisableSandbox": true }),
+        ),
+        ..removing()
+    };
+    let input: Value = serde_json::from_str(&card_input(&spec(), &ask)).expect("json");
+    assert_eq!(input["command"], "ls");
+    assert_eq!(
+        input["details"],
+        json!({ "dangerouslyDisableSandbox": true })
+    );
+}
