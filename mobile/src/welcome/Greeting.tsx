@@ -1,5 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
 import Animated from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Character } from "../character/Character";
@@ -7,11 +14,24 @@ import { tap } from "../feel";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
 import { Exchange } from "./Exchange";
+import { Flying, type Seen } from "./Flying";
 import { face, FACE, ICON, moving, sheets, talks } from "./look";
 
-export function Greeting({ onStart }: { readonly onStart: () => void }) {
+export function Greeting({
+  seen,
+  onScroll,
+  onStart,
+}: {
+  readonly seen: Seen;
+  readonly onScroll: (by: number) => void;
+  readonly onStart: () => void;
+}) {
   const scheme = useScheme();
   const styles = sheets[scheme];
+
+  function scrolled(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    onScroll(event.nativeEvent.contentOffset.y);
+  }
 
   function start() {
     tap();
@@ -23,15 +43,19 @@ export function Greeting({ onStart }: { readonly onStart: () => void }) {
       <ScrollView
         style={styles.page}
         contentContainerStyle={styles.scroll}
+        onScroll={scrolled}
+        scrollEventThrottle={16}
         testID="greeting"
       >
-        <Animated.View style={moving.face}>
-          <Character
-            side={FACE}
-            ground={palettes[scheme].canvas}
-            scheme={scheme}
-            moving={face}
-          />
+        <Animated.View style={seen.from === null ? moving.face : null}>
+          <Flying seen={seen}>
+            <Character
+              side={FACE}
+              ground={palettes[scheme].canvas}
+              scheme={scheme}
+              moving={face}
+            />
+          </Flying>
         </Animated.View>
         <Animated.Text style={[styles.hello, moving.hello]}>
           {words.hello}
