@@ -127,6 +127,7 @@
 - 유리 표면은 `expo-glass-effect`의 `GlassView`로 그리고, Liquid Glass나 그 API가 없는 곳(`isGlassEffectAPIAvailable`)에서는 테마 색을 칠한다.
 - 유리와 그 부모의 투명도는 1로 두고, 흐리게 할 때는 유리 안의 내용만 흐리게 한다.
 - 유리가 나타날 때는 투명도 대신 크기만 움직인다.
+- 입력칸은 대화 위에 떠 있어 대화가 그 유리 아래로 지나가고, 목록 끝은 입력칸 높이만큼 비워 둔다.
 - 그림자와 테두리는 유리에 얹지 않고 테마 색을 칠한 면에만 쓴다.
 - 움직임은 Reanimated의 CSS 애니메이션과 공유 값으로 그린다.
 - Reanimated, 제스처, 키보드 라이브러리에서는 `guards/react-native.yml`이 허용한 API만 제 이름으로 가져오고, 다시 내보내지 않으며, worklets는 직접 쓰지 않는다.

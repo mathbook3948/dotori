@@ -18,7 +18,7 @@ import Animated, {
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { Quote } from "../link/link";
-import { palettes, useScheme } from "../theme";
+import { palettes, placed, useScheme } from "../theme";
 import { words } from "../words";
 import { CardView } from "./CardView";
 import { ChatHead } from "./ChatHead";
@@ -74,6 +74,7 @@ export function Chat() {
   const shown = useRef(false);
   const [away, setAway] = useState(false);
   const [placing, setPlacing] = useState(false);
+  const [under, setUnder] = useState(0);
   const latest = useSharedValue(0);
   const aimed = useRef(false);
   const latestShown = useAnimatedStyle(() => ({
@@ -145,6 +146,7 @@ export function Chat() {
         <View style={styles.lineArea}>
           <FlatList
             ref={list}
+            testID="lines"
             style={styles.lineList}
             data={items}
             keyExtractor={(item) => item.id}
@@ -192,13 +194,16 @@ export function Chat() {
             }
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.lines}
+            contentContainerStyle={[
+              styles.lines,
+              placed({ paddingBottom: under }),
+            ]}
           />
           <Animated.View
             pointerEvents={away ? "box-none" : "none"}
             accessibilityElementsHidden={!away}
             importantForAccessibility={away ? "auto" : "no-hide-descendants"}
-            style={[styles.toLatest, latestShown]}
+            style={[styles.toLatest, placed({ bottom: under }), latestShown]}
           >
             <Pressable
               testID="to-latest"
@@ -215,15 +220,20 @@ export function Chat() {
               />
             </Pressable>
           </Animated.View>
+          <View
+            style={styles.composerFloat}
+            onLayout={(event) => setUnder(event.nativeEvent.layout.height)}
+          >
+            <Composer
+              replying={replying}
+              drafts={drafts}
+              tooLarge={tooLarge}
+              ready={phase === "open"}
+              styles={styles}
+              scheme={scheme}
+            />
+          </View>
         </View>
-        <Composer
-          replying={replying}
-          drafts={drafts}
-          tooLarge={tooLarge}
-          ready={phase === "open"}
-          styles={styles}
-          scheme={scheme}
-        />
       </KeyboardAvoidingView>
       {placing ? (
         <Places
