@@ -5,11 +5,11 @@
 use serde_json::Value;
 
 macro_rules! screen_lines {
-    ($($kind:ident => $name:literal,)*) => {
+    ($($(#[$doc:meta])* $kind:ident => $name:literal,)*) => {
         #[doc = "What a line from a chat window to the browser's screen is about."]
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum ScreenLine {
-            $($kind,)*
+            $($(#[$doc])* $kind,)*
         }
 
         impl ScreenLine {
@@ -27,17 +27,29 @@ macro_rules! screen_lines {
 }
 
 screen_lines! {
+    #[doc = "The owner takes the browser over."]
     Take => "take",
+    #[doc = "The owner hands the browser back."]
     Give => "give",
+    #[doc = "The owner's mouse on the page."]
     Mouse => "mouse",
+    #[doc = "The owner's scroll wheel on the page."]
     Wheel => "wheel",
+    #[doc = "A key the owner pressed or let go."]
     Key => "key",
+    #[doc = "Text the owner typed."]
     Text => "text",
+    #[doc = "Text the owner's input method is still composing."]
     Compose => "compose",
+    #[doc = "The owner picked from a chooser the page opened."]
     Pick => "pick",
+    #[doc = "The owner answered a site's own sign-in prompt."]
     Auth => "auth",
+    #[doc = "The owner answered a card that fills the page's fields."]
     Fill => "fill",
+    #[doc = "The owner answered a card that asked them to take the browser over."]
     Ask => "ask",
+    #[doc = "The size the window shows the browser at."]
     Size => "size",
 }
 

@@ -22,6 +22,7 @@ fn every_kind_has_a_name_of_its_own() {
 }
 
 #[test]
+#[cfg(debug_assertions)]
 #[should_panic(expected = "a screen line is a JSON object")]
 fn a_line_is_built_only_from_an_object() {
     ScreenLine::Take.line(json!("take"));
