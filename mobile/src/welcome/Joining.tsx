@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Camera } from "expo-camera";
 import { getStringAsync } from "expo-clipboard";
 import { useRouter } from "expo-router";
-import { useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -19,10 +19,8 @@ import { connection, draft, joined, scanning } from "../pc";
 import { HOME, SCAN } from "../pc/code";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
-import { Character } from "../character/Character";
 import { keptTogether } from "../chat/keep";
-import { Flying, type Seen } from "./Flying";
-import { face, FACE, ICON, moving, sheets } from "./look";
+import { ICON, moving, sheets } from "./look";
 
 const FAILURES: Readonly<Record<JoinFailure, string>> = {
   unreadable: words.unreadable,
@@ -32,10 +30,10 @@ const FAILURES: Readonly<Record<JoinFailure, string>> = {
 };
 
 export function Joining({
-  seen,
+  children,
   onBack,
 }: {
-  readonly seen: Seen;
+  readonly children: ReactNode;
   readonly onBack: () => void;
 }) {
   const { joining, failure, blocked } = useSyncExternalStore(
@@ -81,14 +79,7 @@ export function Joining({
     <SafeAreaView testID="screen" style={styles.screen}>
       <KeyboardAvoidingView behavior="padding" style={styles.page}>
         <View style={styles.joinPage}>
-          <Flying seen={seen}>
-            <Character
-              side={FACE}
-              ground={palette.canvas}
-              scheme={scheme}
-              moving={face}
-            />
-          </Flying>
+          {children}
           <Animated.View style={moving.forward}>
             <Text style={styles.title}>{words.connectTitle}</Text>
             <Text style={styles.hint}>{keptTogether(words.connectHint)}</Text>

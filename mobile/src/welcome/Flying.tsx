@@ -1,17 +1,9 @@
-import { useRef, type ReactNode } from "react";
 import type { LayoutChangeEvent } from "react-native";
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
-import { FLIGHT_MS } from "./look";
+import { View } from "react-native";
+import { sheets } from "./look";
+import { useScheme } from "../theme";
 
-export type Seen = {
-  readonly at: (top: number) => void;
-  readonly from: number | null;
-};
+export type Place = (left: number, top: number) => void;
 
 type Measurable = {
   readonly measureInWindow: (
@@ -32,48 +24,12 @@ function measurable(event: LayoutChangeEvent): Measurable | null {
   return found ?? null;
 }
 
-export function Flying({
-  seen,
-  children,
-}: {
-  readonly seen: Seen;
-  readonly children: ReactNode;
-}) {
-  const flown = useRef(false);
-  const lift = useSharedValue(0);
-  const shown = useSharedValue(seen.from === null ? 1 : 0);
-  const flight = useAnimatedStyle(() => ({
-    opacity: shown.get(),
-    transform: [{ translateY: lift.get() }],
-  }));
+export function FaceSlot({ onPlace }: { readonly onPlace: Place }) {
+  const styles = sheets[useScheme()];
 
   function laid(event: LayoutChangeEvent) {
-    const target = measurable(event);
-    if (target === null) {
-      return;
-    }
-    target.measureInWindow((_left: number, top: number) => {
-      seen.at(top);
-      if (flown.current) {
-        return;
-      }
-      flown.current = true;
-      if (seen.from !== null) {
-        lift.set(seen.from - top);
-        lift.set(
-          withTiming(0, {
-            duration: FLIGHT_MS,
-            easing: Easing.out(Easing.cubic),
-          }),
-        );
-      }
-      shown.set(1);
-    });
+    measurable(event)?.measureInWindow(onPlace);
   }
 
-  return (
-    <Animated.View onLayout={laid} style={flight}>
-      {children}
-    </Animated.View>
-  );
+  return <View testID="face-slot" onLayout={laid} style={styles.faceSlot} />;
 }

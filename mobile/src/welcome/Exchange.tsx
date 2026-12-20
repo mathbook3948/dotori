@@ -10,35 +10,41 @@ export function Exchange({
   icon,
   styles,
   moving,
+  still,
 }: {
   readonly ask: string;
   readonly reply: string;
   readonly icon: "alarm-outline" | "globe-outline" | "folder-outline";
   readonly styles: Sheet;
   readonly moving: Talk;
+  readonly still: boolean;
 }) {
   return (
     <>
-      <Animated.View style={[styles.asked, moving.asked]}>
+      <Animated.View style={[styles.asked, still ? null : moving.asked]}>
         <View style={styles.ask}>
           <Text style={styles.said}>{keptTogether(ask)}</Text>
         </View>
       </Animated.View>
       <View style={styles.answered}>
-        <Animated.View style={[styles.tile, moving.tile, moving.heard]}>
+        <Animated.View
+          style={[styles.tile, moving.tile, still ? null : moving.heard]}
+        >
           <Ionicons name={icon} size={TILE_ICON} color={TILE_INK} />
         </Animated.View>
         <View style={styles.answer}>
-          <Animated.View style={[styles.reply, moving.answered]}>
+          <Animated.View style={[styles.reply, still ? null : moving.answered]}>
             <Text style={styles.said}>{keptTogether(reply)}</Text>
           </Animated.View>
-          <Animated.View style={[styles.thinking, moving.thinking]}>
-            <Animated.View style={[styles.dots, moving.breathing]}>
-              <View style={styles.dot} />
-              <View style={styles.dot} />
-              <View style={styles.dot} />
+          {still ? null : (
+            <Animated.View style={[styles.thinking, moving.thinking]}>
+              <Animated.View style={[styles.dots, moving.breathing]}>
+                <View style={styles.dot} />
+                <View style={styles.dot} />
+                <View style={styles.dot} />
+              </Animated.View>
             </Animated.View>
-          </Animated.View>
+          )}
         </View>
       </View>
     </>
