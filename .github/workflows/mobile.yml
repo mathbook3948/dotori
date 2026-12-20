@@ -109,6 +109,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
+          version: 2026.12.10
           install_args: bun
       - run: mise run mobile
       - if: runner.os == 'Linux'
@@ -125,6 +126,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
+          version: 2026.12.10
           install_args: rust bun
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
@@ -146,6 +148,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
+          version: 2026.12.10
           install_args: rust bun
       - if: runner.os == 'Windows'
         run: New-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 0 -PropertyType DWORD -Force
@@ -191,6 +194,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
+          version: 2026.12.10
           install_args: rust bun
       - run: rustup target add aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
@@ -211,3 +215,11 @@ jobs:
       - run: mise run mobile-ios
         env:
           USE_CCACHE: "1"
+      - run: bun tools/device.ts ios-shot
+        working-directory: mobile
+        timeout-minutes: 15
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ios-shots
+          path: mobile/shots/

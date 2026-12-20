@@ -74,7 +74,7 @@ fn turn(cx: &mut VisualTestContext, delta: ScrollDelta) {
 
 fn settle<S: Scrolled>(wheel: &Wheel<S>, cx: &mut VisualTestContext) {
     for _ in 0..200 {
-        std::thread::sleep(WHEEL.duration / 8);
+        cx.executor().advance_clock(WHEEL.duration / 8);
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
         if !wheel.gliding() {
@@ -224,7 +224,7 @@ fn a_list_glides_up_over_items_it_measures_on_the_way_as_far_as_the_wheel_turned
     for _ in 0..12 {
         turn(cx, ScrollDelta::Lines(point(0., 3.)));
         for _ in 0..3 {
-            std::thread::sleep(WHEEL.duration / 10);
+            cx.executor().advance_clock(WHEEL.duration / 10);
             cx.update(|window, _| window.refresh());
             cx.run_until_parked();
             let now = read_at(&state);

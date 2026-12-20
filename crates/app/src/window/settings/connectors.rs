@@ -3,7 +3,6 @@
 
 use dotori_mcp::relay::State;
 use gpui::Animation;
-use gpui::AnimationExt;
 use gpui::App;
 use gpui::Context;
 use gpui::Div;
@@ -29,6 +28,7 @@ use crate::window::fold::Folded;
 use crate::window::form;
 use crate::window::icons::SPINNER_ICON;
 use crate::window::input::TextInput;
+use crate::window::motion::Animate;
 use crate::window::motion::SPIN;
 use crate::window::pages::finds;
 use crate::window::sign_in;
@@ -460,7 +460,7 @@ fn spinner(theme: &Theme, id: impl Into<gpui::ElementId>) -> impl IntoElement {
         .path(SPINNER_ICON)
         .size(px(14.))
         .text_color(theme.muted)
-        .with_animation(
+        .animate(
             id,
             Animation::new(SPIN.duration)
                 .repeat()

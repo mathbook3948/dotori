@@ -479,7 +479,7 @@ fn a_routine_that_runs_does_not_open_memory() {
 async fn the_owner_asks_and_the_model_reads_before_routines_change() {
     let folder = folder();
     let tools = tools(&folder, Arc::new(Nothing));
-    let wish = json!({ "name": "아침", "schedule": { "at": "08:00" }, "task": "일정 알려줘" });
+    let wish = json!({ "name": "아침", "schedule": { "at": "08:00" }, "description": "d", "task": "일정 알려줘" });
     tools
         .turn
         .heard(&[heard(Role::Owner), said("x", Role::Other)]);
@@ -936,6 +936,7 @@ async fn a_routine_that_opens_the_vault_asks_the_owner_first_and_runs_its_check_
     let wish = json!({
         "name": "가격",
         "schedule": { "every_minutes": 5 },
+        "description": "d",
         "task": "가격을 알려줘",
         "secrets": ["quotes"],
         "check": QUOTES,
@@ -1013,6 +1014,7 @@ fn watch(tools: Value) -> Value {
     json!({
         "name": "화면 보기",
         "schedule": { "every_minutes": 5 },
+        "description": "d",
         "task": "화면을 봐 줘",
         "tools": tools,
         "check": WATCH,
@@ -1165,6 +1167,7 @@ async fn a_declined_card_pauses_the_routine_and_a_name_the_vault_lacks_saves_not
     let wish = json!({
         "name": "가격",
         "schedule": { "every_minutes": 5 },
+        "description": "d",
         "task": "가격을 알려줘",
         "secrets": ["quotes"],
         "check": QUOTES,

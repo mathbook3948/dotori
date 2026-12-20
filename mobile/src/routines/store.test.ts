@@ -53,6 +53,7 @@ const LIST: RoutineList = {
     {
       id: "a",
       name: "A",
+      about: "",
       under: "every day",
       next: "tomorrow",
       on: true,
@@ -62,6 +63,7 @@ const LIST: RoutineList = {
     {
       id: "b",
       name: "B",
+      about: "",
       under: "sundays",
       next: null,
       on: false,

@@ -42,8 +42,8 @@ use crate::words::words;
 const REFRESH: Duration = Duration::from_secs(5);
 const SWITCH: f32 = 44.;
 
-/// The routines page: what dotori does at set times, where each sends
-/// its results, and a way to pause or remove each.
+/// The routines page: what dotori does at set times, when, where each sends its results, and a
+/// way to pause or remove each.
 pub(crate) struct RoutinesView {
     routines: Arc<Routines>,
     shown: Listing,
@@ -155,11 +155,14 @@ impl RoutinesView {
         let key = routine.stem.clone();
         let on = routine.meta.enabled;
         let mark = channel_icon(routine.meta.deliver_to.name()).unwrap_or(BUBBLE_ICON);
-        let under = under(routine);
-        let next = table::said(
-            shown_next(routine, &self.zone, Timestamp::now()).unwrap_or_default(),
-            theme.text,
-        );
+        let next = match (
+            shown_next(routine, &self.zone, Timestamp::now()),
+            sent(routine),
+        ) {
+            (Some(next), _) => table::stacked(theme, &next, &under(routine)),
+            (None, Some(sent)) => table::stacked(theme, &routine.meta.schedule.said(), &sent),
+            (None, None) => table::said(routine.meta.schedule.said(), theme.text),
+        };
         let error = failed(routine).map(|failed| {
             div()
                 .text_xs()
@@ -191,7 +194,12 @@ impl RoutinesView {
         Row::new(
             format!("routine-{key}"),
             vec![
-                table::named(theme, &Mark::Icon(mark), &routine.meta.name, under.as_str()),
+                table::named(
+                    theme,
+                    &Mark::Icon(mark),
+                    &routine.meta.name,
+                    routine.meta.description.as_str(),
+                ),
                 next,
                 turn.into_any_element(),
             ],
@@ -203,13 +211,15 @@ impl RoutinesView {
 
 fn under(routine: &Routine) -> String {
     let schedule = routine.meta.schedule.said();
-    match channel_icon(routine.meta.deliver_to.name()) {
-        Some(_) => format!(
-            "{schedule}, {}",
-            (words().routines.sent_to)(brand(routine.meta.deliver_to))
-        ),
+    match sent(routine) {
+        Some(sent) => format!("{schedule}, {sent}"),
         None => schedule,
     }
+}
+
+fn sent(routine: &Routine) -> Option<String> {
+    channel_icon(routine.meta.deliver_to.name())
+        .map(|_| (words().routines.sent_to)(brand(routine.meta.deliver_to)))
 }
 
 fn shown_next(routine: &Routine, zone: &TimeZone, now: Timestamp) -> Option<String> {
@@ -239,6 +249,7 @@ pub(crate) fn listed(routines: &Routines, failed_change: Option<String>) -> Rout
             .map(|routine| RoutineRow {
                 id: routine.stem.clone(),
                 name: routine.meta.name.clone(),
+                about: routine.meta.description.clone(),
                 under: under(routine),
                 next: shown_next(routine, &zone, now),
                 on: routine.meta.enabled,
@@ -265,12 +276,16 @@ pub(crate) fn listed(routines: &Routines, failed_change: Option<String>) -> Rout
 
 fn next_run(routine: &Routine, zone: &TimeZone, now: Timestamp) -> Option<String> {
     let at = next_at(routine, zone, now)?;
-    let today = now.to_zoned_datetime(zone.clone()).date();
-    Some(format!(
+    Some(coming_at(at, now.to_zoned_datetime(zone.clone()).date()))
+}
+
+/// A coming run as the owner reads it: its day from `today`, then its time.
+pub(crate) fn coming_at(at: DateTime, today: Date) -> String {
+    format!(
         "{} {}",
         coming_day(at.date(), today),
         (words().routines.clock)(at.hour(), at.minute())
-    ))
+    )
 }
 
 /// When `routine` runs next, read in `zone`.
@@ -284,15 +299,18 @@ pub(crate) fn next_at(routine: &Routine, zone: &TimeZone, now: Timestamp) -> Opt
     )
 }
 
-/// The day of a coming run as the owner reads it: today, tomorrow, a short date, or the whole
-/// date in another year.
+/// The day of a coming run as the owner reads it: today, tomorrow, a short date within the
+/// coming year, or the whole date past it.
 pub(crate) fn coming_day(day: Date, today: Date) -> String {
     let strings = &words().routines;
+    let within_a_year = day.year() == today.year()
+        || (day.year() == today.year() + 1
+            && (day.month(), day.day()) < (today.month(), today.day()));
     if day == today {
         String::from(strings.today)
     } else if today.tomorrow().is_ok_and(|tomorrow| tomorrow == day) {
         String::from(strings.tomorrow)
-    } else if day.year() == today.year() {
+    } else if within_a_year {
         (strings.short_day)(day)
     } else {
         format!("{}.{:02}.{:02}", day.year(), day.month(), day.day())
