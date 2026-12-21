@@ -2,7 +2,8 @@
 //!
 //! macOS runners are the scarce ones, so a pull request takes one only when a file it changes can
 //! behave differently there. A Rust source under `crates/` cannot when no build condition names a
-//! platform, neither inside the file nor on the `mod` line that brings it in. Guard rules, the
+//! platform, neither inside the file nor on the `mod` line that brings it in, and it is no build
+//! script. Guard rules, the
 //! design tokens and the other workflows are read the same way on every system. Every other file
 //! that the Rust checks read, such as a manifest, a tool version or a fixture, counts as able to.
 //! The main branch runs every system on every push, so what this lets through is seen there.
@@ -23,6 +24,7 @@ const PLATFORM_WORDS: [&str; 8] = [
     "windows",
     "unix",
 ];
+const BUILD_SCRIPT_CONDITION: &str = "CARGO_CFG_";
 const READ_BY_RUST: &str = "mobile/src/character.gen.ts";
 const NOT_READ_BY_RUST: [&str; 3] = ["docs/", ".claude/", "mobile/"];
 const SAME_ON_EVERY_SYSTEM: [&str; 4] = [".github/", "guards/", "guard-tests/", "DESIGN.md"];
@@ -60,7 +62,7 @@ impl Platform {
         let mut platform = Self::default();
         for (path, text) in sources {
             let items = attributed(text);
-            if names_a_platform(text) {
+            if names_a_platform(text) || path.ends_with("/build.rs") {
                 platform.files.insert(path.clone());
             }
             let (folder, stem) = match path.rsplit_once('/') {
@@ -120,6 +122,9 @@ pub fn reach(changed: &[&str], sources: &BTreeMap<String, String>) -> Reach {
 }
 
 fn names_a_platform(text: &str) -> bool {
+    if text.contains(BUILD_SCRIPT_CONDITION) {
+        return true;
+    }
     let mut rest = text;
     while let Some(at) = rest.find("cfg") {
         let after = &rest[at + 3..];

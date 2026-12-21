@@ -192,3 +192,17 @@ fn what_every_system_reads_the_same_way_runs_on_linux_alone() {
         assert_eq!(reach(&[path], &plain()), Reach::Linux, "{path}");
     }
 }
+
+#[test]
+fn a_build_script_runs_everywhere() {
+    let sources = tree(&[
+        ("crates/app/build.rs", "fn main() {}\n"),
+        (
+            "crates/app/src/icon.rs",
+            "fn os() -> String { std::env::var(\"CARGO_CFG_TARGET_OS\").unwrap_or_default() }\n",
+        ),
+    ]);
+
+    assert_eq!(reach(&["crates/app/build.rs"], &sources), Reach::Every);
+    assert_eq!(reach(&["crates/app/src/icon.rs"], &sources), Reach::Every);
+}
