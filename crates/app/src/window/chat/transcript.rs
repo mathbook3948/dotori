@@ -334,7 +334,8 @@ impl ChatView {
                 ended,
                 ..
             } => (
-                self.job_card(theme, (id, title, about, *ended), &pen, cx),
+                self.job_card(theme, (id, title, about, *ended), &pen, cx)
+                    .into_element(),
                 None,
             ),
             ToWindow::Form { id, .. } => {
