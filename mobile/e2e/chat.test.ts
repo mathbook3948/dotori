@@ -849,7 +849,7 @@ test("the avatar menu opens the settings, where the usage counts over the span c
   await page.getByTestId("place-settings").click();
   await page.getByTestId("settings").waitFor();
   await page.getByTestId("settings-usage").click();
-  await page.getByTestId("usage-empty").waitFor();
+  await page.getByTestId("usage-totals").waitFor();
   await page.getByTestId("usage-span-week").click();
   await page.getByTestId("usage-totals").waitFor();
   expect(await read(page.getByTestId("usage-totals"))).toContain(
@@ -859,6 +859,54 @@ test("the avatar menu opens the settings, where the usage counts over the span c
     SAMPLE_USAGE.models.rows[1]?.name ?? "?",
   );
 });
+
+test("a PC that has used no tokens says so on the usage page", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?bare=1", { scheme: "light", scale: 1 });
+  await page.getByTestId("avatar").click();
+  await page.getByTestId("place-settings").click();
+  await page.getByTestId("settings-usage").click();
+  await page.getByTestId("usage-empty").waitFor();
+});
+
+for (const width of [375, 180]) {
+  test(`at ${String(width)} points wide every usage count stays whole on one line, clear of its name`, async () => {
+    const page = await opened("light");
+    await page.setViewportSize({ width, height: 852 });
+    await page.getByTestId("avatar").click();
+    await page.getByTestId("place-settings").click();
+    await page.getByTestId("settings-usage").click();
+    await page.getByTestId("usage-totals").waitFor();
+    const counts = await page.getByTestId("usage-count").evaluateAll((all) =>
+      all.map((count) => {
+        const drawn = count.getBoundingClientRect();
+        const name = count.previousElementSibling?.getBoundingClientRect();
+        const lines =
+          drawn.height / Number.parseFloat(getComputedStyle(count).lineHeight);
+        const clear =
+          name === undefined ||
+          drawn.left >= name.right ||
+          drawn.top >= name.bottom;
+        const whole = count.scrollWidth <= count.clientWidth;
+        return { text: count.textContent, lines, clear, whole };
+      }),
+    );
+    expect(counts.length).toBe(
+      4 *
+        (1 + SAMPLE_USAGE.models.rows.length + SAMPLE_USAGE.works.rows.length),
+    );
+    for (const count of counts) {
+      expect(count).toEqual({
+        text: count.text,
+        lines: 1,
+        clear: true,
+        whole: true,
+      });
+    }
+  });
+}
 
 test("the avatar opens a menu of places, and a press beside it closes it", async () => {
   const page = await opened("light");
