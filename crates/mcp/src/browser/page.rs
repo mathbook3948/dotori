@@ -9,6 +9,7 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::time;
 
+use super::CLOSE_WAIT;
 use super::POLL;
 use super::SETTLE;
 use super::fit_in;
@@ -56,6 +57,30 @@ impl<'a> Page<'a> {
     /// Whether this page is a window the tab's page opened that has closed since.
     pub(crate) fn closed(&self) -> bool {
         *self.window.gone.borrow()
+    }
+
+    /// The windows of the tab that stay open while this page is acted on: the tab's own page,
+    /// and when this page is a window it opened, the windows opened up to this one.
+    pub(super) fn kept(&self) -> Vec<Arc<Window>> {
+        let mut kept = vec![Arc::clone(&self.tab.own)];
+        if self.in_popup() {
+            for window in self.tab.popups.lock().expect("unpoisoned").iter() {
+                kept.push(Arc::clone(window));
+                if Arc::ptr_eq(window, &self.window) {
+                    break;
+                }
+            }
+        }
+        kept
+    }
+
+    /// This page as seen from `window`, another window of the same tab.
+    pub(super) fn at(&self, window: Arc<Window>) -> Self {
+        Self {
+            running: self.running,
+            tab: self.tab,
+            window,
+        }
     }
 }
 
@@ -147,6 +172,31 @@ impl Page<'_> {
             .unwrap_or(Value::Null))
     }
 
+    /// Closes this window and waits until the browser has dropped it. Only a window the tab's
+    /// page opened closes: the tab's own page stays, for the tools to act on.
+    pub(crate) async fn close(&self) -> Result<(), String> {
+        if !self.in_popup() {
+            return Err(String::from(OWN_PAGE_STAYS));
+        }
+        let mut gone = self.window.gone.subscribe();
+        if *gone.borrow_and_update() {
+            return Ok(());
+        }
+        self.running
+            .cdp
+            .send(
+                "Target.closeTarget",
+                json!({ "targetId": self.window.target }),
+                None,
+            )
+            .await?;
+        time::timeout(CLOSE_WAIT, gone.wait_for(|gone| *gone))
+            .await
+            .map_err(|_| String::from("the window did not close"))?
+            .map_err(|_| String::from("the window did not close"))?;
+        Ok(())
+    }
+
     pub(crate) async fn go(&self, url: &str) -> Result<(), String> {
         let reply = self.send("Page.navigate", json!({ "url": url })).await?;
         if let Some(error) = reply.get("errorText").and_then(Value::as_str) {
@@ -183,12 +233,21 @@ impl Page<'_> {
         let _ = time::timeout(LOAD_WAIT, ready).await;
     }
 
+    /// Whether the window moved on from the document `loader` within `wait`, by showing
+    /// another one or by closing.
     pub(super) async fn left(&self, loader: &str, wait: Duration) -> bool {
         let mut shown = self.window.loader.subscribe();
-        let gone = shown.wait_for(|now| now.as_deref().is_some_and(|now| now != loader));
-        time::timeout(wait, gone)
-            .await
-            .is_ok_and(|seen| seen.is_ok())
+        let mut closed = self.window.gone.subscribe();
+        let moved = shown.wait_for(|now| now.as_deref().is_some_and(|now| now != loader));
+        let gone = closed.wait_for(|gone| *gone);
+        time::timeout(wait, async {
+            tokio::select! {
+                seen = moved => seen.is_ok(),
+                seen = gone => seen.is_ok(),
+            }
+        })
+        .await
+        .unwrap_or(false)
     }
 
     pub(crate) async fn guard(&self) -> Result<(), String> {
@@ -548,6 +607,10 @@ pub(super) async fn follow_popup(
 
 const WINDOW_CLOSED: &str = "this window closed, so the rest of the code did nothing; your next \
                              browser tool acts on the window that opened it";
+
+const OWN_PAGE_STAYS: &str = "page.close() closes only a window the page opened; this is the \
+                              tab's own page, so it stays open. page.goto opens another address \
+                              in it.";
 
 const LOAD_WAIT: Duration = Duration::from_secs(20);
 
