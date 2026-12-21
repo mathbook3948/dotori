@@ -11,6 +11,7 @@ import {
 } from "../link/link";
 import { daysOf } from "./days";
 import { quoteOf } from "./quote";
+import { tokens } from "../theme.gen";
 
 export type Frame = {
   readonly x: number;
@@ -117,10 +118,17 @@ export type Draft = {
   readonly uri: string;
 };
 
+export type Sought = {
+  readonly id: string;
+  readonly line: string;
+  readonly times: number;
+};
+
 export type Chat = {
   readonly lines: readonly Line[];
   readonly replying: Line | null;
   readonly held: Held | null;
+  readonly sought: Sought | null;
   readonly working: boolean;
   readonly days: ReadonlyMap<string, string>;
   readonly cards: readonly Card[];
@@ -139,6 +147,7 @@ export type ChatStore = {
   readonly stopReplying: () => void;
   readonly hold: (line: Line, frame: Frame) => void;
   readonly letGo: () => void;
+  readonly seek: (id: string) => void;
   readonly decide: (id: number, ok: boolean) => void;
   readonly retry: () => void;
   readonly answerForm: (
@@ -153,6 +162,7 @@ const EMPTY: Chat = {
   lines: [],
   replying: null,
   held: null,
+  sought: null,
   working: false,
   days: new Map(),
   cards: [],
@@ -163,6 +173,15 @@ const EMPTY: Chat = {
   rooms: new Map(),
 };
 
+export const GLOW_WAIT_MS = Number.parseInt(tokens.motion.glide.duration, 10);
+export const GLOW_MS =
+  GLOW_WAIT_MS + Number.parseInt(tokens.motion.settle.duration, 10);
+
+export function soughtNext(last: Sought | null, line: string): Sought {
+  const times = (last?.times ?? 0) + 1;
+  return { id: `${line}#${times}`, line, times };
+}
+
 function sizeOf(drafts: readonly Draft[]): number {
   return drafts.reduce((sum, draft) => sum + draft.size, 0);
 }
@@ -170,8 +189,10 @@ function sizeOf(drafts: readonly Draft[]): number {
 export function chatStore(
   link: Link,
   now: () => Date = () => new Date(),
+  glowFor = GLOW_MS,
 ): ChatStore {
   let chat = EMPTY;
+  let glowing: ReturnType<typeof setTimeout> | null = null;
   const listeners = new Set<() => void>();
   let close: (() => void) | null = null;
   let failures = 0;
@@ -416,6 +437,19 @@ export function chatStore(
       if (chat.held !== null) {
         change({ ...chat, held: null });
       }
+    },
+    seek(id) {
+      const sought = soughtNext(chat.sought, id);
+      change({ ...chat, sought });
+      if (glowing !== null) {
+        clearTimeout(glowing);
+      }
+      glowing = setTimeout(() => {
+        glowing = null;
+        if (chat.sought?.id === sought.id) {
+          change({ ...chat, sought: null });
+        }
+      }, glowFor);
     },
     decide(id, ok) {
       const asked = card(askId(id));
