@@ -111,6 +111,17 @@ invalid:
   - "const go = withTiming;\ngo(1, cfg, done);"
   - 'pull.set(withTiming(0, undefined, function () { tick(); }));'
 ---
+id: animated-styles-call-only-worklets
+valid:
+  - "const look = useAnimatedStyle(() => ({ opacity: Math.min(1, -pull.get() / REACH) }));"
+  - "const look = useAnimatedStyle(() => ({ transform: [{ translateX: pull.get() }] }));"
+  - "const look = useAnimatedStyle(() => ({ opacity: withTiming(shown.get()) }));"
+  - "const moved = pulledTo(event.translationX, reach);"
+invalid:
+  - "const look = useAnimatedStyle(() => ({ opacity: shownBy(pull.get(), REACH) }));"
+  - "const look = useAnimatedStyle(() => {\n  const shown = shownBy(pull.get(), REACH);\n  return { opacity: shown };\n});"
+  - "const look = useAnimatedStyle(() => ({ transform: [{ scale: grown(ready.get()) }] }));"
+---
 id: no-shared-value-writes-while-rendering
 valid:
   - "function Line() {\n  const pull = useSharedValue(0);\n  const pan = usePanGesture({ onUpdate(event) { pull.set(event.translationX); } });\n  return <View />;\n}"

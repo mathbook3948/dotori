@@ -91,7 +91,9 @@ jobs:
             -e '^mobile/(plugins|link|native|modules|ios)/' \
             -e '^(Cargo\.toml|Cargo\.lock|mise\.toml|\.github/workflows/mobile\.yml)$' \
             <<<"$files" | grep -Ev '\.(test\.tsx?|md)$' || true)
-          if [ "$count" -eq 0 ] || [ "$count" -ge 3000 ] || [ -n "$native$from_rust" ]; then
+          animated=$(grep -E '^mobile/(src|app)/.*\.tsx?$' <<<"$files" | grep -Ev '\.test\.tsx?$' \
+            | while read -r file; do [ -f "$file" ] && grep -l 'react-native-reanimated' "$file"; done || true)
+          if [ "$count" -eq 0 ] || [ "$count" -ge 3000 ] || [ -n "$native$from_rust$animated" ]; then
             echo "ios=true" >> "$GITHUB_OUTPUT"
           else
             echo "ios=false" >> "$GITHUB_OUTPUT"

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isPast, pulledTo, shownBy } from "./pull";
+import { isPast, pulledTo } from "./pull";
 
 const REACH = 64;
 
@@ -35,10 +35,4 @@ test("the row answers once it reaches the mark", () => {
   expect(isPast(pulledTo(-REACH + 1, REACH), REACH)).toBe(false);
   expect(isPast(pulledTo(-REACH, REACH), REACH)).toBe(true);
   expect(isPast(pulledTo(-REACH - 300, REACH), REACH)).toBe(true);
-});
-
-test("the mark shows as the row moves", () => {
-  expect(shownBy(0, REACH)).toBe(0);
-  expect(shownBy(-REACH / 2, REACH)).toBe(0.5);
-  expect(shownBy(-REACH * 1.5, REACH)).toBe(1);
 });
