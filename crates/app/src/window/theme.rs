@@ -78,6 +78,9 @@ pub(crate) const fn hex(value: u32) -> Rgba {
 
 const SAME: f32 = 1.1;
 
+/// The least contrast the owner's words keep against `primary`.
+pub(crate) const OWNER_WORDS: f32 = 3.5;
+
 const THEME_VARIABLE: &str = "DOTORI_THEME";
 
 static CHOSEN: RwLock<(usize, Look)> = RwLock::new((0, Look::System));
@@ -165,10 +168,11 @@ impl Theme {
         0.2126 * self.canvas.r + 0.7152 * self.canvas.g + 0.0722 * self.canvas.b < 0.5
     }
 
-    /// The words on the owner's message, which is filled with `primary`: `text` or `surface`,
-    /// whichever stands further from it.
+    /// The words on the owner's message, which is filled with `primary`: the lighter of `text`
+    /// and `surface`, so the words are white, unless it would not read there, as in the paper
+    /// theme's dark look, where `primary` is its light ink.
     pub(crate) fn on_primary(&self) -> Rgba {
-        self.on(self.primary)
+        self.inks().0
     }
 
     /// The color of a mark drawn on `fill`: `text` or `surface`, whichever stands further from it.
@@ -193,7 +197,17 @@ impl Theme {
     }
 
     fn inks(&self) -> (Rgba, Rgba) {
-        self.inks_on(self.primary)
+        let black = hex(0x0000_00FF);
+        let (lighter, darker) = if contrast(self.text, black) > contrast(self.surface, black) {
+            (self.text, self.surface)
+        } else {
+            (self.surface, self.text)
+        };
+        if contrast(lighter, self.primary) >= OWNER_WORDS {
+            (lighter, darker)
+        } else {
+            (darker, lighter)
+        }
     }
 
     fn inks_on(&self, fill: Rgba) -> (Rgba, Rgba) {
