@@ -27,4 +27,9 @@ debug = "line-tables-only"
 opt-level = 3
 
 [patch.crates-io]
-xattr = { path = "vendor/xattr" }
+# gpui 0.2.2 needs xattr 0.2 through zed-async-tar, and xattr 0.2.3 does not build against
+# libc 0.2.191 or later, which dropped `ENOATTR` on Linux. The patched copy is the `vendor/xattr`
+# folder of this repository at the commit below, where `PATCHED.md` lists its two changes. It is
+# read from that commit and not from a path, because cargo rebuilds a path crate after every
+# fresh checkout, and gpui with it. Remove this once gpui depends on a fixed release.
+xattr = { git = "https://github.com/mathbook3948/dotori", rev = "57694b8151b83df2d2bf95e0d2ff6217c0e7ad84" }
