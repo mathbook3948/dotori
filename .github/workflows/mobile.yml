@@ -88,6 +88,7 @@ jobs:
           native=$(grep -E \
             -e '^mobile/(src|app)/.*\.(native|ios)\.tsx?$' \
             -e '^mobile/tools/(device|ffi|ubrn)\.ts$' \
+            -e '^mobile/tools/ubrn\.Cargo\.lock$' \
             -e '^mobile/[^/]+$' \
             -e '^mobile/(plugins|link|native|modules|ios)/' \
             -e '^(Cargo\.toml|mise\.toml|\.github/workflows/mobile\.yml)$' \
@@ -113,7 +114,10 @@ jobs:
               def find(spec):
                   name, *rest = spec.split(" ")
                   found = [p for p in named[name] if not rest or p["version"] == rest[0]]
-                  return [p for p in found if len(rest) < 2 or p.get("source") == rest[1].strip("()")]
+                  found = [p for p in found if len(rest) < 2 or p.get("source") == rest[1].strip("()")]
+                  if not found:
+                      sys.exit(f"Cargo.lock names {spec} but has no such package")
+                  return found
               seen, todo = set(), find("dotori-mobile-ffi")
               while todo:
                   package = todo.pop()
