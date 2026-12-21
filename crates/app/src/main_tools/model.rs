@@ -65,6 +65,7 @@ impl Model for MainModel {
             if let Ok(reply) = &mut reply {
                 for action in &mut reply.actions {
                     if let Action::Delegate(spec) = action {
+                        spec.id = uuid::Uuid::now_v7().to_string();
                         spec.pc = self.fleet.runs_on(spec.provider.as_deref());
                     }
                 }

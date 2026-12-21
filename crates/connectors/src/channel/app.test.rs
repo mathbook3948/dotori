@@ -282,6 +282,7 @@ async fn windows_hear_when_dotori_starts_and_stops_working() {
 fn persona(name: &str) -> Persona {
     Persona {
         name: name.to_owned(),
+        language: String::from("ko"),
         kind: String::from("acorn"),
         texture: String::from("plain"),
         body: String::from("acorn"),
@@ -1871,8 +1872,10 @@ impl Keeping for Shelf {
                     text: value.to_owned(),
                     longest: 20,
                     lines: false,
+                    blank: String::new(),
                 },
             }],
+            empty: String::new(),
             note: None,
         }
     }
@@ -2188,4 +2191,40 @@ async fn every_window_line_earlier_or_live_is_shaped_before_any_window_sees_it()
     ));
     let live = published.recv().await.expect("published");
     assert!(live.line.contains("Bob"));
+}
+
+fn job(id: &str, started: i64, count: u32, ended: bool) -> dotori_link::window::JobNow {
+    dotori_link::window::JobNow {
+        id: id.to_owned(),
+        started,
+        steps: Vec::new(),
+        count,
+        ended: ended.then_some(dotori_link::window::JobEnd {
+            at: started + 1,
+            finished: true,
+        }),
+    }
+}
+
+#[test]
+fn job_news_only_moves_forward() {
+    let (channel, _address) = AppChannel::bind().expect("bound");
+    channel.job_now(job("a", 1, 2, false));
+    channel.job_now(job("a", 1, 1, false));
+    assert_eq!(channel.jobs_now(), vec![job("a", 1, 2, false)]);
+    channel.job_now(job("a", 1, 0, true));
+    channel.job_now(job("a", 1, 3, false));
+    assert_eq!(channel.jobs_now(), vec![job("a", 1, 0, true)]);
+}
+
+#[test]
+fn jobs_that_never_end_are_still_let_go_once_too_many_are_known() {
+    let (channel, _address) = AppChannel::bind().expect("bound");
+    for started in 0..40 {
+        channel.job_now(job(&format!("job-{started}"), started, 0, false));
+    }
+    let known = channel.jobs_now();
+    assert_eq!(known.len(), 32);
+    assert!(!known.iter().any(|now| now.id == "job-0"));
+    assert!(known.iter().any(|now| now.id == "job-39"));
 }

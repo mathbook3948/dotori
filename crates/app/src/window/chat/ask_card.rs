@@ -26,8 +26,9 @@ use crate::window::identity::Particle;
 use crate::window::identity::called;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::now;
+use crate::window::parts::Card;
 use crate::window::parts::MONO;
-use crate::window::parts::on_dotori_side;
+use crate::window::parts::card;
 use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
 use crate::window::select::Pen;
@@ -43,7 +44,7 @@ impl ChatView {
         (id, tool, input): (u64, &str, &str),
         pen: &Pen,
         cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    ) -> Card {
         let (server, name) = tool.split_once("__").unwrap_or(("", tool));
         let own = is_own(tool);
         let erase = tool == crate::forget::FORGET;
@@ -197,189 +198,134 @@ impl ChatView {
                     .child(button("allow", words().chat.allow, (true, false), cx)),
             ),
         };
-        on_dotori_side(
-            div()
-                .debug_selector(move || format!("ask-{id}"))
-                .flex()
-                .flex_col()
-                .gap_3()
-                .px_4()
-                .py_3()
-                .rounded_xl()
-                .bg(fill)
-                .lifted(theme)
-                .child(
-                    div().flex().items_center().gap_2().child(
-                        div()
-                            .flex_1()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(asked::title(tool, &called(Particle::Subject))),
-                    ),
-                )
-                .when(!own, |card| {
-                    card.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .text_xs()
-                            .when(!server.is_empty(), |row| {
-                                row.child(
-                                    div()
-                                        .px_1p5()
-                                        .rounded_sm()
-                                        .bg(theme.canvas)
-                                        .text_color(theme.muted)
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(SharedString::from(server.to_owned())),
-                                )
-                            })
-                            .child(
+        card(theme, fill)
+            .debug_selector(move || format!("ask-{id}"))
+            .child(
+                div().flex().items_center().gap_2().child(
+                    div()
+                        .flex_1()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(asked::title(tool, &called(Particle::Subject))),
+                ),
+            )
+            .when(!own, |card| {
+                card.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .text_xs()
+                        .when(!server.is_empty(), |row| {
+                            row.child(
                                 div()
-                                    .font_family(MONO)
-                                    .text_color(theme.text)
-                                    .child(SharedString::from(name.to_owned())),
-                            ),
-                    )
-                })
-                .child(if let Some(card) = &skill {
-                    skill_view(theme, id, card, pen)
-                } else {
-                    let field = |(key, value): &(String, String)| {
-                        let code = asked::is_code(key);
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .text_xs()
+                                    .px_1p5()
+                                    .rounded_sm()
+                                    .bg(theme.canvas)
                                     .text_color(theme.muted)
-                                    .child(SharedString::from(field_label(key).to_owned())),
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(SharedString::from(server.to_owned())),
                             )
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .when(code, |value| {
-                                        value
-                                            .font_family(MONO)
-                                            .text_size(px(12.5))
-                                            .line_height(px(19.))
-                                    })
-                                    .child(prose_in(value, Some(pen))),
-                            )
-                    };
-                    let shown = if folds {
-                        opened.map(|at| {
-                            let elapsed = now(cx).saturating_duration_since(at);
-                            if MESSAGE_ENTER.moving(elapsed) {
-                                MESSAGE_ENTER.at(elapsed)
-                            } else {
-                                1.0
-                            }
                         })
-                    } else {
-                        (count > 0).then_some(1.0)
-                    };
-                    let records = shown.map(|progress| {
-                        let list = div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .when(folds, |list| {
-                                list.pt_3().border_t_1().border_color(theme.line)
-                            })
-                            .text_size(px(13.))
-                            .line_height(px(18.))
-                            .children(
-                                related
-                                    .iter()
-                                    .flat_map(|(_, value)| value.lines())
-                                    .take(if all { count } else { RECORDS_FIRST })
-                                    .enumerate()
-                                    .map(|(n, line)| {
-                                        let (when, said) = record_parts(line);
-                                        div()
-                                            .debug_selector(move || format!("record-{id}-{n}"))
-                                            .flex()
-                                            .gap_2()
-                                            .children(when.map(|when| {
-                                                div()
-                                                    .flex_none()
-                                                    .font_family(MONO)
-                                                    .text_xs()
-                                                    .text_color(theme.muted)
-                                                    .child(SharedString::from(when.to_owned()))
-                                            }))
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .child(prose_in(said, Some(pen))),
-                                            )
-                                    }),
-                            )
-                            .when(!all && count > RECORDS_FIRST, |list| {
-                                list.child(
-                                    div().flex().child(
-                                        div()
-                                            .id(SharedString::from(format!("more-{id}")))
-                                            .debug_selector(move || format!("more-{id}"))
-                                            .ml(px(-6.))
-                                            .px_1p5()
-                                            .py_0p5()
-                                            .rounded_md()
-                                            .text_xs()
-                                            .text_color(theme.muted)
-                                            .cursor_pointer()
-                                            .hover(|more| more.bg(theme.selection))
-                                            .child((words().chat.more_records)(
-                                                count - RECORDS_FIRST,
-                                            ))
-                                            .in_tab_order(theme)
-                                            .on_click(cx.listener(
-                                                move |view, _: &ClickEvent, _, cx| {
-                                                    view.whole.insert(id);
-                                                    cx.notify();
-                                                },
-                                            )),
-                                    ),
-                                )
-                            });
-                        entering(list, progress)
-                    });
+                        .child(
+                            div()
+                                .font_family(MONO)
+                                .text_color(theme.text)
+                                .child(SharedString::from(name.to_owned())),
+                        ),
+                )
+            })
+            .child(if let Some(card) = &skill {
+                skill_view(theme, id, card, pen)
+            } else {
+                let field = |(key, value): &(String, String)| {
+                    let code = asked::is_code(key);
                     div()
                         .flex()
                         .flex_col()
-                        .gap_3()
-                        .children(
-                            lead.iter()
-                                .map(|(_, value)| div().child(prose_in(value, Some(pen)))),
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted)
+                                .child(SharedString::from(field_label(key).to_owned())),
                         )
-                        .children(self.spot_view(theme, id))
-                        .when(!rest.is_empty(), |body| {
-                            body.child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_2()
-                                    .children(rest.iter().map(&field)),
-                            )
+                        .child(
+                            div()
+                                .min_w_0()
+                                .when(code, |value| {
+                                    value
+                                        .font_family(MONO)
+                                        .text_size(px(12.5))
+                                        .line_height(px(19.))
+                                })
+                                .child(prose_in(value, Some(pen))),
+                        )
+                };
+                let shown = if folds {
+                    opened.map(|at| {
+                        let elapsed = now(cx).saturating_duration_since(at);
+                        if MESSAGE_ENTER.moving(elapsed) {
+                            MESSAGE_ENTER.at(elapsed)
+                        } else {
+                            1.0
+                        }
+                    })
+                } else {
+                    (count > 0).then_some(1.0)
+                };
+                let records = shown.map(|progress| {
+                    let list = div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .when(folds, |list| {
+                            list.pt_3().border_t_1().border_color(theme.line)
                         })
-                        .children(records)
-                        .when(cut, |body| {
-                            body.child(
-                                div().flex().justify_end().child(
+                        .text_size(px(13.))
+                        .line_height(px(18.))
+                        .children(
+                            related
+                                .iter()
+                                .flat_map(|(_, value)| value.lines())
+                                .take(if all { count } else { RECORDS_FIRST })
+                                .enumerate()
+                                .map(|(n, line)| {
+                                    let (when, said) = record_parts(line);
                                     div()
-                                        .id(SharedString::from(format!("whole-{id}")))
-                                        .px_2()
+                                        .debug_selector(move || format!("record-{id}-{n}"))
+                                        .flex()
+                                        .gap_2()
+                                        .children(when.map(|when| {
+                                            div()
+                                                .flex_none()
+                                                .font_family(MONO)
+                                                .text_xs()
+                                                .text_color(theme.muted)
+                                                .child(SharedString::from(when.to_owned()))
+                                        }))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .child(prose_in(said, Some(pen))),
+                                        )
+                                }),
+                        )
+                        .when(!all && count > RECORDS_FIRST, |list| {
+                            list.child(
+                                div().flex().child(
+                                    div()
+                                        .id(SharedString::from(format!("more-{id}")))
+                                        .debug_selector(move || format!("more-{id}"))
+                                        .ml(px(-6.))
+                                        .px_1p5()
                                         .py_0p5()
                                         .rounded_md()
                                         .text_xs()
-                                        .text_color(theme.text)
+                                        .text_color(theme.muted)
                                         .cursor_pointer()
                                         .hover(|more| more.bg(theme.selection))
-                                        .child(words().chat.show_whole)
+                                        .child((words().chat.more_records)(count - RECORDS_FIRST))
                                         .in_tab_order(theme)
                                         .on_click(cx.listener(
                                             move |view, _: &ClickEvent, _, cx| {
@@ -389,10 +335,51 @@ impl ChatView {
                                         )),
                                 ),
                             )
-                        })
-                })
-                .children(footer),
-        )
+                        });
+                    entering(list, progress)
+                });
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .children(
+                        lead.iter()
+                            .map(|(_, value)| div().child(prose_in(value, Some(pen)))),
+                    )
+                    .children(self.spot_view(theme, id))
+                    .when(!rest.is_empty(), |body| {
+                        body.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .children(rest.iter().map(&field)),
+                        )
+                    })
+                    .children(records)
+                    .when(cut, |body| {
+                        body.child(
+                            div().flex().justify_end().child(
+                                div()
+                                    .id(SharedString::from(format!("whole-{id}")))
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_md()
+                                    .text_xs()
+                                    .text_color(theme.text)
+                                    .cursor_pointer()
+                                    .hover(|more| more.bg(theme.selection))
+                                    .child(words().chat.show_whole)
+                                    .in_tab_order(theme)
+                                    .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                                        view.whole.insert(id);
+                                        cx.notify();
+                                    })),
+                            ),
+                        )
+                    })
+            })
+            .children(footer)
     }
 }
 

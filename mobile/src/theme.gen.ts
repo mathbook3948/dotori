@@ -330,5 +330,6 @@ export const tokens = {
     attachment: 56,
     "attachment-file": 200,
     qr: 200,
+    "qr-beside": 280,
   },
 } as const;

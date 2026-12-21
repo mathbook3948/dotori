@@ -33,9 +33,9 @@ use super::agent::Agent;
 use super::agent::read_hints;
 use super::agent::version_of;
 use super::events::watch;
+use super::fit_in;
 use super::install::profile_for;
 use super::install::set_preferences;
-use super::metrics;
 use super::page::guard_documents;
 use super::page::keep_sign_in_in_page;
 use super::page::refuse_account_requests;
@@ -529,18 +529,13 @@ impl Browser {
             None,
         )
         .await?;
-        main.shown.store(true, Ordering::SeqCst);
+        main.shown_on(&self.screen, json!({}));
         *self.shown.lock().expect("unpoisoned") = Some(Shown {
             cdp: Arc::clone(&cdp),
             tab: Arc::clone(&main),
         });
         if let Some(fit) = self.screen.fit() {
-            cdp.send(
-                "Emulation.setDeviceMetricsOverride",
-                metrics(fit),
-                Some(&session),
-            )
-            .await?;
+            fit_in(&cdp, &session, fit).await?;
         }
         if self.screen.watched() {
             cdp.send(

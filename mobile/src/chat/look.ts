@@ -5,6 +5,7 @@ import {
 import { Platform, StyleSheet } from "react-native";
 import { css } from "react-native-reanimated";
 import { moves } from "../character/look";
+import { HEAD_BUTTON } from "../page/look";
 import {
   inkOn,
   motion,
@@ -50,7 +51,6 @@ export const FROST = {
 export const GLASS_OUT = { ...GLASS_IN, style: "none" } as const;
 export const RISE = spacing.rise;
 export const CHART = 120;
-export const SETTING_LINES = 160;
 export const TOGGLE_WIDTH = 46;
 export const TOGGLE_HEIGHT = 28;
 export const TOGGLE_KNOB = 24;
@@ -80,6 +80,11 @@ const rise = css.keyframes({
   to: { transform: [{ scale: 1 }] },
 });
 
+const lift = css.keyframes({
+  from: { opacity: 0, transform: [{ translateY: spacing.slide }] },
+  to: { opacity: 1, transform: [{ translateY: 0 }] },
+});
+
 const unfold = css.keyframes({
   from: { transform: [{ scale: 0.6 }] },
   to: { transform: [{ scale: 1 }] },
@@ -104,6 +109,12 @@ export const moving = css.create({
     animationTimingFunction: motion.greet.timingFunction,
     animationFillMode: "both",
     transformOrigin: "50% 0%",
+  },
+  sheet: {
+    animationName: lift,
+    animationDuration: motion.greet.duration,
+    animationTimingFunction: motion.greet.timingFunction,
+    animationFillMode: "both",
   },
   scrim: {
     animationName: fadeIn,
@@ -204,6 +215,64 @@ function sheet(scheme: Scheme) {
       ...typography.body,
       fontWeight: 600,
     },
+    job: {
+      ...card,
+      flexDirection: "row",
+      alignItems: "flex-start",
+      backgroundColor: palette.surface,
+    },
+    jobMark: { marginTop: spacing.ring },
+    jobWords: { flex: 1, gap: spacing.xs },
+    jobTitle: { color: palette.text, ...typography.body, fontWeight: 600 },
+    jobSaid: { color: palette.muted, ...typography.small },
+    jobFailed: { color: palette.danger, ...typography.small },
+    jobSheetSpot: { position: "absolute", left: 0, right: 0, bottom: 0 },
+    jobSheet: {
+      maxHeight: "85%",
+      paddingTop: spacing.xl,
+      paddingHorizontal: spacing.xl,
+      borderTopLeftRadius: rounded.group,
+      borderTopRightRadius: rounded.group,
+      backgroundColor: palette.surface,
+      boxShadow: soft(scheme, 2),
+      ...rim,
+    },
+    jobSheetHead: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: spacing.md,
+    },
+    jobSheetTitle: { color: palette.text, ...typography.title },
+    jobSheetList: { flexGrow: 0 },
+    jobSheetBody: { paddingBottom: spacing.xl },
+    jobSheetFold: {
+      marginTop: spacing.lg,
+      paddingTop: spacing.lg,
+      gap: spacing.sm,
+      borderTopWidth: 1,
+      borderTopColor: palette.line,
+    },
+    jobSheetPart: { marginTop: spacing.xl, gap: spacing.sm },
+    jobSheetLabel: {
+      color: palette.muted,
+      ...typography.caption,
+      fontWeight: 600,
+    },
+    jobRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: spacing.md,
+      paddingVertical: spacing.xs,
+    },
+    jobRowText: { flex: 1, color: palette.text, ...typography.small },
+    jobRowMuted: { flex: 1, color: palette.muted, ...typography.small },
+    jobRowFailed: { flex: 1, color: palette.danger, ...typography.small },
+    jobRowWhen: {
+      color: palette.muted,
+      ...typography.caption,
+      fontVariant: ["tabular-nums"],
+    },
+    jobAbout: { color: palette.text, ...typography.body },
     failed: { ...card, backgroundColor: palette["danger-soft"] },
     failedHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
     failedFoot: {
@@ -454,28 +523,20 @@ function sheet(scheme: Scheme) {
       right: 0,
       backgroundImage: `linear-gradient(${palette.canvas}D9, ${palette.canvas}00)`,
     },
-    pageHead: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.xs,
-      paddingHorizontal: spacing.md,
-      paddingTop: spacing.xs,
-      paddingBottom: spacing.lg,
-    },
     pageBack: {
-      width: BUTTON,
-      height: BUTTON,
+      width: HEAD_BUTTON,
+      height: HEAD_BUTTON,
       alignItems: "center",
       justifyContent: "center",
       borderRadius: rounded.full,
+      backgroundColor: palette.bubble,
     },
-    pageTitle: { flex: 1, color: palette.text, ...typography.heading },
     pageList: { paddingHorizontal: spacing.lg, paddingBottom: spacing.group },
     pageCard: {
       flexGrow: 0,
       borderWidth: 1,
       borderColor: palette.line,
-      borderRadius: rounded.xl,
+      borderRadius: rounded.group,
       backgroundColor: palette.surface,
       overflow: "hidden",
     },
@@ -746,62 +807,6 @@ function sheet(scheme: Scheme) {
     countedFigure: { flex: 1, gap: spacing.ring },
     countedValue: { color: palette.text, ...typography.small, fontWeight: 500 },
     usageGroup: { gap: spacing.sm, paddingTop: spacing.xl },
-    settingsRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.md,
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.md,
-      backgroundColor: palette.surface,
-    },
-    settingField: {
-      gap: spacing.sm,
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.md,
-      backgroundColor: palette.surface,
-    },
-    settingLines: {
-      color: palette.text,
-      ...typography.body,
-      minHeight: SETTING_LINES,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-      borderRadius: rounded.lg,
-      backgroundColor: palette.canvas,
-      textAlignVertical: "top",
-      outlineStyle: "solid",
-      outlineWidth: 0,
-    },
-    settingChoices: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-    settingChoice: {
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.sm,
-      borderRadius: rounded.full,
-      borderWidth: 1,
-      borderColor: palette.line,
-    },
-    settingChosen: {
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.sm,
-      borderRadius: rounded.full,
-      borderWidth: 1,
-      borderColor: palette.text,
-      backgroundColor: palette.text,
-    },
-    settingChoiceText: { color: palette.text, ...typography.body },
-    settingChosenText: {
-      color: palette.canvas,
-      ...typography.body,
-      fontWeight: 600,
-    },
-    settingShown: { color: palette.muted, ...typography.body },
-    settingNote: {
-      marginBottom: spacing.md,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-      borderRadius: rounded.lg,
-      backgroundColor: palette["danger-soft"],
-    },
     browserScreen: { flex: 1, backgroundColor: palette.canvas },
     browserHead: {
       flexDirection: "row",
@@ -1035,6 +1040,8 @@ function sheet(scheme: Scheme) {
       backgroundColor: palette.bubble,
     },
     nameText: { color: palette.text, ...typography.small, fontWeight: 600 },
+    nameRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+    nameCount: { color: palette.muted, ...typography.small, fontWeight: 600 },
     ownerBubble: { ...bubble, backgroundColor: palette.primary },
     assistantBubble: {
       ...bubble,

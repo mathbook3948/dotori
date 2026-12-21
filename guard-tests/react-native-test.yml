@@ -187,3 +187,27 @@ invalid:
   - '<Text selectable={true}>{keptTogether(page.text)}</Text>'
   - '<Text selectable children={keptTogether(page.text)} />'
   - '<Text selectable style={styles.fact}>{keptTogether(page.text)}</Text>'
+---
+id: one-language
+valid:
+  - 'const text = words.send;'
+  - 'speak("ko");'
+invalid:
+  - 'const locale = Intl.DateTimeFormat().resolvedOptions().locale;'
+  - 'const said = wordsFor("en");'
+  - 'const [first] = getLocales();'
+  - 'import { getLocales } from "expo-localization";'
+  - 'const shown = count.toLocaleString();'
+  - 'const day = when.toLocaleDateString("ko-KR");'
+  - 'const order = a.localeCompare(b);'
+  - 'const money = new Intl.NumberFormat().format(3);'
+  - 'const kind = Intl.PluralRules();'
+---
+id: words-are-read-when-drawn
+valid:
+  - 'function Row() { return words.send; }'
+  - 'const label = () => words.send;'
+  - 'const NAMES = { key: "failedKey" } as const;'
+invalid:
+  - 'const REASONS = { key: words.failedKey };'
+  - 'export const FIRST = words.assistant;'

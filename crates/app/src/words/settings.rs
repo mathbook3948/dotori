@@ -334,6 +334,8 @@ pub(crate) struct Settings {
     /// The caption under that section's title.
     pub(crate) vault_about: &'static str,
     pub(crate) vault_empty: &'static str,
+    /// What the connections part on a phone says while no messenger or connector is set up.
+    pub(crate) connections_empty: &'static str,
     pub(crate) vault_search: &'static str,
     pub(crate) no_id: &'static str,
     /// The names of the vault table's columns: the site, and the account kept for it.
@@ -668,6 +670,7 @@ pub(crate) const KOREAN: Settings = Settings {
     not_on_phone: "이 설정은 PC에서 바꿔 주세요",
     vault_about: "맡긴 값은 암호화해 보관하고, 대화하는 AI는 그 값을 보지 못해요",
     vault_empty: "아직 금고에 맡긴 것이 없어요",
+    connections_empty: "아직 연결한 메신저나 커넥터가 없어요",
     vault_search: "금고에서 찾기",
     no_id: "아이디 없는 계정",
     vault_site: "사이트",
@@ -999,6 +1002,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     not_on_phone: "Change this setting on the PC.",
     vault_about: "Everything here is kept encrypted, and the AI model never sees a value.",
     vault_empty: "Nothing in the vault yet.",
+    connections_empty: "No messenger or connector is set up yet.",
     vault_search: "Find in the vault",
     no_id: "No username",
     vault_site: "Site",

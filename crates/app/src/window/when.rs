@@ -30,12 +30,14 @@ pub(crate) fn marks(lines: &[ToWindow], zone: &TimeZone, today: Date) -> Vec<Mar
                 | ToWindow::Reply { at, .. }
                 | ToWindow::Traffic { at, .. }
                 | ToWindow::Ask { at, .. }
+                | ToWindow::Job { at, .. }
                 | ToWindow::Form { at, .. }
                 | ToWindow::ModelFailed { at, .. } => *at,
                 ToWindow::BrowserAt { .. }
                 | ToWindow::Named { .. }
                 | ToWindow::Live
                 | ToWindow::Working { .. }
+                | ToWindow::JobNow { .. }
                 | ToWindow::Decided { .. }
                 | ToWindow::Lapsed { .. }
                 | ToWindow::Ran { .. }

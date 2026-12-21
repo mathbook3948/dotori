@@ -52,6 +52,7 @@ async fn a_run_returns_the_agent_answer_and_its_failures() {
         limit: Duration::from_secs(10),
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
+        steps: Arc::new(()),
     };
     let spec = |title: &str| SubSessionSpec {
         title: String::from(title),
@@ -59,6 +60,7 @@ async fn a_run_returns_the_agent_answer_and_its_failures() {
         folder: None,
         provider: None,
         pc: None,
+        ..SubSessionSpec::default()
     };
     let done = runner.run(spec("hi")).await;
     assert!(
@@ -100,6 +102,7 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
         limit: Duration::from_secs(10),
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
+        steps: Arc::new(()),
     };
     let spec = |at: Option<&Path>| SubSessionSpec {
         title: String::from("t"),
@@ -107,6 +110,7 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
         folder: at.map(|at| at.display().to_string()),
         provider: None,
         pc: None,
+        ..SubSessionSpec::default()
     };
 
     let there = runner.run(spec(Some(&project))).await;
@@ -158,6 +162,7 @@ async fn a_run_past_its_limit_ends_with_everything_it_started() {
         limit: Duration::from_secs(1),
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
+        steps: Arc::new(()),
     };
     let outcome = runner
         .run(SubSessionSpec {
@@ -166,6 +171,7 @@ async fn a_run_past_its_limit_ends_with_everything_it_started() {
             folder: None,
             provider: None,
             pc: None,
+            ..SubSessionSpec::default()
         })
         .await;
     assert!(
@@ -204,6 +210,7 @@ async fn pi_gives_its_last_text() {
             limit: Duration::from_secs(10),
             hidden_env: Vec::new(),
             approver: Arc::new(AllowAll),
+            steps: Arc::new(()),
         };
         let outcome = runner
             .run(SubSessionSpec {
@@ -212,6 +219,7 @@ async fn pi_gives_its_last_text() {
                 folder: None,
                 provider: None,
                 pc: None,
+                ..SubSessionSpec::default()
             })
             .await;
         assert!(
@@ -265,6 +273,7 @@ async fn opencode_runs_one_session_over_the_agent_client_protocol() {
         limit: Duration::from_secs(10),
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
+        steps: Arc::new(()),
     };
     let outcome = runner
         .run(SubSessionSpec {
@@ -273,6 +282,7 @@ async fn opencode_runs_one_session_over_the_agent_client_protocol() {
             folder: None,
             provider: None,
             pc: None,
+            ..SubSessionSpec::default()
         })
         .await;
     assert_eq!(outcome, SubSessionOutcome::Finished(String::from("done")));
@@ -338,6 +348,7 @@ async fn codex_runs_one_thread_over_its_app_server() {
         limit: Duration::from_secs(10),
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
+        steps: Arc::new(()),
     };
     let outcome = runner
         .run(SubSessionSpec {
@@ -346,6 +357,7 @@ async fn codex_runs_one_thread_over_its_app_server() {
             folder: None,
             provider: None,
             pc: None,
+            ..SubSessionSpec::default()
         })
         .await;
     assert_eq!(outcome, SubSessionOutcome::Finished(String::from("done")));
@@ -393,6 +405,7 @@ async fn a_server_that_is_down_fails_the_run_before_it_starts() {
         limit: Duration::from_secs(1),
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
+        steps: Arc::new(()),
     };
     let outcome = runner
         .run(SubSessionSpec {
@@ -401,6 +414,7 @@ async fn a_server_that_is_down_fails_the_run_before_it_starts() {
             folder: None,
             provider: None,
             pc: None,
+            ..SubSessionSpec::default()
         })
         .await;
     assert!(
@@ -455,6 +469,7 @@ async fn an_agent_in_the_sandbox_reads_neither_dotori_s_folder_nor_runs_outside_
         limit: Duration::from_secs(20),
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
+        steps: Arc::new(()),
     };
 
     let outcome = runner
@@ -464,6 +479,7 @@ async fn an_agent_in_the_sandbox_reads_neither_dotori_s_folder_nor_runs_outside_
             folder: None,
             provider: None,
             pc: None,
+            ..SubSessionSpec::default()
         })
         .await;
 

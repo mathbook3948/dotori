@@ -55,6 +55,12 @@ pub(crate) trait Host: Send + Sync {
     /// Whether `method` answers at once in Playwright, as `page.url()` and `page.locator()` do,
     /// instead of returning a promise.
     fn at_once(&self, this: &Native, method: &str) -> bool;
+
+    /// What the host does once the code's own work is done, while calls it did not await may
+    /// still run, such as letting go of what it held for the code.
+    fn code_done(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
 }
 
 #[derive(Debug, PartialEq)]

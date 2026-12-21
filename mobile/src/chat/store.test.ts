@@ -511,3 +511,67 @@ test("a new jump keeps its own glow when an earlier one runs out", async () => {
   await Bun.sleep(30);
   expect(store.snapshot().sought).toBe(null);
 });
+
+const JOB = {
+  id: "j1",
+  title: "Weekly weather",
+  about: "Asked for the week by day.",
+  at: 1,
+  ended: null,
+} as const;
+
+test("a handed job stays one card where it was handed, as its news comes", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link, () => new Date(1000));
+  const leave = store.subscribe(() => {});
+  fake.send({ kind: "line", line: line("1", "owner", "hand it off") });
+  fake.send({ kind: "working", busy: true });
+  fake.send({ kind: "job", job: JOB });
+  fake.send({
+    kind: "jobNow",
+    now: { id: "j1", started: 500, steps: [], count: 0, ended: null },
+  });
+  expect(store.snapshot().working).toBe(true);
+  fake.send({ kind: "job", job: JOB });
+  const jobs = store.snapshot().cards.filter((card) => card.kind === "job");
+  expect(jobs.map((card) => [card.id, card.after])).toEqual([["job-j1", 1]]);
+  expect(store.snapshot().jobs.get("j1")?.started).toBe(500);
+  leave();
+});
+
+test("the clock ticks only while a job runs and someone looks", async () => {
+  const fake = recordingLink();
+  let at = 0;
+  const store = chatStore(fake.link, () => new Date((at += 1000)));
+  const leave = store.subscribe(() => {});
+  fake.send({ kind: "job", job: JOB });
+  fake.send({
+    kind: "jobNow",
+    now: { id: "j1", started: 0, steps: [], count: 0, ended: null },
+  });
+  const first = store.snapshot().clock;
+  await Bun.sleep(1100);
+  expect(store.snapshot().clock).toBeGreaterThan(first);
+  fake.send({
+    kind: "jobNow",
+    now: {
+      id: "j1",
+      started: 0,
+      steps: [],
+      count: 0,
+      ended: { at: 9, finished: true },
+    },
+  });
+  const ended = store.snapshot().clock;
+  await Bun.sleep(1100);
+  expect(store.snapshot().clock).toBe(ended);
+  leave();
+});
+
+test("a job opens in its sheet and closes", () => {
+  const store = chatStore(recordingLink().link);
+  store.openJob("j1");
+  expect(store.snapshot().opened).toBe("j1");
+  store.closeJob();
+  expect(store.snapshot().opened).toBeNull();
+});

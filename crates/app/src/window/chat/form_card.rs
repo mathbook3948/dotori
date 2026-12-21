@@ -22,6 +22,7 @@ use crate::asked::form_field_label as field_label;
 use crate::asked::form_lines as lines_under_the_title;
 use crate::asked::form_title as title;
 use crate::window::icons::PLUG_ICON;
+use crate::window::parts;
 use crate::window::parts::Value;
 use crate::window::parts::open_web;
 use crate::window::parts::outcome;
@@ -99,7 +100,7 @@ fn mark(theme: &Theme, form: &Form) -> gpui::Svg {
 
 /// What came of a form card, as the conversation keeps it once the card is answered.
 pub(super) fn came_chip(theme: &Theme, form: &Form, closed: &Closed) -> Div {
-    outcome(theme, mark(theme, form), prose(&came(form, closed)))
+    outcome(theme, mark(theme, form), prose(&came(form, closed))).into_element()
 }
 
 impl ChatView {
@@ -257,20 +258,14 @@ impl ChatView {
                     theme,
                     mark(theme, &card.form),
                     thinking(theme.muted, ("form-working", id)),
-                ),
+                )
+                .into_element(),
             };
             return Some(line.into_any_element());
         }
-        let shell = div()
-            .id(("form-card", id))
-            .flex()
-            .flex_col()
-            .gap_3()
-            .w_full()
-            .max_w(px(FORM))
+        let shell = parts::card(theme, theme.surface)
+            .debug_selector(move || format!("form-card-{id}"))
             .p_5()
-            .rounded_xl()
-            .bg(theme.surface)
             .border_t_1()
             .border_color(theme.rim);
         let inputs: Vec<Entity<TextInput>> =
@@ -400,41 +395,39 @@ impl ChatView {
             .clone()
             .map(|note| div().text_xs().text_color(theme.danger).child(note));
         Some(
-            div()
-                .flex()
+            shell
+                .shadow_md()
                 .child(
-                    shell
-                        .shadow_md()
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_0p5()
                         .child(
                             div()
                                 .flex()
-                                .flex_col()
-                                .gap_0p5()
+                                .items_center()
+                                .gap_2()
+                                .child(mark(theme, &card.form))
                                 .child(
                                     div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(mark(theme, &card.form))
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .text_base()
-                                                .line_height(px(24.))
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .child(SharedString::from(title)),
-                                        ),
-                                )
-                                .children(lines_under_the_title(&card.form).into_iter().map(
-                                    |line| div().text_xs().text_color(theme.muted).child(line),
-                                )),
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_base()
+                                        .line_height(px(24.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(SharedString::from(title)),
+                                ),
                         )
-                        .children(rows)
-                        .children(link)
-                        .children(note)
-                        .child(actions),
+                        .children(
+                            lines_under_the_title(&card.form)
+                                .into_iter()
+                                .map(|line| div().text_xs().text_color(theme.muted).child(line)),
+                        ),
                 )
+                .children(rows)
+                .children(link)
+                .children(note)
+                .child(actions)
                 .into_any_element(),
         )
     }
