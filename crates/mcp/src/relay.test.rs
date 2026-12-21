@@ -653,6 +653,64 @@ async fn a_stateless_server_is_asked_without_a_handshake_and_every_kind_of_conte
 }
 
 #[tokio::test]
+async fn a_stateless_server_that_starts_slower_than_the_probe_wait_is_still_asked_without_a_handshake()
+ {
+    let Some(python) = python() else {
+        return;
+    };
+    let slow = format!("import time\ntime.sleep(6){MODERN_FAKE}");
+
+    let (tools, failed) = relay(vec![command("docs", python, &slow)]).await;
+
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(
+        tools[0].call(json!({})).await.expect("called"),
+        "found\n[image: image/png, about 3 bytes]\n[link a.txt file:///a.txt]\n[file:///b.txt]\ninside b"
+    );
+}
+
+#[tokio::test]
+async fn an_older_server_that_starts_slower_than_the_probe_wait_turns_the_probe_down_and_shakes_hands()
+ {
+    let Some(python) = python() else {
+        return;
+    };
+    let slow = format!("import time\ntime.sleep(6)\n{PINGS_FIRST}");
+
+    let (tools, failed) = relay(vec![command("old", python, &slow)]).await;
+
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(tools[0].call(json!({})).await.expect("called"), "pinged {}");
+}
+
+const SILENT_ON_DISCOVER: &str = r#"
+import json, sys
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message or message["method"] == "server/discover":
+        continue
+    if message["method"] == "initialize":
+        result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "old"}}
+    else:
+        result = {"tools": [{"name": "quiet", "inputSchema": {"type": "object"}}]}
+    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}) + "\n")
+    sys.stdout.flush()
+"#;
+
+#[tokio::test]
+async fn an_older_server_that_never_answers_the_probe_is_shaken_hands_with() {
+    let Some(python) = python() else {
+        return;
+    };
+
+    let (tools, failed) = relay(vec![command("old", python, SILENT_ON_DISCOVER)]).await;
+
+    assert!(failed.is_empty(), "{failed:?}");
+    let names: Vec<String> = tools.iter().map(|tool| tool.name().to_string()).collect();
+    assert_eq!(names, ["old__quiet"]);
+}
+
+#[tokio::test]
 async fn an_older_server_that_pings_before_it_answers_gets_its_pong() {
     let Some(python) = python() else {
         return;

@@ -543,6 +543,230 @@ async fn the_browser_never_runs_without_chromes_sandbox() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+fn chosen_profile(browser: &Browser) -> PathBuf {
+    let chosen = browser.executable().expect("a browser");
+    let profile = profile_for(&browser.config.profiles, chosen.kind);
+    std::fs::create_dir_all(&profile).expect("a profile folder");
+    profile
+}
+
+#[cfg(unix)]
+fn left_browser(profile: &Path) -> std::process::Child {
+    let mut command = dotori_native::command(test_chrome().expect("DOTORI_TEST_CHROME"));
+    command
+        .arg(format!("--user-data-dir={}", profile.display()))
+        .args([
+            "--headless=new",
+            "--no-first-run",
+            "--remote-debugging-port=0",
+            "about:blank",
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let child = dotori_native::spawn(&mut command).expect("a left browser");
+    let until = std::time::Instant::now() + START_WAIT;
+    while std::fs::symlink_metadata(profile.join("SingletonLock")).is_err() {
+        assert!(
+            std::time::Instant::now() < until,
+            "the left browser never took the profile"
+        );
+        std::thread::sleep(POLL);
+    }
+    child
+}
+
+#[cfg(unix)]
+async fn a_left_browser_is_ended_and_a_new_one_starts(recorded: bool, older_host: bool) {
+    let browser = browser();
+    let profile = chosen_profile(&browser);
+    let mut left = left_browser(&profile);
+    if recorded {
+        super::profile::keep_started(&profile, Some(left.id()));
+    }
+    if older_host {
+        let mark = profile.join("SingletonLock");
+        std::fs::remove_file(&mark).expect("the mark removed");
+        std::os::unix::fs::symlink(format!("an-older-name.local-{}", left.id()), &mark)
+            .expect("the mark under an older name");
+    }
+
+    let opened = browser.open(&Tab::Main).await;
+
+    let (running, _) = opened.expect("a new browser started");
+    assert_ne!(running.child.lock().await.id(), Some(left.id()));
+    let ended = time::timeout(CLOSE_WAIT, async {
+        loop {
+            if left.try_wait().expect("waited").is_some() {
+                return;
+            }
+            time::sleep(POLL).await;
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the left browser still runs");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_browser_an_ended_dotori_recorded_is_ended_and_a_new_one_starts() {
+    a_left_browser_is_ended_and_a_new_one_starts(true, false).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_browser_left_on_the_profile_with_no_record_is_ended_and_a_new_one_starts() {
+    a_left_browser_is_ended_and_a_new_one_starts(false, false).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_browser_left_under_an_older_host_name_is_ended_rather_than_shared() {
+    a_left_browser_is_ended_and_a_new_one_starts(false, true).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_mark_left_under_an_older_host_name_is_cleared_and_the_browser_starts() {
+    let browser = browser();
+    let profile = chosen_profile(&browser);
+    std::os::unix::fs::symlink(
+        format!("an-older-name-of-this-pc.local-{}", std::process::id()),
+        profile.join("SingletonLock"),
+    )
+    .expect("a mark");
+
+    let opened = browser.open(&Tab::Main).await;
+
+    opened.expect("the browser started");
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_second_dotori_process_on_the_same_profile_is_told_so() {
+    let config = config();
+    let first = Browser::new(config.clone());
+    let _running = first.open(&Tab::Main).await.expect("the first started");
+    let second = Browser::new(config);
+
+    let refused = second.open(&Tab::Main).await;
+
+    let Err(refused) = refused else {
+        panic!("two browsers ran on one profile");
+    };
+    assert!(refused.contains("another dotori process"), "{refused}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_browser_that_ends_as_it_starts_says_why_and_keeps_what_it_said() {
+    let base = std::env::temp_dir().join(format!("dotori-ends-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("a folder");
+    let program = base.join("ends.sh");
+    dotori_testing::program(
+        &program,
+        "#!/bin/sh\necho '[9:9:1221/000000.000000:ERROR:made/up.cc:1] The made-up profile cannot open.' >&2\nexit 7\n",
+    );
+    let browser = Browser::new(config_in(&base, Some(program)));
+    let profile = chosen_profile(&browser);
+
+    let refused = browser.open(&Tab::Main).await;
+
+    let Err(refused) = refused else {
+        panic!("a browser that ends started");
+    };
+    if !refused.contains("cannot run as root") {
+        assert_eq!(
+            refused,
+            "the browser ended as it started, with exit code 7: The made-up profile cannot open."
+        );
+    }
+    let kept = std::fs::read_to_string(profile.join(super::profile::FAILED)).expect("kept");
+    assert!(kept.contains("ERROR:made/up.cc:1"), "{kept}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[cfg(windows)]
+fn windows_chrome() -> PathBuf {
+    std::env::var_os("DOTORI_TEST_CHROME")
+        .map(PathBuf::from)
+        .into_iter()
+        .chain(
+            ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+                .iter()
+                .filter_map(std::env::var_os)
+                .map(|base| PathBuf::from(base).join(r"Google\Chrome\Application\chrome.exe")),
+        )
+        .find(|path| path.is_file())
+        .expect("these tests start Google Chrome; install it or set DOTORI_TEST_CHROME")
+}
+
+#[cfg(windows)]
+#[tokio::test]
+#[ignore = "starts Google Chrome; CI runs it after the other tests"]
+async fn a_browser_an_ended_dotori_left_is_ended_and_a_new_one_starts_on_windows_with_google_chrome()
+ {
+    let base = std::env::temp_dir().join(format!("dotori-left-win-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let browser = Browser::new(config_in(&base, Some(windows_chrome())));
+    let profile = chosen_profile(&browser);
+    let mut left = dotori_native::command(windows_chrome());
+    left.arg(format!("--user-data-dir={}", profile.display()))
+        .args([
+            "--headless=new",
+            "--no-first-run",
+            "--remote-debugging-port=0",
+            "about:blank",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let mut left = dotori_native::spawn(&mut left).expect("a left browser");
+    let lock = profile.join("lockfile");
+    let until = std::time::Instant::now() + START_WAIT;
+    while !(lock.exists() && std::fs::remove_file(&lock).is_err()) {
+        assert!(
+            std::time::Instant::now() < until,
+            "the left browser never took the profile"
+        );
+        std::thread::sleep(POLL);
+    }
+
+    let opened = browser.open(&Tab::Main).await;
+
+    let (running, _) = opened.expect("a new browser started");
+    assert_ne!(running.child.lock().await.id(), Some(left.id()));
+    let ended = time::timeout(CLOSE_WAIT, async {
+        loop {
+            if left.try_wait().expect("waited").is_some() {
+                return;
+            }
+            time::sleep(POLL).await;
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the left browser still runs");
+    drop(running);
+    browser.forget().await;
+    let until = std::time::Instant::now() + CLOSE_WAIT;
+    loop {
+        let still = super::profile::browsers_on(&profile);
+        if still.is_empty() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "processes on the profile outlived the browser: {still:?}"
+        );
+        time::sleep(POLL).await;
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn a_headless_agent_reads_as_a_windowed_chrome() {
     let shown = plain_agent(
@@ -1679,7 +1903,7 @@ async fn giving_the_browser_back_while_waiting_leaves_it_with_the_agent() {
 
 #[tokio::test]
 #[ignore = "starts a real Chrome"]
-async fn the_page_fills_the_owners_window_at_its_last_size_until_they_give_it_back() {
+async fn the_page_fills_the_owners_window_at_its_own_width_until_they_give_it_back() {
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let base = std::env::temp_dir().join(format!("dotori-browser-test-{}-{n}", std::process::id()));
     let (screen, _) = Screen::new();
@@ -1727,15 +1951,27 @@ async fn the_page_fills_the_owners_window_at_its_last_size_until_they_give_it_ba
         json!({ "kind": "size", "width": 900, "height": 600, "scale": 2 }),
     ))
     .expect("sent");
+    let width = before[0].as_f64().expect("a width");
+    let filled = json!([width, (600.0 * width / 900.0).round(), 2.0 * 900.0 / width]);
+    let same = |seen: &Value| {
+        seen.as_array().is_some_and(|seen| {
+            seen.iter()
+                .zip(filled.as_array().into_iter().flatten())
+                .all(|(seen, filled)| {
+                    (seen.as_f64().unwrap_or(f64::NAN) - filled.as_f64().unwrap_or(0.0)).abs()
+                        < 0.001
+                })
+        })
+    };
     let mut seen = Value::Null;
     for _ in 0..50 {
         seen = laid_out(&browser).await;
-        if seen == json!([900, 600, 2]) {
+        if same(&seen) {
             break;
         }
         time::sleep(Duration::from_millis(50)).await;
     }
-    assert_eq!(seen, json!([900, 600, 2]));
+    assert!(same(&seen), "{seen} is not {filled}");
 
     asks.send(Ask::Give(None)).expect("sent");
     for _ in 0..50 {
@@ -5375,9 +5611,161 @@ async fn dialogs_the_page_shows_while_the_model_acts_reach_its_result() {
     let late = window.read().await;
     assert!(
         late.contains(
-            "The page at https://shop.test showed an alert: \"Entries are closed.\". dotori closed it with OK."
+            "The page at https://shop.test showed an alert: \"Entries are closed.\". dotori closed it."
         ),
         "{late}"
+    );
+}
+
+const ASKS_IN_DIALOGS: &str = "<html><body><button id=go>Join</button><p id=said>none</p>\
+<script>document.getElementById('go').addEventListener('click', () => {\
+  const sure = confirm('Join the event?');\
+  const name = prompt('Your nickname?', 'guest');\
+  document.getElementById('said').textContent = sure + ' ' + name;\
+});</script></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn the_models_code_answers_the_pages_dialogs_when_it_listens() {
+    let window = watched(&[("/asks", ASKS_IN_DIALOGS)], None).await;
+    window.open("https://shop.test/asks").await;
+    let said = || window.in_page("document.getElementById('said').textContent");
+
+    let listened = window
+        .call(
+            RUN,
+            json!({ "code": "page.on('dialog', (d) => d.type() === 'prompt' ? d.accept('Kim') : d.accept());\n\
+                await page.click('#go');" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert_eq!(said().await, "true Kim");
+    assert!(
+        listened.contains("asked to confirm: \"Join the event?\". The code answered OK."),
+        "{listened}"
+    );
+    assert!(
+        listened.contains("asked for text: \"Your nickname?\". The code answered OK."),
+        "{listened}"
+    );
+
+    let waited = window
+        .call(
+            RUN,
+            json!({ "code": "const asked = page.waitForEvent('dialog');\n\
+                const clicked = page.click('#go');\n\
+                const d = await asked;\n\
+                console.log(d.type(), d.message());\n\
+                await d.dismiss();\n\
+                await clicked;" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert!(waited.contains("\n\nconfirm Join the event?\n"), "{waited}");
+    assert!(waited.contains("The code answered Cancel."), "{waited}");
+    assert!(
+        waited.contains("asked for text: \"Your nickname?\". dotori answered Cancel"),
+        "{waited}"
+    );
+    assert_eq!(said().await, "false null");
+
+    let unheard = window
+        .call(
+            RUN,
+            json!({ "code": "page.once('dialog', () => {});\nawait page.click('#go');" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert!(unheard.contains("The code answered Cancel."), "{unheard}");
+    assert_eq!(said().await, "false null");
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn dialog_listeners_come_and_go_and_a_dialog_left_held_closes_by_the_rule() {
+    let window = watched(&[("/asks", ASKS_IN_DIALOGS)], None).await;
+    window.open("https://shop.test/asks").await;
+    let said = || window.in_page("document.getElementById('said').textContent");
+
+    let again = window
+        .call(
+            RUN,
+            json!({ "code": "const first = () => {};\n\
+                page.on('dialog', first);\n\
+                page.off('dialog', first);\n\
+                page.on('dialog', (d) => d.accept('Lee'));\n\
+                await page.click('#go');" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert_eq!(said().await, "true Lee", "{again}");
+
+    let started = std::time::Instant::now();
+    let left = window
+        .call(
+            RUN,
+            json!({ "code": "const asked = page.waitForEvent('dialog');\n\
+                page.click('#go');\n\
+                console.log((await asked).message());" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert!(
+        left.contains("asked to confirm: \"Join the event?\". dotori answered Cancel."),
+        "{left}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "a click left waiting on a held dialog goes on once the code is done"
+    );
+    assert_eq!(said().await, "false null");
+}
+
+const OPENS_A_DIALOG_POPUP: &str = "<html><body><button id=open onclick=\"window.open('/popup', 'pop', 'width=400,height=400')\">Open</button>\
+<script>window.ask = () => confirm('Main page?');</script></body></html>";
+const DIALOG_POPUP: &str = "<html><body><button id=ask>Ask</button><p id=said>none</p>\
+<script>document.getElementById('ask').addEventListener('click', () => {\
+  window.opener.setTimeout(window.opener.ask, 0);\
+  document.getElementById('said').textContent = String(confirm('Popup?'));\
+});</script></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_dialog_listener_hears_only_its_own_window() {
+    let window = watched(
+        &[("/main", OPENS_A_DIALOG_POPUP), ("/popup", DIALOG_POPUP)],
+        None,
+    )
+    .await;
+    window.open("https://shop.test/main").await;
+    window
+        .call(RUN, json!({ "code": "await page.click('#open');" }))
+        .await
+        .expect("joined")
+        .expect("opened");
+
+    let both = window
+        .call(
+            RUN,
+            json!({ "code": "page.on('dialog', (d) => d.accept());\n\
+                await page.click('#ask');\n\
+                await page.waitForTimeout(1000);" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert!(
+        both.contains("asked to confirm: \"Popup?\". The code answered OK."),
+        "{both}"
+    );
+    assert!(
+        both.contains("asked to confirm: \"Main page?\". dotori answered Cancel."),
+        "{both}"
     );
 }
 
@@ -5593,4 +5981,130 @@ fn a_kept_look_reads_back_as_it_was() {
         ]
     );
     assert_eq!(agent::Agent::parse("version 1\nunknown line\n"), None);
+}
+
+impl Watched {
+    async fn next_frame(&mut self) -> (Value, Vec<Value>) {
+        let mut states = Vec::new();
+        loop {
+            let mut line = String::new();
+            time::timeout(Duration::from_secs(10), self.lines.read_line(&mut line))
+                .await
+                .expect("a frame in time")
+                .expect("read");
+            let said: Value = serde_json::from_str(line.trim()).unwrap_or(Value::Null);
+            if said["kind"] == "frame" {
+                return (said, states);
+            }
+            states.push(said);
+        }
+    }
+
+    async fn took(&mut self) {
+        self.answer(json!({ "kind": "take" })).await;
+        for _ in 0..100 {
+            if self.browser.owner.lock().await.is_some() {
+                return;
+            }
+            time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the owner never got the browser");
+    }
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn the_screen_names_the_tab_it_shows_and_every_frame_after_is_of_that_tab() {
+    let mut window = watched(&[], None).await;
+    window.open(&titled("Main")).await;
+    let run = Tab::Run(String::from("mail"));
+    let (running, other) = window.browser.open(&run).await.expect("a tab");
+    let main = running.tabs.of_tab(&Tab::Main).expect("the main tab");
+    Page::new(&running, &other)
+        .go(&titled("Mail"))
+        .await
+        .expect("opened");
+    window
+        .call_in(run, RUN, json!({ "code": "return 1;" }))
+        .await
+        .expect("joined")
+        .expect("ran");
+    loop {
+        let (frame, _) = window.next_frame().await;
+        if frame["view"] == other.own.target.as_str() {
+            break;
+        }
+    }
+
+    let asked = window.call(ASK, json!({ "reason": "Log in" }));
+    let mut named = None;
+    loop {
+        let (frame, states) = window.next_frame().await;
+        if let Some(view) = states.iter().rev().find_map(|state| state["view"].as_str()) {
+            named = Some(view.to_owned());
+        }
+        if named.as_deref() == Some(main.own.target.as_str()) {
+            assert_eq!(frame["view"], main.own.target.as_str(), "{frame:?}");
+            break;
+        }
+    }
+    asked.abort();
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn taking_the_browser_keeps_the_page_as_wide_as_it_was_shown_and_draws_it_sharper() {
+    let mut window = watched(&[], None).await;
+    window.open(&titled("Main")).await;
+    let laid_out = "[innerWidth, screen.width, screen.height]";
+    let before = window.in_page(laid_out).await;
+    let width = before[0].as_f64().expect("a width");
+
+    window.took().await;
+    window
+        .answer(json!({ "kind": "size", "width": 1040, "height": 650, "scale": 2 }))
+        .await;
+    let mut sharper = None;
+    for _ in 0..50 {
+        let ratio = window.in_page("devicePixelRatio").await;
+        if ratio != json!(1) {
+            sharper = Some(ratio);
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+
+    assert_eq!(
+        window.in_page(laid_out).await,
+        before,
+        "nothing moves across"
+    );
+    let ratio = sharper
+        .and_then(|ratio| ratio.as_f64())
+        .expect("drawn sharper");
+    assert!((ratio - 2.0 * 1040.0 / width).abs() < 0.01, "{ratio}");
+    assert_eq!(
+        window.in_page("innerHeight").await,
+        json!((650.0 * width / 1040.0).round() as u64),
+        "as tall as the window's shape"
+    );
+    let (frame, _) = window.next_frame().await;
+    assert_eq!(frame["width"], json!(width), "{frame:?}");
+    window
+        .answer(json!({ "kind": "size", "width": 600, "height": 1000, "scale": 1 }))
+        .await;
+    let tall = (1000.0 * width / 600.0).round() as u64;
+    let mut seen = Value::Null;
+    for _ in 0..50 {
+        seen = window.in_page("[innerHeight, screen.height]").await;
+        if seen[0] == json!(tall) {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(
+        seen,
+        json!([tall, tall]),
+        "the screen is never smaller than the page"
+    );
 }

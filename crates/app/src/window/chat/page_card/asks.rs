@@ -20,14 +20,13 @@ use crate::window::identity::Particle;
 use crate::window::identity::called;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
+use crate::window::parts;
 use crate::window::parts::lock;
-use crate::window::parts::on_dotori_side;
 use crate::window::parts::prose;
 use crate::window::screen::CardShown;
 use crate::window::spaced;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
-use crate::window::tokens::FORM;
 use crate::words::words;
 
 use super::super::ChatView;
@@ -283,61 +282,49 @@ impl ChatView {
                     })
                     .collect();
                 let press = self.screen.clone();
-                div()
-                    .flex()
+                parts::card(theme, theme.surface)
+                    .debug_selector(move || format!("fill-card-{id}"))
+                    .p_5()
+                    .border_t_1()
+                    .border_color(theme.rim)
+                    .shadow_md()
                     .child(
                         div()
-                            .id(("fill-card", id))
                             .flex()
                             .flex_col()
-                            .gap_3()
-                            .w_full()
-                            .max_w(px(FORM))
-                            .p_5()
-                            .rounded_xl()
-                            .bg(theme.surface)
-                            .border_t_1()
-                            .border_color(theme.rim)
-                            .shadow_md()
                             .child(
                                 div()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .text_base()
-                                            .line_height(px(24.))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(SharedString::from(title)),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(theme.muted)
-                                            .child(SharedString::from(host)),
-                                    )
-                                    .children(hint.map(|hint| {
-                                        div().text_xs().text_color(theme.muted).child(prose(&hint))
-                                    })),
-                            )
-                            .children(rows)
-                            .children(checks)
-                            .children(keep)
-                            .children(
-                                (!links.is_empty())
-                                    .then(|| spaced::wrapping().gap_x_3().children(links)),
+                                    .text_base()
+                                    .line_height(px(24.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(SharedString::from(title)),
                             )
                             .child(
-                                div().flex().items_center().justify_end().gap_2().child(
-                                    card_button(theme, "card-submit", submit.1, true)
-                                        .in_tab_order(theme)
-                                        .on_click(move |_, _, cx| {
-                                            press.update(cx, |screen, cx| {
-                                                screen.press_card(submit_at, cx);
-                                            });
-                                        }),
-                                ),
-                            ),
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted)
+                                    .child(SharedString::from(host)),
+                            )
+                            .children(hint.map(|hint| {
+                                div().text_xs().text_color(theme.muted).child(prose(&hint))
+                            })),
+                    )
+                    .children(rows)
+                    .children(checks)
+                    .children(keep)
+                    .children(
+                        (!links.is_empty()).then(|| spaced::wrapping().gap_x_3().children(links)),
+                    )
+                    .child(
+                        div().flex().items_center().justify_end().gap_2().child(
+                            card_button(theme, "card-submit", submit.1, true)
+                                .in_tab_order(theme)
+                                .on_click(move |_, _, cx| {
+                                    press.update(cx, |screen, cx| {
+                                        screen.press_card(submit_at, cx);
+                                    });
+                                }),
+                        ),
                     )
                     .into_any_element()
             }
@@ -380,117 +367,104 @@ impl ChatView {
                     self.screen.clone(),
                     self.screen.clone(),
                 );
-                on_dotori_side(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_3()
-                        .px_4()
-                        .py_3()
-                        .rounded_xl()
-                        .bg(theme.warn_soft)
-                        .border_t_1()
-                        .border_color(theme.rim)
-                        .shadow_sm()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(lock(theme, 16.).text_color(theme.text))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(prose(&asked::log_in_title(&host, &site))),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .gap_3()
-                                .px_3()
-                                .py_2()
-                                .rounded_lg()
-                                .bg(theme.surface)
-                                .child(
-                                    div()
-                                        .flex_none()
-                                        .w(px(88.))
-                                        .text_xs()
-                                        .text_color(theme.muted)
-                                        .child(if several {
-                                            words().chat.choose_account
-                                        } else {
-                                            words().chat.account
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_1p5()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .children(choices),
-                                ),
-                        )
-                        .child(div().text_xs().text_color(theme.muted).child(prose(
-                            &asked::log_in_note(&called(Particle::Subject), &host, &path),
-                        )))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .id("card-trust")
-                                        .debug_selector(|| String::from("card-trust"))
-                                        .rounded_sm()
-                                        .flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .items_center()
-                                        .gap_2()
-                                        .cursor_pointer()
-                                        .text_xs()
-                                        .text_color(theme.muted)
-                                        .child(tick(theme, trust))
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .child(prose(words().chat.stop_asking)),
-                                        )
-                                        .in_tab_order(theme)
-                                        .on_click(move |_, _, cx| {
-                                            trusting
-                                                .update(cx, |screen, cx| screen.toggle_trust(cx));
-                                        }),
-                                )
-                                .child(
-                                    card_button(theme, "card-decline", words().chat.decline, false)
-                                        .in_tab_order(theme)
-                                        .on_click(move |_, _, cx| {
-                                            decline.update(cx, |screen, cx| {
-                                                screen.allow_card(false, cx)
-                                            });
-                                        }),
-                                )
-                                .child(
-                                    card_button(theme, "card-allow", words().chat.log_in, true)
-                                        .in_tab_order(theme)
-                                        .on_click(move |_, _, cx| {
-                                            allow.update(cx, |screen, cx| {
-                                                screen.allow_card(true, cx)
-                                            });
-                                        }),
-                                ),
-                        ),
-                )
-                .into_any_element()
+                parts::card(theme, theme.warn_soft)
+                    .border_t_1()
+                    .border_color(theme.rim)
+                    .shadow_sm()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(lock(theme, 16.).text_color(theme.text))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(prose(&asked::log_in_title(&host, &site))),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_3()
+                            .px_3()
+                            .py_2()
+                            .rounded_lg()
+                            .bg(theme.surface)
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .w(px(88.))
+                                    .text_xs()
+                                    .text_color(theme.muted)
+                                    .child(if several {
+                                        words().chat.choose_account
+                                    } else {
+                                        words().chat.account
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1p5()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .children(choices),
+                            ),
+                    )
+                    .child(div().text_xs().text_color(theme.muted).child(prose(
+                        &asked::log_in_note(&called(Particle::Subject), &host, &path),
+                    )))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("card-trust")
+                                    .debug_selector(|| String::from("card-trust"))
+                                    .rounded_sm()
+                                    .flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .items_center()
+                                    .gap_2()
+                                    .cursor_pointer()
+                                    .text_xs()
+                                    .text_color(theme.muted)
+                                    .child(tick(theme, trust))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(prose(words().chat.stop_asking)),
+                                    )
+                                    .in_tab_order(theme)
+                                    .on_click(move |_, _, cx| {
+                                        trusting.update(cx, |screen, cx| screen.toggle_trust(cx));
+                                    }),
+                            )
+                            .child(
+                                card_button(theme, "card-decline", words().chat.decline, false)
+                                    .in_tab_order(theme)
+                                    .on_click(move |_, _, cx| {
+                                        decline
+                                            .update(cx, |screen, cx| screen.allow_card(false, cx));
+                                    }),
+                            )
+                            .child(
+                                card_button(theme, "card-allow", words().chat.log_in, true)
+                                    .in_tab_order(theme)
+                                    .on_click(move |_, _, cx| {
+                                        allow.update(cx, |screen, cx| screen.allow_card(true, cx));
+                                    }),
+                            ),
+                    )
+                    .into_any_element()
             }
         }
     }

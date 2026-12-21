@@ -13,6 +13,7 @@ use gpui::Div;
 use gpui::FontWeight;
 use gpui::Rgba;
 use gpui::SharedString;
+use gpui::Stateful;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
@@ -20,6 +21,7 @@ use gpui::svg;
 
 use super::ChatView;
 use super::entering;
+use super::header::name_pill;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::CHEVRON_ICON;
 use crate::window::icons::CHEVRON_UP_ICON;
@@ -27,10 +29,10 @@ use crate::window::icons::RUNNER_ICON;
 use crate::window::identity;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::now;
-use crate::window::parts::on_dotori_side;
+use crate::window::parts::Card;
+use crate::window::parts::card;
 use crate::window::parts::prose_in;
 use crate::window::select::Pen;
-use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::words::words;
 
@@ -130,13 +132,55 @@ impl ChatView {
         }));
     }
 
+    pub(super) fn head_jobs(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let running: Vec<(usize, String)> = self
+            .lines
+            .iter()
+            .enumerate()
+            .filter_map(|(n, line)| match line {
+                ToWindow::Job { id, ended, .. }
+                    if matches!(self.going(id, *ended), Going::Running(_)) =>
+                {
+                    Some((n, id.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        let (n, id) = running.last().cloned()?;
+        let count = running.len();
+        Some(
+            name_pill(theme)
+                .id("head-jobs")
+                .cursor_pointer()
+                .child(
+                    svg()
+                        .path(RUNNER_ICON)
+                        .flex_none()
+                        .size(px(12.))
+                        .text_color(theme.muted),
+                )
+                .when(count > 1, |pill| {
+                    pill.child(
+                        div()
+                            .text_color(theme.muted)
+                            .child(SharedString::from(count.to_string())),
+                    )
+                })
+                .in_tab_order(theme)
+                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                    view.jobs_open.entry(id.clone()).or_insert_with(|| now(cx));
+                    view.go_to_line(n, cx);
+                })),
+        )
+    }
+
     pub(super) fn job_card(
         &self,
         theme: &Theme,
         (id, title, about, ended): (&str, &str, &str, Option<JobEnd>),
         pen: &Pen,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Card {
         let going = self.going(id, ended);
         let opened = self.jobs_open.get(id).copied();
         let said = going.said();
@@ -211,23 +255,15 @@ impl ChatView {
             };
             entering(self.job_details(theme, &going, about, pen), progress)
         });
-        on_dotori_side(
-            div()
-                .debug_selector({
-                    let id = id.to_owned();
-                    move || format!("job-card-{id}")
-                })
-                .flex()
-                .flex_col()
-                .gap_3()
-                .px_4()
-                .py_3()
-                .rounded_xl()
-                .card(theme)
-                .w_full()
-                .child(head)
-                .children(folded),
-        )
+        card(theme, theme.surface)
+            .debug_selector({
+                let id = id.to_owned();
+                move || format!("job-card-{id}")
+            })
+            .border_t_1()
+            .border_color(theme.rim)
+            .child(head)
+            .children(folded)
     }
 
     fn job_details(&self, theme: &Theme, going: &Going, about: &str, pen: &Pen) -> Div {

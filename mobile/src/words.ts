@@ -141,6 +141,8 @@ const ko = {
   failedUnreachable:
     "모델 서버에 닿지 못했어요. PC의 인터넷 연결을 확인해 보세요.",
   failedUnfinished: "모델이 쓸 수 있는 답을 주지 않았어요",
+  failedNoAgent:
+    "대화를 맡은 코딩 에이전트를 어느 PC에서도 찾지 못했어요. PC에 에이전트를 설치하거나 PC의 설정 창에서 대화 담당을 바꿔 주세요.",
   failedOther: "모델 서버가 요청을 받지 않았어요",
   jobWaiting: "맡기는 중이에요",
   jobStarted: "일을 시작했어요",
@@ -151,6 +153,7 @@ const ko = {
   jobCount: "{n}단계",
   jobAsked: "맡긴 내용",
   jobClose: "닫기",
+  jobsRunning: "맡긴 일 {n}개를 하고 있어요",
   today: "오늘",
   yesterday: "어제",
   weekdays: "일 월 화 수 목 금 토",
@@ -345,6 +348,8 @@ const en: Words = {
   failedUnreachable:
     "I couldn't reach the model server. Check your PC's internet connection.",
   failedUnfinished: "The model didn't give an answer I could use.",
+  failedNoAgent:
+    "No PC has the coding agent chosen to carry the conversation. Install it on a PC, or choose another in the settings window on your PC.",
   failedOther: "The model server didn't accept the request.",
   jobWaiting: "Handing it off",
   jobStarted: "Started",
@@ -355,6 +360,7 @@ const en: Words = {
   jobCount: "{n} steps",
   jobAsked: "What was asked",
   jobClose: "Close",
+  jobsRunning: "{n} handed-off jobs running",
   today: "Today",
   yesterday: "Yesterday",
   weekdays: "Sunday Monday Tuesday Wednesday Thursday Friday Saturday",
