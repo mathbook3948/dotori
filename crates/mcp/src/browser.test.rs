@@ -707,7 +707,9 @@ fn windows_chrome() -> PathBuf {
 
 #[cfg(windows)]
 #[tokio::test]
-async fn a_browser_an_ended_dotori_left_on_windows_is_ended_and_a_new_one_starts() {
+#[ignore = "starts Google Chrome; CI runs it after the other tests"]
+async fn a_browser_an_ended_dotori_left_is_ended_and_a_new_one_starts_on_windows_with_google_chrome()
+ {
     let base = std::env::temp_dir().join(format!("dotori-left-win-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let browser = Browser::new(config_in(&base, Some(windows_chrome())));

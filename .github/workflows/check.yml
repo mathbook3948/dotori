@@ -59,6 +59,9 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - if: steps.scope.outputs.rust != 'false'
         run: mise run check
+      - name: Start Google Chrome on Windows after the other tests, since its start slows every program started beside it
+        if: runner.os == 'Windows' && steps.scope.outputs.rust != 'false'
+        run: cargo nextest run --workspace --locked --run-ignored only -E "test(/on_windows_with_google_chrome/)"
       - name: Only docs, agent notes or the phone app changed, which the mobile workflow checks, so run the guards alone
         if: steps.scope.outputs.rust == 'false'
         run: mise run guards
