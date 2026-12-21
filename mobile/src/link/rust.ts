@@ -865,6 +865,7 @@ function countedOf(said: object): Counted {
       first: n === 0,
       name: wordOf(row, "name"),
       figures: figuresOf(row, "figures"),
+      total: wordOf(row, "total"),
     })),
   };
 }
@@ -882,6 +883,7 @@ function usageOf(said: unknown): UsageReport {
       return { id: span, span, label: wordOf(named, "label") };
     }),
     empty: wordOrNull(usage, "empty"),
+    total: wordOf(usage, "total"),
     totals: figuresOf(usage, "totals"),
     bars: listed(usage, "bars").map((bar, n) => {
       const height = field(bar, "height");

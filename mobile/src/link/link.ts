@@ -306,6 +306,7 @@ export type CountedRow = {
   readonly first: boolean;
   readonly name: string;
   readonly figures: readonly Figure[];
+  readonly total: string;
 };
 
 export type Counted = {
@@ -317,6 +318,7 @@ export type UsageReport = {
   readonly span: UsageSpan;
   readonly spans: readonly SpanName[];
   readonly empty: string | null;
+  readonly total: string;
   readonly totals: readonly Figure[];
   readonly bars: readonly UsageBar[];
   readonly models: Counted;

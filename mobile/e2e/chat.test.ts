@@ -778,27 +778,30 @@ test("the settings rename the assistant, pick a language and stop a name at its 
   const page = await opened("light");
   await page.getByTestId("avatar").click();
   await page.getByTestId("place-settings").click();
-  await page.getByTestId("settings-general").click();
   const name = page.getByTestId("setting-assistant");
   await name.waitFor();
   expect(await name.inputValue()).toBe(SAMPLE_SETTINGS["assistant"] ?? "?");
   await name.fill("밤톨");
   await name.press("Enter");
-  await page.getByTestId("setting-language-en").click();
-  expect(
-    await page.getByTestId("setting-language-en").getAttribute("aria-checked"),
-  ).toBe("true");
   await page.getByTestId("setting-pc").fill("가".repeat(21));
   await page.getByTestId("setting-pc").press("Enter");
   expect(await page.getByTestId("setting-pc").inputValue()).toBe(
     "가".repeat(20),
   );
+  await page.getByTestId("setting-language").click();
+  expect(await page.getByTestId("choice-ko").getAttribute("aria-checked")).toBe(
+    "true",
+  );
+  await page.getByTestId("choice-en").click();
+  await page.getByTestId("choice-sheet").waitFor({ state: "detached" });
+  await page.getByTestId("setting-language").getByText("English").waitFor();
   await page.getByTestId("back").filter({ visible: true }).click();
-  await page.getByTestId("settings-general").click();
+  await page.getByTestId("avatar").click();
+  await page.getByTestId("place-settings").click();
   expect(await page.getByTestId("setting-assistant").inputValue()).toBe("밤톨");
 });
 
-test("the instructions are written on many lines and kept", async () => {
+test("the instructions are written on many lines, kept, and their first line shows in the settings", async () => {
   const page = await opened("dark");
   await page.getByTestId("avatar").click();
   await page.getByTestId("place-settings").click();
@@ -807,13 +810,17 @@ test("the instructions are written on many lines and kept", async () => {
   await told.fill("존댓말로 말해 줘\n밤에는 짧게");
   await told.blur();
   await page.getByTestId("back").filter({ visible: true }).click();
+  await page
+    .getByTestId("settings-instructions")
+    .getByText("존댓말로 말해 줘", { exact: true })
+    .waitFor();
   await page.getByTestId("settings-instructions").click();
   expect(await page.getByTestId("setting-instructions").inputValue()).toBe(
     "존댓말로 말해 줘\n밤에는 짧게",
   );
 });
 
-test("the model part takes a new key without showing the one kept", async () => {
+test("the model part takes a new key without showing the one kept, and a connector asks as chosen in a sheet", async () => {
   const page = await opened("light");
   await page.getByTestId("avatar").click();
   await page.getByTestId("place-settings").click();
@@ -828,19 +835,26 @@ test("the model part takes a new key without showing the one kept", async () => 
   await page.getByTestId("setting-chat_model").fill("claude-opus-5-5");
   await page.getByTestId("setting-chat_model").press("Enter");
   await page.getByTestId("back").filter({ visible: true }).click();
-  await page.getByTestId("settings-connectors").click();
-  const asks = (choice: string) =>
-    page
-      .getByTestId(`setting-ask:notion-${choice}`)
-      .getAttribute("aria-checked");
-  expect(await asks("every")).toBe("true");
-  expect(await page.getByText("바꿀 때만").count()).toBe(1);
-  await page.getByTestId("setting-ask:notion-changes").click();
-  expect(await asks("changes")).toBe("true");
-  expect(await asks("every")).toBe("false");
-  await page.getByTestId("back").filter({ visible: true }).click();
-  await page.getByTestId("settings-about").click();
-  await page.getByText("0.1.6").waitFor();
+  await page
+    .getByTestId("settings-model")
+    .getByText("claude-opus-5-5")
+    .waitFor();
+  const asks = page.getByTestId("setting-ask:notion");
+  await asks.getByText("매번", { exact: true }).waitFor();
+  await asks.click();
+  await page
+    .getByTestId("choice-sheet")
+    .getByText(wordsFor("ko").shelfAsk, { exact: true })
+    .waitFor();
+  expect(
+    await page.getByTestId("choice-every").getAttribute("aria-checked"),
+  ).toBe("true");
+  await page.getByTestId("choice-changes").click();
+  await page.getByTestId("choice-sheet").waitFor({ state: "detached" });
+  await asks.getByText("바꿀 때만", { exact: true }).waitFor();
+  expect(await page.getByTestId("settings-version").textContent()).toContain(
+    "0.1.6",
+  );
 });
 
 test("the avatar menu opens the settings, where the usage counts over the span chosen", async () => {
@@ -848,12 +862,16 @@ test("the avatar menu opens the settings, where the usage counts over the span c
   await page.getByTestId("avatar").click();
   await page.getByTestId("place-settings").click();
   await page.getByTestId("settings").waitFor();
+  await page
+    .getByTestId("settings-usage")
+    .getByText(SAMPLE_USAGE.total, { exact: true })
+    .waitFor();
   await page.getByTestId("settings-usage").click();
   await page.getByTestId("usage-totals").waitFor();
   await page.getByTestId("usage-span-week").click();
   await page.getByTestId("usage-totals").waitFor();
   expect(await read(page.getByTestId("usage-totals"))).toContain(
-    SAMPLE_USAGE.totals[0]?.value ?? "?",
+    SAMPLE_USAGE.total,
   );
   expect(await read(page.getByTestId("usage-models"))).toContain(
     SAMPLE_USAGE.models.rows[1]?.name ?? "?",
@@ -894,9 +912,12 @@ for (const width of [375, 180]) {
       }),
     );
     expect(counts.length).toBe(
-      4 *
-        (1 + SAMPLE_USAGE.models.rows.length + SAMPLE_USAGE.works.rows.length),
+      SAMPLE_USAGE.models.rows.length + SAMPLE_USAGE.works.rows.length,
     );
+    const total = await page
+      .getByTestId("usage-total")
+      .evaluate((drawn) => drawn.scrollWidth <= drawn.clientWidth);
+    expect(total).toBe(true);
     for (const count of counts) {
       expect(count).toEqual({
         text: count.text,

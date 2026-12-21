@@ -1,3 +1,4 @@
+use crate::settings::Provider;
 use dotori_link::window::SettingsPart;
 use dotori_link::window::SettingsValue;
 

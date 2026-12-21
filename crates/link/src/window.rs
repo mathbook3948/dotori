@@ -445,13 +445,16 @@ pub struct Undo {
 
 /// The usage page worded by this PC for one span: the spans to choose from, the totals, a bar
 /// for each hour, day or month, and the counts by model and by kind of work. `empty` says why
-/// there is nothing to count, and then the rest is empty.
+/// there is nothing to count, and then the rest is empty. `total` is every token of the span in
+/// round words, empty from a PC that does not send it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageReport {
     pub span: UsageSpan,
     pub spans: Vec<SpanName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub empty: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub total: String,
     #[serde(default)]
     pub totals: Vec<Figure>,
     #[serde(default)]
@@ -493,11 +496,14 @@ pub struct Counted {
     pub rows: Vec<CountedRow>,
 }
 
-/// One model or kind of work and its counts, in the order of the report's totals.
+/// One model or kind of work and its counts, in the order of the report's totals, and all its
+/// tokens in round words, empty from a PC that does not send it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CountedRow {
     pub name: String,
     pub figures: Vec<Figure>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub total: String,
 }
 
 /// A line on the routines page with a quieter line under it.
@@ -828,7 +834,7 @@ pub enum ToWindow {
         fact: Option<FactPage>,
     },
     /// The usage page, worded by this PC, for the window on another device that asked.
-    UsageShown { usage: UsageReport },
+    UsageShown { usage: Box<UsageReport> },
     /// A settings part, worded by this PC, for the window on another device that asked.
     SettingsShown { page: SettingsPage },
     /// The assistant as this PC names and draws it, sent as a window joins and again when the

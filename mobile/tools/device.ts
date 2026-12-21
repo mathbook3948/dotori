@@ -28,15 +28,13 @@ const LOGGED_QUALITY = 70;
 const SCHEMES = ["light", "dark"] as const;
 const IOS_PAGES = [
   { name: "settings", route: "/settings", pc: "" },
-  { name: "general", route: "/setting?part=general", pc: "" },
+  { name: "instructions", route: "/setting?part=instructions", pc: "" },
   { name: "model", route: "/setting?part=model", pc: "" },
-  { name: "connectors", route: "/setting?part=connectors", pc: "" },
-  { name: "about", route: "/setting?part=about", pc: "" },
-  { name: "bare-general", route: "/setting?part=general", pc: "&bare=1" },
+  { name: "bare-settings", route: "/settings", pc: "&bare=1" },
   { name: "bare-vault", route: "/setting?part=vault", pc: "&bare=1" },
-  { name: "waiting", route: "/setting?part=general", pc: "&quiet=1" },
-  { name: "away", route: "/setting?part=general", pc: "&away=1" },
-  { name: "relanguage", route: "/setting?part=general", pc: "&later=en" },
+  { name: "waiting", route: "/settings", pc: "&quiet=1" },
+  { name: "away", route: "/settings", pc: "&away=1" },
+  { name: "relanguage", route: "/settings", pc: "&later=en" },
   { name: "usage", route: "/usage", pc: "" },
 ] as const;
 const IOS_TEXT = "large";
@@ -192,6 +190,11 @@ async function iosShot(): Promise<void> {
     {
       name: "usage-big-text",
       asked: `&route=${encodeURIComponent("/usage")}`,
+      text: IOS_BIG_TEXT,
+    },
+    {
+      name: "settings-big-text",
+      asked: `&route=${encodeURIComponent("/settings")}`,
       text: IOS_BIG_TEXT,
     },
   ];

@@ -196,11 +196,13 @@ pub(crate) fn worded(usage: &Usage, zone: &TimeZone, span: link::UsageSpan) -> l
     let row = |name: String, sum: Sum| link::CountedRow {
         name,
         figures: figures(sum),
+        total: (said.total)(sum.tokens()),
     };
     link::UsageReport {
         span,
         spans,
         empty: None,
+        total: (said.total)(report.total.tokens()),
         totals: figures(report.total),
         bars: report
             .bars
