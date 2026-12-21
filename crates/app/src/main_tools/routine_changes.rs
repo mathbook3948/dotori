@@ -245,9 +245,15 @@ impl MainTools {
     pub(super) async fn routine(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
         let failed = |detail| ToolError { detail };
         self.turn.owners().map_err(failed)?;
-        let input: Value = serde_json::from_str(&call.input)
-            .map_err(|error| failed(format!("the input is not JSON: {error}")))?;
+        let input: Value = match serde_json::from_str(&call.input) {
+            Ok(Value::Object(fields)) => {
+                Value::Object(self.routines.dated(fields, ms(SystemTime::now())))
+            }
+            Ok(other) => other,
+            Err(error) => return Err(failed(format!("the input is not JSON: {error}"))),
+        };
         let pauses = call.name == routines::EDIT && pauses(&input);
+        let asked = input.to_string();
         let (draft, lent) = self.drafted(&call.name, input).await.map_err(failed)?;
         if pauses {
             self.turn.spoke().map_err(failed)?;
@@ -272,7 +278,7 @@ impl MainTools {
             .clone()
             .ok_or_else(|| failed(String::from("a routine cannot be set up here")))?;
         let mut fields = card(&draft, &lent);
-        fields.insert(String::from(shown::ASKED), Value::from(call.input.clone()));
+        fields.insert(String::from(shown::ASKED), Value::from(asked));
         let card = ToolCall {
             input: Value::Object(fields).to_string(),
             ..call

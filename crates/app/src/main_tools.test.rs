@@ -991,6 +991,29 @@ async fn a_routine_is_saved_only_once_the_owner_allows_the_whole_of_it_on_a_card
 }
 
 #[tokio::test]
+async fn a_card_for_a_routine_every_other_week_keeps_the_week_it_starts_from() {
+    let folder = folder();
+    let mut granting = granting(&folder);
+    keep_quotes(&granting);
+    let mut input = quotes();
+    input["schedule"] = json!({ "at": "08:00", "days": ["mon"], "every_weeks": 2 });
+
+    let (_, shown) = granting.asks(routines::ADD, input).await;
+
+    let asked: Value = serde_json::from_str(
+        shown[routine_shown::ASKED]
+            .as_str()
+            .expect("the call as asked"),
+    )
+    .expect("json");
+    assert!(
+        asked["schedule"]["from"].is_string(),
+        "allowing the card after midnight drafts the same weeks: {asked}"
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
 async fn a_routine_that_opens_the_vault_shows_its_new_check_on_a_card_again() {
     let folder = folder();
     let mut granting = granting(&folder);
