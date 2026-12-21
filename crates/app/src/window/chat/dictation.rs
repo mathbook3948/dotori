@@ -106,8 +106,9 @@ impl Dictating {
 }
 
 impl ChatView {
-    /// The composer's microphone button: a microphone, the owner's level while recording, and a
-    /// turning mark while what they said is heard.
+    /// The composer's microphone, drawn in place of the send button while there is nothing to
+    /// send: a microphone, the owner's level while recording, and a turning mark while what they
+    /// said is heard.
     pub(super) fn microphone(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let level = self.dictating.level();
         let button = div()
@@ -134,20 +135,20 @@ impl ChatView {
                             .bg(theme.canvas)
                     }))
             }
-            None if self.dictating.hearing() => button.child(spinner(
+            None if self.dictating.hearing() => button.bg(theme.bubble).child(spinner(
                 theme,
                 16.,
                 SharedString::new_static("dictation-hearing"),
             )),
             None => button
-                .group("dictate")
+                .bg(theme.bubble)
+                .hover(|button| button.opacity(0.9))
                 .tooltip(tip(vec![SharedString::new_static(words().chat.dictate)]))
                 .child(
                     gpui::svg()
                         .path(MIC_ICON)
                         .size(px(18.))
-                        .text_color(theme.muted)
-                        .group_hover("dictate", |icon| icon.text_color(theme.text)),
+                        .text_color(theme.text),
                 ),
         };
         button
