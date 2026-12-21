@@ -21,6 +21,7 @@ use super::Chosen;
 use super::HEIGHT;
 use super::Logins;
 use super::MOST_TABS;
+use super::POLL;
 use super::SCREEN_HEIGHT;
 use super::SCREEN_WIDTH;
 use super::SETTLE;
@@ -38,6 +39,9 @@ use super::install::set_preferences;
 use super::page::guard_documents;
 use super::page::keep_sign_in_in_page;
 use super::page::refuse_account_requests;
+use super::profile;
+use super::profile::Claim;
+use super::profile::Said;
 use super::screencast;
 use super::tabs::OpenTab;
 use super::tabs::Tabs;
@@ -50,6 +54,7 @@ pub(crate) struct Running {
     pub(super) tabs: Arc<Tabs>,
     pub(super) opening: Mutex<()>,
     pub(super) agent: Option<Value>,
+    pub(super) _claim: Claim,
 }
 
 impl Drop for Running {
@@ -290,8 +295,10 @@ fn start(
     executable: &Path,
     args: Vec<OsString>,
     hidden: &[String],
-) -> std::io::Result<(Process, Cdp)> {
+) -> std::io::Result<(Process, Cdp, Said)> {
     use std::process::Stdio;
+
+    use tokio::io::AsyncBufReadExt;
     const PIPED: &str = r#"exec "$0" "$@" 3<&0 4>&1 </dev/null >/dev/null"#;
 
     let mut command = tokio::process::Command::from(dotori_native::command("/bin/sh"));
@@ -303,16 +310,26 @@ fn start(
         .arg("--remote-debugging-pipe")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .kill_on_drop(true);
     for hidden in hidden {
         command.env_remove(hidden);
     }
     let mut child = dotori_native::spawn_async(&mut command)?;
-    let (Some(to), Some(from)) = (child.stdin.take(), child.stdout.take()) else {
+    let (Some(to), Some(from), Some(errors)) =
+        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    else {
         return Err(std::io::Error::other("the browser has no pipe"));
     };
-    Ok((child, Cdp::pipe(from, to)))
+    let said = Said::default();
+    let heard = said.clone();
+    tokio::spawn(async move {
+        let mut lines = tokio::io::BufReader::new(errors).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            heard.push(line);
+        }
+    });
+    Ok((child, Cdp::pipe(from, to), said))
 }
 
 #[cfg(windows)]
@@ -320,7 +337,6 @@ pub(super) struct Process(dotori_native::PipedChild);
 
 #[cfg(windows)]
 impl Process {
-    #[cfg(test)]
     pub(super) fn id(&self) -> Option<u32> {
         Some(self.0.id())
     }
@@ -345,7 +361,7 @@ fn start(
     executable: &Path,
     args: Vec<OsString>,
     hidden: &[String],
-) -> std::io::Result<(Process, Cdp)> {
+) -> std::io::Result<(Process, Cdp, Said)> {
     let mut command = dotori_native::command(executable);
     command.args(args).arg("--remote-debugging-pipe");
     for hidden in hidden {
@@ -354,16 +370,22 @@ fn start(
     let (child, to, from) = dotori_native::spawn_with_pipes(&command, |read, write| {
         OsString::from(format!("--remote-debugging-io-pipes={read},{write}"))
     })?;
-    Ok((Process(child), Cdp::blocking_pipe(from, to)))
+    Ok((
+        Process(child),
+        Cdp::blocking_pipe(from, to),
+        Said::default(),
+    ))
 }
 
-fn ended_at_once() -> String {
-    String::from(if root() {
-        "the browser cannot run as root: Chrome refuses to start its sandbox then, and dotori \
-         never runs it without one; run dotori as your own user"
+fn ended_at_once(status: Option<std::process::ExitStatus>, said: &[String]) -> String {
+    if root() {
+        String::from(
+            "the browser cannot run as root: Chrome refuses to start its sandbox then, and dotori \
+             never runs it without one; run dotori as your own user",
+        )
     } else {
-        "the browser ended at once; is its profile open in another window?"
-    })
+        profile::why_ended(status, said)
+    }
 }
 
 fn root() -> bool {
@@ -409,6 +431,7 @@ impl Browser {
         let chosen = self.executable()?;
         let profile = profile_for(&self.config.profiles, chosen.kind);
         std::fs::create_dir_all(&profile).map_err(|error| error.to_string())?;
+        let claim = profile::claim(&profile)?;
         set_preferences(&profile)?;
         let mut started = None;
         if let Some(kept) = Agent::kept(&profile) {
@@ -533,6 +556,7 @@ impl Browser {
             tabs,
             opening: Mutex::new(()),
             agent,
+            _claim: claim,
         })
     }
 }
@@ -564,21 +588,30 @@ impl Browser {
                 format!("--window-size={WIDTH},{HEIGHT}"),
             ]);
             let args = args.into_iter().map(OsString::from).collect();
-            let (mut child, cdp) = start(executable, args, &self.config.hidden_env)
+            profile::clear(profile).await;
+            let (mut child, cdp, said) = start(executable, args, &self.config.hidden_env)
                 .map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
+            profile::keep_started(profile, child.id());
             let cdp = Arc::new(cdp);
             let started =
                 time::timeout(START_WAIT, cdp.send("Browser.getVersion", json!({}), None))
                     .await
                     .map_err(|_| String::from("the browser did not start in time"))?;
             match started {
-                Ok(version) => return Ok((child, cdp, version)),
+                Ok(version) => {
+                    profile::started(profile);
+                    return Ok((child, cdp, version));
+                }
                 Err(error) => {
-                    if time::timeout(SETTLE, child.wait()).await.is_err() {
+                    let Ok(ended) = time::timeout(SETTLE, child.wait()).await else {
                         return Err(error);
-                    }
+                    };
                     if trying.elapsed() > CLOSE_WAIT {
-                        return Err(ended_at_once());
+                        time::sleep(POLL).await;
+                        let said = said.lines();
+                        let why = ended_at_once(ended.ok(), &said);
+                        profile::keep_failure(profile, &why, &said);
+                        return Err(why);
                     }
                 }
             }
