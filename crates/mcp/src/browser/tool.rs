@@ -190,6 +190,7 @@ impl BrowserTool {
                     data: Value::Null,
                 };
                 let ran = time::timeout(RUN_WAIT, script::engine::run(code, &driver, home)).await;
+                driver.page.stop_dialogs().await;
                 match ran {
                     Ok(Ok(outcome)) => Ok(said(&outcome)),
                     Ok(Err(error)) => Err(error),
@@ -305,36 +306,35 @@ impl BrowserTool {
 pub(super) const POPUP_NOTE: &str = "This is a window the page opened. Your browser tools act on it until it \
                           closes, then on the page that opened it.";
 
-/// What the pages said in the dialogs dotori answered, and how it answered each, as facts, or
-/// nothing when there were none.
+/// What the pages said in the dialogs that dotori or the model's code answered, and how each was
+/// answered, as facts, or nothing when there were none.
 pub(super) fn dialogs_note(answered: &[Answered]) -> String {
     let lines: Vec<String> = answered
         .iter()
         .map(|dialog| {
             let Answered {
                 kind,
+                by_code,
                 site,
                 message,
                 accepted,
             } = dialog;
-            let fact = match (kind.as_str(), accepted) {
-                ("alert", _) => {
-                    format!("{site} showed an alert: \"{message}\". dotori closed it with OK.")
+            let who = if *by_code { "The code" } else { "dotori" };
+            let word = if *accepted { "OK" } else { "Cancel" };
+            let fact = match kind.as_str() {
+                "alert" => format!("{site} showed an alert: \"{message}\". {who} closed it."),
+                "confirm" => {
+                    format!("{site} asked to confirm: \"{message}\". {who} answered {word}.")
                 }
-                ("confirm", _) => {
-                    format!("{site} asked to confirm: \"{message}\". dotori answered Cancel.")
+                "prompt" if *accepted => {
+                    format!("{site} asked for text: \"{message}\". {who} answered OK.")
                 }
-                ("prompt", _) => format!(
-                    "{site} asked for text: \"{message}\". dotori answered Cancel and gave no text."
+                "prompt" => format!(
+                    "{site} asked for text: \"{message}\". {who} answered Cancel and gave no text."
                 ),
-                ("beforeunload", _) => {
-                    format!("{site} asked whether to leave it. dotori let it leave.")
-                }
-                (kind, true) => {
-                    format!("{site} showed a {kind} dialog: \"{message}\". dotori accepted it.")
-                }
-                (kind, false) => {
-                    format!("{site} showed a {kind} dialog: \"{message}\". dotori dismissed it.")
+                "beforeunload" => format!("{site} asked whether to leave it. {who} let it leave."),
+                kind => {
+                    format!("{site} showed a {kind} dialog: \"{message}\". {who} answered {word}.")
                 }
             };
             Told::happened(fact).text()
@@ -441,7 +441,10 @@ impl Tool for BrowserTool {
                 "Runs Playwright JavaScript in your browser, the one browser every PC of the owner and \
                  every sub-session shares, with the owner's logins. `page` is ready to use, and \
                  `ref=N` in a locator picks element [N] of the last page read. A locator that matches several elements is refused. What console.log prints and \
-                 what the code returns come first in the result, then the page as read_page shows it."
+                 what the code returns come first in the result, then the page as read_page shows it. \
+                 page.on('dialog'), page.once('dialog') and page.waitForEvent('dialog') hand the \
+                 code the page's alerts, confirms and prompts to accept or dismiss; any other \
+                 dialog dotori closes at once, with OK for an alert and Cancel for the rest."
             }
             Action::Read => {
                 "Returns the page now open in your browser, the one browser every PC of the owner and \

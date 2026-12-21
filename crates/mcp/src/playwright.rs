@@ -347,6 +347,7 @@ const LEAVES_PAGE: [&str; 10] = [
     "waitForNavigation",
     "waitForURL",
 ];
+const DIALOGS: [&str; 3] = ["__nextDialog", "__answerDialog", "__stopDialogs"];
 const BUILDS_LOCATOR: [&str; 8] = [
     "locator",
     "getByRole",
@@ -369,7 +370,7 @@ impl Host for Driver<'_> {
         Box::pin(async move {
             let quiet = get_by(method, &args).is_some()
                 || match this.kind {
-                    "page" => LEAVES_PAGE.contains(&method),
+                    "page" => LEAVES_PAGE.contains(&method) || DIALOGS.contains(&method),
                     "locator" => matches!(method, "first" | "last" | "nth" | "filter"),
                     _ => false,
                 };

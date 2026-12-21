@@ -603,6 +603,7 @@ fn metrics(fit: Fit) -> Value {
 }
 
 mod agent;
+mod dialogs;
 mod documents;
 mod events;
 mod files;

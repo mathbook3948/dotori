@@ -27,6 +27,7 @@ use super::page::in_world;
 use super::page::start_without_account_requests;
 use super::screencast;
 use super::tabs::Answered;
+use super::tabs::HeldDialog;
 use super::tabs::OpenTab;
 use super::tabs::Tabs;
 use crate::Tab;
@@ -70,6 +71,23 @@ pub(super) async fn watch(
                         if open.shown.load(Ordering::SeqCst) {
                             screen.update(json!({ "picker": dialog }));
                         }
+                        None
+                    }
+                    (Some(kind @ ("alert" | "confirm" | "prompt")), None)
+                        if let Some(open) = tabs.of_session(session)
+                            && let Some(session) = session
+                            && open.listening.load(Ordering::SeqCst) =>
+                    {
+                        let text = |name: &str| {
+                            params.get(name).and_then(Value::as_str).unwrap_or_default()
+                        };
+                        let id = open.dialogs_seen.fetch_add(1, Ordering::SeqCst) + 1;
+                        open.held_dialog.send_replace(Some(Arc::new(HeldDialog {
+                            id,
+                            session: session.to_owned(),
+                            default: text("defaultPrompt").to_owned(),
+                            shown: Answered::new(kind, text("url"), text("message"), false),
+                        })));
                         None
                     }
                     _ => {

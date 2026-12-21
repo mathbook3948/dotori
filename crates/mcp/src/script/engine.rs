@@ -7,7 +7,9 @@
 //! `page.locator()`, blocks the thread until this module's async side has the host's answer. Any
 //! other call records a request and returns a promise, the async side awaits the host (several at
 //! once, so `Promise.all` runs them together) and hands each answer back, and the thread settles
-//! the promise and drains the job queue. Nothing of the engine outlives the run.
+//! the promise and drains the job queue. A standing call waits for something the page may never
+//! do, such as show its next dialog, so the run ends without it once the code is done. Nothing of
+//! the engine outlives the run.
 
 use std::cell::Cell;
 use std::cell::RefCell;
@@ -81,6 +83,7 @@ struct Bridge {
     up: UnboundedSender<Up>,
     replies: mpsc::Receiver<String>,
     calls: usize,
+    standing: std::collections::HashSet<u64>,
     timers: usize,
     done: Option<bool>,
 }
@@ -95,6 +98,15 @@ pub(super) fn send(op: &str, payload: String) -> String {
         match op {
             "call" => {
                 bridge.calls += 1;
+                let _ = bridge.up.send(Up::Call(payload));
+            }
+            "standing" => {
+                if let Some(id) = serde_json::from_str::<Json>(&payload)
+                    .ok()
+                    .and_then(|request| request.get("id")?.as_u64())
+                {
+                    bridge.standing.insert(id);
+                }
                 let _ = bridge.up.send(Up::Call(payload));
             }
             "timer" => {
@@ -212,6 +224,7 @@ fn engine_thread(
             up: up.clone(),
             replies,
             calls: 0,
+            standing: std::collections::HashSet::new(),
             timers: 0,
             done: None,
         });
@@ -246,18 +259,18 @@ fn drive(code: &str, globals: &str, settled: &mpsc::Receiver<Settled>) -> Result
     timed(|| js.eval("__start();"))?;
     loop {
         timed(|| js.jobs())?;
-        let (done, calls, timers) = BRIDGE.with(|bridge| {
+        let (done, calls, standing, timers) = BRIDGE.with(|bridge| {
             let bridge = bridge.borrow();
-            bridge
-                .as_ref()
-                .map_or((Some(false), 0, 0), |b| (b.done, b.calls, b.timers))
+            bridge.as_ref().map_or((Some(false), 0, 0, 0), |b| {
+                (b.done, b.calls, b.standing.len(), b.timers)
+            })
         });
         if let Some(ok) = done
             && (!ok || calls == 0)
         {
             return Ok(());
         }
-        if calls + timers == 0 {
+        if calls + standing + timers == 0 {
             return Err(Stop::Engine(String::from(
                 "the code is waiting on a promise that nothing will settle",
             )));
@@ -269,7 +282,7 @@ fn drive(code: &str, globals: &str, settled: &mpsc::Receiver<Settled>) -> Result
             if let Some(bridge) = bridge.borrow_mut().as_mut() {
                 if answer.timer {
                     bridge.timers -= 1;
-                } else {
+                } else if !bridge.standing.remove(&answer.id) {
                     bridge.calls -= 1;
                 }
             }

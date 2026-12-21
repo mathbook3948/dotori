@@ -67,9 +67,74 @@
     else slot.reject(new Error(value));
   };
 
+  const dialogs = new Map();
+  const dialogsOf = (id) => {
+    if (!dialogs.has(id)) dialogs.set(id, { listeners: [], waiters: [], polling: false, seen: 0 });
+    return dialogs.get(id);
+  };
+  const stopDialogs = (id) => {
+    const state = dialogsOf(id);
+    if (!state.listeners.length && !state.waiters.length) callHost(id, '__stopDialogs', []).catch(() => {});
+  };
+  const dialog = (id, info) => {
+    let answered = false;
+    const answer = (accept, text) => {
+      if (answered) return Promise.reject(new Error('the dialog is already answered'));
+      answered = true;
+      const sent = callHost(id, '__answerDialog', [info.id, accept, text === undefined ? null : String(text)]);
+      return sent.finally(() => stopDialogs(id));
+    };
+    return {
+      made: { type: () => info.type, message: () => info.message, defaultValue: () => info.defaultValue,
+        accept: (text) => answer(true, text), dismiss: () => answer(false) },
+      answered: () => answered,
+    };
+  };
+  const pollDialogs = (id) => {
+    const state = dialogsOf(id);
+    if (state.polling) return;
+    state.polling = true;
+    request('standing', { this: id, method: '__nextDialog', args: [state.seen] }).then(async (info) => {
+      state.polling = false;
+      state.seen = info.id;
+      const { made, answered } = dialog(id, info);
+      const waiters = state.waiters.splice(0);
+      const listeners = state.listeners.slice();
+      state.listeners = state.listeners.filter((l) => !l.once);
+      waiters.forEach((w) => w(made));
+      for (const l of listeners) {
+        try { await l.fn(made); } catch (e) { late ??= e; }
+      }
+      if (!waiters.length && !answered()) await made.dismiss().catch(() => {});
+      if (state.listeners.length || state.waiters.length) pollDialogs(id);
+      else if (answered()) stopDialogs(id);
+    }, () => { state.polling = false; });
+  };
+  const DIALOG_CALLS = new Set(['on', 'once', 'addListener', 'off', 'removeListener', 'waitForEvent']);
+  const dialogCall = (t, page, name, args) => {
+    const [event, fn] = args;
+    if (event !== 'dialog') return callHost(t.id, name, args);
+    const state = dialogsOf(t.id);
+    if (name === 'waitForEvent') {
+      const waited = new Promise((resolve) => state.waiters.push(resolve));
+      pollDialogs(t.id);
+      return waited;
+    }
+    if (typeof fn !== 'function') throw new TypeError('a dialog listener must be a function');
+    if (name === 'off' || name === 'removeListener') {
+      state.listeners = state.listeners.filter((l) => l.fn !== fn);
+      stopDialogs(t.id);
+      return page;
+    }
+    state.listeners.push({ fn, once: name === 'once' });
+    pollDialogs(t.id);
+    return page;
+  };
+
   const handler = {
-    get(t, name) {
+    get(t, name, page) {
       if (name === ID) return t.id;
+      if (t.kind === 'page' && DIALOG_CALLS.has(name)) return (...args) => dialogCall(t, page, name, args);
       if (typeof name === 'symbol') return name === Symbol.toStringTag ? t.kind : undefined;
       if (name === 'then' || name === 'toJSON') return undefined;
       if (name === 'toString' || name === 'valueOf') return () => `[${t.kind}]`;

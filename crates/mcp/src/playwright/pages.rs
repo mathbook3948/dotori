@@ -127,6 +127,18 @@ impl Driver<'_> {
                 self.locator_call(&chain, method, &args[1..]).await?
             }
             "setInputFiles" => return Err(String::from(UPLOAD_ONLY)),
+            "__nextDialog" => from_json(&self.page.next_dialog(number(&first) as u64).await?),
+            "__answerDialog" => {
+                let id = number(&first) as u64;
+                let accept = args.get(1).is_some_and(truthy);
+                let text = args.get(2).map(string);
+                self.page.answer_dialog(id, accept, text.as_deref()).await?;
+                Value::Undefined
+            }
+            "__stopDialogs" => {
+                self.page.stop_dialogs().await;
+                Value::Undefined
+            }
             _ => return Err(format!("`page.{method}` is not supported here")),
         })
     }

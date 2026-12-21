@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
@@ -52,6 +53,8 @@ const MOST_DIALOGS: usize = 8;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Answered {
     pub(super) kind: String,
+    /// Whether the model's code answered it, rather than dotori on its own.
+    pub(super) by_code: bool,
     /// Where the dialog came from, such as "The page at https://shop.test".
     pub(super) site: String,
     pub(super) message: String,
@@ -74,11 +77,21 @@ impl Answered {
             );
         Self {
             kind: kind.to_owned(),
+            by_code: false,
             site,
             message: message.trim().chars().take(LONGEST_DIALOG_CHARS).collect(),
             accepted,
         }
     }
+}
+
+/// A dialog held open for the model's code, which listens for dialogs while it runs.
+#[derive(Debug)]
+pub(crate) struct HeldDialog {
+    pub(super) id: u64,
+    pub(super) session: String,
+    pub(super) default: String,
+    pub(super) shown: Answered,
 }
 
 /// One page of the browser that a run drives, with the windows it opened.
@@ -94,6 +107,10 @@ pub(crate) struct OpenTab {
     /// The dialogs the page showed while nobody held it, answered at once, that no tool result
     /// has told of yet.
     pub(super) dialogs: std::sync::Mutex<Vec<Answered>>,
+    /// Turns true while the model's code listens for dialogs, which are then held for it.
+    pub(super) listening: AtomicBool,
+    pub(super) held_dialog: watch::Sender<Option<Arc<HeldDialog>>>,
+    pub(super) dialogs_seen: AtomicU64,
     pub(super) shown: AtomicBool,
     pub(super) used: std::sync::Mutex<Instant>,
 }
@@ -108,6 +125,9 @@ impl OpenTab {
             popups: std::sync::Mutex::default(),
             chooser: std::sync::Mutex::new(None),
             dialogs: std::sync::Mutex::default(),
+            listening: AtomicBool::new(false),
+            held_dialog: watch::Sender::new(None),
+            dialogs_seen: AtomicU64::new(0),
             shown: AtomicBool::new(false),
             used: std::sync::Mutex::new(Instant::now()),
         }
