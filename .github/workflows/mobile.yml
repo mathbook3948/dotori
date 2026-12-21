@@ -222,6 +222,7 @@ jobs:
         env:
           USE_CCACHE: "1"
       - name: Show what the build's ccache stored and keep it within the cache step's size
+        if: ${{ !cancelled() }}
         run: |
           CCACHE_CONFIGPATH=mobile/node_modules/react-native/scripts/xcode/ccache.conf ccache --show-stats --verbose
           ccache --cleanup
