@@ -289,56 +289,131 @@ impl Remote {
                 found.ok_or_else(|| Failure::Other(format!("gave no answer to {method}")))?
             }
             Link::Command { input, waiting, .. } => {
-                let (tx, rx) = oneshot::channel();
-                match waiting.lock().expect("unpoisoned").as_mut() {
-                    Some(waiting) => waiting.insert(id, tx),
-                    None => return Err(Failure::Unsent(String::from("the server stopped"))),
-                };
                 let input = Arc::clone(input);
                 let waiting = Arc::clone(waiting);
                 drop(link);
-                if let Err(error) = input
-                    .lock()
-                    .await
-                    .write_all(format!("{message}\n").as_bytes())
-                    .await
-                {
-                    if let Some(waiting) = waiting.lock().expect("unpoisoned").as_mut() {
-                        waiting.remove(&id);
-                    }
-                    return Err(Failure::Unsent(format!("the server stopped: {error}")));
-                }
-                match time::timeout(wait, rx).await {
-                    Ok(Ok(answer)) => answer,
-                    Ok(Err(_)) => return Err(Failure::Other(String::from("the server stopped"))),
-                    Err(_) => {
-                        if let Some(waiting) = waiting.lock().expect("unpoisoned").as_mut() {
-                            waiting.remove(&id);
-                        }
-                        let params = json!({ "requestId": id, "reason": "no answer in time" });
-                        let params = if modern { meta(params) } else { params };
-                        let cancel = json!({
-                            "jsonrpc": "2.0",
-                            "method": "notifications/cancelled",
-                            "params": params,
-                        });
-                        let _ = input
-                            .lock()
-                            .await
-                            .write_all(format!("{cancel}\n").as_bytes())
-                            .await;
-                        return Err(Failure::Late);
-                    }
-                }
+                return Pending::send(id, modern, &message, input, waiting)
+                    .await?
+                    .within(wait)
+                    .await;
             }
         };
-        match rpc_error(&answer) {
-            Some((code, message, data)) => Err(Failure::Rpc {
-                code,
-                message,
-                data,
-            }),
-            None => Ok(answer.get("result").cloned().unwrap_or(Value::Null)),
+        outcome(&answer)
+    }
+
+    pub(super) async fn ask(&self, method: &str, params: Value) -> Result<Pending, Failure> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let link = self.link.lock().await;
+        let Some(Link::Command {
+            input,
+            waiting,
+            era,
+            ..
+        }) = link.as_ref()
+        else {
+            return Err(Failure::Unsent(String::from(
+                "not linked through standard input",
+            )));
+        };
+        let modern = *era == Era::Modern;
+        let params = if modern { meta(params) } else { params };
+        let message = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        let input = Arc::clone(input);
+        let waiting = Arc::clone(waiting);
+        drop(link);
+        Pending::send(id, modern, &message, input, waiting).await
+    }
+}
+
+pub(super) struct Pending {
+    id: u64,
+    modern: bool,
+    answer: oneshot::Receiver<Value>,
+    input: Arc<Mutex<ChildStdin>>,
+    waiting: Waiting,
+}
+
+impl Pending {
+    async fn send(
+        id: u64,
+        modern: bool,
+        message: &Value,
+        input: Arc<Mutex<ChildStdin>>,
+        waiting: Waiting,
+    ) -> Result<Self, Failure> {
+        let (tx, answer) = oneshot::channel();
+        match waiting.lock().expect("unpoisoned").as_mut() {
+            Some(open) => {
+                open.insert(id, tx);
+            }
+            None => return Err(Failure::Unsent(String::from("the server stopped"))),
         }
+        let written = input
+            .lock()
+            .await
+            .write_all(format!("{message}\n").as_bytes())
+            .await;
+        let pending = Self {
+            id,
+            modern,
+            answer,
+            input,
+            waiting,
+        };
+        written
+            .map(|()| pending)
+            .map_err(|error| Failure::Unsent(format!("the server stopped: {error}")))
+    }
+
+    pub(super) async fn answer(&mut self) -> Result<Value, Failure> {
+        match (&mut self.answer).await {
+            Ok(answer) => outcome(&answer),
+            Err(_) => Err(Failure::Other(String::from("the server stopped"))),
+        }
+    }
+
+    pub(super) async fn within(mut self, wait: Duration) -> Result<Value, Failure> {
+        match time::timeout(wait, self.answer()).await {
+            Ok(answered) => answered,
+            Err(_) => {
+                self.cancel("no answer in time").await;
+                Err(Failure::Late)
+            }
+        }
+    }
+
+    pub(super) async fn cancel(self, reason: &str) {
+        let params = json!({ "requestId": self.id, "reason": reason });
+        let params = if self.modern { meta(params) } else { params };
+        let cancel = json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/cancelled",
+            "params": params,
+        });
+        let _ = self
+            .input
+            .lock()
+            .await
+            .write_all(format!("{cancel}\n").as_bytes())
+            .await;
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if let Some(waiting) = self.waiting.lock().expect("unpoisoned").as_mut() {
+            waiting.remove(&self.id);
+        }
+    }
+}
+
+fn outcome(answer: &Value) -> Result<Value, Failure> {
+    match rpc_error(answer) {
+        Some((code, message, data)) => Err(Failure::Rpc {
+            code,
+            message,
+            data,
+        }),
+        None => Ok(answer.get("result").cloned().unwrap_or(Value::Null)),
     }
 }
