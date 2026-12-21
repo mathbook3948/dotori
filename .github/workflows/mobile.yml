@@ -118,6 +118,8 @@ jobs:
                   if not found:
                       sys.exit(f"Cargo.lock names {spec} but has no such package")
                   return found
+              if "dotori-mobile-ffi" not in named:
+                  return None
               seen, todo = set(), find("dotori-mobile-ffi")
               while todo:
                   package = todo.pop()
@@ -131,7 +133,7 @@ jobs:
                       todo += find(spec)
               return seen
           before, after = reached(sys.argv[1]), reached("Cargo.lock")
-          if not after:
+          if after is None:
               sys.exit("the phone library is missing from Cargo.lock")
           if before != after:
               print("Cargo.lock")
