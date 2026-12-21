@@ -349,7 +349,7 @@ test("the chat wears dotori's face and names the day above its first line", asyn
   expect(await page.getByTestId("day").count()).toBe(0);
   await say(page, "hello");
   expect(await page.getByTestId("day").allInnerTexts()).toEqual([
-    wordsFor("ko-KR").today,
+    wordsFor("ko").today,
   ]);
   await say(page, "again");
   expect(await page.getByTestId("day").count()).toBe(1);
@@ -392,7 +392,7 @@ test("a declined call says so on its card and runs nothing", async () => {
   await page.getByTestId("decline").click();
   const ended = page.getByTestId("ask-ended");
   await ended.waitFor();
-  expect(await read(ended)).toBe(wordsFor("ko-KR").declined);
+  expect(await read(ended)).toBe(wordsFor("ko").declined);
   expect(await said(page)).toEqual([SAMPLE_CARD_ASK]);
 });
 
@@ -402,7 +402,7 @@ test("a failed answer says why, shows the details, and tries again", async () =>
   await page.getByTestId("send").click();
   await page.getByTestId("retry").waitFor();
   expect(await read(page.getByTestId("failed"))).toContain(
-    wordsFor("ko-KR").failedBusy,
+    wordsFor("ko").failedBusy,
   );
   expect(await page.getByTestId("failed-detail").count()).toBe(0);
   await page.getByTestId("failed-details").click();
@@ -474,7 +474,7 @@ test("lines from Slack and routines show where they were said", async () => {
   await page.getByTestId("also-sent").waitFor();
   const heads = await page.getByTestId("traffic").allInnerTexts();
   expect(heads).toHaveLength(3);
-  const ko = wordsFor("ko-KR");
+  const ko = wordsFor("ko");
   const name = `Slack ${SAMPLE_ROOM_NAME}`;
   expect(heads[0]).toContain(filled(ko.sentFrom, { name }));
   expect(heads[1]).toContain(filled(ko.sentTo, { name }));
@@ -785,9 +785,7 @@ test("the model part takes a new key without showing the one kept", async () => 
   const key = page.getByTestId("setting-api_key");
   await key.waitFor();
   expect(await key.inputValue()).toBe("");
-  expect(await key.getAttribute("placeholder")).toBe(
-    wordsFor("ko-KR").secretKept,
-  );
+  expect(await key.getAttribute("placeholder")).toBe(wordsFor("ko").secretKept);
   await key.fill("sk-new");
   await key.press("Enter");
   expect(await key.inputValue()).toBe("");

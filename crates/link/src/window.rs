@@ -194,20 +194,26 @@ pub enum SettingsPart {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Persona {
     pub name: String,
+    /// The language this PC speaks, by its code such as `ko`, which a phone speaks too. Empty from
+    /// a PC that does not say.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub language: String,
     pub kind: String,
     pub texture: String,
     pub body: String,
     pub top: String,
 }
 
-/// A settings part worded by this PC: its title, its rows, and `note`, which says why the last
-/// change did not take when it did not.
+/// A settings part worded by this PC: its title, its rows, what it says while it has no rows,
+/// and `note`, which says why the last change did not take when it did not.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsPage {
     pub part: SettingsPart,
     pub title: String,
     #[serde(default)]
     pub rows: Vec<SettingsRow>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub empty: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
@@ -227,12 +233,15 @@ pub struct SettingsRow {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SettingsValue {
-    /// Words the owner types, at most `longest` characters, on many lines when `lines`.
+    /// Words the owner types, at most `longest` characters, on many lines when `lines`, and what
+    /// stands in for them while there are none: `blank`, such as the name this PC goes by then.
     Text {
         text: String,
         longest: u32,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         lines: bool,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        blank: String,
     },
     /// One of `options`, by id.
     Choice {

@@ -75,7 +75,7 @@ async fn the_address_given_to_the_others_is_found_again_without_a_change_in_the_
 }
 
 #[tokio::test]
-async fn a_renamed_or_redressed_assistant_is_told_to_the_other_devices() {
+async fn a_renamed_redressed_or_relanguaged_assistant_is_told_to_the_other_devices() {
     let home = home_with_settings("persona", json!({"peers": {"off": true}}));
     let (persona, mut told) = tokio::sync::watch::channel(crate::window::identity::persona());
     let following = Following(tokio::spawn(follow_settings(
@@ -89,6 +89,7 @@ async fn a_renamed_or_redressed_assistant_is_told_to_the_other_devices() {
         &home.settings(),
         json!({
             "peers": {"off": true},
+            "language": "ko",
             "assistant": {
                 "name": "밤톨",
                 "character": {"kind": "pine-cone", "texture": "knit", "body": "moss", "top": "cream"}
@@ -104,6 +105,7 @@ async fn a_renamed_or_redressed_assistant_is_told_to_the_other_devices() {
         *told.borrow(),
         dotori_link::window::Persona {
             name: String::from("밤톨"),
+            language: String::from("ko"),
             kind: String::from("pine-cone"),
             texture: String::from("knit"),
             body: String::from("moss"),

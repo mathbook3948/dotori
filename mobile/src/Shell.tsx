@@ -6,6 +6,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { browser } from "./browser";
 import { notices } from "./notices";
 import { persona } from "./persona";
+import { speech } from "./speech";
 
 export const settings = { initialRouteName: "index" } as const;
 
@@ -25,8 +26,9 @@ const chatSeen = {
 export function Shell() {
   useSyncExternalStore(notices.subscribe, notices.snapshot);
   useSyncExternalStore(persona.subscribe, persona.snapshot);
+  const voice = useSyncExternalStore(speech.subscribe, speech.snapshot);
   return (
-    <GestureHandlerRootView style={styles.root}>
+    <GestureHandlerRootView key={voice.id} style={styles.root}>
       <KeyboardProvider>
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="index" listeners={chatSeen} />

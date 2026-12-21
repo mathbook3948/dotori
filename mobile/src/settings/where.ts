@@ -1,1 +1,7 @@
+import type { SettingsPart } from "../link/link";
+
 export const SETTING = "/setting";
+
+export function settingFor(part: SettingsPart) {
+  return { pathname: SETTING, params: { part } } as const;
+}

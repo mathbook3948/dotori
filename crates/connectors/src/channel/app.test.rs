@@ -282,6 +282,7 @@ async fn windows_hear_when_dotori_starts_and_stops_working() {
 fn persona(name: &str) -> Persona {
     Persona {
         name: name.to_owned(),
+        language: String::from("ko"),
         kind: String::from("acorn"),
         texture: String::from("plain"),
         body: String::from("acorn"),
@@ -1871,8 +1872,10 @@ impl Keeping for Shelf {
                     text: value.to_owned(),
                     longest: 20,
                     lines: false,
+                    blank: String::new(),
                 },
             }],
+            empty: String::new(),
             note: None,
         }
     }

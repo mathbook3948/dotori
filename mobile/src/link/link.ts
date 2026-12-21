@@ -95,6 +95,7 @@ export type FormField = {
 
 export type Persona = {
   readonly name: string;
+  readonly language: string;
   readonly kind: string;
   readonly texture: string;
   readonly body: string;
@@ -255,6 +256,7 @@ export type SettingsValue =
       readonly text: string;
       readonly longest: number;
       readonly lines: boolean;
+      readonly blank: string;
     }
   | {
       readonly kind: "choice";
@@ -276,6 +278,7 @@ export type SettingsPage = {
   readonly part: SettingsPart;
   readonly title: string;
   readonly rows: readonly SettingsRow[];
+  readonly empty: string;
   readonly note: string | null;
 };
 

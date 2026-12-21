@@ -41,7 +41,7 @@ test("a first run greets, walks to the step that joins a PC, and back", async ()
   const page = await web.open("/?first", { scheme: "light", scale: 1 });
   await page.getByTestId("greeting").waitFor();
   await page
-    .getByText(drawnAs(wordsFor("ko-KR").pcReply), { exact: true })
+    .getByText(drawnAs(wordsFor("ko").pcReply), { exact: true })
     .waitFor();
   await page.getByTestId("start").click();
   await page.getByTestId("code").waitFor();
@@ -64,7 +64,7 @@ test("a code the PC cannot read says so and stays on the screen", async () => {
   await page.getByTestId("join").click();
   await page.getByTestId("failure").waitFor();
   expect(await read(page.getByTestId("failure"))).toBe(
-    wordsFor("ko-KR").unreadable,
+    wordsFor("ko").unreadable,
   );
   expect(await page.getByTestId("code").inputValue()).toBe("nope");
 });
@@ -89,7 +89,7 @@ test("a camera the phone keeps from dotori says so on the screen", async () => {
   await page.getByTestId("scan").click();
   await page.getByTestId("camera-off").waitFor();
   expect(await read(page.getByTestId("camera-off"))).toBe(
-    wordsFor("ko-KR").cameraOff,
+    wordsFor("ko").cameraOff,
   );
   expect(new URL(page.url()).pathname).toBe("/connect");
 });
