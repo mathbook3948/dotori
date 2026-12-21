@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use dotori_core::sub_session::Step;
 use dotori_core::sub_session::SubSessionOutcome;
 
 use super::super::AllowAll;
@@ -185,4 +186,36 @@ async fn a_request_dotori_does_not_offer_is_refused() {
         SubSessionOutcome::Finished(String::from("Went on."))
     );
     assert_eq!(answered(&heard, "r9")["response"]["subtype"], "error");
+}
+
+#[tokio::test]
+async fn each_tool_the_agent_calls_is_heard_as_a_step() {
+    let recorded = Recorded::new(true);
+    let answer: Answer = Box::new(|message| {
+        if kind(message) != "user" {
+            return Vec::new();
+        }
+        vec![
+            json!({
+                "type": "assistant",
+                "message": { "content": [
+                    { "type": "text", "text": "Looking." },
+                    { "type": "tool_use", "id": "t1", "name": "WebSearch", "input": { "query": "seoul weather" } },
+                ] },
+            }),
+            json!({
+                "type": "assistant",
+                "message": { "content": [
+                    { "type": "tool_use", "id": "t2", "name": "Bash", "input": { "command": "ls" } },
+                ] },
+            }),
+            finished("Sunny."),
+        ]
+    });
+    let (outcome, _) = talk(&recorded, Duration::from_secs(5), answer).await;
+    assert_eq!(outcome, SubSessionOutcome::Finished(String::from("Sunny.")));
+    assert_eq!(
+        *recorded.steps.lock().expect("unpoisoned"),
+        vec![Step::Search(String::from("seoul weather")), Step::Run]
+    );
 }

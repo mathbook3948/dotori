@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use dotori_core::sub_session::Step;
 use dotori_core::sub_session::SubSessionOutcome;
 
 use super::super::AllowAll;
@@ -326,4 +327,42 @@ async fn a_request_dotori_does_not_offer_is_refused() {
         .find(|message| message.get("id") == Some(&json!(90)))
         .expect("answered");
     assert_eq!(refused["error"]["code"], -32601);
+}
+
+#[tokio::test]
+async fn each_item_the_agent_starts_is_heard_as_a_step() {
+    let approver = Recorded::new(true);
+    let answer = working(|message| {
+        if method(message) != "turn/start" {
+            return Vec::new();
+        }
+        let started = |item: Value| {
+            told(
+                "item/started",
+                json!({ "threadId": "t1", "turnId": "u1", "item": item }),
+            )
+        };
+        vec![
+            started(json!({ "type": "webSearch", "id": "w1", "query": "rust release" })),
+            started(json!({ "type": "reasoning", "id": "r1" })),
+            told(
+                "item/started",
+                json!({ "threadId": "other", "item": { "type": "commandExecution" } }),
+            ),
+            started(
+                json!({ "type": "fileChange", "id": "f1", "changes": [{ "path": "/w/a.rs" }] }),
+            ),
+            said("Done.", "final_answer"),
+            ended("completed", Value::Null),
+        ]
+    });
+    let (outcome, _) = talk(&approver, None, None, Duration::from_secs(5), answer).await;
+    assert_eq!(outcome, SubSessionOutcome::Finished(String::from("Done.")));
+    assert_eq!(
+        *approver.steps.lock().expect("unpoisoned"),
+        vec![
+            Step::Search(String::from("rust release")),
+            Step::Change(String::from("a.rs"))
+        ]
+    );
 }

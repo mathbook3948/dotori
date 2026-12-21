@@ -6,6 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
 import { ICON, ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
+import { Arrived } from "../page/Arrived";
 import { tick } from "../feel";
 import type { Hinted, SkillList, SkillRow } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
@@ -23,8 +24,13 @@ export function SkillsPage() {
       edges={["top", "bottom"]}
       style={styles.screen}
     >
-      <PageHead title={words.skills} styles={styles} scheme={scheme} />
-      <Listed list={list} styles={styles} scheme={scheme} />
+      <PageHead title={words.skills} />
+      <Arrived
+        value={list}
+        render={(arrived) => (
+          <Listed list={arrived} styles={styles} scheme={scheme} />
+        )}
+      />
     </SafeAreaView>
   );
 }
@@ -34,13 +40,10 @@ function Listed({
   styles,
   scheme,
 }: {
-  readonly list: SkillList | null;
+  readonly list: SkillList;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
-  if (list === null) {
-    return null;
-  }
   if (list.skills.length === 0 && list.broken.length === 0) {
     return (
       <View style={styles.pageEmpty}>

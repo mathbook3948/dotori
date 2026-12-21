@@ -5,6 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
 import { CHART, ICON, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
+import { Arrived } from "../page/Arrived";
 import { tick } from "../feel";
 import type {
   Counted,
@@ -34,8 +35,18 @@ export function UsagePage() {
       edges={["top", "bottom"]}
       style={styles.screen}
     >
-      <PageHead title={words.usage} styles={styles} scheme={scheme} />
-      <Counts span={span} report={report} styles={styles} scheme={scheme} />
+      <PageHead title={words.usage} />
+      <Arrived
+        value={report}
+        render={(arrived) => (
+          <Counts
+            span={span}
+            report={arrived}
+            styles={styles}
+            scheme={scheme}
+          />
+        )}
+      />
     </SafeAreaView>
   );
 }
@@ -47,13 +58,10 @@ function Counts({
   scheme,
 }: {
   readonly span: UsageSpan;
-  readonly report: UsageReport | null;
+  readonly report: UsageReport;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
-  if (report === null) {
-    return null;
-  }
   if (report.empty !== null) {
     return (
       <View style={styles.screen}>

@@ -13,9 +13,12 @@ use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::message::Address;
 use dotori_core::record::Record;
+use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_link::quote::QuoteForm;
+use dotori_link::window::JobEnd;
 use dotori_link::window::ToWindow;
 
 use crate::confirm::DECLINED;
@@ -33,6 +36,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
     let mut said: Vec<(ThreadRef, &str, usize)> = Vec::new();
     let mut called: HashMap<&ToolCallId, &ToolCall> = HashMap::new();
     let mut asked: Vec<(&ToolCallId, usize)> = Vec::new();
+    let mut handed: Vec<(&SubSessionSpec, usize)> = Vec::new();
     for record in records {
         let at = millis(record);
         match &record.entry {
@@ -119,8 +123,34 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     }));
                 }
             }
+            Entry::SubSessionReturned { spec, outcome } => {
+                if let Some(n) = handed.iter().position(|(handed, _)| *handed == spec) {
+                    let (_, line) = handed.remove(n);
+                    if let Some(ToWindow::Job { ended, .. }) = &mut lines[line] {
+                        *ended = Some(JobEnd {
+                            at,
+                            finished: matches!(outcome, SubSessionOutcome::Finished(_)),
+                        });
+                    }
+                }
+            }
             Entry::Acted { actions, .. } => {
                 for action in actions {
+                    if let Action::Delegate(spec) = action {
+                        handed.push((spec, lines.len()));
+                        lines.push(Some(ToWindow::Job {
+                            id: if spec.id.is_empty() {
+                                format!("recorded-{}", lines.len())
+                            } else {
+                                spec.id.clone()
+                            },
+                            title: spec.title.clone(),
+                            about: spec.about.clone(),
+                            at,
+                            ended: None,
+                        }));
+                        continue;
+                    }
                     let Action::Say {
                         thread,
                         content,

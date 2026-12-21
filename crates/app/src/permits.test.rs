@@ -30,6 +30,7 @@ fn spec() -> SubSessionSpec {
         folder: None,
         provider: None,
         pc: None,
+        ..SubSessionSpec::default()
     }
 }
 

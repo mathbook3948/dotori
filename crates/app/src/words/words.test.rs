@@ -156,6 +156,14 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ),
         ("chat.connector_title", (chat.connector_title)("github")),
         ("chat.connector_kept", (chat.connector_kept)("github")),
+        (
+            "chat.job_step",
+            (chat.job_step)(&dotori_core::sub_session::Step::Search(String::from(
+                "weather",
+            ))),
+        ),
+        ("chat.job_handed", (chat.job_handed)("Dotori")),
+        ("chat.job_count", (chat.job_count)(3)),
         ("chat.cut_note", (chat.cut_note)(700)),
         (
             "chat.decided_by",

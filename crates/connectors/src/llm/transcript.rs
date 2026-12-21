@@ -384,18 +384,15 @@ impl Builder {
                         text: String::from(DELEGATED),
                         failed: false,
                     });
-                    (
-                        String::from(DELEGATE),
-                        match &spec.folder {
-                            Some(folder) => serde_json::json!({
-                                "title": spec.title,
-                                "brief": spec.brief,
-                                "folder": folder,
-                            }),
-                            None => serde_json::json!({ "title": spec.title, "brief": spec.brief }),
-                        }
-                        .to_string(),
-                    )
+                    let mut input = serde_json::json!({ "title": spec.title });
+                    if !spec.about.is_empty() {
+                        input["about"] = serde_json::json!(spec.about);
+                    }
+                    input["brief"] = serde_json::json!(spec.brief);
+                    if let Some(folder) = &spec.folder {
+                        input["folder"] = serde_json::json!(folder);
+                    }
+                    (String::from(DELEGATE), input.to_string())
                 }
                 Action::UseTool(call) => (call.name.clone(), call.input.clone()),
             };

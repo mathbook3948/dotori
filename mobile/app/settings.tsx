@@ -1,3 +1,3 @@
-import { SettingsPage } from "../src/usage/SettingsPage";
+import { IndexPage } from "../src/settings/IndexPage";
 
-export default SettingsPage;
+export default IndexPage;

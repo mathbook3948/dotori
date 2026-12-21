@@ -324,9 +324,20 @@ impl ChatView {
             | ToWindow::UsageShown { .. }
             | ToWindow::SettingsShown { .. }
             | ToWindow::Persona { .. }
+            | ToWindow::JobNow { .. }
             | ToWindow::Quitting => {
                 return None;
             }
+            ToWindow::Job {
+                id,
+                title,
+                about,
+                ended,
+                ..
+            } => (
+                self.job_card(theme, (id, title, about, *ended), &pen, cx),
+                None,
+            ),
             ToWindow::Form { id, .. } => {
                 return self
                     .form_card(theme, *id, window, cx)
