@@ -195,7 +195,7 @@ fn openai_needs_a_model_and_reads_its_key_under_openais_name() {
     let asked = std::cell::RefCell::new(Vec::new());
 
     let missing = settings
-        .model(|name| {
+        .model(&home(), |name| {
             asked.borrow_mut().push(name.to_owned());
             None
         })
@@ -219,7 +219,8 @@ fn openai_needs_a_model_and_reads_its_key_under_openais_name() {
     );
     assert!(
         settings
-            .model(|name| (name == OPENAI_KEY).then(|| Secret::from("k")))
+            .model(&home(), |name| (name == OPENAI_KEY)
+                .then(|| Secret::from("k")))
             .is_ok()
     );
     assert!(settings.used_secrets().contains(&String::from(OPENAI_KEY)));
@@ -282,7 +283,10 @@ fn a_key_in_the_settings_is_refused() {
 fn the_anthropic_key_is_the_one_kept_under_its_name() {
     let settings = Settings::default();
 
-    let error = settings.model(|_| None).err().expect("needs a key");
+    let error = settings
+        .model(&home(), |_| None)
+        .err()
+        .expect("needs a key");
     assert!(matches!(&error, ModelError::MissingKey { name, .. } if name == ANTHROPIC_KEY));
     assert_eq!(
         error.to_string(),
@@ -290,7 +294,8 @@ fn the_anthropic_key_is_the_one_kept_under_its_name() {
     );
     assert!(
         settings
-            .model(|name| (name == ANTHROPIC_KEY).then(|| Secret::from("k")))
+            .model(&home(), |name| (name == ANTHROPIC_KEY)
+                .then(|| Secret::from("k")))
             .is_ok()
     );
 }
@@ -316,7 +321,7 @@ fn an_openai_compatible_server_is_sent_the_key_kept_under_dotoris_name_or_none()
     let asked = std::cell::RefCell::new(Vec::new());
 
     settings
-        .model(|name| {
+        .model(&home(), |name| {
             asked.borrow_mut().push(name.to_owned());
             None
         })
@@ -461,7 +466,7 @@ fn an_openai_compatible_model_without_capacity_sends_no_reply_limit() {
     }))
     .expect("parsed");
 
-    let model = settings.model(|_: &str| None).expect("built");
+    let model = settings.model(&home(), |_: &str| None).expect("built");
 
     assert_eq!(model.room(), Room::DEFAULT);
     let ModelSettings::OpenaiCompatible {
@@ -1130,7 +1135,7 @@ fn every_name_a_secret_is_read_under_is_a_secret_name() {
             Some(Secret::from("value"))
         };
 
-        settings.model(key).expect("model");
+        settings.model(&home(), key).expect("model");
         settings.embedding(key).expect("embedding");
         let (_, off) = settings.channels(key);
         assert!(off.is_empty(), "{off:?}");
@@ -1267,15 +1272,18 @@ fn a_context_window_in_the_settings_reaches_the_model() {
 
     let key = |_: &str| Some(Secret::from("k"));
     assert_eq!(
-        anthropic.model(key).expect("built").room(),
+        anthropic.model(&home(), key).expect("built").room(),
         Room::for_window(400_000, 16_000)
     );
     assert_eq!(
-        local.model(key).expect("built").room(),
+        local.model(&home(), key).expect("built").room(),
         Room::for_window(400_000, 8_000)
     );
     assert_eq!(
-        Settings::default().model(key).expect("built").room(),
+        Settings::default()
+            .model(&home(), key)
+            .expect("built")
+            .room(),
         Room::DEFAULT
     );
 }
@@ -1647,8 +1655,56 @@ fn a_model_is_built_with_or_without_a_summary_model_of_its_own() {
             model,
             ..Settings::default()
         };
-        assert!(settings.model(key).is_ok());
+        assert!(settings.model(&home(), key).is_ok());
     }
+}
+
+fn home() -> crate::home::Home {
+    crate::home::Home {
+        root: std::env::temp_dir().join(format!("dotori-settings-{}", std::process::id())),
+    }
+}
+
+fn chatting(kind: RunnerKind, chat: Option<&str>) -> Settings {
+    Settings {
+        sub_sessions: Some(SubSessionSettings {
+            providers: vec![ProviderSettings {
+                id: String::from("p1"),
+                label: String::from("Mine"),
+                kind,
+                command: Some(PathBuf::from("agent")),
+                model: None,
+                account: None,
+            }],
+            chat: chat.map(str::to_owned),
+        }),
+        ..Settings::default()
+    }
+}
+
+#[test]
+fn a_coding_agent_chosen_for_the_conversation_needs_no_key() {
+    let settings = chatting(RunnerKind::ClaudeCode, Some("p1"));
+    assert!(settings.model(&home(), |_: &str| None).is_ok());
+    assert!(
+        !settings
+            .used_secrets()
+            .contains(&String::from(ANTHROPIC_KEY))
+    );
+    let unchosen = chatting(RunnerKind::ClaudeCode, None);
+    assert!(unchosen.model(&home(), |_: &str| None).is_err());
+}
+
+#[test]
+fn only_an_agent_that_may_chat_carries_the_conversation() {
+    let antigravity = chatting(RunnerKind::Antigravity, Some("p1"));
+    let error = antigravity
+        .model(&home(), |_: &str| None)
+        .err()
+        .expect("refused");
+    assert!(error.to_string().contains("cannot carry"), "{error}");
+    let gone = chatting(RunnerKind::Codex, Some("p2"));
+    assert!(gone.model(&home(), |_: &str| None).is_err());
 }
 
 #[test]

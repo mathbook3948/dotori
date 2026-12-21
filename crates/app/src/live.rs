@@ -218,7 +218,11 @@ fn apply(followed: &Followed, settings: &Settings, reload: bool) {
             unbuilt(error.to_string())
         })
     };
-    let made = settings.counted_model(vault::lookup(&followed.vault), followed.meter.clone());
+    let made = settings.counted_model(
+        &followed.home,
+        vault::lookup(&followed.vault),
+        followed.meter.clone(),
+    );
     let joining = still_joining(&followed.home, made.is_ok());
     if let Some(keeper) = followed.keeper.get() {
         keeper.want(MAIN_JOB, !joining);

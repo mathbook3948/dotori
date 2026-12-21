@@ -19,7 +19,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 use std::time::Instant;
 
-use dotori_connectors::sub_session::cli::CodingAgent;
+use dotori_connectors::agent::CodingAgent;
 use serde::Deserialize;
 use serde::Serialize;
 

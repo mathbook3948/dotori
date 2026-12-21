@@ -10,15 +10,10 @@ use dotori_reach::Private;
 
 use dotori_core::BoxFuture;
 use dotori_core::sub_session::SubSessionSpec;
-use serde_json::Value;
 
-mod acp;
-mod claude;
+use crate::agent::PermissionAsk;
+
 pub mod cli;
-mod codex;
-#[cfg(test)]
-pub(crate) mod fake;
-mod rpc;
 
 static MADE: AtomicU64 = AtomicU64::new(0);
 
@@ -31,18 +26,6 @@ The task's description is all you know, and nobody will answer questions. Finish
 When you are done, give your whole result in one final answer. The main session reads only that.
 When one of your own tools does what a dotori tool does, use dotori's: fetch_url for web pages, read_document for PDF, Word, and Hangul (HWP) documents, and search_memory for what the owner said before.
 Read a web page with fetch_url first, and open it in dotori's browser only when fetch_url cannot show it, such as a page behind a login.";
-
-/// What a coding agent asks leave to do in a sub-session, as the agent words it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PermissionAsk {
-    pub title: String,
-    /// What sort of thing it does, such as `edit` or `execute`, when the agent says.
-    pub kind: Option<String>,
-    /// The input of the tool it would call, when the agent shows it.
-    pub input: Option<Value>,
-    /// The files it would touch.
-    pub paths: Vec<String>,
-}
 
 /// Answers what a coding agent asks leave for in a sub-session.
 pub trait Approver: Send + Sync + 'static {

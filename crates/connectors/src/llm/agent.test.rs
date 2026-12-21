@@ -1,0 +1,348 @@
+use std::sync::Mutex;
+
+use dotori_core::conversation::Action;
+use serde_json::json;
+use tokio::io::AsyncBufReadExt;
+use tokio::io::AsyncWriteExt;
+use tokio::io::BufReader;
+
+use super::*;
+use crate::llm::transcript::Outcome;
+use crate::llm::transcript::Said;
+
+type Answer = Box<dyn FnMut(&Value) -> Vec<Value> + Send>;
+
+fn fake(protocol: Protocol, mut answer: Answer) -> (Live, Arc<Mutex<Vec<Value>>>) {
+    let (ours, theirs) = tokio::io::duplex(1 << 16);
+    let (ours_read, ours_write) = tokio::io::split(ours);
+    let (theirs_read, mut theirs_write) = tokio::io::split(theirs);
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&heard);
+    let agent = tokio::spawn(async move {
+        let mut lines = BufReader::new(theirs_read).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let message: Value = serde_json::from_str(&line).expect("json");
+            kept.lock().expect("unpoisoned").push(message.clone());
+            for said in answer(&message) {
+                let mut line = said.to_string();
+                line.push('\n');
+                if theirs_write.write_all(line.as_bytes()).await.is_err() {
+                    return;
+                }
+            }
+        }
+    });
+    let (said, events) = mpsc::unbounded_channel();
+    let tools = reply::tools(&[]);
+    let bridges = tools
+        .iter()
+        .map(|spec| Bridge::tool(spec, said.clone()))
+        .collect::<Result<Vec<_>, _>>()
+        .expect("valid schemas");
+    let agent_kind = match protocol {
+        Protocol::Claude => CodingAgent::ClaudeCode,
+        Protocol::Codex => CodingAgent::Codex,
+        Protocol::Acp => CodingAgent::Gemini,
+    };
+    let opened = Opened {
+        files: None,
+        agent: agent_kind,
+        protocol,
+        folder: std::env::temp_dir(),
+        model: None,
+        system: String::from("Be dotori."),
+        server: Arc::new(Server::new(Secret::new(String::from("t")), bridges)),
+    };
+    let live = Live::over(
+        Setup::of("Be dotori.", &tools),
+        opened,
+        BufReader::new(ours_read),
+        ours_write,
+        None,
+        said,
+        events,
+        vec![Aborted(agent)],
+    );
+    (live, heard)
+}
+
+fn say_call() -> Value {
+    json!({ "thread": 1, "text": "Hello." })
+}
+
+fn said_hello(reply: &ModelReply) -> String {
+    let [Action::Say { content, .. }] = reply.actions.as_slice() else {
+        panic!("not one say: {reply:?}");
+    };
+    assert_eq!(content.as_str(), "Hello.");
+    let trace: Trace = serde_json::from_str(&reply.trace.as_ref().expect("a trace").data)
+        .expect("a trace of ours");
+    trace.ids[0].clone()
+}
+
+#[tokio::test]
+async fn claude_code_calls_dotoris_tools_over_its_own_channel() {
+    let (mut live, heard) = fake(
+        Protocol::Claude,
+        Box::new(|message| match message["type"].as_str() {
+            Some("user") => vec![json!({
+                "type": "control_request",
+                "request_id": "m1",
+                "request": {
+                    "subtype": "mcp_message",
+                    "server_name": "dotori",
+                    "message": {
+                        "jsonrpc": "2.0",
+                        "id": 4,
+                        "method": "tools/call",
+                        "params": { "name": "say", "arguments": say_call() },
+                    },
+                },
+            })],
+            Some("control_response") => vec![json!({
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "",
+            })],
+            _ => Vec::new(),
+        }),
+    );
+    live.take(Step::Prompt(vec![Piece::Text(String::from("Hi."))]));
+    let reply = live.next().await.expect("a call");
+    let id = said_hello(&reply);
+    live.take(Step::Answer {
+        results: vec![(id, Ok(String::from("Queued.")))],
+        later: Vec::new(),
+    });
+    let ended = live.next().await.expect("the turn ends");
+    assert!(ended.actions.is_empty());
+    assert_eq!(ended.unsent, None);
+    let heard = heard.lock().expect("unpoisoned");
+    assert_eq!(heard[0]["request"]["sdkMcpServers"], json!(["dotori"]));
+    assert_eq!(heard[1]["message"]["content"][0]["text"], "Hi.");
+    let answered = &heard[2]["response"];
+    assert_eq!(answered["request_id"], "m1");
+    let reply = &answered["response"]["mcp_response"];
+    assert_eq!(reply["id"], 4);
+    assert_eq!(reply["result"]["content"][0]["text"], "Queued.");
+}
+
+#[tokio::test]
+async fn codex_gets_dotoris_tools_in_place_of_its_own() {
+    let (mut live, heard) = fake(
+        Protocol::Codex,
+        Box::new(|message| {
+            let id = message.get("id").cloned().unwrap_or_default();
+            match message["method"].as_str() {
+                Some("initialize") => vec![json!({ "id": id, "result": {} })],
+                Some("thread/start") => {
+                    vec![json!({ "id": id, "result": { "thread": { "id": "t" } } })]
+                }
+                Some("turn/start") => {
+                    vec![
+                        json!({ "id": id, "result": { "turn": { "id": "u" } } }),
+                        json!({
+                            "id": 70,
+                            "method": "item/tool/call",
+                            "params": {
+                                "threadId": "t",
+                                "turnId": "u",
+                                "callId": "c",
+                                "tool": "say",
+                                "arguments": say_call(),
+                            },
+                        }),
+                    ]
+                }
+                None if id == json!(70) => vec![
+                    json!({
+                        "method": "item/completed",
+                        "params": {
+                            "threadId": "t",
+                            "item": { "type": "agentMessage", "text": "Said it.", "phase": "final_answer" },
+                        },
+                    }),
+                    json!({
+                        "method": "turn/completed",
+                        "params": { "threadId": "t", "turn": { "id": "u", "status": "completed" } },
+                    }),
+                ],
+                _ => Vec::new(),
+            }
+        }),
+    );
+    live.take(Step::Prompt(vec![Piece::Text(String::from("Hi."))]));
+    let reply = live.next().await.expect("a call");
+    let id = said_hello(&reply);
+    live.take(Step::Answer {
+        results: vec![(id, Err(String::from("No such thread.")))],
+        later: Vec::new(),
+    });
+    let ended = live.next().await.expect("the turn ends");
+    assert_eq!(ended.unsent.as_deref(), Some("Said it."));
+    let heard = heard.lock().expect("unpoisoned");
+    let sent = |name: &str| {
+        heard
+            .iter()
+            .find(|message| message["method"] == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+            .clone()
+    };
+    assert_eq!(
+        sent("initialize")["params"]["capabilities"]["experimentalApi"],
+        true
+    );
+    let start = sent("thread/start")["params"].clone();
+    assert_eq!(start["baseInstructions"], "Be dotori.");
+    assert_eq!(start["sandbox"], "read-only");
+    assert_eq!(start["approvalPolicy"], "never");
+    assert_eq!(start["config"]["features"]["shell_tool"], false);
+    let tools: Vec<&str> = start["dynamicTools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert_eq!(tools, ["say"]);
+    let answered = heard
+        .iter()
+        .find(|message| message["id"] == 70)
+        .expect("the call answered");
+    assert_eq!(answered["result"]["success"], false);
+    assert_eq!(
+        answered["result"]["contentItems"][0]["text"],
+        "No such thread."
+    );
+}
+
+#[tokio::test]
+async fn a_call_dotori_turns_down_goes_back_to_the_agent_without_a_reply() {
+    let (mut live, heard) = fake(
+        Protocol::Claude,
+        Box::new(|message| match message["type"].as_str() {
+            Some("user") => vec![json!({
+                "type": "control_request",
+                "request_id": "m1",
+                "request": {
+                    "subtype": "mcp_message",
+                    "server_name": "dotori",
+                    "message": {
+                        "jsonrpc": "2.0",
+                        "id": 4,
+                        "method": "tools/call",
+                        "params": { "name": "say", "arguments": { "text": "No thread." } },
+                    },
+                },
+            })],
+            Some("control_response") => vec![json!({
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "Gave up.",
+            })],
+            _ => Vec::new(),
+        }),
+    );
+    live.take(Step::Prompt(vec![Piece::Text(String::from("Hi."))]));
+    let ended = live.next().await.expect("the turn ends");
+    assert_eq!(ended.unsent.as_deref(), Some("Gave up."));
+    let heard = heard.lock().expect("unpoisoned");
+    let reply = &heard[2]["response"]["response"]["mcp_response"];
+    assert_eq!(reply["result"]["isError"], true);
+}
+
+fn idle(sent: Vec<Turn>) -> Live {
+    Live {
+        setup: Setup::of("", &[]),
+        sent,
+        held: Vec::new(),
+        busy: false,
+        later: Vec::new(),
+        prompts: mpsc::unbounded_channel().0,
+        events: mpsc::unbounded_channel().1,
+        _tasks: Vec::new(),
+    }
+}
+
+fn note(text: &str) -> Part {
+    Part::Note(String::from(text))
+}
+
+fn called(id: &str) -> Turn {
+    Turn::Assistant(Said {
+        raw: None,
+        calls: vec![Use {
+            id: String::from(id),
+            name: String::from("say"),
+            input: say_call().to_string(),
+        }],
+    })
+}
+
+fn result(id: &str, text: &str) -> Part {
+    Part::Result(Outcome {
+        id: String::from(id),
+        text: String::from(text),
+        failed: false,
+    })
+}
+
+#[test]
+fn new_words_after_a_finished_turn_are_the_next_prompt() {
+    let live = idle(vec![Turn::User(vec![note("a")])]);
+    let step = live.follow(&[Turn::User(vec![note("a"), note("b")])]);
+    assert_eq!(
+        step,
+        Some(Step::Prompt(vec![Piece::Text(String::from("b"))]))
+    );
+    assert_eq!(live.follow(&[Turn::User(vec![note("a")])]), None);
+    assert_eq!(live.follow(&[Turn::User(vec![note("z"), note("b")])]), None);
+}
+
+#[test]
+fn results_answer_the_held_calls_with_what_came_meanwhile() {
+    let mut live = idle(vec![Turn::User(vec![note("a")])]);
+    live.held.push(Held {
+        id: String::from("x"),
+        answer: oneshot::channel().0,
+    });
+    let turns = [
+        Turn::User(vec![note("a")]),
+        called("x"),
+        Turn::User(vec![result("x", "Queued."), note("b")]),
+    ];
+    assert_eq!(
+        live.follow(&turns),
+        Some(Step::Answer {
+            results: vec![(String::from("x"), Ok(String::from("Queued.\n\nb")))],
+            later: Vec::new(),
+        })
+    );
+    let other = [
+        Turn::User(vec![note("a")]),
+        called("y"),
+        Turn::User(vec![result("y", "Queued.")]),
+    ];
+    assert_eq!(live.follow(&other), None);
+}
+
+#[test]
+fn a_new_session_hears_the_conversation_retold() {
+    let turns = [
+        Turn::User(vec![note("a")]),
+        called("x"),
+        Turn::User(vec![result("x", "Queued."), note("b")]),
+    ];
+    let prompt = retold(&turns);
+    let Piece::Text(earlier) = &prompt[0] else {
+        panic!("no retelling: {prompt:?}");
+    };
+    assert!(earlier.contains("<earlier_turns>"), "{earlier}");
+    assert!(
+        earlier.contains("<your_call id=\"x\" tool=\"say\">"),
+        "{earlier}"
+    );
+    assert_eq!(prompt.len(), 3);
+    assert_eq!(prompt[2], Piece::Text(String::from("b")));
+}

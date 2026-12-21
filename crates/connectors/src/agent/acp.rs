@@ -1,37 +1,25 @@
-//! A sub-session over the Agent Client Protocol, version 1: dotori is the client, and the coding
-//! agent it started answers on its standard input and output, one JSON-RPC message a line.
+//! The Agent Client Protocol, version 1: dotori is the client, and the coding agent it started
+//! answers on its standard input and output, one JSON-RPC message a line.
 
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncBufRead;
 use tokio::io::AsyncWrite;
 
+use super::Asker;
+use super::Opening;
 use super::PermissionAsk;
-use super::rpc::ANSWER_LIMIT;
-use super::rpc::CUT;
-use super::rpc::Ended;
-use super::rpc::Job;
-use super::rpc::Listener;
-use super::rpc::Stop;
-use super::rpc::Wire;
+use super::Piece;
+use super::wire::ANSWER_LIMIT;
+use super::wire::CUT;
+use super::wire::Ended;
+use super::wire::Listener;
+use super::wire::Stop;
+use super::wire::Wire;
 
 const VERSION: u64 = 1;
 const AUTH_REQUIRED: i64 = -32000;
-
-/// Runs `job` with the agent that reads `writer` and writes `reader`, and gives its last answer.
-pub(crate) async fn run<R, W>(reader: R, writer: W, job: &Job<'_>) -> Result<String, Ended>
-where
-    R: AsyncBufRead + Unpin,
-    W: AsyncWrite + Unpin,
-{
-    let mut wire = Wire::new(job.agent, reader, writer, true, job.limit);
-    let mut session = Session {
-        job,
-        reply: Reply::default(),
-        id: None,
-    };
-    session.work(&mut wire).await
-}
+const NO_IMAGES: &str = "[A picture was here, but this agent cannot take pictures.]";
 
 #[derive(Default)]
 struct Reply {
@@ -76,23 +64,28 @@ impl Reply {
     }
 }
 
-struct Session<'a> {
-    job: &'a Job<'a>,
-    reply: Reply,
-    id: Option<String>,
+/// A session of an agent that speaks the Agent Client Protocol.
+pub(crate) struct Session {
+    id: String,
+    system: Option<String>,
+    images: bool,
 }
 
-impl Session<'_> {
-    async fn work<L, W>(&mut self, wire: &mut Wire<L, W>) -> Result<String, Ended>
+impl Session {
+    pub(crate) async fn open<L, W>(
+        wire: &mut Wire<L, W>,
+        opening: &Opening<'_>,
+        asker: &dyn Asker,
+    ) -> Result<Self, Ended>
     where
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
     {
-        let job = self.job;
-        let agent = job.agent;
+        let mut heard = Heard::new(asker, None);
+        let agent = opening.agent;
         let started = wire
             .call(
-                self,
+                &mut heard,
                 "initialize",
                 json!({
                     "protocolVersion": VERSION,
@@ -111,7 +104,7 @@ impl Session<'_> {
             )));
         }
         let capabilities = started.get("agentCapabilities").unwrap_or(&Value::Null);
-        let servers = match job.mcp {
+        let servers = match opening.mcp {
             Some(address) => {
                 if capabilities.pointer("/mcpCapabilities/http") != Some(&Value::Bool(true)) {
                     return Err(Ended::Failed(format!(
@@ -130,33 +123,35 @@ impl Session<'_> {
             }
             None => json!([]),
         };
+        let images = capabilities.pointer("/promptCapabilities/image") == Some(&Value::Bool(true));
         let own_system = capabilities
             .pointer("/sessionCapabilities/systemPrompt")
             .is_some_and(Value::is_object);
-        let mut session = json!({ "cwd": job.folder, "mcpServers": servers });
-        if own_system {
+        let mut session = json!({ "cwd": opening.folder, "mcpServers": servers });
+        let mut system = opening.system.map(str::to_owned);
+        if own_system && let Some(text) = system.take() {
             session["systemPrompt"] = json!({
                 "mode": "append",
-                "content": [{ "type": "text", "text": job.system }],
+                "content": [{ "type": "text", "text": text }],
             });
         }
-        let opened =
-            wire.call(self, "session/new", session)
-                .await?
-                .map_err(|refused| match refused.code {
-                    AUTH_REQUIRED => format!("{agent} is not signed in: {}", refused.message),
-                    _ => format!("{agent} could not open a session: {}", refused.message),
-                })?;
+        let opened = wire
+            .call(&mut heard, "session/new", session)
+            .await?
+            .map_err(|refused| match refused.code {
+                AUTH_REQUIRED => format!("{agent} is not signed in: {}", refused.message),
+                _ => format!("{agent} could not open a session: {}", refused.message),
+            })?;
         let id = opened
             .get("sessionId")
             .and_then(Value::as_str)
             .ok_or_else(|| format!("{agent} opened a session without an id"))?
             .to_owned();
-        self.id = Some(id.clone());
-        if let Some(model) = job.model {
+        heard.id = Some(id.clone());
+        if let Some(model) = opening.model {
             let config = model_option(&opened, model).map_err(|why| format!("{agent} {why}"))?;
             wire.call(
-                self,
+                &mut heard,
                 "session/set_config_option",
                 json!({ "sessionId": id, "configId": config, "value": model }),
             )
@@ -168,29 +163,52 @@ impl Session<'_> {
                 )
             })?;
         }
-        let brief = format!("# {}\n\n{}", job.spec.title, job.spec.brief);
-        let prompt = if own_system {
-            brief
-        } else {
-            format!("{}\n\n{brief}", job.system)
-        };
+        Ok(Self { id, system, images })
+    }
+
+    /// Sends `prompt`, answers what the agent asks until the turn ends, and gives the agent's
+    /// last message.
+    pub(crate) async fn prompt<L, W>(
+        &mut self,
+        wire: &mut Wire<L, W>,
+        prompt: &[Piece],
+        asker: &dyn Asker,
+    ) -> Result<String, Ended>
+    where
+        L: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        let mut heard = Heard::new(asker, Some(self.id.clone()));
+        let agent = wire.agent.clone();
+        let mut content: Vec<Value> = Vec::new();
+        for piece in prompt {
+            content.push(match piece {
+                Piece::Text(text) => json!({ "type": "text", "text": text }),
+                Piece::Image { media_type, data } if self.images => {
+                    json!({ "type": "image", "mimeType": media_type, "data": data })
+                }
+                Piece::Image { .. } => json!({ "type": "text", "text": NO_IMAGES }),
+            });
+        }
+        if let Some(system) = self.system.take() {
+            match content.first_mut() {
+                Some(first) if first["type"] == "text" => {
+                    let text = first["text"].as_str().unwrap_or_default();
+                    first["text"] = json!(format!("{system}\n\n{text}"));
+                }
+                _ => content.insert(0, json!({ "type": "text", "text": system })),
+            }
+        }
         let answered = wire
             .call(
-                self,
+                &mut heard,
                 "session/prompt",
-                json!({ "sessionId": id, "prompt": [{ "type": "text", "text": prompt }] }),
+                json!({ "sessionId": self.id, "prompt": content }),
             )
             .await?
             .map_err(|refused| format!("{agent} failed: {}", refused.message))?;
         match answered.get("stopReason").and_then(Value::as_str) {
-            Some("end_turn") => {
-                let text = self.reply.text.trim();
-                if text.is_empty() {
-                    Err(Ended::Failed(format!("{agent} gave no final answer")))
-                } else {
-                    Ok(text.to_owned())
-                }
-            }
+            Some("end_turn") => Ok(heard.reply.text.trim().to_owned()),
             Some("cancelled") if wire.stopping() => Err(Ended::Late),
             Some(reason) => Err(Ended::Failed(format!("{agent} stopped: {reason}"))),
             None => Err(Ended::Failed(format!("{agent} stopped without a reason"))),
@@ -198,7 +216,23 @@ impl Session<'_> {
     }
 }
 
-impl Listener for Session<'_> {
+struct Heard<'a> {
+    asker: &'a dyn Asker,
+    reply: Reply,
+    id: Option<String>,
+}
+
+impl<'a> Heard<'a> {
+    fn new(asker: &'a dyn Asker, id: Option<String>) -> Self {
+        Self {
+            asker,
+            reply: Reply::default(),
+            id,
+        }
+    }
+}
+
+impl Listener for Heard<'_> {
     async fn heard<L, W>(&mut self, wire: &mut Wire<L, W>, message: Value) -> Result<(), Ended>
     where
         L: AsyncBufRead + Unpin,
@@ -223,11 +257,9 @@ impl Listener for Session<'_> {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        let job = self.job;
+        let asker = self.asker;
         let ask = permission_ask(params.get("toolCall").unwrap_or(&Value::Null));
-        let allowed = wire
-            .within(self, job.approver.approve(job.spec, ask))
-            .await?;
+        let allowed = wire.within(self, asker.allow(ask)).await?;
         let outcome = match allowed.and_then(|allowed| chosen(&options, allowed)) {
             Some(option) => json!({ "outcome": "selected", "optionId": option }),
             None => json!({ "outcome": "cancelled" }),
@@ -236,7 +268,7 @@ impl Listener for Session<'_> {
     }
 }
 
-impl Stop for Session<'_> {
+impl Stop for Heard<'_> {
     async fn late<L, W>(&mut self, wire: &mut Wire<L, W>) -> Result<(), Ended>
     where
         L: AsyncBufRead + Unpin,
