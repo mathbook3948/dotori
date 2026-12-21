@@ -16,6 +16,7 @@ use tokio::time;
 
 use crate::Tab;
 use crate::cdp::Cdp;
+use crate::downloads;
 use crate::screen::Screen;
 
 use super::Browser;
@@ -36,8 +37,8 @@ use super::agent::Agent;
 use super::agent::read_hints;
 use super::agent::version_of;
 use super::events::watch;
-use super::install::forget_passwords;
 use super::install::profile_for;
+use super::install::set_preferences;
 use super::metrics;
 use super::page::guard_documents;
 use super::page::keep_sign_in_in_page;
@@ -326,9 +327,18 @@ async fn devtools(child: &mut Child) -> Result<Cdp, String> {
     })
     .await
     .map_err(|_| String::from("the browser did not start in time"))?
-    .ok_or("the browser ended at once; is its profile open in another window?")?;
+    .ok_or_else(ended_at_once)?;
     tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
     Cdp::connect(&url).await
+}
+
+fn ended_at_once() -> String {
+    String::from(if root() {
+        "the browser cannot run as root: Chrome refuses to start its sandbox then, and dotori \
+         never runs it without one; run dotori as your own user"
+    } else {
+        "the browser ended at once; is its profile open in another window?"
+    })
 }
 
 fn root() -> bool {
@@ -397,7 +407,7 @@ impl Browser {
         let profile = profile_for(&self.config.profiles, chosen.kind);
         std::fs::create_dir_all(&profile).map_err(|error| error.to_string())?;
         self.close_left_over(&profile).await;
-        forget_passwords(&profile)?;
+        set_preferences(&profile)?;
         let mut started = None;
         if let Some(kept) = Agent::kept(&profile) {
             let (mut child, cdp, version) = self
@@ -433,6 +443,27 @@ impl Browser {
                 .filter(|agent| agent.contains("HeadlessChrome"))
                 .map(plain_agent)
         });
+        for network in ["local-network", "loopback-network"] {
+            cdp.send(
+                "Browser.setPermission",
+                json!({ "permission": { "name": network }, "setting": "denied" }),
+                None,
+            )
+            .await
+            .map_err(|error| {
+                format!("this browser cannot keep pages away from this PC and its network; update it ({error})")
+            })?;
+        }
+        let saving = match self.config.work.as_deref().map(downloads::folder) {
+            Some(Ok(folder)) => json!({
+                "behavior": "allowAndName",
+                "downloadPath": folder,
+                "eventsEnabled": true,
+            }),
+            _ => json!({ "behavior": "deny" }),
+        };
+        cdp.send("Browser.setDownloadBehavior", saving, None)
+            .await?;
         let target = first_page(&cdp).await?;
         let attached = cdp
             .send(
@@ -539,9 +570,6 @@ impl Browser {
             command
                 .arg("--headless=new")
                 .arg(format!("--window-size={WIDTH},{HEIGHT}"));
-            if root() {
-                command.arg("--no-sandbox");
-            }
             for hidden in &self.config.hidden_env {
                 command.env_remove(hidden);
             }
@@ -559,9 +587,7 @@ impl Browser {
                         return Err(error);
                     }
                     if trying.elapsed() > CLOSE_WAIT {
-                        return Err(String::from(
-                            "the browser ended at once; is its profile open in another window?",
-                        ));
+                        return Err(ended_at_once());
                     }
                 }
             }

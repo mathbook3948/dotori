@@ -197,6 +197,18 @@ impl Skills {
         Ok(())
     }
 
+    /// Keeps the skill `name` as the owner confirmed it, when it is still the one `base` is the
+    /// fingerprint of, the one the owner was looking at.
+    pub(crate) fn confirm(&self, name: &str, base: &str, now_ms: i64) -> Result<(), Refusal> {
+        let mut files = skills::read(&self.folder, name)
+            .map_err(|why| Refusal::new(Trouble::Changed, why))?
+            .files;
+        for entry in files.iter_mut().filter(|entry| entry.path == skills::MAIN) {
+            entry.text = skills::without_metadata(&entry.text, skills::UNCONFIRMED_KEY)?;
+        }
+        self.keep(&skills::parse(name, files)?, Some(base), now_ms)
+    }
+
     /// Removes the skill `name` as the owner allowed, when it is still the one `base` is the
     /// fingerprint of, and says so to the other PCs at once.
     pub(crate) fn drop_skill(&self, name: &str, base: &str, now_ms: i64) -> Result<(), Refusal> {
@@ -376,10 +388,10 @@ impl Skills {
 }
 
 fn skill_index(found: &[Skill]) -> Option<String> {
-    if found.is_empty() {
+    let mut sorted: Vec<&Skill> = found.iter().filter(|skill| skill.confirmed).collect();
+    if sorted.is_empty() {
         return None;
     }
-    let mut sorted: Vec<&Skill> = found.iter().collect();
     sorted.sort_by(|a, b| a.name.cmp(&b.name));
     let mut index = String::from(INDEX_HEADER);
     for skill in sorted {
@@ -387,9 +399,9 @@ fn skill_index(found: &[Skill]) -> Option<String> {
             Some(origin) => index.push_str(&format!(
                 "\n- {} ({origin}): {}",
                 skill.name,
-                skill.summary()
+                skill.indexed()
             )),
-            None => index.push_str(&format!("\n- {}: {}", skill.name, skill.summary())),
+            None => index.push_str(&format!("\n- {}: {}", skill.name, skill.indexed())),
         }
     }
     Some(index)

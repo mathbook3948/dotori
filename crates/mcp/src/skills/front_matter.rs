@@ -72,6 +72,25 @@ pub fn with_metadata(text: &str, key: &str, value: &str) -> Result<String, Strin
     Ok(format!("{FENCE}\n{yaml}{FENCE}\n{body}"))
 }
 
+/// `text`, a `SKILL.md`, without the `metadata` entry `key`, and the rest as it was.
+pub fn without_metadata(text: &str, key: &str) -> Result<String, String> {
+    let (yaml, body) = split(text)?;
+    let mut front: serde_yaml_ng::Value = serde_yaml_ng::from_str(yaml)
+        .map_err(|error| format!("the front matter of {MAIN} is not a skill's: {error}"))?;
+    let fields = front
+        .as_mapping_mut()
+        .ok_or_else(|| format!("the front matter of {MAIN} is not a skill's"))?;
+    let metadata = serde_yaml_ng::Value::from("metadata");
+    if let Some(serde_yaml_ng::Value::Mapping(kept)) = fields.get_mut(&metadata) {
+        kept.remove(serde_yaml_ng::Value::from(key));
+        if kept.is_empty() {
+            fields.remove(&metadata);
+        }
+    }
+    let yaml = serde_yaml_ng::to_string(&front).map_err(|error| error.to_string())?;
+    Ok(format!("{FENCE}\n{yaml}{FENCE}\n{body}"))
+}
+
 /// `text`, a `SKILL.md`, with `description` and `body` in place of its own, and the rest of
 /// its front matter as it was.
 pub fn rewritten(text: &str, description: &str, body: &str) -> Result<String, String> {

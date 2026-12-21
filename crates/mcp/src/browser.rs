@@ -161,6 +161,9 @@ pub struct BrowserConfig {
     pub skills: Option<PathBuf>,
     /// Where each call, and the owner's taking over the browser, leaves a footprint.
     pub trail: Option<Arc<dyn Trail>>,
+    /// The work folder, whose `downloads` folder takes what pages download. Without it the
+    /// browser downloads nothing.
+    pub work: Option<PathBuf>,
 }
 
 /// Where the browser's cookies are kept for the owner's other PCs: this browser's own copy, which
@@ -594,6 +597,7 @@ fn metrics(fit: Fit) -> Value {
 }
 
 mod agent;
+mod documents;
 mod events;
 mod files;
 mod fill;
@@ -604,7 +608,7 @@ pub(crate) mod page;
 mod tabs;
 mod tool;
 
-pub(crate) use events::openable;
+pub(crate) use events::reachable;
 
 #[cfg(test)]
 #[path = "browser.test.rs"]

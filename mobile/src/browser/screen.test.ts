@@ -104,7 +104,7 @@ test("a site's login and what dotori asks on the page read from the state", () =
       login: {
         id: 2,
         origin: "https://intra.example.com",
-        realm: "",
+        realm: "Sign in to dotori",
         again: true,
       },
     }),
@@ -115,7 +115,7 @@ test("a site's login and what dotori asks on the page read from the state", () =
       mode: "agent",
       url: null,
       asked: { id: 7, text: "Press the check" },
-      login: { id: 2, site: "intra.example.com", realm: null, again: true },
+      login: { id: 2, site: "https://intra.example.com", again: true },
       card: null,
       picker: null,
     },

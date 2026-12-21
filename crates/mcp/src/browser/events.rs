@@ -1,6 +1,8 @@
 //! Following the browser over the DevTools protocol: the pages it opens, the dialogs and choosers
 //! they show, and the tabs that attach to it.
 
+use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -14,6 +16,9 @@ use super::START_WAIT;
 
 use super::SharedChallenges;
 use super::answer_auth;
+use super::documents::Documents;
+use super::documents::Pause;
+use super::documents::Verdict;
 use super::page::OUTSIDE_SIGN_IN;
 use super::page::close_account_choosers;
 use super::page::follow_popup;
@@ -24,6 +29,7 @@ use super::screencast;
 use super::tabs::OpenTab;
 use super::tabs::Tabs;
 use crate::Tab;
+use crate::auth::asker;
 use crate::card::Hidden;
 use crate::cdp::Cdp;
 use crate::fetch;
@@ -39,6 +45,8 @@ pub(super) async fn watch(
     held: tokio::sync::watch::Receiver<Option<Tab>>,
 ) {
     let mut outside_checked = false;
+    let documents = Arc::new(std::sync::Mutex::new(Documents::new(fetch::proxied())));
+    let mut downloads = Downloads::default();
     while let Some(event) = events.recv().await {
         let session = event.get("sessionId").and_then(Value::as_str);
         let params = event.get("params").cloned().unwrap_or(Value::Null);
@@ -195,19 +203,32 @@ pub(super) async fn watch(
                 None
             }
             Some("Fetch.authRequired") => {
-                let challenge = params.get("authChallenge").cloned().unwrap_or(Value::Null);
+                let request = params.get("requestId").cloned().unwrap_or(Value::Null);
+                let main_frame = tabs
+                    .of_session(session)
+                    .zip(session)
+                    .and_then(|(open, session)| open.window_of(session))
+                    .map(|window| window.frame.clone());
+                let Some(origin) = asker(&params, main_frame.as_deref()) else {
+                    let _ = cdp
+                        .send(
+                            "Fetch.continueWithAuth",
+                            json!({
+                                "requestId": request,
+                                "authChallengeResponse": { "response": "CancelAuth" },
+                            }),
+                            session,
+                        )
+                        .await;
+                    continue;
+                };
                 let id = {
                     let mut waiting = logins.lock().expect("unpoisoned");
                     let id = waiting.ask(
                         Arc::clone(&cdp),
-                        params.get("requestId").cloned().unwrap_or(Value::Null),
+                        request,
                         session.map(str::to_owned),
-                        challenge
-                            .get("origin")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_owned(),
-                        challenge.get("realm").cloned().unwrap_or(Value::Null),
+                        origin,
                     );
                     screen.update(json!({ "login": waiting.shown() }));
                     id
@@ -228,6 +249,81 @@ pub(super) async fn watch(
                         let _ = answer_auth(&lapsed, None).await;
                     }
                 });
+                None
+            }
+            Some("Browser.downloadWillBegin") => {
+                downloads.began(&params, time::Instant::now()).then(|| {
+                    (
+                        "Browser.cancelDownload",
+                        json!({ "guid": params.get("guid") }),
+                    )
+                })
+            }
+            Some("Browser.downloadProgress") => {
+                downloads.grew(&params, time::Instant::now()).then(|| {
+                    (
+                        "Browser.cancelDownload",
+                        json!({ "guid": params.get("guid") }),
+                    )
+                })
+            }
+            Some("Fetch.requestPaused") if answered(&params) => {
+                let pause = Pause {
+                    request: params
+                        .get("requestId")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    session: session.map(str::to_owned),
+                };
+                let network = params.get("networkId").and_then(Value::as_str);
+                let error = params.get("responseErrorReason").is_some();
+                let verdict =
+                    documents
+                        .lock()
+                        .expect("unpoisoned")
+                        .answered(network, pause.clone(), error);
+                match (verdict, network) {
+                    (Some(verdict), _) => tell(&cdp, verdict).await,
+                    (None, Some(network)) => {
+                        let cdp = Arc::clone(&cdp);
+                        let documents = Arc::clone(&documents);
+                        let network = network.to_owned();
+                        tokio::spawn(async move {
+                            time::sleep(ADDRESS_WAIT).await;
+                            let lapsed = documents
+                                .lock()
+                                .expect("unpoisoned")
+                                .lapsed(&network, &pause.request);
+                            if let Some(verdict) = lapsed {
+                                tell(&cdp, verdict).await;
+                            }
+                        });
+                    }
+                    (None, None) => {}
+                }
+                None
+            }
+            Some("Network.responseReceivedExtraInfo") => {
+                let verdict = params
+                    .get("requestId")
+                    .and_then(Value::as_str)
+                    .and_then(|network| {
+                        let space = params.get("resourceIPAddressSpace").and_then(Value::as_str);
+                        documents
+                            .lock()
+                            .expect("unpoisoned")
+                            .reached(network, space)
+                    });
+                if let Some(verdict) = verdict {
+                    tell(&cdp, verdict).await;
+                }
+                None
+            }
+            Some("Network.loadingFinished" | "Network.loadingFailed") => {
+                if let Some(network) = params.get("requestId").and_then(Value::as_str) {
+                    documents.lock().expect("unpoisoned").ended(network);
+                }
                 None
             }
             Some("Fetch.requestPaused") => {
@@ -256,17 +352,42 @@ pub(super) async fn watch(
                         }),
                     }
                 }
-                Some(match document_allowed(url) {
-                    Ok(()) if secret => (
+                let pushed_out = params
+                    .get("networkId")
+                    .and_then(Value::as_str)
+                    .and_then(|network| documents.lock().expect("unpoisoned").sent(network));
+                if let Some(verdict) = pushed_out {
+                    tell(&cdp, verdict).await;
+                }
+                let headers = uncached(&params);
+                match Url::parse(url).map_err(|error| error.to_string()) {
+                    Ok(url) if !secret => {
+                        let cdp = Arc::clone(&cdp);
+                        let session = session.map(str::to_owned);
+                        tokio::spawn(async move {
+                            let (method, params) = match reachable(&url).await {
+                                Ok(()) => (
+                                    "Fetch.continueRequest",
+                                    json!({ "requestId": id, "headers": headers }),
+                                ),
+                                Err(_) => (
+                                    "Fetch.failRequest",
+                                    json!({ "requestId": id, "errorReason": "BlockedByClient" }),
+                                ),
+                            };
+                            let _ = cdp.send(method, params, session.as_deref()).await;
+                        });
+                        None
+                    }
+                    Ok(url) if openable(&url).is_ok() => Some((
                         "Fetch.fulfillRequest",
                         json!({ "requestId": id, "responseCode": 204 }),
-                    ),
-                    Ok(()) => ("Fetch.continueRequest", json!({ "requestId": id })),
-                    Err(_) => (
+                    )),
+                    _ => Some((
                         "Fetch.failRequest",
                         json!({ "requestId": id, "errorReason": "BlockedByClient" }),
-                    ),
-                })
+                    )),
+                }
             }
             _ => None,
         };
@@ -435,11 +556,121 @@ pub(super) async fn window_closed(cdp: &Cdp, screen: &Screen, open: &OpenTab, ta
 }
 
 const AUTH_WAIT: Duration = Duration::from_secs(90);
+const LOOKUP_WAIT: Duration = Duration::from_secs(5);
+const ADDRESS_WAIT: Duration = Duration::from_secs(2);
+pub(crate) const MOST_DOWNLOADS: usize = 20;
+pub(crate) const DOWNLOAD_SPAN: Duration = Duration::from_secs(60 * 60);
+pub(crate) const MOST_DOWNLOADED: f64 = 2.0 * 1024.0 * 1024.0 * 1024.0;
 
-/// Whether a page may be loaded from `url`, as [`openable`] says.
-pub(crate) fn document_allowed(url: &str) -> Result<(), String> {
-    let url = Url::parse(url).map_err(|error| error.to_string())?;
-    openable(&url)
+/// Whether the browser may load a page from `url`: [`openable`], and no address the host has
+/// now is on this PC or its local network. A name that does not resolve here is left to the
+/// check on the address Chrome reached.
+pub(crate) async fn reachable(url: &Url) -> Result<(), String> {
+    openable(url)?;
+    if fetch::proxied() {
+        return Ok(());
+    }
+    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
+        return Ok(());
+    };
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    let found = time::timeout(LOOKUP_WAIT, tokio::net::lookup_host((bare, port))).await;
+    let Ok(Ok(found)) = found else {
+        return Ok(());
+    };
+    match private_among(found.map(|address| address.ip())) {
+        Some(address) => Err(format!(
+            "{host} is at {address}, which is not a public address"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The first of `addresses` that is not on the public internet.
+pub(crate) fn private_among(mut addresses: impl Iterator<Item = IpAddr>) -> Option<IpAddr> {
+    addresses.find(|address| !fetch::public(*address))
+}
+
+/// What pages downloaded in the last [`DOWNLOAD_SPAN`]: each file by its id, with when it began
+/// and how many bytes it has or says it will have.
+#[derive(Default)]
+pub(crate) struct Downloads {
+    files: HashMap<String, (time::Instant, f64)>,
+}
+
+impl Downloads {
+    /// Counts the download that begins in `params` at `now`, and says whether it is one past
+    /// [`MOST_DOWNLOADS`], which is then not counted.
+    pub(crate) fn began(&mut self, params: &Value, now: time::Instant) -> bool {
+        self.files
+            .retain(|_, (began, _)| now.duration_since(*began) < DOWNLOAD_SPAN);
+        if self.files.len() >= MOST_DOWNLOADS {
+            return true;
+        }
+        self.files.insert(guid(params), (now, 0.0));
+        false
+    }
+
+    /// Notes how far the download in the progress event `params` got, and says whether the
+    /// downloads of the span together, counting what this one says it will be, go past
+    /// [`MOST_DOWNLOADED`] bytes. A download that was never counted is past it.
+    pub(crate) fn grew(&mut self, params: &Value, now: time::Instant) -> bool {
+        let bytes = ["receivedBytes", "totalBytes"]
+            .iter()
+            .filter_map(|key| params.get(key).and_then(Value::as_f64))
+            .fold(0.0, f64::max);
+        let Some((_, kept)) = self.files.get_mut(&guid(params)) else {
+            return true;
+        };
+        *kept = kept.max(bytes);
+        self.files
+            .values()
+            .filter(|(began, _)| now.duration_since(*began) < DOWNLOAD_SPAN)
+            .map(|(_, bytes)| bytes)
+            .sum::<f64>()
+            > MOST_DOWNLOADED
+    }
+}
+
+fn guid(params: &Value) -> String {
+    params
+        .get("guid")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+async fn tell(cdp: &Cdp, verdict: Verdict) {
+    let (method, params, session) = match verdict {
+        Verdict::Let(pause) => (
+            "Fetch.continueRequest",
+            json!({ "requestId": pause.request }),
+            pause.session,
+        ),
+        Verdict::Refuse(pause) => (
+            "Fetch.failRequest",
+            json!({ "requestId": pause.request, "errorReason": "BlockedByClient" }),
+            pause.session,
+        ),
+    };
+    let _ = cdp.send(method, params, session.as_deref()).await;
+}
+
+fn uncached(params: &Value) -> Vec<Value> {
+    let asked = params
+        .pointer("/request/headers")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(name, _)| !name.eq_ignore_ascii_case("pragma"))
+        .map(|(name, value)| json!({ "name": name, "value": value }));
+    asked
+        .chain([json!({ "name": "Pragma", "value": "no-cache" })])
+        .collect()
+}
+
+fn answered(params: &Value) -> bool {
+    params.get("responseStatusCode").is_some() || params.get("responseErrorReason").is_some()
 }
 
 /// Whether the browser may open a page at `url`: by the same rule as fetch_url.

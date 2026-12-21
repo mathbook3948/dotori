@@ -9,16 +9,21 @@ use crate::playwright::Driver;
 use crate::script;
 use crate::script::value::Native;
 
-use super::events::document_allowed;
+use super::events::DOWNLOAD_SPAN;
+use super::events::Downloads;
+use super::events::MOST_DOWNLOADED;
+use super::events::MOST_DOWNLOADS;
+use super::events::openable;
+use super::events::private_among;
 use super::fill::CHOOSE;
 use super::fill::IN_POPUP;
 use super::fill::Looked;
 use super::fill::SEAL_WAIT;
 use super::fill::after_button;
 use super::fill::settled;
-use super::install::forget_passwords;
 use super::install::prefer;
 use super::install::profile_for;
+use super::install::set_preferences;
 use super::launch::plain_agent;
 use super::owner::ASKED_AGAIN;
 use super::owner::PICKABLE;
@@ -43,6 +48,8 @@ const FORM: &str = "data:text/html,<html><head><title>Form</title><style>p{color
 <button onclick=\"document.querySelector('p').textContent='got '+document.getElementById('q').value\">Go</button>\
 <a href=\"https://example.com/\">Example</a><div style=\"display:none\"><button>Hidden</button></div></body></html>";
 
+const NO_SANDBOX_IN_TESTS: &str = "--no-sandbox";
+
 static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 fn config() -> BrowserConfig {
@@ -53,7 +60,8 @@ fn config() -> BrowserConfig {
         accounts: None,
         skills: None,
         trail: None,
-        executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
+        work: None,
+        executable: test_chrome(),
         downloads: base.join("chrome"),
         profiles: base.join("profile"),
         hidden_env: vec![String::from("CARGO_PKG_NAME")],
@@ -78,6 +86,22 @@ fn popup_of(browser: &Browser) -> Option<(String, String)> {
             .last()
             .map(|window| (window.target.clone(), window.session.clone()))
     })
+}
+
+fn test_chrome() -> Option<PathBuf> {
+    static WRAPPER: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    WRAPPER
+        .get_or_init(|| {
+            let real = std::env::var("DOTORI_TEST_CHROME").ok()?;
+            let wrapper =
+                std::env::temp_dir().join(format!("dotori-test-chrome-{}.sh", std::process::id()));
+            dotori_testing::program(
+                &wrapper,
+                &format!("#!/bin/sh\nexec '{real}' {NO_SANDBOX_IN_TESTS} \"$@\"\n"),
+            );
+            Some(wrapper)
+        })
+        .clone()
 }
 
 fn browser() -> Arc<Browser> {
@@ -106,6 +130,7 @@ fn config_in(base: &Path, executable: Option<PathBuf>) -> BrowserConfig {
         accounts: None,
         skills: None,
         trail: None,
+        work: None,
         executable,
         downloads: base.join("chrome"),
         profiles: base.join("browser"),
@@ -486,6 +511,39 @@ async fn a_page_sees_no_automation_and_no_trace_of_dotori() {
     let _ = std::fs::remove_dir_all(used_profile(&browser));
 }
 
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn the_browser_never_runs_without_chromes_sandbox() {
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let base = std::env::temp_dir().join(format!("dotori-sandbox-test-{}-{n}", std::process::id()));
+    let real = std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from);
+    let browser = Browser::new(config_in(&base, real));
+    let as_root = std::fs::read_to_string("/proc/self/status").is_ok_and(|status| {
+        status
+            .lines()
+            .any(|line| line.starts_with("Uid:") && line.split_whitespace().nth(1) == Some("0"))
+    });
+
+    let opened = browser.open(&Tab::Main).await;
+
+    if as_root {
+        let Err(refused) = opened else {
+            panic!("Chrome started as root");
+        };
+        assert!(refused.contains("cannot run as root"), "{refused}");
+    } else {
+        let (running, _) = opened.expect("started");
+        if let Some(id) = running.child.lock().await.id() {
+            let line = std::fs::read(format!("/proc/{id}/cmdline")).unwrap_or_default();
+            assert!(
+                !String::from_utf8_lossy(&line).contains("--no-sandbox"),
+                "the browser ran without its sandbox"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn a_headless_agent_reads_as_a_windowed_chrome() {
     let shown = plain_agent(
@@ -496,6 +554,12 @@ fn a_headless_agent_reads_as_a_windowed_chrome() {
     assert!(!agent.contains("Headless"), "{agent}");
     assert_eq!(shown["userAgentMetadata"]["brands"][0]["version"], "158");
     assert_eq!(shown["userAgentMetadata"]["fullVersion"], "158.0.8127.36");
+}
+
+fn document_allowed(url: &str) -> Result<(), String> {
+    reqwest::Url::parse(url)
+        .map_err(|error| error.to_string())
+        .and_then(|url| openable(&url))
 }
 
 #[test]
@@ -513,7 +577,32 @@ fn only_documents_from_public_addresses_may_load() {
 }
 
 #[test]
-fn passwords_are_turned_off_and_other_preferences_are_kept() {
+fn a_name_with_any_address_on_this_network_is_refused() {
+    let address = |text: &str| text.parse::<std::net::IpAddr>().expect("an address");
+    assert_eq!(
+        private_among(["93.184.216.34", "192.168.0.1"].map(address).into_iter()),
+        Some(address("192.168.0.1"))
+    );
+    assert_eq!(
+        private_among(["169.254.169.254"].map(address).into_iter()),
+        Some(address("169.254.169.254"))
+    );
+    assert_eq!(
+        private_among(["::1"].map(address).into_iter()),
+        Some(address("::1"))
+    );
+    assert_eq!(
+        private_among(
+            ["93.184.216.34", "2606:2800:220:1::1"]
+                .map(address)
+                .into_iter()
+        ),
+        None
+    );
+}
+
+#[test]
+fn passwords_and_preloading_are_turned_off_and_other_preferences_are_kept() {
     let profile = std::env::temp_dir().join(format!("dotori-browser-prefs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&profile);
     std::fs::create_dir_all(profile.join("Default")).expect("made");
@@ -523,7 +612,7 @@ fn passwords_are_turned_off_and_other_preferences_are_kept() {
     )
     .expect("written");
 
-    forget_passwords(&profile).expect("written");
+    set_preferences(&profile).expect("written");
 
     let kept: Value = serde_json::from_str(
         &std::fs::read_to_string(profile.join("Default").join("Preferences")).expect("read"),
@@ -531,6 +620,7 @@ fn passwords_are_turned_off_and_other_preferences_are_kept() {
     .expect("json");
     assert_eq!(kept["credentials_enable_service"], false);
     assert_eq!(kept["profile"]["password_manager_enabled"], false);
+    assert_eq!(kept["net"]["network_prediction_options"], 2);
     assert_eq!(kept["profile"]["name"], "bot");
     assert_eq!(kept["intl"]["accept_languages"], "ko");
     let _ = std::fs::remove_dir_all(&profile);
@@ -1011,7 +1101,7 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
     let _ = std::fs::remove_dir_all(&base);
     let made = |name: &str, logins: Arc<HeldLogins>| {
         Browser::new(BrowserConfig {
-            executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
+            executable: test_chrome(),
             downloads: base.join("chrome"),
             profiles: base.join(name).join("profile"),
             hidden_env: Vec::new(),
@@ -1019,6 +1109,7 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
             accounts: None,
             skills: None,
             trail: None,
+            work: None,
         })
     };
     let a_logins = Arc::new(HeldLogins::default());
@@ -1140,6 +1231,335 @@ async fn a_frame_from_the_same_page_is_read_and_one_from_elsewhere_is_named() {
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_download_lands_in_dotoris_folder_under_a_name_that_runs_nothing() {
+    let site = site(&[("/file", "download:MZ not a program")]).await;
+    let work = site.folder.join("work");
+    std::fs::create_dir_all(&work).expect("a work folder");
+    let mut config = config_in(&site.folder, Some(site.chrome()));
+    config.work = Some(work.clone());
+    let browser = Browser::new(config);
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let page = Page::new(&running, &main);
+    let _ = page.go("https://shop.test/file").await;
+    let folder = work.join("downloads");
+    let mut saved = Vec::new();
+    for _ in 0..50 {
+        saved = std::fs::read_dir(&folder)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !saved.is_empty() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+
+    assert_eq!(saved.len(), 1, "{saved:?}");
+    assert!(!saved[0].contains('.'), "{saved:?}");
+    assert_eq!(
+        std::fs::read_to_string(folder.join(&saved[0])).expect("read"),
+        "MZ not a program"
+    );
+    assert!(
+        !site.folder.join("home").join("Downloads").exists(),
+        "a download reached the owner's Downloads"
+    );
+}
+
+#[test]
+fn downloads_past_the_limits_are_stopped_until_the_span_passes() {
+    let now = tokio::time::Instant::now();
+    let file = |name: &str| json!({ "guid": name });
+    let mut downloads = Downloads::default();
+    assert!((0..MOST_DOWNLOADS).all(|n| !downloads.began(&file(&n.to_string()), now)));
+    assert!(downloads.began(&file("one more"), now));
+    assert!(
+        downloads.grew(&json!({ "guid": "one more", "receivedBytes": 1.0 }), now),
+        "a download that was refused stays refused"
+    );
+    assert!(!downloads.began(&file("later"), now + DOWNLOAD_SPAN));
+
+    let mut downloads = Downloads::default();
+    let half = MOST_DOWNLOADED / 2.0;
+    assert!(!downloads.began(&file("a"), now));
+    assert!(!downloads.began(&file("b"), now));
+    assert!(!downloads.grew(&json!({ "guid": "a", "receivedBytes": half }), now));
+    assert!(!downloads.grew(&json!({ "guid": "a", "receivedBytes": half }), now));
+    assert!(
+        downloads.grew(&json!({ "guid": "b", "receivedBytes": half + 1.0 }), now),
+        "two files together go past what the span keeps"
+    );
+    let later = now + DOWNLOAD_SPAN;
+    assert!(!downloads.began(&file("c"), later));
+    assert!(!downloads.grew(&json!({ "guid": "c", "receivedBytes": half + 1.0 }), later));
+    assert!(downloads.grew(
+        &json!({ "guid": "c", "totalBytes": MOST_DOWNLOADED * 2.0 }),
+        later
+    ));
+}
+
+const INSIDE: &str = "<html><head><title>Inside</title></head><body>router secret</body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_name_that_leads_to_this_pc_is_refused_for_a_page_a_fetch_and_a_redirect() {
+    let site = site(&[
+        (
+            "/",
+            "<html><head><title>Shop</title></head><body><a href=\"https://inside.test/secret\" target=\"_blank\">Inside</a></body></html>",
+        ),
+        ("/away", "redirect:https://inside.test/secret"),
+        ("/secret", INSIDE),
+    ])
+    .await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let tools = browser.tools();
+
+    let fetched = tools[0]
+        .call(json!({ "code": "await page.goto('https://shop.test/');\n\
+            return await page.evaluate(async () => {\n\
+              const tried = (url) => fetch(url).then((answer) => answer.text(), () => 'refused');\n\
+              return [await tried('https://inside.test/secret'), await tried('https://shop.test/away')];\n\
+            });" }))
+        .await
+        .expect("ran");
+    assert!(
+        fetched.starts_with("Returned: [\"refused\",\"refused\"]"),
+        "{fetched}"
+    );
+    assert!(
+        site.asked_inside.lock().expect("unpoisoned").is_empty(),
+        "a fetch from the page reached this PC"
+    );
+
+    let opened = tools[0]
+        .call(json!({ "code": "await page.goto('https://inside.test/secret');" }))
+        .await;
+    let redirected = tools[0]
+        .call(json!({ "code": "await page.goto('https://shop.test/away');" }))
+        .await;
+    let moved = tools[0]
+        .call(json!({ "code": "await page.goto('https://shop.test/');\n\
+            await page.evaluate(() => { location.href = 'https://inside.test/secret'; });\n\
+            await page.waitForTimeout(1000);" }))
+        .await;
+    let read = tools[1]
+        .call(json!({ "url": "https://inside.test/secret" }))
+        .await;
+    let popped = tools[0]
+        .call(json!({ "code": "await page.goto('https://shop.test/');\n\
+            await page.getByRole('link', { name: 'Inside' }).click();\n\
+            await page.waitForTimeout(1000);" }))
+        .await;
+    let popup = tools[1].call(json!({})).await;
+    for shown in [opened, redirected, moved, read, popped, popup] {
+        let shown = format!("{shown:?}");
+        assert!(!shown.contains("router secret"), "{shown}");
+        assert!(!shown.contains("Title: Inside"), "{shown}");
+    }
+    assert!(
+        !site.asked.lock().expect("unpoisoned").is_empty(),
+        "the public site was reached"
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_page_from_the_cache_still_loads_and_one_from_this_pc_never_does() {
+    let site = site(&[
+        (
+            "/kept",
+            "cached:<html><head><title>Kept</title></head><body>kept page</body></html>",
+        ),
+        (
+            "/plain",
+            "<html><head><title>Plain</title></head><body>plain</body></html>",
+        ),
+        (
+            "/kept-secret",
+            "cached:<html><head><title>Inside</title></head><body>router secret</body></html>",
+        ),
+    ])
+    .await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let tools = browser.tools();
+
+    let kept = tools[0]
+        .call(
+            json!({ "code": "await page.goto('http://plain.test/kept');\n\
+            await page.goto('http://plain.test/plain');\n\
+            await page.goto('http://plain.test/kept');\n\
+            const again = await page.title();\n\
+            await page.reload();\n\
+            const reloaded = await page.title();\n\
+            await page.goto('http://plain.test/plain');\n\
+            await page.goBack();\n\
+            return [again, reloaded, await page.title()];" }),
+        )
+        .await
+        .expect("ran");
+    assert!(
+        kept.starts_with("Returned: [\"Kept\",\"Kept\",\"Kept\"]"),
+        "{kept}"
+    );
+
+    let mut shown = Vec::new();
+    for _ in 0..2 {
+        shown.push(format!(
+            "{:?}",
+            tools[0]
+                .call(json!({ "code": "await page.goto('http://inside.plain.test/kept-secret');" }))
+                .await
+        ));
+        shown.push(format!(
+            "{:?}",
+            tools[1]
+                .call(json!({ "url": "http://inside.plain.test/kept-secret" }))
+                .await
+        ));
+    }
+    for shown in shown {
+        assert!(!shown.contains("router secret"), "{shown}");
+        assert!(!shown.contains("Title: Inside"), "{shown}");
+    }
+    assert!(
+        !site
+            .asked_plain_inside
+            .lock()
+            .expect("unpoisoned")
+            .is_empty(),
+        "the address on this PC was tried"
+    );
+}
+
+const PRELOADING: &str = "<html><head><title>Links</title></head><body>\
+<a href=\"/later\">Later</a><a href=\"/rendered\">Rendered</a><script type=\"speculationrules\">\
+{\"prefetch\": [{\"source\": \"list\", \"eagerness\": \"immediate\", \"urls\": [\"/later\"]}],\
+\"prerender\": [{\"source\": \"list\", \"eagerness\": \"immediate\", \"urls\": [\"/rendered\"]}]}\
+</script></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_page_cannot_have_a_document_loaded_before_it_is_opened() {
+    let site = site(&[
+        ("/links", PRELOADING),
+        (
+            "/later",
+            "<html><head><title>Later</title></head><body>later</body></html>",
+        ),
+        (
+            "/rendered",
+            "<html><head><title>Rendered</title></head><body>rendered</body></html>",
+        ),
+    ])
+    .await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let tools = browser.tools();
+
+    let opened = tools[0]
+        .call(
+            json!({ "code": "await page.goto('https://shop.test/links');\n\
+            await page.waitForTimeout(1500);\n\
+            return await page.title();" }),
+        )
+        .await
+        .expect("ran");
+    assert!(opened.starts_with("Returned: Links"), "{opened}");
+    let asked = site.asked.lock().expect("unpoisoned").clone();
+    assert!(
+        !asked
+            .iter()
+            .any(|path| path == "/later" || path == "/rendered"),
+        "{asked:?}"
+    );
+}
+
+const WORKER: &str = "script:self.addEventListener('install', () => self.skipWaiting());\n\
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));\n\
+self.addEventListener('fetch', (event) => {\n\
+  const page = (text) => new Response('<title>' + text + '</title>' + text, { headers: { 'content-type': 'text/html' } });\n\
+  const path = new URL(event.request.url).pathname;\n\
+  if (path === '/made') { event.respondWith(page('Made')); }\n\
+  if (path === '/reach') {\n\
+    event.respondWith(fetch('http://inside.plain.test/secret', { mode: 'no-cors' }).then(() => page('Reached'), () => page('Refused')));\n\
+  }\n\
+});";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_page_its_service_worker_makes_loads_and_the_worker_never_reaches_this_pc() {
+    let site = site(&[
+        (
+            "/",
+            "<html><head><title>Worker</title></head><body><script>\
+             navigator.serviceWorker.register('/worker.js').then(() => navigator.serviceWorker.ready)\
+             .then(() => { document.title = 'Ready'; });</script></body></html>",
+        ),
+        ("/worker.js", WORKER),
+        ("/secret", INSIDE),
+    ])
+    .await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let tools = browser.tools();
+
+    let answered = tools[0]
+        .call(json!({ "code": "await page.goto('http://plain.test/');\n\
+            for (let n = 0; n < 50 && (await page.title()) !== 'Ready'; n++) {\n\
+              await page.waitForTimeout(100);\n\
+            }\n\
+            await page.goto('http://plain.test/made');\n\
+            const made = await page.title();\n\
+            await page.goto('http://plain.test/reach');\n\
+            return [made, await page.title()];" }))
+        .await
+        .expect("ran");
+    assert!(
+        answered.starts_with("Returned: [\"Made\",\"Refused\"]"),
+        "{answered}"
+    );
+    assert!(
+        site.asked_plain_inside
+            .lock()
+            .expect("unpoisoned")
+            .is_empty(),
+        "the service worker reached this PC"
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_frame_from_another_site_never_asks_the_owner_to_log_in() {
+    let site = site(&[(
+        "/framed",
+        "<html><head><title>Framed</title></head><body><iframe src=\"https://other.test/guarded\"></iframe></body></html>",
+    )])
+    .await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let page = Page::new(&running, &main);
+    page.go("https://shop.test/framed").await.expect("opened");
+    time::sleep(Duration::from_millis(1500)).await;
+
+    assert!(
+        site.asked
+            .lock()
+            .expect("unpoisoned")
+            .iter()
+            .any(|path| path == GUARDED),
+        "the frame asked"
+    );
+    assert!(
+        browser.screen.state.lock().expect("unpoisoned")["login"].is_null(),
+        "a frame raised the login card"
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn a_page_that_asks_for_a_login_waits_for_the_owners_answer() {
     let site = site(&[]).await;
     let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
@@ -1168,6 +1588,7 @@ async fn a_page_that_asks_for_a_login_waits_for_the_owners_answer() {
     };
     let asked = waited(Arc::clone(&browser), 0).await;
     assert_eq!(asked["origin"], SHOP_ORIGIN, "{asked}");
+    assert!(asked.get("realm").is_none(), "{asked}");
     assert_eq!(asked["again"], false);
     let first = asked["id"].as_u64().expect("numbered");
 
@@ -1216,7 +1637,8 @@ async fn giving_the_browser_back_while_waiting_leaves_it_with_the_agent() {
             accounts: None,
             skills: None,
             trail: None,
-            executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
+            work: None,
+            executable: test_chrome(),
             downloads: base.join("chrome"),
             profiles: base.join("profile"),
             hidden_env: Vec::new(),
@@ -1269,7 +1691,8 @@ async fn the_page_fills_the_owners_window_at_its_last_size_until_they_give_it_ba
             accounts: None,
             skills: None,
             trail: None,
-            executable: std::env::var_os("DOTORI_TEST_CHROME").map(PathBuf::from),
+            work: None,
+            executable: test_chrome(),
             downloads: base.join("chrome"),
             profiles: base.join("profile"),
             hidden_env: Vec::new(),
@@ -1396,6 +1819,11 @@ struct Site {
     folder: PathBuf,
     asked: Arc<std::sync::Mutex<Vec<String>>>,
     agents: Arc<std::sync::Mutex<Vec<String>>>,
+    inside: u16,
+    asked_inside: Arc<std::sync::Mutex<Vec<String>>>,
+    plain: u16,
+    plain_inside: u16,
+    asked_plain_inside: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 const GUARDED: &str = "/guarded";
@@ -1425,7 +1853,6 @@ fn guarded(head: &str) -> String {
 }
 
 async fn site(pages: &[(&'static str, &'static str)]) -> Site {
-    use tokio::io::AsyncWriteExt;
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let folder = std::env::temp_dir().join(format!("dotori-https-test-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("a folder");
@@ -1453,81 +1880,131 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
     let acceptor = tokio_native_tls::TlsAcceptor::from(
         native_tls::TlsAcceptor::new(identity).expect("an acceptor"),
     );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bound");
-    let port = listener.local_addr().expect("address").port();
     let pages: Vec<(String, String)> = pages
         .iter()
         .map(|(path, html)| ((*path).to_owned(), (*html).to_owned()))
         .collect();
+    let agents: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let (port, asked) = serve_site(Some(acceptor.clone()), pages.clone(), &agents).await;
+    let (inside, asked_inside) = serve_site(Some(acceptor), pages.clone(), &agents).await;
+    let (plain, _) = serve_site(None, pages.clone(), &agents).await;
+    let (plain_inside, asked_plain_inside) = serve_site(None, pages, &agents).await;
+    Site {
+        port,
+        folder,
+        asked,
+        agents,
+        inside,
+        asked_inside,
+        plain,
+        plain_inside,
+        asked_plain_inside,
+    }
+}
+
+async fn serve_site(
+    acceptor: Option<tokio_native_tls::TlsAcceptor>,
+    pages: Vec<(String, String)>,
+    agents: &Arc<std::sync::Mutex<Vec<String>>>,
+) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bound");
+    let port = listener.local_addr().expect("address").port();
     let asked: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
     let heard = Arc::clone(&asked);
-    let sent: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
-    let agents_sent = Arc::clone(&sent);
+    let agents = Arc::clone(agents);
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             let acceptor = acceptor.clone();
             let pages = pages.clone();
             let heard = Arc::clone(&heard);
-            let agents = Arc::clone(&agents_sent);
+            let agents = Arc::clone(&agents);
             tokio::spawn(async move {
-                let Ok(mut stream) = acceptor.accept(stream).await else {
-                    return;
-                };
-                let mut head = Vec::new();
-                let mut byte = [0_u8; 1];
-                while !head.ends_with(b"\r\n\r\n") {
-                    match tokio::io::AsyncReadExt::read(&mut stream, &mut byte).await {
-                        Ok(1) => head.push(byte[0]),
-                        _ => return,
+                match acceptor {
+                    Some(acceptor) => {
+                        if let Ok(stream) = acceptor.accept(stream).await {
+                            serve_page(stream, &pages, &heard, &agents).await;
+                        }
                     }
+                    None => serve_page(stream, &pages, &heard, &agents).await,
                 }
-                let head = String::from_utf8_lossy(&head).into_owned();
-                let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
-                heard.lock().expect("unpoisoned").push(path.clone());
-                agents.lock().expect("unpoisoned").extend(
-                    head.lines()
-                        .filter_map(|line| line.split_once(':'))
-                        .filter(|(name, _)| name.eq_ignore_ascii_case("user-agent"))
-                        .map(|(_, agent)| format!("{path} {}", agent.trim())),
-                );
-                if path == GUARDED {
-                    let _ = stream.write_all(guarded(&head).as_bytes()).await;
-                    let _ = stream.shutdown().await;
-                    return;
-                }
-                let body = pages
-                    .iter()
-                    .find(|(page, _)| *page == path)
-                    .map(|(_, html)| html.clone());
-                let reply = match body {
-                    Some(body) => format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: {}; charset=utf-8\r\nset-login: logged-in\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                        if path.ends_with(".js") {
-                            "text/javascript"
-                        } else if body.starts_with('{') {
-                            "application/json"
-                        } else {
-                            "text/html"
-                        },
-                        body.len()
-                    ),
-                    None => String::from(
-                        "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
-                    ),
-                };
-                let _ = stream.write_all(reply.as_bytes()).await;
-                let _ = stream.shutdown().await;
             });
         }
     });
-    Site {
-        port,
-        folder,
-        asked,
-        agents: sent,
+    (port, asked)
+}
+
+async fn serve_page(
+    mut stream: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    pages: &[(String, String)],
+    heard: &std::sync::Mutex<Vec<String>>,
+    agents: &std::sync::Mutex<Vec<String>>,
+) {
+    use tokio::io::AsyncWriteExt;
+    let mut head = Vec::new();
+    let mut byte = [0_u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        match tokio::io::AsyncReadExt::read(&mut stream, &mut byte).await {
+            Ok(1) => head.push(byte[0]),
+            _ => return,
+        }
     }
+    let head = String::from_utf8_lossy(&head).into_owned();
+    let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
+    heard.lock().expect("unpoisoned").push(path.clone());
+    agents.lock().expect("unpoisoned").extend(
+        head.lines()
+            .filter_map(|line| line.split_once(':'))
+            .filter(|(name, _)| name.eq_ignore_ascii_case("user-agent"))
+            .map(|(_, agent)| format!("{path} {}", agent.trim())),
+    );
+    if path == GUARDED {
+        let _ = stream.write_all(guarded(&head).as_bytes()).await;
+        let _ = stream.shutdown().await;
+        return;
+    }
+    let body = pages
+        .iter()
+        .find(|(page, _)| *page == path)
+        .map(|(_, html)| html.clone());
+    let reply = match body {
+        Some(body) if body.starts_with("download:") => format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\ncontent-disposition: attachment; filename=\"invoice.pdf.exe\"\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+            body.len() - "download:".len(),
+            &body["download:".len()..]
+        ),
+        Some(body) if body.starts_with("cached:") => format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncache-control: max-age=3600\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+            body.len() - "cached:".len(),
+            &body["cached:".len()..]
+        ),
+        Some(body) if body.starts_with("script:") => format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/javascript\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+            body.len() - "script:".len(),
+            &body["script:".len()..]
+        ),
+        Some(body) if body.starts_with("redirect:") => format!(
+            "HTTP/1.1 302 Found\r\nlocation: {}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+            &body["redirect:".len()..]
+        ),
+        Some(body) => format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: {}; charset=utf-8\r\nset-login: logged-in\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            if path.ends_with(".js") {
+                "text/javascript"
+            } else if body.starts_with('{') {
+                "application/json"
+            } else {
+                "text/html"
+            },
+            body.len()
+        ),
+        None => {
+            String::from("HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+        }
+    };
+    let _ = stream.write_all(reply.as_bytes()).await;
+    let _ = stream.shutdown().await;
 }
 
 impl Site {
@@ -1547,8 +2024,12 @@ impl Site {
         dotori_testing::program(
             &wrapper,
             &format!(
-                "#!/bin/sh\n{prelude}exec '{real}' --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}' --ignore-certificate-errors --no-proxy-server \"$@\"\n",
-                port = self.port
+                "#!/bin/sh\n{prelude}HOME='{home}' exec '{real}' {NO_SANDBOX_IN_TESTS} --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}, MAP inside.test 127.0.0.1:{inside}, MAP plain.test 127.0.0.1:{plain}, MAP inside.plain.test 127.0.0.1:{plain_inside}' --ip-address-space-overrides=127.0.0.1:{port}=public,127.0.0.1:{plain}=public --unsafely-treat-insecure-origin-as-secure=http://plain.test --ignore-certificate-errors --no-proxy-server \"$@\"\n",
+                port = self.port,
+                inside = self.inside,
+                plain = self.plain,
+                plain_inside = self.plain_inside,
+                home = self.folder.join("home").display()
             ),
         );
         wrapper
@@ -1593,6 +2074,7 @@ async fn watched_trailing(
             accounts,
             skills,
             trail,
+            work: None,
             hidden_env: Vec::new(),
             executable: Some(site.chrome()),
             downloads: base.join("chrome"),

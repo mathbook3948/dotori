@@ -2,7 +2,8 @@
 //! and was worth a look becomes a skill bound to that site, in the background and without asking the
 //! owner. The model reads that site's footprints and its current skill, and answers by writing,
 //! editing or keeping the skill. What it writes is bound to the site the browser opened, never to
-//! one the model names, goes through the same checks as every skill, and is saved without a card.
+//! one the model names, goes through the same checks as every skill, and is saved without a card
+//! as notes the owner has not confirmed, which the model reads only as page content.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -265,6 +266,7 @@ impl SiteSkills {
                 text.replacen(old.as_str(), &new, 1)
             }
         };
+        let main = skills::with_metadata(&main, skills::UNCONFIRMED_KEY, "true")?;
         let mut files: Vec<Entry> = current
             .map(|skill| skill.files.clone())
             .unwrap_or_default()
