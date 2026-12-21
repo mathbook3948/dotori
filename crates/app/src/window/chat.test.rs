@@ -475,7 +475,7 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
 }
 
 #[gpui::test]
-fn what_came_of_a_form_card_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+fn what_came_of_a_form_card_is_no_wider_than_a_reply(cx: &mut TestAppContext) {
     use dotori_link::form::Closed;
 
     let (_view, cx, wired) = open(cx);
@@ -496,11 +496,11 @@ fn what_came_of_a_form_card_is_as_wide_as_the_conversation(cx: &mut TestAppConte
         wired.updates.send(Update::Event(update)).expect("sent");
     }
     cx.run_until_parked();
-    spans_the_conversation(cx);
+    no_wider_than_a_reply(cx);
 }
 
 #[gpui::test]
-fn what_came_of_a_form_card_read_back_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+fn what_came_of_a_form_card_read_back_is_no_wider_than_a_reply(cx: &mut TestAppContext) {
     use dotori_link::form::Came;
     use dotori_link::form::Closed;
 
@@ -522,11 +522,11 @@ fn what_came_of_a_form_card_read_back_is_as_wide_as_the_conversation(cx: &mut Te
         }))
         .expect("sent");
     cx.run_until_parked();
-    spans_the_conversation(cx);
+    no_wider_than_a_reply(cx);
 }
 
 #[gpui::test]
-fn a_login_the_owner_turned_down_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+fn a_login_the_owner_turned_down_is_no_wider_than_a_reply(cx: &mut TestAppContext) {
     a_login_card_came_to(
         cx,
         dotori_mcp::card::Shown::Declined {
@@ -536,7 +536,7 @@ fn a_login_the_owner_turned_down_is_as_wide_as_the_conversation(cx: &mut TestApp
 }
 
 #[gpui::test]
-fn a_login_card_put_off_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+fn a_login_card_put_off_is_no_wider_than_a_reply(cx: &mut TestAppContext) {
     a_login_card_came_to(
         cx,
         dotori_mcp::card::Shown::Closed {
@@ -622,7 +622,7 @@ fn a_login_card_came_to(cx: &mut TestAppContext, shown: dotori_mcp::card::Shown)
         }))
         .expect("sent");
     cx.run_until_parked();
-    spans_the_conversation(cx);
+    no_wider_than_a_reply(cx);
 }
 
 fn openai_token() -> dotori_link::form::Form {
@@ -634,12 +634,14 @@ fn openai_token() -> dotori_link::form::Form {
     }
 }
 
-fn spans_the_conversation(cx: &mut VisualTestContext) {
+fn no_wider_than_a_reply(cx: &mut VisualTestContext) {
     let composer = cx.debug_bounds("composer").expect("the composer is drawn");
     let outcome = cx.debug_bounds("outcome").expect("the result is drawn");
     assert!(
-        (composer.size.width - outcome.size.width).abs() <= px(8.),
-        "{outcome:?} spans the column the composer spans, {composer:?}"
+        outcome.size.width > px(40.)
+            && outcome.size.width <= composer.size.width * crate::window::parts::SAID + px(1.),
+        "{outcome:?} holds its mark and words and takes no more of the column than a reply, \
+         {composer:?}"
     );
 }
 
@@ -3342,10 +3344,10 @@ fn skill_input(body: &str, extra: &[(&str, &str)]) -> String {
 }
 
 #[gpui::test]
-fn a_skill_card_shows_the_whole_body_in_a_bounded_scroll_area_and_the_other_files(
+fn a_skill_card_says_what_the_skill_is_for_and_leaves_its_instructions_out(
     cx: &mut TestAppContext,
 ) {
-    let (_view, cx, wired) = open(cx);
+    let (view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
     let body: Vec<String> = (0..120)
         .map(|n| format!("{}. Open the page and press the button {n}.", n + 1))
@@ -3367,53 +3369,57 @@ fn a_skill_card_shows_the_whole_body_in_a_bounded_scroll_area_and_the_other_file
         }))
         .expect("sent");
     cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
 
-    let area = cx.debug_bounds("skill-body-4").expect("the body area");
+    let (description, instructions, script) = view.read_with(cx, |view, _| {
+        (
+            view.selection.bounds_of("invoice."),
+            view.selection.bounds_of("button"),
+            view.selection.bounds_of("getByRole"),
+        )
+    });
+    assert!(description.is_some(), "the card says what the skill is for");
+    assert!(instructions.is_none(), "the instructions stay off the card");
+    assert!(script.is_none(), "a file's text stays off the card");
+    let card = cx.debug_bounds("skill-4").expect("the skill card");
     assert!(
-        f32::from(area.size.height) <= 260.5,
-        "a long body stays in its area: {:?}",
-        area.size
+        f32::from(card.size.height) < 200.,
+        "the card stays as short as other cards: {:?}",
+        card.size
     );
+    let composer = cx.debug_bounds("composer").expect("the composer is drawn");
+    let ask = cx.debug_bounds("ask-4").expect("the card is drawn");
     assert!(
-        f32::from(area.size.height) > 100.,
-        "the area shows a good part of it at once: {:?}",
-        area.size
+        ask.size.width <= composer.size.width * crate::window::parts::SAID + px(1.),
+        "the card is no wider than a reply: {ask:?} {composer:?}"
     );
+    for inside in ["skill-4", "allow-4", "decline-4"] {
+        let part = cx.debug_bounds(inside).expect("drawn");
+        assert!(
+            part.size.width > px(0.)
+                && part.origin.x >= ask.origin.x
+                && part.origin.x + part.size.width <= ask.origin.x + ask.size.width,
+            "{inside} sits whole inside the card: {part:?} {ask:?}"
+        );
+    }
     assert!(cx.debug_bounds("skill-file-4-0").is_some());
     assert!(cx.debug_bounds("skill-file-4-1").is_some());
     assert!(cx.debug_bounds("skill-file-4-2").is_none());
-    let short = cx
-        .debug_bounds("skill-file-text-4-0")
-        .expect("a file's text");
-    let long = cx
-        .debug_bounds("skill-file-text-4-1")
-        .expect("a script's text");
-    assert!(
-        f32::from(long.size.height) <= 180.5 && f32::from(long.size.height) > 100.,
-        "a long script stays in its own area: {:?}",
-        long.size
-    );
-    assert!(f32::from(short.size.height) < f32::from(long.size.height));
-    assert!(
-        cx.debug_bounds("whole-4").is_none(),
-        "the body is whole in its area, never cut by characters"
-    );
     assert!(cx.debug_bounds("allow-4").is_some());
     assert!(cx.debug_bounds("decline-4").is_some());
 }
 
 #[gpui::test]
-fn an_edit_card_shows_the_old_and_the_new_text_and_a_removal_only_the_skill(
-    cx: &mut TestAppContext,
-) {
-    let (_view, cx, wired) = open(cx);
+fn an_edit_card_names_the_skill_without_the_text_it_changes(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
     let mut edited: serde_json::Value =
         serde_json::from_str(&skill_input("Open the portal.", &[])).expect("json");
     edited["edit"] = serde_json::json!({
         "file": "SKILL.md",
         "old": "Open the portal.",
-        "new": "Open the new portal.",
+        "new": "Open the renamed portal.",
     });
     wired
         .updates
@@ -3440,15 +3446,27 @@ fn an_edit_card_shows_the_old_and_the_new_text_and_a_removal_only_the_skill(
         }))
         .expect("sent");
     cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
 
-    assert!(cx.debug_bounds("skill-old-5").is_some());
-    assert!(cx.debug_bounds("skill-new-5").is_some());
+    let (name, description, changed) = view.read_with(cx, |view, _| {
+        (
+            view.selection.bounds_of("pay"),
+            view.selection.bounds_of("invoice."),
+            view.selection.bounds_of("renamed"),
+        )
+    });
+    assert!(name.is_some(), "the card names the skill");
+    assert!(description.is_some(), "and says what it is for");
     assert!(
-        cx.debug_bounds("skill-body-5").is_none(),
-        "an edit shows what changes, not the whole skill"
+        changed.is_none(),
+        "the changed instructions stay off the card"
     );
-    assert!(cx.debug_bounds("skill-old-6").is_none());
-    assert!(cx.debug_bounds("skill-body-6").is_none());
+    assert!(
+        cx.debug_bounds("skill-file-5-0").is_none(),
+        "SKILL.md is the skill itself, not another file"
+    );
+    assert!(cx.debug_bounds("skill-6").is_some());
     assert!(cx.debug_bounds("allow-6").is_some());
 }
 
@@ -3469,41 +3487,7 @@ fn a_skill_call_as_the_model_made_it_still_draws_as_an_ordinary_card(cx: &mut Te
     cx.run_until_parked();
 
     assert!(cx.debug_bounds("allow-8").is_some());
-    assert!(cx.debug_bounds("skill-body-8").is_none());
-}
-
-#[gpui::test]
-fn code_followed_by_a_particle_keeps_its_width_in_a_skill_card(cx: &mut TestAppContext) {
-    let (view, cx, wired) = open(cx);
-    wired.updates.send(Update::Connected).expect("sent");
-    wired
-        .updates
-        .send(Update::Event(ToWindow::Ask {
-            id: 7,
-            tool: String::from("add_skill"),
-            input: skill_input("- 날짜는 `YYYY-MM-DD`로 적어요.", &[]),
-            at: 0,
-            face: None,
-        }))
-        .expect("sent");
-    cx.run_until_parked();
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-
-    let (code, particle) = view.read_with(cx, |view, _| {
-        (
-            view.selection
-                .bounds_of("YYYY-MM-DD")
-                .expect("the code is drawn"),
-            view.selection
-                .bounds_of("로")
-                .expect("the particle is drawn"),
-        )
-    });
-
-    assert!(code.size.width > particle.size.width * 3.);
-    assert_eq!(code.origin.y, particle.origin.y);
-    assert!(code.origin.x + code.size.width <= particle.origin.x);
+    assert!(cx.debug_bounds("skill-8").is_none());
 }
 
 fn long_conversation(
@@ -4247,47 +4231,12 @@ fn a_skill_cards_long_description_reads_in_lines_as_wide_as_the_card(cx: &mut Te
         first.origin.y, second.origin.y,
         "words follow each other on a line"
     );
-    let body = cx.debug_bounds("skill-body-9").expect("the body area");
+    let card = cx.debug_bounds("skill-9").expect("the skill card");
     assert!(
-        last.origin.y + last.size.height <= body.origin.y,
-        "the description ends above what follows: {last:?} {body:?}"
+        last.origin.y > first.origin.y
+            && last.origin.x + last.size.width <= card.origin.x + card.size.width,
+        "the description wraps inside the card: {last:?} {card:?}"
     );
-}
-
-#[gpui::test]
-fn an_edit_card_names_the_skill_without_the_description_it_keeps(cx: &mut TestAppContext) {
-    let (view, cx, wired) = open(cx);
-    wired.updates.send(Update::Connected).expect("sent");
-    let mut edited: serde_json::Value =
-        serde_json::from_str(&skill_input("Open the portal.", &[])).expect("json");
-    edited["edit"] = serde_json::json!({
-        "file": "SKILL.md",
-        "old": "Open the portal.",
-        "new": "Open the new portal.",
-    });
-    wired
-        .updates
-        .send(Update::Event(ToWindow::Ask {
-            id: 10,
-            tool: String::from("edit_skill"),
-            input: edited.to_string(),
-            at: 0,
-            face: None,
-        }))
-        .expect("sent");
-    cx.run_until_parked();
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-
-    let (name, description) = view.read_with(cx, |view, _| {
-        (
-            view.selection.bounds_of("pay"),
-            view.selection.bounds_of("invoice."),
-        )
-    });
-    assert!(name.is_some(), "the card names the skill");
-    assert!(description.is_none(), "the description stays as it is");
-    assert!(cx.debug_bounds("skill-new-10").is_some());
 }
 
 fn settle(cx: &mut VisualTestContext, motion: crate::window::motion::Motion) {

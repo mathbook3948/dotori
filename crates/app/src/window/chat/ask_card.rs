@@ -27,6 +27,7 @@ use crate::window::identity::called;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::now;
 use crate::window::parts::MONO;
+use crate::window::parts::on_dotori_side;
 use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
 use crate::window::select::Pen;
@@ -196,12 +197,12 @@ impl ChatView {
                     .child(button("allow", words().chat.allow, (true, false), cx)),
             ),
         };
-        div().flex().child(
+        on_dotori_side(
             div()
+                .debug_selector(move || format!("ask-{id}"))
                 .flex()
                 .flex_col()
                 .gap_3()
-                .w_full()
                 .px_4()
                 .py_3()
                 .rounded_xl()
@@ -242,7 +243,7 @@ impl ChatView {
                     )
                 })
                 .child(if let Some(card) = &skill {
-                    skill_view(theme, &self.wheels, id, card, pen)
+                    skill_view(theme, id, card, pen)
                 } else {
                     let field = |(key, value): &(String, String)| {
                         let code = asked::is_code(key);
