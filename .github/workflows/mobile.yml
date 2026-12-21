@@ -233,17 +233,16 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           while :; do
-            states=$(gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
-              --jq '[.check_runs[] | select(.name | startswith("check ("))] | group_by(.name) | map(max_by(.id) | "\(.status)/\(.conclusion)") | join(" ")')
-            echo "${states:-none yet}"
-            count=$(wc -w <<< "$states")
-            if grep -qE 'completed/(failure|cancelled|timed_out|action_required|startup_failure)' <<< "$states"; then
-              echo "::error::a required check did not pass"
-              exit 1
-            fi
-            if [ "$count" -ge 3 ] && [ "$(grep -o 'completed/success' <<< "$states" | wc -l)" -eq "$count" ]; then
-              exit 0
-            fi
+            state=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
+              --jq '[.workflow_runs[] | select(.path == ".github/workflows/check.yml")] | max_by(.id) // {} | "\(.status // "none")/\(.conclusion // "")"')
+            echo "check: $state"
+            case "$state" in
+              completed/success) exit 0 ;;
+              completed/*)
+                echo "::error::the check workflow of this commit did not pass"
+                exit 1
+                ;;
+            esac
             sleep 30
           done
 
