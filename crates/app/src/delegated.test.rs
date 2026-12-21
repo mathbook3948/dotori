@@ -75,3 +75,33 @@ async fn a_job_from_before_jobs_had_ids_is_not_shown() {
     delegated.steps(&old).step(Step::Run);
     assert!(app.jobs_now().is_empty());
 }
+
+#[tokio::test]
+async fn a_job_another_pc_ran_ends_here_when_its_outcome_comes_back() {
+    let (delegated, app) = served();
+    let job = spec("job-there");
+    app.job_now(JobNow {
+        id: job.id.clone(),
+        started: 5,
+        count: 3,
+        ..JobNow::default()
+    });
+    let lost = SubSessionOutcome::Failed(String::from("the other PC is not linked now"));
+    delegated.settled(&job, &lost);
+    let now = app.jobs_now();
+    assert_eq!(now[0].count, 3);
+    assert_eq!(now[0].started, 5);
+    assert!(!now[0].ended.expect("ended").finished);
+    delegated.settled(&job, &SubSessionOutcome::Finished(String::from("ok")));
+    assert!(!app.jobs_now()[0].ended.expect("ended").finished);
+}
+
+#[tokio::test]
+async fn a_job_never_heard_from_still_ends() {
+    let (delegated, app) = served();
+    delegated.settled(
+        &spec("job-quiet"),
+        &SubSessionOutcome::Finished(String::from("ok")),
+    );
+    assert!(app.jobs_now()[0].ended.expect("ended").finished);
+}

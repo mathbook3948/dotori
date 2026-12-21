@@ -90,6 +90,32 @@ impl Delegated {
         self.running.lock().expect("unpoisoned").remove(&spec.id);
     }
 
+    /// Ends the job `spec` as its outcome reached this PC, wherever it ran, unless it already
+    /// ended. A job on a PC that quit or unlinked ends this way too, with the outcome that says so.
+    pub(crate) fn settled(&self, spec: &SubSessionSpec, outcome: &SubSessionOutcome) {
+        let Some(app) = self.app.get() else {
+            return;
+        };
+        if spec.id.is_empty() {
+            return;
+        }
+        let known = app.jobs_now().into_iter().find(|now| now.id == spec.id);
+        if known.as_ref().is_some_and(|now| now.ended.is_some()) {
+            return;
+        }
+        let at = now_ms();
+        let mut now = known.unwrap_or_else(|| JobNow {
+            id: spec.id.clone(),
+            started: at,
+            ..JobNow::default()
+        });
+        now.ended = Some(JobEnd {
+            at,
+            finished: matches!(outcome, SubSessionOutcome::Finished(_)),
+        });
+        self.tell(&now);
+    }
+
     fn step(&self, id: &str, step: &Step) {
         let said = (words().chat.job_step)(step);
         self.change(id, None, |now| {

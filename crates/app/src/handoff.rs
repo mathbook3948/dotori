@@ -127,6 +127,7 @@ impl Handoff {
     }
 
     async fn settle(&self, id: u64, spec: SubSessionSpec, outcome: SubSessionOutcome) {
+        self.delegated.settled(&spec, &outcome);
         let mut recorded = false;
         loop {
             if self.quitting.load(Ordering::SeqCst) {
@@ -172,6 +173,7 @@ impl Handoff {
     /// Shows a result another PC recorded to the agent running the main session, here or on the
     /// PC that runs it now, for a while.
     pub(crate) async fn show(&self, spec: SubSessionSpec, outcome: SubSessionOutcome) {
+        self.delegated.settled(&spec, &outcome);
         for _ in 0..FORWARD_TRIES {
             if let Some(returns) = self.current() {
                 match returns.deliver(spec.clone(), outcome.clone(), false).await {

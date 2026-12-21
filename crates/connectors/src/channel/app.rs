@@ -385,24 +385,28 @@ impl AppChannel {
         });
     }
 
-    /// Tells every window, now and as each joins, how the job `now.id` goes. Of the jobs that
-    /// ended, only the last ones are kept.
+    /// Tells every window, now and as each joins, how the job `now.id` goes. News that comes
+    /// after the job ended, or that knows fewer steps than what was told while the job still runs, is passed over, since
+    /// news from a runner and from other PCs can arrive out of order. Only the last jobs are
+    /// kept, those that ended going first.
     pub fn job_now(&self, now: JobNow) {
         self.hub.jobs.send_if_modified(|jobs| {
-            if jobs.get(&now.id) == Some(&now) {
+            if jobs.get(&now.id).is_some_and(|known| {
+                known.ended.is_some()
+                    || (now.ended.is_none() && known.count > now.count)
+                    || *known == now
+            }) {
                 return false;
             }
             jobs.insert(now.id.clone(), now);
             while jobs.len() > JOBS {
                 let oldest = jobs
                     .values()
-                    .filter(|job| job.ended.is_some())
-                    .min_by_key(|job| job.started)
+                    .min_by_key(|job| (job.ended.is_none(), job.started))
                     .map(|job| job.id.clone());
-                let Some(oldest) = oldest else {
-                    break;
-                };
-                jobs.remove(&oldest);
+                if let Some(oldest) = oldest {
+                    jobs.remove(&oldest);
+                }
             }
             true
         });
