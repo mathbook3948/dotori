@@ -335,8 +335,9 @@ const UPLOAD_ONLY: &str = "files go into the page only through upload_files, whi
                            allows on a card; name the file input, the button or the drop area \
                            there by its [n]";
 
-const LEAVES_PAGE: [&str; 10] = [
+const LEAVES_PAGE: [&str; 11] = [
     "goto",
+    "close",
     "reload",
     "goBack",
     "goForward",

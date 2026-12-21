@@ -14,7 +14,7 @@ export function AttachMenu({
   readonly scheme: Scheme;
 }) {
   return (
-    <Host matchContents style={styles.iconButton}>
+    <Host style={styles.iconButton}>
       <Menu
         label={
           <Image systemName="plus" size={ICON} color={palettes[scheme].muted} />

@@ -35,7 +35,7 @@ fn the_owner_message_words_read_on_primary_selected_or_not_in_every_theme_and_lo
         for (look, theme) in [("light", light), ("dark", dark)] {
             let contrast = crate::window::figure::contrast;
             let ratio = contrast(theme.on_primary(), theme.primary);
-            assert!(ratio >= 4.5, "{name} {look}: {ratio}");
+            assert!(ratio >= OWNER_WORDS, "{name} {look}: {ratio}");
             let mark = theme.on_primary_selection();
             let blend = |base: f32, over: f32| base * (1. - mark.a) + over * mark.a;
             let marked = Rgba {
@@ -45,9 +45,44 @@ fn the_owner_message_words_read_on_primary_selected_or_not_in_every_theme_and_lo
                 a: 1.,
             };
             let selected = contrast(theme.on_primary(), marked);
-            assert!(selected >= 4.5, "{name} {look} selected: {selected}");
+            assert!(
+                selected >= OWNER_WORDS,
+                "{name} {look} selected: {selected}"
+            );
             let shows = contrast(marked, theme.primary);
             assert!(shows >= 1.2, "{name} {look} mark shows: {shows}");
+        }
+    }
+}
+
+#[test]
+fn the_owner_message_words_are_white_outside_the_paper_theme() {
+    let contrast = crate::window::figure::contrast;
+    let lightness = |color: Rgba| contrast(color, hex(0x0000_00FF));
+    for (name, light, dark) in THEMES {
+        if name == "paper" {
+            continue;
+        }
+        for (look, theme) in [("light", light), ("dark", dark)] {
+            let lighter = if lightness(theme.text) > lightness(theme.surface) {
+                theme.text
+            } else {
+                theme.surface
+            };
+            assert_eq!(theme.on_primary(), lighter, "{name} {look}");
+        }
+    }
+}
+
+#[test]
+fn a_primary_mark_shows_on_the_canvas_and_on_a_card_in_every_theme_and_look() {
+    let contrast = crate::window::figure::contrast;
+    for (name, light, dark) in THEMES {
+        for (look, theme) in [("light", light), ("dark", dark)] {
+            for (under, ground) in [("surface", theme.surface), ("canvas", theme.canvas)] {
+                let shows = contrast(theme.primary, ground);
+                assert!(shows >= 3., "{name} {look} primary on {under}: {shows}");
+            }
         }
     }
 }

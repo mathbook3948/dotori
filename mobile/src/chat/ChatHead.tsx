@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRef, useSyncExternalStore, type ComponentRef } from "react";
+import { useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
 import { tick } from "../feel";
 import { Character } from "../character/Character";
@@ -12,39 +12,22 @@ import { chat } from ".";
 export function ChatHead({
   styles,
   scheme,
-  onOpen,
   running,
 }: {
   readonly styles: Sheet;
   readonly scheme: Scheme;
-  readonly onOpen: (under: number) => void;
   readonly running: readonly string[];
 }) {
-  const shown = useRef<ComponentRef<typeof View>>(null);
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
 
-  function opened() {
-    tick();
-    shown.current?.measureInWindow((_x, y, _width, height) => {
-      onOpen(y + height);
-    });
-  }
-
   return (
-    <View ref={shown} testID="head" style={styles.head}>
-      <Pressable
-        testID="avatar"
-        accessibilityRole="button"
-        accessibilityLabel={words.menu}
-        onPress={opened}
-      >
-        <Character
-          side={HEAD}
-          ground={palettes[scheme].canvas}
-          scheme={scheme}
-          moving={head}
-        />
-      </Pressable>
+    <View testID="head" style={styles.head} pointerEvents="box-none">
+      <Character
+        side={HEAD}
+        ground={palettes[scheme].canvas}
+        scheme={scheme}
+        moving={head}
+      />
       {running.length === 0 ? (
         <View style={styles.name}>
           <Text style={styles.nameText}>{look.name}</Text>
