@@ -31,21 +31,42 @@ fn git(workspace_root: &Path, args: &[&str]) -> Result<Option<Vec<u8>>, Box<dyn 
     Ok(out.status.success().then_some(out.stdout))
 }
 
-pub fn run(workspace_root: &Path) -> Result<Vec<String>, Box<dyn Error>> {
+const LOCAL_MAIN: &str = "origin/main";
+
+fn is_pull_request() -> bool {
+    std::env::var("GITHUB_EVENT_NAME").is_ok_and(|event| event.starts_with("pull_request"))
+}
+
+fn main_ref(workspace_root: &Path, history: bool) -> Result<&'static str, Box<dyn Error>> {
     let shallow = git(workspace_root, &["rev-parse", "--is-shallow-repository"])?
         .is_some_and(|out| out.starts_with(b"true"));
     let mut fetch = vec!["fetch", "--quiet", "--no-tags"];
-    if shallow {
-        fetch.push("--unshallow");
+    match (shallow, history) {
+        (true, true) => fetch.push("--unshallow"),
+        (true, false) => fetch.push("--depth=1"),
+        (false, _) => {}
     }
     fetch.extend(["origin", "main"]);
-    git(workspace_root, &fetch)?.ok_or("cannot fetch main to compare the kept schemas with")?;
-    let base = "FETCH_HEAD";
-    let on_main = git(
+    if git(workspace_root, &fetch)?.is_some() {
+        return Ok("FETCH_HEAD");
+    }
+    git(
         workspace_root,
-        &["merge-base", "--is-ancestor", "HEAD", base],
+        &["rev-parse", "--verify", "--quiet", LOCAL_MAIN],
     )?
-    .is_some();
+    .map(|_| LOCAL_MAIN)
+    .ok_or_else(|| "cannot fetch main to compare the kept schemas with".into())
+}
+
+pub fn run(workspace_root: &Path) -> Result<Vec<String>, Box<dyn Error>> {
+    let pull_request = is_pull_request();
+    let base = main_ref(workspace_root, !pull_request)?;
+    let on_main = !pull_request
+        && git(
+            workspace_root,
+            &["merge-base", "--is-ancestor", "HEAD", base],
+        )?
+        .is_some();
     if on_main {
         return Ok(Vec::new());
     }
