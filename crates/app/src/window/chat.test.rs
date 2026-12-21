@@ -1181,6 +1181,36 @@ fn a_message_shows_its_copy_action_while_the_pointer_rests_on_it(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn a_code_blocks_copy_button_copies_that_block_alone(cx: &mut TestAppContext) {
+    let (_view, cx, wired) = open(cx);
+    let text = "앞의 말\n\n```\nls -a\n```\n\n가운데 말\n\n```\ndu -sh ~\n  | sort -h\n```";
+    for update in [Update::Connected, reply(text)] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+    let codes: Vec<usize> = dotori_core::markdown::blocks(text)
+        .iter()
+        .enumerate()
+        .filter(|(_, block)| matches!(block, dotori_core::markdown::Block::Code(_)))
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(codes.len(), 2);
+
+    for (n, copied) in codes.into_iter().zip(["ls -a", "du -sh ~\n  | sort -h"]) {
+        let selector = format!("code-copy-{n}");
+        let bounds = cx
+            .debug_bounds(Box::leak(selector.clone().into_boxed_str()))
+            .unwrap_or_else(|| panic!("{selector} is drawn"));
+        cx.simulate_click(bounds.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|item| item.text()),
+            Some(String::from(copied))
+        );
+    }
+}
+
+#[gpui::test]
 fn the_time_under_a_message_stays_on_the_messages_side(cx: &mut TestAppContext) {
     let (view, cx, wired) = open(cx);
     let at = 1_765_000_000_000;

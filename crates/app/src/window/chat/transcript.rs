@@ -31,6 +31,8 @@ use crate::window::motion::HOVER;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
 use crate::window::parts::SAID;
+use crate::window::parts::SMALL_BUTTON_ICON;
+use crate::window::parts::SMALL_BUTTON_SIDE;
 use crate::window::parts::copy_button;
 use crate::window::parts::lock;
 use crate::window::parts::on_dotori_side;
@@ -50,7 +52,6 @@ use super::BOTTOM_GAP;
 use super::ChatView;
 use super::EDGE;
 use super::HEAD;
-use super::META_BUTTON;
 use super::META_TOP;
 use super::TURN_SPACE;
 use super::WORKING_ROW;
@@ -61,8 +62,6 @@ use super::tool_lines::Hover;
 use super::tool_lines::failure_line;
 use crate::window::motion::Animate;
 use crate::window::motion::now;
-
-const META_ICON: f32 = 14.;
 
 fn owner_bubble(theme: &Theme, text: &str, pen: &Pen) -> Div {
     pen.mark_with(theme.on_primary_selection().into());
@@ -219,20 +218,25 @@ impl ChatView {
         }
         let turned = self.turned == Some(n);
         let copy = text.map(str::to_owned).map(|text| {
-            div().ml(px(-(META_BUTTON - META_ICON) / 2.)).child(
-                copy_button(
-                    theme,
-                    format!("copy-{n}"),
-                    copied,
-                    turned,
-                    META_BUTTON,
-                    META_ICON,
+            div()
+                .ml(px(-(SMALL_BUTTON_SIDE - SMALL_BUTTON_ICON) / 2.))
+                .child(
+                    copy_button(
+                        theme,
+                        format!("copy-{n}"),
+                        copied,
+                        turned,
+                        SMALL_BUTTON_SIDE,
+                        SMALL_BUTTON_ICON,
+                        theme.bubble,
+                    )
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(
+                        move |view, _: &ClickEvent, _, cx| {
+                            view.copy(n, text.clone(), cx);
+                        },
+                    )),
                 )
-                .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                    view.copy(n, text.clone(), cx);
-                })),
-            )
         });
         let time = mark.time.clone().map(|time| {
             div()
