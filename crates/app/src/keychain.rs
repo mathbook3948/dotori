@@ -167,6 +167,13 @@ pub(crate) fn write_keychain(account: &str, key: &Key) -> bool {
     entry.set_secret(key).is_ok() && entry.get_secret().is_ok_and(|kept| kept == key)
 }
 
+/// Takes the key the keychain keeps for `account` away, as far as the keychain lets it.
+pub(crate) fn forget_keychain(account: &str) {
+    if let Ok(entry) = keyring::Entry::new(KEYCHAIN_SERVICE, account) {
+        let _ = entry.delete_credential();
+    }
+}
+
 /// Holds `file` locked, waiting a while for another process that holds it, so only one process
 /// at a time makes a key.
 pub(crate) fn lock(file: &Path) -> Result<File, String> {

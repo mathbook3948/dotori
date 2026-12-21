@@ -253,7 +253,7 @@ async fn the_record_refuses_edits_and_removals() {
 }
 
 #[tokio::test]
-async fn a_file_in_another_format_is_refused() {
+async fn a_file_a_newer_dotori_wrote_is_refused() {
     let folder = scratch();
     let store = SqliteStore::new(folder.clone(), "pc-1");
     store
@@ -270,7 +270,7 @@ async fn a_file_in_another_format_is_refused() {
         .load()
         .await
         .expect_err("another format");
-    assert!(error.detail.contains("in format 99"), "{}", error.detail);
+    assert!(error.detail.contains("format 99"), "{}", error.detail);
 }
 
 #[test]
@@ -289,7 +289,7 @@ async fn a_year_file_without_records_still_counts_as_empty() {
     std::fs::create_dir_all(&folder).expect("made");
     Connection::open(folder.join("2026.sqlite3"))
         .expect("made")
-        .execute_batch(&format!("{SCHEMA} PRAGMA user_version = {VERSION};"))
+        .execute_batch(&format!("{SCHEMA} PRAGMA user_version = 1;"))
         .expect("schema");
     let store = SqliteStore::new(folder, "pc-1");
 
@@ -923,4 +923,11 @@ async fn the_last_message_heard_in_a_place_is_found() {
         store.last_heard("routine", "저녁").await.expect("looked"),
         None
     );
+}
+
+#[test]
+fn every_older_format_moves_to_this_one() {
+    let formats = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/record/sqlite");
+
+    crate::versioned::frozen(&formats, SCHEMA, UPGRADES).expect("every format moves");
 }

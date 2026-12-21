@@ -21,7 +21,7 @@ fn version(path: &Path) -> i64 {
 fn a_new_file_gets_its_tables_and_format() {
     let path = folder("new").join("notes.sqlite3");
 
-    let opened = open(&path, "", SCHEMA, 1).expect("opened");
+    let opened = open(&path, "", SCHEMA, &[]).expect("opened");
     opened
         .execute("INSERT INTO notes (text) VALUES ('a')", [])
         .expect("inserted");
@@ -29,29 +29,91 @@ fn a_new_file_gets_its_tables_and_format() {
     assert_eq!(version(&path), 1);
 }
 
+fn noted(connection: &Connection) -> rusqlite::Result<()> {
+    connection.execute_batch("ALTER TABLE notes ADD COLUMN noted INTEGER NOT NULL DEFAULT 0")
+}
+
+fn broken(connection: &Connection) -> rusqlite::Result<()> {
+    connection.execute_batch("DELETE FROM notes; SELECT * FROM missing")
+}
+
+#[test]
+fn the_format_grows_only_with_its_steps() {
+    assert_eq!(format(&[]), 1);
+    assert_eq!(format(&[&noted, &noted]), 3);
+}
+
 #[test]
 fn a_file_a_newer_dotori_wrote_is_refused() {
     let path = folder("newer").join("notes.sqlite3");
-    open(&path, "", SCHEMA, 2).expect("opened");
+    open(&path, "", SCHEMA, &[&noted]).expect("opened");
 
-    let refused = open(&path, "", SCHEMA, 1).expect_err("refused");
+    let refused = open(&path, "", SCHEMA, &[]).expect_err("refused");
 
-    assert!(refused.contains("in format 2"), "{refused}");
+    assert!(refused.contains("newer dotori"), "{refused}");
     assert_eq!(version(&path), 2, "left as it was");
 }
 
 #[test]
-fn a_file_in_an_older_format_is_refused_and_left_as_it_was() {
+fn a_file_in_an_older_format_moves_to_this_one_with_what_it_held() {
     let path = folder("older").join("notes.sqlite3");
-    open(&path, "", SCHEMA, 1)
+    open(&path, "", SCHEMA, &[])
         .expect("opened")
         .execute("INSERT INTO notes (text) VALUES ('kept')", [])
         .expect("inserted");
 
-    let refused = open(&path, "", SCHEMA, 2).expect_err("refused");
+    let opened = open(&path, "", SCHEMA, &[&noted]).expect("moved");
 
-    assert!(refused.contains("in format 1"), "{refused}");
-    assert_eq!(version(&path), 1, "left as it was");
+    let kept: (String, i64) = opened
+        .query_row("SELECT text, noted FROM notes", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .expect("read");
+    assert_eq!(kept, (String::from("kept"), 0));
+    assert_eq!(version(&path), 2);
+}
+
+#[test]
+fn a_step_that_fails_leaves_the_file_as_it_was() {
+    let path = folder("failed").join("notes.sqlite3");
+    open(&path, "", SCHEMA, &[])
+        .expect("opened")
+        .execute("INSERT INTO notes (text) VALUES ('kept')", [])
+        .expect("inserted");
+
+    open(&path, "", SCHEMA, &[&broken]).expect_err("failed");
+
+    assert_eq!(version(&path), 1);
+    let kept: String = open(&path, "", SCHEMA, &[])
+        .expect("opened")
+        .query_row("SELECT text FROM notes", [], |row| row.get(0))
+        .expect("read");
+    assert_eq!(kept, "kept");
+}
+
+#[test]
+fn a_schema_changed_without_a_new_format_is_caught() {
+    let formats = folder("frozen");
+    std::fs::create_dir_all(&formats).expect("made");
+    std::fs::write(formats.join("1.sql"), SCHEMA).expect("kept");
+    frozen(&formats, SCHEMA, &[]).expect("unchanged");
+
+    let changed = format!("{SCHEMA}; CREATE TABLE IF NOT EXISTS tags (name TEXT PRIMARY KEY)");
+    let caught = frozen(&formats, &changed, &[]).expect_err("caught");
+    assert!(caught.contains("new format"), "{caught}");
+
+    std::fs::write(formats.join("2.sql"), &changed).expect("kept");
+    let added = |connection: &Connection| {
+        connection.execute_batch("CREATE TABLE tags (name TEXT PRIMARY KEY)")
+    };
+    frozen(&formats, &changed, &[&added]).expect("moves");
+    let skipped = |_: &Connection| Ok(());
+    frozen(&formats, &changed, &[&skipped]).expect("schema adds the new table");
+    let wrong = |connection: &Connection| {
+        connection.execute_batch("CREATE TABLE tags (name TEXT PRIMARY KEY, extra TEXT)")
+    };
+    let caught = frozen(&formats, &changed, &[&wrong]).expect_err("caught");
+    assert!(caught.contains("does not end up"), "{caught}");
 }
 
 #[test]
@@ -63,7 +125,7 @@ fn a_file_with_tables_but_no_format_is_refused_and_left_as_it_was() {
         .execute_batch("CREATE TABLE notes (id INTEGER PRIMARY KEY, body BLOB);")
         .expect("made");
 
-    let refused = open(&path, "", SCHEMA, 1).expect_err("refused");
+    let refused = open(&path, "", SCHEMA, &[]).expect_err("refused");
 
     assert!(refused.contains("no format"), "{refused}");
     assert_eq!(version(&path), 0, "left unmarked");
@@ -77,12 +139,12 @@ fn a_file_with_tables_but_no_format_is_refused_and_left_as_it_was() {
 #[test]
 fn a_file_opened_again_keeps_what_it_holds() {
     let path = folder("again").join("notes.sqlite3");
-    open(&path, "", SCHEMA, 1)
+    open(&path, "", SCHEMA, &[])
         .expect("opened")
         .execute("INSERT INTO notes (text) VALUES ('kept')", [])
         .expect("inserted");
 
-    let kept: String = open(&path, "", SCHEMA, 1)
+    let kept: String = open(&path, "", SCHEMA, &[])
         .expect("opened again")
         .query_row("SELECT text FROM notes", [], |row| row.get(0))
         .expect("read");
@@ -99,7 +161,7 @@ fn every_file_is_kept_in_wal_mode_even_one_made_with_a_journal() {
         .execute_batch("PRAGMA journal_mode = DELETE; CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL); PRAGMA user_version = 1;")
         .expect("made");
 
-    let opened = open(&path, "", SCHEMA, 1).expect("opened");
+    let opened = open(&path, "", SCHEMA, &[]).expect("opened");
     opened
         .execute("INSERT INTO notes (text) VALUES ('a')", [])
         .expect("inserted");
@@ -118,7 +180,7 @@ fn every_file_is_kept_in_wal_mode_even_one_made_with_a_journal() {
 #[test]
 fn a_scrub_another_process_held_up_is_done_after_the_next_work() {
     let path = folder("scrub").join("notes.sqlite3");
-    let opened = open(&path, "PRAGMA secure_delete = ON;", SCHEMA, 1).expect("opened");
+    let opened = open(&path, "PRAGMA secure_delete = ON;", SCHEMA, &[]).expect("opened");
     opened.busy_timeout(Duration::from_millis(50)).expect("set");
     let mut scrubbing = Scrubbing::new(opened);
     let log = path.with_extension("sqlite3-wal");
@@ -150,7 +212,7 @@ fn a_scrub_another_process_held_up_is_done_after_the_next_work() {
 #[test]
 fn a_log_an_earlier_process_left_is_scrubbed_after_the_first_work() {
     let path = folder("left").join("notes.sqlite3");
-    let earlier = open(&path, "", SCHEMA, 1).expect("opened");
+    let earlier = open(&path, "", SCHEMA, &[]).expect("opened");
     let holder = Connection::open(&path).expect("opened");
     let _: i64 = holder
         .query_row("SELECT COUNT(*) FROM notes", [], |row| row.get(0))
@@ -162,7 +224,7 @@ fn a_log_an_earlier_process_left_is_scrubbed_after_the_first_work() {
     let log = path.with_extension("sqlite3-wal");
     assert!(std::fs::metadata(&log).expect("kept").len() > 0);
 
-    let mut scrubbing = Scrubbing::new(open(&path, "", SCHEMA, 1).expect("opened"));
+    let mut scrubbing = Scrubbing::new(open(&path, "", SCHEMA, &[]).expect("opened"));
     scrubbing
         .run(|connection| {
             connection.query_row("SELECT COUNT(*) FROM notes", [], |row| row.get::<_, i64>(0))
@@ -172,4 +234,33 @@ fn a_log_an_earlier_process_left_is_scrubbed_after_the_first_work() {
     assert!(!scrubbing.pending());
     assert_eq!(std::fs::metadata(&log).expect("kept").len(), 0);
     drop(holder);
+}
+
+#[test]
+fn a_step_that_leaves_an_old_check_in_place_is_caught() {
+    let formats = folder("checks");
+    std::fs::create_dir_all(&formats).expect("made");
+    let old = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, kind TEXT CHECK (kind IN ('a')))";
+    let new = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, kind TEXT CHECK (kind IN ('a', 'b')))";
+    std::fs::write(formats.join("1.sql"), old).expect("kept");
+    std::fs::write(formats.join("2.sql"), new).expect("kept");
+    let skipped = |_: &Connection| Ok(());
+
+    let caught = frozen(&formats, new, &[&skipped]).expect_err("caught");
+
+    assert!(caught.contains("does not end up"), "{caught}");
+}
+
+#[test]
+fn a_file_marked_with_a_format_below_zero_is_refused_and_left_as_it_was() {
+    let path = folder("below").join("notes.sqlite3");
+    open(&path, "", SCHEMA, &[]).expect("opened");
+    Connection::open(&path)
+        .expect("opened")
+        .pragma_update(None, "user_version", -3)
+        .expect("marked");
+
+    open(&path, "", SCHEMA, &[&noted]).expect_err("refused");
+
+    assert_eq!(version(&path), -3);
 }

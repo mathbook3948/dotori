@@ -264,3 +264,10 @@ fn nothing_used_reports_nothing() {
     assert!(report.models.is_empty());
     assert_eq!(report.bars.len(), 30);
 }
+
+#[test]
+fn every_older_format_moves_to_this_one() {
+    let formats = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/usage");
+
+    dotori_connectors::versioned::frozen(&formats, SCHEMA, UPGRADES).expect("every format moves");
+}

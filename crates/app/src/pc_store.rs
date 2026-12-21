@@ -30,8 +30,6 @@ use dotori_connectors::versioned::immediate;
 
 pub(crate) use footprints::Stored;
 
-const VERSION: i64 = 2;
-
 const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
 
 const SCHEMA: &str = "
@@ -197,9 +195,18 @@ impl PcStore {
         });
         if connection.is_none() || !self.path.exists() {
             only_the_user(&self.path)?;
-            *connection = Some(versioned::Scrubbing::new(versioned::open(
-                &self.path, PRAGMAS, SCHEMA, VERSION,
-            )?));
+            let sealing = self.sealing_for_format_1()?;
+            let opened = self.with_steps(sealing.as_ref().map(|(sealing, _)| sealing), |steps| {
+                versioned::open(&self.path, PRAGMAS, SCHEMA, steps)
+            });
+            if opened.is_err()
+                && let Some((sealing, _)) = &sealing
+            {
+                upgrade::unused(sealing);
+            }
+            drop(sealing);
+            let opened = opened?;
+            *connection = Some(versioned::Scrubbing::new(opened));
         }
         let opened = connection.as_mut().expect("opened");
         opened
@@ -603,6 +610,7 @@ mod logins;
 mod peers;
 mod sealed;
 mod seats;
+mod upgrade;
 
 #[cfg(test)]
 #[path = "pc_store.test.rs"]

@@ -1,0 +1,139 @@
+//! The steps that move a store an older dotori wrote to this format, inside the transaction that
+//! marks it, so a step that fails leaves the store as it was.
+
+use dotori_link::Identity;
+use rusqlite::Connection;
+use rusqlite::OptionalExtension;
+use rusqlite::params;
+
+use dotori_connectors::versioned::Upgrade;
+
+use crate::keychain;
+use crate::keychain::Key;
+
+use super::IDENTITY;
+use super::PcStore;
+use super::logins::sealed_name;
+use super::sealed;
+
+const PEER_KEY: &str = "peer_key";
+
+const BUSY: std::time::Duration = std::time::Duration::from_secs(5);
+
+const FORMAT_2: &str = include_str!("../../formats/pc_store/2.sql");
+
+/// The key a store moved from format 1 is sealed with, and its id in the keychain, made before
+/// the move so that no process waits on the keychain while it holds the store.
+pub(super) type Sealing = (Key, Option<i64>);
+
+const RENAMED: [&str; 3] = ["peers", "removed_peers", "logins"];
+
+impl PcStore {
+    /// Runs `then` with the steps that move this store from each older format, the format 1 step
+    /// sealing with `sealing`.
+    pub(super) fn with_steps<T>(
+        &self,
+        sealing: Option<&Sealing>,
+        then: impl FnOnce(&[Upgrade<'_>]) -> T,
+    ) -> T {
+        let from_1 = |connection: &Connection| sealed_from_format_1(connection, sealing);
+        then(&[&from_1])
+    }
+
+    /// The key to seal the store with when it is still in format 1, made while this process holds
+    /// the lock that only one process at a time makes a key under, which stays held until the
+    /// store is open. A store in any other format needs none.
+    pub(super) fn sealing_for_format_1(&self) -> Result<Option<(Sealing, std::fs::File)>, String> {
+        if format_on_disk(&self.path)? != Some(1) {
+            return Ok(None);
+        }
+        let lock = keychain::lock(&self.lock_file)?;
+        if format_on_disk(&self.path)? != Some(1) {
+            return Ok(None);
+        }
+        Ok(Some((self.new_seal()?, lock)))
+    }
+}
+
+/// Takes away the key made for a move that did not go through, so no failed start leaves a key
+/// behind in the keychain.
+pub(super) fn unused((_, id): &Sealing) {
+    if let Some(id) = id {
+        keychain::forget_keychain(&sealed::account(*id));
+    }
+}
+
+fn format_on_disk(path: &std::path::Path) -> Result<Option<i64>, String> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let fail = |error: rusqlite::Error| format!("{}: {error}", path.display());
+    let connection = Connection::open(path).map_err(fail)?;
+    connection.busy_timeout(BUSY).map_err(fail)?;
+    connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map(Some)
+        .map_err(fail)
+}
+
+fn sealed_from_format_1(
+    connection: &Connection,
+    sealing: Option<&Sealing>,
+) -> rusqlite::Result<()> {
+    let identity: Option<String> = connection
+        .query_row("SELECT value FROM kept WHERE key = ?1", [PEER_KEY], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    let identity = identity.filter(|text| Identity::read(text).is_some());
+    for table in RENAMED {
+        connection.execute_batch(&format!("ALTER TABLE {table} RENAME TO old_{table}"))?;
+    }
+    connection.execute_batch(FORMAT_2)?;
+    connection.execute_batch(
+        "INSERT INTO peers (key, device, name, address, since_ms, heard_ms) \
+             SELECT key, device, name, address, since_ms, since_ms FROM old_peers; \
+             INSERT INTO removed_peers (key) SELECT key FROM old_removed_peers;",
+    )?;
+    let logins = {
+        let mut select = connection.prepare("SELECT side, made_ms, cookies FROM old_logins")?;
+        select
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    if identity.is_some() || !logins.is_empty() {
+        let (key, id) =
+            sealing.ok_or_else(|| failed(String::from("no key to seal the store with")))?;
+        sealed::mark(connection, &sealed::check(key).map_err(failed)?, *id)?;
+        if let Some(identity) = identity {
+            let kept = keychain::seal(key, IDENTITY, identity.as_bytes()).map_err(failed)?;
+            connection.execute(
+                "INSERT INTO sealed (name, sealed) VALUES (?1, ?2)",
+                params![IDENTITY, kept],
+            )?;
+        }
+        for (side, made_ms, cookies) in logins {
+            let kept =
+                keychain::seal(key, &sealed_name(&side), cookies.as_bytes()).map_err(failed)?;
+            connection.execute(
+                "INSERT INTO logins (side, made_ms, sealed) VALUES (?1, ?2, ?3)",
+                params![side, made_ms, kept],
+            )?;
+        }
+    }
+    connection.execute("DELETE FROM kept WHERE key = ?1", [PEER_KEY])?;
+    for table in RENAMED {
+        connection.execute_batch(&format!("DROP TABLE old_{table}"))?;
+    }
+    Ok(())
+}
+
+fn failed(error: String) -> rusqlite::Error {
+    rusqlite::Error::ToSqlConversionFailure(error.into())
+}

@@ -23,8 +23,6 @@ Download the file for your system from [Releases](https://github.com/mathbook394
 
 The first run walks you through setup, starting with a key for the Anthropic API, the OpenAI API, or any OpenAI-compatible API. After that, dotori is in your tray.
 
-dotori is young, and what it keeps on disk may change between versions.
-
 ## Building from source
 
 With Rust 1.100 or later (on Linux, `libxkbcommon-dev`, `libxkbcommon-x11-dev`, and `libasound2-dev` first):
