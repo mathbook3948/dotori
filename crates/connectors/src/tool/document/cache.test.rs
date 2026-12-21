@@ -68,3 +68,11 @@ fn past_the_size_the_documents_read_longest_ago_go_first() {
     assert_eq!(cache.pages("b"), None);
     assert_eq!(cache.pages("c"), Some(1));
 }
+
+#[test]
+fn every_older_format_moves_to_this_one() {
+    let formats =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/tool/document/cache");
+
+    crate::versioned::frozen(&formats, SCHEMA, &[]).expect("every format moves");
+}

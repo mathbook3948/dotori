@@ -40,7 +40,6 @@ use crate::home::Home;
 
 const LOOK_EVERY: Duration = Duration::from_secs(20);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
-const VERSION: i64 = 1;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS skills (\
     name TEXT PRIMARY KEY, hash TEXT NOT NULL, changed_ms INTEGER NOT NULL, \
     removed INTEGER NOT NULL); \
@@ -112,7 +111,7 @@ impl Skills {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if held.is_none() {
-            *held = Some(versioned::open(&self.path, "", SCHEMA, VERSION)?);
+            *held = Some(versioned::open(&self.path, "", SCHEMA, &[])?);
         }
         let opened = held
             .as_ref()

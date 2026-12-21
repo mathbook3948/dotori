@@ -6,6 +6,7 @@
 mod support;
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -37,6 +38,7 @@ use support::model;
 use support::model::Script;
 use support::pcs::holds_main;
 use support::pcs::join_from;
+use support::pcs::peer_port;
 use support::pcs::ready;
 use support::pcs::takes_settings_from;
 
@@ -704,4 +706,115 @@ async fn two_pcs_linked_only_through_a_third_see_each_others_conversation() {
         .await;
     assert_eq!(shown, quote);
     drop(running);
+}
+
+fn copy_folder(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("a folder");
+    for entry in std::fs::read_dir(from).expect("a folder to copy") {
+        let entry = entry.expect("an entry");
+        let to = to.join(entry.file_name());
+        if entry.file_type().expect("a type").is_dir() {
+            copy_folder(&entry.path(), &to);
+        } else {
+            std::fs::copy(entry.path(), &to).expect("copied");
+        }
+    }
+}
+
+/// A home that the PC `pc` of two linked test PCs left with dotori `version`, which made it with
+/// its own end-to-end test: a routine, a token in the vault, a kept fact, and the owner's
+/// instructions, said on the first and copied to the later.
+fn left_by(version: &str, pc: &str) -> PathBuf {
+    let made = home(&format!("left-by-{version}-{pc}"));
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(version)
+        .join(pc);
+    copy_folder(&fixture, &made);
+    made
+}
+
+fn kept_keys(home: &Path) -> (i64, Vec<String>) {
+    let store = rusqlite::Connection::open(home.join("pc.sqlite3")).expect("the PC's store");
+    store.busy_timeout(WAIT).expect("waits");
+    let version = store
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .expect("a format");
+    let mut keys = store
+        .prepare("SELECT key FROM kept ORDER BY key")
+        .expect("a query");
+    let keys = keys
+        .query_map([], |row| row.get(0))
+        .expect("read")
+        .collect::<rusqlite::Result<Vec<String>>>()
+        .expect("read");
+    (version, keys)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_pcs_dotori_0_1_6_left_open_with_all_they_kept_and_link_again() {
+    let model = model::start(Script {
+        command: String::from("echo e2e"),
+        purpose: String::from("확인 문구를 출력해요"),
+        think: Duration::from_millis(50),
+        tools: std::sync::Arc::default(),
+        results: std::sync::Arc::default(),
+    })
+    .await;
+    let first = left_by("0.1.6", "first");
+    let later = left_by("0.1.6", "later");
+    for home in [&first, &later] {
+        settings(home, model);
+    }
+    rusqlite::Connection::open(later.join("pc.sqlite3"))
+        .expect("the PC's store")
+        .execute(
+            "UPDATE peers SET address = ?1",
+            [format!("127.0.0.1:{}", peer_port(&first))],
+        )
+        .expect("the first PC at the address it has now");
+    let _first = Running {
+        daemon: daemon(&first),
+        home: first.clone(),
+    };
+    let _later = Running {
+        daemon: daemon(&later),
+        home: later.clone(),
+    };
+
+    let mut window = Window::open(&first).await;
+    window
+        .until("the conversation so far", |event| {
+            matches!(event, ToWindow::Reply { text, .. } if text == model::INSTRUCTED).then_some(())
+        })
+        .await;
+    ready(&mut window).await;
+    assert_eq!(
+        instructions(&first),
+        Some(serde_json::json!(model::INSTRUCTION))
+    );
+    assert_eq!(routines_named(&first, "치과 알림"), 1);
+    window.say("내가 커피 어떻게 마시지?").await;
+    window.reply(model::RECALLED).await;
+    window.say("할 일 루틴 만들어 줘").await;
+    let routine = window.asked_to_set_up("할 일").await;
+    window.decide(routine, true).await;
+    window.reply(model::ROUTINE_ALLOWED).await;
+    window.say("안녕").await;
+    window.reply(model::ADDRESSED).await;
+
+    let mut joined = Window::open(&later).await;
+    joined
+        .until("the reply said on the first PC", |event| {
+            matches!(event, ToWindow::Reply { text, .. } if text == model::ADDRESSED).then_some(())
+        })
+        .await;
+    for home in [&first, &later] {
+        let (version, keys) = kept_keys(home);
+        assert_eq!(version, 2, "{}", home.display());
+        assert!(
+            !keys.iter().any(|key| key == "peer_key"),
+            "the link key is sealed: {keys:?}"
+        );
+    }
 }

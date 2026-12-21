@@ -181,7 +181,17 @@ fn is_name(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
-pub fn violations(files: &[(String, String)]) -> Vec<String> {
+/// The test file next to the source at `path`, and the folder under the crate's `formats` that
+/// keeps the schema of each of its formats.
+pub fn format_check(path: &str) -> Option<(String, String)> {
+    let (krate, inside) = path.split_once("/src/")?;
+    let module = inside.strip_suffix(".rs")?;
+    let test = format!("{krate}/src/{module}.test.rs");
+    let module = module.strip_suffix("/mod").unwrap_or(module);
+    Some((test, format!("formats/{module}")))
+}
+
+pub fn violations(files: &[(String, String)], tests: &BTreeMap<String, String>) -> Vec<String> {
     let mut found = Vec::new();
     let mut defined: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (path, source) in files {
@@ -189,9 +199,16 @@ pub fn violations(files: &[(String, String)]) -> Vec<String> {
         if tables.is_empty() {
             continue;
         }
-        if !source.contains("const VERSION: i64") {
+        let checks = format_check(path).filter(|(test, folder)| {
+            tests.get(test).is_some_and(|test| {
+                test.contains("versioned::frozen(") && test.contains(&format!("\"{folder}\""))
+            })
+        });
+        if checks.is_none() {
+            let folder = format_check(path).map_or_else(String::new, |(_, folder)| folder);
             found.push(format!(
-                "{path}: makes tables but has no `const VERSION: i64` for PRAGMA user_version"
+                "{path}: makes tables but its test does not check them with \
+                 `versioned::frozen` against \"{folder}\", which keeps every format's schema"
             ));
         }
         for table in tables {
@@ -272,7 +289,15 @@ fn table_violations(table: &Table) -> Vec<String> {
 pub fn run(workspace_root: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     let mut files = Vec::new();
     collect(&workspace_root.join(SOURCES), workspace_root, &mut files)?;
-    Ok(violations(&files))
+    let mut tests = BTreeMap::new();
+    for (path, _) in &files {
+        if let Some((test, _)) = format_check(path)
+            && let Ok(source) = std::fs::read_to_string(workspace_root.join(&test))
+        {
+            tests.insert(test, source);
+        }
+    }
+    Ok(violations(&files, &tests))
 }
 
 /// Whether the source at `relative` is held to the rules. Tests are not: a test may make the

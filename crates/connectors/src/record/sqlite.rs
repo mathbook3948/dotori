@@ -32,7 +32,6 @@ pub use forgetting::Taken;
 mod copies;
 mod forgetting;
 
-const VERSION: i64 = 1;
 const PRAGMAS: &str = "PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;";
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS records (
@@ -242,7 +241,7 @@ impl Book {
 }
 
 fn open(path: &Path) -> Result<Connection, RecordError> {
-    versioned::open(path, PRAGMAS, SCHEMA, VERSION).map_err(fail)
+    versioned::open(path, PRAGMAS, SCHEMA, &[]).map_err(fail)
 }
 
 fn years(folder: &Path) -> Result<Vec<i64>, RecordError> {

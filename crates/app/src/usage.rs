@@ -33,7 +33,6 @@ use tokio::time;
 
 use crate::home::Home;
 
-const VERSION: i64 = 1;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS usage (\
     counter INTEGER NOT NULL, hour_ms INTEGER NOT NULL, model TEXT NOT NULL, work TEXT NOT NULL, \
     calls INTEGER NOT NULL, input_tokens INTEGER NOT NULL, cache_read_tokens INTEGER NOT NULL, \
@@ -101,7 +100,7 @@ impl Usage {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if held.is_none() {
-            let opened = versioned::open(&self.path, "", SCHEMA, VERSION)?;
+            let opened = versioned::open(&self.path, "", SCHEMA, &[])?;
             let counter = getrandom::u64()
                 .map_err(|error| format!("no random source: {error}"))?
                 .cast_signed();

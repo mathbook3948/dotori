@@ -72,24 +72,29 @@ impl PcStore {
                 Ok(key)
             }
             (Found::Gone, _) => {
-                let key = keychain::new_key()?;
-                let id = keychain::new_id()?;
-                let id = if self.keychain && keychain::write_keychain(&account(id), &key) {
-                    Some(id)
-                } else {
-                    match std::fs::remove_file(&self.key_file) {
-                        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                            return Err(format!("{}: {error}", self.key_file.display()));
-                        }
-                        _ => {}
-                    }
-                    keychain::write_key_file(&self.key_file, &key)?;
-                    None
-                };
+                let (key, id) = self.new_seal()?;
                 self.start_over(&key, id)?;
                 Ok(key)
             }
         }
+    }
+
+    /// A new key for this PC's secrets, kept in the keychain where there is one and else in the
+    /// key file, with the id it has in the keychain.
+    pub(super) fn new_seal(&self) -> Result<(Key, Option<i64>), String> {
+        let key = keychain::new_key()?;
+        let id = keychain::new_id()?;
+        if self.keychain && keychain::write_keychain(&account(id), &key) {
+            return Ok((key, Some(id)));
+        }
+        match std::fs::remove_file(&self.key_file) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("{}: {error}", self.key_file.display()));
+            }
+            _ => {}
+        }
+        keychain::write_key_file(&self.key_file, &key)?;
+        Ok((key, None))
     }
 
     fn find_key(&self) -> Result<(Found, Option<i64>), String> {
@@ -112,30 +117,11 @@ impl PcStore {
     }
 
     fn start_over(&self, key: &Key, id: Option<i64>) -> Result<(), String> {
-        let check = keychain::seal(key, CHECK, CHECK_TEXT.as_bytes())?;
+        let check = check(key)?;
         self.with(|connection| {
             immediate(connection, |connection| {
                 connection.execute_batch("DELETE FROM sealed; DELETE FROM logins;")?;
-                connection.execute(
-                    "INSERT INTO sealed (name, sealed) VALUES (?1, ?2)",
-                    params![CHECK, check],
-                )?;
-                let place = if id.is_some() {
-                    KEPT_IN_KEYCHAIN
-                } else {
-                    KEPT_IN_FILE
-                };
-                connection.execute("DELETE FROM meta WHERE key = ?1", [SEAL_ID])?;
-                for (name, value) in [(SEAL_PLACE, Some(place)), (SEAL_ID, id)] {
-                    if let Some(value) = value {
-                        connection.execute(
-                            "INSERT INTO meta (key, value) VALUES (?1, ?2) \
-                             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-                            params![name, value],
-                        )?;
-                    }
-                }
-                Ok(())
+                mark(connection, &check, id)
             })
         })
     }
@@ -168,6 +154,36 @@ impl PcStore {
             .map(Secret::new)
             .map_err(|_| format!("the value kept under {name} is not text"))
     }
+}
+
+/// Marks the store as sealed with the key whose `check` is given and which the keychain keeps
+/// under `id`, or the key file when there is no id.
+pub(super) fn mark(connection: &Connection, check: &[u8], id: Option<i64>) -> rusqlite::Result<()> {
+    connection.execute(
+        "INSERT INTO sealed (name, sealed) VALUES (?1, ?2)",
+        params![CHECK, check],
+    )?;
+    let place = if id.is_some() {
+        KEPT_IN_KEYCHAIN
+    } else {
+        KEPT_IN_FILE
+    };
+    connection.execute("DELETE FROM meta WHERE key = ?1", [SEAL_ID])?;
+    for (name, value) in [(SEAL_PLACE, Some(place)), (SEAL_ID, id)] {
+        if let Some(value) = value {
+            connection.execute(
+                "INSERT INTO meta (key, value) VALUES (?1, ?2) \
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                params![name, value],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// The check that a key opens this store, sealed with `key`.
+pub(super) fn check(key: &Key) -> Result<Vec<u8>, String> {
+    keychain::seal(key, CHECK, CHECK_TEXT.as_bytes())
 }
 
 fn meta(connection: &Connection, key: &str) -> rusqlite::Result<Option<i64>> {

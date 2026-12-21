@@ -648,3 +648,110 @@ fn a_closed_invite_leaves_its_secret_in_neither_the_file_nor_its_log() {
             .any(|part| part == secret.as_bytes())
     );
 }
+
+fn formats() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/pc_store")
+}
+
+#[test]
+fn every_older_format_moves_to_this_one() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let from_1 = |connection: &Connection| store.sealed_from_format_1(connection);
+
+    versioned::frozen(&formats(), SCHEMA, &[&from_1]).expect("every format moves");
+}
+
+fn store_in_format_1(scratch: &Scratch, identity: &str) {
+    let old = std::fs::read_to_string(formats().join("1.sql")).expect("format 1");
+    std::fs::create_dir_all(&scratch.home.root).expect("made");
+    let made = Connection::open(scratch.home.pc()).expect("made");
+    made.execute_batch(&old).expect("schema");
+    made.execute_batch(&format!(
+        "INSERT INTO kept (key, value) VALUES ('device', 'pc-old'), ('peer_key', '{identity}'), \
+         ('first_run', 'done'); \
+         INSERT INTO peers (key, device, name, address, since_ms) \
+         VALUES ('bb', 'pc-b', 'Laptop', '100.64.0.2:47820', 1700000000000); \
+         INSERT INTO removed_peers (key, removed_ms) VALUES ('cc', 1700000100000); \
+         INSERT INTO logins (side, made_ms, cookies) \
+         VALUES ('ours', 10, '[{{\"name\":\"sid\",\"value\":\"ours-session-5d1e70\"}}]'), \
+         ('theirs', 20, '[{{\"name\":\"sid\",\"value\":\"theirs-session-c4a2b9\"}}]'); \
+         PRAGMA user_version = 1;"
+    ))
+    .expect("filled");
+}
+
+#[test]
+fn a_store_an_older_dotori_wrote_keeps_this_pc_and_its_logins_sealed() {
+    let scratch = Scratch::new();
+    let identity = Identity::generate().expect("made");
+    let written = identity.written();
+    store_in_format_1(&scratch, written.expose());
+
+    let store = scratch.store();
+    assert_eq!(store.device().expect("read"), "pc-old");
+    assert_eq!(store.identity().expect("read").public, identity.public);
+    assert_eq!(store.first_run().expect("read").as_deref(), Some("done"));
+    let book = store.book().expect("read");
+    assert_eq!(
+        book.peers
+            .iter()
+            .map(|peer| (peer.public_key.as_str(), peer.since, peer.heard))
+            .collect::<Vec<_>>(),
+        [("bb", 1_700_000_000, 1_700_000_000)]
+    );
+    assert_eq!(book.removed.iter().collect::<Vec<_>>(), ["cc"]);
+    let ours = store.ours().expect("ours");
+    assert_eq!(ours.at, 10);
+    assert_eq!(ours.cookies.expose()[0]["value"], "ours-session-5d1e70");
+    assert_eq!(
+        store
+            .newer()
+            .map(|theirs| theirs.cookies.expose()[0]["value"].clone()),
+        Some(json!("theirs-session-c4a2b9"))
+    );
+    store
+        .with(|connection| connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())))
+        .expect("checkpointed");
+
+    let file = on_disk(&scratch.home.pc());
+    let holds = |text: &str| {
+        file.windows(text.len())
+            .any(|window| window == text.as_bytes())
+    };
+    assert!(!holds(&written.expose()[..16]));
+    assert!(!holds("ours-session-5d1e70"));
+    assert!(!holds("theirs-session-c4a2b9"));
+}
+
+#[test]
+fn a_store_that_cannot_be_moved_is_left_as_it_was() {
+    let scratch = Scratch::new();
+    let identity = Identity::generate().expect("made");
+    store_in_format_1(&scratch, identity.written().expose());
+    std::fs::create_dir_all(scratch.home.pc_key()).expect("a folder where the key goes");
+    let before = |path: &Path| {
+        let connection = Connection::open(path).expect("opened");
+        let version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("read");
+        let key: String = connection
+            .query_row("SELECT value FROM kept WHERE key = 'peer_key'", [], |row| {
+                row.get(0)
+            })
+            .expect("read");
+        (version, key)
+    };
+
+    assert!(scratch.store().identity().is_err());
+
+    assert_eq!(
+        before(&scratch.home.pc()),
+        (1, identity.written().expose().clone())
+    );
+    std::fs::remove_dir(scratch.home.pc_key()).expect("removed");
+    assert_eq!(
+        scratch.store().identity().expect("moved").public,
+        identity.public
+    );
+}

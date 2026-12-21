@@ -68,7 +68,6 @@ const DESCRIPTION_NEEDED: &str = "`description` is required: one short line, in 
 const LOOK_EVERY: Duration = Duration::from_secs(20);
 const LATE_MS: i64 = 30 * 60 * 1000;
 const EXTENSION: &str = "js";
-const VERSION: i64 = 1;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS runs (\
     key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, since_ms INTEGER NOT NULL, \
     fired_ms INTEGER NOT NULL, checked_ms INTEGER NOT NULL, failures INTEGER NOT NULL, \
@@ -216,7 +215,7 @@ impl Routines {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if held.is_none() {
-            *held = Some(versioned::open(&self.path, "", SCHEMA, VERSION)?);
+            *held = Some(versioned::open(&self.path, "", SCHEMA, &[])?);
         }
         let opened = held.as_ref().ok_or("no connection")?;
         let done = work(opened).map_err(|error| error.to_string());

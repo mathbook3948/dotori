@@ -4,6 +4,38 @@ fn file(path: &str, source: &str) -> (String, String) {
     (path.to_owned(), source.to_owned())
 }
 
+fn tested() -> BTreeMap<String, String> {
+    ["a", "b"]
+        .into_iter()
+        .map(|name| {
+            (
+                format!("crates/{name}/src/{name}.test.rs"),
+                format!(
+                    "let formats = root.join(\"formats/{name}\");\nversioned::frozen(&formats, SCHEMA, &[]);"
+                ),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_module_keeps_its_formats_by_its_path() {
+    assert_eq!(
+        format_check("crates/app/src/routines/mod.rs"),
+        Some((
+            String::from("crates/app/src/routines/mod.test.rs"),
+            String::from("formats/routines")
+        ))
+    );
+    assert_eq!(
+        format_check("crates/app/src/settings/store.rs"),
+        Some((
+            String::from("crates/app/src/settings/store.test.rs"),
+            String::from("formats/settings/store")
+        ))
+    );
+}
+
 #[test]
 fn tables_and_their_columns_are_read_from_rust_strings() {
     let source = "const VERSION: i64 = 1;\nconst SCHEMA: &str = \"CREATE TABLE IF NOT EXISTS notes (\\\n    id INTEGER PRIMARY KEY AUTOINCREMENT, at_ms INTEGER NOT NULL, text TEXT NOT NULL); \\\n    CREATE VIRTUAL TABLE IF NOT EXISTS terms USING fts5(words, tokenize = 'unicode61');\";";
@@ -33,7 +65,7 @@ fn a_schema_that_keeps_the_rules_passes() {
     let source = "const VERSION: i64 = 2;\nconst SCHEMA: &str = \"\nCREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS copied (\n    record TEXT NOT NULL,\n    seq INTEGER NOT NULL,\n    made_ms INTEGER NOT NULL,\n    PRIMARY KEY (record, seq)\n);\n\";";
 
     assert_eq!(
-        violations(&[file("crates/a/src/a.rs", source)]),
+        violations(&[file("crates/a/src/a.rs", source)], &tested()),
         Vec::<String>::new()
     );
 }
@@ -42,12 +74,12 @@ fn a_schema_that_keeps_the_rules_passes() {
 fn each_broken_rule_is_named() {
     let source = "const SCHEMA: &str = \"\nCREATE TABLE IF NOT EXISTS Notes (\n    createdAt INTEGER,\n    sent_at INTEGER,\n    seen_ms TEXT,\n    sender TEXT,\n    record INTEGER,\n    owner INTEGER REFERENCES people(id)\n);\nCREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT);\n\";";
 
-    let found = violations(&[file("crates/a/src/a.rs", source)]);
+    let found = violations(&[file("crates/a/src/a.rs", source)], &BTreeMap::new());
 
     assert_eq!(
         found,
         [
-            "crates/a/src/a.rs: makes tables but has no `const VERSION: i64` for PRAGMA user_version",
+            "crates/a/src/a.rs: makes tables but its test does not check them with `versioned::frozen` against \"formats/a\", which keeps every format's schema",
             "crates/a/src/a.rs: table Notes: name is not lowercase snake_case",
             "crates/a/src/a.rs: table Notes: uses a foreign key; refer to records by their id",
             "crates/a/src/a.rs: table Notes: column createdAt is not lowercase snake_case",
@@ -64,10 +96,13 @@ fn each_broken_rule_is_named() {
 fn a_table_made_in_two_files_is_reported_but_meta_is_not() {
     let source = "const VERSION: i64 = 1;\nconst SCHEMA: &str = \"CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS dropped (record TEXT PRIMARY KEY) WITHOUT ROWID;\";";
 
-    let found = violations(&[
-        file("crates/a/src/a.rs", source),
-        file("crates/b/src/b.rs", source),
-    ]);
+    let found = violations(
+        &[
+            file("crates/a/src/a.rs", source),
+            file("crates/b/src/b.rs", source),
+        ],
+        &tested(),
+    );
 
     assert_eq!(
         found,

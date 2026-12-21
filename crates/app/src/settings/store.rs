@@ -28,7 +28,6 @@ use super::UNCHOSEN_MS;
 use super::connector_of_time;
 use super::connector_time;
 
-const VERSION: i64 = 1;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS parts (\
     name TEXT PRIMARY KEY, \
     value TEXT NOT NULL\
@@ -138,7 +137,7 @@ fn with<T>(
 }
 
 fn open(path: &Path) -> Result<Connection, String> {
-    versioned::open(path, "", SCHEMA, VERSION)
+    versioned::open(path, "", SCHEMA, &[])
 }
 
 fn read_timed(connection: &Connection) -> Result<(Settings, BTreeMap<String, i64>), String> {
@@ -417,3 +416,7 @@ impl Settings {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "store.test.rs"]
+mod tests;

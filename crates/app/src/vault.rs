@@ -37,7 +37,6 @@ use dotori_connectors::versioned;
 use dotori_connectors::versioned::bump;
 use dotori_connectors::versioned::immediate;
 use dotori_core::clock::now_ms;
-const VERSION: i64 = 1;
 const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS secrets (\
     name TEXT PRIMARY KEY, \
@@ -140,7 +139,10 @@ impl Vault {
         let mut held = self.held.lock().expect("unpoisoned");
         if held.is_none() {
             *held = Some(versioned::Scrubbing::new(versioned::open(
-                &self.path, PRAGMAS, SCHEMA, VERSION,
+                &self.path,
+                PRAGMAS,
+                SCHEMA,
+                &[],
             )?));
         }
         let connection = held.as_mut().expect("opened");
