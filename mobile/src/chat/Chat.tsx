@@ -22,10 +22,14 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import type { Quote } from "../link/link";
 import { palettes, placed, spacing, useScheme } from "../theme";
 import { words } from "../words";
+import { tick } from "../feel";
 import { CardView } from "./CardView";
 import { ChatHead } from "./ChatHead";
 import { ChatLine } from "./ChatLine";
@@ -42,6 +46,7 @@ import {
   FOLLOW_SLACK,
   ICON,
   KEEPS_PLACE,
+  MENU_UNDER,
   WINDOW,
   RISE,
   SHOWN_FIRST,
@@ -53,6 +58,7 @@ import { quotedLine } from "./quote";
 import { waitsOnOwner, type Item } from "./store";
 import { connection } from "../pc";
 import { chat } from ".";
+import { menu } from "../menu";
 
 const EXPAND = {
   duration: EXPAND_MS,
@@ -87,6 +93,7 @@ export function Chat() {
   const asking = cards.some(waitsOnOwner);
   const thinking = working && phase === "open" && !asking;
   const scheme = useScheme();
+  const insets = useSafeAreaInsets();
   const styles = sheets[scheme];
   const list = useRef<FlatList<Item>>(null);
   const behind = useRef<ComponentRef<typeof View>>(null);
@@ -105,7 +112,7 @@ export function Chat() {
   const from = kept >= 0 ? kept : Math.max(0, items.length - SHOWN_FIRST);
   const shownItems = from === 0 ? items : items.slice(from);
   const [away, setAway] = useState(false);
-  const [placesAt, setPlacesAt] = useState<number | null>(null);
+  const menuOpen = useSyncExternalStore(menu.subscribe, menu.snapshot);
   const [under, setUnder] = useState(0);
   const [over, setOver] = useState(0);
   const latest = useSharedValue(0);
@@ -226,6 +233,11 @@ export function Chat() {
     setTop(items[Math.max(0, from - SHOWN_MORE)]?.id ?? null);
   }
 
+  function openMenu() {
+    tick();
+    menu.open();
+  }
+
   function pulled() {
     void connection.refresh();
   }
@@ -254,9 +266,13 @@ export function Chat() {
     <SafeAreaView
       testID="screen"
       style={styles.screen}
-      edges={["left", "right", "bottom"]}
+      edges={["left", "right"]}
     >
-      <KeyboardAvoidingView behavior="padding" style={styles.screen}>
+      <KeyboardAvoidingView
+        behavior="padding"
+        keyboardVerticalOffset={-insets.bottom}
+        style={styles.screen}
+      >
         <View style={styles.lineArea}>
           <BlurTargetView ref={behind} style={styles.lineList}>
             <FlatList
@@ -349,7 +365,31 @@ export function Chat() {
             pointerEvents="box-none"
             onLayout={(event) => setOver(event.nativeEvent.layout.height)}
           >
-            <ChatHead styles={styles} scheme={scheme} onOpen={setPlacesAt} />
+            <ChatHead styles={styles} scheme={scheme} />
+            <View style={styles.menuSpot}>
+              <Glass
+                styles={styles}
+                scheme={scheme}
+                shape="roundButton"
+                interactive
+                behind={behind}
+              >
+                <Pressable
+                  testID="menu"
+                  accessibilityRole="button"
+                  accessibilityLabel={words.menu}
+                  accessibilityState={{ expanded: menuOpen }}
+                  onPress={openMenu}
+                  style={styles.roundPress}
+                >
+                  <Ionicons
+                    name="menu"
+                    size={ICON}
+                    color={palettes[scheme].text}
+                  />
+                </Pressable>
+              </Glass>
+            </View>
           </SafeAreaView>
           <Animated.View
             testID="to-latest-place"
@@ -388,7 +428,8 @@ export function Chat() {
               </Pressable>
             </Glass>
           </Animated.View>
-          <View
+          <SafeAreaView
+            edges={["bottom"]}
             style={styles.composerFloat}
             onLayout={(event) => setUnder(event.nativeEvent.layout.height)}
           >
@@ -401,17 +442,16 @@ export function Chat() {
               styles={styles}
               scheme={scheme}
             />
-          </View>
+          </SafeAreaView>
         </View>
       </KeyboardAvoidingView>
-      {placesAt === null ? null : (
-        <Places
-          styles={styles}
-          scheme={scheme}
-          under={placesAt}
-          onClose={() => setPlacesAt(null)}
-        />
-      )}
+      <Places
+        styles={styles}
+        scheme={scheme}
+        top={insets.top + MENU_UNDER}
+        open={menuOpen}
+        onClose={menu.close}
+      />
       {openedJob === undefined ? null : (
         <JobSheet
           job={openedJob}

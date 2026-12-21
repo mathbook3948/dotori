@@ -296,7 +296,7 @@ test("the head, the menu and quotes take the name the PC gives the assistant", a
   expect(await read(page.getByTestId("replying"))).toContain(
     SAMPLE_PERSONA.name,
   );
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page
     .getByTestId("places")
     .getByText(SAMPLE_PERSONA.name, { exact: true })
@@ -641,9 +641,9 @@ test("the browser's menu turns on the trackpad pointer, its help opens and close
   expect(await page.getByTestId("page-card").count()).toBe(0);
 });
 
-test("the avatar menu opens the routines page, where a routine turns off, and only a pull past half the row removes it", async () => {
+test("the menu opens the routines page, where a routine turns off, and only a pull past half the row removes it", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-routines").click();
   await page.getByTestId("routines").waitFor();
   await page.getByTestId("routine").nth(2).waitFor();
@@ -684,9 +684,9 @@ test("the avatar menu opens the routines page, where a routine turns off, and on
   await page.getByTestId("composer").waitFor();
 });
 
-test("the avatar menu opens the skills, where a skill reads, is confirmed and is removed once asked", async () => {
+test("the menu opens the skills, where a skill reads, is confirmed and is removed once asked", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-skills").click();
   await page.getByTestId("skills").waitFor();
   const [first, second] = SAMPLE_SKILLS.skills;
@@ -712,9 +712,9 @@ test("the avatar menu opens the skills, where a skill reads, is confirmed and is
   expect(await page.getByTestId(`skill-${second?.id ?? "?"}`).count()).toBe(1);
 });
 
-test("the avatar menu opens the memory, where a search narrows it", async () => {
+test("the menu opens the memory, where a search narrows it", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-memory").click();
   await page.getByTestId("memory").waitFor();
   expect(await read(page.getByTestId("memory-overview"))).toBe(
@@ -728,7 +728,7 @@ test("the avatar menu opens the memory, where a search narrows it", async () => 
 
 test("a fact shows the words it rests on, leads to the one it replaced and is erased once asked", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-memory").click();
   await page.getByTestId("memory-search").fill("판교");
   await page.getByTestId("fact-f5").waitFor({ state: "detached" });
@@ -757,7 +757,7 @@ test("a fact shows the words it rests on, leads to the one it replaced and is er
 
 test("a fact tidying merged into another splits back off and is listed again", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-memory").click();
   await page.getByTestId("memory-search").fill("판교");
   await page.getByTestId("fact-f3").click();
@@ -771,7 +771,7 @@ test("a fact tidying merged into another splits back off and is listed again", a
 
 test("the settings rename the assistant, pick a language and stop a name at its length", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   await page.getByTestId("settings-general").click();
   const name = page.getByTestId("setting-assistant");
@@ -795,7 +795,7 @@ test("the settings rename the assistant, pick a language and stop a name at its 
 
 test("the instructions are written on many lines and kept", async () => {
   const page = await opened("dark");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   await page.getByTestId("settings-instructions").click();
   const told = page.getByTestId("setting-instructions");
@@ -810,7 +810,7 @@ test("the instructions are written on many lines and kept", async () => {
 
 test("the model part takes a new key without showing the one kept", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   await page.getByTestId("settings-model").click();
   const key = page.getByTestId("setting-api_key");
@@ -838,9 +838,9 @@ test("the model part takes a new key without showing the one kept", async () => 
   await page.getByText("0.1.6").waitFor();
 });
 
-test("the avatar menu opens the settings, where the usage counts over the span chosen", async () => {
+test("the menu opens the settings, where the usage counts over the span chosen", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   await page.getByTestId("settings").waitFor();
   await page.getByTestId("settings-usage").click();
@@ -855,14 +855,33 @@ test("the avatar menu opens the settings, where the usage counts over the span c
   );
 });
 
-test("the avatar opens a menu of places, and a press beside it closes it", async () => {
+test("the menu button opens a menu of places, and a press beside it closes it", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   for (const place of ["routines", "memory", "skills", "settings"]) {
     await page.getByTestId(`place-${place}`).waitFor();
   }
   await page.getByTestId("places-away").click({ position: { x: 200, y: 700 } });
   await page.getByTestId("places").waitFor({ state: "detached" });
+});
+
+test("the menu opens on the press itself, drawn once, under its button", async () => {
+  const page = await opened("dark");
+  const settings = page.getByTestId("place-settings");
+  const before = await settings.elementHandle();
+  await page.getByTestId("menu").click();
+  await page.getByTestId("places").waitFor();
+  expect(await settings.count()).toBe(1);
+  expect(
+    await settings.evaluate((now, was) => now.isSameNode(was), before),
+  ).toBe(true);
+  const button = await page.getByTestId("menu").boundingBox();
+  const menu = await page.getByTestId("places").boundingBox();
+  expect(button).not.toBeNull();
+  expect(menu?.y ?? 0).toBeGreaterThan(
+    (button?.y ?? 0) + (button?.height ?? 0),
+  );
+  expect(Math.abs((menu?.x ?? 0) - (button?.x ?? 0))).toBeLessThanOrEqual(1);
 });
 
 const WHEEL = 400;

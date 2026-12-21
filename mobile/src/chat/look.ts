@@ -28,6 +28,8 @@ export const ICON_SMALL = 14;
 export const TICK = 18;
 export const PAGE_RATIO = 16 / 10;
 export const BUTTON = 36;
+export const MENU_TOP = spacing.xs + (size.picture - BUTTON) / 2;
+export const MENU_UNDER = MENU_TOP + BUTTON + spacing.sm;
 export const MENU_WIDTH = 220;
 export const MENU_ROW = 44;
 export const PLACES_WIDTH = 236;
@@ -89,11 +91,6 @@ const lift = css.keyframes({
   to: { opacity: 1, transform: [{ translateY: 0 }] },
 });
 
-const unfold = css.keyframes({
-  from: { transform: [{ scale: 0.6 }] },
-  to: { transform: [{ scale: 1 }] },
-});
-
 export const moving = css.create({
   entering: {
     animationName: fadeIn,
@@ -107,12 +104,21 @@ export const moving = css.create({
     animationTimingFunction: motion.working.timingFunction,
     animationIterationCount: "infinite",
   },
-  places: {
-    animationName: unfold,
-    animationDuration: motion.greet.duration,
-    animationTimingFunction: motion.greet.timingFunction,
-    animationFillMode: "both",
-    transformOrigin: "50% 0%",
+  placesShut: {
+    opacity: 0,
+    transform: [{ scale: 0.6 }],
+    transformOrigin: "0% 0%",
+    transitionProperty: ["opacity", "transform"],
+    transitionDuration: motion.greet.duration,
+    transitionTimingFunction: motion.greet.timingFunction,
+  },
+  placesOpen: {
+    opacity: 1,
+    transform: [{ scale: 1 }],
+    transformOrigin: "0% 0%",
+    transitionProperty: ["opacity", "transform"],
+    transitionDuration: motion.greet.duration,
+    transitionTimingFunction: motion.greet.timingFunction,
   },
   sheet: {
     animationName: lift,
@@ -521,6 +527,14 @@ function sheet(scheme: Scheme) {
     dayText: { color: palette.muted, ...typography.caption, fontWeight: 500 },
     head: { alignItems: "center", paddingTop: spacing.xs },
     headFloat: { position: "absolute", top: 0, left: 0, right: 0 },
+    menuSpot: { position: "absolute", left: spacing.lg, top: MENU_TOP },
+    roundButton: {
+      width: BUTTON,
+      height: BUTTON,
+      borderRadius: rounded.full,
+      overflow: "hidden",
+    },
+    roundPress: { flex: 1, alignItems: "center", justifyContent: "center" },
     headFade: {
       position: "absolute",
       top: 0,
@@ -1006,12 +1020,7 @@ function sheet(scheme: Scheme) {
       ...typography.caption,
       fontWeight: 500,
     },
-    placesSpot: {
-      position: "absolute",
-      left: 0,
-      right: 0,
-      alignItems: "center",
-    },
+    placesSpot: { position: "absolute", left: spacing.lg },
     places: {
       width: PLACES_WIDTH,
       paddingVertical: spacing.sm,
