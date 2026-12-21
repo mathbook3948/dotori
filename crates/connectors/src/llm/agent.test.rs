@@ -346,3 +346,29 @@ fn a_new_session_hears_the_conversation_retold() {
     assert_eq!(prompt.len(), 3);
     assert_eq!(prompt[2], Piece::Text(String::from("b")));
 }
+
+#[tokio::test]
+async fn an_agent_missing_from_this_pc_fails_as_no_agent() {
+    let folder = std::env::temp_dir().join(format!("dotori-no-agent-{}", std::process::id()));
+    let model = AgentModel::new(AgentConfig {
+        agent: CodingAgent::Codex,
+        program: folder.join("codex"),
+        model: None,
+        account: None,
+        folder,
+        hidden_env: Vec::new(),
+        system: String::from("Be brief."),
+    })
+    .expect("Codex may chat");
+    let failed = model
+        .complete(ModelRequest {
+            conversation: Vec::new(),
+            tools: Vec::new(),
+            context: None,
+            attached: Vec::new(),
+            time_zone: None,
+        })
+        .await
+        .expect_err("no Codex here");
+    assert_eq!(failed.failure, Failure::NoAgent);
+}

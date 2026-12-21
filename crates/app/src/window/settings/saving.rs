@@ -145,6 +145,11 @@ impl SettingsView {
                 } else {
                     on_disk.model.clone()
                 },
+                chat_agent: if owns("chat_agent") {
+                    self.chat_kind()
+                } else {
+                    on_disk.chat_agent
+                },
                 sub_sessions: if owns("sub_sessions") {
                     self.sub_session_settings()
                 } else {

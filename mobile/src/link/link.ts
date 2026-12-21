@@ -362,7 +362,13 @@ export type JobNow = {
 };
 
 export type Failure =
-  "key" | "missing" | "busy" | "unreachable" | "unfinished" | "other";
+  | "key"
+  | "missing"
+  | "busy"
+  | "unreachable"
+  | "unfinished"
+  | "no_agent"
+  | "other";
 
 export type LinkEvent =
   | { readonly kind: "line"; readonly line: Line }

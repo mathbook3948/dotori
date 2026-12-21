@@ -30,7 +30,7 @@ use crate::window::motion::now;
 fn remedies(failure: Failure) -> (Remedy, Option<Remedy>) {
     match failure {
         Failure::Key => (Remedy::Settings, None),
-        Failure::Missing => (Remedy::Retry, Some(Remedy::Settings)),
+        Failure::Missing | Failure::NoAgent => (Remedy::Retry, Some(Remedy::Settings)),
         Failure::Busy | Failure::Unreachable | Failure::Unfinished | Failure::Other => {
             (Remedy::Retry, None)
         }

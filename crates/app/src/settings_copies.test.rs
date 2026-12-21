@@ -778,3 +778,34 @@ fn addresses_on_this_pc_are_told_in_every_spelling() {
     }
     assert!(connector("x", "https://mcp.notion.com/mcp").shared());
 }
+
+#[test]
+fn the_agent_chosen_for_the_conversation_on_one_pc_is_taken_by_another() {
+    let here = pc("chat-agent-here");
+    let there = pc("chat-agent-there");
+    for copies in [&here, &there] {
+        save(copies, &Settings::default());
+    }
+    here.current().expect("read");
+    let before = there.current().expect("read");
+    save(
+        &here,
+        &Settings {
+            chat_agent: Some(RunnerKind::Codex),
+            ..Settings::default()
+        },
+    );
+    let changed = here.current().expect("read");
+    assert!(changed.times.chat_agent > before.times.chat_agent);
+
+    assert!(
+        there
+            .take(changed.times, changed.shared, Vec::new(), false)
+            .expect("taken")
+    );
+
+    assert_eq!(
+        Settings::load(&there.settings).expect("loaded").chat_agent,
+        Some(RunnerKind::Codex)
+    );
+}

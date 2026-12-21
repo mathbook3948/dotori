@@ -1665,26 +1665,26 @@ fn home() -> crate::home::Home {
     }
 }
 
-fn chatting(kind: RunnerKind, chat: Option<&str>) -> Settings {
+fn chatting(kind: RunnerKind, chosen: Option<RunnerKind>) -> Settings {
     Settings {
         sub_sessions: Some(SubSessionSettings {
             providers: vec![ProviderSettings {
                 id: String::from("p1"),
                 label: String::from("Mine"),
                 kind,
-                command: Some(PathBuf::from("agent")),
+                command: Some(std::env::current_exe().expect("this test")),
                 model: None,
                 account: None,
             }],
-            chat: chat.map(str::to_owned),
         }),
+        chat_agent: chosen,
         ..Settings::default()
     }
 }
 
 #[test]
 fn a_coding_agent_chosen_for_the_conversation_needs_no_key() {
-    let settings = chatting(RunnerKind::ClaudeCode, Some("p1"));
+    let settings = chatting(RunnerKind::ClaudeCode, Some(RunnerKind::ClaudeCode));
     assert!(settings.model(&home(), |_: &str| None).is_ok());
     assert!(
         !settings
@@ -1697,14 +1697,42 @@ fn a_coding_agent_chosen_for_the_conversation_needs_no_key() {
 
 #[test]
 fn only_an_agent_that_may_chat_carries_the_conversation() {
-    let antigravity = chatting(RunnerKind::Antigravity, Some("p1"));
+    let antigravity = chatting(RunnerKind::Antigravity, Some(RunnerKind::Antigravity));
     let error = antigravity
         .model(&home(), |_: &str| None)
         .err()
         .expect("refused");
     assert!(error.to_string().contains("cannot carry"), "{error}");
-    let gone = chatting(RunnerKind::Codex, Some("p2"));
-    assert!(gone.model(&home(), |_: &str| None).is_err());
+}
+
+#[test]
+fn the_agent_carrying_the_conversation_is_the_registered_one_or_else_the_one_found() {
+    let registered = chatting(RunnerKind::Codex, Some(RunnerKind::Codex));
+    let provider = registered
+        .sub_sessions
+        .as_ref()
+        .map(|sessions| &sessions.providers[0]);
+    let found = PathBuf::from("/found/codex");
+
+    let mine = configs::chat_program(RunnerKind::Codex, provider, || None).expect("registered");
+    let gone = ProviderSettings {
+        command: Some(PathBuf::from("/nowhere/codex")),
+        ..provider.expect("one").clone()
+    };
+
+    assert_eq!(Some(&mine), provider.and_then(|p| p.command.as_ref()));
+    assert_eq!(
+        configs::chat_program(RunnerKind::Codex, Some(&gone), || Some(found.clone())).ok(),
+        Some(found)
+    );
+    assert!(matches!(
+        configs::chat_program(RunnerKind::Codex, Some(&gone), || None),
+        Err(ModelError::NoAgent(RunnerKind::Codex))
+    ));
+    assert!(matches!(
+        configs::chat_program(RunnerKind::Codex, None, || None),
+        Err(ModelError::NoAgent(RunnerKind::Codex))
+    ));
 }
 
 #[test]
