@@ -47,6 +47,7 @@ impl Cards for DiscordChannel {
                 None => self.direct_channel().await.map_err(failed)?,
             };
             let mut body = card_message(Some(&card), None);
+            body["flags"] = json!(1 << 2);
             if let Some(message) = &answering {
                 body["message_reference"] =
                     json!({ "message_id": message, "fail_if_not_exists": false });

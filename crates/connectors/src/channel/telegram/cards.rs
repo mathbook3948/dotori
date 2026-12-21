@@ -35,6 +35,7 @@ impl Cards for TelegramChannel {
             let mut body = json!({
                 "chat_id": chat,
                 "text": card.text(None, PIECE),
+                "link_preview_options": { "is_disabled": true },
             });
             if !card.buttons.is_empty() {
                 body["reply_markup"] = keyboard(&card);
@@ -79,6 +80,7 @@ impl Cards for TelegramChannel {
                     detail: format!("{} is not a Telegram message", posted.message),
                 })?,
                 "text": text,
+                "link_preview_options": { "is_disabled": true },
             });
             self.call("editMessageText", body, TIMEOUT)
                 .await
