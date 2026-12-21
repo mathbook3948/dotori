@@ -215,6 +215,7 @@ export function Chat() {
               onContentSizeChange={grew}
               onLayout={resized}
               scrollEventThrottle={64}
+              automaticallyAdjustsScrollIndicatorInsets={false}
               scrollIndicatorInsets={{ top: over, bottom: under }}
               onScrollToIndexFailed={(failed) =>
                 list.current?.scrollToOffset({
