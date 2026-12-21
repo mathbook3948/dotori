@@ -400,3 +400,40 @@ fn a_file_dotori_sent_here_comes_back_with_its_words() {
         }]
     );
 }
+
+#[test]
+fn a_call_made_again_while_its_card_waited_comes_back_as_that_one_card() {
+    let [first, returned] = called(10, "a", "mail__send");
+    let [mut repeat, mut joined] = called(11, "b", "mail__send");
+    if let Entry::Acted { actions, .. } = &mut repeat.entry
+        && let Action::UseTool(call) = &mut actions[0]
+    {
+        call.input = String::from(r#"{"to":"a"}"#);
+    }
+    if let Entry::ToolReturned {
+        result: Ok(output), ..
+    } = &mut joined.entry
+    {
+        output.text = String::from("a card for this call already waits");
+    }
+    let records = [
+        first,
+        returned,
+        repeat,
+        joined,
+        decision(12, "decision-70-a", "mail__send", SENT),
+    ];
+
+    assert_eq!(
+        lines(&records),
+        [
+            ask(70, "a", "mail__send", 10),
+            ToWindow::Decided { id: 70, ok: true },
+            ToWindow::Ran {
+                id: 70,
+                text: String::from(SENT),
+                face: Some(ran_face("mail__send", SENT)),
+            },
+        ]
+    );
+}

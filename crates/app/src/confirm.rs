@@ -89,6 +89,35 @@ pub(crate) fn waiting() -> ToolOutput {
     }
 }
 
+fn joined() -> ToolOutput {
+    ToolOutput {
+        waits_for_owner: true,
+        ..ToolOutput::from(
+            Told::happened(
+                "A card made earlier for this same call still waits for the owner, so no second \
+                 card was shown. The owner's one answer there decides this call too, and it runs \
+                 at most once.",
+            )
+            .next(
+                "Do not mention the card or call it again. What the owner decides, and the result \
+                 if it ran, arrive on the `decision` channel.",
+            ),
+        )
+    }
+}
+
+/// Whether two inputs of a call ask the same, as two cards would show them: the same JSON, or
+/// the same text where either is not JSON.
+pub(crate) fn same_input(one: &str, other: &str) -> bool {
+    match (
+        serde_json::from_str::<Value>(one),
+        serde_json::from_str::<Value>(other),
+    ) {
+        (Ok(one), Ok(other)) => one == other,
+        _ => one == other,
+    }
+}
+
 /// Whether `output` is a call that waited for the owner, also as the record kept it before
 /// outputs were marked, when only what the model was told set it apart.
 pub(crate) fn waited(output: &ToolOutput) -> bool {
@@ -270,7 +299,11 @@ impl Toolbox for Guarded {
 
 enum Held {
     Call(ToolCall, Arc<dyn Toolbox>),
-    Answer(oneshot::Sender<bool>),
+    Answer {
+        tool: String,
+        input: String,
+        waits: Vec<(u64, oneshot::Sender<bool>)>,
+    },
 }
 
 /// The tools the main session uses, where the owner must allow each call the settings name.
@@ -421,9 +454,11 @@ impl Asking {
         };
         let (mut call, runs) = match call {
             Some(Held::Call(call, runs)) => (call, runs),
-            Some(Held::Answer(answer)) => {
+            Some(Held::Answer { waits, .. }) => {
                 self.app.decided(id, ok);
-                let _ = answer.send(ok);
+                for (_, answer) in waits {
+                    let _ = answer.send(ok);
+                }
                 return None;
             }
             None => {
@@ -521,19 +556,30 @@ impl Asking {
     }
 
     /// Shows the owner a card for `call` and returns at once; when the owner allows it, `runs`
-    /// runs it, and what came of it arrives on the decision channel.
+    /// runs it, and what came of it arrives on the decision channel. While a card for the same
+    /// call still waits, `call` waits on that card instead of showing another.
     pub(crate) fn ask(
         &self,
         call: ToolCall,
         runs: Arc<dyn Toolbox>,
     ) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        let id = self.next_id();
         let origin = origin();
         let (tool, input) = (call.name.clone(), call.input.clone());
-        self.waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id, Held::Call(call, runs));
+        let id = {
+            let mut waiting = self
+                .waiting
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let shown = waiting.values().any(|held| {
+                matches!(held, Held::Call(asked, _) if asked.name == tool && same_input(&asked.input, &input))
+            });
+            if shown {
+                return Box::pin(async { Ok(joined()) });
+            }
+            let id = self.next_id();
+            waiting.insert(id, Held::Call(call, runs));
+            id
+        };
         Box::pin(async move {
             let input = if tool == RUN_SHELL && !self.confines().await {
                 unconfined(&input)
@@ -548,30 +594,80 @@ impl Asking {
     }
 
     /// Shows the owner a card for `tool` with `input`, as a call shows it, and says whether the
-    /// owner allowed it. A card that lapses, or that dotori stops waiting for, allows nothing, and
-    /// a card nobody waits for any more lapses.
+    /// owner allowed it. While a card that asks the same still waits, this waits for that card's
+    /// answer instead of showing another. A card that lapses, or that dotori stops waiting for,
+    /// allows nothing, and a card nobody waits for any more lapses.
     pub(crate) fn allowed(
         &self,
         origin: Option<Origin>,
         tool: &str,
         input: String,
     ) -> BoxFuture<'_, bool> {
-        let id = self.next_id();
+        let wait = self.next_id();
         let (answer, answered) = oneshot::channel();
-        self.waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id, Held::Answer(answer));
+        let (id, fresh) = {
+            let mut waiting = self
+                .waiting
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let shown = waiting.iter_mut().find_map(|(id, held)| match held {
+                Held::Answer {
+                    tool: asked,
+                    input: with,
+                    waits,
+                } if asked == tool && same_input(with, &input) => Some((*id, waits)),
+                _ => None,
+            });
+            match shown {
+                Some((id, waits)) => {
+                    waits.push((wait, answer));
+                    (id, false)
+                }
+                None => {
+                    let id = self.next_id();
+                    waiting.insert(
+                        id,
+                        Held::Answer {
+                            tool: tool.to_owned(),
+                            input: input.clone(),
+                            waits: vec![(wait, answer)],
+                        },
+                    );
+                    (id, true)
+                }
+            }
+        };
         let tool = tool.to_owned();
-        let pending = Pending { asking: self, id };
+        let pending = Pending {
+            asking: self,
+            id,
+            wait,
+        };
         Box::pin(async move {
-            let still = self.still().await;
-            self.show(origin, id, tool, input);
-            drop(still);
+            if fresh {
+                let still = self.still().await;
+                self.show(origin, id, tool, input);
+                drop(still);
+            }
             let ok = answered.await.unwrap_or(false);
             drop(pending);
             ok
         })
+    }
+
+    fn leave(&self, id: u64, wait: u64) {
+        if let Some(Held::Answer { waits, .. }) = self
+            .waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get_mut(&id)
+        {
+            waits.retain(|(other, _)| *other != wait);
+            if !waits.is_empty() {
+                return;
+            }
+        }
+        self.lapse(id);
     }
 
     fn lapse(&self, id: u64) {
@@ -609,11 +705,12 @@ impl Asking {
 struct Pending<'a> {
     asking: &'a Asking,
     id: u64,
+    wait: u64,
 }
 
 impl Drop for Pending<'_> {
     fn drop(&mut self) {
-        self.asking.lapse(self.id);
+        self.asking.leave(self.id, self.wait);
     }
 }
 
