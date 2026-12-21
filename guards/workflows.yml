@@ -19,3 +19,25 @@ rule:
     has:
       kind: block_mapping_pair
       regex: persist-credentials:\s*false
+---
+id: publish-call-without-secrets
+language: yaml
+severity: error
+message: "A job that calls publish.yml passes `secrets: inherit`, so the publish job gets the signing key of the `release` environment."
+files:
+  - .github/workflows/*.yml
+rule:
+  kind: block_mapping
+  has:
+    kind: block_mapping_pair
+    all:
+      - has:
+          field: key
+          regex: ^uses$
+      - has:
+          field: value
+          regex: publish\.yml["']?$
+  not:
+    has:
+      kind: block_mapping_pair
+      regex: secrets:\s*inherit
