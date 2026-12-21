@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.8
+
+- The browser opens again when a browser an earlier dotori left behind still ran on dotori's own profile, or a crashed browser left a lock under an old host name. When a start still fails, dotori says why instead of asking you to close your own Chrome or Edge.
+- A job dotori hands to a coding agent shows as a card in the chat with its latest step and how long it has run, and opens to every step and what was asked. PCs on 0.1.7 stay linked and show no card.
+
 ## 0.1.7
 
 - Linked PCs need to run the same version to work together: a 0.1.6 PC and a 0.1.7 PC don't link until both run 0.1.7, so update every PC. dotori moves the data 0.1.6 kept to 0.1.7's format on its own.
