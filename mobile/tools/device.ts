@@ -66,14 +66,10 @@ if (platform === "android") {
   await $`xcodebuild -workspace ios/dotori.xcworkspace -scheme dotori -configuration Debug -sdk iphonesimulator -destination generic/platform=iOS\ Simulator ARCHS=${IOS_ARCH} CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES -derivedDataPath ${IOS_BUILT} build`.cwd(
     mobile,
   );
-} else if (platform === "ios-boot") {
-  await $`xcrun simctl boot ${await phone()}`.nothrow();
 } else if (platform === "ios-shot") {
   await iosShot();
 } else {
-  process.stderr.write(
-    "usage: bun tools/device.ts android|ios|ios-boot|ios-shot\n",
-  );
+  process.stderr.write("usage: bun tools/device.ts android|ios|ios-shot\n");
   process.exit(1);
 }
 

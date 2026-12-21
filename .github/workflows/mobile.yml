@@ -253,9 +253,6 @@ jobs:
           mkdir -p "$(dirname "$folder")" "$GITHUB_WORKSPACE/.ccache"
           rm -rf "$folder"
           ln -s "$GITHUB_WORKSPACE/.ccache" "$folder"
-      - name: Start the simulator now, so it boots while the app builds
-        run: bun tools/device.ts ios-boot
-        working-directory: mobile
       - run: mise run mobile-ios
         env:
           USE_CCACHE: "1"
