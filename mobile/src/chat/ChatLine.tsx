@@ -13,6 +13,7 @@ import { persona } from "../persona";
 import { words } from "../words";
 import Animated from "react-native-reanimated";
 import { ICON, moving, type Sheet } from "./look";
+import { actsOn } from "./acts";
 import { Pulled } from "./Pulled";
 import { STAY_STILL } from "./pull";
 import { isImage, kindOf } from "../attach/names";
@@ -20,12 +21,6 @@ import { Quoted, Said } from "./Said";
 import { chat } from ".";
 
 const HOLD_MS = 320;
-const REPLYING = [{ name: "reply", label: words.reply }];
-const REPLYING_OR_QUOTED = [
-  ...REPLYING,
-  { name: "quoted", label: words.toQuoted },
-];
-
 export function ChatLine({
   line,
   styles,
@@ -46,10 +41,10 @@ export function ChatLine({
   const bubble = useRef<ComponentRef<typeof View>>(null);
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
   const by = line.speaker === "owner" ? words.me : look.name;
-  const what =
-    line.text === ""
-      ? line.files.map((file) => file.name).join(", ")
-      : line.text;
+  const what = [line.text, ...line.files.map((file) => file.name)]
+    .filter((part) => part !== "")
+    .join(", ");
+  const acts = actsOn(line, onQuote);
 
   const press = useLongPressGesture({
     runOnJS: true,
@@ -80,14 +75,8 @@ export function ChatLine({
         onPulled={() => chat.reply(line)}
         said={{
           label: `${by}, ${what}`,
-          actions: line.quote === null ? REPLYING : REPLYING_OR_QUOTED,
-          onAction: (name) => {
-            if (name === "reply") {
-              chat.reply(line);
-            } else if (name === "quoted" && line.quote !== null) {
-              onQuote(line.quote);
-            }
-          },
+          actions: acts.map((act) => ({ name: act.id, label: act.label })),
+          onAction: (name) => acts.find((act) => act.id === name)?.act(),
         }}
       >
         {flash === null ? null : (

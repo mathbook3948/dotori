@@ -1,36 +1,14 @@
 import { Ionicons } from "@expo/vector-icons";
-import { setStringAsync } from "expo-clipboard";
-import type { ComponentProps } from "react";
-import {
-  Platform,
-  Pressable,
-  Share,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import Animated from "react-native-reanimated";
 import type { Quote } from "../link/link";
 import { palettes, placed, spacing, type Scheme } from "../theme";
-import { done } from "../feel";
-import { words } from "../words";
 import { ICON, MENU_ROW, MENU_WIDTH, moving, type Sheet } from "./look";
+import { actsOn } from "./acts";
 import { Glass } from "./Glass";
 import { Said } from "./Said";
 import type { Held } from "./store";
 import { chat } from ".";
-
-type Icon = ComponentProps<typeof Ionicons>["name"];
-
-const SHARE_ICON: Icon =
-  Platform.OS === "android" ? "share-social-outline" : "share-outline";
-
-type Item = {
-  readonly id: string;
-  readonly label: string;
-  readonly icon: Icon;
-  readonly act: () => void;
-};
 
 export function LineMenu({
   held,
@@ -45,48 +23,9 @@ export function LineMenu({
 }) {
   const { line, frame } = held;
   const { width, height } = useWindowDimensions();
-  const quote = line.quote;
   const owner = line.speaker === "owner";
 
-  const items: readonly Item[] = [
-    {
-      id: "reply",
-      label: words.reply,
-      icon: "arrow-undo-outline",
-      act: () => chat.reply(line),
-    },
-    {
-      id: "copy",
-      label: words.copy,
-      icon: "copy-outline",
-      act: () => {
-        chat.letGo();
-        void setStringAsync(line.text).then(done);
-      },
-    },
-    {
-      id: "share",
-      label: words.share,
-      icon: SHARE_ICON,
-      act: () => {
-        chat.letGo();
-        void Share.share({ message: line.text }).catch(() => null);
-      },
-    },
-    ...(quote === null
-      ? []
-      : [
-          {
-            id: "quoted",
-            label: words.toQuoted,
-            icon: "return-up-back-outline" as const,
-            act: () => {
-              chat.letGo();
-              onQuote(quote);
-            },
-          },
-        ]),
-  ];
+  const items = actsOn(line, onQuote);
 
   const tall = items.length * MENU_ROW + spacing.sm;
   const below = frame.y + frame.height + spacing.md;
