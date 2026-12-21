@@ -12,6 +12,7 @@ use tokio::sync::Mutex;
 use tokio::sync::watch;
 
 use crate::Tab;
+use crate::screen::Screen;
 
 use super::TAB_IDLE;
 
@@ -139,6 +140,14 @@ impl OpenTab {
             .expect("unpoisoned")
             .last()
             .map_or_else(|| Arc::clone(&self.own), Arc::clone)
+    }
+
+    /// Makes this tab the one the owner's screen shows, and tells every window so with `fields`
+    /// and the window of it shown now, so no picture of another window is taken for it.
+    pub(super) fn shown_on(&self, screen: &Screen, mut fields: Value) {
+        self.shown.store(true, Ordering::SeqCst);
+        fields["view"] = Value::from(self.window().target.clone());
+        screen.update(fields);
     }
 
     pub(super) fn has_popup(&self) -> bool {

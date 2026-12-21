@@ -1781,6 +1781,57 @@ fn browser_state(
     cx.run_until_parked();
 }
 
+fn picture_of(view: &str) -> crate::screen_link::Seen {
+    crate::screen_link::Seen::Frame(crate::screen_link::Picture {
+        width: 2,
+        height: 2,
+        bgra: vec![0; 16],
+        page_width: 1280.0,
+        page_height: 800.0,
+        view: Some(view.to_owned()),
+    })
+}
+
+fn previewed(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> bool {
+    view.read_with(cx, |view, cx| match view.browser_ask(cx) {
+        Some(BrowserAsk::Page { picture, .. }) => picture.is_some(),
+        _ => false,
+    })
+}
+
+#[gpui::test]
+fn the_ask_shows_only_a_picture_of_the_window_the_browser_shows_now(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    browser_state(
+        &view,
+        cx,
+        &wired,
+        serde_json::json!({"mode": "agent", "view": "run-tab", "ask": 1, "asked": "로그인해 주세요"}),
+    );
+    wired.shown.send(picture_of("run-tab")).expect("sent");
+    cx.run_until_parked();
+    assert!(previewed(&view, cx));
+
+    browser_state(
+        &view,
+        cx,
+        &wired,
+        serde_json::json!({"mode": "agent", "view": "main-tab", "ask": 1, "asked": "로그인해 주세요"}),
+    );
+    assert!(!previewed(&view, cx), "the other tab's picture is gone");
+    wired.shown.send(picture_of("run-tab")).expect("sent");
+    cx.run_until_parked();
+    assert!(
+        !previewed(&view, cx),
+        "a late picture of the other tab is left out"
+    );
+
+    wired.shown.send(picture_of("main-tab")).expect("sent");
+    cx.run_until_parked();
+    assert!(previewed(&view, cx));
+}
+
 #[gpui::test]
 fn the_browser_asks_with_a_card_and_opens_in_a_window_of_its_own(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
