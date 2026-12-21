@@ -1,0 +1,35 @@
+name: caches
+
+on:
+  workflow_run:
+    workflows: [check, mobile]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: caches
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          version: 2026.12.10
+          install_args: rust
+      - name: Delete the cache entries on main that a newer entry has replaced
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: cargo run --locked --quiet --package xtask -- caches
