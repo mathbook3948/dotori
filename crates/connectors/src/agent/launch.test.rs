@@ -422,3 +422,41 @@ fn only_the_owner_reads_the_chat_files() {
     );
     let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
 }
+
+#[test]
+fn a_session_sweeps_away_what_sessions_that_never_ended_left_and_spares_live_ones() {
+    let folder = chat_folder("swept");
+    let live =
+        chat_start(CodingAgent::ClaudeCode, &folder, SYSTEM, &[], None, None).expect("chats");
+    let crashed = folder.join("0198crashed");
+    std::fs::create_dir_all(&crashed).expect("made");
+    std::fs::write(crashed.join("system.md"), SYSTEM).expect("written");
+    std::fs::write(folder.join(format!("0198crashed{LOCK}")), "").expect("written");
+    let unlocked = folder.join("0198unlocked");
+    std::fs::create_dir_all(&unlocked).expect("made");
+
+    let next =
+        chat_start(CodingAgent::ClaudeCode, &folder, SYSTEM, &[], None, None).expect("chats");
+
+    assert!(!crashed.exists(), "a folder whose lock nobody holds goes");
+    assert!(!folder.join(format!("0198crashed{LOCK}")).exists());
+    assert!(!unlocked.exists(), "a folder with no lock goes");
+    let file = |start: &ChatStart| {
+        let at = start
+            .arguments
+            .iter()
+            .position(|argument| argument == "--system-prompt-file")
+            .expect("a file");
+        PathBuf::from(&start.arguments[at + 1])
+    };
+    assert!(file(&live).exists(), "a live session keeps its files");
+    assert!(file(&next).exists());
+    drop(live);
+    drop(next);
+    assert_eq!(
+        std::fs::read_dir(&folder).expect("listed").count(),
+        0,
+        "sessions that end take their locks with them"
+    );
+    let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
+}
