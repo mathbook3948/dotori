@@ -475,7 +475,7 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
 }
 
 #[gpui::test]
-fn what_came_of_a_form_card_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+fn what_came_of_a_form_card_is_no_wider_than_a_reply(cx: &mut TestAppContext) {
     use dotori_link::form::Closed;
 
     let (_view, cx, wired) = open(cx);
@@ -496,11 +496,11 @@ fn what_came_of_a_form_card_is_as_wide_as_the_conversation(cx: &mut TestAppConte
         wired.updates.send(Update::Event(update)).expect("sent");
     }
     cx.run_until_parked();
-    spans_the_conversation(cx);
+    no_wider_than_a_reply(cx);
 }
 
 #[gpui::test]
-fn what_came_of_a_form_card_read_back_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+fn what_came_of_a_form_card_read_back_is_no_wider_than_a_reply(cx: &mut TestAppContext) {
     use dotori_link::form::Came;
     use dotori_link::form::Closed;
 
@@ -522,11 +522,11 @@ fn what_came_of_a_form_card_read_back_is_as_wide_as_the_conversation(cx: &mut Te
         }))
         .expect("sent");
     cx.run_until_parked();
-    spans_the_conversation(cx);
+    no_wider_than_a_reply(cx);
 }
 
 #[gpui::test]
-fn a_login_the_owner_turned_down_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+fn a_login_the_owner_turned_down_is_no_wider_than_a_reply(cx: &mut TestAppContext) {
     a_login_card_came_to(
         cx,
         dotori_mcp::card::Shown::Declined {
@@ -536,7 +536,7 @@ fn a_login_the_owner_turned_down_is_as_wide_as_the_conversation(cx: &mut TestApp
 }
 
 #[gpui::test]
-fn a_login_card_put_off_is_as_wide_as_the_conversation(cx: &mut TestAppContext) {
+fn a_login_card_put_off_is_no_wider_than_a_reply(cx: &mut TestAppContext) {
     a_login_card_came_to(
         cx,
         dotori_mcp::card::Shown::Closed {
@@ -622,7 +622,7 @@ fn a_login_card_came_to(cx: &mut TestAppContext, shown: dotori_mcp::card::Shown)
         }))
         .expect("sent");
     cx.run_until_parked();
-    spans_the_conversation(cx);
+    no_wider_than_a_reply(cx);
 }
 
 fn openai_token() -> dotori_link::form::Form {
@@ -634,12 +634,12 @@ fn openai_token() -> dotori_link::form::Form {
     }
 }
 
-fn spans_the_conversation(cx: &mut VisualTestContext) {
+fn no_wider_than_a_reply(cx: &mut VisualTestContext) {
     let composer = cx.debug_bounds("composer").expect("the composer is drawn");
     let outcome = cx.debug_bounds("outcome").expect("the result is drawn");
     assert!(
-        (composer.size.width - outcome.size.width).abs() <= px(8.),
-        "{outcome:?} spans the column the composer spans, {composer:?}"
+        outcome.size.width <= composer.size.width * crate::window::parts::SAID + px(1.),
+        "{outcome:?} takes no more of the column than a reply, {composer:?}"
     );
 }
 
@@ -3355,6 +3355,11 @@ fn a_skill_card_says_what_the_skill_is_for_and_leaves_its_instructions_out(
         f32::from(card.size.height) < 200.,
         "the card stays as short as other cards: {:?}",
         card.size
+    );
+    let composer = cx.debug_bounds("composer").expect("the composer is drawn");
+    assert!(
+        card.size.width <= composer.size.width * crate::window::parts::SAID,
+        "the card is no wider than a reply: {card:?} {composer:?}"
     );
     assert!(cx.debug_bounds("skill-file-4-0").is_some());
     assert!(cx.debug_bounds("skill-file-4-1").is_some());

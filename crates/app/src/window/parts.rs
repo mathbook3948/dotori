@@ -395,10 +395,23 @@ pub(crate) fn lock(theme: &Theme, size: f32) -> Svg {
 /// What came of a card once it is answered or at work: one `surface` line as wide as the
 /// conversation column, `mark` first and `said` beside it. Every card's result is drawn here, so
 /// they all take the same width.
+/// The most of the conversation's column that dotori's side takes: its replies, its cards and
+/// what came of them, so no card grows wider than a reply can.
+pub(crate) const SAID: f32 = 0.85;
+
+/// `card` on dotori's side of the conversation: as wide as what it holds, up to [`SAID`]. A card
+/// that holds fields or a picture asks for `w_full` and so takes all of that.
+pub(crate) fn on_dotori_side(card: Div) -> Div {
+    div().flex().child(card.max_w(gpui::relative(SAID)))
+}
+
 pub(crate) fn outcome(theme: &Theme, mark: impl IntoElement, said: impl IntoElement) -> Div {
+    on_dotori_side(outcome_line(theme, mark, said))
+}
+
+fn outcome_line(theme: &Theme, mark: impl IntoElement, said: impl IntoElement) -> Div {
     div()
         .debug_selector(|| String::from("outcome"))
-        .w_full()
         .flex()
         .items_center()
         .gap_2p5()
@@ -410,7 +423,7 @@ pub(crate) fn outcome(theme: &Theme, mark: impl IntoElement, said: impl IntoElem
         .border_color(theme.rim)
         .shadow_xs()
         .child(mark)
-        .child(div().flex_1().min_w_0().child(said))
+        .child(div().min_w_0().child(said))
 }
 
 pub(crate) fn css(color: Rgba) -> String {

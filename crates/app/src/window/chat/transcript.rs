@@ -30,8 +30,10 @@ use crate::window::hug::hug;
 use crate::window::motion::HOVER;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
+use crate::window::parts::SAID;
 use crate::window::parts::copy_button;
 use crate::window::parts::lock;
+use crate::window::parts::on_dotori_side;
 use crate::window::parts::outcome;
 use crate::window::parts::prose;
 use crate::window::parts::prose_in;
@@ -330,7 +332,7 @@ impl ChatView {
                 failure, detail, ..
             } => (
                 if self.failure_card() == Some(n) {
-                    self.failure_card_view(theme, n, (*failure, detail), &pen, cx)
+                    on_dotori_side(self.failure_card_view(theme, n, (*failure, detail), &pen, cx))
                 } else {
                     failure_line(theme, mark)
                 },
@@ -411,13 +413,13 @@ impl ChatView {
                                     .raised(theme)
                                     .child(written(text, Writer::Dotori, theme, &pen)),
                             )
-                            .max_w(relative(0.85)),
+                            .max_w(relative(SAID)),
                         )
                     })
                     .when(!files.is_empty(), |line| {
                         line.child(
                             self.sent_chips(theme, n, files, Edge::Start, cx)
-                                .max_w(relative(0.85)),
+                                .max_w(relative(SAID)),
                         )
                     }),
                 Some(Hover {
