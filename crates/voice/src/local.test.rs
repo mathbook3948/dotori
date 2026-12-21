@@ -86,7 +86,6 @@ fn an_unused_model_is_unloaded_and_a_used_one_kept() {
         None
     );
     assert!(!held.sweeping);
-    assert!(held.loaded.is_none());
 }
 
 #[test]

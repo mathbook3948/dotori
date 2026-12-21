@@ -321,7 +321,8 @@ fn unload_when_idle(held: &Mutex<Held>, idle: Duration) {
     let mut wait = idle;
     loop {
         std::thread::sleep(wait);
-        match swept(&mut lock(held), Instant::now(), idle) {
+        let next = swept(&mut lock(held), Instant::now(), idle);
+        match next {
             Some(more) => wait = more,
             None => {
                 dotori_native::return_unused_memory();
