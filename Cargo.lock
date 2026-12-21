@@ -2112,7 +2112,7 @@ dependencies = [
 
 [[package]]
 name = "dotori"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
@@ -2159,7 +2159,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-connectors"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "base64 0.22.1",
  "dotori-core",
@@ -2193,7 +2193,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-core"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "proptest",
  "tokio",
@@ -2201,7 +2201,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-desktop"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "atspi-common",
  "atspi-proxies",
@@ -2216,7 +2216,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-document"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "docxleaf",
  "hwpleaf",
@@ -2226,7 +2226,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-http"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "reqwest",
  "serde",
@@ -2237,7 +2237,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-link"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "base64 0.22.1",
  "blake2",
@@ -2253,7 +2253,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-mcp"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "base64 0.22.1",
  "dotori-core",
@@ -2284,7 +2284,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-memory"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "dotori-http",
  "dotori-native",
@@ -2306,7 +2306,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-mobile-ffi"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "dotori-connectors",
  "dotori-core",
@@ -2319,7 +2319,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-native"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "block2",
  "dotori-testing",
@@ -2341,7 +2341,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-pinned"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "dotori-http",
  "reqwest",
@@ -2351,14 +2351,14 @@ dependencies = [
 
 [[package]]
 name = "dotori-reach"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "rustix 1.1.6",
 ]
 
 [[package]]
 name = "dotori-secret"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "serde",
  "serde_json",
@@ -2367,14 +2367,14 @@ dependencies = [
 
 [[package]]
 name = "dotori-testing"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "dotori-native",
 ]
 
 [[package]]
 name = "dotori-voice"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "cpal",
  "dotori-http",
@@ -10508,7 +10508,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "serde_json",
  "sha2 0.11.1",

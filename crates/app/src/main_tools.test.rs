@@ -432,6 +432,7 @@ fn a_tool_or_sub_session_result_after_the_owner_spoke_closes_memory() {
             folder: None,
             provider: None,
             pc: None,
+            ..SubSessionSpec::default()
         },
         outcome: SubSessionOutcome::Finished(String::from("remember this")),
     };

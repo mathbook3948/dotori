@@ -67,7 +67,7 @@ fn summary_request() -> SummaryRequest {
 
 #[tokio::test]
 async fn a_model_the_settings_cannot_build_fails_each_request_with_why() {
-    let model = Unbuilt(String::from("set ANTHROPIC_API_KEY"));
+    let model = Unbuilt(ModelError::other("set ANTHROPIC_API_KEY"));
 
     let failed = model.complete(request()).await.expect_err("no model");
 
@@ -76,7 +76,7 @@ async fn a_model_the_settings_cannot_build_fails_each_request_with_why() {
 
 #[tokio::test]
 async fn a_model_the_settings_cannot_build_fails_a_summary_with_why_too() {
-    let model = Unbuilt(String::from("set ANTHROPIC_API_KEY"));
+    let model = Unbuilt(ModelError::other("set ANTHROPIC_API_KEY"));
 
     let failed = model
         .summarize(summary_request())
@@ -184,7 +184,7 @@ fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) 
     Followed {
         vault: Arc::new(Vault::new(&home)),
         home,
-        main: LiveModel::new(Arc::new(Unbuilt(String::new()))),
+        main: LiveModel::new(Arc::new(Unbuilt(ModelError::other("")))),
         sub_sessions: Arc::new(HandedOff::new(
             Arc::new(Handoff::default()),
             Arc::new(Idle),
@@ -198,6 +198,7 @@ fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) 
         })),
         memory: None,
         keeper: Arc::default(),
+        fleet: Arc::default(),
         meter: None,
     }
 }
@@ -321,11 +322,12 @@ async fn a_pc_that_joined_another_leaves_the_main_session_free_until_what_it_too
         &joined.home.settings(),
         json!({"model": {"provider": "anthropic"}}),
     );
-    apply(
+    let standing = apply(
         &joined,
         &Settings::load(&joined.home.settings()).expect("loaded"),
         false,
     );
+    claim_main(&joined, standing);
     time::sleep(RENEW * 2).await;
     assert!(
         !keeper.holds(MAIN_JOB),
@@ -333,11 +335,12 @@ async fn a_pc_that_joined_another_leaves_the_main_session_free_until_what_it_too
     );
 
     kept_at(&joined.home.settings(), settings());
-    apply(
+    let standing = apply(
         &joined,
         &Settings::load(&joined.home.settings()).expect("loaded"),
         false,
     );
+    claim_main(&joined, standing);
     let mut waited = Duration::ZERO;
     while !keeper.holds(MAIN_JOB) {
         assert!(
@@ -348,4 +351,33 @@ async fn a_pc_that_joined_another_leaves_the_main_session_free_until_what_it_too
         waited += Duration::from_millis(100);
     }
     let _ = std::fs::remove_dir_all(&joined.home.root);
+}
+
+#[test]
+fn a_pc_whose_settings_make_no_model_leaves_the_main_session_to_one_that_can() {
+    let standing = |joining, built| Standing { joining, built };
+
+    assert!(standing(false, true).claims(true));
+    assert!(!standing(false, false).claims(true));
+    assert!(standing(false, false).claims(false));
+    assert!(!standing(true, true).claims(false));
+}
+
+#[tokio::test]
+async fn an_agent_on_no_pc_fails_every_call_as_no_agent() {
+    let model = unbuilt(&crate::settings::ModelError::NoAgent(
+        crate::settings::RunnerKind::Codex,
+    ));
+
+    let failed = model
+        .summarize(SummaryRequest {
+            previous: None,
+            conversation: Vec::new(),
+            time_zone: None,
+            branch: None,
+        })
+        .await
+        .expect_err("no model");
+
+    assert_eq!(failed.failure, Failure::NoAgent);
 }

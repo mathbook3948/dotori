@@ -96,6 +96,8 @@ pub enum Failure {
     Unreachable,
     /// The model answered with nothing usable, or the conversation no longer fits.
     Unfinished,
+    /// The coding agent chosen to carry the conversation is on no PC that could run it.
+    NoAgent,
     #[default]
     Other,
 }

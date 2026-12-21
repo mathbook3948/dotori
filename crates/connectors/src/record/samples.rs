@@ -40,7 +40,9 @@ pub(crate) fn record(mut entry: Entry) -> Record {
 
 fn spec() -> SubSessionSpec {
     SubSessionSpec {
+        id: String::from("0192f0c8-0000-7000-8000-0000000000aa"),
         title: String::from("Build"),
+        about: String::from("Build the project and say how it went."),
         brief: String::from("Build \"it\"\nnow."),
         folder: Some(String::from("/home/me/project")),
         provider: Some(String::from("0192f0c8-0000-7000-8000-000000000001")),
@@ -180,6 +182,10 @@ pub(crate) fn every_entry() -> Vec<Entry> {
         Entry::ModelFailed {
             failure: Failure::Busy,
             detail: String::from("overloaded"),
+        },
+        Entry::ModelFailed {
+            failure: Failure::NoAgent,
+            detail: String::from("codex is not on this PC"),
         },
         Entry::ChannelEnded {
             channel: ChannelId::parse("slack").expect("valid"),

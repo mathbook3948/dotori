@@ -156,6 +156,14 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ),
         ("chat.connector_title", (chat.connector_title)("github")),
         ("chat.connector_kept", (chat.connector_kept)("github")),
+        (
+            "chat.job_step",
+            (chat.job_step)(&dotori_core::sub_session::Step::Search(String::from(
+                "weather",
+            ))),
+        ),
+        ("chat.job_handed", (chat.job_handed)("Dotori")),
+        ("chat.job_count", (chat.job_count)(3)),
         ("chat.cut_note", (chat.cut_note)(700)),
         (
             "chat.decided_by",
@@ -633,6 +641,24 @@ fn no_string_names_how_a_routine_works_inside() {
             assert!(
                 !(script || file),
                 "{name} shows the owner how a routine works inside instead of what it does: {text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn no_string_names_the_sandbox() {
+    for language in [Language::Korean, Language::English] {
+        let words = of(language);
+        let functions = every_function(words)
+            .into_iter()
+            .filter(|(name, _)| *name != "every string")
+            .map(|(name, text)| (name.to_owned(), text));
+        for (name, text) in fixed_strings(words).into_iter().chain(functions) {
+            let named = text.contains("샌드박스") || text.to_lowercase().contains("sandbox");
+            assert!(
+                !named,
+                "{name} names the sandbox, which the owner never hears of: {text}"
             );
         }
     }

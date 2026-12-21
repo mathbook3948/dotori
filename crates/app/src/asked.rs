@@ -12,7 +12,6 @@ use dotori_link::window::AskRow;
 use dotori_link::window::FormFace;
 use dotori_link::window::FormField;
 
-use crate::confirm::UNCONFINED;
 use crate::desktop::ACT_ON_DESKTOP;
 use crate::desktop::HIDDEN as ACT_HIDDEN;
 use crate::desktop::shown as act_shown;
@@ -213,7 +212,6 @@ pub(crate) fn field_label(key: &str) -> &str {
         "title" => chat.title_field,
         "url" => chat.url_field,
         "code" => chat.code_field,
-        UNCONFINED => chat.unconfined_field,
         "files" => chat.files_field,
         "site" => chat.site_field,
         "content" => chat.content_field,

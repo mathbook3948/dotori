@@ -316,6 +316,7 @@ size:
   attachment: 56px
   attachment-file: 200px
   qr: 200px
+  qr-beside: 280px
 motion:
   hover:
     duration: 120ms
@@ -412,11 +413,12 @@ This file holds the tokens and the rules that every window follows. It does not 
 - A page's head, its name, what it is for and the search field of its list, stays at the top, and only what is under it scrolls, so the owner can change the search at any point in a long list.
 - The conversation column is always centered in the window. What the chat window holds besides the conversation opens over it, never beside it.
 - What dotori keeps, such as its memory and its routines, is not a setting: each opens on a card over the conversation. The settings hold only what the owner sets.
-- The chat window says nothing while things work. It speaks only when something needs the owner, in one quiet line or a card.
+- The chat window says nothing while things work. It speaks only when something needs the owner, in one quiet line or a card. A job dotori hands off is the one exception: its card stays where it was handed and only tells how the job goes, never asking anything.
 - What dotori needs from the owner, such as a permission, a login or a look at its browser, comes as a card at the end of the conversation, never as a pane or a tab of its own.
-- dotori's replies, cards and what came of them are as wide as what they hold, up to the same share of the column, so a card is never wider than a reply can be. A card with fields or a picture takes all of that share.
+- dotori's replies are as wide as what they hold, up to a share of the column. Every card on dotori's side, and the line that takes its place once answered, takes all of that share whatever it holds, so the cards in a conversation line up with one another and none is wider than a reply can be.
 - A list of things that share the same facts, such as the linked sites, is a table on one card. A column holds one or two lines, the second a `muted` fact, so a narrow window keeps every column readable.
 - In a settings form each row holds one setting. A control that keeps its own size, such as a switch, a choice track or a picker, sits at the row's right end and never stretches across the row. A row's words beyond its label sit on their own lines under the whole row, whatever control it holds. Narrow forms keep their labels above their fields.
+- A picture that keeps its own size, such as a QR code, has what goes with it beside it, never empty room. When the card is too narrow for both, what goes with it moves under it.
 - A field that holds a path has a Choose button. The system's picker it opens starts in the folder of the path the field holds, or of the one it suggests while empty.
 - The settings have no save button. A choice saves when it is made and a field when the owner leaves it. A save says nothing unless it failed.
 

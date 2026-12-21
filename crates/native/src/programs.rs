@@ -17,7 +17,7 @@
 //! A program dotori starts is told the shell was read, so a dotori it starts, such as the window
 //! process, takes the `PATH` it was given instead of opening the owner's shell again.
 //!
-//! A dotori that runs as root, as `dotori sandbox install` does, looks only in the folders it was
+//! A dotori that runs as root, as `dotori protect install` does, looks only in the folders it was
 //! given, since the owner's folders are theirs to write and root must not run what is there.
 
 use std::ffi::OsStr;

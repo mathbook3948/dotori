@@ -24,7 +24,6 @@ use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolOutput;
-use dotori_link::failure::FailureForm;
 use dotori_link::quote::QuoteForm;
 use serde::Deserialize;
 use serde::Serialize;
@@ -73,7 +72,7 @@ enum EntryForm {
         detail: String,
     },
     ModelFailed {
-        #[serde(default, with = "FailureForm")]
+        #[serde(flatten, with = "dotori_link::failure::told")]
         failure: Failure,
         detail: String,
     },
@@ -143,7 +142,11 @@ enum ActionForm {
 
 #[derive(Serialize, Deserialize)]
 struct SpecForm {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    id: String,
     title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    about: String,
     brief: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     folder: Option<String>,
@@ -321,7 +324,9 @@ fn action_form(action: &Action) -> ActionForm {
 
 fn spec_form(spec: &SubSessionSpec) -> SpecForm {
     SpecForm {
+        id: spec.id.clone(),
         title: spec.title.clone(),
+        about: spec.about.clone(),
         brief: spec.brief.clone(),
         folder: spec.folder.clone(),
         provider: spec.provider.clone(),
@@ -474,7 +479,9 @@ fn action(form: ActionForm) -> Result<Action, String> {
 
 fn spec_of(form: SpecForm) -> SubSessionSpec {
     SubSessionSpec {
+        id: form.id,
         title: form.title,
+        about: form.about,
         brief: form.brief,
         folder: form.folder,
         provider: form.provider,
@@ -485,3 +492,7 @@ fn spec_of(form: SpecForm) -> SubSessionSpec {
 fn channel(raw: &str) -> Result<ChannelId, String> {
     ChannelId::parse(raw).map_err(|error| error.to_string())
 }
+
+#[cfg(test)]
+#[path = "form.test.rs"]
+mod tests;

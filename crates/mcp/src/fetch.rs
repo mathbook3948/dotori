@@ -5,11 +5,13 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolName;
 use dotori_document::Kind;
 use dotori_secret::Secret;
 use reqwest::Client;
 use reqwest::Method;
+use reqwest::StatusCode;
 pub use reqwest::Url;
 use reqwest::dns::Addrs;
 use reqwest::dns::Name;
@@ -22,6 +24,7 @@ use serde_json::json;
 
 use crate::Tool;
 use crate::ToolFuture;
+use crate::browser::RUN;
 use crate::downloads;
 use crate::skills;
 
@@ -50,6 +53,7 @@ pub struct WebFetch {
     staying: Client,
     skills: Option<PathBuf>,
     work: Option<PathBuf>,
+    browser: bool,
 }
 
 impl WebFetch {
@@ -59,7 +63,16 @@ impl WebFetch {
             staying: client(TIMEOUT, redirect::Policy::none())?,
             skills: None,
             work: None,
+            browser: false,
         })
+    }
+
+    /// Points the model at the browser, with its tools beside this one, when a site refuses
+    /// what this fetches.
+    #[must_use]
+    pub fn with_browser(mut self) -> Self {
+        self.browser = true;
+        self
     }
 
     /// Saves a document the model fetches, such as a PDF, in the `downloads` folder of `work`
@@ -99,12 +112,12 @@ impl WebFetch {
             .get("raw")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let mut response = self
-            .client
-            .get(url)
-            .send()
-            .await
-            .map_err(|error| format!("could not fetch: {}", chain(&error.without_url())))?;
+        let mut response = self.client.get(url).send().await.map_err(|error| {
+            self.refused(
+                None,
+                format!("could not fetch: {}", chain(&error.without_url())),
+            )
+        })?;
         let status = response.status();
         let reached = response.url().to_string();
         let kind = response
@@ -131,7 +144,10 @@ impl WebFetch {
             return if status.is_success() {
                 Ok(self.told(&reached, note))
             } else {
-                Err(self.told(&reached, format!("the server answered {status}\n\n{note}")))
+                Err(self.refused(
+                    Some(status),
+                    self.told(&reached, format!("the server answered {status}\n\n{note}")),
+                ))
             };
         }
         let text = tokio::task::spawn_blocking(move || read(&kind, &body, raw))
@@ -141,8 +157,29 @@ impl WebFetch {
         if status.is_success() {
             Ok(self.told(&reached, page))
         } else {
-            Err(self.told(&reached, format!("the server answered {status}\n\n{page}")))
+            Err(self.refused(
+                Some(status),
+                self.told(&reached, format!("the server answered {status}\n\n{page}")),
+            ))
         }
+    }
+
+    /// What the model reads when a fetch did not get the page: an address that answered it is
+    /// gone stays a plain failure, and any other may still open in the browser, which a site
+    /// treats like a person's.
+    pub(crate) fn refused(&self, status: Option<StatusCode>, happened: String) -> String {
+        let gone =
+            status.is_some_and(|status| matches!(status, StatusCode::NOT_FOUND | StatusCode::GONE));
+        let told = Told::happened(happened);
+        if gone || !self.browser {
+            return told.text();
+        }
+        told.next(format!(
+            "Sites often refuse requests that do not come from a browser. Open the same \
+             address with {RUN} and read it there before telling the owner the page cannot \
+             be opened."
+        ))
+        .text()
     }
 }
 

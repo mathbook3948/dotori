@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
+use dotori_core::llm::Failure;
 use dotori_core::llm::Model;
 use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
@@ -300,6 +301,12 @@ impl Live {
         tools: &[ToolSpec],
     ) -> Result<Self, ModelError> {
         let failed = |why: String| ModelError::other(why);
+        if !config.program.is_file() {
+            return Err(ModelError {
+                failure: Failure::NoAgent,
+                detail: format!("{} is not on this PC", config.agent.program()),
+            });
+        }
         let protocol = config
             .agent
             .protocol()

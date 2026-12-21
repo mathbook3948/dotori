@@ -31,6 +31,7 @@ import { ChatHead } from "./ChatHead";
 import { ChatLine } from "./ChatLine";
 import { Composer } from "./Composer";
 import { LineMenu } from "./LineMenu";
+import { JobSheet } from "./JobSheet";
 import { Places } from "./Places";
 import { ChatFoot } from "./ChatFoot";
 import {
@@ -45,7 +46,7 @@ import {
 } from "./look";
 import { Glass } from "./Glass";
 import { quotedLine } from "./quote";
-import { waitsOnOwner, type Item } from "./store";
+import { runs, waitsOnOwner, type Item } from "./store";
 import { connection } from "../pc";
 import { chat } from ".";
 
@@ -68,7 +69,18 @@ export function Chat() {
     tooLarge,
     pictures,
     rooms,
+    jobs,
+    opened,
+    clock,
   } = useSyncExternalStore(chat.subscribe, chat.snapshot);
+  const running = cards.flatMap((card) =>
+    card.kind === "job" && runs(card.job, jobs.get(card.job.id))
+      ? [card.job.id]
+      : [],
+  );
+  const openedJob = cards
+    .flatMap((card) => (card.kind === "job" ? [card.job] : []))
+    .find((job) => job.id === opened);
   const { phase, pulling } = useSyncExternalStore(
     connection.subscribe,
     connection.snapshot,
@@ -254,7 +266,12 @@ export function Chat() {
             pointerEvents="box-none"
             onLayout={(event) => setOver(event.nativeEvent.layout.height)}
           >
-            <ChatHead styles={styles} scheme={scheme} onOpen={setPlacesAt} />
+            <ChatHead
+              styles={styles}
+              scheme={scheme}
+              onOpen={setPlacesAt}
+              running={running}
+            />
           </SafeAreaView>
           <Animated.View
             testID="to-latest-place"
@@ -315,6 +332,15 @@ export function Chat() {
           scheme={scheme}
           under={placesAt}
           onClose={() => setPlacesAt(null)}
+        />
+      )}
+      {openedJob === undefined ? null : (
+        <JobSheet
+          job={openedJob}
+          now={jobs.get(openedJob.id)}
+          clock={clock}
+          styles={styles}
+          scheme={scheme}
         />
       )}
       {held === null ? null : (

@@ -289,6 +289,12 @@ impl Hub {
         self.offer_on(&by, message, room)
     }
 
+    /// Whether this PC's own line leads to the PC with `key`, with no PC between to pass its
+    /// messages on.
+    pub fn reached_directly(&self, key: &str) -> bool {
+        self.way_to(key).is_some_and(|by| by == key)
+    }
+
     fn offer_on(&self, by: &str, message: Arc<[u8]>, room: usize) -> bool {
         self.lines
             .lock()

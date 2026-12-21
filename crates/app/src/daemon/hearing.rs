@@ -14,6 +14,7 @@ use tokio::time;
 
 use crate::browser_route::BrowserRoute;
 use crate::confirm;
+use crate::delegated::Delegated;
 use crate::desktop::Desktops;
 use crate::fleet::Fleet;
 use crate::forms;
@@ -52,6 +53,7 @@ pub(super) struct Hearers {
     pub(super) decisions: mpsc::UnboundedSender<(Decision, bool)>,
     pub(super) forms: Arc<Forms>,
     pub(super) handoff: Arc<Handoff>,
+    pub(super) delegated: Arc<Delegated>,
     pub(super) settings_copies: Arc<SettingsCopies>,
     pub(super) vault: Arc<Vault>,
     pub(super) replication: Option<Arc<Replication>>,
@@ -71,7 +73,8 @@ impl Hearers {
         while let Some(heard) = heard.recv().await {
             self.linked.keeper.hear(&heard);
             main_session::hear_link(&self.linked, &self.app, &heard);
-            if self.fleet.hear(&heard)
+            if self.delegated.hear(&heard)
+                || self.fleet.hear(&heard)
                 || self.desktops.hear(&heard)
                 || self.sub_sessions.hear(&heard)
                 || self.permits.hear(&heard)

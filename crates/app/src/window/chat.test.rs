@@ -1510,6 +1510,63 @@ fn a_failed_card_marks_an_error_whatever_it_printed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn every_kind_of_card_takes_the_same_width_whatever_it_holds(cx: &mut TestAppContext) {
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for update in [
+        ToWindow::Ask {
+            id: 1,
+            tool: String::from("remove_memory"),
+            input: String::from(r#"{"facts_shown":"민수는 부산에 살아요"}"#),
+            at: 0,
+            face: None,
+        },
+        ToWindow::Ask {
+            id: 2,
+            tool: String::from("run_shell"),
+            input: serde_json::json!({ "command": "echo ".repeat(80) }).to_string(),
+            at: 0,
+            face: None,
+        },
+        ToWindow::Form {
+            id: 3,
+            form: openai_token(),
+            at: 0,
+            face: None,
+        },
+        ToWindow::Form {
+            id: 4,
+            form: openai_token(),
+            at: 0,
+            face: None,
+        },
+        ToWindow::FormClosed {
+            id: 4,
+            closed: dotori_link::form::Closed::Kept,
+            said: None,
+        },
+    ] {
+        wired.updates.send(Update::Event(update)).expect("sent");
+    }
+    cx.run_until_parked();
+
+    let composer = cx.debug_bounds("composer").expect("the composer is drawn");
+    let said = composer.size.width * crate::window::parts::SAID;
+    let first = cx.debug_bounds("ask-1").expect("the erase card is drawn");
+    assert!(
+        first.size.width <= said + px(1.) && first.size.width > said * 0.95,
+        "a card holding a short line takes all of a reply's share, {said:?}: {first:?}"
+    );
+    for card in ["ask-2", "form-card-3", "outcome"] {
+        let drawn = cx.debug_bounds(card).expect("the card is drawn");
+        assert!(
+            (drawn.size.width - first.size.width).abs() <= px(1.),
+            "{card} is as wide as every other card, {first:?}: {drawn:?}"
+        );
+    }
+}
+
+#[gpui::test]
 fn a_forget_card_folds_its_related_records(cx: &mut TestAppContext) {
     let (view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
@@ -1779,6 +1836,57 @@ fn browser_state(
         cx.notify();
     });
     cx.run_until_parked();
+}
+
+fn picture_of(view: &str) -> crate::screen_link::Seen {
+    crate::screen_link::Seen::Frame(crate::screen_link::Picture {
+        width: 2,
+        height: 2,
+        bgra: vec![0; 16],
+        page_width: 1280.0,
+        page_height: 800.0,
+        view: Some(view.to_owned()),
+    })
+}
+
+fn previewed(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> bool {
+    view.read_with(cx, |view, cx| match view.browser_ask(cx) {
+        Some(BrowserAsk::Page { picture, .. }) => picture.is_some(),
+        _ => false,
+    })
+}
+
+#[gpui::test]
+fn the_ask_shows_only_a_picture_of_the_window_the_browser_shows_now(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    browser_state(
+        &view,
+        cx,
+        &wired,
+        serde_json::json!({"mode": "agent", "view": "run-tab", "ask": 1, "asked": "로그인해 주세요"}),
+    );
+    wired.shown.send(picture_of("run-tab")).expect("sent");
+    cx.run_until_parked();
+    assert!(previewed(&view, cx));
+
+    browser_state(
+        &view,
+        cx,
+        &wired,
+        serde_json::json!({"mode": "agent", "view": "main-tab", "ask": 1, "asked": "로그인해 주세요"}),
+    );
+    assert!(!previewed(&view, cx), "the other tab's picture is gone");
+    wired.shown.send(picture_of("run-tab")).expect("sent");
+    cx.run_until_parked();
+    assert!(
+        !previewed(&view, cx),
+        "a late picture of the other tab is left out"
+    );
+
+    wired.shown.send(picture_of("main-tab")).expect("sent");
+    cx.run_until_parked();
+    assert!(previewed(&view, cx));
 }
 
 #[gpui::test]
@@ -4827,4 +4935,84 @@ fn a_microphone_that_cannot_open_says_so_under_the_composer(cx: &mut TestAppCont
         view.read_with(cx, |view, _| view.status()),
         Some(String::from(words().chat.microphone_failed))
     );
+}
+
+#[gpui::test]
+fn the_head_takes_the_owner_to_a_job_that_runs_and_opens_it(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Job {
+            id: String::from("j1"),
+            title: String::from("Weekly weather"),
+            about: String::new(),
+            at: 1,
+            ended: None,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::JobNow {
+            now: dotori_link::window::JobNow {
+                id: String::from("j1"),
+                started: 1,
+                ..dotori_link::window::JobNow::default()
+            },
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    click(cx, "head-name");
+
+    view.read_with(cx, |view, _| {
+        assert!(view.jobs_open.contains_key("j1"));
+    });
+}
+
+fn with_a_broken_microphone(
+    cx: &mut TestAppContext,
+) -> (Entity<ChatView>, &mut VisualTestContext, Wired) {
+    speak(Language::Korean);
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    view.update(cx, |view, cx| {
+        view.ears = Some(crate::dictation::Ears::made(
+            || Err(String::from("this PC has no microphone")),
+            |_| Ok(String::new()),
+        ));
+        cx.notify();
+    });
+    cx.update(|window, cx| {
+        let field = view.read(cx).input.focus_handle(cx);
+        window.focus(&field);
+    });
+    cx.run_until_parked();
+    press_microphone_for(cx, dictation::HELD * 2);
+    assert!(view.read_with(cx, |view, _| view.status()).is_some());
+    (view, cx, wired)
+}
+
+#[gpui::test]
+fn a_dictation_failure_goes_once_the_owner_types(cx: &mut TestAppContext) {
+    let (view, cx, _wired) = with_a_broken_microphone(cx);
+
+    cx.simulate_input("내");
+
+    assert_eq!(view.read_with(cx, |view, _| view.status()), None);
+}
+
+#[gpui::test]
+fn a_dictation_failure_goes_by_itself_after_a_moment(cx: &mut TestAppContext) {
+    let (view, cx, _wired) = with_a_broken_microphone(cx);
+
+    cx.executor().advance_clock(dictation::FAILURE_SHOWN / 2);
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.status()).is_some());
+    cx.executor().advance_clock(dictation::FAILURE_SHOWN);
+    cx.run_until_parked();
+
+    assert_eq!(view.read_with(cx, |view, _| view.status()), None);
 }

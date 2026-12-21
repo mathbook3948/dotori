@@ -80,6 +80,11 @@ const rise = css.keyframes({
   to: { transform: [{ scale: 1 }] },
 });
 
+const lift = css.keyframes({
+  from: { opacity: 0, transform: [{ translateY: spacing.slide }] },
+  to: { opacity: 1, transform: [{ translateY: 0 }] },
+});
+
 const unfold = css.keyframes({
   from: { transform: [{ scale: 0.6 }] },
   to: { transform: [{ scale: 1 }] },
@@ -104,6 +109,12 @@ export const moving = css.create({
     animationTimingFunction: motion.greet.timingFunction,
     animationFillMode: "both",
     transformOrigin: "50% 0%",
+  },
+  sheet: {
+    animationName: lift,
+    animationDuration: motion.greet.duration,
+    animationTimingFunction: motion.greet.timingFunction,
+    animationFillMode: "both",
   },
   scrim: {
     animationName: fadeIn,
@@ -204,6 +215,64 @@ function sheet(scheme: Scheme) {
       ...typography.body,
       fontWeight: 600,
     },
+    job: {
+      ...card,
+      flexDirection: "row",
+      alignItems: "flex-start",
+      backgroundColor: palette.surface,
+    },
+    jobMark: { marginTop: spacing.ring },
+    jobWords: { flex: 1, gap: spacing.xs },
+    jobTitle: { color: palette.text, ...typography.body, fontWeight: 600 },
+    jobSaid: { color: palette.muted, ...typography.small },
+    jobFailed: { color: palette.danger, ...typography.small },
+    jobSheetSpot: { position: "absolute", left: 0, right: 0, bottom: 0 },
+    jobSheet: {
+      maxHeight: "85%",
+      paddingTop: spacing.xl,
+      paddingHorizontal: spacing.xl,
+      borderTopLeftRadius: rounded.group,
+      borderTopRightRadius: rounded.group,
+      backgroundColor: palette.surface,
+      boxShadow: soft(scheme, 2),
+      ...rim,
+    },
+    jobSheetHead: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: spacing.md,
+    },
+    jobSheetTitle: { color: palette.text, ...typography.title },
+    jobSheetList: { flexGrow: 0 },
+    jobSheetBody: { paddingBottom: spacing.xl },
+    jobSheetFold: {
+      marginTop: spacing.lg,
+      paddingTop: spacing.lg,
+      gap: spacing.sm,
+      borderTopWidth: 1,
+      borderTopColor: palette.line,
+    },
+    jobSheetPart: { marginTop: spacing.xl, gap: spacing.sm },
+    jobSheetLabel: {
+      color: palette.muted,
+      ...typography.caption,
+      fontWeight: 600,
+    },
+    jobRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: spacing.md,
+      paddingVertical: spacing.xs,
+    },
+    jobRowText: { flex: 1, color: palette.text, ...typography.small },
+    jobRowMuted: { flex: 1, color: palette.muted, ...typography.small },
+    jobRowFailed: { flex: 1, color: palette.danger, ...typography.small },
+    jobRowWhen: {
+      color: palette.muted,
+      ...typography.caption,
+      fontVariant: ["tabular-nums"],
+    },
+    jobAbout: { color: palette.text, ...typography.body },
     failed: { ...card, backgroundColor: palette["danger-soft"] },
     failedHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
     failedFoot: {
@@ -971,6 +1040,8 @@ function sheet(scheme: Scheme) {
       backgroundColor: palette.bubble,
     },
     nameText: { color: palette.text, ...typography.small, fontWeight: 600 },
+    nameRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+    nameCount: { color: palette.muted, ...typography.small, fontWeight: 600 },
     ownerBubble: { ...bubble, backgroundColor: palette.primary },
     assistantBubble: {
       ...bubble,

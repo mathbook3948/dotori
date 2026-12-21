@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS meta (\
     value INTEGER NOT NULL\
 );";
 const LANGUAGE: &str = "language";
+const SUB_SESSIONS: &str = "sub_sessions";
+const CHAT_AGENT: &str = "chat_agent";
 const CONNECTORS: &str = "mcp";
 
 /// Keeps at `path` the settings `parts` describes, each part as the JSON it is kept as.
@@ -136,7 +138,7 @@ fn with<T>(
     done.map_err(|error| format!("{}: {error}", path.display()))
 }
 
-const UPGRADES: &[versioned::Upgrade<'static>] = &[&chosen_asks];
+const UPGRADES: &[versioned::Upgrade<'static>] = &[&chosen_asks, &shared_chat_agent];
 
 fn open(path: &Path) -> Result<Connection, String> {
     versioned::open(path, "", SCHEMA, UPGRADES)
@@ -194,6 +196,55 @@ fn read_timed(connection: &Connection) -> Result<(Settings, BTreeMap<String, i64
     let settings =
         serde_json::from_value(Value::Object(parts)).map_err(|error| error.to_string())?;
     Ok((settings, times))
+}
+
+fn shared_chat_agent(connection: &Connection) -> rusqlite::Result<()> {
+    let found: Option<String> = connection
+        .query_row(
+            "SELECT value FROM parts WHERE name = ?1",
+            [SUB_SESSIONS],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(mut sessions) = found.and_then(|found| serde_json::from_str::<Value>(&found).ok())
+    else {
+        return Ok(());
+    };
+    let Some(chosen) = sessions
+        .as_object_mut()
+        .and_then(|sessions| sessions.remove("chat"))
+    else {
+        return Ok(());
+    };
+    let kind = sessions
+        .get("providers")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|provider| provider.get("id") == Some(&chosen))
+        .and_then(|provider| provider.get("kind"))
+        .cloned();
+    connection.execute(
+        "UPDATE parts SET value = ?2 WHERE name = ?1",
+        params![SUB_SESSIONS, sessions.to_string()],
+    )?;
+    let Some(kind) = kind else {
+        eprintln!("dotori: the provider chosen to carry the conversation is gone, so none is");
+        return Ok(());
+    };
+    let chosen_at: Option<i64> = connection
+        .query_row(
+            "SELECT changed_ms FROM part_times WHERE name = ?1",
+            [SUB_SESSIONS],
+            |row| row.get(0),
+        )
+        .optional()?;
+    connection.execute(
+        "INSERT OR REPLACE INTO parts (name, value) VALUES (?1, ?2)",
+        params![CHAT_AGENT, kind.to_string()],
+    )?;
+    keep_time(connection, CHAT_AGENT, chosen_at.unwrap_or_else(now_ms))?;
+    Ok(())
 }
 
 pub(super) fn without_old_sub_sessions(mut parts: Map<String, Value>) -> Map<String, Value> {

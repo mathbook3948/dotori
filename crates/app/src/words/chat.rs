@@ -1,4 +1,5 @@
 use dotori_core::llm::Failure;
+use dotori_core::sub_session::Step;
 
 use crate::window::identity;
 use crate::window::identity::Particle;
@@ -156,9 +157,6 @@ pub(crate) struct Chat {
     pub(crate) title_field: &'static str,
     pub(crate) url_field: &'static str,
     pub(crate) code_field: &'static str,
-    pub(crate) unconfined_field: &'static str,
-    /// What a card says of a command or a coding agent that runs with no sandbox.
-    pub(crate) unconfined_value: &'static str,
     pub(crate) files_field: &'static str,
     pub(crate) site_field: &'static str,
     pub(crate) content_field: &'static str,
@@ -282,6 +280,20 @@ pub(crate) struct Chat {
     pub(crate) connector_failed: &'static str,
     /// The note when the server signs in only an app registered with it beforehand.
     pub(crate) connector_needs_client_id: &'static str,
+    /// One step of a job handed to a sub-session, as the owner reads it.
+    pub(crate) job_step: fn(&Step) -> String,
+    /// The first line of a job's steps, naming the assistant that handed it out.
+    pub(crate) job_handed: fn(&str) -> String,
+    /// How a job reads before the PC that runs it starts it, once it started and took no step
+    /// yet, and once it ended.
+    pub(crate) job_waiting: &'static str,
+    pub(crate) job_started: &'static str,
+    pub(crate) job_finished: &'static str,
+    pub(crate) job_failed: &'static str,
+    /// The heads of all a job's steps, with how many there were, and of what was asked.
+    pub(crate) job_steps: &'static str,
+    pub(crate) job_count: fn(u32) -> String,
+    pub(crate) job_asked: &'static str,
 }
 
 pub(crate) const KOREAN: Chat = Chat {
@@ -415,8 +427,6 @@ pub(crate) const KOREAN: Chat = Chat {
     title_field: "제목",
     url_field: "주소",
     code_field: "코드",
-    unconfined_field: "샌드박스",
-    unconfined_value: "쓰지 않아요",
     files_field: "파일",
     site_field: "사이트",
     content_field: "내용",
@@ -470,6 +480,9 @@ pub(crate) const KOREAN: Chat = Chat {
         Failure::Unreachable => "모델 서버에 닿지 못했어요. 인터넷 연결을 확인해 보세요.",
         Failure::Unfinished => "모델이 쓸 수 있는 답을 주지 않았어요",
         Failure::Other => "모델 서버가 요청을 받지 않았어요",
+        Failure::NoAgent => {
+            "대화를 맡은 코딩 에이전트를 어느 PC에서도 찾지 못했어요. 에이전트를 설치하거나 설정에서 대화 담당을 바꿔 주세요."
+        }
     },
     failure_reason_away: |failure| match failure {
         Failure::Key => {
@@ -481,6 +494,9 @@ pub(crate) const KOREAN: Chat = Chat {
         Failure::Other => {
             Some("모델 서버가 요청을 받지 않았어요. 이유는 PC의 채팅창에서 확인해 보세요.")
         }
+        Failure::NoAgent => Some(
+            "대화를 맡은 코딩 에이전트를 어느 PC에서도 찾지 못했어요. PC에 에이전트를 설치하거나 PC의 설정 창에서 대화 담당을 바꿔 주세요.",
+        ),
         Failure::Busy | Failure::Unreachable | Failure::Unfinished => None,
     },
     card_on_pc: |host, log_in| {
@@ -546,6 +562,29 @@ pub(crate) const KOREAN: Chat = Chat {
     connector_kept: |name| format!("{name} 커넥터를 연결했어요"),
     connector_failed: "커넥터를 추가하지 못했어요. 다시 부탁해 보세요.",
     connector_needs_client_id: "이 서버는 미리 등록한 앱으로만 로그인할 수 있어요. 설정의 커넥터에서 클라이언트 ID를 넣고 추가해 주세요.",
+    job_step: |step| match step {
+        Step::Search(words) => format!(
+            "{} 검색했어요",
+            followed(&format!("'{words}'"), Particle::Object)
+        ),
+        Step::Open(site) => format!("{site}에서 페이지를 열었어요"),
+        Step::Read(file) => format!("{} 읽었어요", followed(file, Particle::Object)),
+        Step::Write(file) => format!("{} 썼어요", followed(file, Particle::Object)),
+        Step::Change(file) => format!("{} 고쳤어요", followed(file, Particle::Object)),
+        Step::Look => String::from("파일을 찾아봤어요"),
+        Step::Run => String::from("명령을 실행했어요"),
+        Step::Browse => String::from("브라우저로 페이지를 봤어요"),
+        Step::Recall => String::from("지난 대화를 찾아봤어요"),
+        Step::Other => String::from("도구를 썼어요"),
+    },
+    job_handed: |name| format!("{} 일을 맡겼어요", followed(name, Particle::Subject)),
+    job_waiting: "맡기는 중이에요",
+    job_started: "일을 시작했어요",
+    job_finished: "다 했어요",
+    job_failed: "끝내지 못했어요",
+    job_steps: "과정",
+    job_count: |count| format!("{count}단계"),
+    job_asked: "맡긴 내용",
 };
 
 pub(crate) const ENGLISH: Chat = Chat {
@@ -669,8 +708,6 @@ pub(crate) const ENGLISH: Chat = Chat {
     title_field: "Title",
     url_field: "Address",
     code_field: "Code",
-    unconfined_field: "Sandbox",
-    unconfined_value: "Not used",
     files_field: "Files",
     site_field: "Site",
     content_field: "Content",
@@ -733,6 +770,9 @@ pub(crate) const ENGLISH: Chat = Chat {
         }
         Failure::Unfinished => "The model didn't give an answer I could use.",
         Failure::Other => "The model server didn't accept the request.",
+        Failure::NoAgent => {
+            "No PC has the coding agent chosen to carry the conversation. Install it, or choose another in settings."
+        }
     },
     failure_reason_away: |failure| match failure {
         Failure::Key => Some(
@@ -743,6 +783,9 @@ pub(crate) const ENGLISH: Chat = Chat {
         ),
         Failure::Other => Some(
             "The model server didn't accept the request. See why in the chat window on your PC.",
+        ),
+        Failure::NoAgent => Some(
+            "No PC has the coding agent chosen to carry the conversation. Install it on a PC, or choose another in the settings window on your PC.",
         ),
         Failure::Busy | Failure::Unreachable | Failure::Unfinished => None,
     },
@@ -821,4 +864,30 @@ pub(crate) const ENGLISH: Chat = Chat {
     connector_kept: |name| format!("Connected the {name} connector"),
     connector_failed: "Couldn't add the connector. Try asking again.",
     connector_needs_client_id: "This server signs in only apps registered with it beforehand. Enter that app's client ID under Connectors in the settings and add it there.",
+    job_step: |step| match step {
+        Step::Search(words) => format!("Searched for '{words}'"),
+        Step::Open(site) => format!("Opened a page on {site}"),
+        Step::Read(file) => format!("Read {file}"),
+        Step::Write(file) => format!("Wrote {file}"),
+        Step::Change(file) => format!("Changed {file}"),
+        Step::Look => String::from("Looked through files"),
+        Step::Run => String::from("Ran a command"),
+        Step::Browse => String::from("Looked at a page in the browser"),
+        Step::Recall => String::from("Looked through past conversations"),
+        Step::Other => String::from("Used a tool"),
+    },
+    job_handed: |name| format!("{name} handed it off"),
+    job_waiting: "Handing it off",
+    job_started: "Started",
+    job_finished: "Done",
+    job_failed: "Couldn't finish",
+    job_steps: "Steps",
+    job_count: |count| {
+        if count == 1 {
+            String::from("1 step")
+        } else {
+            format!("{count} steps")
+        }
+    },
+    job_asked: "What was asked",
 };

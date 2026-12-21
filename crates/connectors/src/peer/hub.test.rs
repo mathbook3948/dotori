@@ -882,3 +882,22 @@ async fn a_connection_that_only_says_it_joins_does_not_hold_up_a_join() {
     joined(&a, &b, &address).await;
     drop(silent);
 }
+
+#[tokio::test]
+async fn a_pc_reached_through_another_is_not_reached_directly() {
+    let (middle, one, two) = (pc("middle", true), pc("one", false), pc("two", false));
+    let [
+        (middle_hub, _middle_heard),
+        (one_hub, _one_heard),
+        (_two_hub, _two_heard),
+    ] = chain(&middle, &one, &two).await;
+    let (middle_key, two_key) = (
+        hex(&middle.config.identity.public),
+        hex(&two.config.identity.public),
+    );
+
+    assert!(one_hub.reached_directly(&middle_key));
+    assert!(!one_hub.reached_directly(&two_key));
+    assert!(middle_hub.reached_directly(&two_key));
+    assert!(!one_hub.reached_directly("nobody"));
+}

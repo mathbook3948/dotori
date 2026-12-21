@@ -358,15 +358,115 @@ async fn records_copied_from_another_pc_keep_their_numbers_and_count_once() {
 }
 
 #[tokio::test]
-async fn a_damaged_copy_is_refused_whole() {
+async fn a_copy_with_a_wrong_number_is_refused_whole() {
     let store = SqliteStore::new(scratch(), "here");
-    let good = Copied {
+    let odd = Copied {
+        id: String::from("not-a-number"),
+        device: String::from("there"),
+        line: String::from("{}"),
+    };
+    assert!(store.copy_in(vec![odd]).await.is_err());
+    assert!(store.is_empty().await.expect("checked"));
+}
+
+#[tokio::test]
+async fn a_line_a_newer_dotori_wrote_is_kept_and_passed_on_but_left_unread() {
+    let here_folder = scratch();
+    let here = SqliteStore::new(here_folder.clone(), "here");
+    let there = SqliteStore::new(scratch(), "there");
+    there
+        .append(vec![failed_at(DEC_31_2025, "a")])
+        .await
+        .expect("appended there");
+    let mut sent = there.after("there", "", 100, 1 << 20).await.expect("after");
+    let newer = Copied {
+        id: Uuid::now_v7().to_string(),
+        device: String::from("there"),
+        line: format!(
+            r#"{{"at_ms":{},"entry":{{"kind":"from_a_later_dotori","detail":"b"}}}}"#,
+            DEC_31_2025 + 1
+        ),
+    };
+    sent.push(newer.clone());
+
+    assert_eq!(here.copy_in(sent).await.expect("copied"), 2);
+
+    assert_eq!(details(&here.load().await.expect("loaded")), ["a"]);
+    let passed: Vec<String> = here
+        .after("there", "", 100, 1 << 20)
+        .await
+        .expect("after")
+        .into_iter()
+        .map(|copied| copied.line)
+        .collect();
+    assert_eq!(passed.last(), Some(&newer.line));
+    let year = here_folder.join(format!("{}.sqlite3", year_of(SystemTime::now())));
+    let columns = |id: &str| -> (String, Option<String>) {
+        Connection::open(&year)
+            .expect("opened")
+            .query_row(
+                "SELECT kind, text FROM records WHERE id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("kept")
+    };
+    assert_eq!(columns(&newer.id), (String::from("unread"), None));
+}
+
+#[tokio::test]
+async fn a_line_kept_unread_gets_its_columns_once_a_dotori_reads_it() {
+    let folder = scratch();
+    let store = SqliteStore::new(folder.clone(), "here");
+    store
+        .append(vec![failed_at(DEC_31_2025, "a")])
+        .await
+        .expect("appended");
+    let id = Uuid::now_v7().to_string();
+    let read = serde_json::to_string(&Line::of(&Record {
+        at: UNIX_EPOCH + Duration::from_millis(DEC_31_2025 + 1),
+        entry: Entry::Unsent {
+            text: String::from("b"),
+        },
+    }))
+    .expect("written");
+    let year = Connection::open(folder.join("2025.sqlite3")).expect("opened");
+    year.execute(
+        "INSERT INTO records (id, device, at_ms, kind, line) VALUES (?1, 'there', 0, 'unread', ?2)",
+        params![id, read],
+    )
+    .expect("kept unread by an older dotori");
+
+    assert_eq!(store.load().await.expect("loaded").len(), 2);
+
+    let (kind, at_ms): (String, i64) = year
+        .query_row(
+            "SELECT kind, at_ms FROM records WHERE id = ?1",
+            [&id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("kept");
+    assert_eq!(kind, "unsent");
+    assert_eq!(at_ms, i64::try_from(DEC_31_2025 + 1).expect("fits"));
+    assert!(
+        year.execute("UPDATE records SET kind = 'unread' WHERE id = ?1", [&id])
+            .is_err(),
+        "a row that was read never changes again"
+    );
+}
+
+#[tokio::test]
+async fn a_line_without_even_a_time_is_kept_and_does_not_stop_the_copy() {
+    let store = SqliteStore::new(scratch(), "here");
+    let odd = Copied {
         id: Uuid::now_v7().to_string(),
         device: String::from("there"),
         line: String::from("{}"),
     };
-    assert!(store.copy_in(vec![good]).await.is_err());
-    assert!(store.is_empty().await.expect("checked"));
+
+    assert_eq!(store.copy_in(vec![odd]).await.expect("copied"), 1);
+
+    assert!(store.load().await.expect("loaded").is_empty());
 }
 
 #[tokio::test]
@@ -930,4 +1030,42 @@ fn every_older_format_moves_to_this_one() {
     let formats = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/record/sqlite");
 
     crate::versioned::frozen(&formats, SCHEMA, UPGRADES).expect("every format moves");
+}
+
+#[test]
+fn a_file_moved_from_format_1_lets_only_unread_rows_get_columns() {
+    let folder = scratch();
+    std::fs::create_dir_all(&folder).expect("made");
+    let path = folder.join("2025.sqlite3");
+    let old = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/record/sqlite/1.sql"),
+    )
+    .expect("format 1");
+    let made = Connection::open(&path).expect("made");
+    made.execute_batch(&old).expect("schema");
+    made.execute_batch(
+        "INSERT INTO records (id, device, at_ms, kind, line) VALUES ('a', 'there', 0, 'unread', '{}');
+         INSERT INTO records (id, device, at_ms, kind, line) VALUES ('b', 'there', 0, 'unsent', '{}');",
+    )
+    .expect("kept");
+    made.pragma_update(None, "user_version", 1).expect("marked");
+    drop(made);
+
+    let moved = open(&path).expect("moved");
+
+    assert!(
+        moved
+            .execute("UPDATE records SET line = '[]' WHERE id = 'a'", [])
+            .is_err()
+    );
+    assert!(
+        moved
+            .execute("UPDATE records SET kind = 'unsent' WHERE id = 'a'", [])
+            .is_ok()
+    );
+    assert!(
+        moved
+            .execute("UPDATE records SET kind = 'heard' WHERE id = 'b'", [])
+            .is_err()
+    );
 }
