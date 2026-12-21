@@ -171,7 +171,11 @@ export function Chat() {
   }
 
   return (
-    <SafeAreaView testID="screen" style={styles.screen}>
+    <SafeAreaView
+      testID="screen"
+      style={styles.screen}
+      edges={["left", "right", "bottom"]}
+    >
       <KeyboardAvoidingView behavior="padding" style={styles.screen}>
         <View style={styles.lineArea}>
           <BlurTargetView ref={behind} style={styles.lineList}>
@@ -211,6 +215,8 @@ export function Chat() {
               onContentSizeChange={grew}
               onLayout={resized}
               scrollEventThrottle={64}
+              automaticallyAdjustsScrollIndicatorInsets={false}
+              scrollIndicatorInsets={{ top: over, bottom: under }}
               onScrollToIndexFailed={(failed) =>
                 list.current?.scrollToOffset({
                   offset: failed.averageItemLength * failed.index,
@@ -227,6 +233,7 @@ export function Chat() {
                   tintColor={palettes[scheme].muted}
                   colors={[palettes[scheme].muted]}
                   progressBackgroundColor={palettes[scheme].surface}
+                  progressViewOffset={over}
                 />
               }
               keyboardDismissMode="interactive"
@@ -241,13 +248,14 @@ export function Chat() {
             style={[styles.headFade, placed({ height: over })]}
             pointerEvents="none"
           />
-          <View
+          <SafeAreaView
+            edges={["top"]}
             style={styles.headFloat}
             pointerEvents="box-none"
             onLayout={(event) => setOver(event.nativeEvent.layout.height)}
           >
             <ChatHead styles={styles} scheme={scheme} onOpen={setPlacesAt} />
-          </View>
+          </SafeAreaView>
           <Animated.View
             testID="to-latest-place"
             pointerEvents={away ? "box-none" : "none"}

@@ -342,9 +342,19 @@ jobs:
           fi
           read -r id draft <<< "$found"
           if [ "$draft" = true ]; then
-            gh release upload "$TAG" dist/* --repo "$repo" --clobber
+            for file in dist/*; do
+              name="$(basename "$file")"
+              gh api "repos/$repo/releases/$id/assets" --paginate \
+                --jq ".[] | select(.name == \"$name\") | .id" |
+                while read -r stale; do
+                  gh api -X DELETE "repos/$repo/releases/assets/$stale"
+                done
+              gh api -X POST -H "Content-Type: application/octet-stream" \
+                "https://uploads.github.com/repos/$repo/releases/$id/assets?name=$name" \
+                --input "$file" --silent
+            done
             holds_what_was_built "$id"
-            gh release edit "$TAG" --repo "$repo" --draft=false
+            gh api -X PATCH "repos/$repo/releases/$id" -F draft=false --silent
           else
             holds_what_was_built "$id"
             echo "release $TAG is already published with exactly the files built here"

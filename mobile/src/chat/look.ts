@@ -452,7 +452,7 @@ function sheet(scheme: Scheme) {
       top: 0,
       left: 0,
       right: 0,
-      backgroundImage: `linear-gradient(${palette.canvas} 35%, ${palette.canvas}00)`,
+      backgroundImage: `linear-gradient(${palette.canvas}D9, ${palette.canvas}00)`,
     },
     pageBack: {
       width: HEAD_BUTTON,

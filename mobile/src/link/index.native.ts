@@ -1,5 +1,5 @@
 import { deviceName, modelName } from "expo-device";
-import { getLinkingURL, parse } from "expo-linking";
+import { getLinkingURL } from "expo-linking";
 import { LogBox, Platform, Settings } from "react-native";
 import { blocks, join, newDevice, newSeal, open } from "dotori-link";
 import { FAKE_PC, fakePairing, type FakePc } from "./fake";
@@ -21,6 +21,28 @@ function launchedWith(): string | null {
   return typeof argument === "string" ? argument : getLinkingURL();
 }
 
+function everyPair(url: string): readonly (readonly [string, string])[] {
+  const query = url.split("?")[1]?.split("#")[0] ?? "";
+  return query
+    .split("&")
+    .filter((pair) => pair !== "")
+    .map((pair) => {
+      const cut = pair.includes("=") ? pair.indexOf("=") : pair.length;
+      return [
+        decoded(pair.slice(0, cut)),
+        decoded(pair.slice(cut + 1)),
+      ] as const;
+    });
+}
+
+function decoded(part: string): string {
+  try {
+    return decodeURIComponent(part.replaceAll("+", " "));
+  } catch {
+    return part;
+  }
+}
+
 type Sampled = {
   readonly talk: readonly string[];
   readonly pc: FakePc;
@@ -29,21 +51,22 @@ type Sampled = {
 
 function sampled(): Sampled | null {
   const url = __DEV__ ? launchedWith() : null;
-  const asked = url === null ? null : parse(url).queryParams;
-  if (asked === null || asked[SAMPLED] === undefined) {
+  const pairs = url === null ? [] : everyPair(url);
+  if (!pairs.some(([key]) => key === SAMPLED)) {
     return null;
   }
-  const talk = asked[TALK];
-  const route = asked[ROUTE];
+  const first = (key: string): string | null =>
+    pairs.find(([name]) => name === key)?.[1] ?? null;
+  const has = (key: string): boolean => pairs.some(([name]) => name === key);
   return {
-    talk: talk === undefined ? [] : [talk].flat(),
+    talk: pairs.filter(([key]) => key === TALK).map(([, value]) => value),
     pc: {
-      quiet: asked[QUIET] !== undefined,
-      bare: asked[BARE] !== undefined,
-      away: asked[AWAY] !== undefined,
-      later: typeof asked[LATER] === "string" ? asked[LATER] : null,
+      quiet: has(QUIET),
+      bare: has(BARE),
+      away: has(AWAY),
+      later: first(LATER),
     },
-    route: typeof route === "string" ? route : null,
+    route: first(ROUTE),
   };
 }
 
