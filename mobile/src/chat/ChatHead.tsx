@@ -89,7 +89,7 @@ function Running({
         n: String(running.length),
       })}
       onPress={open}
-      style={styles.nameJobs}
+      style={[styles.name, styles.nameRow]}
     >
       <Text style={styles.nameText}>{name}</Text>
       <Ionicons

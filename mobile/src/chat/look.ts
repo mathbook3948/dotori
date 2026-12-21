@@ -1040,15 +1040,7 @@ function sheet(scheme: Scheme) {
       backgroundColor: palette.bubble,
     },
     nameText: { color: palette.text, ...typography.small, fontWeight: 600 },
-    nameJobs: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.xs,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.xs,
-      borderRadius: rounded.full,
-      backgroundColor: palette.bubble,
-    },
+    nameRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
     nameCount: { color: palette.muted, ...typography.small, fontWeight: 600 },
     ownerBubble: { ...bubble, backgroundColor: palette.primary },
     assistantBubble: {
