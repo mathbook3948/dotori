@@ -18,6 +18,8 @@ use super::sealed;
 
 const PEER_KEY: &str = "peer_key";
 
+const BUSY: std::time::Duration = std::time::Duration::from_secs(5);
+
 const FORMAT_2: &str = include_str!("../../formats/pc_store/2.sql");
 
 /// The key a store moved from format 1 is sealed with, and its id in the keychain, made before
@@ -42,25 +44,36 @@ impl PcStore {
     /// the lock that only one process at a time makes a key under, which stays held until the
     /// store is open. A store in any other format needs none.
     pub(super) fn sealing_for_format_1(&self) -> Result<Option<(Sealing, std::fs::File)>, String> {
-        if format_on_disk(&self.path) != Some(1) {
+        if format_on_disk(&self.path)? != Some(1) {
             return Ok(None);
         }
         let lock = keychain::lock(&self.lock_file)?;
-        if format_on_disk(&self.path) != Some(1) {
+        if format_on_disk(&self.path)? != Some(1) {
             return Ok(None);
         }
         Ok(Some((self.new_seal()?, lock)))
     }
 }
 
-fn format_on_disk(path: &std::path::Path) -> Option<i64> {
-    if !path.exists() {
-        return None;
+/// Takes away the key made for a move that did not go through, so no failed start leaves a key
+/// behind in the keychain.
+pub(super) fn unused((_, id): &Sealing) {
+    if let Some(id) = id {
+        keychain::forget_keychain(&sealed::account(*id));
     }
-    let connection = Connection::open(path).ok()?;
+}
+
+fn format_on_disk(path: &std::path::Path) -> Result<Option<i64>, String> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let fail = |error: rusqlite::Error| format!("{}: {error}", path.display());
+    let connection = Connection::open(path).map_err(fail)?;
+    connection.busy_timeout(BUSY).map_err(fail)?;
     connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
-        .ok()
+        .map(Some)
+        .map_err(fail)
 }
 
 fn sealed_from_format_1(

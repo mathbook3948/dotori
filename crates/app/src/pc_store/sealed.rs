@@ -31,7 +31,7 @@ const CHECK_TEXT: &str = "dotori pc";
 
 static KEYS: Mutex<BTreeMap<PathBuf, Secret<Key>>> = Mutex::new(BTreeMap::new());
 
-fn account(id: i64) -> String {
+pub(super) fn account(id: i64) -> String {
     format!("pc {id}")
 }
 

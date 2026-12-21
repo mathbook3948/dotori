@@ -196,11 +196,16 @@ impl PcStore {
         if connection.is_none() || !self.path.exists() {
             only_the_user(&self.path)?;
             let sealing = self.sealing_for_format_1()?;
-            let opened = self
-                .with_steps(sealing.as_ref().map(|(sealing, _)| sealing), |steps| {
-                    versioned::open(&self.path, PRAGMAS, SCHEMA, steps)
-                })?;
+            let opened = self.with_steps(sealing.as_ref().map(|(sealing, _)| sealing), |steps| {
+                versioned::open(&self.path, PRAGMAS, SCHEMA, steps)
+            });
+            if opened.is_err()
+                && let Some((sealing, _)) = &sealing
+            {
+                upgrade::unused(sealing);
+            }
             drop(sealing);
+            let opened = opened?;
             *connection = Some(versioned::Scrubbing::new(opened));
         }
         let opened = connection.as_mut().expect("opened");
