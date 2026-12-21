@@ -137,6 +137,7 @@ impl PcsView {
                                 spaced::wrapping()
                                     .items_center()
                                     .gap_x_2()
+                                    .gap_y_0p5()
                                     .child(
                                         div()
                                             .flex_none()
