@@ -2,6 +2,7 @@
 //! the time of each line, which shows while the pointer rests on it.
 
 use dotori_link::window::ToWindow;
+use jiff::Span;
 use jiff::Timestamp;
 use jiff::ZonedDateTime;
 use jiff::civil::Date;
@@ -105,6 +106,24 @@ pub(crate) fn day_name(date: Date, today: Date) -> String {
         (strings.day_this_year)(date)
     } else {
         (strings.day_other_year)(date)
+    }
+}
+
+/// A day near `today` in a few words: today, tomorrow or yesterday, a short date within a year
+/// either way, or the whole date past that.
+pub(crate) fn near_day(day: Date, today: Date) -> String {
+    let strings = &words().routines;
+    let year = Span::new().years(1);
+    if day == today {
+        String::from(strings.today)
+    } else if today.tomorrow().ok() == Some(day) {
+        String::from(strings.tomorrow)
+    } else if today.yesterday().ok() == Some(day) {
+        String::from(strings.yesterday)
+    } else if today.saturating_sub(year) < day && day < today.saturating_add(year) {
+        (strings.short_day)(day)
+    } else {
+        format!("{}.{:02}.{:02}", day.year(), day.month(), day.day())
     }
 }
 

@@ -165,3 +165,48 @@ fn each_language_names_the_day_and_the_time_its_own_way() {
         ("", "3:07", "PM")
     );
 }
+
+#[test]
+fn a_near_day_is_named_from_today_either_way() {
+    let today = date(2026, 12, 7);
+    let short = |day| (words().routines.short_day)(day);
+
+    assert_eq!(near_day(today, today), words().routines.today);
+    assert_eq!(
+        near_day(date(2026, 12, 8), today),
+        words().routines.tomorrow
+    );
+    assert_eq!(
+        near_day(date(2026, 12, 6), today),
+        words().routines.yesterday
+    );
+    assert_eq!(
+        near_day(date(2026, 12, 24), today),
+        short(date(2026, 12, 24))
+    );
+    assert_eq!(
+        near_day(date(2027, 1, 2), today),
+        short(date(2027, 1, 2)),
+        "a day in the coming year needs no year"
+    );
+    assert_eq!(
+        near_day(date(2027, 12, 6), today),
+        short(date(2027, 12, 6)),
+        "the day before a year from today is still within a year"
+    );
+    assert_eq!(
+        near_day(date(2027, 12, 7), today),
+        "2027.12.07",
+        "the same day a year on is written with its year"
+    );
+    assert_eq!(
+        near_day(date(2025, 12, 8), today),
+        short(date(2025, 12, 8)),
+        "a day less than a year ago needs no year"
+    );
+    assert_eq!(
+        near_day(date(2025, 12, 7), today),
+        "2025.12.07",
+        "the same day a year ago is written with its year"
+    );
+}
