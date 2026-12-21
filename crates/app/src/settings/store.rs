@@ -136,8 +136,36 @@ fn with<T>(
     done.map_err(|error| format!("{}: {error}", path.display()))
 }
 
+const UPGRADES: &[versioned::Upgrade<'static>] = &[&chosen_asks];
+
 fn open(path: &Path) -> Result<Connection, String> {
-    versioned::open(path, "", SCHEMA, &[])
+    versioned::open(path, "", SCHEMA, UPGRADES)
+}
+
+fn chosen_asks(connection: &Connection) -> rusqlite::Result<()> {
+    let found: Option<String> = connection
+        .query_row(
+            "SELECT value FROM parts WHERE name = ?1",
+            [CONNECTORS],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(mut connectors) = found.and_then(|found| serde_json::from_str::<Value>(&found).ok())
+    else {
+        return Ok(());
+    };
+    for connector in connectors.as_array_mut().into_iter().flatten() {
+        if let Some(ask) = connector.get_mut("ask")
+            && let Some(every) = ask.as_bool()
+        {
+            *ask = Value::from(if every { "every" } else { "never" });
+        }
+    }
+    connection.execute(
+        "UPDATE parts SET value = ?2 WHERE name = ?1",
+        params![CONNECTORS, connectors.to_string()],
+    )?;
+    Ok(())
 }
 
 fn read_timed(connection: &Connection) -> Result<(Settings, BTreeMap<String, i64>), String> {

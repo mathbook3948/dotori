@@ -39,6 +39,8 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS usage (\
     cache_write_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, seq INTEGER NOT NULL, \
     PRIMARY KEY (counter, hour_ms, model, work)) WITHOUT ROWID; \
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL)";
+
+const UPGRADES: &[versioned::Upgrade<'static>] = &[];
 const COLUMNS: &str = "counter, hour_ms, model, work, calls, input_tokens, cache_read_tokens, \
     cache_write_tokens, output_tokens";
 const HOUR_MS: i64 = 60 * 60 * 1000;
@@ -100,7 +102,7 @@ impl Usage {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if held.is_none() {
-            let opened = versioned::open(&self.path, "", SCHEMA, &[])?;
+            let opened = versioned::open(&self.path, "", SCHEMA, UPGRADES)?;
             let counter = getrandom::u64()
                 .map_err(|error| format!("no random source: {error}"))?
                 .cast_signed();

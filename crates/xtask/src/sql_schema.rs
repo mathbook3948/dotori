@@ -5,6 +5,7 @@ use std::path::Path;
 const SOURCES: &str = "crates";
 const SKIPPED_CRATE: &str = "crates/xtask/";
 const META: &str = "meta";
+const STEPS: [&str; 2] = ["UPGRADES", "with_steps"];
 const SHARED_TABLES: [&str; 1] = [META];
 const TIME_WORDS: [&str; 4] = ["timestamp", "created", "updated", "date_time"];
 const TIME_SUFFIXES: [&str; 2] = ["_at", "_time"];
@@ -199,16 +200,21 @@ pub fn violations(files: &[(String, String)], tests: &BTreeMap<String, String>) 
         if tables.is_empty() {
             continue;
         }
+        let steps = |code: &str| STEPS.iter().any(|steps| code.contains(steps));
         let checks = format_check(path).filter(|(test, folder)| {
-            tests.get(test).is_some_and(|test| {
-                test.contains("versioned::frozen(") && test.contains(&format!("\"{folder}\""))
-            })
+            steps(source)
+                && tests.get(test).is_some_and(|test| {
+                    test.contains("versioned::frozen(")
+                        && test.contains(&format!("\"{folder}\""))
+                        && steps(test)
+                })
         });
         if checks.is_none() {
             let folder = format_check(path).map_or_else(String::new, |(_, folder)| folder);
             found.push(format!(
                 "{path}: makes tables but its test does not check them with \
-                 `versioned::frozen` against \"{folder}\", which keeps every format's schema"
+                 `versioned::frozen` against \"{folder}\", which keeps every format's schema, \
+                 with the same steps the file opens with (`UPGRADES` or `with_steps`)"
             ));
         }
         for table in tables {

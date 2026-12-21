@@ -70,6 +70,8 @@ CREATE TRIGGER IF NOT EXISTS forgotten_never_shrinks BEFORE DELETE ON forgotten
 BEGIN SELECT RAISE(ABORT, 'what was forgotten stays forgotten'); END;
 ";
 
+const UPGRADES: &[versioned::Upgrade<'static>] = &[];
+
 /// The raw record in SQLite, one file per year in one folder, such as `2026.sqlite3`.
 /// Each record has a UUID v7 number that only grows on this PC, the PC that made it, its full
 /// form, and its time, channel, place, sender, role, and text in their own columns for search.
@@ -241,7 +243,7 @@ impl Book {
 }
 
 fn open(path: &Path) -> Result<Connection, RecordError> {
-    versioned::open(path, PRAGMAS, SCHEMA, &[]).map_err(fail)
+    versioned::open(path, PRAGMAS, SCHEMA, UPGRADES).map_err(fail)
 }
 
 fn years(folder: &Path) -> Result<Vec<i64>, RecordError> {

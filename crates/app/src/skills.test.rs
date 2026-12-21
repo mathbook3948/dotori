@@ -589,5 +589,5 @@ fn a_skill_kept_by_another_process_counts_a_change_the_daemon_can_read() {
 fn every_older_format_moves_to_this_one() {
     let formats = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/skills");
 
-    dotori_connectors::versioned::frozen(&formats, SCHEMA, &[]).expect("every format moves");
+    dotori_connectors::versioned::frozen(&formats, SCHEMA, UPGRADES).expect("every format moves");
 }

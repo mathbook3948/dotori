@@ -4,5 +4,43 @@ use super::*;
 fn every_older_format_moves_to_this_one() {
     let formats = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/settings/store");
 
-    dotori_connectors::versioned::frozen(&formats, SCHEMA, &[]).expect("every format moves");
+    dotori_connectors::versioned::frozen(&formats, SCHEMA, UPGRADES).expect("every format moves");
+}
+
+#[test]
+fn a_connector_that_asked_every_time_still_does_after_the_move() {
+    let folder = std::env::temp_dir().join(format!("dotori-settings-asks-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("made");
+    let path = folder.join("settings.sqlite3");
+    let old = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/settings/store/1.sql"),
+    )
+    .expect("format 1");
+    let made = Connection::open(&path).expect("made");
+    made.execute_batch(&old).expect("schema");
+    made.execute(
+        "INSERT INTO parts (name, value) VALUES ('mcp', ?1)",
+        [r#"[{"name":"a","url":"http://127.0.0.1:9/a","ask":true},{"name":"b","url":"http://127.0.0.1:9/b","ask":false},{"name":"c","url":"http://127.0.0.1:9/c"}]"#],
+    )
+    .expect("kept");
+    made.pragma_update(None, "user_version", 1).expect("marked");
+    drop(made);
+
+    let opened = open(&path).expect("moved");
+    let (settings, _) = read_timed(&opened).expect("read");
+
+    assert_eq!(
+        settings
+            .mcp
+            .iter()
+            .map(|connector| (connector.name.as_str(), connector.ask))
+            .collect::<Vec<_>>(),
+        [
+            ("a", super::super::Ask::Every),
+            ("b", super::super::Ask::Never),
+            ("c", super::super::Ask::Never)
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&folder);
 }

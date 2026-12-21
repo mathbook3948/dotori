@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS meta (\
     key TEXT PRIMARY KEY, \
     value INTEGER NOT NULL\
 );";
+
+const UPGRADES: &[versioned::Upgrade<'static>] = &[];
 const CHECK: &str = "key";
 const VAULT_ID: &str = "vault_id";
 const KEY_PLACE: &str = "key_place";
@@ -139,10 +141,7 @@ impl Vault {
         let mut held = self.held.lock().expect("unpoisoned");
         if held.is_none() {
             *held = Some(versioned::Scrubbing::new(versioned::open(
-                &self.path,
-                PRAGMAS,
-                SCHEMA,
-                &[],
+                &self.path, PRAGMAS, SCHEMA, UPGRADES,
             )?));
         }
         let connection = held.as_mut().expect("opened");

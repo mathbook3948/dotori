@@ -51,6 +51,12 @@ pub fn open(
             path.display()
         ));
     }
+    if found < NEW {
+        return Err(format!(
+            "{} is marked with format {found}, which no dotori writes",
+            path.display()
+        ));
+    }
     if found > version {
         return Err(format!(
             "{} was written by a newer dotori (format {found}, this one reads up to {version})",
@@ -259,25 +265,24 @@ fn new_id() -> u64 {
 }
 
 fn shape(connection: &Connection) -> rusqlite::Result<Vec<String>> {
-    let mut names = connection.prepare(
-        "SELECT type, name, tbl_name FROM sqlite_schema \
-         WHERE name NOT LIKE 'sqlite_%' AND type IN ('table', 'index') ORDER BY type, name",
-    )?;
+    let mut names = connection
+        .prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name")?;
     let found = names
         .query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut shape = Vec::new();
-    for (kind, name, table) in found {
-        let pragma = if kind == "table" {
-            "SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_xinfo(?1)"
-        } else {
-            "SELECT name, '', 0, NULL, seqno FROM pragma_index_info(?1)"
+    for (kind, name, table, sql) in found {
+        let pragma = match kind.as_str() {
+            "table" => "SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_xinfo(?1)",
+            "index" => "SELECT name, '', 0, NULL, seqno FROM pragma_index_xinfo(?1)",
+            _ => "SELECT NULL, '', 0, NULL, 0 WHERE ?1 IS NULL",
         };
         let mut columns = connection.prepare(pragma)?;
         let columns = columns
@@ -292,9 +297,28 @@ fn shape(connection: &Connection) -> rusqlite::Result<Vec<String>> {
                 ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        shape.push(format!("{kind} {name} on {table}: {}", columns.join(", ")));
+        let sql = sql.as_deref().map(written).unwrap_or_default();
+        shape.push(format!(
+            "{kind} {name} on {table}: {} [{sql}]",
+            columns.join(", ")
+        ));
     }
     Ok(shape)
+}
+
+fn written(sql: &str) -> String {
+    let words = sql
+        .replace('"', "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut text = words.replace("IF NOT EXISTS ", "");
+    for mark in ["(", ")", ","] {
+        text = text
+            .replace(&format!(" {mark}"), mark)
+            .replace(&format!("{mark} "), mark);
+    }
+    text
 }
 
 #[cfg(test)]

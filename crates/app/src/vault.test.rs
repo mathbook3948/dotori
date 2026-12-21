@@ -368,5 +368,5 @@ fn a_secret_another_pc_removed_leaves_its_sealed_value_in_neither_the_file_nor_i
 fn every_older_format_moves_to_this_one() {
     let formats = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/vault");
 
-    dotori_connectors::versioned::frozen(&formats, SCHEMA, &[]).expect("every format moves");
+    dotori_connectors::versioned::frozen(&formats, SCHEMA, UPGRADES).expect("every format moves");
 }

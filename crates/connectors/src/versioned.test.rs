@@ -235,3 +235,32 @@ fn a_log_an_earlier_process_left_is_scrubbed_after_the_first_work() {
     assert_eq!(std::fs::metadata(&log).expect("kept").len(), 0);
     drop(holder);
 }
+
+#[test]
+fn a_step_that_leaves_an_old_check_in_place_is_caught() {
+    let formats = folder("checks");
+    std::fs::create_dir_all(&formats).expect("made");
+    let old = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, kind TEXT CHECK (kind IN ('a')))";
+    let new = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, kind TEXT CHECK (kind IN ('a', 'b')))";
+    std::fs::write(formats.join("1.sql"), old).expect("kept");
+    std::fs::write(formats.join("2.sql"), new).expect("kept");
+    let skipped = |_: &Connection| Ok(());
+
+    let caught = frozen(&formats, new, &[&skipped]).expect_err("caught");
+
+    assert!(caught.contains("does not end up"), "{caught}");
+}
+
+#[test]
+fn a_file_marked_with_a_format_below_zero_is_refused_and_left_as_it_was() {
+    let path = folder("below").join("notes.sqlite3");
+    open(&path, "", SCHEMA, &[]).expect("opened");
+    Connection::open(&path)
+        .expect("opened")
+        .pragma_update(None, "user_version", -3)
+        .expect("marked");
+
+    open(&path, "", SCHEMA, &[&noted]).expect_err("refused");
+
+    assert_eq!(version(&path), -3);
+}

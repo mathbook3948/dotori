@@ -195,13 +195,13 @@ impl PcStore {
         });
         if connection.is_none() || !self.path.exists() {
             only_the_user(&self.path)?;
-            let from_1 = |connection: &Connection| self.sealed_from_format_1(connection);
-            *connection = Some(versioned::Scrubbing::new(versioned::open(
-                &self.path,
-                PRAGMAS,
-                SCHEMA,
-                &[&from_1],
-            )?));
+            let sealing = self.sealing_for_format_1()?;
+            let opened = self
+                .with_steps(sealing.as_ref().map(|(sealing, _)| sealing), |steps| {
+                    versioned::open(&self.path, PRAGMAS, SCHEMA, steps)
+                })?;
+            drop(sealing);
+            *connection = Some(versioned::Scrubbing::new(opened));
         }
         let opened = connection.as_mut().expect("opened");
         opened

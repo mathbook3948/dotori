@@ -929,5 +929,5 @@ async fn the_last_message_heard_in_a_place_is_found() {
 fn every_older_format_moves_to_this_one() {
     let formats = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/record/sqlite");
 
-    crate::versioned::frozen(&formats, SCHEMA, &[]).expect("every format moves");
+    crate::versioned::frozen(&formats, SCHEMA, UPGRADES).expect("every format moves");
 }

@@ -722,8 +722,8 @@ fn copy_folder(from: &Path, to: &Path) {
 }
 
 /// A home that the PC `pc` of two linked test PCs left with dotori `version`, which made it with
-/// its own end-to-end test: a routine, a token in the vault, a kept fact, and the owner's
-/// instructions, said on the first and copied to the later.
+/// its own end-to-end test: a routine, a token in the vault, a kept fact, the owner's
+/// instructions, and a connector that asks every time, kept on the first and copied to the later.
 fn left_by(version: &str, pc: &str) -> PathBuf {
     let made = home(&format!("left-by-{version}-{pc}"));
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -800,8 +800,14 @@ async fn two_pcs_dotori_0_1_6_left_open_with_all_they_kept_and_link_again() {
     let routine = window.asked_to_set_up("할 일").await;
     window.decide(routine, true).await;
     window.reply(model::ROUTINE_ALLOWED).await;
+    assert_eq!(routines_named(&first, "할 일"), 1);
     window.say("안녕").await;
     window.reply(model::ADDRESSED).await;
+    assert!(
+        part(&first, "mcp").is_some_and(|connectors| connectors.contains("\"ask\":\"every\"")),
+        "a connector that asked every time still does: {:?}",
+        part(&first, "mcp")
+    );
 
     let mut joined = Window::open(&later).await;
     joined

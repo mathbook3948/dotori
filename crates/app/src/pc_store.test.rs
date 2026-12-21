@@ -657,9 +657,13 @@ fn formats() -> PathBuf {
 fn every_older_format_moves_to_this_one() {
     let scratch = Scratch::new();
     let store = scratch.store();
-    let from_1 = |connection: &Connection| store.sealed_from_format_1(connection);
+    let sealing = store.new_seal().expect("a key");
 
-    versioned::frozen(&formats(), SCHEMA, &[&from_1]).expect("every format moves");
+    store
+        .with_steps(Some(&sealing), |steps| {
+            versioned::frozen(&formats(), SCHEMA, steps)
+        })
+        .expect("every format moves");
 }
 
 fn store_in_format_1(scratch: &Scratch, identity: &str) {
