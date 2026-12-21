@@ -33,7 +33,7 @@ const JOIN: &str = "Noise_IKpsk1_25519_ChaChaPoly_BLAKE2s";
 /// What both sides mix into every handshake, so a handshake meant for something else fails.
 pub const PROLOGUE: &[u8] = b"dotori peers";
 /// The version of what PCs say to each other. Two PCs link only when theirs is the same.
-pub const PROTOCOL: u32 = 11;
+pub const PROTOCOL: u32 = 12;
 const FRAME: usize = 65535;
 const TAG: usize = 16;
 const PIECE: usize = FRAME - TAG - 1;

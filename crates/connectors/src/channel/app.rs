@@ -39,6 +39,7 @@ use dotori_link::quote::QuoteForm;
 use dotori_link::room::RoomName;
 use dotori_link::window::AskFace;
 use dotori_link::window::FormFace;
+use dotori_link::window::JobNow;
 use dotori_link::window::Persona;
 use dotori_link::window::RanFace;
 use dotori_link::window::STILL;
@@ -68,6 +69,7 @@ const BACKLOG: usize = 500;
 const LIVE: usize = 1024;
 const WINDOWS: usize = 32;
 const PHONES: usize = 8;
+const JOBS: usize = 32;
 const REVEAL_FOR: Duration = Duration::from_secs(30);
 
 /// What the owner splits apart on the memory page, by its number.
@@ -115,6 +117,7 @@ struct Hub {
     browser: watch::Sender<Option<String>>,
     persona: watch::Sender<Option<String>>,
     working: watch::Sender<bool>,
+    jobs: watch::Sender<BTreeMap<String, JobNow>>,
     decisions: Mutex<Option<mpsc::UnboundedSender<Decision>>>,
     forgets: Mutex<Option<mpsc::UnboundedSender<String>>>,
     splits: Mutex<Option<mpsc::UnboundedSender<Split>>>,
@@ -234,6 +237,7 @@ impl AppChannel {
                 browser: watch::channel(None).0,
                 persona: watch::channel(None).0,
                 working: watch::channel(false).0,
+                jobs: watch::channel(BTreeMap::new()).0,
                 decisions: Mutex::new(None),
                 forgets: Mutex::new(None),
                 splits: Mutex::new(None),
@@ -367,6 +371,46 @@ impl AppChannel {
     /// This daemon's run, which numbers its lines. A restarted daemon numbers them anew.
     pub fn run_id(&self) -> &str {
         &self.run
+    }
+
+    /// Shows every window a job dotori handed to a sub-session, where it sits in the
+    /// conversation.
+    pub fn job(&self, id: String, title: String, about: String) {
+        self.hub.publish(&ToWindow::Job {
+            id,
+            title,
+            about,
+            at: now_ms(),
+            ended: None,
+        });
+    }
+
+    /// Tells every window, now and as each joins, how the job `now.id` goes. Of the jobs that
+    /// ended, only the last ones are kept.
+    pub fn job_now(&self, now: JobNow) {
+        self.hub.jobs.send_if_modified(|jobs| {
+            if jobs.get(&now.id) == Some(&now) {
+                return false;
+            }
+            jobs.insert(now.id.clone(), now);
+            while jobs.len() > JOBS {
+                let oldest = jobs
+                    .values()
+                    .filter(|job| job.ended.is_some())
+                    .min_by_key(|job| job.started)
+                    .map(|job| job.id.clone());
+                let Some(oldest) = oldest else {
+                    break;
+                };
+                jobs.remove(&oldest);
+            }
+            true
+        });
+    }
+
+    /// How each job this PC knows of goes now.
+    pub fn jobs_now(&self) -> Vec<JobNow> {
+        self.hub.jobs.borrow().values().cloned().collect()
     }
 
     /// Shows every window a call dotori wants the owner to allow first, with the card worded for

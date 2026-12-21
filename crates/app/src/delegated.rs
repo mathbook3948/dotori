@@ -1,0 +1,172 @@
+//! The jobs dotori hands to sub-sessions, as every window shows them: the job where it sits in
+//! the conversation, and how it goes now. The PC that runs a job words each step and tells its
+//! own windows and every linked PC, whose windows show it too, so a phone or another PC's window
+//! sees a job wherever it runs.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::OnceLock;
+
+use dotori_connectors::channel::app::AppChannel;
+use dotori_connectors::peer::hub::Heard;
+use dotori_core::clock::now_ms;
+use dotori_core::sub_session::Step;
+use dotori_core::sub_session::Steps;
+use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::sub_session::SubSessionSpec;
+use dotori_link::window::JobEnd;
+use dotori_link::window::JobNow;
+use dotori_link::window::JobStep;
+use serde_json::Value;
+use serde_json::json;
+
+use crate::main_session::Linked;
+use crate::words::words;
+
+const NOW: &str = "job_now";
+/// How many of a job's last steps windows are told.
+pub(crate) const SHOWN: usize = 30;
+
+/// The jobs this PC hands out or runs, and the windows and PCs it tells about them.
+#[derive(Default)]
+pub(crate) struct Delegated {
+    app: OnceLock<Arc<AppChannel>>,
+    linked: OnceLock<Linked>,
+    running: Mutex<HashMap<String, JobNow>>,
+}
+
+impl Delegated {
+    /// Tells the windows here through `app`. Give it before any job is handed out.
+    pub(crate) fn serve(&self, app: Arc<AppChannel>) {
+        let _ = self.app.set(app);
+    }
+
+    /// Tells the other PCs once they are linked.
+    pub(crate) fn link(&self, linked: Linked) {
+        let _ = self.linked.set(linked);
+    }
+
+    /// Shows every window the job the main session here just handed out.
+    pub(crate) fn handed(&self, spec: &SubSessionSpec) {
+        if spec.id.is_empty() {
+            return;
+        }
+        if let Some(app) = self.app.get() {
+            app.job(spec.id.clone(), spec.title.clone(), spec.about.clone());
+        }
+    }
+
+    /// Starts telling how the job `spec`, which runs here now, goes.
+    pub(crate) fn started(&self, spec: &SubSessionSpec) {
+        if spec.id.is_empty() {
+            return;
+        }
+        let now = JobNow {
+            id: spec.id.clone(),
+            started: now_ms(),
+            ..JobNow::default()
+        };
+        self.change(&spec.id, Some(now), |_| {});
+    }
+
+    /// What hears the steps of the job `spec`, which runs here.
+    pub(crate) fn steps(self: &Arc<Self>, spec: &SubSessionSpec) -> Arc<dyn Steps> {
+        Arc::new(Heeding {
+            delegated: Arc::clone(self),
+            id: spec.id.clone(),
+        })
+    }
+
+    /// Tells how the job `spec`, which ran here, ended.
+    pub(crate) fn ended(&self, spec: &SubSessionSpec, outcome: &SubSessionOutcome) {
+        let finished = matches!(outcome, SubSessionOutcome::Finished(_));
+        self.change(&spec.id, None, |now| {
+            now.ended = Some(JobEnd {
+                at: now_ms(),
+                finished,
+            });
+        });
+        self.running.lock().expect("unpoisoned").remove(&spec.id);
+    }
+
+    fn step(&self, id: &str, step: &Step) {
+        let said = (words().chat.job_step)(step);
+        self.change(id, None, |now| {
+            if now.steps.len() >= SHOWN {
+                now.steps.remove(0);
+            }
+            now.steps.push(JobStep { at: now_ms(), said });
+            now.count = now.count.saturating_add(1);
+        });
+    }
+
+    fn change(&self, id: &str, fresh: Option<JobNow>, change: impl FnOnce(&mut JobNow)) {
+        let now = {
+            let mut running = self.running.lock().expect("unpoisoned");
+            let now = match fresh {
+                Some(fresh) => running.entry(id.to_owned()).insert_entry(fresh).into_mut(),
+                None => match running.get_mut(id) {
+                    Some(now) => now,
+                    None => return,
+                },
+            };
+            change(now);
+            now.clone()
+        };
+        self.tell(&now);
+    }
+
+    fn tell(&self, now: &JobNow) {
+        if let Some(app) = self.app.get() {
+            app.job_now(now.clone());
+        }
+        if let Some(linked) = self.linked.get() {
+            linked.hub.broadcast(&json!({ "kind": NOW, "now": now }));
+        }
+    }
+
+    /// Takes how a job another PC runs goes, and tells a PC that links how the jobs here go.
+    /// Says whether `heard` was only about a job.
+    pub(crate) fn hear(&self, heard: &Heard) -> bool {
+        match heard.message.get("kind").and_then(Value::as_str) {
+            Some(NOW) => {
+                let now = heard
+                    .message
+                    .get("now")
+                    .cloned()
+                    .and_then(|now| serde_json::from_value::<JobNow>(now).ok());
+                if let (Some(now), Some(app)) = (now, self.app.get()) {
+                    app.job_now(now);
+                }
+                true
+            }
+            Some("linked") => {
+                if let (Some(linked), Some(app)) = (self.linked.get(), self.app.get()) {
+                    for now in app.jobs_now() {
+                        linked
+                            .hub
+                            .send(&heard.public_key, json!({ "kind": NOW, "now": now }));
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+}
+
+struct Heeding {
+    delegated: Arc<Delegated>,
+    id: String,
+}
+
+impl Steps for Heeding {
+    fn step(&self, step: Step) {
+        self.delegated.step(&self.id, &step);
+    }
+}
+
+#[cfg(test)]
+#[path = "delegated.test.rs"]
+mod tests;

@@ -121,6 +121,9 @@ impl ChatView {
             clicked: HashSet::new(),
             whole: HashSet::new(),
             unfolded: HashMap::new(),
+            jobs: HashMap::new(),
+            jobs_open: HashMap::new(),
+            ticking: None,
             failure_open: None,
             live: false,
             entered: HashMap::new(),
@@ -187,6 +190,8 @@ impl ChatView {
                 self.clicked.clear();
                 self.whole.clear();
                 self.unfolded.clear();
+                self.jobs.clear();
+                self.jobs_open.clear();
                 self.failure_open = None;
                 self.browser_at = None;
                 self.rooms.clear();
@@ -238,6 +243,9 @@ impl ChatView {
             ToWindow::Live => self.live = true,
             ToWindow::Reveal { at } => self.reveal(at, cx),
             ToWindow::Working { busy } => self.busy = busy,
+            ToWindow::JobNow { now } => {
+                self.jobs.insert(now.id.clone(), now);
+            }
             event => self.show(event, now(cx)),
         }
     }

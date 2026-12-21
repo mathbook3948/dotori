@@ -53,6 +53,7 @@ use crate::confirm::DecisionChannel;
 use crate::confirm::Guarded;
 use crate::confirm::Waits;
 use crate::connector_states;
+use crate::delegated::Delegated;
 use crate::desktop::Desktops;
 use crate::door;
 use crate::door::Name;
@@ -245,7 +246,8 @@ pub(crate) async fn serve(
         Some(tools) => Arc::clone(tools) as Arc<dyn InTab>,
         None => Arc::new(NoTools),
     };
-    let handoff = Arc::new(Handoff::default());
+    let delegated = Arc::new(Delegated::default());
+    let handoff = Arc::new(Handoff::new(Arc::clone(&delegated)));
     let fleet = Arc::new(Fleet::default());
     let desktops = Desktops::new(Desktops::helper(), home.work(), home.settings());
     let permits = Arc::new(Permits::default());
@@ -254,6 +256,7 @@ pub(crate) async fn serve(
         let shared = shared.clone();
         let fleet = Arc::clone(&fleet);
         let permits = Arc::clone(&permits);
+        let delegated = Arc::clone(&delegated);
         move |settings: &Settings| -> Arc<dyn SubSessionRunner> {
             let providers = settings
                 .sub_sessions
@@ -261,7 +264,13 @@ pub(crate) async fn serve(
                 .unwrap_or_default()
                 .effective();
             fleet.set_own(providers.iter().map(Listed::of).collect());
-            chosen_sub_sessions(&home, settings, shared.clone(), permits.clone())
+            chosen_sub_sessions(
+                &home,
+                settings,
+                shared.clone(),
+                permits.clone(),
+                Arc::clone(&delegated),
+            )
         }
     };
     let records = open_record(&home)?;
@@ -322,6 +331,7 @@ pub(crate) async fn serve(
         app.keeping(Arc::new(drawer));
     }
     let app = Arc::new(app);
+    delegated.serve(Arc::clone(&app));
     app.persona(identity::persona());
     let telling = Arc::clone(&app);
     let _telling = Following(tokio::spawn(async move {
@@ -581,6 +591,7 @@ pub(crate) async fn serve(
         }
         browser.link(linked.clone(), runs_job(Arc::clone(&records)));
         handoff.link(linked.clone(), Arc::clone(&records));
+        delegated.link(linked.clone());
         fleet.link(linked.clone());
         desktops.link(linked.clone());
     }
@@ -647,6 +658,7 @@ pub(crate) async fn serve(
                 decisions: decide_tx,
                 forms: Arc::clone(&forms),
                 handoff: Arc::clone(&handoff),
+                delegated: Arc::clone(&delegated),
                 settings_copies,
                 vault: Arc::clone(&vault),
                 replication,

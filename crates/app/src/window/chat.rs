@@ -10,6 +10,7 @@ use dotori_link::form;
 use dotori_link::quote::QuoteForm;
 use dotori_link::room::RoomName;
 use dotori_link::window::FromWindow;
+use dotori_link::window::JobNow;
 use dotori_link::window::RanFace;
 use dotori_link::window::RanNote;
 use dotori_link::window::RanOutput;
@@ -171,6 +172,9 @@ pub(crate) struct ChatView {
     clicked: HashSet<u64>,
     whole: HashSet<u64>,
     unfolded: HashMap<u64, Instant>,
+    jobs: HashMap<String, JobNow>,
+    jobs_open: HashMap<String, Instant>,
+    ticking: Option<Task<()>>,
     failure_open: Option<(usize, Instant)>,
     live: bool,
     entered: HashMap<usize, Instant>,
@@ -498,9 +502,11 @@ impl Render for ChatView {
             .retain(|_, at| MESSAGE_ENTER.moving(now.saturating_duration_since(*at)));
         let following = self.step_follow(now);
         let jumping = self.step_jump(now);
+        self.keep_ticking(cx);
         let unfolding = self
             .unfolded
             .values()
+            .chain(self.jobs_open.values())
             .chain(self.failure_open.as_ref().map(|(_, at)| at))
             .any(|at| MESSAGE_ENTER.moving(now.saturating_duration_since(*at)));
         if following || jumping || unfolding || !self.entered.is_empty() {
@@ -837,6 +843,7 @@ mod files;
 mod follow;
 mod form_card;
 mod header;
+mod job_card;
 mod line_menu;
 mod page_card;
 mod pages;

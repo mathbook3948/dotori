@@ -1,6 +1,6 @@
-use std::sync::Mutex;
 use std::time::Duration;
 
+use dotori_core::sub_session::Step;
 use dotori_core::sub_session::SubSessionOutcome;
 
 use super::super::AllowAll;
@@ -88,10 +88,7 @@ fn working(http: bool, mut on_prompt: impl FnMut(&Value) -> Vec<Value> + Send + 
 
 #[tokio::test]
 async fn a_session_gives_the_last_message_after_the_last_tool_call() {
-    let approver = Recorded {
-        allow: true,
-        asked: Mutex::new(Vec::new()),
-    };
+    let approver = Recorded::new(true);
     let mut prompt_id = Value::Null;
     let answer = working(true, move |message| {
         let id = message.get("id").cloned().unwrap_or(Value::Null);
@@ -178,10 +175,7 @@ async fn a_session_gives_the_last_message_after_the_last_tool_call() {
 
 #[tokio::test]
 async fn a_refusal_picks_the_reject_option() {
-    let approver = Recorded {
-        allow: false,
-        asked: Mutex::new(Vec::new()),
-    };
+    let approver = Recorded::new(false);
     let mut prompt_id = Value::Null;
     let answer = working(true, move |message| {
         if method(message) == "session/prompt" {
@@ -402,4 +396,38 @@ async fn a_request_dotori_does_not_offer_is_refused() {
         .find(|message| message.get("id") == Some(&json!(7)))
         .expect("answered");
     assert_eq!(refused["error"]["code"], -32601);
+}
+
+#[tokio::test]
+async fn each_tool_call_the_agent_starts_is_heard_as_a_step() {
+    let approver = Recorded::new(true);
+    let answer = working(true, move |message| {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        if method(message) != "session/prompt" {
+            return Vec::new();
+        }
+        vec![
+            update(json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "t1",
+                "title": "Read notes.md",
+                "kind": "read",
+                "locations": [{ "path": "/w/notes.md" }],
+            })),
+            update(
+                json!({ "sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed" }),
+            ),
+            update(
+                json!({ "sessionUpdate": "tool_call", "toolCallId": "t2", "title": "ls -la", "kind": "execute" }),
+            ),
+            chunk("Done.", "m1"),
+            reply(&id, json!({ "stopReason": "end_turn" })),
+        ]
+    });
+    let (outcome, _) = talk(&approver, None, None, Duration::from_secs(5), answer).await;
+    assert_eq!(outcome, SubSessionOutcome::Finished(String::from("Done.")));
+    assert_eq!(
+        *approver.steps.lock().expect("unpoisoned"),
+        vec![Step::Read(String::from("notes.md")), Step::Run]
+    );
 }

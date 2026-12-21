@@ -886,3 +886,23 @@ export function settingsRefusal(row: string, value: string): string | null {
     ? `지침은 ${String(longest)}자까지 적을 수 있어요`
     : `이름은 ${String(longest)}자까지 쓸 수 있어요`;
 }
+
+export const SAMPLE_JOB_ASK = "맡김 샘플";
+
+export const SAMPLE_JOB_TITLE = "이번 주 날씨 정리";
+
+export const SAMPLE_JOB_ABOUT =
+  "이번 주 서울 날씨를 찾아서 요일별로 정리해 달라고 했어요.";
+
+export const SAMPLE_JOB_TOLD = "맡겼어요. 다 되면 알려 드릴게요.";
+
+export const SAMPLE_JOB_STEPS: readonly string[] = [
+  "'서울 이번 주 날씨'를 검색했어요",
+  "weather.example에서 페이지를 열었어요",
+  "'서울 미세먼지 예보'를 검색했어요",
+  "날씨.md를 썼어요",
+];
+
+export const SAMPLE_JOB_BACK = "정리했어요. 목요일 오후에만 비가 와요.";
+
+export const SAMPLE_JOB_STEP_MS = 1000;

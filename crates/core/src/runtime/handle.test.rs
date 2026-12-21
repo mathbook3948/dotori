@@ -447,6 +447,7 @@ fn panicking_sub_session_is_reported_as_failed() {
                     folder: None,
                     provider: None,
                     pc: None,
+                    ..SubSessionSpec::default()
                 })],
                 trace: None,
                 unsent: None,
@@ -562,6 +563,7 @@ fn shutdown_returns_while_a_model_call_and_a_sub_session_hang() {
                         folder: None,
                         provider: None,
                         pc: None,
+                        ..SubSessionSpec::default()
                     })],
                     trace: None,
                     unsent: None,
@@ -958,6 +960,7 @@ fn work_cut_off_by_a_restart_is_reported_as_stopped() {
             folder: None,
             provider: None,
             pc: None,
+            ..SubSessionSpec::default()
         };
         let store = Arc::new(MemoryStore::default());
         store.records.lock().expect("unpoisoned").extend([
@@ -1031,6 +1034,7 @@ fn work_another_pc_started_is_left_for_that_pc_to_close() {
             folder: None,
             provider: None,
             pc: None,
+            ..SubSessionSpec::default()
         };
         let store = Arc::new(MemoryStore {
             elsewhere: vec![0],
@@ -1090,6 +1094,7 @@ fn a_sub_session_still_running_when_the_main_session_stops_is_recorded_as_stoppe
                         folder: None,
                         provider: None,
                         pc: None,
+                        ..SubSessionSpec::default()
                     })],
                     trace: None,
                     unsent: None,
@@ -1137,6 +1142,7 @@ fn a_result_another_pc_recorded_does_not_close_work_started_here() {
             folder: None,
             provider: None,
             pc: None,
+            ..SubSessionSpec::default()
         };
         let store = Arc::new(MemoryStore {
             elsewhere: vec![1],
@@ -1195,6 +1201,7 @@ fn handing_off_leaves_running_sub_sessions_open_and_their_results_come_in_later(
             folder: None,
             provider: None,
             pc: None,
+            ..SubSessionSpec::default()
         };
         let store = Arc::new(MemoryStore::default());
         let (app, probe) = FakeChannel::new("app");
@@ -1287,6 +1294,7 @@ fn a_result_another_pc_recorded_is_shown_but_not_recorded_again_and_a_stray_one_
             folder: None,
             provider: None,
             pc: None,
+            ..SubSessionSpec::default()
         };
         let store = Arc::new(MemoryStore {
             elsewhere: vec![0],
@@ -1320,6 +1328,7 @@ fn a_result_another_pc_recorded_is_shown_but_not_recorded_again_and_a_stray_one_
             folder: None,
             provider: None,
             pc: None,
+            ..SubSessionSpec::default()
         };
         assert_eq!(
             returns
@@ -1362,6 +1371,7 @@ fn a_result_already_copied_here_but_not_answered_yet_still_wakes_the_agent() {
             folder: None,
             provider: None,
             pc: None,
+            ..SubSessionSpec::default()
         };
         let outcome = SubSessionOutcome::Finished(String::from("from the other PC"));
         let store = Arc::new(MemoryStore {

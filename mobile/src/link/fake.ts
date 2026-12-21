@@ -13,6 +13,13 @@ import type {
 import type { Pairing, Pc } from "./pairing";
 import {
   SAMPLE_ASK,
+  SAMPLE_JOB_ABOUT,
+  SAMPLE_JOB_ASK,
+  SAMPLE_JOB_BACK,
+  SAMPLE_JOB_STEP_MS,
+  SAMPLE_JOB_STEPS,
+  SAMPLE_JOB_TITLE,
+  SAMPLE_JOB_TOLD,
   SAMPLE_BROWSER_DONE,
   SAMPLE_FILL,
   SAMPLE_FILL_ASK,
@@ -258,6 +265,54 @@ export function fakeLink(talk: readonly string[] = []): Link {
     heard("routine", SAMPLE_ROUTINE, false, SAMPLE_ROUTINE_TOLD, "telegram");
   }
 
+  function handOff() {
+    const id = "sample-job";
+    const started = Date.now();
+    tell({
+      kind: "job",
+      job: {
+        id,
+        title: SAMPLE_JOB_TITLE,
+        about: SAMPLE_JOB_ABOUT,
+        at: started,
+        ended: null,
+      },
+    });
+    broadcast("assistant", SAMPLE_JOB_TOLD, plainBlocks(SAMPLE_JOB_TOLD), null);
+    tell({ kind: "working", busy: false });
+    const steps = SAMPLE_JOB_STEPS.map((said, index) => ({
+      id: String(index),
+      at: started + (index + 1) * SAMPLE_JOB_STEP_MS,
+      said,
+    }));
+    const news = (shown: number, ended: number | null) => {
+      tell({
+        kind: "jobNow",
+        now: {
+          id,
+          started,
+          steps: steps.slice(0, shown),
+          count: shown,
+          ended: ended === null ? null : { at: ended, finished: true },
+        },
+      });
+    };
+    news(0, null);
+    for (const shown of steps.map((_, index) => index + 1)) {
+      setTimeout(() => news(shown, null), shown * SAMPLE_JOB_STEP_MS);
+    }
+    const end = (steps.length + 1) * SAMPLE_JOB_STEP_MS;
+    setTimeout(() => {
+      news(steps.length, started + end);
+      broadcast(
+        "assistant",
+        SAMPLE_JOB_BACK,
+        plainBlocks(SAMPLE_JOB_BACK),
+        null,
+      );
+    }, end);
+  }
+
   let untold = talk;
 
   function talkAlong() {
@@ -306,6 +361,10 @@ export function fakeLink(talk: readonly string[] = []): Link {
         if (text === SAMPLE_PERSONA_ASK) {
           tell({ kind: "persona", persona: SAMPLE_PERSONA });
           tell({ kind: "working", busy: false });
+          return;
+        }
+        if (text === SAMPLE_JOB_ASK) {
+          handOff();
           return;
         }
         if (text === SAMPLE_TRAFFIC_ASK) {

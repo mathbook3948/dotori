@@ -36,6 +36,7 @@ use serde_json::json;
 use tokio::task::AbortHandle;
 use tokio::time;
 
+use crate::delegated::Delegated;
 use crate::fleet::Fleet;
 use crate::fleet::Place;
 use crate::main_session::Linked;
@@ -64,9 +65,18 @@ pub(crate) struct Handoff {
     quitting: AtomicBool,
     asked: Mutex<HashMap<u64, (String, SubSessionSpec)>>,
     offered: Mutex<HashMap<(String, u64), SubSessionSpec>>,
+    delegated: Arc<Delegated>,
 }
 
 impl Handoff {
+    /// Shows the windows how each job runs through `delegated`.
+    pub(crate) fn new(delegated: Arc<Delegated>) -> Self {
+        Self {
+            delegated,
+            ..Self::default()
+        }
+    }
+
     /// Lets results go to the other PCs once they are linked, recording them in `records` first.
     pub(crate) fn link(&self, linked: Linked, records: Arc<dyn RecordStore>) {
         let _ = self.peers.set((linked, records));
@@ -96,10 +106,12 @@ impl Handoff {
 
     /// Ends every sub-session still running. Call after the agent shut down.
     pub(crate) fn stop_all(&self) {
-        for (_, _, tasks) in self.running.lock().expect("unpoisoned").drain(..) {
+        for (_, spec, tasks) in self.running.lock().expect("unpoisoned").drain(..) {
             for task in tasks {
                 task.abort();
             }
+            let stopped = SubSessionOutcome::Failed(String::from(STOPPED));
+            self.delegated.ended(&spec, &stopped);
         }
     }
 
@@ -258,6 +270,7 @@ impl Handoff {
         let handoff = Arc::clone(self);
         let running = spec.clone();
         let mut held = self.running.lock().expect("unpoisoned");
+        self.delegated.started(&spec);
         let work = {
             let spec = spec.clone();
             tokio::spawn(async move { inner.run(spec).await })
@@ -267,6 +280,7 @@ impl Handoff {
             let outcome = work.await.unwrap_or_else(|error| {
                 SubSessionOutcome::Failed(format!("the sub-session broke down: {error}"))
             });
+            handoff.delegated.ended(&spec, &outcome);
             handoff.settle(id, spec, outcome).await;
         });
         held.push((id, running, [task.abort_handle(), stops]));
@@ -389,6 +403,7 @@ impl HandedOff {
 
 impl SubSessionRunner for HandedOff {
     fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
+        self.handoff.delegated.handed(&spec);
         match self.fleet.place(spec.provider.as_deref()) {
             Place::Here => self.handoff.start(spec, self.inner()),
             Place::There(key) => self.handoff.offer(key, spec),
@@ -409,7 +424,9 @@ impl SubSessionRunner for Failing {
 
 fn spec_json(spec: &SubSessionSpec) -> Value {
     json!({
+        "id": spec.id,
         "title": spec.title,
+        "about": spec.about,
         "brief": spec.brief,
         "folder": spec.folder,
         "provider": spec.provider,
@@ -420,7 +437,9 @@ fn spec_json(spec: &SubSessionSpec) -> Value {
 fn spec_of(sent: &Value) -> Option<SubSessionSpec> {
     let text = |name: &str| sent.get(name).and_then(Value::as_str).map(str::to_owned);
     Some(SubSessionSpec {
+        id: text("id").unwrap_or_default(),
         title: text("title")?,
+        about: text("about").unwrap_or_default(),
         brief: text("brief")?,
         folder: text("folder"),
         provider: text("provider"),

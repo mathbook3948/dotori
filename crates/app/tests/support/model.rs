@@ -69,6 +69,11 @@ pub const VAULT_CHECK: &str = "async function check({ vault }) { vault('todoist'
 pub const GREETED: &str = "안녕하세요. 개인 비서 Dotori예요.";
 /// What dotori says when it sends the owner [`report`] as a file.
 pub const SENT_FILE: &str = "정리한 보고서를 보내 드려요.";
+/// The job dotori hands out when the owner asks it to hand one off, and what it says once the job
+/// comes back.
+pub const HANDED_TITLE: &str = "이번 주 날씨 정리";
+pub const HANDED_ABOUT: &str = "이번 주 서울 날씨를 찾아서 요일별로 정리해 달라고 했어요.";
+pub const HANDED_BACK: &str = "정리했어요. 목요일 오후에만 비가 와요.";
 
 /// The file the fake model sends the owner when asked for something as a file, written fresh
 /// each time it is named.
@@ -288,6 +293,9 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
         }
         Some("user") => {
             let text = text_of(last);
+            if text.contains("<sub_session ") {
+                return to_owner(HANDED_BACK);
+            }
             if text.contains("<decided_call") {
                 if text.contains("gave the secret") {
                     return to_owner(SECRET_KEPT);
@@ -389,6 +397,16 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                         "thread": said.thread,
                         "text": SENT_FILE,
                         "files": [report().to_string_lossy()],
+                    }),
+                );
+            }
+            if said.text.contains("맡겨") {
+                return call(
+                    "delegate",
+                    json!({
+                        "title": HANDED_TITLE,
+                        "about": HANDED_ABOUT,
+                        "brief": "Search this week's weather in Seoul and list it by day.",
                     }),
                 );
             }

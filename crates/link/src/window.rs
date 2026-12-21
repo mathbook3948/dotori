@@ -614,6 +614,37 @@ pub struct RanOutput {
     pub text: String,
 }
 
+/// How a job dotori handed to a sub-session ended: when, and whether it finished.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobEnd {
+    pub at: i64,
+    pub finished: bool,
+}
+
+/// How a job dotori handed to a sub-session goes now, as the PC that runs it tells it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobNow {
+    /// The job's own name, as the [`ToWindow::Job`] line carries it.
+    pub id: String,
+    /// When the PC that runs it started it, in milliseconds since the Unix epoch.
+    pub started: i64,
+    /// The last steps, oldest first, worded for the owner. Older ones are dropped.
+    #[serde(default)]
+    pub steps: Vec<JobStep>,
+    /// How many steps there were in all, the dropped ones too.
+    #[serde(default)]
+    pub count: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<JobEnd>,
+}
+
+/// One step of a job, worded for the owner, and when it started.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobStep {
+    pub at: i64,
+    pub said: String,
+}
+
 fn answerable() -> bool {
     true
 }
@@ -675,6 +706,22 @@ pub enum ToWindow {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         face: Option<AskFace>,
     },
+    /// dotori handed the job `id` to a sub-session, named `title`, with `about` saying what it
+    /// asked for in the owner's words, or nothing for a job from before that was asked. `ended`
+    /// is how it ended, when the record already says so, as after a restart.
+    Job {
+        id: String,
+        title: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        about: String,
+        #[serde(default)]
+        at: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ended: Option<JobEnd>,
+    },
+    /// How the job `now.id` goes now. Never kept in the conversation: a window that connects
+    /// hears the latest of each job this PC knows, and then each change.
+    JobNow { now: JobNow },
     /// The owner allowed or declined what dotori asked about.
     Decided { id: u64, ok: bool },
     /// What dotori asked about no longer waits, so the owner's answer came too late.

@@ -11,6 +11,7 @@ fn spec(title: &str) -> SubSessionSpec {
         folder: Some(String::from("/home/me/project")),
         provider: None,
         pc: None,
+        ..SubSessionSpec::default()
     }
 }
 
