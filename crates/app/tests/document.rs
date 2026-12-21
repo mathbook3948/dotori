@@ -277,7 +277,9 @@ async fn an_hwp_and_an_hwpx_are_read_whole() {
     let hwpx = ask(&tools, json!({ "path": "sample.hwpx" }))
         .await
         .expect("read");
-    assert!(hwpx.contains("우리는 *수학* 이다."), "{hwpx}");
+    assert!(hwpx.contains("우리는  이다."), "{hwpx}");
+    let unfilled_click_here_guide = "수학";
+    assert!(!hwpx.contains(unfilled_click_here_guide), "{hwpx}");
 }
 
 #[tokio::test]

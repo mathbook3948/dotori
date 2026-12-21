@@ -2112,7 +2112,7 @@ dependencies = [
 
 [[package]]
 name = "dotori"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
@@ -2159,7 +2159,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-connectors"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "base64 0.22.1",
  "dotori-core",
@@ -2193,7 +2193,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-core"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "proptest",
  "tokio",
@@ -2201,7 +2201,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-desktop"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "atspi-common",
  "atspi-proxies",
@@ -2216,7 +2216,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-document"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "docxleaf",
  "hwpleaf",
@@ -2226,7 +2226,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-http"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "reqwest",
  "serde",
@@ -2237,7 +2237,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-link"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "base64 0.22.1",
  "blake2",
@@ -2253,7 +2253,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-mcp"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "base64 0.22.1",
  "dotori-core",
@@ -2284,7 +2284,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-memory"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "dotori-http",
  "dotori-native",
@@ -2306,7 +2306,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-mobile-ffi"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "dotori-connectors",
  "dotori-core",
@@ -2319,7 +2319,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-native"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "block2",
  "dotori-testing",
@@ -2341,7 +2341,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-pinned"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "dotori-http",
  "reqwest",
@@ -2351,14 +2351,14 @@ dependencies = [
 
 [[package]]
 name = "dotori-reach"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "rustix 1.1.6",
 ]
 
 [[package]]
 name = "dotori-secret"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "serde",
  "serde_json",
@@ -2367,14 +2367,14 @@ dependencies = [
 
 [[package]]
 name = "dotori-testing"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "dotori-native",
 ]
 
 [[package]]
 name = "dotori-voice"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "cpal",
  "dotori-http",
@@ -3825,9 +3825,9 @@ checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 
 [[package]]
 name = "hwpleaf"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6962a442f2dc70ddf9e776f0d6b3326696b394efe7b767e9a34249dcc5f87587"
+checksum = "b38b74a5c70fbe43f9d3a6ada77736514462fdf8054b8e3675904d6fd98befc1"
 dependencies = [
  "miniz_oxide 0.9.1",
  "quick-xml 0.42.0",
@@ -5915,9 +5915,9 @@ dependencies = [
 
 [[package]]
 name = "pdfleaf"
-version = "0.1.17"
+version = "0.1.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12e21e1df25d6442d6bd5ad72f9bce884459c2af5f64dcb51f0642c022957e0a"
+checksum = "d2ac7e34a4d28f7a63b357356fa1978291a94fb7c45ae2b6c4417e96794b67a2"
 dependencies = [
  "miniz_oxide 0.8.9",
 ]
@@ -6898,9 +6898,9 @@ dependencies = [
 
 [[package]]
 name = "rhizodb"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "73ace51070d992acd1b067e9a26531fe163e3d76b817d0d16f2e86fe6275cffc"
+checksum = "213225cc78e5e79d841b679b76dfdd71becc5a48af41feafa7156141ca4a75ac"
 dependencies = [
  "crc32fast",
  "jiff 0.2.46",
@@ -6920,9 +6920,9 @@ dependencies = [
 
 [[package]]
 name = "rhizodb-shm"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bdc041b97e69a7301ea2e55e94147a124b97878441541789814202a01eb1a2bd"
+checksum = "c2d9341f060049b34902a3c114c8f7e3b8a7b48915f5336c74ac2fbbfe3104b4"
 dependencies = [
  "libc",
  "memmap2",
@@ -10508,7 +10508,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.6"
+version = "0.1.7"
 
 [[package]]
 name = "y4m"

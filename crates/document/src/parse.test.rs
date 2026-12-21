@@ -73,7 +73,9 @@ fn an_hwp_and_an_hwpx_are_read_whole() {
     let Answer::Page(page) = &answers[1] else {
         panic!("not a page: {answers:?}");
     };
-    assert!(page.contains("우리는 *수학* 이다."), "{page}");
+    assert!(page.contains("우리는  이다."), "{page}");
+    let unfilled_click_here_guide = "수학";
+    assert!(!page.contains(unfilled_click_here_guide), "{page}");
 }
 
 #[test]
