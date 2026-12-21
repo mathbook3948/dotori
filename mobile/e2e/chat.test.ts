@@ -954,7 +954,7 @@ test("a long record opens at its latest line and never scrolls down through it",
   );
   const last = saying(
     page,
-    "3000. 「바다로 가는 길」이었어요. 다 읽으면 다음 책도 골라 드릴게요.",
+    "3000. ‘바다로 가는 길’이었어요. 다 읽으면 다음 책도 골라 드릴게요.",
   );
   await last.waitFor({ timeout: 30_000 });
   await Bun.sleep(1500);
