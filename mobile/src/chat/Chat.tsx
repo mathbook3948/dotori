@@ -215,6 +215,7 @@ export function Chat() {
               onContentSizeChange={grew}
               onLayout={resized}
               scrollEventThrottle={64}
+              scrollIndicatorInsets={{ top: over, bottom: under }}
               onScrollToIndexFailed={(failed) =>
                 list.current?.scrollToOffset({
                   offset: failed.averageItemLength * failed.index,
@@ -231,6 +232,7 @@ export function Chat() {
                   tintColor={palettes[scheme].muted}
                   colors={[palettes[scheme].muted]}
                   progressBackgroundColor={palettes[scheme].surface}
+                  progressViewOffset={over}
                 />
               }
               keyboardDismissMode="interactive"
