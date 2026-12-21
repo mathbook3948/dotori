@@ -543,7 +543,6 @@ async fn the_browser_never_runs_without_chromes_sandbox() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
-#[cfg(unix)]
 fn chosen_profile(browser: &Browser) -> PathBuf {
     let chosen = browser.executable().expect("a browser");
     let profile = profile_for(&browser.config.profiles, chosen.kind);
@@ -688,6 +687,69 @@ async fn a_browser_that_ends_as_it_starts_says_why_and_keeps_what_it_said() {
     }
     let kept = std::fs::read_to_string(profile.join(super::profile::FAILED)).expect("kept");
     assert!(kept.contains("ERROR:made/up.cc:1"), "{kept}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[cfg(windows)]
+fn windows_chrome() -> PathBuf {
+    std::env::var_os("DOTORI_TEST_CHROME")
+        .map(PathBuf::from)
+        .into_iter()
+        .chain(
+            ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+                .iter()
+                .filter_map(std::env::var_os)
+                .map(|base| PathBuf::from(base).join(r"Google\Chrome\Application\chrome.exe")),
+        )
+        .find(|path| path.is_file())
+        .expect("these tests start Google Chrome; install it or set DOTORI_TEST_CHROME")
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_browser_an_ended_dotori_left_on_windows_is_ended_and_a_new_one_starts() {
+    let base = std::env::temp_dir().join(format!("dotori-left-win-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let browser = Browser::new(config_in(&base, Some(windows_chrome())));
+    let profile = chosen_profile(&browser);
+    let mut left = dotori_native::command(windows_chrome());
+    left.arg(format!("--user-data-dir={}", profile.display()))
+        .args([
+            "--headless=new",
+            "--no-first-run",
+            "--remote-debugging-port=0",
+            "about:blank",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let mut left = dotori_native::spawn(&mut left).expect("a left browser");
+    let lock = profile.join("lockfile");
+    let until = std::time::Instant::now() + START_WAIT;
+    while !(lock.exists() && std::fs::remove_file(&lock).is_err()) {
+        assert!(
+            std::time::Instant::now() < until,
+            "the left browser never took the profile"
+        );
+        std::thread::sleep(POLL);
+    }
+
+    let opened = browser.open(&Tab::Main).await;
+
+    let (running, _) = opened.expect("a new browser started");
+    assert_ne!(running.child.lock().await.id(), Some(left.id()));
+    let ended = time::timeout(CLOSE_WAIT, async {
+        loop {
+            if left.try_wait().expect("waited").is_some() {
+                return;
+            }
+            time::sleep(POLL).await;
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the left browser still runs");
+    drop(running);
+    browser.forget().await;
     let _ = std::fs::remove_dir_all(&base);
 }
 
