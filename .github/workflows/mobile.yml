@@ -222,7 +222,10 @@ jobs:
           append-timestamp: false
           max-size: 2G
           save: ${{ github.ref == 'refs/heads/main' }}
-      - run: mise run mobile-android
+      - name: Build the app, telling ccache to know the compiler by its bytes, since the NDK is installed anew on each run and its file times change
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: mise run mobile-android
 
   checked:
     needs: scope
