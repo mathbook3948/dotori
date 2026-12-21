@@ -20,6 +20,8 @@ const IOS_ID = "io.github.mathbook3948.dotori";
 const BUNDLER = "http://localhost:8081";
 const BUNDLER_TRIES = 180;
 const SAMPLE_TALK = ["샘플", "샘플", "샘플", "샘플", "캐릭터 샘플"];
+const PLAIN_TEXT = "large";
+const BIG_TEXT = "extra-large";
 const WRAP_TALK = [
   "오늘 저녁에는 동네 공원을 한 바퀴 걷고 돌아와서 따뜻한 차를 마시려고 해",
   SAMPLE_WRAP_ASK,
@@ -49,6 +51,8 @@ type Shot = {
   readonly name: string;
   readonly asked: string;
   readonly languages?: string;
+  readonly textSize?: string;
+  readonly resized?: string;
 };
 
 const { positionals } = parseArgs({
@@ -192,6 +196,14 @@ async function iosShot(): Promise<void> {
     { name: "wrap", asked: saying(WRAP_TALK) },
     { name: "long", asked: `&backlog=${String(LONG_RECORD)}` },
     { name: "device-ko", asked: "&silent=1", languages: "(ko)" },
+    { name: "wrap-big", asked: saying(WRAP_TALK), textSize: BIG_TEXT },
+    { name: "wrap-grew", asked: saying(WRAP_TALK), resized: BIG_TEXT },
+    {
+      name: "wrap-shrank",
+      asked: saying(WRAP_TALK),
+      textSize: BIG_TEXT,
+      resized: PLAIN_TEXT,
+    },
     ...IOS_PAGES.map(({ name, route, pc }) => ({
       name,
       asked: `&route=${encodeURIComponent(route)}${pc}`,
@@ -199,8 +211,9 @@ async function iosShot(): Promise<void> {
   ];
   for (const scheme of SCHEMES) {
     await $`xcrun simctl ui ${udid} appearance ${scheme}`;
-    for (const { name, asked, languages } of shots) {
+    for (const { name, asked, languages, textSize, resized } of shots) {
       await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
+      await $`xcrun simctl ui ${udid} content_size ${textSize ?? PLAIN_TEXT}`;
       const before = built.count;
       const url = `dotori://?sample=1${asked}`;
       if (languages === undefined) {
@@ -211,6 +224,10 @@ async function iosShot(): Promise<void> {
       }
       await built.past(before);
       await Bun.sleep(SETTLE_MS);
+      if (resized !== undefined) {
+        await $`xcrun simctl ui ${udid} content_size ${resized}`;
+        await Bun.sleep(SETTLE_MS);
+      }
       const shot = `${mobile}shots/ios-${name}-${scheme}`;
       await $`xcrun simctl io ${udid} screenshot ${shot}.png`;
       await $`sips -Z ${LOGGED_SIDE} -s format jpeg -s formatOptions ${LOGGED_QUALITY} ${shot}.png --out ${shot}.jpg`.quiet();
@@ -220,6 +237,7 @@ async function iosShot(): Promise<void> {
       );
     }
   }
+  await $`xcrun simctl ui ${udid} content_size ${PLAIN_TEXT}`;
   bundler.kill();
   if (built.failures > 0) {
     throw new Error(`the app logged ${built.failures} errors on the simulator`);
