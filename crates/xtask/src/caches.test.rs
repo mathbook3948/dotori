@@ -1,0 +1,303 @@
+use std::path::Path;
+
+use serde_json::Value;
+use serde_json::json;
+
+use super::*;
+
+const REPO: &str = "owner/app";
+
+#[derive(Clone, Debug)]
+struct Saved {
+    id: u64,
+    reference: &'static str,
+    name: String,
+    version: &'static str,
+    created_at: String,
+}
+
+#[derive(Debug, Default)]
+struct Fake {
+    saved: Vec<Saved>,
+    refuse_deletes: bool,
+}
+
+impl Fake {
+    fn save(
+        &mut self,
+        reference: &'static str,
+        name: &str,
+        version: &'static str,
+        minute: u32,
+    ) -> u64 {
+        let id = self.saved.len() as u64 + 1;
+        self.saved.push(Saved {
+            id,
+            reference,
+            name: name.to_owned(),
+            version,
+            created_at: format!("2026-01-01T00:{minute:02}:00.000Z"),
+        });
+        id
+    }
+
+    fn on_main(&mut self, name: &str, version: &'static str, minute: u32) -> u64 {
+        self.save(SAVING_REF, name, version, minute)
+    }
+
+    fn names(&self) -> Vec<&str> {
+        self.saved.iter().map(|saved| saved.name.as_str()).collect()
+    }
+}
+
+impl GitHub for Fake {
+    fn get(&mut self, path: &str) -> Result<Value, String> {
+        let (path, query) = path
+            .split_once('?')
+            .ok_or("the list was asked without a query")?;
+        assert_eq!(path, format!("repos/{REPO}/actions/caches"));
+        let asked = |name: &str| {
+            query
+                .split('&')
+                .filter_map(|pair| pair.split_once('='))
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value)
+        };
+        let reference = asked("ref").ok_or("the list was asked for every ref")?;
+        let per_page: usize = asked("per_page").map_or(30, |n| n.parse().unwrap());
+        let page: usize = asked("page").map_or(1, |n| n.parse().unwrap());
+        let listed: Vec<Value> = self
+            .saved
+            .iter()
+            .filter(|saved| saved.reference == reference)
+            .skip((page - 1) * per_page)
+            .take(per_page)
+            .map(|saved| {
+                json!({
+                    "id": saved.id,
+                    "ref": saved.reference,
+                    "key": saved.name,
+                    "version": saved.version,
+                    "created_at": saved.created_at,
+                })
+            })
+            .collect();
+        Ok(json!({ "total_count": self.saved.len(), "actions_caches": listed }))
+    }
+
+    fn download(&mut self, path: &str) -> Result<Vec<u8>, String> {
+        Err(format!("unexpected download of {path}"))
+    }
+
+    fn send(&mut self, method: &str, path: &str, _: &Value) -> Result<Value, String> {
+        Err(format!("unexpected {method} {path}"))
+    }
+
+    fn delete(&mut self, path: &str) -> Result<(), String> {
+        if self.refuse_deletes {
+            return Err(format!(
+                "{path}: Resource not accessible by integration (HTTP 403)"
+            ));
+        }
+        let id = path
+            .strip_prefix(&format!("repos/{REPO}/actions/caches/"))
+            .ok_or_else(|| format!("unexpected delete of {path}"))?;
+        let before = self.saved.len();
+        self.saved.retain(|saved| saved.id.to_string() != id);
+        if self.saved.len() == before {
+            return Err(format!("{path}: Not Found (HTTP 404)"));
+        }
+        Ok(())
+    }
+
+    fn upload(&mut self, url: &str, _: &Path) -> Result<Value, String> {
+        Err(format!("unexpected upload to {url}"))
+    }
+}
+
+#[test]
+fn an_older_entry_of_the_same_inputs_family_is_deleted_and_the_newest_stays() {
+    let mut github = Fake::default();
+    github.on_main("v0-rust-check-Linux-x64-679e3130-aaaaaaaa", "linux", 1);
+    github.on_main("v0-rust-check-Linux-x64-679e3130-bbbbbbbb", "linux", 2);
+    github.on_main("v0-rust-check-Linux-x64-679e3130-cccccccc", "linux", 3);
+
+    let deleted = prune(&mut github, REPO).unwrap();
+
+    assert_eq!(
+        deleted,
+        [
+            "v0-rust-check-Linux-x64-679e3130-aaaaaaaa",
+            "v0-rust-check-Linux-x64-679e3130-bbbbbbbb"
+        ]
+    );
+    assert_eq!(
+        github.names(),
+        ["v0-rust-check-Linux-x64-679e3130-cccccccc"]
+    );
+}
+
+#[test]
+fn a_gradle_home_saved_for_an_older_commit_is_deleted() {
+    let mut github = Fake::default();
+    github.on_main("gradle-home-v2|Linux-X64|android[1234]-aaaa", "linux", 1);
+    github.on_main("gradle-home-v2|Linux-X64|android[1234]-bbbb", "linux", 2);
+    github.on_main(
+        "gradle-home-v2|Windows-X64|android[1234]-aaaa",
+        "windows",
+        1,
+    );
+
+    assert_eq!(
+        prune(&mut github, REPO).unwrap(),
+        ["gradle-home-v2|Linux-X64|android[1234]-aaaa"]
+    );
+}
+
+#[test]
+fn the_newest_is_the_one_saved_last_whatever_order_the_list_comes_in() {
+    let mut github = Fake::default();
+    github.on_main("ccache-android-Linux-bbbb", "linux", 9);
+    github.on_main("ccache-android-Linux-aaaa", "linux", 4);
+
+    prune(&mut github, REPO).unwrap();
+
+    assert_eq!(github.names(), ["ccache-android-Linux-bbbb"]);
+}
+
+#[test]
+fn entries_of_another_job_system_or_toolchain_are_other_families() {
+    let mut github = Fake::default();
+    github.on_main("v0-rust-check-Linux-x64-679e3130-aaaaaaaa", "linux", 1);
+    github.on_main("v0-rust-check-Darwin-arm64-137bd210-aaaaaaaa", "mac", 2);
+    github.on_main("v0-rust-check-Linux-x64-99999999-aaaaaaaa", "linux", 3);
+    github.on_main(
+        "v0-rust-native-native-Linux-x64-679e3130-aaaaaaaa",
+        "linux",
+        4,
+    );
+    github.on_main("cocoapods-aaaa", "mac", 5);
+
+    assert_eq!(prune(&mut github, REPO).unwrap(), Vec::<String>::new());
+    assert_eq!(github.saved.len(), 5);
+}
+
+#[test]
+fn entries_that_share_a_family_but_not_what_they_hold_do_not_replace_each_other() {
+    let mut github = Fake::default();
+    github.on_main("ccache-android-aaaa", "linux paths", 1);
+    github.on_main("ccache-android-bbbb", "windows paths", 2);
+
+    assert_eq!(prune(&mut github, REPO).unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn a_key_no_newer_entry_can_stand_in_for_is_never_deleted() {
+    let mut github = Fake::default();
+    github.on_main(
+        "mise-v1-linux-x64-ubuntu26-2026.12.10-p693-aaaa",
+        "linux",
+        1,
+    );
+    github.on_main(
+        "mise-v1-linux-x64-ubuntu26-2026.12.10-p693-bbbb",
+        "linux",
+        2,
+    );
+    github.on_main("gradle-dependencies-v2-aaaa", "linux", 3);
+    github.on_main("gradle-dependencies-v2-bbbb", "linux", 4);
+
+    assert_eq!(prune(&mut github, REPO).unwrap(), Vec::<String>::new());
+    assert_eq!(github.saved.len(), 4);
+}
+
+#[test]
+fn an_entry_saved_for_a_pull_request_or_a_tag_is_left_to_its_own_runs() {
+    let mut github = Fake::default();
+    github.save(
+        "refs/pull/7/merge",
+        "v0-rust-check-Linux-x64-679e3130-aaaaaaaa",
+        "linux",
+        1,
+    );
+    github.save(
+        "refs/tags/v1.0.0",
+        "v0-rust-check-Linux-x64-679e3130-bbbbbbbb",
+        "linux",
+        2,
+    );
+    github.on_main("v0-rust-check-Linux-x64-679e3130-cccccccc", "linux", 3);
+
+    assert_eq!(prune(&mut github, REPO).unwrap(), Vec::<String>::new());
+    assert_eq!(github.saved.len(), 3);
+}
+
+#[test]
+fn every_page_of_the_list_is_read() {
+    let mut github = Fake::default();
+    for minute in 0..3 {
+        for state in 0..50 {
+            github.on_main(
+                &format!("v0-rust-job{state}-Linux-x64-679e3130-{minute}"),
+                "linux",
+                minute,
+            );
+        }
+    }
+
+    let deleted = prune(&mut github, REPO).unwrap();
+
+    assert_eq!(deleted.len(), 100);
+    assert_eq!(github.saved.len(), 50);
+    assert!(github.names().iter().all(|name| name.ends_with("-2")));
+}
+
+#[test]
+fn a_second_run_finds_nothing_left_to_delete() {
+    let mut github = Fake::default();
+    github.on_main("cocoapods-aaaa", "mac", 1);
+    github.on_main("cocoapods-bbbb", "mac", 2);
+
+    assert_eq!(prune(&mut github, REPO).unwrap(), ["cocoapods-aaaa"]);
+    assert_eq!(prune(&mut github, REPO).unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn a_refused_delete_fails_the_step() {
+    let mut github = Fake {
+        refuse_deletes: true,
+        ..Fake::default()
+    };
+    github.on_main("cocoapods-aaaa", "mac", 1);
+    github.on_main("cocoapods-bbbb", "mac", 2);
+
+    let error = prune(&mut github, REPO).unwrap_err();
+
+    assert!(error.contains("HTTP 403"), "{error}");
+}
+
+#[test]
+fn a_list_in_a_shape_this_step_does_not_know_fails_rather_than_deleting_nothing() {
+    struct Odd;
+    impl GitHub for Odd {
+        fn get(&mut self, _: &str) -> Result<Value, String> {
+            Ok(json!({ "message": "moved" }))
+        }
+        fn download(&mut self, path: &str) -> Result<Vec<u8>, String> {
+            Err(path.to_owned())
+        }
+        fn send(&mut self, _: &str, path: &str, _: &Value) -> Result<Value, String> {
+            Err(path.to_owned())
+        }
+        fn delete(&mut self, path: &str) -> Result<(), String> {
+            Err(path.to_owned())
+        }
+        fn upload(&mut self, url: &str, _: &Path) -> Result<Value, String> {
+            Err(url.to_owned())
+        }
+    }
+
+    let error = prune(&mut Odd, REPO).unwrap_err();
+
+    assert!(error.contains("no entries"), "{error}");
+}

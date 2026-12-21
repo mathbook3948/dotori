@@ -158,6 +158,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
           version: 2026.12.10
           install_args: bun
       - run: mise run mobile
@@ -175,6 +176,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
           version: 2026.12.10
           install_args: rust bun
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
@@ -197,6 +199,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
           version: 2026.12.10
           install_args: rust bun
       - if: runner.os == 'Windows'
@@ -214,7 +217,9 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
         with:
-          key: android-${{ runner.os }}
+          key: android-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: android-${{ runner.os }}-
+          append-timestamp: false
           max-size: 2G
           save: ${{ github.ref == 'refs/heads/main' }}
       - run: mise run mobile-android
@@ -259,6 +264,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
           version: 2026.12.10
           install_args: rust bun
       - run: rustup target add aarch64-apple-ios-sim
@@ -267,14 +273,17 @@ jobs:
           key: ios-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: pods
         with:
           path: ~/Library/Caches/CocoaPods
           key: cocoapods-${{ hashFiles('mobile/bun.lock') }}
           restore-keys: cocoapods-
       - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
         with:
-          key: ios-${{ runner.os }}
+          key: ios-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: ios-${{ runner.os }}-
+          append-timestamp: false
           max-size: 2G
           save: ${{ github.ref == 'refs/heads/main' }}
       - name: Point ccache's default folder at the one the cache step saves, since React Native's compiler wrapper reads its own config
@@ -290,6 +299,11 @@ jobs:
         env:
           USE_CCACHE: "1"
           CCACHE_BINARY: /opt/homebrew/bin/ccache
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.pods.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: ${{ steps.pods.outputs.cache-primary-key }}
       - name: Show what the build's ccache stored and keep it within the cache step's size
         if: ${{ !cancelled() }}
         run: |
