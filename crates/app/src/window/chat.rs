@@ -214,7 +214,7 @@ pub(crate) struct ChatView {
     watched_sent: Option<bool>,
     ears: Option<Ears>,
     dictating: Dictating,
-    dictation_failed: Option<&'static str>,
+    _typed: Subscription,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -421,7 +421,7 @@ impl ChatView {
 
     fn status(&self) -> Option<String> {
         let LinkState::Down(reason) = &self.link else {
-            return self.dictation_failed.map(String::from);
+            return self.dictating.failure().map(String::from);
         };
         let chat = &words().chat;
         Some(if reason == link::OTHER_BUILD {

@@ -4828,3 +4828,48 @@ fn a_microphone_that_cannot_open_says_so_under_the_composer(cx: &mut TestAppCont
         Some(String::from(words().chat.microphone_failed))
     );
 }
+
+fn with_a_broken_microphone(
+    cx: &mut TestAppContext,
+) -> (Entity<ChatView>, &mut VisualTestContext, Wired) {
+    speak(Language::Korean);
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    view.update(cx, |view, cx| {
+        view.ears = Some(crate::dictation::Ears::made(
+            || Err(String::from("this PC has no microphone")),
+            |_| Ok(String::new()),
+        ));
+        cx.notify();
+    });
+    cx.update(|window, cx| {
+        let field = view.read(cx).input.focus_handle(cx);
+        window.focus(&field);
+    });
+    cx.run_until_parked();
+    press_microphone_for(cx, dictation::HELD * 2);
+    assert!(view.read_with(cx, |view, _| view.status()).is_some());
+    (view, cx, wired)
+}
+
+#[gpui::test]
+fn a_dictation_failure_goes_once_the_owner_types(cx: &mut TestAppContext) {
+    let (view, cx, _wired) = with_a_broken_microphone(cx);
+
+    cx.simulate_input("내");
+
+    assert_eq!(view.read_with(cx, |view, _| view.status()), None);
+}
+
+#[gpui::test]
+fn a_dictation_failure_goes_by_itself_after_a_moment(cx: &mut TestAppContext) {
+    let (view, cx, _wired) = with_a_broken_microphone(cx);
+
+    cx.executor().advance_clock(dictation::FAILURE_SHOWN / 2);
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.status()).is_some());
+    cx.executor().advance_clock(dictation::FAILURE_SHOWN);
+    cx.run_until_parked();
+
+    assert_eq!(view.read_with(cx, |view, _| view.status()), None);
+}

@@ -28,5 +28,7 @@
 	<string>11.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Dictation in the chat window listens through the microphone to write down what you say.</string>
 </dict>
 </plist>
