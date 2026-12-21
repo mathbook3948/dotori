@@ -533,7 +533,7 @@ pub(super) async fn follow_popup(
     if !open.shown.load(Ordering::SeqCst) {
         return Ok(());
     }
-    screen.update(json!({ "popup": true, "picker": null, "view": window.target }));
+    open.shown_on(screen, json!({ "popup": true, "picker": null }));
     if let Some(fit) = screen.fit() {
         fit_in(cdp, &session, fit).await?;
     }

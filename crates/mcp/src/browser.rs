@@ -592,12 +592,9 @@ fn screencast(fit: Option<Fit>) -> Value {
 }
 
 async fn fit_in(cdp: &Cdp, session: &str, fit: Fit) -> Result<(), String> {
-    let laid_out = cdp
-        .send("Page.getLayoutMetrics", json!({}), Some(session))
-        .await?;
-    let width = laid_out
-        .pointer("/cssLayoutViewport/clientWidth")
-        .and_then(Value::as_f64)
+    let width = page::in_world(cdp, session, "innerWidth")
+        .await?
+        .as_f64()
         .filter(|width| *width > 0.0)
         .unwrap_or(f64::from(WIDTH));
     let (height, ratio) = fit.over(width);
@@ -608,6 +605,8 @@ async fn fit_in(cdp: &Cdp, session: &str, fit: Fit) -> Result<(), String> {
             "height": height,
             "deviceScaleFactor": ratio,
             "mobile": false,
+            "screenWidth": (width.round() as u32).max(SCREEN_WIDTH),
+            "screenHeight": height.max(SCREEN_HEIGHT),
         }),
         Some(session),
     )

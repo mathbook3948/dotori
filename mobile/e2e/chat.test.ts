@@ -489,7 +489,7 @@ test("lines from Slack and routines show where they were said", async () => {
 
 test("a handed job shows how it goes, and its sheet shows the steps and what was asked", async () => {
   const page = await opened("light");
-  const ko = wordsFor("ko-KR");
+  const ko = wordsFor("ko");
   await page.getByTestId("composer").fill(SAMPLE_JOB_ASK);
   await page.getByTestId("send").click();
   const card = page.getByTestId("job");

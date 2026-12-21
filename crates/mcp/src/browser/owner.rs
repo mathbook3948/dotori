@@ -334,14 +334,9 @@ impl Browser {
         if let Some(before) = &before {
             before.tab.shown.store(false, Ordering::SeqCst);
         }
-        open.shown.store(true, Ordering::SeqCst);
         let popup = open.has_popup();
         let chooser = open.chooser.lock().expect("unpoisoned").clone();
-        self.screen.update(json!({
-            "popup": popup,
-            "picker": chooser,
-            "view": open.window().target,
-        }));
+        open.shown_on(&self.screen, json!({ "popup": popup, "picker": chooser }));
         if self.screen.watched() {
             if let Some(before) = before {
                 let _ = running

@@ -551,11 +551,7 @@ pub(super) async fn window_closed(cdp: &Cdp, screen: &Screen, open: &OpenTab, ta
     if !open.shown.load(Ordering::SeqCst) {
         return;
     }
-    screen.update(json!({
-        "popup": open.has_popup(),
-        "picker": null,
-        "view": open.window().target,
-    }));
+    open.shown_on(screen, json!({ "popup": open.has_popup(), "picker": null }));
     if screen.watched() {
         let _ = cdp
             .send(

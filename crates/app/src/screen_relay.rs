@@ -329,9 +329,13 @@ impl ScreenRelay {
                 }
                 () = &mut settled, if newest.unsure() => {
                     if let Some(message) = newest.settle()
-                        && !linked.hub.send(&pc, message)
+                        && !linked.hub.offer(&pc, &message, usize::MAX)
                     {
-                        break;
+                        if !still_linked(linked, &pc, link) {
+                            break;
+                        }
+                        newest.framed(message, false);
+                        settled.as_mut().reset(time::Instant::now() + FRAME_SETTLE);
                     }
                 }
                 input = inputs.recv() => {

@@ -506,8 +506,7 @@ impl Browser {
             None,
         )
         .await?;
-        main.shown.store(true, Ordering::SeqCst);
-        self.screen.update(json!({ "view": main.own.target }));
+        main.shown_on(&self.screen, json!({}));
         *self.shown.lock().expect("unpoisoned") = Some(Shown {
             cdp: Arc::clone(&cdp),
             tab: Arc::clone(&main),

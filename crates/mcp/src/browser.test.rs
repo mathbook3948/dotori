@@ -5609,4 +5609,21 @@ async fn taking_the_browser_keeps_the_page_as_wide_as_it_was_shown_and_draws_it_
     );
     let (frame, _) = window.next_frame().await;
     assert_eq!(frame["width"], json!(width), "{frame:?}");
+    window
+        .answer(json!({ "kind": "size", "width": 600, "height": 1000, "scale": 1 }))
+        .await;
+    let tall = (1000.0 * width / 600.0).round() as u64;
+    let mut seen = Value::Null;
+    for _ in 0..50 {
+        seen = window.in_page("[innerHeight, screen.height]").await;
+        if seen[0] == json!(tall) {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(
+        seen,
+        json!([tall, tall]),
+        "the screen is never smaller than the page"
+    );
 }
