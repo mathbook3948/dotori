@@ -43,12 +43,15 @@ impl GitHub for Fake {
     fn get(&mut self, path: &str) -> Result<Value, String> {
         if path == format!("repos/{REPO}/actions/runs/{RUN}") {
             return Ok(
-                json!({"run_attempt": self.attempt, "head_branch": "fix/a-b", "head_sha": "aaa"}),
+                json!({"run_attempt": self.attempt, "head_branch": "fix/a#b", "head_sha": "aaa"}),
             );
         }
-        if path == format!("repos/{REPO}/git/ref/heads/fix/a-b") {
-            let sha = if self.branch_moved_on { "bbb" } else { "aaa" };
-            return Ok(json!({"object": {"sha": sha}}));
+        if path == format!("repos/{REPO}/commits/aaa/branches-where-head") {
+            return Ok(if self.branch_moved_on {
+                json!([])
+            } else {
+                json!([{"name": "other"}, {"name": "fix/a#b"}])
+            });
         }
         if path == format!("repos/{REPO}/actions/runs/{RUN}/jobs?filter=latest&per_page=100") {
             return Ok(json!({"jobs": self.jobs}));
@@ -175,7 +178,7 @@ fn a_run_that_lists_no_jobs_fails() {
 }
 
 #[test]
-fn a_run_whose_branch_moved_on_is_not_started_again() {
+fn a_run_whose_commit_is_no_longer_its_branch_head_is_not_started_again() {
     let mut github = Fake::on_attempt(1).starved();
     github.branch_moved_on = true;
 

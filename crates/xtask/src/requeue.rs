@@ -5,8 +5,9 @@
 //! a runner and carries GitHub's own note that none took it, which sets it apart from a job a
 //! person or a newer push cancelled. A run is started again only when every job that did not
 //! pass is of that kind, so a real failure stays as it is, and only for a few attempts, so a
-//! long shortage ends in a cancelled check and not in an endless loop. A run whose branch has
-//! moved on is left alone too, since starting it again would cancel the newer commit's run.
+//! long shortage ends in a cancelled check and not in an endless loop. A run is left alone too
+//! unless its commit is still the head of its branch in this repository, since starting it again
+//! would cancel a newer commit's run, and a fork's branch cannot be told from here.
 
 use serde_json::Value;
 use serde_json::json;
@@ -76,11 +77,19 @@ pub fn requeue(github: &mut impl GitHub, repo: &str, run: u64) -> Result<Outcome
     if attempt >= LAST_ATTEMPT {
         return Ok(Outcome::OutOfAttempts);
     }
-    let branch = about["head_branch"]
+    let commit = about["head_sha"]
         .as_str()
-        .ok_or_else(|| format!("run {run} has no branch"))?;
-    let newest = github.get(&format!("repos/{repo}/git/ref/heads/{branch}"))?;
-    if newest["object"]["sha"] != about["head_sha"] {
+        .ok_or_else(|| format!("run {run} has no commit"))?;
+    let heads = github.get(&format!(
+        "repos/{repo}/commits/{commit}/branches-where-head"
+    ))?;
+    let heads = heads
+        .as_array()
+        .ok_or_else(|| format!("commit {commit} lists no branches: {heads}"))?;
+    if !heads
+        .iter()
+        .any(|head| head["name"] == about["head_branch"])
+    {
         return Ok(Outcome::Superseded);
     }
     github.send(
@@ -98,6 +107,11 @@ pub fn run(run: Option<String>) -> Result<Vec<String>, Box<dyn std::error::Error
     let run: u64 = run.ok_or("usage: xtask requeue <run id>")?.parse()?;
     let outcome = requeue(&mut Gh, &repo, run)?;
     println!("run {run}: {outcome:?}");
+    if outcome == Outcome::OutOfAttempts {
+        println!(
+            "::warning::run {run} never got a runner in {LAST_ATTEMPT} attempts and stays cancelled"
+        );
+    }
     Ok(Vec::new())
 }
 
