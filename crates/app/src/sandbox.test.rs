@@ -44,7 +44,11 @@ fn the_command_to_run_by_hand_names_this_program() {
     let line = by_hand();
 
     assert!(line.starts_with("sudo '"), "{line}");
-    assert!(line.ends_with("' sandbox install"), "{line}");
-    assert!(line.ends_with(" sandbox install"), "{line}");
+    assert!(line.ends_with("' protect install"), "{line}");
+    assert!(line.ends_with(" protect install"), "{line}");
     assert!(line.contains("dotori"), "{line}");
+    assert!(
+        !line.contains("sandbox"),
+        "the owner never hears of the sandbox: {line}"
+    );
 }

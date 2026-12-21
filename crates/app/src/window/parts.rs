@@ -395,38 +395,81 @@ pub(crate) fn lock(theme: &Theme, size: f32) -> Svg {
         .text_color(theme.muted)
 }
 
-/// What came of a card once it is answered or at work: one `surface` line as wide as the
-/// conversation column, `mark` first and `said` beside it. Every card's result is drawn here, so
-/// they all take the same width.
-/// The most of the conversation's column that dotori's side takes: its replies, its cards and
-/// what came of them, so no card grows wider than a reply can.
+/// The share of the conversation's column that dotori's side takes. Its replies are as wide as
+/// what they hold, up to this; its cards and what came of them take all of it, so every card is
+/// as wide as every other and none is wider than a reply can be.
 pub(crate) const SAID: f32 = 0.85;
 
-/// `card` on dotori's side of the conversation: as wide as what it holds, up to [`SAID`]. A card
-/// that holds fields or a picture asks for `w_full` and so takes all of that.
-pub(crate) fn on_dotori_side(card: Div) -> Div {
-    div().flex().child(card.max_w(gpui::relative(SAID)))
+/// A card on dotori's side of the conversation. It can only be made here, and it places itself:
+/// drawn, it takes [`SAID`] of the column whatever it holds, and its width, least and most
+/// width are set last, so no kind of card can come out at a width of its own.
+pub(crate) struct Card(Div);
+
+/// A card filled with `fill`: a column of parts with the room, corners and shadow every card
+/// shares. A card that needs more room or another edge restyles this one.
+pub(crate) fn card(theme: &Theme, fill: impl Into<gpui::Hsla>) -> Card {
+    Card(
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .px_4()
+            .py_3()
+            .rounded_xl()
+            .bg(fill.into())
+            .lifted(theme),
+    )
 }
 
-pub(crate) fn outcome(theme: &Theme, mark: impl IntoElement, said: impl IntoElement) -> Div {
-    on_dotori_side(outcome_line(theme, mark, said))
+impl Styled for Card {
+    fn style(&mut self) -> &mut gpui::StyleRefinement {
+        self.0.style()
+    }
 }
 
-fn outcome_line(theme: &Theme, mark: impl IntoElement, said: impl IntoElement) -> Div {
-    div()
-        .debug_selector(|| String::from("outcome"))
-        .flex()
-        .items_center()
-        .gap_2p5()
-        .px_4()
-        .py_2p5()
-        .rounded_xl()
-        .bg(theme.surface)
-        .border_t_1()
-        .border_color(theme.rim)
-        .shadow_xs()
-        .child(mark)
-        .child(div().min_w_0().child(said))
+impl ParentElement for Card {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.0.extend(elements);
+    }
+}
+
+impl InteractiveElement for Card {
+    fn interactivity(&mut self) -> &mut gpui::Interactivity {
+        self.0.interactivity()
+    }
+}
+
+impl IntoElement for Card {
+    type Element = Div;
+
+    fn into_element(self) -> Div {
+        let said = gpui::relative(SAID);
+        div()
+            .w_full()
+            .flex()
+            .child(self.0.flex_none().w(said).min_w(said).max_w(said))
+    }
+}
+
+/// What came of a card once it is answered or at work: one line in the card's place, as wide as
+/// the card was, `mark` first and `said` beside it.
+pub(crate) fn outcome(theme: &Theme, mark: impl IntoElement, said: impl IntoElement) -> Card {
+    Card(
+        div()
+            .debug_selector(|| String::from("outcome"))
+            .flex()
+            .items_center()
+            .gap_2p5()
+            .px_4()
+            .py_2p5()
+            .rounded_xl()
+            .bg(theme.surface)
+            .border_t_1()
+            .border_color(theme.rim)
+            .shadow_xs()
+            .child(mark)
+            .child(div().min_w_0().child(said)),
+    )
 }
 
 pub(crate) fn css(color: Rgba) -> String {

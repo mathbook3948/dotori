@@ -591,18 +591,31 @@ fn screencast(fit: Option<Fit>) -> Value {
     json!({ "format": "jpeg", "quality": 70, "maxWidth": width, "maxHeight": height, "everyNthFrame": 1 })
 }
 
-fn metrics(fit: Fit) -> Value {
-    json!({
-        "width": fit.width,
-        "height": fit.height,
-        "deviceScaleFactor": fit.scale,
-        "mobile": false,
-        "screenWidth": fit.width.max(SCREEN_WIDTH),
-        "screenHeight": fit.height.max(SCREEN_HEIGHT),
-    })
+async fn fit_in(cdp: &Cdp, session: &str, fit: Fit) -> Result<(), String> {
+    let width = page::in_world(cdp, session, "innerWidth")
+        .await?
+        .as_f64()
+        .filter(|width| *width > 0.0)
+        .unwrap_or(f64::from(WIDTH));
+    let (height, ratio) = fit.over(width);
+    cdp.send(
+        "Emulation.setDeviceMetricsOverride",
+        json!({
+            "width": 0,
+            "height": height,
+            "deviceScaleFactor": ratio,
+            "mobile": false,
+            "screenWidth": (width.round() as u32).max(SCREEN_WIDTH),
+            "screenHeight": height.max(SCREEN_HEIGHT),
+        }),
+        Some(session),
+    )
+    .await
+    .map(drop)
 }
 
 mod agent;
+mod dialogs;
 mod documents;
 mod events;
 mod files;
@@ -611,6 +624,7 @@ mod install;
 mod launch;
 mod owner;
 pub(crate) mod page;
+mod profile;
 mod tabs;
 mod tool;
 

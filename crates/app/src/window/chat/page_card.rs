@@ -29,7 +29,7 @@ use crate::window::focus::TabStopExt;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::motion::now;
-use crate::window::parts::on_dotori_side;
+use crate::window::parts::card;
 use crate::window::parts::prose;
 use crate::window::screen::CardShown;
 use crate::window::screen::ScreenView;
@@ -189,51 +189,39 @@ impl ChatView {
                 })
                 .child(label)
         };
-        let card = |fill| {
-            div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .px_4()
-                .py_3()
-                .rounded_xl()
-                .bg(fill)
-                .lifted(theme)
-        };
+        let card = |fill| card(theme, fill);
         let title = |words: SharedString| div().font_weight(FontWeight::SEMIBOLD).child(words);
         if opened {
             return Some(
-                on_dotori_side(
-                    card(theme.surface)
-                        .child(title(SharedString::new_static(words().chat.in_browser)))
-                        .child(
-                            div()
-                                .text_color(theme.muted)
-                                .child(prose(&(words().chat.in_browser_hint)())),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .justify_end()
-                                .gap_2()
-                                .child(
-                                    button("browser-show", words().chat.show_browser, false)
-                                        .bg(theme.canvas)
-                                        .in_tab_order(theme)
-                                        .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
-                                            view.open_browser(false, cx);
-                                        })),
-                                )
-                                .child(
-                                    button("browser-done", words().chat.browser_done, true)
-                                        .in_tab_order(theme)
-                                        .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
-                                            view.close_browser(cx)
-                                        })),
-                                ),
-                        ),
-                )
-                .into_any_element(),
+                card(theme.surface)
+                    .child(title(SharedString::new_static(words().chat.in_browser)))
+                    .child(
+                        div()
+                            .text_color(theme.muted)
+                            .child(prose(&(words().chat.in_browser_hint)())),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                button("browser-show", words().chat.show_browser, false)
+                                    .bg(theme.canvas)
+                                    .in_tab_order(theme)
+                                    .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                                        view.open_browser(false, cx);
+                                    })),
+                            )
+                            .child(
+                                button("browser-done", words().chat.browser_done, true)
+                                    .in_tab_order(theme)
+                                    .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                                        view.close_browser(cx)
+                                    })),
+                            ),
+                    )
+                    .into_any_element(),
             );
         }
         if let Some((site, again, name, secret)) = login {
@@ -267,79 +255,75 @@ impl ChatView {
             let go = screen.clone();
             let cancel = screen.clone();
             return Some(
-                on_dotori_side(
-                    card(theme.warn_soft)
-                        .w_full()
-                        .child(title(SharedString::from((words().chat.log_in_to)(&site))))
-                        .child(
-                            field("login-name", words().chat.login_name, name).on_action(
-                                move |_: &Submit, window, cx| {
-                                    window.focus(&next.focus_handle(cx));
-                                },
-                            ),
-                        )
-                        .child(
-                            field("login-secret", words().chat.login_secret, secret).on_action(
-                                move |_: &Submit, window, cx| log_in(&screen, window, cx),
-                            ),
-                        )
-                        .when(again, |card| {
-                            card.child(
-                                div()
-                                    .px_3()
-                                    .py_1p5()
-                                    .rounded_lg()
-                                    .bg(theme.danger_soft)
-                                    .text_color(theme.danger)
-                                    .text_xs()
-                                    .child(words().chat.login_wrong),
-                            )
-                        })
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted)
-                                .child(words().chat.login_kept),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .id("login-in-browser")
-                                        .debug_selector(|| String::from("login-in-browser"))
-                                        .flex_1()
-                                        .text_xs()
-                                        .text_color(theme.text)
-                                        .cursor_pointer()
-                                        .hover(|link| link.underline())
-                                        .child(words().chat.login_in_browser)
-                                        .in_tab_order(theme)
-                                        .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
-                                            view.open_browser(false, cx);
-                                        })),
-                                )
-                                .child(
-                                    button("login-cancel", words().chat.cancel, false)
-                                        .in_tab_order(theme)
-                                        .on_click(move |_, window, cx| {
-                                            cancel.update(cx, |screen, cx| {
-                                                screen.answer_login(None, window, cx);
-                                            });
-                                        }),
-                                )
-                                .child(
-                                    button("login-go", words().chat.log_in, true)
-                                        .in_tab_order(theme)
-                                        .on_click(move |_, window, cx| {
-                                            go.update(cx, |screen, cx| screen.log_in(window, cx));
-                                        }),
-                                ),
+                card(theme.warn_soft)
+                    .child(title(SharedString::from((words().chat.log_in_to)(&site))))
+                    .child(
+                        field("login-name", words().chat.login_name, name).on_action(
+                            move |_: &Submit, window, cx| {
+                                window.focus(&next.focus_handle(cx));
+                            },
                         ),
-                )
-                .into_any_element(),
+                    )
+                    .child(
+                        field("login-secret", words().chat.login_secret, secret)
+                            .on_action(move |_: &Submit, window, cx| log_in(&screen, window, cx)),
+                    )
+                    .when(again, |card| {
+                        card.child(
+                            div()
+                                .px_3()
+                                .py_1p5()
+                                .rounded_lg()
+                                .bg(theme.danger_soft)
+                                .text_color(theme.danger)
+                                .text_xs()
+                                .child(words().chat.login_wrong),
+                        )
+                    })
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted)
+                            .child(words().chat.login_kept),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("login-in-browser")
+                                    .debug_selector(|| String::from("login-in-browser"))
+                                    .flex_1()
+                                    .text_xs()
+                                    .text_color(theme.text)
+                                    .cursor_pointer()
+                                    .hover(|link| link.underline())
+                                    .child(words().chat.login_in_browser)
+                                    .in_tab_order(theme)
+                                    .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                                        view.open_browser(false, cx);
+                                    })),
+                            )
+                            .child(
+                                button("login-cancel", words().chat.cancel, false)
+                                    .in_tab_order(theme)
+                                    .on_click(move |_, window, cx| {
+                                        cancel.update(cx, |screen, cx| {
+                                            screen.answer_login(None, window, cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                button("login-go", words().chat.log_in, true)
+                                    .in_tab_order(theme)
+                                    .on_click(move |_, window, cx| {
+                                        go.update(cx, |screen, cx| screen.log_in(window, cx));
+                                    }),
+                            ),
+                    )
+                    .into_any_element(),
             );
         }
         let asked = asked?;
@@ -360,26 +344,23 @@ impl ChatView {
             .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.open_browser(true, cx)));
         preview.style().aspect_ratio = Some(16. / 10.);
         Some(
-            on_dotori_side(
-                card(theme.warn_soft)
-                    .w_full()
-                    .child(title(SharedString::new_static(
-                        words().chat.finish_in_browser,
-                    )))
-                    .child(prose(&asked))
-                    .child(preview)
-                    .child(
-                        button("browser-open", words().chat.open_browser, true)
-                            .w_full()
-                            .flex()
-                            .justify_center()
-                            .in_tab_order(theme)
-                            .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
-                                view.open_browser(true, cx)
-                            })),
-                    ),
-            )
-            .into_any_element(),
+            card(theme.warn_soft)
+                .child(title(SharedString::new_static(
+                    words().chat.finish_in_browser,
+                )))
+                .child(prose(&asked))
+                .child(preview)
+                .child(
+                    button("browser-open", words().chat.open_browser, true)
+                        .w_full()
+                        .flex()
+                        .justify_center()
+                        .in_tab_order(theme)
+                        .on_click(
+                            cx.listener(|view, _: &ClickEvent, _, cx| view.open_browser(true, cx)),
+                        ),
+                )
+                .into_any_element(),
         )
     }
 }

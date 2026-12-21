@@ -96,7 +96,6 @@ use crate::window::side::Keeper;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::tokens::COLUMN;
-use crate::window::tokens::FORM;
 use crate::window::tokens::GROUP_RADIUS;
 use crate::window::tokens::PICTURE;
 use crate::window::tokens::RING;
@@ -218,7 +217,7 @@ pub(crate) struct ChatView {
     watched_sent: Option<bool>,
     ears: Option<Ears>,
     dictating: Dictating,
-    dictation_failed: Option<&'static str>,
+    _typed: Subscription,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -425,7 +424,7 @@ impl ChatView {
 
     fn status(&self) -> Option<String> {
         let LinkState::Down(reason) = &self.link else {
-            return self.dictation_failed.map(String::from);
+            return self.dictating.failure().map(String::from);
         };
         let chat = &words().chat;
         Some(if reason == link::OTHER_BUILD {
@@ -627,7 +626,7 @@ impl Render for ChatView {
                     .flex()
                     .child(conversation)
                     .child(cover(canvas))
-                    .child(head(self.head.clone(), &theme))
+                    .child(head(self.head.clone(), &theme, self.head_jobs(&theme, cx)))
                     .children(self.kept_card())
                     .child(div().absolute().top_0().left_0().right_0().child(strip))
                     .children(drawer.map(|shown| {

@@ -2,7 +2,6 @@ use dotori_core::llm::Failure;
 use dotori_link::window::FromWindow;
 use gpui::ClickEvent;
 use gpui::Context;
-use gpui::Div;
 use gpui::FontWeight;
 use gpui::div;
 use gpui::prelude::*;
@@ -14,6 +13,8 @@ use crate::window::icons::CHEVRON_ICON;
 use crate::window::icons::CHEVRON_UP_ICON;
 use crate::window::icons::ERROR_ICON;
 use crate::window::motion::MESSAGE_ENTER;
+use crate::window::parts::Card;
+use crate::window::parts::card;
 use crate::window::select::Pen;
 use crate::window::settings::Part;
 use crate::window::surface::SurfaceExt;
@@ -50,7 +51,7 @@ impl ChatView {
         (failure, detail): (Failure, &str),
         pen: &Pen,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Card {
         let chat = &words().chat;
         let (main, quiet) = remedies(failure);
         let button = |remedy: Remedy, main: bool, cx: &mut Context<Self>| {
@@ -144,15 +145,7 @@ impl ChatView {
                 progress,
             )
         });
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .px_4()
-            .py_3()
-            .rounded_xl()
-            .bg(theme.danger_soft)
-            .lifted(theme)
+        card(theme, theme.danger_soft)
             .child(
                 div()
                     .flex()
