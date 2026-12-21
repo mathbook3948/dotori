@@ -272,7 +272,7 @@ export function Chat() {
                 onPress={toLatest}
                 style={styles.toLatestPress}
               >
-                <Animated.View style={latestFace}>
+                <Animated.View pointerEvents="none" style={latestFace}>
                   <Ionicons
                     name="chevron-down"
                     size={ICON}
