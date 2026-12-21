@@ -30,9 +30,7 @@ fn log_in(subject: &str, host: &str, site: &str, path: &str, ids: &[Option<Strin
     let accounts: Vec<String> = ids
         .iter()
         .take(MOST_ACCOUNTS)
-        .map(|id| {
-            asked::log_in_account(host, site, id.as_deref().unwrap_or(words().chat.without_id))
-        })
+        .map(|id| String::from(id.as_deref().unwrap_or(words().chat.without_id)))
         .collect();
     let label = if ids.len() > 1 {
         words().chat.choose_account
