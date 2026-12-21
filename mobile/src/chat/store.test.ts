@@ -492,3 +492,22 @@ test("each jump to a quoted line is a new glow, even to the same line", () => {
   expect(other.line).toBe("b");
   expect(new Set([first.id, again.id, other.id]).size).toBe(3);
 });
+
+test("a jump's glow is dropped once it has played, so a row drawn again does not glow", async () => {
+  const store = chatStore(fakeLink(), () => new Date(), 20);
+  store.seek("a");
+  expect(store.snapshot().sought?.line).toBe("a");
+  await Bun.sleep(40);
+  expect(store.snapshot().sought).toBe(null);
+});
+
+test("a new jump keeps its own glow when an earlier one runs out", async () => {
+  const store = chatStore(fakeLink(), () => new Date(), 30);
+  store.seek("a");
+  await Bun.sleep(20);
+  store.seek("b");
+  await Bun.sleep(20);
+  expect(store.snapshot().sought?.line).toBe("b");
+  await Bun.sleep(30);
+  expect(store.snapshot().sought).toBe(null);
+});

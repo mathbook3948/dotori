@@ -113,6 +113,7 @@ export const moving = css.create({
   },
   sought: {
     animationName: glow,
+    animationDelay: motion.glide.duration,
     animationDuration: motion.settle.duration,
     animationTimingFunction: motion.settle.timingFunction,
     animationFillMode: "both",

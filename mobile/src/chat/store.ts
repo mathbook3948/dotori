@@ -11,6 +11,7 @@ import {
 } from "../link/link";
 import { daysOf } from "./days";
 import { quoteOf } from "./quote";
+import { tokens } from "../theme.gen";
 
 export type Frame = {
   readonly x: number;
@@ -172,6 +173,10 @@ const EMPTY: Chat = {
   rooms: new Map(),
 };
 
+export const GLOW_WAIT_MS = Number.parseInt(tokens.motion.glide.duration, 10);
+export const GLOW_MS =
+  GLOW_WAIT_MS + Number.parseInt(tokens.motion.settle.duration, 10);
+
 export function soughtNext(last: Sought | null, line: string): Sought {
   const times = (last?.times ?? 0) + 1;
   return { id: `${line}#${times}`, line, times };
@@ -184,8 +189,10 @@ function sizeOf(drafts: readonly Draft[]): number {
 export function chatStore(
   link: Link,
   now: () => Date = () => new Date(),
+  glowFor = GLOW_MS,
 ): ChatStore {
   let chat = EMPTY;
+  let glowing: ReturnType<typeof setTimeout> | null = null;
   const listeners = new Set<() => void>();
   let close: (() => void) | null = null;
   let failures = 0;
@@ -432,10 +439,17 @@ export function chatStore(
       }
     },
     seek(id) {
-      change({
-        ...chat,
-        sought: soughtNext(chat.sought, id),
-      });
+      const sought = soughtNext(chat.sought, id);
+      change({ ...chat, sought });
+      if (glowing !== null) {
+        clearTimeout(glowing);
+      }
+      glowing = setTimeout(() => {
+        glowing = null;
+        if (chat.sought?.id === sought.id) {
+          change({ ...chat, sought: null });
+        }
+      }, glowFor);
     },
     decide(id, ok) {
       const asked = card(askId(id));
