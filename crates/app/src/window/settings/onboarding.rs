@@ -455,7 +455,7 @@ impl SettingsView {
                                 div()
                                     .id("next")
                                     .debug_selector(|| "next".to_owned())
-                                    .flex_1()
+                                    .w_full()
                                     .flex()
                                     .items_center()
                                     .justify_center()
