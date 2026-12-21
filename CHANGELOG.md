@@ -3,7 +3,13 @@
 ## 0.1.7
 
 - Linked PCs need to run the same version to work together, so update every PC to 0.1.7.
+- A PC you remove stays removed, and the link key and browser logins kept on a PC are sealed with a key in the system keychain.
+- dotori never hands on files from places that hold keys and logins, such as ssh, cloud tools or password managers, and asks before passing on files after reading private data.
+- dotori can't answer, cut or widen its own cards: a card with a cut value has no Allow until you open the whole value.
+- Sign-in only opens web pages, and nothing that carries a key follows a redirect.
 - From 0.1.7 on, dotori installs an update only when the release key signed it.
+- Hold the microphone button in the chat to dictate, or press it once to talk and send. dotori recognizes speech on this PC, or through a transcription API you set.
+- When Claude Code, Codex or another coding agent dotori runs asks for permission, the question comes to you on a card. dotori can also run Gemini CLI and Antigravity.
 - dotori reads Hangul documents, HWP and HWPX, as it reads PDF and Word files.
 - dotori pops up a notification for a reply, a card waiting for you or a routine's result while the chat is not in front. A click on it opens the chat at that card or line.
 - Settings > AI > Usage shows how many tokens the models used, by day, model and use, counting every linked PC.
@@ -18,6 +24,7 @@
 - While you use the browser yourself, a page's alert, confirm and prompt boxes show in the browser window for you to answer.
 - The browser no longer names itself headless to the sites it opens, so fewer shops turn it away.
 - The browser follows a window a page opens, such as a certificate window in an identity check, and goes back to the page when it closes.
+- A recent fact, routine or skill in the drawer opens that fact, routine or skill, not just its page.
 - The routines page shows what each routine does under its name.
 - The vault and skills pages in Settings have a search field.
 - 나중에 on a card asking you to finish something in the browser puts it off, where the card kept coming back.
