@@ -543,6 +543,140 @@ async fn the_browser_never_runs_without_chromes_sandbox() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+fn chosen_profile(browser: &Browser) -> PathBuf {
+    let chosen = browser.executable().expect("a browser");
+    let profile = profile_for(&browser.config.profiles, chosen.kind);
+    std::fs::create_dir_all(&profile).expect("a profile folder");
+    profile
+}
+
+#[cfg(unix)]
+fn left_browser(profile: &Path) -> std::process::Child {
+    let mut command = dotori_native::command(test_chrome().expect("DOTORI_TEST_CHROME"));
+    command
+        .arg(format!("--user-data-dir={}", profile.display()))
+        .args([
+            "--headless=new",
+            "--no-first-run",
+            "--remote-debugging-port=0",
+            "about:blank",
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let child = dotori_native::spawn(&mut command).expect("a left browser");
+    let until = std::time::Instant::now() + START_WAIT;
+    while std::fs::symlink_metadata(profile.join("SingletonLock")).is_err() {
+        assert!(
+            std::time::Instant::now() < until,
+            "the left browser never took the profile"
+        );
+        std::thread::sleep(POLL);
+    }
+    child
+}
+
+#[cfg(unix)]
+async fn a_left_browser_is_ended_and_a_new_one_starts(recorded: bool) {
+    let browser = browser();
+    let profile = chosen_profile(&browser);
+    let mut left = left_browser(&profile);
+    if recorded {
+        super::profile::keep_started(&profile, Some(left.id()));
+    }
+
+    let opened = browser.open(&Tab::Main).await;
+
+    let (running, _) = opened.expect("a new browser started");
+    assert_ne!(running.child.lock().await.id(), Some(left.id()));
+    let ended = time::timeout(CLOSE_WAIT, async {
+        loop {
+            if left.try_wait().expect("waited").is_some() {
+                return;
+            }
+            time::sleep(POLL).await;
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the left browser still runs");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_browser_an_ended_dotori_recorded_is_ended_and_a_new_one_starts() {
+    a_left_browser_is_ended_and_a_new_one_starts(true).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_browser_left_on_the_profile_with_no_record_is_ended_and_a_new_one_starts() {
+    a_left_browser_is_ended_and_a_new_one_starts(false).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_mark_left_under_an_older_host_name_is_cleared_and_the_browser_starts() {
+    let browser = browser();
+    let profile = chosen_profile(&browser);
+    std::os::unix::fs::symlink(
+        format!("an-older-name-of-this-pc.local-{}", std::process::id()),
+        profile.join("SingletonLock"),
+    )
+    .expect("a mark");
+
+    let opened = browser.open(&Tab::Main).await;
+
+    opened.expect("the browser started");
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_second_dotori_process_on_the_same_profile_is_told_so() {
+    let config = config();
+    let first = Browser::new(config.clone());
+    let _running = first.open(&Tab::Main).await.expect("the first started");
+    let second = Browser::new(config);
+
+    let refused = second.open(&Tab::Main).await;
+
+    let Err(refused) = refused else {
+        panic!("two browsers ran on one profile");
+    };
+    assert!(refused.contains("another dotori process"), "{refused}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_browser_that_ends_as_it_starts_says_why_and_keeps_what_it_said() {
+    let base = std::env::temp_dir().join(format!("dotori-ends-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("a folder");
+    let program = base.join("ends.sh");
+    dotori_testing::program(
+        &program,
+        "#!/bin/sh\necho '[9:9:1221/000000.000000:ERROR:made/up.cc:1] The made-up profile cannot open.' >&2\nexit 7\n",
+    );
+    let browser = Browser::new(config_in(&base, Some(program)));
+    let profile = chosen_profile(&browser);
+
+    let refused = browser.open(&Tab::Main).await;
+
+    let Err(refused) = refused else {
+        panic!("a browser that ends started");
+    };
+    if !refused.contains("cannot run as root") {
+        assert_eq!(
+            refused,
+            "the browser ended as it started, with exit code 7: The made-up profile cannot open."
+        );
+    }
+    let kept = std::fs::read_to_string(profile.join(super::profile::FAILED)).expect("kept");
+    assert!(kept.contains("ERROR:made/up.cc:1"), "{kept}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn a_headless_agent_reads_as_a_windowed_chrome() {
     let shown = plain_agent(
