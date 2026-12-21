@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isPast, pulledTo } from "./pull";
+import { isPast, pulledTo, reachOf } from "./pull";
 
 const REACH = 64;
 
@@ -35,4 +35,11 @@ test("the row answers once it reaches the mark", () => {
   expect(isPast(pulledTo(-REACH + 1, REACH), REACH)).toBe(false);
   expect(isPast(pulledTo(-REACH, REACH), REACH)).toBe(true);
   expect(isPast(pulledTo(-REACH - 300, REACH), REACH)).toBe(true);
+});
+
+test("a reply needs a short pull, a removal half the row", () => {
+  expect(reachOf("owner", 393)).toBe(64);
+  expect(reachOf("assistant", 393)).toBe(64);
+  expect(reachOf("routine", 393)).toBe(196.5);
+  expect(reachOf("routine", 0)).toBe(64);
 });

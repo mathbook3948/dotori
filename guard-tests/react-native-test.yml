@@ -117,10 +117,32 @@ valid:
   - "const look = useAnimatedStyle(() => ({ transform: [{ translateX: pull.get() }] }));"
   - "const look = useAnimatedStyle(() => ({ opacity: withTiming(shown.get()) }));"
   - "const moved = pulledTo(event.translationX, reach);"
+  - "import { useAnimatedStyle } from 'react-native-reanimated';"
 invalid:
   - "const look = useAnimatedStyle(() => ({ opacity: shownBy(pull.get(), REACH) }));"
   - "const look = useAnimatedStyle(() => {\n  const shown = shownBy(pull.get(), REACH);\n  return { opacity: shown };\n});"
   - "const look = useAnimatedStyle(() => ({ transform: [{ scale: grown(ready.get()) }] }));"
+  - "const look = useAnimatedStyle(() => ({ opacity: pull.shownBy(REACH) }));"
+  - "const look = useAnimatedStyle(() => ({ opacity: math.shown(pull.get()) }));"
+  - "const look = useAnimatedStyle(showing);"
+  - "const look = useAnimatedStyle(() => ({ opacity: (helper)(pull.get()) }));"
+  - "const look = useAnimatedStyle(() => ({ opacity: (0, helper)(pull.get()) }));"
+  - "const look = useAnimatedStyle(() => ({ opacity: fns[0](pull.get()) }));"
+  - "const look = useAnimatedStyle(() => ({ opacity: map.get(k)(pull.get()) }));"
+  - "const look = useAnimatedStyle(() => ({ opacity: cache.get(k) }));"
+  - "const look = useAnimatedStyle(() => ({ opacity: new Shown(pull.get()).value }));"
+  - "const look = useAnimatedStyle(() => ({ opacity: Math.min(1, help(pull.get())) }));"
+  - "const use = useAnimatedStyle;"
+  - "const look = Reanimated.useAnimatedStyle(() => ({ opacity: 1 }));"
+---
+id: gestures-run-on-js
+valid:
+  - "const pan = usePanGesture({ runOnJS: true, onUpdate(event) { pulledTo(event.translationX, 64); } });"
+  - "const press = useLongPressGesture({ runOnJS: true, minDuration: 320 });"
+invalid:
+  - "const pan = usePanGesture({ onUpdate(event) { pulledTo(event.translationX, 64); } });"
+  - "const pan = usePanGesture({ runOnJS: false });"
+  - "const pan = usePanGesture(config);"
 ---
 id: no-shared-value-writes-while-rendering
 valid:

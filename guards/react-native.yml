@@ -293,7 +293,89 @@ rule:
 id: animated-styles-call-only-worklets
 language: tsx
 severity: error
-message: 'Call no plain function inside `useAnimatedStyle`. It runs on the UI runtime, where a plain function is not there and the phone logs an error, though the web build runs it fine. Write the math inline with `Math` and `.get()`.'
+message: 'Inside `useAnimatedStyle` call only `withTiming`, `withSpring`, `Math.<fn>` and `<value>.get()`, and pass it an arrow function written in place. It runs on the UI runtime, where any other function is not there and the phone logs an error, though the web build runs it fine.'
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+ignores:
+  - mobile/plugins/**
+utils:
+  in-animated-style:
+    inside:
+      stopBy: end
+      kind: arguments
+      inside:
+        kind: call_expression
+        has:
+          field: function
+          kind: identifier
+          regex: ^useAnimatedStyle$
+  allowed-call:
+    any:
+      - has:
+          field: function
+          kind: identifier
+          regex: ^with(Timing|Spring)$
+      - has:
+          field: function
+          kind: member_expression
+          all:
+            - has:
+                field: object
+                kind: identifier
+                regex: ^Math$
+            - has:
+                field: property
+                regex: ^[a-z]\w*$
+      - all:
+          - has:
+              field: function
+              kind: member_expression
+              all:
+                - has:
+                    field: object
+                    kind: identifier
+                - has:
+                    field: property
+                    regex: ^get$
+          - has:
+              field: arguments
+              regex: ^\(\)$
+rule:
+  any:
+    - kind: call_expression
+      matches: in-animated-style
+      not:
+        matches: allowed-call
+    - kind: new_expression
+      matches: in-animated-style
+    - kind: call_expression
+      all:
+        - has:
+            field: function
+            kind: identifier
+            regex: ^useAnimatedStyle$
+        - has:
+            field: arguments
+            not:
+              has:
+                kind: arrow_function
+    - kind: identifier
+      regex: ^useAnimatedStyle$
+      not:
+        any:
+          - inside:
+              kind: call_expression
+              field: function
+          - inside:
+              kind: import_specifier
+    - kind: property_identifier
+      regex: ^useAnimatedStyle$
+---
+id: gestures-run-on-js
+language: tsx
+severity: error
+message: 'Give every gesture `runOnJS: true`. Without it the callbacks run on the UI runtime, where a plain function is not there and the phone logs an error, though the web build runs it fine.'
 files:
   - mobile/**/*.ts
   - mobile/**/*.tsx
@@ -301,19 +383,24 @@ ignores:
   - mobile/plugins/**
 rule:
   kind: call_expression
-  has:
-    field: function
-    kind: identifier
-    not:
-      regex: ^with(Timing|Spring)$
-  inside:
-    stopBy: end
-    kind: arguments
-    inside:
-      kind: call_expression
-      has:
+  all:
+    - has:
         field: function
-        regex: ^useAnimatedStyle$
+        regex: ^use(Pan|Pinch|LongPress|Tap|Fling)Gesture$
+    - not:
+        has:
+          field: arguments
+          has:
+            kind: object
+            has:
+              kind: pair
+              all:
+                - has:
+                    field: key
+                    regex: ^runOnJS$
+                - has:
+                    field: value
+                    kind: "true"
 ---
 id: no-shared-value-writes-while-rendering
 language: tsx
