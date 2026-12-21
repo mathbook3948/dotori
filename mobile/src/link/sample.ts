@@ -828,12 +828,6 @@ function settingsRows(
   }
   if (part === "model") {
     return [
-      {
-        id: "provider",
-        label: inKept(kept, { ko: "제공자", en: "Provider" }),
-        under: null,
-        value: { kind: "shown", text: "Anthropic" },
-      },
       ...(["chat_model", "summary_model"] as const).map((id) => ({
         id,
         label: inKept(
