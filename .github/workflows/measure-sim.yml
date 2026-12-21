@@ -1,0 +1,27 @@
+name: measure-sim
+on:
+  push:
+    branches: [claude/project-thread-kl76lk-measure-sim]
+permissions:
+  contents: read
+jobs:
+  sim:
+    runs-on: macos-latest
+    steps:
+      - name: Cold boot, then snapshot, then boot a fresh device from the snapshot
+        run: |
+          set -x
+          udid=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for r,v in d.items() if "iOS-26" in r for x in v if x["name"]=="iPhone 17 Pro"))')
+          dir=~/Library/Developer/CoreSimulator/Devices/$udid
+          du -sh "$dir"
+          start=$(date +%s); xcrun simctl boot $udid; xcrun simctl bootstatus $udid -b >/dev/null; echo "cold boot $(( $(date +%s)-start )) s"
+          sleep 20
+          xcrun simctl shutdown $udid
+          du -sh "$dir"
+          start=$(date +%s); tar -C "$dir" -cf - data | zstd -T0 -3 > /tmp/sim.tar.zst; echo "pack $(( $(date +%s)-start )) s"; ls -la /tmp/sim.tar.zst
+          new=$(xcrun simctl create probe "iPhone 17 Pro" $(xcrun simctl list runtimes --json | python3 -c 'import json,sys; print(next(r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["version"].startswith("26") and r["platform"]=="iOS"))'))
+          ndir=~/Library/Developer/CoreSimulator/Devices/$new
+          start=$(date +%s); rm -rf "$ndir/data"; zstd -dc /tmp/sim.tar.zst | tar -C "$ndir" -xf -; echo "unpack $(( $(date +%s)-start )) s"
+          start=$(date +%s); xcrun simctl boot $new; xcrun simctl bootstatus $new -b | tail -3; echo "warm boot (new device, restored data) $(( $(date +%s)-start )) s"
+          xcrun simctl shutdown $new
+          start=$(date +%s); xcrun simctl boot $udid; xcrun simctl bootstatus $udid -b | tail -3; echo "second boot same device $(( $(date +%s)-start )) s"
