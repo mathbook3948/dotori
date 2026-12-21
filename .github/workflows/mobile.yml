@@ -253,9 +253,6 @@ jobs:
           mkdir -p "$(dirname "$folder")" "$GITHUB_WORKSPACE/.ccache"
           rm -rf "$folder"
           ln -s "$GITHUB_WORKSPACE/.ccache" "$folder"
-      - name: Start the simulator now, so it boots while the app builds
-        run: bun tools/device.ts ios-boot
-        working-directory: mobile
       - run: mise run mobile-ios
         env:
           USE_CCACHE: "1"
@@ -267,7 +264,8 @@ jobs:
           ccache --cleanup
       - name: Sample what uses the CPU and disk while the screenshot step boots the simulator
         run: |
-          ( for i in $(seq 1 30); do date -u +%T; top -l 1 -o cpu -n 8 -stats pid,command,cpu,mem | tail -9; sleep 15; done ) > "$RUNNER_TEMP/top.txt" 2>&1 &
+          ps -Ao pcpu,etime,comm -r | head -25
+          ( for i in $(seq 1 30); do date -u +%T; top -l 2 -s 3 -o cpu -n 10 -stats pid,command,cpu,mem | tail -11; sleep 15; done ) > "$RUNNER_TEMP/top.txt" 2>&1 &
           ( iostat -w 15 -c 30 ) > "$RUNNER_TEMP/io.txt" 2>&1 &
       - run: bun tools/device.ts ios-shot
         working-directory: mobile
