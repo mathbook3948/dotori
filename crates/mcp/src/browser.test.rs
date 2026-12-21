@@ -5387,9 +5387,161 @@ async fn dialogs_the_page_shows_while_the_model_acts_reach_its_result() {
     let late = window.read().await;
     assert!(
         late.contains(
-            "The page at https://shop.test showed an alert: \"Entries are closed.\". dotori closed it with OK."
+            "The page at https://shop.test showed an alert: \"Entries are closed.\". dotori closed it."
         ),
         "{late}"
+    );
+}
+
+const ASKS_IN_DIALOGS: &str = "<html><body><button id=go>Join</button><p id=said>none</p>\
+<script>document.getElementById('go').addEventListener('click', () => {\
+  const sure = confirm('Join the event?');\
+  const name = prompt('Your nickname?', 'guest');\
+  document.getElementById('said').textContent = sure + ' ' + name;\
+});</script></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn the_models_code_answers_the_pages_dialogs_when_it_listens() {
+    let window = watched(&[("/asks", ASKS_IN_DIALOGS)], None).await;
+    window.open("https://shop.test/asks").await;
+    let said = || window.in_page("document.getElementById('said').textContent");
+
+    let listened = window
+        .call(
+            RUN,
+            json!({ "code": "page.on('dialog', (d) => d.type() === 'prompt' ? d.accept('Kim') : d.accept());\n\
+                await page.click('#go');" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert_eq!(said().await, "true Kim");
+    assert!(
+        listened.contains("asked to confirm: \"Join the event?\". The code answered OK."),
+        "{listened}"
+    );
+    assert!(
+        listened.contains("asked for text: \"Your nickname?\". The code answered OK."),
+        "{listened}"
+    );
+
+    let waited = window
+        .call(
+            RUN,
+            json!({ "code": "const asked = page.waitForEvent('dialog');\n\
+                const clicked = page.click('#go');\n\
+                const d = await asked;\n\
+                console.log(d.type(), d.message());\n\
+                await d.dismiss();\n\
+                await clicked;" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert!(waited.contains("\n\nconfirm Join the event?\n"), "{waited}");
+    assert!(waited.contains("The code answered Cancel."), "{waited}");
+    assert!(
+        waited.contains("asked for text: \"Your nickname?\". dotori answered Cancel"),
+        "{waited}"
+    );
+    assert_eq!(said().await, "false null");
+
+    let unheard = window
+        .call(
+            RUN,
+            json!({ "code": "page.once('dialog', () => {});\nawait page.click('#go');" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert!(unheard.contains("The code answered Cancel."), "{unheard}");
+    assert_eq!(said().await, "false null");
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn dialog_listeners_come_and_go_and_a_dialog_left_held_closes_by_the_rule() {
+    let window = watched(&[("/asks", ASKS_IN_DIALOGS)], None).await;
+    window.open("https://shop.test/asks").await;
+    let said = || window.in_page("document.getElementById('said').textContent");
+
+    let again = window
+        .call(
+            RUN,
+            json!({ "code": "const first = () => {};\n\
+                page.on('dialog', first);\n\
+                page.off('dialog', first);\n\
+                page.on('dialog', (d) => d.accept('Lee'));\n\
+                await page.click('#go');" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert_eq!(said().await, "true Lee", "{again}");
+
+    let started = std::time::Instant::now();
+    let left = window
+        .call(
+            RUN,
+            json!({ "code": "const asked = page.waitForEvent('dialog');\n\
+                page.click('#go');\n\
+                console.log((await asked).message());" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert!(
+        left.contains("asked to confirm: \"Join the event?\". dotori answered Cancel."),
+        "{left}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "a click left waiting on a held dialog goes on once the code is done"
+    );
+    assert_eq!(said().await, "false null");
+}
+
+const OPENS_A_DIALOG_POPUP: &str = "<html><body><button id=open onclick=\"window.open('/popup', 'pop', 'width=400,height=400')\">Open</button>\
+<script>window.ask = () => confirm('Main page?');</script></body></html>";
+const DIALOG_POPUP: &str = "<html><body><button id=ask>Ask</button><p id=said>none</p>\
+<script>document.getElementById('ask').addEventListener('click', () => {\
+  window.opener.setTimeout(window.opener.ask, 0);\
+  document.getElementById('said').textContent = String(confirm('Popup?'));\
+});</script></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_dialog_listener_hears_only_its_own_window() {
+    let window = watched(
+        &[("/main", OPENS_A_DIALOG_POPUP), ("/popup", DIALOG_POPUP)],
+        None,
+    )
+    .await;
+    window.open("https://shop.test/main").await;
+    window
+        .call(RUN, json!({ "code": "await page.click('#open');" }))
+        .await
+        .expect("joined")
+        .expect("opened");
+
+    let both = window
+        .call(
+            RUN,
+            json!({ "code": "page.on('dialog', (d) => d.accept());\n\
+                await page.click('#ask');\n\
+                await page.waitForTimeout(1000);" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert!(
+        both.contains("asked to confirm: \"Popup?\". The code answered OK."),
+        "{both}"
+    );
+    assert!(
+        both.contains("asked to confirm: \"Main page?\". dotori answered Cancel."),
+        "{both}"
     );
 }
 
