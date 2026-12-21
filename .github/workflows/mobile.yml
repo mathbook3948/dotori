@@ -216,7 +216,7 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
         with:
-          key: android-${{ runner.os }}-${{ hashFiles('mobile/bun.lock') }}
+          key: android-${{ runner.os }}-${{ github.run_id }}
           restore-keys: android-${{ runner.os }}-
           append-timestamp: false
           max-size: 2G
@@ -251,7 +251,7 @@ jobs:
           restore-keys: cocoapods-
       - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
         with:
-          key: ios-${{ runner.os }}-${{ hashFiles('mobile/bun.lock') }}
+          key: ios-${{ runner.os }}-${{ github.run_id }}
           restore-keys: ios-${{ runner.os }}-
           append-timestamp: false
           max-size: 2G
