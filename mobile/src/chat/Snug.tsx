@@ -48,6 +48,7 @@ export function Snug({
       key={drawing.id}
       ref={text}
       testID={testID}
+      lineBreakStrategyIOS="hangul-word"
       style={[
         look === "owner"
           ? styles.ownerText

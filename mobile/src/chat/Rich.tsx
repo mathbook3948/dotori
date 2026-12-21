@@ -36,6 +36,7 @@ function Cell({
 }) {
   return (
     <Text
+      lineBreakStrategyIOS="hangul-word"
       style={
         cell.align === "center"
           ? styles.cellCenter
