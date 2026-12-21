@@ -2,7 +2,7 @@
 
 ## 0.1.7
 
-- Linked PCs need to run the same version to work together, so update every PC to 0.1.7.
+- Linked PCs need to run the same version to work together: a 0.1.6 PC and a 0.1.7 PC don't link until both run 0.1.7, so update every PC. dotori moves the data 0.1.6 kept to 0.1.7's format on its own.
 - A PC you remove stays removed, and the link key and browser logins kept on a PC are sealed with a key in the system keychain.
 - dotori never reads or hands on files from places that hold keys and logins, such as ssh, cloud tools or password managers.
 - dotori can't answer, cut or widen its own cards: a card with a cut value has no Allow until you open the whole value.
