@@ -2,6 +2,7 @@
 //! Until one is saved, the system's. Every window and the tray read the same one.
 
 use std::path::Path;
+#[cfg(not(test))]
 use std::sync::OnceLock;
 #[cfg(not(test))]
 use std::sync::RwLock;
@@ -50,6 +51,7 @@ pub(crate) fn lenient<'de, D: Deserializer<'de>>(
     )
 }
 
+#[cfg(not(test))]
 const VARIABLE: &str = "DOTORI_LANGUAGE";
 
 #[cfg(not(test))]
@@ -139,6 +141,7 @@ pub(crate) fn settle(path: &Path) -> Result<Option<Language>, String> {
     Ok(Some(language))
 }
 
+#[cfg(not(test))]
 fn overridden() -> Option<Language> {
     static OVERRIDDEN: OnceLock<Option<Language>> = OnceLock::new();
     *OVERRIDDEN.get_or_init(|| {
@@ -155,17 +158,17 @@ fn overridden() -> Option<Language> {
 /// `DOTORI_LANGUAGE`, set to `ko` or `en`, changes only what this process speaks.
 ///
 /// Tests run many homes in one process, so in a test build the choice belongs to the thread that
-/// made it, and a thread that made none speaks English whatever the machine's locale.
+/// made it, and a thread that made none speaks English, whatever the locale or `DOTORI_LANGUAGE`.
 pub(crate) fn choose(language: Language) {
-    let speaking = overridden().unwrap_or(language);
     #[cfg(not(test))]
     {
+        let speaking = overridden().unwrap_or(language);
         *CHOSEN
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((language, speaking));
     }
     #[cfg(test)]
-    CHOSEN.with(|chosen| chosen.set(Some((language, speaking))));
+    CHOSEN.with(|chosen| chosen.set(Some((language, language))));
 }
 
 #[cfg(not(test))]
