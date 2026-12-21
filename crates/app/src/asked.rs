@@ -28,7 +28,6 @@ use crate::permits::SUB_SESSION_ASK;
 use crate::routines;
 use crate::skill_tools;
 use crate::skill_tools::Draft;
-use crate::skill_tools::Edit;
 use crate::skill_tools::Shown;
 use crate::window::identity::Particle;
 use crate::window::identity::called;
@@ -47,15 +46,13 @@ const GOES_ON: &str = "| ";
 const SKILL_NAME: &str = "skill_name";
 const SKILL_DESCRIPTION: &str = "skill_description";
 const SKILL_SOURCE: &str = "skill_source";
-const SKILL_BODY: &str = "skill_body";
 const SKILL_FILES: &str = "skill_files";
-const SKILL_FILE: &str = "skill_file";
 const SKILL_SKIPPED: &str = "skill_skipped";
 const HIDDEN_FIELDS: [&str; 3] = ["records", "carriers", "facts"];
 const SHELL_HIDDEN: [&str; 1] = ["seconds"];
 const FILE_HIDDEN: [&str; 1] = [VERSION];
 const UPLOAD_HIDDEN: [&str; 2] = ["ref", "drop"];
-const ROUTINE_HIDDEN: [&str; 1] = [routine_shown::ASKED];
+const ROUTINE_HIDDEN: [&str; 2] = [routine_shown::ASKED, routine_shown::SAVED];
 const FACT: &str = "fact";
 const FACT_ABOUT: &str = "fact_about";
 
@@ -90,30 +87,26 @@ pub(crate) fn is_skill_tool(tool: &str) -> bool {
     skill_tools::TOOLS.contains(&tool)
 }
 
-/// One file of a skill besides `SKILL.md`, as a card shows it.
+/// One file of a skill besides `SKILL.md`, as a card names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SkillFile {
     pub(crate) path: String,
-    /// How the file changes in a skill that is replaced.
+    /// How the file changes in a skill that is replaced or edited.
     pub(crate) shown: Option<Shown>,
-    /// What the file says once saved, whole. A file that goes has none.
-    pub(crate) text: Option<String>,
 }
 
-/// A skill call as its card shows it: what would be saved, as the owner reads it.
+/// A skill call as its card shows it: what the skill is for, never the instructions it gives
+/// the model, so it reads as short as every other card.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SkillCard {
     pub(crate) name: String,
     pub(crate) description: String,
-    /// The skill's instructions, whole, when the call saves them.
-    pub(crate) body: Option<String>,
-    /// The other files of the skill, whole, and for a skill that is replaced only those that
-    /// change.
+    /// The other files of a new skill, and for a skill that is replaced or edited only those
+    /// that change.
     pub(crate) files: Vec<SkillFile>,
     pub(crate) source: Option<String>,
     /// The origin the skill is bound to, if it is bound to one.
     pub(crate) origin: Option<String>,
-    pub(crate) edit: Option<Edit>,
     /// What the source holds that a skill has no place for.
     pub(crate) skipped: Vec<String>,
 }
@@ -125,53 +118,45 @@ pub(crate) fn skill_card(tool: &str, input: &str) -> Option<SkillCard> {
         return None;
     }
     let draft: Draft = serde_json::from_str(input).ok()?;
-    let removes = tool == skill_tools::REMOVE;
-    let skill = if removes {
-        None
-    } else {
-        Some(skills::parse(&draft.name, draft.files.clone()).ok()?)
-    };
-    let replacing = !draft.changes.is_empty();
-    let main_changed = draft.changes.iter().any(|change| change.path == MAIN);
-    let body = skill
-        .as_ref()
-        .filter(|_| draft.edit.is_none() && (!replacing || main_changed))
-        .map(|skill| skill.body.clone());
-    let files = match &skill {
-        Some(_) if draft.edit.is_some() => Vec::new(),
-        Some(skill) if replacing => draft
+    if tool != skill_tools::REMOVE {
+        skills::parse(&draft.name, draft.files.clone()).ok()?;
+    }
+    let other = |path: &str| path != MAIN;
+    let files = if let Some(edit) = &draft.edit {
+        other(&edit.file)
+            .then(|| SkillFile {
+                path: edit.file.clone(),
+                shown: Some(Shown::Changed),
+            })
+            .into_iter()
+            .collect()
+    } else if !draft.changes.is_empty() {
+        draft
             .changes
             .iter()
-            .filter(|change| change.path != MAIN)
+            .filter(|change| other(&change.path))
             .map(|change| SkillFile {
                 path: change.path.clone(),
                 shown: Some(change.shown),
-                text: skill
-                    .file(&change.path)
-                    .filter(|_| change.shown != Shown::Removed)
-                    .map(str::to_owned),
             })
-            .collect(),
-        Some(skill) => skill
+            .collect()
+    } else {
+        draft
             .files
             .iter()
-            .filter(|entry| entry.path != MAIN)
+            .filter(|entry| other(&entry.path))
             .map(|entry| SkillFile {
                 path: entry.path.clone(),
                 shown: None,
-                text: Some(entry.text.clone()),
             })
-            .collect(),
-        None => Vec::new(),
+            .collect()
     };
     Some(SkillCard {
         name: draft.name,
         description: draft.description,
-        body,
         files,
         source: draft.source,
         origin: draft.origin,
-        edit: draft.edit,
         skipped: draft.skipped,
     })
 }
@@ -199,14 +184,6 @@ fn skill_fields(card: &SkillCard) -> Vec<(String, String)> {
     if let Some(source) = &card.source {
         fields.push((String::from(SKILL_SOURCE), source.clone()));
     }
-    if let Some(body) = &card.body {
-        fields.push((String::from(SKILL_BODY), body.clone()));
-    }
-    if let Some(edit) = &card.edit {
-        fields.push((String::from(SKILL_FILE), edit.file.clone()));
-        fields.push((String::from("old"), edit.old.clone()));
-        fields.push((String::from("new"), edit.new.clone()));
-    }
     if !card.files.is_empty() {
         let lines: Vec<String> = card
             .files
@@ -217,11 +194,6 @@ fn skill_fields(card: &SkillCard) -> Vec<(String, String)> {
             })
             .collect();
         fields.push((String::from(SKILL_FILES), lines.join("\n")));
-        fields.extend(
-            card.files
-                .iter()
-                .filter_map(|file| Some((file.path.clone(), file.text.clone()?))),
-        );
     }
     if !card.skipped.is_empty() {
         fields.push((String::from(SKILL_SKIPPED), card.skipped.join(", ")));
@@ -253,9 +225,7 @@ pub(crate) fn field_label(key: &str) -> &str {
         SKILL_NAME => chat.skill_name_field,
         SKILL_DESCRIPTION => chat.skill_description_field,
         SKILL_SOURCE => chat.skill_source_field,
-        SKILL_BODY => chat.skill_body_field,
         SKILL_FILES => chat.skill_files_field,
-        SKILL_FILE => chat.skill_file_field,
         SKILL_SKIPPED => chat.skill_skipped_field,
         FACTS_SHOWN => chat.facts_shown_field,
         FACT => chat.fact_field,
@@ -265,9 +235,8 @@ pub(crate) fn field_label(key: &str) -> &str {
         COUNTED => chat.counted_field,
         routine_shown::NAME => chat.routine_name_field,
         routine_shown::SCHEDULE => chat.routine_schedule_field,
-        routine_shown::TASK => chat.routine_task_field,
+        routine_shown::DESCRIPTION => chat.routine_description_field,
         routine_shown::DELIVER => chat.routine_deliver_field,
-        routine_shown::CHECK => chat.routine_check_field,
         routine_shown::SECRETS => chat.routine_secrets_field,
         routine_shown::TOOLS => chat.routine_tools_field,
         routine_shown::HOSTS => chat.routine_hosts_field,
@@ -478,10 +447,7 @@ fn shown_value(value: &str, whole: bool) -> (String, bool) {
 
 /// Whether the field `key` of a call holds code, as a command or a file's text.
 pub(crate) fn is_code(key: &str) -> bool {
-    matches!(
-        key,
-        "command" | "content" | "old" | "new" | "code" | routine_shown::CHECK
-    )
+    matches!(key, "command" | "content" | "old" | "new" | "code")
 }
 
 /// The card for a call to `tool` with `input` as a chat room or a phone shows it: its title, a

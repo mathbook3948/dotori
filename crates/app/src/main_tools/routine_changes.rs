@@ -148,18 +148,22 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
 }
 
 /// The fields of the card that asks the owner to set up or change a routine. It shows the whole
-/// routine as it would be saved, its check in full, and never only what changed.
+/// routine as it would be saved, never only what changed, and says what it does with its
+/// description and what its check may reach, never with the task the model reads or the check's
+/// code.
 pub(crate) mod shown {
     pub(crate) const NAME: &str = "routine_name";
     pub(crate) const SCHEDULE: &str = "routine_schedule";
-    pub(crate) const TASK: &str = "routine_task";
+    pub(crate) const DESCRIPTION: &str = "routine_description";
     pub(crate) const DELIVER: &str = "routine_deliver";
-    pub(crate) const CHECK: &str = "routine_check";
     pub(crate) const SECRETS: &str = "routine_secrets";
     pub(crate) const TOOLS: &str = "routine_tools";
     pub(crate) const HOSTS: &str = "routine_hosts";
     /// The call as the model made it, which only dotori reads.
     pub(crate) const ASKED: &str = "routine_asked";
+    /// The whole file the card would save, which only dotori reads, so an allowed card saves
+    /// nothing once the routine became another.
+    pub(crate) const SAVED: &str = "routine_saved";
 }
 
 fn pauses(input: &Value) -> bool {
@@ -174,12 +178,11 @@ fn card(draft: &Draft, lent: &[Lent]) -> Map<String, Value> {
     let mut fields = Map::new();
     fields.insert(String::from(shown::NAME), json!(meta.name));
     fields.insert(String::from(shown::SCHEDULE), json!(meta.schedule.said()));
-    fields.insert(String::from(shown::TASK), json!(meta.task));
+    if !meta.description.is_empty() {
+        fields.insert(String::from(shown::DESCRIPTION), json!(meta.description));
+    }
     if meta.deliver_to != routines::Deliver::Chat {
         fields.insert(String::from(shown::DELIVER), json!(meta.deliver_to.name()));
-    }
-    if let Some(check) = draft.check() {
-        fields.insert(String::from(shown::CHECK), json!(check.trim()));
     }
     if !lent.is_empty() {
         let lines: Vec<String> = lent
@@ -192,6 +195,7 @@ fn card(draft: &Draft, lent: &[Lent]) -> Map<String, Value> {
         fields.insert(String::from(shown::TOOLS), json!(meta.tool_names));
         fields.insert(String::from(shown::HOSTS), json!(meta.hosts));
     }
+    fields.insert(String::from(shown::SAVED), json!(draft.source));
     fields
 }
 

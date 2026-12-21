@@ -283,12 +283,6 @@ async fn the_card_holds_the_whole_skill_and_what_is_saved_is_that_and_nothing_el
 
     let card = asked::skill_card(ADD, &shown).expect("a card");
     assert_eq!(card.name, "expense-report");
-    assert_eq!(
-        card.body.as_deref(),
-        Some(
-            "# Steps\n\n1. Open the finance portal.\n2. Log in with the vault account.\n3. Attach each receipt."
-        )
-    );
     assert!(card.files.is_empty());
     assert_eq!(card.origin, None);
     stack.allow(id).await;
@@ -304,7 +298,10 @@ async fn the_card_holds_the_whole_skill_and_what_is_saved_is_that_and_nothing_el
         "the model cannot bind a skill to a site"
     );
     assert_eq!(skill.metadata.len(), 0);
-    assert_eq!(skill.body, card.body.expect("a body"));
+    assert_eq!(
+        skill.body,
+        "# Steps\n\n1. Open the finance portal.\n2. Log in with the vault account.\n3. Attach each receipt."
+    );
 }
 
 #[tokio::test]
@@ -422,14 +419,10 @@ async fn a_change_must_name_one_part_that_is_there_once() {
         )
         .await;
     let card = asked::skill_card(EDIT, &shown).expect("a card");
-    let edit = card.edit.expect("the old and new text");
     assert_eq!(
-        (edit.file.as_str(), edit.old.as_str(), edit.new.as_str()),
-        ("SKILL.md", "Step one.", "First step.")
-    );
-    assert_eq!(
-        card.body, None,
-        "an edit shows what changes, not the whole skill"
+        (card.name.as_str(), card.files.len()),
+        ("pay", 0),
+        "an edit of the instructions names only the skill"
     );
     stack.allow(id).await;
     assert_eq!(
@@ -476,12 +469,11 @@ async fn an_empty_old_appends_an_empty_new_deletes_and_another_file_can_be_made(
         )
         .await;
     assert_eq!(
-        asked::skill_card(EDIT, &shown)
-            .expect("a card")
-            .edit
-            .expect("an edit")
-            .file,
-        "references/login.md"
+        asked::skill_card(EDIT, &shown).expect("a card").files,
+        [asked::SkillFile {
+            path: String::from("references/login.md"),
+            shown: Some(Shown::Changed),
+        }]
     );
     stack.allow(id).await;
     assert_eq!(
@@ -657,7 +649,7 @@ async fn a_removal_shows_the_name_and_description_and_removes_the_skill_for_the_
         (card.name.as_str(), card.description.as_str()),
         ("pay", "Pays bills.")
     );
-    assert_eq!((card.body, card.files.len()), (None, 0));
+    assert!(card.files.is_empty());
     stack.allow(id).await;
 
     let copies = stack.skills.scan(2_000).expect("scanned");
@@ -710,7 +702,7 @@ async fn fetch_skill_saves_what_it_fetched_for_the_card_even_if_the_source_chang
     stack
         .web
         .put(RAW, &text("pay", "Pays bills.", "", "Version one."));
-    let (id, shown) = stack.ask(FETCH, json!({ "url": RAW })).await;
+    let (id, _) = stack.ask(FETCH, json!({ "url": RAW })).await;
     let fetches = stack.web.asked();
     assert_eq!(fetches, 1);
     stack.web.put(
@@ -723,13 +715,6 @@ async fn fetch_skill_saves_what_it_fetched_for_the_card_even_if_the_source_chang
     assert_eq!(stack.web.asked(), fetches, "approval fetches nothing");
     let skill = saved(&stack, "pay");
     assert_eq!(skill.body, "Version one.");
-    assert_eq!(
-        asked::skill_card(FETCH, &shown)
-            .expect("a card")
-            .body
-            .as_deref(),
-        Some("Version one.")
-    );
     assert_eq!(
         skill.metadata.get("dotori-source").map(String::as_str),
         Some(RAW)
@@ -857,20 +842,13 @@ async fn fetch_skill_over_an_existing_skill_shows_only_the_changed_files_and_rep
             asked::SkillFile {
                 path: String::from("references/b.md"),
                 shown: Some(Shown::Added),
-                text: Some(String::from("a new file")),
             },
             asked::SkillFile {
                 path: String::from("references/gone.md"),
                 shown: Some(Shown::Removed),
-                text: None,
             },
         ],
         "only what changes, and the unchanged a.md is not listed"
-    );
-    assert_eq!(
-        card.body.as_deref(),
-        Some("Same body."),
-        "SKILL.md changes by its new source line, so it is shown"
     );
     stack.allow(id).await;
 

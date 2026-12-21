@@ -928,12 +928,13 @@ async fn a_routine_is_saved_only_once_the_owner_allows_the_whole_of_it_on_a_card
 
     let (id, shown) = granting.asks(routines::ADD, quotes()).await;
     assert_eq!(shown[routine_shown::NAME], "가격");
-    assert_eq!(shown[routine_shown::TASK], "가격을 알려줘");
+    assert_eq!(shown[routine_shown::DESCRIPTION], "d");
+    let (fields, _) = crate::asked::asked_fields(routines::ADD, &shown.to_string(), true);
     assert!(
-        shown[routine_shown::CHECK]
-            .as_str()
-            .is_some_and(|file| file.starts_with("const meta") && file.ends_with(QUOTES)),
-        "the whole file that runs: {shown}"
+        fields
+            .iter()
+            .all(|(_, value)| !value.contains("가격을 알려줘") && !value.contains("vault(")),
+        "neither the task the model reads nor the check's code is on the card: {fields:?}"
     );
     assert!(
         shown[routine_shown::SECRETS][0]
@@ -1003,11 +1004,18 @@ async fn a_routine_that_opens_the_vault_shows_its_new_check_on_a_card_again() {
             json!({ "name": "가격", "check": format!("{QUOTES}\nconst again = 1;") }),
         )
         .await;
-    assert!(
-        shown[routine_shown::CHECK]
-            .as_str()
-            .is_some_and(|file| file.starts_with("const meta") && file.contains("again")),
+    assert_eq!(
+        (
+            &shown[routine_shown::NAME],
+            &shown[routine_shown::DESCRIPTION]
+        ),
+        (&json!("가격"), &json!("d")),
         "an edit shows the whole routine: {shown}"
+    );
+    let (fields, _) = crate::asked::asked_fields(routines::EDIT, &shown.to_string(), true);
+    assert!(
+        fields.iter().all(|(_, value)| !value.contains("again")),
+        "{fields:?}"
     );
     granting.decide(id, false).await;
     let routine = granting.tools.routines.find("가격").expect("kept");

@@ -242,7 +242,7 @@ impl ChatView {
                     )
                 })
                 .child(if let Some(card) = &skill {
-                    skill_view(theme, &self.wheels, id, card, pen)
+                    skill_view(theme, id, card, pen)
                 } else {
                     let field = |(key, value): &(String, String)| {
                         let code = asked::is_code(key);
