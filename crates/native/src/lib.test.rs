@@ -187,3 +187,87 @@ fn a_program_started_with_pipes_alone_holds_their_ends() {
         assert_eq!(heard, b"hello", "round {round}");
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn a_program_started_with_pipes_ends_when_the_process_that_started_it_is_ended() {
+    const NAME: &str =
+        "tests::a_program_started_with_pipes_ends_when_the_process_that_started_it_is_ended";
+    const TOLD: &str = "DOTORI_TEST_STARTED_PID";
+    if std::env::args().any(|arg| arg.starts_with("pipes-")) {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        std::process::exit(0);
+    }
+    if let Ok(told) = std::env::var(TOLD) {
+        let own = std::env::current_exe().expect("this test program");
+        let mut piped = command(&own);
+        piped.args([NAME, "--exact"]).env_remove(TOLD);
+        let (child, _to, _from) =
+            spawn_with_pipes(&piped, |read, write| format!("pipes-{read}-{write}").into())
+                .expect("started with pipes");
+        std::fs::write(&told, child.id().to_string()).expect("the id told");
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        std::process::exit(0);
+    }
+
+    let told = std::env::temp_dir().join(format!("dotori-started-{}", std::process::id()));
+    let _ = std::fs::remove_file(&told);
+    let own = std::env::current_exe().expect("this test program");
+    let mut starter = command(&own);
+    starter
+        .args([NAME, "--exact"])
+        .env(TOLD, &told)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let mut starter = spawn(&mut starter).expect("the starter starts");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let started: u32 = loop {
+        if let Some(id) = std::fs::read_to_string(&told)
+            .ok()
+            .and_then(|id| id.parse().ok())
+        {
+            break id;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "the starter never told its child"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    assert!(process_runs(started), "the child is not running");
+
+    starter.kill().expect("the starter ended hard");
+    let _ = starter.wait();
+
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while process_runs(started) {
+        assert!(
+            std::time::Instant::now() < until,
+            "the child outlived the process that started it"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let _ = std::fs::remove_file(&told);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_process_is_known_by_its_start_and_ended_by_its_id() {
+    let mut waiting = command("powershell");
+    waiting
+        .args(["-NoProfile", "-Command", "Start-Sleep -Seconds 60"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let mut waiting = spawn(&mut waiting).expect("a waiting program");
+    let id = waiting.id();
+    let started = process_started(id).expect("its start");
+
+    assert!(process_runs(id));
+    assert_eq!(process_started(id), Some(started));
+    end_process(id, false).expect("ended");
+    let _ = waiting.wait();
+
+    assert!(!process_runs(id));
+}

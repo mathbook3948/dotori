@@ -48,7 +48,9 @@ use super::MODEL_KEY;
 use super::ModelError;
 use super::ModelSettings;
 use super::OPENAI_KEY;
+use super::ProviderSettings;
 use super::RelaySettings;
+use super::RunnerKind;
 use super::SLACK_APP_KEY;
 use super::SLACK_BOT_KEY;
 use super::Settings;
@@ -87,24 +89,26 @@ impl Settings {
         meter: Option<Arc<dyn Meter>>,
     ) -> Result<Arc<dyn Model>, ModelError> {
         let system = self.named(DEFAULT_SYSTEM);
-        if let Some(chosen) = self
-            .sub_sessions
-            .as_ref()
-            .and_then(|sessions| sessions.chat_provider())
-        {
-            let provider = chosen.map_err(ModelError::Other)?;
-            let agent = provider.kind.agent();
+        if let Some(kind) = self.chat_agent {
+            let agent = kind.agent();
+            if !agent.chats() {
+                return Err(ModelError::Other(format!(
+                    "{} cannot carry the conversation",
+                    agent.program()
+                )));
+            }
+            let provider = self
+                .sub_sessions
+                .iter()
+                .flat_map(|sessions| sessions.providers.iter())
+                .find(|provider| provider.kind == kind);
+            let program = chat_program(kind, provider, || agent.find())?;
             let model = AgentModel::new(AgentConfig {
                 agent,
-                program: provider
-                    .command
-                    .clone()
-                    .or_else(|| agent.find())
-                    .unwrap_or_else(|| PathBuf::from(agent.program())),
-                model: provider.model.clone(),
+                program,
+                model: provider.and_then(|provider| provider.model.clone()),
                 account: provider
-                    .account
-                    .as_deref()
+                    .and_then(|provider| provider.account.as_deref())
                     .map(|account| home.account(account)),
                 folder: home.chat_agent(),
                 hidden_env: self.guarded_secrets(),
@@ -279,11 +283,9 @@ impl Settings {
     /// The names the settings read a key under now. The sub-session model reads the main
     /// session's key, so it adds none.
     pub(crate) fn used_secrets(&self) -> Vec<String> {
-        let chats = self
-            .sub_sessions
-            .as_ref()
-            .is_some_and(|sessions| sessions.chat.is_some());
-        let mut names: Vec<&str> = (!chats)
+        let mut names: Vec<&str> = self
+            .chat_agent
+            .is_none()
             .then(|| self.model.provider().key_name())
             .into_iter()
             .collect();
@@ -490,4 +492,18 @@ impl Settings {
         let channel = SlackChannel::new(config).map_err(|error| error.detail)?;
         Ok(vec![Arc::new(channel)])
     }
+}
+
+/// The program of the coding agent of `kind` that carries the conversation on this PC: the
+/// command of its registered provider, or else the one `find` finds.
+pub(super) fn chat_program(
+    kind: RunnerKind,
+    provider: Option<&ProviderSettings>,
+    find: impl FnOnce() -> Option<PathBuf>,
+) -> Result<PathBuf, ModelError> {
+    provider
+        .and_then(|provider| provider.command.clone())
+        .filter(|command| command.is_file())
+        .or_else(find)
+        .ok_or(ModelError::NoAgent(kind))
 }

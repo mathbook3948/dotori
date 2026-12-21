@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::clock::now_ms;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolName;
 use reqwest::Url;
 use serde_json::Value;
@@ -36,6 +37,7 @@ use super::card_waiting;
 use super::events::window_closed;
 use super::owner_holds;
 use super::page::Page;
+use super::tabs::Answered;
 use super::tabs::OpenTab;
 
 const RUN_WAIT: Duration = Duration::from_secs(100);
@@ -188,6 +190,7 @@ impl BrowserTool {
                     data: Value::Null,
                 };
                 let ran = time::timeout(RUN_WAIT, script::engine::run(code, &driver, home)).await;
+                driver.page.stop_dialogs().await;
                 match ran {
                     Ok(Ok(outcome)) => Ok(said(&outcome)),
                     Ok(Err(error)) => Err(error),
@@ -259,10 +262,11 @@ impl BrowserTool {
             step.leave(false, None);
             return Err(error);
         }
+        let dialogs = dialogs_note(&own.take_answered());
         let whole = [&said, &shown]
             .map(|part| part.as_ref().map_or_else(String::as_str, String::as_str))
             .concat();
-        if let Err(error) = self.browser.released(&whole, &stored) {
+        if let Err(error) = self.browser.released(&format!("{dialogs}{whole}"), &stored) {
             step.leave(false, None);
             return Err(error);
         }
@@ -283,6 +287,12 @@ impl BrowserTool {
             (Err(error), Err(page)) => Err(format!("{error}\n\nThe page cannot be shown: {page}")),
             (Ok(said), Err(page)) => Err(format!("{said}{page}")),
         };
+        let told = if dialogs.is_empty() {
+            told
+        } else {
+            let first = |text: String| format!("{dialogs}\n\n{text}");
+            told.map(first).map_err(first)
+        };
         let (ok, result) = recorded(crossed, &told, &page_only);
         step.leave(ok, Some(result));
         let head = |text: String| match &header {
@@ -295,6 +305,43 @@ impl BrowserTool {
 
 pub(super) const POPUP_NOTE: &str = "This is a window the page opened. Your browser tools act on it until it \
                           closes, then on the page that opened it.";
+
+/// What the pages said in the dialogs that dotori or the model's code answered, and how each was
+/// answered, as facts, or nothing when there were none.
+pub(super) fn dialogs_note(answered: &[Answered]) -> String {
+    let lines: Vec<String> = answered
+        .iter()
+        .map(|dialog| {
+            let Answered {
+                kind,
+                by_code,
+                site,
+                message,
+                accepted,
+            } = dialog;
+            let who = if *by_code { "The code" } else { "dotori" };
+            let word = if *accepted { "OK" } else { "Cancel" };
+            let fact = match kind.as_str() {
+                "alert" => format!("{site} showed an alert: \"{message}\". {who} closed it."),
+                "confirm" => {
+                    format!("{site} asked to confirm: \"{message}\". {who} answered {word}.")
+                }
+                "prompt" if *accepted => {
+                    format!("{site} asked for text: \"{message}\". {who} answered OK.")
+                }
+                "prompt" => format!(
+                    "{site} asked for text: \"{message}\". {who} answered Cancel and gave no text."
+                ),
+                "beforeunload" => format!("{site} asked whether to leave it. {who} let it leave."),
+                kind => {
+                    format!("{site} showed a {kind} dialog: \"{message}\". {who} answered {word}.")
+                }
+            };
+            Told::happened(fact).text()
+        })
+        .collect();
+    lines.join("\n")
+}
 
 pub(super) fn chooser(open: &OpenTab) -> Option<Value> {
     open.chooser.lock().expect("unpoisoned").clone()
@@ -394,7 +441,11 @@ impl Tool for BrowserTool {
                 "Runs Playwright JavaScript in your browser, the one browser every PC of the owner and \
                  every sub-session shares, with the owner's logins. `page` is ready to use, and \
                  `ref=N` in a locator picks element [N] of the last page read. A locator that matches several elements is refused. What console.log prints and \
-                 what the code returns come first in the result, then the page as read_page shows it."
+                 what the code returns come first in the result, then the page as read_page shows it. \
+                 page.on('dialog'), page.once('dialog') and page.waitForEvent('dialog') hand the \
+                 code the page's alerts, confirms and prompts to accept or dismiss, and a listener \
+                 that returns without answering dismisses its dialog. Any other dialog dotori \
+                 closes at once, with OK for an alert and Cancel for the rest."
             }
             Action::Read => {
                 "Returns the page now open in your browser, the one browser every PC of the owner and \

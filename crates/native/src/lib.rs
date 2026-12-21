@@ -346,6 +346,139 @@ pub fn console_text(bytes: &[u8]) -> Option<String> {
     }
 }
 
+/// Whether a process with this id runs now, as this user can see it.
+#[cfg(unix)]
+#[must_use]
+pub fn process_runs(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    if pid <= 0 {
+        return false;
+    }
+    // ast-grep-ignore
+    // SAFETY: signal 0 only checks that the process exists and may be signalled.
+    let sent = unsafe { libc::kill(pid, 0) };
+    sent == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+/// Whether a process with this id runs now, as this user can see it.
+#[cfg(windows)]
+#[must_use]
+pub fn process_runs(pid: u32) -> bool {
+    windows_process::runs(pid)
+}
+
+/// When the process with this id started, as text that is the same for that process every time
+/// it is read and differs for a later process given the same id, so a kept id is never taken
+/// for another program.
+#[must_use]
+pub fn process_started(pid: u32) -> Option<String> {
+    #[cfg(windows)]
+    {
+        windows_process::started(pid)
+    }
+    #[cfg(unix)]
+    {
+        let mut command = command("ps");
+        command.args(["-o", "lstart=", "-p", &pid.to_string()]);
+        let read = output(&mut command).ok()?;
+        let started = String::from_utf8(read.stdout).ok()?.trim().to_owned();
+        (read.status.success() && !started.is_empty()).then_some(started)
+    }
+}
+
+/// Asks the process with this id to end, or ends it at once when `now`. Windows has no asking,
+/// so there it always ends at once.
+#[cfg(unix)]
+pub fn end_process(pid: u32, now: bool) -> std::io::Result<()> {
+    let pid = libc::pid_t::try_from(pid).map_err(std::io::Error::other)?;
+    if pid <= 0 {
+        return Err(std::io::Error::other("not one process"));
+    }
+    let signal = if now { libc::SIGKILL } else { libc::SIGTERM };
+    // ast-grep-ignore
+    // SAFETY: the id names one process, checked above to be neither a group nor every process.
+    if unsafe { libc::kill(pid, signal) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+/// Asks the process with this id to end, or ends it at once when `now`. Windows has no asking,
+/// so there it always ends at once.
+#[cfg(windows)]
+pub fn end_process(pid: u32, _now: bool) -> std::io::Result<()> {
+    windows_process::end(pid)
+}
+
+#[cfg(windows)]
+mod windows_process {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Foundation::WAIT_TIMEOUT;
+    use windows::Win32::System::Threading::GetProcessTimes;
+    use windows::Win32::System::Threading::OpenProcess;
+    use windows::Win32::System::Threading::PROCESS_ACCESS_RIGHTS;
+    use windows::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION;
+    use windows::Win32::System::Threading::PROCESS_SYNCHRONIZE;
+    use windows::Win32::System::Threading::PROCESS_TERMINATE;
+    use windows::Win32::System::Threading::TerminateProcess;
+    use windows::Win32::System::Threading::WaitForSingleObject;
+
+    fn with_process<T>(
+        pid: u32,
+        access: PROCESS_ACCESS_RIGHTS,
+        use_it: impl FnOnce(HANDLE) -> T,
+    ) -> Option<T> {
+        // ast-grep-ignore
+        // SAFETY: OpenProcess takes no pointers; the handle it gives is closed below.
+        let process = unsafe { OpenProcess(access, false, pid) }.ok()?;
+        let used = use_it(process);
+        // ast-grep-ignore
+        // SAFETY: `process` is the handle opened above, closed once here.
+        let _ = unsafe { CloseHandle(process) };
+        Some(used)
+    }
+
+    pub(super) fn runs(pid: u32) -> bool {
+        with_process(pid, PROCESS_SYNCHRONIZE, |process| {
+            // ast-grep-ignore
+            // SAFETY: `process` is open for the length of this call.
+            let waited = unsafe { WaitForSingleObject(process, 0) };
+            waited == WAIT_TIMEOUT
+        })
+        .unwrap_or(false)
+    }
+
+    pub(super) fn started(pid: u32) -> Option<String> {
+        with_process(pid, PROCESS_QUERY_LIMITED_INFORMATION, |process| {
+            let mut times = [FILETIME::default(); 4];
+            let [created, exited, kernel, user] = &mut times;
+            // ast-grep-ignore
+            // SAFETY: `process` is open, and the four FILETIMEs are live locals the call fills.
+            unsafe { GetProcessTimes(process, created, exited, kernel, user) }
+                .ok()
+                .map(|()| {
+                    (u64::from(times[0].dwHighDateTime) << 32 | u64::from(times[0].dwLowDateTime))
+                        .to_string()
+                })
+        })
+        .flatten()
+    }
+
+    pub(super) fn end(pid: u32) -> std::io::Result<()> {
+        with_process(pid, PROCESS_TERMINATE, |process| {
+            // ast-grep-ignore
+            // SAFETY: `process` is open with the right to end it.
+            unsafe { TerminateProcess(process, 1) }.map_err(std::io::Error::from)
+        })
+        .unwrap_or_else(|| Err(std::io::Error::last_os_error()))
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod macos_app {
     use std::cell::Cell;

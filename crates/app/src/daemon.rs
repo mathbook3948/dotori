@@ -395,8 +395,7 @@ pub(crate) async fn serve(
         guarded_tools,
         Arc::clone(&browser) as Arc<dyn Toolbox>,
     ));
-    let shell_sandbox = basic.sandbox.clone();
-    let mut asking = Asking::new(
+    let asking = Asking::new(
         asked,
         Arc::new(WithBasic {
             basic,
@@ -405,9 +404,6 @@ pub(crate) async fn serve(
         Arc::clone(&app),
         Arc::clone(&rooms),
     );
-    if let Some(sandbox) = shell_sandbox {
-        asking = asking.confined_by(Arc::clone(&sandbox));
-    }
     let asking = Arc::new(asking);
     let sub_sessions = Arc::new(HandedOff::new(
         Arc::clone(&handoff),
@@ -485,6 +481,7 @@ pub(crate) async fn serve(
         reload: Some(reload),
         memory: Some(Arc::clone(&memory)),
         keeper: Arc::clone(&main_keeper),
+        fleet: Arc::clone(&fleet),
         meter,
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
@@ -835,6 +832,7 @@ async fn model_when_set_up(
         let settings = Settings::load(&home.settings())?;
         let model = match settings.counted_model(home, vault::lookup(vault), meter.clone()) {
             Ok(model) => Ok(model),
+            Err(ModelError::NoAgent(kind)) => Ok(live::unbuilt(&ModelError::NoAgent(kind))),
             Err(missing @ ModelError::MissingKey { .. }) => Err(missing),
             Err(error) => return Err(error.to_string()),
         };
@@ -846,10 +844,7 @@ async fn model_when_set_up(
                 return Ok(Keyed::Ready(Box::new(settings), model));
             }
             (Err(missing), FirstRun::Joined) => {
-                return Ok(Keyed::Ready(
-                    Box::new(settings),
-                    live::unbuilt(missing.to_string()),
-                ));
+                return Ok(Keyed::Ready(Box::new(settings), live::unbuilt(&missing)));
             }
             (Err(_), FirstRun::Unbegun) => {
                 first_run::write(&store, FirstRun::At(Step::Welcome))?;

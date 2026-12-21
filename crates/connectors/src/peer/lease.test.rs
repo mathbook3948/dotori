@@ -361,6 +361,26 @@ mod linked {
     }
 
     #[tokio::test]
+    async fn a_holder_that_gives_up_one_job_hands_it_over_and_does_not_take_it_back() {
+        let Pair {
+            folders,
+            a: a_keeper,
+            b: b_keeper,
+            ..
+        } = pair("given").await;
+
+        a_keeper.give_up("main");
+        until("b takes over", || b_keeper.holds("main")).await;
+        b_keeper.give_up("main");
+        time::sleep(pace().renew * 2).await;
+        assert!(!a_keeper.holds("main"));
+
+        for folder in folders {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+
+    #[tokio::test]
     async fn a_pc_that_slept_links_again_and_leaves_the_job_with_the_pc_that_kept_it() {
         let pair = pair("slept").await;
         let a_key = pair.a.hub.own().to_owned();

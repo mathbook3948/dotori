@@ -19,8 +19,6 @@ use std::time::UNIX_EPOCH;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Decision;
 use dotori_connectors::peer::hub::Heard;
-use dotori_connectors::sandbox::Sandbox;
-use dotori_connectors::tool::basic::RUN_SHELL;
 use dotori_core::BoxFuture;
 use dotori_core::channel::Channel;
 use dotori_core::channel::ChannelError;
@@ -59,16 +57,12 @@ use crate::main_session::Linked;
 use crate::room_cards::RoomCards;
 use crate::settings::Asked;
 use crate::window::ran_face;
-use crate::words::words;
 
 pub(crate) use dotori_connectors::channel::DECISION;
 
 /// What an allowed call's input carries when the owner also let dotori act on its app from now
 /// on without asking.
 pub(crate) const APP_WIDE: &str = "app_wide";
-
-/// The field of a card that says the command or the coding agent runs with no sandbox.
-pub(crate) const UNCONFINED: &str = "unconfined";
 
 /// What a call that now waits for the owner's OK returns: marked as waiting, with what the model
 /// is told of it.
@@ -86,6 +80,32 @@ pub(crate) fn waiting() -> ToolOutput {
                  `decision` channel. Do not call it again.",
             ),
         )
+    }
+}
+
+/// What a call returns when a card for the same call already waits for the owner. It is not
+/// marked as waiting, since it has no card of its own to show again.
+pub(crate) fn joined() -> ToolOutput {
+    ToolOutput::from(
+        Told::happened(
+            "A card made earlier for this same call still waits for the owner, so no second \
+                 card was shown. The owner's one answer there decides this call too, and it runs \
+                 at most once.",
+        )
+        .next(
+            "Do not mention the card or call it again. What the owner decides, and the result \
+                 if it ran, arrive on the `decision` channel.",
+        ),
+    )
+}
+
+fn same_input(one: &str, other: &str) -> bool {
+    match (
+        serde_json::from_str::<Value>(one),
+        serde_json::from_str::<Value>(other),
+    ) {
+        (Ok(one), Ok(other)) => one == other,
+        _ => one == other,
     }
 }
 
@@ -268,19 +288,27 @@ impl Toolbox for Guarded {
     }
 }
 
+struct Card {
+    held: Held,
+    shown: bool,
+}
+
 enum Held {
     Call(ToolCall, Arc<dyn Toolbox>),
-    Answer(oneshot::Sender<bool>),
+    Answer {
+        tool: String,
+        input: String,
+        waits: Vec<(u64, oneshot::Sender<bool>)>,
+    },
 }
 
 /// The tools the main session uses, where the owner must allow each call the settings name.
 pub(crate) struct Asking {
     asked: RwLock<Asked>,
     inner: Arc<dyn Toolbox>,
-    sandbox: Option<Arc<Sandbox>>,
     app: Arc<AppChannel>,
     rooms: Arc<RoomCards>,
-    waiting: Mutex<HashMap<u64, Held>>,
+    waiting: Mutex<HashMap<u64, Card>>,
     decided: Mutex<HashMap<u64, Option<bool>>>,
     next: AtomicU64,
     hand: OnceLock<Hand>,
@@ -303,7 +331,6 @@ impl Asking {
         Self {
             asked: RwLock::new(asked),
             inner,
-            sandbox: None,
             app,
             rooms,
             waiting: Mutex::new(HashMap::new()),
@@ -323,13 +350,6 @@ impl Asking {
             Some(hand) => Some(hand.lock().await),
             None => None,
         }
-    }
-
-    /// The same asking whose cards for commands say when `sandbox` does not confine them.
-    #[must_use]
-    pub(crate) fn confined_by(mut self, sandbox: Arc<Sandbox>) -> Self {
-        self.sandbox = Some(sandbox);
-        self
     }
 
     /// A number no other call this dotori asks about has.
@@ -408,7 +428,7 @@ impl Asking {
                 .waiting
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let call = waiting.remove(&id);
+            let call = waiting.remove(&id).map(|card| card.held);
             let mut decided = self
                 .decided
                 .lock()
@@ -421,9 +441,11 @@ impl Asking {
         };
         let (mut call, runs) = match call {
             Some(Held::Call(call, runs)) => (call, runs),
-            Some(Held::Answer(answer)) => {
+            Some(Held::Answer { waits, .. }) => {
                 self.app.decided(id, ok);
-                let _ = answer.send(ok);
+                for (_, answer) in waits {
+                    let _ = answer.send(ok);
+                }
                 return None;
             }
             None => {
@@ -521,57 +543,127 @@ impl Asking {
     }
 
     /// Shows the owner a card for `call` and returns at once; when the owner allows it, `runs`
-    /// runs it, and what came of it arrives on the decision channel.
+    /// runs it, and what came of it arrives on the decision channel. While a card for the same
+    /// call still waits, `call` waits on that card instead of showing another, and what came of
+    /// it goes where that card's call came from. The record keeps no card for such a call.
     pub(crate) fn ask(
         &self,
         call: ToolCall,
         runs: Arc<dyn Toolbox>,
     ) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        let id = self.next_id();
         let origin = origin();
         let (tool, input) = (call.name.clone(), call.input.clone());
-        self.waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id, Held::Call(call, runs));
+        let (id, joins) = {
+            let mut waiting = self
+                .waiting
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let shown = waiting.iter().find_map(|(id, card)| match &card.held {
+                Held::Call(asked, _) if asked.name == tool && same_input(&asked.input, &input) => {
+                    Some(*id)
+                }
+                _ => None,
+            });
+            match shown {
+                Some(id) => (id, true),
+                None => {
+                    let id = self.next_id();
+                    waiting.insert(
+                        id,
+                        Card {
+                            held: Held::Call(call, runs),
+                            shown: false,
+                        },
+                    );
+                    (id, false)
+                }
+            }
+        };
         Box::pin(async move {
-            let input = if tool == RUN_SHELL && !self.confines().await {
-                unconfined(&input)
-            } else {
-                input
-            };
-            let still = self.still().await;
-            self.show(origin, id, tool, input);
-            drop(still);
-            Ok(waiting())
+            self.show_once(origin, id, tool, input).await;
+            Ok(if joins { joined() } else { waiting() })
         })
     }
 
     /// Shows the owner a card for `tool` with `input`, as a call shows it, and says whether the
-    /// owner allowed it. A card that lapses, or that dotori stops waiting for, allows nothing, and
-    /// a card nobody waits for any more lapses.
+    /// owner allowed it. While a card that asks the same still waits, this waits for that card's
+    /// answer instead of showing another. A card that lapses, or that dotori stops waiting for,
+    /// allows nothing, and a card nobody waits for any more lapses.
     pub(crate) fn allowed(
         &self,
         origin: Option<Origin>,
         tool: &str,
         input: String,
     ) -> BoxFuture<'_, bool> {
-        let id = self.next_id();
+        let wait = self.next_id();
         let (answer, answered) = oneshot::channel();
-        self.waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id, Held::Answer(answer));
+        let id = {
+            let mut waiting = self
+                .waiting
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let shown = waiting
+                .iter_mut()
+                .find_map(|(id, card)| match &mut card.held {
+                    Held::Answer {
+                        tool: asked,
+                        input: with,
+                        waits,
+                    } if asked == tool && same_input(with, &input) => Some((*id, waits)),
+                    _ => None,
+                });
+            match shown {
+                Some((id, waits)) => {
+                    waits.push((wait, answer));
+                    id
+                }
+                None => {
+                    let id = self.next_id();
+                    waiting.insert(
+                        id,
+                        Card {
+                            held: Held::Answer {
+                                tool: tool.to_owned(),
+                                input: input.clone(),
+                                waits: vec![(wait, answer)],
+                            },
+                            shown: false,
+                        },
+                    );
+                    id
+                }
+            }
+        };
         let tool = tool.to_owned();
-        let pending = Pending { asking: self, id };
+        let pending = Pending {
+            asking: self,
+            id,
+            wait,
+        };
         Box::pin(async move {
-            let still = self.still().await;
-            self.show(origin, id, tool, input);
-            drop(still);
+            self.show_once(origin, id, tool, input).await;
             let ok = answered.await.unwrap_or(false);
             drop(pending);
             ok
         })
+    }
+
+    fn leave(&self, id: u64, wait: u64) {
+        if let Some(Card {
+            held: Held::Answer { waits, .. },
+            ..
+        }) = self
+            .waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get_mut(&id)
+        {
+            waits.retain(|(other, _)| *other != wait);
+            if !waits.is_empty() {
+                return;
+            }
+        }
+        self.lapse(id);
     }
 
     fn lapse(&self, id: u64) {
@@ -591,43 +683,36 @@ impl Asking {
         self.rooms.decided(id, None);
     }
 
+    async fn show_once(&self, origin: Option<Origin>, id: u64, tool: String, input: String) {
+        let still = self.still().await;
+        let first = self
+            .waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get_mut(&id)
+            .is_some_and(|card| !std::mem::replace(&mut card.shown, true));
+        if first {
+            self.show(origin, id, tool, input);
+        }
+        drop(still);
+    }
+
     fn show(&self, origin: Option<Origin>, id: u64, tool: String, input: String) {
         self.rooms.ask(origin, id, &tool, &input);
         let face = crate::asked::face(&tool, &input);
         self.app.ask(id, tool, input, face);
-    }
-
-    /// Whether commands run confined on this PC now.
-    pub(crate) async fn confines(&self) -> bool {
-        match &self.sandbox {
-            Some(sandbox) => !matches!(sandbox.ready().await, Ok(None)),
-            None => true,
-        }
     }
 }
 
 struct Pending<'a> {
     asking: &'a Asking,
     id: u64,
+    wait: u64,
 }
 
 impl Drop for Pending<'_> {
     fn drop(&mut self) {
-        self.asking.lapse(self.id);
-    }
-}
-
-/// `input` with the fact that it runs with no sandbox, as a card shows it.
-pub(crate) fn unconfined(input: &str) -> String {
-    match serde_json::from_str::<Value>(input) {
-        Ok(Value::Object(mut fields)) => {
-            fields.insert(
-                String::from(UNCONFINED),
-                Value::from(words().chat.unconfined_value),
-            );
-            Value::Object(fields).to_string()
-        }
-        _ => input.to_owned(),
+        self.asking.leave(self.id, self.wait);
     }
 }
 

@@ -489,7 +489,7 @@ test("lines from Slack and routines show where they were said", async () => {
 
 test("a handed job shows how it goes, and its sheet shows the steps and what was asked", async () => {
   const page = await opened("light");
-  const ko = wordsFor("ko-KR");
+  const ko = wordsFor("ko");
   await page.getByTestId("composer").fill(SAMPLE_JOB_ASK);
   await page.getByTestId("send").click();
   const card = page.getByTestId("job");
@@ -506,11 +506,16 @@ test("a handed job shows how it goes, and its sheet shows the steps and what was
   expect(await read(sheet)).toContain(ko.jobHanded);
   await page.getByTestId("job-close").click();
   await sheet.waitFor({ state: "detached" });
+  await page.getByTestId("head-jobs").click();
+  await sheet.waitFor();
+  await page.getByTestId("job-close").click();
+  await sheet.waitFor({ state: "detached" });
   await page
     .getByTestId("job-said")
     .filter({ hasText: drawnAs(ko.jobFinished) })
     .waitFor({ timeout: 10_000 });
   expect((await said(page)).join("\n")).toContain(SAMPLE_JOB_BACK);
+  expect(await page.getByTestId("head-jobs").count()).toBe(0);
 }, 15_000);
 
 async function browserAsks(page: Page, text: string, card: string) {
