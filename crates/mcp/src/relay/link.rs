@@ -17,6 +17,7 @@ use tokio::process::ChildStdin;
 use tokio::process::Command;
 use tokio::sync::Mutex;
 use tokio::sync::oneshot;
+use tokio::time;
 
 use super::Auth;
 use super::LEGACY;
@@ -130,9 +131,68 @@ impl Remote {
             }
         };
         *self.link.lock().await = Some(link);
+        if matches!(self.config.reach, Reach::Command { .. }) {
+            return self.probe_in_order().await;
+        }
         let discovered = self
             .exchange("server/discover", json!({}), Vec::new(), PROBE_WAIT)
             .await;
+        if self.speaks_modern(discovered)? {
+            return Ok(());
+        }
+        self.handshake().await
+    }
+
+    async fn probe_in_order(&self) -> Result<(), Unconnected> {
+        let mut discover = self
+            .ask("server/discover", json!({}))
+            .await
+            .map_err(|failure| failure.unconnected("server/discover"))?;
+        if let Ok(discovered) = time::timeout(PROBE_WAIT, discover.answer()).await {
+            if self.speaks_modern(discovered)? {
+                return Ok(());
+            }
+            return self.handshake().await;
+        }
+        self.set_era(Era::Legacy(String::from(LEGACY[0]))).await;
+        let mut initialize = self
+            .ask("initialize", initialize_params())
+            .await
+            .map_err(|failure| failure.unconnected("initialize"))?;
+        let first = time::timeout(CALL_WAIT, async {
+            tokio::select! {
+                biased;
+                discovered = discover.answer() => Ok(discovered),
+                reply = initialize.answer() => Err(reply),
+            }
+        })
+        .await;
+        match first {
+            Err(_) => {
+                discover.cancel("no answer in time").await;
+                initialize.cancel("no answer in time").await;
+                Err(Failure::Late.unconnected("initialize"))
+            }
+            Ok(Err(reply)) => {
+                discover.cancel("answered the handshake first").await;
+                self.initialized(reply).await
+            }
+            Ok(Ok(discovered)) => match self.speaks_modern(discovered) {
+                Ok(true) => {
+                    initialize.cancel("answered the probe first").await;
+                    self.set_era(Era::Modern).await;
+                    Ok(())
+                }
+                Ok(false) => self.initialized(initialize.within(CALL_WAIT).await).await,
+                Err(unconnected) => {
+                    initialize.cancel("cannot be spoken to").await;
+                    Err(unconnected)
+                }
+            },
+        }
+    }
+
+    fn speaks_modern(&self, discovered: Result<Value, Failure>) -> Result<bool, Unconnected> {
         match discovered {
             Ok(result) => {
                 self.named_icon(&result);
@@ -142,7 +202,7 @@ impl Remote {
                     .map(|versions| versions.iter().filter_map(Value::as_str).collect())
                     .unwrap_or_default();
                 if versions.contains(&MODERN) {
-                    return Ok(());
+                    return Ok(true);
                 }
                 if !versions.is_empty() && !versions.iter().any(|v| LEGACY.contains(v)) {
                     return Err(Unconnected::because(
@@ -150,13 +210,10 @@ impl Remote {
                         format!("speaks only {}, which dotori does not", versions.join(", ")),
                     ));
                 }
+                Ok(false)
             }
-            Err(failure @ Failure::Unsent(_)) => {
-                return Err(failure.unconnected("server/discover"));
-            }
-            Err(failure) if failure.wants_login() => {
-                return Err(failure.unconnected("server/discover"));
-            }
+            Err(failure @ Failure::Unsent(_)) => Err(failure.unconnected("server/discover")),
+            Err(failure) if failure.wants_login() => Err(failure.unconnected("server/discover")),
             Err(failure) => match failure.modern() {
                 Some((UNSUPPORTED_VERSION, data)) => {
                     let supported: Vec<&str> = data
@@ -164,40 +221,40 @@ impl Remote {
                         .and_then(Value::as_array)
                         .map(|versions| versions.iter().filter_map(Value::as_str).collect())
                         .unwrap_or_default();
-                    if !supported.iter().any(|v| LEGACY.contains(v)) {
-                        return Err(Unconnected::because(
+                    if supported.iter().any(|v| LEGACY.contains(v)) {
+                        Ok(false)
+                    } else {
+                        Err(Unconnected::because(
                             Trouble::Unspoken,
                             format!(
                                 "speaks only {}, which dotori does not",
                                 supported.join(", ")
                             ),
-                        ));
+                        ))
                     }
                 }
-                Some(_) => return Err(failure.unconnected("server/discover")),
-                None => {}
+                Some(_) => Err(failure.unconnected("server/discover")),
+                None => Ok(false),
             },
         }
-        self.handshake().await
+    }
+
+    async fn set_era(&self, now: Era) {
+        if let Some(link) = self.link.lock().await.as_mut() {
+            link.set_era(now);
+        }
     }
 
     async fn handshake(&self) -> Result<(), Unconnected> {
-        if let Some(link) = self.link.lock().await.as_mut() {
-            link.set_era(Era::Legacy(String::from(LEGACY[0])));
-        }
+        self.set_era(Era::Legacy(String::from(LEGACY[0]))).await;
         let reply = self
-            .exchange(
-                "initialize",
-                json!({
-                    "protocolVersion": LEGACY[0],
-                    "capabilities": {},
-                    "clientInfo": { "name": "dotori", "version": env!("CARGO_PKG_VERSION") },
-                }),
-                Vec::new(),
-                CALL_WAIT,
-            )
-            .await
-            .map_err(|failure| failure.unconnected("initialize"))?;
+            .exchange("initialize", initialize_params(), Vec::new(), CALL_WAIT)
+            .await;
+        self.initialized(reply).await
+    }
+
+    async fn initialized(&self, reply: Result<Value, Failure>) -> Result<(), Unconnected> {
+        let reply = reply.map_err(|failure| failure.unconnected("initialize"))?;
         self.named_icon(&reply);
         let agreed = reply
             .get("protocolVersion")
@@ -349,6 +406,14 @@ impl Remote {
             .as_ref()
             .is_some_and(|link| *link.era() == Era::Modern && matches!(link, Link::Http { .. }))
     }
+}
+
+fn initialize_params() -> Value {
+    json!({
+        "protocolVersion": LEGACY[0],
+        "capabilities": {},
+        "clientInfo": { "name": "dotori", "version": env!("CARGO_PKG_VERSION") },
+    })
 }
 
 mod exchanges;
