@@ -410,11 +410,8 @@ fn a_call_made_again_while_its_card_waited_comes_back_as_that_one_card() {
     {
         call.input = String::from(r#"{"to":"a"}"#);
     }
-    if let Entry::ToolReturned {
-        result: Ok(output), ..
-    } = &mut joined.entry
-    {
-        output.text = String::from("a card for this call already waits");
+    if let Entry::ToolReturned { result, .. } = &mut joined.entry {
+        *result = Ok(crate::confirm::joined());
     }
     let records = [
         first,

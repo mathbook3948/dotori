@@ -19,7 +19,6 @@ use dotori_link::quote::QuoteForm;
 use dotori_link::window::ToWindow;
 
 use crate::confirm::DECLINED;
-use crate::confirm::same_input;
 use crate::confirm::told_about;
 use crate::confirm::waited;
 use crate::window::ran_face;
@@ -82,13 +81,6 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                 let Some(asking) = called.get(call) else {
                     continue;
                 };
-                let shown = asked.iter().any(|(_, line)| {
-                    matches!(&lines[*line], Some(ToWindow::Ask { tool, input, .. })
-                        if *tool == asking.name && same_input(input, &asking.input))
-                });
-                if shown {
-                    continue;
-                }
                 asked.push((call, lines.len()));
                 lines.push(Some(ToWindow::Ask {
                     id: 0,
