@@ -321,18 +321,26 @@ fn unload_when_idle(held: &Mutex<Held>, idle: Duration) {
     let mut wait = idle;
     loop {
         std::thread::sleep(wait);
-        let mut state = lock(held);
-        let unused = state.used.map_or(idle, |used| used.elapsed());
-        if unused < idle {
-            wait = idle - unused;
-            continue;
+        match swept(&mut lock(held), Instant::now(), idle) {
+            Some(more) => wait = more,
+            None => {
+                dotori_native::return_unused_memory();
+                return;
+            }
         }
-        state.loaded = None;
-        state.sweeping = false;
-        drop(state);
-        dotori_native::return_unused_memory();
-        return;
     }
+}
+
+fn swept(held: &mut Held, now: Instant, idle: Duration) -> Option<Duration> {
+    let unused = held
+        .used
+        .map_or(idle, |used| now.saturating_duration_since(used));
+    if unused < idle {
+        return Some(idle - unused);
+    }
+    held.loaded = None;
+    held.sweeping = false;
+    None
 }
 
 fn lock(held: &Mutex<Held>) -> MutexGuard<'_, Held> {
