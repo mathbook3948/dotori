@@ -1,34 +1,19 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRef, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { FlatList, Text, View } from "react-native";
-import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
 import { PageHead } from "../chat/PageHead";
-import {
-  ICON,
-  ICON_SMALL,
-  PULL_TO_REPLY,
-  sheets,
-  type Sheet,
-} from "../chat/look";
+import { ICON, ICON_SMALL, sheets, type Sheet } from "../chat/look";
+import { Pulled } from "../chat/Pulled";
 import { Toggle } from "../chat/Toggle";
 import { logoOf } from "../chat/TrafficLine";
-import { tick } from "../feel";
 import type { Hinted, RoutineList, RoutineRow } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { routines } from ".";
 
-const SETTLE_MS = 180;
-const REMOVING = [{ name: "delete", label: words.removeRoutine }];
-const START_PULL = 12;
-const STAY_STILL = 10;
+const REMOVING = { name: "delete", label: words.removeRoutine };
 
 export function RoutinesPage() {
   const scheme = useScheme();
@@ -149,91 +134,49 @@ function Routine({
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
-  const passed = useRef(false);
-  const pull = useSharedValue(0);
   const palette = palettes[scheme];
 
-  const pan = usePanGesture({
-    runOnJS: true,
-    activeOffsetX: [-START_PULL, START_PULL],
-    failOffsetY: [-STAY_STILL, STAY_STILL],
-    onUpdate(event) {
-      const moved = Math.max(
-        -PULL_TO_REPLY * 1.6,
-        Math.min(0, event.translationX),
-      );
-      pull.set(moved);
-      const past = moved <= -PULL_TO_REPLY;
-      if (past !== passed.current) {
-        passed.current = past;
-        if (past) {
-          tick();
-        }
-      }
-    },
-    onDeactivate() {
-      if (passed.current) {
-        routines.remove(row.id);
-      }
-      passed.current = false;
-      pull.set(withTiming(0, { duration: SETTLE_MS }));
-    },
-  });
-
-  const sliding = useAnimatedStyle(() => ({
-    transform: [{ translateX: pull.get() }],
-  }));
-  const showing = useAnimatedStyle(() => ({
-    opacity: Math.min(1, -pull.get() / PULL_TO_REPLY),
-  }));
-
   return (
-    <View testID="routine" style={styles.routineSlot}>
-      <Animated.View style={[styles.routineGone, showing]}>
-        <Ionicons name="trash-outline" size={ICON} color={palette.danger} />
-      </Animated.View>
-      <GestureDetector gesture={pan}>
-        <Animated.View
-          accessible
-          accessibilityLabel={
-            row.about === "" ? row.name : `${row.name}, ${row.about}`
-          }
-          accessibilityActions={REMOVING}
-          onAccessibilityAction={() => routines.remove(row.id)}
-          style={[styles.routineRow, sliding]}
-        >
-          <View style={styles.routineMark}>
-            <Mark app={row.app} scheme={scheme} />
-          </View>
-          <View style={styles.routineMain}>
-            <Text style={styles.routineName}>{keptTogether(row.name)}</Text>
-            {row.about === "" ? null : (
-              <Text testID="routine-about" style={styles.routineAbout}>
-                {keptTogether(row.about)}
-              </Text>
-            )}
-            <Text style={styles.routineUnder}>{keptTogether(row.under)}</Text>
-            {row.next === null ? null : (
-              <Text testID="routine-next" style={styles.routineNext}>
-                {row.next}
-              </Text>
-            )}
-            {row.failed === null ? null : (
-              <Text style={styles.routineFailed}>
-                {keptTogether(row.failed)}
-              </Text>
-            )}
-          </View>
-          <Toggle
-            id="routine-switch"
-            label={row.name}
-            on={row.on}
-            onTurn={(on) => routines.turn(row.id, on)}
-            styles={styles}
-          />
-        </Animated.View>
-      </GestureDetector>
-    </View>
+    <Pulled
+      testID="routine"
+      shape="routine"
+      styles={styles}
+      icon="trash-outline"
+      color={palette.danger}
+      said={{
+        label: row.about === "" ? row.name : `${row.name}, ${row.about}`,
+        action: REMOVING,
+      }}
+      onPulled={() => routines.remove(row.id)}
+    >
+      <View style={styles.routineMark}>
+        <Mark app={row.app} scheme={scheme} />
+      </View>
+      <View style={styles.routineMain}>
+        <Text style={styles.routineName}>{keptTogether(row.name)}</Text>
+        {row.about === "" ? null : (
+          <Text testID="routine-about" style={styles.routineAbout}>
+            {keptTogether(row.about)}
+          </Text>
+        )}
+        <Text style={styles.routineUnder}>{keptTogether(row.under)}</Text>
+        {row.next === null ? null : (
+          <Text testID="routine-next" style={styles.routineNext}>
+            {row.next}
+          </Text>
+        )}
+        {row.failed === null ? null : (
+          <Text style={styles.routineFailed}>{keptTogether(row.failed)}</Text>
+        )}
+      </View>
+      <Toggle
+        id="routine-switch"
+        label={row.name}
+        on={row.on}
+        onTurn={(on) => routines.turn(row.id, on)}
+        styles={styles}
+      />
+    </Pulled>
   );
 }
 

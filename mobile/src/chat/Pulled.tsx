@@ -1,0 +1,137 @@
+import { Ionicons } from "@expo/vector-icons";
+import { useRef, type ReactNode } from "react";
+import { View } from "react-native";
+import {
+  GestureDetector,
+  useLongPressGesture,
+  usePanGesture,
+} from "react-native-gesture-handler";
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import { tick } from "../feel";
+import { motion } from "../theme";
+import { ICON, PULL_TO_REPLY, type Sheet } from "./look";
+import { STAY_STILL, START_PULL, isPast, pulledTo, shownBy } from "./pull";
+
+const SETTLE = {
+  duration: Number.parseInt(motion.follow.duration, 10),
+  easing: Easing.out(Easing.cubic),
+};
+const POP = {
+  duration: Number.parseInt(motion.hover.duration, 10),
+  easing: Easing.out(Easing.cubic),
+};
+const SMALLEST = 0.6;
+const POPPED = 0.15;
+
+export type PullAction = { readonly name: string; readonly label: string };
+export type PullShape = "owner" | "assistant" | "routine";
+
+export function Pulled({
+  testID,
+  shape,
+  styles,
+  icon,
+  color,
+  said,
+  onPulled,
+  heldBy,
+  children,
+}: {
+  readonly testID: string;
+  readonly shape: PullShape;
+  readonly styles: Sheet;
+  readonly icon: keyof typeof Ionicons.glyphMap;
+  readonly color: string;
+  readonly said?: { readonly label: string; readonly action: PullAction };
+  readonly onPulled: () => void;
+  readonly heldBy?: ReturnType<typeof useLongPressGesture>;
+  readonly children: ReactNode;
+}) {
+  const passed = useRef(false);
+  const pull = useSharedValue(0);
+  const ready = useSharedValue(0);
+
+  const pan = usePanGesture({
+    runOnJS: true,
+    activeOffsetX: -START_PULL,
+    failOffsetX: START_PULL,
+    failOffsetY: [-STAY_STILL, STAY_STILL],
+    requireToFail: heldBy,
+    onUpdate(event) {
+      const moved = pulledTo(event.translationX, PULL_TO_REPLY);
+      pull.set(moved);
+      const past = isPast(moved, PULL_TO_REPLY);
+      if (past !== passed.current) {
+        passed.current = past;
+        ready.set(withTiming(past ? 1 : 0, POP));
+        if (past) {
+          tick();
+        }
+      }
+    },
+    onDeactivate(event) {
+      if (passed.current && !event.canceled) {
+        onPulled();
+      }
+      passed.current = false;
+      pull.set(withTiming(0, SETTLE));
+      ready.set(withTiming(0, SETTLE));
+    },
+  });
+
+  const moving = useAnimatedStyle(() => ({
+    transform: [{ translateX: pull.get() }],
+  }));
+  const showing = useAnimatedStyle(() => {
+    const shown = shownBy(pull.get(), PULL_TO_REPLY);
+    return {
+      opacity: shown,
+      transform: [
+        {
+          scale:
+            (SMALLEST + (1 - SMALLEST) * shown) * (1 + POPPED * ready.get()),
+        },
+      ],
+    };
+  });
+
+  return (
+    <GestureDetector gesture={pan}>
+      <View
+        testID={testID}
+        style={shape === "routine" ? styles.routineSlot : styles.lineRow}
+        accessible={said !== undefined}
+        accessibilityLabel={said?.label}
+        accessibilityActions={said === undefined ? undefined : [said.action]}
+        onAccessibilityAction={onPulled}
+      >
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            shape === "routine" ? styles.routineGone : styles.replyMark,
+            showing,
+          ]}
+        >
+          <Ionicons name={icon} size={ICON} color={color} />
+        </Animated.View>
+        <Animated.View
+          style={[
+            shape === "routine"
+              ? styles.routineRow
+              : shape === "owner"
+                ? styles.ownerRow
+                : styles.assistantRow,
+            moving,
+          ]}
+        >
+          {children}
+        </Animated.View>
+      </View>
+    </GestureDetector>
+  );
+}
