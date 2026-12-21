@@ -31,6 +31,7 @@
 - The routines page shows what each routine does under its name.
 - The vault and skills pages in Settings have a search field.
 - 나중에 on a card asking you to finish something in the browser puts it off, where the card kept coming back.
+- A code block in a reply has its own copy button.
 - The instructions field is taller.
 - The round button down to the latest line fades in and out.
 - The Windows taskbar and Linux launchers show the acorn on its tile, and the macOS menu bar shows the acorn tinted like the items beside it.
