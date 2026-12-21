@@ -264,3 +264,25 @@ fn a_file_marked_with_a_format_below_zero_is_refused_and_left_as_it_was() {
 
     assert_eq!(version(&path), -3);
 }
+
+#[test]
+fn a_new_file_opened_by_several_at_once_is_read_by_all_of_them() {
+    let folder = folder("at-once");
+    for round in 0..200 {
+        let path = folder.join(format!("notes-{round}.sqlite3"));
+        let start = std::sync::Arc::new(std::sync::Barrier::new(4));
+        let openers: Vec<_> = (0..4)
+            .map(|_| {
+                let path = path.clone();
+                let start = std::sync::Arc::clone(&start);
+                std::thread::spawn(move || {
+                    start.wait();
+                    open(&path, "", SCHEMA, &[]).map(|_| ())
+                })
+            })
+            .collect();
+        for opener in openers {
+            assert_eq!(opener.join().expect("joined"), Ok(()), "round {round}");
+        }
+    }
+}

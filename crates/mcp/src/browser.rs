@@ -555,7 +555,16 @@ async fn other_pages(page: &Page<'_>) -> Result<Vec<String>, String> {
         }
         family.extend(more);
     }
-    Ok(family.into_iter().skip(1).map(str::to_owned).collect())
+    let kept: Vec<String> = page
+        .kept()
+        .iter()
+        .map(|window| window.target.clone())
+        .collect();
+    Ok(family
+        .into_iter()
+        .filter(|id| !kept.iter().any(|kept| kept == id))
+        .map(str::to_owned)
+        .collect())
 }
 
 async fn answer_auth(

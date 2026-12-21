@@ -40,6 +40,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  actions: read
 
 concurrency:
   group: mobile-${{ github.ref }}
@@ -223,9 +224,38 @@ jobs:
           save: ${{ github.ref == 'refs/heads/main' }}
       - run: mise run mobile-android
 
-  ios:
+  checked:
     needs: scope
-    if: needs.scope.outputs.ios == 'true'
+    if: github.event_name == 'pull_request' && needs.scope.outputs.ios == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Wait until the required checks of this commit pass, so the iOS build takes a macOS runner only after them
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          while :; do
+            state=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
+              --jq '[.workflow_runs[] | select(.path == ".github/workflows/check.yml")] | max_by(.id) // {} | "\(.status // "none")/\(.conclusion // "")"')
+            echo "check: $state"
+            case "$state" in
+              completed/success) exit 0 ;;
+              completed/*)
+                echo "::error::the check workflow of this commit did not pass"
+                exit 1
+                ;;
+            esac
+            sleep 30
+          done
+
+  ios:
+    needs: [scope, checked]
+    if: >-
+      !cancelled() && needs.scope.outputs.ios == 'true'
+      && (needs.checked.result == 'success' || needs.checked.result == 'skipped')
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
