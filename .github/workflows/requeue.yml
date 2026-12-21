@@ -1,0 +1,33 @@
+name: requeue
+
+on:
+  workflow_run:
+    workflows: [check, mobile]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  requeue:
+    if: ${{ github.event.workflow_run.conclusion == 'cancelled' || github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          version: 2026.12.10
+          install_args: rust
+          cache_save: false
+      - name: Start the run's jobs again when a missing runner is all that stopped them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: cargo run --locked --quiet --package xtask -- requeue "$RUN"
