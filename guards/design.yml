@@ -213,3 +213,48 @@ rule:
   any:
     - pattern: std::thread::sleep($$$)
     - pattern: thread::sleep($$$)
+---
+id: a-chat-card-comes-from-parts-card
+language: rust
+severity: error
+message: A card on dotori's side of the conversation is made with `parts::card` (or is `parts::outcome`), which places it at the width every card takes. Don't shape a card of your own here.
+note: |
+  `parts::card(theme, fill)` gives the room, corners and shadow cards share, and drawn it takes
+  `parts::SAID` of the column whatever it holds. A card built from `div()...rounded_xl()` takes a
+  width of its own, so one kind of card comes out narrower or wider than the others. Restyle the
+  card from `parts::card` for more room or another edge. A bubble drawn through `hug` is not a card.
+files:
+  - crates/app/src/window/chat.rs
+  - crates/app/src/window/chat/**/*.rs
+rule:
+  pattern: $X.rounded_xl()
+  not:
+    inside:
+      stopBy: end
+      kind: call_expression
+      has:
+        field: function
+        regex: ^hug$
+---
+id: a-chat-card-keeps-its-width
+language: rust
+severity: error
+message: Every card on dotori's side takes the same width, which `parts::card` gives it. Don't set a card's width.
+note: |
+  Size what is inside the card instead. A card that sets its own width stops lining up with the
+  others.
+files:
+  - crates/app/src/window/**/*.rs
+rule:
+  kind: call_expression
+  regex: ^(parts::)?card\(
+  inside:
+    stopBy:
+      not:
+        any:
+          - kind: call_expression
+          - kind: field_expression
+    kind: field_expression
+    has:
+      field: field
+      regex: ^(w|w_full|max_w|min_w|size|size_full|flex_1|flex_grow)$

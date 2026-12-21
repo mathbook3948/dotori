@@ -35,7 +35,6 @@ use crate::window::parts::SMALL_BUTTON_ICON;
 use crate::window::parts::SMALL_BUTTON_SIDE;
 use crate::window::parts::copy_button;
 use crate::window::parts::lock;
-use crate::window::parts::on_dotori_side;
 use crate::window::parts::outcome;
 use crate::window::parts::prose;
 use crate::window::parts::prose_in;
@@ -336,7 +335,8 @@ impl ChatView {
                 failure, detail, ..
             } => (
                 if self.failure_card() == Some(n) {
-                    on_dotori_side(self.failure_card_view(theme, n, (*failure, detail), &pen, cx))
+                    self.failure_card_view(theme, n, (*failure, detail), &pen, cx)
+                        .into_element()
                 } else {
                     failure_line(theme, mark)
                 },
@@ -345,7 +345,8 @@ impl ChatView {
             ToWindow::Ask {
                 id, tool, input, ..
             } => (
-                self.ask_card(theme, (*id, tool, input), &pen, cx),
+                self.ask_card(theme, (*id, tool, input), &pen, cx)
+                    .into_element(),
                 Some(Hover {
                     copy: match self.decided.get(id) {
                         Some(Some(true)) => self
@@ -501,7 +502,7 @@ impl ChatView {
     }
 
     fn card_result(&self, theme: &Theme, shown: Shown) -> Div {
-        let chip = |words: String| outcome(theme, lock(theme, 14.), prose(&words));
+        let chip = |words: String| outcome(theme, lock(theme, 14.), prose(&words)).into_element();
         let chat = &words().chat;
         match shown {
             Shown::Pressed {

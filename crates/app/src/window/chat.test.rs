@@ -1510,6 +1510,63 @@ fn a_failed_card_marks_an_error_whatever_it_printed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn every_kind_of_card_takes_the_same_width_whatever_it_holds(cx: &mut TestAppContext) {
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for update in [
+        ToWindow::Ask {
+            id: 1,
+            tool: String::from("remove_memory"),
+            input: String::from(r#"{"facts_shown":"민수는 부산에 살아요"}"#),
+            at: 0,
+            face: None,
+        },
+        ToWindow::Ask {
+            id: 2,
+            tool: String::from("run_shell"),
+            input: serde_json::json!({ "command": "echo ".repeat(80) }).to_string(),
+            at: 0,
+            face: None,
+        },
+        ToWindow::Form {
+            id: 3,
+            form: openai_token(),
+            at: 0,
+            face: None,
+        },
+        ToWindow::Form {
+            id: 4,
+            form: openai_token(),
+            at: 0,
+            face: None,
+        },
+        ToWindow::FormClosed {
+            id: 4,
+            closed: dotori_link::form::Closed::Kept,
+            said: None,
+        },
+    ] {
+        wired.updates.send(Update::Event(update)).expect("sent");
+    }
+    cx.run_until_parked();
+
+    let composer = cx.debug_bounds("composer").expect("the composer is drawn");
+    let said = composer.size.width * crate::window::parts::SAID;
+    let first = cx.debug_bounds("ask-1").expect("the erase card is drawn");
+    assert!(
+        first.size.width <= said + px(1.) && first.size.width > said * 0.95,
+        "a card holding a short line takes all of a reply's share, {said:?}: {first:?}"
+    );
+    for card in ["ask-2", "form-card-3", "outcome"] {
+        let drawn = cx.debug_bounds(card).expect("the card is drawn");
+        assert!(
+            (drawn.size.width - first.size.width).abs() <= px(1.),
+            "{card} is as wide as every other card, {first:?}: {drawn:?}"
+        );
+    }
+}
+
+#[gpui::test]
 fn a_forget_card_folds_its_related_records(cx: &mut TestAppContext) {
     let (view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
