@@ -28,6 +28,25 @@ export function actsOn(line: Line, onQuote: (quote: Quote) => void): Act[] {
       icon: "arrow-undo-outline",
       act: () => chat.reply(line),
     },
+    ...(line.text === "" ? [] : saying(line)),
+    ...(quote === null
+      ? []
+      : [
+          {
+            id: "quoted",
+            label: words.toQuoted,
+            icon: "return-up-back-outline" as const,
+            act: () => {
+              chat.letGo();
+              onQuote(quote);
+            },
+          },
+        ]),
+  ];
+}
+
+function saying(line: Line): Act[] {
+  return [
     {
       id: "copy",
       label: words.copy,
@@ -46,18 +65,5 @@ export function actsOn(line: Line, onQuote: (quote: Quote) => void): Act[] {
         void Share.share({ message: line.text }).catch(() => null);
       },
     },
-    ...(quote === null
-      ? []
-      : [
-          {
-            id: "quoted",
-            label: words.toQuoted,
-            icon: "return-up-back-outline" as const,
-            act: () => {
-              chat.letGo();
-              onQuote(quote);
-            },
-          },
-        ]),
   ];
 }
