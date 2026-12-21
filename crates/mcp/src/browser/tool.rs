@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::clock::now_ms;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolName;
 use reqwest::Url;
 use serde_json::Value;
@@ -36,6 +37,7 @@ use super::card_waiting;
 use super::events::window_closed;
 use super::owner_holds;
 use super::page::Page;
+use super::tabs::Answered;
 use super::tabs::OpenTab;
 
 const RUN_WAIT: Duration = Duration::from_secs(100);
@@ -267,6 +269,12 @@ impl BrowserTool {
             return Err(error);
         }
         let shown = shown.map(|shown| fetch::window(&shown, start, SHOWN));
+        let answered = own.take_answered();
+        let shown = if answered.is_empty() {
+            shown
+        } else {
+            shown.map(|shown| format!("{}\n\n{shown}", dialogs_note(&answered)))
+        };
         let shown = match chooser(&own) {
             Some(open) => shown.map(|shown| format!("{}\n\n{shown}", chooser_note(&open))),
             None => shown,
@@ -295,6 +303,34 @@ impl BrowserTool {
 
 pub(super) const POPUP_NOTE: &str = "This is a window the page opened. Your browser tools act on it until it \
                           closes, then on the page that opened it.";
+
+const LONGEST_DIALOG_CHARS: usize = 1000;
+
+/// What the page said in the dialogs dotori answered, and how it answered each, as facts.
+pub(super) fn dialogs_note(answered: &[Answered]) -> String {
+    let lines: Vec<String> = answered
+        .iter()
+        .map(|dialog| {
+            let message: String = dialog.message.trim().chars().take(LONGEST_DIALOG_CHARS).collect();
+            let fact = match (dialog.kind.as_str(), dialog.accepted) {
+                ("alert", _) => format!("The page showed an alert: \"{message}\". dotori closed it with OK."),
+                ("confirm", _) => format!(
+                    "The page asked to confirm: \"{message}\". dotori answered Cancel, so what it asked about did not go ahead."
+                ),
+                ("prompt", _) => format!(
+                    "The page asked for text: \"{message}\". dotori answered Cancel and gave no text."
+                ),
+                ("beforeunload", _) => String::from(
+                    "The page asked whether to leave it. dotori let it leave.",
+                ),
+                (kind, true) => format!("The page showed a {kind} dialog: \"{message}\". dotori accepted it."),
+                (kind, false) => format!("The page showed a {kind} dialog: \"{message}\". dotori dismissed it."),
+            };
+            Told::happened(fact).text()
+        })
+        .collect();
+    lines.join("\n")
+}
 
 pub(super) fn chooser(open: &OpenTab) -> Option<Value> {
     open.chooser.lock().expect("unpoisoned").clone()
