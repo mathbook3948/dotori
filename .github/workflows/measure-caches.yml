@@ -1,0 +1,19 @@
+name: measure-caches
+on:
+  push:
+    branches: [claude/project-thread-kl76lk-measure-caches]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/cache/usage"
+          for page in 1 2 3 4 5; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100&page=$page&sort=size_in_bytes" \
+              --jq '.actions_caches[] | "\(.size_in_bytes/1048576|floor) MB\t\(.ref)\t\(.created_at)\t\(.last_accessed_at)\t\(.key)"'
+          done
