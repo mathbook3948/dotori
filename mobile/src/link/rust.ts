@@ -216,6 +216,7 @@ const FAILURES_HEARD: ReadonlyMap<unknown, Failure> = new Map([
   ["busy", "busy"],
   ["unreachable", "unreachable"],
   ["unfinished", "unfinished"],
+  ["no_agent", "no_agent"],
   ["other", "other"],
 ]);
 

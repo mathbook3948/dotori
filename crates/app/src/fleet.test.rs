@@ -104,5 +104,39 @@ fn a_list_another_pc_sent_is_kept_and_a_broken_entry_is_skipped() {
         .expect("unpoisoned")
         .get("work-pc")
         .cloned();
-    assert_eq!(kept, Some(vec![listed("work-id", "Work")]));
+    assert_eq!(
+        kept,
+        Some(Told {
+            listed: vec![listed("work-id", "Work")],
+            carries: true,
+        })
+    );
+}
+
+#[test]
+fn a_pc_that_cannot_carry_the_conversation_says_so_and_one_that_says_nothing_can() {
+    let fleet = Fleet::default();
+    let heard = |key: &str, message: Value| Heard {
+        public_key: key.to_owned(),
+        device: key.to_owned(),
+        message,
+    };
+
+    fleet.set_carries(false);
+    assert!(fleet.hear(&heard(
+        "home-pc",
+        json!({ "kind": "providers", "providers": [], "carries": false })
+    )));
+    assert!(fleet.hear(&heard(
+        "old-pc",
+        json!({ "kind": "providers", "providers": [] })
+    )));
+
+    let others = fleet.others.lock().expect("unpoisoned");
+    assert!(!others["home-pc"].carries);
+    assert!(others["old-pc"].carries);
+    assert_eq!(
+        message(&fleet.own.lock().expect("unpoisoned"))["carries"],
+        false
+    );
 }

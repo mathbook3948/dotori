@@ -470,6 +470,9 @@ pub(crate) const KOREAN: Chat = Chat {
         Failure::Unreachable => "모델 서버에 닿지 못했어요. 인터넷 연결을 확인해 보세요.",
         Failure::Unfinished => "모델이 쓸 수 있는 답을 주지 않았어요",
         Failure::Other => "모델 서버가 요청을 받지 않았어요",
+        Failure::NoAgent => {
+            "대화를 맡은 코딩 에이전트를 어느 PC에서도 찾지 못했어요. 에이전트를 설치하거나 설정에서 대화 담당을 바꿔 주세요."
+        }
     },
     failure_reason_away: |failure| match failure {
         Failure::Key => {
@@ -481,6 +484,9 @@ pub(crate) const KOREAN: Chat = Chat {
         Failure::Other => {
             Some("모델 서버가 요청을 받지 않았어요. 이유는 PC의 채팅창에서 확인해 보세요.")
         }
+        Failure::NoAgent => Some(
+            "대화를 맡은 코딩 에이전트를 어느 PC에서도 찾지 못했어요. PC에 에이전트를 설치하거나 PC의 설정 창에서 대화 담당을 바꿔 주세요.",
+        ),
         Failure::Busy | Failure::Unreachable | Failure::Unfinished => None,
     },
     card_on_pc: |host, log_in| {
@@ -733,6 +739,9 @@ pub(crate) const ENGLISH: Chat = Chat {
         }
         Failure::Unfinished => "The model didn't give an answer I could use.",
         Failure::Other => "The model server didn't accept the request.",
+        Failure::NoAgent => {
+            "No PC has the coding agent chosen to carry the conversation. Install it, or choose another in settings."
+        }
     },
     failure_reason_away: |failure| match failure {
         Failure::Key => Some(
@@ -743,6 +752,9 @@ pub(crate) const ENGLISH: Chat = Chat {
         ),
         Failure::Other => Some(
             "The model server didn't accept the request. See why in the chat window on your PC.",
+        ),
+        Failure::NoAgent => Some(
+            "No PC has the coding agent chosen to carry the conversation. Install it on a PC, or choose another in the settings window on your PC.",
         ),
         Failure::Busy | Failure::Unreachable | Failure::Unfinished => None,
     },

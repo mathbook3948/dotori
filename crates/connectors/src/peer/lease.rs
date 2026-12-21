@@ -544,6 +544,25 @@ impl Keeper {
         }
     }
 
+    /// Stops wanting `job` and lets it go if this PC holds it, telling the others so one of them
+    /// takes over at once.
+    pub fn give_up(&self, job: &str) {
+        self.want(job, false);
+        let term = self
+            .book
+            .lock()
+            .expect("unpoisoned")
+            .held()
+            .into_iter()
+            .find_map(|(held, term)| (held == job).then_some(term));
+        if let Some(term) = term {
+            self.book.lock().expect("unpoisoned").released(job, term);
+            self.hub
+                .broadcast(&json!({ "kind": "released", "job": job, "term": term }));
+            self.tell();
+        }
+    }
+
     /// Lets go of every job this PC holds and tells the others, so one of them takes over at once.
     pub fn release_all(&self) {
         self.stopping.store(true, Ordering::SeqCst);

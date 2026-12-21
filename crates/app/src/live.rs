@@ -22,6 +22,7 @@ use dotori_connectors::peer::lease::Keeper;
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
 use dotori_core::llm::CheckError;
+use dotori_core::llm::Failure;
 use dotori_core::llm::Meter;
 use dotori_core::llm::Model;
 use dotori_core::llm::ModelError;
@@ -38,6 +39,7 @@ use crate::channel_slots::ChannelSlots;
 use crate::confirm;
 use crate::first_run;
 use crate::first_run::FirstRun;
+use crate::fleet::Fleet;
 use crate::handoff::HandedOff;
 use crate::home::Home;
 use crate::language;
@@ -123,22 +125,29 @@ impl Model for LiveModel {
     }
 }
 
-struct Unbuilt(String);
+struct Unbuilt(ModelError);
 
-/// A model that answers every call with `detail`, for settings that make none yet.
-pub(crate) fn unbuilt(detail: String) -> Arc<dyn Model> {
-    Arc::new(Unbuilt(detail))
+/// A model that answers every call with why the settings make none yet.
+pub(crate) fn unbuilt(error: &crate::settings::ModelError) -> Arc<dyn Model> {
+    let failure = match error {
+        crate::settings::ModelError::NoAgent(_) => Failure::NoAgent,
+        _ => Failure::Other,
+    };
+    Arc::new(Unbuilt(ModelError {
+        failure,
+        detail: error.to_string(),
+    }))
 }
 
 impl Model for Unbuilt {
     fn complete(&self, _: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
-        let detail = self.0.clone();
-        Box::pin(async move { Err(ModelError::other(detail)) })
+        let error = self.0.clone();
+        Box::pin(async move { Err(error) })
     }
 
     fn summarize(&self, _: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
-        let detail = self.0.clone();
-        Box::pin(async move { Err(ModelError::other(detail)) })
+        let error = self.0.clone();
+        Box::pin(async move { Err(error) })
     }
 }
 
@@ -166,6 +175,9 @@ pub(crate) struct Followed {
     pub(crate) reload: Option<Arc<dyn Fn(Settings) + Send + Sync>>,
     pub(crate) memory: Option<Arc<Memory>>,
     pub(crate) keeper: Arc<OnceLock<Arc<Keeper>>>,
+    /// What the linked PCs told of themselves, and where this PC tells whether it can carry the
+    /// main session.
+    pub(crate) fleet: Arc<Fleet>,
     /// Where the model counts the tokens of its calls.
     pub(crate) meter: Option<Arc<dyn Meter>>,
 }
@@ -178,6 +190,7 @@ pub(crate) async fn follow(followed: Followed) {
     let path = followed.home.settings();
     let mut seen = None;
     let mut prints: Vec<(&str, u64)> = Vec::new();
+    let mut standing = None;
     loop {
         let now = {
             let path = path.clone();
@@ -192,7 +205,7 @@ pub(crate) async fn follow(followed: Followed) {
             take_settings(&followed.home);
             match Settings::load(&path) {
                 Ok(settings) => {
-                    apply(&followed, &settings, reload);
+                    standing = Some(apply(&followed, &settings, reload));
                     prints = fill(&followed, &settings, &prints);
                 }
                 Err(error) => eprintln!(
@@ -200,7 +213,33 @@ pub(crate) async fn follow(followed: Followed) {
                 ),
             }
         }
+        if let Some(standing) = standing {
+            claim_main(&followed, standing);
+        }
         time::sleep(LOOK_EVERY).await;
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Standing {
+    joining: bool,
+    built: bool,
+}
+
+impl Standing {
+    fn claims(self, another_carries: bool) -> bool {
+        !self.joining && (self.built || !another_carries)
+    }
+}
+
+fn claim_main(followed: &Followed, standing: Standing) {
+    let Some(keeper) = followed.keeper.get() else {
+        return;
+    };
+    if standing.claims(followed.fleet.another_carries()) {
+        keeper.want(MAIN_JOB, true);
+    } else {
+        keeper.give_up(MAIN_JOB);
     }
 }
 
@@ -211,11 +250,11 @@ pub(crate) fn take_settings(home: &Home) {
     identity::choose(Identity::read(&home.settings()));
 }
 
-fn apply(followed: &Followed, settings: &Settings, reload: bool) {
+fn apply(followed: &Followed, settings: &Settings, reload: bool) -> Standing {
     let built = |made: Result<Arc<dyn Model>, crate::settings::ModelError>| {
         made.unwrap_or_else(|error| {
             eprintln!("dotori: the settings do not make a model: {error}");
-            unbuilt(error.to_string())
+            unbuilt(&error)
         })
     };
     let made = settings.counted_model(
@@ -223,10 +262,11 @@ fn apply(followed: &Followed, settings: &Settings, reload: bool) {
         vault::lookup(&followed.vault),
         followed.meter.clone(),
     );
-    let joining = still_joining(&followed.home, made.is_ok());
-    if let Some(keeper) = followed.keeper.get() {
-        keeper.want(MAIN_JOB, !joining);
-    }
+    let standing = Standing {
+        joining: still_joining(&followed.home, made.is_ok()),
+        built: made.is_ok(),
+    };
+    followed.fleet.set_carries(standing.built);
     followed.main.swap(built(made));
     followed
         .sub_sessions
@@ -243,6 +283,7 @@ fn apply(followed: &Followed, settings: &Settings, reload: bool) {
     {
         reload_servers(settings.clone());
     }
+    standing
 }
 
 fn still_joining(home: &Home, built: bool) -> bool {

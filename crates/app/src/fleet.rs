@@ -1,7 +1,7 @@
 //! The sub-session providers the main session may name: this PC's and the linked PCs'. Each PC
-//! tells the others only each provider's id, label and kind, when they link and when its
-//! providers change. Accounts, sign-ins, models and commands stay with the PC. What another PC
-//! told is kept only while it stays linked.
+//! tells the others only each provider's id, label and kind, and whether it can carry the main
+//! conversation, when they link and when either changes. Accounts, sign-ins, models and commands
+//! stay with the PC. What another PC told is kept only while it stays linked.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -27,6 +27,7 @@ use crate::settings::ProviderSettings;
 use crate::settings::RunnerKind;
 
 const PROVIDERS: &str = "providers";
+const CARRIES: &str = "carries";
 
 /// A provider as the PCs tell each other of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,10 +57,25 @@ pub(crate) enum Place {
     Nowhere(String),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Told {
+    listed: Vec<Listed>,
+    carries: bool,
+}
+
+impl Default for Told {
+    fn default() -> Self {
+        Self {
+            listed: Vec::new(),
+            carries: true,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Fleet {
-    own: Mutex<Vec<Listed>>,
-    others: Mutex<HashMap<String, Vec<Listed>>>,
+    own: Mutex<Told>,
+    others: Mutex<HashMap<String, Told>>,
     linked: OnceLock<Linked>,
 }
 
@@ -71,14 +87,30 @@ impl Fleet {
 
     /// Takes this PC's providers, and tells the linked PCs when they changed.
     pub(crate) fn set_own(&self, listed: Vec<Listed>) {
+        self.tell(|own| own.listed = listed);
+    }
+
+    /// Takes whether this PC can carry the main conversation, and tells the linked PCs when it
+    /// changed.
+    pub(crate) fn set_carries(&self, carries: bool) {
+        self.tell(|own| own.carries = carries);
+    }
+
+    fn tell(&self, change: impl FnOnce(&mut Told)) {
         let mut own = self.own.lock().expect("unpoisoned");
-        if *own == listed {
+        let before = own.clone();
+        change(&mut own);
+        if *own == before {
             return;
         }
-        *own = listed;
         if let Some(linked) = self.linked.get() {
             linked.hub.broadcast(&message(&own));
         }
+    }
+
+    /// Whether a linked PC can carry the main conversation, as it last told.
+    pub(crate) fn another_carries(&self) -> bool {
+        self.linked_others().iter().any(|(_, told)| told.carries)
     }
 
     /// Sends this PC's providers to a PC that just linked, and keeps the providers another PC
@@ -93,6 +125,11 @@ impl Fleet {
                 false
             }
             Some(PROVIDERS) => {
+                let carries = heard
+                    .message
+                    .get(CARRIES)
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
                 let listed = heard
                     .message
                     .get(PROVIDERS)
@@ -107,14 +144,14 @@ impl Fleet {
                 self.others
                     .lock()
                     .expect("unpoisoned")
-                    .insert(heard.public_key.clone(), listed);
+                    .insert(heard.public_key.clone(), Told { listed, carries });
                 true
             }
             _ => false,
         }
     }
 
-    fn linked_others(&self) -> Vec<(String, Vec<Listed>)> {
+    fn linked_others(&self) -> Vec<(String, Told)> {
         let Some(linked) = self.linked.get() else {
             return Vec::new();
         };
@@ -128,17 +165,17 @@ impl Fleet {
         others.retain(|key, _| now.contains(key));
         others
             .iter()
-            .map(|(key, listed)| (key.clone(), listed.clone()))
+            .map(|(key, told)| (key.clone(), told.clone()))
             .collect()
     }
 
     /// Whether the main session has any provider to name.
     pub(crate) fn any(&self) -> bool {
-        !self.own.lock().expect("unpoisoned").is_empty()
+        !self.own.lock().expect("unpoisoned").listed.is_empty()
             || self
                 .linked_others()
                 .iter()
-                .any(|(_, listed)| !listed.is_empty())
+                .any(|(_, told)| !told.listed.is_empty())
     }
 
     /// Where a job naming `provider` runs. Naming none, it runs on the first provider of the one
@@ -146,12 +183,12 @@ impl Fleet {
     /// nowhere, since the main session moves between PCs and which one runs it is the owner's
     /// matter. An id two PCs both tell of runs nowhere.
     pub(crate) fn place(&self, provider: Option<&str>) -> Place {
-        let own = self.own.lock().expect("unpoisoned").clone();
+        let own = self.own.lock().expect("unpoisoned").listed.clone();
         let Some(id) = provider else {
             let mut having: Vec<Place> = self
                 .linked_others()
                 .into_iter()
-                .filter(|(_, listed)| !listed.is_empty())
+                .filter(|(_, told)| !told.listed.is_empty())
                 .map(|(key, _)| Place::There(key))
                 .collect();
             if !own.is_empty() {
@@ -171,8 +208,8 @@ impl Fleet {
         if own.iter().any(|listed| listed.id == id) {
             found.push(Place::Here);
         }
-        for (key, listed) in self.linked_others() {
-            if listed.iter().any(|listed| listed.id == id) {
+        for (key, told) in self.linked_others() {
+            if told.listed.iter().any(|listed| listed.id == id) {
                 found.push(Place::There(key));
             }
         }
@@ -207,21 +244,21 @@ impl Fleet {
                 "pc": pc,
             })
         };
-        let own = self.own.lock().expect("unpoisoned").clone();
+        let own = self.own.lock().expect("unpoisoned").listed.clone();
         let own_name = self.linked.get().and_then(|linked| name(&linked.own));
         let mut rows: Vec<Value> = own
             .iter()
             .map(|listed| row(listed, own_name.clone()))
             .collect();
-        for (key, listed) in self.linked_others() {
-            rows.extend(listed.iter().map(|listed| row(listed, name(&key))));
+        for (key, told) in self.linked_others() {
+            rows.extend(told.listed.iter().map(|listed| row(listed, name(&key))));
         }
         Value::Array(rows)
     }
 }
 
-fn message(own: &[Listed]) -> Value {
-    json!({ "kind": PROVIDERS, PROVIDERS: own })
+fn message(own: &Told) -> Value {
+    json!({ "kind": PROVIDERS, PROVIDERS: own.listed, CARRIES: own.carries })
 }
 
 /// The main session's toolbox with `list_providers` added while any provider is there to name.

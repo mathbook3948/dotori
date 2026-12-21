@@ -17,6 +17,7 @@ const REASONS: Readonly<Record<Failure, string>> = {
   busy: words.failedBusy,
   unreachable: words.failedUnreachable,
   unfinished: words.failedUnfinished,
+  no_agent: words.failedNoAgent,
   other: words.failedOther,
 };
 

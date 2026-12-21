@@ -54,6 +54,7 @@ use crate::settings::Form;
 use crate::settings::ModelSettings;
 use crate::settings::Provider;
 use crate::settings::RelaySettings;
+use crate::settings::RunnerKind;
 use crate::settings::Settings;
 use crate::settings::SlackForm;
 use crate::settings::TelegramForm;
@@ -109,7 +110,7 @@ pub(crate) struct SettingsView {
     max_tokens: Entity<TextInput>,
     effort: Entity<TextInput>,
     providers: Vec<ProviderDraft>,
-    chat: Option<String>,
+    chat: Option<RunnerKind>,
     provider_status: Vec<ProviderStatus>,
     provider_status_tasks: Vec<Task<()>>,
     provider_form_task: Option<Task<()>>,
@@ -216,8 +217,9 @@ struct Glide {
     began: Option<(std::time::Instant, gpui::Pixels)>,
 }
 
-const ALL_PARTS: [&str; 10] = [
+const ALL_PARTS: [&str; 11] = [
     "model",
+    "chat_agent",
     "sub_sessions",
     "memory",
     "dictation",
@@ -333,6 +335,7 @@ impl SettingsView {
         let instructions = instructions::Instructions::of(&settings, home.settings(), cx);
         let slack = SlackForm::of(settings.slack.as_ref());
         let sessions = settings.sub_sessions.clone().unwrap_or_default();
+        let chat = settings.chat_agent;
         let entries = sessions.effective();
         let providers: Vec<ProviderDraft> = entries
             .into_iter()
@@ -474,7 +477,7 @@ impl SettingsView {
             max_tokens: field("", form.max_tokens.map(|tokens| tokens.to_string()), cx),
             effort: field("", form.effort, cx),
             providers,
-            chat: sessions.chat.clone(),
+            chat,
             provider_status,
             provider_status_tasks: Vec::new(),
             provider_form_task: None,

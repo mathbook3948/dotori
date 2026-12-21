@@ -11,5 +11,11 @@ pub enum FailureForm {
     Busy,
     Unreachable,
     Unfinished,
+    NoAgent,
+    #[serde(other)]
     Other,
 }
+
+#[cfg(test)]
+#[path = "failure.test.rs"]
+mod tests;

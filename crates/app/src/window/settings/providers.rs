@@ -136,11 +136,7 @@ impl SettingsView {
                 .child(effort)
                 .child(capacity)
         };
-        let chats = self
-            .providers
-            .iter()
-            .any(|provider| provider.kind.agent().chats());
-        let chat = chats.then(|| {
+        let chat = (!self.chat_kinds().is_empty()).then(|| {
             form::row(
                 theme,
                 words.chat_by,
@@ -149,7 +145,7 @@ impl SettingsView {
             )
         });
         let body = div().flex().flex_col().gap_4().children(chat);
-        let body = if self.chat_provider().is_some() {
+        let body = if self.chat_kind().is_some() {
             body
         } else {
             body.child(form::row_beside(
@@ -185,11 +181,22 @@ impl SettingsView {
         )
     }
 
-    pub(super) fn chat_provider(&self) -> Option<&ProviderDraft> {
-        let chat = self.chat.as_deref()?;
-        self.providers
-            .iter()
-            .find(|provider| provider.id == chat && provider.kind.agent().chats())
+    /// The kind of coding agent chosen to carry the conversation, if it can.
+    pub(super) fn chat_kind(&self) -> Option<RunnerKind> {
+        self.chat.filter(|kind| kind.agent().chats())
+    }
+
+    /// The kinds of coding agent the owner may choose to carry the conversation: those this PC
+    /// registered and the one chosen, which every PC shares.
+    pub(super) fn chat_kinds(&self) -> Vec<RunnerKind> {
+        RunnerKind::ALL
+            .into_iter()
+            .filter(|kind| kind.agent().chats())
+            .filter(|kind| {
+                self.chat_kind() == Some(*kind)
+                    || self.providers.iter().any(|provider| provider.kind == *kind)
+            })
+            .collect()
     }
 
     pub(super) fn sub_sessions_card(
