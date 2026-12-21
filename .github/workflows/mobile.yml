@@ -40,6 +40,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  checks: read
 
 concurrency:
   group: mobile-${{ github.ref }}
@@ -218,9 +219,38 @@ jobs:
           save: ${{ github.ref == 'refs/heads/main' }}
       - run: mise run mobile-android
 
+  checked:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Wait until the required checks of this commit pass, so the iOS build takes a macOS runner only after them
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          while :; do
+            states=$(gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.name | startswith("check ("))] | group_by(.name) | map(max_by(.id) | "\(.status)/\(.conclusion)") | join(" ")')
+            echo "${states:-none yet}"
+            count=$(wc -w <<< "$states")
+            if grep -qE 'completed/(failure|cancelled|timed_out|action_required|startup_failure)' <<< "$states"; then
+              echo "::error::a required check did not pass"
+              exit 1
+            fi
+            if [ "$count" -ge 3 ] && [ "$(grep -o 'completed/success' <<< "$states" | wc -l)" -eq "$count" ]; then
+              exit 0
+            fi
+            sleep 30
+          done
+
   ios:
-    needs: scope
-    if: needs.scope.outputs.ios == 'true'
+    needs: [scope, checked]
+    if: >-
+      !cancelled() && needs.scope.outputs.ios == 'true'
+      && (needs.checked.result == 'success' || needs.checked.result == 'skipped')
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
