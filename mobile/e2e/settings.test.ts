@@ -121,3 +121,15 @@ test("the phone speaks the language dotori's settings keep, and changing it stay
     .getByText(wordsFor("en").settings, { exact: true })
     .waitFor();
 });
+
+test("a language the PC changes to while a part is open redraws that part in place", async () => {
+  const page = await opened("?later=en");
+  await page.getByTestId("avatar").click();
+  await page.getByTestId("place-settings").click();
+  await page.getByTestId("settings-general").click();
+  await page
+    .getByTestId("page-title")
+    .getByText(wordsFor("en").partGeneral, { exact: true })
+    .waitFor();
+  expect(await page.getByTestId("setting-page").count()).toBe(1);
+});

@@ -100,9 +100,15 @@ export type FakePc = {
   readonly quiet: boolean;
   readonly bare: boolean;
   readonly away: boolean;
+  readonly later: string | null;
 };
 
-export const PLAIN_PC: FakePc = { quiet: false, bare: false, away: false };
+export const PLAIN_PC: FakePc = {
+  quiet: false,
+  bare: false,
+  away: false,
+  later: null,
+};
 
 export function fakeLink(
   talk: readonly string[] = [],
@@ -298,6 +304,17 @@ export function fakeLink(
     open(receive) {
       receivers.add(receive);
       receive({ kind: "persona", persona: SAMPLE_PC_PERSONA });
+      const later = pc.later;
+      if (later !== null) {
+        setTimeout(
+          () =>
+            tell({
+              kind: "persona",
+              persona: { ...SAMPLE_PC_PERSONA, language: later },
+            }),
+          REPLY_DELAY_MS * 4,
+        );
+      }
       setTimeout(talkAlong, REPLY_DELAY_MS);
       return () => {
         receivers.delete(receive);

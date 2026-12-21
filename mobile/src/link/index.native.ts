@@ -12,6 +12,7 @@ const TALK = "say";
 const QUIET = "quiet";
 const BARE = "bare";
 const AWAY = "away";
+const LATER = "later";
 const ROUTE = "route";
 
 function launchedWith(): string | null {
@@ -40,6 +41,7 @@ function sampled(): Sampled | null {
       quiet: asked[QUIET] !== undefined,
       bare: asked[BARE] !== undefined,
       away: asked[AWAY] !== undefined,
+      later: typeof asked[LATER] === "string" ? asked[LATER] : null,
     },
     route: typeof route === "string" ? route : null,
   };

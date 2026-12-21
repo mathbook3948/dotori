@@ -36,6 +36,7 @@ const IOS_PAGES = [
   { name: "bare-vault", route: "/setting?part=vault", pc: "&bare=1" },
   { name: "waiting", route: "/setting?part=general", pc: "&quiet=1" },
   { name: "away", route: "/setting?part=general", pc: "&away=1" },
+  { name: "relanguage", route: "/setting?part=general", pc: "&later=en" },
 ] as const;
 
 type Shot = { readonly name: string; readonly asked: string };
