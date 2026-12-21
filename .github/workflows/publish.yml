@@ -1,0 +1,81 @@
+name: publish
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The id of the release run of this tag whose checked files to publish
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+      RUN: ${{ inputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          version: 2026.12.10
+          install_args: rust
+      - name: Build the publish steps
+        run: cargo build --locked --quiet --package xtask
+      - name: Check that the run lending its files built and checked this tag
+        if: inputs.run != ''
+        run: cargo run --locked --quiet --package xtask -- release-run "$RUN"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: dist
+          path: dist
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ inputs.run != '' && github.token || '' }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: notes
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ inputs.run != '' && github.token || '' }}
+      - name: Check the files against their checksums
+        working-directory: dist
+        run: sha256sum --check --strict SHA256SUMS
+      - name: Sign the checksums
+        shell: bash
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/release-signing-key.pem"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key")
+          openssl pkeyutl -sign -rawin -inkey "$key" -in dist/SHA256SUMS -out dist/SHA256SUMS.sig
+      - name: Check the signature with the key dotori trusts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(wc -c < dist/SHA256SUMS.sig)" -eq 64
+          openssl pkeyutl -verify -pubin -inkey .github/assets/release-key.pem -rawin \
+            -in dist/SHA256SUMS -sigfile dist/SHA256SUMS.sig
+      - name: Publish the release, or finish one a stopped run left
+        run: cargo run --locked --quiet --package xtask -- publish
