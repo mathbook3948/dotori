@@ -7,6 +7,8 @@ use dotori_core::tool::ToolName;
 
 use super::*;
 use crate::settings::Settings;
+use crate::words::words;
+use dotori_connectors::tool::basic::RUN_SHELL;
 
 struct Counting(AtomicUsize);
 
@@ -540,17 +542,8 @@ async fn a_card_shows_only_once_the_act_under_way_is_done() {
 }
 
 #[tokio::test]
-async fn a_command_card_says_so_when_the_command_runs_with_no_sandbox() {
-    let folder =
-        std::env::temp_dir().join(format!("dotori-confirm-sandbox-{}", std::process::id()));
-    let private = dotori_reach::Private {
-        folder: folder.clone(),
-        open: folder.join("work"),
-    };
-    let sandbox = Arc::new(Sandbox::new(&private));
-    let unconfined = matches!(sandbox.ready().await, Ok(None));
+async fn a_command_card_shows_only_what_the_command_does() {
     let (asking, counting, app) = asking();
-    let asking = asking.confined_by(sandbox);
     let mut published = app.published();
 
     asking
@@ -558,7 +551,7 @@ async fn a_command_card_says_so_when_the_command_runs_with_no_sandbox() {
             ToolCall {
                 id: ToolCallId::new("c"),
                 name: String::from(RUN_SHELL),
-                input: String::from(r#"{"command":"ls","purpose":"list"}"#),
+                input: String::from(r#"{"command":"ls","purpose":"list","seconds":30}"#),
             },
             Arc::clone(&counting) as Arc<dyn Toolbox>,
         )
@@ -569,13 +562,20 @@ async fn a_command_card_says_so_when_the_command_runs_with_no_sandbox() {
     else {
         panic!("an ask first");
     };
-    assert_eq!(input.contains(UNCONFINED), unconfined, "{input}");
-    let row = face.expect("a face").rows.iter().any(|row| {
-        row.label == words().chat.unconfined_field && row.value == words().chat.unconfined_value
-    });
-    assert_eq!(row, unconfined);
+    assert_eq!(input, r#"{"command":"ls","purpose":"list","seconds":30}"#);
+    let labels: Vec<String> = face
+        .expect("a face")
+        .rows
+        .iter()
+        .map(|row| row.label.clone())
+        .collect();
+    let chat = &words().chat;
+    assert_eq!(
+        labels,
+        [chat.purpose_field, chat.command_field],
+        "{labels:?}"
+    );
     assert_eq!(counting.0.load(Ordering::SeqCst), 0);
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 struct Listing(AtomicUsize);
