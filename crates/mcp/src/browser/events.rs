@@ -27,6 +27,7 @@ use super::page::in_world;
 use super::page::start_without_account_requests;
 use super::screencast;
 use super::tabs::Answered;
+use super::tabs::HeldDialog;
 use super::tabs::OpenTab;
 use super::tabs::Tabs;
 use crate::Tab;
@@ -35,6 +36,22 @@ use crate::card::Hidden;
 use crate::cdp::Cdp;
 use crate::fetch;
 use crate::screen::Screen;
+
+fn held_for_code(tabs: &Tabs, session: Option<&str>, kind: Option<&str>, params: &Value) -> bool {
+    let (Some(kind @ ("alert" | "confirm" | "prompt")), Some(session)) = (kind, session) else {
+        return false;
+    };
+    let Some(open) = tabs.of_session(Some(session)) else {
+        return false;
+    };
+    let text = |name: &str| params.get(name).and_then(Value::as_str).unwrap_or_default();
+    open.hold_if_listening(session, |id| HeldDialog {
+        id,
+        session: session.to_owned(),
+        default: text("defaultPrompt").to_owned(),
+        shown: Answered::new(kind, text("url"), text("message"), false),
+    })
+}
 
 pub(super) async fn watch(
     cdp: Arc<Cdp>,
@@ -72,6 +89,7 @@ pub(super) async fn watch(
                         }
                         None
                     }
+                    _ if held_for_code(&tabs, session, kind, &params) => None,
                     _ => {
                         let accept = matches!(kind, Some("alert" | "beforeunload"));
                         if let (Some(kind), Some(open)) = (kind, tabs.of_session(session)) {

@@ -23,6 +23,7 @@ use crate::window::parts::Value;
 use crate::window::parts::prose;
 use crate::window::parts::value_field;
 use crate::window::qr;
+use crate::window::spaced;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -33,6 +34,7 @@ use crate::window::table::Row;
 use crate::window::table::Width;
 use crate::window::table::table;
 use crate::window::theme::Theme;
+use crate::window::tokens::QR_BESIDE;
 use crate::words::words;
 
 use super::INVITE;
@@ -132,10 +134,10 @@ impl PcsView {
                             .min_w_0()
                             .gap_0p5()
                             .child(
-                                div()
-                                    .flex()
+                                spaced::wrapping()
                                     .items_center()
-                                    .gap_2()
+                                    .gap_x_2()
+                                    .gap_y_0p5()
                                     .child(
                                         div()
                                             .flex_none()
@@ -160,13 +162,7 @@ impl PcsView {
 
     pub(super) fn new_pc(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let words = &words().pcs;
-        let panel = div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_4()
-            .rounded_xl()
-            .bg(theme.canvas);
+        let panel = div().p_4().rounded_xl().bg(theme.canvas);
         let note = self.note.clone().map(|note| {
             let (color, soft, words) = match note {
                 Ok(words) => (theme.ok, theme.ok_soft, words),
@@ -189,42 +185,60 @@ impl PcsView {
                 } else {
                     (words.invite_left)(until.saturating_sub(now()).div_ceil(60))
                 };
-                Some(
-                    panel
-                        .children(qr::picture(theme, code.expose()))
-                        .child(value_field(
-                            theme,
-                            Value {
-                                id: INVITE,
-                                text: code.expose(),
-                                shown: None,
-                                opens: None,
-                                mono: true,
-                            },
-                            (&self.copied, |view: &mut Self| &mut view.copied),
-                            cx,
-                        ))
-                        .child(div().text_xs().text_color(theme.muted).child(prose(&left)))
-                        .children(self.ways(theme, cx))
-                        .children(note)
-                        .child(
-                            div().flex().child(
-                                div()
-                                    .id("revoke")
-                                    .debug_selector(|| "revoke".to_owned())
-                                    .px_4()
-                                    .py_1p5()
-                                    .rounded_md()
-                                    .cursor_pointer()
-                                    .bg(theme.bubble)
-                                    .text_color(theme.text)
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .hover(|button| button.bg(theme.selection))
-                                    .child(words.cancel_invite)
-                                    .in_tab_order(theme)
-                                    .on_click(cx.listener(|view, _, _, cx| view.revoke(cx))),
-                            ),
+                let beside = div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .flex_basis(px(QR_BESIDE))
+                    .min_w_0()
+                    .gap_3()
+                    .child(value_field(
+                        theme,
+                        Value {
+                            id: INVITE,
+                            text: code.expose(),
+                            shown: None,
+                            opens: None,
+                            mono: true,
+                        },
+                        (&self.copied, |view: &mut Self| &mut view.copied),
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .px_3()
+                            .text_xs()
+                            .text_color(theme.muted)
+                            .child(prose(&left)),
+                    )
+                    .children(self.ways(theme, cx))
+                    .children(note)
+                    .child(
+                        div().flex().child(
+                            div()
+                                .id("revoke")
+                                .debug_selector(|| "revoke".to_owned())
+                                .px_4()
+                                .py_1p5()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .bg(theme.bubble)
+                                .text_color(theme.text)
+                                .font_weight(FontWeight::MEDIUM)
+                                .hover(|button| button.bg(theme.selection))
+                                .child(words.cancel_invite)
+                                .in_tab_order(theme)
+                                .on_click(cx.listener(|view, _, _, cx| view.revoke(cx))),
                         ),
+                    );
+                Some(
+                    panel.child(
+                        spaced::wrapping()
+                            .items_start()
+                            .gap_5()
+                            .children(qr::picture(theme, code.expose()))
+                            .child(beside),
+                    ),
                 )
             }
         }

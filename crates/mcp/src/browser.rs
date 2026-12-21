@@ -615,6 +615,7 @@ async fn fit_in(cdp: &Cdp, session: &str, fit: Fit) -> Result<(), String> {
 }
 
 mod agent;
+mod dialogs;
 mod documents;
 mod events;
 mod files;

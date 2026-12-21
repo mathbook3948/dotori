@@ -19,7 +19,7 @@ use dotori_reach::Private;
 use dotori_reach::Reach;
 use dotori_reach::Secret;
 
-/// Where `dotori sandbox install` puts a copy of bubblewrap that the system lets make user
+/// Where `dotori protect install` puts a copy of bubblewrap that the system lets make user
 /// namespaces, for a Linux that keeps them from other programs.
 pub const HELPER: &str = "/usr/local/libexec/dotori/bwrap";
 

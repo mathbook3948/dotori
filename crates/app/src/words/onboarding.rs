@@ -184,28 +184,28 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
     },
     join_other_version: "기존 PC와 버전이 달라서 연결하지 못했어요. 두 PC를 같은 버전으로 맞춘 뒤 다시 해 보세요.",
     join_here_failed: |error| format!("이 PC에서 연결을 마치지 못했어요. {error}"),
-    sandbox_step: "샌드박스",
-    sandbox_title: "명령을 샌드박스에서 실행할까요?",
+    sandbox_step: "명령 보호",
+    sandbox_title: "명령을 실행할 때 내 정보를 가릴까요?",
     sandbox_hidden: "금고, 대화 기록, 브라우저 로그인",
     sandbox_hides: "가려요",
     sandbox_open: "그 밖의 폴더와 인터넷",
     sandbox_keeps: "그대로 써요",
     sandbox_admin: "설치할 때 관리자 확인이 한 번 떠요",
     sandbox_allow: "관리자 확인 창에서 허락해 주세요",
-    sandbox_checking: "샌드박스가 도는지 확인하는 중이에요",
+    sandbox_checking: "가릴 준비가 됐는지 확인하는 중이에요",
     sandbox_install: "설치",
     sandbox_later: "나중에 할게요",
-    sandbox_on: "샌드박스를 켰어요",
+    sandbox_on: "이제 명령에서 내 정보를 가려요",
     sandbox_failed: "설치하지 못했어요",
     sandbox_failure: |failure| match failure {
         Failure::Refused => String::from("관리자 확인을 받지 못했어요"),
         Failure::NoPrompt => String::from("관리자 확인 창을 띄울 수 없었어요"),
         Failure::NoBubblewrap => String::from("bubblewrap을 설치하지 못했어요"),
-        Failure::NoAppArmor => String::from("AppArmor에 샌드박스를 허락하는 설정을 넣지 못했어요"),
+        Failure::NoAppArmor => String::from("AppArmor 설정을 넣지 못했어요"),
         Failure::NoNamespaces => {
-            String::from("이 PC는 사용자 네임스페이스가 꺼져 있어서 샌드박스를 만들 수 없어요")
+            String::from("이 PC는 사용자 네임스페이스가 꺼져 있어서 가릴 수 없어요")
         }
-        Failure::StillOff => String::from("설치는 끝났지만 샌드박스가 아직 돌지 않아요"),
+        Failure::StillOff => String::from("설치는 끝났지만 아직 가리지 못하고 있어요"),
         Failure::UnsafePlace => format!(
             "{} 실행 파일이나 그 위 폴더를 관리자가 아닌 계정도 바꿀 수 있어서, 관리자 확인 창을 띄우지 않았어요",
             identity::name()
@@ -221,7 +221,7 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
             identity::name()
         ),
         Blocked::Failed => format!(
-            "샌드박스가 이 PC에서 돌지 않아요. {} 다시 켜 보고, 그래도 그대로면 알려 주세요.",
+            "명령에서 내 정보를 가리지 못하고 있어요. {} 다시 켜 보고, 그래도 그대로면 알려 주세요.",
             called(Particle::Object)
         ),
     },
@@ -293,32 +293,28 @@ pub(crate) const ENGLISH: Onboarding = Onboarding {
     },
     join_other_version: "That PC runs another version, so they can't connect. Update both PCs to the same version, then try again.",
     join_here_failed: |error| format!("This PC couldn't finish connecting. {error}"),
-    sandbox_step: "Sandbox",
-    sandbox_title: "Run commands in a sandbox?",
+    sandbox_step: "Command guard",
+    sandbox_title: "Hide your things from commands?",
     sandbox_hidden: "Vault, chats, browser sign-ins",
     sandbox_hides: "Hidden",
     sandbox_open: "Other folders and the internet",
     sandbox_keeps: "Open as usual",
     sandbox_admin: "An admin prompt shows once while it installs.",
     sandbox_allow: "Allow it in the admin prompt.",
-    sandbox_checking: "Checking whether the sandbox runs.",
+    sandbox_checking: "Checking whether hiding works.",
     sandbox_install: "Install",
     sandbox_later: "Maybe later",
-    sandbox_on: "I turned the sandbox on",
+    sandbox_on: "Commands can't see your things now",
     sandbox_failed: "I couldn't install it",
     sandbox_failure: |failure| match failure {
         Failure::Refused => String::from("The admin prompt wasn't allowed."),
         Failure::NoPrompt => String::from("I couldn't show an admin prompt."),
         Failure::NoBubblewrap => String::from("I couldn't install bubblewrap."),
-        Failure::NoAppArmor => {
-            String::from("I couldn't add the AppArmor setting that allows the sandbox.")
-        }
+        Failure::NoAppArmor => String::from("I couldn't add the AppArmor setting."),
         Failure::NoNamespaces => {
-            String::from("This PC has user namespaces turned off, so it can't make a sandbox.")
+            String::from("This PC has user namespaces turned off, so it can't hide them.")
         }
-        Failure::StillOff => {
-            String::from("Installing finished, but the sandbox still doesn't run.")
-        }
+        Failure::StillOff => String::from("Installing finished, but hiding still doesn't work."),
         Failure::UnsafePlace => format!(
             "Accounts other than admins can change the {} program or a folder above it, so I didn't show the admin prompt.",
             identity::name()
@@ -334,7 +330,7 @@ pub(crate) const ENGLISH: Onboarding = Onboarding {
             identity::name()
         ),
         Blocked::Failed => format!(
-            "The sandbox doesn't run on this PC. If restarting {} doesn't help, let me know.",
+            "I can't hide your things from commands on this PC. If restarting {} doesn't help, let me know.",
             identity::name()
         ),
     },

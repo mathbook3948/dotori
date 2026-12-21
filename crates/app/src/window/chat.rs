@@ -96,7 +96,6 @@ use crate::window::side::Keeper;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::tokens::COLUMN;
-use crate::window::tokens::FORM;
 use crate::window::tokens::GROUP_RADIUS;
 use crate::window::tokens::PICTURE;
 use crate::window::tokens::RING;
@@ -627,7 +626,7 @@ impl Render for ChatView {
                     .flex()
                     .child(conversation)
                     .child(cover(canvas))
-                    .child(head(self.head.clone(), &theme))
+                    .child(head(self.head.clone(), &theme, self.head_jobs(&theme, cx)))
                     .children(self.kept_card())
                     .child(div().absolute().top_0().left_0().right_0().child(strip))
                     .children(drawer.map(|shown| {

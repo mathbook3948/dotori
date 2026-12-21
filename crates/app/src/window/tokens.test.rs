@@ -70,6 +70,8 @@ fn the_sizes_match_design_md() {
         ("picker", PICKER),
         ("field-tall", FIELD_TALL),
         ("settings", SETTINGS),
+        ("qr", QR),
+        ("qr-beside", QR_BESIDE),
     ] {
         assert_eq!(token("size", key), format!("{size}px"), "size.{key}");
     }

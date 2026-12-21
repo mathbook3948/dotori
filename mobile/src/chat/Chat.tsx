@@ -55,7 +55,7 @@ import {
 } from "./look";
 import { Glass } from "./Glass";
 import { quotedLine } from "./quote";
-import { waitsOnOwner, type Item } from "./store";
+import { runs, waitsOnOwner, type Item } from "./store";
 import { connection } from "../pc";
 import { chat } from ".";
 import { menu } from "../menu";
@@ -83,6 +83,11 @@ export function Chat() {
     opened,
     clock,
   } = useSyncExternalStore(chat.subscribe, chat.snapshot);
+  const running = cards.flatMap((card) =>
+    card.kind === "job" && runs(card.job, jobs.get(card.job.id))
+      ? [card.job.id]
+      : [],
+  );
   const openedJob = cards
     .flatMap((card) => (card.kind === "job" ? [card.job] : []))
     .find((job) => job.id === opened);
@@ -365,7 +370,7 @@ export function Chat() {
             pointerEvents="box-none"
             onLayout={(event) => setOver(event.nativeEvent.layout.height)}
           >
-            <ChatHead styles={styles} scheme={scheme} />
+            <ChatHead styles={styles} scheme={scheme} running={running} />
             <View style={styles.menuSpot}>
               <Glass
                 styles={styles}
