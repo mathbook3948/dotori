@@ -89,6 +89,8 @@ pub(crate) enum ModelError {
         name: String,
         what: &'static str,
     },
+    /// The coding agent chosen to carry the conversation is not on this PC.
+    NoAgent(RunnerKind),
     Other(String),
 }
 
@@ -98,6 +100,11 @@ impl fmt::Display for ModelError {
             Self::MissingKey { what, .. } => {
                 write!(f, "give your {what} in the settings window")
             }
+            Self::NoAgent(kind) => write!(
+                f,
+                "{} carries the conversation, and it is not on this PC",
+                kind.agent().program()
+            ),
             Self::Other(message) => f.write_str(message),
         }
     }
@@ -115,6 +122,10 @@ pub(crate) struct Settings {
     pub(crate) language: Option<crate::language::Language>,
     #[serde(default)]
     pub(crate) model: ModelSettings,
+    /// The kind of coding agent that carries the main conversation in place of the model, when
+    /// the owner chose one. Every PC shares it, and each runs the agent of that kind it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) chat_agent: Option<RunnerKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) slack: Option<SlackSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -489,10 +500,6 @@ pub(crate) struct ProviderSettings {
 pub(crate) struct SubSessionSettings {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) providers: Vec<ProviderSettings>,
-    /// The id of the provider that carries the main conversation in place of the model, when
-    /// the owner chose one. It stays with this PC, like the providers.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) chat: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -508,6 +515,28 @@ pub(crate) enum RunnerKind {
 }
 
 impl RunnerKind {
+    /// Every kind, in the order the settings window offers them.
+    pub(crate) const ALL: [Self; 6] = [
+        Self::ClaudeCode,
+        Self::Codex,
+        Self::OpenCode,
+        Self::Pi,
+        Self::Gemini,
+        Self::Antigravity,
+    ];
+
+    /// The word the settings keep the kind under.
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "claude-code",
+            Self::Codex => "codex",
+            Self::OpenCode => "opencode",
+            Self::Pi => "pi",
+            Self::Gemini => "gemini",
+            Self::Antigravity => "antigravity",
+        }
+    }
+
     pub(crate) fn default_label(self) -> String {
         let words = &words().settings;
         match self {
@@ -543,29 +572,6 @@ impl SubSessionSettings {
     /// The providers the owner registered. Without one, no sub-session can run.
     pub(crate) fn effective(&self) -> Vec<ProviderSettings> {
         self.providers.clone()
-    }
-
-    /// The provider chosen to carry the main conversation, or why it cannot. `None` when the
-    /// owner chose none.
-    pub(crate) fn chat_provider(&self) -> Option<Result<&ProviderSettings, String>> {
-        let id = self.chat.as_deref()?;
-        Some(
-            self.providers
-                .iter()
-                .find(|provider| provider.id == id)
-                .ok_or_else(|| {
-                    String::from(
-                        "the AI service chosen for the conversation is no longer registered",
-                    )
-                })
-                .and_then(|provider| {
-                    if provider.kind.agent().chats() {
-                        Ok(provider)
-                    } else {
-                        Err(format!("{} cannot carry the conversation", provider.label))
-                    }
-                }),
-        )
     }
 }
 

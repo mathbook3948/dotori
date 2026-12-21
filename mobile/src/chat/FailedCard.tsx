@@ -17,6 +17,7 @@ const REASONS = {
   busy: "failedBusy",
   unreachable: "failedUnreachable",
   unfinished: "failedUnfinished",
+  no_agent: "failedNoAgent",
   other: "failedOther",
 } as const satisfies Readonly<Record<Failure, keyof typeof words>>;
 

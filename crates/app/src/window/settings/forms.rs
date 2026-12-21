@@ -64,7 +64,6 @@ impl SettingsView {
                     account: provider.account.clone(),
                 })
                 .collect(),
-            chat: self.chat_provider().map(|provider| provider.id.clone()),
         })
     }
 
@@ -103,22 +102,22 @@ impl SettingsView {
                 text(&self.context_window),
                 text(&self.max_tokens),
             ),
-            "sub_sessions" => {
-                let chat = self.chat_provider().map(|provider| provider.id.as_str());
-                std::iter::once(format!("{chat:?}"))
-                    .chain(self.providers.iter().map(|provider| {
-                        format!(
-                            "{:?}|{}|{}|{}|{:?}",
-                            provider.kind,
-                            provider.label,
-                            provider.command,
-                            provider.model,
-                            provider.account,
-                        )
-                    }))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            }
+            "chat_agent" => format!("{:?}", self.chat_kind()),
+            "sub_sessions" => self
+                .providers
+                .iter()
+                .map(|provider| {
+                    format!(
+                        "{:?}|{}|{}|{}|{:?}",
+                        provider.kind,
+                        provider.label,
+                        provider.command,
+                        provider.model,
+                        provider.account,
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
             "slack" => format!(
                 "{}\n{}\n{}\n{}",
                 self.slack_on,
