@@ -11,7 +11,6 @@ use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-use crate::failure::FailureForm;
 use crate::form::Closed;
 use crate::form::Form;
 use crate::notice::Preview;
@@ -756,7 +755,7 @@ pub enum ToWindow {
     Working { busy: bool },
     /// The model could not answer. The owner can try again until something comes after it.
     ModelFailed {
-        #[serde(with = "FailureForm")]
+        #[serde(flatten, with = "crate::failure::told")]
         failure: Failure,
         detail: String,
         #[serde(default)]

@@ -182,10 +182,7 @@ impl SettingsView {
             self.provider_form_task = None;
             self.open_picker = None;
         }
-        let gone = self.providers.remove(at);
-        if self.chat.as_deref() == Some(gone.id.as_str()) {
-            self.chat = None;
-        }
+        self.providers.remove(at);
         if let (Some(form), Some(edited)) = (self.provider_form.get_mut(), edited)
             && at < edited
         {

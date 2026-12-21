@@ -181,9 +181,11 @@ enum Missed {
 impl From<ModelError> for Missed {
     fn from(error: ModelError) -> Self {
         match error.failure {
-            Failure::Key | Failure::Missing | Failure::Busy | Failure::Unreachable => {
-                Self::Provider(error.detail)
-            }
+            Failure::Key
+            | Failure::Missing
+            | Failure::Busy
+            | Failure::Unreachable
+            | Failure::NoAgent => Self::Provider(error.detail),
             Failure::Unfinished | Failure::Other => Self::Asked(error.detail),
         }
     }

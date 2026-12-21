@@ -16,6 +16,7 @@ use super::SettingsView;
 use super::usage::span_label;
 use crate::language::Language;
 use crate::provider_status;
+use crate::settings::RunnerKind;
 use crate::usage::Span;
 use crate::window::input::TextInput;
 use crate::window::skeleton::Awaited;
@@ -349,19 +350,14 @@ impl SettingsView {
             label: SharedString::new_static(words().settings.chat_by_model),
             default: true,
         }];
-        picks.extend(
-            self.providers
-                .iter()
-                .filter(|provider| provider.kind.agent().chats())
-                .map(|provider| Pick {
-                    value: provider.id.clone(),
-                    label: SharedString::from(provider.label.clone()),
-                    default: false,
-                }),
-        );
+        picks.extend(self.chat_kinds().into_iter().map(|kind| Pick {
+            value: String::from(kind.code()),
+            label: SharedString::from(kind.default_label()),
+            default: false,
+        }));
         let chosen = self
-            .chat_provider()
-            .map(|provider| provider.id.clone())
+            .chat_kind()
+            .map(|kind| String::from(kind.code()))
             .unwrap_or_default();
         let shown = picks
             .iter()
@@ -687,8 +683,10 @@ impl SettingsView {
                 }
             }
             CHAT_PICKER => {
-                self.chat = (!value.is_empty()).then_some(value);
-                self.save_part("sub_sessions", false, cx);
+                self.chat = RunnerKind::ALL
+                    .into_iter()
+                    .find(|kind| kind.code() == value);
+                self.save_part("chat_agent", false, cx);
                 cx.notify();
             }
             RUNNER_MODEL_PICKER => {
