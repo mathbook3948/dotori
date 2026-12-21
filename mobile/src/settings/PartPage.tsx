@@ -5,12 +5,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
-import { Toggle } from "../chat/Toggle";
 import { tick } from "../feel";
 import type { SettingsRow } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
-import { OFF, ON } from "./store";
 import { settings } from ".";
 
 export function PartPage() {
@@ -88,20 +86,6 @@ function Row({
 }) {
   const palette = palettes[scheme];
   const { value } = row;
-  if (value.kind === "toggle") {
-    return (
-      <View style={styles.settingsRow}>
-        <Label row={row} styles={styles} />
-        <Toggle
-          id={`setting-${row.id}`}
-          label={row.label}
-          on={value.on}
-          onTurn={(on) => settings.set(row.id, on ? ON : OFF)}
-          styles={styles}
-        />
-      </View>
-    );
-  }
   if (value.kind === "choice") {
     return (
       <View style={styles.settingField}>

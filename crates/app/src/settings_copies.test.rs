@@ -1,5 +1,8 @@
 use super::*;
+use crate::settings::Ask;
+use crate::settings::DictationSettings;
 use crate::settings::PeerSettings;
+use crate::settings::TranscriptionSettings;
 
 fn pc(name: &str) -> SettingsCopies {
     let folder =
@@ -32,6 +35,12 @@ fn a_new_pc_takes_a_configured_pcs_settings_and_one_part_changed_leaves_the_othe
         &Settings {
             slack: Some(slack("U1")),
             memory: Some(MemorySettings::default()),
+            dictation: Some(DictationSettings {
+                api: Some(TranscriptionSettings {
+                    base_url: String::from("http://d"),
+                    model: String::from("d"),
+                }),
+            }),
             peers: Some(PeerSettings { off: true }),
             ..Settings::default()
         },
@@ -55,6 +64,14 @@ fn a_new_pc_takes_a_configured_pcs_settings_and_one_part_changed_leaves_the_othe
     assert_eq!(
         Settings::load(&fresh.settings).expect("loaded").slack,
         Some(slack("U1"))
+    );
+    assert!(
+        Settings::load(&fresh.settings)
+            .expect("loaded")
+            .dictation
+            .and_then(|dictation| dictation.api)
+            .is_some(),
+        "a dictation server is shared with every PC"
     );
 
     let mut changed = Settings::load(&fresh.settings).expect("loaded");
@@ -629,12 +646,12 @@ fn a_connector_taken_away_stays_away_and_a_later_change_wins() {
 
     let mut changed = Settings::load(&desk.settings).expect("loaded");
     changed.mcp.retain(|connector| connector.name != "notion");
-    changed.mcp[0].ask = true;
+    changed.mcp[0].ask = Ask::Changes;
     save(&desk, &changed);
     swap(&desk, &laptop);
 
     let left = vec![RelaySettings {
-        ask: true,
+        ask: Ask::Changes,
         ..connector("linear", "https://mcp.linear.app/mcp")
     }];
     assert_eq!(connectors_of(&laptop), left);
@@ -737,7 +754,7 @@ fn changing_a_connector_kept_on_one_pc_leaves_another_pcs_shared_one_of_that_nam
     swap(&desk, &laptop);
 
     let mut changed = Settings::load(&desk.settings).expect("loaded");
-    changed.mcp[0].ask = true;
+    changed.mcp[0].ask = Ask::Changes;
     save(&desk, &changed);
     swap(&desk, &laptop);
 

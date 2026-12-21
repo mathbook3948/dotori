@@ -296,6 +296,40 @@ async fn windows_hear_when_dotori_starts_and_stops_working() {
     );
 }
 
+fn persona(name: &str) -> Persona {
+    Persona {
+        name: name.to_owned(),
+        kind: String::from("acorn"),
+        texture: String::from("plain"),
+        body: String::from("acorn"),
+        top: String::from("bark"),
+    }
+}
+
+#[tokio::test]
+async fn a_window_hears_the_assistant_as_it_joins_and_again_once_it_changes() {
+    let (channel, address, _inbox) = start().await;
+    channel.persona(persona("밤톨"));
+    let mut window = Window::open(address, "secret").await;
+
+    assert_eq!(
+        window.next().await,
+        Some(ToWindow::Persona {
+            persona: persona("밤톨")
+        })
+    );
+
+    channel.persona(persona("밤톨"));
+    channel.persona(persona("도토리"));
+    assert_eq!(
+        window.next().await,
+        Some(ToWindow::Persona {
+            persona: persona("도토리")
+        }),
+        "the same assistant is not told twice"
+    );
+}
+
 #[tokio::test]
 async fn windows_hear_again_whether_dotori_works_while_nothing_changes() {
     let (channel, address, _inbox) = start_telling_every(Duration::from_millis(50)).await;
@@ -1322,6 +1356,30 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
 }
 
 #[tokio::test]
+async fn a_phone_that_opens_again_ends_its_older_line_and_keeps_the_newer() {
+    let home = home_with_phones().await;
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let older = phone.open(&home).await.expect("opened");
+    assert_eq!(
+        time::timeout(WAIT, older.next()).await.expect("in time"),
+        Some(ToWindow::Working { busy: false })
+    );
+
+    let newer = phone.open(&home).await.expect("opened again");
+
+    let ended = time::timeout(Duration::from_secs(15), async {
+        while older.next().await.is_some() {}
+    })
+    .await;
+    assert!(ended.is_ok(), "the older line was not ended");
+    assert_eq!(
+        time::timeout(WAIT, newer.next()).await.expect("in time"),
+        Some(ToWindow::Working { busy: false })
+    );
+}
+
+#[tokio::test]
 async fn a_phone_that_never_joined_is_refused() {
     let home = home_with_phones().await;
 
@@ -1342,7 +1400,7 @@ async fn a_phone_the_owner_takes_away_is_cut_off() {
     );
 
     home.keep
-        .edit_book(&mut |book| book.remove(&hex(&phone.identity.public), now_secs() + 1))
+        .edit_book(&mut |book| book.remove(&hex(&phone.identity.public)))
         .expect("removed");
 
     let cut = time::timeout(Duration::from_secs(15), async {

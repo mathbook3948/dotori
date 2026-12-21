@@ -69,6 +69,10 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ),
         ("chat.asking_to_upload", (chat.asking_to_upload)("Dotori")),
         ("chat.asking_to_act", (chat.asking_to_act)("Dotori")),
+        (
+            "chat.asking_in_sub_session",
+            (chat.asking_in_sub_session)("Dotori"),
+        ),
         ("chat.act_in", (chat.act_in)(Some("Laptop"), "KakaoTalk")),
         (
             "chat.act_press",
@@ -107,6 +111,18 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (chat.asking_to_change_instructions)("Dotori"),
         ),
         (
+            "chat.asking_to_delegate",
+            (chat.asking_to_delegate)("Dotori"),
+        ),
+        (
+            "chat.asking_to_add_routine",
+            (chat.asking_to_add_routine)("Dotori"),
+        ),
+        (
+            "chat.asking_to_change_routine",
+            (chat.asking_to_change_routine)("Dotori"),
+        ),
+        (
             "chat.skill_origin_note",
             (chat.skill_origin_note)("https://example.com"),
         ),
@@ -139,30 +155,8 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ),
         ("chat.form_kept", (chat.form_kept)("todoist", false)),
         (
-            "chat.grant_what",
-            [(true, false), (false, true), (true, true)]
-                .map(|(vault, tools)| (chat.grant_what)(vault, tools))
-                .join("\n"),
-        ),
-        (
-            "chat.grant_title",
-            (chat.grant_title)("To-dos", (chat.grant_what)(true, true)),
-        ),
-        (
             "chat.grant_line",
             (chat.grant_line)("todoist", "api.todoist.com"),
-        ),
-        (
-            "chat.grant_tools_line",
-            (chat.grant_tools_line)("read_desktop, read_page"),
-        ),
-        (
-            "chat.grant_kept",
-            (chat.grant_kept)("To-dos", (chat.grant_what)(false, true)),
-        ),
-        (
-            "chat.grant_declined",
-            (chat.grant_declined)("To-dos", (chat.grant_what)(true, false)),
         ),
         ("chat.connector_title", (chat.connector_title)("github")),
         ("chat.connector_kept", (chat.connector_kept)("github")),

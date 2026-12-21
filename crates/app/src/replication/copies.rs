@@ -165,6 +165,7 @@ impl Replication {
             .get("part")
             .and_then(Value::as_str)
             .and_then(|text| STANDARD.decode(text).ok())?;
+        let _turn = self.taking_file.lock().await;
         {
             let mut place = self.lock();
             match place.taking.as_ref() {
@@ -200,7 +201,13 @@ impl Replication {
             self.lock().asked_at = Some(Instant::now());
             return Some(Answered::Copied);
         }
-        self.lock().taking = None;
+        {
+            let mut place = self.lock();
+            if place.taking.as_ref().is_none_or(|taking| taking.id != id) {
+                return None;
+            }
+            place.taking = None;
+        }
         let memory = Arc::clone(&self.memory);
         let installing = file.clone();
         let installed = tokio::task::spawn_blocking(move || memory.install(&installing)).await;

@@ -27,7 +27,7 @@
 
 ## 소스에서 빌드하기
 
-Rust 1.100 이상이 필요합니다. Linux에서는 먼저 `libxkbcommon-dev`와 `libxkbcommon-x11-dev`를 설치합니다.
+Rust 1.100 이상이 필요합니다. Linux에서는 먼저 `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libasound2-dev`를 설치합니다.
 
 ```bash
 cargo install --locked --git https://github.com/mathbook3948/dotori dotori

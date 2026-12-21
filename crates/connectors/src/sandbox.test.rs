@@ -71,7 +71,7 @@ impl Probe {
                 limit: Duration::from_secs(20),
                 hidden_env: Vec::new(),
                 sandbox: Some(Arc::new(Sandbox::new(&private))),
-                private: Some(private),
+                reach: Reach::new(Some(private), &dotori_reach::Bases::default()),
             },
             rest: Arc::new(Nothing),
         };
@@ -366,4 +366,71 @@ async fn a_sandboxed_command_sees_none_of_dotori_s_processes_and_ends_with_its_t
         .filter(|line| line.contains("sleep 309"))
         .collect();
     assert!(left.is_empty(), "left running: {left:?}");
+}
+
+#[test]
+fn bubblewrap_hides_the_credentials_and_opens_again_what_holds_none() {
+    let base = std::env::temp_dir().join(format!("dotori-sandbox-hides-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let home = base.join("home");
+    let dotori = base.join("dotori");
+    std::fs::create_dir_all(home.join(".ssh")).expect("made");
+    std::fs::create_dir_all(dotori.join("work")).expect("made");
+    std::fs::write(home.join(".ssh").join("id_ed25519"), "KEY").expect("written");
+    std::fs::write(home.join(".ssh").join("id_ed25519.pub"), "PUB").expect("written");
+    std::fs::write(home.join(".netrc"), "password").expect("written");
+    let private = Private {
+        folder: dotori.clone(),
+        open: dotori.join("work"),
+    };
+    let reach = Reach::new(
+        Some(private.clone()),
+        &dotori_reach::Bases {
+            home: Some(home.clone()),
+            ..dotori_reach::Bases::default()
+        },
+    );
+    let account = dotori.join("agents").join("accounts").join("claude-1");
+    let sandbox = Sandbox::new(&private)
+        .hiding_secrets(reach)
+        .opening(vec![account.clone()]);
+
+    let command = sandbox.program(
+        &Confinement::Bubblewrap(PathBuf::from("/usr/bin/bwrap")),
+        Path::new("/usr/bin/claude"),
+        &base,
+    );
+    let args: Vec<String> = command
+        .as_std()
+        .get_args()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let pair = |flag: &str, a: &Path, b: &Path| {
+        args.windows(3).any(|three| {
+            three[0] == flag && three[1] == a.to_string_lossy() && three[2] == b.to_string_lossy()
+        })
+    };
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+
+    assert!(
+        args.windows(2)
+            .any(|two| two[0] == "--tmpfs" && two[1] == real(&home.join(".ssh")).to_string_lossy())
+    );
+    assert!(pair(
+        "--ro-bind",
+        &real(&home.join(".ssh/id_ed25519.pub")),
+        &real(&home.join(".ssh/id_ed25519.pub"))
+    ));
+    assert!(
+        !args.iter().any(|arg| arg.ends_with("id_ed25519")),
+        "{args:?}"
+    );
+    assert!(pair(
+        "--ro-bind",
+        Path::new("/dev/null"),
+        &real(&home.join(".netrc"))
+    ));
+    assert!(pair("--bind", &real(&account), &real(&account)));
+    assert_eq!(args.last().map(String::as_str), Some("/usr/bin/claude"));
+    let _ = std::fs::remove_dir_all(&base);
 }

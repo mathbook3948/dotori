@@ -13,9 +13,9 @@ use gpui::prelude::*;
 use crate::settings::Settings;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::SETTINGS_ICON;
-use crate::window::kept::Kept;
 use crate::window::kept::KeptView;
 use crate::window::kept::OpenSettings;
+use crate::window::kept::Opening;
 use crate::window::motion::Fold;
 use crate::window::parts::icon_button;
 use crate::window::settings::BackToChat;
@@ -88,16 +88,22 @@ impl ChatView {
         self.turn_to(Showing::Settings, cx);
     }
 
-    /// Shows the memory, the routines or the skills in this window.
-    pub(crate) fn open_kept(&mut self, page: Kept, window: &mut Window, cx: &mut Context<Self>) {
+    /// Shows the memory, the routines or the skills in this window, at what `opening` names.
+    pub(crate) fn open_kept(
+        &mut self,
+        opening: impl Into<Opening>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let opening = opening.into();
         match &self.kept {
-            Some(kept) => kept.update(cx, |kept, cx| kept.open(page, cx)),
+            Some(kept) => kept.update(cx, |kept, cx| kept.open(opening, cx)),
             None => {
                 let Some(home) = self.home.clone() else {
                     return;
                 };
                 let say = self.say.clone();
-                let view = cx.new(|cx| KeptView::new(home, say, page, cx));
+                let view = cx.new(|cx| KeptView::new(home, say, opening, cx));
                 cx.subscribe(&view, |chat, _, _: &BackToChat, cx| chat.back_to_chat(cx))
                     .detach();
                 cx.subscribe_in(

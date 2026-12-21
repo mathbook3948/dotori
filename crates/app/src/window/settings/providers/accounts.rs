@@ -1,6 +1,7 @@
 //! The accounts of each AI service the sub-sessions run on: their cards, choosing one, removing
 //! one, and signing in to a new one.
 
+use dotori_http::WebAddress;
 use gpui::AnyElement;
 use gpui::Context;
 use gpui::Div;
@@ -73,6 +74,8 @@ fn account_slug(kind: RunnerKind) -> &'static str {
         RunnerKind::Codex => "codex",
         RunnerKind::OpenCode => "opencode",
         RunnerKind::Pi => "pi",
+        RunnerKind::Gemini => "gemini",
+        RunnerKind::Antigravity => "antigravity",
     }
 }
 
@@ -292,13 +295,14 @@ impl SettingsView {
                     ),
             );
         if let Some(url) = &form.seen.url {
+            let page = WebAddress::parse(url).ok();
             panel = panel.child(value_field(
                 theme,
                 Value {
                     id: "provider-url",
                     text: url,
                     shown: Some(&short_url(url)),
-                    opens: true,
+                    opens: page.as_ref(),
                     mono: false,
                 },
                 (&self.copied, |view: &mut Self| &mut view.copied),
@@ -325,7 +329,7 @@ impl SettingsView {
                             id: "provider-code",
                             text: code,
                             shown: None,
-                            opens: false,
+                            opens: None,
                             mono: true,
                         },
                         (&self.copied, |view: &mut Self| &mut view.copied),

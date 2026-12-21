@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use dotori_connectors::channel::app::AppChannel;
@@ -30,8 +31,10 @@ use tokio::time;
 use crate::connector_add;
 use crate::connector_add::Draft;
 use crate::connector_add::Refused;
+use crate::desktop::Hand;
 use crate::main_session::Linked;
 use crate::secrets;
+use crate::settings::Ask;
 use crate::settings::RelaySettings;
 use crate::vault::Vault;
 use crate::words::connectors::PRESETS;
@@ -55,6 +58,7 @@ pub(crate) struct Forms {
     vault: Arc<Vault>,
     settings: PathBuf,
     waiting: Mutex<HashMap<u64, oneshot::Sender<Typed>>>,
+    hand: OnceLock<Hand>,
 }
 
 impl Forms {
@@ -64,7 +68,13 @@ impl Forms {
             vault,
             settings,
             waiting: Mutex::new(HashMap::new()),
+            hand: OnceLock::new(),
         }
+    }
+
+    /// Shows each form card from now on only once no act holds `hand`.
+    pub(crate) fn show_between_acts(&self, hand: Hand) {
+        let _ = self.hand.set(hand);
     }
 
     pub(crate) fn spec() -> ToolSpec {
@@ -102,6 +112,15 @@ impl Forms {
             })
             .to_string(),
         }
+    }
+
+    /// Whether a form card still waits for the owner.
+    pub(crate) fn waits(&self) -> bool {
+        !self
+            .waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .is_empty()
     }
 
     /// Takes what the owner typed on the card `id`. A card that no longer waits is passed over.
@@ -219,8 +238,13 @@ impl Forms {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(id, typed);
+        let still = match self.hand.get() {
+            Some(hand) => Some(hand.lock().await),
+            None => None,
+        };
         self.app
             .form(id, form.clone(), crate::asked::form_face(form));
+        drop(still);
         let typed = time::timeout(WAIT, answer).await;
         self.waiting
             .lock()
@@ -388,14 +412,14 @@ impl SecretAsked {
 }
 
 /// A connector card as the model asked for it. A server dotori offers in the settings signs in
-/// as the settings say, and any other waits for the owner's OK on every call until they change
-/// it in the settings.
+/// as the settings say, and any other waits for the owner's OK on every call that changes
+/// things until they change it in the settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ConnectorAsked {
     name: String,
     address: String,
     token: bool,
-    ask: bool,
+    ask: Ask,
 }
 
 impl ConnectorAsked {
@@ -420,10 +444,17 @@ impl ConnectorAsked {
             ));
         }
         let (token, ask) = match PRESETS.iter().find(|preset| preset.address == address) {
-            Some(preset) => (matches!(preset.sign_in, SignIn::Token { .. }), preset.asks),
+            Some(preset) => (
+                matches!(preset.sign_in, SignIn::Token { .. }),
+                if preset.asks {
+                    Ask::Changes
+                } else {
+                    Ask::Never
+                },
+            ),
             None => (
                 input.get("token").and_then(Value::as_bool) == Some(true),
-                true,
+                Ask::Changes,
             ),
         };
         Ok(Self {
@@ -472,10 +503,12 @@ impl ConnectorAsked {
     }
 
     fn kept(&self) -> Kept {
-        let waits = if self.ask {
-            " Every call to them waits for the owner's OK until they change that in the settings."
-        } else {
-            ""
+        let waits = match self.ask {
+            Ask::Every => {
+                " Every call to them, reading too, waits for the owner's OK until they change that in the settings."
+            }
+            Ask::Changes => " Calls to them that change things wait for the owner's OK.",
+            Ask::Never => "",
         };
         Kept {
             happened: format!(

@@ -36,6 +36,7 @@ use dotori_link::quote::QuoteForm;
 use dotori_link::room::RoomName;
 use dotori_link::window::AskFace;
 use dotori_link::window::FormFace;
+use dotori_link::window::Persona;
 use dotori_link::window::RanFace;
 use dotori_link::window::STILL;
 use dotori_link::window::Spot;
@@ -65,6 +66,7 @@ const OWNER: &str = "owner";
 const BACKLOG: usize = 500;
 const LIVE: usize = 1024;
 const WINDOWS: usize = 32;
+const PHONES: usize = 8;
 const REVEAL_FOR: Duration = Duration::from_secs(30);
 const ACCEPT_PAUSE: Duration = Duration::from_millis(50);
 
@@ -112,6 +114,7 @@ struct Hub {
     live: broadcast::Sender<Published>,
     next_id: AtomicU64,
     browser: watch::Sender<Option<String>>,
+    persona: watch::Sender<Option<String>>,
     working: watch::Sender<bool>,
     decisions: Mutex<Option<mpsc::UnboundedSender<Decision>>>,
     forgets: Mutex<Option<mpsc::UnboundedSender<String>>>,
@@ -232,6 +235,7 @@ impl AppChannel {
                 live,
                 next_id: AtomicU64::new(0),
                 browser: watch::channel(None).0,
+                persona: watch::channel(None).0,
                 working: watch::channel(false).0,
                 decisions: Mutex::new(None),
                 forgets: Mutex::new(None),
@@ -307,6 +311,19 @@ impl AppChannel {
     pub fn browser_at(&self, pc: String, here: bool) {
         if let Ok(line) = serde_json::to_string(&ToWindow::BrowserAt { pc, here }) {
             self.hub.browser.send_replace(Some(line));
+        }
+    }
+
+    /// Tells every window, now and as each joins, what the assistant is called and how it looks.
+    pub fn persona(&self, persona: Persona) {
+        if let Ok(line) = serde_json::to_string(&ToWindow::Persona { persona }) {
+            self.hub.persona.send_if_modified(|kept| {
+                let changed = kept.as_ref() != Some(&line);
+                if changed {
+                    *kept = Some(line);
+                }
+                changed
+            });
         }
     }
 
@@ -797,13 +814,14 @@ impl Channel for AppChannel {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .take();
             let mut windows = JoinSet::new();
+            let mut phones = JoinSet::new();
             loop {
                 let accepted = tokio::select! {
                     accepted = listener.accept() => accepted,
                     window = next_away(&mut away) => {
-                        while windows.try_join_next().is_some() {}
-                        if windows.len() < WINDOWS {
-                            windows.spawn(serve_window(
+                        while phones.try_join_next().is_some() {}
+                        if phones.len() < PHONES {
+                            phones.spawn(serve_window(
                                 window,
                                 self.still,
                                 Arc::clone(&self.hub),

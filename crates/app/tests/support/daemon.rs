@@ -189,6 +189,16 @@ impl Window {
         .await
     }
 
+    pub async fn asked_to_set_up(&mut self, routine: &str) -> u64 {
+        self.until("a card that shows the routine", |event| match event {
+            ToWindow::Ask {
+                id, tool, input, ..
+            } if tool == "add_routine" && input.contains(routine) => Some(*id),
+            _ => None,
+        })
+        .await
+    }
+
     pub async fn decide(&mut self, id: u64, ok: bool) {
         self.send(&FromWindow::Decide {
             id,
@@ -211,6 +221,7 @@ pub fn daemon(home: &Path) -> Child {
     let log = std::fs::File::create(home.join("daemon.log")).expect("a log");
     Command::new(env!("CARGO_BIN_EXE_dotori"))
         .env("DOTORI_TEST_WITHOUT_TRAY", "1")
+        .env("DOTORI_TEST_WITHOUT_KEYCHAIN", "1")
         .env("DOTORI_HOME", home)
         .env("DOTORI_PEER_PORT", peer_port(home).to_string())
         .env("DOTORI_LEASE_RENEW_MS", "500")

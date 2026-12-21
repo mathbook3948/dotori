@@ -526,3 +526,59 @@ async fn two_main_pcs_cut_off_end_with_the_winners_graph_the_losers_facts_and_it
     assert!(finds(winner, "사실", winners_fact).await);
     assert!(finds(loser, "말", winners_record).await);
 }
+
+fn whole_copy(id: &str, bytes: &[u8]) -> Value {
+    json!({
+        "kind": COPY,
+        "copy": id,
+        "length": bytes.len() as u64,
+        "offset": 0,
+        "part": STANDARD.encode(bytes),
+    })
+}
+
+#[tokio::test]
+async fn two_copies_of_the_graph_arriving_at_once_leave_the_last_one_in() {
+    let (a, b) = pair("twice-a", "twice-b").await;
+    let (main, other) = main_of(&a, &b).await;
+    let said = record_on(main, "금요일에 치과 가").await;
+    main.memory
+        .add_fact(fact("금요일에 치과", &said))
+        .await
+        .expect("added");
+    let made = main.folder.join("made");
+    let memory = Arc::clone(&main.memory);
+    let (key, into) = (other.linked.own.clone(), made.clone());
+    tokio::task::spawn_blocking(move || memory.copy_into(&key, &into))
+        .await
+        .expect("joined")
+        .expect("copied");
+    let bytes = std::fs::read(&made).expect("read");
+
+    for round in 0..20 {
+        let take = |id: String| {
+            let replication = Arc::clone(&other.replication);
+            let public_key = main.linked.own.clone();
+            let message = whole_copy(&id, &bytes);
+            async move {
+                replication
+                    .take(Heard {
+                        public_key,
+                        device: String::from("main"),
+                        message,
+                    })
+                    .await;
+            }
+        };
+        tokio::join!(
+            take(format!("{round:015x}a")),
+            take(format!("{round:015x}b"))
+        );
+        assert_ne!(
+            other.replication.lock().last,
+            Some(Answered::Failed),
+            "round {round}"
+        );
+    }
+    assert!(finds(other, "치과", "금요일에 치과").await);
+}

@@ -1,4 +1,3 @@
-use reqwest::Client;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
@@ -35,7 +34,11 @@ async fn serve(status: u16, kind: &'static str, body: Vec<u8>) -> String {
 }
 
 fn offered(name: &str, size: Option<u64>, url: &str) -> Offered {
-    Offered::ready(name.to_owned(), size, Ok(Client::new().get(url)))
+    Offered::ready(
+        name.to_owned(),
+        size,
+        Ok(dotori_http::client().build().expect("a client").get(url)),
+    )
 }
 
 #[tokio::test]
@@ -204,13 +207,14 @@ async fn a_fetch_given_up_midway_leaves_nothing_behind() {
     let fetching = tokio::spawn(fetch(vec![offered("given-up.zip", None, &url)]));
     started.await.expect("began sending");
     let kept = attachments.join("given-up.zip");
+    let written = || std::fs::metadata(&kept).is_ok_and(|kept| kept.len() > 0);
     for _ in 0..200 {
-        if kept.exists() {
+        if written() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(kept.exists(), "the fetch began writing");
+    assert!(written(), "the fetch began writing");
     fetching.abort();
     let _ = fetching.await;
 

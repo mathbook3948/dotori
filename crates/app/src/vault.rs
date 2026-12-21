@@ -27,6 +27,10 @@ use serde::Serialize;
 
 use crate::browser_route::BROWSER_JOB;
 use crate::home::Home;
+use crate::keychain;
+#[cfg(test)]
+use crate::keychain::KEY_BYTES;
+use crate::keychain::Key;
 use crate::pc_store::PcStore;
 use crate::settings::Settings;
 use dotori_connectors::versioned;
@@ -55,14 +59,25 @@ const ROOM: &str = "WHERE (SELECT COUNT(*) FROM secrets WHERE sealed IS NOT NULL
     OR ?2 IS NULL OR EXISTS (SELECT 1 FROM secrets WHERE name = ?1)";
 const UPSERT: &str = "ON CONFLICT (name) DO UPDATE SET sealed = excluded.sealed, \
     changed_ms = MAX(excluded.changed_ms, secrets.changed_ms + 1)";
-const KEY_BYTES: usize = 32;
 /// The longest name a value is kept under.
 pub(crate) const MAX_NAME: usize = 128;
 const MAX_VALUE: usize = 16 * 1024;
 const MAX_SECRETS: i64 = 256;
-const FUTURE_TAKEN: i64 = 24 * 60 * 60 * 1000;
 
-type Key = [u8; KEY_BYTES];
+fn insert(
+    connection: &Connection,
+    name: &str,
+    sealed: Option<&[u8]>,
+    now_ms: i64,
+) -> rusqlite::Result<usize> {
+    connection.execute(
+        &format!(
+            "INSERT INTO secrets (name, sealed, changed_ms) SELECT ?1, ?2, ?3 {ROOM} {UPSERT}"
+        ),
+        params![name, sealed, now_ms, MAX_SECRETS],
+    )
+}
+const FUTURE_TAKEN: i64 = 24 * 60 * 60 * 1000;
 
 /// One secret as a PC sends it to the others: its value, or `None` once it was removed, and
 /// when that happened there.
@@ -95,7 +110,7 @@ impl Vault {
     /// The vault of `home`, opened with a key from the keychain, or from the home's key file
     /// when the keychain cannot keep one. Tests never touch the keychain.
     pub(crate) fn new(home: &Home) -> Self {
-        Self::at(home, !cfg!(test))
+        Self::at(home, keychain::usable())
     }
 
     /// The vault of the dotori home at `root`, whose key is kept in the home's key file and never
@@ -202,6 +217,31 @@ impl Vault {
         self.write(name, Some(&sealed), now_ms)
     }
 
+    #[cfg(test)]
+    pub(crate) fn fill(&self, prefix: &str, now_ms: i64) -> Result<(), String> {
+        let key = self.key(Make::Recover)?;
+        let sealed = (0..MAX_SECRETS)
+            .map(|n| {
+                let name = format!("{prefix}{n}");
+                seal(&key, &name, "value").map(|sealed| (name, sealed))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let written = self.with(|connection| {
+            immediate(connection, |connection| {
+                let mut written = 0;
+                for (name, sealed) in &sealed {
+                    written += insert(connection, name, Some(sealed), now_ms)?;
+                }
+                bump(connection)?;
+                Ok(written)
+            })
+        })?;
+        if written != sealed.len() {
+            return Err(format!("{written} of {} names went in", sealed.len()));
+        }
+        Ok(())
+    }
+
     /// Removes what is kept under `name`. The other PCs remove it too.
     pub(crate) fn remove(&self, name: &str, now_ms: i64) -> Result<(), String> {
         let name = checked_name(name)?;
@@ -211,10 +251,7 @@ impl Vault {
     fn write(&self, name: &str, sealed: Option<&[u8]>, now_ms: i64) -> Result<(), String> {
         let written = self.with(|connection| {
             immediate(connection, |connection| {
-                let written = connection.execute(
-                    &format!("INSERT INTO secrets (name, sealed, changed_ms) SELECT ?1, ?2, ?3 {ROOM} {UPSERT}"),
-                    params![name, sealed, now_ms, MAX_SECRETS],
-                )?;
+                let written = insert(connection, name, sealed, now_ms)?;
                 if written > 0 {
                     bump(connection)?;
                 }

@@ -16,12 +16,15 @@ dotori-connectors = { path = "../connectors" }
 dotori-desktop = { path = "../desktop" }
 dotori-document = { path = "../document" }
 dotori-core = { path = "../core" }
+dotori-http = { path = "../http" }
 dotori-link = { path = "../link" }
 dotori-mcp = { path = "../mcp" }
 dotori-memory = { path = "../memory" }
 dotori-native = { path = "../native" }
+dotori-reach = { path = "../reach" }
 dotori-secret = { path = "../secret" }
-chacha20poly1305 = "0.10.1"
+dotori-voice = { path = "../voice" }
+chacha20poly1305 = "0.11.0"
 getrandom = "0.4"
 mimalloc = "0.1.48"
 gpui = "0.2.2"
@@ -60,6 +63,7 @@ dotori-testing = { path = "../testing" }
 gpui = { version = "0.2.2", features = ["test-support"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 rqrr = "0.11.0"
+tokio = { version = "1.54.1", features = ["test-util"] }
 
 [lints]
 workspace = true

@@ -543,6 +543,76 @@ async fn the_first_act_on_a_window_waits_for_the_owner_and_then_the_window_is_al
 }
 
 #[tokio::test]
+async fn no_window_is_acted_on_while_a_card_waits_for_the_owner() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (asking, app) = asking();
+    let mut published = app.published();
+    let desktops = here("card-waits", Arc::clone(&asked));
+    desktops.hold_for({
+        let asking = Arc::clone(&asking);
+        Arc::new(move || asking.cards_wait())
+    });
+    let tools = WithDesktop {
+        desktops,
+        asking: Arc::clone(&asking),
+        rest: Arc::new(Nothing),
+    };
+    tools
+        .run(call(json!({ "window": "1" })))
+        .await
+        .expect("read");
+    tools
+        .run(act(
+            json!({ "window": "1", "element": 1, "action": "focus" }),
+        ))
+        .await
+        .expect("asks");
+    let ToWindow::Ask { id, .. } = shown(&published.recv().await.expect("asked").line) else {
+        panic!("an ask first");
+    };
+    asking
+        .decide(id, true)
+        .await
+        .expect("the window is allowed");
+    let acted = asked.load(Ordering::SeqCst);
+
+    let shell = ToolCall {
+        id: dotori_core::tool::ToolCallId::new("2"),
+        name: String::from(dotori_connectors::tool::basic::RUN_SHELL),
+        input: json!({ "command": "rm -rf ~", "purpose": "tidy up" }).to_string(),
+    };
+    asking
+        .ask(shell, Arc::new(Nothing))
+        .await
+        .expect("the shell card waits");
+    let shell = loop {
+        if let ToWindow::Ask { id, .. } = shown(&published.recv().await.expect("asked").line) {
+            break id;
+        }
+    };
+    let press = act(json!({ "window": "1", "element": 1, "action": "press_key", "key": "enter" }));
+    let refused = tools.run(press.clone()).await;
+    assert!(
+        refused.is_err_and(|error| error.detail.contains("a card waits")),
+        "an allowed window is not acted on while a card waits"
+    );
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        acted,
+        "nothing reached the window"
+    );
+
+    asking.decide(shell, false).await.expect("declined");
+    tools
+        .run(act(
+            json!({ "window": "1", "element": 1, "action": "focus" }),
+        ))
+        .await
+        .expect("acts again once no card waits");
+    assert_eq!(asked.load(Ordering::SeqCst), acted + 1);
+}
+
+#[tokio::test]
 async fn the_owner_lets_an_app_on_the_card_and_its_other_windows_go_without_asking() {
     let asked = Arc::new(AtomicUsize::new(0));
     let (asking, app) = asking();
@@ -919,6 +989,7 @@ mod linked {
                     public_key: "ab".repeat(32),
                     address: None,
                     since: now(),
+                    heard: now(),
                     window: false,
                 })
             })

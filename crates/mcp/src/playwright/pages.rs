@@ -6,7 +6,6 @@ use serde_json::Value as Json;
 use serde_json::json;
 use tokio::time;
 
-use crate::fetch;
 use crate::script::value::Value;
 use crate::script::value::from_json;
 use crate::script::value::number;
@@ -33,7 +32,7 @@ impl Driver<'_> {
             "goto" => {
                 let url =
                     Url::parse(&string(&first)).map_err(|error| format!("not a URL: {error}"))?;
-                fetch::allowed(&url)?;
+                crate::browser::openable(&url)?;
                 self.page.go(url.as_str()).await?;
                 self.page.guard().await?;
                 Value::Undefined

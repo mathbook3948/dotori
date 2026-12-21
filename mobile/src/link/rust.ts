@@ -16,6 +16,7 @@ import {
   LinkEvent,
   Note,
   Output,
+  Persona,
   Preview,
   Quote,
   Room,
@@ -383,6 +384,26 @@ function lineOf(said: object, id: string, read: Read): Line | null {
   };
 }
 
+function personaOf(persona: unknown): Persona | null {
+  if (typeof persona !== "object" || persona === null) {
+    return null;
+  }
+  const [name, kind, texture, body, top] = [
+    "name",
+    "kind",
+    "texture",
+    "body",
+    "top",
+  ].map((key) => field(persona, key));
+  return typeof name === "string" &&
+    typeof kind === "string" &&
+    typeof texture === "string" &&
+    typeof body === "string" &&
+    typeof top === "string"
+    ? { name, kind, texture, body, top }
+    : null;
+}
+
 export function previewOf(preview: unknown): Preview | null {
   if (typeof preview !== "object" || preview === null) {
     return null;
@@ -440,6 +461,10 @@ export function heardEvent(
     return typeof id === "string"
       ? { kind: "fact", id, fact: factPageOf(field(said, "fact")) }
       : null;
+  }
+  if (field(said, "kind") === "persona") {
+    const persona = personaOf(field(said, "persona"));
+    return persona === null ? null : { kind: "persona", persona };
   }
   if (field(said, "kind") === "settings_shown") {
     return { kind: "settings", page: settingsPageOf(field(said, "page")) };
@@ -589,9 +614,6 @@ function settingsValueOf(said: object): SettingsValue {
         label: wordOf(option, "label"),
       })),
     };
-  }
-  if (kind === "toggle") {
-    return { kind, on: field(said, "on") === true };
   }
   if (kind === "secret") {
     return { kind, set: field(said, "set") === true };
@@ -1075,7 +1097,10 @@ export function rustPairing(
     },
     async join(code) {
       try {
-        const joined = await calls.join(await me(), code);
+        const fresh = calls.newDevice(name);
+        const joined = await calls.join(fresh, code);
+        await vault.write(DEVICE, JSON.stringify(fresh));
+        made = Promise.resolve(fresh);
         return {
           kind: "joined",
           pc: {

@@ -3,17 +3,24 @@
 use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
+
+use dotori_reach::Private;
 
 use dotori_core::BoxFuture;
 use dotori_core::sub_session::SubSessionSpec;
 use serde_json::Value;
 
 mod acp;
+mod claude;
 pub mod cli;
 mod codex;
 #[cfg(test)]
 pub(crate) mod fake;
 mod rpc;
+
+static MADE: AtomicU64 = AtomicU64::new(0);
 
 const PRIVATE: [&str; 2] = ["AppData", "Library"];
 
@@ -43,33 +50,52 @@ pub trait Approver: Send + Sync + 'static {
     fn approve(&self, spec: &SubSessionSpec, ask: PermissionAsk) -> BoxFuture<'_, bool>;
 }
 
-/// Lets a sub-session do everything it asks.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Default)]
-pub struct AllowAll;
+pub(crate) struct AllowAll;
 
+#[cfg(test)]
 impl Approver for AllowAll {
     fn approve(&self, _spec: &SubSessionSpec, _ask: PermissionAsk) -> BoxFuture<'_, bool> {
         Box::pin(async { true })
     }
 }
 
-/// Refuses everything a sub-session asks, for an agent whose own review used to answer.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct DeclineAll;
+/// The folder a sub-session works in. One dotori made for a job that named none goes when the
+/// job ends.
+#[derive(Debug)]
+pub struct Workplace {
+    path: PathBuf,
+    made: bool,
+}
 
-impl Approver for DeclineAll {
-    fn approve(&self, _spec: &SubSessionSpec, _ask: PermissionAsk) -> BoxFuture<'_, bool> {
-        Box::pin(async { false })
+impl Workplace {
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 }
 
-/// The folder a sub-session works in: the one its job is about, or dotori's work folder `work`
-/// when the job names none. A folder no sub-session may work in is refused with the reason.
-pub fn working_folder(work: &Path, asked: Option<&str>) -> Result<PathBuf, String> {
+impl Drop for Workplace {
+    fn drop(&mut self) {
+        if self.made {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+/// The folder a sub-session works in: the one its job is about, or a new empty folder outside
+/// dotori's folder when the job names none. Of dotori's folder `private`, a job may name only
+/// what is in its work folder. A folder no sub-session may work in is refused with the reason.
+pub fn working_folder(private: &Private, asked: Option<&str>) -> Result<Workplace, String> {
     let Some(asked) = asked else {
-        std::fs::create_dir_all(work)
-            .map_err(|error| format!("cannot make {}: {error}", work.display()))?;
-        return Ok(work.to_path_buf());
+        let path = std::env::temp_dir().join(format!(
+            "dotori-sub-session-{}-{}",
+            std::process::id(),
+            MADE.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&path)
+            .map_err(|error| format!("cannot make {}: {error}", path.display()))?;
+        return Ok(Workplace { path, made: true });
     };
     let asked = Path::new(asked);
     let shown = asked.display();
@@ -83,14 +109,22 @@ pub fn working_folder(work: &Path, asked: Option<&str>) -> Result<PathBuf, Strin
         .ok()
         .filter(|folder| folder.is_dir())
         .ok_or_else(|| format!("{shown} is not a folder on this PC"))?;
-    if work.canonicalize().is_ok_and(|own| folder.starts_with(own)) {
-        return Ok(plain(folder));
+    let asked = |path: PathBuf| Workplace {
+        path: plain(path),
+        made: false,
+    };
+    if private
+        .open
+        .canonicalize()
+        .is_ok_and(|own| folder.starts_with(own))
+    {
+        return Ok(asked(folder));
     }
     let hidden = folder.components().any(|part| match part {
         Component::Normal(name) => name.to_string_lossy().starts_with('.'),
         _ => false,
     });
-    let private = ["HOME", "USERPROFILE"]
+    let personal = ["HOME", "USERPROFILE"]
         .into_iter()
         .filter_map(std::env::var_os)
         .filter_map(|home| PathBuf::from(home).canonicalize().ok())
@@ -100,16 +134,16 @@ pub fn working_folder(work: &Path, asked: Option<&str>) -> Result<PathBuf, Strin
                     .iter()
                     .any(|name| folder.starts_with(home.join(name)))
         });
-    let dotori = work
-        .parent()
-        .and_then(|root| root.canonicalize().ok())
-        .is_some_and(|root| folder.starts_with(&root));
-    if hidden || private || dotori || folder.parent().is_none() {
+    let dotori = private
+        .folder
+        .canonicalize()
+        .is_ok_and(|root| folder.starts_with(&root) || root.starts_with(&folder));
+    if hidden || personal || dotori || folder.parent().is_none() {
         return Err(format!(
             "{shown} is not a folder a sub-session may work in: pick the project folder itself"
         ));
     }
-    Ok(plain(folder))
+    Ok(asked(folder))
 }
 
 fn plain(folder: PathBuf) -> PathBuf {

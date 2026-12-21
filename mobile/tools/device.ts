@@ -18,7 +18,7 @@ const IOS_PHONE = "iPhone 17 Pro";
 const IOS_ID = "io.github.mathbook3948.dotori";
 const BUNDLER = "http://localhost:8081";
 const BUNDLER_TRIES = 180;
-const SAMPLE_TALK = ["샘플", "샘플", "샘플"];
+const SAMPLE_TALK = ["샘플", "샘플", "캐릭터 샘플"];
 const SETTLE_MS = 10_000;
 const BUNDLED = "iOS Bundled";
 const FAILED = " ERROR ";
@@ -46,7 +46,7 @@ if (platform === "android") {
   await $`${process.execPath} ${expo} prebuild --platform android --no-install --clean`
     .cwd(mobile)
     .env({ ...process.env, EXPO_OFFLINE: "1", CI: "1" });
-  await $`${gradle} assembleDebug -PreactNativeArchitectures=${ANDROID_ABI}`.cwd(
+  await $`${gradle} assembleDebug --build-cache -PreactNativeArchitectures=${ANDROID_ABI}`.cwd(
     `${mobile}android`,
   );
 } else if (platform === "ios") {

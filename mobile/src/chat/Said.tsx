@@ -1,16 +1,13 @@
 import { keptTogether } from "./keep";
 import { Ionicons } from "@expo/vector-icons";
+import { useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { Line, Quote, Speaker } from "../link/link";
+import type { Line, Quote } from "../link/link";
+import { persona } from "../persona";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
 import { ICON, type Sheet } from "./look";
 import { Rich } from "./Rich";
-
-const SPEAKERS: Readonly<Record<Speaker, string>> = {
-  owner: words.me,
-  assistant: words.assistant,
-};
 
 export function Said({
   line,
@@ -76,6 +73,8 @@ export function QuoteText({
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
+  const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
+  const by = quote.by === "owner" ? words.me : look.name;
   return (
     <>
       <Ionicons
@@ -85,7 +84,7 @@ export function QuoteText({
       />
       <View style={styles.quoteSaid}>
         <Text style={styles.quoteBy} numberOfLines={1}>
-          {SPEAKERS[quote.by]}
+          {by}
         </Text>
         <Text
           style={styles.quoteText}

@@ -318,7 +318,9 @@ impl Shell {
                             detail: format!("timed out after {timeout:?}"),
                         }),
                     };
-                    let asked_owner = waits && result.is_ok();
+                    let asked_owner = result
+                        .as_ref()
+                        .is_ok_and(|output| waits || output.waits_for_owner);
                     let _ = tx
                         .send(Event::ToolDone {
                             run,
@@ -328,10 +330,14 @@ impl Shell {
                         .await;
                 }));
             }
-            Effect::SpawnSubSession { sub_session, spec } => {
+            Effect::SpawnSubSession {
+                sub_session,
+                spec,
+                origin,
+            } => {
                 let runner = Arc::clone(&self.sub_sessions);
                 let tx = self.tx.clone();
-                self.tasks.spawn(async move {
+                self.tasks.spawn(asked_from(origin, async move {
                     let outcome = caught(|| runner.run(spec))
                         .await
                         .unwrap_or_else(SubSessionOutcome::Failed);
@@ -341,7 +347,7 @@ impl Shell {
                             outcome,
                         })
                         .await;
-                });
+                }));
             }
             Effect::Failed {
                 failure,

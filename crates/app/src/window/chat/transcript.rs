@@ -317,6 +317,7 @@ impl ChatView {
             | ToWindow::FactShown { .. }
             | ToWindow::UsageShown { .. }
             | ToWindow::SettingsShown { .. }
+            | ToWindow::Persona { .. }
             | ToWindow::Quitting => {
                 return None;
             }

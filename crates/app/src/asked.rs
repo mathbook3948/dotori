@@ -2,6 +2,8 @@
 
 use dotori_connectors::tool::basic::PURPOSE;
 use dotori_connectors::tool::basic::VERSION;
+use dotori_core::sub_session::DELEGATE;
+use dotori_core::unseen;
 use dotori_link::form;
 use dotori_link::form::Closed;
 use dotori_link::form::Entry;
@@ -11,9 +13,12 @@ use dotori_link::window::AskRow;
 use dotori_link::window::FormFace;
 use dotori_link::window::FormField;
 
+use crate::confirm::UNCONFINED;
 use crate::desktop::ACT_ON_DESKTOP;
 use crate::desktop::HIDDEN as ACT_HIDDEN;
 use crate::desktop::shown as act_shown;
+use crate::fleet::PC;
+use crate::fleet::RUNNER;
 use crate::forget::CARRIERS_SHOWN;
 use crate::forget::COUNTED;
 use crate::forget::FACTS_SHOWN;
@@ -21,6 +26,9 @@ use crate::forget::FORGET;
 use crate::forget::RECORDS_SHOWN;
 use crate::main_tools::ADD_FACT;
 use crate::main_tools::EDIT_INSTRUCTIONS;
+use crate::main_tools::routine_shown;
+use crate::permits::SUB_SESSION_ASK;
+use crate::routines;
 use crate::skill_tools;
 use crate::skill_tools::Draft;
 use crate::skill_tools::Edit;
@@ -50,6 +58,7 @@ const HIDDEN_FIELDS: [&str; 3] = ["records", "carriers", "facts"];
 const SHELL_HIDDEN: [&str; 1] = ["seconds"];
 const FILE_HIDDEN: [&str; 1] = [VERSION];
 const UPLOAD_HIDDEN: [&str; 2] = ["ref", "drop"];
+const ROUTINE_HIDDEN: [&str; 1] = [routine_shown::ASKED];
 const FACT: &str = "fact";
 const FACT_ABOUT: &str = "fact_about";
 
@@ -65,6 +74,10 @@ pub(crate) fn is_own(tool: &str) -> bool {
             | ACT_ON_DESKTOP
             | ADD_FACT
             | EDIT_INSTRUCTIONS
+            | DELEGATE
+            | routines::ADD
+            | routines::EDIT
+            | SUB_SESSION_ASK
     ) || is_skill_tool(tool)
 }
 
@@ -229,6 +242,13 @@ pub(crate) fn field_label(key: &str) -> &str {
         "command" => chat.command_field,
         "folder" => chat.folder_field,
         "path" => chat.path_field,
+        "title" => chat.title_field,
+        "url" => chat.url_field,
+        "code" => chat.code_field,
+        "brief" => chat.brief_field,
+        RUNNER => chat.runner_field,
+        PC => chat.pc_field,
+        UNCONFINED => chat.unconfined_field,
         "files" => chat.files_field,
         "site" => chat.site_field,
         "content" => chat.content_field,
@@ -250,7 +270,18 @@ pub(crate) fn field_label(key: &str) -> &str {
         RECORDS_SHOWN => chat.records_shown_field,
         CARRIERS_SHOWN => chat.carriers_shown_field,
         COUNTED => chat.counted_field,
+        routine_shown::NAME => chat.routine_name_field,
+        routine_shown::SCHEDULE => chat.routine_schedule_field,
+        routine_shown::TASK => chat.routine_task_field,
+        routine_shown::DELIVER => chat.routine_deliver_field,
+        routine_shown::CHECK => chat.routine_check_field,
+        routine_shown::SECRETS => chat.routine_secrets_field,
+        routine_shown::TOOLS => chat.routine_tools_field,
+        routine_shown::HOSTS => chat.routine_hosts_field,
         INPUT => chat.input_field,
+        "job" => chat.job_field,
+        "details" => chat.details_field,
+        "paths" => chat.paths_field,
         other => other,
     }
 }
@@ -268,7 +299,8 @@ fn named(value: serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// The fields of a waiting call as the card shows them, and whether any was shortened. An erase
+/// The fields of a waiting call as the card shows them, and whether any was shortened, with
+/// every character that hides or reorders text written out where it sits. An erase
 /// shows what the facts and records say, not their numbers, a command leaves out how long it
 /// may run, and a file change leaves out the version it was made against. A fact shows what it
 /// says first and then the names of what it is about, and a change to the instructions only the
@@ -280,6 +312,7 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
         "write_file" | "edit_file" => &FILE_HIDDEN,
         UPLOAD => &UPLOAD_HIDDEN,
         ACT_ON_DESKTOP => &ACT_HIDDEN,
+        routines::ADD | routines::EDIT => &ROUTINE_HIDDEN,
         _ => &[],
     };
     let skilled = skill_card(tool, input).map(|card| skill_fields(&card));
@@ -333,9 +366,9 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
         .into_iter()
         .chain(rest)
         .map(|(key, value)| {
-            let (shown, shortened) = shown_value(&value, whole);
+            let (shown, shortened) = shown_value(&unseen::shown(&value), whole);
             cut |= shortened;
-            (key, shown)
+            (unseen::shown(&key).into_owned(), shown)
         })
         .collect();
     (fields, cut)
@@ -452,7 +485,10 @@ fn shown_value(value: &str, whole: bool) -> (String, bool) {
 
 /// Whether the field `key` of a call holds code, as a command or a file's text.
 pub(crate) fn is_code(key: &str) -> bool {
-    matches!(key, "command" | "content" | "old" | "new")
+    matches!(
+        key,
+        "command" | "content" | "old" | "new" | "code" | routine_shown::CHECK
+    )
 }
 
 /// The card for a call to `tool` with `input` as a chat room or a phone shows it: its title, a
@@ -498,6 +534,10 @@ pub(crate) fn title(tool: &str, subject: &str) -> String {
         ACT_ON_DESKTOP => (chat.asking_to_act)(subject),
         ADD_FACT => (chat.asking_to_remember)(subject),
         EDIT_INSTRUCTIONS => (chat.asking_to_change_instructions)(subject),
+        DELEGATE => (chat.asking_to_delegate)(subject),
+        routines::ADD => (chat.asking_to_add_routine)(subject),
+        routines::EDIT => (chat.asking_to_change_routine)(subject),
+        SUB_SESSION_ASK => (chat.asking_in_sub_session)(subject),
         _ => (chat.asking)(subject),
     }
 }
@@ -506,18 +546,7 @@ pub(crate) fn title(tool: &str, subject: &str) -> String {
 pub(crate) fn form_title(form: &Form) -> String {
     match form {
         Form::Secret { name, login, .. } => (words().chat.form_title)(name, *login),
-        Form::Grant { routine, .. } => (words().chat.grant_title)(routine, &form_lends(form)),
         Form::Connector { name, .. } => (words().chat.connector_title)(name),
-    }
-}
-
-/// What a routine's grant lends, in the words its card uses, or nothing for any other card.
-pub(crate) fn form_lends(form: &Form) -> String {
-    match form {
-        Form::Grant { secrets, tools, .. } => {
-            (words().chat.grant_what)(!secrets.is_empty(), !tools.is_empty()).to_owned()
-        }
-        _ => String::new(),
     }
 }
 
@@ -555,8 +584,7 @@ pub(crate) fn form_field_label(key: &str) -> &'static str {
     }
 }
 
-/// The lines under a form card's title: where a secret goes, what a grant lends, or a
-/// connector's address.
+/// The lines under a form card's title: where a secret goes, or a connector's address.
 pub(crate) fn form_lines(form: &Form) -> Vec<String> {
     let chat = &words().chat;
     match form {
@@ -573,16 +601,6 @@ pub(crate) fn form_lines(form: &Form) -> Vec<String> {
             }
             lines
         }
-        Form::Grant { secrets, tools, .. } => {
-            let mut lines: Vec<String> = secrets
-                .iter()
-                .map(|lent| (chat.grant_line)(&lent.name, &lent.hosts.join(", ")))
-                .collect();
-            if !tools.is_empty() {
-                lines.push((chat.grant_tools_line)(&tools.join(", ")));
-            }
-            lines
-        }
         Form::Connector { address, .. } => vec![short_url(address)],
     }
 }
@@ -592,12 +610,6 @@ pub(crate) fn form_came(form: &Form, closed: &Closed) -> String {
     let chat = &words().chat;
     match (form, closed) {
         (Form::Secret { name, login, .. }, Closed::Kept) => (chat.form_kept)(name, *login),
-        (Form::Grant { routine, .. }, Closed::Kept) => {
-            (chat.grant_kept)(routine, &form_lends(form))
-        }
-        (Form::Grant { routine, .. }, Closed::Later) => {
-            (chat.grant_declined)(routine, &form_lends(form))
-        }
         (Form::Connector { name, .. }, Closed::Kept) => (chat.connector_kept)(name),
         (Form::Connector { .. }, Closed::Failed { .. }) => String::from(chat.connector_failed),
         (_, Closed::Later) => String::from(chat.chose_later),
@@ -611,7 +623,6 @@ pub(crate) fn form_face(form: &Form) -> FormFace {
     let chat = &words().chat;
     let (later, keep) = match form {
         Form::Secret { .. } => (chat.later, chat.form_keep),
-        Form::Grant { .. } => (chat.decline, chat.allow),
         Form::Connector { .. } => (chat.later, chat.connect),
     };
     FormFace {

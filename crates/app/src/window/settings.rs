@@ -194,6 +194,7 @@ pub(crate) struct SettingsView {
     usage: usage::Shown,
     search: Entity<TextInput>,
     embedding: search::Search,
+    dictation: dictation::Dictation,
     unused: Vec<String>,
     glide: Option<Glide>,
     greeting_picture: Entity<Head>,
@@ -214,10 +215,11 @@ struct Glide {
     began: Option<(std::time::Instant, gpui::Pixels)>,
 }
 
-const ALL_PARTS: [&str; 9] = [
+const ALL_PARTS: [&str; 10] = [
     "model",
     "sub_sessions",
     "memory",
+    "dictation",
     "slack",
     "telegram",
     "discord",
@@ -326,6 +328,7 @@ impl SettingsView {
         let vault_search = cx.new(|cx| TextInput::new(words().settings.vault_search, cx));
         cx.observe(&vault_search, |_, _, cx| cx.notify()).detach();
         let embedding = search::Search::of(&settings, cx);
+        let dictation = dictation::Dictation::of(&settings, cx);
         let instructions = instructions::Instructions::of(&settings, home.settings(), cx);
         let slack = SlackForm::of(settings.slack.as_ref());
         let sessions = settings.sub_sessions.clone().unwrap_or_default();
@@ -557,6 +560,7 @@ impl SettingsView {
             usage: usage::Shown::default(),
             search,
             embedding,
+            dictation,
             unused: Vec::new(),
             glide: None,
             greeting_picture: cx.new(|cx| Head::new(GREETING, |theme| theme.canvas, now(cx))),
@@ -570,24 +574,12 @@ impl SettingsView {
             got: Arc::default(),
             open_file: OPEN_FILE,
         };
-        view.show_saved_key(cx);
         view.saved = ALL_PARTS
             .iter()
             .map(|part| (*part, view.shown_part(part, cx)))
             .collect();
         view.watch_fields(window, cx);
         view
-    }
-
-    fn show_saved_key(&mut self, cx: &mut Context<Self>) {
-        if self.walk.is_none() || !self.api_key.read(cx).text().is_empty() {
-            return;
-        }
-        let saved = self.vault.get(self.api_key_name()).ok().flatten();
-        if let Some(saved) = saved {
-            self.api_key
-                .update(cx, |input, cx| input.set_text(saved.expose(), cx));
-        }
     }
 
     fn choose(&mut self, provider: Provider, cx: &mut Context<Self>) {
@@ -625,7 +617,6 @@ impl SettingsView {
         self.served = Served::Unasked;
         self.served_for = None;
         self.open_picker = None;
-        self.show_saved_key(cx);
         self.note = None;
         self.save_part("model", true, cx);
         cx.notify();
@@ -653,6 +644,9 @@ impl SettingsView {
             (&self.embedding.model, "memory"),
             (&self.embedding.key, "memory"),
             (&self.embedding.dimensions, "memory"),
+            (&self.dictation.base_url, dictation::DICTATION),
+            (&self.dictation.model, dictation::DICTATION),
+            (&self.dictation.key, dictation::DICTATION),
             (&self.slack_owner, "slack"),
             (&self.slack_app_token, "slack"),
             (&self.slack_bot_token, "slack"),
@@ -949,6 +943,7 @@ const PROVIDER: &str = "provider";
 mod about;
 mod apps;
 mod connectors;
+mod dictation;
 mod fields;
 mod forms;
 mod gaps;

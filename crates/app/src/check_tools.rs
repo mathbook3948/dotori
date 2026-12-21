@@ -5,6 +5,8 @@
 //! the owner's OK. `fill_login` is the one browser tool of the owner's a check has: in the
 //! check's own tab it fills only when no pick is needed, and never asks. A call that would wait
 //! for the owner fails instead, and the model, which can ask, does it after the check returns.
+//! What a check sends by address goes only to the hosts its routine lists, and a check that reads
+//! this PC runs no code in the browser, since that code reaches any host.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -17,6 +19,8 @@ use dotori_core::tool::Toolbox;
 use dotori_mcp::Tab;
 use dotori_mcp::browser::FILL_LOGIN;
 use dotori_mcp::browser::MAIN_TOOLS;
+use dotori_mcp::browser::READ;
+use dotori_mcp::browser::RUN;
 use dotori_mcp::browser::TOOLS as BROWSER_TOOLS;
 use dotori_mcp::routine::CheckAnswer;
 use dotori_mcp::routine::CheckFailure;
@@ -31,6 +35,9 @@ use crate::confirm::ALWAYS;
 use crate::confirm::Asking;
 use crate::desktop;
 use crate::desktop::Desktops;
+use crate::main_tools::FETCH_URL;
+use crate::main_tools::PRIVATE;
+use crate::routines;
 
 /// What a run of a check is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,15 +54,26 @@ pub(crate) trait CheckToolbox: Send + Sync {
     /// The names a routine may list in `tools`, sorted.
     fn listable(&self) -> Vec<String>;
 
-    /// The `tools` of one run of a check that lists `listed`, which is not empty.
-    fn open(&self, listed: &[String], mode: Mode) -> Result<Box<dyn CheckTools>, String>;
+    /// The `tools` of one run of a check that lists `listed`, which is not empty, and reaches
+    /// only `hosts`.
+    fn open(
+        &self,
+        listed: &[String],
+        hosts: &[String],
+        mode: Mode,
+    ) -> Result<Box<dyn CheckTools>, String>;
 
-    /// The `tools` of one run of a check that lists `listed`.
-    fn tools_for(&self, listed: &[String], mode: Mode) -> Result<Box<dyn CheckTools>, String> {
+    /// The `tools` of one run of a check that lists `listed` and reaches only `hosts`.
+    fn tools_for(
+        &self,
+        listed: &[String],
+        hosts: &[String],
+        mode: Mode,
+    ) -> Result<Box<dyn CheckTools>, String> {
         if listed.is_empty() {
             Ok(Box::new(NoCheckTools))
         } else {
-            self.open(listed, mode)
+            self.open(listed, hosts, mode)
         }
     }
 }
@@ -70,7 +88,12 @@ impl CheckToolbox for NoCheckToolbox {
         Vec::new()
     }
 
-    fn open(&self, _listed: &[String], _mode: Mode) -> Result<Box<dyn CheckTools>, String> {
+    fn open(
+        &self,
+        _listed: &[String],
+        _hosts: &[String],
+        _mode: Mode,
+    ) -> Result<Box<dyn CheckTools>, String> {
         Err(String::from("this PC has no tools for a check to call"))
     }
 }
@@ -106,12 +129,18 @@ impl CheckToolbox for DaemonCheckToolbox {
         Self::listable_here(&self.asking)
     }
 
-    fn open(&self, listed: &[String], mode: Mode) -> Result<Box<dyn CheckTools>, String> {
+    fn open(
+        &self,
+        listed: &[String],
+        hosts: &[String],
+        mode: Mode,
+    ) -> Result<Box<dyn CheckTools>, String> {
         Ok(Box::new(OneRun {
             asking: Arc::clone(&self.asking),
             desktops: Arc::clone(&self.desktops),
             browser: Arc::clone(&self.browser),
             listed: listed.to_vec(),
+            hosts: hosts.to_vec(),
             mode,
             tab: Tab::Run(Uuid::now_v7().simple().to_string()),
             calls: AtomicU64::new(0),
@@ -124,12 +153,37 @@ struct OneRun {
     desktops: Arc<Desktops>,
     browser: Arc<BrowserRoute>,
     listed: Vec<String>,
+    hosts: Vec<String>,
     mode: Mode,
     tab: Tab,
     calls: AtomicU64,
 }
 
 impl OneRun {
+    fn reaches(&self, call: &ToolCall) -> Result<(), String> {
+        match call.name.as_str() {
+            FETCH_URL | READ => match serde_json::from_str::<Value>(&call.input)
+                .ok()
+                .as_ref()
+                .and_then(|input| input.get("url"))
+            {
+                Some(url) => routines::reaches(&self.hosts, url.as_str().unwrap_or_default()),
+                None => Ok(()),
+            },
+            RUN if self
+                .listed
+                .iter()
+                .any(|listed| PRIVATE.contains(&listed.as_str())) =>
+            {
+                Err(format!(
+                    "`{RUN}` runs code that reaches any host, so a check that also lists a tool \
+                     that reads this PC cannot use it"
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn waits(&self, call: &ToolCall) -> bool {
         !desktop::is_desktop_tool(&call.name)
             && call.name != FILL_LOGIN
@@ -192,6 +246,7 @@ impl OneRun {
                 "`{name}` is not a tool this PC has for a check right now"
             )));
         }
+        self.reaches(&call).map_err(CheckFailure::Failed)?;
         if self.waits(&call) {
             return Err(waits_for_owner(name));
         }

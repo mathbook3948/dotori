@@ -201,13 +201,13 @@ async fn fetch_one(
     {
         return Err(reason.to_owned());
     }
-    let (path, file) = tokio::task::spawn_blocking(move || {
+    let (partial, file) = tokio::task::spawn_blocking(move || {
         kept::create(&work, kept::ATTACHMENTS, &stem, &extension)
+            .map(|(path, file)| (Partial(Some(path)), file))
     })
     .await
     .map_err(|error| error.to_string())?
     .map_err(|error| format!("it could not be saved: {error}"))?;
-    let partial = Partial(Some(path));
     write(&mut response, tokio::fs::File::from_std(file)).await?;
     let described = partial.0.clone().expect("not yet kept");
     let attachment = tokio::task::spawn_blocking(move || attachment::describe(&described))
@@ -309,12 +309,10 @@ impl Outgoing {
             name: name.clone(),
             reason,
         };
-        let meta = tokio::fs::metadata(&path)
-            .await
+        let meta = dotori_reach::installed()
+            .open(&path)
+            .and_then(|file| file.metadata().map_err(|error| error.to_string()))
             .map_err(|error| unsent(format!("it cannot be read: {error}")))?;
-        if !meta.is_file() {
-            return Err(unsent(String::from("it is not a file")));
-        }
         Ok(Self {
             path,
             name,
@@ -336,8 +334,7 @@ impl Outgoing {
 
     /// The file as one part of a form, streamed from disk.
     pub(crate) async fn part(&self) -> Result<Part, Unsent> {
-        let file = tokio::fs::File::open(&self.path)
-            .await
+        let file = opened(&self.path)
             .map_err(|error| self.unsent(format!("it cannot be read: {error}")))?;
         Ok(Part::stream_with_length(file, self.size)
             .file_name(self.name.clone())
@@ -347,8 +344,7 @@ impl Outgoing {
 
     /// The file as a whole request body, streamed from disk.
     pub(crate) async fn body(&self) -> Result<reqwest::Body, Unsent> {
-        let file = tokio::fs::File::open(&self.path)
-            .await
+        let file = opened(&self.path)
             .map_err(|error| self.unsent(format!("it cannot be read: {error}")))?;
         Ok(reqwest::Body::from(file))
     }
@@ -359,6 +355,12 @@ impl Outgoing {
             reason,
         }
     }
+}
+
+fn opened(path: &Path) -> Result<tokio::fs::File, String> {
+    dotori_reach::installed()
+        .open(path)
+        .map(tokio::fs::File::from_std)
 }
 
 /// A file the assistant meant to send that did not go, and why.

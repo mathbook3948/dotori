@@ -42,6 +42,7 @@ use crate::releases::Release;
 use crate::releases::Unfetched;
 use crate::screen_link::ScreenLink;
 use crate::settings::ANTHROPIC_KEY;
+use crate::settings::Ask;
 use crate::settings::DISCORD_KEY;
 use crate::settings::EMBEDDING_KEY;
 use crate::settings::MODEL_KEY;
@@ -359,6 +360,39 @@ fn a_runners_row_names_its_model_as_the_picker_does(cx: &mut TestAppContext) {
         Awaited::Known(picked),
         "the row and the picker name the model alike"
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn gemini_cli_and_antigravity_are_offered_and_saved_as_their_own_kinds(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-acp-presets", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    for (preset, label) in [
+        ("provider-preset-gemini", "Gemini"),
+        ("provider-preset-antigravity", "Antigravity"),
+    ] {
+        click(cx, "provider-add");
+        click(cx, preset);
+        settle(cx);
+        fill_provider(&view, cx, label, "", "");
+        click(cx, "provider-save");
+        settle(cx);
+    }
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let kinds: Vec<RunnerKind> = saved
+        .sub_sessions
+        .expect("a section")
+        .providers
+        .iter()
+        .map(|provider| provider.kind)
+        .collect();
+    assert_eq!(kinds, [RunnerKind::Gemini, RunnerKind::Antigravity]);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1804,6 +1838,7 @@ fn joined_laptop(
         public_key: String::from("aa"),
         address: Some(String::from("127.0.0.1:1")),
         since: 0,
+        heard: 0,
         window: false,
     }));
     told
@@ -3392,8 +3427,8 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
         });
         form.token
             .update(cx, |input, cx| input.set_text("notes-secret", cx));
-        form.ask = true;
     });
+    click(cx, "connector-ask-every");
     view.update(cx, |view, cx| view.submit_connector(cx));
 
     let saved = Settings::load(&home.settings()).expect("loaded");
@@ -3417,7 +3452,7 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
         None,
         "a connector of the same name on another PC never shares the token"
     );
-    assert!(notes.ask);
+    assert_eq!(notes.ask, Ask::Every);
     assert!(view.read_with(cx, |view, _| view.connector_form.get().is_none()));
     let file = settings_file(&root);
     assert!(
@@ -3577,6 +3612,7 @@ fn the_code_shows_until_a_pc_joins_with_it_and_then_that_pc_is_named(cx: &mut Te
                 public_key: "c".repeat(64),
                 address: None,
                 since: dotori_connectors::peer::now(),
+                heard: dotori_connectors::peer::now(),
                 window: false,
             })
         })
@@ -3856,7 +3892,7 @@ fn a_connector_added_or_removed_keeps_what_the_settings_gained_since_the_window_
     cx.run_until_parked();
     written(
         &home,
-        json!({"mcp": [{"name": "by-hand", "url": "https://h.example/mcp", "ask": true}]}),
+        json!({"mcp": [{"name": "by-hand", "url": "https://h.example/mcp", "ask": "changes"}]}),
     );
 
     fill_connector(&view, cx, "notes", "secret");
@@ -3884,7 +3920,7 @@ fn a_connector_added_or_removed_keeps_what_the_settings_gained_since_the_window_
         left[0].url.as_deref(),
         Some("https://elsewhere.example/mcp")
     );
-    assert!(left[0].ask);
+    assert_eq!(left[0].ask, Ask::Changes);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -3910,18 +3946,24 @@ fn a_ready_made_connector_that_can_act_for_the_owner_starts_asking(cx: &mut Test
         "zapier",
         "github",
     ] {
-        assert!(
+        assert_eq!(
             asks(&view, cx, Some(preset_named(name))),
+            Ask::Changes,
             "{name} asks first"
         );
     }
     for name in ["todoist", "exa", "firecrawl", "context7"] {
-        assert!(
-            !asks(&view, cx, Some(preset_named(name))),
+        assert_eq!(
+            asks(&view, cx, Some(preset_named(name))),
+            Ask::Never,
             "{name} does not ask first"
         );
     }
-    assert!(!asks(&view, cx, None), "a connector of the owner's own");
+    assert_eq!(
+        asks(&view, cx, None),
+        Ask::Never,
+        "a connector of the owner's own"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -4589,13 +4631,18 @@ fn a_section_in_a_wide_window_sits_centered_and_keeps_its_controls_their_size(
         "the section {part:?} sits centered in its pane, which sits with the sections in a \
          group centered in the window"
     );
-    let switch = bounds("connector-ask");
+    let never = bounds("connector-ask-never");
+    let every = bounds("connector-ask-every");
     let kind = bounds("connector-kind-address");
     let program = bounds("connector-kind-program");
-    assert_eq!(switch.size.width, px(40.), "the switch keeps its size");
+    assert_eq!(
+        never.size.width, every.size.width,
+        "the ask choices are as wide as each other"
+    );
     assert!(
-        (switch.right() - program.right()).abs() < px(4.),
-        "the switch {switch:?} and the track ending at {:?} end in one column",
+        (every.right() - program.right()).abs() < px(4.),
+        "the ask track ending at {:?} and the kind track ending at {:?} end in one column",
+        every.right(),
         program.right()
     );
     assert!(
@@ -5018,7 +5065,8 @@ fn a_change_elsewhere_does_not_replace_what_the_owner_is_writing(cx: &mut TestAp
 fn signed_in_credential(token: &str) -> Credential {
     Credential {
         issuer: String::from("https://auth.example"),
-        token_endpoint: String::from("https://auth.example/token"),
+        token_endpoint: dotori_http::WebAddress::parse("https://auth.example/token")
+            .expect("a web address"),
         client_id: String::from("dotori"),
         client_secret: None,
         resources: vec![String::from("https://notes.example/mcp")],
@@ -5621,7 +5669,10 @@ fn the_sign_in_address_is_copied_with_an_icon_that_turns_into_a_check_for_a_whil
             .get_mut()
             .and_then(|form| form.signing.as_mut())
         {
-            signing.url = Some(String::from("https://auth.example/authorize?x=1"));
+            signing.url = Some(
+                dotori_http::WebAddress::parse("https://auth.example/authorize?x=1")
+                    .expect("a web address"),
+            );
         }
         cx.notify();
     });
@@ -5696,14 +5747,14 @@ fn a_kept_connector_opens_in_its_form_and_saves_its_changes_in_place(cx: &mut Te
     view.update(cx, |view, cx| {
         let form = view.connector_form.get_mut().expect("the form");
         form.name.update(cx, |input, cx| input.set_text("memo", cx));
-        form.ask = true;
     });
+    click(cx, "connector-ask-changes");
     click(cx, "connector-save");
 
     let saved = Settings::load(&home.settings()).expect("loaded").mcp;
     assert_eq!(saved.len(), 1, "the connector is changed, not added");
     assert_eq!(saved[0].name, "memo");
-    assert!(saved[0].ask);
+    assert_eq!(saved[0].ask, Ask::Changes);
     assert_eq!(
         saved[0].token_name, kept.token_name,
         "an empty token field keeps the token"
@@ -6510,5 +6561,32 @@ fn a_phone_reads_the_usage_worded_as_the_section_shows_it() {
     assert_eq!(week.models.rows.len(), 1);
     assert_eq!(week.models.rows[0].name, "claude-sonnet-5-5");
     assert_eq!(week.works.rows[0].name, words().usage.reply);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_key_step_never_puts_a_saved_key_back_in_its_field_and_goes_on_with_it(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("onboarding-kept-key", key_absent());
+    keep(&root, &[ANTHROPIC_KEY]);
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
+    cx.run_until_parked();
+    walk_to(&view, cx, Step::Key);
+    let shown = |view: &Entity<SettingsView>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| view.api_key.read(cx).text().to_owned())
+    };
+    assert_eq!(shown(&view, cx), "");
+    click(cx, "openai");
+    click(cx, "anthropic");
+    assert_eq!(shown(&view, cx), "");
+    checked_as(&view, cx, |_, _, _| answered(Ok(())));
+
+    click(cx, "next");
+
+    assert_eq!(walked(&view, cx), Some(Step::Look));
+    assert_eq!(shown(&view, cx), "");
     let _ = std::fs::remove_dir_all(&root);
 }
