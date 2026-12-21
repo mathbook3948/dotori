@@ -98,11 +98,4 @@ valid:
   - 'fn shown(theme: &Theme) -> Div { hug(("reply", n), text, Edge::Start, div().px_3().rounded_xl()) }'
 invalid:
   - 'fn shown(theme: &Theme) -> Div { div().flex().flex_col().rounded_xl().bg(theme.surface) }'
----
-id: a-chat-card-keeps-its-width
-valid:
-  - 'fn shown(theme: &Theme) -> Card { card(theme, theme.surface).p_5().child(div().w_full()) }'
-  - 'fn shown(theme: &Theme) -> Card { parts::card(theme, theme.surface).child(button().w_full()) }'
-invalid:
-  - 'fn shown(theme: &Theme) -> Card { card(theme, theme.surface).max_w(px(FORM)).child(name) }'
-  - 'fn shown(theme: &Theme) -> Card { parts::card(theme, theme.surface).child(name).w_full() }'
+  - 'fn shown(theme: &Theme) -> Div { div().px_4().rounded(px(12.)).bg(theme.warn_soft).lifted(theme) }'
