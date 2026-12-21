@@ -27,7 +27,6 @@ export const ICON_SMALL = 14;
 export const TICK = 18;
 export const PAGE_RATIO = 16 / 10;
 export const BUTTON = 36;
-export const PULL_TO_REPLY = 64;
 export const MENU_WIDTH = 220;
 export const MENU_ROW = 44;
 export const PLACES_WIDTH = 236;

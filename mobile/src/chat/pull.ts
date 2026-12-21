@@ -2,6 +2,16 @@ export const START_PULL = 12;
 export const STAY_STILL = 10;
 
 const GIVE = 0.55;
+export const REPLY_REACH = 64;
+const REMOVE_SHARE = 0.5;
+
+export type Pulling = "owner" | "assistant" | "routine";
+
+export function reachOf(shape: Pulling, width: number): number {
+  return shape === "routine"
+    ? Math.max(REPLY_REACH, width * REMOVE_SHARE)
+    : REPLY_REACH;
+}
 
 export function pulledTo(moved: number, reach: number): number {
   const left = Math.max(0, -moved);
