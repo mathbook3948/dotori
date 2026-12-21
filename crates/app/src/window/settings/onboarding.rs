@@ -415,7 +415,7 @@ impl SettingsView {
             .px_6()
             .pt_4()
             .pb_6()
-            .when(under.is_some(), |footer| footer.gap_1().pb_4())
+            .when(under.is_some(), |footer| footer.pb_4())
             .children(failed.map(|error| {
                 div()
                     .text_size(px(13.))
@@ -426,7 +426,7 @@ impl SettingsView {
             .child(
                 div()
                     .flex()
-                    .items_center()
+                    .items_start()
                     .gap_3()
                     .when(backs, |footer| {
                         footer.child(
@@ -447,50 +447,59 @@ impl SettingsView {
                     })
                     .child(
                         div()
-                            .id("next")
-                            .debug_selector(|| "next".to_owned())
                             .flex_1()
                             .flex()
-                            .items_center()
-                            .justify_center()
-                            .h(px(if step == Step::Welcome && joining.is_none() {
-                                50.
-                            } else {
-                                48.
-                            }))
-                            .rounded(px(CARD))
-                            .main_button(theme)
-                            .when(moves_on, |next| {
-                                next.cursor_pointer().hover(|next| next.opacity(0.9))
-                            })
-                            .text_size(px(15.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(match action {
-                                Some(action) => action.into_any_element(),
-                                None => thinking(theme.canvas, "checking").into_any_element(),
-                            })
-                            .in_tab_order(theme)
-                            .on_click(cx.listener(Self::advance)),
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id("next")
+                                    .debug_selector(|| "next".to_owned())
+                                    .flex_1()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .h(px(if step == Step::Welcome && joining.is_none() {
+                                        50.
+                                    } else {
+                                        48.
+                                    }))
+                                    .rounded(px(CARD))
+                                    .main_button(theme)
+                                    .when(moves_on, |next| {
+                                        next.cursor_pointer().hover(|next| next.opacity(0.9))
+                                    })
+                                    .text_size(px(15.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(match action {
+                                        Some(action) => action.into_any_element(),
+                                        None => {
+                                            thinking(theme.canvas, "checking").into_any_element()
+                                        }
+                                    })
+                                    .in_tab_order(theme)
+                                    .on_click(cx.listener(Self::advance)),
+                            )
+                            .children(under.map(|(id, words, under)| {
+                                div()
+                                    .id(id)
+                                    .debug_selector(move || id.to_owned())
+                                    .flex()
+                                    .justify_center()
+                                    .py_1()
+                                    .text_size(px(13.))
+                                    .line_height(px(18.))
+                                    .text_color(theme.muted)
+                                    .cursor_pointer()
+                                    .child(words)
+                                    .in_tab_order(theme)
+                                    .on_click(cx.listener(move |view, _, window, cx| match under {
+                                        Under::Join => view.open_join(window, cx),
+                                        Under::Later => view.step_on(Step::Sandbox, window, cx),
+                                    }))
+                            })),
                     ),
             )
-            .children(under.map(|(id, words, under)| {
-                div()
-                    .id(id)
-                    .debug_selector(move || id.to_owned())
-                    .flex()
-                    .justify_center()
-                    .py_1()
-                    .text_size(px(13.))
-                    .line_height(px(18.))
-                    .text_color(theme.muted)
-                    .cursor_pointer()
-                    .child(words)
-                    .in_tab_order(theme)
-                    .on_click(cx.listener(move |view, _, window, cx| match under {
-                        Under::Join => view.open_join(window, cx),
-                        Under::Later => view.step_on(Step::Sandbox, window, cx),
-                    }))
-            }))
     }
 }
 
