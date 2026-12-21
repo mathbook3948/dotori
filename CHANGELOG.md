@@ -3,7 +3,15 @@
 ## 0.1.8
 
 - The browser opens again when a browser an earlier dotori left behind still ran on dotori's own profile, or a crashed browser left a lock under an old host name. When a start still fails, dotori says why instead of asking you to close your own Chrome or Edge.
-- A job dotori hands to a coding agent shows as a card in the chat with its latest step and how long it has run, and opens to every step and what was asked. PCs on 0.1.7 stay linked and show no card.
+- A job dotori hands to a coding agent shows as a card in the chat with its latest step and how long it has run, and opens to every step and what was asked. While jobs run, a mark beside the name at the top says so. PCs on 0.1.7 stay linked and show no card.
+- dotori learns what a page's alert, confirm or prompt box said and can answer it, so a page that asks before it goes ahead no longer stops it.
+- The browser window you open from an ask card shows the page as the card showed it, without laying it out again.
+- When a site turns away a plain page fetch, dotori opens the page in the browser instead of telling you it is blocked.
+- A call asked again while its card still waits shows one card, not a new one each time.
+- Command cards no longer show a sandbox row.
+- A dictation error goes away on its own, and on a Mac dotori asks for the microphone.
+- Every card and result line in the chat has the same width.
+- While a new PC links, its code sits beside the QR code.
 
 ## 0.1.7
 
