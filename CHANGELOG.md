@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.1.7
+
+- Linked PCs need to run the same version to work together: a 0.1.6 PC and a 0.1.7 PC don't link until both run 0.1.7, so update every PC. dotori moves the data 0.1.6 kept to 0.1.7's format on its own.
+- A PC you remove stays removed, and the link key and browser logins kept on a PC are sealed with a key in the system keychain.
+- dotori never reads or hands on files from places that hold keys and logins, such as ssh, cloud tools or password managers.
+- dotori can't answer, cut or widen its own cards: a card with a cut value has no Allow until you open the whole value.
+- dotori's own processes prove themselves to each other before they talk, the browser is driven without a network port on Windows too, and documents are read in a sandbox with no network and no access to your files.
+- Sign-in only opens web pages, and nothing that carries a key follows a redirect.
+- From 0.1.7 on, dotori installs an update only when the release key signed it.
+- Hold the microphone button in the chat to dictate, or press it once to talk and send. dotori recognizes speech on this PC, or through a transcription API you set.
+- The chat can run on Claude Code, Codex or Gemini CLI that you are already signed in to, picked in the model settings.
+- When Claude Code, Codex or another coding agent dotori runs asks for permission, the question comes to you on a card. dotori can also run Gemini CLI and Antigravity.
+- dotori reads Hangul documents, HWP and HWPX, as it reads PDF and Word files.
+- dotori pops up a notification for a reply, a card waiting for you or a routine's result while the chat is not in front. A click on it opens the chat at that card or line.
+- Settings > AI > Usage shows how many tokens the models used, by day, model and use, counting every linked PC.
+- A model with no context window set gets 256k tokens. dotori fits the conversation to a model that takes less, as the model's server says or as a refused request shows.
+- Tidying memory in the background also ends a fact that a newer one changed, ends a plan or trip once its last day passes, and puts people, places and things in groups such as your family or a team, with groups known under two names joined. The memory page can undo each of these, and the group panel can take a member out.
+- Memory keeps only facts of your life, not one-off requests or what dotori just did. Companies, schools and teams become their own entries, facts tie to people and places memory already knows instead of new copies, and facts already kept get their links filled in once.
+- The memory graph fits itself to the view again when new things lay it out anew.
+- When dotori uses another app's window, it stops when you type, move the mouse or say something in the chat, runs one act at a time, and doesn't repeat an act that changed nothing. Sending, running, deleting or paying always asks on a card.
+- A card for an app's window can say not to ask again for that app, and dotori can press a key such as Enter in it, so it can send a KakaoTalk message. Where an app shows no control to press, dotori can click a point of the window's picture, and the card shows where.
+- On Windows dotori clicks KakaoTalk and other apps that draw their own controls with the real pointer, and says so when an app runs as administrator.
+- A "Sign in with Google" button on a site opens its sign-in window in the browser, where pressing it did nothing.
+- While you use the browser yourself, a page's alert, confirm and prompt boxes show in the browser window for you to answer.
+- The browser can't reach this PC or your home network, and a note dotori writes about a site is used only after you confirm it on the Skills page.
+- The browser no longer names itself headless to the sites it opens, so fewer shops turn it away.
+- The browser follows a window a page opens, such as a certificate window in an identity check, and goes back to the page when it closes.
+- Every row in the drawer shows one title line over one caption line, and a recent fact, routine or skill there opens that fact, routine or skill, not just its page.
+- Cards about a skill or a routine are as short as other cards.
+- The routines page shows what each routine does under its name.
+- The vault and skills pages in Settings have a search field.
+- 나중에 on a card asking you to finish something in the browser puts it off, where the card kept coming back.
+- A code block in a reply has its own copy button.
+- The instructions field is taller.
+- The round button down to the latest line fades in and out.
+- The Windows taskbar and Linux launchers show the acorn on its tile, and the macOS menu bar shows the acorn tinted like the items beside it.
+- Reading a PDF keeps struck-out text, reads Korean lists lettered 가, 나, 다 and numbered Ⅰ, Ⅱ, keeps Korean words that a line break split, drops page numbers in wide margins, reads drop caps, two-level table headers, text set along a curve, superscripts, fractions and letter-spaced headings, and reads tables that a browser printed with a border on every cell.
+
 ## 0.1.6
 
 - From 0.1.6 on, Update on the About page also works on Windows with a long chat. To get from 0.1.4 or 0.1.5 to 0.1.6 on Windows, run the 0.1.6 setup by hand once.
