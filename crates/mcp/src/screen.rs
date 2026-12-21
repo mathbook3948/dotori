@@ -48,8 +48,8 @@ pub struct Screen {
     fit: Mutex<Option<Fit>>,
 }
 
-/// The size the owner's window shows the page at while they hold the browser: CSS pixels, and
-/// the pixels the screen has for each of them.
+/// The room the owner's window has for the page while they hold the browser: its size in the
+/// window's own points, and the screen's pixels for each of them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Fit {
     pub(crate) width: u32,
@@ -58,6 +58,17 @@ pub(crate) struct Fit {
 }
 
 impl Fit {
+    /// How a page laid out `width` CSS pixels wide fills this window without being laid out
+    /// again across: the CSS height that gives it the window's shape, and the pixels it gets for
+    /// each CSS pixel so it is drawn at the window's own.
+    pub(crate) fn over(self, width: f64) -> (u32, f64) {
+        let across = f64::from(self.width) / width;
+        let height = (f64::from(self.height) / across)
+            .round()
+            .clamp(120.0, 4320.0) as u32;
+        (height, (self.scale * across).clamp(1.0, 4.0))
+    }
+
     /// The fit a window's `size` line asks for, kept within what a screen can be.
     pub(crate) fn of(input: &Value) -> Option<Self> {
         let number = |name: &str| input.get(name).and_then(Value::as_f64);
@@ -117,8 +128,16 @@ impl Screen {
         changed
     }
 
-    pub(crate) fn frame(&self, jpeg: &str, width: f64, height: f64) {
-        let line = json!({ "kind": "frame", "jpeg": jpeg, "width": width, "height": height });
+    /// Sends a picture of the window `view`, whose page is laid out `width` by `height` CSS
+    /// pixels.
+    pub(crate) fn frame(&self, jpeg: &str, width: f64, height: f64, view: &str) {
+        let line = json!({
+            "kind": "frame",
+            "jpeg": jpeg,
+            "width": width,
+            "height": height,
+            "view": view,
+        });
         let _ = self.out.send(Arc::from(line.to_string()));
     }
 
@@ -196,7 +215,12 @@ impl Screen {
                             break;
                         }
                     }
-                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        let state = self.state.lock().expect("unpoisoned").to_string();
+                        if write.write_all(format!("{state}\n").as_bytes()).await.is_err() {
+                            break;
+                        }
+                    }
                     Err(broadcast::error::RecvError::Closed) => break,
                 },
                 _ = &mut heard => break,

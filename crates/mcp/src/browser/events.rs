@@ -142,12 +142,20 @@ pub(super) async fn watch(
                         .and_then(Value::as_f64)
                         .unwrap_or(0.0)
                 };
-                let shown = tabs.of_session(session).is_some_and(|open| {
-                    open.shown.load(Ordering::SeqCst)
-                        && Some(open.session_shown().as_str()) == session
+                let shown = tabs.of_session(session).and_then(|open| {
+                    let window = open.window();
+                    (open.shown.load(Ordering::SeqCst) && Some(window.session.as_str()) == session)
+                        .then_some(window)
                 });
-                if shown && let Some(jpeg) = params.get("data").and_then(Value::as_str) {
-                    screen.frame(jpeg, meta("deviceWidth"), meta("deviceHeight"));
+                if let Some(window) = shown
+                    && let Some(jpeg) = params.get("data").and_then(Value::as_str)
+                {
+                    screen.frame(
+                        jpeg,
+                        meta("deviceWidth"),
+                        meta("deviceHeight"),
+                        &window.target,
+                    );
                 }
                 let id = params.get("sessionId").cloned().unwrap_or(Value::Null);
                 Some(("Page.screencastFrameAck", json!({ "sessionId": id })))
@@ -543,7 +551,11 @@ pub(super) async fn window_closed(cdp: &Cdp, screen: &Screen, open: &OpenTab, ta
     if !open.shown.load(Ordering::SeqCst) {
         return;
     }
-    screen.update(json!({ "popup": open.has_popup(), "picker": null }));
+    screen.update(json!({
+        "popup": open.has_popup(),
+        "picker": null,
+        "view": open.window().target,
+    }));
     if screen.watched() {
         let _ = cdp
             .send(

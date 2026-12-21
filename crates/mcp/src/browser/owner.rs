@@ -17,8 +17,8 @@ use super::Browser;
 use super::Left;
 use super::Shown;
 use super::answer_auth;
+use super::fit_in;
 use super::launch::Running;
-use super::metrics;
 use super::page::Page;
 use super::page::in_world;
 use super::screencast;
@@ -337,8 +337,11 @@ impl Browser {
         open.shown.store(true, Ordering::SeqCst);
         let popup = open.has_popup();
         let chooser = open.chooser.lock().expect("unpoisoned").clone();
-        self.screen
-            .update(json!({ "popup": popup, "picker": chooser }));
+        self.screen.update(json!({
+            "popup": popup,
+            "picker": chooser,
+            "view": open.window().target,
+        }));
         if self.screen.watched() {
             if let Some(before) = before {
                 let _ = running
@@ -387,12 +390,7 @@ impl Browser {
         }
         match fit {
             Some(fit) => {
-                cdp.send(
-                    "Emulation.setDeviceMetricsOverride",
-                    metrics(fit),
-                    Some(session),
-                )
-                .await?;
+                fit_in(cdp, session, fit).await?;
             }
             None => {
                 cdp.send(

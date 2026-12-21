@@ -1679,7 +1679,7 @@ async fn giving_the_browser_back_while_waiting_leaves_it_with_the_agent() {
 
 #[tokio::test]
 #[ignore = "starts a real Chrome"]
-async fn the_page_fills_the_owners_window_at_its_last_size_until_they_give_it_back() {
+async fn the_page_fills_the_owners_window_at_its_own_width_until_they_give_it_back() {
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let base = std::env::temp_dir().join(format!("dotori-browser-test-{}-{n}", std::process::id()));
     let (screen, _) = Screen::new();
@@ -1727,15 +1727,27 @@ async fn the_page_fills_the_owners_window_at_its_last_size_until_they_give_it_ba
         json!({ "kind": "size", "width": 900, "height": 600, "scale": 2 }),
     ))
     .expect("sent");
+    let width = before[0].as_f64().expect("a width");
+    let filled = json!([width, (600.0 * width / 900.0).round(), 2.0 * 900.0 / width]);
+    let same = |seen: &Value| {
+        seen.as_array().is_some_and(|seen| {
+            seen.iter()
+                .zip(filled.as_array().into_iter().flatten())
+                .all(|(seen, filled)| {
+                    (seen.as_f64().unwrap_or(f64::NAN) - filled.as_f64().unwrap_or(0.0)).abs()
+                        < 0.001
+                })
+        })
+    };
     let mut seen = Value::Null;
     for _ in 0..50 {
         seen = laid_out(&browser).await;
-        if seen == json!([900, 600, 2]) {
+        if same(&seen) {
             break;
         }
         time::sleep(Duration::from_millis(50)).await;
     }
-    assert_eq!(seen, json!([900, 600, 2]));
+    assert!(same(&seen), "{seen} is not {filled}");
 
     asks.send(Ask::Give(None)).expect("sent");
     for _ in 0..50 {
@@ -5488,4 +5500,113 @@ fn a_kept_look_reads_back_as_it_was() {
         ]
     );
     assert_eq!(agent::Agent::parse("version 1\nunknown line\n"), None);
+}
+
+impl Watched {
+    async fn next_frame(&mut self) -> (Value, Vec<Value>) {
+        let mut states = Vec::new();
+        loop {
+            let mut line = String::new();
+            time::timeout(Duration::from_secs(10), self.lines.read_line(&mut line))
+                .await
+                .expect("a frame in time")
+                .expect("read");
+            let said: Value = serde_json::from_str(line.trim()).unwrap_or(Value::Null);
+            if said["kind"] == "frame" {
+                return (said, states);
+            }
+            states.push(said);
+        }
+    }
+
+    async fn took(&mut self) {
+        self.answer(json!({ "kind": "take" })).await;
+        for _ in 0..100 {
+            if self.browser.owner.lock().await.is_some() {
+                return;
+            }
+            time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the owner never got the browser");
+    }
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn the_screen_names_the_tab_it_shows_and_every_frame_after_is_of_that_tab() {
+    let mut window = watched(&[], None).await;
+    window.open(&titled("Main")).await;
+    let run = Tab::Run(String::from("mail"));
+    let (running, other) = window.browser.open(&run).await.expect("a tab");
+    let main = running.tabs.of_tab(&Tab::Main).expect("the main tab");
+    Page::new(&running, &other)
+        .go(&titled("Mail"))
+        .await
+        .expect("opened");
+    window
+        .call_in(run, RUN, json!({ "code": "return 1;" }))
+        .await
+        .expect("joined")
+        .expect("ran");
+    loop {
+        let (frame, _) = window.next_frame().await;
+        if frame["view"] == other.own.target.as_str() {
+            break;
+        }
+    }
+
+    let asked = window.call(ASK, json!({ "reason": "Log in" }));
+    let mut named = None;
+    loop {
+        let (frame, states) = window.next_frame().await;
+        if let Some(view) = states.iter().rev().find_map(|state| state["view"].as_str()) {
+            named = Some(view.to_owned());
+        }
+        if named.as_deref() == Some(main.own.target.as_str()) {
+            assert_eq!(frame["view"], main.own.target.as_str(), "{frame:?}");
+            break;
+        }
+    }
+    asked.abort();
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn taking_the_browser_keeps_the_page_as_wide_as_it_was_shown_and_draws_it_sharper() {
+    let mut window = watched(&[], None).await;
+    window.open(&titled("Main")).await;
+    let laid_out = "[innerWidth, screen.width, screen.height]";
+    let before = window.in_page(laid_out).await;
+    let width = before[0].as_f64().expect("a width");
+
+    window.took().await;
+    window
+        .answer(json!({ "kind": "size", "width": 1040, "height": 650, "scale": 2 }))
+        .await;
+    let mut sharper = None;
+    for _ in 0..50 {
+        let ratio = window.in_page("devicePixelRatio").await;
+        if ratio != json!(1) {
+            sharper = Some(ratio);
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+
+    assert_eq!(
+        window.in_page(laid_out).await,
+        before,
+        "nothing moves across"
+    );
+    let ratio = sharper
+        .and_then(|ratio| ratio.as_f64())
+        .expect("drawn sharper");
+    assert!((ratio - 2.0 * 1040.0 / width).abs() < 0.01, "{ratio}");
+    assert_eq!(
+        window.in_page("innerHeight").await,
+        json!((650.0 * width / 1040.0).round() as u64),
+        "as tall as the window's shape"
+    );
+    let (frame, _) = window.next_frame().await;
+    assert_eq!(frame["width"], json!(width), "{frame:?}");
 }

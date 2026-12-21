@@ -591,15 +591,28 @@ fn screencast(fit: Option<Fit>) -> Value {
     json!({ "format": "jpeg", "quality": 70, "maxWidth": width, "maxHeight": height, "everyNthFrame": 1 })
 }
 
-fn metrics(fit: Fit) -> Value {
-    json!({
-        "width": fit.width,
-        "height": fit.height,
-        "deviceScaleFactor": fit.scale,
-        "mobile": false,
-        "screenWidth": fit.width.max(SCREEN_WIDTH),
-        "screenHeight": fit.height.max(SCREEN_HEIGHT),
-    })
+async fn fit_in(cdp: &Cdp, session: &str, fit: Fit) -> Result<(), String> {
+    let laid_out = cdp
+        .send("Page.getLayoutMetrics", json!({}), Some(session))
+        .await?;
+    let width = laid_out
+        .pointer("/cssLayoutViewport/clientWidth")
+        .and_then(Value::as_f64)
+        .filter(|width| *width > 0.0)
+        .unwrap_or(f64::from(WIDTH));
+    let (height, ratio) = fit.over(width);
+    cdp.send(
+        "Emulation.setDeviceMetricsOverride",
+        json!({
+            "width": 0,
+            "height": height,
+            "deviceScaleFactor": ratio,
+            "mobile": false,
+        }),
+        Some(session),
+    )
+    .await
+    .map(drop)
 }
 
 mod agent;

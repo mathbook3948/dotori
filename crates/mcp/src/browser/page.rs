@@ -11,8 +11,8 @@ use tokio::time;
 
 use super::POLL;
 use super::SETTLE;
+use super::fit_in;
 use super::launch::Running;
-use super::metrics;
 use super::screencast;
 use super::sealed;
 use super::tabs::OpenTab;
@@ -533,9 +533,9 @@ pub(super) async fn follow_popup(
     if !open.shown.load(Ordering::SeqCst) {
         return Ok(());
     }
-    screen.update(json!({ "popup": true, "picker": null }));
+    screen.update(json!({ "popup": true, "picker": null, "view": window.target }));
     if let Some(fit) = screen.fit() {
-        page("Emulation.setDeviceMetricsOverride", metrics(fit)).await?;
+        fit_in(cdp, &session, fit).await?;
     }
     if screen.watched() {
         let _ = cdp

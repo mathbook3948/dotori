@@ -310,3 +310,27 @@ async fn after_the_link_drops_a_window_connects_again_and_sees_the_card() {
     assert_eq!(window.kinds(2).await[1]["card"]["id"], json!(3));
     heard(&mut screen.hellos).await;
 }
+
+#[test]
+fn a_picture_that_may_not_arrive_waits_to_go_surely_until_a_newer_one_arrives() {
+    let mut newest = Newest::default();
+    assert!(!newest.unsure());
+
+    newest.framed(json!({ "n": 1 }), false);
+    assert!(newest.unsure());
+    newest.framed(json!({ "n": 2 }), false);
+    assert_eq!(
+        newest.settle(),
+        Some(json!({ "n": 2 })),
+        "only the newest goes"
+    );
+    assert!(!newest.unsure());
+
+    newest.framed(json!({ "n": 3 }), false);
+    newest.framed(json!({ "n": 4 }), true);
+    assert!(
+        !newest.unsure(),
+        "a newer picture that arrives makes it worthless"
+    );
+    assert_eq!(newest.settle(), None);
+}
