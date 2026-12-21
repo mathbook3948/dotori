@@ -8,6 +8,7 @@ const BARE = "bare";
 const AWAY = "away";
 const LATER = "later";
 const BACKLOG = "backlog";
+const SILENT = "silent";
 
 function asked(): URLSearchParams {
   const url = getLinkingURL();
@@ -29,5 +30,6 @@ export const pairing = fakePairing(
     away: params.has(AWAY),
     later: params.get(LATER),
     backlog: Number(params.get(BACKLOG) ?? 0),
+    silent: params.has(SILENT),
   },
 );

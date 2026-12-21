@@ -113,6 +113,7 @@ export type FakePc = {
   readonly away: boolean;
   readonly later: string | null;
   readonly backlog: number;
+  readonly silent: boolean;
 };
 
 export const PLAIN_PC: FakePc = {
@@ -121,6 +122,7 @@ export const PLAIN_PC: FakePc = {
   away: false,
   later: null,
   backlog: 0,
+  silent: false,
 };
 
 export function fakeLink(
@@ -364,7 +366,12 @@ export function fakeLink(
   const link: Link = {
     open(receive) {
       receivers.add(receive);
-      receive({ kind: "persona", persona: SAMPLE_PC_PERSONA });
+      receive({
+        kind: "persona",
+        persona: pc.silent
+          ? { ...SAMPLE_PC_PERSONA, language: "" }
+          : SAMPLE_PC_PERSONA,
+      });
       for (const said of sampleBacklog(pc.backlog)) {
         broadcast(said.speaker, said.text, plainBlocks(said.text), null);
       }

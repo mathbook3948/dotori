@@ -45,7 +45,11 @@ const IOS_PAGES = [
   { name: "relanguage", route: "/setting?part=general", pc: "&later=en" },
 ] as const;
 
-type Shot = { readonly name: string; readonly asked: string };
+type Shot = {
+  readonly name: string;
+  readonly asked: string;
+  readonly languages?: string;
+};
 
 const { positionals } = parseArgs({
   args: Bun.argv.slice(2),
@@ -187,6 +191,7 @@ async function iosShot(): Promise<void> {
     { name: "chat", asked: talk.join("") },
     { name: "wrap", asked: saying(WRAP_TALK) },
     { name: "long", asked: `&backlog=${String(LONG_RECORD)}` },
+    { name: "device-ko", asked: "&silent=1", languages: "(ko)" },
     ...IOS_PAGES.map(({ name, route, pc }) => ({
       name,
       asked: `&route=${encodeURIComponent(route)}${pc}`,
@@ -194,11 +199,16 @@ async function iosShot(): Promise<void> {
   ];
   for (const scheme of SCHEMES) {
     await $`xcrun simctl ui ${udid} appearance ${scheme}`;
-    for (const { name, asked } of shots) {
+    for (const { name, asked, languages } of shots) {
       await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
       const before = built.count;
       const url = `dotori://?sample=1${asked}`;
-      await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url}`;
+      if (languages === undefined) {
+        await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url}`;
+      } else {
+        await $`xcrun simctl keychain ${udid} reset`;
+        await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url} -AppleLanguages ${languages}`;
+      }
       await built.past(before);
       await Bun.sleep(SETTLE_MS);
       const shot = `${mobile}shots/ios-${name}-${scheme}`;

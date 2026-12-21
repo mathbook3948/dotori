@@ -1,3 +1,4 @@
+import { preferred } from "./speech/preferred";
 import { shelf } from "./speech/shelf";
 
 const ko = {
@@ -409,7 +410,7 @@ export function wordsFor(language: Language): Words {
 const kept = shelf.read();
 
 export const spoken: Language = languageOf(
-  kept ?? Intl.DateTimeFormat().resolvedOptions().locale,
+  kept ?? preferred() ?? Intl.DateTimeFormat().resolvedOptions().locale,
 );
 
 let speaking = wordsFor(spoken);
