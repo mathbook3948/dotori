@@ -45,6 +45,42 @@ impl Window {
     }
 }
 
+const MOST_DIALOGS: usize = 8;
+
+/// A dialog the page showed (alert, confirm, prompt, or a question before leaving) while nobody
+/// held the browser, with how dotori answered it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Answered {
+    pub(super) kind: String,
+    /// Where the dialog came from, such as "The page at https://shop.test".
+    pub(super) site: String,
+    pub(super) message: String,
+    pub(super) accepted: bool,
+}
+
+const LONGEST_DIALOG_CHARS: usize = 1000;
+
+impl Answered {
+    /// The dialog `kind` that the frame at `url` showed with `message`, which is cut to
+    /// [`LONGEST_DIALOG_CHARS`] so that the kept dialogs stay small.
+    pub(super) fn new(kind: &str, url: &str, message: &str, accepted: bool) -> Self {
+        let site = reqwest::Url::parse(url)
+            .ok()
+            .map(|url| url.origin().ascii_serialization())
+            .filter(|origin| origin != "null")
+            .map_or_else(
+                || String::from("The page"),
+                |origin| format!("The page at {origin}"),
+            );
+        Self {
+            kind: kind.to_owned(),
+            site,
+            message: message.trim().chars().take(LONGEST_DIALOG_CHARS).collect(),
+            accepted,
+        }
+    }
+}
+
 /// One page of the browser that a run drives, with the windows it opened.
 pub(crate) struct OpenTab {
     pub(super) tab: Tab,
@@ -55,6 +91,9 @@ pub(crate) struct OpenTab {
     /// the tools and the owner's screen act on.
     pub(super) popups: std::sync::Mutex<Vec<Arc<Window>>>,
     pub(super) chooser: std::sync::Mutex<Option<Value>>,
+    /// The dialogs the page showed while nobody held it, answered at once, that no tool result
+    /// has told of yet.
+    pub(super) dialogs: std::sync::Mutex<Vec<Answered>>,
     pub(super) shown: AtomicBool,
     pub(super) used: std::sync::Mutex<Instant>,
 }
@@ -68,9 +107,24 @@ impl OpenTab {
             acting: Arc::new(Mutex::new(())),
             popups: std::sync::Mutex::default(),
             chooser: std::sync::Mutex::new(None),
+            dialogs: std::sync::Mutex::default(),
             shown: AtomicBool::new(false),
             used: std::sync::Mutex::new(Instant::now()),
         }
+    }
+
+    /// Keeps `dialog` for the next tool result, dropping the oldest past [`MOST_DIALOGS`].
+    pub(super) fn answered(&self, dialog: Answered) {
+        let mut dialogs = self.dialogs.lock().expect("unpoisoned");
+        if dialogs.len() == MOST_DIALOGS {
+            dialogs.remove(0);
+        }
+        dialogs.push(dialog);
+    }
+
+    /// The dialogs answered since the last call, oldest first.
+    pub(super) fn take_answered(&self) -> Vec<Answered> {
+        std::mem::take(&mut *self.dialogs.lock().expect("unpoisoned"))
     }
 
     pub(super) fn touch(&self) {

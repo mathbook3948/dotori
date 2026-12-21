@@ -26,6 +26,7 @@ use super::page::guard_documents;
 use super::page::in_world;
 use super::page::start_without_account_requests;
 use super::screencast;
+use super::tabs::Answered;
 use super::tabs::OpenTab;
 use super::tabs::Tabs;
 use crate::Tab;
@@ -73,6 +74,17 @@ pub(super) async fn watch(
                     }
                     _ => {
                         let accept = matches!(kind, Some("alert" | "beforeunload"));
+                        if let (Some(kind), Some(open)) = (kind, tabs.of_session(session)) {
+                            let text = |name: &str| {
+                                params.get(name).and_then(Value::as_str).unwrap_or_default()
+                            };
+                            open.answered(Answered::new(
+                                kind,
+                                text("url"),
+                                text("message"),
+                                accept,
+                            ));
+                        }
                         Some(("Page.handleJavaScriptDialog", json!({ "accept": accept })))
                     }
                 }
