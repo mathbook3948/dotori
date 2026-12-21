@@ -44,10 +44,11 @@ async fn a_window_with_the_token_sees_the_state_and_frames_and_is_heard() {
     );
     assert!(screen.watched());
 
-    screen.frame("AAAA", 1280.0, 800.0);
+    screen.frame("AAAA", 1280.0, 800.0, "page-1");
     let frame = next_line(&mut lines).await;
     assert_eq!(frame["kind"], "frame");
     assert_eq!(frame["jpeg"], "AAAA");
+    assert_eq!(frame["view"], "page-1");
     screen.pointer(10.0, 20.0);
     assert_eq!(next_line(&mut lines).await["kind"], "pointer");
 
@@ -117,7 +118,7 @@ async fn a_quiet_listener_sees_each_state_but_no_frames_and_is_not_a_window() {
     write.write_all(b"{\"quiet\":true}\n").await.expect("sent");
 
     assert_eq!(next_line(&mut lines).await["mode"], "idle");
-    screen.frame("AAAA", 1280.0, 800.0);
+    screen.frame("AAAA", 1280.0, 800.0, "page-1");
     screen.update(json!({ "card": { "id": 7, "kind": "log_in" } }));
     let state = next_line(&mut lines).await;
     assert_eq!(state["kind"], "state");
@@ -186,4 +187,58 @@ fn a_fit_is_kept_until_it_changes() {
     assert_eq!(screen.fit(), Some(fit));
     assert!(screen.set_fit(None));
     assert_eq!(screen.fit(), None);
+}
+
+#[tokio::test]
+async fn a_window_too_slow_for_the_frames_still_gets_the_newest_state() {
+    let (screen, mut asks, door) = served().await;
+    let stream = door.dial().await.expect("dialed");
+    let (read, mut write) = stream.into_split();
+    let mut lines = BufReader::new(read);
+    write.write_all(b"{}\n").await.expect("sent");
+    assert_eq!(next_line(&mut lines).await["kind"], "state");
+    assert_eq!(
+        time::timeout(WAIT, asks.recv()).await.expect("in time"),
+        Some(Ask::Watch(true))
+    );
+    let picture = "A".repeat(1024 * 1024);
+    let flood = |screen: &Screen| {
+        for _ in 0..40 {
+            screen.frame(&picture, 1280.0, 800.0, "page-1");
+        }
+    };
+
+    flood(&screen);
+    time::sleep(Duration::from_millis(100)).await;
+    screen.update(json!({ "asked": "log in to the bank", "ask": 3 }));
+    flood(&screen);
+
+    let mut asked = None;
+    while asked.is_none() {
+        let line = next_line(&mut lines).await;
+        if line["kind"] == "state" {
+            asked = line["asked"].as_str().map(str::to_owned);
+        }
+    }
+    assert_eq!(asked.as_deref(), Some("log in to the bank"));
+}
+
+#[test]
+fn a_page_fills_the_owners_window_at_the_width_it_is_laid_out_at() {
+    let window = Fit {
+        width: 1040,
+        height: 650,
+        scale: 2.0,
+    };
+    assert_eq!(window.over(1280.0), (800, 1.625));
+    assert_eq!(
+        Fit {
+            scale: 1.0,
+            ..window
+        }
+        .over(1280.0),
+        (800, 1.0),
+        "never fewer pixels than CSS pixels"
+    );
+    assert_eq!(window.over(520.0), (325, 4.0), "nor more than a screen has");
 }

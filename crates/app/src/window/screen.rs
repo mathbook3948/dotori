@@ -104,6 +104,7 @@ pub(crate) struct CardKeep {
 pub(crate) struct ScreenView {
     picture: Option<Arc<RenderImage>>,
     painted: bool,
+    view: Option<String>,
     page: (f64, f64),
     mode: Mode,
     url: Option<SharedString>,
@@ -149,6 +150,7 @@ impl ScreenView {
         Self {
             picture: None,
             painted: false,
+            view: None,
             page: (1280.0, 800.0),
             mode: Mode::Idle,
             url: None,
@@ -225,6 +227,15 @@ impl ScreenView {
         self.say(give);
     }
 
+    fn drop_picture(&mut self) {
+        if let Some(old) = self.picture.take()
+            && self.painted
+        {
+            self.stale.push(old);
+        }
+        self.painted = false;
+    }
+
     fn apply(&mut self, item: Seen, cx: &mut Context<Self>) {
         match item {
             Seen::Down => {
@@ -248,6 +259,13 @@ impl ScreenView {
                 };
                 if self.mode != Mode::Owner {
                     self.fit.set(None);
+                }
+                let view = state.get("view").and_then(Value::as_str);
+                if let Some(view) = view
+                    && self.view.as_deref() != Some(view)
+                {
+                    self.view = Some(view.to_owned());
+                    self.drop_picture();
                 }
                 self.url = text("url").or(self.url.take());
                 self.asked = state.get("ask").and_then(Value::as_u64).zip(text("asked"));
@@ -300,21 +318,18 @@ impl ScreenView {
                 bgra,
                 page_width,
                 page_height,
+                view,
             }) => {
                 self.down = false;
+                if view.is_some() && view != self.view {
+                    return;
+                }
                 let Some(buffer) = image::RgbaImage::from_raw(width, height, bgra) else {
                     return;
                 };
                 let frame = image::Frame::new(buffer);
-                let old = self
-                    .picture
-                    .replace(Arc::new(RenderImage::new(vec![frame])));
-                if let Some(old) = old
-                    && self.painted
-                {
-                    self.stale.push(old);
-                }
-                self.painted = false;
+                self.drop_picture();
+                self.picture = Some(Arc::new(RenderImage::new(vec![frame])));
                 self.page = (page_width, page_height);
             }
             Seen::Pointer { x, y } => {

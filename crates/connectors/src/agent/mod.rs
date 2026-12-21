@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
+use dotori_core::sub_session::Step;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_mcp::server::Server;
 use dotori_secret::Secret;
@@ -21,6 +22,7 @@ mod claude;
 mod codex;
 #[cfg(test)]
 pub(crate) mod fake;
+mod steps;
 mod wire;
 
 pub(crate) use wire::Ended;
@@ -121,6 +123,9 @@ pub struct PermissionAsk {
 /// Answers what an agent asks leave for.
 pub(crate) trait Asker: Sync {
     fn allow(&self, ask: PermissionAsk) -> BoxFuture<'_, bool>;
+
+    /// Hears what the agent does, as it starts doing it.
+    fn step(&self, _step: Step) {}
 }
 
 #[cfg(test)]

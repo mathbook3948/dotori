@@ -1093,3 +1093,47 @@ test("a phone asks for a settings part and sets one of its rows", () => {
     was: "a",
   });
 });
+
+test("a handed job reads as its card, and how it goes as its news", () => {
+  expect(
+    heardEvent(
+      '{"kind":"job","id":"j1","title":"Weekly weather","about":" Asked for the week. ","at":5}',
+      "1",
+      read,
+    ),
+  ).toEqual({
+    kind: "job",
+    job: {
+      id: "j1",
+      title: "Weekly weather",
+      about: "Asked for the week.",
+      at: 5,
+      ended: null,
+    },
+  });
+  expect(
+    heardEvent(
+      '{"kind":"job_now","now":{"id":"j1","started":10,"steps":[{"at":20,"said":"Searched"},{"at":30,"said":"Wrote notes.md"}],"count":5,"ended":{"at":40,"finished":true}}}',
+      "2",
+      read,
+    ),
+  ).toEqual({
+    kind: "jobNow",
+    now: {
+      id: "j1",
+      started: 10,
+      steps: [
+        { id: "3", at: 20, said: "Searched" },
+        { id: "4", at: 30, said: "Wrote notes.md" },
+      ],
+      count: 5,
+      ended: { at: 40, finished: true },
+    },
+  });
+  expect(
+    heardEvent('{"kind":"job","id":"","title":"x"}', "3", read),
+  ).toBeNull();
+  expect(
+    heardEvent('{"kind":"job_now","now":{"id":""}}', "4", read),
+  ).toBeNull();
+});

@@ -142,7 +142,11 @@ enum ActionForm {
 
 #[derive(Serialize, Deserialize)]
 struct SpecForm {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    id: String,
     title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    about: String,
     brief: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     folder: Option<String>,
@@ -320,7 +324,9 @@ fn action_form(action: &Action) -> ActionForm {
 
 fn spec_form(spec: &SubSessionSpec) -> SpecForm {
     SpecForm {
+        id: spec.id.clone(),
         title: spec.title.clone(),
+        about: spec.about.clone(),
         brief: spec.brief.clone(),
         folder: spec.folder.clone(),
         provider: spec.provider.clone(),
@@ -473,7 +479,9 @@ fn action(form: ActionForm) -> Result<Action, String> {
 
 fn spec_of(form: SpecForm) -> SubSessionSpec {
     SubSessionSpec {
+        id: form.id,
         title: form.title,
+        about: form.about,
         brief: form.brief,
         folder: form.folder,
         provider: form.provider,

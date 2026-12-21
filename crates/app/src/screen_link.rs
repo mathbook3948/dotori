@@ -26,6 +26,8 @@ pub(crate) struct Picture {
     pub(crate) bgra: Vec<u8>,
     pub(crate) page_width: f64,
     pub(crate) page_height: f64,
+    /// The browser window the picture is of.
+    pub(crate) view: Option<String>,
 }
 
 pub(crate) enum Seen {
@@ -156,6 +158,7 @@ pub(crate) fn understood(line: &str) -> Option<Seen> {
                 bgra: rgba.into_raw(),
                 page_width: size("width", width),
                 page_height: size("height", height),
+                view: value.get("view").and_then(Value::as_str).map(str::to_owned),
             }))
         }
         _ => None,

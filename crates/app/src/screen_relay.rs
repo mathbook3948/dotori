@@ -43,6 +43,7 @@ const LINKED_EVERY: Duration = Duration::from_secs(5);
 const LONGEST_LINE: u64 = 8 * 1024 * 1024;
 const LONGEST_INPUT: u64 = 64 * 1024;
 const FRAME_ROOM: usize = 2 * LONGEST_LINE as usize;
+const FRAME_SETTLE: Duration = Duration::from_millis(250);
 const CONNECTIONS: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -306,18 +307,35 @@ impl ScreenRelay {
         let moved = moved(watched, Holder::Here, Some(linked));
         tokio::pin!(moved);
         let mut every = time::interval(LINKED_EVERY);
+        let mut newest = Newest::default();
+        let settled = time::sleep(FRAME_SETTLE);
+        tokio::pin!(settled);
         loop {
             tokio::select! {
                 line = lines.recv() => {
                     let Some(line) = line else { break };
                     let message = json!({ "kind": LINE, "stream": stream, "line": line });
                     let sent = if is_frame(&line) {
-                        linked.hub.offer(&pc, &message, FRAME_ROOM) || still_linked(linked, &pc, link)
+                        let queued = linked.hub.offer(&pc, &message, FRAME_ROOM);
+                        newest.framed(message, queued && linked.hub.reached_directly(&pc));
+                        settled.as_mut().reset(time::Instant::now() + FRAME_SETTLE);
+                        queued || still_linked(linked, &pc, link)
                     } else {
                         linked.hub.send(&pc, message)
                     };
                     if !sent {
                         break;
+                    }
+                }
+                () = &mut settled, if newest.unsure() => {
+                    if let Some(message) = newest.settle()
+                        && !linked.hub.offer(&pc, &message, usize::MAX)
+                    {
+                        if !still_linked(linked, &pc, link) {
+                            break;
+                        }
+                        newest.framed(message, false);
+                        settled.as_mut().reset(time::Instant::now() + FRAME_SETTLE);
                     }
                 }
                 input = inputs.recv() => {
@@ -353,6 +371,23 @@ impl ScreenRelay {
             .await
             .ok()?;
         Some(stream)
+    }
+}
+
+#[derive(Default)]
+struct Newest(Option<Value>);
+
+impl Newest {
+    fn framed(&mut self, message: Value, arrives: bool) {
+        self.0 = (!arrives).then_some(message);
+    }
+
+    fn unsure(&self) -> bool {
+        self.0.is_some()
+    }
+
+    fn settle(&mut self) -> Option<Value> {
+        self.0.take()
     }
 }
 

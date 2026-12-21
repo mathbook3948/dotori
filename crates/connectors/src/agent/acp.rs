@@ -10,6 +10,7 @@ use super::Asker;
 use super::Opening;
 use super::PermissionAsk;
 use super::Piece;
+use super::steps;
 use super::wire::ANSWER_LIMIT;
 use super::wire::CUT;
 use super::wire::Ended;
@@ -243,6 +244,11 @@ impl Listener for Heard<'_> {
         if method == "session/update" {
             if let Some(update) = params.get("update") {
                 self.reply.heard(update);
+                if update.get("sessionUpdate").and_then(Value::as_str) == Some("tool_call")
+                    && let Some(step) = steps::of_acp(update)
+                {
+                    self.asker.step(step);
+                }
             }
             return Ok(());
         }

@@ -1781,6 +1781,57 @@ fn browser_state(
     cx.run_until_parked();
 }
 
+fn picture_of(view: &str) -> crate::screen_link::Seen {
+    crate::screen_link::Seen::Frame(crate::screen_link::Picture {
+        width: 2,
+        height: 2,
+        bgra: vec![0; 16],
+        page_width: 1280.0,
+        page_height: 800.0,
+        view: Some(view.to_owned()),
+    })
+}
+
+fn previewed(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> bool {
+    view.read_with(cx, |view, cx| match view.browser_ask(cx) {
+        Some(BrowserAsk::Page { picture, .. }) => picture.is_some(),
+        _ => false,
+    })
+}
+
+#[gpui::test]
+fn the_ask_shows_only_a_picture_of_the_window_the_browser_shows_now(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    browser_state(
+        &view,
+        cx,
+        &wired,
+        serde_json::json!({"mode": "agent", "view": "run-tab", "ask": 1, "asked": "로그인해 주세요"}),
+    );
+    wired.shown.send(picture_of("run-tab")).expect("sent");
+    cx.run_until_parked();
+    assert!(previewed(&view, cx));
+
+    browser_state(
+        &view,
+        cx,
+        &wired,
+        serde_json::json!({"mode": "agent", "view": "main-tab", "ask": 1, "asked": "로그인해 주세요"}),
+    );
+    assert!(!previewed(&view, cx), "the other tab's picture is gone");
+    wired.shown.send(picture_of("run-tab")).expect("sent");
+    cx.run_until_parked();
+    assert!(
+        !previewed(&view, cx),
+        "a late picture of the other tab is left out"
+    );
+
+    wired.shown.send(picture_of("main-tab")).expect("sent");
+    cx.run_until_parked();
+    assert!(previewed(&view, cx));
+}
+
 #[gpui::test]
 fn the_browser_asks_with_a_card_and_opens_in_a_window_of_its_own(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
@@ -4827,4 +4878,49 @@ fn a_microphone_that_cannot_open_says_so_under_the_composer(cx: &mut TestAppCont
         view.read_with(cx, |view, _| view.status()),
         Some(String::from(words().chat.microphone_failed))
     );
+}
+
+fn with_a_broken_microphone(
+    cx: &mut TestAppContext,
+) -> (Entity<ChatView>, &mut VisualTestContext, Wired) {
+    speak(Language::Korean);
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    view.update(cx, |view, cx| {
+        view.ears = Some(crate::dictation::Ears::made(
+            || Err(String::from("this PC has no microphone")),
+            |_| Ok(String::new()),
+        ));
+        cx.notify();
+    });
+    cx.update(|window, cx| {
+        let field = view.read(cx).input.focus_handle(cx);
+        window.focus(&field);
+    });
+    cx.run_until_parked();
+    press_microphone_for(cx, dictation::HELD * 2);
+    assert!(view.read_with(cx, |view, _| view.status()).is_some());
+    (view, cx, wired)
+}
+
+#[gpui::test]
+fn a_dictation_failure_goes_once_the_owner_types(cx: &mut TestAppContext) {
+    let (view, cx, _wired) = with_a_broken_microphone(cx);
+
+    cx.simulate_input("내");
+
+    assert_eq!(view.read_with(cx, |view, _| view.status()), None);
+}
+
+#[gpui::test]
+fn a_dictation_failure_goes_by_itself_after_a_moment(cx: &mut TestAppContext) {
+    let (view, cx, _wired) = with_a_broken_microphone(cx);
+
+    cx.executor().advance_clock(dictation::FAILURE_SHOWN / 2);
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.status()).is_some());
+    cx.executor().advance_clock(dictation::FAILURE_SHOWN);
+    cx.run_until_parked();
+
+    assert_eq!(view.read_with(cx, |view, _| view.status()), None);
 }

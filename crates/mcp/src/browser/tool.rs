@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::clock::now_ms;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolName;
 use reqwest::Url;
 use serde_json::Value;
@@ -36,6 +37,7 @@ use super::card_waiting;
 use super::events::window_closed;
 use super::owner_holds;
 use super::page::Page;
+use super::tabs::Answered;
 use super::tabs::OpenTab;
 
 const RUN_WAIT: Duration = Duration::from_secs(100);
@@ -259,10 +261,11 @@ impl BrowserTool {
             step.leave(false, None);
             return Err(error);
         }
+        let dialogs = dialogs_note(&own.take_answered());
         let whole = [&said, &shown]
             .map(|part| part.as_ref().map_or_else(String::as_str, String::as_str))
             .concat();
-        if let Err(error) = self.browser.released(&whole, &stored) {
+        if let Err(error) = self.browser.released(&format!("{dialogs}{whole}"), &stored) {
             step.leave(false, None);
             return Err(error);
         }
@@ -283,6 +286,12 @@ impl BrowserTool {
             (Err(error), Err(page)) => Err(format!("{error}\n\nThe page cannot be shown: {page}")),
             (Ok(said), Err(page)) => Err(format!("{said}{page}")),
         };
+        let told = if dialogs.is_empty() {
+            told
+        } else {
+            let first = |text: String| format!("{dialogs}\n\n{text}");
+            told.map(first).map_err(first)
+        };
         let (ok, result) = recorded(crossed, &told, &page_only);
         step.leave(ok, Some(result));
         let head = |text: String| match &header {
@@ -295,6 +304,44 @@ impl BrowserTool {
 
 pub(super) const POPUP_NOTE: &str = "This is a window the page opened. Your browser tools act on it until it \
                           closes, then on the page that opened it.";
+
+/// What the pages said in the dialogs dotori answered, and how it answered each, as facts, or
+/// nothing when there were none.
+pub(super) fn dialogs_note(answered: &[Answered]) -> String {
+    let lines: Vec<String> = answered
+        .iter()
+        .map(|dialog| {
+            let Answered {
+                kind,
+                site,
+                message,
+                accepted,
+            } = dialog;
+            let fact = match (kind.as_str(), accepted) {
+                ("alert", _) => {
+                    format!("{site} showed an alert: \"{message}\". dotori closed it with OK.")
+                }
+                ("confirm", _) => {
+                    format!("{site} asked to confirm: \"{message}\". dotori answered Cancel.")
+                }
+                ("prompt", _) => format!(
+                    "{site} asked for text: \"{message}\". dotori answered Cancel and gave no text."
+                ),
+                ("beforeunload", _) => {
+                    format!("{site} asked whether to leave it. dotori let it leave.")
+                }
+                (kind, true) => {
+                    format!("{site} showed a {kind} dialog: \"{message}\". dotori accepted it.")
+                }
+                (kind, false) => {
+                    format!("{site} showed a {kind} dialog: \"{message}\". dotori dismissed it.")
+                }
+            };
+            Told::happened(fact).text()
+        })
+        .collect();
+    lines.join("\n")
+}
 
 pub(super) fn chooser(open: &OpenTab) -> Option<Value> {
     open.chooser.lock().expect("unpoisoned").clone()

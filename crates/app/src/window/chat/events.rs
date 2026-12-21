@@ -49,6 +49,7 @@ impl ChatView {
         let pasted = cx.subscribe(&input, |view, _, pasted: &PastedPicture, cx| {
             view.keep_pasted(pasted.0.clone(), cx)
         });
+        let typed = cx.observe(&input, |view, _, cx| view.composer_changed(cx));
         let closed = cx.entity().downgrade();
         cx.on_window_closed(move |cx| {
             let closed = closed.clone();
@@ -121,6 +122,9 @@ impl ChatView {
             clicked: HashSet::new(),
             whole: HashSet::new(),
             unfolded: HashMap::new(),
+            jobs: HashMap::new(),
+            jobs_open: HashMap::new(),
+            ticking: None,
             failure_open: None,
             live: false,
             entered: HashMap::new(),
@@ -164,7 +168,7 @@ impl ChatView {
             watched_sent: None,
             ears: None,
             dictating: Dictating::Off,
-            dictation_failed: None,
+            _typed: typed,
         }
     }
 
@@ -187,6 +191,8 @@ impl ChatView {
                 self.clicked.clear();
                 self.whole.clear();
                 self.unfolded.clear();
+                self.jobs.clear();
+                self.jobs_open.clear();
                 self.failure_open = None;
                 self.browser_at = None;
                 self.rooms.clear();
@@ -238,6 +244,9 @@ impl ChatView {
             ToWindow::Live => self.live = true,
             ToWindow::Reveal { at } => self.reveal(at, cx),
             ToWindow::Working { busy } => self.busy = busy,
+            ToWindow::JobNow { now } => {
+                self.jobs.insert(now.id.clone(), now);
+            }
             event => self.show(event, now(cx)),
         }
     }
