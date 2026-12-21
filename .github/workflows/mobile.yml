@@ -215,6 +215,7 @@ jobs:
       - run: mise run mobile-ios
         env:
           USE_CCACHE: "1"
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
       - run: bun tools/device.ts ios-shot
         working-directory: mobile
         timeout-minutes: 15
