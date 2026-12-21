@@ -161,21 +161,8 @@ jobs:
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
         with:
+          cache-disabled: ${{ runner.os == 'Windows' }}
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-      - id: ndk
-        shell: bash
-        working-directory: mobile
-        run: |
-          bun install --frozen-lockfile
-          version=$(sed -n 's/^ndkVersion = "\(.*\)"$/\1/p' node_modules/react-native/gradle/libs.versions.toml)
-          [ -n "$version" ] || { echo "React Native's NDK version was not found"; exit 1; }
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: |
-            ${{ env.ANDROID_HOME }}/ndk/${{ steps.ndk.outputs.version }}
-            ${{ env.ANDROID_HOME }}/cmake/3.22.1
-          key: android-sdk-${{ runner.os }}-ndk-${{ steps.ndk.outputs.version }}-cmake-3.22.1
       - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
         with:
           key: android-${{ runner.os }}

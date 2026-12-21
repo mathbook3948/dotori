@@ -41,6 +41,7 @@ use crate::window::table::Width;
 use crate::window::table::table;
 use crate::window::theme::Theme;
 use crate::window::wheel::brought_into_view;
+use crate::window::when::near_day;
 use crate::words::words;
 
 const REFRESH: Duration = Duration::from_secs(5);
@@ -313,7 +314,7 @@ fn next_run(routine: &Routine, zone: &TimeZone, now: Timestamp) -> Option<String
 pub(crate) fn coming_at(at: DateTime, today: Date) -> String {
     format!(
         "{} {}",
-        coming_day(at.date(), today),
+        near_day(at.date(), today),
         (words().routines.clock)(at.hour(), at.minute())
     )
 }
@@ -327,24 +328,6 @@ pub(crate) fn next_at(routine: &Routine, zone: &TimeZone, now: Timestamp) -> Opt
             .to_zoned_datetime(zone.clone())
             .datetime(),
     )
-}
-
-/// The day of a coming run as the owner reads it: today, tomorrow, a short date within the
-/// coming year, or the whole date past it.
-pub(crate) fn coming_day(day: Date, today: Date) -> String {
-    let strings = &words().routines;
-    let within_a_year = day.year() == today.year()
-        || (day.year() == today.year() + 1
-            && (day.month(), day.day()) < (today.month(), today.day()));
-    if day == today {
-        String::from(strings.today)
-    } else if today.tomorrow().is_ok_and(|tomorrow| tomorrow == day) {
-        String::from(strings.tomorrow)
-    } else if within_a_year {
-        (strings.short_day)(day)
-    } else {
-        format!("{}.{:02}.{:02}", day.year(), day.month(), day.day())
-    }
 }
 
 /// The name a connection goes by, as its own mark spells it.
