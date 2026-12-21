@@ -62,6 +62,13 @@ jobs:
       - name: Start Google Chrome on Windows after the other tests, since its start slows every program started beside it
         if: runner.os == 'Windows' && steps.scope.outputs.rust != 'false'
         run: cargo nextest run --workspace --locked --run-ignored only -E "test(/on_windows_with_google_chrome/)"
+      - name: List every Chrome process still running after the tests
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.scope.outputs.rust != 'false' }}
+        shell: pwsh
+        run: |
+          $left = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'")
+          "chrome.exe processes: $($left.Count)"
+          $left | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }
       - name: Only docs, agent notes or the phone app changed, which the mobile workflow checks, so run the guards alone
         if: steps.scope.outputs.rust == 'false'
         run: mise run guards

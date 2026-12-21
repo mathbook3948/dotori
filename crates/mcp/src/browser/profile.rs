@@ -187,7 +187,7 @@ async fn clear_marks(profile: &Path) {
 }
 
 #[cfg(windows)]
-fn browsers_on(profile: &Path) -> Vec<u32> {
+pub(super) fn browsers_on(profile: &Path) -> Vec<u32> {
     const LISTED: &str = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and \
         $_.CommandLine.Contains('--user-data-dir=' + $env:DOTORI_PROFILE) } | \
         ForEach-Object { $_.ProcessId }";

@@ -752,6 +752,18 @@ async fn a_browser_an_ended_dotori_left_is_ended_and_a_new_one_starts_on_windows
     assert!(ended.is_ok(), "the left browser still runs");
     drop(running);
     browser.forget().await;
+    let until = std::time::Instant::now() + CLOSE_WAIT;
+    loop {
+        let still = super::profile::browsers_on(&profile);
+        if still.is_empty() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "processes on the profile outlived the browser: {still:?}"
+        );
+        time::sleep(POLL).await;
+    }
     let _ = std::fs::remove_dir_all(&base);
 }
 
