@@ -221,6 +221,7 @@ jobs:
       - run: mise run mobile-ios
         env:
           USE_CCACHE: "1"
+          CCACHE_BINARY: /opt/homebrew/bin/ccache
       - name: Show what the build's ccache stored and keep it within the cache step's size
         if: ${{ !cancelled() }}
         run: |
