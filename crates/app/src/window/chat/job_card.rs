@@ -29,10 +29,10 @@ use crate::window::icons::RUNNER_ICON;
 use crate::window::identity;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::now;
-use crate::window::parts::on_dotori_side;
+use crate::window::parts::Card;
+use crate::window::parts::card;
 use crate::window::parts::prose_in;
 use crate::window::select::Pen;
-use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::words::words;
 
@@ -180,7 +180,7 @@ impl ChatView {
         (id, title, about, ended): (&str, &str, &str, Option<JobEnd>),
         pen: &Pen,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Card {
         let going = self.going(id, ended);
         let opened = self.jobs_open.get(id).copied();
         let said = going.said();
@@ -255,23 +255,15 @@ impl ChatView {
             };
             entering(self.job_details(theme, &going, about, pen), progress)
         });
-        on_dotori_side(
-            div()
-                .debug_selector({
-                    let id = id.to_owned();
-                    move || format!("job-card-{id}")
-                })
-                .flex()
-                .flex_col()
-                .gap_3()
-                .px_4()
-                .py_3()
-                .rounded_xl()
-                .card(theme)
-                .w_full()
-                .child(head)
-                .children(folded),
-        )
+        card(theme, theme.surface)
+            .debug_selector({
+                let id = id.to_owned();
+                move || format!("job-card-{id}")
+            })
+            .border_t_1()
+            .border_color(theme.rim)
+            .child(head)
+            .children(folded)
     }
 
     fn job_details(&self, theme: &Theme, going: &Going, about: &str, pen: &Pen) -> Div {
