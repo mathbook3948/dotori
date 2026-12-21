@@ -600,7 +600,7 @@ test("the browser's menu turns on the trackpad pointer, its help opens and close
   expect(await page.getByTestId("page-card").count()).toBe(0);
 });
 
-test("the avatar menu opens the routines page, where a routine turns off and swipes away", async () => {
+test("the avatar menu opens the routines page, where a routine turns off, and only a pull past half the row removes it", async () => {
   const page = await opened("light");
   await page.getByTestId("avatar").click();
   await page.getByTestId("place-routines").click();
@@ -624,9 +624,16 @@ test("the avatar menu opens the routines page, where a routine turns off and swi
     throw new Error("the routine is not drawn");
   }
   const y = box.y + box.height / 2;
-  await page.mouse.move(box.x + box.width / 2, y);
+  const x = box.x + box.width * 0.8;
+  await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 - 140, y, { steps: 12 });
+  await page.mouse.move(x - box.width * 0.4, y, { steps: 12 });
+  await page.mouse.up();
+  await Bun.sleep(300);
+  expect(await page.getByTestId("routine").count()).toBe(3);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - box.width * 0.7, y, { steps: 12 });
   await page.mouse.up();
   await page.getByTestId("routine").nth(2).waitFor({ state: "detached" });
   expect(await read(page.getByTestId("routine").first())).toContain(

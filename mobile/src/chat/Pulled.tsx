@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import {
   GestureDetector,
@@ -14,8 +14,16 @@ import Animated, {
 } from "react-native-reanimated";
 import { tick } from "../feel";
 import { motion } from "../theme";
-import { ICON, PULL_TO_REPLY, type Sheet } from "./look";
-import { STAY_STILL, START_PULL, isPast, pulledTo } from "./pull";
+import { ICON, type Sheet } from "./look";
+import {
+  STAY_STILL,
+  START_PULL,
+  isPast,
+  pulledTo,
+  REPLY_REACH,
+  reachOf,
+  type Pulling,
+} from "./pull";
 
 const SETTLE = {
   duration: Number.parseInt(motion.follow.duration, 10),
@@ -29,7 +37,6 @@ const SMALLEST = 0.6;
 const POPPED = 0.15;
 
 export type PullAction = { readonly name: string; readonly label: string };
-export type PullShape = "owner" | "assistant" | "routine";
 
 export function Pulled({
   testID,
@@ -43,7 +50,7 @@ export function Pulled({
   children,
 }: {
   readonly testID: string;
-  readonly shape: PullShape;
+  readonly shape: Pulling;
   readonly styles: Sheet;
   readonly icon: keyof typeof Ionicons.glyphMap;
   readonly color: string;
@@ -52,6 +59,8 @@ export function Pulled({
   readonly heldBy?: ReturnType<typeof useLongPressGesture>;
   readonly children: ReactNode;
 }) {
+  const [width, setWidth] = useState(0);
+  const reach = reachOf(shape, width);
   const passed = useRef(false);
   const pull = useSharedValue(0);
   const ready = useSharedValue(0);
@@ -63,9 +72,9 @@ export function Pulled({
     failOffsetY: [-STAY_STILL, STAY_STILL],
     requireToFail: heldBy,
     onUpdate(event) {
-      const moved = pulledTo(event.translationX, PULL_TO_REPLY);
+      const moved = pulledTo(event.translationX, reach);
       pull.set(moved);
-      const past = isPast(moved, PULL_TO_REPLY);
+      const past = isPast(moved, reach);
       if (past !== passed.current) {
         passed.current = past;
         ready.set(withTiming(past ? 1 : 0, POP));
@@ -88,7 +97,7 @@ export function Pulled({
     transform: [{ translateX: pull.get() }],
   }));
   const showing = useAnimatedStyle(() => {
-    const shown = Math.min(1, Math.max(0, -pull.get() / PULL_TO_REPLY));
+    const shown = Math.min(1, Math.max(0, -pull.get() / REPLY_REACH));
     return {
       opacity: shown,
       transform: [
@@ -105,6 +114,7 @@ export function Pulled({
       <View
         testID={testID}
         style={shape === "routine" ? styles.routineSlot : styles.lineRow}
+        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         accessible={said !== undefined}
         accessibilityLabel={said?.label}
         accessibilityActions={said === undefined ? undefined : [said.action]}
