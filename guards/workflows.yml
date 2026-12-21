@@ -36,7 +36,7 @@ rule:
           regex: ^uses$
       - has:
           field: value
-          regex: publish\.yml$
+          regex: publish\.yml["']?$
   not:
     has:
       kind: block_mapping_pair
