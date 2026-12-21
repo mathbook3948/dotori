@@ -37,6 +37,10 @@ export const ROUND = 48;
 export const POINTER = 22;
 export const AWAY_FROM_LATEST = 240;
 export const FOLLOW_SLACK = 48;
+export const SHOWN_FIRST = 60;
+export const SHOWN_MORE = 60;
+export const KEEPS_PLACE = Platform.OS !== "web";
+export const WINDOW = 21;
 export const EXPAND_MS = Number.parseInt(motion.expand.duration, 10);
 export const GLASS_IN = {
   style: "regular",
@@ -469,6 +473,7 @@ function sheet(scheme: Scheme) {
     },
     lineArea: { flex: 1, justifyContent: "flex-end" },
     lineList: { flexGrow: 0, flexShrink: 1 },
+    unplaced: { opacity: 0 },
     lines: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
     ownerRow: {
       flexDirection: "row",

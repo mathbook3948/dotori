@@ -413,6 +413,7 @@ export type LinkEvent =
   | { readonly kind: "noticeGone"; readonly tag: string }
   | { readonly kind: "noticesGone" }
   | { readonly kind: "again" }
+  | { readonly kind: "live" }
   | { readonly kind: "working"; readonly busy: boolean }
   | { readonly kind: "closed" };
 

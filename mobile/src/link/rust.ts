@@ -497,6 +497,9 @@ export function heardEvent(
   if (field(said, "kind") === "again") {
     return { kind: "again" };
   }
+  if (field(said, "kind") === "live") {
+    return { kind: "live" };
+  }
   if (field(said, "kind") === "working") {
     return { kind: "working", busy: field(said, "busy") === true };
   }

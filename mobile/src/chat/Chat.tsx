@@ -41,7 +41,11 @@ import {
   TOUCHES_STEER,
   FOLLOW_SLACK,
   ICON,
+  KEEPS_PLACE,
+  WINDOW,
   RISE,
+  SHOWN_FIRST,
+  SHOWN_MORE,
   sheets,
 } from "./look";
 import { Glass } from "./Glass";
@@ -90,7 +94,16 @@ export function Chat() {
   const steered = useRef(false);
   const contentHeight = useRef(0);
   const viewHeight = useRef(0);
-  const shown = useRef(false);
+  const offset = useRef(Number.POSITIVE_INFINITY);
+  const settled = useRef(false);
+  const marked = useRef("");
+  const loading = useRef(false);
+  const seeking = useRef<string | null>(null);
+  const [onScreen, setOnScreen] = useState(false);
+  const [top, setTop] = useState<string | null>(null);
+  const kept = top === null ? -1 : items.findIndex((item) => item.id === top);
+  const from = kept >= 0 ? kept : Math.max(0, items.length - SHOWN_FIRST);
+  const shownItems = from === 0 ? items : items.slice(from);
   const [away, setAway] = useState(false);
   const [placesAt, setPlacesAt] = useState<number | null>(null);
   const [under, setUnder] = useState(0);
@@ -107,6 +120,7 @@ export function Chat() {
 
   function scrolled(event: NativeSyntheticEvent<NativeScrollEvent>) {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    offset.current = contentOffset.y;
     const left =
       contentSize.height - layoutMeasurement.height - contentOffset.y;
     if (left <= FOLLOW_SLACK) {
@@ -143,12 +157,52 @@ export function Chat() {
     });
   }
 
-  function grew(_width: number, height: number) {
-    contentHeight.current = height;
-    if (following.current) {
-      toEnd(shown.current);
-      shown.current = true;
+  function seek() {
+    const id = seeking.current;
+    const index = shownItems.findIndex((item) => item.id === id);
+    if (id !== null && index >= 0) {
+      seeking.current = null;
+      list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
     }
+  }
+
+  function settle() {
+    if (
+      !settled.current &&
+      shownItems.length > 0 &&
+      over > 0 &&
+      under > 0 &&
+      contentHeight.current > 0 &&
+      viewHeight.current > 0
+    ) {
+      toEnd(false);
+      settled.current = true;
+      if (top === null) {
+        setTop(shownItems[0]?.id ?? null);
+      }
+      setOnScreen(true);
+    }
+  }
+
+  function grew(_width: number, height: number) {
+    const before = contentHeight.current;
+    contentHeight.current = height;
+    const mark = `${shownItems.at(-1)?.id ?? ""}|${String(thinking)}`;
+    const arrived = settled.current && mark !== marked.current;
+    marked.current = mark;
+    if (shownItems.length === 0) {
+      settled.current = false;
+      setOnScreen(false);
+      setTop(null);
+      return;
+    }
+    const loaded = loading.current;
+    loading.current = false;
+    if (!loaded && following.current) {
+      toEnd(arrived && height > before);
+    }
+    seek();
+    settle();
   }
 
   function resized(event: LayoutChangeEvent) {
@@ -156,6 +210,20 @@ export function Chat() {
     if (following.current) {
       toEnd(false);
     }
+    settle();
+  }
+
+  function more() {
+    if (
+      !settled.current ||
+      from === 0 ||
+      loading.current ||
+      offset.current > viewHeight.current
+    ) {
+      return;
+    }
+    loading.current = true;
+    setTop(items[Math.max(0, from - SHOWN_MORE)]?.id ?? null);
   }
 
   function pulled() {
@@ -173,7 +241,12 @@ export function Chat() {
     if (target !== null && target !== undefined && index >= 0) {
       following.current = false;
       chat.seek(target.id);
-      list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+      seeking.current = target.id;
+      if (index < from) {
+        setTop(items[Math.max(0, index - SHOWN_MORE)]?.id ?? null);
+      } else {
+        seek();
+      }
     }
   }
 
@@ -189,8 +262,18 @@ export function Chat() {
             <FlatList
               ref={list}
               testID="lines"
-              style={styles.lineList}
-              data={items}
+              style={[styles.lineList, onScreen ? null : styles.unplaced]}
+              data={shownItems}
+              initialNumToRender={KEEPS_PLACE ? SHOWN_FIRST : shownItems.length}
+              windowSize={
+                KEEPS_PLACE ? undefined : Math.max(WINDOW, shownItems.length)
+              }
+              onStartReached={more}
+              onStartReachedThreshold={1}
+              maintainVisibleContentPosition={
+                KEEPS_PLACE ? { minIndexForVisible: 0 } : undefined
+              }
+              scrollsToTop={false}
               keyExtractor={(item) => item.id}
               renderItem={({ item }) =>
                 item.kind === "line" ? (
@@ -230,8 +313,16 @@ export function Chat() {
                   animated: true,
                 })
               }
+              ListHeaderComponent={<View style={placed({ height: over })} />}
               ListFooterComponent={
-                <ChatFoot thinking={thinking} styles={styles} scheme={scheme} />
+                <>
+                  <ChatFoot
+                    thinking={thinking}
+                    styles={styles}
+                    scheme={scheme}
+                  />
+                  <View style={placed({ height: under })} />
+                </>
               }
               refreshControl={
                 <RefreshControl
@@ -245,10 +336,7 @@ export function Chat() {
               }
               keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={[
-                styles.lines,
-                placed({ paddingTop: over, paddingBottom: under }),
-              ]}
+              contentContainerStyle={styles.lines}
             />
           </BlurTargetView>
           <View

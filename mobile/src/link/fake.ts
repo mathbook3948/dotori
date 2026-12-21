@@ -78,6 +78,7 @@ import {
   SAMPLE_TRAFFIC_ASK,
   SAMPLE_TRAFFIC_ASKED,
   SAMPLE_TRAFFIC_TOLD,
+  sampleBacklog,
 } from "./sample";
 
 export const REPLY_DELAY_MS = 300;
@@ -108,6 +109,7 @@ export type FakePc = {
   readonly bare: boolean;
   readonly away: boolean;
   readonly later: string | null;
+  readonly backlog: number;
 };
 
 export const PLAIN_PC: FakePc = {
@@ -115,6 +117,7 @@ export const PLAIN_PC: FakePc = {
   bare: false,
   away: false,
   later: null,
+  backlog: 0,
 };
 
 export function fakeLink(
@@ -359,6 +362,10 @@ export function fakeLink(
     open(receive) {
       receivers.add(receive);
       receive({ kind: "persona", persona: SAMPLE_PC_PERSONA });
+      for (const said of sampleBacklog(pc.backlog)) {
+        broadcast(said.speaker, said.text, plainBlocks(said.text), null);
+      }
+      receive({ kind: "live" });
       const later = pc.later;
       if (later !== null) {
         setTimeout(() => {

@@ -8,6 +8,7 @@ import {
   type JobNow,
   type Line,
   type Link,
+  type LinkEvent,
   type Room,
   type Traffic,
 } from "../link/link";
@@ -225,6 +226,9 @@ export function chatStore(
   let failures = 0;
   let heard = 0;
   let ticking: ReturnType<typeof setInterval> | null = null;
+  let live = true;
+  let early: LinkEvent[] = [];
+  let quiet = false;
 
   function running(next: Chat): boolean {
     return next.cards.some(
@@ -245,6 +249,10 @@ export function chatStore(
   }
 
   function change(next: Chat) {
+    if (quiet) {
+      chat = next;
+      return;
+    }
     const days =
       next.lines === chat.lines ? next.days : daysOf(next.lines, now());
     const items =
@@ -369,67 +377,101 @@ export function chatStore(
     }
   }
 
+  function hear(event: LinkEvent) {
+    if (event.kind === "line") {
+      receive(event.line);
+    } else if (event.kind === "ask") {
+      asked(event.ask);
+    } else if (event.kind === "decided") {
+      answered(event.id, event.ok ? "allowed" : "declined");
+    } else if (event.kind === "lapsed") {
+      answered(event.id, "lapsed");
+    } else if (event.kind === "ran") {
+      answered(event.id, "done", event.came);
+    } else if (event.kind === "failed") {
+      failed(event.failure, event.detail);
+    } else if (event.kind === "traffic") {
+      heard += 1;
+      const card: Card = {
+        kind: "traffic",
+        id: `traffic-${String(heard)}`,
+        traffic: event.traffic,
+        after: chat.lines.length,
+      };
+      change({ ...chat, cards: [...chat.cards, card] });
+    } else if (event.kind === "job") {
+      handed(event.job);
+    } else if (event.kind === "jobNow") {
+      heardJob(event.now);
+    } else if (event.kind === "named") {
+      change({
+        ...chat,
+        rooms: new Map([
+          ...chat.rooms,
+          [roomKey(event.channel, event.place), event.room],
+        ]),
+      });
+    } else if (event.kind === "form") {
+      formed(event.form);
+    } else if (event.kind === "formClosed") {
+      formClosed(event.id, event.said);
+    } else if (event.kind === "retried") {
+      retried();
+    } else if (event.kind === "again") {
+      change({
+        ...EMPTY,
+        replying: chat.replying,
+        drafts: chat.drafts,
+        tooLarge: chat.tooLarge,
+        pictures: chat.pictures,
+        rooms: chat.rooms,
+        jobs: chat.jobs,
+        opened: chat.opened,
+      });
+    } else if (event.kind === "working") {
+      if (event.busy !== chat.working) {
+        change({ ...chat, working: event.busy });
+      }
+    } else if (chat.working) {
+      change({ ...chat, working: false });
+    }
+  }
+
+  function caughtUp() {
+    live = true;
+    const heard = early;
+    early = [];
+    quiet = true;
+    for (const event of heard) {
+      hear(event);
+    }
+    quiet = false;
+    chat = {
+      ...chat,
+      days: daysOf(chat.lines, now()),
+      items: itemsOf(chat.lines, chat.cards),
+    };
+    keepTicking(chat);
+    for (const listener of listeners) {
+      listener();
+    }
+  }
+
   return {
     subscribe(listener) {
       listeners.add(listener);
       keepTicking(chat);
       close ??= link.open((event) => {
-        if (event.kind === "line") {
-          receive(event.line);
-        } else if (event.kind === "ask") {
-          asked(event.ask);
-        } else if (event.kind === "decided") {
-          answered(event.id, event.ok ? "allowed" : "declined");
-        } else if (event.kind === "lapsed") {
-          answered(event.id, "lapsed");
-        } else if (event.kind === "ran") {
-          answered(event.id, "done", event.came);
-        } else if (event.kind === "failed") {
-          failed(event.failure, event.detail);
-        } else if (event.kind === "traffic") {
-          heard += 1;
-          const card: Card = {
-            kind: "traffic",
-            id: `traffic-${String(heard)}`,
-            traffic: event.traffic,
-            after: chat.lines.length,
-          };
-          change({ ...chat, cards: [...chat.cards, card] });
-        } else if (event.kind === "job") {
-          handed(event.job);
-        } else if (event.kind === "jobNow") {
-          heardJob(event.now);
-        } else if (event.kind === "named") {
-          change({
-            ...chat,
-            rooms: new Map([
-              ...chat.rooms,
-              [roomKey(event.channel, event.place), event.room],
-            ]),
-          });
-        } else if (event.kind === "form") {
-          formed(event.form);
-        } else if (event.kind === "formClosed") {
-          formClosed(event.id, event.said);
-        } else if (event.kind === "retried") {
-          retried();
-        } else if (event.kind === "again") {
-          change({
-            ...EMPTY,
-            replying: chat.replying,
-            drafts: chat.drafts,
-            tooLarge: chat.tooLarge,
-            pictures: chat.pictures,
-            rooms: chat.rooms,
-            jobs: chat.jobs,
-            opened: chat.opened,
-          });
-        } else if (event.kind === "working") {
-          if (event.busy !== chat.working) {
-            change({ ...chat, working: event.busy });
-          }
-        } else if (chat.working) {
-          change({ ...chat, working: false });
+        if (event.kind === "again") {
+          live = false;
+          early = [];
+          hear(event);
+        } else if (event.kind === "live") {
+          caughtUp();
+        } else if (live) {
+          hear(event);
+        } else {
+          early = [...early, event];
         }
       });
       return () => {

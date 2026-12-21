@@ -306,7 +306,6 @@ test("a quote leads back to the line it answers", async () => {
   const page = await opened("light");
   await talked(page, "first", "long ".repeat(400));
   await swipe(page, 1);
-  await page.getByTestId("to-latest").click();
   await say(page, "answer");
   const quoted = saying(page, "first?");
   expect(await inView(page, quoted)).toBe(false);
@@ -864,3 +863,108 @@ test("the avatar opens a menu of places, and a press beside it closes it", async
   await page.getByTestId("places-away").click({ position: { x: 200, y: 700 } });
   await page.getByTestId("places").waitFor({ state: "detached" });
 });
+
+const WHEEL = 400;
+
+type Frame = {
+  readonly shown: boolean;
+  readonly left: number;
+  readonly lines: number;
+};
+
+async function filmed(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const frames: Frame[] = [];
+    Reflect.set(window, "frames_", frames);
+    function look() {
+      const list = document.querySelector('[data-testid="lines"]');
+      if (list instanceof HTMLElement) {
+        const lines = list.querySelectorAll('[data-testid="line"]').length;
+        let shown = lines > 0;
+        for (
+          let node: HTMLElement | null = list;
+          node !== null;
+          node = node.parentElement
+        ) {
+          if (getComputedStyle(node).opacity === "0") {
+            shown = false;
+          }
+        }
+        frames.push({
+          shown,
+          left: list.scrollHeight - list.clientHeight - list.scrollTop,
+          lines,
+        });
+      }
+      requestAnimationFrame(look);
+    }
+    requestAnimationFrame(look);
+  });
+}
+
+function isFrame(value: unknown): value is Frame {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof Reflect.get(value, "shown") === "boolean" &&
+    typeof Reflect.get(value, "left") === "number"
+  );
+}
+
+async function framesOf(page: Page): Promise<readonly Frame[]> {
+  const frames: unknown = await page.evaluate(() =>
+    Reflect.get(window, "frames_"),
+  );
+  return Array.isArray(frames) ? frames.filter(isFrame) : [];
+}
+
+test("a long record opens at its latest line and never scrolls down through it", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open(
+    "/?backlog=3000",
+    { scheme: "light", scale: 1 },
+    filmed,
+  );
+  const last = saying(
+    page,
+    "3000. 「바다로 가는 길」이었어요. 다 읽으면 다음 책도 골라 드릴게요.",
+  );
+  await last.waitFor({ timeout: 30_000 });
+  await Bun.sleep(1500);
+  expect(await inView(page, last)).toBe(true);
+  const shown = (await framesOf(page)).filter((frame) => frame.shown);
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown.filter((frame) => frame.left > 2)).toEqual([]);
+}, 60_000);
+
+test("older lines of a long record fill in above as it is scrolled up, without moving what shows", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?backlog=300", { scheme: "light", scale: 1 });
+  const lines = page.getByTestId("line");
+  await saying(
+    page,
+    "300. 우유, 달걀, 사과, 식빵을 넣어 뒀어요. 더 넣을 게 있으면 말해 주세요.",
+  ).waitFor();
+  const first = await lines.count();
+  const top = saying(page, "241. 내일 아침 일곱 시에 깨워 줄래?");
+  await page.mouse.move(200, 400);
+  let before = 0;
+  for (
+    let turns = 0;
+    turns < 40 && (await lines.count()) === first;
+    turns += 1
+  ) {
+    before = (await top.boundingBox())?.y ?? 0;
+    await page.mouse.wheel(0, -WHEEL);
+    await Bun.sleep(100);
+  }
+  expect(await lines.count()).toBeGreaterThan(first);
+  await Bun.sleep(300);
+  const moved = ((await top.boundingBox())?.y ?? 0) - before;
+  expect(moved).toBeGreaterThanOrEqual(-2);
+  expect(moved).toBeLessThanOrEqual(WHEEL + 2);
+}, 20_000);
