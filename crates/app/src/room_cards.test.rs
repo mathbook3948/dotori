@@ -580,10 +580,7 @@ async fn a_log_in_card_offers_to_stop_asking_and_answers_the_browser_as_the_wind
     );
     assert_eq!(
         card.rows,
-        [(
-            String::from("계정"),
-            String::from("login.coupang.com (쿠팡), minji@example.com")
-        )]
+        [(String::from("계정"), String::from("minji@example.com"))]
     );
     assert_eq!(
         card.notes,

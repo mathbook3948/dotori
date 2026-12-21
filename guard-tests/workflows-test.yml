@@ -1,0 +1,22 @@
+id: publish-call-without-secrets
+valid:
+  - |
+    jobs:
+      publish:
+        uses: ./.github/workflows/publish.yml
+        secrets: inherit
+  - |
+    jobs:
+      build:
+        runs-on: ubuntu-latest
+invalid:
+  - |
+    jobs:
+      publish:
+        uses: ./.github/workflows/publish.yml
+  - |
+    jobs:
+      publish:
+        uses: "./.github/workflows/publish.yml"
+        with:
+          tag: v1

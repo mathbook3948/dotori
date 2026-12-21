@@ -30,6 +30,7 @@ struct Fake {
     releases: Vec<FakeRelease>,
     next_id: u64,
     uploads_left: Option<usize>,
+    unlisted: Vec<u64>,
     runs: BTreeMap<String, Value>,
     jobs: BTreeMap<String, Vec<Value>>,
     writes: Vec<String>,
@@ -143,6 +144,7 @@ impl GitHub for Fake {
                 &self
                     .releases
                     .iter()
+                    .filter(|r| !self.unlisted.contains(&r.id))
                     .map(Self::release_json)
                     .collect::<Vec<_>>(),
                 &query,
@@ -192,6 +194,7 @@ impl GitHub for Fake {
                 let tag = body["tag_name"].as_str().unwrap_or_default().to_owned();
                 let draft = body["draft"].as_bool().unwrap_or(false);
                 let id = self.release(&tag, draft, &[]);
+                self.unlisted.push(id);
                 Ok(json!({ "id": id }))
             }
             ("PATCH", ["releases", id]) => {
@@ -333,6 +336,7 @@ fn a_run_stopped_midway_leaves_a_draft_that_the_next_run_finishes() {
     assert!(fake.of_tag()[0].draft);
 
     fake.uploads_left = None;
+    fake.unlisted.clear();
     assert_eq!(publish(&mut fake, &release), Ok(Published::Now));
     holds_exactly_the_built_files(&fake);
 }
@@ -511,4 +515,15 @@ fn an_annotated_tag_is_followed_to_its_commit() {
 #[test]
 fn a_file_name_is_encoded_in_the_upload_address() {
     assert_eq!(query_value("dotori v1+2.deb"), "dotori%20v1%2B2.deb");
+}
+
+#[test]
+fn a_new_draft_is_filled_by_its_id_before_the_release_list_shows_it() {
+    let (_dir, release) = built();
+    let mut fake = Fake::new();
+
+    assert_eq!(publish(&mut fake, &release), Ok(Published::Now));
+
+    fake.unlisted.clear();
+    holds_exactly_the_built_files(&fake);
 }
