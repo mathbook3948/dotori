@@ -13,6 +13,8 @@ const QUIET = "quiet";
 const BARE = "bare";
 const AWAY = "away";
 const LATER = "later";
+const BACKLOG = "backlog";
+const SILENT = "silent";
 const ROUTE = "route";
 
 function launchedWith(): string | null {
@@ -65,6 +67,8 @@ function sampled(): Sampled | null {
       bare: has(BARE),
       away: has(AWAY),
       later: first(LATER),
+      backlog: Number(first(BACKLOG) ?? 0),
+      silent: has(SILENT),
     },
     route: first(ROUTE),
   };

@@ -37,12 +37,12 @@ type Place = { readonly name: string; readonly steps: readonly string[] };
 const PLACES: readonly Place[] = [
   ...PARTS.map((part) => ({
     name: part,
-    steps: ["avatar", "place-settings", `settings-${part}`],
+    steps: ["menu", "place-settings", `settings-${part}`],
   })),
-  { name: "usage", steps: ["avatar", "place-settings", "settings-usage"] },
-  { name: "routines", steps: ["avatar", "place-routines"] },
-  { name: "memory", steps: ["avatar", "place-memory"] },
-  { name: "skills", steps: ["avatar", "place-skills"] },
+  { name: "usage", steps: ["menu", "place-settings", "settings-usage"] },
+  { name: "routines", steps: ["menu", "place-routines"] },
+  { name: "memory", steps: ["menu", "place-memory"] },
+  { name: "skills", steps: ["menu", "place-skills"] },
 ];
 
 async function went(page: Page, place: Place) {
@@ -77,7 +77,7 @@ test("a part with nothing in it says so, and an unnamed PC shows the name it goe
   const page = await opened("?bare=1");
   await went(page, {
     name: "vault",
-    steps: ["avatar", "place-settings", "settings-vault"],
+    steps: ["menu", "place-settings", "settings-vault"],
   });
   await page.getByTestId("setting-empty").waitFor();
   await page.getByTestId("back").filter({ visible: true }).click();
@@ -90,7 +90,7 @@ test("a part with nothing in it says so, and an unnamed PC shows the name it goe
 
 test("every settings row shows its name, and the PC the phone is joined to sits in About, not the list", async () => {
   const page = await opened("");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   await page.getByTestId("settings").waitFor();
   expect(await page.getByTestId("settings-pc").count()).toBe(0);
@@ -106,7 +106,7 @@ test("every settings row shows its name, and the PC the phone is joined to sits 
 
 test("the phone speaks the language dotori's settings keep, and changing it stays on the page", async () => {
   const page = await opened("");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   await page.getByTestId("settings-general").click();
   await page.getByTestId("setting-language-en").click();
@@ -124,7 +124,7 @@ test("the phone speaks the language dotori's settings keep, and changing it stay
 
 test("a language the PC changes to while a part is open redraws that part in place", async () => {
   const page = await opened("?later=en");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   await page.getByTestId("settings-general").click();
   await page

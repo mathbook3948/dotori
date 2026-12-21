@@ -1,6 +1,8 @@
 //! The box the owner types in, and sending what they wrote.
 
 use dotori_link::window::FromWindow;
+use gpui::AnyElement;
+use gpui::App;
 use gpui::ClickEvent;
 use gpui::Context;
 use gpui::ElementId;
@@ -81,6 +83,41 @@ impl ChatView {
         });
         self.put_off_forms(cx);
         self.screen_changed(cx);
+    }
+
+    /// Whether the button at the end of the composer is the microphone: while nothing is written
+    /// or waiting to be sent, and for as long as dictation runs.
+    pub(super) fn offers_microphone(&self, cx: &App) -> bool {
+        self.ears.is_some()
+            && (self.dictating.on()
+                || (self.input.read(cx).text().trim().is_empty() && self.drafts.is_empty()))
+    }
+
+    fn microphone_or_send(&self, ready: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        if self.offers_microphone(cx) {
+            return self.microphone(theme, cx).into_any_element();
+        }
+        div()
+            .id("send")
+            .debug_selector(|| String::from("send"))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(SEND_SIDE))
+            .rounded_full()
+            .bg(theme.bubble)
+            .text_color(theme.muted)
+            .font_weight(FontWeight::BOLD)
+            .when(ready, |send| {
+                send.main_button(theme)
+                    .cursor_pointer()
+                    .hover(|send| send.opacity(0.9))
+            })
+            .child("↑")
+            .in_tab_order(theme)
+            .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.send(cx)))
+            .into_any_element()
     }
 
     pub(super) fn composer(
@@ -205,31 +242,7 @@ impl ChatView {
                                     .py(px(6.))
                                     .child(self.input.clone()),
                             )
-                            .children(self.ears.is_some().then(|| self.microphone(theme, cx)))
-                            .child(
-                                div()
-                                    .id("send")
-                                    .debug_selector(|| String::from("send"))
-                                    .flex()
-                                    .flex_none()
-                                    .items_center()
-                                    .justify_center()
-                                    .size(px(SEND_SIDE))
-                                    .rounded_full()
-                                    .bg(theme.bubble)
-                                    .text_color(theme.muted)
-                                    .font_weight(FontWeight::BOLD)
-                                    .when(ready, |send| {
-                                        send.main_button(theme)
-                                            .cursor_pointer()
-                                            .hover(|send| send.opacity(0.9))
-                                    })
-                                    .child("↑")
-                                    .in_tab_order(theme)
-                                    .on_click(
-                                        cx.listener(|view, _: &ClickEvent, _, cx| view.send(cx)),
-                                    ),
-                            ),
+                            .child(self.microphone_or_send(ready, theme, cx)),
                     ),
             ))
             .children(status.map(|status| {

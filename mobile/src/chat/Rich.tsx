@@ -2,6 +2,7 @@ import { Text, View } from "react-native";
 import type { Block } from "../link/link";
 import type { Sheet } from "./look";
 import { drawnOf, type Drawn, type DrawnCell, type Piece } from "./drawn";
+import { Snug, type Look } from "./Snug";
 
 function Pieces({
   pieces,
@@ -49,6 +50,26 @@ function Cell({
   );
 }
 
+function textOf(pieces: readonly Piece[]): string {
+  return pieces.map((piece) => piece.text).join("");
+}
+
+function Wrapped({
+  pieces,
+  look,
+  styles,
+}: {
+  readonly pieces: readonly Piece[];
+  readonly look: Look;
+  readonly styles: Sheet;
+}) {
+  return (
+    <Snug said={textOf(pieces)} look={look} styles={styles}>
+      <Pieces pieces={pieces} styles={styles} />
+    </Snug>
+  );
+}
+
 function DrawnBlock({
   block,
   styles,
@@ -60,16 +81,9 @@ function DrawnBlock({
     case "gap":
       return <View style={styles.richGap} />;
     case "line":
-      return (
-        <Text lineBreakStrategyIOS="hangul-word" style={styles.lineText}>
-          <Pieces pieces={block.pieces} styles={styles} />
-        </Text>
-      );
     case "heading":
       return (
-        <Text lineBreakStrategyIOS="hangul-word" style={styles.heading}>
-          <Pieces pieces={block.pieces} styles={styles} />
-        </Text>
+        <Wrapped pieces={block.pieces} look={block.kind} styles={styles} />
       );
     case "item":
       return (
@@ -83,9 +97,7 @@ function DrawnBlock({
           }
         >
           <Text style={styles.mark}>{block.mark}</Text>
-          <Text lineBreakStrategyIOS="hangul-word" style={styles.itemText}>
-            <Pieces pieces={block.pieces} styles={styles} />
-          </Text>
+          <Wrapped pieces={block.pieces} look="item" styles={styles} />
         </View>
       );
     case "code":

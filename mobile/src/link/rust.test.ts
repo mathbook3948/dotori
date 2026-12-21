@@ -100,9 +100,9 @@ test("saying names the line it answers the way the PC reads it", () => {
   });
 });
 
-test("the PC starting over reads as again, and other window news is passed", () => {
+test("the PC starting over reads as again, its catching up as live, and other window news is passed", () => {
   expect(heardEvent('{"kind":"again"}', "1", read)).toEqual({ kind: "again" });
-  expect(heardEvent('{"kind":"live"}', "1", read)).toBeNull();
+  expect(heardEvent('{"kind":"live"}', "1", read)).toEqual({ kind: "live" });
   expect(
     heardEvent('{"kind":"reply","text":"hi","files":[]}', "3", read),
   ).toEqual({

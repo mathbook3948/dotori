@@ -2,7 +2,9 @@
 //! Until one is saved, the system's. Every window and the tray read the same one.
 
 use std::path::Path;
+#[cfg(not(test))]
 use std::sync::OnceLock;
+#[cfg(not(test))]
 use std::sync::RwLock;
 
 use serde::Deserialize;
@@ -49,9 +51,16 @@ pub(crate) fn lenient<'de, D: Deserializer<'de>>(
     )
 }
 
+#[cfg(not(test))]
 const VARIABLE: &str = "DOTORI_LANGUAGE";
 
+#[cfg(not(test))]
 static CHOSEN: RwLock<Option<(Language, Language)>> = RwLock::new(None);
+
+#[cfg(test)]
+thread_local! {
+    static CHOSEN: std::cell::Cell<Option<(Language, Language)>> = const { std::cell::Cell::new(None) };
+}
 
 impl Language {
     /// Every language, in the order the settings window shows them.
@@ -132,6 +141,7 @@ pub(crate) fn settle(path: &Path) -> Result<Option<Language>, String> {
     Ok(Some(language))
 }
 
+#[cfg(not(test))]
 fn overridden() -> Option<Language> {
     static OVERRIDDEN: OnceLock<Option<Language>> = OnceLock::new();
     *OVERRIDDEN.get_or_init(|| {
@@ -146,13 +156,22 @@ fn overridden() -> Option<Language> {
 
 /// Makes `language` the one saved for this process, and the one it speaks from now on.
 /// `DOTORI_LANGUAGE`, set to `ko` or `en`, changes only what this process speaks.
+///
+/// Tests run many homes in one process, so in a test build the choice belongs to the thread that
+/// made it, and a thread that made none speaks English, whatever the locale or `DOTORI_LANGUAGE`.
 pub(crate) fn choose(language: Language) {
-    let speaking = overridden().unwrap_or(language);
-    *CHOSEN
-        .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((language, speaking));
+    #[cfg(not(test))]
+    {
+        let speaking = overridden().unwrap_or(language);
+        *CHOSEN
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((language, speaking));
+    }
+    #[cfg(test)]
+    CHOSEN.with(|chosen| chosen.set(Some((language, language))));
 }
 
+#[cfg(not(test))]
 fn stored() -> (Language, Language) {
     let chosen = *CHOSEN
         .read()
@@ -161,6 +180,13 @@ fn stored() -> (Language, Language) {
         choose(of_system());
         stored()
     })
+}
+
+#[cfg(test)]
+fn stored() -> (Language, Language) {
+    CHOSEN
+        .with(std::cell::Cell::get)
+        .unwrap_or((Language::English, Language::English))
 }
 
 /// The language the settings keep, which the settings window shows.
