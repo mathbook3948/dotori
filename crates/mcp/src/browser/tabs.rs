@@ -107,9 +107,9 @@ pub(crate) struct OpenTab {
     /// The dialogs the page showed while nobody held it, answered at once, that no tool result
     /// has told of yet.
     pub(super) dialogs: std::sync::Mutex<Vec<Answered>>,
-    /// Turns true while the model's code listens for dialogs, which are then held for it.
-    pub(super) listening: AtomicBool,
-    pub(super) held_dialog: watch::Sender<Option<Arc<HeldDialog>>>,
+    /// The sessions whose dialogs are held for the model's code, which listens for them.
+    pub(super) listening: std::sync::Mutex<HashSet<String>>,
+    pub(super) held_dialogs: watch::Sender<Vec<Arc<HeldDialog>>>,
     pub(super) dialogs_seen: AtomicU64,
     pub(super) shown: AtomicBool,
     pub(super) used: std::sync::Mutex<Instant>,
@@ -125,8 +125,8 @@ impl OpenTab {
             popups: std::sync::Mutex::default(),
             chooser: std::sync::Mutex::new(None),
             dialogs: std::sync::Mutex::default(),
-            listening: AtomicBool::new(false),
-            held_dialog: watch::Sender::new(None),
+            listening: std::sync::Mutex::default(),
+            held_dialogs: watch::Sender::new(Vec::new()),
             dialogs_seen: AtomicU64::new(0),
             shown: AtomicBool::new(false),
             used: std::sync::Mutex::new(Instant::now()),
@@ -145,6 +145,10 @@ impl OpenTab {
     /// The dialogs answered since the last call, oldest first.
     pub(super) fn take_answered(&self) -> Vec<Answered> {
         std::mem::take(&mut *self.dialogs.lock().expect("unpoisoned"))
+    }
+
+    pub(super) fn listens(&self, session: &str) -> bool {
+        self.listening.lock().expect("unpoisoned").contains(session)
     }
 
     pub(super) fn touch(&self) {

@@ -443,8 +443,9 @@ impl Tool for BrowserTool {
                  `ref=N` in a locator picks element [N] of the last page read. A locator that matches several elements is refused. What console.log prints and \
                  what the code returns come first in the result, then the page as read_page shows it. \
                  page.on('dialog'), page.once('dialog') and page.waitForEvent('dialog') hand the \
-                 code the page's alerts, confirms and prompts to accept or dismiss; any other \
-                 dialog dotori closes at once, with OK for an alert and Cancel for the rest."
+                 code the page's alerts, confirms and prompts to accept or dismiss, and a listener \
+                 that returns without answering dismisses its dialog. Any other dialog dotori \
+                 closes at once, with OK for an alert and Cancel for the rest."
             }
             Action::Read => {
                 "Returns the page now open in your browser, the one browser every PC of the owner and \

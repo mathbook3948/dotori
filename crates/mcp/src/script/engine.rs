@@ -65,6 +65,7 @@ thread_local! {
 
 enum Up {
     Call(String),
+    Standing(String),
     Now(String),
     Timer(String),
     Log(String),
@@ -107,7 +108,7 @@ pub(super) fn send(op: &str, payload: String) -> String {
                 {
                     bridge.standing.insert(id);
                 }
-                let _ = bridge.up.send(Up::Call(payload));
+                let _ = bridge.up.send(Up::Standing(payload));
             }
             "timer" => {
                 bridge.timers += 1;
@@ -392,6 +393,33 @@ enum Waiter {
 
 type Answer = (Waiter, Result<Value, String>);
 
+fn hand_back(
+    waiter: Waiter,
+    done: Result<Value, String>,
+    natives: &mut Vec<Native>,
+    settled: &mpsc::Sender<Settled>,
+    replies: &mpsc::Sender<String>,
+) {
+    let (ok, value) = match done {
+        Ok(value) => (true, encode(&value, natives)),
+        Err(error) => (false, json!(error)),
+    };
+    match waiter {
+        Waiter::Promise(id) => {
+            let text = value.to_string();
+            let _ = settled.send(Settled {
+                id,
+                timer: false,
+                ok,
+                text,
+            });
+        }
+        Waiter::Thread => {
+            let _ = replies.send(json!({ "ok": ok, "value": value }).to_string());
+        }
+    }
+}
+
 fn call_future<'a>(
     host: &'a dyn Host,
     natives: &[Native],
@@ -472,6 +500,8 @@ pub(crate) async fn evaluate(
 
     let mut natives: Vec<Native> = globals.into_iter().map(|(_, native)| native).collect();
     let mut calls: FuturesUnordered<BoxFuture<'_, Answer>> = FuturesUnordered::new();
+    let mut standing: FuturesUnordered<BoxFuture<'_, Answer>> = FuturesUnordered::new();
+    let mut letting_go: Option<BoxFuture<'_, ()>> = None;
     let mut timers = FuturesUnordered::new();
     let mut logs: Vec<String> = Vec::new();
     let mut finished: Option<Json> = None;
@@ -481,6 +511,10 @@ pub(crate) async fn evaluate(
                 None if finished.is_some() => break,
                 None => return Err(String::from("the script engine stopped without an answer")),
                 Some(Up::Call(text)) => calls.push(call_future(host, &natives, &parse(&text), false)),
+                Some(Up::Standing(text)) if finished.is_none() => {
+                    standing.push(call_future(host, &natives, &parse(&text), false));
+                }
+                Some(Up::Standing(_)) => {}
                 Some(Up::Now(text)) => calls.push(call_future(host, &natives, &parse(&text), true)),
                 Some(Up::Timer(text)) => {
                     let request = parse(&text);
@@ -529,22 +563,18 @@ pub(crate) async fn evaluate(
                     if ended {
                         break;
                     }
+                    standing.clear();
+                    letting_go = Some(host.code_done());
                 }
             },
+            Some(()) = futures_util::future::OptionFuture::from(letting_go.as_mut()) => {
+                letting_go = None;
+            }
             Some((waiter, done)) = calls.next(), if !calls.is_empty() => {
-                let (ok, value) = match done {
-                    Ok(value) => (true, encode(&value, &mut natives)),
-                    Err(error) => (false, json!(error)),
-                };
-                match waiter {
-                    Waiter::Promise(id) => {
-                        let text = value.to_string();
-                        let _ = settled_tx.send(Settled { id, timer: false, ok, text });
-                    }
-                    Waiter::Thread => {
-                        let _ = replies_tx.send(json!({ "ok": ok, "value": value }).to_string());
-                    }
-                }
+                hand_back(waiter, done, &mut natives, &settled_tx, &replies_tx);
+            }
+            Some((waiter, done)) = standing.next(), if !standing.is_empty() => {
+                hand_back(waiter, done, &mut natives, &settled_tx, &replies_tx);
             }
             Some(id) = timers.next(), if !timers.is_empty() => {
                 let _ = settled_tx.send(Settled { id, timer: true, ok: true, text: String::from("null") });
