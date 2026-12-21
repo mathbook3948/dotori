@@ -6,6 +6,7 @@
 - A PC you remove stays removed, and the link key and browser logins kept on a PC are sealed with a key in the system keychain.
 - dotori never reads or hands on files from places that hold keys and logins, such as ssh, cloud tools or password managers.
 - dotori can't answer, cut or widen its own cards: a card with a cut value has no Allow until you open the whole value.
+- dotori's own processes prove themselves to each other before they talk, the browser is driven without a network port on Windows too, and documents are read in a sandbox with no network and no access to your files.
 - Sign-in only opens web pages, and nothing that carries a key follows a redirect.
 - From 0.1.7 on, dotori installs an update only when the release key signed it.
 - Hold the microphone button in the chat to dictate, or press it once to talk and send. dotori recognizes speech on this PC, or through a transcription API you set.
