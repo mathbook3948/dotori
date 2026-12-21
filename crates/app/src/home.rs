@@ -1,4 +1,6 @@
 use std::env;
+use std::fs;
+use std::path::Path;
 use std::path::PathBuf;
 
 use dotori_reach::Private;
@@ -21,15 +23,27 @@ pub(crate) struct Home {
 }
 
 impl Home {
+    /// The home this user's dotori runs in, made private to this user before anything in it is
+    /// opened.
     pub(crate) fn find() -> Result<Self, String> {
-        if let Some(root) = env::var_os(HOME_VARIABLE) {
-            return Ok(Self { root: root.into() });
+        let root = match env::var_os(HOME_VARIABLE) {
+            Some(root) => PathBuf::from(root),
+            None => platform_root()
+                .map(|base| base.join(FOLDER))
+                .ok_or_else(|| format!("cannot find a home folder; set {HOME_VARIABLE}"))?,
+        };
+        Self::closed(root)
+    }
+
+    /// The home at `root`, with it and its top folders made or closed so that only this user can
+    /// go in, whatever made them before. Every file inside is then the user's alone, whatever
+    /// mode it was made with. On Windows the user's profile already keeps it so.
+    pub(crate) fn closed(root: PathBuf) -> Result<Self, String> {
+        let home = Self { root };
+        for folder in [home.root.clone(), home.data(), home.run(), home.cache()] {
+            only_the_user(&folder)?;
         }
-        platform_root()
-            .map(|base| Self {
-                root: base.join(FOLDER),
-            })
-            .ok_or_else(|| format!("cannot find a home folder; set {HOME_VARIABLE}"))
+        Ok(home)
     }
 
     fn data(&self) -> PathBuf {
@@ -202,6 +216,25 @@ impl Home {
     }
 }
 
+#[cfg(unix)]
+fn only_the_user(folder: &Path) -> Result<(), String> {
+    use std::os::unix::fs::DirBuilderExt;
+    use std::os::unix::fs::PermissionsExt;
+
+    let failed = |error: std::io::Error| format!("{}: {error}", folder.display());
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(folder)
+        .map_err(failed)?;
+    fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).map_err(failed)
+}
+
+#[cfg(not(unix))]
+fn only_the_user(folder: &Path) -> Result<(), String> {
+    fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))
+}
+
 #[cfg(target_os = "windows")]
 fn platform_root() -> Option<PathBuf> {
     env::var_os("APPDATA").map(PathBuf::from)
@@ -222,3 +255,7 @@ fn platform_root() -> Option<PathBuf> {
         env::var_os("HOME").map(|home| PathBuf::from(home).join(".local").join("share"))
     })
 }
+
+#[cfg(all(test, unix))]
+#[path = "home.test.rs"]
+mod tests;

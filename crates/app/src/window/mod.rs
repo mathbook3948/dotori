@@ -85,6 +85,7 @@ use gpui::point;
 use gpui::size;
 use tokio::sync::mpsc;
 
+use crate::door::Opener;
 use crate::first_run;
 use crate::home::Home;
 use crate::language;
@@ -269,9 +270,8 @@ fn closed(cx: &mut App) -> bool {
 }
 
 fn take_or_hand_over(home: &Home, which: Which) -> Result<Option<Exclusive>, String> {
-    let lock = home.windows_lock();
     loop {
-        if let Some(taken) = Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)? {
+        if let Some(taken) = Opener::Windows.take_within(home, WINDOW_LOCK_WAIT)? {
             return Ok(Some(taken));
         }
         match front::ask(home, which) {
@@ -279,7 +279,8 @@ fn take_or_hand_over(home: &Home, which: Which) -> Result<Option<Exclusive>, Str
             Some(Shown::Failed) => return Err(format!("cannot open the {} window", which.name())),
             Some(Shown::Closing) => {}
             None => {
-                return Exclusive::try_take_within(&lock, WINDOW_LOCK_WAIT)?
+                return Opener::Windows
+                    .take_within(home, WINDOW_LOCK_WAIT)?
                     .map(Some)
                     .ok_or_else(|| String::from("the windows do not answer"));
             }

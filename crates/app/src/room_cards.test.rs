@@ -24,7 +24,6 @@ use dotori_core::tool::Toolbox;
 use dotori_core::tool::asked_from;
 use dotori_link::window::ToWindow;
 use dotori_mcp::card::Shown;
-use dotori_secret::Secret;
 use tokio::sync::broadcast;
 use tokio::sync::watch;
 use tokio::time;
@@ -128,7 +127,7 @@ impl Desk {
 
     fn with(direct: Option<Place>) -> Self {
         speak(Language::Korean);
-        let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+        let (app, _) = AppChannel::bind().expect("bound");
         let app = Arc::new(app);
         let (cards, screen) = RoomCards::new(Arc::clone(&app));
         let (posts, posts_seen) = mpsc::unbounded_channel();

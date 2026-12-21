@@ -17,7 +17,6 @@ use dotori_desktop::Shot;
 use dotori_desktop::Step;
 use dotori_desktop::Summary;
 use dotori_link::window::ToWindow;
-use dotori_secret::Secret;
 use serde_json::Value;
 use serde_json::json;
 use tokio::time;
@@ -206,7 +205,7 @@ fn here(name: &str, asked: Arc<AtomicUsize>) -> Arc<Desktops> {
 }
 
 fn asking() -> (Arc<Asking>, Arc<AppChannel>) {
-    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    let (app, _) = AppChannel::bind().expect("bound");
     let app = Arc::new(app);
     let asking = Asking::new(
         crate::settings::Asked::default(),

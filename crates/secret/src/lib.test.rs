@@ -50,3 +50,15 @@ fn a_text_and_a_copy_value_convert_and_copy_freely() {
     let again = bytes;
     assert_eq!(bytes.expose(), again.expose());
 }
+
+#[test]
+fn secrets_of_bytes_match_only_the_same_bytes() {
+    let token = Secret::new(String::from("hunter2"));
+
+    assert!(token.matches(b"hunter2"));
+    assert!(!token.matches(b"hunter3"));
+    assert!(!token.matches(b"hunter"));
+    assert!(!token.matches(b""));
+    assert_eq!(token, Secret::from("hunter2"));
+    assert_ne!(token, Secret::from("hunter22"));
+}

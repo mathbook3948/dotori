@@ -102,22 +102,24 @@ fn a_door_is_closed_only_by_the_process_that_opened_it() {
     let scratch = Scratch::new();
     let store = scratch.store();
     let first = Door {
+        name: Name::Daemon,
         port: 4242,
-        token: door::token().expect("random"),
+        secret: door::token().expect("random"),
     };
     let second = Door {
         port: 4343,
-        token: door::token().expect("random"),
+        secret: door::token().expect("random"),
+        ..first.clone()
     };
 
-    assert!(Door::read(&store, door::DAEMON).is_err());
-    store.open_door(door::DAEMON, &first).expect("opened");
-    assert_eq!(Door::read(&store, door::DAEMON).expect("read"), first);
-    store.open_door(door::DAEMON, &second).expect("opened");
-    store.close_door(door::DAEMON, &first).expect("closed");
-    assert_eq!(Door::read(&store, door::DAEMON).expect("read"), second);
-    store.close_door(door::DAEMON, &second).expect("closed");
-    assert!(store.door(door::DAEMON).expect("read").is_none());
+    assert!(door::read(&store, Name::Daemon).is_err());
+    store.open_door(&first).expect("opened");
+    assert_eq!(door::read(&store, Name::Daemon).expect("read"), first);
+    store.open_door(&second).expect("opened");
+    store.close_door(&first).expect("closed");
+    assert_eq!(door::read(&store, Name::Daemon).expect("read"), second);
+    store.close_door(&second).expect("closed");
+    assert!(store.door(Name::Daemon).expect("read").is_none());
 }
 
 #[test]
