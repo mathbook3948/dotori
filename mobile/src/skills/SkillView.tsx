@@ -26,6 +26,11 @@ export function SkillView() {
     setAsking(true);
   }
 
+  function confirm(shown: SkillPage) {
+    tick();
+    skills.confirm(shown);
+  }
+
   return (
     <SafeAreaView
       testID="skill-page"
@@ -33,6 +38,21 @@ export function SkillView() {
       style={styles.screen}
     >
       <PageHead title={opened?.name ?? ""} styles={styles} scheme={scheme}>
+        {page === null || page.confirmed ? null : (
+          <Pressable
+            testID="skill-confirm"
+            accessibilityRole="button"
+            accessibilityLabel={words.confirmSkill}
+            onPress={() => confirm(page)}
+            style={styles.pageBack}
+          >
+            <Ionicons
+              name="checkmark-circle-outline"
+              size={ICON_SMALL + 4}
+              color={palettes[scheme].muted}
+            />
+          </Pressable>
+        )}
         {page === null ? null : (
           <Pressable
             testID="skill-remove"

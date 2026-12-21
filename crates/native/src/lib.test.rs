@@ -109,3 +109,81 @@ fn a_program_written_while_others_start_runs_at_once() {
     let _ = std::fs::remove_dir_all(&folder);
     assert_eq!(busy, 0, "a run of a file written in writing found it busy");
 }
+
+#[cfg(windows)]
+#[test]
+fn a_program_started_with_pipes_alone_holds_their_ends() {
+    use std::io::Read;
+    use std::io::Write;
+    use std::os::windows::io::FromRawHandle;
+
+    const NAME: &str = "tests::a_program_started_with_pipes_alone_holds_their_ends";
+    let ends = std::env::args().find_map(|arg| {
+        let (read, write) = arg.strip_prefix("pipes-")?.split_once('-')?;
+        Some((read.parse::<usize>().ok()?, write.parse::<usize>().ok()?))
+    });
+    if let Some((read, write)) = ends {
+        // ast-grep-ignore
+        // SAFETY: the test that started this program made both handles for it alone.
+        let (mut heard, mut said) = unsafe {
+            (
+                std::fs::File::from_raw_handle(read as _),
+                std::fs::File::from_raw_handle(write as _),
+            )
+        };
+        let mut all = Vec::new();
+        heard.read_to_end(&mut all).expect("read to the end");
+        said.write_all(&all).expect("written back");
+        std::process::exit(0);
+    }
+    if std::env::args().any(|arg| arg == "waits") {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        std::process::exit(0);
+    }
+
+    let own = std::env::current_exe().expect("this test program");
+    for round in 0..8 {
+        let bystanders: Vec<_> = (0..3)
+            .map(|_| {
+                let own = own.clone();
+                std::thread::spawn(move || {
+                    let mut bystander = command(&own);
+                    bystander
+                        .args([NAME, "--exact", "waits"])
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null());
+                    spawn(&mut bystander).expect("a bystander starts")
+                })
+            })
+            .collect();
+        let mut piped = command(&own);
+        piped.args([NAME, "--exact"]);
+        let (mut child, mut to_child, mut from_child) =
+            spawn_with_pipes(&piped, |read, write| format!("pipes-{read}-{write}").into())
+                .expect("started with pipes");
+        let mut bystanders: Vec<_> = bystanders
+            .into_iter()
+            .map(|bystander| bystander.join().expect("joined"))
+            .collect();
+
+        to_child.write_all(b"hello").expect("written");
+        drop(to_child);
+        let (told, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut all = Vec::new();
+            let read = from_child.read_to_end(&mut all).map(|_| all);
+            let _ = told.send(read);
+        });
+        let heard = answer.recv_timeout(std::time::Duration::from_secs(10));
+        for bystander in &mut bystanders {
+            let _ = bystander.kill();
+            let _ = bystander.wait();
+        }
+        let _ = child.kill();
+        let heard = heard
+            .unwrap_or_else(|_| panic!("round {round}: a bystander held an end of the pipes"))
+            .expect("read to the end");
+        assert_eq!(heard, b"hello", "round {round}");
+    }
+}

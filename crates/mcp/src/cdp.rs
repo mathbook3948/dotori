@@ -5,22 +5,14 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use futures_util::SinkExt;
 use futures_util::Stream;
 use futures_util::StreamExt;
 use serde_json::Value;
 use serde_json::json;
-use tokio::io::AsyncBufReadExt;
-use tokio::io::AsyncRead;
-use tokio::io::AsyncReadExt;
-use tokio::io::AsyncWrite;
-use tokio::io::AsyncWriteExt;
-use tokio::io::BufReader;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time;
-use tokio_tungstenite::tungstenite::Message;
 
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
 const MESSAGE: u64 = 256 * 1024 * 1024;
@@ -39,35 +31,18 @@ pub(crate) struct Cdp {
 }
 
 impl Cdp {
-    /// Connects to a browser that listens for DevTools on a local WebSocket.
-    pub(crate) async fn connect(url: &str) -> Result<Self, String> {
-        let (socket, _) = tokio_tungstenite::connect_async(url)
-            .await
-            .map_err(|error| format!("cannot reach the browser: {error}"))?;
-        let (mut sink, stream) = socket.split();
-        let incoming = stream
-            .take_while(|frame| std::future::ready(frame.is_ok()))
-            .filter_map(|frame| {
-                std::future::ready(match frame {
-                    Ok(Message::Text(text)) => Some(text.as_str().to_owned()),
-                    _ => None,
-                })
-            });
-        Ok(Self::over(incoming, move |mut outgoing| async move {
-            while let Some(text) = outgoing.recv().await {
-                if sink.send(Message::text(text)).await.is_err() {
-                    return;
-                }
-            }
-        }))
-    }
-
     /// Talks to a browser started with `--remote-debugging-pipe` over the two ends of its pipe:
     /// what it writes and what it reads. Each message ends with a NUL byte.
+    #[cfg(any(not(windows), test))]
     pub(crate) fn pipe(
-        from: impl AsyncRead + Unpin + Send + 'static,
-        mut to: impl AsyncWrite + Unpin + Send + 'static,
+        from: impl tokio::io::AsyncRead + Unpin + Send + 'static,
+        mut to: impl tokio::io::AsyncWrite + Unpin + Send + 'static,
     ) -> Self {
+        use tokio::io::AsyncBufReadExt;
+        use tokio::io::AsyncReadExt;
+        use tokio::io::AsyncWriteExt;
+        use tokio::io::BufReader;
+
         let incoming = futures_util::stream::unfold(BufReader::new(from), |mut from| async move {
             let mut message = Vec::new();
             match (&mut from).take(MESSAGE).read_until(0, &mut message).await {
@@ -87,6 +62,53 @@ impl Cdp {
                     return;
                 }
             }
+        })
+    }
+
+    /// Talks to a browser over its pipe as [`Cdp::pipe`] does, for ends that can only block,
+    /// such as the anonymous pipes of Windows. A thread of its own waits on each end.
+    #[cfg(any(windows, test))]
+    pub(crate) fn blocking_pipe(
+        from: impl std::io::Read + Send + 'static,
+        mut to: impl std::io::Write + Send + 'static,
+    ) -> Self {
+        use std::io::BufRead;
+        use std::io::Read;
+
+        let (read, mut incoming) = mpsc::unbounded_channel();
+        std::thread::spawn(move || {
+            let mut from = std::io::BufReader::new(from);
+            loop {
+                let mut message = Vec::new();
+                match (&mut from).take(MESSAGE).read_until(0, &mut message) {
+                    Ok(0) | Err(_) => return,
+                    Ok(_) if message.last() != Some(&0) => return,
+                    Ok(_) => {
+                        message.pop();
+                        if read
+                            .send(String::from_utf8_lossy(&message).into_owned())
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
+                }
+            }
+        });
+        let incoming = futures_util::stream::poll_fn(move |context| incoming.poll_recv(context));
+        Self::over(incoming, move |mut outgoing| async move {
+            let (written, ended) = oneshot::channel::<()>();
+            std::thread::spawn(move || {
+                while let Some(text) = outgoing.blocking_recv() {
+                    let mut message = text.into_bytes();
+                    message.push(0);
+                    if to.write_all(&message).is_err() || to.flush().is_err() {
+                        break;
+                    }
+                }
+                drop(written);
+            });
+            let _ = ended.await;
         })
     }
 

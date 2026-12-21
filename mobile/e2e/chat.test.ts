@@ -587,7 +587,7 @@ test("the avatar menu opens the routines page, where a routine turns off and swi
   await page.getByTestId("composer").waitFor();
 });
 
-test("the avatar menu opens the skills, where a skill reads and is removed once asked", async () => {
+test("the avatar menu opens the skills, where a skill reads, is confirmed and is removed once asked", async () => {
   const page = await opened("light");
   await page.getByTestId("avatar").click();
   await page.getByTestId("place-skills").click();
@@ -596,6 +596,8 @@ test("the avatar menu opens the skills, where a skill reads and is removed once 
   await page.getByTestId(`skill-${first?.id ?? "?"}`).click();
   await page.getByTestId("skill-body").waitFor();
   expect(await read(page.getByTestId("skill-body"))).toContain("PDF");
+  await page.getByTestId("skill-confirm").click();
+  await page.getByTestId("skill-confirm").waitFor({ state: "detached" });
   expect(await page.getByTestId("skill-file-text").count()).toBe(0);
   await page.getByTestId("skill-file").click();
   expect(await read(page.getByTestId("skill-file-text"))).toContain(

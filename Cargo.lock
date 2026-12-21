@@ -2276,11 +2276,9 @@ dependencies = [
  "rquickjs",
  "serde",
  "serde_json",
- "serde_yaml_ng",
  "sha2 0.11.1",
  "tokio",
  "tokio-native-tls",
- "tokio-tungstenite",
  "zip",
 ]
 

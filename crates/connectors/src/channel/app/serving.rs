@@ -449,6 +449,13 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     }
                     continue;
                 }
+                Some(FromWindow::ConfirmSkill { name, base }) => {
+                    if let Some(keeping) = &keeping {
+                        let asked = kept::Asked::ConfirmSkill { name, base };
+                        kept::answer(keeping, asked, &own_out).await;
+                    }
+                    continue;
+                }
                 Some(FromWindow::Memory { query }) => {
                     if let Some(keeping) = &keeping {
                         kept::answer(keeping, kept::Asked::Memory { query }, &own_out).await;

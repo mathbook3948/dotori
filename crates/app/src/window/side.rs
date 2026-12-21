@@ -246,6 +246,15 @@ impl Keeping for Keeper {
         skills_page::listed(self.skills.folder(), failed)
     }
 
+    fn confirm_skill(&self, name: &str, base: &str) -> SkillList {
+        let failed = self
+            .skills
+            .confirm(name, base, now_ms())
+            .err()
+            .map(|refusal| skills_page::not_confirmed(&refusal));
+        skills_page::listed(self.skills.folder(), failed)
+    }
+
     fn memory(&self, query: &str) -> MemoryList {
         memory::listed(&self.memory, query)
     }

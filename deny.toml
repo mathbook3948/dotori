@@ -33,7 +33,7 @@ unsound = "all"
 ignore = [
     { id = "RUSTSEC-2024-0384", reason = "instant comes through gpui's futures-lite; no semver-compatible release of gpui drops it" },
     { id = "RUSTSEC-2024-0436", reason = "paste is a build-time macro behind gpui's metal and image's rav1e; no semver-compatible release drops it" },
-    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml comes through serde_yaml_ng, which reads skill front matter, until a safe-Rust reader replaces it" },
+    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml comes through lindera-analysis's serde_yaml_ng, which reads analyzer settings files; dotori builds its analyzer in code and gives it no YAML" },
     { id = "RUSTSEC-2025-0052", reason = "async-std comes through gpui's zed-async-tar; no semver-compatible release of gpui drops it" },
     { id = "RUSTSEC-2025-0134", reason = "rustls-pemfile comes through gpui's zed-reqwest; no semver-compatible release of gpui drops it" },
     { id = "RUSTSEC-2026-0173", reason = "proc-macro-error2 is a build-time macro behind gpui's stacksafe; no semver-compatible release of gpui drops it" },

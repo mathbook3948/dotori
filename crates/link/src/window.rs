@@ -146,6 +146,9 @@ pub enum FromWindow {
     /// A window on another device removes the skill `name`, if it is still the one `base` is
     /// the fingerprint of.
     RemoveSkill { name: String, base: String },
+    /// A window on another device confirms the skill `name` the background wrote from a site's
+    /// pages, if it is still the one `base` is the fingerprint of.
+    ConfirmSkill { name: String, base: String },
     /// A window on another device asks for the memory page, finding `query` when it is not
     /// empty, as [`ToWindow::MemoryListed`].
     Memory {
@@ -340,7 +343,8 @@ pub struct SkillRow {
 }
 
 /// One skill opened: its description, the site it is bound to, its instructions as Markdown,
-/// the fingerprint a removal must still find, and its other files.
+/// the fingerprint a removal or a confirmation must still find, whether the owner confirmed it,
+/// and its other files.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillPage {
     pub name: String,
@@ -349,6 +353,7 @@ pub struct SkillPage {
     pub site: Option<String>,
     pub body: String,
     pub base: String,
+    pub confirmed: bool,
     #[serde(default)]
     pub files: Vec<SkillFile>,
 }

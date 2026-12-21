@@ -34,6 +34,9 @@ pub trait Keeping: Send + Sync + 'static {
     /// Removes the skill `name` if it is still the one `base` is the fingerprint of, then the
     /// page, saying why when that did not take.
     fn remove_skill(&self, name: &str, base: &str) -> SkillList;
+    /// Confirms the skill `name` if it is still the one `base` is the fingerprint of, then the
+    /// page, saying why when that did not take.
+    fn confirm_skill(&self, name: &str, base: &str) -> SkillList;
     /// The memory page now: the newest facts, or those `query` finds when it is not empty.
     fn memory(&self, query: &str) -> MemoryList;
     /// The fact `id`, or `None` when there is none by that id.
@@ -75,6 +78,10 @@ pub(super) enum Asked {
         name: String,
     },
     RemoveSkill {
+        name: String,
+        base: String,
+    },
+    ConfirmSkill {
         name: String,
         base: String,
     },
@@ -127,6 +134,9 @@ pub(super) async fn answer(
         },
         Asked::RemoveSkill { name, base } => ToWindow::SkillsListed {
             list: keeping.remove_skill(&name, &base),
+        },
+        Asked::ConfirmSkill { name, base } => ToWindow::SkillsListed {
+            list: keeping.confirm_skill(&name, &base),
         },
         Asked::Memory { query } => ToWindow::MemoryListed {
             list: keeping.memory(&query),

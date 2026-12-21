@@ -12,6 +12,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use dotori_connectors::sandbox::Sandbox;
 use dotori_connectors::tool::basic::BasicTools;
 use dotori_connectors::tool::basic::Files;
 use dotori_connectors::tool::basic::WithBasic;
@@ -128,6 +129,7 @@ fn dotori() -> Parser {
         args: vec![String::from("document")],
         limit: Duration::from_secs(60),
         memory: dotori_document::MEMORY,
+        sandbox: None,
     }
 }
 
@@ -177,6 +179,26 @@ async fn a_pdf_is_parsed_only_as_far_as_the_read_goes_and_kept() {
     assert!(whole.contains("--- 3쪽 ---\n# Part 3"), "{whole}");
     assert!(whole.ends_with("(the end; 3 pages in all)\n"), "{whole}");
     assert_eq!(place.kept(), [1, 2, 3]);
+}
+
+#[tokio::test]
+async fn a_document_parses_inside_the_parser_sandbox() {
+    let place = Place::new();
+    place.with("three.pdf", &fixture("three.pdf"));
+    let sandbox = Arc::new(Sandbox::new(&Private {
+        folder: place.folder.clone(),
+        open: place.folder.join("work"),
+    }));
+    if !matches!(sandbox.ready().await, Ok(Some(_))) {
+        eprintln!("skipped: this PC has no sandbox for the parser to run in");
+        return;
+    }
+    let mut confined = dotori();
+    confined.sandbox = Some(sandbox);
+    let whole = ask(&place.reader(confined), json!({ "path": "three.pdf" }))
+        .await
+        .expect("read");
+    assert!(whole.contains("--- 3쪽 ---\n# Part 3"), "{whole}");
 }
 
 #[tokio::test]
@@ -351,6 +373,7 @@ async fn a_parser_that_runs_too_long_is_stopped() {
         args: vec![String::from("-c"), String::from("sleep 30")],
         limit: Duration::from_millis(300),
         memory: dotori_document::MEMORY,
+        sandbox: None,
     };
     let started = std::time::Instant::now();
     let failed = ask(&place.reader(slow), json!({ "path": "three.pdf" }))
@@ -373,6 +396,7 @@ async fn a_parser_that_answers_what_cannot_be_read_is_stopped_at_once() {
         ],
         limit: Duration::from_secs(60),
         memory: dotori_document::MEMORY,
+        sandbox: None,
     };
     let started = std::time::Instant::now();
     let failed = ask(&place.reader(garbled), json!({ "path": "three.pdf" }))
