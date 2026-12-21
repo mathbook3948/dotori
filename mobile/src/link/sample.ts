@@ -251,8 +251,7 @@ export const SAMPLE_SITE_LOGIN_ASK = "사이트 로그인 샘플";
 
 export const SAMPLE_SITE_LOGIN: SiteLogin = {
   id: 13,
-  site: "intranet.example.com",
-  realm: "Staff only",
+  site: "https://intranet.example.com",
   again: false,
 };
 

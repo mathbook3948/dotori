@@ -6565,6 +6565,44 @@ fn a_phone_reads_the_usage_worded_as_the_section_shows_it() {
 }
 
 #[gpui::test]
+fn a_registered_coding_agent_is_picked_to_carry_the_conversation(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "chat-agent",
+        json!({
+            "sub_sessions": {
+                "providers": [
+                    { "id": "p1", "label": "Claude Code", "kind": "claude-code" },
+                    { "id": "p2", "label": "Antigravity", "kind": "antigravity" },
+                ],
+            },
+        }),
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "chat-picker");
+    let offered: Vec<String> = view.read_with(cx, |view, cx| {
+        let (_, picks) = view.shown_picks(cx).expect("open");
+        picks.into_iter().map(|pick| pick.value).collect()
+    });
+    assert_eq!(offered, ["", "p1"], "Antigravity is not offered");
+    click(cx, "chat-picker-p1");
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let sessions = saved.sub_sessions.expect("providers");
+    assert_eq!(sessions.chat.as_deref(), Some("p1"));
+    assert_eq!(sessions.providers.len(), 2);
+
+    click(cx, "chat-picker");
+    click(cx, "chat-picker-default");
+    let saved = Settings::load(&home.settings()).expect("saved");
+    assert_eq!(saved.sub_sessions.expect("providers").chat, None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn the_key_step_never_puts_a_saved_key_back_in_its_field_and_goes_on_with_it(
     cx: &mut TestAppContext,
 ) {

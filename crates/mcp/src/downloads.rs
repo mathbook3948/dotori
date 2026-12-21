@@ -17,6 +17,12 @@ const PASTED: &str = "pasted";
 const WINDOW: &str = "window";
 const FALLBACK: &str = "document";
 
+/// The folder in `work` that takes what the browser's pages download, the same one that keeps the
+/// documents fetch_url saves.
+pub(crate) fn folder(work: &Path) -> std::io::Result<PathBuf> {
+    kept::folder(work, kept::DOWNLOADS)
+}
+
 /// Saves `body`, a `format` document fetched from `url`, in the downloads folder of `work`, under
 /// the rules of [`kept::create`].
 pub(crate) fn save(work: &Path, url: &Url, format: Format, body: &[u8]) -> Result<PathBuf, String> {

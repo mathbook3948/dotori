@@ -131,7 +131,7 @@ test("a screen that went away asks nothing", () => {
   const { link, send, shows } = screenLink();
   const store = browserStore(link, STILL);
   const unsubscribe = store.subscribe(() => {});
-  shows({ ...IDLE, login: { id: 1, site: "a", realm: null, again: false } });
+  shows({ ...IDLE, login: { id: 1, site: "https://a.example", again: false } });
   expect(store.snapshot().login?.id).toBe(1);
   send({ kind: "screenDown" });
   expect(store.snapshot().down).toBe(true);

@@ -1,0 +1,253 @@
+//! Coding agents dotori talks to over their own protocols: Claude Code's stream-json, Codex's
+//! app-server, and the Agent Client Protocol. Sub-sessions hand one brief to a session here.
+
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use dotori_core::BoxFuture;
+use dotori_core::sub_session::SubSessionOutcome;
+use dotori_mcp::server::Server;
+use dotori_secret::Secret;
+use serde_json::Value;
+use tokio::io::AsyncBufRead;
+use tokio::io::AsyncWrite;
+
+pub(crate) mod launch;
+
+mod acp;
+mod claude;
+mod codex;
+#[cfg(test)]
+pub(crate) mod fake;
+mod wire;
+
+pub(crate) use wire::Ended;
+pub(crate) use wire::Wire;
+
+/// Where dotori's MCP server listens now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpAddress {
+    pub url: String,
+    pub token: Secret<String>,
+}
+
+/// The MCP server a coding agent connects to. Its address can change when it restarts.
+pub trait McpServer: Send + Sync + 'static {
+    /// The address for one run, which drives a browser tab of its own there. Fails when the
+    /// server is down and could not start again.
+    fn address(&self) -> BoxFuture<'_, Result<McpAddress, String>>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodingAgent {
+    ClaudeCode,
+    Codex,
+    OpenCode,
+    Pi,
+    Gemini,
+    Antigravity,
+}
+
+impl CodingAgent {
+    /// The command each agent installs.
+    pub fn program(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "claude",
+            Self::Codex => "codex",
+            Self::OpenCode => "opencode",
+            Self::Pi => "pi",
+            Self::Gemini => "gemini",
+            Self::Antigravity => "agy",
+        }
+    }
+
+    /// The agent's command, found where dotori finds every program it starts.
+    pub fn find(self) -> Option<PathBuf> {
+        dotori_native::find_program(self.program())
+    }
+
+    /// The variable that points the agent at an account's folder, when it has one.
+    pub fn account_variable(self) -> Option<&'static str> {
+        match self {
+            Self::ClaudeCode => Some("CLAUDE_CONFIG_DIR"),
+            Self::Codex => Some("CODEX_HOME"),
+            Self::OpenCode => Some("XDG_DATA_HOME"),
+            Self::Pi => Some("PI_CODING_AGENT_DIR"),
+            Self::Gemini => Some("GEMINI_CLI_HOME"),
+            Self::Antigravity => None,
+        }
+    }
+
+    /// The protocol the agent is talked to over, or `None` for one that only runs once.
+    pub(crate) fn protocol(self) -> Option<Protocol> {
+        match self {
+            Self::ClaudeCode => Some(Protocol::Claude),
+            Self::Codex => Some(Protocol::Codex),
+            Self::OpenCode | Self::Gemini | Self::Antigravity => Some(Protocol::Acp),
+            Self::Pi => None,
+        }
+    }
+
+    /// Whether the agent may carry dotori's own conversation, with dotori's tools as its only
+    /// ones. Antigravity's terms forbid driving it from another agent's loop, and the rest are
+    /// not set up for it.
+    pub fn chats(self) -> bool {
+        matches!(self, Self::ClaudeCode | Self::Codex | Self::Gemini)
+    }
+}
+
+/// How dotori talks to a running agent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Protocol {
+    Acp,
+    Claude,
+    Codex,
+}
+
+/// What a coding agent asks leave to do, as the agent words it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PermissionAsk {
+    pub title: String,
+    /// What sort of thing it does, such as `edit` or `execute`, when the agent says.
+    pub kind: Option<String>,
+    /// The input of the tool it would call, when the agent shows it.
+    pub input: Option<Value>,
+    /// The files it would touch.
+    pub paths: Vec<String>,
+}
+
+/// Answers what an agent asks leave for.
+pub(crate) trait Asker: Sync {
+    fn allow(&self, ask: PermissionAsk) -> BoxFuture<'_, bool>;
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct AllowAll;
+
+#[cfg(test)]
+impl Asker for AllowAll {
+    fn allow(&self, _ask: PermissionAsk) -> BoxFuture<'_, bool> {
+        Box::pin(async { true })
+    }
+}
+
+/// What a session is opened with.
+pub(crate) struct Opening<'a> {
+    /// The agent's name in what dotori reports.
+    pub(crate) agent: &'a str,
+    pub(crate) folder: &'a Path,
+    pub(crate) mcp: Option<&'a McpAddress>,
+    /// The model the protocol is told, when the command line does not name it.
+    pub(crate) model: Option<&'a str>,
+    /// What dotori adds to the agent's own instructions, when the command line does not carry it.
+    /// With `only` it replaces them.
+    pub(crate) system: Option<&'a str>,
+    /// The only tools the agent may use, in place of its own, answered over its protocol. An
+    /// agent over the Agent Client Protocol reaches them at `mcp` instead.
+    pub(crate) only: Option<&'a Arc<Server>>,
+}
+
+/// One part of a prompt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Piece {
+    Text(String),
+    /// A picture as base64 `data` of type `media_type`.
+    Image {
+        media_type: String,
+        data: String,
+    },
+}
+
+/// One session with an agent, over its own protocol.
+pub(crate) enum Session {
+    Acp(acp::Session),
+    Claude(claude::Session),
+    Codex(codex::Session),
+}
+
+impl Session {
+    pub(crate) async fn open<L, W>(
+        protocol: Protocol,
+        wire: &mut Wire<L, W>,
+        opening: &Opening<'_>,
+        asker: &dyn Asker,
+    ) -> Result<Self, Ended>
+    where
+        L: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        Ok(match protocol {
+            Protocol::Acp => Self::Acp(acp::Session::open(wire, opening, asker).await?),
+            Protocol::Claude => Self::Claude(claude::Session::open(wire, opening).await?),
+            Protocol::Codex => Self::Codex(codex::Session::open(wire, opening, asker).await?),
+        })
+    }
+
+    /// Sends `prompt` and gives the agent's last words once its turn ends, which are empty when
+    /// it ended the turn without any. Each prompt starts with nothing heard.
+    pub(crate) async fn prompt<L, W>(
+        &mut self,
+        wire: &mut Wire<L, W>,
+        prompt: &[Piece],
+        asker: &dyn Asker,
+    ) -> Result<String, Ended>
+    where
+        L: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        match self {
+            Self::Acp(session) => session.prompt(wire, prompt, asker).await,
+            Self::Claude(session) => session.prompt(wire, prompt, asker).await,
+            Self::Codex(session) => session.prompt(wire, prompt, asker).await,
+        }
+    }
+}
+
+/// One brief handed to an agent, answered within a time limit.
+pub(crate) struct Job<'a> {
+    pub(crate) opening: Opening<'a>,
+    pub(crate) brief: String,
+    pub(crate) asker: &'a dyn Asker,
+    pub(crate) limit: Duration,
+}
+
+impl Job<'_> {
+    /// Opens a session over `protocol` with the agent that reads `writer` and writes `reader`,
+    /// hands it the brief, and gives its answer.
+    pub(crate) async fn run<R, W>(
+        &self,
+        protocol: Protocol,
+        reader: R,
+        writer: W,
+    ) -> Result<String, Ended>
+    where
+        R: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        let tagged = protocol == Protocol::Acp;
+        let mut wire = Wire::new(self.opening.agent, reader, writer, tagged, Some(self.limit));
+        let mut session = Session::open(protocol, &mut wire, &self.opening, self.asker).await?;
+        let brief = [Piece::Text(self.brief.clone())];
+        let answer = session.prompt(&mut wire, &brief, self.asker).await?;
+        if answer.is_empty() {
+            let agent = self.opening.agent;
+            return Err(Ended::Failed(format!("{agent} gave no final answer")));
+        }
+        Ok(answer)
+    }
+
+    /// The outcome of a run that gave `answer`.
+    pub(crate) fn outcome(&self, answer: Result<String, Ended>) -> SubSessionOutcome {
+        match answer {
+            Ok(text) => SubSessionOutcome::Finished(text),
+            Err(Ended::Failed(why)) => SubSessionOutcome::Failed(why),
+            Err(Ended::Late) => SubSessionOutcome::Failed(format!(
+                "the sub-session did not finish in {:?}",
+                self.limit
+            )),
+        }
+    }
+}

@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
-use dotori_connectors::sub_session::cli::McpAddress;
-use dotori_connectors::sub_session::cli::McpServer;
+use dotori_connectors::agent::McpAddress;
+use dotori_connectors::agent::McpServer;
 use dotori_connectors::tool::mcp::McpTools;
 use dotori_core::BoxFuture;
 use dotori_core::tool::ToolCall;
@@ -116,6 +116,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
             })),
             skills: Some(home.skill_files()),
             trail: Some(Arc::new(store.clone())),
+            work: Some(home.work()),
         },
         Arc::clone(&screen),
         asks,

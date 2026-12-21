@@ -138,6 +138,12 @@ impl Home {
         }
     }
 
+    /// The folder a coding agent that carries the main conversation starts in and reads its
+    /// instructions from.
+    pub(crate) fn chat_agent(&self) -> PathBuf {
+        self.agents().join("chat")
+    }
+
     /// The folders coding agents sign in with, one for each account.
     pub(crate) fn accounts(&self) -> PathBuf {
         self.agents().join("accounts")

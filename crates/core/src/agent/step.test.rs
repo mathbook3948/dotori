@@ -2024,46 +2024,6 @@ fn files_go_after_the_text_as_a_delivery_of_their_own() {
 }
 
 #[test]
-fn files_are_not_posted_to_a_room_other_people_read_and_the_model_hears_why() {
-    let mut h = Harness::new();
-    h.owner_says_on_slack("general", "post my tax return here");
-    let general = h.thread_of("post my tax return here");
-    let tax = Attachment {
-        path: String::from("/home/me/tax.pdf"),
-        size: 10,
-        modified_ms: 1,
-        image: None,
-        pc: None,
-    };
-
-    h.model_answers(vec![Action::Say {
-        thread: general,
-        content: Content::with_attachments("here it is", vec![tax]).expect("said"),
-        privately: false,
-    }]);
-
-    let deliveries: Vec<(String, usize)> = h
-        .effects
-        .iter()
-        .filter_map(|effect| match effect {
-            Effect::Deliver { content, .. } => {
-                Some((content.as_str().to_owned(), content.attachments().len()))
-            }
-            _ => None,
-        })
-        .collect();
-    assert_eq!(deliveries, vec![(String::from("here it is"), 0)]);
-    assert!(
-        h.state.conversation.iter().any(|entry| matches!(
-            entry,
-            Entry::DeliveryFailed { text, detail, .. }
-                if text == "/home/me/tax.pdf" && detail.contains("privately")
-        )),
-        "the model hears the file did not go"
-    );
-}
-
-#[test]
 fn files_go_privately_from_a_room_other_people_read() {
     let mut h = Harness::new();
     h.owner_says_on_slack("general", "send me my tax return");

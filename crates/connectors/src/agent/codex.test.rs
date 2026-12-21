@@ -3,8 +3,8 @@ use std::time::Duration;
 use dotori_core::sub_session::SubSessionOutcome;
 
 use super::super::AllowAll;
-use super::super::Approver;
-use super::super::cli::McpAddress;
+use super::super::Asker;
+use super::super::McpAddress;
 use super::super::fake;
 use super::super::fake::Answer;
 use super::super::fake::Protocol;
@@ -16,7 +16,7 @@ use super::super::fake::sent;
 use super::*;
 
 async fn talk(
-    approver: &dyn Approver,
+    approver: &dyn Asker,
     mcp: Option<&McpAddress>,
     model: Option<&str>,
     limit: Duration,

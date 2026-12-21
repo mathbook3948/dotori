@@ -29,7 +29,6 @@ use crate::llm::ModelReply;
 use crate::llm::ModelRequest;
 use crate::llm::SummaryRequest;
 use crate::message::Address;
-use crate::message::Audience;
 use crate::message::Content;
 use crate::message::Incoming;
 use crate::message::Message;
@@ -587,22 +586,7 @@ fn say(
             content,
         }),
         Some(to) => {
-            let (text, mut files) = content.split();
-            if files.is_some() && !owner_only(state, &to) {
-                let names = files
-                    .take()
-                    .map(|files| file_names(&files))
-                    .unwrap_or_default();
-                state.conversation.push(Entry::DeliveryFailed {
-                    thread,
-                    text: names,
-                    detail: String::from(
-                        "files from the owner's PC go only where only the owner reads, and other \
-                         people read this room, so they were not sent; send them with \
-                         `privately` if the owner wants them",
-                    ),
-                });
-            }
+            let (text, files) = content.split();
             effects.extend(
                 text.into_iter()
                     .chain(files)
@@ -619,32 +603,6 @@ fn say(
             privately,
         })),
     }
-}
-
-fn owner_only(state: &AgentState, to: &Address) -> bool {
-    if state.wiring.private.get(&to.channel) == Some(&to.place) {
-        return true;
-    }
-    state
-        .conversation
-        .iter()
-        .rev()
-        .find_map(|entry| match entry {
-            Entry::Heard { message, .. } if message.address == *to => {
-                Some(matches!(message.audience, Some(Audience::Owner)))
-            }
-            _ => None,
-        })
-        == Some(true)
-}
-
-fn file_names(files: &Content) -> String {
-    files
-        .attachments()
-        .iter()
-        .map(|file| file.path.as_str())
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 fn origin(seen: &[Entry]) -> Option<Origin> {

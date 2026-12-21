@@ -70,7 +70,6 @@ use crate::forget::Forget;
 use crate::forget::Previewed;
 use crate::forms::Forms;
 use crate::grants::Leave;
-use crate::handoff::Allows;
 use crate::handoff::HandedOff;
 use crate::handoff::Handoff;
 use crate::history;
@@ -89,7 +88,6 @@ use crate::main_session::MAIN_JOB;
 use crate::main_session::Route;
 use crate::main_session::gained;
 use crate::main_session::lost;
-use crate::main_tools::Egress;
 use crate::main_tools::MainModel;
 use crate::main_tools::MainTools;
 use crate::memory_search;
@@ -270,7 +268,6 @@ pub(crate) async fn serve(
     let records = open_record(&home)?;
     let runs: Arc<dyn RunRecord> = Arc::new(records.clone());
     let turn = Arc::default();
-    let egress: Arc<Egress> = Arc::default();
     let routines = Routines::of(&home);
     let skills = Skills::of(&home);
     let web: Arc<dyn Web> = match WebFetch::new() {
@@ -285,7 +282,6 @@ pub(crate) async fn serve(
     let model: Arc<dyn Model> = Arc::new(MainModel {
         model: Arc::clone(&live_model) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
-        egress: Arc::clone(&egress),
         instructions: Arc::new(Attach::new(home.settings())),
         skills: Arc::clone(&skills),
         recall: Arc::new(Recall::new(
@@ -405,17 +401,12 @@ pub(crate) async fn serve(
     );
     if let Some(sandbox) = shell_sandbox {
         asking = asking.confined_by(Arc::clone(&sandbox));
-        let fleet = Arc::clone(&fleet);
-        tokio::spawn(async move {
-            fleet.set_unconfined(matches!(sandbox.ready().await, Ok(None)));
-        });
     }
     let asking = Arc::new(asking);
     let sub_sessions = Arc::new(HandedOff::new(
         Arc::clone(&handoff),
         build_sub_sessions(&settings),
         Arc::clone(&fleet),
-        Arc::clone(&asking) as Arc<dyn Allows>,
     ));
     let checks: Arc<dyn CheckToolbox> = Arc::new(DaemonCheckToolbox {
         asking: Arc::clone(&asking),
@@ -505,7 +496,6 @@ pub(crate) async fn serve(
     });
     let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {
         turn,
-        egress,
         memory: Arc::clone(&memory),
         store: records.clone(),
         settings: home.settings(),
@@ -843,7 +833,7 @@ async fn model_when_set_up(
     let mut told = false;
     loop {
         let settings = Settings::load(&home.settings())?;
-        let model = match settings.counted_model(vault::lookup(vault), meter.clone()) {
+        let model = match settings.counted_model(home, vault::lookup(vault), meter.clone()) {
             Ok(model) => Ok(model),
             Err(missing @ ModelError::MissingKey { .. }) => Err(missing),
             Err(error) => return Err(error.to_string()),

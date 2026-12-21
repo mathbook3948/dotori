@@ -32,7 +32,6 @@ use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
-use dotori_core::sub_session::DELEGATE;
 use dotori_core::tool::Origin;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
@@ -56,7 +55,6 @@ use tokio::time;
 use crate::desktop::Hand;
 use crate::forms;
 use crate::forms::Forms;
-use crate::handoff::Allows;
 use crate::main_session::Linked;
 use crate::room_cards::RoomCards;
 use crate::settings::Asked;
@@ -616,12 +614,6 @@ struct Pending<'a> {
 impl Drop for Pending<'_> {
     fn drop(&mut self) {
         self.asking.lapse(self.id);
-    }
-}
-
-impl Allows for Asking {
-    fn allows(&self, origin: Option<Origin>, card: String) -> BoxFuture<'_, bool> {
-        self.allowed(origin, DELEGATE, card)
     }
 }
 

@@ -35,7 +35,6 @@ export type BrowserCard = FillCard | LogInCard;
 export type SiteLogin = {
   readonly id: number;
   readonly site: string;
-  readonly realm: string | null;
   readonly again: boolean;
 };
 
@@ -194,12 +193,9 @@ function loginOf(login: unknown): SiteLogin | null {
   if (id === null) {
     return null;
   }
-  const origin = text(login, "origin");
-  const split = origin.indexOf("://");
   return {
     id,
-    site: split === -1 ? origin : origin.slice(split + 3),
-    realm: filledText(login, "realm"),
+    site: text(login, "origin"),
     again: field(login, "again") === true,
   };
 }

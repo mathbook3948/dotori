@@ -19,7 +19,6 @@ use serde_json::json;
 use crate::window::focus::TabStopExt;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
-use crate::window::line::line;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::words::words;
@@ -34,13 +33,10 @@ impl ScreenView {
     pub(crate) fn login(&self) -> Option<(String, bool, Entity<TextInput>, Entity<TextInput>)> {
         let asked = self.asked_login.as_ref()?;
         let (name, secret) = self.login.clone()?;
-        let origin = asked
+        let site = asked
             .get("origin")
             .and_then(Value::as_str)
-            .unwrap_or_default();
-        let site = origin
-            .split_once("://")
-            .map_or(origin, |(_, host)| host)
+            .unwrap_or_default()
             .to_owned();
         let again = asked.get("again").and_then(Value::as_bool) == Some(true);
         Some((site, again, name, secret))
@@ -49,27 +45,11 @@ impl ScreenView {
     pub(super) fn login_card(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let asked = self.asked_login.as_ref()?;
         let again = asked.get("again").and_then(Value::as_bool) == Some(true);
-        let origin = asked
+        let site = asked
             .get("origin")
             .and_then(Value::as_str)
-            .unwrap_or_default();
-        let site = origin
-            .split_once("://")
-            .map_or(origin, |(_, host)| host)
+            .unwrap_or_default()
             .to_owned();
-        let realm = asked
-            .get("realm")
-            .and_then(Value::as_str)
-            .filter(|realm| !realm.is_empty())
-            .map(|realm| {
-                div()
-                    .px_1p5()
-                    .rounded_sm()
-                    .bg(theme.bubble)
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child(SharedString::from(realm.to_owned()))
-            });
         let (name, secret) = match &self.login {
             Some((name, secret)) => (Some(name.clone()), Some(secret.clone())),
             None => (None, None),
@@ -179,17 +159,10 @@ impl ScreenView {
                                     )
                                     .child(
                                         div()
-                                            .flex()
-                                            .items_center()
-                                            .gap_1p5()
-                                            .min_w_0()
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(theme.muted)
-                                                    .child(line(SharedString::from(site))),
-                                            )
-                                            .children(realm),
+                                            .debug_selector(|| "login-site".to_owned())
+                                            .text_xs()
+                                            .text_color(theme.muted)
+                                            .child(SharedString::from(site)),
                                     ),
                             ),
                     )

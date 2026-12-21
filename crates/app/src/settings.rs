@@ -1,6 +1,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use dotori_connectors::agent::CodingAgent;
 use dotori_connectors::llm::anthropic::DEFAULT_MODEL;
 use dotori_connectors::llm::anthropic::DEFAULT_SUMMARY_MODEL;
 use dotori_memory::LocalModel;
@@ -488,6 +489,10 @@ pub(crate) struct ProviderSettings {
 pub(crate) struct SubSessionSettings {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) providers: Vec<ProviderSettings>,
+    /// The id of the provider that carries the main conversation in place of the model, when
+    /// the owner chose one. It stays with this PC, like the providers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) chat: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -515,6 +520,18 @@ impl RunnerKind {
         }
     }
 
+    /// The coding agent this kind of provider runs.
+    pub(crate) fn agent(self) -> CodingAgent {
+        match self {
+            Self::ClaudeCode => CodingAgent::ClaudeCode,
+            Self::Codex => CodingAgent::Codex,
+            Self::OpenCode => CodingAgent::OpenCode,
+            Self::Pi => CodingAgent::Pi,
+            Self::Gemini => CodingAgent::Gemini,
+            Self::Antigravity => CodingAgent::Antigravity,
+        }
+    }
+
     /// Whether dotori signs this agent in and keeps accounts of it. The others sign in with their
     /// own tools.
     pub(crate) fn has_accounts(self) -> bool {
@@ -526,6 +543,29 @@ impl SubSessionSettings {
     /// The providers the owner registered. Without one, no sub-session can run.
     pub(crate) fn effective(&self) -> Vec<ProviderSettings> {
         self.providers.clone()
+    }
+
+    /// The provider chosen to carry the main conversation, or why it cannot. `None` when the
+    /// owner chose none.
+    pub(crate) fn chat_provider(&self) -> Option<Result<&ProviderSettings, String>> {
+        let id = self.chat.as_deref()?;
+        Some(
+            self.providers
+                .iter()
+                .find(|provider| provider.id == id)
+                .ok_or_else(|| {
+                    String::from(
+                        "the AI service chosen for the conversation is no longer registered",
+                    )
+                })
+                .and_then(|provider| {
+                    if provider.kind.agent().chats() {
+                        Ok(provider)
+                    } else {
+                        Err(format!("{} cannot carry the conversation", provider.label))
+                    }
+                }),
+        )
     }
 }
 

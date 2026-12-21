@@ -37,21 +37,7 @@ pub fn create(
     stem: &str,
     extension: &str,
 ) -> io::Result<(PathBuf, File)> {
-    let folder = work.join(under);
-    std::fs::create_dir_all(&folder)?;
-    let plain =
-        |path: &Path| std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_dir());
-    let inside = match (folder.canonicalize(), work.canonicalize()) {
-        (Ok(folder), Ok(work)) => folder.parent() == Some(work.as_path()),
-        _ => false,
-    };
-    if !(plain(work) && plain(&folder) && inside) {
-        return Err(io::Error::other(format!(
-            "{} is not a plain folder in the work folder",
-            folder.display()
-        )));
-    }
-    tidy(&folder, SystemTime::now());
+    let folder = folder(work, under)?;
     let dot = if extension.is_empty() { "" } else { "." };
     for n in 1..=TRIES {
         let name = if n == 1 {
@@ -69,6 +55,28 @@ pub fn create(
     Err(io::Error::other(format!(
         "{TRIES} files named {stem} are already there"
     )))
+}
+
+/// The folder `under` of `work`, made when missing, after dropping the files there that have not
+/// been used for [`KEPT_FOR`]. The work folder must be a plain folder and `under` a plain folder
+/// inside it, so a link cannot send what is written there elsewhere.
+pub fn folder(work: &Path, under: &str) -> io::Result<PathBuf> {
+    let folder = work.join(under);
+    std::fs::create_dir_all(&folder)?;
+    let plain =
+        |path: &Path| std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_dir());
+    let inside = match (folder.canonicalize(), work.canonicalize()) {
+        (Ok(folder), Ok(work)) => folder.parent() == Some(work.as_path()),
+        _ => false,
+    };
+    if !(plain(work) && plain(&folder) && inside) {
+        return Err(io::Error::other(format!(
+            "{} is not a plain folder in the work folder",
+            folder.display()
+        )));
+    }
+    tidy(&folder, SystemTime::now());
+    Ok(folder)
 }
 
 /// Drops the files in `folder` last changed or read more than [`KEPT_FOR`] before `now`.

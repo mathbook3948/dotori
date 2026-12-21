@@ -398,12 +398,20 @@ pub(super) async fn guard_documents(cdp: &Cdp, session: &str) -> Result<(), Stri
     cdp.send(
         "Fetch.enable",
         json!({
-            "patterns": [{ "resourceType": "Document", "requestStage": "Request" }],
+            "patterns": [
+                { "resourceType": "Document", "requestStage": "Request" },
+                { "resourceType": "Document", "requestStage": "Response" },
+            ],
             "handleAuthRequests": true,
         }),
         Some(session),
     )
     .await?;
+    cdp.post(
+        "Network.enable",
+        json!({ "maxTotalBufferSize": 0, "maxResourceBufferSize": 0 }),
+        Some(session),
+    )?;
     cdp.send(
         "Target.setAutoAttach",
         json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true }),

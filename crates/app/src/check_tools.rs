@@ -12,6 +12,8 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
+use dotori_connectors::tool::basic::READ_FILE;
+use dotori_connectors::tool::document::READ_DOCUMENT;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolOutput;
@@ -35,9 +37,12 @@ use crate::confirm::ALWAYS;
 use crate::confirm::Asking;
 use crate::desktop;
 use crate::desktop::Desktops;
-use crate::main_tools::FETCH_URL;
-use crate::main_tools::PRIVATE;
+use crate::desktop::READ_DESKTOP;
+use crate::desktop::SCREENSHOT_DESKTOP;
 use crate::routines;
+
+const FETCH_URL: &str = "fetch_url";
+const PRIVATE: [&str; 4] = [READ_FILE, READ_DOCUMENT, READ_DESKTOP, SCREENSHOT_DESKTOP];
 
 /// What a run of a check is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
