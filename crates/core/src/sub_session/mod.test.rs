@@ -7,6 +7,7 @@ fn spec(title: &str, pc: Option<&str>) -> SubSessionSpec {
         folder: None,
         provider: None,
         pc: pc.map(str::to_owned),
+        ..SubSessionSpec::default()
     }
 }
 

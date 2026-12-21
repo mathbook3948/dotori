@@ -31,6 +31,7 @@ import { ChatHead } from "./ChatHead";
 import { ChatLine } from "./ChatLine";
 import { Composer } from "./Composer";
 import { LineMenu } from "./LineMenu";
+import { JobSheet } from "./JobSheet";
 import { Places } from "./Places";
 import { ChatFoot } from "./ChatFoot";
 import {
@@ -68,7 +69,13 @@ export function Chat() {
     tooLarge,
     pictures,
     rooms,
+    jobs,
+    opened,
+    clock,
   } = useSyncExternalStore(chat.subscribe, chat.snapshot);
+  const openedJob = cards
+    .flatMap((card) => (card.kind === "job" ? [card.job] : []))
+    .find((job) => job.id === opened);
   const { phase, pulling } = useSyncExternalStore(
     connection.subscribe,
     connection.snapshot,
@@ -315,6 +322,15 @@ export function Chat() {
           scheme={scheme}
           under={placesAt}
           onClose={() => setPlacesAt(null)}
+        />
+      )}
+      {openedJob === undefined ? null : (
+        <JobSheet
+          job={openedJob}
+          now={jobs.get(openedJob.id)}
+          clock={clock}
+          styles={styles}
+          scheme={scheme}
         />
       )}
       {held === null ? null : (

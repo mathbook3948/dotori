@@ -16,6 +16,11 @@ import {
   SAMPLE_FAILURE_DETAIL,
   SAMPLE_FORM_ASK,
   SAMPLE_FORM_KEPT,
+  SAMPLE_JOB_ABOUT,
+  SAMPLE_JOB_ASK,
+  SAMPLE_JOB_BACK,
+  SAMPLE_JOB_STEPS,
+  SAMPLE_JOB_TITLE,
   SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_ROOM_NAME,
@@ -481,6 +486,32 @@ test("lines from Slack and routines show where they were said", async () => {
   expect(heads[2]).toContain(SAMPLE_ROUTINE);
   expect(heads[2]).toContain(filled(ko.alsoSent, { name: "Telegram" }));
 });
+
+test("a handed job shows how it goes, and its sheet shows the steps and what was asked", async () => {
+  const page = await opened("light");
+  const ko = wordsFor("ko-KR");
+  await page.getByTestId("composer").fill(SAMPLE_JOB_ASK);
+  await page.getByTestId("send").click();
+  const card = page.getByTestId("job");
+  await card.waitFor();
+  expect(await read(card)).toContain(SAMPLE_JOB_TITLE);
+  await page
+    .getByText(drawnAs(SAMPLE_JOB_STEPS[0] ?? ""), { exact: false })
+    .waitFor();
+  expect(await read(page.getByTestId("job-said"))).toMatch(/\(0:0\d\)$/);
+  await card.click();
+  const sheet = page.getByTestId("job-sheet");
+  await sheet.waitFor();
+  expect(await read(page.getByTestId("job-asked"))).toContain(SAMPLE_JOB_ABOUT);
+  expect(await read(sheet)).toContain(ko.jobHanded);
+  await page.getByTestId("job-close").click();
+  await sheet.waitFor({ state: "detached" });
+  await page
+    .getByTestId("job-said")
+    .filter({ hasText: drawnAs(ko.jobFinished) })
+    .waitFor({ timeout: 10_000 });
+  expect((await said(page)).join("\n")).toContain(SAMPLE_JOB_BACK);
+}, 15_000);
 
 async function browserAsks(page: Page, text: string, card: string) {
   await page.getByTestId("composer").fill(text);

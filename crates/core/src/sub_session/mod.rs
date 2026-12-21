@@ -5,7 +5,13 @@ use crate::conversation::Entry;
 /// What the main session hands to a sub-session. The brief is the only context it gets.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SubSessionSpec {
+    /// The job's own name, which tells two jobs with the same words apart and names it to the
+    /// windows that show it. A job from before jobs were named has none.
+    pub id: String,
     pub title: String,
+    /// What was asked, in a sentence or two the owner reads, without the brief's instructions. A
+    /// job from before it was asked for has none.
+    pub about: String,
     pub brief: String,
     /// An absolute folder on this PC the work is about, which the sub-session works in.
     pub folder: Option<String>,
@@ -30,6 +36,41 @@ pub const LIST_PROVIDERS: &str = "list_providers";
 pub enum SubSessionOutcome {
     Finished(String),
     Failed(String),
+}
+
+/// One thing a sub-session does as it works, as dotori shows it to the owner. It names what was
+/// done to what, and never carries a command, code, or the agent's own words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Searched the web for the words.
+    Search(String),
+    /// Opened a web page on the site.
+    Open(String),
+    /// Read the file of that name.
+    Read(String),
+    /// Wrote the file of that name whole, as when it made it.
+    Write(String),
+    /// Changed or removed the file of that name.
+    Change(String),
+    /// Looked through files for something.
+    Look,
+    /// Ran a command.
+    Run,
+    /// Used dotori's browser.
+    Browse,
+    /// Looked through what the owner said before.
+    Recall,
+    /// Used some other tool.
+    Other,
+}
+
+/// Hears each step of a sub-session as it happens.
+pub trait Steps: Send + Sync + 'static {
+    fn step(&self, step: Step);
+}
+
+impl Steps for () {
+    fn step(&self, _step: Step) {}
 }
 
 pub trait SubSessionRunner: Send + Sync + 'static {
