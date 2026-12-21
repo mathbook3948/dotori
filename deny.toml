@@ -50,3 +50,4 @@ ignore = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+allow-git = ["https://github.com/mathbook3948/dotori"]
