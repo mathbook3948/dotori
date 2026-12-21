@@ -48,6 +48,10 @@ impl Driver<'_> {
                 self.after_action().await?;
                 Value::Undefined
             }
+            "close" => {
+                self.page.close().await?;
+                Value::Undefined
+            }
             "url" => from_json(&self.page.evaluate("location.href").await?),
             "title" => from_json(&self.page.evaluate("document.title").await?),
             "content" => {
