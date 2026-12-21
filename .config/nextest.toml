@@ -10,6 +10,12 @@ default-filter = "not (binary_id(dotori::bin/dotori) & test(/^window::/))"
 filter = "binary_id(dotori::desktop) | (package(dotori-desktop) & test(/^atspi::/))"
 test-group = "screen"
 
+# A test that starts a whole browser takes the machine while it runs, so tests that time a
+# program's start, such as the MCP relay's, do not share it.
+[[profile.default.overrides]]
+filter = "package(dotori-mcp) & test(/^browser::tests::a_browser_an_ended_dotori_left_on_windows/)"
+threads-required = "num-test-threads"
+
 [profile.window]
 test-threads = "num-cpus"
 default-filter = "binary_id(dotori::bin/dotori) & test(/^window::/)"
