@@ -72,6 +72,7 @@ export type Web = {
   readonly open: (
     route: string,
     look: { readonly scheme: Scheme; readonly scale: number },
+    before?: (page: Page) => Promise<void>,
   ) => Promise<Page>;
   readonly close: () => Promise<void>;
 };
@@ -81,7 +82,7 @@ export async function start(): Promise<Web> {
   const browser: Browser = await chromium.launch();
   let showing: BrowserContext | null = null;
   return {
-    async open(route, { scheme, scale }) {
+    async open(route, { scheme, scale }, before) {
       await showing?.close();
       const context = await browser.newContext({
         viewport: PHONE,
@@ -94,6 +95,7 @@ export async function start(): Promise<Web> {
       showing = context;
       context.setDefaultTimeout(STEP_TIMEOUT_MS);
       const page = await context.newPage();
+      await before?.(page);
       await page.goto(new URL(route, server.url).href);
       await page.getByTestId("screen").last().waitFor();
       return page;

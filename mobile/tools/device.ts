@@ -1,5 +1,6 @@
 import { $ } from "bun";
 import { ubrn } from "./ubrn";
+import { SAMPLE_WRAP_ASK } from "../src/link/sample";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 
@@ -19,6 +20,11 @@ const IOS_ID = "io.github.mathbook3948.dotori";
 const BUNDLER = "http://localhost:8081";
 const BUNDLER_TRIES = 180;
 const SAMPLE_TALK = ["샘플", "샘플", "샘플", "샘플", "캐릭터 샘플"];
+const WRAP_TALK = [
+  "오늘 저녁에는 동네 공원을 한 바퀴 걷고 돌아와서 따뜻한 차를 마시려고 해",
+  SAMPLE_WRAP_ASK,
+];
+const LONG_RECORD = 2000;
 const SETTLE_MS = 10_000;
 const BUNDLED = "iOS Bundled";
 const FAILED = " ERROR ";
@@ -39,7 +45,11 @@ const IOS_PAGES = [
   { name: "relanguage", route: "/setting?part=general", pc: "&later=en" },
 ] as const;
 
-type Shot = { readonly name: string; readonly asked: string };
+type Shot = {
+  readonly name: string;
+  readonly asked: string;
+  readonly languages?: string;
+};
 
 const { positionals } = parseArgs({
   args: Bun.argv.slice(2),
@@ -175,8 +185,13 @@ async function iosShot(): Promise<void> {
   const built = bundled(bundler.stdout);
   await bundlerUp();
   const talk = SAMPLE_TALK.map((words) => `&say=${encodeURIComponent(words)}`);
+  const saying = (said: readonly string[]) =>
+    said.map((words) => `&say=${encodeURIComponent(words)}`).join("");
   const shots: readonly Shot[] = [
     { name: "chat", asked: talk.join("") },
+    { name: "wrap", asked: saying(WRAP_TALK) },
+    { name: "long", asked: `&backlog=${String(LONG_RECORD)}` },
+    { name: "device-ko", asked: "&silent=1", languages: "(ko)" },
     ...IOS_PAGES.map(({ name, route, pc }) => ({
       name,
       asked: `&route=${encodeURIComponent(route)}${pc}`,
@@ -184,11 +199,16 @@ async function iosShot(): Promise<void> {
   ];
   for (const scheme of SCHEMES) {
     await $`xcrun simctl ui ${udid} appearance ${scheme}`;
-    for (const { name, asked } of shots) {
+    for (const { name, asked, languages } of shots) {
       await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
       const before = built.count;
       const url = `dotori://?sample=1${asked}`;
-      await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url}`;
+      if (languages === undefined) {
+        await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url}`;
+      } else {
+        await $`xcrun simctl keychain ${udid} reset`;
+        await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url} -AppleLanguages ${languages}`;
+      }
       await built.past(before);
       await Bun.sleep(SETTLE_MS);
       const shot = `${mobile}shots/ios-${name}-${scheme}`;
