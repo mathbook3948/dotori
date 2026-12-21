@@ -370,30 +370,32 @@ export function Chat() {
             pointerEvents="box-none"
             onLayout={(event) => setOver(event.nativeEvent.layout.height)}
           >
-            <ChatHead styles={styles} scheme={scheme} running={running} />
-            <View style={styles.menuSpot}>
-              <Glass
-                styles={styles}
-                scheme={scheme}
-                shape="roundButton"
-                interactive
-                behind={behind}
-              >
-                <Pressable
-                  testID="menu"
-                  accessibilityRole="button"
-                  accessibilityLabel={words.menu}
-                  accessibilityState={{ expanded: menuOpen }}
-                  onPress={openMenu}
-                  style={styles.roundPress}
+            <View pointerEvents="box-none">
+              <ChatHead styles={styles} scheme={scheme} running={running} />
+              <View style={styles.menuSpot}>
+                <Glass
+                  styles={styles}
+                  scheme={scheme}
+                  shape="roundButton"
+                  interactive
+                  behind={behind}
                 >
-                  <Ionicons
-                    name="menu"
-                    size={ICON}
-                    color={palettes[scheme].text}
-                  />
-                </Pressable>
-              </Glass>
+                  <Pressable
+                    testID="menu"
+                    accessibilityRole="button"
+                    accessibilityLabel={words.menu}
+                    accessibilityState={{ expanded: menuOpen }}
+                    onPress={openMenu}
+                    style={styles.roundPress}
+                  >
+                    <Ionicons
+                      name="menu"
+                      size={ICON}
+                      color={palettes[scheme].text}
+                    />
+                  </Pressable>
+                </Glass>
+              </View>
             </View>
           </SafeAreaView>
           <Animated.View
