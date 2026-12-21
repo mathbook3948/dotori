@@ -37,7 +37,16 @@ import {
   SAMPLE_PERSONA_ASK,
 } from "../src/link/sample";
 import { filled, wordsFor } from "../src/words";
-import { drawnAs, hold, read, said, say, swipe } from "../tools/touch";
+import {
+  FULL_PULL,
+  drawnAs,
+  hold,
+  holdThenPull,
+  read,
+  said,
+  say,
+  swipe,
+} from "../tools/touch";
 
 let web: Web | null = null;
 
@@ -112,6 +121,41 @@ test("pulling a line to the left answers it, and the answer carries its quote", 
   expect(await page.getByTestId("replying").count()).toBe(0);
   const answer = saying(page, "김밥");
   expect(await read(answer.getByTestId("quote"))).toContain("점심 뭐 먹지?");
+});
+
+test("pulling the empty space beside a reply answers it, even where the hidden to-latest button sits", async () => {
+  const page = await opened("light");
+  await talked(page, "내일 아침 일정 알려 줘");
+  await swipe(page, 1, FULL_PULL, "beside");
+  await page.getByTestId("replying").waitFor();
+  expect(await read(page.getByTestId("replying"))).toContain(
+    "내일 아침 일정 알려 줘?",
+  );
+});
+
+test("pulling the empty space beside an own line answers it", async () => {
+  const page = await opened("dark");
+  await talked(page, "hi");
+  await swipe(page, 0, FULL_PULL, "beside");
+  await page.getByTestId("replying").waitFor();
+  expect(await read(page.getByTestId("replying"))).toContain("hi");
+  expect(await read(page.getByTestId("replying"))).not.toContain("hi?");
+});
+
+test("pulling a line to the right does not answer it", async () => {
+  const page = await opened("light");
+  await talked(page, "hi");
+  await swipe(page, 1, -FULL_PULL);
+  await swipe(page, 1, -FULL_PULL, "beside");
+  expect(await page.getByTestId("replying").count()).toBe(0);
+});
+
+test("a held line opens its menu and the pull after it does not answer", async () => {
+  const page = await opened("light");
+  await talked(page, "hi");
+  await holdThenPull(page, 1);
+  await page.getByTestId("line-menu").waitFor();
+  expect(await page.getByTestId("replying").count()).toBe(0);
 });
 
 test("a short pull does not answer the line", async () => {

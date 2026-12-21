@@ -45,7 +45,11 @@ export async function say(page: Page, text: string): Promise<void> {
     .waitFor({ state: "attached" });
 }
 
-async function middleOf(page: Page, n: number) {
+export type Grip = "bubble" | "beside";
+
+const BESIDE = 24;
+
+async function boxOf(page: Page, n: number) {
   const lines = await shown(page, "said");
   const line = lines[n];
   if (line === undefined) {
@@ -56,18 +60,45 @@ async function middleOf(page: Page, n: number) {
   if (box === null) {
     throw new Error(`line ${n} is not drawn`);
   }
+  return box;
+}
+
+async function middleOf(page: Page, n: number) {
+  const box = await boxOf(page, n);
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+async function besideOf(page: Page, n: number) {
+  const box = await boxOf(page, n);
+  const width = page.viewportSize()?.width ?? 0;
+  const right = box.x + box.width + BESIDE;
+  const x = right + FULL_PULL < width ? right : box.x - BESIDE;
+  if (x < 0 || x > width) {
+    throw new Error(`line ${n} leaves no room beside it`);
+  }
+  return { x, y: box.y + box.height / 2 };
 }
 
 export async function swipe(
   page: Page,
   n: number,
   distance = FULL_PULL,
+  grip: Grip = "bubble",
 ): Promise<void> {
-  const { x, y } = await middleOf(page, n);
+  const { x, y } =
+    grip === "bubble" ? await middleOf(page, n) : await besideOf(page, n);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x - distance, y, { steps: STEPS });
+  await page.mouse.up();
+}
+
+export async function holdThenPull(page: Page, n: number): Promise<void> {
+  const { x, y } = await middleOf(page, n);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForTimeout(HOLD_MS);
+  await page.mouse.move(x - FULL_PULL, y, { steps: STEPS });
   await page.mouse.up();
 }
 

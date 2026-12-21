@@ -3,27 +3,19 @@ import { useRef, type ComponentRef } from "react";
 import { Image, Text, View } from "react-native";
 import {
   GestureDetector,
-  useCompetingGestures,
   useLongPressGesture,
-  usePanGesture,
 } from "react-native-gesture-handler";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
 import type { Line, Quote, SentFile } from "../link/link";
 import { palettes, type Scheme } from "../theme";
-import { lift, tick } from "../feel";
-import { ICON, PULL_TO_REPLY, type Sheet } from "./look";
+import { lift } from "../feel";
+import { ICON, type Sheet } from "./look";
+import { Pulled } from "./Pulled";
+import { STAY_STILL } from "./pull";
 import { isImage, kindOf } from "../attach/names";
 import { Quoted, Said } from "./Said";
 import { chat } from ".";
 
 const HOLD_MS = 320;
-const SETTLE_MS = 180;
-const START_PULL = 12;
-const STAY_STILL = 10;
 
 export function ChatLine({
   line,
@@ -41,35 +33,6 @@ export function ChatLine({
   readonly onQuote: (quote: Quote) => void;
 }) {
   const bubble = useRef<ComponentRef<typeof View>>(null);
-  const passed = useRef(false);
-  const pull = useSharedValue(0);
-
-  const pan = usePanGesture({
-    runOnJS: true,
-    activeOffsetX: [-START_PULL, START_PULL],
-    failOffsetY: [-STAY_STILL, STAY_STILL],
-    onUpdate(event) {
-      const moved = Math.max(
-        -PULL_TO_REPLY * 1.4,
-        Math.min(0, event.translationX),
-      );
-      pull.set(moved);
-      const past = moved <= -PULL_TO_REPLY;
-      if (past !== passed.current) {
-        passed.current = past;
-        if (past) {
-          tick();
-        }
-      }
-    },
-    onDeactivate() {
-      if (passed.current) {
-        chat.reply(line);
-      }
-      passed.current = false;
-      pull.set(withTiming(0, { duration: SETTLE_MS }));
-    },
-  });
 
   const press = useLongPressGesture({
     runOnJS: true,
@@ -83,15 +46,6 @@ export function ChatLine({
     },
   });
 
-  const gesture = useCompetingGestures(pan, press);
-
-  const sliding = useAnimatedStyle(() => ({
-    transform: [{ translateX: pull.get() }],
-  }));
-  const showing = useAnimatedStyle(() => ({
-    opacity: Math.min(1, -pull.get() / PULL_TO_REPLY),
-  }));
-
   return (
     <>
       {day === null ? null : (
@@ -99,25 +53,20 @@ export function ChatLine({
           <Text style={styles.dayText}>{day}</Text>
         </View>
       )}
-      <View
+      <Pulled
         testID="line"
-        style={line.speaker === "owner" ? styles.ownerRow : styles.assistantRow}
+        shape={line.speaker === "owner" ? "owner" : "assistant"}
+        styles={styles}
+        icon="arrow-undo-outline"
+        color={palettes[scheme].muted}
+        heldBy={press}
+        onPulled={() => chat.reply(line)}
       >
-        <Animated.View style={[styles.replyMark, showing]}>
-          <Ionicons
-            name="arrow-undo-outline"
-            size={ICON}
-            color={palettes[scheme].muted}
-          />
-        </Animated.View>
-        <GestureDetector gesture={gesture}>
-          <Animated.View
-            style={[
-              line.speaker === "owner"
-                ? styles.ownerSide
-                : styles.assistantSide,
-              sliding,
-            ]}
+        <GestureDetector gesture={press}>
+          <View
+            style={
+              line.speaker === "owner" ? styles.ownerSide : styles.assistantSide
+            }
           >
             {line.quote === null ? null : (
               <Quoted
@@ -152,9 +101,9 @@ export function ChatLine({
             >
               {line.text === "" ? null : <Said line={line} styles={styles} />}
             </View>
-          </Animated.View>
+          </View>
         </GestureDetector>
-      </View>
+      </Pulled>
     </>
   );
 }

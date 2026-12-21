@@ -1029,6 +1029,7 @@ function sheet(scheme: Scheme) {
       backgroundColor: palette.surface,
       boxShadow: soft(scheme, 1),
     },
+    lineRow: { justifyContent: "center" },
     replyMark: {
       position: "absolute",
       right: 0,
