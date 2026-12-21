@@ -265,9 +265,15 @@ jobs:
         run: |
           CCACHE_CONFIGPATH=mobile/node_modules/react-native/scripts/xcode/ccache.conf ccache --show-stats --verbose
           ccache --cleanup
+      - name: Sample what uses the CPU and disk while the screenshot step boots the simulator
+        run: |
+          ( for i in $(seq 1 30); do date -u +%T; top -l 1 -o cpu -n 8 -stats pid,command,cpu,mem | tail -9; sleep 15; done ) > "$RUNNER_TEMP/top.txt" 2>&1 &
+          ( iostat -w 15 -c 30 ) > "$RUNNER_TEMP/io.txt" 2>&1 &
       - run: bun tools/device.ts ios-shot
         working-directory: mobile
         timeout-minutes: 15
+      - if: always()
+        run: cat "$RUNNER_TEMP/top.txt" "$RUNNER_TEMP/io.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
