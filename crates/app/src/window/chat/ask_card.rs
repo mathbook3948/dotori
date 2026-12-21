@@ -199,6 +199,7 @@ impl ChatView {
         };
         on_dotori_side(
             div()
+                .debug_selector(move || format!("ask-{id}"))
                 .flex()
                 .flex_col()
                 .gap_3()

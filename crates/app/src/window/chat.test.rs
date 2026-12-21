@@ -638,8 +638,10 @@ fn no_wider_than_a_reply(cx: &mut VisualTestContext) {
     let composer = cx.debug_bounds("composer").expect("the composer is drawn");
     let outcome = cx.debug_bounds("outcome").expect("the result is drawn");
     assert!(
-        outcome.size.width <= composer.size.width * crate::window::parts::SAID + px(1.),
-        "{outcome:?} takes no more of the column than a reply, {composer:?}"
+        outcome.size.width > px(40.)
+            && outcome.size.width <= composer.size.width * crate::window::parts::SAID + px(1.),
+        "{outcome:?} holds its mark and words and takes no more of the column than a reply, \
+         {composer:?}"
     );
 }
 
@@ -3387,10 +3389,20 @@ fn a_skill_card_says_what_the_skill_is_for_and_leaves_its_instructions_out(
         card.size
     );
     let composer = cx.debug_bounds("composer").expect("the composer is drawn");
+    let ask = cx.debug_bounds("ask-4").expect("the card is drawn");
     assert!(
-        card.size.width <= composer.size.width * crate::window::parts::SAID,
-        "the card is no wider than a reply: {card:?} {composer:?}"
+        ask.size.width <= composer.size.width * crate::window::parts::SAID + px(1.),
+        "the card is no wider than a reply: {ask:?} {composer:?}"
     );
+    for inside in ["skill-4", "allow-4", "decline-4"] {
+        let part = cx.debug_bounds(inside).expect("drawn");
+        assert!(
+            part.size.width > px(0.)
+                && part.origin.x >= ask.origin.x
+                && part.origin.x + part.size.width <= ask.origin.x + ask.size.width,
+            "{inside} sits whole inside the card: {part:?} {ask:?}"
+        );
+    }
     assert!(cx.debug_bounds("skill-file-4-0").is_some());
     assert!(cx.debug_bounds("skill-file-4-1").is_some());
     assert!(cx.debug_bounds("skill-file-4-2").is_none());
