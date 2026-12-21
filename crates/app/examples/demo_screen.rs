@@ -1,16 +1,17 @@
 //! Stands in for dotori's browser so an agent can see the windows ask the owner for it. Usage:
-//! `cargo run -p dotori --example demo_screen -- <home> <what dotori asks>`. It puts its own
-//! screen door in `<home>/pc.sqlite3` in place of the MCP server's, sends one page asking the owner, and prints what the
-//! windows send back, such as `{"kind":"take"}`, until it is stopped. What dotori asks may also
-//! be a JSON object of the browser's state, such as `{"card": {...}}`, which is sent as it is.
+//! `cargo run -p dotori --example demo_screen -- <home> <what dotori asks>`. It opens a screen
+//! door of its own, with its own secret, and writes it in `<home>/pc.sqlite3` in place of the
+//! daemon's, sends one page asking the owner, and prints what the windows send back, such as
+//! `{"kind":"take"}`, until it is stopped. What dotori asks may also be a JSON object of the
+//! browser's state, such as `{"card": {...}}`, which is sent as it is.
 
-use std::io::BufRead;
-use std::io::BufReader;
 use std::io::Cursor;
-use std::io::Write;
-use std::net::TcpListener;
 use std::path::PathBuf;
-use std::thread;
+
+use dotori_link::door::Name;
+use tokio::io::AsyncBufReadExt;
+use tokio::io::AsyncWriteExt;
+use tokio::io::BufReader;
 
 use image::ImageFormat;
 use image::Rgb;
@@ -19,27 +20,28 @@ use image::RgbImage;
 const WIDE: u32 = 1280;
 const TALL: u32 = 800;
 
-fn main() {
+#[tokio::main]
+async fn main() {
     let mut args = std::env::args().skip(1);
     let home = PathBuf::from(args.next().expect("usage: demo_screen <home> <asked>"));
     let asked = args.next().expect("usage: demo_screen <home> <asked>");
-    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bound");
-    let port = listener.local_addr().expect("an address").port();
+    let (door, doorway) = dotori_link::door::open(Name::Screen).expect("a door");
     rusqlite::Connection::open(home.join("pc.sqlite3"))
         .and_then(|store| {
             store.execute(
-                "INSERT INTO doors (name, port, token) VALUES ('screen', ?1, 'demo') \
+                "INSERT INTO doors (name, port, token) VALUES (?1, ?2, ?3) \
                  ON CONFLICT (name) DO UPDATE SET port = excluded.port, token = excluded.token",
-                [port],
+                rusqlite::params![door.name.code(), door.port, door.secret.expose()],
             )
         })
         .expect("door written");
+    let mut proven = doorway.admit().expect("admitting");
     let page = page();
-    for stream in listener.incoming().flatten() {
+    while let Some(stream) = proven.next().await {
         let asked = asked.clone();
         let page = page.clone();
-        thread::spawn(move || {
-            let mut write = stream.try_clone().expect("a stream");
+        tokio::spawn(async move {
+            let (read, mut write) = stream.into_split();
             let mut state = serde_json::json!({
                 "kind": "state",
                 "mode": "agent",
@@ -63,9 +65,11 @@ fn main() {
                 "width": WIDE,
                 "height": TALL,
             });
-            let _ = writeln!(write, "{state}");
-            let _ = writeln!(write, "{frame}");
-            for line in BufReader::new(stream).lines().map_while(Result::ok) {
+            let _ = write
+                .write_all(format!("{state}\n{frame}\n").as_bytes())
+                .await;
+            let mut lines = BufReader::new(read).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
                 println!("{line}");
                 if line.contains("\"take\"") {
                     let owner = serde_json::json!({
@@ -73,8 +77,9 @@ fn main() {
                         "mode": "owner",
                         "url": "https://shop.example.com/login",
                     });
-                    let _ = writeln!(write, "{owner}");
-                    let _ = writeln!(write, "{frame}");
+                    let _ = write
+                        .write_all(format!("{owner}\n{frame}\n").as_bytes())
+                        .await;
                 }
             }
         });

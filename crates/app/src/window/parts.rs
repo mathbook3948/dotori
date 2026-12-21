@@ -451,6 +451,18 @@ impl IntoElement for Card {
     }
 }
 
+/// One field of a card: its name in small muted letters, and what it holds under it at the
+/// card's left edge. Every card names what it shows this way, so a short name never leaves its
+/// value standing apart, wherever the card is.
+pub(crate) fn field(theme: &Theme, label: impl Into<SharedString>, value: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(div().text_xs().text_color(theme.muted).child(label.into()))
+        .child(value)
+}
+
 /// What came of a card once it is answered or at work: one line in the card's place, as wide as
 /// the card was, `mark` first and `said` beside it.
 pub(crate) fn outcome(theme: &Theme, mark: impl IntoElement, said: impl IntoElement) -> Card {

@@ -516,11 +516,6 @@ pub(crate) fn log_in_title(host: &str, site: &str) -> String {
     (words().chat.log_in_with_kept)(host, site)
 }
 
-/// An account as a log-in card lists it.
-pub(crate) fn log_in_account(host: &str, site: &str, id: &str) -> String {
-    format!("{host} ({site}), {id}")
-}
-
 /// Where a log-in card's account goes, and that the model never sees its password.
 pub(crate) fn log_in_note(subject: &str, host: &str, path: &str) -> String {
     (words().chat.log_in_note)(subject, host, path)

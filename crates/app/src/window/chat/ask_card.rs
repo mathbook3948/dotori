@@ -29,6 +29,7 @@ use crate::window::motion::now;
 use crate::window::parts::Card;
 use crate::window::parts::MONO;
 use crate::window::parts::card;
+use crate::window::parts::field;
 use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
 use crate::window::select::Pen;
@@ -237,29 +238,21 @@ impl ChatView {
             .child(if let Some(card) = &skill {
                 skill_view(theme, id, card, pen)
             } else {
-                let field = |(key, value): &(String, String)| {
+                let named = |(key, value): &(String, String)| {
                     let code = asked::is_code(key);
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_0p5()
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted)
-                                .child(SharedString::from(field_label(key).to_owned())),
-                        )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .when(code, |value| {
-                                    value
-                                        .font_family(MONO)
-                                        .text_size(px(12.5))
-                                        .line_height(px(19.))
-                                })
-                                .child(prose_in(value, Some(pen))),
-                        )
+                    field(
+                        theme,
+                        SharedString::from(field_label(key).to_owned()),
+                        div()
+                            .min_w_0()
+                            .when(code, |value| {
+                                value
+                                    .font_family(MONO)
+                                    .text_size(px(12.5))
+                                    .line_height(px(19.))
+                            })
+                            .child(prose_in(value, Some(pen))),
+                    )
                 };
                 let shown = if folds {
                     opened.map(|at| {
@@ -353,7 +346,7 @@ impl ChatView {
                                 .flex()
                                 .flex_col()
                                 .gap_2()
-                                .children(rest.iter().map(&field)),
+                                .children(rest.iter().map(&named)),
                         )
                     })
                     .children(records)

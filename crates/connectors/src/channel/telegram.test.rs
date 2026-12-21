@@ -333,10 +333,7 @@ fn log_in_card() -> Card {
     Card {
         tag: String::from("00112233445566778899aabb"),
         title: String::from("금고의 nid.naver.com (네이버) 계정으로 로그인해도 될까요?"),
-        rows: vec![(
-            String::from("계정"),
-            String::from("nid.naver.com (네이버), minji"),
-        )],
+        rows: vec![(String::from("계정"), String::from("minji"))],
         cut: false,
         notes: Vec::new(),
         buttons: vec![
