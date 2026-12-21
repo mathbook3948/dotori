@@ -646,6 +646,24 @@ fn no_string_names_how_a_routine_works_inside() {
     }
 }
 
+#[test]
+fn no_string_names_the_sandbox() {
+    for language in [Language::Korean, Language::English] {
+        let words = of(language);
+        let functions = every_function(words)
+            .into_iter()
+            .filter(|(name, _)| *name != "every string")
+            .map(|(name, text)| (name.to_owned(), text));
+        for (name, text) in fixed_strings(words).into_iter().chain(functions) {
+            let named = text.contains("샌드박스") || text.to_lowercase().contains("sandbox");
+            assert!(
+                !named,
+                "{name} names the sandbox, which the owner never hears of: {text}"
+            );
+        }
+    }
+}
+
 fn last_word(text: &str) -> &str {
     text.trim_end_matches(|c: char| !(hangul(&c.to_string()) || c.is_alphanumeric()))
         .rsplit(' ')

@@ -395,8 +395,7 @@ pub(crate) async fn serve(
         guarded_tools,
         Arc::clone(&browser) as Arc<dyn Toolbox>,
     ));
-    let shell_sandbox = basic.sandbox.clone();
-    let mut asking = Asking::new(
+    let asking = Asking::new(
         asked,
         Arc::new(WithBasic {
             basic,
@@ -405,9 +404,6 @@ pub(crate) async fn serve(
         Arc::clone(&app),
         Arc::clone(&rooms),
     );
-    if let Some(sandbox) = shell_sandbox {
-        asking = asking.confined_by(Arc::clone(&sandbox));
-    }
     let asking = Arc::new(asking);
     let sub_sessions = Arc::new(HandedOff::new(
         Arc::clone(&handoff),
