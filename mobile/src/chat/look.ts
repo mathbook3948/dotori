@@ -5,6 +5,7 @@ import {
 import { Platform, StyleSheet } from "react-native";
 import { css } from "react-native-reanimated";
 import { moves } from "../character/look";
+import { HEAD_BUTTON } from "../page/look";
 import {
   inkOn,
   motion,
@@ -50,7 +51,6 @@ export const FROST = {
 export const GLASS_OUT = { ...GLASS_IN, style: "none" } as const;
 export const RISE = spacing.rise;
 export const CHART = 120;
-export const SETTING_LINES = 160;
 export const TOGGLE_WIDTH = 46;
 export const TOGGLE_HEIGHT = 28;
 export const TOGGLE_KNOB = 24;
@@ -454,28 +454,20 @@ function sheet(scheme: Scheme) {
       right: 0,
       backgroundImage: `linear-gradient(${palette.canvas}D9, ${palette.canvas}00)`,
     },
-    pageHead: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.xs,
-      paddingHorizontal: spacing.md,
-      paddingTop: spacing.xs,
-      paddingBottom: spacing.lg,
-    },
     pageBack: {
-      width: BUTTON,
-      height: BUTTON,
+      width: HEAD_BUTTON,
+      height: HEAD_BUTTON,
       alignItems: "center",
       justifyContent: "center",
       borderRadius: rounded.full,
+      backgroundColor: palette.bubble,
     },
-    pageTitle: { flex: 1, color: palette.text, ...typography.heading },
     pageList: { paddingHorizontal: spacing.lg, paddingBottom: spacing.group },
     pageCard: {
       flexGrow: 0,
       borderWidth: 1,
       borderColor: palette.line,
-      borderRadius: rounded.xl,
+      borderRadius: rounded.group,
       backgroundColor: palette.surface,
       overflow: "hidden",
     },
@@ -746,62 +738,6 @@ function sheet(scheme: Scheme) {
     countedFigure: { flex: 1, gap: spacing.ring },
     countedValue: { color: palette.text, ...typography.small, fontWeight: 500 },
     usageGroup: { gap: spacing.sm, paddingTop: spacing.xl },
-    settingsRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.md,
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.md,
-      backgroundColor: palette.surface,
-    },
-    settingField: {
-      gap: spacing.sm,
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.md,
-      backgroundColor: palette.surface,
-    },
-    settingLines: {
-      color: palette.text,
-      ...typography.body,
-      minHeight: SETTING_LINES,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-      borderRadius: rounded.lg,
-      backgroundColor: palette.canvas,
-      textAlignVertical: "top",
-      outlineStyle: "solid",
-      outlineWidth: 0,
-    },
-    settingChoices: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-    settingChoice: {
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.sm,
-      borderRadius: rounded.full,
-      borderWidth: 1,
-      borderColor: palette.line,
-    },
-    settingChosen: {
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.sm,
-      borderRadius: rounded.full,
-      borderWidth: 1,
-      borderColor: palette.text,
-      backgroundColor: palette.text,
-    },
-    settingChoiceText: { color: palette.text, ...typography.body },
-    settingChosenText: {
-      color: palette.canvas,
-      ...typography.body,
-      fontWeight: 600,
-    },
-    settingShown: { color: palette.muted, ...typography.body },
-    settingNote: {
-      marginBottom: spacing.md,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-      borderRadius: rounded.lg,
-      backgroundColor: palette["danger-soft"],
-    },
     browserScreen: { flex: 1, backgroundColor: palette.canvas },
     browserHead: {
       flexDirection: "row",

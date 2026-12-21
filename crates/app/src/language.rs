@@ -111,8 +111,12 @@ fn of_system() -> Language {
 pub(crate) fn saved(path: &Path) -> Language {
     Settings::load(path)
         .ok()
-        .and_then(|settings| settings.language)
-        .unwrap_or_else(of_system)
+        .map_or_else(of_system, |settings| kept_in(&settings))
+}
+
+/// The language `settings` keep, or else the system's.
+pub(crate) fn kept_in(settings: &Settings) -> Language {
+    settings.language.unwrap_or_else(of_system)
 }
 
 /// Saves the system's language into the settings at `path` when they keep none, and says which.

@@ -9,6 +9,7 @@ use std::sync::RwLock;
 use dotori_link::window::Persona;
 
 use crate::character::Character;
+use crate::language::Language;
 use crate::settings::AssistantSettings;
 use crate::settings::Settings;
 
@@ -59,9 +60,10 @@ impl Identity {
 }
 
 impl Identity {
-    /// The assistant as windows on other devices are told it.
-    pub(crate) fn persona(&self) -> Persona {
+    /// The assistant as windows on other devices are told it, speaking `language`.
+    pub(crate) fn persona(&self, language: Language) -> Persona {
         Persona {
+            language: language.code().to_owned(),
             name: self
                 .name
                 .clone()
@@ -120,7 +122,7 @@ pub(crate) fn persona() -> Persona {
         name: Some(name()),
         character: character(),
     }
-    .persona()
+    .persona(crate::language::chosen())
 }
 
 /// The assistant's name followed by `particle`, such as "Dotori가", "별을" or "Dotori예요".

@@ -4,6 +4,7 @@ import { FlatList, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
 import { PageHead } from "../chat/PageHead";
+import { Arrived } from "../page/Arrived";
 import { ICON, ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { Pulled } from "../chat/Pulled";
 import { Toggle } from "../chat/Toggle";
@@ -12,8 +13,6 @@ import type { Hinted, RoutineList, RoutineRow } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { routines } from ".";
-
-const REMOVING = [{ name: "delete", label: words.removeRoutine }];
 
 export function RoutinesPage() {
   const scheme = useScheme();
@@ -26,8 +25,13 @@ export function RoutinesPage() {
       edges={["top", "bottom"]}
       style={styles.screen}
     >
-      <PageHead title={words.routines} styles={styles} scheme={scheme} />
-      <Listed list={list} styles={styles} scheme={scheme} />
+      <PageHead title={words.routines} />
+      <Arrived
+        value={list}
+        render={(arrived) => (
+          <Listed list={arrived} styles={styles} scheme={scheme} />
+        )}
+      />
     </SafeAreaView>
   );
 }
@@ -37,13 +41,10 @@ function Listed({
   styles,
   scheme,
 }: {
-  readonly list: RoutineList | null;
+  readonly list: RoutineList;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
-  if (list === null) {
-    return null;
-  }
   const empty = list.routines.length === 0 && list.broken.length === 0;
   if (empty) {
     return (
@@ -145,7 +146,7 @@ function Routine({
       color={palette.danger}
       said={{
         label: row.about === "" ? row.name : `${row.name}, ${row.about}`,
-        actions: REMOVING,
+        actions: [{ name: "delete", label: words.removeRoutine }],
         onAction: () => routines.remove(row.id),
       }}
       onPulled={() => routines.remove(row.id)}

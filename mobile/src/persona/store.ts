@@ -15,13 +15,15 @@ export type Look = {
   readonly top: Paint;
 };
 
-export const FIRST_LOOK: Look = {
-  name: words.assistant,
-  kind: FIRST.kind,
-  texture: FIRST.texture,
-  body: FIRST.body,
-  top: FIRST.top,
-};
+export function firstLook(): Look {
+  return {
+    name: words.assistant,
+    kind: FIRST.kind,
+    texture: FIRST.texture,
+    body: FIRST.body,
+    top: FIRST.top,
+  };
+}
 
 function isKey<T extends string>(
   from: Readonly<Record<T, unknown>>,
@@ -39,12 +41,13 @@ function known<T extends string>(
 }
 
 export function lookOf(persona: Persona): Look {
+  const first = firstLook();
   return {
-    name: persona.name.trim() === "" ? FIRST_LOOK.name : persona.name,
-    kind: known(shapes, persona.kind, FIRST_LOOK.kind),
-    texture: known(textures, persona.texture, FIRST_LOOK.texture),
-    body: known(paints.light, persona.body, FIRST_LOOK.body),
-    top: known(paints.light, persona.top, FIRST_LOOK.top),
+    name: persona.name.trim() === "" ? first.name : persona.name,
+    kind: known(shapes, persona.kind, first.kind),
+    texture: known(textures, persona.texture, first.texture),
+    body: known(paints.light, persona.body, first.body),
+    top: known(paints.light, persona.top, first.top),
   };
 }
 
@@ -55,7 +58,7 @@ export type PersonaStore = {
 
 export function personaStore(link: Link): PersonaStore {
   const listeners = new Set<() => void>();
-  let look = FIRST_LOOK;
+  let look = firstLook();
   let unhear: (() => void) | null = null;
 
   return {

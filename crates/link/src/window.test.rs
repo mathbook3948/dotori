@@ -80,6 +80,7 @@ fn a_settings_part_and_a_change_to_it_travel_in_the_words_a_phone_reads() {
                         text: String::from("Dotori"),
                         longest: 20,
                         lines: false,
+                        blank: String::from("Study PC"),
                     },
                 },
                 SettingsRow {
@@ -91,6 +92,7 @@ fn a_settings_part_and_a_change_to_it_travel_in_the_words_a_phone_reads() {
                     },
                 },
             ],
+            empty: String::new(),
             note: None,
         },
     };
@@ -106,7 +108,12 @@ fn a_settings_part_and_a_change_to_it_travel_in_the_words_a_phone_reads() {
                     {
                         "id": "assistant",
                         "label": "Name",
-                        "value": { "kind": "text", "text": "Dotori", "longest": 20 }
+                        "value": {
+                            "kind": "text",
+                            "text": "Dotori",
+                            "longest": 20,
+                            "blank": "Study PC"
+                        }
                     },
                     {
                         "id": "general",
@@ -133,4 +140,32 @@ fn a_settings_part_and_a_change_to_it_travel_in_the_words_a_phone_reads() {
             was: None,
         }
     );
+}
+
+#[test]
+fn a_phone_and_a_pc_of_the_version_before_still_read_each_others_settings_and_persona() {
+    let persona: Persona = serde_json::from_value(json!({
+        "name": "도토리",
+        "kind": "acorn",
+        "texture": "plain",
+        "body": "acorn",
+        "top": "bark"
+    }))
+    .expect("a persona without a language");
+    assert_eq!(persona.language, "");
+    let page: SettingsPage = serde_json::from_value(json!({
+        "part": "general",
+        "title": "General",
+        "rows": [{
+            "id": "pc",
+            "label": "This PC",
+            "value": { "kind": "text", "text": "", "longest": 20 }
+        }]
+    }))
+    .expect("a page without its empty words or a blank");
+    assert_eq!(page.empty, "");
+    assert!(matches!(
+        &page.rows[0].value,
+        SettingsValue::Text { blank, .. } if blank.is_empty()
+    ));
 }

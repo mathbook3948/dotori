@@ -11,15 +11,15 @@ import { ICON, moving, type Sheet } from "./look";
 import type { Failed } from "./store";
 import { chat } from ".";
 
-const REASONS: Readonly<Record<Failure, string>> = {
-  key: words.failedKey,
-  missing: words.failedMissing,
-  busy: words.failedBusy,
-  unreachable: words.failedUnreachable,
-  unfinished: words.failedUnfinished,
-  no_agent: words.failedNoAgent,
-  other: words.failedOther,
-};
+const REASONS = {
+  key: "failedKey",
+  missing: "failedMissing",
+  busy: "failedBusy",
+  unreachable: "failedUnreachable",
+  unfinished: "failedUnfinished",
+  no_agent: "failedNoAgent",
+  other: "failedOther",
+} as const satisfies Readonly<Record<Failure, keyof typeof words>>;
 
 export function FailedCard({
   card,
@@ -56,7 +56,9 @@ export function FailedCard({
         <Mark scheme={scheme} />
         <Text style={styles.askTitle}>{words.noAnswer}</Text>
       </View>
-      <Text style={styles.askValue}>{keptTogether(REASONS[card.failure])}</Text>
+      <Text style={styles.askValue}>
+        {keptTogether(words[REASONS[card.failure]])}
+      </Text>
       <View style={styles.failedFoot}>
         {retrying ? (
           <Animated.View
