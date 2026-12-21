@@ -317,20 +317,82 @@ pub(crate) struct ChatStart {
     pub(crate) files: Option<ChatFiles>,
 }
 
-/// A folder of one session's own files, removed with everything in it when dropped.
-pub(crate) struct ChatFiles(PathBuf);
+/// A folder of one session's own files, removed with everything in it when dropped. Its lock
+/// file, held while the session lives and let go by the system when the process ends, tells a
+/// later session that a folder left by one that never dropped is no one's.
+pub(crate) struct ChatFiles {
+    own: PathBuf,
+    lock: PathBuf,
+    _held: std::fs::File,
+}
 
 impl ChatFiles {
     fn new(folder: &Path) -> Result<Self, String> {
-        let own = folder.join(uuid::Uuid::now_v7().simple().to_string());
-        private_folder(&own)?;
-        Ok(Self(own))
+        sweep(folder);
+        for _ in 0..LOCK_TRIES {
+            let name = uuid::Uuid::now_v7().simple().to_string();
+            let lock = folder.join(format!("{name}{LOCK}"));
+            let failed = |error: std::io::Error| format!("cannot lock {}: {error}", lock.display());
+            let held = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&lock)
+                .map_err(failed)?;
+            match held.lock() {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {}
+                Err(error) => return Err(failed(error)),
+            }
+            if std::fs::symlink_metadata(&lock).is_err() {
+                continue;
+            }
+            let own = folder.join(name);
+            private_folder(&own)?;
+            return Ok(Self {
+                own,
+                lock,
+                _held: held,
+            });
+        }
+        Err(format!(
+            "cannot keep a lock in {} for the session's files",
+            folder.display()
+        ))
     }
 }
 
 impl Drop for ChatFiles {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = std::fs::remove_dir_all(&self.own);
+        let _ = std::fs::remove_file(&self.lock);
+    }
+}
+
+const LOCK: &str = ".lock";
+const LOCK_TRIES: usize = 8;
+
+fn sweep(folder: &Path) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if let Some(session) = name.strip_suffix(LOCK) {
+            let Ok(file) = std::fs::OpenOptions::new().write(true).open(&path) else {
+                continue;
+            };
+            if file.try_lock().is_ok() {
+                let _ = std::fs::remove_dir_all(folder.join(session));
+                let _ = std::fs::remove_file(&path);
+            }
+        } else if entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && std::fs::symlink_metadata(folder.join(format!("{name}{LOCK}"))).is_err()
+        {
+            let _ = std::fs::remove_dir_all(&path);
+        }
     }
 }
 
@@ -382,7 +444,7 @@ pub(crate) fn chat_start(
             let own = ChatFiles::new(folder)?;
             arguments.push(String::from("--system-prompt-file"));
             arguments.push(
-                private_file(&own.0, "system.md", system)?
+                private_file(&own.own, "system.md", system)?
                     .display()
                     .to_string(),
             );
@@ -412,11 +474,11 @@ pub(crate) fn chat_start(
             let own = ChatFiles::new(folder)?;
             env.push((
                 "GEMINI_SYSTEM_MD",
-                private_file(&own.0, "system.md", system)?.into_os_string(),
+                private_file(&own.own, "system.md", system)?.into_os_string(),
             ));
             env.push((
                 "GEMINI_CLI_SYSTEM_SETTINGS_PATH",
-                private_file(&own.0, "settings.json", &settings.to_string())?.into_os_string(),
+                private_file(&own.own, "settings.json", &settings.to_string())?.into_os_string(),
             ));
             files = Some(own);
             env.push((TOKEN_VARIABLE, OsString::from(mcp.token.expose())));
