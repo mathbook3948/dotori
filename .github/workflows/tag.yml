@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       name: ${{ steps.name.outputs.name }}
-      exists: ${{ steps.name.outputs.exists }}
+      action: ${{ steps.name.outputs.action }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -25,6 +25,8 @@ jobs:
       - name: Name the tag of the workspace version of main's head
         id: name
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then
             echo "a tag can be cut only from main" >&2
@@ -32,20 +34,25 @@ jobs:
           fi
           version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
           name="v$version"
-          exists=false
+          action=create
           if tagged="$(git rev-parse --quiet --verify "refs/tags/$name^{commit}")"; then
-            if [ "$tagged" != "$GITHUB_SHA" ]; then
-              echo "tag $name already names another commit" >&2
+            if [ "$tagged" = "$GITHUB_SHA" ]; then
+              action=none
+            elif gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+              --jq ".[] | select(.tag_name == \"$name\" and .draft == false) | .id" | grep -q .; then
+              echo "tag $name already names another commit, and its release is published" >&2
               exit 1
+            else
+              echo "tag $name names $tagged, whose release was never published; moving it"
+              action=move
             fi
-            exists=true
           fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
-          echo "exists=$exists" >> "$GITHUB_OUTPUT"
+          echo "action=$action" >> "$GITHUB_OUTPUT"
 
   create:
     needs: name
-    if: needs.name.outputs.exists == 'false'
+    if: needs.name.outputs.action != 'none'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -56,6 +63,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.name.outputs.name }}
+          ACTION: ${{ needs.name.outputs.action }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" > /dev/null
+          if [ "$ACTION" = move ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" > /dev/null
+          fi
           echo "tagged $GITHUB_SHA as $TAG"
