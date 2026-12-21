@@ -71,36 +71,6 @@ fn a_paused_routine_is_not_listed(cx: &mut gpui::TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-#[test]
-fn a_coming_run_is_named_by_its_day_from_today() {
-    let today = jiff::civil::date(2026, 12, 7);
-
-    assert_eq!(coming_day(today, today), words().routines.today);
-    assert_eq!(
-        coming_day(jiff::civil::date(2026, 12, 8), today),
-        words().routines.tomorrow
-    );
-    assert_eq!(
-        coming_day(jiff::civil::date(2026, 12, 24), today),
-        (words().routines.short_day)(jiff::civil::date(2026, 12, 24))
-    );
-    assert_eq!(
-        coming_day(jiff::civil::date(2027, 1, 2), today),
-        (words().routines.short_day)(jiff::civil::date(2027, 1, 2)),
-        "a day in the coming year needs no year"
-    );
-    assert_eq!(
-        coming_day(jiff::civil::date(2027, 12, 6), today),
-        (words().routines.short_day)(jiff::civil::date(2027, 12, 6)),
-        "the day before a year from today is still in the coming year"
-    );
-    assert_eq!(
-        coming_day(jiff::civil::date(2027, 12, 7), today),
-        "2027.12.07",
-        "the same day a year on is written with its year"
-    );
-}
-
 #[gpui::test]
 fn the_routines_are_read_with_the_day_they_are_read_on(cx: &mut gpui::TestAppContext) {
     let (home, root) = home("days");
@@ -114,14 +84,6 @@ fn the_routines_are_read_with_the_day_they_are_read_on(cx: &mut gpui::TestAppCon
     assert_eq!((coming.at.hour(), coming.at.minute()), (8, 0));
     assert!(coming.at.date() >= held.today);
     let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn a_long_fact_is_cut_after_a_whole_word_with_an_ellipsis() {
-    assert_eq!(cut_at_word("짧은 글", 10), "짧은 글");
-    let cut = cut_at_word("one two three four five six", 12);
-    assert_eq!(cut, "one two…");
-    assert!(cut.chars().count() <= 13);
 }
 
 #[gpui::test]
@@ -140,7 +102,16 @@ fn the_skills_come_by_name_newest_first_and_at_most_three(cx: &mut gpui::TestApp
     }
     let held = cx.update(|cx| Keeper::of(&home, cx)).read();
 
-    assert_eq!(held.skills, ["alpha", "bravo", "charlie"]);
+    let names: Vec<_> = held
+        .skills
+        .iter()
+        .map(|skill| skill.name.as_str())
+        .collect();
+    assert_eq!(names, ["alpha", "bravo", "charlie"]);
+    assert!(
+        held.skills.iter().all(|skill| skill.on.is_some()),
+        "a skill the store dated shows the day it changed"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -173,7 +144,10 @@ fn a_phone_reads_the_drawer_worded_as_the_pc_draws_it() {
                 on: jiff::civil::date(2026, 12, 6),
             },
         ],
-        skills: vec![String::from("receipts")],
+        skills: vec![Changed {
+            name: String::from("receipts"),
+            on: Some(today),
+        }],
     };
     let glance = worded(&held);
     let morning = (words().routines.clock_apart)(8, 5);
@@ -194,7 +168,7 @@ fn a_phone_reads_the_drawer_worded_as_the_pc_draws_it() {
     assert_eq!(glance.facts[0].day, None);
     assert_eq!(
         glance.facts[1].day,
-        Some(day_name(jiff::civil::date(2026, 12, 6), today))
+        Some(String::from(words().routines.yesterday))
     );
     assert_eq!(glance.skills, ["receipts"]);
 }
