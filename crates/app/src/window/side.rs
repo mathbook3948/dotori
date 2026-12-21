@@ -58,10 +58,8 @@ use crate::window::kept::Opening;
 use crate::window::line::line;
 use crate::window::memory;
 use crate::window::parts::inked_icon_button;
-use crate::window::parts::prose;
 use crate::window::routines;
 use crate::window::routines::coming_at;
-use crate::window::routines::coming_day;
 use crate::window::routines::next_at;
 use crate::window::settings;
 use crate::window::skills as skills_page;
@@ -69,7 +67,7 @@ use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::tokens::DRAWER;
 use crate::window::wheel::Wheels;
-use crate::window::when::day_name;
+use crate::window::when::near_day;
 use crate::words::words;
 use gpui::px;
 
@@ -77,12 +75,14 @@ const LISTED: usize = 3;
 const FACTS: usize = 2;
 const SKILLS: usize = 3;
 const SMALL: (f32, f32) = (13., 18.);
-const GAP: f32 = 8.;
+const CAPTION: (f32, f32) = (12., 16.);
+const GAP: f32 = 16.;
 const PAD: f32 = 8.;
+const ROW_PAD: f32 = 6.;
+const XS: f32 = 4.;
 const EMPTY_PAD: f32 = 12.;
 const MD: f32 = 8.;
 const XL: f32 = 16.;
-const FACT_CHARS: usize = 30;
 
 /// A routine as the drawer lists it: the file stem it is kept under, its name and when it runs
 /// next.
@@ -107,8 +107,21 @@ pub(crate) struct Held {
     pub(crate) today: Date,
     pub(crate) routines: Vec<Coming>,
     pub(crate) remembered: Vec<Learned>,
-    /// The names of the skills that changed last, newest first.
-    pub(crate) skills: Vec<String>,
+    /// The skills that changed last, newest first.
+    pub(crate) skills: Vec<Changed>,
+}
+
+/// A skill as the drawer lists it: its name and the day it last changed, when that is known.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Changed {
+    pub(crate) name: String,
+    pub(crate) on: Option<Date>,
+}
+
+struct Entry {
+    title: String,
+    caption: Option<String>,
+    opening: Opening,
 }
 
 /// Reads what the drawer lists. It holds the memory it reads, so a read only asks it.
@@ -197,15 +210,31 @@ impl Keeper {
                 skill.name.clone(),
             )
         });
+        let day = |ms: i64| {
+            Some(
+                Timestamp::from_millisecond(ms)
+                    .ok()?
+                    .to_zoned_datetime(zone.clone())
+                    .date(),
+            )
+        };
+        let skills = found
+            .iter()
+            .take(SKILLS)
+            .map(|skill| Changed {
+                name: skill.name.clone(),
+                on: changed
+                    .get(&skill.name)
+                    .copied()
+                    .filter(|ms| *ms > 0)
+                    .and_then(day),
+            })
+            .collect();
         Held {
-            today: now.to_zoned_datetime(zone).date(),
+            today: now.to_zoned_datetime(zone.clone()).date(),
             routines,
             remembered,
-            skills: found
-                .iter()
-                .take(SKILLS)
-                .map(|skill| skill.name.clone())
-                .collect(),
+            skills,
         }
     }
 }
@@ -295,7 +324,7 @@ fn worded(held: &Held) -> Glance {
                     before: String::from(time.before),
                     time: time.face,
                     after: String::from(time.after),
-                    day: (coming.at.date() != today).then(|| coming_day(coming.at.date(), today)),
+                    day: (coming.at.date() != today).then(|| near_day(coming.at.date(), today)),
                 }
             })
             .collect(),
@@ -304,10 +333,10 @@ fn worded(held: &Held) -> Glance {
             .iter()
             .map(|learned| link::Learned {
                 text: learned.text.clone(),
-                day: (learned.on != today).then(|| day_name(learned.on, today)),
+                day: (learned.on != today).then(|| near_day(learned.on, today)),
             })
             .collect(),
-        skills: held.skills.clone(),
+        skills: held.skills.iter().map(|skill| skill.name.clone()).collect(),
     }
 }
 
@@ -325,34 +354,20 @@ pub(crate) fn drawer(
 ) -> Div {
     let all = &words().chat;
     let today = held.today;
-    let routines = held.routines.iter().map(|coming| {
-        let row = div()
-            .flex()
-            .flex_col()
-            .min_w_0()
-            .child(div().min_w_0().child(line(coming.name.clone())))
-            .child(quiet(coming_at(coming.at, today), theme));
-        (row, Opening::Routine(coming.stem.clone()))
+    let routines = held.routines.iter().map(|coming| Entry {
+        title: coming.name.clone(),
+        caption: Some(coming_at(coming.at, today)),
+        opening: Opening::Routine(coming.stem.clone()),
     });
-    let remembered = held.remembered.iter().map(|learned| {
-        let day = (learned.on != today).then(|| day_name(learned.on, today));
-        let row = div()
-            .flex()
-            .flex_col()
-            .min_w_0()
-            .child(
-                prose(&cut_at_word(&learned.text, FACT_CHARS))
-                    .max_h(px(4. * SMALL.1))
-                    .overflow_hidden(),
-            )
-            .children(day.map(|day| quiet(day, theme)));
-        (row, Opening::Fact(learned.id.clone()))
+    let remembered = held.remembered.iter().map(|learned| Entry {
+        title: learned.text.clone(),
+        caption: Some(near_day(learned.on, today)),
+        opening: Opening::Fact(learned.id.clone()),
     });
-    let known = held.skills.iter().map(|name| {
-        (
-            div().min_w_0().child(line(name.clone())),
-            Opening::Skill(name.clone()),
-        )
+    let known = held.skills.iter().map(|skill| Entry {
+        title: skill.name.clone(),
+        caption: skill.on.map(|on| near_day(on, today)),
+        opening: Opening::Skill(skill.name.clone()),
     });
     let sections = [
         section(
@@ -466,16 +481,12 @@ pub(crate) fn menu_button(theme: &Theme, cx: &mut Context<ChatView>) -> impl Int
         .on_click(cx.listener(|view, _, window, cx| view.open_drawer(window, cx)))
 }
 
-fn quiet(day: String, theme: &Theme) -> Div {
-    div().text_xs().text_color(theme.muted).child(line(day))
-}
-
 fn section(
     theme: &Theme,
     (id, icon, heading): (&'static str, &'static str, &'static str),
     page: Kept,
     empty: &'static str,
-    rows: Vec<(Div, Opening)>,
+    rows: Vec<Entry>,
     cx: &mut Context<ChatView>,
 ) -> Div {
     let open = |opening: Opening| {
@@ -525,44 +536,42 @@ fn section(
             .text_color(theme.muted)
             .child(empty)
     });
-    let rows = rows.into_iter().enumerate().map(|(n, (row, opening))| {
+    let rows = rows.into_iter().enumerate().map(|(n, entry)| {
         div()
             .id(SharedString::from(format!("{id}-{n}")))
             .debug_selector(move || format!("{id}-{n}"))
+            .flex()
+            .flex_col()
+            .min_w_0()
             .px(px(PAD))
-            .py(px(4.))
+            .py(px(ROW_PAD))
             .rounded(px(MD))
             .cursor_pointer()
-            .text_size(px(SMALL.0))
-            .line_height(px(SMALL.1))
             .hover(|row| row.bg(theme.bubble))
-            .child(row)
+            .child(
+                div()
+                    .min_w_0()
+                    .text_size(px(SMALL.0))
+                    .line_height(px(SMALL.1))
+                    .child(line(entry.title)),
+            )
+            .children(entry.caption.map(|caption| {
+                div()
+                    .min_w_0()
+                    .text_size(px(CAPTION.0))
+                    .line_height(px(CAPTION.1))
+                    .text_color(theme.muted)
+                    .child(line(caption))
+            }))
             .in_tab_order(theme)
-            .on_click(cx.listener(open(opening)))
+            .on_click(cx.listener(open(entry.opening)))
     });
     div()
         .flex()
         .flex_col()
         .child(title)
         .children(nothing)
-        .child(div().flex().flex_col().gap_1().children(rows))
-}
-
-fn cut_at_word(text: &str, most: usize) -> String {
-    if text.chars().count() <= most {
-        return text.to_owned();
-    }
-    let mut kept = String::new();
-    for word in text.split(' ') {
-        if !kept.is_empty() {
-            if kept.chars().count() + 1 + word.chars().count() > most {
-                break;
-            }
-            kept.push(' ');
-        }
-        kept.push_str(word);
-    }
-    format!("{kept}…")
+        .child(div().flex().flex_col().gap(px(XS)).children(rows))
 }
 
 #[cfg(test)]
