@@ -6,9 +6,11 @@ import {
   useLongPressGesture,
 } from "react-native-gesture-handler";
 import type { Line, Quote, SentFile } from "../link/link";
+import type { Sought } from "./store";
 import { palettes, type Scheme } from "../theme";
 import { lift } from "../feel";
-import { ICON, type Sheet } from "./look";
+import Animated from "react-native-reanimated";
+import { ICON, moving, type Sheet } from "./look";
 import { Pulled } from "./Pulled";
 import { STAY_STILL } from "./pull";
 import { isImage, kindOf } from "../attach/names";
@@ -23,9 +25,11 @@ export function ChatLine({
   scheme,
   day,
   pictures,
+  flash,
   onQuote,
 }: {
   readonly line: Line;
+  readonly flash: Sought | null;
   readonly pictures: ReadonlyMap<string, string>;
   readonly day: string | null;
   readonly styles: Sheet;
@@ -62,6 +66,14 @@ export function ChatLine({
         heldBy={press}
         onPulled={() => chat.reply(line)}
       >
+        {flash === null ? null : (
+          <Animated.View
+            key={flash.id}
+            testID="sought"
+            pointerEvents="none"
+            style={[styles.soughtBand, moving.sought]}
+          />
+        )}
         <GestureDetector gesture={press}>
           <View
             style={

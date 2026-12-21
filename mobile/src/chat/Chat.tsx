@@ -61,6 +61,7 @@ export function Chat() {
     cards,
     replying,
     held,
+    sought,
     working,
     days,
     drafts,
@@ -162,8 +163,9 @@ export function Chat() {
   function toQuoted(quote: Quote) {
     const target = quotedLine(lines, quote);
     const index = items.findIndex((item) => item.id === target?.id);
-    if (index >= 0) {
+    if (target !== null && target !== undefined && index >= 0) {
       following.current = false;
+      chat.seek(target.id);
       list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
     }
   }
@@ -185,6 +187,7 @@ export function Chat() {
                     line={item.line}
                     day={days.get(item.line.id) ?? null}
                     pictures={pictures}
+                    flash={sought?.line === item.line.id ? sought : null}
                     styles={styles}
                     scheme={scheme}
                     onQuote={toQuoted}

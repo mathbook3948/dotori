@@ -64,6 +64,12 @@ const grow = css.keyframes({
   to: { transform: [{ scale: 1.04 }] },
 });
 
+const glow = css.keyframes({
+  "0%": { opacity: 0 },
+  "25%": { opacity: 1 },
+  "100%": { opacity: 0 },
+});
+
 const breathe = css.keyframes({
   "0%": { opacity: 1 },
   "50%": { opacity: 0.45 },
@@ -103,6 +109,12 @@ export const moving = css.create({
   scrim: {
     animationName: fadeIn,
     animationDuration: "160ms",
+    animationFillMode: "both",
+  },
+  sought: {
+    animationName: glow,
+    animationDuration: motion.settle.duration,
+    animationTimingFunction: motion.settle.timingFunction,
     animationFillMode: "both",
   },
   lifted: {
@@ -1030,6 +1042,14 @@ function sheet(scheme: Scheme) {
       boxShadow: soft(scheme, 1),
     },
     lineRow: { justifyContent: "center" },
+    soughtBand: {
+      position: "absolute",
+      top: 0,
+      bottom: 0,
+      left: -spacing.lg,
+      right: -spacing.lg,
+      backgroundColor: palette.selection,
+    },
     replyMark: {
       position: "absolute",
       right: 0,

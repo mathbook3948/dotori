@@ -117,10 +117,17 @@ export type Draft = {
   readonly uri: string;
 };
 
+export type Sought = {
+  readonly id: string;
+  readonly line: string;
+  readonly times: number;
+};
+
 export type Chat = {
   readonly lines: readonly Line[];
   readonly replying: Line | null;
   readonly held: Held | null;
+  readonly sought: Sought | null;
   readonly working: boolean;
   readonly days: ReadonlyMap<string, string>;
   readonly cards: readonly Card[];
@@ -139,6 +146,7 @@ export type ChatStore = {
   readonly stopReplying: () => void;
   readonly hold: (line: Line, frame: Frame) => void;
   readonly letGo: () => void;
+  readonly seek: (id: string) => void;
   readonly decide: (id: number, ok: boolean) => void;
   readonly retry: () => void;
   readonly answerForm: (
@@ -153,6 +161,7 @@ const EMPTY: Chat = {
   lines: [],
   replying: null,
   held: null,
+  sought: null,
   working: false,
   days: new Map(),
   cards: [],
@@ -162,6 +171,11 @@ const EMPTY: Chat = {
   pictures: new Map(),
   rooms: new Map(),
 };
+
+export function soughtNext(last: Sought | null, line: string): Sought {
+  const times = (last?.times ?? 0) + 1;
+  return { id: `${line}#${times}`, line, times };
+}
 
 function sizeOf(drafts: readonly Draft[]): number {
   return drafts.reduce((sum, draft) => sum + draft.size, 0);
@@ -416,6 +430,12 @@ export function chatStore(
       if (chat.held !== null) {
         change({ ...chat, held: null });
       }
+    },
+    seek(id) {
+      change({
+        ...chat,
+        sought: soughtNext(chat.sought, id),
+      });
     },
     decide(id, ok) {
       const asked = card(askId(id));
