@@ -207,6 +207,13 @@ function sheet(scheme: Scheme) {
     paddingVertical: spacing.rise,
     borderRadius: rounded.full,
   } as const;
+  const keptWhole = {
+    flexGrow: 1,
+    flexShrink: 0,
+    maxWidth: "100%",
+    textAlign: "right",
+    fontVariant: ["tabular-nums"],
+  } as const;
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: palette.canvas },
     ask: { ...card, backgroundColor: palette.surface },
@@ -793,10 +800,22 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.xl,
       backgroundColor: palette.surface,
     },
-    figures: { flexDirection: "row", flexWrap: "wrap", rowGap: spacing.lg },
-    figure: { width: "50%", gap: spacing.ring },
+    figures: { gap: spacing.sm },
+    figure: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "baseline",
+      justifyContent: "space-between",
+      columnGap: spacing.md,
+    },
     figureLabel: { color: palette.muted, ...typography.caption },
-    figureValue: { color: palette.text, ...typography.title, fontWeight: 600 },
+    figureName: { flexShrink: 1, color: palette.muted, ...typography.small },
+    figureValue: {
+      ...keptWhole,
+      color: palette.text,
+      ...typography.title,
+      fontWeight: 600,
+    },
     chart: {
       height: CHART,
       flexDirection: "row",
@@ -823,9 +842,12 @@ function sheet(scheme: Scheme) {
       paddingVertical: spacing.md,
       backgroundColor: palette.surface,
     },
-    countedFigures: { flexDirection: "row" },
-    countedFigure: { flex: 1, gap: spacing.ring },
-    countedValue: { color: palette.text, ...typography.small, fontWeight: 500 },
+    countedValue: {
+      ...keptWhole,
+      color: palette.text,
+      ...typography.small,
+      fontWeight: 500,
+    },
     usageGroup: { gap: spacing.sm, paddingTop: spacing.xl },
     browserScreen: { flex: 1, backgroundColor: palette.canvas },
     browserHead: {

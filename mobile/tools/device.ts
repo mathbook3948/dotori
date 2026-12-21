@@ -43,11 +43,15 @@ const IOS_PAGES = [
   { name: "waiting", route: "/setting?part=general", pc: "&quiet=1" },
   { name: "away", route: "/setting?part=general", pc: "&away=1" },
   { name: "relanguage", route: "/setting?part=general", pc: "&later=en" },
+  { name: "usage", route: "/usage", pc: "" },
 ] as const;
+const IOS_TEXT = "large";
+const IOS_BIG_TEXT = "accessibility-extra-large";
 
 type Shot = {
   readonly name: string;
   readonly asked: string;
+  readonly text: string;
   readonly languages?: string;
 };
 
@@ -188,19 +192,35 @@ async function iosShot(): Promise<void> {
   const saying = (said: readonly string[]) =>
     said.map((words) => `&say=${encodeURIComponent(words)}`).join("");
   const shots: readonly Shot[] = [
-    { name: "chat", asked: talk.join("") },
-    { name: "wrap", asked: saying(WRAP_TALK) },
-    { name: "long", asked: `&backlog=${String(LONG_RECORD)}` },
-    { name: "device-ko", asked: "&silent=1", languages: "(ko)" },
+    { name: "chat", asked: talk.join(""), text: IOS_TEXT },
+    { name: "wrap", asked: saying(WRAP_TALK), text: IOS_TEXT },
+    {
+      name: "long",
+      asked: `&backlog=${String(LONG_RECORD)}`,
+      text: IOS_TEXT,
+    },
+    {
+      name: "device-ko",
+      asked: "&silent=1",
+      text: IOS_TEXT,
+      languages: "(ko)",
+    },
     ...IOS_PAGES.map(({ name, route, pc }) => ({
       name,
       asked: `&route=${encodeURIComponent(route)}${pc}`,
+      text: IOS_TEXT,
     })),
+    {
+      name: "usage-big-text",
+      asked: `&route=${encodeURIComponent("/usage")}`,
+      text: IOS_BIG_TEXT,
+    },
   ];
   for (const scheme of SCHEMES) {
     await $`xcrun simctl ui ${udid} appearance ${scheme}`;
-    for (const { name, asked, languages } of shots) {
+    for (const { name, asked, text, languages } of shots) {
       await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
+      await $`xcrun simctl ui ${udid} content_size ${text}`;
       const before = built.count;
       const url = `dotori://?sample=1${asked}`;
       if (languages === undefined) {

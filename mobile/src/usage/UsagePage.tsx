@@ -166,11 +166,7 @@ function Totals({
   const last = report.bars.at(-1)?.name ?? "";
   return (
     <View testID="usage-totals" style={styles.usageCard}>
-      <View style={styles.figures}>
-        {report.totals.map((figure) => (
-          <Total key={figure.id} figure={figure} styles={styles} />
-        ))}
-      </View>
+      <Figures figures={report.totals} total styles={styles} />
       <View>
         <View testID="usage-chart" style={styles.chart}>
           {report.bars.map((bar) => (
@@ -186,17 +182,30 @@ function Totals({
   );
 }
 
-function Total({
-  figure,
+function Figures({
+  figures,
+  total,
   styles,
 }: {
-  readonly figure: Figure;
+  readonly figures: readonly Figure[];
+  readonly total: boolean;
   readonly styles: Sheet;
 }) {
   return (
-    <View style={styles.figure}>
-      <Text style={styles.figureLabel}>{figure.label}</Text>
-      <Text style={styles.figureValue}>{figure.value}</Text>
+    <View style={styles.figures}>
+      {figures.map((figure) => (
+        <View key={figure.id} style={styles.figure}>
+          <Text style={styles.figureName}>{figure.label}</Text>
+          <Text
+            testID="usage-count"
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            style={total ? styles.figureValue : styles.countedValue}
+          >
+            {figure.value}
+          </Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -260,14 +269,7 @@ function Row({
         <Text numberOfLines={1} style={styles.routineName}>
           {row.name}
         </Text>
-        <View style={styles.countedFigures}>
-          {row.figures.map((figure) => (
-            <View key={figure.id} style={styles.countedFigure}>
-              <Text style={styles.figureLabel}>{figure.label}</Text>
-              <Text style={styles.countedValue}>{figure.value}</Text>
-            </View>
-          ))}
-        </View>
+        <Figures figures={row.figures} total={false} styles={styles} />
       </View>
     </View>
   );
