@@ -2,13 +2,17 @@ import { deviceName, modelName } from "expo-device";
 import { getLinkingURL, parse } from "expo-linking";
 import { LogBox, Platform, Settings } from "react-native";
 import { blocks, join, newDevice, newSeal, open } from "dotori-link";
-import { FAKE_PC, fakePairing } from "./fake";
+import { FAKE_PC, fakePairing, type FakePc } from "./fake";
 import { rustPairing } from "./rust";
 import { secureVault } from "./secure";
 
 const SAMPLED = "sample";
 const SAMPLE_ARGUMENT = "dotoriSample";
 const TALK = "say";
+const QUIET = "quiet";
+const BARE = "bare";
+const AWAY = "away";
+const ROUTE = "route";
 
 function launchedWith(): string | null {
   const argument: unknown =
@@ -16,14 +20,29 @@ function launchedWith(): string | null {
   return typeof argument === "string" ? argument : getLinkingURL();
 }
 
-function sampled(): readonly string[] | null {
+type Sampled = {
+  readonly talk: readonly string[];
+  readonly pc: FakePc;
+  readonly route: string | null;
+};
+
+function sampled(): Sampled | null {
   const url = __DEV__ ? launchedWith() : null;
   const asked = url === null ? null : parse(url).queryParams;
   if (asked === null || asked[SAMPLED] === undefined) {
     return null;
   }
   const talk = asked[TALK];
-  return talk === undefined ? [] : [talk].flat();
+  const route = asked[ROUTE];
+  return {
+    talk: talk === undefined ? [] : [talk].flat(),
+    pc: {
+      quiet: asked[QUIET] !== undefined,
+      bare: asked[BARE] !== undefined,
+      away: asked[AWAY] !== undefined,
+    },
+    route: typeof route === "string" ? route : null,
+  };
 }
 
 const sample = sampled();
@@ -41,4 +60,6 @@ export const pairing =
         secureVault,
         deviceName ?? modelName ?? "Phone",
       )
-    : fakePairing(FAKE_PC, sample);
+    : fakePairing(FAKE_PC, sample.talk, sample.pc);
+
+export const sampledRoute = sample?.route ?? null;

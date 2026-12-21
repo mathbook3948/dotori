@@ -264,10 +264,25 @@ test("the last listener leaving closes the line and stops trying", async () => {
   const leave = store.subscribe(() => {});
   await until(() => store.snapshot().phase === "open");
   leave();
+  await Bun.sleep(5);
   expect(fake.links[0]?.closed()).toBe(true);
   expect(store.link.say("hi", null, [])).toBe(false);
   await Bun.sleep(20);
   expect(fake.links).toHaveLength(1);
+});
+
+test("a listener that leaves and comes straight back, as when the screens are drawn anew, keeps the line", async () => {
+  const fake = testPairing(PC);
+  const store = connectionStore(fake.pairing, SHORT);
+  const leave = store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  leave();
+  const stay = store.subscribe(() => {});
+  await Bun.sleep(20);
+  expect(fake.links).toHaveLength(1);
+  expect(fake.links[0]?.closed()).toBe(false);
+  expect(store.snapshot().phase).toBe("open");
+  stay();
 });
 
 test("joining while a retry waits leaves one live link", async () => {

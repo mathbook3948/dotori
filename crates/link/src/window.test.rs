@@ -80,6 +80,7 @@ fn a_settings_part_and_a_change_to_it_travel_in_the_words_a_phone_reads() {
                         text: String::from("Dotori"),
                         longest: 20,
                         lines: false,
+                        blank: String::from("Study PC"),
                     },
                 },
                 SettingsRow {
@@ -91,6 +92,7 @@ fn a_settings_part_and_a_change_to_it_travel_in_the_words_a_phone_reads() {
                     },
                 },
             ],
+            empty: String::new(),
             note: None,
         },
     };
@@ -106,7 +108,12 @@ fn a_settings_part_and_a_change_to_it_travel_in_the_words_a_phone_reads() {
                     {
                         "id": "assistant",
                         "label": "Name",
-                        "value": { "kind": "text", "text": "Dotori", "longest": 20 }
+                        "value": {
+                            "kind": "text",
+                            "text": "Dotori",
+                            "longest": 20,
+                            "blank": "Study PC"
+                        }
                     },
                     {
                         "id": "general",

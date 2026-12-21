@@ -6,6 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
+import { Arrived } from "../page/Arrived";
 import { lift, tick } from "../feel";
 import type { Around, FactPage, Heard } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
@@ -33,7 +34,7 @@ export function FactView() {
       edges={["top", "bottom"]}
       style={styles.screen}
     >
-      <PageHead title={words.memory} styles={styles} scheme={scheme}>
+      <PageHead title={words.memory}>
         {page === null ? null : (
           <Pressable
             testID="fact-forget"
@@ -62,7 +63,12 @@ export function FactView() {
           <Text style={styles.pageEmptyHint}>{words.factGone}</Text>
         </View>
       ) : (
-        <Opened page={page} styles={styles} scheme={scheme} />
+        <Arrived
+          value={page}
+          render={(arrived) => (
+            <Opened page={arrived} styles={styles} scheme={scheme} />
+          )}
+        />
       )}
     </SafeAreaView>
   );
@@ -73,13 +79,10 @@ function Opened({
   styles,
   scheme,
 }: {
-  readonly page: FactPage | null;
+  readonly page: FactPage;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
-  if (page === null) {
-    return null;
-  }
   return (
     <FlatList
       data={page.around}

@@ -26,6 +26,7 @@ import type {
   SettingsRow,
 } from "./link";
 import { encoded } from "../attach/base64";
+import { FIRST } from "../character.gen";
 
 function run(text: string, bold = false, code = false): Run {
   return { text, bold, code };
@@ -42,8 +43,14 @@ function bold(text: string): Word[] {
 export const SAMPLE_ASK = "샘플";
 export const SAMPLE_THINK = "생각 샘플";
 export const SAMPLE_PERSONA_ASK = "캐릭터 샘플";
+export const SAMPLE_PC_PERSONA = {
+  name: "도토리",
+  language: "ko",
+  ...FIRST,
+} as const;
 export const SAMPLE_PERSONA = {
   name: "밤톨",
+  language: "ko",
   kind: "chestnut",
   texture: "speckle",
   body: "chestnut",
@@ -695,6 +702,14 @@ export const SAMPLE_NO_USAGE: UsageReport = {
 
 export type KeptSettings = Readonly<Record<string, string>>;
 
+export const SAMPLE_COMPUTER = "studio-mac";
+
+export const SAMPLE_BARE_SETTINGS: KeptSettings = {
+  language: "ko",
+  chat_model: "claude-sonnet-5-5",
+  summary_model: "claude-haiku-5-5",
+};
+
 export const SAMPLE_SETTINGS: KeptSettings = {
   assistant: "도토리",
   language: "ko",
@@ -722,6 +737,7 @@ const TITLES: Readonly<Record<SettingsPart, string>> = {
 function settingsRows(
   part: SettingsPart,
   kept: KeptSettings,
+  bare: boolean,
 ): readonly SettingsRow[] {
   if (part === "index") {
     return (
@@ -751,6 +767,7 @@ function settingsRows(
           text: kept["assistant"] ?? "",
           longest: NAME_LONGEST,
           lines: false,
+          blank: "도토리",
         },
       },
       {
@@ -775,6 +792,7 @@ function settingsRows(
           text: kept["pc"] ?? "",
           longest: NAME_LONGEST,
           lines: false,
+          blank: SAMPLE_COMPUTER,
         },
       },
     ];
@@ -784,13 +802,13 @@ function settingsRows(
       {
         id: "instructions",
         label: "지침",
-        under:
-          "도토리가 늘 지키는 규칙이에요. 채팅창에서 바꿔 달라고 부탁해 보세요.",
+        under: null,
         value: {
           kind: "text",
           text: kept["instructions"] ?? "",
           longest: INSTRUCTIONS_LONGEST,
           lines: true,
+          blank: "",
         },
       },
     ];
@@ -812,6 +830,7 @@ function settingsRows(
           text: kept[id] ?? "",
           longest: 200,
           lines: false,
+          blank: "",
         },
       })),
       {
@@ -823,38 +842,42 @@ function settingsRows(
     ];
   }
   if (part === "connectors") {
-    return [
-      {
-        id: "telegram",
-        label: "Telegram",
-        under: null,
-        value: { kind: "shown", text: "연결돼 있어요" },
-      },
-      {
-        id: "ask:notion",
-        label: "notion",
-        under: "다시 로그인해 주세요",
-        value: {
-          kind: "choice",
-          chosen: kept["ask:notion"] ?? "",
-          options: [
-            { id: "never", label: "안 물어요" },
-            { id: "changes", label: "바꿀 때만" },
-            { id: "every", label: "매번" },
-          ],
-        },
-      },
-    ];
+    return bare
+      ? []
+      : [
+          {
+            id: "telegram",
+            label: "Telegram",
+            under: null,
+            value: { kind: "shown", text: "연결돼 있어요" },
+          },
+          {
+            id: "ask:notion",
+            label: "notion",
+            under: "다시 로그인해 주세요",
+            value: {
+              kind: "choice",
+              chosen: kept["ask:notion"] ?? "",
+              options: [
+                { id: "never", label: "안 물어요" },
+                { id: "changes", label: "바꿀 때만" },
+                { id: "every", label: "매번" },
+              ],
+            },
+          },
+        ];
   }
   if (part === "vault") {
-    return [
-      {
-        id: "bank",
-        label: "bank",
-        under: null,
-        value: { kind: "shown", text: "bank.example.com" },
-      },
-    ];
+    return bare
+      ? []
+      : [
+          {
+            id: "bank",
+            label: "bank",
+            under: null,
+            value: { kind: "shown", text: "bank.example.com" },
+          },
+        ];
   }
   if (part === "about") {
     return [
@@ -869,12 +892,24 @@ function settingsRows(
   return [];
 }
 
+const EMPTY: Readonly<Partial<Record<SettingsPart, string>>> = {
+  connectors: "아직 연결한 메신저나 커넥터가 없어요",
+  vault: "아직 금고에 맡긴 것이 없어요",
+};
+
 export function settingsPage(
   part: SettingsPart,
   kept: KeptSettings,
   note: string | null,
+  bare = false,
 ): SettingsPage {
-  return { part, title: TITLES[part], rows: settingsRows(part, kept), note };
+  return {
+    part,
+    title: TITLES[part],
+    rows: settingsRows(part, kept, bare),
+    empty: EMPTY[part] ?? "",
+    note,
+  };
 }
 
 export function settingsRefusal(row: string, value: string): string | null {

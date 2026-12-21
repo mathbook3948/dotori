@@ -329,3 +329,49 @@ fn a_phone_chooses_how_a_connector_asks_as_the_window_does_and_sees_only_messeng
     let kept = Settings::load(&pages.path).expect("settings");
     assert_eq!(kept.mcp[0].ask, Ask::Changes);
 }
+
+#[test]
+fn an_unnamed_pc_shows_the_name_it_goes_by_and_every_row_has_a_label() {
+    let (_folder, pages) = pages();
+
+    let general = pages.page(SettingsPart::General);
+
+    let pc = general
+        .rows
+        .iter()
+        .find(|row| row.id == PC)
+        .expect("pc row");
+    assert!(matches!(
+        &pc.value,
+        SettingsValue::Text { text, blank, .. } if text.is_empty() && *blank == crate::peers::unnamed()
+    ));
+    for part in [
+        SettingsPart::Index,
+        SettingsPart::General,
+        SettingsPart::Instructions,
+        SettingsPart::Model,
+        SettingsPart::Connectors,
+        SettingsPart::Vault,
+        SettingsPart::About,
+    ] {
+        for row in pages.page(part).rows {
+            assert!(!row.label.trim().is_empty(), "{part:?} {}", row.id);
+        }
+    }
+}
+
+#[test]
+fn a_part_with_nothing_in_it_says_so_and_the_about_part_names_no_folder() {
+    let (folder, pages) = pages();
+
+    assert_eq!(
+        pages.page(SettingsPart::Vault).empty,
+        words().settings.vault_empty
+    );
+    assert_eq!(
+        pages.page(SettingsPart::Connectors).empty,
+        words().settings.connections_empty
+    );
+    let about = serde_json::to_string(&pages.page(SettingsPart::About)).expect("json");
+    assert!(!about.contains(&*folder.0.to_string_lossy()));
+}

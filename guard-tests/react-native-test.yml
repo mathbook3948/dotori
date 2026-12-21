@@ -187,3 +187,13 @@ invalid:
   - '<Text selectable={true}>{keptTogether(page.text)}</Text>'
   - '<Text selectable children={keptTogether(page.text)} />'
   - '<Text selectable style={styles.fact}>{keptTogether(page.text)}</Text>'
+---
+id: one-language
+valid:
+  - 'const text = words.send;'
+  - 'speak("ko");'
+invalid:
+  - 'const locale = Intl.DateTimeFormat().resolvedOptions().locale;'
+  - 'const said = wordsFor("en");'
+  - 'const [first] = getLocales();'
+  - 'import { getLocales } from "expo-localization";'

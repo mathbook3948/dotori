@@ -400,7 +400,7 @@ function personaOf(persona: unknown): Persona | null {
     typeof texture === "string" &&
     typeof body === "string" &&
     typeof top === "string"
-    ? { name, kind, texture, body, top }
+    ? { name, language: wordOf(persona, "language"), kind, texture, body, top }
     : null;
 }
 
@@ -607,6 +607,7 @@ function settingsValueOf(said: object): SettingsValue {
       text: wordOf(said, "text"),
       longest: typeof longest === "number" ? longest : 0,
       lines: field(said, "lines") === true,
+      blank: wordOf(said, "blank"),
     };
   }
   if (kind === "choice") {
@@ -644,6 +645,7 @@ function settingsPageOf(said: unknown): SettingsPage {
         ),
       };
     }),
+    empty: wordOf(page, "empty"),
     note: wordOrNull(page, "note"),
   };
 }

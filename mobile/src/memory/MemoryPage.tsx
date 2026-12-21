@@ -6,6 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
 import { ICON, ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
+import { Arrived } from "../page/Arrived";
 import { tick } from "../feel";
 import type { FactRow, MemoryList } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
@@ -26,8 +27,18 @@ export function MemoryPage() {
       edges={["top", "bottom"]}
       style={styles.screen}
     >
-      <PageHead title={words.memory} styles={styles} scheme={scheme} />
-      <Listed query={query} list={list} styles={styles} scheme={scheme} />
+      <PageHead title={words.memory} />
+      <Arrived
+        value={list}
+        render={(arrived) => (
+          <Listed
+            query={query}
+            list={arrived}
+            styles={styles}
+            scheme={scheme}
+          />
+        )}
+      />
     </SafeAreaView>
   );
 }
@@ -81,13 +92,10 @@ function Listed({
   scheme,
 }: {
   readonly query: string;
-  readonly list: MemoryList | null;
+  readonly list: MemoryList;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
-  if (list === null) {
-    return null;
-  }
   if (list.facts.length === 0 && query === "") {
     return (
       <View style={styles.pageEmpty}>

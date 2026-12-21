@@ -26,6 +26,19 @@ const BUNDLE_TRIES = 600;
 const LOGGED_SIDE = 1200;
 const LOGGED_QUALITY = 70;
 const SCHEMES = ["light", "dark"] as const;
+const IOS_PAGES = [
+  { name: "settings", route: "/settings", pc: "" },
+  { name: "general", route: "/setting?part=general", pc: "" },
+  { name: "model", route: "/setting?part=model", pc: "" },
+  { name: "connectors", route: "/setting?part=connectors", pc: "" },
+  { name: "about", route: "/setting?part=about", pc: "" },
+  { name: "bare-general", route: "/setting?part=general", pc: "&bare=1" },
+  { name: "bare-vault", route: "/setting?part=vault", pc: "&bare=1" },
+  { name: "waiting", route: "/setting?part=general", pc: "&quiet=1" },
+  { name: "away", route: "/setting?part=general", pc: "&away=1" },
+] as const;
+
+type Shot = { readonly name: string; readonly asked: string };
 
 const { positionals } = parseArgs({
   args: Bun.argv.slice(2),
@@ -161,21 +174,30 @@ async function iosShot(): Promise<void> {
   const built = bundled(bundler.stdout);
   await bundlerUp();
   const talk = SAMPLE_TALK.map((words) => `&say=${encodeURIComponent(words)}`);
-  const url = `dotori://?sample=1${talk.join("")}`;
+  const shots: readonly Shot[] = [
+    { name: "chat", asked: talk.join("") },
+    ...IOS_PAGES.map(({ name, route, pc }) => ({
+      name,
+      asked: `&route=${encodeURIComponent(route)}${pc}`,
+    })),
+  ];
   for (const scheme of SCHEMES) {
     await $`xcrun simctl ui ${udid} appearance ${scheme}`;
-    await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
-    const before = built.count;
-    await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url}`;
-    await built.past(before);
-    await Bun.sleep(SETTLE_MS);
-    const shot = `${mobile}shots/ios-chat-${scheme}`;
-    await $`xcrun simctl io ${udid} screenshot ${shot}.png`;
-    await $`sips -Z ${LOGGED_SIDE} -s format jpeg -s formatOptions ${LOGGED_QUALITY} ${shot}.png --out ${shot}.jpg`.quiet();
-    const logged = Buffer.from(await Bun.file(`${shot}.jpg`).arrayBuffer());
-    process.stdout.write(
-      `shot ios-chat-${scheme} ${logged.toString("base64")}\n`,
-    );
+    for (const { name, asked } of shots) {
+      await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
+      const before = built.count;
+      const url = `dotori://?sample=1${asked}`;
+      await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url}`;
+      await built.past(before);
+      await Bun.sleep(SETTLE_MS);
+      const shot = `${mobile}shots/ios-${name}-${scheme}`;
+      await $`xcrun simctl io ${udid} screenshot ${shot}.png`;
+      await $`sips -Z ${LOGGED_SIDE} -s format jpeg -s formatOptions ${LOGGED_QUALITY} ${shot}.png --out ${shot}.jpg`.quiet();
+      const logged = Buffer.from(await Bun.file(`${shot}.jpg`).arrayBuffer());
+      process.stdout.write(
+        `shot ios-${name}-${scheme} ${logged.toString("base64")}\n`,
+      );
+    }
   }
   bundler.kill();
   if (built.failures > 0) {

@@ -539,3 +539,24 @@ rule:
           regex: ^selectable
           not:
             regex: "false"
+---
+id: one-language
+language: typescript
+severity: error
+message: The app speaks one language, the one dotori's settings keep, and src/words.ts alone works it out. Read words from `words`, and never the device's locale.
+note: The PC's settings rows come in the language dotori's settings keep, so words picked any other way would mix two languages on one screen.
+files:
+  - mobile/src/**/*.ts
+  - mobile/src/**/*.tsx
+  - mobile/app/**/*.tsx
+ignores:
+  - mobile/src/words.ts
+  - mobile/src/**/*.test.ts
+rule:
+  any:
+    - pattern: $X.resolvedOptions()
+    - pattern: wordsFor($$$)
+    - pattern: getLocales($$$)
+    - pattern: getCalendars($$$)
+    - kind: string
+      regex: ^["']expo-localization["']$
