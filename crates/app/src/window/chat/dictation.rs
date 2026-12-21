@@ -41,6 +41,8 @@ const QUIET: f32 = 0.02;
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 const FALLING: f32 = 0.8;
 const TAIL: Duration = Duration::from_millis(250);
+/// A failure said under the composer goes by itself after this long.
+pub(super) const FAILURE_SHOWN: Duration = Duration::from_secs(8);
 const BAR_WIDTH: f32 = 3.;
 const BAR_SHORTEST: f32 = 4.;
 const BAR_REACH: f32 = 12.;
@@ -56,6 +58,13 @@ pub(super) enum Dictating {
     Hearing {
         sends: bool,
         _heard: Task<()>,
+    },
+    /// The microphone or the recognizer failed, said under the composer until the owner types,
+    /// presses the microphone again, or a moment passes.
+    Failed {
+        words: &'static str,
+        typed: SharedString,
+        _fading: Task<()>,
     },
 }
 
@@ -75,7 +84,15 @@ impl Dictating {
     pub(super) fn level(&self) -> Option<f32> {
         match self {
             Self::Listening(recording) => Some(recording.shown),
-            Self::Off | Self::Hearing { .. } => None,
+            Self::Off | Self::Hearing { .. } | Self::Failed { .. } => None,
+        }
+    }
+
+    /// What went wrong, while it is still said.
+    pub(super) fn failure(&self) -> Option<&'static str> {
+        match self {
+            Self::Failed { words, .. } => Some(words),
+            Self::Off | Self::Listening(_) | Self::Hearing { .. } => None,
         }
     }
 
@@ -84,7 +101,7 @@ impl Dictating {
     }
 
     pub(super) fn on(&self) -> bool {
-        !matches!(self, Self::Off)
+        matches!(self, Self::Listening(_) | Self::Hearing { .. })
     }
 }
 
@@ -162,12 +179,23 @@ impl ChatView {
     /// short press stops and is sent.
     pub(super) fn press_microphone(&mut self, cx: &mut Context<Self>) {
         match &mut self.dictating {
-            Dictating::Off => self.start_dictating(cx),
+            Dictating::Off | Dictating::Failed { .. } => self.start_dictating(cx),
             Dictating::Listening(recording) if recording.tapped && recording.stopping.is_none() => {
                 self.stop_dictating(true, cx);
                 cx.notify();
             }
             Dictating::Listening(_) | Dictating::Hearing { .. } => {}
+        }
+    }
+
+    /// The composer changed: a failure said under it goes once the owner types.
+    pub(super) fn composer_changed(&mut self, cx: &mut Context<Self>) {
+        let Dictating::Failed { typed, .. } = &self.dictating else {
+            return;
+        };
+        if self.input.read(cx).text() != typed.as_ref() {
+            self.dictating = Dictating::Off;
+            cx.notify();
         }
     }
 
@@ -202,12 +230,10 @@ impl ChatView {
         let Some(ears) = &self.ears else {
             return;
         };
-        self.dictation_failed = None;
         let listening = match ears.listen(LONGEST + TAIL * 2) {
             Ok(listening) => listening,
             Err(error) => {
-                self.dictation_failed = Some(failure(Failed::Microphone, &error));
-                cx.notify();
+                self.failed(Failed::Microphone, &error, cx);
                 return;
             }
         };
@@ -239,9 +265,7 @@ impl ChatView {
             return false;
         };
         if let Some(error) = recording.listening.failure() {
-            self.dictating = Dictating::Off;
-            self.dictation_failed = Some(failure(Failed::Microphone, &error));
-            cx.notify();
+            self.failed(Failed::Microphone, &error, cx);
             return false;
         }
         let level = recording.listening.level();
@@ -311,8 +335,32 @@ impl ChatView {
                     self.send(cx);
                 }
             }
-            Err(error) => self.dictation_failed = Some(failure(Failed::Hearing, &error)),
+            Err(error) => self.failed(Failed::Hearing, &error, cx),
         }
+        cx.notify();
+    }
+
+    fn failed(&mut self, failed: Failed, error: &str, cx: &mut Context<Self>) {
+        eprintln!("dotori: dictation failed: {error}");
+        let chat = &words().chat;
+        let words = match failed {
+            Failed::Microphone => chat.microphone_failed,
+            Failed::Hearing => chat.dictation_failed,
+        };
+        let fading = cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(FAILURE_SHOWN).await;
+            let _ = view.update(cx, |view, cx| {
+                if matches!(view.dictating, Dictating::Failed { .. }) {
+                    view.dictating = Dictating::Off;
+                    cx.notify();
+                }
+            });
+        });
+        self.dictating = Dictating::Failed {
+            words,
+            typed: SharedString::from(self.input.read(cx).text().to_owned()),
+            _fading: fading,
+        };
         cx.notify();
     }
 }
@@ -324,13 +372,4 @@ fn now(cx: &App) -> Instant {
 enum Failed {
     Microphone,
     Hearing,
-}
-
-fn failure(failed: Failed, error: &str) -> &'static str {
-    eprintln!("dotori: dictation failed: {error}");
-    let chat = &words().chat;
-    match failed {
-        Failed::Microphone => chat.microphone_failed,
-        Failed::Hearing => chat.dictation_failed,
-    }
 }

@@ -137,7 +137,8 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     let mut base: Vec<Arc<dyn Tool>> = vec![Arc::new(
         WebFetch::new()?
             .with_skills(home.skill_files())
-            .with_downloads(home.work()),
+            .with_downloads(home.work())
+            .with_browser(),
     )];
     let jobs = store.clone();
     let here: Arc<dyn Fn() -> bool + Send + Sync> =
