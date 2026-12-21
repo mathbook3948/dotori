@@ -59,6 +59,9 @@ pub(crate) const ATTACHMENT: f32 = 56.;
 pub(crate) const ATTACHMENT_FILE: f32 = 200.;
 /// `size.qr`: the side of a link code drawn as a QR code.
 pub(crate) const QR: f32 = 200.;
+/// `size.qr-beside`: the least width of what stands beside a QR code; narrower, it goes under
+/// the code.
+pub(crate) const QR_BESIDE: f32 = 280.;
 /// `rounded.composer`: the corners of the chat window's composer, which keep their shape however
 /// many lines it grows to.
 pub(crate) const COMPOSER_RADIUS: f32 = 23.5;
