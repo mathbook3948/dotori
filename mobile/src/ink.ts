@@ -55,6 +55,24 @@ export function contrast(one: string, other: string): number {
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
 
+export const OWNER_WORDS = 3.5;
+
+export function lighterInk(palette: Palette): string {
+  return luminance(palette.text) > luminance(palette.surface)
+    ? palette.text
+    : palette.surface;
+}
+
+export function onPrimary(
+  palette: Palette & { readonly primary: string },
+): string {
+  const lighter = lighterInk(palette);
+  if (contrast(lighter, palette.primary) >= OWNER_WORDS) {
+    return lighter;
+  }
+  return lighter === palette.text ? palette.surface : palette.text;
+}
+
 export function inkOn(palette: Palette, fill: string): string {
   return contrast(palette.text, fill) >= contrast(palette.surface, fill)
     ? palette.text

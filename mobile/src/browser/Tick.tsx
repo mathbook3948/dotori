@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Pressable, Text, View } from "react-native";
-import { inkOn, palettes, type Scheme } from "../theme";
+import { onPrimary, palettes, type Scheme } from "../theme";
 import { ICON_SMALL, type Sheet } from "../chat/look";
 
 export function Tick({
@@ -33,7 +33,7 @@ export function Tick({
           <Ionicons
             name="checkmark"
             size={ICON_SMALL}
-            color={inkOn(palettes[scheme], palettes[scheme].primary)}
+            color={onPrimary(palettes[scheme])}
           />
         </View>
       ) : (

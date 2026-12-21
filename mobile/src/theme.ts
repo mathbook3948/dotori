@@ -49,4 +49,4 @@ export function placed(place: Place): Place {
   return place;
 }
 
-export { contrast, inkOn, shaded, soft } from "./ink";
+export { contrast, inkOn, onPrimary, shaded, soft } from "./ink";

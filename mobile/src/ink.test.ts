@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { contrast, inkOn, shaded, soft } from "./ink";
+import {
+  contrast,
+  lighterInk,
+  OWNER_WORDS,
+  onPrimary,
+  shaded,
+  soft,
+} from "./ink";
 import { tokens } from "./theme.gen";
 
 const palettes = tokens.colors.acorn;
@@ -16,9 +23,19 @@ test("words on the owner's message stand far enough from primary in both looks",
   for (const palette of [acorn, graphite, paper, forest, indigo].flatMap(
     (theme) => [theme.light, theme.dark],
   )) {
-    const ink = inkOn(palette, palette.primary);
+    const ink = onPrimary(palette);
     expect(ink === palette.text || ink === palette.surface).toBe(true);
-    expect(contrast(ink, palette.primary)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(ink, palette.primary)).toBeGreaterThanOrEqual(OWNER_WORDS);
+  }
+});
+
+test("words on the owner's message are white outside the paper theme", () => {
+  const { acorn, graphite, forest, indigo } = tokens.colors;
+  for (const palette of [acorn, graphite, forest, indigo].flatMap((theme) => [
+    theme.light,
+    theme.dark,
+  ])) {
+    expect(onPrimary(palette)).toBe(lighterInk(palette));
   }
 });
 

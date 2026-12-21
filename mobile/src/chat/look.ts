@@ -8,6 +8,7 @@ import { moves } from "../character/look";
 import { HEAD_BUTTON } from "../page/look";
 import {
   inkOn,
+  onPrimary,
   motion,
   palettes,
   soft,
@@ -1065,7 +1066,7 @@ function sheet(scheme: Scheme) {
       justifyContent: "center",
     },
     lineText: { color: palette.text, ...typography.body },
-    ownerText: { color: inkOn(palette, palette.primary), ...typography.body },
+    ownerText: { color: onPrimary(palette), ...typography.body },
     quoted: {
       flexDirection: "row",
       alignItems: "flex-start",
