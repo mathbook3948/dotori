@@ -216,7 +216,6 @@ const FAILURES_HEARD: ReadonlyMap<unknown, Failure> = new Map([
   ["busy", "busy"],
   ["unreachable", "unreachable"],
   ["unfinished", "unfinished"],
-  ["no_agent", "no_agent"],
   ["other", "other"],
 ]);
 
@@ -224,7 +223,10 @@ function failedOf(said: object): LinkEvent {
   const detail = field(said, "detail");
   return {
     kind: "failed",
-    failure: FAILURES_HEARD.get(field(said, "failure")) ?? "other",
+    failure:
+      field(said, "cause") === "no_agent"
+        ? "no_agent"
+        : (FAILURES_HEARD.get(field(said, "failure")) ?? "other"),
     detail: typeof detail === "string" ? detail : "",
   };
 }

@@ -228,13 +228,22 @@ fn shared_chat_agent(connection: &Connection) -> rusqlite::Result<()> {
         "UPDATE parts SET value = ?2 WHERE name = ?1",
         params![SUB_SESSIONS, sessions.to_string()],
     )?;
-    if let Some(kind) = kind {
-        connection.execute(
-            "INSERT OR REPLACE INTO parts (name, value) VALUES (?1, ?2)",
-            params![CHAT_AGENT, kind.to_string()],
-        )?;
-        keep_time(connection, CHAT_AGENT, now_ms())?;
-    }
+    let Some(kind) = kind else {
+        eprintln!("dotori: the provider chosen to carry the conversation is gone, so none is");
+        return Ok(());
+    };
+    let chosen_at: Option<i64> = connection
+        .query_row(
+            "SELECT changed_ms FROM part_times WHERE name = ?1",
+            [SUB_SESSIONS],
+            |row| row.get(0),
+        )
+        .optional()?;
+    connection.execute(
+        "INSERT OR REPLACE INTO parts (name, value) VALUES (?1, ?2)",
+        params![CHAT_AGENT, kind.to_string()],
+    )?;
+    keep_time(connection, CHAT_AGENT, chosen_at.unwrap_or_else(now_ms))?;
     Ok(())
 }
 

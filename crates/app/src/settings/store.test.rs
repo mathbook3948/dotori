@@ -63,6 +63,11 @@ fn the_agent_one_pc_chose_for_the_conversation_becomes_every_pcs_choice() {
         [r#"{"providers":[{"id":"p1","label":"Work","kind":"claude-code"},{"id":"p2","label":"Home","kind":"codex"}],"chat":"p2"}"#],
     )
     .expect("kept");
+    made.execute(
+        "INSERT INTO part_times (name, changed_ms) VALUES ('sub_sessions', 1700000000000)",
+        [],
+    )
+    .expect("timed");
     made.pragma_update(None, "user_version", 2).expect("marked");
     drop(made);
 
@@ -76,6 +81,10 @@ fn the_agent_one_pc_chose_for_the_conversation_becomes_every_pcs_choice() {
             .map(|sessions| sessions.providers.len()),
         Some(2)
     );
-    assert!(times.contains_key("chat_agent"), "{times:?}");
+    assert_eq!(
+        times.get("chat_agent"),
+        Some(&1_700_000_000_000),
+        "the choice keeps the time it was made, so the latest choice of any PC wins"
+    );
     let _ = std::fs::remove_dir_all(&folder);
 }

@@ -24,7 +24,6 @@ use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolOutput;
-use dotori_link::failure::FailureForm;
 use dotori_link::quote::QuoteForm;
 use serde::Deserialize;
 use serde::Serialize;
@@ -73,7 +72,7 @@ enum EntryForm {
         detail: String,
     },
     ModelFailed {
-        #[serde(default, with = "FailureForm")]
+        #[serde(flatten, with = "dotori_link::failure::told")]
         failure: Failure,
         detail: String,
     },

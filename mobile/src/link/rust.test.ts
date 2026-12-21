@@ -418,7 +418,11 @@ test("a model that could not answer reads with why, and trying again is one line
     ),
   ).toEqual({ kind: "failed", failure: "busy", detail: "529" });
   expect(
-    heardEvent('{"kind":"model_failed","failure":"no_agent"}', "1", read),
+    heardEvent(
+      '{"kind":"model_failed","failure":"other","cause":"no_agent"}',
+      "1",
+      read,
+    ),
   ).toEqual({ kind: "failed", failure: "no_agent", detail: "" });
   expect(
     heardEvent('{"kind":"model_failed","failure":"new"}', "1", read),
