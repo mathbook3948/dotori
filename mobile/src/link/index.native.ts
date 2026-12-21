@@ -16,9 +16,7 @@ function launchedWith(): string | null {
   return typeof argument === "string" ? argument : getLinkingURL();
 }
 
-// expo-linking keeps only the last of repeated keys, so the sample's lines
-// are read from the query by hand, each `say` in the order given.
-function asked(url: string): readonly (readonly [string, string])[] {
+function everyPair(url: string): readonly (readonly [string, string])[] {
   const query = url.split("?")[1]?.split("#")[0] ?? "";
   return query
     .split("&")
@@ -42,7 +40,7 @@ function decoded(part: string): string {
 
 function sampled(): readonly string[] | null {
   const url = __DEV__ ? launchedWith() : null;
-  const pairs = url === null ? [] : asked(url);
+  const pairs = url === null ? [] : everyPair(url);
   if (!pairs.some(([key]) => key === SAMPLED)) {
     return null;
   }
