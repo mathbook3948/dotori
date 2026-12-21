@@ -8,6 +8,7 @@
 - dotori learns what a page's alert, confirm or prompt box said and can answer it, so a page that asks before it goes ahead no longer stops it.
 - The browser window you open from an ask card shows the page as the card showed it, without laying it out again.
 - When a site turns away a plain page fetch, dotori opens the page in the browser instead of telling you it is blocked.
+- A conversation record line that a newer dotori wrote no longer stops this one from loading the record or taking copies from another PC; it is kept for a dotori that can read it.
 - A call asked again while its card still waits shows one card, not a new one each time.
 - Command cards no longer show a sandbox row.
 - A dictation error goes away on its own, and on a Mac dotori asks for the microphone.
