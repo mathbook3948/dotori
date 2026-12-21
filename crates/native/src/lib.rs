@@ -346,22 +346,6 @@ pub fn console_text(bytes: &[u8]) -> Option<String> {
     }
 }
 
-/// This computer's name as the operating system gives it now, which a browser writes into its
-/// profile lock. On a Mac it changes with the network the Mac joins.
-#[cfg(unix)]
-#[must_use]
-pub fn host_name() -> Option<String> {
-    let mut name = [0u8; 256];
-    // ast-grep-ignore
-    // SAFETY: the buffer is writable for its whole length, which is passed with it.
-    let read = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) };
-    if read != 0 {
-        return None;
-    }
-    let end = name.iter().position(|byte| *byte == 0)?;
-    String::from_utf8(name[..end].to_vec()).ok()
-}
-
 /// Whether a process with this id runs now, as this user can see it.
 #[cfg(unix)]
 #[must_use]

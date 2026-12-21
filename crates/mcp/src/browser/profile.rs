@@ -11,8 +11,10 @@
 //! The profile lives in this PC's own dotori folder and only dotori starts browsers on it, so
 //! dotori decides what is left over. While a process holds the profile's claim, no other dotori
 //! process runs a browser there, so before it starts one it ends the browser it recorded
-//! starting last if that still runs, and clears a mark naming another host, a process that is
-//! gone, or a browser left on the profile.
+//! starting last if that still runs, ends a browser still running under the profile's mark,
+//! and clears a mark whose process is gone or is another program now, whatever host it names.
+//! On Windows, where the profile's lock has no process id, it ends the browsers whose command
+//! line names the profile when the lock is held.
 //!
 //! In the profile, `dotori.lock` is the claim, `dotori-browser` names the browser started last
 //! by its process id and start time, and `dotori-start-failed.txt` keeps what the browser said
@@ -32,7 +34,9 @@ use std::sync::Mutex;
 const CLAIM: &str = "dotori.lock";
 const STARTED: &str = "dotori-browser";
 pub(super) const FAILED: &str = "dotori-start-failed.txt";
+#[cfg(unix)]
 const MARKS: [&str; 3] = ["SingletonLock", "SingletonCookie", "SingletonSocket"];
+#[cfg(unix)]
 const SAID_LINES: usize = 40;
 const PROFILE_IN_USE: i32 = 21;
 
@@ -62,6 +66,7 @@ pub(super) fn claim(profile: &Path) -> Result<Claim, String> {
     }
 }
 
+#[cfg(unix)]
 /// Who holds the profile's mark, as the link names them.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Mark {
@@ -69,6 +74,7 @@ pub(super) struct Mark {
     pub(super) pid: u32,
 }
 
+#[cfg(unix)]
 /// The mark a browser left on `profile`, if it left one dotori can read.
 pub(super) fn mark(profile: &Path) -> Option<Mark> {
     let target = std::fs::read_link(profile.join(MARKS[0])).ok()?;
@@ -80,32 +86,34 @@ pub(super) fn mark(profile: &Path) -> Option<Mark> {
     })
 }
 
+#[cfg(unix)]
 /// What to do with the mark on a profile this process holds the claim for.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Left {
     /// No mark, or one the browser clears itself.
     Nothing,
-    /// A mark no running browser stands behind: the host has another name now, or the process
-    /// is gone.
+    /// A mark no browser on this profile stands behind: its process is gone, or its id now
+    /// names another program. A mark under an older host name is one of these once checked.
     Stale,
     /// A browser that a dotori process which ended left running on the profile.
     Browser(u32),
 }
 
-/// Sorts `mark` for a profile this process claims, on this PC named `host`, where `runs` tells
-/// whether a process runs and `on_profile` whether that process is a browser on this profile.
+#[cfg(unix)]
+/// Sorts `mark` for a profile this process claims, where `runs` tells whether a process runs
+/// and `on_profile` whether that process is a browser on this profile. A mark naming another
+/// host is not trusted on its own: a browser an ended dotori left may still run under it after
+/// the host name changed, and clearing its mark then would let a second browser share the
+/// profile.
 pub(super) fn left(
     mark: Option<&Mark>,
-    host: Option<&str>,
     runs: impl Fn(u32) -> bool,
     on_profile: impl Fn(u32) -> bool,
 ) -> Left {
     let Some(mark) = mark else {
         return Left::Nothing;
     };
-    if host.is_some_and(|host| host != mark.host) || !runs(mark.pid) {
-        Left::Stale
-    } else if on_profile(mark.pid) {
+    if runs(mark.pid) && on_profile(mark.pid) {
         Left::Browser(mark.pid)
     } else {
         Left::Stale
@@ -153,13 +161,9 @@ pub(super) async fn clear(profile: &Path) {
 #[cfg(unix)]
 async fn clear_marks(profile: &Path) {
     let found = mark(profile);
-    let host = dotori_native::host_name();
-    match left(
-        found.as_ref(),
-        host.as_deref(),
-        dotori_native::process_runs,
-        |pid| browser_on(pid, profile),
-    ) {
+    match left(found.as_ref(), dotori_native::process_runs, |pid| {
+        browser_on(pid, profile)
+    }) {
         Left::Nothing => {}
         Left::Stale => remove_marks(profile),
         Left::Browser(pid) => {
@@ -170,8 +174,36 @@ async fn clear_marks(profile: &Path) {
     }
 }
 
-#[cfg(not(unix))]
-async fn clear_marks(_profile: &Path) {}
+#[cfg(windows)]
+async fn clear_marks(profile: &Path) {
+    let lock = profile.join("lockfile");
+    if !lock.exists() || std::fs::remove_file(&lock).is_ok() {
+        return;
+    }
+    for pid in browsers_on(profile) {
+        eprintln!("dotori: ending the browser {pid} that an ended dotori left on its profile");
+        end_left(pid).await;
+    }
+}
+
+#[cfg(windows)]
+fn browsers_on(profile: &Path) -> Vec<u32> {
+    const LISTED: &str = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and \
+        $_.CommandLine.Contains('--user-data-dir=' + $env:DOTORI_PROFILE) } | \
+        ForEach-Object { $_.ProcessId }";
+    let mut command = dotori_native::command("powershell");
+    command
+        .args(["-NoProfile", "-NonInteractive", "-Command", LISTED])
+        .env("DOTORI_PROFILE", profile);
+    let Ok(listed) = dotori_native::output(&mut command) else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .filter(|pid| *pid != std::process::id())
+        .collect()
+}
 
 #[cfg(unix)]
 fn remove_marks(profile: &Path) {
@@ -212,6 +244,7 @@ fn browser_on(pid: u32, profile: &Path) -> bool {
 pub(super) struct Said(Arc<Mutex<VecDeque<String>>>);
 
 impl Said {
+    #[cfg(unix)]
     pub(super) fn push(&self, line: String) {
         let mut lines = self.0.lock().expect("unpoisoned");
         if lines.len() == SAID_LINES {

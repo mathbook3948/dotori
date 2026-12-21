@@ -7,6 +7,7 @@ fn folder(name: &str) -> PathBuf {
     folder
 }
 
+#[cfg(unix)]
 fn marked(host: &str, pid: u32) -> Mark {
     Mark {
         host: host.to_owned(),
@@ -14,50 +15,63 @@ fn marked(host: &str, pid: u32) -> Mark {
     }
 }
 
+#[cfg(unix)]
 #[test]
-fn a_mark_from_this_pc_under_an_older_host_name_is_stale() {
+fn a_mark_under_an_older_host_name_whose_process_is_gone_is_stale() {
     let mark = marked("owners-laptop.local", 4242);
 
-    let found = left(Some(&mark), Some("owners-laptop"), |_| true, |_| true);
+    let found = left(Some(&mark), |_| false, |_| false);
 
     assert_eq!(found, Left::Stale);
 }
 
+#[cfg(unix)]
 #[test]
-fn a_mark_whose_process_is_gone_is_stale() {
-    let mark = marked("owners-laptop", 4242);
+fn a_browser_still_running_under_an_older_host_name_is_ended_not_shared() {
+    let mark = marked("owners-laptop.local", 4242);
 
-    let found = left(Some(&mark), Some("owners-laptop"), |_| false, |_| true);
-
-    assert_eq!(found, Left::Stale);
-}
-
-#[test]
-fn a_mark_whose_process_id_now_names_another_program_is_stale() {
-    let mark = marked("owners-laptop", 4242);
-
-    let found = left(Some(&mark), Some("owners-laptop"), |_| true, |_| false);
-
-    assert_eq!(found, Left::Stale);
-}
-
-#[test]
-fn a_browser_still_running_on_the_profile_is_ended() {
-    let mark = marked("owners-laptop", 4242);
-
-    let found = left(Some(&mark), Some("owners-laptop"), |_| true, |_| true);
+    let found = left(Some(&mark), |_| true, |_| true);
 
     assert_eq!(found, Left::Browser(4242));
 }
 
+#[cfg(unix)]
 #[test]
-fn no_mark_leaves_nothing_to_do() {
-    assert_eq!(
-        left(None, Some("owners-laptop"), |_| true, |_| true),
-        Left::Nothing
-    );
+fn a_mark_whose_process_is_gone_is_stale() {
+    let mark = marked("owners-laptop", 4242);
+
+    let found = left(Some(&mark), |_| false, |_| true);
+
+    assert_eq!(found, Left::Stale);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_mark_whose_process_id_now_names_another_program_is_stale() {
+    let mark = marked("owners-laptop", 4242);
+
+    let found = left(Some(&mark), |_| true, |_| false);
+
+    assert_eq!(found, Left::Stale);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_browser_still_running_on_the_profile_is_ended() {
+    let mark = marked("owners-laptop", 4242);
+
+    let found = left(Some(&mark), |_| true, |_| true);
+
+    assert_eq!(found, Left::Browser(4242));
+}
+
+#[cfg(unix)]
+#[test]
+fn no_mark_leaves_nothing_to_do() {
+    assert_eq!(left(None, |_| true, |_| true), Left::Nothing);
+}
+
+#[cfg(unix)]
 #[cfg(unix)]
 #[test]
 fn the_mark_is_read_from_the_link_the_browser_leaves() {
@@ -119,6 +133,7 @@ fn a_second_claim_on_the_same_profile_is_refused_until_the_first_ends() {
     claim(&folder).expect("a claim once the first ended");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_kept_lines_stop_at_the_last_ones() {
     let said = Said::default();

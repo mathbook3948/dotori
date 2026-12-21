@@ -543,6 +543,7 @@ async fn the_browser_never_runs_without_chromes_sandbox() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+#[cfg(unix)]
 fn chosen_profile(browser: &Browser) -> PathBuf {
     let chosen = browser.executable().expect("a browser");
     let profile = profile_for(&browser.config.profiles, chosen.kind);
@@ -576,12 +577,18 @@ fn left_browser(profile: &Path) -> std::process::Child {
 }
 
 #[cfg(unix)]
-async fn a_left_browser_is_ended_and_a_new_one_starts(recorded: bool) {
+async fn a_left_browser_is_ended_and_a_new_one_starts(recorded: bool, older_host: bool) {
     let browser = browser();
     let profile = chosen_profile(&browser);
     let mut left = left_browser(&profile);
     if recorded {
         super::profile::keep_started(&profile, Some(left.id()));
+    }
+    if older_host {
+        let mark = profile.join("SingletonLock");
+        std::fs::remove_file(&mark).expect("the mark removed");
+        std::os::unix::fs::symlink(format!("an-older-name.local-{}", left.id()), &mark)
+            .expect("the mark under an older name");
     }
 
     let opened = browser.open(&Tab::Main).await;
@@ -604,14 +611,21 @@ async fn a_left_browser_is_ended_and_a_new_one_starts(recorded: bool) {
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn a_browser_an_ended_dotori_recorded_is_ended_and_a_new_one_starts() {
-    a_left_browser_is_ended_and_a_new_one_starts(true).await;
+    a_left_browser_is_ended_and_a_new_one_starts(true, false).await;
 }
 
 #[cfg(unix)]
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn a_browser_left_on_the_profile_with_no_record_is_ended_and_a_new_one_starts() {
-    a_left_browser_is_ended_and_a_new_one_starts(false).await;
+    a_left_browser_is_ended_and_a_new_one_starts(false, false).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_browser_left_under_an_older_host_name_is_ended_rather_than_shared() {
+    a_left_browser_is_ended_and_a_new_one_starts(false, true).await;
 }
 
 #[cfg(unix)]

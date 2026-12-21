@@ -190,14 +190,16 @@ pub fn spawn_with_pipes(
     // ast-grep-ignore
     // SAFETY: `thread` is the suspended first thread CreateProcessW handed back, still open.
     let resumed = unsafe { ResumeThread(HANDLE(thread.as_raw_handle())) };
-    if let Err(error) = tied {
+    let started = match tied {
+        Err(error) => Err(error),
+        Ok(()) if resumed == u32::MAX => Err(io::Error::last_os_error()),
+        Ok(()) => Ok(()),
+    };
+    if let Err(error) = started {
         // ast-grep-ignore
-        // SAFETY: `process` is the child's handle, open here; a child not tied is not left running.
+        // SAFETY: `process` is the child's handle, open here; a child that cannot run as started is not left behind.
         let _ = unsafe { TerminateProcess(HANDLE(process.as_raw_handle()), 1) };
         return Err(error);
-    }
-    if resumed == u32::MAX {
-        return Err(io::Error::last_os_error());
     }
     Ok((
         PipedChild {
