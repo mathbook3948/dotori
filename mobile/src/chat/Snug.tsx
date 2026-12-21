@@ -1,9 +1,16 @@
 import { useRef, useState, type ComponentRef, type ReactNode } from "react";
-import { Text, useWindowDimensions, type TextLayoutEvent } from "react-native";
+import {
+  Platform,
+  Text,
+  useWindowDimensions,
+  type TextLayoutEvent,
+} from "react-native";
 import { placed } from "../theme";
 import { drawnText } from "./drawnText";
 import { fitOf, type Drawn, type Fit } from "./fit";
 import type { Sheet } from "./look";
+
+const ON_IOS = Platform.OS === "ios";
 
 export type Look = "owner" | "line" | "heading" | "item";
 
@@ -25,6 +32,8 @@ export function Snug({
   const key = drawing.id;
   const [fit, setFit] = useState<Fit | null>(null);
   const text = useRef<ComponentRef<typeof Text>>(null);
+  const [probe, setProbe] = useState("");
+  const [box, setBox] = useState("");
 
   function fitted(drawn: readonly Drawn[]) {
     const next = fitOf(key, drawn);
@@ -34,6 +43,11 @@ export function Snug({
   }
 
   function laidOut(event: TextLayoutEvent) {
+    const lines = event.nativeEvent.lines;
+    const last = lines.at(-1);
+    setProbe(
+      `n${String(lines.length)} b${String(Math.round(((last?.y ?? 0) + (last?.height ?? 0)) * 10) / 10)} w${String(Math.round(Math.max(...lines.map((line) => line.width)) * 10) / 10)} f${String(fit?.widest ?? 0)}`,
+    );
     fitted(
       event.nativeEvent.lines.map((line) => ({
         left: line.x,
@@ -43,26 +57,35 @@ export function Snug({
     );
   }
 
+  const read = [probe, box, String(fontScale)].join(" ");
   return (
-    <Text
-      key={drawing.id}
-      ref={text}
-      testID={testID}
-      lineBreakStrategyIOS="hangul-word"
-      style={[
-        look === "owner"
-          ? styles.ownerText
-          : look === "heading"
-            ? styles.heading
-            : look === "item"
-              ? styles.itemText
-              : styles.lineText,
-        fit?.key === key ? placed({ maxWidth: fit.widest }) : null,
-      ]}
-      onTextLayout={laidOut}
-      onLayout={() => fitted(drawnText(text.current))}
-    >
-      {children}
-    </Text>
+    <>
+      <Text
+        key={drawing.id}
+        ref={text}
+        testID={testID}
+        lineBreakStrategyIOS="hangul-word"
+        style={[
+          look === "owner"
+            ? styles.ownerText
+            : look === "heading"
+              ? styles.heading
+              : look === "item"
+                ? styles.itemText
+                : styles.lineText,
+          fit?.key === key ? placed({ maxWidth: fit.widest }) : null,
+        ]}
+        onTextLayout={laidOut}
+        onLayout={(event) => {
+          setBox(
+            `h${String(Math.round(event.nativeEvent.layout.height * 10) / 10)} W${String(Math.round(event.nativeEvent.layout.width * 10) / 10)}`,
+          );
+          fitted(drawnText(text.current));
+        }}
+      >
+        {children}
+      </Text>
+      {ON_IOS ? <Text style={styles.lineText}>{read}</Text> : null}
+    </>
   );
 }
