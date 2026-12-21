@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
-import { build, start, type Web } from "../tools/web";
+import { build, PHONE, start, type Web } from "../tools/web";
 import {
   SAMPLE_ASK,
   SAMPLE_BROWSER_DONE,
@@ -40,6 +40,7 @@ import {
   SAMPLE_THINK,
   SAMPLE_PERSONA,
   SAMPLE_PERSONA_ASK,
+  SAMPLE_WRAP_ASK,
 } from "../src/link/sample";
 import { GLOW_MS } from "../src/chat/store";
 import { filled, wordsFor } from "../src/words";
@@ -968,3 +969,48 @@ test("older lines of a long record fill in above as it is scrolled up, without m
   expect(moved).toBeGreaterThanOrEqual(-2);
   expect(moved).toBeLessThanOrEqual(WHEEL + 2);
 }, 20_000);
+
+async function slack(line: Locator): Promise<number> {
+  return await line.evaluate((element) => {
+    const said = element.querySelector('[data-testid="said"]');
+    const bubble = said?.parentElement;
+    if (!(said instanceof HTMLElement) || !(bubble instanceof HTMLElement)) {
+      return Number.NaN;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(said);
+    const rects = [...range.getClientRects()];
+    const widest =
+      Math.max(...rects.map((rect) => rect.right)) -
+      Math.min(...rects.map((rect) => rect.left));
+    const look = getComputedStyle(bubble);
+    const inner =
+      bubble.getBoundingClientRect().width -
+      Number.parseFloat(look.paddingLeft) -
+      Number.parseFloat(look.paddingRight);
+    return inner - widest;
+  });
+}
+
+test("a bubble that wraps is as wide as its widest line, at every phone width", async () => {
+  const page = await opened("light");
+  const words =
+    "오늘 저녁에는 동네 공원을 한 바퀴 걷고 돌아와서 따뜻한 차를 마시려고 해";
+  await say(page, words);
+  await say(page, SAMPLE_WRAP_ASK);
+  const lines = [
+    saying(page, words),
+    saying(page, `${words}?`),
+    page.getByTestId("line").last(),
+  ];
+  await page.getByText(drawnAs("바뀐 장소로"), { exact: false }).waitFor();
+  for (const width of [320, 393, 430]) {
+    await page.setViewportSize({ width, height: PHONE.height });
+    await Bun.sleep(300);
+    for (const line of lines) {
+      const box = await line.getByTestId("said").boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThan(40);
+      expect(await soon(async () => (await slack(line)) < 1)).toBe(true);
+    }
+  }
+}, 15_000);

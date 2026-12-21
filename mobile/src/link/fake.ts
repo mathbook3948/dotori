@@ -79,6 +79,9 @@ import {
   SAMPLE_TRAFFIC_ASKED,
   SAMPLE_TRAFFIC_TOLD,
   sampleBacklog,
+  SAMPLE_WRAP_ASK,
+  SAMPLE_WRAP_BLOCKS,
+  SAMPLE_WRAP_TEXT,
 } from "./sample";
 
 export const REPLY_DELAY_MS = 300;
@@ -436,6 +439,8 @@ export function fakeLink(
           broadcast("assistant", SAMPLE_GOT, plainBlocks(SAMPLE_GOT), null);
         } else if (text === SAMPLE_ASK) {
           broadcast("assistant", SAMPLE_TEXT, SAMPLE_BLOCKS, null);
+        } else if (text === SAMPLE_WRAP_ASK) {
+          broadcast("assistant", SAMPLE_WRAP_TEXT, SAMPLE_WRAP_BLOCKS, null);
         } else {
           broadcast("assistant", `${text}?`, plainBlocks(`${text}?`), null);
         }

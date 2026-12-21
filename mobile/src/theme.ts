@@ -40,6 +40,7 @@ export type Place = {
   readonly top?: number;
   readonly bottom?: number;
   readonly width?: number;
+  readonly maxWidth?: number;
   readonly height?: number;
   readonly paddingTop?: number;
   readonly paddingBottom?: number;

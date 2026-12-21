@@ -1006,3 +1006,41 @@ export function sampleBacklog(count: number): readonly SampleSaid[] {
     };
   });
 }
+
+export const SAMPLE_WRAP_ASK = "긴 답 샘플";
+
+export const SAMPLE_WRAP_TEXT = [
+  "네, 둘은 다른 일정이에요. 제가 하나로 묶어 적었어요.",
+  "",
+  "- 화요일 오후 세 시는 치과 정기 검진이에요.",
+  "- 목요일 저녁 일곱 시는 동네 도서관 독서 모임이에요.",
+  "",
+  "앞으로 검진은 「병원」으로, 모임은 「도서관」으로 나눠 적을게요. 모임 장소가 바뀌면 알려 주세요. 바뀐 장소로 다시 적어 둘게요.",
+].join("\n");
+
+export const SAMPLE_WRAP_BLOCKS: readonly Block[] = [
+  {
+    kind: "line",
+    words: plain("네, 둘은 다른 일정이에요. 제가 하나로 묶어 적었어요."),
+  },
+  { kind: "gap" },
+  {
+    kind: "item",
+    depth: 0,
+    mark: "•",
+    words: plain("화요일 오후 세 시는 치과 정기 검진이에요."),
+  },
+  {
+    kind: "item",
+    depth: 0,
+    mark: "•",
+    words: plain("목요일 저녁 일곱 시는 동네 도서관 독서 모임이에요."),
+  },
+  { kind: "gap" },
+  {
+    kind: "line",
+    words: plain(
+      "앞으로 검진은 「병원」으로, 모임은 「도서관」으로 나눠 적을게요. 모임 장소가 바뀌면 알려 주세요. 바뀐 장소로 다시 적어 둘게요.",
+    ),
+  },
+];
