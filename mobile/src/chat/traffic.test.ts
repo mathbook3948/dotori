@@ -4,7 +4,7 @@ import type { Traffic } from "../link/link";
 import { wordsFor } from "../words";
 import { headOf, roomName } from "./traffic";
 
-const ko = wordsFor("ko-KR");
+const ko = wordsFor("ko");
 
 function traffic(
   channel: string,

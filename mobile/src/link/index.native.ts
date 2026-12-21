@@ -2,13 +2,18 @@ import { deviceName, modelName } from "expo-device";
 import { getLinkingURL } from "expo-linking";
 import { LogBox, Platform, Settings } from "react-native";
 import { blocks, join, newDevice, newSeal, open } from "dotori-link";
-import { FAKE_PC, fakePairing } from "./fake";
+import { FAKE_PC, fakePairing, type FakePc } from "./fake";
 import { rustPairing } from "./rust";
 import { secureVault } from "./secure";
 
 const SAMPLED = "sample";
 const SAMPLE_ARGUMENT = "dotoriSample";
 const TALK = "say";
+const QUIET = "quiet";
+const BARE = "bare";
+const AWAY = "away";
+const LATER = "later";
+const ROUTE = "route";
 
 function launchedWith(): string | null {
   const argument: unknown =
@@ -38,13 +43,31 @@ function decoded(part: string): string {
   }
 }
 
-function sampled(): readonly string[] | null {
+type Sampled = {
+  readonly talk: readonly string[];
+  readonly pc: FakePc;
+  readonly route: string | null;
+};
+
+function sampled(): Sampled | null {
   const url = __DEV__ ? launchedWith() : null;
   const pairs = url === null ? [] : everyPair(url);
   if (!pairs.some(([key]) => key === SAMPLED)) {
     return null;
   }
-  return pairs.filter(([key]) => key === TALK).map(([, value]) => value);
+  const first = (key: string): string | null =>
+    pairs.find(([name]) => name === key)?.[1] ?? null;
+  const has = (key: string): boolean => pairs.some(([name]) => name === key);
+  return {
+    talk: pairs.filter(([key]) => key === TALK).map(([, value]) => value),
+    pc: {
+      quiet: has(QUIET),
+      bare: has(BARE),
+      away: has(AWAY),
+      later: first(LATER),
+    },
+    route: first(ROUTE),
+  };
 }
 
 const sample = sampled();
@@ -62,4 +85,6 @@ export const pairing =
         secureVault,
         deviceName ?? modelName ?? "Phone",
       )
-    : fakePairing(FAKE_PC, sample);
+    : fakePairing(FAKE_PC, sample.talk, sample.pc);
+
+export const sampledRoute = sample?.route ?? null;

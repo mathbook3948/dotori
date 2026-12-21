@@ -3,6 +3,10 @@ import { FAKE_PC, fakePairing } from "./fake";
 
 const FIRST_RUN = "first";
 const TALK = "say";
+const QUIET = "quiet";
+const BARE = "bare";
+const AWAY = "away";
+const LATER = "later";
 
 function asked(): URLSearchParams {
   const url = getLinkingURL();
@@ -13,7 +17,15 @@ const params = asked();
 
 export const sampling = true;
 
+export const sampledRoute: string | null = null;
+
 export const pairing = fakePairing(
   params.has(FIRST_RUN) ? null : FAKE_PC,
   params.getAll(TALK),
+  {
+    quiet: params.has(QUIET),
+    bare: params.has(BARE),
+    away: params.has(AWAY),
+    later: params.get(LATER),
+  },
 );

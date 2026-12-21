@@ -1,3 +1,5 @@
+import { shelf } from "./speech/shelf";
+
 const ko = {
   message: "무엇을 도와드릴까요?",
   send: "보내기",
@@ -116,7 +118,17 @@ const ko = {
   settings: "설정",
   usage: "사용량",
   thisPc: "연결된 PC",
+  pcAddress: "주소",
+  partGeneral: "일반",
+  partInstructions: "지침",
+  partModel: "모델",
+  partConnectors: "연결",
+  partVault: "금고",
+  partAbout: "정보",
+  pcAway: "PC와 연결되지 않았어요",
+  nothingYet: "아직 아무것도 없어요",
   secretKept: "••••••••",
+  secretNone: "없음",
   usageBar: "{name} {count}",
   tooLarge: "한 번에 24MB까지 보낼 수 있어요",
   retry: "다시 해 보기",
@@ -301,7 +313,17 @@ const en: Words = {
   settings: "Settings",
   usage: "Usage",
   thisPc: "Connected PC",
+  pcAddress: "Address",
+  partGeneral: "General",
+  partInstructions: "Instructions",
+  partModel: "Models",
+  partConnectors: "Connections",
+  partVault: "Vault",
+  partAbout: "About",
+  pcAway: "Not connected to your PC",
+  nothingYet: "Nothing here yet",
   secretKept: "••••••••",
+  secretNone: "None",
   usageBar: "{name}, {count}",
   tooLarge: "You can send up to 24 MB at once",
   retry: "Try again",
@@ -356,11 +378,31 @@ const en: Words = {
   staying: "Connected to {pc}",
 };
 
-export function wordsFor(locale: string): Words {
-  return locale.startsWith("ko") ? ko : en;
+export type Language = "ko" | "en";
+
+export function languageOf(code: string): Language {
+  return code.startsWith("ko") ? "ko" : "en";
 }
 
-export const words = wordsFor(Intl.DateTimeFormat().resolvedOptions().locale);
+export function wordsFor(language: Language): Words {
+  return language === "ko" ? ko : en;
+}
+
+const kept = shelf.read();
+
+export const spoken: Language = languageOf(
+  kept ?? Intl.DateTimeFormat().resolvedOptions().locale,
+);
+
+let speaking = wordsFor(spoken);
+
+export const words: Words = new Proxy(ko, {
+  get: (_, name) => Reflect.get(speaking, name),
+});
+
+export function speak(language: Language) {
+  speaking = wordsFor(language);
+}
 
 export function filled(
   pattern: string,

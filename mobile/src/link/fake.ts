@@ -10,7 +10,7 @@ import type {
   RoutineList,
   SkillList,
 } from "./link";
-import type { Pairing, Pc } from "./pairing";
+import { WAITS_IT_OUT, type Pairing, type Pc } from "./pairing";
 import {
   SAMPLE_ASK,
   SAMPLE_BROWSER_DONE,
@@ -55,6 +55,8 @@ import {
   SAMPLE_NO_MATCH,
   SAMPLE_NO_USAGE,
   SAMPLE_USAGE,
+  SAMPLE_PC_PERSONA,
+  SAMPLE_BARE_SETTINGS,
   SAMPLE_SETTINGS,
   settingsPage,
   settingsRefusal,
@@ -72,6 +74,8 @@ import {
 } from "./sample";
 
 export const REPLY_DELAY_MS = 300;
+
+const LANGUAGE_ROW = "language";
 
 const IDLE: ScreenState = {
   mode: "idle",
@@ -92,31 +96,59 @@ const BROWSER_ASKS: ReadonlyMap<string, ScreenState> = new Map([
   ],
 ]);
 
-export function fakeLink(talk: readonly string[] = []): Link {
+export type FakePc = {
+  readonly quiet: boolean;
+  readonly bare: boolean;
+  readonly away: boolean;
+  readonly later: string | null;
+};
+
+export const PLAIN_PC: FakePc = {
+  quiet: false,
+  bare: false,
+  away: false,
+  later: null,
+};
+
+export function fakeLink(
+  talk: readonly string[] = [],
+  pc: FakePc = PLAIN_PC,
+): Link {
   const receivers = new Set<(event: LinkEvent) => void>();
   let count = 0;
   const waiting = new Set<number>();
   let failed = false;
   let asking = false;
   let screen: ScreenState = IDLE;
-  let routines: RoutineList = SAMPLE_ROUTINES;
-  let skills: SkillList = SAMPLE_SKILLS;
+  let routines: RoutineList = pc.bare
+    ? { ...SAMPLE_ROUTINES, routines: [], broken: [] }
+    : SAMPLE_ROUTINES;
+  let skills: SkillList = pc.bare
+    ? { ...SAMPLE_SKILLS, skills: [], broken: [] }
+    : SAMPLE_SKILLS;
   let confirmed = SAMPLE_SKILL.confirmed;
-  let memory: MemoryList = SAMPLE_MEMORY;
-  let kept: KeptSettings = SAMPLE_SETTINGS;
+  let memory: MemoryList = pc.bare
+    ? { ...SAMPLE_MEMORY, facts: [] }
+    : SAMPLE_MEMORY;
+  let kept: KeptSettings = pc.bare ? SAMPLE_BARE_SETTINGS : SAMPLE_SETTINGS;
   let held: SamplePage = SAMPLE_PAGE_START;
   const split = new Set<string>();
 
+  function answer(event: LinkEvent) {
+    if (!pc.quiet) {
+      setTimeout(() => tell(event), REPLY_DELAY_MS);
+    }
+    return true;
+  }
+
   function listSkills(list: SkillList) {
     skills = list;
-    setTimeout(() => tell({ kind: "skills", list }), REPLY_DELAY_MS);
-    return true;
+    return answer({ kind: "skills", list });
   }
 
   function listRoutines(list: RoutineList) {
     routines = list;
-    setTimeout(() => tell({ kind: "routines", list }), REPLY_DELAY_MS);
-    return true;
+    return answer({ kind: "routines", list });
   }
 
   function show(next: ScreenState) {
@@ -271,6 +303,17 @@ export function fakeLink(talk: readonly string[] = []): Link {
   const link: Link = {
     open(receive) {
       receivers.add(receive);
+      receive({ kind: "persona", persona: SAMPLE_PC_PERSONA });
+      const later = pc.later;
+      if (later !== null) {
+        setTimeout(() => {
+          kept = { ...kept, [LANGUAGE_ROW]: later };
+          tell({
+            kind: "persona",
+            persona: { ...SAMPLE_PC_PERSONA, language: later },
+          });
+        }, REPLY_DELAY_MS * 4);
+      }
       setTimeout(talkAlong, REPLY_DELAY_MS);
       return () => {
         receivers.delete(receive);
@@ -418,19 +461,12 @@ export function fakeLink(talk: readonly string[] = []): Link {
       return listSkills(skills);
     },
     skill(name) {
-      setTimeout(
-        () =>
-          tell({
-            kind: "skill",
-            name,
-            skill:
-              name === SAMPLE_SKILL.name
-                ? { ...SAMPLE_SKILL, confirmed }
-                : null,
-          }),
-        REPLY_DELAY_MS,
-      );
-      return true;
+      return answer({
+        kind: "skill",
+        name,
+        skill:
+          name === SAMPLE_SKILL.name ? { ...SAMPLE_SKILL, confirmed } : null,
+      });
     },
     removeSkill(name) {
       return listSkills({
@@ -451,8 +487,7 @@ export function fakeLink(talk: readonly string[] = []): Link {
         facts,
         empty: found === "" ? memory.empty : SAMPLE_NO_MATCH,
       };
-      setTimeout(() => tell({ kind: "memory", list }), REPLY_DELAY_MS);
-      return true;
+      return answer({ kind: "memory", list });
     },
     fact(id) {
       const row = memory.facts.find((one) => one.id === id);
@@ -469,28 +504,34 @@ export function fakeLink(talk: readonly string[] = []): Link {
                   around.undo === null || !split.has(around.undo.fact),
               ),
             };
-      setTimeout(() => tell({ kind: "fact", id, fact }), REPLY_DELAY_MS);
-      return true;
+      return answer({ kind: "fact", id, fact });
     },
     usage(span) {
       const usage =
         span === "today" ? SAMPLE_NO_USAGE : { ...SAMPLE_USAGE, span };
-      setTimeout(() => tell({ kind: "usage", usage }), REPLY_DELAY_MS);
-      return true;
+      return answer({ kind: "usage", usage });
     },
     settings(part) {
-      const page = settingsPage(part, kept, null);
-      setTimeout(() => tell({ kind: "settings", page }), REPLY_DELAY_MS);
-      return true;
+      return answer({
+        kind: "settings",
+        page: settingsPage(part, kept, null, pc.bare),
+      });
     },
     setSetting(part, row, value) {
       const note = settingsRefusal(row, value);
       if (note === null) {
         kept = { ...kept, [row]: value.trim() };
       }
-      const page = settingsPage(part, kept, note);
-      setTimeout(() => tell({ kind: "settings", page }), REPLY_DELAY_MS);
-      return true;
+      if (note === null && row === LANGUAGE_ROW) {
+        tell({
+          kind: "persona",
+          persona: { ...SAMPLE_PC_PERSONA, language: value },
+        });
+      }
+      return answer({
+        kind: "settings",
+        page: settingsPage(part, kept, note, pc.bare),
+      });
     },
     watched: () => true,
     notices: () => true,
@@ -567,8 +608,8 @@ export const FAKE_SEAL = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 
 export const FAKE_PC: Pc = {
   key: "fake-pc",
-  name: "PC",
-  address: "127.0.0.1:0",
+  name: "서재 PC",
+  address: "100.88.12.7:47100",
 };
 
 const READABLE = /^dotori:\/\/\S+#\S+$/;
@@ -576,6 +617,7 @@ const READABLE = /^dotori:\/\/\S+#\S+$/;
 export function fakePairing(
   first: Pc | null = FAKE_PC,
   talk: readonly string[] = [],
+  pc: FakePc = PLAIN_PC,
 ): Pairing {
   let kept = first;
 
@@ -597,6 +639,9 @@ export function fakePairing(
           : { kind: "failed", why: "unreadable" },
       );
     },
-    open: () => Promise.resolve({ kind: "opened", link: fakeLink(talk) }),
+    open: () =>
+      pc.away
+        ? soon({ kind: "failed", why: WAITS_IT_OUT })
+        : Promise.resolve({ kind: "opened", link: fakeLink(talk, pc) }),
   };
 }

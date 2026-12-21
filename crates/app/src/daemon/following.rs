@@ -71,7 +71,10 @@ fn look_at_settings(home: &Home, seen: Option<i64>, ticks: u32, for_hub: bool) -
         persona: changed
             .then(|| Settings::load(&home.settings()).ok())
             .flatten()
-            .map(|settings| Identity::of(settings).persona()),
+            .map(|settings| {
+                let language = crate::language::kept_in(&settings);
+                Identity::of(settings).persona(language)
+            }),
         settings: wanted.then(|| Settings::load(&home.settings())),
     }
 }

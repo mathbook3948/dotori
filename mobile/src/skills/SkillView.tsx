@@ -6,6 +6,7 @@ import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
+import { Arrived } from "../page/Arrived";
 import { Rich } from "../chat/Rich";
 import { lift, tick } from "../feel";
 import type { SkillFile, SkillPage } from "../link/link";
@@ -37,7 +38,7 @@ export function SkillView() {
       edges={["top", "bottom"]}
       style={styles.screen}
     >
-      <PageHead title={opened?.name ?? ""} styles={styles} scheme={scheme}>
+      <PageHead title={opened?.name ?? ""}>
         {page === null || page.confirmed ? null : (
           <Pressable
             testID="skill-confirm"
@@ -77,7 +78,12 @@ export function SkillView() {
           <Text style={styles.pageEmptyHint}>{words.skillGone}</Text>
         </View>
       ) : (
-        <Opened page={page} styles={styles} scheme={scheme} />
+        <Arrived
+          value={page}
+          render={(arrived) => (
+            <Opened page={arrived} styles={styles} scheme={scheme} />
+          )}
+        />
       )}
     </SafeAreaView>
   );
@@ -88,14 +94,11 @@ function Opened({
   styles,
   scheme,
 }: {
-  readonly page: SkillPage | null;
+  readonly page: SkillPage;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
   const [shown, setShown] = useState<string | null>(null);
-  if (page === null) {
-    return null;
-  }
   return (
     <FlatList
       data={page.files}

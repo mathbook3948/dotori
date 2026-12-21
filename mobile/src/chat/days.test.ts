@@ -3,8 +3,8 @@ import type { Line } from "../link/link";
 import { wordsFor } from "../words";
 import { dayName, daysOf } from "./days";
 
-const ko = wordsFor("ko-KR");
-const en = wordsFor("en-US");
+const ko = wordsFor("ko");
+const en = wordsFor("en");
 const NOW = new Date(2026, 11, 19, 15, 0);
 
 function said(id: string, at: Date): Line {
