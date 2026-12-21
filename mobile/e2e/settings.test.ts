@@ -131,5 +131,7 @@ test("a language the PC changes to while a part is open redraws that part in pla
     .getByTestId("page-title")
     .getByText(wordsFor("en").partGeneral, { exact: true })
     .waitFor();
+  await page.getByText("Name", { exact: true }).waitFor();
+  expect(await page.getByText("이름", { exact: true }).count()).toBe(0);
   expect(await page.getByTestId("setting-page").count()).toBe(1);
 });

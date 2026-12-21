@@ -306,14 +306,13 @@ export function fakeLink(
       receive({ kind: "persona", persona: SAMPLE_PC_PERSONA });
       const later = pc.later;
       if (later !== null) {
-        setTimeout(
-          () =>
-            tell({
-              kind: "persona",
-              persona: { ...SAMPLE_PC_PERSONA, language: later },
-            }),
-          REPLY_DELAY_MS * 4,
-        );
+        setTimeout(() => {
+          kept = { ...kept, [LANGUAGE_ROW]: later };
+          tell({
+            kind: "persona",
+            persona: { ...SAMPLE_PC_PERSONA, language: later },
+          });
+        }, REPLY_DELAY_MS * 4);
       }
       setTimeout(talkAlong, REPLY_DELAY_MS);
       return () => {
@@ -609,8 +608,8 @@ export const FAKE_SEAL = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 
 export const FAKE_PC: Pc = {
   key: "fake-pc",
-  name: "PC",
-  address: "127.0.0.1:0",
+  name: "서재 PC",
+  address: "100.88.12.7:47100",
 };
 
 const READABLE = /^dotori:\/\/\S+#\S+$/;
