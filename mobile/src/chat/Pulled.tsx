@@ -74,8 +74,8 @@ export function Pulled({
         }
       }
     },
-    onDeactivate() {
-      if (passed.current) {
+    onDeactivate(event) {
+      if (passed.current && !event.canceled) {
         onPulled();
       }
       passed.current = false;
