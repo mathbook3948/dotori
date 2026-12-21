@@ -250,6 +250,7 @@ jobs:
     needs: [tag, check, advisories, checksums]
     if: needs.tag.outputs.publish == 'true'
     uses: ./.github/workflows/publish.yml
+    secrets: inherit
     permissions:
       contents: write
       actions: read

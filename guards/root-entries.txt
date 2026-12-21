@@ -23,4 +23,3 @@ mise.toml
 mobile
 rustfmt.toml
 sgconfig.yml
-vendor

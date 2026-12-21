@@ -64,7 +64,10 @@
       "typedRoutes": true
     },
     "ios": {
-      "bundleIdentifier": "io.github.mathbook3948.dotori"
+      "bundleIdentifier": "io.github.mathbook3948.dotori",
+      "infoPlist": {
+        "CFBundleLocalizations": ["ko", "en"]
+      }
     },
     "android": {
       "package": "io.github.mathbook3948.dotori"

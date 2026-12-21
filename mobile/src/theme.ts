@@ -40,6 +40,7 @@ export type Place = {
   readonly top?: number;
   readonly bottom?: number;
   readonly width?: number;
+  readonly maxWidth?: number;
   readonly height?: number;
   readonly paddingTop?: number;
   readonly paddingBottom?: number;
@@ -49,4 +50,4 @@ export function placed(place: Place): Place {
   return place;
 }
 
-export { contrast, inkOn, shaded, soft } from "./ink";
+export { contrast, inkOn, onPrimary, shaded, soft } from "./ink";

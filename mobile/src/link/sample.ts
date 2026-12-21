@@ -976,3 +976,71 @@ export const SAMPLE_JOB_STEPS: readonly string[] = [
 export const SAMPLE_JOB_BACK = "정리했어요. 목요일 오후에만 비가 와요.";
 
 export const SAMPLE_JOB_STEP_MS = 1000;
+
+const BACKLOG_OWNER = [
+  "내일 아침 일곱 시에 깨워 줄래?",
+  "이번 주 장보기 목록 정리해 줘",
+  "주말에 비 와?",
+  "지난번에 말한 책 제목이 뭐였지?",
+];
+
+const BACKLOG_ASSISTANT = [
+  "네, 내일 아침 일곱 시에 알려 드릴게요.",
+  "우유, 달걀, 사과, 식빵을 넣어 뒀어요. 더 넣을 게 있으면 말해 주세요.",
+  "토요일 오후에 비 소식이 있어요. 일요일은 맑아요.",
+  "‘바다로 가는 길’이었어요. 다 읽으면 다음 책도 골라 드릴게요.",
+];
+
+export type SampleSaid = {
+  readonly speaker: "owner" | "assistant";
+  readonly text: string;
+};
+
+export function sampleBacklog(count: number): readonly SampleSaid[] {
+  return Array.from({ length: count }, (_, index) => {
+    const pool = index % 2 === 0 ? BACKLOG_OWNER : BACKLOG_ASSISTANT;
+    const text = pool[Math.floor(index / 2) % pool.length] ?? "";
+    return {
+      speaker: index % 2 === 0 ? "owner" : "assistant",
+      text: `${String(index + 1)}. ${text}`,
+    };
+  });
+}
+
+export const SAMPLE_WRAP_ASK = "긴 답 샘플";
+
+export const SAMPLE_WRAP_TEXT = [
+  "네, 둘은 다른 일정이에요. 제가 하나로 묶어 적었어요.",
+  "",
+  "- 화요일 오후 세 시는 치과 정기 검진이에요.",
+  "- 목요일 저녁 일곱 시는 동네 도서관 독서 모임이에요.",
+  "",
+  "앞으로 검진은 ‘병원’으로, 모임은 ‘도서관’으로 나눠 적을게요. 모임 장소가 바뀌면 알려 주세요. 바뀐 장소로 다시 적어 둘게요.",
+].join("\n");
+
+export const SAMPLE_WRAP_BLOCKS: readonly Block[] = [
+  {
+    kind: "line",
+    words: plain("네, 둘은 다른 일정이에요. 제가 하나로 묶어 적었어요."),
+  },
+  { kind: "gap" },
+  {
+    kind: "item",
+    depth: 0,
+    mark: "•",
+    words: plain("화요일 오후 세 시는 치과 정기 검진이에요."),
+  },
+  {
+    kind: "item",
+    depth: 0,
+    mark: "•",
+    words: plain("목요일 저녁 일곱 시는 동네 도서관 독서 모임이에요."),
+  },
+  { kind: "gap" },
+  {
+    kind: "line",
+    words: plain(
+      "앞으로 검진은 ‘병원’으로, 모임은 ‘도서관’으로 나눠 적을게요. 모임 장소가 바뀌면 알려 주세요. 바뀐 장소로 다시 적어 둘게요.",
+    ),
+  },
+];
