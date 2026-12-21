@@ -492,3 +492,7 @@ fn spec_of(form: SpecForm) -> SubSessionSpec {
 fn channel(raw: &str) -> Result<ChannelId, String> {
     ChannelId::parse(raw).map_err(|error| error.to_string())
 }
+
+#[cfg(test)]
+#[path = "form.test.rs"]
+mod tests;
