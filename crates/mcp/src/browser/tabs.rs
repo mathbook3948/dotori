@@ -147,8 +147,44 @@ impl OpenTab {
         std::mem::take(&mut *self.dialogs.lock().expect("unpoisoned"))
     }
 
-    pub(super) fn listens(&self, session: &str) -> bool {
-        self.listening.lock().expect("unpoisoned").contains(session)
+    /// Holds the dialog `make` builds when the code listens on `session`, deciding under the
+    /// listening lock so that the code cannot stop listening in between.
+    pub(super) fn hold_if_listening(
+        &self,
+        session: &str,
+        make: impl FnOnce(u64) -> HeldDialog,
+    ) -> bool {
+        let listening = self.listening.lock().expect("unpoisoned");
+        if !listening.contains(session) {
+            return false;
+        }
+        let id = self.dialogs_seen.fetch_add(1, Ordering::SeqCst) + 1;
+        let dialog = Arc::new(make(id));
+        self.held_dialogs.send_modify(|held| held.push(dialog));
+        true
+    }
+
+    /// Stops listening on `session`, or on every session without one, and gives back the dialogs
+    /// held there, under the same lock as [`Self::hold_if_listening`].
+    pub(super) fn stop_listening(&self, session: Option<&str>) -> Vec<Arc<HeldDialog>> {
+        let mut listening = self.listening.lock().expect("unpoisoned");
+        match session {
+            Some(session) => listening.remove(session),
+            None => {
+                listening.clear();
+                true
+            }
+        };
+        let mut taken = Vec::new();
+        self.held_dialogs.send_if_modified(|held| {
+            let (chosen, kept) = held
+                .drain(..)
+                .partition(|dialog| session.is_none_or(|session| dialog.session == session));
+            *held = kept;
+            taken = chosen;
+            !taken.is_empty()
+        });
+        taken
     }
 
     pub(super) fn touch(&self) {

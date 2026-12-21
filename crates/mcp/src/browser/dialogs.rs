@@ -67,13 +67,7 @@ impl Page<'_> {
     /// Stops holding the dialogs of this page's window, and answers one still held by dotori's
     /// own rule.
     pub(crate) async fn stop_listening_for_dialogs(&self) {
-        let session = self.window.session.clone();
-        self.tab
-            .listening
-            .lock()
-            .expect("unpoisoned")
-            .remove(&session);
-        for dialog in self.take_held(|dialog| dialog.session == session) {
+        for dialog in self.tab.stop_listening(Some(&self.window.session)) {
             let _ = self.close_by_rule(&dialog).await;
         }
     }
@@ -81,8 +75,7 @@ impl Page<'_> {
     /// Stops holding dialogs on every window, and answers every dialog still held by dotori's own
     /// rule, once the code is done.
     pub(crate) async fn stop_dialogs(&self) {
-        self.tab.listening.lock().expect("unpoisoned").clear();
-        for dialog in self.take_held(|_| true) {
+        for dialog in self.tab.stop_listening(None) {
             let _ = self.close_by_rule(&dialog).await;
         }
     }

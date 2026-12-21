@@ -37,6 +37,22 @@ use crate::cdp::Cdp;
 use crate::fetch;
 use crate::screen::Screen;
 
+fn held_for_code(tabs: &Tabs, session: Option<&str>, kind: Option<&str>, params: &Value) -> bool {
+    let (Some(kind @ ("alert" | "confirm" | "prompt")), Some(session)) = (kind, session) else {
+        return false;
+    };
+    let Some(open) = tabs.of_session(Some(session)) else {
+        return false;
+    };
+    let text = |name: &str| params.get(name).and_then(Value::as_str).unwrap_or_default();
+    open.hold_if_listening(session, |id| HeldDialog {
+        id,
+        session: session.to_owned(),
+        default: text("defaultPrompt").to_owned(),
+        shown: Answered::new(kind, text("url"), text("message"), false),
+    })
+}
+
 pub(super) async fn watch(
     cdp: Arc<Cdp>,
     mut events: tokio::sync::mpsc::UnboundedReceiver<Value>,
@@ -73,24 +89,7 @@ pub(super) async fn watch(
                         }
                         None
                     }
-                    (Some(kind @ ("alert" | "confirm" | "prompt")), None)
-                        if let Some(open) = tabs.of_session(session)
-                            && let Some(session) = session
-                            && open.listens(session) =>
-                    {
-                        let text = |name: &str| {
-                            params.get(name).and_then(Value::as_str).unwrap_or_default()
-                        };
-                        let id = open.dialogs_seen.fetch_add(1, Ordering::SeqCst) + 1;
-                        let dialog = Arc::new(HeldDialog {
-                            id,
-                            session: session.to_owned(),
-                            default: text("defaultPrompt").to_owned(),
-                            shown: Answered::new(kind, text("url"), text("message"), false),
-                        });
-                        open.held_dialogs.send_modify(|held| held.push(dialog));
-                        None
-                    }
+                    _ if held_for_code(&tabs, session, kind, &params) => None,
                     _ => {
                         let accept = matches!(kind, Some("alert" | "beforeunload"));
                         if let (Some(kind), Some(open)) = (kind, tabs.of_session(session)) {
