@@ -13,8 +13,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15, macos-14, macos-26, macos-15-intel, macos-13]
+        os: [macos-15, macos-26]
+        round: [1, 2, 3]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
-      - run: sw_vers; uname -m; sysctl -n hw.ncpu; date -u
+      - run: |
+          sw_vers; uname -m; sysctl -n hw.ncpu; date -u
+          ls /Applications | grep -i xcode
+          xcodebuild -version
+          xcrun simctl list runtimes
+          xcrun simctl list devicetypes | grep -i "iphone 17"
