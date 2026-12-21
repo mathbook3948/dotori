@@ -10,7 +10,7 @@ permissions:
   pull-requests: read
 
 env:
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_DEV_DEBUG: "false"
 
 concurrency:
   group: check-${{ github.ref }}
@@ -61,6 +61,11 @@ jobs:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           version: 2026.12.10
           install_args: rust ast-grep cargo-deny cargo-nextest
+      - name: Build the dependencies without debug info too, which no step here reads and which doubles what the cache holds
+        shell: bash
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
