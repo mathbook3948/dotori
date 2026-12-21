@@ -2226,7 +2226,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-http"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "reqwest",
  "serde",
@@ -2342,7 +2342,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-pinned"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "dotori-http",
  "reqwest",
@@ -2352,7 +2352,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-reach"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "rustix 1.1.6",
 ]
@@ -2374,7 +2374,7 @@ dependencies = [
 
 [[package]]
 name = "dotori-voice"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "cpal",
  "dotori-http",
