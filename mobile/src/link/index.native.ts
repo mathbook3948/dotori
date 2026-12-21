@@ -24,12 +24,20 @@ function asked(url: string): readonly (readonly [string, string])[] {
     .split("&")
     .filter((pair) => pair !== "")
     .map((pair) => {
-      const [key = "", value = ""] = pair.split("=");
+      const cut = pair.includes("=") ? pair.indexOf("=") : pair.length;
       return [
-        decodeURIComponent(key.replaceAll("+", " ")),
-        decodeURIComponent(value.replaceAll("+", " ")),
+        decoded(pair.slice(0, cut)),
+        decoded(pair.slice(cut + 1)),
       ] as const;
     });
+}
+
+function decoded(part: string): string {
+  try {
+    return decodeURIComponent(part.replaceAll("+", " "));
+  } catch {
+    return part;
+  }
 }
 
 function sampled(): readonly string[] | null {
