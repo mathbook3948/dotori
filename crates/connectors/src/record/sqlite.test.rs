@@ -370,6 +370,48 @@ async fn a_damaged_copy_is_refused_whole() {
 }
 
 #[tokio::test]
+async fn a_line_a_newer_dotori_wrote_is_kept_and_passed_on_but_left_unread() {
+    let here_folder = scratch();
+    let here = SqliteStore::new(here_folder.clone(), "here");
+    let there = SqliteStore::new(scratch(), "there");
+    there
+        .append(vec![failed_at(DEC_31_2025, "a")])
+        .await
+        .expect("appended there");
+    let mut sent = there.after("there", "", 100, 1 << 20).await.expect("after");
+    let newer = Copied {
+        id: Uuid::now_v7().to_string(),
+        device: String::from("there"),
+        line: format!(
+            r#"{{"at_ms":{},"entry":{{"kind":"from_a_later_dotori","detail":"b"}}}}"#,
+            DEC_31_2025 + 1
+        ),
+    };
+    sent.push(newer.clone());
+
+    assert_eq!(here.copy_in(sent).await.expect("copied"), 2);
+
+    assert_eq!(details(&here.load().await.expect("loaded")), ["a"]);
+    let passed: Vec<String> = here
+        .after("there", "", 100, 1 << 20)
+        .await
+        .expect("after")
+        .into_iter()
+        .map(|copied| copied.line)
+        .collect();
+    assert_eq!(passed.last(), Some(&newer.line));
+    let kind: String = Connection::open(here_folder.join("2025.sqlite3"))
+        .expect("opened")
+        .query_row(
+            "SELECT kind FROM records WHERE id = ?1",
+            [&newer.id],
+            |row| row.get(0),
+        )
+        .expect("kept");
+    assert_eq!(kind, "from_a_later_dotori");
+}
+
+#[tokio::test]
 async fn a_forgotten_record_leaves_only_its_number_and_never_comes_back() {
     let here_folder = scratch();
     let there_folder = scratch();

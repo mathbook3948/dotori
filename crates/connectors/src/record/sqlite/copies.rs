@@ -2,6 +2,8 @@
 //! and taking in copies from the others.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
+use std::time::UNIX_EPOCH;
 
 use dotori_core::record::RecordError;
 use rusqlite::OptionalExtension;
@@ -12,6 +14,7 @@ use uuid::Uuid;
 
 use crate::record::form::Line;
 
+use super::Columns;
 use super::SqliteStore;
 use super::fail;
 use super::insert_and_note_arrival;
@@ -124,19 +127,28 @@ impl SqliteStore {
                         copied.id
                     )));
                 }
-                let line: Line = serde_json::from_str(&copied.line)
-                    .map_err(|error| fail(format!("record {}: {error}", copied.id)))?;
-                let at_ms = line.at_ms();
-                let record = line
-                    .into_record()
-                    .map_err(|detail| fail(format!("record {}: {detail}", copied.id)))?;
-                parsed.push((copied, at_ms, record));
+                let read = serde_json::from_str::<Line>(&copied.line)
+                    .map_err(|error| error.to_string())
+                    .and_then(|line| {
+                        let at_ms = line.at_ms();
+                        line.into_record()
+                            .map(|record| (at_ms, Columns::of(&record.entry)))
+                    });
+                let (at_ms, columns) = match read {
+                    Ok(read) => read,
+                    Err(detail) => {
+                        let (at_ms, kind) = Line::glimpse(&copied.line)
+                            .ok_or_else(|| fail(format!("record {}: {detail}", copied.id)))?;
+                        (at_ms, Columns::unread(kind))
+                    }
+                };
+                parsed.push((copied, at_ms, columns));
             }
             let mut added = 0;
             let mut by_year = BTreeMap::<i64, Vec<_>>::new();
             let held = years(folder)?;
             let mut refused = Vec::new();
-            'rows: for (copied, at_ms, record) in parsed {
+            'rows: for (copied, at_ms, columns) in parsed {
                 for year in &held {
                     let stone: Option<(String, bool)> = book
                         .year(folder, *year)?
@@ -157,20 +169,20 @@ impl SqliteStore {
                     }
                 }
                 by_year
-                    .entry(year_of(record.at))
+                    .entry(year_of(UNIX_EPOCH + Duration::from_millis(at_ms)))
                     .or_default()
-                    .push((copied, at_ms, record));
+                    .push((copied, at_ms, columns));
             }
             for (year, rows) in by_year {
                 let connection = book.year(folder, year)?;
                 let batch = connection.transaction().map_err(fail)?;
-                for (copied, at_ms, record) in rows {
+                for (copied, at_ms, columns) in rows {
                     if insert_and_note_arrival(
                         &batch,
                         &copied.id,
                         &copied.device,
                         at_ms,
-                        &record.entry,
+                        &columns,
                         &copied.line,
                     )? {
                         added += 1;

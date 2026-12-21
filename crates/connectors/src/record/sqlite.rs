@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
@@ -306,6 +307,7 @@ impl RecordStore for SqliteStore {
     fn load_marked(&self) -> BoxFuture<'_, Result<Vec<Marked>, RecordError>> {
         self.with(|book, folder, own| {
             let mut found = Vec::new();
+            let mut unread = 0_usize;
             for year in years(folder)? {
                 let connection = book.year(folder, year)?;
                 let mut query = connection
@@ -324,8 +326,10 @@ impl RecordStore for SqliteStore {
                     let (id, device, line) = row.map_err(fail)?;
                     let number = Uuid::parse_str(&id)
                         .map_err(|error| fail(format!("record {id}: {error}")))?;
-                    let record =
-                        parse(&line).map_err(|detail| fail(format!("record {id}: {detail}")))?;
+                    let Ok(record) = parse(&line) else {
+                        unread += 1;
+                        continue;
+                    };
                     found.push((
                         number,
                         Marked {
@@ -334,6 +338,11 @@ impl RecordStore for SqliteStore {
                         },
                     ));
                 }
+            }
+            if unread > 0 {
+                eprintln!(
+                    "dotori: {unread} records are left unread, written by a newer dotori or damaged"
+                );
             }
             found.sort_by_key(|(number, _)| *number);
             if let Some((last, _)) = found.last() {
@@ -366,7 +375,7 @@ impl RecordStore for SqliteStore {
                     &id.to_string(),
                     device,
                     line.at_ms(),
-                    &record.entry,
+                    &Columns::of(&record.entry),
                     &text,
                 )?;
             }
@@ -396,10 +405,9 @@ fn insert_and_note_arrival(
     id: &str,
     device: &str,
     at_ms: u64,
-    entry: &Entry,
+    columns: &Columns,
     line: &str,
 ) -> Result<bool, RecordError> {
-    let columns = Columns::of(entry);
     let added = batch
         .execute(
             "INSERT OR IGNORE INTO records \
@@ -430,8 +438,8 @@ fn insert_and_note_arrival(
 }
 
 #[derive(Default)]
-struct Columns {
-    kind: &'static str,
+pub(super) struct Columns {
+    kind: Cow<'static, str>,
     channel: Option<String>,
     place: Option<String>,
     sender_id: Option<String>,
@@ -441,10 +449,19 @@ struct Columns {
 }
 
 impl Columns {
+    /// The columns of a line this dotori cannot read, such as one a newer dotori wrote: only its
+    /// kind, so the line is kept for a dotori that reads it.
+    pub(super) fn unread(kind: String) -> Self {
+        Self {
+            kind: Cow::Owned(kind),
+            ..Self::default()
+        }
+    }
+
     fn of(entry: &Entry) -> Self {
         match entry {
             Entry::Heard { message, .. } => Self {
-                kind: "heard",
+                kind: Cow::Borrowed("heard"),
                 channel: Some(message.address.channel.as_str().to_owned()),
                 place: Some(message.address.place.as_str().to_owned()),
                 sender_id: Some(message.sender.id.as_str().to_owned()),
@@ -464,18 +481,18 @@ impl Columns {
                     })
                     .collect();
                 Self {
-                    kind: "acted",
+                    kind: Cow::Borrowed("acted"),
                     role: Some("assistant"),
                     text: (!said.is_empty()).then(|| said.join("\n")),
                     ..Self::default()
                 }
             }
             Entry::ToolReturned { .. } => Self {
-                kind: "tool_returned",
+                kind: Cow::Borrowed("tool_returned"),
                 ..Self::default()
             },
             Entry::SubSessionReturned { spec, outcome } => Self {
-                kind: "sub_task_returned",
+                kind: Cow::Borrowed("sub_task_returned"),
                 text: Some(match outcome {
                     SubSessionOutcome::Finished(text) | SubSessionOutcome::Failed(text) => {
                         format!("{}\n{text}", spec.title)
@@ -484,28 +501,28 @@ impl Columns {
                 ..Self::default()
             },
             Entry::Refused(_) => Self {
-                kind: "refused",
+                kind: Cow::Borrowed("refused"),
                 ..Self::default()
             },
             Entry::DeliveryFailed { .. } => Self {
-                kind: "delivery_failed",
+                kind: Cow::Borrowed("delivery_failed"),
                 ..Self::default()
             },
             Entry::ModelFailed { .. } => Self {
-                kind: "model_failed",
+                kind: Cow::Borrowed("model_failed"),
                 ..Self::default()
             },
             Entry::ChannelEnded { channel, .. } => Self {
-                kind: "channel_ended",
+                kind: Cow::Borrowed("channel_ended"),
                 channel: Some(channel.as_str().to_owned()),
                 ..Self::default()
             },
             Entry::Unsent { .. } => Self {
-                kind: "unsent",
+                kind: Cow::Borrowed("unsent"),
                 ..Self::default()
             },
             Entry::Summarized { .. } => Self {
-                kind: "summarized",
+                kind: Cow::Borrowed("summarized"),
                 ..Self::default()
             },
         }
