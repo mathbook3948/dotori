@@ -83,11 +83,7 @@ export function QuoteText({
         <Text style={styles.quoteBy} numberOfLines={1}>
           {by}
         </Text>
-        <Text
-          style={styles.quoteText}
-          numberOfLines={2}
-          lineBreakStrategyIOS="hangul-word"
-        >
+        <Text style={styles.quoteText} numberOfLines={2}>
           {keptTogether(quote.text)}
         </Text>
       </View>
