@@ -221,7 +221,7 @@ jobs:
           restore-keys: android-${{ runner.os }}-
           append-timestamp: false
           max-size: 2G
-          save: ${{ github.ref == 'refs/heads/main' }}
+          save: true
       - name: Build the app, telling ccache to know the compiler by its bytes, since the NDK is installed anew on each run and its file times change
         env:
           CCACHE_COMPILERCHECK: content
