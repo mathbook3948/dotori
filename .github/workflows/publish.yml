@@ -19,20 +19,12 @@ env:
   MISE_TASK_RUN_AUTO_INSTALL: "false"
 
 jobs:
-  publish:
+  source:
+    if: inputs.run != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    environment: release
-    concurrency:
-      group: publish-${{ github.ref }}
-      cancel-in-progress: false
+    timeout-minutes: 15
     permissions:
-      contents: write
       actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ inputs.tag || github.ref_name }}
-      RUN: ${{ inputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -44,8 +36,28 @@ jobs:
       - name: Build the publish steps
         run: cargo build --locked --quiet --package xtask
       - name: Check that the run lending its files built and checked this tag
-        if: inputs.run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          RUN: ${{ inputs.run }}
         run: cargo run --locked --quiet --package xtask -- release-run "$RUN"
+
+  publish:
+    needs: source
+    if: ${{ !cancelled() && (needs.source.result == 'success' || (inputs.run == '' && needs.source.result == 'skipped')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: dist
@@ -77,5 +89,14 @@ jobs:
           test "$(wc -c < dist/SHA256SUMS.sig)" -eq 64
           openssl pkeyutl -verify -pubin -inkey .github/assets/release-key.pem -rawin \
             -in dist/SHA256SUMS -sigfile dist/SHA256SUMS.sig
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          version: 2026.12.10
+          install_args: rust
+      - name: Build the publish steps, after signing so no build script runs while the key is on disk
+        run: cargo build --locked --quiet --package xtask
       - name: Publish the release, or finish one a stopped run left
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: cargo run --locked --quiet --package xtask -- publish

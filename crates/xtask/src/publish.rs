@@ -148,9 +148,24 @@ pub fn check_run(
     Ok(())
 }
 
+fn tagged_commit(github: &mut impl GitHub, release: &Release) -> Result<String, String> {
+    let reference = github.get(&format!(
+        "repos/{}/git/ref/tags/{}",
+        release.repo, release.tag
+    ))?;
+    let mut object = reference["object"].clone();
+    while object["type"] == "tag" {
+        let sha = object["sha"].as_str().unwrap_or_default();
+        object = github.get(&format!("repos/{}/git/tags/{sha}", release.repo))?["object"].clone();
+    }
+    if object["type"] != "commit" {
+        return Err(format!("tag {} names no commit", release.tag));
+    }
+    Ok(object["sha"].as_str().unwrap_or_default().to_owned())
+}
+
 fn check_tag(github: &mut impl GitHub, release: &Release) -> Result<(), String> {
-    let tagged = github.get(&format!("repos/{}/commits/{}", release.repo, release.tag))?;
-    let tagged = tagged["sha"].as_str().unwrap_or_default();
+    let tagged = tagged_commit(github, release)?;
     if tagged == release.commit {
         Ok(())
     } else {
@@ -159,6 +174,17 @@ fn check_tag(github: &mut impl GitHub, release: &Release) -> Result<(), String> 
             release.tag, release.commit
         ))
     }
+}
+
+fn query_value(text: &str) -> String {
+    text.bytes().fold(String::new(), |mut encoded, byte| {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            encoded.push(char::from(byte));
+        } else {
+            let _ = write!(encoded, "%{byte:02X}");
+        }
+        encoded
+    })
 }
 
 fn releases_of_tag(
@@ -189,8 +215,9 @@ fn replace_asset(
     }
     github.upload(
         &format!(
-            "https://uploads.github.com/repos/{}/releases/{id}/assets?name={name}",
-            release.repo
+            "https://uploads.github.com/repos/{}/releases/{id}/assets?name={}",
+            release.repo,
+            query_value(name)
         ),
         &release.dist.join(name),
     )?;

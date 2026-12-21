@@ -26,6 +26,7 @@ struct FakeRelease {
 #[derive(Debug, Default)]
 struct Fake {
     tags: BTreeMap<String, String>,
+    annotated: BTreeMap<String, String>,
     releases: Vec<FakeRelease>,
     next_id: u64,
     uploads_left: Option<usize>,
@@ -122,10 +123,21 @@ impl GitHub for Fake {
     fn get(&mut self, path: &str) -> Result<Value, String> {
         let (parts, query) = split(path);
         match parts[..] {
-            ["commits", tag] => self
-                .tags
-                .get(tag)
-                .map(|sha| json!({ "sha": sha }))
+            ["git", "ref", "tags", tag] => match (self.tags.get(tag), self.annotated.get(tag)) {
+                (Some(commit), None) => {
+                    Ok(json!({ "object": { "type": "commit", "sha": commit } }))
+                }
+                (Some(_), Some(object)) => {
+                    Ok(json!({ "object": { "type": "tag", "sha": object } }))
+                }
+                _ => Err(not_found(path)),
+            },
+            ["git", "tags", object] => self
+                .annotated
+                .iter()
+                .find(|(_, sha)| *sha == object)
+                .and_then(|(tag, _)| self.tags.get(tag))
+                .map(|commit| json!({ "object": { "type": "commit", "sha": commit } }))
                 .ok_or_else(|| not_found(path)),
             ["releases"] => Ok(Value::Array(page(
                 &self
@@ -227,7 +239,7 @@ impl GitHub for Fake {
         };
         let name = url
             .split_once("?name=")
-            .map(|(_, name)| name.to_owned())
+            .map(|(_, name)| name.replace("%2B", "+").replace("%20", " "))
             .ok_or_else(|| format!("{url}: Bad Request (HTTP 400)"))?;
         let bytes = std::fs::read(file).map_err(|error| error.to_string())?;
         let asset_id = self.id();
@@ -483,4 +495,20 @@ fn a_run_of_another_commit_tag_or_workflow_lends_nothing() {
     );
     fake.jobs.insert("8".to_owned(), passed_jobs());
     assert!(check_run(&mut fake, REPO, "8", TAG, COMMIT).is_err());
+}
+
+#[test]
+fn an_annotated_tag_is_followed_to_its_commit() {
+    let mut fake = Fake::new();
+    fake.annotated.insert(TAG.to_owned(), "a7a7".to_owned());
+    let (_dir, release) = built();
+
+    assert_eq!(publish(&mut fake, &release), Ok(Published::Now));
+
+    holds_exactly_the_built_files(&fake);
+}
+
+#[test]
+fn a_file_name_is_encoded_in_the_upload_address() {
+    assert_eq!(query_value("dotori v1+2.deb"), "dotori%20v1%2B2.deb");
 }
