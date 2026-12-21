@@ -624,6 +624,7 @@ mod install;
 mod launch;
 mod owner;
 pub(crate) mod page;
+mod profile;
 mod tabs;
 mod tool;
 

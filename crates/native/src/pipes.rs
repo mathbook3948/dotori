@@ -4,7 +4,9 @@
 //! pipe end made inheritable for one child would also reach any program another thread starts
 //! at the same moment. Here the child gets an explicit list of the two ends, the ends are
 //! inheritable only while no other program starts through this crate, and the parent closes its
-//! copies of them once the child runs.
+//! copies of them once the child runs. The child also runs in a job that ends it, and every
+//! program it starts, when this process ends, however it ends, so it never outlives the
+//! process that drives it.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -18,14 +20,22 @@ use std::os::windows::io::OwnedHandle;
 use std::os::windows::process::ExitStatusExt;
 use std::process::Command;
 use std::process::ExitStatus;
+use std::sync::OnceLock;
 
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Foundation::HANDLE_FLAG_INHERIT;
 use windows::Win32::Foundation::SetHandleInformation;
 use windows::Win32::Foundation::WAIT_OBJECT_0;
 use windows::Win32::Foundation::WAIT_TIMEOUT;
+use windows::Win32::System::JobObjects::AssignProcessToJobObject;
+use windows::Win32::System::JobObjects::CreateJobObjectW;
+use windows::Win32::System::JobObjects::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+use windows::Win32::System::JobObjects::JOBOBJECT_EXTENDED_LIMIT_INFORMATION;
+use windows::Win32::System::JobObjects::JobObjectExtendedLimitInformation;
+use windows::Win32::System::JobObjects::SetInformationJobObject;
 use windows::Win32::System::Pipes::CreatePipe;
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows::Win32::System::Threading::CREATE_SUSPENDED;
 use windows::Win32::System::Threading::CREATE_UNICODE_ENVIRONMENT;
 use windows::Win32::System::Threading::CreateProcessW;
 use windows::Win32::System::Threading::DeleteProcThreadAttributeList;
@@ -35,6 +45,7 @@ use windows::Win32::System::Threading::InitializeProcThreadAttributeList;
 use windows::Win32::System::Threading::LPPROC_THREAD_ATTRIBUTE_LIST;
 use windows::Win32::System::Threading::PROC_THREAD_ATTRIBUTE_HANDLE_LIST;
 use windows::Win32::System::Threading::PROCESS_INFORMATION;
+use windows::Win32::System::Threading::ResumeThread;
 use windows::Win32::System::Threading::STARTF_USESTDHANDLES;
 use windows::Win32::System::Threading::STARTUPINFOEXW;
 use windows::Win32::System::Threading::TerminateProcess;
@@ -150,7 +161,10 @@ pub fn spawn_with_pipes(
                 None,
                 None,
                 true,
-                CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT,
+                CREATE_NO_WINDOW
+                    | CREATE_UNICODE_ENVIRONMENT
+                    | EXTENDED_STARTUPINFO_PRESENT
+                    | CREATE_SUSPENDED,
                 Some(environment.as_ptr().cast()),
                 folder
                     .as_ref()
@@ -166,12 +180,27 @@ pub fn spawn_with_pipes(
     drop(alone);
     // ast-grep-ignore
     // SAFETY: CreateProcessW handed back these two handles for this process to close.
-    let (process, _thread) = unsafe {
+    let (process, thread) = unsafe {
         (
             OwnedHandle::from_raw_handle(started.hProcess.0),
             OwnedHandle::from_raw_handle(started.hThread.0),
         )
     };
+    let tied = tie(&process);
+    // ast-grep-ignore
+    // SAFETY: `thread` is the suspended first thread CreateProcessW handed back, still open.
+    let resumed = unsafe { ResumeThread(HANDLE(thread.as_raw_handle())) };
+    let running = match tied {
+        Err(error) => Err(error),
+        Ok(()) if resumed == u32::MAX => Err(io::Error::last_os_error()),
+        Ok(()) => Ok(()),
+    };
+    if let Err(error) = running {
+        // ast-grep-ignore
+        // SAFETY: `process` is the child's handle, open here; a child that cannot run as started is not left behind.
+        let _ = unsafe { TerminateProcess(HANDLE(process.as_raw_handle()), 1) };
+        return Err(error);
+    }
     Ok((
         PipedChild {
             process,
@@ -180,6 +209,42 @@ pub fn spawn_with_pipes(
         File::from(to_child),
         File::from(from_child),
     ))
+}
+
+fn tie(process: &OwnedHandle) -> io::Result<()> {
+    static JOB: OnceLock<Result<usize, String>> = OnceLock::new();
+    let job = JOB
+        .get_or_init(|| {
+            // ast-grep-ignore
+            // SAFETY: a job with no name and default security, kept open for this process's life.
+            let job = unsafe { CreateJobObjectW(None, PCWSTR::null()) }
+                .map_err(|error| error.message())?;
+            let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            // ast-grep-ignore
+            // SAFETY: `limits` is a live struct of the class named and of the size given.
+            unsafe {
+                SetInformationJobObject(
+                    job,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const limits).cast(),
+                    size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                )
+            }
+            .map_err(|error| error.message())?;
+            Ok(job.0 as usize)
+        })
+        .clone()
+        .map_err(io::Error::other)?;
+    // ast-grep-ignore
+    // SAFETY: `job` is the job made above, never closed, and `process` is open.
+    unsafe {
+        AssignProcessToJobObject(
+            HANDLE(job as *mut std::ffi::c_void),
+            HANDLE(process.as_raw_handle()),
+        )
+    }
+    .map_err(io::Error::from)
 }
 
 fn pipe() -> io::Result<(OwnedHandle, OwnedHandle)> {
