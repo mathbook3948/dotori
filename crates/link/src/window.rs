@@ -23,12 +23,11 @@ use crate::room::RoomName;
 /// nothing for a few of these knows the link is dead even while the connection stays open.
 pub const STILL: Duration = Duration::from_secs(15);
 
-/// The first line a window sends. Without the right token the daemon hangs up. A window that
-/// names its `build` is answered with a [`Welcome`] before anything else, and hung up on after
-/// it when the daemon runs another build.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// The first line a window sends, once both ends proved they know the daemon door's secret. A
+/// window that names its `build` is answered with a [`Welcome`] before anything else, and hung
+/// up on after it when the daemon runs another build.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
-    pub token: Secret<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build: Option<String>,
     /// The connection only asks dotori to quit, as an update does before it puts the new

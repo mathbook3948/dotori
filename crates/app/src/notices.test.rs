@@ -290,23 +290,15 @@ impl Inbox for Nobody {
 
 #[tokio::test]
 async fn a_click_opens_the_window_at_what_the_notification_was_about() {
-    let (app, address) =
-        AppChannel::bind(dotori_secret::Secret::new(String::from("t"))).expect("bound");
+    let (app, address) = AppChannel::bind().expect("bound");
     let app = Arc::new(app);
     let running = Arc::clone(&app);
     tokio::spawn(async move {
         let _ = running.run(Arc::new(Nobody)).await;
     });
-    let stream = tokio::net::TcpStream::connect(address)
-        .await
-        .expect("connected");
+    let stream = address.dial().await.expect("dialed");
     let (read, mut write) = stream.into_split();
-    let hello = serde_json::to_string(&Hello {
-        token: dotori_secret::Secret::new(String::from("t")),
-        build: None,
-        quit: false,
-    })
-    .expect("json");
+    let hello = serde_json::to_string(&Hello::default()).expect("json");
     write
         .write_all(format!("{hello}\n").as_bytes())
         .await

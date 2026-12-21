@@ -30,7 +30,6 @@ use crate::first_run::FirstRun;
 use crate::home::Home;
 use crate::language;
 use crate::language::Language;
-use crate::lock::Exclusive;
 use crate::pc_store::PcStore;
 use crate::window::app_icon;
 use crate::window::identity;
@@ -80,7 +79,7 @@ pub(crate) fn run(home: Home, runtime: &Runtime, start: Start) -> Result<(), Str
     if gpui::guess_compositor() == "Headless" {
         return Err(String::from("dotori needs a desktop, and none was found"));
     }
-    let Some(lock) = Exclusive::try_take(&home.lock())? else {
+    let Some(lock) = door::Opener::Daemon.take_within(&home, Duration::ZERO)? else {
         if start == Start::Person {
             open(for_person(first_run::walking(&PcStore::new(&home))));
         }
@@ -125,8 +124,8 @@ pub(crate) fn run(home: Home, runtime: &Runtime, start: Start) -> Result<(), Str
         && !daemon.is_finished()
     {
         let _ = quit.send(());
-        if let Ok(Some(open)) = store.door(door::DAEMON) {
-            let _ = store.close_door(door::DAEMON, &open);
+        if let Ok(Some(open)) = store.door(door::Name::Daemon) {
+            let _ = store.close_door(&open);
         }
     }
     let stopped = runtime

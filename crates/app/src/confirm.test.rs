@@ -2,7 +2,6 @@ use std::sync::atomic::AtomicUsize;
 
 use dotori_core::tool::ToolCallId;
 use dotori_link::window::ToWindow;
-use dotori_secret::Secret;
 
 use dotori_core::tool::ToolName;
 
@@ -33,7 +32,7 @@ fn asking_over(inner: Arc<dyn Toolbox>) -> (Asking, Arc<AppChannel>) {
         "mcp": [{"name": "mail", "command": "mail-mcp", "ask": "changes"}]
     }))
     .expect("settings");
-    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    let (app, _) = AppChannel::bind().expect("bound");
     let app = Arc::new(app);
     let asking = Asking::new(
         settings.asked(),

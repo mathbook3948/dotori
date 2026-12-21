@@ -249,7 +249,7 @@ fn the_helper_waits_for_dotori_to_quit_before_it_swaps_and_starts() {
     let staged = root.join("opt/.dotori-update");
     write(&root.join("opt/dotori"), "old");
     write(&staged.join("dotori"), "new");
-    let running = Exclusive::take(&home.lock()).expect("taken");
+    let running = Opener::Daemon.take(&home).expect("taken");
     let quitting = thread::spawn(move || {
         thread::sleep(Duration::from_millis(100));
         drop(running);
@@ -285,7 +285,7 @@ fn a_dotori_that_does_not_quit_is_left_as_it_was() {
     let staged = root.join("opt/.dotori-update");
     write(&root.join("opt/dotori"), "old");
     write(&staged.join("dotori"), "new");
-    let _running = Exclusive::take(&home.lock()).expect("taken");
+    let _running = Opener::Daemon.take(&home).expect("taken");
 
     let settled = settle(
         &home,

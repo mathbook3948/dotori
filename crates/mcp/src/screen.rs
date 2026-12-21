@@ -8,15 +8,14 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use dotori_link::door::Proven;
 use dotori_link::screen::ScreenLine;
-use dotori_secret::Secret;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::io::BufReader;
-use tokio::net::TcpListener;
 use tokio::net::TcpStream;
 use tokio::sync::broadcast;
 use tokio::sync::mpsc;
@@ -144,36 +143,26 @@ impl Screen {
         let _ = self.out.send(line);
     }
 
-    /// Serves windows on `listener` until the process ends. A window proves itself with `token`.
-    pub async fn serve(self: Arc<Self>, listener: TcpListener, token: Secret<String>) {
-        let token = Arc::new(token);
-        loop {
-            let Ok((stream, _)) = listener.accept().await else {
-                time::sleep(Duration::from_millis(50)).await;
-                continue;
-            };
+    /// Serves the windows [`Door`](dotori_link::door::Door) `proven` admits until the process
+    /// ends.
+    pub async fn serve(self: Arc<Self>, mut proven: Proven) {
+        while let Some(stream) = proven.next().await {
             if self.watching.load(Ordering::SeqCst) >= WINDOWS {
                 continue;
             }
-            tokio::spawn(Arc::clone(&self).window(stream, Arc::clone(&token)));
+            tokio::spawn(Arc::clone(&self).window(stream));
         }
     }
 
-    async fn window(self: Arc<Self>, stream: TcpStream, token: Arc<Secret<String>>) {
+    async fn window(self: Arc<Self>, stream: TcpStream) {
         let (read, mut write) = stream.into_split();
         let mut lines = BufReader::new(read);
         let mut first = String::new();
         let greeted = time::timeout(HELLO_WAIT, read_line(&mut lines, &mut first)).await;
-        let hello: Option<Value> = serde_json::from_str(first.trim()).ok();
-        let proved = matches!(greeted, Ok(Ok(true)))
-            && hello
-                .as_ref()
-                .and_then(|hello| hello.get("token"))
-                .and_then(Value::as_str)
-                == Some(token.expose().as_str());
-        if !proved {
+        if !matches!(greeted, Ok(Ok(true))) {
             return;
         }
+        let hello: Option<Value> = serde_json::from_str(first.trim()).ok();
         if hello.as_ref().and_then(|hello| hello.get("quiet")) == Some(&Value::Bool(true)) {
             self.listen(lines, write).await;
             return;

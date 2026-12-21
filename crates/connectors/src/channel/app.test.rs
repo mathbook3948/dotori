@@ -59,23 +59,14 @@ impl Inbox for Collect {
     }
 }
 
-async fn start() -> (
-    Arc<AppChannel>,
-    SocketAddr,
-    mpsc::UnboundedReceiver<Incoming>,
-) {
+async fn start() -> (Arc<AppChannel>, Door, mpsc::UnboundedReceiver<Incoming>) {
     start_telling_every(STILL).await
 }
 
 async fn start_telling_every(
     still: Duration,
-) -> (
-    Arc<AppChannel>,
-    SocketAddr,
-    mpsc::UnboundedReceiver<Incoming>,
-) {
-    let (mut channel, address) =
-        AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
+) -> (Arc<AppChannel>, Door, mpsc::UnboundedReceiver<Incoming>) {
+    let (mut channel, address) = AppChannel::bind().expect("bound");
     channel.still = still;
     let channel = Arc::new(channel);
     let (tx, rx) = mpsc::unbounded_channel();
@@ -92,20 +83,12 @@ struct Window {
 }
 
 impl Window {
-    async fn open(address: SocketAddr, token: &str) -> Self {
-        Self::greet(
-            address,
-            Hello {
-                token: Secret::new(token.to_owned()),
-                build: None,
-                quit: false,
-            },
-        )
-        .await
+    async fn open(door: &Door) -> Self {
+        Self::greet(door, Hello::default()).await
     }
 
-    async fn greet(address: SocketAddr, hello: Hello) -> Self {
-        let stream = TcpStream::connect(address).await.expect("connected");
+    async fn greet(door: &Door, hello: Hello) -> Self {
+        let stream = door.dial().await.expect("dialed");
         let (read, write) = stream.into_split();
         let mut window = Self {
             lines: BufReader::new(read).lines(),
@@ -184,8 +167,8 @@ fn untimed(line: ToWindow) -> ToWindow {
 #[tokio::test]
 async fn what_the_owner_writes_reaches_the_inbox_and_every_window() {
     let (_channel, address, mut inbox) = start().await;
-    let mut first = Window::open(address, "secret").await;
-    let mut second = Window::open(address, "secret").await;
+    let mut first = Window::open(&address).await;
+    let mut second = Window::open(&address).await;
     time::sleep(Duration::from_millis(50)).await;
 
     first.say("hello").await;
@@ -210,7 +193,7 @@ async fn what_the_owner_writes_reaches_the_inbox_and_every_window() {
 #[tokio::test]
 async fn a_window_on_this_pc_cannot_carry_files_over() {
     let (_channel, address, mut inbox) = start().await;
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
     let line = serde_json::to_string(&FromWindow::Say {
         quote: None,
         files: Vec::new(),
@@ -250,7 +233,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
         })
         .await
         .expect("shown");
-    let mut late = Window::open(address, "secret").await;
+    let mut late = Window::open(&address).await;
 
     assert_eq!(
         late.next_raw().await.map(untimed),
@@ -281,7 +264,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
 async fn windows_hear_when_dotori_starts_and_stops_working() {
     let (channel, address, _inbox) = start().await;
     channel.working(true);
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
 
     assert_eq!(
         window.next_raw().await,
@@ -310,7 +293,7 @@ fn persona(name: &str) -> Persona {
 async fn a_window_hears_the_assistant_as_it_joins_and_again_once_it_changes() {
     let (channel, address, _inbox) = start().await;
     channel.persona(persona("밤톨"));
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
 
     assert_eq!(
         window.next().await,
@@ -334,7 +317,7 @@ async fn a_window_hears_the_assistant_as_it_joins_and_again_once_it_changes() {
 async fn windows_hear_again_whether_dotori_works_while_nothing_changes() {
     let (channel, address, _inbox) = start_telling_every(Duration::from_millis(50)).await;
     channel.working(true);
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
     assert_eq!(
         window.next_raw().await,
         Some(ToWindow::Working { busy: true })
@@ -353,9 +336,8 @@ async fn windows_hear_again_whether_dotori_works_while_nothing_changes() {
 async fn a_window_that_names_its_build_is_welcomed_with_the_daemons_first() {
     let (_channel, address, _inbox) = start().await;
     let mut window = Window::greet(
-        address,
+        &address,
         Hello {
-            token: Secret::new(String::from("secret")),
             build: Some(build().to_owned()),
             quit: false,
         },
@@ -388,9 +370,8 @@ async fn a_window_of_another_build_is_told_the_daemons_and_hung_up_on() {
         .await
         .expect("delivered");
     let mut window = Window::greet(
-        address,
+        &address,
         Hello {
-            token: Secret::new(String::from("secret")),
             build: Some(String::from("another")),
             quit: false,
         },
@@ -413,17 +394,18 @@ async fn a_window_of_another_build_is_told_the_daemons_and_hung_up_on() {
 }
 
 #[tokio::test]
-async fn a_window_with_the_wrong_token_is_hung_up_on() {
+async fn a_window_that_cannot_prove_the_secret_never_gets_in() {
     let (channel, address, mut inbox) = start().await;
     channel
         .deliver(Place::new(MAIN), Content::parse("private").expect("words"))
         .await
         .expect("delivered");
-    let mut stranger = Window::open(address, "guess").await;
+    let guess = Door {
+        secret: Secret::from("guess"),
+        ..address
+    };
 
-    stranger.say("let me in").await;
-
-    assert_eq!(stranger.next().await, None);
+    assert!(guess.dial().await.is_err());
     assert!(inbox.try_recv().is_err());
 }
 
@@ -440,8 +422,8 @@ async fn message_ids_never_repeat() {
 #[tokio::test]
 async fn quitting_tells_every_window_last_and_ends_once_each_connection_has() {
     let (channel, address, _inbox) = start().await;
-    let mut first = Window::open(address, "secret").await;
-    let mut second = Window::open(address, "secret").await;
+    let mut first = Window::open(&address).await;
+    let mut second = Window::open(&address).await;
     assert_eq!(
         first.next_raw().await,
         Some(ToWindow::Working { busy: false })
@@ -471,7 +453,7 @@ async fn a_window_that_connects_while_dotori_quits_is_told_at_once() {
         .await
         .expect("no window to tell");
 
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
 
     assert_eq!(window.next_raw().await, Some(ToWindow::Quitting));
     assert_eq!(window.next_raw().await, None);
@@ -480,7 +462,7 @@ async fn a_window_that_connects_while_dotori_quits_is_told_at_once() {
 #[tokio::test]
 async fn a_window_yet_to_say_hello_is_told_that_dotori_quits() {
     let (channel, address, _inbox) = start().await;
-    let stream = TcpStream::connect(address).await.expect("connected");
+    let stream = address.dial().await.expect("dialed");
     let (read, _write) = stream.into_split();
     let mut lines = BufReader::new(read).lines();
     time::sleep(Duration::from_millis(50)).await;
@@ -501,7 +483,7 @@ async fn a_window_yet_to_say_hello_is_told_that_dotori_quits() {
 #[tokio::test]
 async fn an_endless_hello_is_hung_up_on() {
     let (_channel, address, _inbox) = start().await;
-    let stream = TcpStream::connect(address).await.expect("connected");
+    let stream = address.dial().await.expect("dialed");
     let (read, mut write) = stream.into_split();
     let flood = vec![b'x'; 300 * 1024];
 
@@ -515,11 +497,10 @@ async fn an_endless_hello_is_hung_up_on() {
 }
 
 #[test]
-fn the_token_never_shows_in_debug_output() {
-    let (channel, _address) =
-        AppChannel::bind(Secret::new(String::from("sk-window-token"))).expect("bound");
+fn the_secret_never_shows_in_debug_output() {
+    let (channel, door) = AppChannel::bind().expect("bound");
 
-    assert!(!format!("{channel:?}").contains("sk-window-token"));
+    assert!(!format!("{channel:?}").contains(door.secret.expose().as_str()));
 }
 
 #[tokio::test]
@@ -543,7 +524,7 @@ async fn a_line_keeps_the_time_it_was_first_shown_and_an_old_line_has_none() {
         "r1",
         2,
     );
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
 
     let Some(ToWindow::Reply { at, .. }) = window.next().await else {
         panic!("a reply first");
@@ -589,7 +570,7 @@ async fn lines_from_before_a_start_come_first_and_stay_on_this_pc() {
             at: 2,
         },
     ]);
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
 
     assert_eq!(
         window.next().await,
@@ -624,21 +605,43 @@ async fn lines_from_before_a_start_come_first_and_stay_on_this_pc() {
 }
 
 #[tokio::test]
+async fn connections_that_prove_nothing_never_take_a_windows_place() {
+    let (_channel, address, mut inbox) = start().await;
+    let mut silent = Vec::new();
+    for _ in 0..WINDOWS * 2 {
+        silent.push(
+            TcpStream::connect(("127.0.0.1", address.port))
+                .await
+                .expect("connected"),
+        );
+    }
+
+    let mut owner = Window::open(&address).await;
+    owner.say("still here").await;
+
+    let heard = time::timeout(WAIT, inbox.recv())
+        .await
+        .expect("in time")
+        .expect("heard");
+    assert_eq!(heard.content.as_str(), "still here");
+}
+
+#[tokio::test]
 async fn connections_past_the_limit_are_hung_up_on_and_the_owner_still_gets_in_later() {
     let (_channel, address, mut inbox) = start().await;
     let mut held = Vec::new();
     for _ in 0..WINDOWS {
-        held.push(TcpStream::connect(address).await.expect("connected"));
+        held.push(address.dial().await.expect("dialed"));
     }
     time::sleep(Duration::from_millis(200)).await;
 
-    let mut turned_away = Window::open(address, "secret").await;
+    let mut turned_away = Window::open(&address).await;
     turned_away.say("hello?").await;
     assert_eq!(turned_away.next().await, None);
 
     drop(held);
     time::sleep(Duration::from_millis(200)).await;
-    let mut owner = Window::open(address, "secret").await;
+    let mut owner = Window::open(&address).await;
     owner.say("now").await;
     let heard = time::timeout(WAIT, inbox.recv())
         .await
@@ -651,7 +654,7 @@ async fn connections_past_the_limit_are_hung_up_on_and_the_owner_still_gets_in_l
 async fn a_window_asks_to_erase_a_fact_without_saying_it_to_the_agent() {
     let (channel, address, mut inbox) = start().await;
     let mut forgets = channel.forgets();
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
     let line = serde_json::to_string(&FromWindow::ForgetFact {
         id: String::from("0193"),
     })
@@ -674,7 +677,7 @@ async fn a_window_asks_to_erase_a_fact_without_saying_it_to_the_agent() {
 async fn what_the_owner_types_on_a_form_reaches_the_daemon_and_never_the_agent() {
     let (channel, address, mut inbox) = start().await;
     let mut fills = channel.fills();
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
     let values = BTreeMap::from([(String::from("value"), Secret::from("tok-123"))]);
     let line = serde_json::to_string(&FromWindow::Fill {
         id: 4,
@@ -698,7 +701,7 @@ async fn what_the_owner_types_on_a_form_reaches_the_daemon_and_never_the_agent()
 #[tokio::test]
 async fn a_failure_and_a_retry_reach_windows_and_a_late_window_gets_the_backlog() {
     let (channel, address, _inbox) = start().await;
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
 
     channel.failed(Failure::Busy, String::from("overloaded"), None);
     channel.retried();
@@ -714,7 +717,7 @@ async fn a_failure_and_a_retry_reach_windows_and_a_late_window_gets_the_backlog(
     assert_eq!((failure, detail.as_str()), (Failure::Busy, "overloaded"));
     assert!(at > 0);
     assert_eq!(window.next().await, Some(ToWindow::Retried));
-    let mut late = Window::open(address, "secret").await;
+    let mut late = Window::open(&address).await;
     assert!(matches!(
         late.next_raw().await,
         Some(ToWindow::ModelFailed { .. })
@@ -745,7 +748,7 @@ fn a_failure_is_written_with_its_cause_in_snake_case() {
 async fn a_window_asks_to_try_again_without_saying_it_to_the_agent() {
     let (channel, address, mut inbox) = start().await;
     let mut retries = channel.retries();
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
     let line = serde_json::to_string(&FromWindow::Retry).expect("json");
     send(&mut window.write, &line).await.expect("sent");
 
@@ -766,9 +769,8 @@ async fn an_ask_to_quit_is_answered_once_dotori_quits_and_never_reaches_the_agen
     let (channel, address, mut inbox) = start().await;
     let asked = channel.quit_asked();
     let mut asking = Window::greet(
-        address,
+        &address,
         Hello {
-            token: Secret::new(String::from("secret")),
             build: None,
             quit: true,
         },
@@ -808,9 +810,8 @@ async fn an_ask_to_quit_gets_no_backlog_however_long_it_is() {
     channel.show_earlier(&earlier);
     let asked = channel.quit_asked();
     let mut asking = Window::greet(
-        address,
+        &address,
         Hello {
-            token: Secret::new(String::from("secret")),
             build: None,
             quit: true,
         },
@@ -849,7 +850,7 @@ async fn a_failure_shown_on_another_pc_reaches_the_windows_here() {
         1,
     );
     channel.show_line(r#"{"kind":"retried"}"#, "main", "r1", 2);
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
 
     assert_eq!(
         window.next_raw().await,
@@ -888,7 +889,7 @@ async fn a_late_window_gets_the_last_name_of_each_place_before_the_lines() {
         text: String::from("hi"),
         at: 1,
     }]);
-    let mut live = Window::open(address, "secret").await;
+    let mut live = Window::open(&address).await;
     assert!(matches!(live.next().await, Some(ToWindow::Traffic { .. })));
 
     channel.named(
@@ -911,7 +912,7 @@ async fn a_late_window_gets_the_last_name_of_each_place_before_the_lines() {
         })
     );
     assert_eq!(live.next().await, Some(general("30/40", "#general")));
-    let mut late = Window::open(address, "secret").await;
+    let mut late = Window::open(&address).await;
     assert_eq!(late.next().await, Some(general("30/40", "#general")));
     assert!(matches!(late.next().await, Some(ToWindow::Traffic { .. })));
     assert_eq!(
@@ -927,7 +928,7 @@ async fn a_name_from_another_pc_is_passed_over() {
     let line = serde_json::to_string(&general("30/40", "#general")).expect("json");
     channel.show_line(&line, "main", "r1", 1);
     channel.show_line(r#"{"kind":"retried"}"#, "main", "r1", 2);
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
 
     assert_eq!(window.next_raw().await, Some(ToWindow::Retried));
 }
@@ -946,7 +947,7 @@ async fn names_of_places_no_longer_shown_are_let_go() {
         at: 1,
     }]);
     channel.named(String::from("discord"), String::from("kept"), None);
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
 
     assert_eq!(
         window.next().await,
@@ -1001,7 +1002,7 @@ async fn a_backlog_from_another_pc_replaces_what_an_open_window_shows() {
         )
         .await
         .expect("delivered");
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
     assert_eq!(
         window.next().await.map(untimed),
         Some(ToWindow::Reply {
@@ -1035,7 +1036,7 @@ async fn only_later_lines_of_the_run_whose_backlog_was_taken_are_shown() {
         channel.show_line(&said("nice to meet you"), "main", "r1", 6),
         channel.show_line(&said("nice to meet you"), "main", "r1", 6),
     ];
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
 
     assert_eq!(
         followed,
@@ -1112,7 +1113,7 @@ async fn lines_shown_while_answering_go_to_the_pc_that_answers_next() {
         .await
         .expect("delivered");
     here.answering(false);
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
     window.next().await;
 
     assert!(there.add_lines(here.own_lines()));
@@ -1137,7 +1138,7 @@ async fn lines_shown_while_answering_go_to_the_pc_that_answers_next() {
 async fn a_window_splits_a_fact_without_saying_it_to_the_agent() {
     let (channel, address, mut inbox) = start().await;
     let mut splits = channel.splits();
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
     let line = serde_json::to_string(&FromWindow::SplitFact {
         id: String::from("0194"),
     })
@@ -1158,7 +1159,7 @@ async fn a_window_splits_a_fact_without_saying_it_to_the_agent() {
 
 struct Home {
     channel: Arc<AppChannel>,
-    address: SocketAddr,
+    address: Door,
     inbox: mpsc::UnboundedReceiver<Incoming>,
     pc: Arc<hub::Hub>,
     keep: Arc<hub::KeptInMemory>,
@@ -1166,7 +1167,7 @@ struct Home {
 }
 
 async fn home_with_phones() -> Home {
-    let (channel, address) = AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
+    let (channel, address) = AppChannel::bind().expect("bound");
     let keep = Arc::new(hub::KeptInMemory::default());
     let identity = Identity::generate().expect("key");
     let (pc, _heard) = hub::Hub::start(hub::HubConfig {
@@ -1285,7 +1286,7 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
             at: 0,
         })
     );
-    let mut desk = Window::open(home.address, "secret").await;
+    let mut desk = Window::open(&home.address).await;
     assert_eq!(
         desk.next_untimed().await,
         Some(ToWindow::Reply {
@@ -1454,8 +1455,8 @@ async fn the_owner_watches_while_any_window_says_it_shows_the_conversation() {
     let (channel, address, mut inbox) = start().await;
     let mut watched = channel.watched();
     assert!(!*watched.borrow());
-    let mut first = Window::open(address, "secret").await;
-    let mut second = Window::open(address, "secret").await;
+    let mut first = Window::open(&address).await;
+    let mut second = Window::open(&address).await;
 
     say_watched(&mut first, true).await;
     becomes(&mut watched, true).await;
@@ -1478,7 +1479,7 @@ async fn the_owner_watches_while_any_window_says_it_shows_the_conversation() {
 async fn a_window_that_hangs_up_is_no_longer_watched() {
     let (channel, address, _inbox) = start().await;
     let mut watched = channel.watched();
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
     say_watched(&mut window, true).await;
     becomes(&mut watched, true).await;
 
@@ -1490,7 +1491,7 @@ async fn a_window_that_hangs_up_is_no_longer_watched() {
 #[tokio::test]
 async fn a_reveal_reaches_open_windows_and_is_not_kept_in_the_conversation() {
     let (channel, address, _inbox) = start().await;
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
     assert_eq!(
         window.next_raw().await,
         Some(ToWindow::Working { busy: false })
@@ -1517,7 +1518,7 @@ async fn a_window_that_connects_soon_after_a_reveal_hears_it_once_caught_up() {
         .expect("delivered");
     channel.reveal(Spot::Form { id: 3 });
 
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
 
     assert_eq!(window.next_untimed().await, reply("hi").map(untimed));
     assert_eq!(
@@ -1535,8 +1536,7 @@ async fn a_window_that_connects_soon_after_a_reveal_hears_it_once_caught_up() {
 
 #[tokio::test]
 async fn a_reveal_nobody_heard_in_time_is_let_go() {
-    let (mut channel, address) =
-        AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
+    let (mut channel, address) = AppChannel::bind().expect("bound");
     channel.reveal_for = Duration::ZERO;
     let channel = Arc::new(channel);
     let (tx, _rx) = mpsc::unbounded_channel();
@@ -1546,7 +1546,7 @@ async fn a_reveal_nobody_heard_in_time_is_let_go() {
     });
     channel.reveal(Spot::End);
 
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
 
     assert_eq!(
         window.next_raw().await,
@@ -1566,7 +1566,7 @@ async fn a_reveal_nobody_heard_in_time_is_let_go() {
 async fn a_reveal_a_window_took_is_not_heard_by_the_next_window() {
     let (channel, address, _inbox) = start().await;
     channel.reveal(Spot::Form { id: 3 });
-    let mut first = Window::open(address, "secret").await;
+    let mut first = Window::open(&address).await;
     assert_eq!(
         first.next_raw().await,
         Some(ToWindow::Working { busy: false })
@@ -1579,7 +1579,7 @@ async fn a_reveal_a_window_took_is_not_heard_by_the_next_window() {
         })
     );
 
-    let mut second = Window::open(address, "secret").await;
+    let mut second = Window::open(&address).await;
 
     assert_eq!(
         second.next_raw().await,
@@ -1597,7 +1597,7 @@ async fn a_reveal_a_window_took_is_not_heard_by_the_next_window() {
 #[tokio::test]
 async fn a_reveal_sent_to_an_open_window_is_not_held_for_one_that_connects_later() {
     let (channel, address, _inbox) = start().await;
-    let mut open = Window::open(address, "secret").await;
+    let mut open = Window::open(&address).await;
     assert_eq!(
         open.next_raw().await,
         Some(ToWindow::Working { busy: false })
@@ -1610,7 +1610,7 @@ async fn a_reveal_sent_to_an_open_window_is_not_held_for_one_that_connects_later
     );
     drop(open);
 
-    let mut later = Window::open(address, "secret").await;
+    let mut later = Window::open(&address).await;
 
     assert_eq!(
         later.next_raw().await,
@@ -1650,7 +1650,7 @@ async fn a_reveal_waits_for_a_window_here_while_only_a_phone_is_open() {
     );
 
     home.channel.reveal(Spot::Ask { id: 4 });
-    let mut desk = Window::open(home.address, "secret").await;
+    let mut desk = Window::open(&home.address).await;
 
     assert_eq!(
         desk.next_raw().await,
@@ -1670,32 +1670,29 @@ async fn a_reveal_waits_for_a_window_here_while_only_a_phone_is_open() {
     assert_eq!(heard(&away).await, reply("after").map(untimed));
 }
 
-async fn screen_door() -> (tokio::net::TcpListener, ScreenDoor) {
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .expect("bound");
-    let port = listener.local_addr().expect("address").port();
-    let door = ScreenDoor::new(move || Some((port, Secret::new(String::from("screen")))));
-    (listener, door)
+async fn screen_door() -> (dotori_link::door::Proven, ScreenDoor) {
+    let (door, doorway) = door::open(Name::Screen).expect("opened");
+    let proven = doorway.admit().expect("admitting");
+    (proven, ScreenDoor::new(move || Some(door.clone())))
 }
 
 #[tokio::test]
 async fn a_phone_watches_the_browser_screen_through_its_line() {
     let home = home_with_phones().await;
-    let (listener, door) = screen_door().await;
+    let (mut proven, door) = screen_door().await;
     home.channel.screen_door(door);
     let phone = Phone::new();
     phone.join(&home).await;
     let window = phone.open(&home).await.expect("opened");
     assert!(window.say(&FromWindow::WatchScreen));
-    let (stream, _) = time::timeout(WAIT, listener.accept())
+    let stream = time::timeout(WAIT, proven.next())
         .await
         .expect("in time")
         .expect("accepted");
     let mut stream = BufReader::new(stream);
     let mut hello = String::new();
     stream.read_line(&mut hello).await.expect("hello");
-    assert_eq!(hello.trim(), r#"{"token":"screen"}"#);
+    assert_eq!(hello.trim(), "{}");
     let state = r#"{"kind":"state","mode":"idle"}"#;
     stream
         .get_mut()
@@ -1722,13 +1719,13 @@ async fn a_phone_watches_the_browser_screen_through_its_line() {
 #[tokio::test]
 async fn a_window_on_this_pc_does_not_watch_the_screen_through_dotori() {
     let (channel, address, _inbox) = start().await;
-    let (listener, door) = screen_door().await;
+    let (mut proven, door) = screen_door().await;
     channel.screen_door(door);
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
     let line = serde_json::to_string(&FromWindow::WatchScreen).expect("json");
     send(&mut window.write, &line).await.expect("sent");
     assert!(
-        time::timeout(Duration::from_millis(300), listener.accept())
+        time::timeout(Duration::from_millis(300), proven.next())
             .await
             .is_err()
     );
@@ -2119,7 +2116,7 @@ async fn a_phone_says_how_it_hears_notices_and_hears_them_until_it_goes() {
 async fn a_window_on_this_pc_never_counts_as_a_phone() {
     let mut home = home_with_phones().await;
     let mut seats = home.channel.seats();
-    let mut window = Window::open(home.address, "secret").await;
+    let mut window = Window::open(&home.address).await;
     let line = serde_json::to_string(&FromWindow::Notices {
         stays: true,
         push: None,
@@ -2175,7 +2172,7 @@ async fn every_window_line_earlier_or_live_is_shaped_before_any_window_sees_it()
     ]);
     channel.show(traffic_from("Alice")).await.expect("shown");
     channel.show(traffic_from("Bob")).await.expect("shown");
-    let mut window = Window::open(address, "secret").await;
+    let mut window = Window::open(&address).await;
 
     assert_eq!(
         window.next().await,

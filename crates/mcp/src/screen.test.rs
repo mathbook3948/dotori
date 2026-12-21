@@ -2,16 +2,19 @@ use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::io::BufReader;
 
+use dotori_link::door;
+use dotori_link::door::Door;
+use dotori_link::door::Name;
+
 use super::*;
 
 const WAIT: Duration = Duration::from_secs(5);
 
-async fn served() -> (Arc<Screen>, mpsc::UnboundedReceiver<Ask>, u16) {
+async fn served() -> (Arc<Screen>, mpsc::UnboundedReceiver<Ask>, Door) {
     let (screen, asks) = Screen::new();
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
-    let port = listener.local_addr().expect("address").port();
-    tokio::spawn(Arc::clone(&screen).serve(listener, Secret::new(String::from("secret"))));
-    (screen, asks, port)
+    let (door, doorway) = door::open(Name::BrowserScreen).expect("opened");
+    tokio::spawn(Arc::clone(&screen).serve(doorway.admit().expect("admitting")));
+    (screen, asks, door)
 }
 
 async fn next_line(lines: &mut BufReader<tokio::net::tcp::OwnedReadHalf>) -> Value {
@@ -25,17 +28,12 @@ async fn next_line(lines: &mut BufReader<tokio::net::tcp::OwnedReadHalf>) -> Val
 
 #[tokio::test]
 async fn a_window_with_the_token_sees_the_state_and_frames_and_is_heard() {
-    let (screen, mut asks, port) = served().await;
+    let (screen, mut asks, door) = served().await;
     screen.update(json!({ "url": "https://example.com/", "asked": "log in to the bank" }));
-    let stream = TcpStream::connect(("127.0.0.1", port))
-        .await
-        .expect("connected");
+    let stream = door.dial().await.expect("dialed");
     let (read, mut write) = stream.into_split();
     let mut lines = BufReader::new(read);
-    write
-        .write_all(b"{\"token\":\"secret\"}\n")
-        .await
-        .expect("sent");
+    write.write_all(b"{}\n").await.expect("sent");
 
     let state = next_line(&mut lines).await;
     assert_eq!(state["kind"], "state");
@@ -76,22 +74,14 @@ async fn a_window_with_the_token_sees_the_state_and_frames_and_is_heard() {
 }
 
 #[tokio::test]
-async fn a_window_without_the_token_gets_nothing() {
-    let (_screen, mut asks, port) = served().await;
-    let stream = TcpStream::connect(("127.0.0.1", port))
-        .await
-        .expect("connected");
-    let (read, mut write) = stream.into_split();
-    write
-        .write_all(b"{\"token\":\"guess\"}\n")
-        .await
-        .expect("sent");
-    let mut line = String::new();
-    let read = time::timeout(WAIT, BufReader::new(read).read_line(&mut line))
-        .await
-        .expect("in time")
-        .expect("read");
-    assert_eq!(read, 0, "{line}");
+async fn a_window_without_the_secret_gets_nothing() {
+    let (_screen, mut asks, door) = served().await;
+    let guess = Door {
+        secret: dotori_secret::Secret::from("guess"),
+        ..door
+    };
+
+    assert!(guess.dial().await.is_err());
     assert!(asks.try_recv().is_err());
 }
 
@@ -120,16 +110,11 @@ fn only_known_asks_are_taken() {
 
 #[tokio::test]
 async fn a_quiet_listener_sees_each_state_but_no_frames_and_is_not_a_window() {
-    let (screen, mut asks, port) = served().await;
-    let stream = TcpStream::connect(("127.0.0.1", port))
-        .await
-        .expect("connected");
+    let (screen, mut asks, door) = served().await;
+    let stream = door.dial().await.expect("dialed");
     let (read, mut write) = stream.into_split();
     let mut lines = BufReader::new(read);
-    write
-        .write_all(b"{\"token\":\"secret\",\"quiet\":true}\n")
-        .await
-        .expect("sent");
+    write.write_all(b"{\"quiet\":true}\n").await.expect("sent");
 
     assert_eq!(next_line(&mut lines).await["mode"], "idle");
     screen.frame("AAAA", 1280.0, 800.0);

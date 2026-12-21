@@ -11,7 +11,6 @@ use std::time::SystemTime;
 use dotori_core::channel::Inbox;
 use dotori_core::message::Attachment;
 use dotori_core::message::Content;
-use dotori_secret::Secret;
 use serde_json::Value;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncReadExt;
@@ -51,7 +50,6 @@ const MAX_LINE: u64 = 256 * 1024;
 const HELLO_WAIT: Duration = Duration::from_secs(5);
 
 pub(super) struct Gate {
-    pub(super) token: Secret<String>,
     pub(super) build: String,
     pub(super) still: Duration,
 }
@@ -74,7 +72,7 @@ pub(super) async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: A
         Ok(Ok(true)) => serde_json::from_slice::<Hello>(&line).ok(),
         _ => None,
     };
-    let Some(hello) = hello.filter(|hello| hello.token == gate.token) else {
+    let Some(hello) = hello else {
         return;
     };
     if let Some(theirs) = hello.build {

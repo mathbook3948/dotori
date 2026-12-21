@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::hub::HubConfig;
 use dotori_connectors::peer::hub::KeptInMemory;
@@ -11,7 +9,7 @@ use dotori_link::Identity;
 use dotori_link::wire::Hello;
 
 use super::*;
-use crate::home::Home;
+use crate::door::Name;
 
 const WAIT: Duration = Duration::from_secs(30);
 
@@ -21,35 +19,27 @@ struct FakeScreen {
     ended: mpsc::UnboundedReceiver<()>,
 }
 
-fn home(name: &str) -> Home {
-    let root: PathBuf =
-        std::env::temp_dir().join(format!("dotori-screen-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("folder");
-    Home { root }
+struct Fixed(Door);
+
+impl BrowserScreen for Fixed {
+    fn door(&self) -> BoxFuture<'_, Option<Door>> {
+        Box::pin(async { Some(self.0.clone()) })
+    }
 }
 
-async fn fake_screen(store: &PcStore) -> FakeScreen {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bound");
-    let door = Door {
-        port: listener.local_addr().expect("address").port(),
-        token: door::token().expect("token"),
-    };
-    store
-        .open_door(door::BROWSER_SCREEN, &door)
-        .expect("opened");
+async fn fake_screen() -> (FakeScreen, Option<Arc<dyn BrowserScreen>>) {
+    let (door, doorway) = dotori_link::door::open(Name::BrowserScreen).expect("opened");
+    let mut proven = doorway.admit().expect("admitting");
     let (hellos_tx, hellos) = mpsc::unbounded_channel();
     let (heard_tx, heard) = mpsc::unbounded_channel();
     let (ended_tx, ended) = mpsc::unbounded_channel();
-    let token = door.token.expose().clone();
     tokio::spawn(async move {
         loop {
-            let Ok((stream, _)) = listener.accept().await else {
+            let Some(stream) = proven.next().await else {
                 return;
             };
             let (hellos_tx, heard_tx, ended_tx) =
                 (hellos_tx.clone(), heard_tx.clone(), ended_tx.clone());
-            let token = token.clone();
             tokio::spawn(async move {
                 let (read, mut write) = stream.into_split();
                 let mut lines = BufReader::new(read).lines();
@@ -57,9 +47,6 @@ async fn fake_screen(store: &PcStore) -> FakeScreen {
                     return;
                 };
                 let hello: Value = serde_json::from_str(&hello).expect("hello");
-                if hello.get("token").and_then(Value::as_str) != Some(token.as_str()) {
-                    return;
-                }
                 let _ = hellos_tx.send(hello);
                 let state = json!({ "kind": "state", "card": { "id": 3, "title": "example.com" } });
                 let frame = json!({ "kind": "frame", "jpeg": "", "width": 1, "height": 1 });
@@ -73,20 +60,19 @@ async fn fake_screen(store: &PcStore) -> FakeScreen {
             });
         }
     });
-    FakeScreen {
-        hellos,
-        heard,
-        ended,
-    }
+    (
+        FakeScreen {
+            hellos,
+            heard,
+            ended,
+        },
+        Some(Arc::new(Fixed(door))),
+    )
 }
 
 async fn serve(relay: &Arc<ScreenRelay>) -> Door {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bound");
-    let door = Door {
-        port: listener.local_addr().expect("address").port(),
-        token: door::token().expect("token"),
-    };
-    tokio::spawn(Arc::clone(relay).serve(listener, door.token.clone()));
+    let (door, doorway) = dotori_link::door::open(Name::Screen).expect("opened");
+    tokio::spawn(Arc::clone(relay).serve(doorway.admit().expect("admitting")));
     door
 }
 
@@ -97,11 +83,9 @@ struct Window {
 
 impl Window {
     async fn open(door: &Door, quiet: bool) -> Self {
-        let stream = TcpStream::connect(("127.0.0.1", door.port))
-            .await
-            .expect("connected");
+        let stream = door.dial().await.expect("dialed");
         let (read, mut write) = stream.into_split();
-        let hello = json!({ "token": door.token.expose(), "quiet": quiet });
+        let hello = json!({ "quiet": quiet });
         write
             .write_all(format!("{hello}\n").as_bytes())
             .await
@@ -146,10 +130,8 @@ async fn heard<T>(channel: &mut mpsc::UnboundedReceiver<T>) -> T {
 
 #[tokio::test]
 async fn alone_a_window_sees_this_pcs_screen_and_answers_its_card() {
-    let home = home("alone");
-    let store = PcStore::new(&home);
-    let mut screen = fake_screen(&store).await;
-    let relay = ScreenRelay::new(store);
+    let (mut screen, browser) = fake_screen().await;
+    let relay = ScreenRelay::new(browser);
     let door = serve(&relay).await;
 
     let mut window = Window::open(&door, false).await;
@@ -167,21 +149,17 @@ async fn alone_a_window_sees_this_pcs_screen_and_answers_its_card() {
 }
 
 #[tokio::test]
-async fn a_window_with_another_token_is_turned_away() {
-    let home = home("token");
-    let store = PcStore::new(&home);
-    let mut screen = fake_screen(&store).await;
-    let relay = ScreenRelay::new(store);
+async fn a_window_with_another_secret_is_turned_away() {
+    let (screen, browser) = fake_screen().await;
+    let relay = ScreenRelay::new(browser);
     let door = serve(&relay).await;
     let wrong = Door {
-        port: door.port,
-        token: door::token().expect("token"),
+        secret: dotori_secret::Secret::from("guess"),
+        ..door
     };
 
-    let mut window = Window::open(&wrong, false).await;
-
-    assert_eq!(window.next().await, None);
-    assert!(screen.hellos.try_recv().is_err());
+    assert!(wrong.dial().await.is_err());
+    assert!(screen.hellos.is_empty());
 }
 
 fn config(name: &str, listen: bool) -> HubConfig {
@@ -195,12 +173,16 @@ fn config(name: &str, listen: bool) -> HubConfig {
     }
 }
 
-async fn start(config: HubConfig, wanted: &[&str], store: PcStore) -> (Arc<ScreenRelay>, Linked) {
+async fn start(
+    config: HubConfig,
+    wanted: &[&str],
+    browser: Option<Arc<dyn BrowserScreen>>,
+) -> (Arc<ScreenRelay>, Linked) {
     let (hub, mut heard) = Hub::start(config).await.expect("started");
     let own = hub.own().to_owned();
     let keeper = Keeper::start(Arc::clone(&hub), own.clone(), wanted);
     let linked = Linked { hub, keeper, own };
-    let relay = ScreenRelay::new(store);
+    let relay = ScreenRelay::new(browser);
     relay.link(linked.clone());
     {
         let linked = linked.clone();
@@ -223,12 +205,10 @@ struct TwoPcs {
 }
 
 async fn browser_on_b(name: &str) -> TwoPcs {
-    let b_home = home(&format!("{name}-b"));
-    let b_store = PcStore::new(&b_home);
-    let screen = fake_screen(&b_store).await;
+    let (screen, b_browser) = fake_screen().await;
     let b_config = config(&format!("{name}-b"), true);
     let a_config = config(&format!("{name}-a"), false);
-    let (_, b) = start(b_config.clone(), &[BROWSER_JOB], b_store).await;
+    let (_, b) = start(b_config.clone(), &[BROWSER_JOB], b_browser).await;
     let secret = b_config.keep.open_invite(now() + 600).expect("invite");
     let code = Code {
         public_key: b_config.identity.public,
@@ -251,8 +231,7 @@ async fn browser_on_b(name: &str) -> TwoPcs {
     )
     .await
     .expect("joined");
-    let a_home = home(&format!("{name}-a"));
-    let (a_relay, a) = start(a_config, &[], PcStore::new(&a_home)).await;
+    let (a_relay, a) = start(a_config, &[], None).await;
     let mut holder = a.keeper.watch(BROWSER_JOB).expect("watched");
     let b_key = b.own.clone();
     time::timeout(

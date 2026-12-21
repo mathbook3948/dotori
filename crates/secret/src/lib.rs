@@ -6,13 +6,16 @@ use serde::Deserialize;
 use serde::Deserializer;
 use serde::Serialize;
 use serde::Serializer;
+use subtle::ConstantTimeEq;
 
 const MASK: &str = "***";
 
 /// A value that must never reach a log, an error, or a `{:?}` line. `Debug` prints a fixed mask,
 /// and there is no `Display` and no `Deref`, so the value leaves only through `expose`. Serde
-/// reads and writes the inner value as is, so a wrapped field keeps its JSON shape.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+/// reads and writes the inner value as is, so a wrapped field keeps its JSON shape. Two secrets
+/// of bytes compare in time that does not depend on where they differ, so a caller that checks a
+/// guess learns nothing from how long the check took.
+#[derive(Clone, Copy, Default)]
 pub struct Secret<T>(T);
 
 impl<T> Secret<T> {
@@ -28,6 +31,21 @@ impl<T> Secret<T> {
         self.0
     }
 }
+
+impl<T: AsRef<[u8]>> Secret<T> {
+    /// Whether `guess` is this secret, in time that depends only on the lengths.
+    pub fn matches(&self, guess: &[u8]) -> bool {
+        self.0.as_ref().ct_eq(guess).into()
+    }
+}
+
+impl<T: AsRef<[u8]>> PartialEq for Secret<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.matches(other.0.as_ref())
+    }
+}
+
+impl<T: AsRef<[u8]>> Eq for Secret<T> {}
 
 impl<T> From<T> for Secret<T> {
     fn from(value: T) -> Self {

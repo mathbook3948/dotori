@@ -6,15 +6,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::tool::ToolName;
-use dotori_secret::Secret;
+use dotori_link::door::Door;
+use dotori_link::door::Lines;
+use dotori_link::door::Proven;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
-use tokio::io::AsyncBufReadExt;
-use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
-use tokio::io::BufReader;
-use tokio::net::TcpListener;
 use tokio::net::TcpStream;
 use tokio::sync::Semaphore;
 use tokio::time;
@@ -28,14 +26,6 @@ use crate::memory::limit_error;
 const MAX_LINE: u64 = 4 * 1024 * 1024;
 const ASK_WAIT: Duration = Duration::from_secs(10);
 const MAX_CONNECTIONS: usize = 16;
-const ACCEPT_PAUSE: Duration = Duration::from_millis(50);
-
-/// Where the daemon's channel listens on 127.0.0.1, and the token every ask sends.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DaemonChannel {
-    pub port: u16,
-    pub token: Secret<String>,
-}
 
 /// One search of memory.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,64 +52,42 @@ pub enum Ask {
     Browse(Browse),
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Asked {
-    token: Secret<String>,
-    ask: Ask,
-}
-
 /// What the daemon runs for each search.
 pub type Searcher = Arc<dyn Fn(Search) -> ToolFuture<'static> + Send + Sync>;
 /// What the daemon runs for each browser call.
 pub type Browser = Arc<dyn Fn(Browse) -> ToolFuture<'static> + Send + Sync>;
 
-/// Answers on `listener` until the future is dropped. Each connection sends one JSON line of
-/// `token` and `ask`, and gets one JSON line back, `{"Ok": text}` or `{"Err": why}`, before it is
-/// closed. A line with another token, or with anything but an ask, is closed without an answer.
-pub async fn serve(
-    listener: TcpListener,
-    token: Secret<String>,
-    search: Searcher,
-    browse: Browser,
-) {
-    let token = Arc::new(token);
+/// Answers each connection [`Door`] `proven` admits until the future is dropped. Each sends one
+/// JSON line of an ask and gets one JSON line back, `{"Ok": text}` or `{"Err": why}`, before it
+/// is closed. A line with anything but an ask is closed without an answer.
+pub async fn serve(mut proven: Proven, search: Searcher, browse: Browser) {
     let open = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     loop {
         let Ok(permit) = Arc::clone(&open).acquire_owned().await else {
             return;
         };
-        let Ok((stream, _)) = listener.accept().await else {
-            time::sleep(ACCEPT_PAUSE).await;
-            continue;
+        let Some(stream) = proven.next().await else {
+            return;
         };
-        let token = Arc::clone(&token);
         let search = Arc::clone(&search);
         let browse = Arc::clone(&browse);
         tokio::spawn(async move {
             let _permit = permit;
-            answer(stream, &token, &search, &browse).await;
+            answer(stream, &search, &browse).await;
         });
     }
 }
 
-async fn answer(stream: TcpStream, token: &Secret<String>, search: &Searcher, browse: &Browser) {
+async fn answer(stream: TcpStream, search: &Searcher, browse: &Browser) {
     let (read, mut write) = stream.into_split();
-    let mut read = BufReader::new(read).take(MAX_LINE);
-    let mut line = Vec::new();
-    if !matches!(
-        time::timeout(ASK_WAIT, read.read_until(b'\n', &mut line)).await,
-        Ok(Ok(1..))
-    ) {
-        return;
-    }
-    let Ok(asked) = serde_json::from_slice::<Asked>(&line) else {
+    let mut lines = Lines::new(read, MAX_LINE);
+    let Ok(Ok(Some(line))) = time::timeout(ASK_WAIT, lines.next()).await else {
         return;
     };
-    if asked.token != *token {
+    let Ok(asked) = serde_json::from_str::<Ask>(&line) else {
         return;
-    }
-    let answered = match asked.ask {
+    };
+    let answered = match asked {
         Ask::Search(asked) if (1..=MAX_LIMIT).contains(&asked.limit) => search(asked).await,
         Ask::Search(_) => Err(limit_error()),
         Ask::Browse(asked) => browse(asked).await,
@@ -132,34 +100,27 @@ async fn answer(stream: TcpStream, token: &Secret<String>, search: &Searcher, br
     let _ = write.shutdown().await;
 }
 
-/// Asks the daemon on `channel`. `what` names the asking tool in the error when the daemon cannot
-/// be reached.
-pub async fn ask(channel: &DaemonChannel, what: &str, ask: Ask) -> Result<String, String> {
+/// Asks the daemon at its channel's `door`. `what` names the asking tool in the error when the
+/// daemon cannot be reached.
+pub async fn ask(door: &Door, what: &str, ask: Ask) -> Result<String, String> {
     let unreachable = |error: std::io::Error| format!("{what} cannot reach dotori: {error}");
-    let stream = TcpStream::connect(("127.0.0.1", channel.port))
-        .await
-        .map_err(unreachable)?;
+    let stream = door.dial().await.map_err(unreachable)?;
     let (read, mut write) = stream.into_split();
-    let mut line = serde_json::to_string(&Asked {
-        token: channel.token.clone(),
-        ask,
-    })
-    .map_err(|error| error.to_string())?;
+    let mut line = serde_json::to_string(&ask).map_err(|error| error.to_string())?;
     line.push('\n');
     write
         .write_all(line.as_bytes())
         .await
         .map_err(unreachable)?;
-    let mut reply = String::new();
-    let read = BufReader::new(read)
-        .read_line(&mut reply)
+    let Some(reply) = Lines::new(read, MAX_LINE)
+        .next()
         .await
-        .map_err(unreachable)?;
-    if read == 0 {
+        .map_err(unreachable)?
+    else {
         return Err(format!(
             "{what} cannot reach dotori: the channel closed without an answer"
         ));
-    }
+    };
     serde_json::from_str::<Result<String, String>>(&reply)
         .map_err(|error| format!("{what} got an answer it cannot read: {error}"))?
 }
@@ -168,7 +129,7 @@ pub async fn ask(channel: &DaemonChannel, what: &str, ask: Ask) -> Result<String
 /// sends its call through the daemon to the PC that does.
 pub struct ThroughDaemon {
     pub tool: Arc<dyn Tool>,
-    pub channel: DaemonChannel,
+    pub channel: Door,
     pub here: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 

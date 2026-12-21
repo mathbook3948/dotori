@@ -20,7 +20,6 @@ use dotori_core::message::Incoming;
 use dotori_core::message::Place;
 use dotori_link::Code;
 use dotori_link::Identity;
-use dotori_secret::Secret;
 use serde_json::json;
 use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc;
@@ -41,8 +40,7 @@ async fn main() -> Result<(), String> {
             .join(format!("dotori-test-pc-{}", std::process::id()))
             .join("attachments"),
     );
-    let (channel, _) =
-        AppChannel::bind(Secret::new(String::from("unused"))).map_err(|error| error.to_string())?;
+    let (channel, _) = AppChannel::bind().map_err(|error| error.to_string())?;
     let keep = Arc::new(KeptInMemory::default());
     let identity = Identity::generate()?;
     let (hub, _heard) = Hub::start(HubConfig {

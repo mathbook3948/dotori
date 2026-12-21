@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use dotori_secret::Secret;
+use dotori_link::door;
+use dotori_link::door::Name;
 use tokio::net::TcpListener;
 
 use super::*;
@@ -9,11 +10,8 @@ use crate::daemon_channel::Browser;
 use crate::daemon_channel::Searcher;
 use crate::daemon_channel::serve;
 
-const TOKEN: &str = "right-token";
-
-async fn channel(asked: Arc<Mutex<Vec<Search>>>) -> DaemonChannel {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bound");
-    let port = listener.local_addr().expect("address").port();
+async fn channel(asked: Arc<Mutex<Vec<Search>>>) -> Door {
+    let (door, doorway) = door::open(Name::DaemonChannel).expect("opened");
     let search: Searcher = Arc::new(move |search: Search| {
         asked.lock().expect("held").push(search.clone());
         Box::pin(async move {
@@ -25,16 +23,8 @@ async fn channel(asked: Arc<Mutex<Vec<Search>>>) -> DaemonChannel {
         })
     });
     let browse: Browser = Arc::new(|_| Box::pin(async { Err(String::from("no browser")) }));
-    tokio::spawn(serve(
-        listener,
-        Secret::new(String::from(TOKEN)),
-        search,
-        browse,
-    ));
-    DaemonChannel {
-        port,
-        token: Secret::new(String::from(TOKEN)),
-    }
+    tokio::spawn(serve(doorway.admit().expect("admitting"), search, browse));
+    door
 }
 
 #[tokio::test]
@@ -93,12 +83,12 @@ async fn search_memory_checks_its_arguments_before_asking() {
 #[tokio::test]
 async fn search_memory_says_when_dotori_cannot_be_reached() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bound");
-    let port = listener.local_addr().expect("address").port();
-    drop(listener);
-    let tool = MemorySearch::new(DaemonChannel {
-        port,
-        token: Secret::new(String::from(TOKEN)),
+    let (door, _) = door::open(Name::DaemonChannel).expect("opened");
+    let tool = MemorySearch::new(Door {
+        port: listener.local_addr().expect("address").port(),
+        ..door
     });
+    drop(listener);
 
     let failed = tool
         .call(json!({ "query": "회의" }))

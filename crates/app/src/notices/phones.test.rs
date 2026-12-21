@@ -157,7 +157,7 @@ fn approve(store: &PcStore, phone: &str) {
 }
 
 fn channel() -> Arc<AppChannel> {
-    let (channel, _) = AppChannel::bind(Secret::from("secret")).expect("bound");
+    let (channel, _) = AppChannel::bind().expect("bound");
     Arc::new(channel)
 }
 

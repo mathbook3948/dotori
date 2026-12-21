@@ -4,15 +4,14 @@
 use std::sync::Arc;
 
 use dotori_mcp::daemon_channel::Browser;
-use dotori_mcp::daemon_channel::DaemonChannel;
 use dotori_mcp::daemon_channel::Search;
 use dotori_mcp::daemon_channel::Searcher;
 use dotori_memory::Embedding;
 use dotori_memory::Memory;
 use dotori_memory::MemoryConfig;
-use tokio::net::TcpListener;
 
-use crate::door;
+use crate::door::Door;
+use crate::door::Name;
 use crate::home::Home;
 use crate::language;
 use crate::settings::Settings;
@@ -30,7 +29,7 @@ pub(crate) async fn start(
     settings: &Settings,
     follows: bool,
     browse: Browser,
-) -> Result<(Arc<Memory>, DaemonChannel), String> {
+) -> Result<(Arc<Memory>, Door), String> {
     let memory = Memory::new(MemoryConfig {
         record: home.record(),
         graph: home.graph(),
@@ -44,24 +43,15 @@ pub(crate) async fn start(
     Ok((memory, channel))
 }
 
-async fn answer(memory: Arc<Memory>, browse: Browser) -> Result<DaemonChannel, String> {
-    let listener = TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .map_err(|error| error.to_string())?;
-    let channel = DaemonChannel {
-        port: listener
-            .local_addr()
-            .map_err(|error| error.to_string())?
-            .port(),
-        token: door::token()?,
-    };
+async fn answer(memory: Arc<Memory>, browse: Browser) -> Result<Door, String> {
+    let (channel, doorway) =
+        dotori_link::door::open(Name::DaemonChannel).map_err(|error| error.to_string())?;
     let search: Searcher = Arc::new(move |search: Search| {
         let memory = Arc::clone(&memory);
         Box::pin(async move { memory.search(search.query, search.limit).await })
     });
     tokio::spawn(dotori_mcp::daemon_channel::serve(
-        listener,
-        channel.token.clone(),
+        doorway.admit().map_err(|error| error.to_string())?,
         search,
         browse,
     ));

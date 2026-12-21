@@ -822,9 +822,8 @@ struct Granting {
 
 fn granting(folder: &Path) -> Granting {
     use dotori_connectors::channel::app::AppChannel;
-    use dotori_secret::Secret;
 
-    let (app, _) = AppChannel::bind(Secret::from("token")).expect("bound");
+    let (app, _) = AppChannel::bind().expect("bound");
     let app = Arc::new(app);
     let vault = Arc::new(crate::vault::Vault::without_keychain(&folder.join("vault")));
     let asking = Arc::new(confirm::Asking::new(

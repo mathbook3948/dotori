@@ -18,7 +18,9 @@ use hyper::body::Bytes;
 use hyper::body::Frame;
 use hyper::body::Incoming;
 use hyper::header::AUTHORIZATION;
+use hyper::header::CONNECTION;
 use hyper::header::CONTENT_TYPE;
+use hyper::header::HeaderValue;
 use hyper::header::ORIGIN;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
@@ -182,14 +184,17 @@ impl Server {
             },
             None => return plain(StatusCode::NOT_FOUND),
         };
-        let bearer = format!("Bearer {}", self.token.expose());
-        if request
+        let proved = request
             .headers()
             .get(AUTHORIZATION)
-            .map(|value| value.as_bytes())
-            != Some(bearer.as_bytes())
-        {
-            return plain(StatusCode::UNAUTHORIZED);
+            .and_then(|value| value.as_bytes().strip_prefix(b"Bearer "))
+            .is_some_and(|token| self.token.matches(token));
+        if !proved {
+            let mut refused = plain(StatusCode::UNAUTHORIZED);
+            refused
+                .headers_mut()
+                .insert(CONNECTION, HeaderValue::from_static("close"));
+            return refused;
         }
         if let Some(origin) = request.headers().get(ORIGIN)
             && !local_origin(origin.to_str().unwrap_or_default())

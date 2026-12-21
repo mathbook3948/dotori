@@ -1,4 +1,3 @@
-use dotori_secret::Secret;
 use std::sync::Mutex as StdMutex;
 
 use dotori_core::id::ExternalMessageId;
@@ -48,7 +47,7 @@ fn said(text: &str) -> Incoming {
 async fn words_reach_the_agent_while_it_runs_here_and_wait_otherwise() {
     let route = Route::new(None, String::from("집"));
     let agent = Arc::new(Kept::default());
-    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    let (app, _) = AppChannel::bind().expect("bound");
 
     route.push(said("먼저")).await.expect("kept");
     route
@@ -95,7 +94,7 @@ async fn words_said_while_the_waiting_ones_are_handed_over_follow_them_to_the_ag
         kept: Kept::default(),
         route: Arc::clone(&route),
     });
-    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    let (app, _) = AppChannel::bind().expect("bound");
     route.push(said("먼저")).await.expect("kept");
     route.push(said("다음")).await.expect("kept");
 
@@ -131,7 +130,7 @@ async fn words_that_wait_keep_the_time_they_were_said() {
 async fn words_typed_here_name_this_pc_and_words_from_another_keep_theirs() {
     let route = Route::new(None, String::from("집"));
     let agent = Arc::new(Kept::default());
-    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    let (app, _) = AppChannel::bind().expect("bound");
     route
         .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &app)
         .await;
@@ -154,7 +153,7 @@ async fn words_typed_here_name_this_pc_and_words_from_another_keep_theirs() {
 async fn words_that_waited_name_the_pc_they_were_typed_on() {
     let route = Route::new(None, String::from("집"));
     let agent = Arc::new(Kept::default());
-    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    let (app, _) = AppChannel::bind().expect("bound");
 
     route.push(said("먼저")).await.expect("kept");
     route
@@ -170,7 +169,7 @@ async fn words_that_waited_name_the_pc_they_were_typed_on() {
 #[tokio::test]
 async fn the_main_session_names_this_pc_as_its_host() {
     let route = Route::new(None, String::from("집"));
-    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    let (app, _) = AppChannel::bind().expect("bound");
     let app = Arc::new(app);
     let (rooms, _screen) = RoomCards::new(Arc::clone(&app));
     let agent = AgentApp {
@@ -258,7 +257,6 @@ mod two_pcs {
     use dotori_link::Identity;
     use dotori_link::window::ToWindow;
     use dotori_link::wire::Hello;
-    use dotori_secret::Secret;
     use tokio::sync::watch;
     use tokio::time;
 
@@ -278,7 +276,7 @@ mod two_pcs {
     }
 
     fn app() -> Arc<AppChannel> {
-        let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+        let (app, _) = AppChannel::bind().expect("bound");
         Arc::new(app)
     }
 
@@ -588,7 +586,7 @@ async fn words_this_pc_has_not_handed_over_when_it_lets_the_main_session_go_stay
         kept: Kept::default(),
         route: Arc::clone(&route),
     });
-    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    let (app, _) = AppChannel::bind().expect("bound");
     route.push(said("먼저")).await.expect("kept");
     route.push(said("다음")).await.expect("kept");
 
@@ -614,7 +612,7 @@ async fn words_the_owner_says_to_the_agent_here_tell_the_heed() {
     let heed = Arc::new(Heed::default());
     route.heeded_by(Arc::clone(&heed));
     let agent = Arc::new(Kept::default());
-    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    let (app, _) = AppChannel::bind().expect("bound");
 
     route.push(said("먼저")).await.expect("kept");
     assert!(
