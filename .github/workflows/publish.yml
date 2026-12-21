@@ -78,6 +78,10 @@ jobs:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           set -euo pipefail
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "RELEASE_SIGNING_KEY is empty: a caller of this workflow must pass secrets: inherit" >&2
+            exit 1
+          fi
           key="$RUNNER_TEMP/release-signing-key.pem"
           trap 'rm -f "$key"' EXIT
           (umask 077 && printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key")

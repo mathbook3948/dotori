@@ -21,5 +21,6 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
           version: 2026.12.10
       - run: cargo deny check advisories

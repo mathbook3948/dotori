@@ -1125,7 +1125,9 @@ fn pressing_outside_the_composer_takes_its_focus_away_and_pressing_it_gives_it_b
 #[gpui::test]
 fn a_press_on_the_strip_is_left_alone_so_the_system_can_move_the_window(cx: &mut TestAppContext) {
     let (view, cx, root) = open_at_home(cx, "strip");
-    let composer = cx.debug_bounds("send").expect("the send button is drawn");
+    let composer = cx
+        .debug_bounds("dictate")
+        .expect("the microphone is drawn in place of sending");
     cx.simulate_click(
         composer.center() - point(px(200.), px(0.)),
         Modifiers::none(),
@@ -2538,6 +2540,35 @@ fn the_owner_lets_dotori_log_in_with_a_kept_account_and_not_ask_again(cx: &mut T
     assert_eq!(
         answered,
         serde_json::json!({ "kind": "fill", "id": 9, "allow": true, "trust": true, "account": 0 })
+    );
+}
+
+#[gpui::test]
+fn a_log_in_card_shows_the_account_at_the_cards_left_edge(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    browser_state(
+        &view,
+        cx,
+        &wired,
+        serde_json::json!({
+            "mode": "idle",
+            "card": {
+                "id": 12, "kind": "log_in", "site": "쿠팡",
+                "accounts": ["minji.example"], "host": "www.coupang.com"
+            }
+        }),
+    );
+
+    let mut edge = |selector: &'static str| {
+        cx.debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} is drawn"))
+            .left()
+    };
+    assert_eq!(
+        edge("card-account-0"),
+        edge("card-trust"),
+        "the account stands under its name, not off to the side of it"
     );
 }
 
@@ -4742,7 +4773,15 @@ fn hearing(
     asked
 }
 
-fn press_microphone_for(cx: &mut VisualTestContext, held: std::time::Duration) {
+fn press_microphone_for(
+    view: &Entity<ChatView>,
+    cx: &mut VisualTestContext,
+    held: std::time::Duration,
+) {
+    assert!(
+        view.read_with(cx, |view, cx| view.offers_microphone(cx)),
+        "the microphone is where the send button goes"
+    );
     let button = cx.debug_bounds("dictate").expect("the microphone is drawn");
     cx.simulate_mouse_down(button.center(), MouseButton::Left, Modifiers::none());
     cx.executor().advance_clock(held);
@@ -4758,7 +4797,7 @@ fn let_the_recording_end(cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
-fn holding_the_microphone_puts_the_words_at_the_caret_without_sending(cx: &mut TestAppContext) {
+fn holding_the_microphone_puts_the_words_in_the_composer_without_sending(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
     let asked = hearing(&view, cx, 2., "세 시에 알려 줘");
@@ -4766,19 +4805,62 @@ fn holding_the_microphone_puts_the_words_at_the_caret_without_sending(cx: &mut T
         let field = view.read(cx).input.focus_handle(cx);
         window.focus(&field);
     });
-    cx.simulate_input("내일");
 
-    press_microphone_for(cx, dictation::HELD * 2);
+    press_microphone_for(&view, cx, dictation::HELD * 2);
     assert!(view.read_with(cx, |view, _| view.dictating.level().is_some()));
     let_the_recording_end(cx);
 
     assert_eq!(asked.get(), 1);
     assert_eq!(
         view.read_with(cx, |view, cx| view.input.read(cx).text().to_owned()),
-        "내일 세 시에 알려 줘"
+        "세 시에 알려 줘"
+    );
+    assert!(
+        !view.read_with(cx, |view, cx| view.offers_microphone(cx)),
+        "the words are there to send"
     );
     assert!(wired.said.try_recv().is_err(), "a held press only writes");
     assert!(!view.read_with(cx, |view, _| view.dictating.on()));
+}
+
+#[gpui::test]
+fn the_microphone_stands_in_for_sending_until_there_is_something_to_send(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    hearing(&view, cx, 2., "세 시에 알려 줘");
+    let offered =
+        |cx: &mut VisualTestContext| view.read_with(cx, |view, cx| view.offers_microphone(cx));
+    cx.update(|window, cx| {
+        let field = view.read(cx).input.focus_handle(cx);
+        window.focus(&field);
+    });
+    assert!(offered(cx), "an empty composer offers the microphone");
+
+    cx.simulate_input("  ");
+    assert!(offered(cx), "spaces are nothing to send");
+    cx.simulate_input("내일");
+    assert!(!offered(cx), "written words are sent instead");
+    cx.simulate_keystrokes("backspace backspace backspace backspace");
+    assert!(
+        offered(cx),
+        "the microphone is back once the words are gone"
+    );
+
+    let dir = files_folder("microphone");
+    let notes = dir.join("notes.txt");
+    std::fs::write(&notes, b"hi").expect("written");
+    view.update(cx, |view, cx| view.attach(vec![notes], cx));
+    cx.run_until_parked();
+    assert!(!offered(cx), "a file waiting is sent instead");
+    click(cx, "take-off");
+    assert!(offered(cx));
+
+    press_microphone_for(&view, cx, std::time::Duration::from_millis(50));
+    cx.simulate_input("내일");
+    assert!(
+        offered(cx),
+        "a recording keeps its button while words are typed"
+    );
 }
 
 #[gpui::test]
@@ -4787,13 +4869,13 @@ fn a_short_press_records_until_the_next_and_then_sends(cx: &mut TestAppContext) 
     wired.updates.send(Update::Connected).expect("sent");
     hearing(&view, cx, 2., "내일 세 시에 알려 줘");
 
-    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    press_microphone_for(&view, cx, std::time::Duration::from_millis(50));
     let_the_recording_end(cx);
     assert!(
         view.read_with(cx, |view, _| view.dictating.level().is_some()),
         "a short press keeps recording"
     );
-    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    press_microphone_for(&view, cx, std::time::Duration::from_millis(50));
     let_the_recording_end(cx);
 
     assert!(matches!(
@@ -4816,9 +4898,9 @@ fn a_tapped_recording_sends_what_was_typed_around_the_words_too(cx: &mut TestApp
         window.focus(&field);
     });
 
-    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    press_microphone_for(&view, cx, std::time::Duration::from_millis(50));
     cx.simulate_input("내일");
-    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    press_microphone_for(&view, cx, std::time::Duration::from_millis(50));
     let_the_recording_end(cx);
 
     assert!(matches!(
@@ -4833,8 +4915,8 @@ fn fewer_than_three_words_stay_in_the_composer(cx: &mut TestAppContext) {
     wired.updates.send(Update::Connected).expect("sent");
     hearing(&view, cx, 2., "알려 줘");
 
-    press_microphone_for(cx, std::time::Duration::from_millis(50));
-    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    press_microphone_for(&view, cx, std::time::Duration::from_millis(50));
+    press_microphone_for(&view, cx, std::time::Duration::from_millis(50));
     let_the_recording_end(cx);
 
     assert!(wired.said.try_recv().is_err());
@@ -4854,7 +4936,7 @@ fn escape_drops_the_recording_unheard(cx: &mut TestAppContext) {
         window.focus(&field);
     });
 
-    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    press_microphone_for(&view, cx, std::time::Duration::from_millis(50));
     cx.simulate_keystrokes("escape");
     let_the_recording_end(cx);
 
@@ -4869,7 +4951,7 @@ fn a_press_too_short_to_hold_speech_is_not_heard(cx: &mut TestAppContext) {
     wired.updates.send(Update::Connected).expect("sent");
     let asked = hearing(&view, cx, 0.1, "음");
 
-    press_microphone_for(cx, dictation::HELD * 2);
+    press_microphone_for(&view, cx, dictation::HELD * 2);
     let_the_recording_end(cx);
 
     assert_eq!(asked.get(), 0);
@@ -4897,7 +4979,7 @@ fn a_tapped_recording_stops_by_itself_after_a_quiet_minute_and_keeps_the_words(
     });
     cx.run_until_parked();
 
-    press_microphone_for(cx, std::time::Duration::from_millis(50));
+    press_microphone_for(&view, cx, std::time::Duration::from_millis(50));
     for _ in 0..13 {
         cx.executor().advance_clock(dictation::QUIET_LIMIT / 12);
         cx.run_until_parked();
@@ -4929,7 +5011,7 @@ fn a_microphone_that_cannot_open_says_so_under_the_composer(cx: &mut TestAppCont
     });
     cx.run_until_parked();
 
-    press_microphone_for(cx, dictation::HELD * 2);
+    press_microphone_for(&view, cx, dictation::HELD * 2);
 
     assert_eq!(
         view.read_with(cx, |view, _| view.status()),
@@ -4990,7 +5072,7 @@ fn with_a_broken_microphone(
         window.focus(&field);
     });
     cx.run_until_parked();
-    press_microphone_for(cx, dictation::HELD * 2);
+    press_microphone_for(&view, cx, dictation::HELD * 2);
     assert!(view.read_with(cx, |view, _| view.status()).is_some());
     (view, cx, wired)
 }

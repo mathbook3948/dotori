@@ -17,62 +17,120 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.reach.outputs.rust }}
+      systems: ${{ steps.reach.outputs.systems }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Find whether the pull request touches anything the Rust checks read
-        id: scope
-        if: github.event_name == 'pull_request'
+      - name: Find which systems can behave differently for what the pull request changes, where main runs every one
+        id: reach
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.number }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo 'rust=true' >> "$GITHUB_OUTPUT"
+            echo 'systems=["ubuntu-latest","macos-latest","windows-latest"]' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files?per_page=100" --paginate \
             --jq '.[] | .filename, (.previous_filename // empty)')
-          count=$(grep -c . <<<"$files" || true)
-          outside=$(grep -Ev '^(docs/|\.claude/|mobile/)|\.md$' <<<"$files" || true)
-          read_by_rust=$(grep -Ex 'DESIGN\.md|mobile/src/character\.gen\.ts' <<<"$files" || true)
-          if [ "$count" -eq 0 ] || [ "$count" -ge 3000 ] || [ -n "$outside$read_by_rust" ]; then
-            echo "rust=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "rust=false" >> "$GITHUB_OUTPUT"
-          fi
+          toolchain=$(sed -n 's/^rust = { version = "\([^"]*\)".*/\1/p' mise.toml)
+          [ -n "$toolchain" ] || { echo "mise.toml names no Rust version"; exit 1; }
+          rustup toolchain install "$toolchain" --profile minimal --no-self-update
+          cargo "+$toolchain" run --locked --quiet --package xtask -- systems <<<"$files" | tee -a "$GITHUB_OUTPUT"
+
+  check:
+    needs: scope
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.scope.outputs.systems) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
           version: 2026.12.10
           install_args: rust ast-grep cargo-deny cargo-nextest
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
-      - if: runner.os == 'Linux' && steps.scope.outputs.rust != 'false'
+      - if: runner.os == 'Linux' && needs.scope.outputs.rust != 'false'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libasound2-dev bubblewrap dbus
-      - if: runner.os == 'Linux' && steps.scope.outputs.rust != 'false'
+      - if: runner.os == 'Linux' && needs.scope.outputs.rust != 'false'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - if: steps.scope.outputs.rust != 'false'
+      - if: needs.scope.outputs.rust != 'false'
         run: mise run check
       - name: Start Google Chrome on Windows after the other tests, since its start slows every program started beside it
-        if: runner.os == 'Windows' && steps.scope.outputs.rust != 'false'
+        if: runner.os == 'Windows' && needs.scope.outputs.rust != 'false'
         run: cargo nextest run --workspace --locked --run-ignored only -E "test(/on_windows_with_google_chrome/)"
       - name: List every Chrome process still running after the tests
-        if: ${{ !cancelled() && runner.os == 'Windows' && steps.scope.outputs.rust != 'false' }}
+        if: ${{ !cancelled() && runner.os == 'Windows' && needs.scope.outputs.rust != 'false' }}
         shell: pwsh
         run: |
           $left = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'")
           "chrome.exe processes: $($left.Count)"
           $left | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }
       - name: Only docs, agent notes or the phone app changed, which the mobile workflow checks, so run the guards alone
-        if: steps.scope.outputs.rust == 'false'
+        if: needs.scope.outputs.rust == 'false'
         run: mise run guards
       - name: Mark every cached package as used, so a partial cache match next time keeps it
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         shell: bash
         run: find target/debug/build -mindepth 1 -maxdepth 1 -type d -exec touch {} +
+
+  spared:
+    name: check (${{ matrix.os }})
+    needs: scope
+    if: ${{ !contains(needs.scope.outputs.systems, 'macos-latest') }}
+    strategy:
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Nothing the pull request changes can behave differently on this system, so main checks it there
+        run: "true"
+
+  report:
+    name: Open an issue while main fails, and close it once main passes again
+    needs: check
+    if: ${{ github.event_name == 'push' && (needs.check.result == 'failure' || needs.check.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.check.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+          TITLE: The check workflow fails on main
+        run: |
+          open=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq "[.[] | select(.title == \"$TITLE\") | .number][0] // empty")
+          if [ "$RESULT" = success ]; then
+            [ -n "$open" ] || exit 0
+            gh api "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="main passes again at $GITHUB_SHA: $RUN" > /dev/null
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$open" -f state=closed > /dev/null
+            exit 0
+          fi
+          failed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure") | "- [\(.name)](\(.html_url))"')
+          body=$(printf '%s\n\nCommit %s: %s\n\n%s\n' "$RUN" "$GITHUB_SHA" "$(head -n 1 <<<"$SUBJECT")" "$failed")
+          if [ -n "$open" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="$body" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$TITLE" -f body="$body" > /dev/null
+          fi

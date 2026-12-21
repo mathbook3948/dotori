@@ -21,6 +21,7 @@ export function Glass({
     | "menu"
     | "places"
     | "toLatestButton"
+    | "roundButton"
     | "browserRound"
     | "browserMenu";
   readonly shown?: boolean | undefined;

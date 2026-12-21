@@ -4,6 +4,7 @@
     reason = "the checks run cargo and git in a terminal, where no window opens"
 )]
 
+mod caches;
 mod core_deps;
 mod design_tokens;
 mod docs;
@@ -14,6 +15,7 @@ mod publish;
 mod root_entries;
 mod secret_words;
 mod sql_schema;
+mod systems;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -35,11 +37,13 @@ fn main() -> ExitCode {
         "docs-write" => docs::write(&workspace_root),
         "secret-words" => secret_words::check(&workspace_root),
         "secret-words-write" => secret_words::write(&workspace_root),
+        "systems" => systems::run(&workspace_root),
         "publish" => publish::run(&workspace_root),
+        "caches" => caches::run(),
         "release-run" => publish::check_source(std::env::args().nth(2)),
         _ => {
             eprintln!(
-                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|publish|release-run <run id>>"
+                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|systems|publish|release-run <run id>|caches>"
             );
             return ExitCode::from(2);
         }

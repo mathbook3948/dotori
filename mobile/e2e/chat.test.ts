@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
-import { build, start, type Web } from "../tools/web";
+import { build, PHONE, start, type Web } from "../tools/web";
 import {
   SAMPLE_ASK,
   SAMPLE_BROWSER_DONE,
@@ -40,6 +40,7 @@ import {
   SAMPLE_THINK,
   SAMPLE_PERSONA,
   SAMPLE_PERSONA_ASK,
+  SAMPLE_WRAP_ASK,
 } from "../src/link/sample";
 import { GLOW_MS } from "../src/chat/store";
 import { filled, wordsFor } from "../src/words";
@@ -295,7 +296,7 @@ test("the head, the menu and quotes take the name the PC gives the assistant", a
   expect(await read(page.getByTestId("replying"))).toContain(
     SAMPLE_PERSONA.name,
   );
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page
     .getByTestId("places")
     .getByText(SAMPLE_PERSONA.name, { exact: true })
@@ -306,7 +307,6 @@ test("a quote leads back to the line it answers", async () => {
   const page = await opened("light");
   await talked(page, "first", "long ".repeat(400));
   await swipe(page, 1);
-  await page.getByTestId("to-latest").click();
   await say(page, "answer");
   const quoted = saying(page, "first?");
   expect(await inView(page, quoted)).toBe(false);
@@ -646,9 +646,9 @@ test("the browser's menu turns on the trackpad pointer, its help opens and close
   expect(await page.getByTestId("page-card").count()).toBe(0);
 });
 
-test("the avatar menu opens the routines page, where a routine turns off, and only a pull past half the row removes it", async () => {
+test("the menu opens the routines page, where a routine turns off, and only a pull past half the row removes it", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-routines").click();
   await page.getByTestId("routines").waitFor();
   await page.getByTestId("routine").nth(2).waitFor();
@@ -689,9 +689,9 @@ test("the avatar menu opens the routines page, where a routine turns off, and on
   await page.getByTestId("composer").waitFor();
 });
 
-test("the avatar menu opens the skills, where a skill reads, is confirmed and is removed once asked", async () => {
+test("the menu opens the skills, where a skill reads, is confirmed and is removed once asked", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-skills").click();
   await page.getByTestId("skills").waitFor();
   const [first, second] = SAMPLE_SKILLS.skills;
@@ -717,9 +717,9 @@ test("the avatar menu opens the skills, where a skill reads, is confirmed and is
   expect(await page.getByTestId(`skill-${second?.id ?? "?"}`).count()).toBe(1);
 });
 
-test("the avatar menu opens the memory, where a search narrows it", async () => {
+test("the menu opens the memory, where a search narrows it", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-memory").click();
   await page.getByTestId("memory").waitFor();
   expect(await read(page.getByTestId("memory-overview"))).toBe(
@@ -733,7 +733,7 @@ test("the avatar menu opens the memory, where a search narrows it", async () => 
 
 test("a fact shows the words it rests on, leads to the one it replaced and is erased once asked", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-memory").click();
   await page.getByTestId("memory-search").fill("판교");
   await page.getByTestId("fact-f5").waitFor({ state: "detached" });
@@ -762,7 +762,7 @@ test("a fact shows the words it rests on, leads to the one it replaced and is er
 
 test("a fact tidying merged into another splits back off and is listed again", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-memory").click();
   await page.getByTestId("memory-search").fill("판교");
   await page.getByTestId("fact-f3").click();
@@ -776,7 +776,7 @@ test("a fact tidying merged into another splits back off and is listed again", a
 
 test("the settings rename the assistant, pick a language and stop a name at its length", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   const name = page.getByTestId("setting-assistant");
   await name.waitFor();
@@ -796,14 +796,14 @@ test("the settings rename the assistant, pick a language and stop a name at its 
   await page.getByTestId("choice-sheet").waitFor({ state: "detached" });
   await page.getByTestId("setting-language").getByText("English").waitFor();
   await page.getByTestId("back").filter({ visible: true }).click();
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   expect(await page.getByTestId("setting-assistant").inputValue()).toBe("밤톨");
 });
 
 test("the instructions are written on many lines, kept, and their first line shows in the settings", async () => {
   const page = await opened("dark");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   await page.getByTestId("settings-instructions").click();
   const told = page.getByTestId("setting-instructions");
@@ -822,7 +822,7 @@ test("the instructions are written on many lines, kept, and their first line sho
 
 test("the model part takes a new key without showing the one kept, and a connector asks as chosen in a sheet", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   await page.getByTestId("settings-model").click();
   const key = page.getByTestId("setting-api_key");
@@ -857,9 +857,9 @@ test("the model part takes a new key without showing the one kept, and a connect
   );
 });
 
-test("the avatar menu opens the settings, where the usage counts over the span chosen", async () => {
+test("the menu opens the settings, where the usage counts over the span chosen", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   await page.getByTestId("settings").waitFor();
   await page
@@ -883,7 +883,7 @@ test("a PC that has used no tokens says so on the usage page", async () => {
     throw new Error("the web build did not start");
   }
   const page = await web.open("/?bare=1", { scheme: "light", scale: 1 });
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   await page.getByTestId("settings-usage").click();
   await page.getByTestId("usage-empty").waitFor();
@@ -893,7 +893,7 @@ for (const width of [375, 180]) {
   test(`at ${String(width)} points wide every usage count stays whole on one line, clear of its name`, async () => {
     const page = await opened("light");
     await page.setViewportSize({ width, height: 852 });
-    await page.getByTestId("avatar").click();
+    await page.getByTestId("menu").click();
     await page.getByTestId("place-settings").click();
     await page.getByTestId("settings-usage").click();
     await page.getByTestId("usage-totals").waitFor();
@@ -929,12 +929,181 @@ for (const width of [375, 180]) {
   });
 }
 
-test("the avatar opens a menu of places, and a press beside it closes it", async () => {
+test("the menu button opens a menu of places, and a press beside it closes it", async () => {
   const page = await opened("light");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   for (const place of ["routines", "memory", "skills", "settings"]) {
     await page.getByTestId(`place-${place}`).waitFor();
   }
   await page.getByTestId("places-away").click({ position: { x: 200, y: 700 } });
   await page.getByTestId("places").waitFor({ state: "detached" });
 });
+
+test("the menu opens on the press itself, drawn once, under its button", async () => {
+  const page = await opened("dark");
+  const settings = page.getByTestId("place-settings");
+  const before = await settings.elementHandle();
+  await page.getByTestId("menu").click();
+  await page.getByTestId("places").waitFor();
+  expect(await settings.count()).toBe(1);
+  expect(
+    await settings.evaluate((now, was) => now.isSameNode(was), before),
+  ).toBe(true);
+  const button = await page.getByTestId("menu").boundingBox();
+  const menu = await page.getByTestId("places").boundingBox();
+  expect(button).not.toBeNull();
+  expect(menu?.y ?? 0).toBeGreaterThan(
+    (button?.y ?? 0) + (button?.height ?? 0),
+  );
+  expect(Math.abs((menu?.x ?? 0) - (button?.x ?? 0))).toBeLessThanOrEqual(1);
+});
+
+const WHEEL = 400;
+
+type Frame = {
+  readonly shown: boolean;
+  readonly left: number;
+  readonly lines: number;
+};
+
+async function filmed(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const frames: Frame[] = [];
+    Reflect.set(window, "frames_", frames);
+    function look() {
+      const list = document.querySelector('[data-testid="lines"]');
+      if (list instanceof HTMLElement) {
+        const lines = list.querySelectorAll('[data-testid="line"]').length;
+        let shown = lines > 0;
+        for (
+          let node: HTMLElement | null = list;
+          node !== null;
+          node = node.parentElement
+        ) {
+          if (getComputedStyle(node).opacity === "0") {
+            shown = false;
+          }
+        }
+        frames.push({
+          shown,
+          left: list.scrollHeight - list.clientHeight - list.scrollTop,
+          lines,
+        });
+      }
+      requestAnimationFrame(look);
+    }
+    requestAnimationFrame(look);
+  });
+}
+
+function isFrame(value: unknown): value is Frame {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof Reflect.get(value, "shown") === "boolean" &&
+    typeof Reflect.get(value, "left") === "number"
+  );
+}
+
+async function framesOf(page: Page): Promise<readonly Frame[]> {
+  const frames: unknown = await page.evaluate(() =>
+    Reflect.get(window, "frames_"),
+  );
+  return Array.isArray(frames) ? frames.filter(isFrame) : [];
+}
+
+test("a long record opens at its latest line and never scrolls down through it", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open(
+    "/?backlog=3000",
+    { scheme: "light", scale: 1 },
+    filmed,
+  );
+  const last = saying(
+    page,
+    "3000. ‘바다로 가는 길’이었어요. 다 읽으면 다음 책도 골라 드릴게요.",
+  );
+  await last.waitFor({ timeout: 30_000 });
+  await Bun.sleep(1500);
+  expect(await inView(page, last)).toBe(true);
+  const shown = (await framesOf(page)).filter((frame) => frame.shown);
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown.filter((frame) => frame.left > 2)).toEqual([]);
+}, 60_000);
+
+test("older lines of a long record fill in above as it is scrolled up, without moving what shows", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?backlog=300", { scheme: "light", scale: 1 });
+  const lines = page.getByTestId("line");
+  await saying(
+    page,
+    "300. 우유, 달걀, 사과, 식빵을 넣어 뒀어요. 더 넣을 게 있으면 말해 주세요.",
+  ).waitFor();
+  const first = await lines.count();
+  const top = saying(page, "241. 내일 아침 일곱 시에 깨워 줄래?");
+  await page.mouse.move(200, 400);
+  let before = 0;
+  for (
+    let turns = 0;
+    turns < 40 && (await lines.count()) === first;
+    turns += 1
+  ) {
+    before = (await top.boundingBox())?.y ?? 0;
+    await page.mouse.wheel(0, -WHEEL);
+    await Bun.sleep(100);
+  }
+  expect(await lines.count()).toBeGreaterThan(first);
+  await Bun.sleep(300);
+  const moved = ((await top.boundingBox())?.y ?? 0) - before;
+  expect(moved).toBeGreaterThanOrEqual(-2);
+  expect(moved).toBeLessThanOrEqual(WHEEL + 2);
+}, 20_000);
+
+async function slack(line: Locator): Promise<number> {
+  return await line.evaluate((element) => {
+    const said = element.querySelector('[data-testid="said"]');
+    const bubble = said?.parentElement;
+    if (!(said instanceof HTMLElement) || !(bubble instanceof HTMLElement)) {
+      return Number.NaN;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(said);
+    const rects = [...range.getClientRects()];
+    const widest =
+      Math.max(...rects.map((rect) => rect.right)) -
+      Math.min(...rects.map((rect) => rect.left));
+    const look = getComputedStyle(bubble);
+    const inner =
+      bubble.getBoundingClientRect().width -
+      Number.parseFloat(look.paddingLeft) -
+      Number.parseFloat(look.paddingRight);
+    return inner - widest;
+  });
+}
+
+test("a bubble that wraps is as wide as its widest line, at every phone width", async () => {
+  const page = await opened("light");
+  const words =
+    "오늘 저녁에는 동네 공원을 한 바퀴 걷고 돌아와서 따뜻한 차를 마시려고 해";
+  await say(page, words);
+  await say(page, SAMPLE_WRAP_ASK);
+  const lines = [
+    saying(page, words),
+    saying(page, `${words}?`),
+    page.getByTestId("line").last(),
+  ];
+  await page.getByText(drawnAs("바뀐 장소로"), { exact: false }).waitFor();
+  for (const width of [320, 393, 430]) {
+    await page.setViewportSize({ width, height: PHONE.height });
+    await Bun.sleep(300);
+    for (const line of lines) {
+      const box = await line.getByTestId("said").boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThan(40);
+      expect(await soon(async () => (await slack(line)) < 1)).toBe(true);
+    }
+  }
+}, 15_000);

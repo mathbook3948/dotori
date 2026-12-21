@@ -78,6 +78,10 @@ import {
   SAMPLE_TRAFFIC_ASK,
   SAMPLE_TRAFFIC_ASKED,
   SAMPLE_TRAFFIC_TOLD,
+  sampleBacklog,
+  SAMPLE_WRAP_ASK,
+  SAMPLE_WRAP_BLOCKS,
+  SAMPLE_WRAP_TEXT,
 } from "./sample";
 
 export const REPLY_DELAY_MS = 300;
@@ -108,6 +112,8 @@ export type FakePc = {
   readonly bare: boolean;
   readonly away: boolean;
   readonly later: string | null;
+  readonly backlog: number;
+  readonly silent: boolean;
 };
 
 export const PLAIN_PC: FakePc = {
@@ -115,6 +121,8 @@ export const PLAIN_PC: FakePc = {
   bare: false,
   away: false,
   later: null,
+  backlog: 0,
+  silent: false,
 };
 
 export function fakeLink(
@@ -358,7 +366,16 @@ export function fakeLink(
   const link: Link = {
     open(receive) {
       receivers.add(receive);
-      receive({ kind: "persona", persona: SAMPLE_PC_PERSONA });
+      receive({
+        kind: "persona",
+        persona: pc.silent
+          ? { ...SAMPLE_PC_PERSONA, language: "" }
+          : SAMPLE_PC_PERSONA,
+      });
+      for (const said of sampleBacklog(pc.backlog)) {
+        broadcast(said.speaker, said.text, plainBlocks(said.text), null);
+      }
+      receive({ kind: "live" });
       const later = pc.later;
       if (later !== null) {
         setTimeout(() => {
@@ -429,6 +446,8 @@ export function fakeLink(
           broadcast("assistant", SAMPLE_GOT, plainBlocks(SAMPLE_GOT), null);
         } else if (text === SAMPLE_ASK) {
           broadcast("assistant", SAMPLE_TEXT, SAMPLE_BLOCKS, null);
+        } else if (text === SAMPLE_WRAP_ASK) {
+          broadcast("assistant", SAMPLE_WRAP_TEXT, SAMPLE_WRAP_BLOCKS, null);
         } else {
           broadcast("assistant", `${text}?`, plainBlocks(`${text}?`), null);
         }

@@ -26,10 +26,10 @@ async function opened(query: string): Promise<Page> {
 type Place = { readonly name: string; readonly steps: readonly string[] };
 
 const PLACES: readonly Place[] = [
-  { name: "settings", steps: ["avatar", "place-settings"] },
-  { name: "routines", steps: ["avatar", "place-routines"] },
-  { name: "memory", steps: ["avatar", "place-memory"] },
-  { name: "skills", steps: ["avatar", "place-skills"] },
+  { name: "settings", steps: ["menu", "place-settings"] },
+  { name: "routines", steps: ["menu", "place-routines"] },
+  { name: "memory", steps: ["menu", "place-memory"] },
+  { name: "skills", steps: ["menu", "place-skills"] },
 ];
 
 async function went(page: Page, place: Place) {
@@ -64,7 +64,7 @@ test("a part with nothing in it says so, and an unnamed PC shows the name it goe
   const page = await opened("?bare=1");
   await went(page, {
     name: "vault",
-    steps: ["avatar", "place-settings", "settings-vault"],
+    steps: ["menu", "place-settings", "settings-vault"],
   });
   await page.getByTestId("setting-empty").waitFor();
   await page.getByTestId("back").filter({ visible: true }).click();
@@ -76,7 +76,7 @@ test("a part with nothing in it says so, and an unnamed PC shows the name it goe
 
 test("the settings are one page of what can be done, each row named, with no PC address", async () => {
   const page = await opened("");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   await page.getByTestId("setting-assistant").waitFor();
   const said = wordsFor("ko");
@@ -101,7 +101,7 @@ test("the settings are one page of what can be done, each row named, with no PC 
 
 test("the phone speaks the language dotori's settings keep, and changing it stays on the page", async () => {
   const page = await opened("");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   await page.getByTestId("setting-language").click();
   await page.getByTestId("choice-en").click();
@@ -115,7 +115,7 @@ test("the phone speaks the language dotori's settings keep, and changing it stay
 
 test("a language the PC changes to while the settings are open redraws them in place", async () => {
   const page = await opened("?later=en");
-  await page.getByTestId("avatar").click();
+  await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   await page
     .getByTestId("page-title")

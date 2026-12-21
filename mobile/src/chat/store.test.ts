@@ -229,6 +229,7 @@ test("the PC sending everything again replaces the lines and keeps the reply", (
   store.reply(hi);
   fake.send({ kind: "again" });
   fake.send({ kind: "line", line: hi });
+  fake.send({ kind: "live" });
   expect(store.snapshot()).toMatchObject({
     lines: [hi],
     replying: hi,
@@ -574,4 +575,50 @@ test("a job opens in its sheet and closes", () => {
   expect(store.snapshot().opened).toBe("j1");
   store.closeJob();
   expect(store.snapshot().opened).toBeNull();
+});
+
+test("a backlog shows in one change once the PC says it is live, and later lines one by one", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link);
+  let heard = 0;
+  store.subscribe(() => {
+    heard += 1;
+  });
+  fake.send({ kind: "again" });
+  const before = heard;
+  for (const n of [1, 2, 3, 4, 5]) {
+    fake.send({ kind: "line", line: line(String(n), "owner", `line ${n}`) });
+  }
+  fake.send({ kind: "working", busy: true });
+  expect(heard).toBe(before);
+  expect(store.snapshot().lines).toEqual([]);
+  fake.send({ kind: "live" });
+  expect(heard).toBe(before + 1);
+  expect(store.snapshot().items.map((item) => item.id)).toEqual([
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+  ]);
+  expect(store.snapshot().working).toBe(true);
+  fake.send({ kind: "line", line: line("6", "assistant", "line 6") });
+  expect(heard).toBe(before + 2);
+  expect(store.snapshot().lines).toHaveLength(6);
+});
+
+test("a backlog sent again replaces the lines shown before it in one change", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link);
+  let heard = 0;
+  store.subscribe(() => {
+    heard += 1;
+  });
+  fake.send({ kind: "line", line: line("1", "owner", "old") });
+  fake.send({ kind: "again" });
+  const cleared = heard;
+  fake.send({ kind: "line", line: line("1", "owner", "new") });
+  fake.send({ kind: "live" });
+  expect(heard).toBe(cleared + 1);
+  expect(store.snapshot().lines.map((said) => said.text)).toEqual(["new"]);
 });

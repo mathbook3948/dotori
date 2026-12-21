@@ -8,6 +8,7 @@ import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
 import { ICON, type Sheet } from "./look";
 import { Rich } from "./Rich";
+import { Snug } from "./Snug";
 
 export function Said({
   line,
@@ -30,13 +31,9 @@ function Words({
   readonly styles: Sheet;
 }) {
   return (
-    <Text
-      testID="said"
-      lineBreakStrategyIOS="hangul-word"
-      style={styles.ownerText}
-    >
-      {keptTogether(line.text)}
-    </Text>
+    <Snug said={line.text} look="owner" styles={styles} testID="said">
+      <Text>{keptTogether(line.text)}</Text>
+    </Snug>
   );
 }
 
