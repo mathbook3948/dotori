@@ -220,7 +220,8 @@ jobs:
       - run: mise run mobile-android
 
   checked:
-    if: github.event_name == 'pull_request'
+    needs: scope
+    if: github.event_name == 'pull_request' && needs.scope.outputs.ios == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
