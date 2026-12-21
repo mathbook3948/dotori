@@ -31,15 +31,13 @@ fn git(workspace_root: &Path, args: &[&str]) -> Result<Option<Vec<u8>>, Box<dyn 
     Ok(out.status.success().then_some(out.stdout))
 }
 
-const LOCAL_MAIN: &str = "origin/main";
-
 fn is_pull_request() -> bool {
     std::env::var("GITHUB_EVENT_NAME").is_ok_and(|event| event.starts_with("pull_request"))
 }
 
-fn main_ref(workspace_root: &Path, history: bool) -> Result<&'static str, Box<dyn Error>> {
-    let shallow = git(workspace_root, &["rev-parse", "--is-shallow-repository"])?
-        .is_some_and(|out| out.starts_with(b"true"));
+/// The `git fetch` of main: a full clone fetches as usual, and a shallow one fetches main's
+/// history only when the check needs to know whether HEAD is on main.
+pub fn fetch_args(shallow: bool, history: bool) -> Vec<&'static str> {
     let mut fetch = vec!["fetch", "--quiet", "--no-tags"];
     match (shallow, history) {
         (true, true) => fetch.push("--unshallow"),
@@ -47,9 +45,17 @@ fn main_ref(workspace_root: &Path, history: bool) -> Result<&'static str, Box<dy
         (false, _) => {}
     }
     fetch.extend(["origin", "main"]);
-    if git(workspace_root, &fetch)?.is_some() {
+    fetch
+}
+
+fn main_ref(workspace_root: &Path, history: bool) -> Result<&'static str, Box<dyn Error>> {
+    let shallow = git(workspace_root, &["rev-parse", "--is-shallow-repository"])?
+        .is_some_and(|out| out.starts_with(b"true"));
+    if git(workspace_root, &fetch_args(shallow, history))?.is_some() {
         return Ok("FETCH_HEAD");
     }
+    const LOCAL_MAIN: &str = "origin/main";
+    eprintln!("formats-kept: cannot fetch main, so it compares with the local {LOCAL_MAIN}");
     git(
         workspace_root,
         &["rev-parse", "--verify", "--quiet", LOCAL_MAIN],
