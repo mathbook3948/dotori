@@ -329,7 +329,7 @@ pub(crate) struct ChatFiles {
 impl ChatFiles {
     fn new(folder: &Path) -> Result<Self, String> {
         sweep(folder);
-        loop {
+        for _ in 0..LOCK_TRIES {
             let name = uuid::Uuid::now_v7().simple().to_string();
             let lock = folder.join(format!("{name}{LOCK}"));
             let failed = |error: std::io::Error| format!("cannot lock {}: {error}", lock.display());
@@ -338,7 +338,11 @@ impl ChatFiles {
                 .create_new(true)
                 .open(&lock)
                 .map_err(failed)?;
-            held.lock().map_err(failed)?;
+            match held.lock() {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {}
+                Err(error) => return Err(failed(error)),
+            }
             if std::fs::symlink_metadata(&lock).is_err() {
                 continue;
             }
@@ -350,6 +354,10 @@ impl ChatFiles {
                 _held: held,
             });
         }
+        Err(format!(
+            "cannot keep a lock in {} for the session's files",
+            folder.display()
+        ))
     }
 }
 
@@ -361,6 +369,7 @@ impl Drop for ChatFiles {
 }
 
 const LOCK: &str = ".lock";
+const LOCK_TRIES: usize = 8;
 
 fn sweep(folder: &Path) {
     let Ok(entries) = std::fs::read_dir(folder) else {

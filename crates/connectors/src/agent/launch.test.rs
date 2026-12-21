@@ -434,6 +434,10 @@ fn a_session_sweeps_away_what_sessions_that_never_ended_left_and_spares_live_one
     std::fs::write(folder.join(format!("0198crashed{LOCK}")), "").expect("written");
     let unlocked = folder.join("0198unlocked");
     std::fs::create_dir_all(&unlocked).expect("made");
+    let held = folder.join("0198held");
+    std::fs::create_dir_all(&held).expect("made");
+    let holder = std::fs::File::create(folder.join(format!("0198held{LOCK}"))).expect("made");
+    holder.lock().expect("locked");
 
     let next =
         chat_start(CodingAgent::ClaudeCode, &folder, SYSTEM, &[], None, None).expect("chats");
@@ -449,10 +453,14 @@ fn a_session_sweeps_away_what_sessions_that_never_ended_left_and_spares_live_one
             .expect("a file");
         PathBuf::from(&start.arguments[at + 1])
     };
+    assert!(held.exists(), "a folder whose lock is held stays");
     assert!(file(&live).exists(), "a live session keeps its files");
     assert!(file(&next).exists());
     drop(live);
     drop(next);
+    drop(holder);
+    std::fs::remove_dir(&held).expect("removed");
+    std::fs::remove_file(folder.join(format!("0198held{LOCK}"))).expect("removed");
     assert_eq!(
         std::fs::read_dir(&folder).expect("listed").count(),
         0,
