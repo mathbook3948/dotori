@@ -73,37 +73,29 @@ pub(in crate::window::chat) fn card_field(
 ) -> Div {
     let focus = input.focus_handle(cx);
     let focused = focus.is_focused(window);
-    div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(
-            div()
-                .text_xs()
-                .text_color(theme.muted)
-                .child(SharedString::from(label)),
-        )
-        .child(
-            div()
-                .id(id)
-                .debug_selector(move || selector)
-                .px_3()
-                .py_2()
-                .rounded_md()
-                .bg(theme.canvas)
-                .border_1()
-                .border_color(if focused {
-                    theme.primary.into()
-                } else {
-                    gpui::transparent_black()
-                })
-                .cursor_text()
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    window.focus(&focus);
-                    cx.stop_propagation();
-                })
-                .child(input),
-        )
+    parts::field(
+        theme,
+        label,
+        div()
+            .id(id)
+            .debug_selector(move || selector)
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .bg(theme.canvas)
+            .border_1()
+            .border_color(if focused {
+                theme.primary.into()
+            } else {
+                gpui::transparent_black()
+            })
+            .cursor_text()
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                window.focus(&focus);
+                cx.stop_propagation();
+            })
+            .child(input),
+    )
 }
 
 fn card_tick(
@@ -355,12 +347,7 @@ impl ChatView {
                                     screen.update(cx, |screen, cx| screen.choose_account(n, cx));
                                 })
                         })
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(prose(&asked::log_in_account(&host, &site, &account))),
-                        )
+                        .child(div().flex_1().min_w_0().child(prose(&account)))
                 });
                 let (allow, decline, trusting) = (
                     self.screen.clone(),
@@ -385,36 +372,15 @@ impl ChatView {
                                     .child(prose(&asked::log_in_title(&host, &site))),
                             ),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .gap_3()
-                            .px_3()
-                            .py_2()
-                            .rounded_lg()
-                            .bg(theme.surface)
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .w(px(88.))
-                                    .text_xs()
-                                    .text_color(theme.muted)
-                                    .child(if several {
-                                        words().chat.choose_account
-                                    } else {
-                                        words().chat.account
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1p5()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .children(choices),
-                            ),
-                    )
+                    .child(parts::field(
+                        theme,
+                        if several {
+                            words().chat.choose_account
+                        } else {
+                            words().chat.account
+                        },
+                        div().flex().flex_col().gap_1p5().children(choices),
+                    ))
                     .child(div().text_xs().text_color(theme.muted).child(prose(
                         &asked::log_in_note(&called(Particle::Subject), &host, &path),
                     )))

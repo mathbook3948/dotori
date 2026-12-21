@@ -2542,6 +2542,35 @@ fn the_owner_lets_dotori_log_in_with_a_kept_account_and_not_ask_again(cx: &mut T
 }
 
 #[gpui::test]
+fn a_log_in_card_shows_the_account_at_the_cards_left_edge(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    browser_state(
+        &view,
+        cx,
+        &wired,
+        serde_json::json!({
+            "mode": "idle",
+            "card": {
+                "id": 12, "kind": "log_in", "site": "쿠팡",
+                "accounts": ["minji.example"], "host": "www.coupang.com"
+            }
+        }),
+    );
+
+    let mut edge = |selector: &'static str| {
+        cx.debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} is drawn"))
+            .left()
+    };
+    assert_eq!(
+        edge("card-account-0"),
+        edge("card-trust"),
+        "the account stands under its name, not off to the side of it"
+    );
+}
+
+#[gpui::test]
 fn the_owner_picks_which_kept_account_dotori_logs_in_with(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");

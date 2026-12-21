@@ -28,3 +28,18 @@ fn a_kept_schema_that_changed_or_went_is_named_and_one_left_alone_is_not() {
         ]
     );
 }
+
+#[test]
+fn a_full_clone_fetches_as_usual_and_a_shallow_one_only_as_deep_as_the_check_needs() {
+    let extra = |shallow, history| {
+        fetch_args(shallow, history)
+            .into_iter()
+            .filter(|arg| arg.starts_with("--") && !["--quiet", "--no-tags"].contains(arg))
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(extra(false, true), Vec::<&str>::new());
+    assert_eq!(extra(false, false), Vec::<&str>::new());
+    assert_eq!(extra(true, true), vec!["--unshallow"]);
+    assert_eq!(extra(true, false), vec!["--depth=1"]);
+}
