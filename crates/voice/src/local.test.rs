@@ -65,20 +65,27 @@ fn tokens_are_read_by_their_ids() {
 
 #[test]
 fn an_unused_model_is_unloaded_and_a_used_one_kept() {
-    let held = Arc::new(Mutex::new(Held {
+    let idle = Duration::from_secs(300);
+    let start = Instant::now();
+    let mut held = Held {
         loaded: None,
-        used: Some(Instant::now()),
+        used: Some(start),
         sweeping: true,
-    }));
-    let swept = Arc::clone(&held);
-    let sweeper = std::thread::spawn(move || unload_when_idle(&swept, Duration::from_millis(50)));
-    std::thread::sleep(Duration::from_millis(30));
-    lock(&held).used = Some(Instant::now());
-    assert!(!sweeper.is_finished());
-    sweeper.join().expect("swept");
-    let held = lock(&held);
+    };
+
+    held.used = Some(start + Duration::from_secs(200));
+    assert_eq!(
+        swept(&mut held, start + idle, idle),
+        Some(Duration::from_secs(200)),
+        "a model used since the sweep began waits out the rest"
+    );
+    assert!(held.sweeping);
+
+    assert_eq!(
+        swept(&mut held, start + Duration::from_secs(500), idle),
+        None
+    );
     assert!(!held.sweeping);
-    assert!(held.used.expect("used").elapsed() >= Duration::from_millis(50));
 }
 
 #[test]
