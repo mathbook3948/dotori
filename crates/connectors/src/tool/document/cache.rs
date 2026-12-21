@@ -10,12 +10,13 @@ use rusqlite::params;
 
 use crate::versioned;
 
-const VERSION: i64 = 1;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS documents (\
     hash TEXT PRIMARY KEY, format TEXT NOT NULL, pages INTEGER NOT NULL, \
     size INTEGER NOT NULL, read_ms INTEGER NOT NULL); \
     CREATE TABLE IF NOT EXISTS pages (\
     hash TEXT NOT NULL, n INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY (hash, n))";
+
+const UPGRADES: &[versioned::Upgrade<'static>] = &[];
 
 /// How long a document no read touches stays in the cache.
 pub(crate) const KEPT_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -29,7 +30,7 @@ pub(crate) struct Cache {
 impl Cache {
     pub(crate) fn open(path: &Path) -> Result<Self, String> {
         Ok(Self {
-            connection: versioned::open(path, "", SCHEMA, VERSION)?,
+            connection: versioned::open(path, "", SCHEMA, UPGRADES)?,
         })
     }
 

@@ -1233,3 +1233,10 @@ fn what_a_routine_shows_holds_no_invisible_marks() {
     assert_eq!(meta.name, "가격 알림");
     assert_eq!(meta.description, "가격을 알려 줘요");
 }
+
+#[test]
+fn every_older_format_moves_to_this_one() {
+    let formats = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/routines");
+
+    dotori_connectors::versioned::frozen(&formats, SCHEMA, UPGRADES).expect("every format moves");
+}

@@ -10,16 +10,34 @@ use rusqlite::OptionalExtension;
 const BUSY: Duration = Duration::from_secs(5);
 const NEW: i64 = 0;
 
+/// One step that moves a file from the format before it to the next, run in the transaction
+/// that marks the file with the next format.
+pub type Upgrade<'a> = &'a dyn Fn(&Connection) -> rusqlite::Result<()>;
+
+/// The format a file is in when it went through every step of `upgrades`: the first format is 1,
+/// and each step adds one, so a format can only grow with the step that reaches it.
+pub fn format(upgrades: &[Upgrade<'_>]) -> i64 {
+    i64::try_from(upgrades.len()).map_or(i64::MAX, |steps| steps.saturating_add(1))
+}
+
 /// Opens the SQLite file at `path`, sets the connection up with `pragmas`, and on a new file
-/// makes its tables with `schema` and marks it with `version` in `PRAGMA user_version`. A file in
-/// any other format is refused, older or newer. A file already in `version` is only read, so
-/// opening it never waits on another process's write. While another process writes, the
-/// connection waits a few seconds rather than failing. Every file is kept in WAL mode, so a write
-/// appends to one log instead of making and removing a journal file, and a read never waits on
-/// it. A commit is flushed to the disk at the next checkpoint rather than at once, unless
-/// `pragmas` say otherwise: a crash of dotori loses nothing, and a power cut can lose only the
-/// last writes.
-pub fn open(path: &Path, pragmas: &str, schema: &str, version: i64) -> Result<Connection, String> {
+/// makes its tables with `schema` and marks it with the format [`format`] gives for `upgrades`.
+/// A file in an older format is moved to it through the steps it has not had yet, then `schema`
+/// adds the tables it lacks, all in one transaction, so a failed step leaves the file as it was.
+/// A file in a newer format, or with tables but no format, is refused. A file already in the
+/// format is only read, so opening it never waits on another process's write. While another
+/// process writes, the connection waits a few seconds rather than failing. Every file is kept in
+/// WAL mode, so a write appends to one log instead of making and removing a journal file, and a
+/// read never waits on it. A commit is flushed to the disk at the next checkpoint rather than at
+/// once, unless `pragmas` say otherwise: a crash of dotori loses nothing, and a power cut can
+/// lose only the last writes.
+pub fn open(
+    path: &Path,
+    pragmas: &str,
+    schema: &str,
+    upgrades: &[Upgrade<'_>],
+) -> Result<Connection, String> {
+    let version = format(upgrades);
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     }
@@ -33,9 +51,15 @@ pub fn open(path: &Path, pragmas: &str, schema: &str, version: i64) -> Result<Co
             path.display()
         ));
     }
-    if found != NEW && found != version {
+    if found < NEW {
         return Err(format!(
-            "{} is in format {found}, and this dotori reads only format {version}",
+            "{} is marked with format {found}, which no dotori writes",
+            path.display()
+        ));
+    }
+    if found > version {
+        return Err(format!(
+            "{} was written by a newer dotori (format {found}, this one reads up to {version})",
             path.display()
         ));
     }
@@ -46,23 +70,38 @@ pub fn open(path: &Path, pragmas: &str, schema: &str, version: i64) -> Result<Co
         .execute_batch("PRAGMA synchronous = NORMAL")
         .map_err(fail)?;
     connection.execute_batch(pragmas).map_err(fail)?;
-    if found == NEW {
-        let made = immediate(&connection, |connection| {
-            let found = kept_version(connection)?;
-            if found == NEW && !has_tables(connection)? {
-                connection.execute_batch(schema)?;
-                connection.pragma_update(None, "user_version", version)?;
-                return Ok(version);
-            }
-            Ok(found)
-        })
-        .map_err(fail)?;
-        if made != version {
-            return Err(format!(
-                "{} was changed by another program as it was opened (format {made})",
-                path.display()
-            ));
+    if found == version {
+        return Ok(connection);
+    }
+    let made = immediate(&connection, |connection| {
+        let found = kept_version(connection)?;
+        if found == version {
+            return Ok(found);
         }
+        if found == NEW {
+            if has_tables(connection)? {
+                return Ok(found);
+            }
+        } else if found > version {
+            return Ok(found);
+        } else {
+            for step in upgrades
+                .iter()
+                .skip(usize::try_from(found - 1).unwrap_or(usize::MAX))
+            {
+                step(connection)?;
+            }
+        }
+        connection.execute_batch(schema)?;
+        connection.pragma_update(None, "user_version", version)?;
+        Ok(version)
+    })
+    .map_err(fail)?;
+    if made != version {
+        return Err(format!(
+            "{} was changed by another program as it was opened (format {made})",
+            path.display()
+        ));
     }
     Ok(connection)
 }
@@ -160,6 +199,126 @@ pub fn changes(connection: &Connection) -> rusqlite::Result<i64> {
         })
         .optional()?
         .unwrap_or(0))
+}
+
+/// Checks the formats of one kind of file against the schemas `folder` keeps of each, as
+/// `1.sql`, `2.sql` and on: the newest must be `schema`, and a file made with any older one,
+/// opened with `schema` and `upgrades`, must end up with the same tables, columns and indexes as
+/// a new file. So a change to the tables fails until it comes as a new format with its step.
+pub fn frozen(folder: &Path, schema: &str, upgrades: &[Upgrade<'_>]) -> Result<(), String> {
+    let version = format(upgrades);
+    let kept = |at: i64| std::fs::read_to_string(folder.join(format!("{at}.sql"))).ok();
+    if kept(version.saturating_add(1)).is_some() {
+        return Err(format!(
+            "{} keeps a format past {version}, which has no step that reaches it",
+            folder.display()
+        ));
+    }
+    if kept(version).as_deref().map(str::trim) != Some(schema.trim()) {
+        return Err(format!(
+            "the schema is not {}/{version}.sql: a change to the tables is a new format, with a \
+             step from format {version} in its upgrades and its schema kept as {}.sql",
+            folder.display(),
+            version.saturating_add(1)
+        ));
+    }
+    let scratch =
+        std::env::temp_dir().join(format!("dotori-frozen-{}-{}", std::process::id(), new_id()));
+    std::fs::create_dir_all(&scratch).map_err(|error| error.to_string())?;
+    let checked = moved_alike(folder, &scratch, schema, upgrades);
+    let _ = std::fs::remove_dir_all(&scratch);
+    checked
+}
+
+fn moved_alike(
+    folder: &Path,
+    scratch: &Path,
+    schema: &str,
+    upgrades: &[Upgrade<'_>],
+) -> Result<(), String> {
+    let kept = |at: i64| std::fs::read_to_string(folder.join(format!("{at}.sql"))).ok();
+    let version = format(upgrades);
+    let fresh = open(&scratch.join("new.sqlite3"), "", schema, upgrades)?;
+    let wanted = shape(&fresh).map_err(|error| error.to_string())?;
+    for at in 1..version {
+        let old = kept(at).ok_or_else(|| format!("{}/{at}.sql is missing", folder.display()))?;
+        let path = scratch.join(format!("{at}.sqlite3"));
+        let made = Connection::open(&path).map_err(|error| error.to_string())?;
+        made.execute_batch(&old)
+            .and_then(|()| made.pragma_update(None, "user_version", at))
+            .map_err(|error| format!("{}/{at}.sql: {error}", folder.display()))?;
+        drop(made);
+        let moved = open(&path, "", schema, upgrades)?;
+        let found = shape(&moved).map_err(|error| error.to_string())?;
+        if found != wanted {
+            return Err(format!(
+                "a file in format {at} does not end up as a new one: {found:?} against {wanted:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn new_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+fn shape(connection: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut names = connection
+        .prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name")?;
+    let found = names
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut shape = Vec::new();
+    for (kind, name, table, sql) in found {
+        let pragma = match kind.as_str() {
+            "table" => "SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_xinfo(?1)",
+            "index" => "SELECT name, '', 0, NULL, seqno FROM pragma_index_xinfo(?1)",
+            _ => "SELECT NULL, '', 0, NULL, 0 WHERE ?1 IS NULL",
+        };
+        let mut columns = connection.prepare(pragma)?;
+        let columns = columns
+            .query_map([&name], |row| {
+                Ok(format!(
+                    "{}:{}:{}:{}:{}",
+                    row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                    row.get::<_, i64>(4)?
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let sql = sql.as_deref().map(written).unwrap_or_default();
+        shape.push(format!(
+            "{kind} {name} on {table}: {} [{sql}]",
+            columns.join(", ")
+        ));
+    }
+    Ok(shape)
+}
+
+fn written(sql: &str) -> String {
+    let words = sql
+        .replace('"', "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut text = words.replace("IF NOT EXISTS ", "");
+    for mark in ["(", ")", ","] {
+        text = text
+            .replace(&format!(" {mark}"), mark)
+            .replace(&format!("{mark} "), mark);
+    }
+    text
 }
 
 #[cfg(test)]

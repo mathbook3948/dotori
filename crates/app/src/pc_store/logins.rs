@@ -69,7 +69,7 @@ fn sealed_copy(key: &Key, side: &str, copy: &LoginCopy) -> Result<Vec<u8>, Strin
     keychain::seal(key, &sealed_name(side), &cookies)
 }
 
-fn sealed_name(side: &str) -> String {
+pub(super) fn sealed_name(side: &str) -> String {
     format!("logins {side}")
 }
 

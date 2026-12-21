@@ -23,8 +23,6 @@
 
 처음 실행하면 시작하기 창이 열리고, Anthropic, OpenAI, OpenAI 호환 API 중 한 곳의 키를 넣는 것부터 안내합니다. 그다음부터는 트레이에서 dotori를 엽니다.
 
-아직 초기 단계라 디스크에 저장하는 형식이 버전마다 바뀔 수 있습니다.
-
 ## 소스에서 빌드하기
 
 Rust 1.100 이상이 필요합니다. Linux에서는 먼저 `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libasound2-dev`를 설치합니다.
