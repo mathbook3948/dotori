@@ -12,8 +12,8 @@ colors:
       bubble: "#EFECE7"
       text: "#1D1B19"
       muted: "#736D66"
-      primary: "#CC721A"
-      selection: "#CC721A40"
+      primary: "#CA711A"
+      selection: "#CA711A40"
       ok: "#2F7A4A"
       ok-soft: "#E3EFE6"
       warn: "#96601F"
@@ -30,8 +30,8 @@ colors:
       bubble: "#2D2926"
       text: "#F3EEE8"
       muted: "#A39C94"
-      primary: "#BF680D"
-      selection: "#BF680D55"
+      primary: "#BD670D"
+      selection: "#BD670D55"
       ok: "#5CBF7E"
       ok-soft: "#263828"
       warn: "#E0A458"
@@ -67,8 +67,8 @@ colors:
       bubble: "#25272A"
       text: "#E7EAEE"
       muted: "#9AA2AD"
-      primary: "#2F73F9"
-      selection: "#2F73F955"
+      primary: "#2D72F9"
+      selection: "#2D72F955"
       ok: "#3FB871"
       ok-soft: "#193227"
       warn: "#E0A458"
@@ -141,8 +141,8 @@ colors:
       bubble: "#242A26"
       text: "#E3EBE5"
       muted: "#92A299"
-      primary: "#3E8866"
-      selection: "#3E886655"
+      primary: "#3D8765"
+      selection: "#3D876555"
       ok: "#5FBF85"
       ok-soft: "#1F3628"
       warn: "#DDA35A"
@@ -178,8 +178,8 @@ colors:
       bubble: "#262632"
       text: "#E7E6F4"
       muted: "#A2A1BD"
-      primary: "#7162FA"
-      selection: "#7162FA55"
+      primary: "#7061FA"
+      selection: "#7061FA55"
       ok: "#4CC285"
       ok-soft: "#1D3432"
       warn: "#E3A65B"
@@ -382,7 +382,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 - The owner picks a theme in the settings window and every window changes at once. Each theme has a light and a dark set, chosen by the system look or by the owner. Acorn is the default.
 - `canvas` is the window background. `surface` is anything that sits on it, such as a card or a button. A field on a card takes `canvas`. `raised` is a window's top bar and the composer area.
-- The owner's message is filled with `primary`, its words in the lighter of `text` and `surface`, so they are white and the owner's side reads apart from dotori's at a glance. Each `primary` is deep enough for those words to stand at least 3.5:1 from it. Only where the lighter one is `primary` itself, as in the dark paper theme, the words take the other. Words selected in it are marked in the color of its words at the strength of `selection`, since `selection` would not show on `primary`.
+- The owner's message is filled with `primary`, its words in the lighter of `text` and `surface`, so they are white and the owner's side reads apart from dotori's at a glance. Each `primary` is deep enough for those words to stand at least 3.5:1 from it. Where the lighter one would stand under 3.5:1, as in the dark paper theme whose `primary` is its light ink, the words take the other. Words selected in it are marked in the color of its words at the strength of `selection`, since `selection` would not show on `primary`.
 - `bubble` is a neutral shade of the canvas for quiet fills that must show on `surface`, such as code in dotori's words.
 - The main button is the `text` color filled in, with `canvas` words. Each screen has at most one, for the action the owner most likely takes next.
 - `primary` colors small marks only, such as a check by a chosen item, list bullets, a focused field's line and the ring of a control the keys reached. A mark drawn on `primary` would not stand out in every theme, so a filled mark such as a ticked checkbox takes the main button's colors. Apart from the owner's message it never fills a large area or a button, and it is never text.
