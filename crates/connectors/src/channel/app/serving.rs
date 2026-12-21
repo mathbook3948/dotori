@@ -1,6 +1,8 @@
 //! One window's connection: checking its greeting, catching it up on the conversation, then
 //! passing messages both ways until it or dotori goes.
 
+use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
@@ -30,6 +32,7 @@ use dotori_link::quote::QuoteForm;
 use dotori_link::window::Carried;
 use dotori_link::window::FromWindow;
 use dotori_link::window::Hello;
+use dotori_link::window::JobNow;
 use dotori_link::window::ToWindow;
 use dotori_link::window::Welcome;
 use dotori_link::wire;
@@ -254,6 +257,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     let mut browser = hub.browser.subscribe();
     let mut persona = hub.persona.subscribe();
     let mut working = hub.working.subscribe();
+    let mut jobs = Jobs::new(&hub);
     let mut again = hub.again.subscribe();
     again.mark_unchanged();
     let window = watching.window;
@@ -267,6 +271,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
             &mut working,
         )
         .await?;
+        jobs.send_all(&mut write).await?;
         loop {
             tokio::select! {
                 biased;
@@ -290,6 +295,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                         &mut working,
                     )
                     .await?;
+                    jobs.send_all(&mut write).await?;
                 }
                 Some(line) = revealed.recv() => write.send(&line).await?,
                 Some(line) = own_lines.recv() => write.send(&line).await?,
@@ -325,6 +331,12 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {
                         write.send(&line).await?;
                     }
+                }
+                changed = jobs.now.changed() => {
+                    if changed.is_err() {
+                        return Ok(());
+                    }
+                    jobs.send_new(&mut write).await?;
                 }
                 _ = still.tick() => {
                     let busy = *working.borrow_and_update();
@@ -551,6 +563,42 @@ pub(super) async fn quits(quitting: &mut watch::Receiver<bool>) {
 async fn say_quitting(write: &mut Out) {
     if let Ok(line) = serde_json::to_string(&ToWindow::Quitting) {
         let _ = write.send(&line).await;
+    }
+}
+
+struct Jobs {
+    now: watch::Receiver<BTreeMap<String, JobNow>>,
+    sent: HashMap<String, JobNow>,
+}
+
+impl Jobs {
+    fn new(hub: &Hub) -> Self {
+        Self {
+            now: hub.jobs.subscribe(),
+            sent: HashMap::new(),
+        }
+    }
+
+    async fn send_all(&mut self, write: &mut Out) -> io::Result<()> {
+        self.sent.clear();
+        self.send_new(write).await
+    }
+
+    async fn send_new(&mut self, write: &mut Out) -> io::Result<()> {
+        let now: Vec<JobNow> = self
+            .now
+            .borrow_and_update()
+            .values()
+            .filter(|job| self.sent.get(&job.id) != Some(*job))
+            .cloned()
+            .collect();
+        for job in now {
+            if let Ok(line) = serde_json::to_string(&ToWindow::JobNow { now: job.clone() }) {
+                write.send(&line).await?;
+            }
+            self.sent.insert(job.id.clone(), job);
+        }
+        Ok(())
     }
 }
 

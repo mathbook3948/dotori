@@ -47,7 +47,6 @@ const SUMMARY_MODEL: &str = "summary_model";
 const ADDRESS: &str = "base_url";
 const API_KEY: &str = "api_key";
 const VERSION: &str = "version";
-const FOLDER: &str = "folder";
 const ASKS: &str = "ask:";
 const CONNECTORS: &str = "mcp";
 const MODEL_LONGEST: u32 = 200;
@@ -56,7 +55,6 @@ const MODEL_LONGEST: u32 = 200;
 #[derive(Clone)]
 pub(crate) struct Pages {
     path: PathBuf,
-    folder: PathBuf,
     vault: std::sync::Arc<Vault>,
     store: PcStore,
 }
@@ -65,7 +63,6 @@ impl Pages {
     pub(crate) fn new(home: &Home) -> Self {
         Self {
             path: home.settings(),
-            folder: home.root.clone(),
             vault: std::sync::Arc::new(Vault::new(home)),
             store: PcStore::new(home),
         }
@@ -107,7 +104,7 @@ impl Pages {
             (Ok(settings), SettingsPart::Model) => self.model(settings),
             (Ok(_), SettingsPart::Vault) => self.kept(),
             (Ok(settings), SettingsPart::Connectors) => self.connectors(settings),
-            (Ok(_), SettingsPart::About) => self.about(),
+            (Ok(_), SettingsPart::About) => about(),
             _ => Vec::new(),
         };
         match loaded {
@@ -120,6 +117,7 @@ impl Pages {
                 part,
                 title: title(part),
                 rows: Vec::new(),
+                empty: empty(part),
                 note: Some(error),
             },
         }
@@ -238,27 +236,29 @@ impl Pages {
             })
             .collect()
     }
+}
 
-    fn about(&self) -> Vec<SettingsRow> {
-        let said = &words().settings;
-        vec![
-            SettingsRow {
-                id: String::from(VERSION),
-                label: String::from(about::NAME),
-                under: None,
-                value: SettingsValue::Shown {
-                    text: String::from(about::VERSION),
-                },
-            },
-            SettingsRow {
-                id: String::from(FOLDER),
-                label: said.home_folder.to_owned(),
-                under: None,
-                value: SettingsValue::Shown {
-                    text: self.folder.display().to_string(),
-                },
-            },
-        ]
+fn about() -> Vec<SettingsRow> {
+    vec![SettingsRow {
+        id: String::from(VERSION),
+        label: String::from(about::NAME),
+        under: None,
+        value: SettingsValue::Shown {
+            text: String::from(about::VERSION),
+        },
+    }]
+}
+
+fn empty(part: SettingsPart) -> String {
+    let said = &words().settings;
+    match part {
+        SettingsPart::Connectors => String::from(said.connections_empty),
+        SettingsPart::Vault => String::from(said.vault_empty),
+        SettingsPart::Index
+        | SettingsPart::General
+        | SettingsPart::Instructions
+        | SettingsPart::Model
+        | SettingsPart::About => String::new(),
     }
 }
 
@@ -279,6 +279,7 @@ fn text_row(id: &str, label: &str, text: &str, longest: u32) -> SettingsRow {
             text: text.to_owned(),
             longest,
             lines: false,
+            blank: String::new(),
         },
     }
 }
@@ -308,11 +309,12 @@ fn page(
         SettingsPart::Instructions => vec![SettingsRow {
             id: String::from(INSTRUCTIONS),
             label: words().settings.instructions_title.to_owned(),
-            under: Some((words().settings.instructions_about)()),
+            under: None,
             value: SettingsValue::Text {
                 text: settings.instructions.clone(),
                 longest: count(instructions::MAX_LENGTH),
                 lines: true,
+                blank: String::new(),
             },
         }],
         SettingsPart::Model
@@ -324,6 +326,7 @@ fn page(
         part,
         title: title(part),
         rows,
+        empty: empty(part),
         note,
     }
 }
@@ -359,6 +362,7 @@ fn general(settings: &Settings, path: &Path) -> Vec<SettingsRow> {
                 text: AssistantSettings::name_of(settings.assistant.as_ref()),
                 longest: count(ASSISTANT_NAME_LONGEST),
                 lines: false,
+                blank: AssistantSettings::name_of(None),
             },
         },
         SettingsRow {
@@ -388,6 +392,7 @@ fn general(settings: &Settings, path: &Path) -> Vec<SettingsRow> {
                     .unwrap_or_default(),
                 longest: count(PC_NAME_LONGEST),
                 lines: false,
+                blank: crate::peers::unnamed(),
             },
         },
     ]

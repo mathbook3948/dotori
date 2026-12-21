@@ -11,6 +11,10 @@ import {
   FormAsk,
   FormField,
   Hinted,
+  Job,
+  JobEnd,
+  JobNow,
+  JobStep,
   Line,
   Link,
   LinkEvent,
@@ -400,7 +404,7 @@ function personaOf(persona: unknown): Persona | null {
     typeof texture === "string" &&
     typeof body === "string" &&
     typeof top === "string"
-    ? { name, kind, texture, body, top }
+    ? { name, language: wordOf(persona, "language"), kind, texture, body, top }
     : null;
 }
 
@@ -416,6 +420,69 @@ export function previewOf(preview: unknown): Preview | null {
     typeof body === "string"
     ? { tag, title, body }
     : null;
+}
+
+function endOf(ended: unknown): JobEnd | null {
+  return typeof ended === "object" && ended !== null
+    ? {
+        at: time(field(ended, "at")),
+        finished: field(ended, "finished") === true,
+      }
+    : null;
+}
+
+function jobOf(said: object): Job | null {
+  const id = field(said, "id");
+  const title = field(said, "title");
+  const about = field(said, "about");
+  return typeof id === "string" && id !== "" && typeof title === "string"
+    ? {
+        id,
+        title,
+        about: typeof about === "string" ? about.trim() : "",
+        at: time(field(said, "at")),
+        ended: endOf(field(said, "ended")),
+      }
+    : null;
+}
+
+function stepOf(step: unknown, index: number): JobStep | null {
+  if (typeof step !== "object" || step === null) {
+    return null;
+  }
+  const said = field(step, "said");
+  return typeof said === "string"
+    ? { id: String(index), at: time(field(step, "at")), said }
+    : null;
+}
+
+function jobNowOf(now: unknown): JobNow | null {
+  if (typeof now !== "object" || now === null) {
+    return null;
+  }
+  const id = field(now, "id");
+  const steps = field(now, "steps");
+  const count = field(now, "count");
+  if (typeof id !== "string" || id === "") {
+    return null;
+  }
+  const read = (Array.isArray(steps) ? steps : [])
+    .map(stepOf)
+    .filter((step) => step !== null);
+  const first =
+    typeof count === "number" && Number.isSafeInteger(count)
+      ? Math.max(count, read.length) - read.length
+      : 0;
+  return {
+    id,
+    started: time(field(now, "started")),
+    steps: read.map((step, index) => ({
+      ...step,
+      id: String(first + index),
+    })),
+    count: first + read.length,
+    ended: endOf(field(now, "ended")),
+  };
 }
 
 export function heardEvent(
@@ -488,6 +555,14 @@ export function heardEvent(
   }
   if (field(said, "kind") === "notices_gone") {
     return { kind: "noticesGone" };
+  }
+  if (field(said, "kind") === "job") {
+    const job = jobOf(said);
+    return job === null ? null : { kind: "job", job };
+  }
+  if (field(said, "kind") === "job_now") {
+    const now = jobNowOf(field(said, "now"));
+    return now === null ? null : { kind: "jobNow", now };
   }
   if (field(said, "kind") === "traffic") {
     const traffic = trafficOf(said, read);
@@ -607,6 +682,7 @@ function settingsValueOf(said: object): SettingsValue {
       text: wordOf(said, "text"),
       longest: typeof longest === "number" ? longest : 0,
       lines: field(said, "lines") === true,
+      blank: wordOf(said, "blank"),
     };
   }
   if (kind === "choice") {
@@ -644,6 +720,7 @@ function settingsPageOf(said: unknown): SettingsPage {
         ),
       };
     }),
+    empty: wordOf(page, "empty"),
     note: wordOrNull(page, "note"),
   };
 }

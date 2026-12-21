@@ -3,6 +3,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
+use dotori_core::sub_session::Step;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_secret::Secret;
 use serde_json::Value;
@@ -25,6 +26,7 @@ pub(crate) type Answer = Box<dyn FnMut(&Value) -> Vec<Value> + Send>;
 pub(crate) struct Recorded {
     pub(crate) allow: bool,
     pub(crate) asked: Mutex<Vec<PermissionAsk>>,
+    pub(crate) steps: Mutex<Vec<Step>>,
 }
 
 impl Recorded {
@@ -32,6 +34,7 @@ impl Recorded {
         Self {
             allow,
             asked: Mutex::new(Vec::new()),
+            steps: Mutex::new(Vec::new()),
         }
     }
 }
@@ -41,6 +44,10 @@ impl Asker for Recorded {
         self.asked.lock().expect("unpoisoned").push(ask);
         let allow = self.allow;
         Box::pin(async move { allow })
+    }
+
+    fn step(&self, step: Step) {
+        self.steps.lock().expect("unpoisoned").push(step);
     }
 }
 

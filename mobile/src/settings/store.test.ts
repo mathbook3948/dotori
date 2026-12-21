@@ -47,50 +47,51 @@ function desk() {
 }
 
 function page(part: SettingsPage["part"], note: string | null): SettingsPage {
-  return { part, title: part, rows: [], note };
+  return { part, title: part, rows: [], empty: "", note };
 }
 
-test("the index is asked for once someone looks and kept apart from an opened part", () => {
+test("each part is kept on its own, so opening one leaves the others as they were", () => {
   const { link, said, send } = desk();
   const store = settingsStore(link);
   const stop = store.subscribe(() => {});
 
-  send({ kind: "settings", page: page("index", null) });
   store.open("general");
   send({ kind: "settings", page: page("general", null) });
+  store.open("about");
+  send({ kind: "settings", page: page("about", null) });
 
-  expect(said).toEqual(["open:index", "open:general"]);
-  expect(store.snapshot().index?.part).toBe("index");
-  expect(store.snapshot().opened?.part).toBe("general");
+  expect(said).toEqual(["open:general", "open:about"]);
+  expect(store.snapshot().pages.general?.part).toBe("general");
+  expect(store.snapshot().pages.about?.part).toBe("about");
   stop();
 });
 
-test("a change goes to the opened part and its answer, note and all, replaces the page", () => {
+test("a change goes to its part and its answer, note and all, replaces the page", () => {
   const { link, said, send } = desk();
   const store = settingsStore(link);
   const stop = store.subscribe(() => {});
   store.open("general");
 
-  store.set("assistant", "밤톨");
+  store.set("general", "assistant", "밤톨");
   send({ kind: "settings", page: page("general", "too long") });
 
   expect(said.at(-1)).toBe("set:general:assistant:밤톨:-");
-  expect(store.snapshot().opened?.note).toBe("too long");
+  expect(store.snapshot().pages.general?.note).toBe("too long");
   stop();
 });
 
-test("a page for a part no longer open is not shown, and a reconnect asks again", () => {
+test("a reconnect asks again for every part looked at, and keeps what it showed meanwhile", () => {
   const { link, said, send } = desk();
   const store = settingsStore(link);
   const stop = store.subscribe(() => {});
   store.open("general");
   store.open("instructions");
-
   send({ kind: "settings", page: page("general", null) });
+
   send({ kind: "again" });
 
-  expect(store.snapshot().opened).toBeNull();
-  expect(said.slice(-2)).toEqual(["open:index", "open:instructions"]);
+  expect(said.slice(-2)).toEqual(["open:general", "open:instructions"]);
+  expect(store.snapshot().pages.general?.part).toBe("general");
   stop();
 });
 
@@ -109,22 +110,47 @@ test("a change shows at once, before the PC answers, and says what it changed fr
           id: "assistant",
           label: "이름",
           under: null,
-          value: { kind: "text", text: "도토리", longest: 20, lines: false },
+          value: {
+            kind: "text",
+            text: "도토리",
+            longest: 20,
+            lines: false,
+            blank: "",
+          },
         },
       ],
+      empty: "",
       note: "earlier",
     },
   });
 
-  store.set("assistant", "밤톨");
+  store.set("general", "assistant", "밤톨");
 
-  expect(store.snapshot().opened?.rows[0]?.value).toEqual({
+  expect(store.snapshot().pages.general?.rows[0]?.value).toEqual({
     kind: "text",
     text: "밤톨",
     longest: 20,
     lines: false,
+    blank: "",
   });
-  expect(store.snapshot().opened?.note).toBeNull();
+  expect(store.snapshot().pages.general?.note).toBeNull();
   expect(said.at(-1)).toBe("set:general:assistant:밤톨:도토리");
+  stop();
+});
+
+test("looking at a part asks for it, and the part shows what came for it alone", () => {
+  const { link, said, send } = desk();
+  const store = settingsStore(link);
+  const general = store.of("general");
+
+  const stop = general.subscribe(() => {});
+  expect(said).toEqual(["open:general"]);
+  expect(general.snapshot()).toBeNull();
+  send({ kind: "settings", page: page("about", null) });
+  expect(general.snapshot()).toBeNull();
+  send({ kind: "settings", page: page("general", null) });
+
+  expect(general.snapshot()?.part).toBe("general");
+  expect(store.of("general")).toBe(general);
   stop();
 });

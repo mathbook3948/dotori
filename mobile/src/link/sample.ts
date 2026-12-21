@@ -26,6 +26,7 @@ import type {
   SettingsRow,
 } from "./link";
 import { encoded } from "../attach/base64";
+import { FIRST } from "../character.gen";
 
 function run(text: string, bold = false, code = false): Run {
   return { text, bold, code };
@@ -42,8 +43,14 @@ function bold(text: string): Word[] {
 export const SAMPLE_ASK = "샘플";
 export const SAMPLE_THINK = "생각 샘플";
 export const SAMPLE_PERSONA_ASK = "캐릭터 샘플";
+export const SAMPLE_PC_PERSONA = {
+  name: "도토리",
+  language: "ko",
+  ...FIRST,
+} as const;
 export const SAMPLE_PERSONA = {
   name: "밤톨",
+  language: "ko",
   kind: "chestnut",
   texture: "speckle",
   body: "chestnut",
@@ -695,6 +702,14 @@ export const SAMPLE_NO_USAGE: UsageReport = {
 
 export type KeptSettings = Readonly<Record<string, string>>;
 
+export const SAMPLE_COMPUTER = "studio-mac";
+
+export const SAMPLE_BARE_SETTINGS: KeptSettings = {
+  language: "ko",
+  chat_model: "claude-sonnet-5-5",
+  summary_model: "claude-haiku-5-5",
+};
+
 export const SAMPLE_SETTINGS: KeptSettings = {
   assistant: "도토리",
   language: "ko",
@@ -709,19 +724,26 @@ export const SAMPLE_SETTINGS: KeptSettings = {
 const NAME_LONGEST = 20;
 const INSTRUCTIONS_LONGEST = 2000;
 
-const TITLES: Readonly<Record<SettingsPart, string>> = {
-  index: "설정",
-  general: "일반",
-  instructions: "지침",
-  model: "모델",
-  connectors: "연결",
-  vault: "금고",
-  about: "정보",
+type Said = { readonly ko: string; readonly en: string };
+
+const TITLES: Readonly<Record<SettingsPart, Said>> = {
+  index: { ko: "설정", en: "Settings" },
+  general: { ko: "일반", en: "General" },
+  instructions: { ko: "지침", en: "Instructions" },
+  model: { ko: "모델", en: "Models" },
+  connectors: { ko: "연결", en: "Connections" },
+  vault: { ko: "금고", en: "Vault" },
+  about: { ko: "정보", en: "About" },
 };
+
+function inKept(kept: KeptSettings, said: Said): string {
+  return kept["language"] === "en" ? said.en : said.ko;
+}
 
 function settingsRows(
   part: SettingsPart,
   kept: KeptSettings,
+  bare: boolean,
 ): readonly SettingsRow[] {
   if (part === "index") {
     return (
@@ -734,8 +756,8 @@ function settingsRows(
         "about",
       ] as const
     ).map((opened) => ({
-      id: TITLES[opened],
-      label: TITLES[opened],
+      id: opened,
+      label: inKept(kept, TITLES[opened]),
       under: null,
       value: { kind: "opens", part: opened },
     }));
@@ -744,18 +766,19 @@ function settingsRows(
     return [
       {
         id: "assistant",
-        label: "이름",
+        label: inKept(kept, { ko: "이름", en: "Name" }),
         under: null,
         value: {
           kind: "text",
           text: kept["assistant"] ?? "",
           longest: NAME_LONGEST,
           lines: false,
+          blank: "도토리",
         },
       },
       {
         id: "language",
-        label: "언어",
+        label: inKept(kept, { ko: "언어", en: "Language" }),
         under: null,
         value: {
           kind: "choice",
@@ -768,13 +791,14 @@ function settingsRows(
       },
       {
         id: "pc",
-        label: "이 PC",
+        label: inKept(kept, { ko: "이 PC", en: "This PC" }),
         under: null,
         value: {
           kind: "text",
           text: kept["pc"] ?? "",
           longest: NAME_LONGEST,
           lines: false,
+          blank: SAMPLE_COMPUTER,
         },
       },
     ];
@@ -783,14 +807,14 @@ function settingsRows(
     return [
       {
         id: "instructions",
-        label: "지침",
-        under:
-          "도토리가 늘 지키는 규칙이에요. 채팅창에서 바꿔 달라고 부탁해 보세요.",
+        label: inKept(kept, TITLES.instructions),
+        under: null,
         value: {
           kind: "text",
           text: kept["instructions"] ?? "",
           longest: INSTRUCTIONS_LONGEST,
           lines: true,
+          blank: "",
         },
       },
     ];
@@ -799,62 +823,90 @@ function settingsRows(
     return [
       {
         id: "provider",
-        label: "제공자",
+        label: inKept(kept, { ko: "제공자", en: "Provider" }),
         under: null,
         value: { kind: "shown", text: "Anthropic" },
       },
       ...(["chat_model", "summary_model"] as const).map((id) => ({
         id,
-        label: id === "chat_model" ? "대화 모델" : "요약 모델",
+        label: inKept(
+          kept,
+          id === "chat_model"
+            ? { ko: "대화 모델", en: "Chat model" }
+            : { ko: "요약 모델", en: "Summary model" },
+        ),
         under: null,
         value: {
           kind: "text" as const,
           text: kept[id] ?? "",
           longest: 200,
           lines: false,
+          blank: "",
         },
       })),
       {
         id: "api_key",
-        label: "API 키",
+        label: inKept(kept, { ko: "API 키", en: "API key" }),
         under: null,
         value: { kind: "secret", set: (kept["api_key"] ?? "") !== "" },
       },
     ];
   }
   if (part === "connectors") {
-    return [
-      {
-        id: "telegram",
-        label: "Telegram",
-        under: null,
-        value: { kind: "shown", text: "연결돼 있어요" },
-      },
-      {
-        id: "ask:notion",
-        label: "notion",
-        under: "다시 로그인해 주세요",
-        value: {
-          kind: "choice",
-          chosen: kept["ask:notion"] ?? "",
-          options: [
-            { id: "never", label: "안 물어요" },
-            { id: "changes", label: "바꿀 때만" },
-            { id: "every", label: "매번" },
-          ],
-        },
-      },
-    ];
+    return bare
+      ? []
+      : [
+          {
+            id: "telegram",
+            label: "Telegram",
+            under: null,
+            value: {
+              kind: "shown",
+              text: inKept(kept, { ko: "연결돼 있어요", en: "Connected" }),
+            },
+          },
+          {
+            id: "ask:notion",
+            label: "notion",
+            under: inKept(kept, {
+              ko: "다시 로그인해 주세요",
+              en: "Sign in again",
+            }),
+            value: {
+              kind: "choice",
+              chosen: kept["ask:notion"] ?? "",
+              options: [
+                {
+                  id: "never",
+                  label: inKept(kept, { ko: "안 물어요", en: "Never ask" }),
+                },
+                {
+                  id: "changes",
+                  label: inKept(kept, {
+                    ko: "바꿀 때만",
+                    en: "Only for changes",
+                  }),
+                },
+                {
+                  id: "every",
+                  label: inKept(kept, { ko: "매번", en: "Every time" }),
+                },
+              ],
+            },
+          },
+        ];
   }
   if (part === "vault") {
-    return [
-      {
-        id: "bank",
-        label: "bank",
-        under: null,
-        value: { kind: "shown", text: "bank.example.com" },
-      },
-    ];
+    return bare
+      ? []
+      : [
+          {
+            id: "bank",
+            label: "bank",
+            under: null,
+            value: { kind: "shown", text: "bank.example.com" },
+          },
+        ];
   }
   if (part === "about") {
     return [
@@ -869,12 +921,30 @@ function settingsRows(
   return [];
 }
 
+const EMPTY: Readonly<Partial<Record<SettingsPart, Said>>> = {
+  connectors: {
+    ko: "아직 연결한 메신저나 커넥터가 없어요",
+    en: "No messenger or connector is set up yet.",
+  },
+  vault: {
+    ko: "아직 금고에 맡긴 것이 없어요",
+    en: "Nothing is kept in the vault yet.",
+  },
+};
+
 export function settingsPage(
   part: SettingsPart,
   kept: KeptSettings,
   note: string | null,
+  bare = false,
 ): SettingsPage {
-  return { part, title: TITLES[part], rows: settingsRows(part, kept), note };
+  return {
+    part,
+    title: inKept(kept, TITLES[part]),
+    rows: settingsRows(part, kept, bare),
+    empty: inKept(kept, EMPTY[part] ?? { ko: "", en: "" }),
+    note,
+  };
 }
 
 export function settingsRefusal(row: string, value: string): string | null {
@@ -886,3 +956,23 @@ export function settingsRefusal(row: string, value: string): string | null {
     ? `지침은 ${String(longest)}자까지 적을 수 있어요`
     : `이름은 ${String(longest)}자까지 쓸 수 있어요`;
 }
+
+export const SAMPLE_JOB_ASK = "맡김 샘플";
+
+export const SAMPLE_JOB_TITLE = "이번 주 날씨 정리";
+
+export const SAMPLE_JOB_ABOUT =
+  "이번 주 서울 날씨를 찾아서 요일별로 정리해 달라고 했어요.";
+
+export const SAMPLE_JOB_TOLD = "맡겼어요. 다 되면 알려 드릴게요.";
+
+export const SAMPLE_JOB_STEPS: readonly string[] = [
+  "'서울 이번 주 날씨'를 검색했어요",
+  "weather.example에서 페이지를 열었어요",
+  "'서울 미세먼지 예보'를 검색했어요",
+  "날씨.md를 썼어요",
+];
+
+export const SAMPLE_JOB_BACK = "정리했어요. 목요일 오후에만 비가 와요.";
+
+export const SAMPLE_JOB_STEP_MS = 1000;

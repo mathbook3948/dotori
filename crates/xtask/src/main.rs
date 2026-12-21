@@ -10,6 +10,7 @@ mod docs;
 mod forbidden_chars;
 mod formats_kept;
 mod hooks;
+mod publish;
 mod root_entries;
 mod secret_words;
 mod sql_schema;
@@ -34,9 +35,11 @@ fn main() -> ExitCode {
         "docs-write" => docs::write(&workspace_root),
         "secret-words" => secret_words::check(&workspace_root),
         "secret-words-write" => secret_words::write(&workspace_root),
+        "publish" => publish::run(&workspace_root),
+        "release-run" => publish::check_source(std::env::args().nth(2)),
         _ => {
             eprintln!(
-                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write>"
+                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|publish|release-run <run id>>"
             );
             return ExitCode::from(2);
         }

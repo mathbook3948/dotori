@@ -13,6 +13,7 @@ use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::sub_session::SubSessionSpec;
 
+use crate::delegated::Delegated;
 use crate::home::Home;
 use crate::settings::RunnerKind;
 use crate::settings::Settings;
@@ -35,6 +36,7 @@ struct Providers {
     hidden_env: Vec<String>,
     entries: Vec<Provider>,
     approver: Arc<dyn Approver>,
+    delegated: Arc<Delegated>,
 }
 
 impl Providers {
@@ -87,6 +89,7 @@ impl Providers {
             limit: SUB_SESSION_LIMIT,
             hidden_env: self.hidden_env.clone(),
             approver: Arc::clone(&self.approver),
+            steps: self.delegated.steps(&spec),
         }
         .run(spec)
         .await
@@ -104,6 +107,7 @@ pub(super) fn chosen_sub_sessions(
     settings: &Settings,
     shared: Option<Arc<tools::SharedTools>>,
     approver: Arc<dyn Approver>,
+    delegated: Arc<Delegated>,
 ) -> Arc<dyn SubSessionRunner> {
     let sessions = settings.sub_sessions.clone().unwrap_or_default();
     let entries = sessions
@@ -123,6 +127,7 @@ pub(super) fn chosen_sub_sessions(
         hidden_env: settings.guarded_secrets(),
         entries,
         approver,
+        delegated,
     })
 }
 

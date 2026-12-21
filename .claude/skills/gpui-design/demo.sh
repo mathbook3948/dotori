@@ -15,6 +15,7 @@ target="${CARGO_TARGET_DIR:-$repo/target}"
 dotori="$target/debug/dotori"
 model="$target/debug/examples/demo_model"
 screen="$target/debug/examples/demo_screen"
+agent="$target/debug/examples/demo_agent"
 offline="http://127.0.0.1:9"
 
 usage() { sed -n '2,9p' "$0" >&2; exit 2; }
@@ -54,7 +55,7 @@ except sqlite3.Error:
 
 case "$command" in
 start)
-  (cd "$repo" && mise exec -- cargo build --quiet -p dotori --bin dotori --example demo_model --example demo_screen)
+  (cd "$repo" && mise exec -- cargo build --quiet -p dotori --bin dotori --example demo_model --example demo_screen --example demo_agent)
   if ! pgrep -f "Xvfb :$display( |$)" >/dev/null; then
     rm -f "/tmp/.X11-unix/X$display" "/tmp/.X$display-lock"
     background "$home/xvfb.log" Xvfb ":$display" -screen 0 1280x900x24
@@ -67,7 +68,7 @@ start)
   [ -s "$home/model.port" ] || { echo "the fake model did not start; see $home/model.log" >&2; exit 1; }
   port="$(cat "$home/model.port")"
   mkdir -p "$home/data"
-  python3 -I - "$home/data/settings.sqlite3" "$port" <<'EOF'
+  python3 -I - "$home/data/settings.sqlite3" "$port" "$agent" <<'EOF'
 import json, sqlite3, sys
 store = sqlite3.connect(sys.argv[1])
 store.executescript(
@@ -77,7 +78,8 @@ store.executescript(
     "PRAGMA user_version = 1;"
 )
 model = {"provider": "openai-compatible", "base_url": f"http://127.0.0.1:{sys.argv[2]}/v1", "model": "fake"}
-for name, value in [("model", model), ("browser", {"path": "no-browser-in-demo"})]:
+agent = {"providers": [{"id": "0192f0c8-0000-7000-8000-00000000d0e0", "label": "Demo agent", "kind": "claude-code", "command": sys.argv[3]}]}
+for name, value in [("model", model), ("browser", {"path": "no-browser-in-demo"}), ("sub_sessions", agent)]:
     store.execute("INSERT OR REPLACE INTO parts (name, value) VALUES (?, ?)", (name, json.dumps(value)))
 store.execute("INSERT INTO meta (key, value) VALUES ('changes', 1) ON CONFLICT (key) DO UPDATE SET value = value + 1")
 store.commit()

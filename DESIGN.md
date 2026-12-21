@@ -412,7 +412,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - A page's head, its name, what it is for and the search field of its list, stays at the top, and only what is under it scrolls, so the owner can change the search at any point in a long list.
 - The conversation column is always centered in the window. What the chat window holds besides the conversation opens over it, never beside it.
 - What dotori keeps, such as its memory and its routines, is not a setting: each opens on a card over the conversation. The settings hold only what the owner sets.
-- The chat window says nothing while things work. It speaks only when something needs the owner, in one quiet line or a card.
+- The chat window says nothing while things work. It speaks only when something needs the owner, in one quiet line or a card. A job dotori hands off is the one exception: its card stays where it was handed and only tells how the job goes, never asking anything.
 - What dotori needs from the owner, such as a permission, a login or a look at its browser, comes as a card at the end of the conversation, never as a pane or a tab of its own.
 - dotori's replies are as wide as what they hold, up to a share of the column. Every card on dotori's side, and the line that takes its place once answered, takes all of that share whatever it holds, so the cards in a conversation line up with one another and none is wider than a reply can be.
 - A list of things that share the same facts, such as the linked sites, is a table on one card. A column holds one or two lines, the second a `muted` fact, so a narrow window keeps every column readable.
