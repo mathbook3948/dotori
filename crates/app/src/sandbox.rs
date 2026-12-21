@@ -1,4 +1,4 @@
-//! `dotori sandbox install`, which sets Linux up for the sandbox the shell commands of dotori's
+//! `dotori protect install`, which sets Linux up for the sandbox the shell commands of dotori's
 //! model run in: bubblewrap, and on a system that keeps user namespaces from ordinary programs, a
 //! copy of it at a fixed path with an AppArmor profile that lets that copy make them. It runs as
 //! root, from the onboarding window through `pkexec` or by hand with `sudo`.
@@ -24,7 +24,7 @@ const MANAGERS: [(&str, &[&str]); 4] = [
     ("pacman", &["-S", "--noconfirm", "--needed", "bubblewrap"]),
 ];
 
-/// Why the sandbox could not be set up. `dotori sandbox install` ends with the code of its
+/// Why the sandbox could not be set up. `dotori protect install` ends with the code of its
 /// failure, so the onboarding window can say what went wrong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
@@ -55,7 +55,7 @@ const CODES: [(Failure, u8); 4] = [
 ];
 
 impl Failure {
-    /// What came of `dotori sandbox install` that ended with `code`, run through `pkexec`, which
+    /// What came of `dotori protect install` that ended with `code`, run through `pkexec`, which
     /// ends with 126 when the owner dismissed its prompt and 127 when it was not allowed.
     pub(crate) fn of_exit(code: Option<i32>) -> Self {
         match code {
@@ -76,12 +76,22 @@ impl Failure {
     }
 }
 
+/// The subcommand that sets the sandbox up. The owner never hears the word sandbox, so it is
+/// named for what it does; `sandbox` still runs it for older instructions.
+pub(crate) const COMMAND: &str = "protect";
+
+/// The subcommand's older name.
+pub(crate) const OLD_COMMAND: &str = "sandbox";
+
 /// The command that sets the sandbox up, for the owner to run in a terminal.
 pub(crate) fn by_hand() -> String {
     let program = std::env::current_exe()
         .map(|path| path.display().to_string())
         .unwrap_or_else(|_| String::from("dotori"));
-    format!("sudo '{}' sandbox install", program.replace('\'', r"'\''"))
+    format!(
+        "sudo '{}' {COMMAND} install",
+        program.replace('\'', r"'\''")
+    )
 }
 
 /// Whether setting the sandbox up needs the admin prompt, as dotori does not run as root.
@@ -93,7 +103,7 @@ pub(crate) fn needs_admin() -> bool {
     !root
 }
 
-/// Runs `dotori sandbox install` as root: through `pkexec` unless dotori is root already. It
+/// Runs `dotori protect install` as root: through `pkexec` unless dotori is root already. It
 /// waits until that ends.
 pub(crate) fn set_up() -> Result<(), Failure> {
     let program = std::env::current_exe().map_err(|_| Failure::Other)?;
@@ -109,7 +119,7 @@ pub(crate) fn set_up() -> Result<(), Failure> {
     };
     let ended = dotori_native::status(
         command
-            .args(["sandbox", "install"])
+            .args([COMMAND, "install"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit()),
@@ -122,10 +132,10 @@ pub(crate) fn set_up() -> Result<(), Failure> {
     }
 }
 
-/// `dotori sandbox <what>`.
+/// `dotori protect <what>`.
 pub(crate) fn run(what: Option<&str>) -> ExitCode {
     if what != Some("install") {
-        eprintln!("usage: dotori sandbox install");
+        eprintln!("usage: dotori {COMMAND} install");
         return ExitCode::FAILURE;
     }
     match install() {
@@ -134,7 +144,7 @@ pub(crate) fn run(what: Option<&str>) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err((failure, why)) => {
-            eprintln!("dotori: the sandbox is not set up: {why}");
+            eprintln!("dotori: commands are not protected yet: {why}");
             ExitCode::from(failure.code())
         }
     }
@@ -144,7 +154,7 @@ fn install() -> Result<String, (Failure, String)> {
     if !cfg!(target_os = "linux") {
         return Err((
             Failure::Other,
-            String::from("only Linux needs this; macOS has its sandbox already"),
+            String::from("only Linux needs this; macOS protects commands already"),
         ));
     }
     if needs_admin() {
@@ -170,7 +180,7 @@ fn install() -> Result<String, (Failure, String)> {
         ));
     }
     if read(RESTRICTED).is_none_or(|value| value != "1") {
-        return Ok(format!("the sandbox uses {}", bwrap.display()));
+        return Ok(format!("commands are protected with {}", bwrap.display()));
     }
     let apparmor = |why: String| (Failure::NoAppArmor, why);
     let helper = Path::new(HELPER);
@@ -198,7 +208,7 @@ fn install() -> Result<String, (Failure, String)> {
         return Err(apparmor(format!("apparmor_parser ended with {loaded}")));
     }
     Ok(format!(
-        "the sandbox uses {HELPER}, which {PROFILE_PATH} lets make user namespaces"
+        "commands are protected with {HELPER}, which {PROFILE_PATH} lets make user namespaces"
     ))
 }
 

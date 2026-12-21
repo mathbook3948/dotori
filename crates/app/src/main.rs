@@ -101,7 +101,7 @@ use crate::home::Home;
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 const ICON_LARGEST: u32 = 1024;
-const USAGE: &str = "usage: dotori [--version | --tray | window | settings | onboarding | search-eval <file> | sandbox install | icon <side> <file>]\n\
+const USAGE: &str = "usage: dotori [--version | --tray | window | settings | onboarding | search-eval <file> | protect install | icon <side> <file>]\n\
        dotori memory [list [n] | show <id> | search <words> | status]";
 
 fn main() -> ExitCode {
@@ -136,7 +136,10 @@ fn main() -> ExitCode {
             Err(error) => fail(&error),
         };
     }
-    if command.as_deref() == Some("sandbox") {
+    if matches!(
+        command.as_deref(),
+        Some(sandbox::COMMAND | sandbox::OLD_COMMAND)
+    ) {
         return sandbox::run(env::args().nth(2).as_deref());
     }
     if command.as_deref() == Some(desktop::COMMAND) {
