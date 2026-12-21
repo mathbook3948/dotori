@@ -212,11 +212,19 @@ jobs:
           key: ios-${{ runner.os }}
           max-size: 2G
           save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Point ccache's default folder at the one the cache step saves, since React Native's compiler wrapper reads its own config
+        run: |
+          folder="${XDG_CACHE_HOME:-$HOME/Library/Caches}/ccache"
+          mkdir -p "$(dirname "$folder")" "$GITHUB_WORKSPACE/.ccache"
+          rm -rf "$folder"
+          ln -s "$GITHUB_WORKSPACE/.ccache" "$folder"
       - run: mise run mobile-ios
         env:
           USE_CCACHE: "1"
-          CCACHE_DIR: ${{ github.workspace }}/.ccache
-          CCACHE_MAXSIZE: 2G
+      - name: Show what the build's ccache stored and keep it within the cache step's size
+        run: |
+          CCACHE_CONFIGPATH=mobile/node_modules/react-native/scripts/xcode/ccache.conf ccache --show-stats --verbose
+          ccache --cleanup
       - run: bun tools/device.ts ios-shot
         working-directory: mobile
         timeout-minutes: 15
