@@ -171,7 +171,11 @@ export function Chat() {
   }
 
   return (
-    <SafeAreaView testID="screen" style={styles.screen}>
+    <SafeAreaView
+      testID="screen"
+      style={styles.screen}
+      edges={["left", "right", "bottom"]}
+    >
       <KeyboardAvoidingView behavior="padding" style={styles.screen}>
         <View style={styles.lineArea}>
           <BlurTargetView ref={behind} style={styles.lineList}>
@@ -241,13 +245,14 @@ export function Chat() {
             style={[styles.headFade, placed({ height: over })]}
             pointerEvents="none"
           />
-          <View
+          <SafeAreaView
+            edges={["top"]}
             style={styles.headFloat}
             pointerEvents="box-none"
             onLayout={(event) => setOver(event.nativeEvent.layout.height)}
           >
             <ChatHead styles={styles} scheme={scheme} onOpen={setPlacesAt} />
-          </View>
+          </SafeAreaView>
           <Animated.View
             testID="to-latest-place"
             pointerEvents={away ? "box-none" : "none"}
