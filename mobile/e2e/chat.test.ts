@@ -159,6 +159,16 @@ test("a held line opens its menu and the pull after it does not answer", async (
   expect(await page.getByTestId("replying").count()).toBe(0);
 });
 
+test("a screen reader hears each line as one, with who said it", async () => {
+  const page = await opened("light");
+  await talked(page, "hi");
+  const lines = page.getByTestId("line");
+  expect(await lines.nth(0).getAttribute("aria-label")).toBe(
+    `${wordsFor("ko").me}, hi`,
+  );
+  expect(await lines.nth(1).getAttribute("aria-label")).toEndWith(", hi?");
+});
+
 test("a short pull does not answer the line", async () => {
   const page = await opened("light");
   await talked(page, "hi");

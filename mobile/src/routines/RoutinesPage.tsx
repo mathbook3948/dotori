@@ -13,7 +13,7 @@ import { palettes, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { routines } from ".";
 
-const REMOVING = { name: "delete", label: words.removeRoutine };
+const REMOVING = [{ name: "delete", label: words.removeRoutine }];
 
 export function RoutinesPage() {
   const scheme = useScheme();
@@ -145,7 +145,8 @@ function Routine({
       color={palette.danger}
       said={{
         label: row.about === "" ? row.name : `${row.name}, ${row.about}`,
-        action: REMOVING,
+        actions: REMOVING,
+        onAction: () => routines.remove(row.id),
       }}
       onPulled={() => routines.remove(row.id)}
     >

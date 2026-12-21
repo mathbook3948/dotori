@@ -54,7 +54,11 @@ export function Pulled({
   readonly styles: Sheet;
   readonly icon: keyof typeof Ionicons.glyphMap;
   readonly color: string;
-  readonly said?: { readonly label: string; readonly action: PullAction };
+  readonly said?: {
+    readonly label: string;
+    readonly actions: readonly PullAction[];
+    readonly onAction: (name: string) => void;
+  };
   readonly onPulled: () => void;
   readonly heldBy?: ReturnType<typeof useLongPressGesture>;
   readonly children: ReactNode;
@@ -117,8 +121,10 @@ export function Pulled({
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         accessible={said !== undefined}
         accessibilityLabel={said?.label}
-        accessibilityActions={said === undefined ? undefined : [said.action]}
-        onAccessibilityAction={onPulled}
+        accessibilityActions={said?.actions}
+        onAccessibilityAction={(event) =>
+          said?.onAction(event.nativeEvent.actionName)
+        }
       >
         <Animated.View
           pointerEvents="none"
