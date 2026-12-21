@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::time::Duration;
+use std::time::Instant;
 
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
@@ -44,8 +45,8 @@ pub fn open(
     let fail = |error: rusqlite::Error| format!("{}: {error}", path.display());
     let connection = Connection::open(path).map_err(fail)?;
     connection.busy_timeout(BUSY).map_err(fail)?;
-    let found = kept_version(&connection).map_err(fail)?;
-    if found == NEW && has_tables(&connection).map_err(fail)? {
+    let (found, tables) = kept_state(&connection).map_err(fail)?;
+    if found == NEW && tables {
         return Err(format!(
             "{} holds tables but no format, so this dotori does not read it",
             path.display()
@@ -63,9 +64,7 @@ pub fn open(
             path.display()
         ));
     }
-    connection
-        .query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))
-        .map_err(fail)?;
+    in_wal(&connection).map_err(fail)?;
     connection
         .execute_batch("PRAGMA synchronous = NORMAL")
         .map_err(fail)?;
@@ -156,6 +155,28 @@ impl Scrubbing {
     pub fn pending(&self) -> bool {
         self.pending
     }
+}
+
+fn in_wal(connection: &Connection) -> rusqlite::Result<()> {
+    let until = Instant::now() + BUSY;
+    loop {
+        match connection.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(())) {
+            Err(rusqlite::Error::SqliteFailure(failure, _))
+                if failure.code == rusqlite::ErrorCode::DatabaseBusy && Instant::now() < until =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            done => return done,
+        }
+    }
+}
+
+fn kept_state(connection: &Connection) -> rusqlite::Result<(i64, bool)> {
+    let reading = connection.unchecked_transaction()?;
+    let tables = has_tables(&reading)?;
+    let found = kept_version(&reading)?;
+    reading.commit()?;
+    Ok((found, tables))
 }
 
 fn kept_version(connection: &Connection) -> rusqlite::Result<i64> {
