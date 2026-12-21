@@ -6,8 +6,6 @@ use std::error::Error;
 use std::path::Path;
 use std::process::Command;
 
-const BASE: &str = "origin/main";
-
 /// Every kept schema of `base`, by path, with the text that path holds in `base` and now.
 pub fn violations(kept: &[(String, String, Option<String>)]) -> Vec<String> {
     let mut found = Vec::new();
@@ -34,24 +32,23 @@ fn git(workspace_root: &Path, args: &[&str]) -> Result<Option<Vec<u8>>, Box<dyn 
 }
 
 pub fn run(workspace_root: &Path) -> Result<Vec<String>, Box<dyn Error>> {
-    let found = |base: &str| git(workspace_root, &["rev-parse", "--verify", "--quiet", base]);
-    let base = if found(BASE)?.is_some() {
-        BASE
-    } else {
-        git(
-            workspace_root,
-            &[
-                "fetch",
-                "--quiet",
-                "--no-tags",
-                "--depth=1",
-                "origin",
-                "main",
-            ],
-        )?
-        .ok_or("cannot fetch main to compare the kept schemas with")?;
-        "FETCH_HEAD"
-    };
+    let shallow = git(workspace_root, &["rev-parse", "--is-shallow-repository"])?
+        .is_some_and(|out| out.starts_with(b"true"));
+    let mut fetch = vec!["fetch", "--quiet", "--no-tags"];
+    if shallow {
+        fetch.push("--unshallow");
+    }
+    fetch.extend(["origin", "main"]);
+    git(workspace_root, &fetch)?.ok_or("cannot fetch main to compare the kept schemas with")?;
+    let base = "FETCH_HEAD";
+    let on_main = git(
+        workspace_root,
+        &["merge-base", "--is-ancestor", "HEAD", base],
+    )?
+    .is_some();
+    if on_main {
+        return Ok(Vec::new());
+    }
     let listed = git(
         workspace_root,
         &["ls-tree", "-r", "--name-only", base, "--", "crates"],
