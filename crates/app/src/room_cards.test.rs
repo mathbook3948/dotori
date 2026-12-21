@@ -1073,9 +1073,8 @@ async fn a_skill_asked_in_a_chat_room_goes_there_as_plain_rows_without_the_tool_
         [
             (String::from("이름"), String::from("pay")),
             (String::from("설명"), String::from("Pays bills.")),
-            (String::from("지침"), String::from("Open the portal.")),
         ],
-        "no row names the tool"
+        "no row names the tool or holds the instructions"
     );
     assert_eq!(labels(&card), ["거절", "허락"]);
 }

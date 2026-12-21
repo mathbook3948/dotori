@@ -148,18 +148,22 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
 }
 
 /// The fields of the card that asks the owner to set up or change a routine. It shows the whole
-/// routine as it would be saved, its check in full, and never only what changed.
+/// routine as it would be saved, never only what changed, and says what it does with its
+/// description and what its check may reach, never with the task the model reads or the check's
+/// code.
 pub(crate) mod shown {
     pub(crate) const NAME: &str = "routine_name";
     pub(crate) const SCHEDULE: &str = "routine_schedule";
-    pub(crate) const TASK: &str = "routine_task";
+    pub(crate) const DESCRIPTION: &str = "routine_description";
     pub(crate) const DELIVER: &str = "routine_deliver";
-    pub(crate) const CHECK: &str = "routine_check";
     pub(crate) const SECRETS: &str = "routine_secrets";
     pub(crate) const TOOLS: &str = "routine_tools";
     pub(crate) const HOSTS: &str = "routine_hosts";
     /// The call as the model made it, which only dotori reads.
     pub(crate) const ASKED: &str = "routine_asked";
+    /// The whole file the card would save, which only dotori reads, so an allowed card saves
+    /// nothing once the routine became another.
+    pub(crate) const SAVED: &str = "routine_saved";
 }
 
 fn pauses(input: &Value) -> bool {
@@ -174,12 +178,11 @@ fn card(draft: &Draft, lent: &[Lent]) -> Map<String, Value> {
     let mut fields = Map::new();
     fields.insert(String::from(shown::NAME), json!(meta.name));
     fields.insert(String::from(shown::SCHEDULE), json!(meta.schedule.said()));
-    fields.insert(String::from(shown::TASK), json!(meta.task));
+    if !meta.description.is_empty() {
+        fields.insert(String::from(shown::DESCRIPTION), json!(meta.description));
+    }
     if meta.deliver_to != routines::Deliver::Chat {
         fields.insert(String::from(shown::DELIVER), json!(meta.deliver_to.name()));
-    }
-    if let Some(check) = draft.check() {
-        fields.insert(String::from(shown::CHECK), json!(check.trim()));
     }
     if !lent.is_empty() {
         let lines: Vec<String> = lent
@@ -192,6 +195,7 @@ fn card(draft: &Draft, lent: &[Lent]) -> Map<String, Value> {
         fields.insert(String::from(shown::TOOLS), json!(meta.tool_names));
         fields.insert(String::from(shown::HOSTS), json!(meta.hosts));
     }
+    fields.insert(String::from(shown::SAVED), json!(draft.source));
     fields
 }
 
@@ -241,9 +245,15 @@ impl MainTools {
     pub(super) async fn routine(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
         let failed = |detail| ToolError { detail };
         self.turn.owners().map_err(failed)?;
-        let input: Value = serde_json::from_str(&call.input)
-            .map_err(|error| failed(format!("the input is not JSON: {error}")))?;
+        let input: Value = match serde_json::from_str(&call.input) {
+            Ok(Value::Object(fields)) => {
+                Value::Object(self.routines.dated(fields, ms(SystemTime::now())))
+            }
+            Ok(other) => other,
+            Err(error) => return Err(failed(format!("the input is not JSON: {error}"))),
+        };
         let pauses = call.name == routines::EDIT && pauses(&input);
+        let asked = input.to_string();
         let (draft, lent) = self.drafted(&call.name, input).await.map_err(failed)?;
         if pauses {
             self.turn.spoke().map_err(failed)?;
@@ -268,7 +278,7 @@ impl MainTools {
             .clone()
             .ok_or_else(|| failed(String::from("a routine cannot be set up here")))?;
         let mut fields = card(&draft, &lent);
-        fields.insert(String::from(shown::ASKED), Value::from(call.input.clone()));
+        fields.insert(String::from(shown::ASKED), Value::from(asked));
         let card = ToolCall {
             input: Value::Object(fields).to_string(),
             ..call

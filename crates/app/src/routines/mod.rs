@@ -481,7 +481,9 @@ impl Routines {
         })
     }
 
-    fn dated(&self, mut fields: Map<String, Value>, now_ms: i64) -> Map<String, Value> {
+    /// `fields` with today as the start of a schedule every two or more weeks that names none, so
+    /// a routine drafted again later keeps the same weeks.
+    pub(crate) fn dated(&self, mut fields: Map<String, Value>, now_ms: i64) -> Map<String, Value> {
         if let Some(Value::Object(schedule)) = fields.get_mut("schedule")
             && schedule
                 .get("every_weeks")

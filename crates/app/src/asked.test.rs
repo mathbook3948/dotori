@@ -192,7 +192,7 @@ fn the_skill_tools_are_the_assistants_own_and_each_card_says_what_it_asks() {
 }
 
 #[test]
-fn a_new_skill_card_holds_its_whole_body_and_lists_its_other_files() {
+fn a_new_skill_card_names_its_other_files_and_leaves_their_text_out() {
     let input = serde_json::to_string(&draft(&[
         ("SKILL.md", MAIN_TEXT),
         ("references/login.md", "Use the vault."),
@@ -201,13 +201,11 @@ fn a_new_skill_card_holds_its_whole_body_and_lists_its_other_files() {
 
     let card = skill_card("add_skill", &input).expect("a card");
 
-    assert_eq!(card.body.as_deref(), Some("# Pay\n\nOpen the portal."));
     assert_eq!(
         card.files,
         [SkillFile {
             path: String::from("references/login.md"),
             shown: None,
-            text: Some(String::from("Use the vault.")),
         }]
     );
     assert!(skill_card("run_shell", &input).is_none());
@@ -249,41 +247,39 @@ fn a_skill_card_reads_as_rows_with_the_owners_labels_for_a_chat_room() {
                 String::from("From"),
                 String::from("https://github.com/acme/skills/tree/main/pay")
             ),
-            (
-                String::from("Instructions"),
-                String::from("# Pay\n\nOpen the portal.")
-            ),
             (String::from("Other files"), String::from("scripts/run.js")),
-            (String::from("scripts/run.js"), String::from("x")),
             (String::from("Not imported"), String::from("README.md")),
         ]
     );
 }
 
 #[test]
-fn an_edit_card_shows_the_old_and_new_text_and_a_removal_only_what_goes() {
+fn an_edit_card_names_the_skill_and_the_other_file_it_changes_and_a_removal_only_the_skill() {
     speak(Language::English);
-    let mut edited = draft(&[("SKILL.md", MAIN_TEXT)]);
-    edited.edit = Some(skill_tools::Edit {
-        file: String::from("SKILL.md"),
-        old: String::from("Open the portal."),
-        new: String::from("Open the new portal."),
-    });
-    let (fields, _) = asked_fields(
-        "edit_skill",
-        &serde_json::to_string(&edited).expect("json"),
-        false,
-    );
-    let keys: Vec<&str> = fields.iter().map(|(key, _)| key.as_str()).collect();
+    let edit = |file: &str| {
+        let mut edited = draft(&[("SKILL.md", MAIN_TEXT), ("references/login.md", "a")]);
+        edited.edit = Some(skill_tools::Edit {
+            file: String::from(file),
+            old: String::from("Open the portal."),
+            new: String::from("Open the new portal."),
+        });
+        asked_fields(
+            "edit_skill",
+            &serde_json::to_string(&edited).expect("json"),
+            false,
+        )
+        .0
+    };
+    let keys = |fields: Vec<(String, String)>| -> Vec<String> {
+        fields.into_iter().map(|(key, _)| key).collect()
+    };
+    assert_eq!(keys(edit("SKILL.md")), ["skill_name", "skill_description"]);
     assert_eq!(
-        keys,
-        [
-            "skill_name",
-            "skill_description",
-            "skill_file",
-            "old",
-            "new"
-        ]
+        edit("references/login.md").last(),
+        Some(&(
+            String::from("skill_files"),
+            String::from("references/login.md (Changed)")
+        ))
     );
 
     let mut removed = draft(&[]);
@@ -293,60 +289,29 @@ fn an_edit_card_shows_the_old_and_new_text_and_a_removal_only_what_goes() {
         &serde_json::to_string(&removed).expect("json"),
     )
     .expect("a card");
-    assert_eq!(
-        (card.name.as_str(), card.body, card.files.len()),
-        ("pay", None, 0)
-    );
+    assert_eq!((card.name.as_str(), card.files.len()), ("pay", 0));
 }
 
 #[test]
-fn a_long_skill_body_is_cut_for_a_chat_room_and_whole_in_the_window() {
-    speak(Language::English);
+fn a_skill_card_shows_no_instructions_or_file_text_anywhere() {
     let long = format!(
         "---\nname: pay\ndescription: Pays.\n---\n{}",
         "word ".repeat(400)
     );
-    let input = serde_json::to_string(&draft(&[("SKILL.md", &long)])).expect("json");
-
-    let (cut, shortened) = asked_fields("add_skill", &input, false);
-    let (whole, _) = asked_fields("add_skill", &input, true);
-
-    assert!(shortened);
-    let body = |fields: &[(String, String)]| {
-        fields
-            .iter()
-            .find(|(key, _)| key == "skill_body")
-            .map(|(_, value)| value.clone())
-            .expect("a body")
-    };
-    assert!(body(&cut).chars().count() < 700);
-    assert_eq!(body(&whole).trim(), "word ".repeat(400).trim());
-}
-
-#[test]
-fn a_script_of_a_skill_is_shown_under_its_path_and_cut_only_for_a_chat_room() {
-    speak(Language::English);
     let script = "await page.click('x');\n".repeat(60);
-    let input = serde_json::to_string(&draft(&[
-        ("SKILL.md", MAIN_TEXT),
-        ("scripts/run.js", &script),
-    ]))
-    .expect("json");
+    let input = serde_json::to_string(&draft(&[("SKILL.md", &long), ("scripts/run.js", &script)]))
+        .expect("json");
 
-    let (cut, was_cut) = asked_fields("fetch_skill", &input, false);
-    let (whole, _) = asked_fields("fetch_skill", &input, true);
-
-    assert!(was_cut);
-    let shown = |fields: &[(String, String)]| {
-        fields
-            .iter()
-            .find(|(key, _)| key == "scripts/run.js")
-            .map(|(_, value)| value.clone())
-            .expect("the script under its path")
-    };
-    assert!(shown(&cut).len() < script.len());
-    assert!(shown(&cut).starts_with("await page.click('x');"));
-    assert_eq!(shown(&whole), script.trim_end());
+    for whole in [false, true] {
+        let (fields, cut) = asked_fields("fetch_skill", &input, whole);
+        assert!(!cut);
+        assert!(
+            fields
+                .iter()
+                .all(|(_, value)| !value.contains("word") && !value.contains("page.click")),
+            "{fields:?}"
+        );
+    }
 }
 
 #[test]
