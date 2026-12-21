@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRef, type ComponentRef } from "react";
+import { useRef, useSyncExternalStore, type ComponentRef } from "react";
 import { Image, Text, View } from "react-native";
 import {
   GestureDetector,
@@ -9,6 +9,8 @@ import type { Line, Quote, SentFile } from "../link/link";
 import type { Sought } from "./store";
 import { palettes, type Scheme } from "../theme";
 import { lift } from "../feel";
+import { persona } from "../persona";
+import { words } from "../words";
 import Animated from "react-native-reanimated";
 import { ICON, moving, type Sheet } from "./look";
 import { Pulled } from "./Pulled";
@@ -18,6 +20,11 @@ import { Quoted, Said } from "./Said";
 import { chat } from ".";
 
 const HOLD_MS = 320;
+const REPLYING = [{ name: "reply", label: words.reply }];
+const REPLYING_OR_QUOTED = [
+  ...REPLYING,
+  { name: "quoted", label: words.toQuoted },
+];
 
 export function ChatLine({
   line,
@@ -37,6 +44,12 @@ export function ChatLine({
   readonly onQuote: (quote: Quote) => void;
 }) {
   const bubble = useRef<ComponentRef<typeof View>>(null);
+  const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
+  const by = line.speaker === "owner" ? words.me : look.name;
+  const what =
+    line.text === ""
+      ? line.files.map((file) => file.name).join(", ")
+      : line.text;
 
   const press = useLongPressGesture({
     runOnJS: true,
@@ -65,6 +78,17 @@ export function ChatLine({
         color={palettes[scheme].muted}
         heldBy={press}
         onPulled={() => chat.reply(line)}
+        said={{
+          label: `${by}, ${what}`,
+          actions: line.quote === null ? REPLYING : REPLYING_OR_QUOTED,
+          onAction: (name) => {
+            if (name === "reply") {
+              chat.reply(line);
+            } else if (name === "quoted" && line.quote !== null) {
+              onQuote(line.quote);
+            }
+          },
+        }}
       >
         {flash === null ? null : (
           <Animated.View
