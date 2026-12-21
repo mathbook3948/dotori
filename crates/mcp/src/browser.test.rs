@@ -18,6 +18,7 @@ use super::events::private_among;
 use super::fill::CHOOSE;
 use super::fill::IN_POPUP;
 use super::fill::Looked;
+use super::fill::Reach;
 use super::fill::SEAL_WAIT;
 use super::fill::after_button;
 use super::fill::settled;
@@ -4807,6 +4808,7 @@ async fn a_page_and_its_frames_find_no_account_chooser_to_ask_for() {
 #[test]
 fn a_login_is_judged_once_on_the_page_it_left_and_only_on_its_own_origin() {
     let looked = |origin: Option<&str>, href: &str, loader: &str, asks: Option<bool>| Looked {
+        closed: false,
         origin: origin.map(str::to_owned),
         href: href.to_owned(),
         loader: Some(loader.to_owned()),
@@ -4849,6 +4851,18 @@ fn a_login_is_judged_once_on_the_page_it_left_and_only_on_its_own_origin() {
             at
         ),
         Login::Stays
+    );
+    assert_eq!(
+        after_button(
+            &Looked {
+                closed: true,
+                ..Looked::default()
+            },
+            "a",
+            at
+        ),
+        Login::Past,
+        "a window that closes once its login button is pressed went through"
     );
     assert_eq!(
         after_button(
@@ -5426,6 +5440,186 @@ async fn the_tools_act_in_a_window_the_page_opens_until_it_closes() {
         window.browser.screen.state.lock().expect("unpoisoned")["popup"],
         false
     );
+}
+
+const SIGN_IN_ELSEWHERE: &str = "<html><head><title>Shop</title></head><body>\
+<p id=said>nothing yet</p>\
+<button id=provider onclick=\"window.open('https://other.test/signin', 'signin', 'width=400,height=500')\">Sign in with Other</button>\
+<script>addEventListener('message', (event) => { if (event.origin === 'https://other.test') document.getElementById('said').textContent = event.data; });</script>\
+</body></html>";
+const PROVIDER: &str = "<html><head><title>Other</title></head><body>\
+<form onsubmit=\"event.preventDefault();window.opener.postMessage('got '+document.getElementById('who').value+' '+document.getElementById('word').value.length, 'https://shop.test');window.close()\">\
+<input type=email id=who aria-label=Email><input type=password id=word aria-label=Password>\
+<button>Next</button></form></body></html>";
+
+fn provider_account() -> card::Account {
+    card::Account {
+        site: String::from("Other"),
+        origin: String::from("https://other.test"),
+        trusted: true,
+        page: Some(String::from("/signin")),
+        ..account("me@example.com", "hunter22!")
+    }
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_kept_account_logs_in_through_a_window_a_page_opens_at_another_site() {
+    let accounts = Arc::new(KeptHere::default());
+    accounts.keep(&provider_account()).expect("kept");
+    let window = watched(
+        &[("/start", SIGN_IN_ELSEWHERE), ("/signin", PROVIDER)],
+        Some(accounts),
+    )
+    .await;
+    window.open("https://shop.test/start").await;
+    let opened = window
+        .call(
+            RUN,
+            json!({ "code": "await page.locator('#provider').click();" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert!(opened.contains(POPUP_NOTE), "{opened}");
+    assert!(opened.contains("[2] input password"), "{opened}");
+
+    let told = window
+        .call(FILL_LOGIN, json!({ "id": 1, "password": 2, "submit": 3 }))
+        .await
+        .expect("joined")
+        .expect("logged in");
+
+    assert_eq!(
+        window
+            .in_page("document.getElementById('said').textContent")
+            .await,
+        "got me@example.com 9"
+    );
+    assert!(!told.contains("hunter22"), "{told}");
+    assert!(
+        !told.contains(POPUP_NOTE),
+        "the window closed itself, so the page that opened it shows: {told}"
+    );
+    assert_eq!(
+        window.browser.screen.state.lock().expect("unpoisoned")["popup"],
+        false
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn the_owner_fills_a_card_in_a_window_another_site_opened_and_the_account_is_kept() {
+    let accounts = Arc::new(KeptHere::default());
+    let mut window = watched(
+        &[("/start", SIGN_IN_ELSEWHERE), ("/signin", PROVIDER)],
+        Some(Arc::clone(&accounts) as Arc<dyn Accounts>),
+    )
+    .await;
+    window.open("https://shop.test/start").await;
+    window
+        .call(
+            RUN,
+            json!({ "code": "await page.locator('#provider').click();" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+
+    let filling = window.call(
+        FILL,
+        json!({
+            "title": "Other",
+            "site": "Other",
+            "fields": [
+                { "ref": 1, "label": "Email", "kind": "text" },
+                { "ref": 2, "label": "Password", "kind": "secret" }
+            ],
+            "submit": { "ref": 3, "label": "Next" }
+        }),
+    );
+    let card = window.card().await;
+    assert_eq!(card["host"], "other.test");
+    window
+        .answer(json!({
+            "kind": "fill", "id": card["id"], "press": 3,
+            "values": [{ "ref": 1, "value": "me@example.com" }, { "ref": 2, "value": "hunter22!" }],
+            "keep": { "id": "me@example.com" }
+        }))
+        .await;
+    let told = filling.await.expect("joined").expect("filled");
+
+    assert_eq!(
+        window
+            .in_page("document.getElementById('said').textContent")
+            .await,
+        "got me@example.com 9"
+    );
+    assert!(!told.contains("hunter22"), "{told}");
+    let kept: Vec<Option<String>> = accounts
+        .find("https://other.test")
+        .expect("read")
+        .into_iter()
+        .map(|account| account.id)
+        .collect();
+    assert_eq!(kept, [Some(String::from("me@example.com"))], "{told}");
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn the_code_closes_a_window_the_page_opened_but_never_the_tab_itself() {
+    let window = watched(
+        &[("/start", SIGN_IN_ELSEWHERE), ("/signin", PROVIDER)],
+        None,
+    )
+    .await;
+    window.open("https://shop.test/start").await;
+    let run = |code: &str| window.call(RUN, json!({ "code": code }));
+    run("await page.locator('#provider').click();")
+        .await
+        .expect("joined")
+        .expect("ran");
+
+    let closed = run("await page.close();")
+        .await
+        .expect("joined")
+        .expect("closed");
+    assert!(!closed.contains(POPUP_NOTE), "{closed}");
+    assert!(closed.contains("Sign in with Other"), "{closed}");
+    assert_eq!(
+        window.browser.screen.state.lock().expect("unpoisoned")["popup"],
+        false
+    );
+
+    let refused = run("await page.close();")
+        .await
+        .expect("joined")
+        .expect_err("the tab stays");
+    assert!(refused.contains("stays open"), "{refused}");
+}
+
+#[test]
+fn a_window_reaches_another_only_at_its_origin_or_through_a_widened_one() {
+    let at = |origin: &str, keyed: bool| Reach {
+        origin: reqwest::Url::parse(origin).ok(),
+        keyed,
+    };
+    assert!(at("https://shop.test", true).reaches(&at("https://shop.test", true)));
+    assert!(!at("https://shop.test", true).reaches(&at("https://other.test", true)));
+    assert!(
+        !at("https://shop.test", true).reaches(&at("https://up.shop.test", true)),
+        "origin-keyed documents of one site stay apart"
+    );
+    assert!(
+        at("https://shop.test", false).reaches(&at("https://up.shop.test", false)),
+        "document.domain could join them"
+    );
+    assert!(
+        !at("https://shop.test", false).reaches(&at("https://up.shop.test", true)),
+        "an origin-keyed document never widens its origin"
+    );
+    assert!(!at("http://shop.test", false).reaches(&at("https://up.shop.test", false)));
+    assert!(!at("null", false).reaches(&at("https://shop.test", false)));
 }
 
 #[test]

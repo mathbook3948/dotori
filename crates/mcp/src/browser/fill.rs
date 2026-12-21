@@ -28,6 +28,8 @@ use super::other_pages;
 use super::owner_holds;
 use super::page::Page;
 use super::page::in_world;
+use super::tabs::Window;
+use super::tool::POPUP_NOTE;
 use super::touched;
 use crate::Tab;
 use crate::card;
@@ -61,10 +63,7 @@ impl Browser {
         let (running, main) = self.open(tab).await?;
         let _acting = main.acting.lock().await;
         self.show(&running, &main, *tab == Tab::Main).await;
-        if main.has_popup() {
-            return Err(String::from(IN_POPUP));
-        }
-        let page = Page::own(&running, &main);
+        let page = Page::new(&running, &main);
         if *tab == Tab::Main {
             self.settle_pending(&page).await;
         }
@@ -73,6 +72,9 @@ impl Browser {
         if marked.touched || marked.sealed {
             self.close_others(&page).await?;
             return Err(touched());
+        }
+        if reached_from_others(&page).await? {
+            return Err(String::from(IN_POPUP));
         }
         let refs = page.world(false).await?;
         let mut nodes = Vec::new();
@@ -118,6 +120,7 @@ impl Browser {
             loader,
             roles: roles.to_vec(),
             nodes,
+            window: Arc::clone(&page.window),
         })
     }
 
@@ -154,7 +157,7 @@ impl Browser {
         let (running, main) = self.open(tab).await?;
         let _acting = main.acting.lock().await;
         self.working(true);
-        let page = Page::own(&running, &main);
+        let page = Page::new(&running, &main).at(Arc::clone(&card.window));
         let mut typed = Vec::new();
         let done = self.steps(&page, card, steps, &mut typed).await;
         let login = if logs_in && !typed.is_empty() && done.is_ok() {
@@ -162,21 +165,26 @@ impl Browser {
         } else {
             None
         };
-        let cleared = if typed.is_empty() {
+        let cleared = if typed.is_empty() || page.closed() {
             Ok(())
         } else {
             clear_typed(&page, card, &typed).await
         };
-        let shown = match (cleared, page.guard().await) {
+        let now = if page.closed() {
+            Page::new(&running, &main)
+        } else {
+            page.at(Arc::clone(&card.window))
+        };
+        let shown = match (cleared, now.guard().await) {
             (Err(error), _) | (_, Err(error)) => Err(error),
-            (Ok(()), Ok(())) => page.snapshot().await,
+            (Ok(()), Ok(())) => now.snapshot().await,
         };
         let still = !typed.is_empty()
             && page
                 .document()
                 .await
                 .is_ok_and(|(_, loader)| loader == card.loader);
-        let stored = self.stored_secrets(&page).await;
+        let stored = self.stored_secrets(&now).await;
         let stopped = page.marked(&card.loader).stopped;
         self.working(false);
         if stopped {
@@ -185,6 +193,11 @@ impl Browser {
         done?;
         let shown = self.released(&shown?, &stored)?;
         let shown = fetch::window(&shown, 0, SHOWN);
+        let shown = if now.in_popup() {
+            format!("{POPUP_NOTE}\n\n{shown}")
+        } else {
+            shown
+        };
         Ok(Ran {
             page: if still {
                 format!("{shown}\n\n{}", still_sealed())
@@ -202,6 +215,9 @@ impl Browser {
         steps: Vec<Step>,
         typed: &mut Vec<i64>,
     ) -> Result<(), String> {
+        if page.closed() {
+            return Err(String::from(CHANGED));
+        }
         let (frame, loader) = page.document().await?;
         if loader != card.loader {
             return Err(String::from(CHANGED));
@@ -263,6 +279,9 @@ impl Browser {
                     if !other_pages(page).await?.is_empty() {
                         return Err(String::from(OTHER_WINDOW));
                     }
+                    if reached_from_others(page).await? {
+                        return Err(String::from(IN_POPUP));
+                    }
                     let focused = on("focus", at, Value::Null).await?;
                     if focused.get("focused").and_then(Value::as_bool) != Some(true) {
                         return Err(format!(
@@ -312,8 +331,14 @@ impl Browser {
                         click(at).await?;
                     }
                 }
-                Step::Click(at) => click(at).await?,
+                Step::Click(at) => match click(at).await {
+                    Err(_) if page.closed() => {}
+                    clicked => clicked?,
+                },
             }
+        }
+        if page.closed() {
+            return Ok(());
         }
         if typed.is_empty() {
             time::sleep(PRESS_PAUSE).await;
@@ -714,6 +739,66 @@ async fn check_in_world(
     }
 }
 
+/// Whether a window other than `page` that stays open with it could reach into the document
+/// it shows: one at the same origin, or on the same site while both of them let
+/// `document.domain` widen their origins. The tab's own page reaches into nothing that it opened
+/// at another origin, so a login a page opens at its sign-in provider takes cards.
+pub(super) async fn reached_from_others(page: &Page<'_>) -> Result<bool, String> {
+    if !page.in_popup() {
+        return Ok(false);
+    }
+    let here = Reach::of(page).await?;
+    for window in page.kept() {
+        if Arc::ptr_eq(&window, &page.window) {
+            continue;
+        }
+        if Reach::of(&page.at(window)).await?.reaches(&here) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Where a window's document is, as far as reaching into another window goes.
+pub(super) struct Reach {
+    /// The document's origin, or nothing for an opaque one.
+    pub(super) origin: Option<Url>,
+    /// Whether the document's agent cluster is keyed by its origin, which keeps
+    /// `document.domain` from widening it.
+    pub(super) keyed: bool,
+}
+
+impl Reach {
+    async fn of(page: &Page<'_>) -> Result<Self, String> {
+        let seen = page.evaluate(REACH).await?;
+        Ok(Self {
+            origin: seen
+                .get("origin")
+                .and_then(Value::as_str)
+                .and_then(|origin| Url::parse(origin).ok()),
+            keyed: seen.get("keyed").and_then(Value::as_bool) == Some(true),
+        })
+    }
+
+    /// Whether a document here can reach into the DOM of `other`.
+    pub(super) fn reaches(&self, other: &Self) -> bool {
+        let (Some(one), Some(two)) = (&self.origin, &other.origin) else {
+            return false;
+        };
+        if one.origin() == two.origin() {
+            return true;
+        }
+        let site = |url: &Url| {
+            let host = url.host_str().unwrap_or_default();
+            let labels: Vec<&str> = host.rsplit('.').take(2).collect();
+            (url.scheme().to_owned(), labels.join("."))
+        };
+        !self.keyed && !other.keyed && site(one) == site(two)
+    }
+}
+
+const REACH: &str = "({ origin: location.origin, keyed: self.originAgentCluster === true })";
+
 async fn clear_typed(page: &Page<'_>, card: &Checked, typed: &[i64]) -> Result<(), String> {
     let (frame, loader) = page.document().await?;
     if loader != card.loader {
@@ -757,6 +842,7 @@ pub(super) async fn look(page: &Page<'_>) -> Looked {
         .unwrap_or_default()
         .to_owned();
     Looked {
+        closed: page.closed(),
         origin: Url::parse(&href)
             .ok()
             .map(|url| url.origin().ascii_serialization()),
@@ -767,6 +853,9 @@ pub(super) async fn look(page: &Page<'_>) -> Looked {
 }
 
 pub(super) fn after_button(looked: &Looked, loader: &str, url: &str) -> Login {
+    if looked.closed {
+        return Login::Past;
+    }
     let moved = looked.loader.as_deref().is_some_and(|now| now != loader) || looked.href != url;
     match (looked.asks, moved) {
         (Some(true), true) => Login::Asks,
@@ -895,11 +984,10 @@ const CHANGED: &str = "the page changed since the card was shown, so dotori stop
 const OTHER_WINDOW: &str = "another window of the browser opened since the card was shown, so \
                             dotori typed nothing; read the page and show the owner the card again";
 
-pub(super) const IN_POPUP: &str = "a window the page opened is open, and your tools act on it. dotori shows \
-                        no card and fills no login in such a window, since the page that opened \
-                        it can reach into it. Nothing was shown to the owner. Type what the window \
-                        asks with run_in_browser, or ask the owner with ask_owner_in_browser for a \
-                        password or a code.";
+pub(super) const IN_POPUP: &str = "this window was opened by a page of the same site, which can reach into \
+                        it, so dotori shows no card and fills nothing here. Nothing was shown to \
+                        the owner. Close it with page.close() and log in on the page itself, or \
+                        ask the owner with ask_owner_in_browser for a password or a code.";
 
 const IN_ADDRESS: &str = "the page tried to open an address holding the password or code, so dotori \
                           stopped it in the browser before it was sent and cleared what it typed. \
@@ -946,10 +1034,14 @@ struct Checked {
     loader: String,
     roles: Vec<(u64, Role)>,
     nodes: Vec<(u64, i64)>,
+    window: Arc<Window>,
 }
 
 #[derive(Debug, Default)]
 pub(super) struct Looked {
+    /// Whether the window closed once its button was pressed, as a window that a page opened
+    /// for a login does when the login went through.
+    pub(super) closed: bool,
     pub(super) origin: Option<String>,
     pub(super) href: String,
     pub(super) loader: Option<String>,

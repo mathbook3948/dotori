@@ -50,7 +50,7 @@ pub fn publish(github: &mut impl GitHub, release: &Release) -> Result<Published,
     let built = built_sums(&release.dist)?;
     let mut found = releases_of_tag(github, release)?;
     if found.is_empty() {
-        github.send(
+        let made = github.send(
             "POST",
             &format!("repos/{}/releases", release.repo),
             &json!({
@@ -60,7 +60,10 @@ pub fn publish(github: &mut impl GitHub, release: &Release) -> Result<Published,
                 "draft": true,
             }),
         )?;
-        found = releases_of_tag(github, release)?;
+        let id = made["id"]
+            .as_u64()
+            .ok_or_else(|| format!("GitHub made a release of {} with no id", release.tag))?;
+        found = vec![(id, true)];
     }
     let [(id, draft)] = found[..] else {
         return Err(format!(
