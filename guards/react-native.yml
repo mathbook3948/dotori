@@ -299,21 +299,48 @@ files:
   - mobile/**/*.tsx
 ignores:
   - mobile/plugins/**
-rule:
-  kind: call_expression
-  has:
-    field: function
-    kind: identifier
-    not:
-      regex: ^with(Timing|Spring)$
-  inside:
-    stopBy: end
-    kind: arguments
+utils:
+  in-animated-style:
     inside:
-      kind: call_expression
+      stopBy: end
+      kind: arguments
+      inside:
+        kind: call_expression
+        has:
+          field: function
+          regex: ^useAnimatedStyle$
+rule:
+  any:
+    - kind: call_expression
+      matches: in-animated-style
       has:
         field: function
-        regex: ^useAnimatedStyle$
+        kind: identifier
+        not:
+          regex: ^with(Timing|Spring)$
+    - kind: call_expression
+      matches: in-animated-style
+      has:
+        field: function
+        kind: member_expression
+        not:
+          any:
+            - has:
+                field: object
+                regex: ^Math$
+            - has:
+                field: property
+                regex: ^get$
+    - kind: call_expression
+      all:
+        - has:
+            field: function
+            regex: ^useAnimatedStyle$
+        - has:
+            field: arguments
+            not:
+              has:
+                kind: arrow_function
 ---
 id: no-shared-value-writes-while-rendering
 language: tsx

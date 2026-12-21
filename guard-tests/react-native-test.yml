@@ -121,6 +121,9 @@ invalid:
   - "const look = useAnimatedStyle(() => ({ opacity: shownBy(pull.get(), REACH) }));"
   - "const look = useAnimatedStyle(() => {\n  const shown = shownBy(pull.get(), REACH);\n  return { opacity: shown };\n});"
   - "const look = useAnimatedStyle(() => ({ transform: [{ scale: grown(ready.get()) }] }));"
+  - "const look = useAnimatedStyle(() => ({ opacity: pull.shownBy(REACH) }));"
+  - "const look = useAnimatedStyle(() => ({ opacity: math.shown(pull.get()) }));"
+  - "const look = useAnimatedStyle(showing);"
 ---
 id: no-shared-value-writes-while-rendering
 valid:
