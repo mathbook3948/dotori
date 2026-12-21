@@ -183,6 +183,10 @@ pub(crate) fn every_entry() -> Vec<Entry> {
             failure: Failure::Busy,
             detail: String::from("overloaded"),
         },
+        Entry::ModelFailed {
+            failure: Failure::NoAgent,
+            detail: String::from("codex is not on this PC"),
+        },
         Entry::ChannelEnded {
             channel: ChannelId::parse("slack").expect("valid"),
             detail: None,
