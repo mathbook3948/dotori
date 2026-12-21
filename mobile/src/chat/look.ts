@@ -1229,8 +1229,6 @@ function sheet(scheme: Scheme) {
     menuText: { color: palette.text, ...typography.body },
     rich: { gap: spacing.xs, flexShrink: 1 },
     thinking: {
-      alignSelf: "flex-start",
-      marginTop: spacing.xs,
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.md,
       borderRadius: rounded.xl,
