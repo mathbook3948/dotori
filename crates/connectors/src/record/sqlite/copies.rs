@@ -134,14 +134,8 @@ impl SqliteStore {
                         line.into_record()
                             .map(|record| (at_ms, Columns::of(&record.entry)))
                     });
-                let (at_ms, columns) = match read {
-                    Ok(read) => read,
-                    Err(detail) => {
-                        let (at_ms, kind) = Line::glimpse(&copied.line)
-                            .ok_or_else(|| fail(format!("record {}: {detail}", copied.id)))?;
-                        (at_ms, Columns::unread(kind))
-                    }
-                };
+                let (at_ms, columns) =
+                    read.unwrap_or_else(|_| (made_at(number), Columns::unread()));
                 parsed.push((copied, at_ms, columns));
             }
             let mut added = 0;
@@ -199,4 +193,13 @@ impl SqliteStore {
         })
         .await
     }
+}
+
+fn made_at(number: Uuid) -> u64 {
+    number.get_timestamp().map_or(0, |at| {
+        let (seconds, nanos) = at.to_unix();
+        seconds
+            .saturating_mul(1000)
+            .saturating_add(u64::from(nanos / 1_000_000))
+    })
 }

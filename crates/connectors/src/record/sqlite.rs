@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS arrived (
     id TEXT NOT NULL UNIQUE
 );
 CREATE TRIGGER IF NOT EXISTS records_never_change BEFORE UPDATE ON records
+WHEN OLD.kind != 'unread' OR NEW.id != OLD.id OR NEW.device != OLD.device OR NEW.line != OLD.line
 BEGIN SELECT RAISE(ABORT, 'the raw record never changes'); END;
 CREATE TABLE IF NOT EXISTS forgotten (
     n INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -71,7 +72,16 @@ CREATE TRIGGER IF NOT EXISTS forgotten_never_shrinks BEFORE DELETE ON forgotten
 BEGIN SELECT RAISE(ABORT, 'what was forgotten stays forgotten'); END;
 ";
 
-const UPGRADES: &[versioned::Upgrade<'static>] = &[];
+const UPGRADES: &[versioned::Upgrade<'static>] = &[&columns_filled_later];
+
+fn columns_filled_later(connection: &Connection) -> rusqlite::Result<()> {
+    connection.execute_batch(
+        "DROP TRIGGER records_never_change;
+         CREATE TRIGGER records_never_change BEFORE UPDATE ON records
+         WHEN OLD.kind != 'unread' OR NEW.id != OLD.id OR NEW.device != OLD.device OR NEW.line != OLD.line
+         BEGIN SELECT RAISE(ABORT, 'the raw record never changes'); END;",
+    )
+}
 
 /// The raw record in SQLite, one file per year in one folder, such as `2026.sqlite3`.
 /// Each record has a UUID v7 number that only grows on this PC, the PC that made it, its full
@@ -307,29 +317,31 @@ impl RecordStore for SqliteStore {
     fn load_marked(&self) -> BoxFuture<'_, Result<Vec<Marked>, RecordError>> {
         self.with(|book, folder, own| {
             let mut found = Vec::new();
+            let mut highest = None;
             let mut unread = 0_usize;
             for year in years(folder)? {
                 let connection = book.year(folder, year)?;
-                let mut query = connection
-                    .prepare("SELECT id, device, line FROM records")
-                    .map_err(fail)?;
-                let rows = query
-                    .query_map([], |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, String>(2)?,
-                        ))
+                let rows: Vec<(String, String, String, String)> = connection
+                    .prepare("SELECT id, device, line, kind FROM records")
+                    .and_then(|mut query| {
+                        query
+                            .query_map([], |row| {
+                                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                            })?
+                            .collect()
                     })
                     .map_err(fail)?;
-                for row in rows {
-                    let (id, device, line) = row.map_err(fail)?;
+                for (id, device, line, kind) in rows {
                     let number = Uuid::parse_str(&id)
                         .map_err(|error| fail(format!("record {id}: {error}")))?;
+                    highest = highest.max(Some(number));
                     let Ok(record) = parse(&line) else {
                         unread += 1;
                         continue;
                     };
+                    if kind == UNREAD {
+                        fill_columns(connection, &id, &record)?;
+                    }
                     found.push((
                         number,
                         Marked {
@@ -345,9 +357,7 @@ impl RecordStore for SqliteStore {
                 );
             }
             found.sort_by_key(|(number, _)| *number);
-            if let Some((last, _)) = found.last() {
-                book.last = book.last.max(Some(*last));
-            }
+            book.last = book.last.max(highest);
             Ok(found.into_iter().map(|(_, marked)| marked).collect())
         })
     }
@@ -437,6 +447,33 @@ fn insert_and_note_arrival(
     Ok(added > 0)
 }
 
+const UNREAD: &str = "unread";
+
+fn fill_columns(connection: &Connection, id: &str, record: &Record) -> Result<(), RecordError> {
+    let columns = Columns::of(&record.entry);
+    let at_ms = record.at.duration_since(UNIX_EPOCH).map_or(0, |since| {
+        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+    });
+    connection
+        .execute(
+            "UPDATE records SET at_ms = ?2, kind = ?3, channel = ?4, place = ?5, sender_id = ?6, \
+             sender_name = ?7, role = ?8, text = ?9 WHERE id = ?1",
+            params![
+                id,
+                at_ms,
+                columns.kind,
+                columns.channel,
+                columns.place,
+                columns.sender_id,
+                columns.sender_name,
+                columns.role,
+                columns.text
+            ],
+        )
+        .map_err(fail)?;
+    Ok(())
+}
+
 #[derive(Default)]
 pub(super) struct Columns {
     kind: Cow<'static, str>,
@@ -449,11 +486,11 @@ pub(super) struct Columns {
 }
 
 impl Columns {
-    /// The columns of a line this dotori cannot read, such as one a newer dotori wrote: only its
-    /// kind, so the line is kept for a dotori that reads it.
-    pub(super) fn unread(kind: String) -> Self {
+    /// The columns of a line this dotori cannot read, such as one a newer dotori wrote. The line
+    /// is kept as it came, and a dotori that reads it fills the columns when it loads the record.
+    pub(super) fn unread() -> Self {
         Self {
-            kind: Cow::Owned(kind),
+            kind: Cow::Borrowed(UNREAD),
             ..Self::default()
         }
     }

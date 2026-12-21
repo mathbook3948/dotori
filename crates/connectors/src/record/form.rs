@@ -188,22 +188,6 @@ impl Line {
 
     /// The record this line keeps. A message takes the record's time as the time it was heard,
     /// since a message is recorded as it arrives.
-    /// The time and kind of a line this dotori may not read otherwise, such as one a newer
-    /// dotori wrote.
-    pub(crate) fn glimpse(line: &str) -> Option<(u64, String)> {
-        #[derive(Deserialize)]
-        struct Kind {
-            kind: String,
-        }
-        #[derive(Deserialize)]
-        struct Glimpse {
-            at_ms: u64,
-            entry: Kind,
-        }
-        let glimpse: Glimpse = serde_json::from_str(line).ok()?;
-        Some((glimpse.at_ms, glimpse.entry.kind))
-    }
-
     pub(crate) fn into_record(self) -> Result<Record, String> {
         let at = UNIX_EPOCH + Duration::from_millis(self.at_ms);
         let mut entry = entry(self.entry)?;
