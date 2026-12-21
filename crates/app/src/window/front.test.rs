@@ -1,7 +1,8 @@
 use std::fs;
-use std::io::Read;
-use std::io::Write;
-use std::net::TcpStream;
+use std::sync::mpsc as std_mpsc;
+
+use dotori_secret::Secret;
+use tokio::io::AsyncReadExt;
 
 use super::*;
 
@@ -11,14 +12,14 @@ fn home(name: &str) -> Home {
     Home { root }
 }
 
-fn sent(home: &Home, line: &[u8]) -> Vec<u8> {
-    let address = Door::read(&PcStore::new(home), door::WINDOWS).expect("address");
-    let target = SocketAddr::from(([127, 0, 0, 1], address.port));
-    let mut stream = TcpStream::connect_timeout(&target, CONNECT_WAIT).expect("connects");
-    stream.write_all(line).expect("writes");
-    let mut reply = Vec::new();
-    let _ = stream.read_to_end(&mut reply);
-    reply
+fn sent(address: &Door, line: &[u8]) -> Result<Vec<u8>, std::io::Error> {
+    runtime().expect("runtime").block_on(async {
+        let mut stream = address.dial().await?;
+        stream.write_all(line).await?;
+        let mut reply = Vec::new();
+        let _ = time::timeout(ANSWER_WAIT, stream.read_to_end(&mut reply)).await;
+        Ok(reply)
+    })
 }
 
 fn showing(
@@ -97,11 +98,11 @@ fn the_address_goes_when_the_last_window_closes() {
     let (asked, _told) = mpsc::unbounded_channel();
     let front = Front::open(&home, asked).expect("listens");
     let store = PcStore::new(&home);
-    assert!(store.door(door::WINDOWS).expect("read").is_some());
+    assert!(store.door(Name::Windows).expect("read").is_some());
 
     drop(front);
 
-    assert!(store.door(door::WINDOWS).expect("read").is_none());
+    assert!(store.door(Name::Windows).expect("read").is_none());
     let _ = fs::remove_dir_all(&home.root);
 }
 
@@ -110,13 +111,15 @@ fn a_launch_that_did_not_read_the_address_gets_no_window() {
     let home = home("token");
     let (asked, mut told) = mpsc::unbounded_channel();
     let _front = Front::open(&home, asked).expect("listens");
+    let address = door::read(&PcStore::new(&home), Name::Windows).expect("address");
+    let guess = Door {
+        secret: Secret::from("not-the-secret"),
+        ..address
+    };
 
-    let reply = sent(&home, b"not-the-token chat\n");
+    let reply = sent(&guess, b"chat\n");
 
-    assert!(
-        reply.is_empty(),
-        "the process answers only its own launches"
-    );
+    assert!(reply.is_err(), "the process answers only its own launches");
     assert!(told.try_recv().is_err(), "no window opens");
     let _ = fs::remove_dir_all(&home.root);
 }
@@ -126,16 +129,39 @@ fn a_launch_that_names_no_window_gets_none() {
     let home = home("unnamed");
     let (asked, mut told) = mpsc::unbounded_channel();
     let _front = Front::open(&home, asked).expect("listens");
-    let token = Door::read(&PcStore::new(&home), door::WINDOWS)
-        .expect("address")
-        .token;
+    let address = door::read(&PcStore::new(&home), Name::Windows).expect("address");
 
-    let reply = sent(&home, format!("{} terminal\n", token.expose()).as_bytes());
+    let reply = sent(&address, b"terminal\n").expect("dialed");
 
     assert!(
         reply.is_empty(),
         "only a window dotori has can be asked for"
     );
     assert!(told.try_recv().is_err(), "no window opens");
+    let _ = fs::remove_dir_all(&home.root);
+}
+
+#[test]
+fn silent_connections_do_not_keep_another_launch_waiting() {
+    let home = home("silent");
+    let (asked, asks) = mpsc::unbounded_channel();
+    let _front = Front::open(&home, asked).expect("listens");
+    let _heard = showing(asks, Some(Shown::Yes));
+    let address = door::read(&PcStore::new(&home), Name::Windows).expect("address");
+    let silent: Vec<_> = (0..16)
+        .map(|_| std::net::TcpStream::connect(("127.0.0.1", address.port)).expect("connected"))
+        .collect();
+    let proven: Vec<_> = (0..4)
+        .map(|_| {
+            runtime()
+                .expect("runtime")
+                .block_on(address.dial())
+                .expect("dialed")
+        })
+        .collect();
+
+    assert_eq!(ask(&home, Which::Chat), Some(Shown::Yes));
+
+    drop((silent, proven));
     let _ = fs::remove_dir_all(&home.root);
 }

@@ -14,6 +14,7 @@ use std::time::Instant;
 use dotori_document::Answer;
 use dotori_document::Format;
 
+use super::Confined;
 use super::Parser;
 use crate::process;
 use crate::process::Tree;
@@ -35,9 +36,20 @@ pub(crate) struct Session {
 
 impl Session {
     /// Starts the parser, hands it `bytes`, and waits for it to open them.
-    pub(crate) fn start(parser: &Parser, format: Format, bytes: &[u8]) -> Result<Self, String> {
+    pub(crate) fn start(
+        parser: &Parser,
+        confined: Option<&Confined>,
+        format: Format,
+        bytes: &[u8],
+    ) -> Result<Self, String> {
+        let program = match confined {
+            Some(confined) => confined
+                .sandbox
+                .parser(&confined.confinement, &parser.program),
+            None => dotori_native::command(&parser.program),
+        };
         let mut child = dotori_native::spawn(&mut process::capped(
-            &parser.program,
+            program,
             &parser.args,
             parser.memory,
             &[],

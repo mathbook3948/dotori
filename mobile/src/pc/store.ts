@@ -238,6 +238,7 @@ export function connectionStore(
       skills: () => current?.skills() ?? false,
       skill: (name) => current?.skill(name) ?? false,
       removeSkill: (name, base) => current?.removeSkill(name, base) ?? false,
+      confirmSkill: (name, base) => current?.confirmSkill(name, base) ?? false,
       memory: (query) => current?.memory(query) ?? false,
       fact: (id) => current?.fact(id) ?? false,
       forgetFact: (id) => current?.forgetFact(id) ?? false,

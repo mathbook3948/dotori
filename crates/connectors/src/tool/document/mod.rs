@@ -10,6 +10,7 @@ mod window;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::clock::now_ms;
@@ -21,6 +22,8 @@ use serde_json::json;
 use self::cache::Cache;
 use self::pages::Pages;
 use self::pages::Source;
+use crate::sandbox::Confinement;
+use crate::sandbox::Sandbox;
 use crate::tool::basic::Files;
 
 /// The name of the tool that reads a document file.
@@ -37,13 +40,37 @@ pub struct Documents {
 }
 
 /// The parser process: a program that serves [`dotori_document::serve`] on its input and
-/// output, how long one read may run it, and the most memory it may take, in bytes.
+/// output, how long one read may run it, the most memory it may take, in bytes, and the sandbox
+/// it runs in where this PC has one.
 #[derive(Clone, Debug)]
 pub struct Parser {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub limit: Duration,
     pub memory: u64,
+    pub sandbox: Option<Arc<Sandbox>>,
+}
+
+/// The sandbox a parser runs in for one read, as this PC has it then.
+pub(crate) struct Confined {
+    pub(crate) sandbox: Arc<Sandbox>,
+    pub(crate) confinement: Confinement,
+}
+
+impl Parser {
+    async fn confined(&self) -> Result<Option<Confined>, String> {
+        let Some(sandbox) = &self.sandbox else {
+            return Ok(None);
+        };
+        let ready = sandbox
+            .ready()
+            .await
+            .map_err(|blocked| format!("the document was not read: {blocked}"))?;
+        Ok(ready.cloned().map(|confinement| Confined {
+            sandbox: Arc::clone(sandbox),
+            confinement,
+        }))
+    }
 }
 
 /// The `read_document` tool: documents opened where `files` allows, read through `documents`.
@@ -124,10 +151,11 @@ impl ReadDocument {
     pub async fn call(&self, arguments: Value) -> Result<String, String> {
         let input: DocumentInput = serde_json::from_value(arguments)
             .map_err(|error| format!("the input does not fit: {error}"))?;
+        let confined = self.documents.parser.confined().await?;
         let tool = self.clone();
         tokio::task::spawn_blocking(move || {
             let opened = tool.files.open_document(&input.path)?;
-            tool.documents.read(&opened, &input)
+            tool.documents.read(&opened, &input, confined.as_ref())
         })
         .await
         .map_err(|error| error.to_string())?
@@ -136,9 +164,15 @@ impl ReadDocument {
 
 impl Documents {
     /// Reads the lines `input` asks for from `opened`, or the lines that match its `find`.
-    pub(crate) fn read(&self, opened: &Opened, input: &DocumentInput) -> Result<String, String> {
+    pub(crate) fn read(
+        &self,
+        opened: &Opened,
+        input: &DocumentInput,
+        confined: Option<&Confined>,
+    ) -> Result<String, String> {
         let mut pages = Pages {
             documents: self,
+            confined,
             opened,
             hash: pages::hash(&opened.bytes),
             cache: Cache::open(&self.cache).ok(),

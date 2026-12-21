@@ -23,12 +23,11 @@ use crate::room::RoomName;
 /// nothing for a few of these knows the link is dead even while the connection stays open.
 pub const STILL: Duration = Duration::from_secs(15);
 
-/// The first line a window sends. Without the right token the daemon hangs up. A window that
-/// names its `build` is answered with a [`Welcome`] before anything else, and hung up on after
-/// it when the daemon runs another build.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// The first line a window sends, once both ends proved they know the daemon door's secret. A
+/// window that names its `build` is answered with a [`Welcome`] before anything else, and hung
+/// up on after it when the daemon runs another build.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
-    pub token: Secret<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build: Option<String>,
     /// The connection only asks dotori to quit, as an update does before it puts the new
@@ -147,6 +146,9 @@ pub enum FromWindow {
     /// A window on another device removes the skill `name`, if it is still the one `base` is
     /// the fingerprint of.
     RemoveSkill { name: String, base: String },
+    /// A window on another device confirms the skill `name` the background wrote from a site's
+    /// pages, if it is still the one `base` is the fingerprint of.
+    ConfirmSkill { name: String, base: String },
     /// A window on another device asks for the memory page, finding `query` when it is not
     /// empty, as [`ToWindow::MemoryListed`].
     Memory {
@@ -341,7 +343,8 @@ pub struct SkillRow {
 }
 
 /// One skill opened: its description, the site it is bound to, its instructions as Markdown,
-/// the fingerprint a removal must still find, and its other files.
+/// the fingerprint a removal or a confirmation must still find, whether the owner confirmed it,
+/// and its other files.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillPage {
     pub name: String,
@@ -350,6 +353,7 @@ pub struct SkillPage {
     pub site: Option<String>,
     pub body: String,
     pub base: String,
+    pub confirmed: bool,
     #[serde(default)]
     pub files: Vec<SkillFile>,
 }

@@ -387,10 +387,9 @@ async fn a_playwright_script_fills_clicks_and_reads_the_page() {
 async fn a_page_is_read_and_a_move_to_a_refused_address_is_undone() {
     let browser = browser();
     let (running, main) = browser.open(&Tab::Main).await.expect("started");
-    assert_eq!(
-        used_profile(&browser).join("DevToolsActivePort").exists(),
-        cfg!(windows),
-        "only Windows opens a DevTools port another program could find"
+    assert!(
+        !used_profile(&browser).join("DevToolsActivePort").exists(),
+        "the browser opened a DevTools port another program could find"
     );
     if cfg!(target_os = "linux")
         && let Some(id) = running.child.lock().await.id()
@@ -2083,19 +2082,12 @@ async fn watched_trailing(
         Arc::clone(&screen),
         asks,
     );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bound");
-    let port = listener.local_addr().expect("address").port();
-    tokio::spawn(screen.serve(listener, Secret::new(String::from("token"))));
-    let stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
-        .await
-        .expect("connected");
+    let (door, doorway) =
+        dotori_link::door::open(dotori_link::door::Name::BrowserScreen).expect("opened");
+    tokio::spawn(screen.serve(doorway.admit().expect("admitting")));
+    let stream = door.dial().await.expect("dialed");
     let (read, mut write) = stream.into_split();
-    write
-        .write_all(b"{\"token\":\"token\"}\n")
-        .await
-        .expect("sent");
+    write.write_all(b"{}\n").await.expect("sent");
     let mut lines = BufReader::new(read);
     let mut first = String::new();
     lines.read_line(&mut first).await.expect("the state");

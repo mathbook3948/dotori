@@ -10,7 +10,6 @@ use dotori_link::window::ToWindow;
 use dotori_mcp::fetch::WebAnswer;
 use dotori_mcp::fetch::WebRequest;
 use dotori_mcp::routine::WebFuture;
-use dotori_secret::Secret;
 use tokio::sync::broadcast::Receiver;
 
 use super::*;
@@ -103,7 +102,7 @@ fn stack() -> Stack {
         skills: Arc::clone(&skills),
         vault: Arc::new(Vault::without_keychain(&root)),
     });
-    let (app, _) = AppChannel::bind(Secret::new(String::from("token"))).expect("bound");
+    let (app, _) = AppChannel::bind().expect("bound");
     let app = Arc::new(app);
     let published = app.published();
     let asking = Arc::new(Asking::new(

@@ -20,6 +20,7 @@ use dotori_connectors::sandbox::root_owned;
 use sha2::Digest;
 use sha2::Sha256;
 
+use crate::door::Opener;
 use crate::home::Home;
 use crate::link;
 use crate::lock::Exclusive;
@@ -462,11 +463,11 @@ fn settle(
     quit_wait: Duration,
     start: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
-    let Some(daemon) = Exclusive::try_take_within(&home.lock(), quit_wait)? else {
+    let Some(daemon) = Opener::Daemon.take_within(home, quit_wait)? else {
         swap.discard();
         return Err(String::from("dotori did not quit, so nothing was updated"));
     };
-    let windows = Exclusive::try_take_within(&home.windows_lock(), quit_wait.min(WINDOWS_WAIT))?;
+    let windows = Opener::Windows.take_within(home, quit_wait.min(WINDOWS_WAIT))?;
     if windows.is_none() {
         eprintln!("dotori: a window is still open; updating anyway");
     }

@@ -17,10 +17,6 @@ pub(crate) struct Exclusive {
 }
 
 impl Exclusive {
-    pub(crate) fn take(path: &Path) -> Result<Self, String> {
-        Self::try_take(path)?.ok_or_else(|| String::from("dotori is already running"))
-    }
-
     /// Takes the lock when it is free, and gives `None` when another process holds it.
     pub(crate) fn try_take(path: &Path) -> Result<Option<Self>, String> {
         let file = open(path)?;

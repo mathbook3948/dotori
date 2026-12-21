@@ -1,6 +1,5 @@
 //! Processes dotori starts and must be able to end together with everything they started.
 
-use std::path::Path;
 use std::process::Command;
 use std::process::Stdio;
 
@@ -30,11 +29,10 @@ impl Drop for Tree {
     }
 }
 
-/// The command that starts a helper process: `program` with `args`, an environment with nothing
+/// The command that starts a helper process: `command` with `args`, an environment with nothing
 /// but the memory cap of `memory` bytes and what `kept` names, piped input and output, a process
 /// group of its own so [`Tree`] ends what it starts, and no console window.
-pub(crate) fn capped(program: &Path, args: &[String], memory: u64, kept: &[&str]) -> Command {
-    let mut command = dotori_native::command(program);
+pub(crate) fn capped(mut command: Command, args: &[String], memory: u64, kept: &[&str]) -> Command {
     command
         .args(args)
         .env_clear()

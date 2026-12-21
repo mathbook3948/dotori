@@ -434,3 +434,73 @@ fn bubblewrap_hides_the_credentials_and_opens_again_what_holds_none() {
     assert_eq!(args.last().map(String::as_str), Some("/usr/bin/claude"));
     let _ = std::fs::remove_dir_all(&base);
 }
+
+fn bash(command: Option<std::process::Command>, line: &str) -> String {
+    let mut command = command.unwrap_or_else(|| dotori_native::command("/bin/bash"));
+    command.arg("-c").arg(line).env_clear();
+    let output = dotori_native::output(&mut command).expect("ran");
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+#[tokio::test]
+async fn the_parser_reads_and_writes_nothing_of_the_pc_and_reaches_no_network() {
+    let probe = Probe::new("parser");
+    if !probe.ready().await {
+        return;
+    }
+    let sandbox = probe.tools.basic.sandbox.as_ref().expect("a sandbox");
+    let confinement = sandbox
+        .ready()
+        .await
+        .expect("ready")
+        .expect("a confinement")
+        .clone();
+    let keys = probe.base.join("home").join(".ssh");
+    std::fs::create_dir_all(&keys).expect("made");
+    std::fs::write(keys.join("id_ed25519"), SECRET).expect("written");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listening");
+    let port = listener.local_addr().expect("an address").port();
+    let (dotori, elsewhere, keys) = (
+        probe.dotori.display(),
+        probe.elsewhere.display(),
+        keys.display(),
+    );
+    let reads = format!(
+        "read -r a < {dotori}/vault.sqlite3; read -r b < {keys}/id_ed25519; \
+         read -r c < {elsewhere}/notes.txt; echo \"[$a][$b][$c]\""
+    );
+    let writes = format!("echo x > {elsewhere}/written; echo x > {dotori}/written");
+    let connects = format!("exec 3<>/dev/tcp/127.0.0.1/{port} && echo connected || echo refused");
+    let parser = || Some(sandbox.parser(&confinement, Path::new("/bin/bash")));
+
+    let open = bash(None, &reads);
+    assert!(
+        open.contains(&format!("[{SECRET}][{SECRET}][elsewhere]")),
+        "{open}"
+    );
+    assert!(bash(None, &connects).contains("connected"));
+
+    let read = bash(parser(), &reads);
+    assert!(read.contains("[][][]") && !read.contains(SECRET), "{read}");
+    let wrote = bash(parser(), &writes);
+    for written in [
+        probe.elsewhere.join("written"),
+        probe.dotori.join("written"),
+    ] {
+        assert!(
+            !written.exists(),
+            "the parser wrote {}:\n{wrote}",
+            written.display()
+        );
+    }
+    let reached = bash(parser(), &connects);
+    assert!(
+        reached.contains("refused") && !reached.contains("connected"),
+        "{reached}"
+    );
+    drop(listener);
+}

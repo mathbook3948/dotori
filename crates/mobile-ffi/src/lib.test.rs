@@ -38,7 +38,7 @@ struct Pc {
 }
 
 async fn pc() -> Pc {
-    let (channel, _) = AppChannel::bind(Secret::new(String::from("secret"))).expect("bound");
+    let (channel, _) = AppChannel::bind().expect("bound");
     let keep = Arc::new(KeptInMemory::default());
     let identity = Identity::generate().expect("key");
     let (hub, _heard) = Hub::start(HubConfig {

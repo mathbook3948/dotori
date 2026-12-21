@@ -7,6 +7,8 @@
 pub mod desktop;
 pub mod notice;
 mod password;
+#[cfg(target_os = "windows")]
+mod pipes;
 mod programs;
 
 pub use programs::find_program;
@@ -14,6 +16,10 @@ pub use programs::read_search_path_soon;
 pub use programs::search_folders;
 
 pub use password::PasswordTyping;
+#[cfg(target_os = "windows")]
+pub use pipes::PipedChild;
+#[cfg(target_os = "windows")]
+pub use pipes::spawn_with_pipes;
 
 use std::time::Duration;
 
@@ -232,12 +238,17 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
 
 static STARTS: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
-fn starts_shared() -> Option<std::sync::RwLockReadGuard<'static, ()>> {
-    cfg!(unix).then(|| {
-        STARTS
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    })
+fn starts_shared() -> std::sync::RwLockReadGuard<'static, ()> {
+    STARTS
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(windows)]
+fn starts_alone() -> std::sync::RwLockWriteGuard<'static, ()> {
+    STARTS
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Starts `command`, made with [`command`], and returns once the program runs. No program starts

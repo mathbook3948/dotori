@@ -10,6 +10,9 @@ use std::net::TcpStream;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use dotori_link::door::Door;
+use dotori_link::door::Name;
+use dotori_secret::Secret;
 use serde_json::Value;
 use serde_json::json;
 
@@ -20,17 +23,30 @@ fn main() {
     let usage = "usage: demo_owner <home> say <text> | allow | decline";
     let home = PathBuf::from(args.next().expect(usage));
     let what = args.next().expect(usage);
-    let (port, token): (u16, String) = rusqlite::Connection::open(home.join("pc.sqlite3"))
+    let door = rusqlite::Connection::open(home.join("pc.sqlite3"))
         .and_then(|store| {
             store.query_row(
                 "SELECT port, token FROM doors WHERE name = 'daemon'",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| {
+                    Ok(Door {
+                        name: Name::Daemon,
+                        port: row.get(0)?,
+                        secret: Secret::new(row.get(1)?),
+                    })
+                },
             )
         })
         .expect("dotori is running");
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("dotori is reachable");
-    send(&mut stream, &json!({ "token": token }));
+    let mut stream = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime")
+        .block_on(door.dial())
+        .and_then(|stream| stream.into_std())
+        .expect("dotori is reachable");
+    stream.set_nonblocking(false).expect("blocking");
+    send(&mut stream, &json!({}));
     let said = match what.as_str() {
         "say" => json!({ "kind": "say", "text": args.next().expect(usage) }),
         "allow" | "decline" => json!({

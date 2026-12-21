@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::io;
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
@@ -29,6 +28,10 @@ use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
 use dotori_core::tool::Origin;
+use dotori_link::door;
+use dotori_link::door::Door;
+use dotori_link::door::Doorway;
+use dotori_link::door::Name;
 use dotori_link::form::Closed;
 use dotori_link::form::Form;
 use dotori_link::notice::Seat;
@@ -46,12 +49,10 @@ use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 
-use tokio::net::TcpListener;
 use tokio::sync::broadcast;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
-use tokio::time;
 
 use crate::peer::hub::Window;
 use serving::Gate;
@@ -68,7 +69,6 @@ const LIVE: usize = 1024;
 const WINDOWS: usize = 32;
 const PHONES: usize = 8;
 const REVEAL_FOR: Duration = Duration::from_secs(30);
-const ACCEPT_PAUSE: Duration = Duration::from_millis(50);
 
 /// What the owner splits apart on the memory page, by its number.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,17 +83,16 @@ pub enum Split {
     GroupName(String),
 }
 
-/// The app channel on the daemon's side. Windows connect over local TCP and prove themselves
-/// with a token the daemon writes where only the user can read it.
+/// The app channel on the daemon's side. Windows connect over the daemon's [`Door`], whose
+/// secret the daemon writes where only the user can read it.
 #[derive(Debug)]
 pub struct AppChannel {
     id: ChannelId,
     run: String,
-    token: Secret<String>,
     build: String,
     still: Duration,
     reveal_for: Duration,
-    listener: Mutex<Option<std::net::TcpListener>>,
+    doorway: Mutex<Option<Doorway>>,
     windows: Mutex<Option<mpsc::UnboundedReceiver<Window>>>,
     hub: Arc<Hub>,
 }
@@ -215,20 +214,18 @@ pub struct Published {
 }
 
 impl AppChannel {
-    /// Listens on a free port of 127.0.0.1 and returns it, so the daemon can tell windows.
-    pub fn bind(token: Secret<String>) -> io::Result<(Self, SocketAddr)> {
-        let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
-        listener.set_nonblocking(true)?;
-        let address = listener.local_addr()?;
+    /// Opens the daemon's door on a free port of 127.0.0.1 and returns it, so the daemon can
+    /// tell windows.
+    pub fn bind() -> io::Result<(Self, Door)> {
+        let (door, doorway) = door::open(Name::Daemon)?;
         let (live, _) = broadcast::channel(LIVE);
         let channel = Self {
             id: ChannelId::parse(APP).map_err(|error| io::Error::other(error.to_string()))?,
             run: uuid::Uuid::now_v7().to_string(),
-            token,
             build: build().to_owned(),
             still: STILL,
             reveal_for: REVEAL_FOR,
-            listener: Mutex::new(Some(listener)),
+            doorway: Mutex::new(Some(doorway)),
             windows: Mutex::new(None),
             hub: Arc::new(Hub {
                 shown: Mutex::new(Shown::default()),
@@ -257,7 +254,7 @@ impl AppChannel {
                 seats: Mutex::new(None),
             }),
         };
-        Ok((channel, address))
+        Ok((channel, door))
     }
 }
 
@@ -796,18 +793,18 @@ impl Channel for AppChannel {
     }
 
     fn run(&self, inbox: Arc<dyn Inbox>) -> BoxFuture<'_, Result<(), ChannelError>> {
-        let listener = self
-            .listener
+        let doorway = self
+            .doorway
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .take();
         Box::pin(async move {
-            let Some(listener) = listener else {
+            let Some(doorway) = doorway else {
                 return Err(ChannelError {
                     detail: String::from("the app channel is already running"),
                 });
             };
-            let listener = TcpListener::from_std(listener).map_err(failed)?;
+            let mut proven = doorway.admit().map_err(failed)?;
             let mut away = self
                 .windows
                 .lock()
@@ -817,7 +814,7 @@ impl Channel for AppChannel {
             let mut phones = JoinSet::new();
             loop {
                 let accepted = tokio::select! {
-                    accepted = listener.accept() => accepted,
+                    accepted = proven.next() => accepted,
                     window = next_away(&mut away) => {
                         while phones.try_join_next().is_some() {}
                         if phones.len() < PHONES {
@@ -831,9 +828,8 @@ impl Channel for AppChannel {
                         continue;
                     }
                 };
-                let Ok((stream, _)) = accepted else {
-                    time::sleep(ACCEPT_PAUSE).await;
-                    continue;
+                let Some(stream) = accepted else {
+                    return Ok(());
                 };
                 while windows.try_join_next().is_some() {}
                 if windows.len() >= WINDOWS {
@@ -843,7 +839,6 @@ impl Channel for AppChannel {
                 windows.spawn(serve(
                     stream,
                     Gate {
-                        token: self.token.clone(),
                         build: self.build.clone(),
                         still: self.still,
                     },

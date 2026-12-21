@@ -1,25 +1,27 @@
+use std::io;
 use std::thread;
 use std::time::Duration;
 
+use dotori_link::door::Lines;
 use dotori_link::window::FromWindow;
 use dotori_link::window::Hello;
 use dotori_link::window::STILL;
 use dotori_link::window::ToWindow;
 use dotori_link::window::Welcome;
 use dotori_link::window::build;
-use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncWriteExt;
-use tokio::io::BufReader;
-use tokio::net::TcpStream;
+use tokio::net::tcp::OwnedReadHalf;
+use tokio::net::tcp::OwnedWriteHalf;
 use tokio::sync::mpsc;
 use tokio::time;
 
-use crate::door;
+use crate::door::Name;
 use crate::home::Home;
 use crate::lock::Exclusive;
 use crate::pc_store::PcStore;
 
 const RETRY: Duration = Duration::from_secs(2);
+const LONGEST_LINE: u64 = 16 * 1024 * 1024;
 const WELCOME_WAIT: Duration = Duration::from_secs(5);
 const QUIT_WAIT: Duration = Duration::from_secs(30);
 const QUIET: Duration = STILL.saturating_mul(3);
@@ -193,22 +195,12 @@ async fn session(
     if *daemon != Daemon::Reached {
         *daemon = Daemon::Seen;
     }
-    let door = PcStore::new(home)
-        .door(door::DAEMON)?
-        .ok_or_else(|| String::from(STARTING))?;
-    let stream = TcpStream::connect(("127.0.0.1", door.port))
-        .await
-        .map_err(|error| format!("dotori is not reachable: {error}"))?;
-    let (read, mut write) = stream.into_split();
     let hello = Hello {
-        token: door.token,
         build: Some(String::from(build)),
         quit: false,
     };
-    let hello = serde_json::to_string(&hello).map_err(|error| error.to_string())?;
-    line(&mut write, &hello).await?;
-    let mut events = BufReader::new(read).lines();
-    let first = match time::timeout(WELCOME_WAIT, events.next_line()).await {
+    let (mut events, mut write) = greet(home, &hello).await?;
+    let first = match time::timeout(WELCOME_WAIT, events.next()).await {
         Err(_) => return Err(String::from(SILENT)),
         Ok(Ok(Some(text))) => text,
         Ok(Ok(None)) => return Ok(Ended::HungUp),
@@ -229,7 +221,7 @@ async fn session(
     tokio::pin!(quiet);
     loop {
         tokio::select! {
-            event = events.next_line() => match event {
+            event = events.next() => match event {
                 Ok(Some(text)) => {
                     match forward(updates, &text) {
                         Heard::Passed => {}
@@ -260,25 +252,12 @@ pub(crate) async fn ask_to_quit(home: &Home) -> Result<(), String> {
     if !Exclusive::held(&home.lock())? {
         return Err(String::from(NOT_RUNNING));
     }
-    let door = PcStore::new(home)
-        .door(door::DAEMON)?
-        .ok_or_else(|| String::from(STARTING))?;
-    let stream = TcpStream::connect(("127.0.0.1", door.port))
-        .await
-        .map_err(|error| format!("dotori is not reachable: {error}"))?;
-    let (read, mut write) = stream.into_split();
     let hello = Hello {
-        token: door.token,
         build: Some(String::from(build())),
         quit: true,
     };
-    line(
-        &mut write,
-        &serde_json::to_string(&hello).map_err(|error| error.to_string())?,
-    )
-    .await?;
-    let mut answers = BufReader::new(read).lines();
-    let first = time::timeout(WELCOME_WAIT, answers.next_line())
+    let (mut answers, _write) = greet(home, &hello).await?;
+    let first = time::timeout(WELCOME_WAIT, answers.next())
         .await
         .map_err(|_| String::from(SILENT))?
         .map_err(|error| format!("dotori is not reachable: {error}"))?
@@ -287,7 +266,7 @@ pub(crate) async fn ask_to_quit(home: &Home) -> Result<(), String> {
         Ok(welcome) if welcome.build == build() => {}
         _ => return Err(String::from(OTHER_BUILD)),
     }
-    let answer = time::timeout(QUIT_WAIT, answers.next_line())
+    let answer = time::timeout(QUIT_WAIT, answers.next())
         .await
         .map_err(|_| String::from(DID_NOT_QUIT))?
         .map_err(|error| format!("dotori is not reachable: {error}"))?
@@ -296,6 +275,26 @@ pub(crate) async fn ask_to_quit(home: &Home) -> Result<(), String> {
         Ok(ToWindow::Quitting) => Ok(()),
         _ => Err(String::from(DID_NOT_QUIT)),
     }
+}
+
+async fn greet(
+    home: &Home,
+    hello: &Hello,
+) -> Result<(Lines<OwnedReadHalf>, OwnedWriteHalf), String> {
+    let door = PcStore::new(home)
+        .door(Name::Daemon)?
+        .ok_or_else(|| String::from(STARTING))?;
+    let stream = door.dial().await.map_err(|error| match error.kind() {
+        io::ErrorKind::PermissionDenied => String::from(NOT_RUNNING),
+        _ => format!("dotori is not reachable: {error}"),
+    })?;
+    let (read, mut write) = stream.into_split();
+    line(
+        &mut write,
+        &serde_json::to_string(hello).map_err(|error| error.to_string())?,
+    )
+    .await?;
+    Ok((Lines::new(read, LONGEST_LINE), write))
 }
 
 enum Heard {
@@ -320,7 +319,7 @@ fn forward(updates: &mpsc::UnboundedSender<Update>, text: &str) -> Heard {
     }
 }
 
-async fn line(write: &mut tokio::net::tcp::OwnedWriteHalf, text: &str) -> Result<(), String> {
+async fn line(write: &mut OwnedWriteHalf, text: &str) -> Result<(), String> {
     let sent = async {
         write.write_all(text.as_bytes()).await?;
         write.write_all(b"\n").await

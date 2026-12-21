@@ -7,8 +7,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_link::door::Door;
 use dotori_link::window::ToWindow;
-use dotori_secret::Secret;
 use serde::Deserialize;
 use serde_json::json;
 use tokio::io::AsyncBufReadExt;
@@ -21,13 +21,12 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time;
 
-/// Finds where the browser's screen door on this PC is now: its port and token, or `None` while
-/// it is not open.
+/// Finds where the browser's screen door on this PC is now, or `None` while it is not open.
 #[derive(Clone)]
-pub struct ScreenDoor(Arc<dyn Fn() -> Option<(u16, Secret<String>)> + Send + Sync>);
+pub struct ScreenDoor(Arc<dyn Fn() -> Option<Door> + Send + Sync>);
 
 impl ScreenDoor {
-    pub fn new(find: impl Fn() -> Option<(u16, Secret<String>)> + Send + Sync + 'static) -> Self {
+    pub fn new(find: impl Fn() -> Option<Door> + Send + Sync + 'static) -> Self {
         Self(Arc::new(find))
     }
 }
@@ -39,7 +38,6 @@ impl std::fmt::Debug for ScreenDoor {
 }
 
 const RETRY: Duration = Duration::from_secs(1);
-const CONNECT_WAIT: Duration = Duration::from_secs(5);
 const LONGEST_LINE: u64 = 8 * 1024 * 1024;
 const LONGEST_INPUT: usize = 64 * 1024;
 
@@ -126,14 +124,9 @@ async fn watch(
 }
 
 async fn connect(door: &ScreenDoor) -> Option<TcpStream> {
-    let (port, token) = (door.0)()?;
-    let mut stream = time::timeout(CONNECT_WAIT, TcpStream::connect(("127.0.0.1", port)))
-        .await
-        .ok()?
-        .ok()?;
-    let hello = json!({ "token": token.expose() });
+    let mut stream = (door.0)()?.dial().await.ok()?;
     stream
-        .write_all(format!("{hello}\n").as_bytes())
+        .write_all(format!("{}\n", json!({})).as_bytes())
         .await
         .ok()?;
     Some(stream)

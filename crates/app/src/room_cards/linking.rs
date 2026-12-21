@@ -9,22 +9,19 @@ use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::io::BufReader;
-use tokio::net::TcpStream;
 use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
 use tokio::time;
 
 use crate::confirm::Status;
-use crate::door;
-use crate::door::Door;
+use crate::door::Name;
 use crate::home::Home;
 use crate::pc_store::PcStore;
 
 use super::RoomCards;
 
 const RETRY: Duration = Duration::from_secs(1);
-const CONNECT_WAIT: Duration = Duration::from_secs(5);
 const LINE: u64 = 256 * 1024;
 
 /// Settles the chats' cards for calls as every window is told what came of them. When some of
@@ -79,16 +76,14 @@ async fn listen(
     cards: &Arc<RoomCards>,
     lines: &mut mpsc::UnboundedReceiver<Value>,
 ) -> Option<()> {
-    let Ok(door) = Door::read(&PcStore::new(home), door::SCREEN) else {
+    let Ok(Some(door)) = PcStore::new(home).door(Name::Screen) else {
         return Some(());
     };
-    let Ok(Ok(stream)) =
-        time::timeout(CONNECT_WAIT, TcpStream::connect(("127.0.0.1", door.port))).await
-    else {
+    let Ok(stream) = door.dial().await else {
         return Some(());
     };
     let (read, mut write) = stream.into_split();
-    let hello = json!({ "token": door.token, "quiet": true }).to_string();
+    let hello = json!({ "quiet": true }).to_string();
     if write
         .write_all(format!("{hello}\n").as_bytes())
         .await

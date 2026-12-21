@@ -9,17 +9,14 @@ use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::io::BufReader;
-use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::time;
 
-use crate::door;
-use crate::door::Door;
+use crate::door::Name;
 use crate::home::Home;
 use crate::pc_store::PcStore;
 
 const RETRY: Duration = Duration::from_secs(1);
-const CONNECT_WAIT: Duration = Duration::from_secs(5);
 const LINE: u64 = 8 * 1024 * 1024;
 
 /// One frame, already turned into the BGRA pixels GPUI draws.
@@ -72,16 +69,14 @@ async fn run(
     seen: &mpsc::UnboundedSender<Seen>,
     sent: &mut mpsc::UnboundedReceiver<Value>,
 ) -> Option<()> {
-    let Ok(door) = Door::read(&PcStore::new(home), door::SCREEN) else {
+    let Ok(Some(door)) = PcStore::new(home).door(Name::Screen) else {
         return Some(());
     };
-    let Ok(Ok(stream)) =
-        time::timeout(CONNECT_WAIT, TcpStream::connect(("127.0.0.1", door.port))).await
-    else {
+    let Ok(stream) = door.dial().await else {
         return Some(());
     };
     let (read, mut write) = stream.into_split();
-    let hello = serde_json::json!({ "token": door.token }).to_string();
+    let hello = serde_json::json!({}).to_string();
     if write
         .write_all(format!("{hello}\n").as_bytes())
         .await
