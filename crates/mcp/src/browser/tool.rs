@@ -261,20 +261,15 @@ impl BrowserTool {
             step.leave(false, None);
             return Err(error);
         }
+        let dialogs = dialogs_note(&own.take_answered());
         let whole = [&said, &shown]
             .map(|part| part.as_ref().map_or_else(String::as_str, String::as_str))
             .concat();
-        if let Err(error) = self.browser.released(&whole, &stored) {
+        if let Err(error) = self.browser.released(&format!("{dialogs}{whole}"), &stored) {
             step.leave(false, None);
             return Err(error);
         }
         let shown = shown.map(|shown| fetch::window(&shown, start, SHOWN));
-        let answered = own.take_answered();
-        let shown = if answered.is_empty() {
-            shown
-        } else {
-            shown.map(|shown| format!("{}\n\n{shown}", dialogs_note(&answered)))
-        };
         let shown = match chooser(&own) {
             Some(open) => shown.map(|shown| format!("{}\n\n{shown}", chooser_note(&open))),
             None => shown,
@@ -291,6 +286,12 @@ impl BrowserTool {
             (Err(error), Err(page)) => Err(format!("{error}\n\nThe page cannot be shown: {page}")),
             (Ok(said), Err(page)) => Err(format!("{said}{page}")),
         };
+        let told = if dialogs.is_empty() {
+            told
+        } else {
+            let first = |text: String| format!("{dialogs}\n\n{text}");
+            told.map(first).map_err(first)
+        };
         let (ok, result) = recorded(crossed, &told, &page_only);
         step.leave(ok, Some(result));
         let head = |text: String| match &header {
@@ -304,27 +305,37 @@ impl BrowserTool {
 pub(super) const POPUP_NOTE: &str = "This is a window the page opened. Your browser tools act on it until it \
                           closes, then on the page that opened it.";
 
-const LONGEST_DIALOG_CHARS: usize = 1000;
-
-/// What the page said in the dialogs dotori answered, and how it answered each, as facts.
+/// What the pages said in the dialogs dotori answered, and how it answered each, as facts, or
+/// nothing when there were none.
 pub(super) fn dialogs_note(answered: &[Answered]) -> String {
     let lines: Vec<String> = answered
         .iter()
         .map(|dialog| {
-            let message: String = dialog.message.trim().chars().take(LONGEST_DIALOG_CHARS).collect();
-            let fact = match (dialog.kind.as_str(), dialog.accepted) {
-                ("alert", _) => format!("The page showed an alert: \"{message}\". dotori closed it with OK."),
-                ("confirm", _) => format!(
-                    "The page asked to confirm: \"{message}\". dotori answered Cancel, so what it asked about did not go ahead."
-                ),
+            let Answered {
+                kind,
+                site,
+                message,
+                accepted,
+            } = dialog;
+            let fact = match (kind.as_str(), accepted) {
+                ("alert", _) => {
+                    format!("{site} showed an alert: \"{message}\". dotori closed it with OK.")
+                }
+                ("confirm", _) => {
+                    format!("{site} asked to confirm: \"{message}\". dotori answered Cancel.")
+                }
                 ("prompt", _) => format!(
-                    "The page asked for text: \"{message}\". dotori answered Cancel and gave no text."
+                    "{site} asked for text: \"{message}\". dotori answered Cancel and gave no text."
                 ),
-                ("beforeunload", _) => String::from(
-                    "The page asked whether to leave it. dotori let it leave.",
-                ),
-                (kind, true) => format!("The page showed a {kind} dialog: \"{message}\". dotori accepted it."),
-                (kind, false) => format!("The page showed a {kind} dialog: \"{message}\". dotori dismissed it."),
+                ("beforeunload", _) => {
+                    format!("{site} asked whether to leave it. dotori let it leave.")
+                }
+                (kind, true) => {
+                    format!("{site} showed a {kind} dialog: \"{message}\". dotori accepted it.")
+                }
+                (kind, false) => {
+                    format!("{site} showed a {kind} dialog: \"{message}\". dotori dismissed it.")
+                }
             };
             Told::happened(fact).text()
         })

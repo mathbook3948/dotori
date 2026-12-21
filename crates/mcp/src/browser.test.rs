@@ -5335,10 +5335,10 @@ async fn dialogs_the_page_shows_while_the_model_acts_reach_its_result() {
         .expect("joined")
         .expect("ran");
     let alert = joined
-        .find("The page showed an alert: \"You joined the event.")
+        .find("The page at https://shop.test showed an alert: \"You joined the event.")
         .expect("the alert is told");
     let confirm = joined
-        .find("The page asked to confirm: \"Share your entry?\". dotori answered Cancel")
+        .find("The page at https://shop.test asked to confirm: \"Share your entry?\". dotori answered Cancel.")
         .expect("the confirm is told");
     assert!(alert < confirm, "{joined}");
     assert!(!joined.contains("<next>Tell"), "{joined}");
@@ -5352,6 +5352,19 @@ async fn dialogs_the_page_shows_while_the_model_acts_reach_its_result() {
     let again = window.read().await;
     assert!(!again.contains("You joined"), "told once: {again}");
 
+    let failed = window
+        .call(
+            RUN,
+            json!({ "code": "await page.click('#join'); throw new Error('stopped');" }),
+        )
+        .await
+        .expect("joined")
+        .expect_err("failed");
+    assert!(
+        failed.contains("showed an alert: \"You joined the event."),
+        "{failed}"
+    );
+
     let clicked = window
         .call(RUN, json!({ "code": "await page.click('#later');" }))
         .await
@@ -5362,10 +5375,45 @@ async fn dialogs_the_page_shows_while_the_model_acts_reach_its_result() {
     let late = window.read().await;
     assert!(
         late.contains(
-            "The page showed an alert: \"Entries are closed.\". dotori closed it with OK."
+            "The page at https://shop.test showed an alert: \"Entries are closed.\". dotori closed it with OK."
         ),
         "{late}"
     );
+}
+
+const ALERTS_A_PASSWORD: &str = "<html><body><button id=leak>Show</button>\
+<script>document.getElementById('leak').addEventListener('click', () => {\
+  setTimeout(() => alert('Your password is ' + 'first' + '-pass'), 1500);\
+});</script></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_dialog_holding_a_kept_password_is_withheld() {
+    let accounts = Arc::new(KeptHere::default());
+    accounts
+        .keep(&account("me@example.com", "first-pass"))
+        .expect("kept");
+    let window = watched(
+        &[("/leak", ALERTS_A_PASSWORD)],
+        Some(Arc::clone(&accounts) as Arc<dyn Accounts>),
+    )
+    .await;
+    window.open("https://shop.test/leak").await;
+    window
+        .call(RUN, json!({ "code": "await page.click('#leak');" }))
+        .await
+        .expect("joined")
+        .expect("clicked");
+    time::sleep(Duration::from_secs(3)).await;
+
+    let leaked = window
+        .call(READ, json!({}))
+        .await
+        .expect("joined")
+        .expect_err("withheld");
+
+    assert!(leaked.contains("withheld"), "{leaked}");
+    assert!(!leaked.contains("first-pass"), "{leaked}");
 }
 
 const LOOKS: &str = "<html><body><script>

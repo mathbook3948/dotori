@@ -52,8 +52,33 @@ const MOST_DIALOGS: usize = 8;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Answered {
     pub(super) kind: String,
+    /// Where the dialog came from, such as "The page at https://shop.test".
+    pub(super) site: String,
     pub(super) message: String,
     pub(super) accepted: bool,
+}
+
+const LONGEST_DIALOG_CHARS: usize = 1000;
+
+impl Answered {
+    /// The dialog `kind` that the frame at `url` showed with `message`, which is cut to
+    /// [`LONGEST_DIALOG_CHARS`] so that the kept dialogs stay small.
+    pub(super) fn new(kind: &str, url: &str, message: &str, accepted: bool) -> Self {
+        let site = reqwest::Url::parse(url)
+            .ok()
+            .map(|url| url.origin().ascii_serialization())
+            .filter(|origin| origin != "null")
+            .map_or_else(
+                || String::from("The page"),
+                |origin| format!("The page at {origin}"),
+            );
+        Self {
+            kind: kind.to_owned(),
+            site,
+            message: message.trim().chars().take(LONGEST_DIALOG_CHARS).collect(),
+            accepted,
+        }
+    }
 }
 
 /// One page of the browser that a run drives, with the windows it opened.
