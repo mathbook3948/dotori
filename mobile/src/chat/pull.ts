@@ -15,7 +15,3 @@ export function pulledTo(moved: number, reach: number): number {
 export function isPast(pulled: number, reach: number): boolean {
   return pulled <= -reach;
 }
-
-export function shownBy(pulled: number, reach: number): number {
-  return Math.min(1, Math.max(0, -pulled / reach));
-}

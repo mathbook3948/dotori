@@ -15,7 +15,7 @@ import Animated, {
 import { tick } from "../feel";
 import { motion } from "../theme";
 import { ICON, PULL_TO_REPLY, type Sheet } from "./look";
-import { STAY_STILL, START_PULL, isPast, pulledTo, shownBy } from "./pull";
+import { STAY_STILL, START_PULL, isPast, pulledTo } from "./pull";
 
 const SETTLE = {
   duration: Number.parseInt(motion.follow.duration, 10),
@@ -88,7 +88,7 @@ export function Pulled({
     transform: [{ translateX: pull.get() }],
   }));
   const showing = useAnimatedStyle(() => {
-    const shown = shownBy(pull.get(), PULL_TO_REPLY);
+    const shown = Math.min(1, Math.max(0, -pull.get() / PULL_TO_REPLY));
     return {
       opacity: shown,
       transform: [
