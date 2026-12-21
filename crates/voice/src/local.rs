@@ -168,7 +168,7 @@ impl Local {
         if !held.sweeping {
             held.sweeping = true;
             let swept = Arc::clone(&self.held);
-            std::thread::spawn(move || unload_when_idle(&swept, IDLE));
+            std::thread::spawn(move || unload_when_idle(&swept, IDLE, std::thread::sleep));
         }
         Ok(loaded)
     }
@@ -317,10 +317,10 @@ fn read_tokens(path: &Path) -> Result<Vec<String>, String> {
     Ok(ordered)
 }
 
-fn unload_when_idle(held: &Mutex<Held>, idle: Duration) {
+fn unload_when_idle(held: &Mutex<Held>, idle: Duration, mut sleep: impl FnMut(Duration)) {
     let mut wait = idle;
     loop {
-        std::thread::sleep(wait);
+        sleep(wait);
         let mut state = lock(held);
         let unused = state.used.map_or(idle, |used| used.elapsed());
         if unused < idle {
