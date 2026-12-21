@@ -136,11 +136,23 @@ impl SettingsView {
                 .child(effort)
                 .child(capacity)
         };
-        let body = div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(form::row_beside(
+        let chats = self
+            .providers
+            .iter()
+            .any(|provider| provider.kind.agent().chats());
+        let chat = chats.then(|| {
+            form::row(
+                theme,
+                words.chat_by,
+                self.chat_picker(theme, window, cx),
+                [],
+            )
+        });
+        let body = div().flex().flex_col().gap_4().children(chat);
+        let body = if self.chat_provider().is_some() {
+            body
+        } else {
+            body.child(form::row_beside(
                 theme,
                 words.provider,
                 self.track(
@@ -162,7 +174,8 @@ impl SettingsView {
                 [],
             ))
             .child(fields)
-            .children(self.missing_line(theme, "model"));
+            .children(self.missing_line(theme, "model"))
+        };
         form::titled(
             theme,
             words.model_title,
@@ -170,6 +183,13 @@ impl SettingsView {
             None::<Div>,
             form::filled(theme, body),
         )
+    }
+
+    pub(super) fn chat_provider(&self) -> Option<&ProviderDraft> {
+        let chat = self.chat.as_deref()?;
+        self.providers
+            .iter()
+            .find(|provider| provider.id == chat && provider.kind.agent().chats())
     }
 
     pub(super) fn sub_sessions_card(

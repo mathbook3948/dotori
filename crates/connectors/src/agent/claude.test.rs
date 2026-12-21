@@ -3,7 +3,7 @@ use std::time::Duration;
 use dotori_core::sub_session::SubSessionOutcome;
 
 use super::super::AllowAll;
-use super::super::Approver;
+use super::super::Asker;
 use super::super::fake;
 use super::super::fake::Answer;
 use super::super::fake::Protocol;
@@ -12,7 +12,7 @@ use super::super::fake::Setup;
 use super::*;
 
 async fn talk(
-    approver: &dyn Approver,
+    approver: &dyn Asker,
     limit: Duration,
     answer: Answer,
 ) -> (SubSessionOutcome, Vec<Value>) {
@@ -80,7 +80,10 @@ async fn a_turn_gives_its_result_after_an_approved_tool() {
         .iter()
         .find(|message| kind(message) == "user")
         .expect("a brief");
-    assert_eq!(brief["message"]["content"], "# Tidy\n\nTidy the folder.");
+    assert_eq!(
+        brief["message"]["content"][0]["text"],
+        "# Tidy\n\nTidy the folder."
+    );
     let decision = &answered(&heard, "r1")["response"];
     assert_eq!(decision["subtype"], "success");
     assert_eq!(decision["response"]["behavior"], "allow");

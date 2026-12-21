@@ -47,6 +47,9 @@ const LEFT_OUT_AFTER_SUMMARY: &str = "<conversation_left_out>Some of the convers
                                       Search memory for it.</conversation_left_out>";
 
 const CLIPPED_AT: usize = 2000;
+const RETOLD_INTRO: &str = "This session starts in the middle of the conversation. Its earlier \
+turns follow, with each call you made and its result. Those calls are done: do not make them again.";
+const PICTURE_RETOLD: &str = "[An earlier picture, left out of this retelling.]";
 const PICTURE_LEFT_OUT: &str = "This older picture is left out to keep the request small. \
      Ask the owner to send it again if you need to see it.";
 const MADE_PICTURE_LEFT_OUT: &str = "This older picture is left out to keep the request small. \
@@ -136,6 +139,45 @@ pub(crate) fn build(
         }
     }
     builder.finish()
+}
+
+/// Every turn before the last told as one note, for a model that starts a new session in the
+/// middle of the conversation. `None` when the last turn is the only one.
+pub(crate) fn retold(turns: &[Turn]) -> Option<String> {
+    let (_, earlier) = turns.split_last()?;
+    if earlier.is_empty() {
+        return None;
+    }
+    let mut told = Vec::new();
+    for turn in earlier {
+        match turn {
+            Turn::User(parts) => told.extend(parts.iter().map(|part| match part {
+                Part::Result(outcome) => result_note(outcome),
+                Part::Note(text) => text.clone(),
+                Part::Image(_) => String::from(PICTURE_RETOLD),
+            })),
+            Turn::Assistant(said) => told.extend(said.calls.iter().map(|call| {
+                tagged(
+                    "your_call",
+                    &[("id", &call.id), ("tool", &call.name)],
+                    &call.input,
+                )
+            })),
+        }
+    }
+    Some(format!(
+        "{RETOLD_INTRO}\n\n{}",
+        element("earlier_turns", &[], &told.join("\n\n"))
+    ))
+}
+
+/// A tool result as a note, for a model that does not hold the call it answers.
+pub(crate) fn result_note(outcome: &Outcome) -> String {
+    let mut attributes = vec![("id", outcome.id.as_str())];
+    if outcome.failed {
+        attributes.push(("failed", "true"));
+    }
+    tagged("tool_result", &attributes, &outcome.text)
 }
 
 /// The main conversation as [`build`] writes it, with the summary asked for at its end, so the
@@ -426,6 +468,7 @@ mod markup;
 mod notes;
 mod summaries;
 
+use markup::element;
 use markup::file;
 use markup::tagged;
 use notes::note;

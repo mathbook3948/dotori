@@ -4,20 +4,19 @@ use std::time::Duration;
 
 use dotori_core::BoxFuture;
 use dotori_core::sub_session::SubSessionOutcome;
-use dotori_core::sub_session::SubSessionSpec;
 use dotori_secret::Secret;
 use serde_json::Value;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::io::BufReader;
 
-use super::Approver;
+pub(crate) use super::Protocol;
+
+use super::Asker;
+use super::Job;
+use super::McpAddress;
+use super::Opening;
 use super::PermissionAsk;
-use super::acp;
-use super::claude;
-use super::cli::McpAddress;
-use super::codex;
-use super::rpc::Job;
 
 /// What a fake agent says back to each message it reads.
 pub(crate) type Answer = Box<dyn FnMut(&Value) -> Vec<Value> + Send>;
@@ -37,22 +36,11 @@ impl Recorded {
     }
 }
 
-impl Approver for Recorded {
-    fn approve(&self, _spec: &SubSessionSpec, ask: PermissionAsk) -> BoxFuture<'_, bool> {
+impl Asker for Recorded {
+    fn allow(&self, ask: PermissionAsk) -> BoxFuture<'_, bool> {
         self.asked.lock().expect("unpoisoned").push(ask);
         let allow = self.allow;
         Box::pin(async move { allow })
-    }
-}
-
-/// The sub-session every fake conversation runs.
-pub(crate) fn spec() -> SubSessionSpec {
-    SubSessionSpec {
-        title: String::from("Tidy"),
-        brief: String::from("Tidy the folder."),
-        folder: None,
-        provider: None,
-        pc: None,
     }
 }
 
@@ -77,18 +65,10 @@ pub(crate) fn sent<'a>(heard: &'a [Value], name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no {name} in {heard:?}"))
 }
 
-/// The protocol a fake agent speaks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Protocol {
-    Acp,
-    Claude,
-    Codex,
-}
-
 /// What one conversation is run with.
 pub(crate) struct Setup<'a> {
     pub(crate) protocol: Protocol,
-    pub(crate) approver: &'a dyn Approver,
+    pub(crate) approver: &'a dyn Asker,
     pub(crate) mcp: Option<&'a McpAddress>,
     pub(crate) model: Option<&'a str>,
     pub(crate) limit: Duration,
@@ -116,24 +96,23 @@ pub(crate) async fn talk(setup: Setup<'_>, mut answer: Answer) -> (SubSessionOut
             }
         }
     });
-    let spec = spec();
     let folder = std::env::temp_dir();
     let job = Job {
-        agent: "fake",
-        spec: &spec,
-        folder: &folder,
-        mcp: setup.mcp,
-        model: setup.model,
-        system: "Be a sub-session.",
-        approver: setup.approver,
+        opening: Opening {
+            agent: "fake",
+            folder: &folder,
+            mcp: setup.mcp,
+            model: setup.model,
+            system: Some("Be a sub-session."),
+            only: None,
+        },
+        brief: String::from("# Tidy\n\nTidy the folder."),
+        asker: setup.approver,
         limit: setup.limit,
     };
-    let reader = BufReader::new(ours_read);
-    let answered = match setup.protocol {
-        Protocol::Acp => acp::run(reader, ours_write, &job).await,
-        Protocol::Claude => claude::run(reader, ours_write, &job).await,
-        Protocol::Codex => codex::run(reader, ours_write, &job).await,
-    };
+    let answered = job
+        .run(setup.protocol, BufReader::new(ours_read), ours_write)
+        .await;
     let outcome = job.outcome(answered);
     agent.abort();
     let heard = heard.lock().expect("unpoisoned").clone();

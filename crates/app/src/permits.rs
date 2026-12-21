@@ -9,9 +9,9 @@ use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use dotori_connectors::agent::PermissionAsk;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::sub_session::Approver;
-use dotori_connectors::sub_session::PermissionAsk;
 use dotori_connectors::tool::basic::PURPOSE;
 use dotori_core::BoxFuture;
 use dotori_core::sub_session::SubSessionSpec;

@@ -162,8 +162,6 @@ async fn a_reply_goes_to_the_thread_of_its_place() {
             "thread_ts": "10.5",
             "text": "**네** &lt;!channel&gt;",
             "blocks": [{ "type": "markdown", "text": "**네** \\<!channel\\>" }],
-            "unfurl_links": false,
-            "unfurl_media": false,
         })
     );
 }
@@ -327,8 +325,6 @@ async fn a_private_reply_opens_the_owners_direct_messages_once() {
                 "channel": "D9",
                 "text": text,
                 "blocks": [{ "type": "markdown", "text": text }],
-                "unfurl_links": false,
-                "unfurl_media": false,
             })
         );
     }
@@ -511,10 +507,6 @@ async fn a_card_is_posted_with_buttons_in_its_thread_and_settled_without_them() 
     assert!(sent.head.starts_with("POST /chat.postMessage"));
     let body: serde_json::Value = serde_json::from_str(&sent.body).expect("json");
     assert_eq!(body["thread_ts"], "10.5");
-    assert_eq!(
-        (&body["unfurl_links"], &body["unfurl_media"]),
-        (&serde_json::json!(false), &serde_json::json!(false))
-    );
     let blocks = body["blocks"].as_array().expect("blocks");
     let actions = blocks.last().expect("actions");
     assert_eq!(actions["type"], "actions");

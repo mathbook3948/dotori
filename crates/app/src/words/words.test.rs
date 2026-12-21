@@ -111,10 +111,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (chat.asking_to_change_instructions)("Dotori"),
         ),
         (
-            "chat.asking_to_delegate",
-            (chat.asking_to_delegate)("Dotori"),
-        ),
-        (
             "chat.asking_to_add_routine",
             (chat.asking_to_add_routine)("Dotori"),
         ),

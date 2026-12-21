@@ -1,11 +1,8 @@
 //! A JSON-RPC conversation with a coding agent over its standard input and output, one message a
-//! line, that winds down at a deadline.
+//! line, that winds down at a deadline when it has one.
 
-use std::path::Path;
 use std::time::Duration;
 
-use dotori_core::sub_session::SubSessionOutcome;
-use dotori_core::sub_session::SubSessionSpec;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncBufRead;
@@ -16,40 +13,11 @@ use tokio::io::AsyncWriteExt;
 use tokio::time;
 use tokio::time::Instant;
 
-use super::Approver;
-use super::cli::McpAddress;
-
 const WIND_DOWN: Duration = Duration::from_secs(5);
 const LINE_LIMIT: usize = 8 << 20;
 pub(crate) const METHOD_NOT_FOUND: i64 = -32601;
 pub(crate) const ANSWER_LIMIT: usize = 1 << 20;
 pub(crate) const CUT: &str = "\n\n[The rest of this answer was cut at 1 MiB.]";
-
-/// What one sub-session asks of the agent.
-pub(crate) struct Job<'a> {
-    pub(crate) agent: &'a str,
-    pub(crate) spec: &'a SubSessionSpec,
-    pub(crate) folder: &'a Path,
-    pub(crate) mcp: Option<&'a McpAddress>,
-    pub(crate) model: Option<&'a str>,
-    pub(crate) system: &'a str,
-    pub(crate) approver: &'a dyn Approver,
-    pub(crate) limit: Duration,
-}
-
-impl Job<'_> {
-    /// The outcome of a conversation that gave `answer`.
-    pub(crate) fn outcome(&self, answer: Result<String, Ended>) -> SubSessionOutcome {
-        match answer {
-            Ok(text) => SubSessionOutcome::Finished(text),
-            Err(Ended::Failed(why)) => SubSessionOutcome::Failed(why),
-            Err(Ended::Late) => SubSessionOutcome::Failed(format!(
-                "the sub-session did not finish in {:?}",
-                self.limit
-            )),
-        }
-    }
-}
 
 /// Why a conversation ended early.
 pub(crate) enum Ended {
@@ -101,7 +69,7 @@ pub(crate) struct Wire<L, W> {
     writer: W,
     tagged: bool,
     next: u64,
-    deadline: Instant,
+    deadline: Option<Instant>,
     stopping: bool,
 }
 
@@ -110,9 +78,16 @@ where
     L: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
 {
-    /// A conversation with `agent` that reads `reader` and writes `writer` until `limit` passes.
-    /// A `tagged` one names its version in every message, as JSON-RPC 2.0 asks.
-    pub(crate) fn new(agent: &str, reader: L, writer: W, tagged: bool, limit: Duration) -> Self {
+    /// A conversation with `agent` that reads `reader` and writes `writer` until `limit` passes,
+    /// or for as long as it lasts without one. A `tagged` one names its version in every message,
+    /// as JSON-RPC 2.0 asks.
+    pub(crate) fn new(
+        agent: &str,
+        reader: L,
+        writer: W,
+        tagged: bool,
+        limit: Option<Duration>,
+    ) -> Self {
         Self {
             agent: agent.to_owned(),
             reader,
@@ -120,7 +95,7 @@ where
             writer,
             tagged,
             next: 0,
-            deadline: Instant::now() + limit,
+            deadline: limit.map(|limit| Instant::now() + limit),
             stopping: false,
         }
     }
@@ -185,7 +160,7 @@ where
         }
         tokio::select! {
             answer = asked => Ok(Some(answer)),
-            () = time::sleep_until(self.deadline) => {
+            () = passed(self.deadline) => {
                 self.give_notice(listener).await?;
                 Ok(None)
             }
@@ -234,7 +209,7 @@ where
             let room = (LINE_LIMIT + 1).saturating_sub(self.line.len()) as u64;
             let read = tokio::select! {
                 read = read_capped(&mut self.reader, &mut self.line, room) => read,
-                () = time::sleep_until(self.deadline) => {
+                () = passed(self.deadline) => {
                     self.give_notice(listener).await?;
                     continue;
                 }
@@ -264,7 +239,7 @@ where
             return Err(Ended::Late);
         }
         self.stopping = true;
-        self.deadline = Instant::now() + WIND_DOWN;
+        self.deadline = Some(Instant::now() + WIND_DOWN);
         listener.late(self).await
     }
 
@@ -296,6 +271,13 @@ pub(crate) fn capped(text: &str) -> String {
         end -= 1;
     }
     format!("{}{CUT}", &text[..end])
+}
+
+async fn passed(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => time::sleep_until(deadline).await,
+        None => std::future::pending().await,
+    }
 }
 
 async fn read_capped<L>(reader: &mut L, line: &mut Vec<u8>, room: u64) -> std::io::Result<usize>

@@ -113,6 +113,7 @@ pub(super) const LANGUAGE_PICKER: &str = "language-picker";
 pub(super) const ZONE_PICKER: &str = "zone-picker";
 pub(super) const SPAN_PICKER: &str = "usage-span-picker";
 pub(super) const RUNNER_MODEL_PICKER: &str = "runner-model-picker";
+pub(super) const CHAT_PICKER: &str = "chat-picker";
 
 fn zone_names() -> &'static [String] {
     static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
@@ -332,6 +333,52 @@ impl SettingsView {
         }
     }
 
+    pub(super) fn chat_picker(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let picker = self.chat_picks();
+        self.picker(theme, window, cx, picker, Sits::Settings)
+    }
+
+    fn chat_picks(&self) -> Picker {
+        let mut picks = vec![Pick {
+            value: String::new(),
+            label: SharedString::new_static(words().settings.chat_by_model),
+            default: true,
+        }];
+        picks.extend(
+            self.providers
+                .iter()
+                .filter(|provider| provider.kind.agent().chats())
+                .map(|provider| Pick {
+                    value: provider.id.clone(),
+                    label: SharedString::from(provider.label.clone()),
+                    default: false,
+                }),
+        );
+        let chosen = self
+            .chat_provider()
+            .map(|provider| provider.id.clone())
+            .unwrap_or_default();
+        let shown = picks
+            .iter()
+            .find(|pick| pick.value == chosen)
+            .map_or_else(SharedString::default, |pick| pick.label.clone());
+        Picker {
+            id: CHAT_PICKER,
+            sits: Sits::Settings,
+            shown: shown.into(),
+            chosen,
+            picks,
+            searchable: false,
+            prefix: None,
+            input: None,
+        }
+    }
+
     fn runner_model_picks(&self, cx: &App) -> Picker {
         let idle = Picker {
             id: RUNNER_MODEL_PICKER,
@@ -540,6 +587,7 @@ impl SettingsView {
             MODEL_PICKER | SUMMARY_PICKER => Some(self.model_picks(id, cx)),
             EFFORT_PICKER => Some(self.effort_picks(cx)),
             RUNNER_MODEL_PICKER => Some(self.runner_model_picks(cx)),
+            CHAT_PICKER => Some(self.chat_picks()),
             LANGUAGE_PICKER => Some(self.language_picks()),
             ZONE_PICKER => Some(self.zone_picks()),
             SPAN_PICKER => Some(self.span_picks()),
@@ -637,6 +685,11 @@ impl SettingsView {
                 if let Some(span) = Span::ALL.into_iter().find(|span| span.name() == value) {
                     self.show_span(span);
                 }
+            }
+            CHAT_PICKER => {
+                self.chat = (!value.is_empty()).then_some(value);
+                self.save_part("sub_sessions", false, cx);
+                cx.notify();
             }
             RUNNER_MODEL_PICKER => {
                 if let Some(form) = self.provider_form.get() {

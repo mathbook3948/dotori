@@ -19,7 +19,6 @@ use crate::recall::Recall;
 use crate::routines::Routines;
 use crate::skills::Skills;
 
-use super::Egress;
 use super::OwnerTurn;
 
 fn joined(instructions: Option<String>, skills: Option<String>) -> Option<String> {
@@ -35,7 +34,6 @@ fn joined(instructions: Option<String>, skills: Option<String>) -> Option<String
 pub(crate) struct MainModel {
     pub(crate) model: Arc<dyn Model>,
     pub(crate) turn: Arc<OwnerTurn>,
-    pub(crate) egress: Arc<Egress>,
     pub(crate) instructions: Arc<Attach>,
     pub(crate) skills: Arc<Skills>,
     pub(crate) recall: Arc<Recall>,
@@ -59,7 +57,6 @@ impl Model for MainModel {
     fn complete(&self, request: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
         self.activity.moved();
         self.turn.heard(&request.conversation);
-        self.egress.heard(&request.conversation);
         self.heed.asked(&request.conversation);
         Box::pin(async move {
             let request = self.dressed(request).await;
