@@ -360,13 +360,9 @@ impl Pending {
             input,
             waiting,
         };
-        match written {
-            Ok(()) => Ok(pending),
-            Err(error) => {
-                pending.forget();
-                Err(Failure::Unsent(format!("the server stopped: {error}")))
-            }
-        }
+        written
+            .map(|()| pending)
+            .map_err(|error| Failure::Unsent(format!("the server stopped: {error}")))
     }
 
     pub(super) async fn answer(&mut self) -> Result<Value, Failure> {
@@ -387,7 +383,6 @@ impl Pending {
     }
 
     pub(super) async fn cancel(self, reason: &str) {
-        self.forget();
         let params = json!({ "requestId": self.id, "reason": reason });
         let params = if self.modern { meta(params) } else { params };
         let cancel = json!({
@@ -402,8 +397,10 @@ impl Pending {
             .write_all(format!("{cancel}\n").as_bytes())
             .await;
     }
+}
 
-    fn forget(&self) {
+impl Drop for Pending {
+    fn drop(&mut self) {
         if let Some(waiting) = self.waiting.lock().expect("unpoisoned").as_mut() {
             waiting.remove(&self.id);
         }
