@@ -17,6 +17,7 @@ import {
   waitsOnOwner,
   type ChatStore,
   type Draft,
+  soughtNext,
 } from "./store";
 
 function line(id: string, speaker: Line["speaker"], text: string): Line {
@@ -479,4 +480,34 @@ test("lines from other chat apps sit in order with the room each was said in", (
   expect(rooms.get(roomKey("slack", "C1"))).toEqual({ kind: "direct" });
   expect(rooms.has(roomKey("slack", "C2"))).toBe(false);
   unsubscribe();
+});
+
+test("each jump to a quoted line is a new glow, even to the same line", () => {
+  const first = soughtNext(null, "a");
+  const again = soughtNext(first, "a");
+  const other = soughtNext(again, "b");
+  expect(first.line).toBe("a");
+  expect(again.line).toBe("a");
+  expect(again.id).not.toBe(first.id);
+  expect(other.line).toBe("b");
+  expect(new Set([first.id, again.id, other.id]).size).toBe(3);
+});
+
+test("a jump's glow is dropped once it has played, so a row drawn again does not glow", async () => {
+  const store = chatStore(fakeLink(), () => new Date(), 20);
+  store.seek("a");
+  expect(store.snapshot().sought?.line).toBe("a");
+  await Bun.sleep(40);
+  expect(store.snapshot().sought).toBe(null);
+});
+
+test("a new jump keeps its own glow when an earlier one runs out", async () => {
+  const store = chatStore(fakeLink(), () => new Date(), 30);
+  store.seek("a");
+  await Bun.sleep(20);
+  store.seek("b");
+  await Bun.sleep(20);
+  expect(store.snapshot().sought?.line).toBe("b");
+  await Bun.sleep(30);
+  expect(store.snapshot().sought).toBe(null);
 });

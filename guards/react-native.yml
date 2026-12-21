@@ -290,6 +290,31 @@ rule:
                 - kind: arrow_function
                 - kind: function_expression
 ---
+id: animated-styles-call-only-worklets
+language: tsx
+severity: error
+message: 'Call no plain function inside `useAnimatedStyle`. It runs on the UI runtime, where a plain function is not there and the phone logs an error, though the web build runs it fine. Write the math inline with `Math` and `.get()`.'
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+ignores:
+  - mobile/plugins/**
+rule:
+  kind: call_expression
+  has:
+    field: function
+    kind: identifier
+    not:
+      regex: ^with(Timing|Spring)$
+  inside:
+    stopBy: end
+    kind: arguments
+    inside:
+      kind: call_expression
+      has:
+        field: function
+        regex: ^useAnimatedStyle$
+---
 id: no-shared-value-writes-while-rendering
 language: tsx
 severity: error

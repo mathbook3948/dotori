@@ -36,6 +36,7 @@ import {
   SAMPLE_PERSONA,
   SAMPLE_PERSONA_ASK,
 } from "../src/link/sample";
+import { GLOW_MS } from "../src/chat/store";
 import { filled, wordsFor } from "../src/words";
 import {
   FULL_PULL,
@@ -296,7 +297,11 @@ test("a quote leads back to the line it answers", async () => {
   expect(await inView(page, quoted)).toBe(false);
   await saying(page, "answer").getByTestId("quote").click();
   expect(await soon(() => inView(page, quoted))).toBe(true);
-});
+  expect(await quoted.getByTestId("sought").count()).toBe(1);
+  expect(await page.getByTestId("sought").count()).toBe(1);
+  await Bun.sleep(GLOW_MS + 200);
+  expect(await page.getByTestId("sought").count()).toBe(0);
+}, 15_000);
 
 test("a reply is drawn from its blocks: heading, list, code and table", async () => {
   const page = await opened("light");
