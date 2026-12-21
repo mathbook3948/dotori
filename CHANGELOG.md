@@ -28,6 +28,7 @@
 - The browser no longer names itself headless to the sites it opens, so fewer shops turn it away.
 - The browser follows a window a page opens, such as a certificate window in an identity check, and goes back to the page when it closes.
 - Every row in the drawer shows one title line over one caption line, and a recent fact, routine or skill there opens that fact, routine or skill, not just its page.
+- Cards about a skill or a routine are as short as other cards.
 - The routines page shows what each routine does under its name.
 - The vault and skills pages in Settings have a search field.
 - 나중에 on a card asking you to finish something in the browser puts it off, where the card kept coming back.
