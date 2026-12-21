@@ -8,7 +8,7 @@ fn file(path: &str) -> ProjectFile<'_> {
 }
 
 #[test]
-fn allows_files_under_listed_root_entries() {
+fn allows_files_under_the_listed_root_entries() {
     let files = [file("crates/core/src/lib.rs"), file("Cargo.toml")];
 
     assert!(stray_files(&files, "crates\nCargo.toml\n").is_empty());
