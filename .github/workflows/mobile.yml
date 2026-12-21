@@ -54,7 +54,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Find whether the pull request touches what only the iOS build checks
+          fetch-depth: 2
+      - name: Find whether the pull request touches what only the iOS build checks, counting a Cargo.lock change only when it moves a crate the phone library builds
         id: files
         shell: bash
         env:
@@ -89,11 +90,50 @@ jobs:
             -e '^mobile/tools/(device|ffi|ubrn)\.ts$' \
             -e '^mobile/[^/]+$' \
             -e '^mobile/(plugins|link|native|modules|ios)/' \
-            -e '^(Cargo\.toml|Cargo\.lock|mise\.toml|\.github/workflows/mobile\.yml)$' \
+            -e '^(Cargo\.toml|mise\.toml|\.github/workflows/mobile\.yml)$' \
             <<<"$files" | grep -Ev '\.(test\.tsx?|md)$' || true)
           animated=$(grep -E '^mobile/(src|app)/.*\.tsx?$' <<<"$files" | grep -Ev '\.test\.tsx?$' \
             | while read -r file; do [ -f "$file" ] && grep -l 'react-native-reanimated' "$file"; done || true)
-          if [ "$count" -eq 0 ] || [ "$count" -ge 3000 ] || [ -n "$native$from_rust$animated" ]; then
+          locked=""
+          if grep -qx Cargo.lock <<<"$files"; then
+            git show HEAD^1:Cargo.lock > "$RUNNER_TEMP/base.lock"
+            locked=$(cargo metadata --no-deps --format-version 1 --offline | python3 -c '
+          import json, sys, tomllib
+          meta = json.load(sys.stdin)
+          normal = {
+              package["name"]: {dependency["name"] for dependency in package["dependencies"] if dependency["kind"] != "dev"}
+              for package in meta["packages"]
+          }
+          def reached(path):
+              with open(path, "rb") as file:
+                  packages = tomllib.load(file).get("package", [])
+              named = {}
+              for package in packages:
+                  named.setdefault(package["name"], []).append(package)
+              def find(spec):
+                  name, *rest = spec.split(" ")
+                  found = [p for p in named[name] if not rest or p["version"] == rest[0]]
+                  return [p for p in found if len(rest) < 2 or p.get("source") == rest[1].strip("()")]
+              seen, todo = set(), find("dotori-mobile-ffi")
+              while todo:
+                  package = todo.pop()
+                  entry = (package["name"], package["version"], package.get("source"), package.get("checksum"))
+                  if entry in seen:
+                      continue
+                  seen.add(entry)
+                  for spec in package.get("dependencies", []):
+                      if package.get("source") is None and spec.split(" ")[0] not in normal.get(package["name"], ()):
+                          continue
+                      todo += find(spec)
+              return seen
+          before, after = reached(sys.argv[1]), reached("Cargo.lock")
+          if not after:
+              sys.exit("the phone library is missing from Cargo.lock")
+          if before != after:
+              print("Cargo.lock")
+          ' "$RUNNER_TEMP/base.lock")
+          fi
+          if [ "$count" -eq 0 ] || [ "$count" -ge 3000 ] || [ -n "$native$from_rust$animated$locked" ]; then
             echo "ios=true" >> "$GITHUB_OUTPUT"
           else
             echo "ios=false" >> "$GITHUB_OUTPUT"
