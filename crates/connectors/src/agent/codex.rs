@@ -16,6 +16,7 @@ use super::Opening;
 use super::PermissionAsk;
 use super::Piece;
 use super::launch::TOKEN_VARIABLE;
+use super::steps;
 use super::wire::Ended;
 use super::wire::Listener;
 use super::wire::Stop;
@@ -256,6 +257,11 @@ impl Listener for Thread<'_> {
                 && params.get("threadId").and_then(Value::as_str) == self.id.as_deref();
             match method {
                 "item/completed" if ours => self.completed(&params["item"]),
+                "item/started" if ours => {
+                    if let Some(step) = steps::of_codex(&params["item"]) {
+                        self.asker.step(step);
+                    }
+                }
                 "turn/completed" if ours => self.ended = Some(params["turn"].clone()),
                 _ => {}
             }

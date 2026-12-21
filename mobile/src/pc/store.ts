@@ -50,6 +50,7 @@ export function connectionStore(
   let attempt = 0;
   let running = false;
   let round = 0;
+  let stopping: ReturnType<typeof setTimeout> | null = null;
 
   function change(next: Connection) {
     state =
@@ -170,14 +171,23 @@ export function connectionStore(
   return {
     subscribe(listener) {
       listeners.add(listener);
+      if (stopping !== null) {
+        clearTimeout(stopping);
+        stopping = null;
+      }
       if (!running) {
         running = true;
         void start();
       }
       return () => {
         listeners.delete(listener);
-        if (listeners.size === 0) {
-          stop();
+        if (listeners.size === 0 && stopping === null) {
+          stopping = setTimeout(() => {
+            stopping = null;
+            if (listeners.size === 0) {
+              stop();
+            }
+          }, 0);
         }
       };
     },

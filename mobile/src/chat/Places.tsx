@@ -19,7 +19,7 @@ type Glyph = keyof typeof Ionicons.glyphMap;
 type Place = {
   readonly id: string;
   readonly icon: Glyph;
-  readonly name: string;
+  readonly name: "routines" | "memory" | "skills";
   readonly to: string;
 };
 
@@ -27,16 +27,16 @@ const PLACES: readonly Place[] = [
   {
     id: "routines",
     icon: "alarm-outline",
-    name: words.routines,
+    name: "routines",
     to: ROUTINES,
   },
   {
     id: "memory",
     icon: "document-text-outline",
-    name: words.memory,
+    name: "memory",
     to: MEMORY,
   },
-  { id: "skills", icon: "book-outline", name: words.skills, to: SKILLS },
+  { id: "skills", icon: "book-outline", name: "skills", to: SKILLS },
 ];
 
 export function Places({
@@ -113,7 +113,7 @@ export function Places({
                     size={ICON}
                     color={palette.text}
                   />
-                  <Text style={styles.placeText}>{place.name}</Text>
+                  <Text style={styles.placeText}>{words[place.name]}</Text>
                 </Pressable>
               ))}
             </Glass>

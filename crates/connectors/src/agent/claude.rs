@@ -15,6 +15,7 @@ use super::Opening;
 use super::PermissionAsk;
 use super::Piece;
 use super::launch::tail;
+use super::steps;
 use super::wire::Ended;
 use super::wire::Stop;
 use super::wire::Wire;
@@ -89,6 +90,7 @@ impl Session {
                     answer(wire, &mut turn, asker, only, &message).await?;
                 }
                 Some("result") => return result(&agent, &message, wire.stopping()),
+                Some("assistant") => heard(asker, &message),
                 _ => {}
             }
         }
@@ -186,6 +188,22 @@ where
         "response": { "subtype": "success", "request_id": id, "response": decision },
     }))
     .await
+}
+
+fn heard(asker: &dyn Asker, message: &Value) {
+    let blocks = message
+        .pointer("/message/content")
+        .and_then(Value::as_array);
+    for block in blocks.into_iter().flatten() {
+        if block.get("type").and_then(Value::as_str) != Some("tool_use") {
+            continue;
+        }
+        let name = block.get("name").and_then(Value::as_str).unwrap_or("");
+        let input = block.get("input").unwrap_or(&Value::Null);
+        if let Some(step) = steps::of_claude(name, input) {
+            asker.step(step);
+        }
+    }
 }
 
 fn result(agent: &str, message: &Value, stopping: bool) -> Result<String, Ended> {

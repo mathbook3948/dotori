@@ -19,22 +19,28 @@ function changed(value: SettingsValue, to: string): SettingsValue {
 }
 
 export type Desk = {
-  readonly index: SettingsPage | null;
-  readonly part: SettingsPart | null;
-  readonly opened: SettingsPage | null;
+  readonly pages: Readonly<Partial<Record<SettingsPart, SettingsPage>>>;
+};
+
+export type PartStore = {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly snapshot: () => SettingsPage | null;
 };
 
 export type SettingsStore = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly snapshot: () => Desk;
   readonly open: (part: SettingsPart) => void;
-  readonly set: (row: string, value: string) => void;
+  readonly of: (part: SettingsPart) => PartStore;
+  readonly set: (part: SettingsPart, row: string, value: string) => void;
 };
 
 export function settingsStore(link: Link): SettingsStore {
   const listeners = new Set<() => void>();
-  let desk: Desk = { index: null, part: null, opened: null };
+  let desk: Desk = { pages: {} };
+  let asked: readonly SettingsPart[] = [];
   let unhear: (() => void) | null = null;
+  const parts = new Map<SettingsPart, PartStore>();
 
   function change(next: Desk) {
     desk = next;
@@ -43,63 +49,79 @@ export function settingsStore(link: Link): SettingsStore {
     }
   }
 
-  return {
-    subscribe(listener) {
-      listeners.add(listener);
-      if (unhear === null) {
-        unhear = link.open((event) => {
-          if (event.kind === "settings" && event.page.part === "index") {
-            change({ ...desk, index: event.page });
-          } else if (
-            event.kind === "settings" &&
-            event.page.part === desk.part
-          ) {
-            change({ ...desk, opened: event.page });
-          } else if (event.kind === "again") {
-            link.settings("index");
-            if (desk.part !== null) {
-              link.settings(desk.part);
-            }
+  function kept(page: SettingsPage) {
+    change({ pages: { ...desk.pages, [page.part]: page } });
+  }
+
+  function subscribe(listener: () => void) {
+    listeners.add(listener);
+    if (unhear === null) {
+      unhear = link.open((event) => {
+        if (event.kind === "settings") {
+          kept(event.page);
+        } else if (event.kind === "again") {
+          for (const part of asked) {
+            link.settings(part);
           }
-        });
-        link.settings("index");
-      }
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0) {
-          unhear?.();
-          unhear = null;
         }
-      };
+      });
+    }
+    return () => {
+      listeners.delete(listener);
+      if (listeners.size === 0) {
+        unhear?.();
+        unhear = null;
+      }
+    };
+  }
+
+  function open(part: SettingsPart) {
+    if (!asked.includes(part)) {
+      asked = [...asked, part];
+    }
+    link.settings(part);
+  }
+
+  function partOf(part: SettingsPart): PartStore {
+    return {
+      subscribe(listener) {
+        const stop = subscribe(listener);
+        open(part);
+        return stop;
+      },
+      snapshot: () => desk.pages[part] ?? null,
+    };
+  }
+
+  return {
+    of(part) {
+      const known = parts.get(part);
+      if (known !== undefined) {
+        return known;
+      }
+      const made = partOf(part);
+      parts.set(part, made);
+      return made;
     },
+    subscribe,
+    open,
     snapshot: () => desk,
-    open(part) {
-      if (part !== desk.part) {
-        change({ ...desk, part, opened: null });
-      }
-      link.settings(part);
-    },
-    set(row, value) {
-      if (desk.part === null) {
-        return;
-      }
-      const before = desk.opened?.rows.find((shown) => shown.id === row);
+    set(part, row, value) {
+      const page = desk.pages[part];
+      const before = page?.rows.find((shown) => shown.id === row);
       const was = before?.value.kind === "text" ? before.value.text : null;
-      if (desk.opened !== null) {
-        change({
-          ...desk,
-          opened: {
-            ...desk.opened,
-            note: null,
-            rows: desk.opened.rows.map((shown) =>
-              shown.id === row
-                ? { ...shown, value: changed(shown.value, value) }
-                : shown,
-            ),
-          },
+      if (page !== undefined) {
+        kept({
+          ...page,
+          note: null,
+          rows: page.rows.map((shown) =>
+            shown.id === row
+              ? { ...shown, value: changed(shown.value, value) }
+              : shown,
+          ),
         });
       }
-      link.setSetting(desk.part, row, value, was);
+      link.setSetting(part, row, value, was);
     },
   };
 }

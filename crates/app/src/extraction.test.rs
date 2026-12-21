@@ -191,6 +191,7 @@ impl Setup {
                 folder: None,
                 provider: None,
                 pc: None,
+                ..SubSessionSpec::default()
             },
             outcome: SubSessionOutcome::Finished(String::from(text)),
         })

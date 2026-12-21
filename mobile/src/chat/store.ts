@@ -4,6 +4,8 @@ import {
   type Came,
   type Failure,
   type FormAsk,
+  type Job,
+  type JobNow,
   type Line,
   type Link,
   type Room,
@@ -61,7 +63,14 @@ export type Heard = {
   readonly after: number;
 };
 
-export type Card = Asking | Failed | Filling | Heard;
+export type Handed = {
+  readonly kind: "job";
+  readonly id: string;
+  readonly job: Job;
+  readonly after: number;
+};
+
+export type Card = Asking | Failed | Filling | Heard | Handed;
 
 export function roomKey(channel: string, place: string): string {
   return `${channel}\n${place}`;
@@ -84,6 +93,16 @@ function cardItem(card: Card): Item {
 
 function askId(id: number): string {
   return `ask-${String(id)}`;
+}
+
+function jobId(id: string): string {
+  return `job-${id}`;
+}
+
+export const JOB_TICK_MS = 1000;
+
+export function runs(job: Job, now: JobNow | undefined): boolean {
+  return job.ended === null && now !== undefined && now.ended === null;
 }
 
 function formId(id: number): string {
@@ -137,6 +156,9 @@ export type Chat = {
   readonly tooLarge: boolean;
   readonly pictures: ReadonlyMap<string, string>;
   readonly rooms: ReadonlyMap<string, Room | null>;
+  readonly jobs: ReadonlyMap<string, JobNow>;
+  readonly opened: string | null;
+  readonly clock: number;
 };
 
 export type ChatStore = {
@@ -156,6 +178,8 @@ export type ChatStore = {
   ) => void;
   readonly attach: (picked: readonly Draft[]) => void;
   readonly detach: (id: string) => void;
+  readonly openJob: (id: string) => void;
+  readonly closeJob: () => void;
 };
 
 const EMPTY: Chat = {
@@ -171,6 +195,9 @@ const EMPTY: Chat = {
   tooLarge: false,
   pictures: new Map(),
   rooms: new Map(),
+  jobs: new Map(),
+  opened: null,
+  clock: 0,
 };
 
 export const GLOW_WAIT_MS = Number.parseInt(tokens.motion.glide.duration, 10);
@@ -197,6 +224,25 @@ export function chatStore(
   let close: (() => void) | null = null;
   let failures = 0;
   let heard = 0;
+  let ticking: ReturnType<typeof setInterval> | null = null;
+
+  function running(next: Chat): boolean {
+    return next.cards.some(
+      (card) =>
+        card.kind === "job" && runs(card.job, next.jobs.get(card.job.id)),
+    );
+  }
+
+  function keepTicking(next: Chat) {
+    if (running(next) && listeners.size > 0) {
+      ticking ??= setInterval(() => {
+        change({ ...chat, clock: now().getTime() });
+      }, JOB_TICK_MS);
+    } else if (ticking !== null) {
+      clearInterval(ticking);
+      ticking = null;
+    }
+  }
 
   function change(next: Chat) {
     const days =
@@ -206,6 +252,7 @@ export function chatStore(
         ? next.items
         : itemsOf(next.lines, next.cards);
     chat = { ...next, days, items };
+    keepTicking(chat);
     for (const listener of listeners) {
       listener();
     }
@@ -248,6 +295,29 @@ export function chatStore(
       return;
     }
     changed(asked.id, (card) => ({ ...card, answer, came }));
+  }
+
+  function handed(job: Job) {
+    const id = jobId(job.id);
+    const known = card(id);
+    if (known?.kind === "job") {
+      changed(id, () => ({ ...known, job }));
+      return;
+    }
+    const handing: Card = { kind: "job", id, job, after: chat.lines.length };
+    change({
+      ...chat,
+      cards: [...chat.cards, handing],
+      clock: now().getTime(),
+    });
+  }
+
+  function heardJob(news: JobNow) {
+    change({
+      ...chat,
+      jobs: new Map([...chat.jobs, [news.id, news]]),
+      clock: now().getTime(),
+    });
   }
 
   function formed(form: FormAsk) {
@@ -302,6 +372,7 @@ export function chatStore(
   return {
     subscribe(listener) {
       listeners.add(listener);
+      keepTicking(chat);
       close ??= link.open((event) => {
         if (event.kind === "line") {
           receive(event.line);
@@ -324,6 +395,10 @@ export function chatStore(
             after: chat.lines.length,
           };
           change({ ...chat, cards: [...chat.cards, card] });
+        } else if (event.kind === "job") {
+          handed(event.job);
+        } else if (event.kind === "jobNow") {
+          heardJob(event.now);
         } else if (event.kind === "named") {
           change({
             ...chat,
@@ -346,6 +421,8 @@ export function chatStore(
             tooLarge: chat.tooLarge,
             pictures: chat.pictures,
             rooms: chat.rooms,
+            jobs: chat.jobs,
+            opened: chat.opened,
           });
         } else if (event.kind === "working") {
           if (event.busy !== chat.working) {
@@ -361,6 +438,7 @@ export function chatStore(
           close();
           close = null;
         }
+        keepTicking(chat);
       };
     },
     snapshot: () => chat,
@@ -414,6 +492,16 @@ export function chatStore(
         drafts: fits ? [...chat.drafts, ...fresh] : chat.drafts,
         tooLarge: !fits,
       });
+    },
+    openJob(id) {
+      if (chat.opened !== id) {
+        change({ ...chat, opened: id, clock: now().getTime() });
+      }
+    },
+    closeJob() {
+      if (chat.opened !== null) {
+        change({ ...chat, opened: null });
+      }
     },
     detach(id) {
       change({

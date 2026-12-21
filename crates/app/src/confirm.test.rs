@@ -617,3 +617,201 @@ async fn a_name_two_tools_share_is_neither_listed_nor_run() {
     );
     assert_eq!(listing.0.load(Ordering::SeqCst), 0);
 }
+
+fn again(id: &str, input: &str) -> ToolCall {
+    ToolCall {
+        id: ToolCallId::new(id),
+        name: String::from("mail__send"),
+        input: input.to_owned(),
+    }
+}
+
+#[tokio::test]
+async fn a_call_made_again_while_its_card_waits_shows_no_second_card_and_runs_once() {
+    let (asking, counting, app) = asking();
+    let mut published = app.published();
+
+    let first = asking.run(call("mail__send")).await.expect("waits");
+    let ToWindow::Ask { id, .. } = shown(&published.recv().await.expect("asked").line) else {
+        panic!("an ask first");
+    };
+    let second = asking
+        .run(again(
+            "d",
+            r#"{ "text": "I quit", "to": "boss@example.com" }"#,
+        ))
+        .await
+        .expect("waits");
+    let third = asking.run(call("mail__send")).await.expect("waits");
+
+    assert_eq!(first, waiting());
+    assert_eq!(second, joined());
+    assert_eq!(third, joined());
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    assert!(published.try_recv().is_err(), "one card for the same call");
+
+    let outcome = asking.decide(id, true).await.expect("waiting");
+    assert_eq!(outcome.call, Some(ToolCallId::new("c")));
+    assert_eq!(counting.0.load(Ordering::SeqCst), 1, "the call ran once");
+    assert_eq!(asking.status(id), Status::Decided(true));
+
+    while published.try_recv().is_ok() {}
+    asking.run(call("mail__send")).await.expect("waits");
+    assert!(
+        matches!(
+            shown(&published.recv().await.expect("asked").line),
+            ToWindow::Ask { id: later, .. } if later != id
+        ),
+        "a call made after the card was answered asks again"
+    );
+}
+
+#[tokio::test]
+async fn a_call_that_asks_something_else_gets_a_card_of_its_own() {
+    let (asking, _, app) = asking();
+    let mut published = app.published();
+
+    asking.run(call("mail__send")).await.expect("waits");
+    let other = asking
+        .run(again("d", r#"{"to":"boss@example.com","text":"I stay"}"#))
+        .await
+        .expect("waits");
+
+    assert_eq!(other, waiting());
+    let ids: Vec<u64> = [published.recv().await, published.recv().await]
+        .into_iter()
+        .map(|line| match shown(&line.expect("asked").line) {
+            ToWindow::Ask { id, .. } => id,
+            line => panic!("an ask: {line:?}"),
+        })
+        .collect();
+    assert_ne!(ids[0], ids[1]);
+}
+
+#[tokio::test]
+async fn waits_for_the_same_answer_share_one_card() {
+    let (asking, _, app) = asking();
+    let asking = Arc::new(asking);
+    let mut published = app.published();
+    let wait = |input: &str| {
+        let asking = Arc::clone(&asking);
+        let input = input.to_owned();
+        tokio::spawn(async move { asking.allowed(None, "mail__send", input).await })
+    };
+
+    let one = wait(r#"{"a":1,"b":2}"#);
+    let ToWindow::Ask { id, .. } = shown(&published.recv().await.expect("asked").line) else {
+        panic!("an ask first");
+    };
+    let two = wait(r#"{"b":2,"a":1}"#);
+    let gone = wait(r#"{"a":1,"b":2}"#);
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    assert!(published.try_recv().is_err(), "one card for the same ask");
+
+    gone.abort();
+    let _ = gone.await;
+    assert_eq!(
+        asking.status(id),
+        Status::Waiting,
+        "the card waits while anyone still waits for it"
+    );
+
+    asking.decide(id, true).await;
+    assert!(one.await.expect("answered"));
+    assert!(two.await.expect("answered"));
+}
+
+#[tokio::test]
+async fn a_shared_card_lapses_once_nobody_waits_for_it() {
+    let (asking, _, app) = asking();
+    let asking = Arc::new(asking);
+    let mut published = app.published();
+    let wait = || {
+        let asking = Arc::clone(&asking);
+        tokio::spawn(async move { asking.allowed(None, "mail__send", String::from("{}")).await })
+    };
+
+    let one = wait();
+    let ToWindow::Ask { id, .. } = shown(&published.recv().await.expect("asked").line) else {
+        panic!("an ask first");
+    };
+    let two = wait();
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    for waiting in [one, two] {
+        waiting.abort();
+        let _ = waiting.await;
+    }
+
+    assert_eq!(asking.status(id), Status::Lapsed);
+    assert_eq!(
+        shown(&published.recv().await.expect("lapsed").line),
+        ToWindow::Lapsed { id }
+    );
+}
+
+#[tokio::test]
+async fn a_wait_that_joined_still_shows_the_card_when_the_first_leaves_before_it_showed() {
+    let (asking, _, app) = asking();
+    let asking = Arc::new(asking);
+    let hand = crate::desktop::Hand::default();
+    asking.show_between_acts(Arc::clone(&hand));
+    let mut published = app.published();
+    let wait = || {
+        let asking = Arc::clone(&asking);
+        tokio::spawn(async move { asking.allowed(None, "mail__send", String::from("{}")).await })
+    };
+
+    let acting = hand.lock().await;
+    let first = wait();
+    let joined = wait();
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    first.abort();
+    let _ = first.await;
+    drop(acting);
+
+    let ToWindow::Ask { id, .. } = shown(&published.recv().await.expect("asked").line) else {
+        panic!("the card shows for the wait that is left");
+    };
+    asking.decide(id, true).await;
+    assert!(joined.await.expect("answered"));
+}
+
+#[tokio::test]
+async fn a_call_that_joined_still_shows_the_card_when_the_first_call_stopped_before_it_showed() {
+    let (asking, counting, app) = asking();
+    let asking = Arc::new(asking);
+    let hand = crate::desktop::Hand::default();
+    asking.show_between_acts(Arc::clone(&hand));
+    let mut published = app.published();
+
+    let acting = hand.lock().await;
+    let first = tokio::spawn({
+        let asking = Arc::clone(&asking);
+        async move { asking.run(call("mail__send")).await }
+    });
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    first.abort();
+    let _ = first.await;
+    let again = tokio::spawn({
+        let asking = Arc::clone(&asking);
+        async move { asking.run(call("mail__send")).await }
+    });
+    drop(acting);
+
+    assert_eq!(again.await.expect("ran").expect("joined"), joined());
+    let ToWindow::Ask { id, .. } = shown(&published.recv().await.expect("asked").line) else {
+        panic!("the card shows once");
+    };
+    asking.decide(id, true).await.expect("waiting");
+    assert_eq!(counting.0.load(Ordering::SeqCst), 1);
+}

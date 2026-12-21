@@ -400,3 +400,121 @@ fn a_file_dotori_sent_here_comes_back_with_its_words() {
         }]
     );
 }
+
+fn handed(seconds: u64, spec: &SubSessionSpec) -> Record {
+    Record {
+        at: at(seconds),
+        entry: Entry::Acted {
+            actions: vec![Action::Delegate(spec.clone())],
+            answered: 0,
+            trace: None,
+        },
+    }
+}
+
+fn returned(seconds: u64, spec: &SubSessionSpec, outcome: SubSessionOutcome) -> Record {
+    Record {
+        at: at(seconds),
+        entry: Entry::SubSessionReturned {
+            spec: spec.clone(),
+            outcome,
+        },
+    }
+}
+
+#[test]
+fn a_handed_job_shows_where_it_was_handed_with_how_it_ended() {
+    let done = SubSessionSpec {
+        id: String::from("job-a"),
+        title: String::from("Weather"),
+        about: String::from("Find this week's weather."),
+        brief: String::from("Search and list it."),
+        ..SubSessionSpec::default()
+    };
+    let open = SubSessionSpec {
+        id: String::from("job-b"),
+        title: String::from("Report"),
+        ..SubSessionSpec::default()
+    };
+    let old = SubSessionSpec {
+        title: String::from("Old"),
+        ..SubSessionSpec::default()
+    };
+    let shown = lines(&[
+        handed(10, &done),
+        handed(11, &open),
+        handed(12, &old),
+        returned(
+            70,
+            &done,
+            SubSessionOutcome::Finished(String::from("sunny")),
+        ),
+        returned(80, &old, SubSessionOutcome::Failed(String::from("stopped"))),
+    ]);
+    assert_eq!(
+        shown,
+        vec![
+            ToWindow::Job {
+                id: String::from("job-a"),
+                title: String::from("Weather"),
+                about: String::from("Find this week's weather."),
+                at: 10_000,
+                ended: Some(JobEnd {
+                    at: 70_000,
+                    finished: true,
+                }),
+            },
+            ToWindow::Job {
+                id: String::from("job-b"),
+                title: String::from("Report"),
+                about: String::new(),
+                at: 11_000,
+                ended: None,
+            },
+            ToWindow::Job {
+                id: String::from("recorded-2"),
+                title: String::from("Old"),
+                about: String::new(),
+                at: 12_000,
+                ended: Some(JobEnd {
+                    at: 80_000,
+                    finished: false,
+                }),
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_call_made_again_while_its_card_waited_comes_back_as_that_one_card() {
+    let [first, returned] = called(10, "a", "mail__send");
+    let [mut repeat, mut joined] = called(11, "b", "mail__send");
+    if let Entry::Acted { actions, .. } = &mut repeat.entry
+        && let Action::UseTool(call) = &mut actions[0]
+    {
+        call.input = String::from(r#"{"to":"a"}"#);
+    }
+    if let Entry::ToolReturned { result, .. } = &mut joined.entry {
+        *result = Ok(crate::confirm::joined());
+    }
+    let records = [
+        first,
+        returned,
+        repeat,
+        joined,
+        decision(12, "decision-70-a", "mail__send", SENT),
+    ];
+
+    assert_eq!(
+        lines(&records),
+        [
+            ask(70, "a", "mail__send", 10),
+            ToWindow::Decided { id: 70, ok: true },
+            ToWindow::Ran {
+                id: 70,
+                text: String::from(SENT),
+                face: Some(ran_face("mail__send", SENT)),
+            },
+        ]
+    );
+}

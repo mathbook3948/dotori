@@ -21,6 +21,7 @@ mod confirm;
 mod connector_add;
 mod connector_states;
 mod daemon;
+mod delegated;
 mod desktop;
 mod desktop_apps;
 mod desktop_spot;

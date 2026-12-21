@@ -6,6 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
+use dotori_core::sub_session::Step;
+use dotori_core::sub_session::Steps;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::sub_session::SubSessionSpec;
@@ -46,6 +48,8 @@ pub struct CliRunner {
     pub hidden_env: Vec<String>,
     /// Answers what the agent asks leave for, for an agent that asks.
     pub approver: Arc<dyn Approver>,
+    /// Hears what the agent does, for an agent that tells.
+    pub steps: Arc<dyn Steps>,
 }
 
 impl std::fmt::Debug for CliRunner {
@@ -113,6 +117,7 @@ impl CliRunner {
         };
         let asking = Asking {
             approver: self.approver.as_ref(),
+            steps: self.steps.as_ref(),
             spec,
         };
         let job = Job {
@@ -163,12 +168,17 @@ impl CliRunner {
 
 struct Asking<'a> {
     approver: &'a dyn Approver,
+    steps: &'a dyn Steps,
     spec: &'a SubSessionSpec,
 }
 
 impl Asker for Asking<'_> {
     fn allow(&self, ask: PermissionAsk) -> BoxFuture<'_, bool> {
         self.approver.approve(self.spec, ask)
+    }
+
+    fn step(&self, step: Step) {
+        self.steps.step(step);
     }
 }
 

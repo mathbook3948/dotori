@@ -22,12 +22,12 @@ import { words } from "../words";
 import { keptTogether } from "../chat/keep";
 import { ICON, moving, sheets } from "./look";
 
-const FAILURES: Readonly<Record<JoinFailure, string>> = {
-  unreadable: words.unreadable,
-  "other-version": words.otherVersion,
-  refused: words.refused,
-  failed: words.joinFailed,
-};
+const FAILURES = {
+  unreadable: "unreadable",
+  "other-version": "otherVersion",
+  refused: "refused",
+  failed: "joinFailed",
+} as const satisfies Readonly<Record<JoinFailure, keyof typeof words>>;
 
 export function Joining({
   children,
@@ -112,7 +112,7 @@ export function Joining({
             </View>
             {said === null ? null : (
               <Text testID="failure" style={styles.failure}>
-                {keptTogether(FAILURES[said])}
+                {keptTogether(words[FAILURES[said]])}
               </Text>
             )}
             {cameraOff ? (

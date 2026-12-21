@@ -1,3 +1,5 @@
+import { shelf } from "./speech/shelf";
+
 const ko = {
   message: "무엇을 도와드릴까요?",
   send: "보내기",
@@ -116,7 +118,17 @@ const ko = {
   settings: "설정",
   usage: "사용량",
   thisPc: "연결된 PC",
+  pcAddress: "주소",
+  partGeneral: "일반",
+  partInstructions: "지침",
+  partModel: "모델",
+  partConnectors: "연결",
+  partVault: "금고",
+  partAbout: "정보",
+  pcAway: "PC와 연결되지 않았어요",
+  nothingYet: "아직 아무것도 없어요",
   secretKept: "••••••••",
+  secretNone: "없음",
   usageBar: "{name} {count}",
   tooLarge: "한 번에 24MB까지 보낼 수 있어요",
   retry: "다시 해 보기",
@@ -130,6 +142,15 @@ const ko = {
     "모델 서버에 닿지 못했어요. PC의 인터넷 연결을 확인해 보세요.",
   failedUnfinished: "모델이 쓸 수 있는 답을 주지 않았어요",
   failedOther: "모델 서버가 요청을 받지 않았어요",
+  jobWaiting: "맡기는 중이에요",
+  jobStarted: "일을 시작했어요",
+  jobFinished: "다 했어요",
+  jobFailed: "끝내지 못했어요",
+  jobHanded: "일을 맡겼어요",
+  jobSteps: "과정",
+  jobCount: "{n}단계",
+  jobAsked: "맡긴 내용",
+  jobClose: "닫기",
   today: "오늘",
   yesterday: "어제",
   weekdays: "일 월 화 수 목 금 토",
@@ -301,7 +322,17 @@ const en: Words = {
   settings: "Settings",
   usage: "Usage",
   thisPc: "Connected PC",
+  pcAddress: "Address",
+  partGeneral: "General",
+  partInstructions: "Instructions",
+  partModel: "Models",
+  partConnectors: "Connections",
+  partVault: "Vault",
+  partAbout: "About",
+  pcAway: "Not connected to your PC",
+  nothingYet: "Nothing here yet",
   secretKept: "••••••••",
+  secretNone: "None",
   usageBar: "{name}, {count}",
   tooLarge: "You can send up to 24 MB at once",
   retry: "Try again",
@@ -315,6 +346,15 @@ const en: Words = {
     "I couldn't reach the model server. Check your PC's internet connection.",
   failedUnfinished: "The model didn't give an answer I could use.",
   failedOther: "The model server didn't accept the request.",
+  jobWaiting: "Handing it off",
+  jobStarted: "Started",
+  jobFinished: "Done",
+  jobFailed: "Couldn't finish",
+  jobHanded: "Handed it off",
+  jobSteps: "Steps",
+  jobCount: "{n} steps",
+  jobAsked: "What was asked",
+  jobClose: "Close",
   today: "Today",
   yesterday: "Yesterday",
   weekdays: "Sunday Monday Tuesday Wednesday Thursday Friday Saturday",
@@ -356,11 +396,31 @@ const en: Words = {
   staying: "Connected to {pc}",
 };
 
-export function wordsFor(locale: string): Words {
-  return locale.startsWith("ko") ? ko : en;
+export type Language = "ko" | "en";
+
+export function languageOf(code: string): Language {
+  return code.startsWith("ko") ? "ko" : "en";
 }
 
-export const words = wordsFor(Intl.DateTimeFormat().resolvedOptions().locale);
+export function wordsFor(language: Language): Words {
+  return language === "ko" ? ko : en;
+}
+
+const kept = shelf.read();
+
+export const spoken: Language = languageOf(
+  kept ?? Intl.DateTimeFormat().resolvedOptions().locale,
+);
+
+let speaking = wordsFor(spoken);
+
+export const words: Words = new Proxy(ko, {
+  get: (_, name) => Reflect.get(speaking, name),
+});
+
+export function speak(language: Language) {
+  speaking = wordsFor(language);
+}
 
 export function filled(
   pattern: string,

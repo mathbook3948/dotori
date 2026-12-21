@@ -95,6 +95,7 @@ export type FormField = {
 
 export type Persona = {
   readonly name: string;
+  readonly language: string;
   readonly kind: string;
   readonly texture: string;
   readonly body: string;
@@ -255,6 +256,7 @@ export type SettingsValue =
       readonly text: string;
       readonly longest: number;
       readonly lines: boolean;
+      readonly blank: string;
     }
   | {
       readonly kind: "choice";
@@ -276,6 +278,7 @@ export type SettingsPage = {
   readonly part: SettingsPart;
   readonly title: string;
   readonly rows: readonly SettingsRow[];
+  readonly empty: string;
   readonly note: string | null;
 };
 
@@ -334,6 +337,30 @@ export type Seat = {
   readonly pusher: Pusher;
 };
 
+export type JobEnd = { readonly at: number; readonly finished: boolean };
+
+export type Job = {
+  readonly id: string;
+  readonly title: string;
+  readonly about: string;
+  readonly at: number;
+  readonly ended: JobEnd | null;
+};
+
+export type JobStep = {
+  readonly id: string;
+  readonly at: number;
+  readonly said: string;
+};
+
+export type JobNow = {
+  readonly id: string;
+  readonly started: number;
+  readonly steps: readonly JobStep[];
+  readonly count: number;
+  readonly ended: JobEnd | null;
+};
+
 export type Failure =
   "key" | "missing" | "busy" | "unreachable" | "unfinished" | "other";
 
@@ -351,6 +378,8 @@ export type LinkEvent =
   | { readonly kind: "retried" }
   | { readonly kind: "form"; readonly form: FormAsk }
   | { readonly kind: "traffic"; readonly traffic: Traffic }
+  | { readonly kind: "job"; readonly job: Job }
+  | { readonly kind: "jobNow"; readonly now: JobNow }
   | { readonly kind: "screen"; readonly said: ScreenSaid }
   | { readonly kind: "screenDown" }
   | { readonly kind: "routines"; readonly list: RoutineList }
