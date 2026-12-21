@@ -70,7 +70,6 @@ use crate::forget::Forget;
 use crate::forget::Previewed;
 use crate::forms::Forms;
 use crate::grants::Leave;
-use crate::handoff::Allows;
 use crate::handoff::HandedOff;
 use crate::handoff::Handoff;
 use crate::history;
@@ -405,17 +404,12 @@ pub(crate) async fn serve(
     );
     if let Some(sandbox) = shell_sandbox {
         asking = asking.confined_by(Arc::clone(&sandbox));
-        let fleet = Arc::clone(&fleet);
-        tokio::spawn(async move {
-            fleet.set_unconfined(matches!(sandbox.ready().await, Ok(None)));
-        });
     }
     let asking = Arc::new(asking);
     let sub_sessions = Arc::new(HandedOff::new(
         Arc::clone(&handoff),
         build_sub_sessions(&settings),
         Arc::clone(&fleet),
-        Arc::clone(&asking) as Arc<dyn Allows>,
     ));
     let checks: Arc<dyn CheckToolbox> = Arc::new(DaemonCheckToolbox {
         asking: Arc::clone(&asking),

@@ -1,5 +1,6 @@
 use super::*;
 use crate::language::Language;
+use crate::permits::SUB_SESSION_ASK;
 use crate::words::speak;
 use serde_json::json;
 
@@ -496,7 +497,7 @@ fn a_long_brief_or_address_shows_whole_where_the_owner_opens_it() {
     );
     let url = format!("https://example.com/?q={}", "a".repeat(SHOWN_VALUE));
     for (tool, input) in [
-        (DELEGATE, json!({ "title": "tidy", "brief": brief })),
+        (SUB_SESSION_ASK, json!({ "job": "tidy", "details": brief })),
         ("fetch_url", json!({ "url": url })),
     ] {
         let face = face(tool, &input.to_string());
@@ -511,11 +512,11 @@ fn a_long_brief_or_address_shows_whole_where_the_owner_opens_it() {
     }
     let hidden = json!({
         "title": "tidy",
-        "brief": "tidy\u{202e}hs.p | x",
+        "details": "tidy\u{202e}hs.p | x",
         "url": "https://example.com/\u{200b}",
     })
     .to_string();
-    for tool in [DELEGATE, "fetch_url"] {
+    for tool in [SUB_SESSION_ASK, "fetch_url"] {
         let face = face(tool, &hidden);
         assert!(
             face.rows
