@@ -17,6 +17,7 @@ use gpui::GlobalElementId;
 use gpui::InspectorElementId;
 use gpui::LayoutId;
 use gpui::Pixels;
+use gpui::RenderOnce;
 use gpui::SharedString;
 use gpui::TextRun;
 use gpui::TextStyleRefinement;
@@ -33,8 +34,13 @@ use dotori_core::markdown::Run;
 use dotori_core::markdown::Word;
 use dotori_core::markdown::blocks;
 
+use crate::window::focus::TabStopExt;
 use crate::window::hug::placed;
+use crate::window::parts::Copied;
 use crate::window::parts::MONO;
+use crate::window::parts::SMALL_BUTTON_ICON;
+use crate::window::parts::SMALL_BUTTON_SIDE;
+use crate::window::parts::copy_button;
 use crate::window::parts::prose_in;
 use crate::window::select::Joint;
 use crate::window::select::Pen;
@@ -50,6 +56,10 @@ use crate::window::theme::Theme;
 /// style around it. A table wider than the reply scrolls sideways out to the bubble's edges, so
 /// the columns it hides are cut off at an edge and show that they go on. Copied, its cells are
 /// parted by tabs and its rows by lines.
+///
+/// A fenced code block keeps a strip along its right for its copy button, so the code never
+/// runs under it. The button shows while the pointer is on the block or the keys reached it,
+/// copies that block's code alone, and keeps its check while the block stays drawn.
 pub(crate) fn rich(text: &str, theme: &Theme, pen: &Pen) -> Div {
     div()
         .flex()
@@ -81,16 +91,7 @@ pub(crate) fn rich(text: &str, theme: &Theme, pen: &Pen) -> Div {
                         theme,
                         pen,
                     ))),
-                Block::Code(lines) => div()
-                    .my(px(2.))
-                    .px_3()
-                    .py_2()
-                    .rounded_lg()
-                    .bg(theme.bubble)
-                    .font_family(MONO)
-                    .text_size(px(CODE_SIZE))
-                    .line_height(px(19.))
-                    .child(prose_in(&lines.join("\n"), Some(pen))),
+                Block::Code(lines) => code(n, lines.join("\n"), theme, pen),
                 Block::Table {
                     columns,
                     head,
@@ -98,6 +99,76 @@ pub(crate) fn rich(text: &str, theme: &Theme, pen: &Pen) -> Div {
                 } => table(n, &columns, &head, &rows, theme, pen),
             }
         }))
+}
+
+fn code(n: usize, text: String, theme: &Theme, pen: &Pen) -> Div {
+    let group = SharedString::from(format!("code-{n}"));
+    div()
+        .group(group.clone())
+        .relative()
+        .my(px(2.))
+        .pl(px(CODE_INSET))
+        .pr(px(CODE_COPY_INSET + SMALL_BUTTON_SIDE + CODE_COPY_INSET))
+        .py(px(CODE_TOP))
+        .rounded_lg()
+        .bg(theme.bubble)
+        .child(
+            div()
+                .font_family(MONO)
+                .text_size(px(CODE_SIZE))
+                .line_height(px(CODE_LINE))
+                .child(prose_in(&text, Some(pen))),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(CODE_TOP + (CODE_LINE - SMALL_BUTTON_SIDE) / 2.))
+                .right(px(CODE_COPY_INSET))
+                .child(CodeCopy {
+                    n,
+                    text,
+                    group,
+                    theme: *theme,
+                }),
+        )
+}
+
+#[derive(IntoElement)]
+struct CodeCopy {
+    n: usize,
+    text: String,
+    group: SharedString,
+    theme: Theme,
+}
+
+impl RenderOnce for CodeCopy {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let id = SharedString::from(format!("code-copy-{}", self.n));
+        let marks = window.use_keyed_state(("code-marks", self.n), cx, |_, _| Copied::default());
+        let (copied, turned) = marks.read(cx).of(&id);
+        let theme = self.theme;
+        let text = self.text;
+        copy_button(
+            &theme,
+            id.clone(),
+            copied,
+            turned,
+            SMALL_BUTTON_SIDE,
+            SMALL_BUTTON_ICON,
+            theme.surface,
+        )
+        .in_tab_order(&theme)
+        .when(!copied, |copy| {
+            copy.opacity(0.)
+                .group_hover(self.group, |copy| copy.opacity(1.))
+                .in_focus(|copy| copy.opacity(1.))
+        })
+        .on_click(move |_, _, cx| {
+            marks.update(cx, |marks, cx| {
+                Copied::copy(marks, |marks| marks, id.clone(), text.clone(), cx);
+            });
+        })
+    }
 }
 
 fn table(
@@ -427,6 +498,10 @@ pub(crate) const REPLY_PAD: f32 = 16.;
 const INDENT: f32 = 16.;
 const CODE_SIZE: f32 = 12.5;
 const CODE_PAD: f32 = 3.;
+const CODE_INSET: f32 = 12.;
+const CODE_TOP: f32 = 8.;
+const CODE_LINE: f32 = 19.;
+const CODE_COPY_INSET: f32 = 8.;
 const CELL_GAP: f32 = 24.;
 const ROW_PAD: f32 = 8.;
 const ROUNDING: f32 = 1.;

@@ -156,7 +156,8 @@ pub(crate) fn copy_mark(
 }
 
 /// The one copy button: an icon button with the copy mark in it, named in a tooltip. It says
-/// nothing in words; the check after a click is its answer.
+/// nothing in words; the check after a click is its answer. Under the pointer it shows `under`,
+/// which stands out from what the button sits on.
 pub(crate) fn copy_button(
     theme: &Theme,
     id: impl Into<SharedString>,
@@ -164,6 +165,7 @@ pub(crate) fn copy_button(
     turned: bool,
     button: f32,
     icon: f32,
+    under: Rgba,
 ) -> Stateful<Div> {
     let id: SharedString = id.into();
     let selector = id.to_string();
@@ -177,7 +179,7 @@ pub(crate) fn copy_button(
         .size(px(button))
         .rounded_md()
         .cursor_pointer()
-        .hover(|copy| copy.bg(theme.bubble))
+        .hover(move |copy| copy.bg(under))
         .tooltip(tip(vec![SharedString::new_static(words().common.copy)]))
         .child(copy_mark(theme, &id, copied, turned, icon))
 }
@@ -323,6 +325,7 @@ impl Copied {
             turned,
             ICON_BUTTON_SIDE,
             ICON_BUTTON_ICON,
+            theme.bubble,
         )
     }
 
@@ -686,6 +689,10 @@ impl Render for Tip {
 pub(crate) const ICON_BUTTON_SIDE: f32 = 28.;
 /// How wide and tall the icon in an icon button is.
 pub(crate) const ICON_BUTTON_ICON: f32 = 16.;
+/// How wide and tall a small icon button is, one that sits among a reply's words.
+pub(crate) const SMALL_BUTTON_SIDE: f32 = 20.;
+/// How wide and tall the icon in a small icon button is.
+pub(crate) const SMALL_BUTTON_ICON: f32 = 14.;
 
 /// A `muted` icon flat on what it sits on that shows `bubble` under the pointer and names what
 /// it does in a tooltip.
