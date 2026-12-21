@@ -49,6 +49,7 @@ impl ChatView {
         let pasted = cx.subscribe(&input, |view, _, pasted: &PastedPicture, cx| {
             view.keep_pasted(pasted.0.clone(), cx)
         });
+        let typed = cx.observe(&input, |view, _, cx| view.composer_changed(cx));
         let closed = cx.entity().downgrade();
         cx.on_window_closed(move |cx| {
             let closed = closed.clone();
@@ -167,7 +168,7 @@ impl ChatView {
             watched_sent: None,
             ears: None,
             dictating: Dictating::Off,
-            dictation_failed: None,
+            _typed: typed,
         }
     }
 

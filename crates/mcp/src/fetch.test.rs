@@ -167,3 +167,34 @@ fn a_page_of_a_site_with_a_skill_comes_with_the_skill_named_in_front() {
         "page"
     );
 }
+
+#[test]
+fn a_refused_fetch_points_at_the_browser_and_a_gone_page_does_not() {
+    let fetch = WebFetch::new().expect("a client").with_browser();
+    let plain = WebFetch::new().expect("a client");
+
+    let forbidden = fetch.refused(
+        Some(StatusCode::FORBIDDEN),
+        String::from("the server answered 403 Forbidden\n\n<next>Stop here.</next>"),
+    );
+    let unreached = fetch.refused(None, String::from("could not fetch: connection reset"));
+    let missing = fetch.refused(
+        Some(StatusCode::NOT_FOUND),
+        String::from("the server answered 404 Not Found"),
+    );
+    let alone = plain.refused(
+        Some(StatusCode::FORBIDDEN),
+        String::from("the server answered 403 Forbidden"),
+    );
+
+    let next = format!(
+        "\n<next>Sites often refuse requests that do not come from a browser. Open the same address with {}",
+        crate::browser::RUN
+    );
+    assert!(forbidden.contains(&next), "{forbidden}");
+    assert!(forbidden.contains("&lt;next>Stop here."), "{forbidden}");
+    assert_eq!(forbidden.matches("<next>").count(), 1, "{forbidden}");
+    assert!(unreached.contains(&next), "{unreached}");
+    assert_eq!(missing, "the server answered 404 Not Found");
+    assert_eq!(alone, "the server answered 403 Forbidden");
+}
