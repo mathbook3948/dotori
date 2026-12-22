@@ -16,6 +16,7 @@ use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolOutput;
 use dotori_memory::FactSource;
+use tokio::sync::mpsc;
 
 use super::*;
 
@@ -428,4 +429,42 @@ async fn messages_already_looked_up_do_not_load_the_model() {
     recall.attach(&conversation, &TimeZone::UTC).await;
 
     assert_eq!(loads.load(Ordering::SeqCst), 1);
+}
+
+fn counted(loads: &mpsc::UnboundedSender<()>) -> Ready {
+    let loads = loads.clone();
+    Arc::new(move || {
+        let counted = loads.send(()).map_err(|gone| gone.to_string());
+        Box::pin(async move { counted.map(|()| Box::new(()) as Box<dyn Send>) })
+    })
+}
+
+#[tokio::test]
+async fn the_model_is_made_ready_each_time_the_owner_comes_to_look() {
+    let (loads, mut loaded) = mpsc::unbounded_channel();
+    let (looks, watched) = watch::channel(false);
+    let following = tokio::spawn(ready_when_watched(watched, counted(&loads), || true));
+
+    looks.send(true).expect("followed");
+    loaded.recv().await.expect("ready on the first look");
+    looks.send(false).expect("followed");
+    looks.send(true).expect("followed");
+    loaded.recv().await.expect("ready on the second look");
+    drop(looks);
+    following.await.expect("ended");
+
+    assert!(loaded.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn the_model_is_left_alone_while_another_pc_runs_the_main_session() {
+    let (loads, mut loaded) = mpsc::unbounded_channel();
+    let (looks, watched) = watch::channel(false);
+    let following = tokio::spawn(ready_when_watched(watched, counted(&loads), || false));
+
+    looks.send(true).expect("followed");
+    drop(looks);
+    following.await.expect("ended");
+
+    assert!(loaded.try_recv().is_err());
 }
