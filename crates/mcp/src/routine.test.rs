@@ -20,6 +20,7 @@ impl Web for Prices {
                     Secret::from("application/json"),
                 )],
                 body: format!(r#"{{"price": {price}}}"#),
+                elsewhere: None,
             })
         })
     }
@@ -169,6 +170,7 @@ impl Web for Server {
                 status: 200,
                 headers: Vec::new(),
                 body: String::from("{}"),
+                elsewhere: None,
             }
         } else {
             answers.remove(0)
@@ -192,6 +194,7 @@ fn answer(body: &str, headers: &[(&str, &str)]) -> WebAnswer {
             .map(|(name, value)| ((*name).to_owned(), Secret::from(*value)))
             .collect(),
         body: body.to_owned(),
+        elsewhere: None,
     }
 }
 
@@ -459,6 +462,29 @@ async fn a_cookie_goes_back_only_to_its_own_host_over_https() {
     );
 }
 
+#[tokio::test]
+async fn a_cookie_from_the_host_a_redirect_led_to_is_not_kept_for_the_host_asked() {
+    let web = server(vec![WebAnswer {
+        elsewhere: Some(String::from("other.example")),
+        ..answer("{}", &[("set-cookie", "session=sess-abcdef; Path=/")])
+    }]);
+    check(
+        r#"async function check({ fetch }) {
+  await fetch('https://a.shop.example/moved');
+  await fetch('https://a.shop.example/');
+}"#,
+        &Map::new(),
+        &web,
+        &NoSecrets,
+        &NoCheckTools,
+        0,
+    )
+    .await
+    .expect("ran");
+    let asked = web.asked.lock().expect("unpoisoned").clone();
+    assert_eq!(header(&asked[1], "cookie"), None);
+}
+
 struct Toolbox {
     names: Vec<String>,
     asked: Mutex<Vec<(String, Json)>>,
@@ -638,6 +664,7 @@ impl Web for Slow {
                 status: 200,
                 headers: Vec::new(),
                 body: String::from("{}"),
+                elsewhere: None,
             })
         })
     }

@@ -589,6 +589,7 @@ impl Web for Price {
                 status: 200,
                 headers: Vec::new(),
                 body: String::from(body),
+                elsewhere: None,
             })
         })
     }

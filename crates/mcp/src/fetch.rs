@@ -198,6 +198,7 @@ impl WebFetch {
         } else {
             &self.client
         };
+        let asked = url.host_str().map(str::to_ascii_lowercase);
         let mut sending = client.request(method, url);
         for (name, value) in request.headers.iter().take(MAX_HEADERS) {
             sending = sending.header(name.as_str(), value.expose().as_str());
@@ -213,6 +214,7 @@ impl WebFetch {
             .await
             .map_err(|error| format!("could not fetch: {}", chain(&error.without_url())))?;
         let status = response.status().as_u16();
+        let answered = response.url().host_str().map(str::to_ascii_lowercase);
         let headers = response
             .headers()
             .iter()
@@ -229,6 +231,7 @@ impl WebFetch {
             status,
             headers,
             body: String::from_utf8_lossy(&body).into_owned(),
+            elsewhere: answered.filter(|answered| Some(answered) != asked.as_ref()),
         })
     }
 }
@@ -253,6 +256,8 @@ pub struct WebAnswer {
     pub status: u16,
     pub headers: Vec<(String, Secret<String>)>,
     pub body: String,
+    /// The host that answered, in lowercase, when redirects led away from the host asked.
+    pub elsewhere: Option<String>,
 }
 
 impl Tool for WebFetch {
