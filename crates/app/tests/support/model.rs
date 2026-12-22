@@ -11,7 +11,7 @@ use tokio::net::TcpListener;
 use tokio::net::TcpStream;
 
 /// What the fake model asks for, and the command it asks to run.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Script {
     pub command: String,
     /// What the command does, as the card shows it.
@@ -20,6 +20,17 @@ pub struct Script {
     pub tools: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     /// Each tool whose result the model was called with, in order.
     pub results: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    /// What dotori asked for besides the conversation, in order, for a test to wait on.
+    pub asked: std::sync::Arc<tokio::sync::watch::Sender<Vec<Ask>>>,
+}
+
+/// A request that is not part of the conversation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// The models the provider serves, which dotori asks for once it uses this model.
+    Models,
+    /// The facts in one part of the record.
+    Facts,
 }
 
 /// Set to a file path to keep each last message and answer there, one JSON object per line.
@@ -125,8 +136,14 @@ async fn serve(mut stream: TcpStream, script: &Script) -> std::io::Result<()> {
         .next()
         .unwrap_or_default()
         .to_owned();
+    if line.contains("/models ") {
+        script.asked.send_modify(|asked| asked.push(Ask::Models));
+    }
     if line.contains("/embeddings ") {
         return answer_raw(&mut stream, &embeddings(&asked)).await;
+    }
+    if asks_for_facts(&asked) {
+        script.asked.send_modify(|asked| asked.push(Ask::Facts));
     }
     let names = asked["tools"]
         .as_array()
@@ -162,6 +179,10 @@ async fn serve(mut stream: TcpStream, script: &Script) -> std::io::Result<()> {
         "usage": { "prompt_tokens": 1, "completion_tokens": 1 }
     });
     answer_raw(&mut stream, &out).await
+}
+
+fn asks_for_facts(asked: &Value) -> bool {
+    asked["tool_choice"]["function"]["name"] == "add_facts"
 }
 
 /// Whether the owner's last words ask for the failure and the request does not carry it yet.
@@ -232,7 +253,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
     let Some(last) = messages.last() else {
         return done();
     };
-    if asked["tool_choice"]["function"]["name"] == "add_facts" {
+    if asks_for_facts(asked) {
         let facts = extracted(&text_of(last));
         let entities = if facts.is_empty() {
             json!([])

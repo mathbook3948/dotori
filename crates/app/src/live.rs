@@ -78,8 +78,8 @@ impl LiveModel {
     }
 
     fn swap(&self, model: Arc<dyn Model>) {
+        *self.now.write().expect("unpoisoned") = Arc::clone(&model);
         measure(&model);
-        *self.now.write().expect("unpoisoned") = model;
     }
 }
 
