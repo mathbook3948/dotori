@@ -225,6 +225,7 @@ fn a_skill_an_earlier_dotori_marked_unconfirmed_shows_as_any_other(cx: &mut gpui
     assert_eq!(listed.skills[0].summary, "Files receipts.");
     let page = keeper.skill("receipts").expect("the skill");
     assert_eq!(page.body, "# Steps");
+    assert!(page.confirmed);
     let _ = std::fs::remove_dir_all(&root);
 }
 

@@ -1788,6 +1788,7 @@ impl Keeping for Shelf {
             site: None,
             body: String::from("# Steps"),
             base: String::from("seen"),
+            confirmed: true,
             files: Vec::new(),
         })
     }

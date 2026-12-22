@@ -127,9 +127,9 @@ impl Skills {
 
     /// The skills as the main session is told them, one `name: description` line each in the
     /// order of the names, or `None` while there are none. A skill bound to a site is left out,
-    /// since its words come from that site's pages and the site's results name it. The same words come until a skill
-    /// changes, so a request carries them without breaking the cache of the one before. A look
-    /// at the folder renews them.
+    /// since its words come from that site's pages and the site's results name it. The
+    /// same words come until a skill changes, so a request carries them without breaking the
+    /// cache of the one before. A look at the folder renews them.
     pub(crate) fn index(&self) -> Option<String> {
         let known = self
             .index

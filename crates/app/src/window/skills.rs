@@ -239,6 +239,7 @@ pub(crate) fn shown(folder: &Path, name: &str) -> Option<SkillPage> {
         name: skill.name,
         description: skill.description,
         site: skill.origin.as_deref().map(accounts::host),
+        confirmed: true,
         body: skill.body,
     })
 }

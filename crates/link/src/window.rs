@@ -349,6 +349,7 @@ pub struct SkillRow {
 
 /// One skill opened: its description, the site it is bound to, its instructions as Markdown,
 /// the fingerprint a removal must still find, and its other files.
+/// `confirmed` is always true, since a phone on 0.1.8 or older draws a confirm button without it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillPage {
     pub name: String,
@@ -357,6 +358,8 @@ pub struct SkillPage {
     pub site: Option<String>,
     pub body: String,
     pub base: String,
+    #[serde(default)]
+    pub confirmed: bool,
     #[serde(default)]
     pub files: Vec<SkillFile>,
 }
