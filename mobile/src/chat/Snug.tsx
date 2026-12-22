@@ -57,7 +57,11 @@ export function Snug({
     );
   }
 
-  const read = [probe, box, String(fontScale)].join(" ");
+  const read = [
+    probe,
+    box,
+    `F${String(fit?.key === key ? fit.widest : 0)}`,
+  ].join(" ");
   return (
     <>
       <Text
@@ -85,7 +89,7 @@ export function Snug({
       >
         {children}
       </Text>
-      {ON_IOS ? <Text style={styles.lineText}>{read}</Text> : null}
+      {ON_IOS ? <Text style={styles.probeSpot}>{read}</Text> : null}
     </>
   );
 }

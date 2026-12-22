@@ -1,4 +1,5 @@
-import { Text, View } from "react-native";
+import { useState } from "react";
+import { Platform, Text, View } from "react-native";
 import type { Block } from "../link/link";
 import type { Sheet } from "./look";
 import { drawnOf, type Drawn, type DrawnCell, type Piece } from "./drawn";
@@ -124,6 +125,8 @@ function DrawnBlock({
   }
 }
 
+const ON_IOS = Platform.OS === "ios";
+
 export function Rich({
   blocks,
   styles,
@@ -131,11 +134,24 @@ export function Rich({
   readonly blocks: readonly Block[];
   readonly styles: Sheet;
 }) {
+  const [tall, setTall] = useState("");
   return (
-    <View testID="said" style={styles.rich}>
+    <View
+      testID="said"
+      style={styles.rich}
+      onLayout={(event) =>
+        setTall(
+          [
+            String(Math.round(event.nativeEvent.layout.height * 10) / 10),
+            String(Math.round(event.nativeEvent.layout.width * 10) / 10),
+          ].join(" "),
+        )
+      }
+    >
       {drawnOf(blocks).map((block) => (
         <DrawnBlock key={block.id} block={block} styles={styles} />
       ))}
+      {ON_IOS ? <Text style={styles.probeTop}>{tall}</Text> : null}
     </View>
   );
 }

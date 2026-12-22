@@ -1228,6 +1228,20 @@ function sheet(scheme: Scheme) {
     },
     menuText: { color: palette.text, ...typography.body },
     rich: { gap: spacing.xs, flexShrink: 1 },
+    probeSpot: {
+      position: "absolute",
+      right: 0,
+      bottom: 0,
+      color: palette.primary,
+      ...typography.hint,
+    },
+    probeTop: {
+      position: "absolute",
+      right: 0,
+      top: -spacing.lg,
+      color: palette.primary,
+      ...typography.hint,
+    },
     thinking: {
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.md,
