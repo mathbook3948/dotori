@@ -3464,6 +3464,43 @@ fn a_sign_in_that_does_not_finish_leaves_no_account_behind(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn adding_an_account_while_one_is_signing_in_gives_the_unfinished_one_up(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-login-twice", claude_account_settings());
+    keep_account(&home, "claude-1");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-1");
+    settle(cx);
+    let unfinished = home.account("claude-2");
+    std::fs::create_dir_all(&unfinished).expect("a folder the sign-in made");
+    view.update(cx, |view, _| {
+        let form = view.provider_form.get_mut().expect("a form");
+        form.signing = Some(Signing {
+            previous: form.account.clone(),
+            id: Some(String::from("claude-2")),
+        });
+        form.account = Some(String::from("claude-2"));
+    });
+
+    click_at_end(&view, cx, "provider-account-add");
+
+    assert!(
+        !unfinished.exists(),
+        "the unfinished account's folder is gone"
+    );
+    let account = view.read_with(cx, |view, _| {
+        view.provider_form
+            .get()
+            .and_then(|form| form.account.clone())
+    });
+    assert_eq!(account.as_deref(), Some("claude-1"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("connectors", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
