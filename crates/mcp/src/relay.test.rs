@@ -1951,3 +1951,86 @@ async fn an_answer_or_an_event_past_the_line_limit_fails_plainly_instead_of_grow
         assert!(started.elapsed() < Duration::from_secs(60));
     }
 }
+
+async fn server_cutting_a_character(text: &'static str, cut: usize) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bound");
+    let address = listener.local_addr().expect("address");
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let mut read = Vec::new();
+            let mut buffer = [0u8; 8192];
+            let body = loop {
+                let n = stream.read(&mut buffer).await.expect("read");
+                read.extend_from_slice(&buffer[..n]);
+                let all = String::from_utf8_lossy(&read).into_owned();
+                if let Some((head, body)) = all.split_once("\r\n\r\n") {
+                    let length = head
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|n| n.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if body.len() >= length {
+                        break body.to_owned();
+                    }
+                }
+            };
+            let message: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            let id = message.get("id").cloned();
+            let result = match message.get("method").and_then(Value::as_str) {
+                Some("initialize") => json!({ "protocolVersion": "2025-06-18" }),
+                Some("tools/list") => {
+                    json!({ "tools": [{ "name": "find", "inputSchema": { "type": "object" } }] })
+                }
+                _ => json!({ "content": [{ "type": "text", "text": text }] }),
+            };
+            let Some(id) = id else {
+                let _ = tokio::io::AsyncWriteExt::write_all(
+                    &mut stream,
+                    b"HTTP/1.1 202 Accepted\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                )
+                .await;
+                continue;
+            };
+            let event = format!(
+                "event: message\r\ndata: {}\r\n\r\n",
+                json!({ "jsonrpc": "2.0", "id": id, "result": result })
+            );
+            let at = event.find(text).map_or(0, |at| at + cut);
+            let (first, second) = event.as_bytes().split_at(at);
+            let head =
+                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
+            for part in [head.as_bytes(), first, second] {
+                let _ = tokio::io::AsyncWriteExt::write_all(&mut stream, part).await;
+                let _ = tokio::io::AsyncWriteExt::flush(&mut stream).await;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+    });
+    format!("http://{address}/mcp")
+}
+
+#[tokio::test]
+async fn a_character_that_comes_in_two_pieces_of_an_event_stream_is_read_whole() {
+    let said = "한글로 찾았어요";
+    let url = server_cutting_a_character(said, 1).await;
+
+    let (tools, failed) = relay(vec![RelayConfig {
+        name: String::from("search"),
+        reach: Reach::Http {
+            url,
+            auth: Auth::None,
+        },
+    }])
+    .await;
+
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(tools[0].call(json!({})).await.expect("called"), said);
+}

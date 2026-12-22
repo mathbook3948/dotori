@@ -87,6 +87,14 @@ fn in_a_group_only_a_mention_or_an_answer_to_the_bot_is_heard() {
 
     assert_eq!(mention.place, "-100/31");
     assert_eq!(mention.text, "회의록 줘");
+    let lines = read(
+        &message(OWNER, group.clone(), "@dotori_bot 첫 줄\n  둘째 줄"),
+        OWNER,
+        &bot(),
+        0,
+    )
+    .expect("heard");
+    assert_eq!(lines.text, "첫 줄\n  둘째 줄");
     assert!(!mention.private);
     assert!(read(&answer, OWNER, &bot(), 0).is_some());
     assert_eq!(
