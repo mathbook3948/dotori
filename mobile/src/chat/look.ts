@@ -182,6 +182,7 @@ function sheet(scheme: Scheme) {
   const palette = palettes[scheme];
   const rim =
     scheme === "dark" ? { borderTopWidth: 1, borderTopColor: palette.rim } : {};
+  const heldRow = { flexDirection: "row", maxWidth: "100%" } as const;
   const bubble = {
     borderRadius: rounded.xl,
     paddingHorizontal: spacing.md,
@@ -1104,7 +1105,7 @@ function sheet(scheme: Scheme) {
     lineText: { color: palette.text, ...typography.body },
     ownerText: { color: onPrimary(palette), ...typography.body },
     quoted: {
-      flexDirection: "row",
+      ...heldRow,
       alignItems: "flex-start",
       gap: spacing.sm,
       paddingHorizontal: spacing.md,
@@ -1250,19 +1251,6 @@ function sheet(scheme: Scheme) {
     },
     menuText: { color: palette.text, ...typography.body },
     rich: { gap: spacing.xs, flexShrink: 1 },
-    probeSpot: {
-      position: "absolute",
-      right: 0,
-      color: palette.primary,
-      ...typography.hint,
-    },
-    probeTop: {
-      position: "absolute",
-      right: 0,
-      top: -spacing.lg,
-      color: palette.primary,
-      ...typography.hint,
-    },
     thinking: {
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.md,
@@ -1283,10 +1271,10 @@ function sheet(scheme: Scheme) {
       ...typography.title,
       paddingTop: spacing.ring,
     },
-    item: { flexDirection: "row", gap: spacing.sm },
-    itemIn: { flexDirection: "row", gap: spacing.sm, paddingLeft: spacing.lg },
+    item: { ...heldRow, gap: spacing.sm },
+    itemIn: { ...heldRow, gap: spacing.sm, paddingLeft: spacing.lg },
     itemDeep: {
-      flexDirection: "row",
+      ...heldRow,
       gap: spacing.sm,
       paddingLeft: spacing.group,
     },
@@ -1313,12 +1301,12 @@ function sheet(scheme: Scheme) {
     },
     codeText: { color: palette.text, ...typography.code },
     tableRow: {
-      flexDirection: "row",
+      ...heldRow,
       gap: spacing.xl,
       paddingVertical: spacing.sm,
     },
     tableRowUnder: {
-      flexDirection: "row",
+      ...heldRow,
       gap: spacing.xl,
       paddingVertical: spacing.sm,
       borderTopWidth: 1,
