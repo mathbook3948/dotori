@@ -254,7 +254,7 @@ async fn dial_now(
     start: Start,
     hello: &Hello,
 ) -> Result<Line, Refused> {
-    stream.set_nodelay(true).map_err(io)?;
+    let _ = stream.set_nodelay(true);
     let (mut read, mut write) = stream.into_split();
     let psk = start_psk(start);
     let mut handshake = builder(start, identity, psk.as_ref())?
@@ -306,7 +306,7 @@ async fn answer_now(
     invite: impl FnOnce() -> Option<Secret<[u8; SECRET]>>,
     hello: &Hello,
 ) -> Result<(Line, Start), Refused> {
-    stream.set_nodelay(true).map_err(io)?;
+    let _ = stream.set_nodelay(true);
     let (mut read, mut write) = stream.into_split();
     let (start, mut handshake, heard) = time::timeout(OPENING_WAIT, async {
         let mut kind = [0u8];

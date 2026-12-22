@@ -179,7 +179,7 @@ impl Door {
 
     async fn prove(&self) -> io::Result<TcpStream> {
         let mut stream = TcpStream::connect(("127.0.0.1", self.port)).await?;
-        stream.set_nodelay(true)?;
+        let _ = stream.set_nodelay(true);
         let dialer = nonce()?;
         stream.write_all(&dialer).await?;
         let mut heard = [0u8; NONCE + PROOF];
