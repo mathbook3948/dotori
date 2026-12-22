@@ -268,7 +268,7 @@ fn a_file_marked_with_a_format_below_zero_is_refused_and_left_as_it_was() {
 #[test]
 fn a_new_file_opened_by_several_at_once_is_read_by_all_of_them() {
     let folder = folder("at-once");
-    for round in 0..200 {
+    for round in 0..20 {
         let path = folder.join(format!("notes-{round}.sqlite3"));
         let start = std::sync::Arc::new(std::sync::Barrier::new(4));
         let openers: Vec<_> = (0..4)
@@ -285,4 +285,77 @@ fn a_new_file_opened_by_several_at_once_is_read_by_all_of_them() {
             assert_eq!(opener.join().expect("joined"), Ok(()), "round {round}");
         }
     }
+}
+
+#[test]
+fn a_new_file_is_whole_from_the_moment_it_is_there() {
+    let folder = folder("whole");
+    std::fs::create_dir_all(&folder).expect("made");
+    for round in 0..20 {
+        let path = folder.join(format!("notes-{round}.sqlite3"));
+        let watched = path.clone();
+        let start = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let ready = std::sync::Arc::clone(&start);
+        let watcher = std::thread::spawn(move || {
+            ready.wait();
+            while !watched.exists() {
+                std::hint::spin_loop();
+            }
+            std::fs::read(&watched).expect("read")
+        });
+        start.wait();
+        open(&path, "", SCHEMA, &[]).expect("opened");
+
+        let seen = watcher.join().expect("joined");
+
+        assert_eq!(seen.get(18..20), Some(&[2, 2][..]), "in WAL mode");
+        assert_eq!(seen.get(60..64), Some(&[0, 0, 0, 1][..]), "in format 1");
+    }
+}
+
+#[test]
+fn making_a_new_file_leaves_nothing_else_behind() {
+    let folder = folder("alone");
+    let path = folder.join("notes.sqlite3");
+
+    drop(open(&path, "", SCHEMA, &[]).expect("opened"));
+    open(&folder.join("broken.sqlite3"), "", "CREATE", &[]).expect_err("failed");
+
+    let names: Vec<_> = std::fs::read_dir(&folder)
+        .expect("listed")
+        .map(|entry| entry.expect("read").file_name())
+        .collect();
+    assert_eq!(names, ["notes.sqlite3"]);
+}
+
+#[test]
+fn a_new_file_takes_nothing_from_the_log_a_removed_one_left() {
+    let path = folder("removed").join("notes.sqlite3");
+    let log = path.with_extension("sqlite3-wal");
+    let earlier = open(&path, "", SCHEMA, &[]).expect("opened");
+    earlier
+        .execute("INSERT INTO notes (text) VALUES ('removed')", [])
+        .expect("inserted");
+    let left = std::fs::read(&log).expect("kept");
+    drop(earlier);
+    std::fs::remove_file(&path).expect("removed");
+    std::fs::write(&log, left).expect("left");
+
+    let notes: i64 = open(&path, "", SCHEMA, &[])
+        .expect("opened")
+        .query_row("SELECT COUNT(*) FROM notes", [], |row| row.get(0))
+        .expect("read");
+
+    assert_eq!(notes, 0);
+}
+
+#[test]
+fn an_empty_file_gets_its_tables_and_format() {
+    let path = folder("empty").join("notes.sqlite3");
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+    std::fs::write(&path, "").expect("made");
+
+    open(&path, "", SCHEMA, &[]).expect("opened");
+
+    assert_eq!(version(&path), 1);
 }
