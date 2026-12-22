@@ -1,6 +1,7 @@
 //! Calls that act toward other people wait for the owner. dotori asks in the chat window, and in
 //! the chat room the owner asked in, and only the owner's click lets such a call run. The model
-//! can never answer for the owner.
+//! can never answer for the owner. Calls the settings leave to the judge run once it lets them,
+//! and wait for the owner only when it does not decide.
 //! The servers with such tools are relayed by the daemon alone, so only the main session, and
 //! only through this gate, reaches them; sub-sessions never see them.
 
@@ -53,6 +54,9 @@ use tokio::time;
 use crate::desktop::Hand;
 use crate::forms;
 use crate::forms::Forms;
+use crate::judge;
+use crate::judge::Judge;
+use crate::judge::Verdict;
 use crate::main_session::Linked;
 use crate::room_cards::RoomCards;
 use crate::settings::Asked;
@@ -129,12 +133,16 @@ pub(crate) fn waited(output: &ToolOutput) -> bool {
 pub(crate) const DECLINED: &str = "The owner declined this call, so it did not run.";
 const RUN_FOR: Duration = Duration::from_secs(120);
 /// The tools that always wait for the owner, whatever the settings name.
-pub(crate) const ALWAYS: [&str; 8] = [
+pub(crate) const ALWAYS: [&str; 5] = [
     crate::forget::FORGET,
     crate::skill_tools::ADD,
     crate::skill_tools::EDIT,
     crate::skill_tools::REMOVE,
     crate::skill_tools::FETCH,
+];
+/// The tools that run commands and change files. A judge reads each call unless the owner set
+/// them to wait, and a routine's check never has them.
+pub(crate) const COMMANDS: [&str; 3] = [
     dotori_connectors::tool::basic::RUN_SHELL,
     dotori_connectors::tool::basic::WRITE_FILE,
     dotori_connectors::tool::basic::EDIT_FILE,
@@ -312,6 +320,7 @@ pub(crate) struct Asking {
     decided: Mutex<HashMap<u64, Option<bool>>>,
     next: AtomicU64,
     hand: OnceLock<Hand>,
+    judge: OnceLock<Arc<Judge>>,
 }
 
 impl Asking {
@@ -337,7 +346,14 @@ impl Asking {
             decided: Mutex::new(HashMap::new()),
             next: AtomicU64::new(start),
             hand: OnceLock::new(),
+            judge: OnceLock::new(),
         }
+    }
+
+    /// Lets `judge` decide on the calls the settings leave to one. Without a judge they wait for
+    /// the owner.
+    pub(crate) fn judged_by(&self, judge: Arc<Judge>) {
+        let _ = self.judge.set(judge);
     }
 
     /// Shows each card from now on only once no act holds `hand`.
@@ -474,6 +490,9 @@ impl Asking {
                 text,
             });
         }
+        if let Some(judge) = self.judge.get() {
+            judge.owner_allowed();
+        }
         if app_wide && let Ok(Value::Object(mut input)) = serde_json::from_str(&call.input) {
             input.insert(String::from(APP_WIDE), Value::Bool(true));
             call.input = Value::Object(input).to_string();
@@ -514,21 +533,40 @@ impl Toolbox for Asking {
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        if !self.waits(&call) {
+        if self.waits(&call) {
+            return self.ask(call, Arc::clone(&self.inner));
+        }
+        if !self.is_judged(&call) {
             return self.inner.run(call);
         }
-        self.ask(call, Arc::clone(&self.inner))
+        Box::pin(async move {
+            let verdict = match self.judge.get() {
+                Some(judge) => judge.verdict(&call, self.described(&call).as_deref()).await,
+                None => Verdict::Asks,
+            };
+            match verdict {
+                Verdict::Runs => self.inner.run(call).await,
+                Verdict::Stopped(why) => Err(judge::told(&why)),
+                Verdict::Asks => self.ask(call, Arc::clone(&self.inner)).await,
+            }
+        })
     }
 }
 
 impl Asking {
-    /// Runs `call` when it needs nobody's OK, and gives it back when it would wait for the owner,
-    /// without showing a card.
+    /// Whether `call` waits for the owner or for the judge, which only reads the calls of the
+    /// main session.
+    pub(crate) fn needs_leave(&self, call: &ToolCall) -> bool {
+        self.waits(call) || self.is_judged(call)
+    }
+
+    /// Runs `call` when it needs nobody's OK, and gives it back when it would wait for the owner
+    /// or the judge, without showing a card.
     pub(crate) fn run_unasked(
         &self,
         call: ToolCall,
     ) -> Result<BoxFuture<'_, Result<ToolOutput, ToolError>>, ToolCall> {
-        if self.waits(&call) {
+        if self.needs_leave(&call) {
             Err(call)
         } else {
             Ok(self.inner.run(call))
@@ -540,6 +578,20 @@ impl Asking {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .needs(&call.name, self.inner.only_reads(call))
+    }
+
+    fn is_judged(&self, call: &ToolCall) -> bool {
+        self.asked
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .judges(&call.name, self.inner.only_reads(call))
+    }
+
+    fn described(&self, call: &ToolCall) -> Option<String> {
+        let mut specs = self.inner.specs().into_iter();
+        specs
+            .find(|spec| spec.name.as_str() == call.name)
+            .map(|spec| spec.description)
     }
 
     /// Shows the owner a card for `call` and returns at once; when the owner allows it, `runs`

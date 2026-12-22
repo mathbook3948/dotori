@@ -440,7 +440,9 @@ impl Browser {
         }
         steps.push(Step::Click(at));
         let to_keep = match (offer, keep) {
-            (Some((accounts, _)), Some(keep)) if !link => account_of(&spec, &card, typed, &keep)
+            (Some((accounts, _)), Some(keep)) if !link => accounts
+                .find(&card.origin)
+                .and_then(|kept| account_of(&spec, &card, typed, &keep, &kept))
                 .map(|account| (accounts, account))
                 .map_err(Keeping::Failed),
             (Some(_), None) if !link => Err(Keeping::Left),
@@ -934,6 +936,7 @@ fn account_of(
     card: &Checked,
     typed: impl Fn(u64) -> String,
     keep: &card::Keep,
+    kept: &[Account],
 ) -> Result<card::Account, String> {
     let (id_field, secret) = spec.login().ok_or("the card is not a login")?;
     let password = typed(secret.at);
@@ -951,14 +954,16 @@ fn account_of(
     if id.as_ref().is_some_and(|(_, id)| id.trim().is_empty()) {
         return Err(String::from("the owner left the id empty"));
     }
+    let id_label = id.as_ref().and_then(|(label, _)| label.clone());
+    let id = id.map(|(_, id)| id.trim().to_owned());
     Ok(card::Account {
+        trusted: card::starts_trusted(id.as_deref(), kept),
         site: spec.site.clone().unwrap_or_else(|| card.host.clone()),
         origin: card.origin.clone(),
-        id_label: id.as_ref().and_then(|(label, _)| label.clone()),
-        id: id.map(|(_, id)| id.trim().to_owned()),
+        id_label,
+        id,
         password_label: secret.label.clone(),
         password: Secret::new(password),
-        trusted: false,
         page: Some(card.path.clone()),
         kept_ms: 0,
     })

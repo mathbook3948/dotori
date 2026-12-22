@@ -203,6 +203,7 @@ pub(crate) struct SettingsView {
     avatar_picture: Entity<Head>,
     about_picture: Entity<Head>,
     starts_at_login: bool,
+    commands_ask: bool,
     newer: Newer,
     updating: Option<Task<()>>,
     ask_releases: AskReleases,
@@ -289,6 +290,7 @@ impl SettingsView {
     ) -> Self {
         let form = Form::of(&settings.model);
         let apps = desktop_apps::apps(&settings).to_vec();
+        let commands_ask = settings.commands_ask;
         let field = |placeholder: &'static str, text: Option<String>, cx: &mut Context<Self>| {
             cx.new(|cx| {
                 let mut input = TextInput::new(placeholder, cx);
@@ -379,22 +381,26 @@ impl SettingsView {
                     seen = changes;
                     let states_at = states_store.clone();
                     let settings_at = settings_path.clone();
-                    let (states, links, apps) = cx
+                    let (states, links, kept) = cx
                         .background_spawn(async move {
                             (
                                 connector_states::read(&states_at),
                                 channel_states::read(&states_at),
-                                Settings::load(&settings_at)
-                                    .ok()
-                                    .map(|settings| desktop_apps::apps(&settings).to_vec()),
+                                Settings::load(&settings_at).ok().map(|settings| {
+                                    (
+                                        desktop_apps::apps(&settings).to_vec(),
+                                        settings.commands_ask,
+                                    )
+                                }),
                             )
                         })
                         .await;
                     let shown = view.update(cx, |view, cx| {
-                        if let Some(apps) = apps
-                            && view.apps != apps
+                        if let Some((apps, commands_ask)) = kept
+                            && (view.apps != apps || view.commands_ask != commands_ask)
                         {
                             view.apps = apps;
+                            view.commands_ask = commands_ask;
                             cx.notify();
                         }
                         if view.connector_states != states {
@@ -572,6 +578,7 @@ impl SettingsView {
             avatar_picture: cx.new(|cx| Head::new(AVATAR, |theme| theme.surface, now(cx))),
             about_picture: cx.new(|cx| Head::new(ABOUT, |theme| theme.surface, now(cx))),
             starts_at_login,
+            commands_ask,
             newer: Newer::Unasked,
             updating: None,
             ask_releases: ASK_RELEASES,

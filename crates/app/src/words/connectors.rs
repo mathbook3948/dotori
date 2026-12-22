@@ -37,8 +37,8 @@ pub(crate) struct Preset {
     pub(crate) sign_in: SignIn,
     /// The mark drawn beside it.
     pub(crate) icon: &'static str,
-    /// Whether the form starts with every call waiting for the owner, for a server that lets it
-    /// act for the owner or toward others.
+    /// Whether the form starts with each call that changes things read by the judge, for a server
+    /// that lets it act for the owner or toward others.
     pub(crate) asks: bool,
 }
 

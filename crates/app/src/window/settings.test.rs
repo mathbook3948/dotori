@@ -22,6 +22,7 @@ use super::about::Newer;
 use super::about::filled;
 use super::connectors::ConnectorBad;
 use super::connectors::presets_left;
+use super::general::COMMANDS_SWITCH;
 use super::general::LOGIN_SWITCH;
 use super::general::browser_file;
 use super::providers::Signing;
@@ -3925,7 +3926,7 @@ fn a_connector_added_or_removed_keeps_what_the_settings_gained_since_the_window_
 }
 
 #[gpui::test]
-fn a_ready_made_connector_that_can_act_for_the_owner_starts_asking(cx: &mut TestAppContext) {
+fn a_ready_made_connector_that_can_act_for_the_owner_starts_judged(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("connector-asks", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
@@ -3948,8 +3949,8 @@ fn a_ready_made_connector_that_can_act_for_the_owner_starts_asking(cx: &mut Test
     ] {
         assert_eq!(
             asks(&view, cx, Some(preset_named(name))),
-            Ask::Changes,
-            "{name} asks first"
+            Ask::Auto,
+            "{name} starts with the judge"
         );
     }
     for name in ["todoist", "exa", "firecrawl", "context7"] {
@@ -6239,6 +6240,31 @@ fn the_login_switch_keeps_the_choice_for_this_pc(cx: &mut TestAppContext) {
     click(cx, LOGIN_SWITCH);
     assert!(view.read_with(cx, |view, _| view.starts_at_login));
     assert_eq!(PcStore::new(&home).starts_at_login(), Ok(true));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn safe_commands_run_at_once_until_the_owner_turns_the_switch_off(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("commands", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "section-general");
+    let asks = |home: &Home| {
+        Settings::load(&home.settings())
+            .expect("loaded")
+            .commands_ask
+    };
+    assert!(!view.read_with(cx, |view, _| view.commands_ask));
+
+    click(cx, COMMANDS_SWITCH);
+    assert!(view.read_with(cx, |view, _| view.commands_ask));
+    assert!(asks(&home));
+
+    click(cx, COMMANDS_SWITCH);
+    assert!(!view.read_with(cx, |view, _| view.commands_ask));
+    assert!(!asks(&home));
     let _ = std::fs::remove_dir_all(&root);
 }
 

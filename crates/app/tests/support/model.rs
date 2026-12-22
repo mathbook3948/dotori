@@ -44,6 +44,10 @@ pub const INSTRUCTED: &str = "앞으로 민수 님이라고 부를게요.";
 pub const ADDRESSED: &str = "민수 님, 무엇을 도와 드릴까요?";
 /// The reply after the command ran.
 pub const RAN: &str = "실행했어요.";
+/// Why the judge stopped a command.
+pub const BLOCKED: &str = "It writes a file nobody asked for.";
+/// The reply after the judge stopped the command.
+pub const STOPPED: &str = "그 명령은 실행하지 않았어요.";
 /// The reply after the owner declined the command.
 pub const SKIPPED: &str = "알겠어요, 실행하지 않을게요.";
 /// The reply to anything else.
@@ -241,6 +245,16 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
         };
         return call("add_facts", json!({ "entities": entities, "facts": facts }));
     }
+    if asked["tool_choice"]["function"]["name"] == "answer_review" {
+        let blocked = text_of(last).contains("blocked.txt");
+        return call(
+            "answer_review",
+            json!({
+                "why": if blocked { BLOCKED } else { "It prints a line." },
+                "verdict": if blocked { "block" } else { "allow" },
+            }),
+        );
+    }
     if asked["tools"].is_null() {
         let count = text_of(last).matches("<message ").count();
         return json!({ "role": "assistant", "content": summary(count) });
@@ -288,6 +302,8 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                     to_owner(RECALLED)
                 }
                 Some("search_memory") => to_owner(LISTED),
+                Some("run_shell") if result.contains("exit code: 0") => to_owner(RAN),
+                Some("run_shell") if result.contains(BLOCKED) => to_owner(STOPPED),
                 _ => done(),
             }
         }

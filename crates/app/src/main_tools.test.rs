@@ -638,10 +638,17 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
     let settings = folder.join("settings.sqlite3");
     let seen = Arc::new(Seen(Mutex::new(None)));
     let turn = Arc::new(OwnerTurn::default());
+    let instructions = Arc::new(Attach::new(settings.clone()));
     let model = MainModel {
+        judge: Arc::new(crate::judge::Judge::new(
+            Arc::clone(&seen) as Arc<dyn Model>,
+            Arc::clone(&instructions),
+            dotori_reach::Reach::here(None),
+            folder.clone(),
+        )),
         model: Arc::clone(&seen) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
-        instructions: Arc::new(Attach::new(settings.clone())),
+        instructions: Arc::clone(&instructions),
         skills: Skills::new(folder.join("skills.sqlite3"), folder.join("skills")),
         recall: Arc::new(Recall::new(
             Arc::new(|_| {

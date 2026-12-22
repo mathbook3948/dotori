@@ -273,7 +273,7 @@ async fn a_connector_that_takes_a_token_keeps_it_in_the_vault_and_joins_the_sett
 }
 
 #[tokio::test]
-async fn a_connector_signed_in_through_the_browser_keeps_its_login_and_waits_for_the_owner() {
+async fn a_connector_signed_in_through_the_browser_keeps_its_login_and_is_judged() {
     let folder = folder();
     let (forms, app, vault) = forms(&folder);
     let mut lines = app.published();
@@ -304,9 +304,12 @@ async fn a_connector_signed_in_through_the_browser_keeps_its_login_and_waits_for
 
     assert!(matches!(form, Form::Connector { token: false, .. }));
     let said = said.expect("said");
-    assert!(said.contains("wait for the owner's OK"), "{said}");
+    assert!(
+        said.contains("The owner added the connector example"),
+        "{said}"
+    );
     let kept = connectors(&folder);
-    assert_eq!(kept[0].ask, Ask::Changes);
+    assert_eq!(kept[0].ask, Ask::Auto);
     assert!(kept[0].token_name.is_none());
     let stored = vault
         .get(kept[0].login.as_deref().expect("a login"))

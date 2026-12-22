@@ -671,6 +671,40 @@ fn a_connector_taken_away_stays_away_and_a_later_change_wins() {
 }
 
 #[test]
+fn an_older_dotori_reads_a_judged_connector_and_a_newer_one_gets_it_whole() {
+    let desk = pc("judged-desk");
+    let laptop = pc("judged-laptop");
+    let judged = RelaySettings {
+        ask: Ask::Auto,
+        ..connector("notion", "https://mcp.notion.com/mcp")
+    };
+    save(
+        &desk,
+        &Settings {
+            mcp: vec![judged.clone()],
+            ..Settings::default()
+        },
+    );
+
+    let message = desk.message().expect("a message");
+    assert_eq!(
+        message["connectors"][0]["connector"]["ask"], "changes",
+        "a word that an older dotori does not know would make it refuse every setting: {message}"
+    );
+
+    let mut as_older = desk.current().expect("read");
+    as_older.connectors[0].judged = false;
+    laptop
+        .take(as_older.times, as_older.shared, as_older.connectors, false)
+        .expect("taken");
+    assert_eq!(connectors_of(&laptop)[0].ask, Ask::Changes);
+
+    swap(&laptop, &desk);
+    assert_eq!(connectors_of(&laptop), vec![judged.clone()]);
+    assert_eq!(connectors_of(&desk), vec![judged]);
+}
+
+#[test]
 fn connectors_that_mean_something_on_one_pc_stay_there() {
     let desk = pc("local-desk");
     let laptop = pc("local-laptop");
@@ -701,6 +735,7 @@ fn connectors_that_mean_something_on_one_pc_stay_there() {
         name: String::from("tools"),
         at: now_ms(),
         connector: Some(program("tools")),
+        judged: false,
     }];
     let here = laptop.current().expect("read");
     laptop
@@ -777,6 +812,31 @@ fn addresses_on_this_pc_are_told_in_every_spelling() {
         assert!(!connector("x", address).shared(), "{address}");
     }
     assert!(connector("x", "https://mcp.notion.com/mcp").shared());
+}
+
+#[test]
+fn commands_made_to_ask_on_one_pc_ask_on_another_and_stop_there_too() {
+    let here = pc("commands-ask-here");
+    let there = pc("commands-ask-there");
+    for copies in [&here, &there] {
+        save(copies, &Settings::default());
+    }
+    for ask in [true, false] {
+        Settings::change_part(&here.settings, COMMANDS_ASK, |settings| {
+            settings.commands_ask = ask;
+        })
+        .expect("kept");
+        let changed = here.current().expect("read");
+
+        assert!(
+            there
+                .take(changed.times, changed.shared, Vec::new(), false)
+                .expect("taken")
+        );
+
+        let taken = Settings::load(&there.settings).expect("loaded");
+        assert_eq!(taken.commands_ask, ask);
+    }
 }
 
 #[test]

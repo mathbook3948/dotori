@@ -684,7 +684,7 @@ fn object(word: &str) -> &'static str {
 }
 
 /// An account the owner linked: the site and its origin, the id and password the page takes, and
-/// the labels the card gave them. `trusted` is set once the owner said not to ask again.
+/// the labels the card gave them. `trusted` is whether it logs in without asking.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
     pub site: String,
@@ -712,6 +712,15 @@ impl fmt::Debug for Account {
             .field("trusted", &self.trusted)
             .finish_non_exhaustive()
     }
+}
+
+/// Whether an account the owner just linked under `id` logs in without asking, given the accounts
+/// already `kept` for its origin. One linked again stays as it was, and the first of an origin
+/// does not ask. Any other asks, since only the owner can say which of several to use.
+pub(crate) fn starts_trusted(id: Option<&str>, kept: &[Account]) -> bool {
+    kept.iter()
+        .find(|account| account.id.as_deref() == id)
+        .map_or(kept.is_empty(), |account| account.trusted)
 }
 
 /// Where the browser keeps the accounts the owner linked, any number per origin and one per id.

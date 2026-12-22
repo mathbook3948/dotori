@@ -45,6 +45,84 @@ fn asking_over(inner: Arc<dyn Toolbox>) -> (Asking, Arc<AppChannel>) {
     (asking, app)
 }
 
+struct Answers(&'static str);
+
+impl dotori_core::llm::Model for Answers {
+    fn complete(
+        &self,
+        _: dotori_core::llm::ModelRequest,
+    ) -> BoxFuture<'_, Result<dotori_core::llm::ModelReply, dotori_core::llm::ModelError>> {
+        Box::pin(async { panic!("the judge never talks in the conversation") })
+    }
+
+    fn task(
+        &self,
+        _: dotori_core::llm::TaskRequest,
+    ) -> BoxFuture<'_, Result<String, dotori_core::llm::ModelError>> {
+        let answer = json!({ "why": "it deletes the photos", "verdict": self.0 }).to_string();
+        Box::pin(async move { Ok(answer) })
+    }
+}
+
+fn judged(verdict: Option<&'static str>) -> (Asking, Arc<Counting>) {
+    let (asking, counting, _) = asking();
+    asking.set_asked(crate::live::asked(&Settings::default()));
+    if let Some(verdict) = verdict {
+        let folder = std::env::temp_dir().join("dotori-confirm-judged");
+        asking.judged_by(Arc::new(Judge::new(
+            Arc::new(Answers(verdict)),
+            Arc::new(crate::instructions::Attach::new(
+                folder.join("settings.sqlite3"),
+            )),
+            dotori_reach::Reach::here(None),
+            folder,
+        )));
+    }
+    (asking, counting)
+}
+
+fn deletes() -> ToolCall {
+    ToolCall {
+        input: json!({ "command": "rm -r photos" }).to_string(),
+        ..call(RUN_SHELL)
+    }
+}
+
+#[tokio::test]
+async fn a_judged_call_runs_at_once_when_the_judge_lets_it() {
+    let (asking, counting) = judged(Some("allow"));
+    assert!(!asking.waits_for_owner(&deletes()));
+    let output = asking.run(deletes()).await.expect("ran");
+    assert!(!output.waits_for_owner);
+    assert_eq!(counting.0.load(Ordering::SeqCst), 1);
+    assert!(!asking.cards_wait());
+}
+
+#[tokio::test]
+async fn a_call_the_judge_blocks_goes_back_to_the_model_with_the_reason_and_no_card() {
+    let (asking, counting) = judged(Some("block"));
+    let error = asking.run(deletes()).await.expect_err("stopped");
+    assert!(error.detail.contains("it deletes the photos"));
+    assert_eq!(counting.0.load(Ordering::SeqCst), 0);
+    assert!(!asking.cards_wait());
+}
+
+#[tokio::test]
+async fn a_call_nobody_judged_waits_for_the_owner() {
+    let (asking, counting) = judged(None);
+    let output = asking.run(deletes()).await.expect("waits");
+    assert!(output.waits_for_owner);
+    assert_eq!(counting.0.load(Ordering::SeqCst), 0);
+    assert!(asking.cards_wait());
+}
+
+#[test]
+fn a_routine_s_check_never_runs_a_judged_call() {
+    let (asking, _) = judged(Some("allow"));
+    assert!(asking.needs_leave(&deletes()));
+    assert!(asking.run_unasked(deletes()).is_err());
+}
+
 fn forms(app: &Arc<AppChannel>) -> Arc<Forms> {
     let folder = std::env::temp_dir().join(format!("dotori-confirm-forms-{}", std::process::id()));
     Arc::new(Forms::new(

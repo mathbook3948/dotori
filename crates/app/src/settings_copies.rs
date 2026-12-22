@@ -1,5 +1,5 @@
 //! Keeps the settings that mean the same on every PC the same on all of them: the model and the
-//! kind of coding agent that carries the conversation, Slack,
+//! kind of coding agent that carries the conversation, whether commands ask first, Slack,
 //! Telegram, Discord, memory search, dictation, the assistant's name and icon, the owner's instructions, the
 //! language, and the connectors. What belongs to one machine, such as how other PCs reach it, its
 //! browser, its coding agent, and a connector started as a program or reached on that PC, stays
@@ -22,7 +22,9 @@ use tokio::time;
 use crate::instructions;
 use crate::language::Language;
 use crate::main_session::Linked;
+use crate::settings::Ask;
 use crate::settings::AssistantSettings;
+use crate::settings::COMMANDS_ASK;
 use crate::settings::DictationSettings;
 use crate::settings::DiscordSettings;
 use crate::settings::MemorySettings;
@@ -46,6 +48,8 @@ pub(crate) struct Shared {
     pub(crate) model: ModelSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) chat_agent: Option<RunnerKind>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) commands_ask: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) slack: Option<SlackSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -80,6 +84,8 @@ pub(crate) struct Times {
     #[serde(default)]
     pub(crate) chat_agent: i64,
     #[serde(default)]
+    pub(crate) commands_ask: i64,
+    #[serde(default)]
     pub(crate) slack: i64,
     #[serde(default)]
     pub(crate) memory: i64,
@@ -103,6 +109,7 @@ impl Times {
         Self {
             model: time("model"),
             chat_agent: time("chat_agent"),
+            commands_ask: time(COMMANDS_ASK),
             slack: time("slack"),
             memory: time("memory"),
             dictation: time("dictation"),
@@ -119,6 +126,7 @@ impl Times {
         Self {
             model: changed(self.model),
             chat_agent: changed(self.chat_agent),
+            commands_ask: changed(self.commands_ask),
             slack: changed(self.slack),
             memory: changed(self.memory),
             dictation: changed(self.dictation),
@@ -132,16 +140,49 @@ impl Times {
 }
 
 /// One connector as a PC shares it: when it was last added, changed or taken away, and what it
-/// is, or nothing once it was taken away or now stays on that PC.
+/// is, or nothing once it was taken away or now stays on that PC. A dotori from before
+/// `Ask::Auto` reads none of the settings beside a word it does not know, so that choice travels
+/// as `Ask::Changes`, the closest one it knows, with `judged` beside it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SharedConnector {
     pub(crate) name: String,
     pub(crate) at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) connector: Option<RelaySettings>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) judged: bool,
 }
 
 impl SharedConnector {
+    fn new(name: &str, at: i64, connector: Option<&RelaySettings>) -> Self {
+        let mut connector = connector.cloned();
+        let auto = connector
+            .as_mut()
+            .filter(|connector| connector.ask == Ask::Auto);
+        let judged = auto.is_some();
+        if let Some(connector) = auto {
+            connector.ask = Ask::Changes;
+        }
+        Self {
+            name: name.to_owned(),
+            at,
+            connector,
+            judged,
+        }
+    }
+
+    fn into_kept(self) -> Option<RelaySettings> {
+        let ask = self.judged.then_some(Ask::Auto);
+        self.connector.map(|connector| RelaySettings {
+            ask: ask.unwrap_or(connector.ask),
+            ..connector
+        })
+    }
+
+    fn is_ours_from_before_auto(&self, ours: &RelaySettings) -> bool {
+        self.judged && self.connector.as_ref() == Some(ours)
+    }
+
     fn all_of(settings: &Settings, kept: &BTreeMap<String, i64>) -> Vec<Self> {
         let mut found: BTreeMap<&str, i64> = kept
             .iter()
@@ -152,14 +193,12 @@ impl SharedConnector {
         }
         found
             .into_iter()
-            .map(|(name, at)| Self {
-                name: name.to_owned(),
-                at,
-                connector: settings
+            .map(|(name, at)| {
+                let connector = settings
                     .mcp
                     .iter()
-                    .find(|connector| connector.name == name && connector.shared())
-                    .cloned(),
+                    .find(|connector| connector.name == name && connector.shared());
+                Self::new(name, at, connector)
             })
             .collect()
     }
@@ -177,6 +216,7 @@ impl Shared {
         Self {
             model: settings.model.clone(),
             chat_agent: settings.chat_agent,
+            commands_ask: settings.commands_ask,
             slack: settings.slack.clone(),
             memory: settings.memory.clone(),
             dictation: settings.dictation.clone(),
@@ -248,6 +288,12 @@ impl SettingsCopies {
             if times.chat_agent > mine.chat_agent && shared.chat_agent != settings.chat_agent {
                 settings.chat_agent = shared.chat_agent;
                 taken.push(("chat_agent", times.chat_agent));
+            }
+            if times.commands_ask > mine.commands_ask
+                && shared.commands_ask != settings.commands_ask
+            {
+                settings.commands_ask = shared.commands_ask;
+                taken.push((COMMANDS_ASK, times.commands_ask));
             }
             if times.slack > mine.slack && shared.slack != settings.slack {
                 settings.slack = shared.slack;
@@ -344,6 +390,7 @@ impl SettingsCopies {
         if [
             times.model,
             times.chat_agent,
+            times.commands_ask,
             times.slack,
             times.memory,
             times.dictation,
@@ -423,11 +470,14 @@ fn take_connectors(
         }
         let key = connector_time(&their.name);
         let ours = kept.get(&key).copied().or(place.map(|_| 0));
-        if ours.is_some_and(|ours| their.at <= ours) {
+        let completes = ours == Some(their.at)
+            && place.is_some_and(|place| their.is_ours_from_before_auto(&settings.mcp[place]));
+        if ours.is_some_and(|ours| their.at <= ours) && !completes {
             continue;
         }
-        kept.insert(key, their.at);
-        let changed = match (place, their.connector) {
+        let at = their.at;
+        kept.insert(key, at);
+        let changed = match (place, their.into_kept()) {
             (Some(place), Some(connector)) if settings.mcp[place] != connector => {
                 settings.mcp[place] = connector;
                 true
@@ -443,7 +493,7 @@ fn take_connectors(
             _ => false,
         };
         if changed {
-            latest = latest.max(Some(their.at));
+            latest = latest.max(Some(at));
         }
     }
     latest
