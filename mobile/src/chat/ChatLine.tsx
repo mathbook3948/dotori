@@ -5,8 +5,10 @@ import {
   GestureDetector,
   useLongPressGesture,
 } from "react-native-gesture-handler";
-import type { Line, Quote, SentFile } from "../link/link";
-import type { Sought } from "./store";
+import type { Line, Quote, Room, SentFile } from "../link/link";
+import { headOf, headSaid } from "./origin";
+import { OriginHead } from "./OriginHead";
+import { roomKey, type Sought } from "./store";
 import { palettes, type Scheme } from "../theme";
 import { lift } from "../feel";
 import { persona } from "../persona";
@@ -16,6 +18,7 @@ import { ICON, moving, type Sheet } from "./look";
 import { actsOn } from "./acts";
 import { Pulled } from "./Pulled";
 import { STAY_STILL } from "./pull";
+import { quotable } from "./quote";
 import { isImage, kindOf } from "../attach/names";
 import { Quoted, Said } from "./Said";
 import { chat } from ".";
@@ -27,12 +30,14 @@ export function ChatLine({
   scheme,
   day,
   pictures,
+  rooms,
   flash,
   onQuote,
 }: {
   readonly line: Line;
   readonly flash: Sought | null;
   readonly pictures: ReadonlyMap<string, string>;
+  readonly rooms: ReadonlyMap<string, Room | null>;
   readonly day: string | null;
   readonly styles: Sheet;
   readonly scheme: Scheme;
@@ -40,14 +45,30 @@ export function ChatLine({
 }) {
   const bubble = useRef<ComponentRef<typeof View>>(null);
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
-  const by = line.speaker === "owner" ? words.me : look.name;
+  const { origin } = line;
+  const head =
+    origin === null
+      ? null
+      : headOf(
+          origin,
+          line.speaker,
+          rooms.get(roomKey(origin.channel, origin.place)) ?? null,
+        );
+  const by =
+    head !== null
+      ? headSaid(head)
+      : line.speaker === "owner"
+        ? words.me
+        : look.name;
   const what = [line.text, ...line.files.map((file) => file.name)]
     .filter((part) => part !== "")
     .join(", ");
+  const blank = line.text.trim() === "";
   const acts = actsOn(line, onQuote);
 
   const press = useLongPressGesture({
     runOnJS: true,
+    enabled: acts.length > 0,
     minDuration: HOLD_MS,
     maxDistance: STAY_STILL,
     onActivate() {
@@ -72,7 +93,7 @@ export function ChatLine({
         icon="arrow-undo-outline"
         color={palettes[scheme].muted}
         heldBy={press}
-        onPulled={() => chat.reply(line)}
+        onPulled={quotable(line) ? () => chat.reply(line) : null}
         said={{
           label: `${by}, ${what}`,
           actions: acts.map((act) => ({ name: act.id, label: act.label })),
@@ -93,6 +114,14 @@ export function ChatLine({
               line.speaker === "owner" ? styles.ownerSide : styles.assistantSide
             }
           >
+            {origin === null || head === null ? null : (
+              <OriginHead
+                origin={origin}
+                head={head}
+                styles={styles}
+                scheme={scheme}
+              />
+            )}
             {line.quote === null ? null : (
               <Quoted
                 quote={line.quote}
@@ -117,14 +146,14 @@ export function ChatLine({
             <View
               ref={bubble}
               style={
-                line.text === ""
+                blank
                   ? styles.noBubble
                   : line.speaker === "owner"
                     ? styles.ownerBubble
                     : styles.assistantBubble
               }
             >
-              {line.text === "" ? null : <Said line={line} styles={styles} />}
+              {blank ? null : <Said line={line} styles={styles} />}
             </View>
           </View>
         </GestureDetector>
