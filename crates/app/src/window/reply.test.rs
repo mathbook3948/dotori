@@ -17,8 +17,18 @@ fn reply(text: &str, at: i64) -> ToWindow {
     }
 }
 
+fn traffic(channel: &str, who: &str, text: &str) -> ToWindow {
+    ToWindow::Traffic {
+        channel: String::from(channel),
+        place: String::from("C1"),
+        who: String::from(who),
+        text: String::from(text),
+        at: 7,
+    }
+}
+
 #[test]
-fn only_the_owners_words_and_dotoris_replies_are_answered() {
+fn what_is_said_here_is_answered_and_other_channels_are_not() {
     assert_eq!(
         quote_of(&owner("내일 몇 시야?", 5)),
         Some(QuoteForm::new(SpeakerForm::Owner, "내일 몇 시야?", 5))
@@ -27,14 +37,18 @@ fn only_the_owners_words_and_dotoris_replies_are_answered() {
         quote_of(&reply("9시예요", 6)),
         Some(QuoteForm::new(SpeakerForm::Dotori, "9시예요", 6))
     );
-    let traffic = ToWindow::Traffic {
-        channel: String::from("slack"),
-        place: String::from("C1"),
-        who: String::from("민아"),
-        text: String::from("hi"),
-        at: 7,
-    };
-    assert_eq!(quote_of(&traffic), None);
+    assert_eq!(quote_of(&traffic("slack", "민아", "hi")), None);
+    assert_eq!(quote_of(&traffic("slack", "dotori", "hi")), None);
+    assert_eq!(
+        quote_of(&traffic(
+            "routine",
+            "dotori",
+            "<routine_delivery>chat</routine_delivery>\n맑아요"
+        )),
+        Some(QuoteForm::new(SpeakerForm::Dotori, "맑아요", 7))
+    );
+    assert_eq!(quote_of(&traffic("routine", "routine", "날씨 확인")), None);
+    assert_eq!(quote_of(&traffic("decision", "owner", "ok")), None);
 }
 
 #[test]
