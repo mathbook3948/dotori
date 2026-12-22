@@ -679,6 +679,7 @@ async fn next_line(
     longest: u64,
 ) -> io::Result<bool> {
     line.clear();
+    line.shrink_to(HELLO_LONGEST as usize);
     let read = (&mut *reader)
         .take(longest + 1)
         .read_until(b'\n', line)

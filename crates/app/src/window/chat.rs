@@ -691,7 +691,6 @@ impl Render for ChatView {
             .key_context(CHAT_KEYS)
             .track_focus(&self.keys)
             .keyboard_root()
-            .on_action(cx.listener(Self::submit))
             .capture_action(cx.listener(Self::copy_selection))
             .on_action(cx.listener(|view, _: &Find, window, cx| view.open_find(window, cx)))
             .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {
