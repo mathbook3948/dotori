@@ -18,7 +18,7 @@ use dotori_link::window::UsageReport;
 use dotori_link::window::UsageSpan;
 use tokio::sync::Mutex;
 use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
+use tokio::task::JoinSet;
 
 /// Reads and changes what this PC keeps for a window on another device.
 pub trait Keeping: Send + Sync + 'static {
@@ -82,11 +82,11 @@ pub(super) enum Asked {
 
 /// The settings parts one window on another device has open. Each part is answered at once with
 /// what this PC knows, and again whenever what it has to ask elsewhere changes the page, so a slow
-/// server never holds up the page or the line.
+/// server never holds up the page or the line. Looking stops when the window goes.
 pub(super) struct OpenParts {
     out: mpsc::UnboundedSender<String>,
     turn: Arc<Mutex<()>>,
-    following: HashMap<SettingsPart, JoinHandle<()>>,
+    following: HashMap<SettingsPart, JoinSet<()>>,
 }
 
 impl OpenParts {
@@ -123,9 +123,7 @@ impl OpenParts {
         part: SettingsPart,
         page: impl FnOnce(&dyn Keeping) -> SettingsPage + Send + 'static,
     ) {
-        if let Some(before) = self.following.remove(&part) {
-            before.abort();
-        }
+        self.following.remove(&part);
         let sent = {
             let _turn = self.turn.lock().await;
             let sent = worked(keeping, page).await;
@@ -135,13 +133,14 @@ impl OpenParts {
             sent
         };
         if let Some(sent) = sent {
-            let followed = follow(
+            let mut followed = JoinSet::new();
+            followed.spawn(follow(
                 Arc::clone(keeping),
                 Arc::clone(&self.turn),
                 self.out.clone(),
                 sent,
-            );
-            self.following.insert(part, tokio::spawn(followed));
+            ));
+            self.following.insert(part, followed);
         }
     }
 }

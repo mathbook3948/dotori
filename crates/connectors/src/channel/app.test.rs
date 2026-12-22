@@ -1,4 +1,5 @@
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -1776,6 +1777,7 @@ struct Shelf {
     glance: Glance,
     routines: std::sync::Mutex<RoutineList>,
     settled: AtomicBool,
+    looks: AtomicU32,
 }
 
 impl Keeping for Shelf {
@@ -1893,6 +1895,11 @@ impl Keeping for Shelf {
     }
 
     fn settle(&self, part: SettingsPart) -> bool {
+        if part == SettingsPart::SubSessions {
+            self.looks.fetch_add(1, Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(5));
+            return true;
+        }
         part == SettingsPart::About && !self.settled.swap(true, Ordering::Relaxed)
     }
 
@@ -1937,6 +1944,7 @@ fn shelf() -> Arc<Shelf> {
             skills: vec![String::from("receipts")],
         },
         settled: AtomicBool::new(false),
+        looks: AtomicU32::new(0),
         routines: std::sync::Mutex::new(RoutineList {
             routines: vec![RoutineRow {
                 id: String::from("brief"),
@@ -2109,6 +2117,33 @@ async fn a_phone_hears_a_settings_part_at_once_and_again_when_a_slow_answer_chan
             (SettingsPart::About, title, title == "Settled")
         );
     }
+}
+
+#[tokio::test]
+async fn looking_for_an_open_settings_part_stops_when_the_phone_goes() {
+    let home = home_with_phones().await;
+    let shelf = shelf();
+    home.channel.keeping(shelf.clone());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::Settings {
+        part: SettingsPart::SubSessions,
+    }));
+    let looks = || shelf.looks.load(Ordering::Relaxed);
+    time::timeout(WAIT, async {
+        while looks() < 2 {
+            time::sleep(Duration::from_millis(5)).await;
+        }
+        drop(window);
+        let mut before = 0;
+        while before != looks() {
+            before = looks();
+            time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .expect("the looking stopped");
 }
 
 #[tokio::test]

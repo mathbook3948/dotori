@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
 use std::sync::PoisonError;
@@ -31,6 +32,7 @@ use crate::words::words;
 const FRESH: Duration = Duration::from_secs(10 * 60);
 const FAILED: Duration = Duration::from_secs(10);
 const SIGNING: Duration = Duration::from_secs(15 * 60);
+const LEFT: Duration = Duration::from_secs(16 * 60);
 const LOOK: Duration = Duration::from_millis(500);
 
 /// How dotori asks elsewhere. Tests ask no one.
@@ -140,6 +142,15 @@ struct Signing {
     since: Instant,
 }
 
+fn give_up(home: &Home, left: Option<Signing>) {
+    if let Some(Signing { account, login, .. }) = left {
+        drop(login);
+        if let Some(id) = account {
+            provider_status::abandon(home, &id);
+        }
+    }
+}
+
 /// Where a sign-in is.
 pub(super) enum Step {
     /// None is running.
@@ -162,7 +173,7 @@ pub(super) struct Lookups {
     served: Mutex<LastServed>,
     statuses: Answers<Runs, Status>,
     models: Answers<Runs, Vec<Model>>,
-    signing: Mutex<Option<Signing>>,
+    signing: Arc<Mutex<Option<Signing>>>,
     asking: Mutex<()>,
 }
 
@@ -181,7 +192,7 @@ impl Lookups {
             served: Mutex::default(),
             statuses: Answers::default(),
             models: Answers::default(),
-            signing: Mutex::default(),
+            signing: Arc::default(),
             asking: Mutex::default(),
         }
     }
@@ -280,13 +291,15 @@ impl Lookups {
         };
         match (self.ways.sign_in)(&runs, hidden) {
             Ok(login) => {
+                let since = Instant::now();
                 *held(&self.signing) = Some(Signing {
                     runner: runner.id.clone(),
                     runs,
                     account,
                     login,
-                    since: Instant::now(),
+                    since,
                 });
+                self.end_when_left(since);
                 Ok(())
             }
             Err(trouble) => {
@@ -321,11 +334,19 @@ impl Lookups {
 
     /// Stops the sign-in still running, if one is.
     pub(super) fn give_up(&self) {
-        let left = held(&self.signing).take();
-        if let Some(Signing { account, login, .. }) = left {
-            drop(login);
-            self.abandon(account.as_deref());
-        }
+        give_up(&self.home, held(&self.signing).take());
+    }
+
+    fn end_when_left(&self, since: Instant) {
+        let signing = Arc::downgrade(&self.signing);
+        let home = self.home.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(LEFT);
+            if let Some(signing) = signing.upgrade() {
+                let left = held(&signing).take_if(|running| running.since == since);
+                give_up(&home, left);
+            }
+        });
     }
 
     fn abandon(&self, account: Option<&str>) {
