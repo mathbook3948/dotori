@@ -290,6 +290,18 @@ mod linked {
             ToolOutput::from("B ran read_page with {}")
         );
 
+        for owner_tool in MAIN_TOOLS {
+            assert_eq!(
+                a_route
+                    .owner_route()
+                    .run(call(owner_tool))
+                    .await
+                    .expect("the main session's own tools run on the browser's PC"),
+                ToolOutput::from(format!("owner ran {owner_tool} with {{}}")),
+                "{owner_tool}"
+            );
+        }
+
         let mut checked = call("run_in_browser");
         checked.input = String::from(r#"{"code":"1"}"#);
         let ran = a_route

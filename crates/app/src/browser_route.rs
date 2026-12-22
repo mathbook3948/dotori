@@ -367,7 +367,7 @@ impl BrowserRoute {
         let result = if !dotori_mcp::browser::TOOLS.contains(&name) {
             Err(String::from("only browser tools are run for another PC"))
         } else if MAIN_TOOLS.contains(&name)
-            && (sub_session || tab.as_ref().is_none_or(|tab| !a_run_tab_has(name, tab)))
+            && (sub_session || tab.as_ref().is_some_and(|tab| !a_run_tab_has(name, tab)))
         {
             Err(format!("`{name}` is the main session's alone"))
         } else if sub_session && !self.runs_job(&heard.public_key).await {
