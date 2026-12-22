@@ -4,6 +4,7 @@ import { settingsStore } from "./store";
 
 function desk() {
   const said: string[] = [];
+  const line = { up: true };
   let receive: ((event: LinkEvent) => void) | null = null;
   const link: Link = {
     open(hear) {
@@ -35,15 +36,17 @@ function desk() {
       return true;
     },
     setSetting(part, row, value, was) {
-      said.push(`set:${part}:${row}:${value}:${was ?? "-"}`);
-      return true;
+      if (line.up) {
+        said.push(`set:${part}:${row}:${value}:${was ?? "-"}`);
+      }
+      return line.up;
     },
     usage: () => false,
     watched: () => false,
     notices: () => false,
     close() {},
   };
-  return { link, said, send: (event: LinkEvent) => receive?.(event) };
+  return { link, said, line, send: (event: LinkEvent) => receive?.(event) };
 }
 
 function page(part: SettingsPage["part"], note: string | null): SettingsPage {
@@ -152,5 +155,46 @@ test("looking at a part asks for it, and the part shows what came for it alone",
 
   expect(general.snapshot()?.part).toBe("general");
   expect(store.of("general")).toBe(general);
+  stop();
+});
+
+test("a change made while the PC is out of reach goes out once it is back, before the page is asked for again", () => {
+  const { link, said, line, send } = desk();
+  const store = settingsStore(link);
+  const stop = store.subscribe(() => {});
+  store.open("general");
+  send({
+    kind: "settings",
+    page: {
+      ...page("general", null),
+      rows: [
+        {
+          id: "name",
+          label: "Name",
+          under: null,
+          value: {
+            kind: "text",
+            text: "Dot",
+            longest: 40,
+            lines: false,
+            blank: "",
+          },
+        },
+      ],
+    },
+  });
+
+  line.up = false;
+  store.set("general", "name", "Acorn");
+  line.up = true;
+  send({ kind: "again" });
+  send({ kind: "again" });
+
+  expect(said).toEqual([
+    "open:general",
+    "set:general:name:Acorn:Dot",
+    "open:general",
+    "open:general",
+  ]);
   stop();
 });
