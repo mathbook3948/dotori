@@ -416,7 +416,8 @@ export function chatStore(
         change({ ...chat, working: event.busy });
       }
     } else if (event.kind === "kept") {
-      const uris = carrying.shift() ?? [];
+      const [uris = [], ...later] = carrying;
+      carrying = later;
       const kept = event.files.flatMap((path, at) => {
         const uri = uris[at] ?? null;
         return path === null || uri === null ? [] : [[path, uri] as const];

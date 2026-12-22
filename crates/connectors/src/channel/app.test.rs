@@ -1341,7 +1341,12 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
     };
     assert_eq!(heard(&window).await, Some(echo.clone()));
     assert_eq!(desk.next_untimed().await, Some(echo));
-    assert_eq!(heard(&window).await, Some(photo.clone()));
+    let kept = ToWindow::Kept {
+        files: vec![Some(attachments[0].path.clone())],
+    };
+    let answered = [heard(&window).await, heard(&window).await];
+    assert!(answered.contains(&Some(kept)), "{answered:?}");
+    assert!(answered.contains(&Some(photo.clone())), "{answered:?}");
     assert_eq!(desk.next_untimed().await, Some(photo));
     assert!(home.pc.linked().is_empty());
     let key = hex(&phone.identity.public);
