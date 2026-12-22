@@ -189,6 +189,7 @@ async function logShot(name: string, png: string): Promise<void> {
 async function typedProbe(udid: string, asked: string): Promise<void> {
   const shots = `${mobile}shots/`;
   await $`xcrun simctl ui ${udid} appearance light`;
+  await $`xcrun simctl ui ${udid} content_size ${IOS_TEXT}`;
   await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
   await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${`dotori://?sample=1${asked}`}`;
   await $`open -a Simulator`.nothrow();
@@ -203,14 +204,41 @@ async function typedProbe(udid: string, asked: string): Promise<void> {
   const [left = 0, top = 0, width = 0, height = 0] = bounds
     .split(",")
     .map((part) => Number(part.trim()));
-  const at = (x: number, y: number) =>
-    `tell application "System Events" to click at {${String(Math.round(left + width * x))}, ${String(Math.round(top + height * y))}}`;
+  const clicker = `${shots}click.swift`;
+  await Bun.write(
+    clicker,
+    [
+      "import CoreGraphics",
+      "import Foundation",
+      "let a = CommandLine.arguments",
+      "let p = CGPoint(x: Double(a[1])!, y: Double(a[2])!)",
+      "for t in [CGEventType.leftMouseDown, CGEventType.leftMouseUp] {",
+      "  CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)!.post(tap: .cghidEventTap)",
+      "  usleep(150000)",
+      "}",
+    ].join("\n"),
+  );
+  const click = async (x: number, y: number) => {
+    const out =
+      await $`swift ${clicker} ${String(Math.round(left + width * x))} ${String(Math.round(top + height * y))}`
+        .nothrow()
+        .quiet();
+    process.stdout.write(
+      `probe click ${String(x)} ${String(y)} -> ${String(out.exitCode)} ${out.stderr.toString().slice(0, 300)}\n`,
+    );
+  };
   const typed = (words: string) =>
     `tell application "System Events" to keystroke "${words}"`;
+  await $`osascript -e ${'tell application "Simulator" to activate'}`.nothrow();
+  await Bun.sleep(2000);
+  await click(0.5, 0.9);
+  await Bun.sleep(3000);
+  await $`screencapture -x ${shots}mac-f.png`.nothrow();
+  await logShot("probe-mac-focus", `${shots}mac-f.png`);
   const steps = [
-    'tell application "Simulator" to activate',
-    at(0.5, 0.9),
-    typed("This is a fairly long message that should wrap onto a second line"),
+    typed(
+      "This is a fairly long message that should wrap onto a second line and then a third line too",
+    ),
   ];
   for (const step of steps) {
     const out = await $`osascript -e ${step}`.nothrow().quiet();
@@ -223,8 +251,7 @@ async function typedProbe(udid: string, asked: string): Promise<void> {
   await logShot("probe-typed", `${shots}typed.png`);
   await $`screencapture -x ${shots}mac-1.png`.nothrow();
   await logShot("probe-mac-1", `${shots}mac-1.png`);
-  const sent = await $`osascript -e ${at(0.84, 0.9)}`.nothrow().quiet();
-  process.stdout.write(`probe send -> ${String(sent.exitCode)}\n`);
+  await click(0.84, 0.9);
   await Bun.sleep(SETTLE_MS);
   await $`xcrun simctl io ${udid} screenshot ${shots}sent.png`.nothrow();
   await logShot("probe-sent", `${shots}sent.png`);
