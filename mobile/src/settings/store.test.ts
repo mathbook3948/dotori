@@ -49,7 +49,7 @@ function desk() {
 }
 
 function page(part: SettingsPage["part"], note: string | null): SettingsPage {
-  return { part, title: part, rows: [], empty: "", note };
+  return { part, title: part, rows: [], empty: "", note, late: false };
 }
 
 test("each part is kept on its own, so opening one leaves the others as they were", () => {
@@ -112,17 +112,20 @@ test("a change shows at once, before the PC answers, and says what it changed fr
           id: "assistant",
           label: "이름",
           under: null,
+          group: "",
           value: {
             kind: "text",
             text: "도토리",
             longest: 20,
             lines: false,
             blank: "",
+            digits: false,
           },
         },
       ],
       empty: "",
       note: "earlier",
+      late: false,
     },
   });
 
@@ -134,6 +137,7 @@ test("a change shows at once, before the PC answers, and says what it changed fr
     longest: 20,
     lines: false,
     blank: "",
+    digits: false,
   });
   expect(store.snapshot().pages.general?.note).toBeNull();
   expect(said.at(-1)).toBe("set:general:assistant:밤톨:도토리");
@@ -171,12 +175,14 @@ test("a change made while the PC is out of reach goes out once it is back, befor
           id: "name",
           label: "Name",
           under: null,
+          group: "",
           value: {
             kind: "text",
             text: "Dot",
             longest: 40,
             lines: false,
             blank: "",
+            digits: false,
           },
         },
       ],
@@ -195,5 +201,20 @@ test("a change made while the PC is out of reach goes out once it is back, befor
     "open:general",
     "open:general",
   ]);
+  stop();
+});
+
+test("a page that comes late keeps the note shown, unless it brings its own", () => {
+  const { link, send } = desk();
+  const store = settingsStore(link);
+  const stop = store.subscribe(() => {});
+  send({ kind: "settings", page: page("model", "too long") });
+
+  send({ kind: "settings", page: { ...page("model", null), late: true } });
+  expect(store.snapshot().pages.model?.note).toBe("too long");
+  send({ kind: "settings", page: { ...page("model", "off"), late: true } });
+  expect(store.snapshot().pages.model?.note).toBe("off");
+  send({ kind: "settings", page: page("model", null) });
+  expect(store.snapshot().pages.model?.note).toBeNull();
   stop();
 });

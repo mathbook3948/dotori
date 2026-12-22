@@ -687,6 +687,7 @@ const PARTS: readonly SettingsPart[] = [
   "general",
   "instructions",
   "model",
+  "sub_sessions",
   "connectors",
   "vault",
   "about",
@@ -706,6 +707,7 @@ function settingsValueOf(said: object): SettingsValue {
       longest: typeof longest === "number" ? longest : 0,
       lines: field(said, "lines") === true,
       blank: wordOf(said, "blank"),
+      digits: field(said, "digits") === true,
     };
   }
   if (kind === "choice") {
@@ -716,7 +718,14 @@ function settingsValueOf(said: object): SettingsValue {
         id: wordOf(option, "id"),
         label: wordOf(option, "label"),
       })),
+      blank: wordOf(said, "blank"),
     };
+  }
+  if (kind === "toggle") {
+    return { kind, on: field(said, "on") === true };
+  }
+  if (kind === "action") {
+    return { kind, removes: field(said, "removes") === true };
   }
   if (kind === "secret") {
     return { kind, set: field(said, "set") === true };
@@ -742,6 +751,7 @@ function settingsPageOf(said: unknown): SettingsPage {
         id: wordOf(row, "id"),
         label: wordOf(row, "label"),
         under: wordOrNull(row, "under"),
+        group: wordOf(row, "group"),
         value: settingsValueOf(
           typeof value === "object" && value !== null ? value : {},
         ),
@@ -749,6 +759,7 @@ function settingsPageOf(said: unknown): SettingsPage {
     }),
     empty: wordOf(page, "empty"),
     note: wordOrNull(page, "note"),
+    late: field(page, "late") === true,
   };
 }
 

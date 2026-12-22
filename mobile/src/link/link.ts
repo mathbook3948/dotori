@@ -241,6 +241,7 @@ export type SettingsPart =
   | "general"
   | "instructions"
   | "model"
+  | "sub_sessions"
   | "connectors"
   | "vault"
   | "about";
@@ -254,12 +255,16 @@ export type SettingsValue =
       readonly longest: number;
       readonly lines: boolean;
       readonly blank: string;
+      readonly digits: boolean;
     }
   | {
       readonly kind: "choice";
       readonly chosen: string;
       readonly options: readonly SettingsOption[];
+      readonly blank: string;
     }
+  | { readonly kind: "toggle"; readonly on: boolean }
+  | { readonly kind: "action"; readonly removes: boolean }
   | { readonly kind: "secret"; readonly set: boolean }
   | { readonly kind: "shown"; readonly text: string }
   | { readonly kind: "link"; readonly text: string; readonly url: string }
@@ -269,6 +274,7 @@ export type SettingsRow = {
   readonly id: string;
   readonly label: string;
   readonly under: string | null;
+  readonly group: string;
   readonly value: SettingsValue;
 };
 
@@ -278,6 +284,7 @@ export type SettingsPage = {
   readonly rows: readonly SettingsRow[];
   readonly empty: string;
   readonly note: string | null;
+  readonly late: boolean;
 };
 
 export type SpanName = {

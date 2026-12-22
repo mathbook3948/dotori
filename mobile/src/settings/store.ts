@@ -5,12 +5,19 @@ import type {
   SettingsValue,
 } from "../link/link";
 
+export const ON = "on";
+
+export const OFF = "off";
+
 function changed(value: SettingsValue, to: string): SettingsValue {
   if (value.kind === "text") {
     return { ...value, text: to };
   }
   if (value.kind === "choice") {
     return { ...value, chosen: to };
+  }
+  if (value.kind === "toggle") {
+    return { ...value, on: to === ON };
   }
   if (value.kind === "secret") {
     return { ...value, set: to !== "" };
@@ -61,6 +68,11 @@ export function settingsStore(link: Link): SettingsStore {
     change({ pages: { ...desk.pages, [page.part]: page } });
   }
 
+  function heard(page: SettingsPage) {
+    const before = desk.pages[page.part]?.note ?? null;
+    kept(page.late && page.note === null ? { ...page, note: before } : page);
+  }
+
   function sent({ part, row, value, was }: Change): boolean {
     return link.setSetting(part, row, value, was);
   }
@@ -70,7 +82,7 @@ export function settingsStore(link: Link): SettingsStore {
     if (unhear === null) {
       unhear = link.open((event) => {
         if (event.kind === "settings") {
-          kept(event.page);
+          heard(event.page);
         } else if (event.kind === "again") {
           unsent = unsent.filter((change) => !sent(change));
           for (const part of asked) {

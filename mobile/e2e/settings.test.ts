@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { SAMPLE_COMPUTER, SAMPLE_VERSION } from "../src/link/sample";
+import { SAMPLE_COMPUTER, SAMPLE_VERSION } from "../src/link/samplesettings";
 import { wordsFor } from "../src/words";
 import { drawnAs } from "../tools/touch";
 import { build, start, type Web } from "../tools/web";
@@ -92,6 +92,7 @@ test("the settings are one page of what can be done, each row named, with no PC 
     "언어",
     "지침",
     said.partModel,
+    said.partSubSessions,
     said.partVault,
     said.usage,
     said.partAbout,
@@ -170,4 +171,99 @@ test("a language the PC changes to while the settings are open redraws them in p
   });
   expect(await page.getByText("Name", { exact: true }).count()).toBe(1);
   expect(await page.getByTestId("settings").count()).toBe(1);
+});
+
+async function showing(page: Page, row: string, text: string) {
+  await page.getByTestId(row).getByText(text, { exact: true }).waitFor();
+}
+
+test("the model page holds what the PC's settings hold, each group under its name", async () => {
+  const page = await opened("");
+  await went(page, {
+    name: "model",
+    steps: ["menu", "place-settings", "settings-model"],
+  });
+  for (const row of [
+    "chat_by",
+    "provider",
+    "base_url",
+    "chat_model",
+    "summary_model",
+    "api_key",
+    "effort",
+    "context_window",
+    "max_tokens",
+  ]) {
+    await page.getByTestId(`setting-${row}`).waitFor();
+  }
+  for (const group of ["언어 모델", "임베딩 모델", "받아쓰기"]) {
+    await page.getByText(group, { exact: true }).waitFor();
+  }
+});
+
+test("another provider takes its own model, and an effort it lacks goes away", async () => {
+  const page = await opened("");
+  await went(page, {
+    name: "model",
+    steps: ["menu", "place-settings", "settings-model"],
+  });
+  await page.getByTestId("setting-provider").click();
+  await page.getByTestId("choice-openai").click();
+  await showing(page, "setting-chat_model", "모델을 골라 주세요");
+  expect(await page.getByTestId("setting-effort").count()).toBe(0);
+});
+
+test("a coding agent for the chat takes the place of the provider", async () => {
+  const page = await opened("");
+  await went(page, {
+    name: "model",
+    steps: ["menu", "place-settings", "settings-model"],
+  });
+  await page.getByTestId("setting-chat_by").click();
+  await page.getByTestId("choice-codex").click();
+  await page.getByTestId("setting-provider").waitFor({ state: "detached" });
+  await page.getByTestId("back").filter({ visible: true }).click();
+  await showing(page, "settings-model", "Codex");
+});
+
+test("an account of a runner is signed in on the phone", async () => {
+  const page = await opened("");
+  await went(page, {
+    name: "sub-sessions",
+    steps: ["menu", "place-settings", "settings-sub_sessions"],
+  });
+  await page.getByTestId("setting-add_account:r1").click();
+  const link = page.getByTestId("setting-page:r1");
+  await link.waitFor();
+  expect(await link.getAttribute("role")).toBe("link");
+  const code = page.getByTestId("setting-code:r1");
+  await code.fill("abc-123");
+  await code.press("Enter");
+  await code.waitFor({ state: "detached" });
+});
+
+test("a runner of sub-sessions is removed and another added on the phone", async () => {
+  const page = await opened("");
+  await went(page, {
+    name: "sub-sessions",
+    steps: ["menu", "place-settings", "settings-sub_sessions"],
+  });
+  await page.getByTestId("setting-remove:r1").click();
+  await page.getByTestId("setting-name:r1").waitFor({ state: "detached" });
+  await page.getByTestId("setting-add").click();
+  await page.getByTestId("choice-gemini").click();
+  await page.getByText("Gemini CLI", { exact: true }).first().waitFor();
+});
+
+test("safe commands run by themselves until the switch is turned off", async () => {
+  const page = await opened("");
+  await went(page, {
+    name: "settings",
+    steps: ["menu", "place-settings"],
+  });
+  const alone = page.getByTestId("setting-commands_alone");
+  await alone.waitFor();
+  expect(await alone.getAttribute("aria-checked")).toBe("true");
+  await alone.click();
+  expect(await alone.getAttribute("aria-checked")).toBe("false");
 });

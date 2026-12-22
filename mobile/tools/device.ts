@@ -42,6 +42,12 @@ const IOS_PAGES = [
   { name: "about", route: "/about", pc: "" },
   { name: "instructions", route: "/setting?part=instructions", pc: "" },
   { name: "model", route: "/setting?part=model", pc: "" },
+  {
+    name: "model-choice",
+    route: "/setting?part=model&choosing=chat_model",
+    pc: "",
+  },
+  { name: "sub-sessions", route: "/setting?part=sub_sessions", pc: "" },
   { name: "bare-settings", route: "/settings", pc: "&bare=1" },
   { name: "bare-vault", route: "/setting?part=vault", pc: "&bare=1" },
   { name: "bare-memory", route: "/memory", pc: "&bare=1" },

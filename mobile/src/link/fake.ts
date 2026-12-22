@@ -65,11 +65,6 @@ import {
   SAMPLE_NO_USAGE,
   SAMPLE_USAGE,
   SAMPLE_PC_PERSONA,
-  SAMPLE_BARE_SETTINGS,
-  SAMPLE_SETTINGS,
-  settingsPage,
-  settingsRefusal,
-  type KeptSettings,
   SAMPLE_SKILL,
   SAMPLE_SKILLS,
   SAMPLE_ROUTINE_TOLD,
@@ -85,6 +80,14 @@ import {
   SAMPLE_WRAP_BLOCKS,
   SAMPLE_WRAP_TEXT,
 } from "./sample";
+import {
+  SAMPLE_BARE_SETTINGS,
+  SAMPLE_SETTINGS,
+  settingChanged,
+  settingsPage,
+  settingsRefusal,
+  type KeptSettings,
+} from "./samplesettings";
 
 export const REPLY_DELAY_MS = 300;
 
@@ -594,7 +597,7 @@ export function fakeLink(
     setSetting(part, row, value) {
       const note = settingsRefusal(row, value);
       if (note === null) {
-        kept = { ...kept, [row]: value.trim() };
+        kept = settingChanged(kept, row, value);
       }
       if (note === null && row === LANGUAGE_ROW) {
         tell({

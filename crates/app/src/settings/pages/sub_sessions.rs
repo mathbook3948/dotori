@@ -3,7 +3,6 @@
 
 use dotori_link::window::SettingsRow;
 use dotori_link::window::SettingsValue;
-use dotori_mcp::fetch::Url;
 
 use crate::provider_status;
 use crate::provider_status::Status;
@@ -141,10 +140,7 @@ impl Pages {
                 id(PAGE),
                 said.account_waiting,
                 SettingsValue::Link {
-                    text: Url::parse(url)
-                        .ok()
-                        .and_then(|url| url.host_str().map(str::to_owned))
-                        .unwrap_or_default(),
+                    text: String::new(),
                     url: url.clone(),
                 },
             ),

@@ -191,3 +191,33 @@ export function PreviewRow({
     </Pressable>
   );
 }
+
+export function ActionRow({
+  testID,
+  label,
+  removes,
+  onAct,
+}: {
+  readonly testID: string;
+  readonly label: string;
+  readonly removes: boolean;
+  readonly onAct: () => void;
+}) {
+  const styles = pageSheets[useScheme()];
+
+  function acted() {
+    tick();
+    onAct();
+  }
+
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      onPress={acted}
+      style={({ pressed }) => (pressed ? styles.rowPressed : styles.row)}
+    >
+      <Text style={removes ? styles.removes : styles.acts}>{label}</Text>
+    </Pressable>
+  );
+}
