@@ -543,6 +543,7 @@ async fn extraction_runs_once_the_main_session_is_quiet() {
         setup.extraction(&model),
         Arc::clone(&activity),
         || true,
+        || async {},
         timing,
     ));
 
@@ -570,6 +571,7 @@ async fn extraction_runs_when_the_main_session_writes_a_summary() {
         setup.extraction(&model),
         Arc::clone(&activity),
         || true,
+        || async {},
         timing,
     ));
     activity.moved();
@@ -583,22 +585,28 @@ async fn extraction_runs_when_the_main_session_writes_a_summary() {
 }
 
 #[tokio::test]
-async fn only_the_pc_running_the_main_session_extracts() {
+async fn a_summary_written_before_this_pc_may_extract_is_made_up_for_once_it_may() {
     let mut setup = Setup::new();
     setup.owner("엄마 생일은 5월 3일이야").await;
     let model = Scripted::answering(json!([]));
     let activity = Activity::new();
-    let main = Arc::new(AtomicBool::new(false));
+    let main = watch::Sender::new(false);
     let timing = Timing {
         quiet: LONG,
         ..Timing::DEFAULT
     };
     let follow = {
-        let main = Arc::clone(&main);
+        let (runs, gains) = (main.subscribe(), main.subscribe());
         tokio::spawn(follow(
             setup.extraction(&model),
             Arc::clone(&activity),
-            move || main.load(Ordering::SeqCst),
+            move || *runs.borrow(),
+            move || {
+                let mut gains = gains.clone();
+                async move {
+                    let _ = gains.wait_for(|main| *main).await;
+                }
+            },
             timing,
         ))
     };
@@ -606,8 +614,7 @@ async fn only_the_pc_running_the_main_session_extracts() {
     activity.summarized();
     assert!(!asked_within(&model, 1, Duration::from_millis(500)).await);
     assert_eq!(setup.unread().await, 1);
-    main.store(true, Ordering::SeqCst);
-    activity.summarized();
+    main.send_replace(true);
 
     assert!(asked_within(&model, 1, Duration::from_secs(5)).await);
     follow.abort();
@@ -638,6 +645,7 @@ async fn after_a_failure_extraction_waits_and_then_tries_again_on_its_own() {
         setup.extraction(&model),
         Arc::clone(&activity),
         || true,
+        || async {},
         timing,
     ));
 
@@ -808,6 +816,7 @@ async fn a_run_gives_way_when_the_main_session_moves() {
         setup.extraction(&model),
         Arc::clone(&activity),
         || true,
+        || async {},
         timing,
     ));
 
@@ -839,6 +848,7 @@ async fn a_summary_reads_records_even_when_the_owner_speaks_just_as_the_run_star
             speaking.moved();
             true
         },
+        || async {},
         timing,
     ));
 

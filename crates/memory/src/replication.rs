@@ -6,7 +6,6 @@ use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use rhizodb::Changes;
@@ -66,7 +65,12 @@ impl Memory {
     /// Whether this PC plays the writer of the graph now. It writes only while it also holds
     /// the right that [`Memory::write_only_while`] asks about.
     pub fn leads(&self) -> bool {
-        self.leading.load(Ordering::SeqCst)
+        *self.leading.borrow()
+    }
+
+    /// Waits until this PC plays the writer of the graph.
+    pub async fn led(&self) {
+        let _ = self.leading.subscribe().wait_for(|leads| *leads).await;
     }
 
     /// Lets this PC write the graph only while `holds_the_right` says it may, asked at every
@@ -90,7 +94,7 @@ impl Memory {
         let graph = state.graph.as_ref().ok_or("the memory graph is not open")?;
         graph.lead(writer)?;
         state.part = Part::Writes(writer.to_owned());
-        self.leading.store(true, Ordering::SeqCst);
+        self.leading.send_replace(true);
         drop(state);
         self.wake_fill.notify_one();
         Ok(())
@@ -104,7 +108,7 @@ impl Memory {
         }
         let mut state = self.lock();
         state.part = Part::Follows;
-        self.leading.store(false, Ordering::SeqCst);
+        self.leading.send_replace(false);
         self.open(&mut state)?;
         let graph = state.graph.as_ref().ok_or("the memory graph is not open")?;
         if graph.db().role() != Role::Replica {
