@@ -35,12 +35,25 @@ use support::home::recorded;
 use support::home::routines_named;
 use support::home::settings;
 use support::model;
+use support::model::Ask;
 use support::model::Script;
 use support::pcs::holds_main;
 use support::pcs::join_from;
 use support::pcs::peer_port;
 use support::pcs::ready;
 use support::pcs::takes_settings_from;
+
+/// Waits until dotori has asked the model of `script` for `what` as many as `times` times.
+async fn asked(script: &Script, what: Ask, times: usize) {
+    let mut asked = script.asked.subscribe();
+    time::timeout(
+        WAIT,
+        asked.wait_for(|asked| asked.iter().filter(|ask| **ask == what).count() >= times),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("{what:?} asked for {times} times in time"))
+    .expect("the script lives");
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
@@ -53,6 +66,7 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
         think: Duration::from_millis(200),
         tools: std::sync::Arc::clone(&tools),
         results: std::sync::Arc::clone(&results),
+        ..Script::default()
     })
     .await;
     let home = home("decide");
@@ -239,8 +253,7 @@ async fn told_after(name: &str, command: &str, told: &str) {
         command: String::from(command),
         purpose: String::from("확인 문구를 출력해요"),
         think: Duration::from_millis(200),
-        tools: std::sync::Arc::default(),
-        results: std::sync::Arc::default(),
+        ..Script::default()
     })
     .await;
     let home = home(name);
@@ -278,11 +291,12 @@ async fn a_model_changed_in_the_settings_answers_the_next_message_without_a_rest
         purpose: String::from("확인 문구를 출력해요"),
         think: Duration::from_millis(50),
         tools: std::sync::Arc::clone(tools),
-        results: std::sync::Arc::default(),
+        ..Script::default()
     };
     let (first_heard, second_heard) = (std::sync::Arc::default(), std::sync::Arc::default());
     let first = model::start(script(&first_heard)).await;
-    let second = model::start(script(&second_heard)).await;
+    let next = script(&second_heard);
+    let second = model::start(next.clone()).await;
     let home = home("live-model");
     settings(&home, first);
     let _running = Running {
@@ -312,7 +326,7 @@ async fn a_model_changed_in_the_settings_answers_the_next_message_without_a_rest
     assert!(!heard_second(&second_heard));
 
     settings(&home, second);
-    time::sleep(Duration::from_secs(3)).await;
+    asked(&next, Ask::Models, 1).await;
     window.say("다시 안녕").await;
     window.reply(model::OTHER).await;
 
@@ -324,14 +338,12 @@ async fn a_model_changed_in_the_settings_answers_the_next_message_without_a_rest
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_long_conversation_is_summarized_and_what_the_owner_said_in_it_is_extracted() {
-    let model = model::start(Script {
+    let script = Script {
         command: String::from("echo e2e"),
-        purpose: String::new(),
         think: Duration::from_millis(50),
-        tools: std::sync::Arc::default(),
-        results: std::sync::Arc::default(),
-    })
-    .await;
+        ..Script::default()
+    };
+    let model = model::start(script.clone()).await;
     let home = home("summary");
     settings(&home, model);
     let _running = Running {
@@ -361,45 +373,31 @@ async fn a_long_conversation_is_summarized_and_what_the_owner_said_in_it_is_extr
         window.reply(model::OTHER).await;
     }
 
-    let carried = format!("{}{}", model::CARRIED, model::summary(4));
-    let mut carrying = false;
-    for _ in 0..20 {
-        window.say("앞의 대화를 요약한 것이 있어?").await;
-        carrying = window
-            .until("a reply to the question", |event| match event {
-                ToWindow::Reply { text, .. } if text == model::OTHER => Some(false),
-                ToWindow::Reply { text, .. } if *text == carried => Some(true),
-                _ => None,
-            })
-            .await;
-        if carrying {
-            break;
+    time::timeout(WAIT, async {
+        while !recorded(&home)
+            .iter()
+            .any(|line| line.contains(&model::summary(4)))
+        {
+            time::sleep(Duration::from_millis(200)).await;
         }
-        time::sleep(Duration::from_millis(500)).await;
-    }
-    assert!(carrying, "no request carried the summary");
+    })
+    .await
+    .expect("the conversation is summarized in time");
+    let coffee_kept_before_the_next_part = 2;
+    asked(&script, Ask::Facts, coffee_kept_before_the_next_part).await;
 
-    for _ in 0..20 {
-        window.say("내가 커피 어떻게 마시지?").await;
-        let recalled = window
-            .until("a reply about coffee", |event| match event {
-                ToWindow::Reply { text, .. } if text == model::LISTED => Some(false),
-                ToWindow::Reply { text, .. } if text == model::RECALLED => Some(true),
-                _ => None,
-            })
-            .await;
-        if recalled {
-            assert!(
-                !recorded(&home)
-                    .iter()
-                    .any(|text| text.contains("add_facts")),
-                "the raw record keeps nothing of extraction"
-            );
-            return;
-        }
-        time::sleep(Duration::from_millis(500)).await;
-    }
-    panic!("the summary did not lead extraction to keep what the owner said about coffee");
+    window.say("앞의 대화를 요약한 것이 있어?").await;
+    window
+        .reply(&format!("{}{}", model::CARRIED, model::summary(4)))
+        .await;
+    window.say("내가 커피 어떻게 마시지?").await;
+    window.reply(model::RECALLED).await;
+    assert!(
+        !recorded(&home)
+            .iter()
+            .any(|text| text.contains("add_facts")),
+        "the raw record keeps nothing of extraction"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -408,8 +406,7 @@ async fn a_model_that_fails_tells_the_window_and_answers_when_the_owner_tries_ag
         command: String::from("echo e2e"),
         purpose: String::from("확인 문구를 출력해요"),
         think: Duration::from_millis(50),
-        tools: std::sync::Arc::default(),
-        results: std::sync::Arc::default(),
+        ..Script::default()
     })
     .await;
     let home = home("retry");
@@ -462,8 +459,7 @@ async fn a_stopping_dotori_tells_the_window_before_hanging_up() {
         command: String::from("echo e2e"),
         purpose: String::from("확인 문구를 출력해요"),
         think: Duration::from_millis(200),
-        tools: std::sync::Arc::default(),
-        results: std::sync::Arc::default(),
+        ..Script::default()
     })
     .await;
     let home = home("stop");
@@ -504,8 +500,7 @@ async fn a_process_on_the_port_of_a_dotori_that_died_never_hears_a_window() {
         command: String::from("echo e2e"),
         purpose: String::from("확인 문구를 출력해요"),
         think: Duration::from_millis(200),
-        tools: std::sync::Arc::default(),
-        results: std::sync::Arc::default(),
+        ..Script::default()
     })
     .await;
     let home = home("died");
@@ -565,8 +560,7 @@ async fn an_ask_to_quit_ends_dotori_and_closes_its_windows() {
         command: String::from("echo e2e"),
         purpose: String::from("확인 문구를 출력해요"),
         think: Duration::from_millis(200),
-        tools: std::sync::Arc::default(),
-        results: std::sync::Arc::default(),
+        ..Script::default()
     })
     .await;
     let home = home("asked-to-quit");
@@ -615,8 +609,7 @@ async fn a_pc_that_joins_shows_the_conversation_so_far_at_once() {
         command: String::from("echo e2e"),
         purpose: String::from("확인 문구를 출력해요"),
         think: Duration::from_millis(50),
-        tools: std::sync::Arc::default(),
-        results: std::sync::Arc::default(),
+        ..Script::default()
     })
     .await;
     let first = home("joined-first");
@@ -661,8 +654,7 @@ async fn two_pcs_linked_only_through_a_third_see_each_others_conversation() {
         command: String::from("echo e2e"),
         purpose: String::from("확인 문구를 출력해요"),
         think: Duration::from_millis(50),
-        tools: std::sync::Arc::default(),
-        results: std::sync::Arc::default(),
+        ..Script::default()
     })
     .await;
     let middle = home("chain-middle");
@@ -795,8 +787,7 @@ async fn two_pcs_dotori_0_1_6_left_open_with_all_they_kept_and_link_again() {
         command: String::from("echo e2e"),
         purpose: String::from("확인 문구를 출력해요"),
         think: Duration::from_millis(50),
-        tools: std::sync::Arc::default(),
-        results: std::sync::Arc::default(),
+        ..Script::default()
     })
     .await;
     let first = left_by("0.1.6", "first");

@@ -286,7 +286,7 @@ impl Extraction {
         runs_main: &impl Fn() -> bool,
     ) -> Result<(), String> {
         for _ in 0..MOST_BATCHES {
-            if !runs_main() || moved.has_changed().unwrap_or(true) || !self.step().await? {
+            if !runs_main() || !self.step().await? || moved.has_changed().unwrap_or(true) {
                 break;
             }
         }
