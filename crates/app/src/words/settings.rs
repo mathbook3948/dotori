@@ -163,6 +163,10 @@ pub(crate) struct Settings {
     /// The switch that starts dotori when the owner logs in to this PC.
     pub(crate) start_at_login: &'static str,
     pub(crate) start_at_login_failed: &'static str,
+    /// The switch that lets the main session run commands and change files without asking, apart
+    /// from those that could do harm.
+    pub(crate) commands_alone: &'static str,
+    pub(crate) commands_alone_failed: &'static str,
     /// The section that says which dotori this is.
     pub(crate) about: &'static str,
     pub(crate) license: &'static str,
@@ -263,6 +267,7 @@ pub(crate) struct Settings {
     pub(crate) connector_token: &'static str,
     pub(crate) connector_name_hint: &'static str,
     pub(crate) connector_ask: &'static str,
+    pub(crate) connector_ask_auto: &'static str,
     pub(crate) connector_ask_never: &'static str,
     pub(crate) connector_ask_changes: &'static str,
     pub(crate) connector_ask_every: &'static str,
@@ -478,6 +483,8 @@ pub(crate) const KOREAN: Settings = Settings {
     browser_not_a_file: "그 경로에 브라우저 파일이 없어요. 실행 파일의 전체 경로를 적어 주세요.",
     start_at_login: "로그인할 때 시작하기",
     start_at_login_failed: "로그인할 때 시작할지 바꾸지 못했어요",
+    commands_alone: "안전한 명령 바로 실행",
+    commands_alone_failed: "안전한 명령을 바로 실행할지 바꾸지 못했어요",
     about: "정보",
     license: "라이선스",
     notices: "오픈소스 라이선스",
@@ -605,6 +612,7 @@ pub(crate) const KOREAN: Settings = Settings {
     connector_token: "토큰",
     connector_name_hint: "영문 소문자, 숫자, -와 _를 쓸 수 있어요",
     connector_ask: "먼저 물어보기",
+    connector_ask_auto: "알아서",
     connector_ask_never: "안 물어요",
     connector_ask_changes: "바꿀 때만",
     connector_ask_every: "매번",
@@ -802,6 +810,8 @@ pub(crate) const ENGLISH: Settings = Settings {
     browser_not_a_file: "There is no browser file at that path. Enter the full path of its executable.",
     start_at_login: "Start at login",
     start_at_login_failed: "I couldn't change whether I start at login.",
+    commands_alone: "Auto-run safe commands",
+    commands_alone_failed: "I couldn't change whether safe commands run right away.",
     about: "About",
     license: "License",
     notices: "Open source licenses",
@@ -931,6 +941,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     connector_token: "Token",
     connector_name_hint: "Use lowercase letters, digits, - and _.",
     connector_ask: "Ask first",
+    connector_ask_auto: "Auto",
     connector_ask_never: "Never",
     connector_ask_changes: "Changes",
     connector_ask_every: "Every call",

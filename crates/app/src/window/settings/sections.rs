@@ -131,6 +131,7 @@ pub(crate) enum Part {
     Zone,
     Browser,
     Login,
+    Commands,
     Model,
     SubSessions,
     Search,
@@ -148,7 +149,7 @@ pub(crate) enum Part {
 }
 
 impl Part {
-    pub(super) const ALL: [Self; 20] = [
+    pub(super) const ALL: [Self; 21] = [
         Self::Identity,
         Self::Instructions,
         Self::Look,
@@ -156,6 +157,7 @@ impl Part {
         Self::Zone,
         Self::Browser,
         Self::Login,
+        Self::Commands,
         Self::Model,
         Self::SubSessions,
         Self::Usage,
@@ -181,6 +183,7 @@ impl Part {
                 | Self::Zone
                 | Self::Browser
                 | Self::Login
+                | Self::Commands
                 | Self::Slack
                 | Self::Telegram
                 | Self::Discord
@@ -206,9 +209,12 @@ impl Part {
     pub(super) fn section(self) -> Section {
         match self {
             Self::Identity | Self::Instructions => Section::Profile,
-            Self::Look | Self::Language | Self::Zone | Self::Browser | Self::Login => {
-                Section::General
-            }
+            Self::Look
+            | Self::Language
+            | Self::Zone
+            | Self::Browser
+            | Self::Login
+            | Self::Commands => Section::General,
             Self::Model | Self::Search | Self::Dictation => Section::Model,
             Self::SubSessions => Section::SubSessions,
             Self::Usage => Section::Usage,
@@ -240,6 +246,7 @@ impl Part {
             Self::Apps => "part-apps",
             Self::Vault => "part-vault",
             Self::Login => "part-login",
+            Self::Commands => "part-commands",
             Self::Usage => "part-usage",
             Self::About => "part-about",
         }

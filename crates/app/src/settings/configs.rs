@@ -323,7 +323,8 @@ impl Settings {
         names
     }
 
-    /// The relayed tools the owner must allow before each call, by how each server asks.
+    /// The relayed tools the owner must allow or a judge must read before each call, by how each
+    /// server asks.
     pub(crate) fn asked(&self) -> Asked {
         let prefixes = |ask: Ask| {
             self.mcp
@@ -334,15 +335,16 @@ impl Settings {
                 .collect()
         };
         Asked {
-            tools: Vec::new(),
+            judged: prefixes(Ask::Auto),
             changes: prefixes(Ask::Changes),
             every: prefixes(Ask::Every),
+            ..Asked::default()
         }
     }
 
     /// The external MCP servers to relay, reading tokens through `key`. `guarded` picks the
-    /// servers with tools that wait for the owner, which only the daemon relays, so only the
-    /// main session reaches them; otherwise the rest, which the shared MCP server relays.
+    /// servers with tools that wait for the owner or a judge, which only the daemon relays, so
+    /// only the main session reaches them; otherwise the rest, which the shared MCP server relays.
     /// A server started as a command inherits none of the variables in `hidden` and gets only
     /// its own token. An HTTP server the owner signed in to reads its login from `logins`.
     pub(crate) fn relays(

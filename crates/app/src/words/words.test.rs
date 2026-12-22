@@ -408,6 +408,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
     said.push(("usage.day", (usage.day)(date(2026, 12, 24))));
     said.push(("usage.month_of", (usage.month_of)(date(2026, 12, 24))));
     said.push(("usage.tokens", (usage.tokens)(1_234_567)));
+    said.push(("usage.total", (usage.total)(37_841_259)));
     said.push(("skills.about", (skills.about)()));
     let kinds = [
         SkillTrouble::Changed,
@@ -807,4 +808,19 @@ fn token_counts_are_grouped_by_thousands() {
     assert_eq!(super::usage::grouped(999), "999");
     assert_eq!(super::usage::grouped(1_000), "1,000");
     assert_eq!(super::usage::grouped(79_202_757), "79,202,757");
+}
+
+#[test]
+fn token_totals_are_round_and_short() {
+    let korean = super::usage::KOREAN.total;
+    assert_eq!(korean(0), "0 토큰");
+    assert_eq!(korean(9_999), "9,999 토큰");
+    assert_eq!(korean(37_841_259), "3,784만 토큰");
+    assert_eq!(korean(300_000_000), "3억 토큰");
+    assert_eq!(korean(1_234_567_890), "12억 3,456만 토큰");
+    let english = super::usage::ENGLISH.total;
+    assert_eq!(english(999), "999 tokens");
+    assert_eq!(english(1_000), "1K tokens");
+    assert_eq!(english(37_841_259), "37.8M tokens");
+    assert_eq!(english(2_050_000_000), "2B tokens");
 }

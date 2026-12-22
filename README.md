@@ -7,7 +7,7 @@ English | [한국어](README.ko.md)
 
 A personal assistant that remembers what you tell it and gets things done for you.
 
-Talk to it in its chat window or from Slack, Telegram, or Discord, and it picks up the same conversation. It remembers what you tell it, gets things done on your PC and the web, and asks before anything that touches your files or other people.
+Talk to it in its chat window or from Slack, Telegram, or Discord, and it picks up the same conversation. It remembers what you tell it, gets things done on your PC and the web, does what is safe on its own, and holds back from anything that could do harm.
 
 <p align="center">
   <img src=".github/assets/chat.png" width="800" alt="The dotori chat window. dotori finds the title of a book a friend recommended and asks before it runs a shell command.">

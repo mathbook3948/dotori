@@ -272,6 +272,23 @@ fn a_server_that_asks_lets_its_reading_tools_through_but_the_tools_that_always_a
 }
 
 #[test]
+fn commands_and_file_changes_go_to_the_judge_unless_the_owner_makes_them_ask() {
+    let by_default = asked(&Settings::default());
+    let made_to_ask = asked(&Settings {
+        commands_ask: true,
+        ..Settings::default()
+    });
+
+    for tool in crate::confirm::COMMANDS {
+        assert!(!by_default.needs(tool, false), "{tool} does not ask");
+        assert!(by_default.judges(tool, false), "{tool} is judged");
+        assert!(!made_to_ask.judges(tool, false), "{tool} only asks");
+        assert!(made_to_ask.needs(tool, false), "{tool} asks once told to");
+    }
+    assert!(by_default.needs(crate::forget::FORGET, false));
+}
+
+#[test]
 fn a_pc_that_joined_another_finishes_first_run_once_what_it_took_makes_a_model() {
     let reloads = Arc::new(AtomicUsize::new(0));
     let joined = followed("live-joined", None, &reloads);

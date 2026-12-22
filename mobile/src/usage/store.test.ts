@@ -48,6 +48,7 @@ function report(span: UsageReport["span"]): UsageReport {
     span,
     spans: [],
     empty: null,
+    total: "",
     totals: [],
     bars: [],
     models: { title: "", rows: [] },

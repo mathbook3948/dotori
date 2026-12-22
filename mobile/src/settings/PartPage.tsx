@@ -6,7 +6,6 @@ import { Arrived, Said } from "../page/Arrived";
 import { pageSheets, type PageSheet } from "../page/look";
 import { Page } from "../page/Page";
 import { Group, Named, ShownRow } from "../page/Rows";
-import { connection } from "../pc";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { tick } from "../feel";
 import { words } from "../words";
@@ -57,8 +56,7 @@ type Block =
       readonly kind: "rows";
       readonly rows: readonly SettingsRow[];
     }
-  | { readonly id: string; readonly kind: "lines"; readonly row: SettingsRow }
-  | { readonly id: string; readonly kind: "pc" };
+  | { readonly id: string; readonly kind: "lines"; readonly row: SettingsRow };
 
 function blocksOf(page: SettingsPage): readonly Block[] {
   const note: readonly Block[] =
@@ -69,13 +67,10 @@ function blocksOf(page: SettingsPage): readonly Block[] {
   const short = page.rows.filter((row) => !lines.includes(row));
   const rows: readonly Block[] =
     short.length === 0 ? [] : [{ id: "rows", kind: "rows", rows: short }];
-  const pc: readonly Block[] =
-    page.part === "about" ? [{ id: "pc", kind: "pc" }] : [];
   return [
     ...note,
     ...rows,
     ...lines.map((row) => ({ id: row.id, kind: "lines" as const, row })),
-    ...pc,
   ];
 }
 
@@ -139,9 +134,6 @@ function Shown({
       </View>
     );
   }
-  if (block.kind === "pc") {
-    return <PcGroup />;
-  }
   if (block.kind === "lines") {
     return (
       <Group away={away}>
@@ -152,21 +144,14 @@ function Shown({
   return (
     <Group away={away}>
       {block.rows.map((row) => (
-        <Row key={row.id} row={row} part={part} away={away} scheme={scheme} />
+        <SettingRow
+          key={row.id}
+          row={row}
+          part={part}
+          away={away}
+          scheme={scheme}
+        />
       ))}
-    </Group>
-  );
-}
-
-function PcGroup() {
-  const { pc } = useSyncExternalStore(
-    connection.subscribe,
-    connection.snapshot,
-  );
-  return pc === null ? null : (
-    <Group testID="settings-pc">
-      <ShownRow label={words.thisPc} under={null} value={pc.name} />
-      <ShownRow label={words.pcAddress} under={null} value={pc.address} />
     </Group>
   );
 }
@@ -213,7 +198,7 @@ function Lines({
   );
 }
 
-function Row({
+export function SettingRow({
   row,
   part,
   away,

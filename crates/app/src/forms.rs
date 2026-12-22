@@ -412,8 +412,8 @@ impl SecretAsked {
 }
 
 /// A connector card as the model asked for it. A server dotori offers in the settings signs in
-/// as the settings say, and any other waits for the owner's OK on every call that changes
-/// things until they change it in the settings.
+/// as the settings say, and any other has every call that changes things read by the judge
+/// until the owner changes it in the settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ConnectorAsked {
     name: String,
@@ -446,15 +446,11 @@ impl ConnectorAsked {
         let (token, ask) = match PRESETS.iter().find(|preset| preset.address == address) {
             Some(preset) => (
                 matches!(preset.sign_in, SignIn::Token { .. }),
-                if preset.asks {
-                    Ask::Changes
-                } else {
-                    Ask::Never
-                },
+                if preset.asks { Ask::Auto } else { Ask::Never },
             ),
             None => (
                 input.get("token").and_then(Value::as_bool) == Some(true),
-                Ask::Changes,
+                Ask::Auto,
             ),
         };
         Ok(Self {
@@ -503,16 +499,9 @@ impl ConnectorAsked {
     }
 
     fn kept(&self) -> Kept {
-        let waits = match self.ask {
-            Ask::Every => {
-                " Every call to them, reading too, waits for the owner's OK until they change that in the settings."
-            }
-            Ask::Changes => " Calls to them that change things wait for the owner's OK.",
-            Ask::Never => "",
-        };
         Kept {
             happened: format!(
-                "The owner added the connector {name} ({address}). Its tools come in a moment.{waits}",
+                "The owner added the connector {name} ({address}). Its tools come in a moment.",
                 name = self.name,
                 address = self.address,
             ),

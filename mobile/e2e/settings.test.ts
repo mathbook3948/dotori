@@ -23,23 +23,10 @@ async function opened(query: string): Promise<Page> {
   return await web.open(`/${query}`, { scheme: "light", scale: 1 });
 }
 
-const PARTS = [
-  "general",
-  "instructions",
-  "model",
-  "connectors",
-  "vault",
-  "about",
-] as const;
-
 type Place = { readonly name: string; readonly steps: readonly string[] };
 
 const PLACES: readonly Place[] = [
-  ...PARTS.map((part) => ({
-    name: part,
-    steps: ["menu", "place-settings", `settings-${part}`],
-  })),
-  { name: "usage", steps: ["menu", "place-settings", "settings-usage"] },
+  { name: "settings", steps: ["menu", "place-settings"] },
   { name: "routines", steps: ["menu", "place-routines"] },
   { name: "memory", steps: ["menu", "place-memory"] },
   { name: "skills", steps: ["menu", "place-skills"] },
@@ -81,57 +68,62 @@ test("a part with nothing in it says so, and an unnamed PC shows the name it goe
   });
   await page.getByTestId("setting-empty").waitFor();
   await page.getByTestId("back").filter({ visible: true }).click();
-  await page.getByTestId("settings-general").click();
   const pc = page.getByTestId("setting-pc");
   await pc.waitFor();
   expect(await pc.inputValue()).toBe("");
   expect(await pc.getAttribute("placeholder")).toBe(SAMPLE_COMPUTER);
 });
 
-test("every settings row shows its name, and the PC the phone is joined to sits in About, not the list", async () => {
+test("the settings are one page of what can be done, each row named, with no PC address", async () => {
   const page = await opened("");
   await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
-  await page.getByTestId("settings").waitFor();
-  expect(await page.getByTestId("settings-pc").count()).toBe(0);
-  await page.getByTestId("settings-general").click();
-  for (const label of ["이름", "언어", "이 PC"]) {
+  await page.getByTestId("setting-assistant").waitFor();
+  const said = wordsFor("ko");
+  for (const label of [
+    said.shelfAssistant,
+    said.shelfAsk,
+    said.shelfMessengers,
+    said.shelfPc,
+    "언어",
+    "지침",
+    said.partModel,
+    said.partVault,
+    said.usage,
+  ]) {
     const box = await page.getByText(label, { exact: true }).boundingBox();
     expect(box?.height ?? 0).toBeGreaterThan(0);
   }
-  await page.getByTestId("back").filter({ visible: true }).click();
-  await page.getByTestId("settings-about").click();
-  await page.getByTestId("settings-pc").waitFor();
+  expect(await page.getByText("이름", { exact: true }).count()).toBe(2);
+  await page.getByTestId("shelf-pc").getByTestId("setting-pc").waitFor();
+  expect(await page.getByText("100.88.12.7", { exact: false }).count()).toBe(0);
 });
 
 test("the phone speaks the language dotori's settings keep, and changing it stays on the page", async () => {
   const page = await opened("");
   await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
-  await page.getByTestId("settings-general").click();
-  await page.getByTestId("setting-language-en").click();
-  await page
-    .getByTestId("page-title")
-    .getByText(wordsFor("en").partGeneral, { exact: true })
-    .waitFor();
-  expect(await page.getByTestId("setting-page").count()).toBe(1);
-  await page.getByTestId("back").filter({ visible: true }).click();
+  await page.getByTestId("setting-language").click();
+  await page.getByTestId("choice-en").click();
   await page
     .getByTestId("page-title")
     .getByText(wordsFor("en").settings, { exact: true })
     .waitFor();
+  expect(await page.getByTestId("settings").count()).toBe(1);
+  await page.getByText("Name", { exact: true }).first().waitFor();
 });
 
-test("a language the PC changes to while a part is open redraws that part in place", async () => {
+test("a language the PC changes to while the settings are open redraws them in place", async () => {
   const page = await opened("?later=en");
   await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
-  await page.getByTestId("settings-general").click();
   await page
     .getByTestId("page-title")
-    .getByText(wordsFor("en").partGeneral, { exact: true })
+    .getByText(wordsFor("en").settings, { exact: true })
     .waitFor();
-  await page.getByText("Name", { exact: true }).waitFor();
-  expect(await page.getByText("이름", { exact: true }).count()).toBe(0);
-  expect(await page.getByTestId("setting-page").count()).toBe(1);
+  await page.getByText("이름", { exact: true }).first().waitFor({
+    state: "detached",
+  });
+  expect(await page.getByText("Name", { exact: true }).count()).toBe(2);
+  expect(await page.getByTestId("settings").count()).toBe(1);
 });

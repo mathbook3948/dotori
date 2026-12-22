@@ -108,3 +108,43 @@ export function ShownRow({
     </View>
   );
 }
+
+export function PreviewRow({
+  testID,
+  label,
+  under,
+  value,
+  onOpen,
+}: {
+  readonly testID: string;
+  readonly label: string;
+  readonly under: string | null;
+  readonly value: string;
+  readonly onOpen: () => void;
+}) {
+  const scheme = useScheme();
+  const styles = pageSheets[scheme];
+  const palette = palettes[scheme];
+
+  function opened() {
+    tick();
+    onOpen();
+  }
+
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityValue={{ text: value }}
+      onPress={opened}
+      style={({ pressed }) => (pressed ? styles.rowPressed : styles.row)}
+    >
+      <Named label={label} under={under} />
+      <Text numberOfLines={1} style={styles.value}>
+        {value}
+      </Text>
+      <Ionicons name="chevron-forward" size={CHEVRON} color={palette.muted} />
+    </Pressable>
+  );
+}

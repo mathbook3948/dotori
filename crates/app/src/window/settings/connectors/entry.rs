@@ -231,6 +231,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<Div> {
         let id = match ask {
+            Ask::Auto => "connector-ask-auto",
             Ask::Never => "connector-ask-never",
             Ask::Changes => "connector-ask-changes",
             Ask::Every => "connector-ask-every",

@@ -32,7 +32,6 @@ use super::AssistantSettings;
 use super::ModelSettings;
 use super::PC_NAME_LONGEST;
 use super::PcSettings;
-use super::Provider;
 use super::Settings;
 use super::checked_name;
 
@@ -41,7 +40,6 @@ const LANGUAGE: &str = "language";
 const PC: &str = "pc";
 const INSTRUCTIONS: &str = "instructions";
 const MODEL: &str = "model";
-const PROVIDER: &str = "provider";
 const CHAT_MODEL: &str = "chat_model";
 const SUMMARY_MODEL: &str = "summary_model";
 const ADDRESS: &str = "base_url";
@@ -129,14 +127,7 @@ impl Pages {
         let said = &words().settings;
         let model = &settings.model;
         let provider = model.provider();
-        let mut rows = vec![SettingsRow {
-            id: String::from(PROVIDER),
-            label: said.provider.to_owned(),
-            under: None,
-            value: SettingsValue::Shown {
-                text: provider_name(provider).to_owned(),
-            },
-        }];
+        let mut rows = Vec::new();
         if let ModelSettings::OpenaiCompatible { base_url, .. } = model {
             rows.push(SettingsRow {
                 id: String::from(ADDRESS),
@@ -259,14 +250,6 @@ fn empty(part: SettingsPart) -> String {
         | SettingsPart::Instructions
         | SettingsPart::Model
         | SettingsPart::About => String::new(),
-    }
-}
-
-fn provider_name(provider: Provider) -> &'static str {
-    match provider {
-        Provider::Anthropic => "Anthropic",
-        Provider::Openai => "OpenAI",
-        Provider::OpenaiCompatible => words().settings.openai_compatible,
     }
 }
 

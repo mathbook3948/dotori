@@ -30,6 +30,8 @@ pub(crate) struct Usage {
     pub(crate) month_of: fn(Date) -> String,
     /// A count of tokens, written with the language's digit groups.
     pub(crate) tokens: fn(u64) -> String,
+    /// A count of tokens in round words, short enough for one line on a phone.
+    pub(crate) total: fn(u64) -> String,
 }
 
 /// `count` with a comma between each group of three digits.
@@ -43,6 +45,40 @@ pub(crate) fn grouped(count: u64) -> String {
         out.push(digit);
     }
     out
+}
+
+fn korean_total(count: u64) -> String {
+    const MAN: u64 = 10_000;
+    const EOK: u64 = 100_000_000;
+    let round = match count {
+        0..MAN => grouped(count),
+        MAN..EOK => format!("{}만", grouped(count / MAN)),
+        _ if count % EOK / MAN == 0 => format!("{}억", grouped(count / EOK)),
+        _ => format!(
+            "{}억 {}만",
+            grouped(count / EOK),
+            grouped(count % EOK / MAN)
+        ),
+    };
+    format!("{round} 토큰")
+}
+
+fn english_total(count: u64) -> String {
+    let round = [(1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")]
+        .into_iter()
+        .find(|(unit, _)| count >= *unit)
+        .map_or_else(
+            || grouped(count),
+            |(unit, mark)| {
+                let tenths = count * 10 / unit;
+                if tenths.is_multiple_of(10) {
+                    format!("{}{mark}", grouped(tenths / 10))
+                } else {
+                    format!("{}.{}{mark}", grouped(tenths / 10), tenths % 10)
+                }
+            },
+        );
+    format!("{round} tokens")
 }
 
 pub(crate) const KOREAN: Usage = Usage {
@@ -68,6 +104,7 @@ pub(crate) const KOREAN: Usage = Usage {
     day: |day| format!("{}월 {}일", day.month(), day.day()),
     month_of: |day| format!("{}년 {}월", day.year(), day.month()),
     tokens: grouped,
+    total: korean_total,
 };
 
 pub(crate) const ENGLISH: Usage = Usage {
@@ -93,4 +130,5 @@ pub(crate) const ENGLISH: Usage = Usage {
     day: |day| day.strftime("%b %-d").to_string(),
     month_of: |day| day.strftime("%b %Y").to_string(),
     tokens: grouped,
+    total: english_total,
 };

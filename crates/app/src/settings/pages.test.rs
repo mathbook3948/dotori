@@ -1,3 +1,4 @@
+use crate::settings::Provider;
 use dotori_link::window::SettingsPart;
 use dotori_link::window::SettingsValue;
 
@@ -299,7 +300,7 @@ fn a_phone_chooses_how_a_connector_asks_as_the_window_does_and_sees_only_messeng
     let ids: Vec<&str> = shown.rows.iter().map(|row| row.id.as_str()).collect();
     assert_eq!(ids, ["telegram", "ask:notion"]);
     let SettingsValue::Choice { chosen, options } = &shown.rows[1].value else {
-        panic!("a choice of three");
+        panic!("a choice");
     };
     assert_eq!(chosen, "every");
     let said = &words().settings;
@@ -307,6 +308,7 @@ fn a_phone_chooses_how_a_connector_asks_as_the_window_does_and_sees_only_messeng
     assert_eq!(
         labels,
         [
+            said.connector_ask_auto,
             said.connector_ask_never,
             said.connector_ask_changes,
             said.connector_ask_every

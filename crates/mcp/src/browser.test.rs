@@ -727,15 +727,25 @@ async fn a_browser_an_ended_dotori_left_is_ended_and_a_new_one_starts_on_windows
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
     let mut left = dotori_native::spawn(&mut left).expect("a left browser");
-    let lock = profile.join("lockfile");
     let until = std::time::Instant::now() + START_WAIT;
-    while !(lock.exists() && std::fs::remove_file(&lock).is_err()) {
+    while !profile.join("DevToolsActivePort").exists() {
         assert!(
             std::time::Instant::now() < until,
-            "the left browser never took the profile"
+            "the left browser never started: {:?}",
+            std::fs::read_dir(&profile).map(|entries| entries
+                .filter_map(|entry| Some(entry.ok()?.file_name()))
+                .collect::<Vec<_>>())
         );
         std::thread::sleep(POLL);
     }
+    let lock = profile.join("lockfile");
+    let held = std::fs::remove_file(&lock);
+    assert!(
+        held.as_ref()
+            .is_err_and(|error| error.kind() != std::io::ErrorKind::NotFound),
+        "the started browser does not hold {}: {held:?}",
+        lock.display()
+    );
 
     let opened = browser.open(&Tab::Main).await;
 

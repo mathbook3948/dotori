@@ -12,6 +12,7 @@ mod forbidden_chars;
 mod formats_kept;
 mod hooks;
 mod publish;
+mod requeue;
 mod root_entries;
 mod secret_words;
 mod sql_schema;
@@ -40,10 +41,11 @@ fn main() -> ExitCode {
         "systems" => systems::run(&workspace_root),
         "publish" => publish::run(&workspace_root),
         "caches" => caches::run(),
+        "requeue" => requeue::run(std::env::args().nth(2)),
         "release-run" => publish::check_source(std::env::args().nth(2)),
         _ => {
             eprintln!(
-                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|systems|publish|release-run <run id>|caches>"
+                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|systems|publish|release-run <run id>|caches|requeue <run id>>"
             );
             return ExitCode::from(2);
         }
