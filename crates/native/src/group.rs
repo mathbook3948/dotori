@@ -23,7 +23,8 @@ pub struct Group {
 /// Starts `command` as [`crate::spawn_async`] does, in a group of its own. Keep the group as
 /// long as the program should run, and drop it before the child so that the group is ended
 /// while the child still holds its id. Never wait for the child before the group is dropped:
-/// once the child is reaped, the id may name another program's group.
+/// once the child is reaped, the id may name another program's group. On Windows this sets the
+/// command's creation flags, in place of any the caller set.
 pub fn spawn_grouped(command: &mut Command) -> io::Result<(Child, Group)> {
     #[cfg(unix)]
     {

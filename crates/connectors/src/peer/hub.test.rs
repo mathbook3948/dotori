@@ -426,6 +426,7 @@ fn a_line_taken_out_of_the_hub_hangs_up_and_takes_no_more() {
     let linked = Linked {
         id: 1,
         dialed_by: [0; KEY],
+        since: time::Instant::now(),
         device: String::from("노트북"),
         outbox: outbox.clone(),
     };
@@ -900,4 +901,79 @@ async fn a_pc_reached_through_another_is_not_reached_directly() {
     assert!(!one_hub.reached_directly(&two_key));
     assert!(middle_hub.reached_directly(&two_key));
     assert!(!one_hub.reached_directly("nobody"));
+}
+
+async fn line_from(other: &Pc, to: &Pc) -> (wire::Line, wire::Line) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bound");
+    let address = listener.local_addr().expect("address");
+    let answering = async {
+        let (stream, _) = listener.accept().await.expect("accepted");
+        wire::answer(
+            stream,
+            &to.config.identity,
+            |_, _| true,
+            || None,
+            &hello(to),
+        )
+        .await
+        .map(|(line, _)| line)
+        .map_err(|_| "refused")
+        .expect("answered")
+    };
+    let dialing = async {
+        let stream = TcpStream::connect(address).await.expect("connected");
+        wire::dial(
+            stream,
+            &other.config.identity,
+            &to.config.identity.public,
+            Start::Link,
+            &hello(other),
+        )
+        .await
+        .map_err(|_| "refused")
+        .expect("dialed")
+    };
+    tokio::join!(answering, dialing)
+}
+
+#[tokio::test]
+async fn a_new_line_from_a_pc_whose_old_line_is_long_held_takes_its_place() {
+    let (one, two) = (pc("one", false), pc("two", false));
+    let (here, there) = if one.config.identity.public < two.config.identity.public {
+        (one, two)
+    } else {
+        (two, one)
+    };
+    approve(here.config.keep.as_ref(), &there, None);
+    let (ours, theirs) = (here.config.identity.public, there.config.identity.public);
+    let key = hex(&theirs);
+    let (hub, _heard) = Hub::start(here.config.clone()).await.expect("started");
+    let dialed_by = |hub: &Hub| {
+        hub.lines
+            .lock()
+            .expect("unpoisoned")
+            .get(&key)
+            .map(|line| line.dialed_by)
+    };
+
+    let (first, _first_end) = line_from(&there, &here).await;
+    tokio::spawn(Arc::clone(&hub).take(first, ours));
+    until("the first line is held", || dialed_by(&hub) == Some(ours)).await;
+    let (same_moment, _same_moment_end) = line_from(&there, &here).await;
+    Arc::clone(&hub).take(same_moment, theirs).await;
+    assert_eq!(
+        dialed_by(&hub),
+        Some(ours),
+        "of two lines dialed at once, the one both PCs prefer stays"
+    );
+
+    time::pause();
+    time::advance(SAME_MOMENT + Duration::from_secs(1)).await;
+    time::resume();
+    let (later, _later_end) = line_from(&there, &here).await;
+    tokio::spawn(Arc::clone(&hub).take(later, theirs));
+
+    until("the later line is held", || dialed_by(&hub) == Some(theirs)).await;
 }
