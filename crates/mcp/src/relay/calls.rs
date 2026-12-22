@@ -110,6 +110,19 @@ impl Remote {
         arguments: &Value,
         answered: Option<(Value, Option<Value>)>,
     ) -> Result<String, String> {
+        let result = self
+            .send_round(remote_name, arguments, answered)
+            .await
+            .map_err(|failure| failure.say("tools/call"))?;
+        self.settle(remote_name, arguments, result).await
+    }
+
+    async fn send_round(
+        &self,
+        remote_name: &str,
+        arguments: &Value,
+        answered: Option<(Value, Option<Value>)>,
+    ) -> Result<Value, Failure> {
         let mirrors = self
             .specs
             .iter()
@@ -134,17 +147,23 @@ impl Remote {
         let first = self
             .request("tools/call", params.clone(), headers.clone())
             .await;
-        let result = match first {
+        match first {
             Err(Failure::Unsent(why)) => {
                 self.open().await.map_err(|again| {
-                    format!("not delivered: {why}; reconnecting failed: {}", again.why)
+                    Failure::Unsent(format!("{why}; reconnecting failed: {}", again.why))
                 })?;
-                self.request("tools/call", params, headers)
-                    .await
-                    .map_err(|failure| failure.say("tools/call"))?
+                self.request("tools/call", params, headers).await
             }
-            other => other.map_err(|failure| failure.say("tools/call"))?,
-        };
+            other => other,
+        }
+    }
+
+    async fn settle(
+        &self,
+        remote_name: &str,
+        arguments: &Value,
+        result: Value,
+    ) -> Result<String, String> {
         match result.get("resultType").and_then(Value::as_str) {
             Some("input_required") => {
                 let questions = asking::questions(result.get("inputRequests"), &[])?;
@@ -276,7 +295,7 @@ impl Remote {
                 return Err(why);
             }
         };
-        match &asked.task {
+        let sent = match &asked.task {
             Some(task_id) => {
                 let headers = vec![(String::from(NAME), header_value(task_id))];
                 self.request(
@@ -285,7 +304,29 @@ impl Remote {
                     headers,
                 )
                 .await
-                .map_err(|failure| failure.say("tasks/update"))?;
+                .map_err(|failure| (failure, "tasks/update"))
+            }
+            None => self
+                .send_round(
+                    &asked.remote_name,
+                    &asked.arguments,
+                    Some((responses, asked.state.clone())),
+                )
+                .await
+                .map_err(|failure| (failure, "tools/call")),
+        };
+        let result = match sent {
+            Ok(result) => result,
+            Err((failure, method)) => {
+                let why = failure.say(method);
+                if !matches!(failure, Failure::Rpc { .. }) {
+                    self.pending.put_back(id, asked);
+                }
+                return Err(why);
+            }
+        };
+        match &asked.task {
+            Some(task_id) => {
                 let keys: Vec<String> =
                     asked.questions.iter().map(|(key, _)| key.clone()).collect();
                 self.follow(
@@ -297,12 +338,8 @@ impl Remote {
                 .await
             }
             None => {
-                self.call_round(
-                    &asked.remote_name,
-                    &asked.arguments,
-                    Some((responses, asked.state.clone())),
-                )
-                .await
+                self.settle(&asked.remote_name, &asked.arguments, result)
+                    .await
             }
         }
     }
