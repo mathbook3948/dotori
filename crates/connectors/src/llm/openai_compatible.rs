@@ -144,9 +144,10 @@ impl OpenAiCompatible {
         write: impl Fn(Extras, Room) -> Result<String, ModelError>,
     ) -> Result<String, ModelError> {
         let mut extras = self.extras();
-        let mut resizes = 0;
+        let mut resizing = self.capacity.resizing();
+        let mut body = write(extras, self.room())?;
         loop {
-            let answer = self.post(work, write(extras, self.room())?).await;
+            let answer = self.post(work, body.clone()).await;
             if let Ok(text) = &answer
                 && shows_a_cache(text)
             {
@@ -159,11 +160,15 @@ impl OpenAiCompatible {
                         self.cache_control
                             .store(left.cache_control, Ordering::Relaxed);
                         extras = left;
+                        body = write(extras, self.room())?;
                     }
-                    None if resizes < capacity::RESIZES && self.capacity.shrink(&error) => {
-                        resizes += 1;
+                    None => {
+                        let rebuilt = || write(extras, self.room());
+                        match resizing.smaller(&error, &body, rebuilt) {
+                            Some(smaller) => body = smaller,
+                            None => return Err(error),
+                        }
                     }
-                    None => return Err(error),
                 },
                 answer => return answer,
             }

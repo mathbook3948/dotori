@@ -127,3 +127,77 @@ fn anthropic_describes_the_input_limit() {
         Some(200_000)
     );
 }
+
+const NO_ROOM: &str = "openai answered 400: context_length_exceeded";
+
+#[test]
+fn a_request_that_gets_no_smaller_is_not_sent_again_and_the_window_stays() {
+    let window = Capacity::new(Some(100_000));
+    let mut resizing = window.resizing();
+
+    let again = resizing.smaller(&refused(NO_ROOM), "one long message", || {
+        Ok(String::from("one long message"))
+    });
+
+    assert_eq!(again, None);
+    assert_eq!(window.tokens(), 100_000);
+}
+
+#[test]
+fn windows_guessed_for_a_request_that_failed_anyway_are_let_go() {
+    let window = Capacity::new(Some(100_000));
+    let mut resizing = window.resizing();
+    let mut sent = String::from("a conversation, whole");
+
+    let mut sends = 0;
+    while let Some(next) = resizing.smaller(&refused(NO_ROOM), &sent, || {
+        Ok(format!("a conversation at {}", window.tokens()))
+    }) {
+        sent = next;
+        sends += 1;
+    }
+
+    assert_eq!(sends, 4);
+    assert_eq!(window.tokens(), 100_000);
+}
+
+#[test]
+fn a_window_guessed_for_a_request_that_then_went_through_stays() {
+    let window = Capacity::new(Some(100_000));
+    let mut resizing = window.resizing();
+
+    let again = resizing.smaller(&refused(NO_ROOM), "long", || Ok(String::from("short")));
+
+    assert_eq!(again.as_deref(), Some("short"));
+    assert_eq!(window.tokens(), 75_000);
+}
+
+#[test]
+fn a_window_the_provider_named_stays_though_the_request_gets_no_smaller() {
+    let window = Capacity::new(Some(100_000));
+    let mut resizing = window.resizing();
+    let named = refused("This model's maximum context length is 8192 tokens.");
+
+    let again = resizing.smaller(&named, "one long message", || {
+        Ok(String::from("one long message"))
+    });
+
+    assert_eq!(again, None);
+    assert_eq!(window.tokens(), 8192);
+}
+
+#[test]
+fn a_failure_that_is_not_about_room_ends_the_request_and_lets_guesses_go() {
+    let window = Capacity::new(Some(100_000));
+    let mut resizing = window.resizing();
+    resizing
+        .smaller(&refused(NO_ROOM), "long", || Ok(String::from("short")))
+        .expect("smaller");
+
+    let again = resizing.smaller(&refused("the provider is down"), "short", || {
+        Ok(String::from("shorter"))
+    });
+
+    assert_eq!(again, None);
+    assert_eq!(window.tokens(), 100_000);
+}
