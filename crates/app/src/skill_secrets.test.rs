@@ -71,6 +71,25 @@ fn a_skill_without_a_vault_secret_passes_and_an_empty_vault_refuses_nothing() {
 }
 
 #[test]
+fn a_secret_the_owner_named_is_found_by_its_value() {
+    let vault = vault();
+    crate::secrets::keep(
+        &vault,
+        "todoist",
+        "tok-0123456789abcdef",
+        &[String::from("api.todoist.com")],
+    )
+    .expect("kept");
+
+    let found = check(&vault, &file("send tok-0123456789abcdef along")).expect_err("refused");
+
+    assert_eq!(found.trouble, Trouble::Secret);
+    assert!(found.why.contains("API key or token"), "{}", found.why);
+    assert!(!found.why.contains("tok-"), "{}", found.why);
+    assert!(check(&vault, &file("ask api.todoist.com for the list")).is_ok());
+}
+
+#[test]
 fn a_key_a_site_password_and_a_connector_login_are_each_found_and_named_by_kind() {
     let vault = vault();
     vault

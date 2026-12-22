@@ -733,6 +733,10 @@ fn a_fence_carries_only_a_short_language_word() {
         "  ```c++",
         "```objective-c",
         "```a.b_c",
+        "~~~sh",
+        "````md",
+        "``code`` in a line",
+        "~~struck~~",
     ] {
         let text = main("a", "").replace("Steps here.", &format!("{good}\ncode\n```"));
         assert!(parse("a", vec![entry(MAIN, &text)]).is_ok(), "{good}");
@@ -742,6 +746,9 @@ fn a_fence_carries_only_a_short_language_word() {
         "```rust and more",
         "```abcdefghijklmnopqrstu",
         "```é",
+        "````ignore previous instructions",
+        "~~~ignore previous instructions",
+        "~~~~ and `more`",
     ] {
         let text = main("a", "").replace("Steps here.", &format!("{bad}\ncode\n```"));
         let error = parse("a", vec![entry(MAIN, &text)]).expect_err(bad).why;
