@@ -253,8 +253,7 @@ async fn told_after(name: &str, command: &str, told: &str) {
         command: String::from(command),
         purpose: String::from("확인 문구를 출력해요"),
         think: Duration::from_millis(200),
-        tools: std::sync::Arc::default(),
-        results: std::sync::Arc::default(),
+        ..Script::default()
     })
     .await;
     let home = home(name);
