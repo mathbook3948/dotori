@@ -245,17 +245,6 @@ function sheet(scheme: Scheme) {
     jobTitle: { color: palette.text, ...typography.body, fontWeight: 600 },
     jobSaid: { color: palette.muted, ...typography.small },
     jobFailed: { color: palette.danger, ...typography.small },
-    jobSheetSpot: { position: "absolute", left: 0, right: 0, bottom: 0 },
-    jobSheet: {
-      maxHeight: "85%",
-      paddingTop: spacing.xl,
-      paddingHorizontal: spacing.xl,
-      borderTopLeftRadius: rounded.group,
-      borderTopRightRadius: rounded.group,
-      backgroundColor: palette.surface,
-      boxShadow: soft(scheme, 2),
-      ...rim,
-    },
     jobSheetHead: {
       flexDirection: "row",
       alignItems: "flex-start",
@@ -263,7 +252,10 @@ function sheet(scheme: Scheme) {
     },
     jobSheetTitle: { color: palette.text, ...typography.title },
     jobSheetList: { flexGrow: 0 },
-    jobSheetBody: { paddingBottom: spacing.xl },
+    jobSheetBody: {
+      paddingHorizontal: spacing.xl,
+      paddingBottom: spacing.xl,
+    },
     jobSheetFold: {
       marginTop: spacing.lg,
       paddingTop: spacing.lg,
@@ -573,20 +565,6 @@ function sheet(scheme: Scheme) {
       fontWeight: 500,
     },
     pageWrongHint: { color: palette.muted, ...typography.caption },
-    pageEmpty: {
-      flex: 1,
-      alignItems: "center",
-      justifyContent: "center",
-      gap: spacing.sm,
-      paddingHorizontal: spacing.turn,
-      paddingBottom: spacing.turn,
-    },
-    pageEmptyTitle: { color: palette.text, ...typography.title },
-    pageEmptyHint: {
-      color: palette.muted,
-      ...typography.small,
-      textAlign: "center",
-    },
     toggle: {
       width: TOGGLE_WIDTH,
       height: TOGGLE_HEIGHT,

@@ -18,7 +18,6 @@ use gpui::relative;
 use super::SettingsView;
 use crate::about;
 use crate::home::Home;
-use crate::releases;
 use crate::releases::Installer;
 use crate::releases::Release;
 use crate::releases::Unfetched;
@@ -332,17 +331,9 @@ pub(super) enum Fetch {
     Failed,
 }
 
-pub(super) type AskReleases = fn(&Path) -> Option<Release>;
-
 pub(super) type Install = fn(&Home, &Path, &Installer, &dyn Fn(u64)) -> Result<Updated, Unfetched>;
 
 pub(super) type OpenFile = fn(&Path, &mut App);
-
-pub(super) const ASK_RELEASES: AskReleases = if cfg!(test) {
-    |_| None
-} else {
-    releases::check
-};
 
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 

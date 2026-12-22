@@ -42,6 +42,10 @@ pub trait Keeping: Send + Sync + 'static {
     fn usage(&self, span: UsageSpan) -> UsageReport;
     /// The settings part `part` now.
     fn settings(&self, part: SettingsPart) -> SettingsPage;
+    /// Looks up what the settings part `part` shows that this PC has to ask elsewhere, such as
+    /// whether a newer dotori is out, and says whether the part reads differently since. Blocks
+    /// while it asks.
+    fn settle(&self, part: SettingsPart) -> bool;
     /// Sets the row `row` of the settings part `part` to `value`, then the part, saying why
     /// when that did not take.
     fn set_setting(
@@ -96,6 +100,25 @@ pub(super) enum Asked {
         value: String,
         was: Option<String>,
     },
+}
+
+/// Answers the settings part `part` on `out` with what this PC knows now, and once more when
+/// what it has to ask elsewhere came back different, so a slow server never holds up the page or
+/// the line.
+pub(super) async fn answer_settings(
+    keeping: &Arc<dyn Keeping>,
+    part: SettingsPart,
+    out: &mpsc::UnboundedSender<String>,
+) {
+    answer(keeping, Asked::Settings { part }, out).await;
+    let (keeping, out) = (Arc::clone(keeping), out.clone());
+    tokio::spawn(async move {
+        let asking = Arc::clone(&keeping);
+        let settled = tokio::task::spawn_blocking(move || asking.settle(part)).await;
+        if settled.unwrap_or(false) {
+            answer(&keeping, Asked::Settings { part }, &out).await;
+        }
+    });
 }
 
 /// Answers `asked` on `out`, reading or changing this PC's files off the line's task.

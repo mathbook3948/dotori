@@ -5,7 +5,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
 import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
-import { ICON, ICON_SMALL, sheets, type Sheet } from "../chat/look";
+import { EmptyPart } from "../page/Empty";
+import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { Pulled } from "../chat/Pulled";
 import { Toggle } from "../chat/Toggle";
 import { logoOf } from "../chat/OriginHead";
@@ -48,20 +49,14 @@ function Listed({
   const empty = list.routines.length === 0 && list.broken.length === 0;
   if (empty) {
     return (
-      <View style={styles.pageEmpty}>
-        <Ionicons
-          name="alarm-outline"
-          size={ICON * 1.6}
-          color={palettes[scheme].muted}
-        />
-        <Text testID="routines-empty" style={styles.pageEmptyTitle}>
-          {keptTogether(list.empty.title)}
-        </Text>
-        <Text style={styles.pageEmptyHint}>
-          {keptTogether(list.empty.hint)}
-        </Text>
+      <EmptyPart
+        testID="routines-empty"
+        icon="alarm-outline"
+        title={list.empty.title}
+        hint={list.empty.hint}
+      >
         <Failed failed={list.failed} styles={styles} />
-      </View>
+      </EmptyPart>
     );
   }
   return (

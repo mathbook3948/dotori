@@ -7,6 +7,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
+import { EmptyCard } from "../page/Empty";
 import { Rich } from "../chat/Rich";
 import { lift, tick } from "../feel";
 import type { SkillFile, SkillPage } from "../link/link";
@@ -54,9 +55,7 @@ export function SkillView() {
         <Removing page={page} onKeep={() => setAsking(false)} styles={styles} />
       ) : null}
       {opened?.gone === true ? (
-        <View style={styles.pageEmpty}>
-          <Text style={styles.pageEmptyHint}>{words.skillGone}</Text>
-        </View>
+        <EmptyCard testID="skill-gone" said={words.skillGone} />
       ) : (
         <Arrived
           value={page}

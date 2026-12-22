@@ -1,11 +1,11 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useSyncExternalStore } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
-import { CHART, ICON, sheets, type Sheet } from "../chat/look";
+import { CHART, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
+import { EmptyCard } from "../page/Empty";
 import { tick } from "../feel";
 import type {
   Counted,
@@ -16,15 +16,14 @@ import type {
   UsageReport,
   UsageSpan,
 } from "../link/link";
-import { palettes, placed, useScheme, type Scheme } from "../theme";
+import { placed, useScheme } from "../theme";
 import { filled, words } from "../words";
 import { usage } from ".";
 
 type Group = { readonly id: string; readonly counted: Counted };
 
 export function UsagePage() {
-  const scheme = useScheme();
-  const styles = sheets[scheme];
+  const styles = sheets[useScheme()];
   const { span, report } = useSyncExternalStore(
     usage.subscribe,
     usage.snapshot,
@@ -39,12 +38,7 @@ export function UsagePage() {
       <Arrived
         value={report}
         render={(arrived) => (
-          <Counts
-            span={span}
-            report={arrived}
-            styles={styles}
-            scheme={scheme}
-          />
+          <Counts span={span} report={arrived} styles={styles} />
         )}
       />
     </SafeAreaView>
@@ -55,12 +49,10 @@ function Counts({
   span,
   report,
   styles,
-  scheme,
 }: {
   readonly span: UsageSpan;
   readonly report: UsageReport;
   readonly styles: Sheet;
-  readonly scheme: Scheme;
 }) {
   if (report.empty !== null) {
     return (
@@ -68,16 +60,7 @@ function Counts({
         <View style={styles.usageSpans}>
           <Spans spans={report.spans} span={span} styles={styles} />
         </View>
-        <View style={styles.pageEmpty}>
-          <Ionicons
-            name="stats-chart-outline"
-            size={ICON * 1.6}
-            color={palettes[scheme].muted}
-          />
-          <Text testID="usage-empty" style={styles.pageEmptyTitle}>
-            {keptTogether(report.empty)}
-          </Text>
-        </View>
+        <EmptyCard testID="usage-empty" said={report.empty} />
       </View>
     );
   }

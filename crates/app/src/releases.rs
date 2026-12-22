@@ -1,6 +1,6 @@
 //! Whether a newer dotori is out, and fetching its installer for this PC. dotori asks only
 //! GitHub, where its releases are published, over `https` alone, and only when the owner opens
-//! the About page. An installer is opened only when it came from the release's own download
+//! the About page, in the settings window or on a phone. An installer is opened only when it came from the release's own download
 //! address, the release's `SHA256SUMS` carries a signature by the release key built in here, and
 //! the installer's hash matches the one those signed checksums give.
 
@@ -8,7 +8,10 @@ use std::future::Future;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::PoisonError;
 use std::time::Duration;
+use std::time::Instant;
 
 use dotori_mcp::fetch::HttpsStream;
 use ed25519_dalek::Signature;
@@ -264,6 +267,65 @@ pub(crate) fn check(program: &Path) -> Option<Release> {
         about::VERSION,
         Kind::of(program),
     ))?
+}
+
+/// Asks whether a release newer than the build at a program is out.
+pub(crate) type Ask = fn(&Path) -> Option<Release>;
+
+/// How dotori asks. Tests never reach GitHub.
+pub(crate) const ASK: Ask = if cfg!(test) { |_| None } else { check };
+
+const FRESH: Duration = Duration::from_secs(10 * 60);
+
+/// The newer release found last, for a page drawn again and again: it reads what is known at
+/// once and asks GitHub again only when that is ten minutes old.
+#[derive(Debug)]
+pub(crate) struct Newest {
+    ask: Ask,
+    found: Mutex<Found>,
+}
+
+#[derive(Debug, Default)]
+struct Found {
+    release: Option<Release>,
+    asked: Option<Instant>,
+}
+
+impl Newest {
+    pub(crate) fn new(ask: Ask) -> Self {
+        Self {
+            ask,
+            found: Mutex::default(),
+        }
+    }
+
+    /// The newer release known now.
+    pub(crate) fn known(&self) -> Option<Release> {
+        self.found().release.clone()
+    }
+
+    /// Asks again when what is known is old, and says whether the answer changed it. Blocks while
+    /// it asks, without holding up [`Newest::known`].
+    pub(crate) fn settle(&self) -> bool {
+        {
+            let mut found = self.found();
+            if found.asked.is_some_and(|asked| asked.elapsed() < FRESH) {
+                return false;
+            }
+            found.asked = Some(Instant::now());
+        }
+        let release = dotori_native::own_program()
+            .ok()
+            .and_then(|program| (self.ask)(&program));
+        let mut found = self.found();
+        let changed = found.release != release;
+        found.release = release;
+        changed
+    }
+
+    fn found(&self) -> std::sync::MutexGuard<'_, Found> {
+        self.found.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 pub(crate) async fn asked(

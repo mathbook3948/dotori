@@ -291,6 +291,10 @@ impl Keeping for Keeper {
         self.pages.page(part)
     }
 
+    fn settle(&self, part: SettingsPart) -> bool {
+        self.pages.settle(part)
+    }
+
     fn set_setting(
         &self,
         part: SettingsPart,
