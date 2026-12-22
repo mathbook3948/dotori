@@ -424,30 +424,62 @@ test("picked files wait in the composer and go with the next words", () => {
   expect(said).toEqual([["", null]]);
   expect(carried).toEqual([[{ name: "a.png", data: "aGk=" }]]);
   expect(store.snapshot().drafts).toEqual([]);
-  expect(store.snapshot().pictures.get("a.png")).toBe("a");
   expect(store.say("")).toBe(false);
 });
 
-test("two pictures with one name are told apart once sent", () => {
-  const { link, carried } = recordingLink();
+test("a sent picture is shown under the path the PC kept it at", () => {
+  const { link, carried, send } = recordingLink();
   const store = chatStore(link);
+  store.subscribe(() => undefined);
   const photo = (id: string): Draft => ({
     ...picked(id, 2),
-    name: "photo.png",
+    name: "Sea View.JPG",
   });
   store.attach([photo("first")]);
   expect(store.say("")).toBe(true);
-  store.attach([photo("second"), photo("third")]);
+  store.attach([
+    photo("second"),
+    { ...picked("notes", 2), name: "notes.txt", image: false },
+    photo("third"),
+  ]);
+  expect(store.say("")).toBe(true);
+  expect(carried.map((files) => files.map((file) => file.name))).toEqual([
+    ["Sea View.JPG"],
+    ["Sea View.JPG", "notes.txt", "Sea View.JPG"],
+  ]);
+  expect(store.snapshot().pictures.size).toBe(0);
+
+  send({ kind: "kept", files: ["/work/attachments/Sea_View.jpg"] });
+  send({
+    kind: "kept",
+    files: [
+      "/work/attachments/Sea_View-2.jpg",
+      "/work/attachments/notes.txt",
+      null,
+    ],
+  });
+
+  expect([...store.snapshot().pictures]).toEqual([
+    ["/work/attachments/Sea_View.jpg", "first"],
+    ["/work/attachments/Sea_View-2.jpg", "second"],
+  ]);
+});
+
+test("pictures whose answer a closed link lost are not given to later ones", () => {
+  const { link, send } = recordingLink();
+  const store = chatStore(link);
+  store.subscribe(() => undefined);
+  store.attach([picked("lost", 2)]);
+  expect(store.say("")).toBe(true);
+  send({ kind: "closed" });
+  store.attach([picked("next", 2)]);
   expect(store.say("")).toBe(true);
 
-  expect(carried.map((files) => files.map((file) => file.name))).toEqual([
-    ["photo.png"],
-    ["photo 2.png", "photo 3.png"],
+  send({ kind: "kept", files: ["/work/attachments/next.png"] });
+
+  expect([...store.snapshot().pictures]).toEqual([
+    ["/work/attachments/next.png", "next"],
   ]);
-  const { pictures } = store.snapshot();
-  expect(pictures.get("photo.png")).toBe("first");
-  expect(pictures.get("photo 2.png")).toBe("second");
-  expect(pictures.get("photo 3.png")).toBe("third");
 });
 
 test("files past what one message carries are not taken", () => {

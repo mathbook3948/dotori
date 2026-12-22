@@ -419,6 +419,7 @@ export type LinkEvent =
   | { readonly kind: "again" }
   | { readonly kind: "live" }
   | { readonly kind: "working"; readonly busy: boolean }
+  | { readonly kind: "kept"; readonly files: readonly (string | null)[] }
   | { readonly kind: "closed" };
 
 export type Link = {

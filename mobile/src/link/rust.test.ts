@@ -936,6 +936,17 @@ test("the memory page and an opened fact read as the PC words them", () => {
   });
 });
 
+test("where the PC kept carried files is heard file by file", () => {
+  const kept = {
+    kind: "kept",
+    files: ["/work/attachments/Sea_View-2.jpg", null],
+  };
+  expect(heardEvent(JSON.stringify(kept), "1", read)).toEqual({
+    kind: "kept",
+    files: ["/work/attachments/Sea_View-2.jpg", null],
+  });
+});
+
 test("the usage page reads as the PC words it", () => {
   const shown = {
     kind: "usage_shown",

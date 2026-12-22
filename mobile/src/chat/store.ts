@@ -202,20 +202,6 @@ export function soughtNext(last: Sought | null, line: string): Sought {
   return { id: `${line}#${times}`, line, times };
 }
 
-function apart(name: string, taken: ReadonlySet<string>): string {
-  if (!taken.has(name)) {
-    return name;
-  }
-  const dot = name.lastIndexOf(".");
-  const [stem, ending] =
-    dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
-  let count = 2;
-  while (taken.has(`${stem} ${count}${ending}`)) {
-    count += 1;
-  }
-  return `${stem} ${count}${ending}`;
-}
-
 function sizeOf(drafts: readonly Draft[]): number {
   return drafts.reduce((sum, draft) => sum + draft.size, 0);
 }
@@ -233,6 +219,7 @@ export function chatStore(
   let ticking: ReturnType<typeof setInterval> | null = null;
   let live = true;
   let early: LinkEvent[] = [];
+  let carrying: (string | null)[][] = [];
   let quiet = false;
 
   function running(next: Chat): boolean {
@@ -428,8 +415,20 @@ export function chatStore(
       if (event.busy !== chat.working) {
         change({ ...chat, working: event.busy });
       }
-    } else if (event.kind === "closed" && chat.working) {
-      change({ ...chat, working: false });
+    } else if (event.kind === "kept") {
+      const uris = carrying.shift() ?? [];
+      const kept = event.files.flatMap((path, at) => {
+        const uri = uris[at] ?? null;
+        return path === null || uri === null ? [] : [[path, uri] as const];
+      });
+      if (kept.length > 0) {
+        change({ ...chat, pictures: new Map([...chat.pictures, ...kept]) });
+      }
+    } else if (event.kind === "closed") {
+      carrying = [];
+      if (chat.working) {
+        change({ ...chat, working: false });
+      }
     }
   }
 
@@ -486,30 +485,20 @@ export function chatStore(
         return false;
       }
       const quote = chat.replying === null ? null : quoteOf(chat.replying);
-      const taken = new Set(chat.pictures.keys());
-      const drafts = chat.drafts.map((draft) => {
-        const name = apart(draft.name, taken);
-        taken.add(name);
-        return { ...draft, name };
-      });
-      const carried = drafts.map(({ name, data }) => ({ name, data }));
+      const carried = chat.drafts.map(({ name, data }) => ({ name, data }));
+      const waiting = carrying;
+      if (carried.length > 0) {
+        carrying = [
+          ...waiting,
+          chat.drafts.map((draft) => (draft.image ? draft.uri : null)),
+        ];
+      }
       if (!link.say(said, quote, carried)) {
+        carrying = waiting;
         return false;
       }
       if (chat.replying !== null || chat.drafts.length > 0 || chat.tooLarge) {
-        const pictures = new Map([
-          ...chat.pictures,
-          ...drafts
-            .filter((draft) => draft.image)
-            .map((draft) => [draft.name, draft.uri] as const),
-        ]);
-        change({
-          ...chat,
-          replying: null,
-          drafts: [],
-          tooLarge: false,
-          pictures,
-        });
+        change({ ...chat, replying: null, drafts: [], tooLarge: false });
       }
       return true;
     },

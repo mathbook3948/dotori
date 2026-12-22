@@ -682,6 +682,10 @@ pub enum ToWindow {
         #[serde(default)]
         at: i64,
     },
+    /// Where this PC kept the files this window carried over with one message: a path per file
+    /// in the order the window sent them, and `None` for one it did not keep. Only that window
+    /// gets it, once per message that carried files.
+    Kept { files: Vec<Option<String>> },
     /// What dotori answered in the app, and the paths of the files it sent with it.
     Reply {
         text: String,

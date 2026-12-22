@@ -244,7 +244,9 @@ fn a_file_a_phone_carries_is_kept_under_its_own_name_and_handed_on_by_path() {
         },
     ]);
 
-    assert_eq!(kept.len(), 2);
+    assert_eq!(kept.len(), 3);
+    assert_eq!(kept[2], None);
+    let kept: Vec<Attachment> = kept.into_iter().flatten().collect();
     let photo = Path::new(&kept[0].path);
     assert_eq!(photo.parent(), attachment::attachments_folder());
     assert!(photo.file_name().is_some_and(|name| {
@@ -262,5 +264,34 @@ fn files_a_phone_carries_past_the_most_are_all_left_behind() {
 
     let kept = keep_carried(vec![carried("one.bin", &half), carried("two.bin", &half)]);
 
-    assert!(kept.is_empty());
+    assert_eq!(kept, vec![None, None]);
+}
+
+#[test]
+fn a_carried_file_is_answered_by_the_name_it_was_kept_under() {
+    work();
+
+    let kept = keep_carried(vec![
+        carried("Sea View.JPG", b"one"),
+        carried("Sea View.JPG", b"two"),
+    ]);
+
+    let names: Vec<String> = kept
+        .iter()
+        .map(|file| {
+            let path = &file.as_ref().expect("kept").path;
+            Path::new(path)
+                .file_name()
+                .expect("a name")
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    assert_ne!(names[0], names[1]);
+    assert!(names.iter().all(|name| name != "Sea View.JPG"));
+    let read = |file: &Option<Attachment>| {
+        std::fs::read(&file.as_ref().expect("kept").path).expect("kept")
+    };
+    assert_eq!(read(&kept[0]), b"one");
+    assert_eq!(read(&kept[1]), b"two");
 }

@@ -512,7 +512,17 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 None => continue,
             };
             let mut attachments = described(files).await;
-            attachments.extend(kept(carried).await);
+            if !carried.is_empty() {
+                let kept = kept(carried).await;
+                let files = kept
+                    .iter()
+                    .map(|file| file.as_ref().map(|file| file.path.clone()))
+                    .collect();
+                if let Ok(line) = serde_json::to_string(&ToWindow::Kept { files }) {
+                    let _ = own_out.send(line);
+                }
+                attachments.extend(kept.into_iter().flatten());
+            }
             let Ok(content) = Content::with_attachments(text, attachments) else {
                 continue;
             };
@@ -652,13 +662,11 @@ async fn described(files: Vec<String>) -> Vec<Attachment> {
     .unwrap_or_default()
 }
 
-async fn kept(carried: Vec<Carried>) -> Vec<Attachment> {
-    if carried.is_empty() {
-        return Vec::new();
-    }
+async fn kept(carried: Vec<Carried>) -> Vec<Option<Attachment>> {
+    let count = carried.len();
     tokio::task::spawn_blocking(move || keep_carried(carried))
         .await
-        .unwrap_or_default()
+        .unwrap_or_else(|_| vec![None; count])
 }
 
 async fn next_line(reader: &mut BufReader<OwnedReadHalf>, line: &mut Vec<u8>) -> io::Result<bool> {

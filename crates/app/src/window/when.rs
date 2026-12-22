@@ -76,6 +76,7 @@ pub(crate) fn said_at(line: &ToWindow) -> Option<i64> {
         | ToWindow::MemoryListed { .. }
         | ToWindow::FactShown { .. }
         | ToWindow::UsageShown { .. }
+        | ToWindow::Kept { .. }
         | ToWindow::SettingsShown { .. }
         | ToWindow::Persona { .. }
         | ToWindow::Quitting => None,
