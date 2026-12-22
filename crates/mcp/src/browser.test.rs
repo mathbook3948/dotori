@@ -647,6 +647,26 @@ async fn a_mark_left_under_an_older_host_name_is_cleared_and_the_browser_starts(
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_browser_that_ended_starts_again_while_a_call_still_holds_the_ended_one() {
+    let browser = browser();
+    let (held, _) = browser.open(&Tab::Main).await.expect("the first started");
+    held.child.lock().await.kill().await.expect("ended");
+    let closed = time::timeout(CLOSE_WAIT, async {
+        while held.cdp.open() {
+            time::sleep(POLL).await;
+        }
+    })
+    .await;
+    assert!(closed.is_ok(), "the connection outlived the browser");
+
+    let again = browser.open(&Tab::Main).await;
+
+    let (running, _) = again.expect("a new browser started");
+    assert!(!Arc::ptr_eq(&running, &held));
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn a_second_dotori_process_on_the_same_profile_is_told_so() {
     let config = config();
     let first = Browser::new(config.clone());
@@ -4993,6 +5013,61 @@ async fn files_go_to_an_input_its_label_and_the_chooser_a_button_opens() {
         "one:first.txt/5;many:first.txt/5,second.txt/3;labeled:second.txt/3;hid:first.txt/5;"
     );
     assert!(window.chooser().is_none());
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn files_for_a_named_button_go_to_its_chooser_and_not_to_one_left_open() {
+    let window = watched(&[("/up", UPLOADS)], None).await;
+    let (first, second) = uploadable(&window._site.folder);
+    window.open("https://shop.test/up").await;
+    let read = window.read().await;
+    window
+        .call(
+            RUN,
+            json!({ "code": "await page.getByRole('button', { name: 'Open' }).click();" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert!(window.chooser().is_some(), "the click left a chooser open");
+
+    window
+        .call(
+            UPLOAD,
+            json!({ "files": [second], "site": "shop.test", "ref": ref_of(&read, "button: Pick") }),
+        )
+        .await
+        .expect("joined")
+        .expect("put");
+    assert_eq!(
+        window
+            .in_page("document.getElementById('said').textContent")
+            .await,
+        "labeled:second.txt/3;"
+    );
+
+    window
+        .call(
+            RUN,
+            json!({ "code": "await page.getByRole('button', { name: 'Open' }).click();" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    let nothing = window
+        .call(
+            UPLOAD,
+            json!({ "files": [first], "site": "shop.test", "ref": ref_of(&read, "button: Nothing") }),
+        )
+        .await
+        .expect("joined")
+        .expect_err("no chooser");
+    assert!(nothing.contains("opened no file chooser"), "{nothing}");
+    assert!(
+        window.chooser().is_some(),
+        "the chooser left open is still there"
+    );
 }
 
 #[tokio::test]

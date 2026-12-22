@@ -44,7 +44,15 @@ const PROFILE_IN_USE: i32 = 21;
 /// one there too.
 #[derive(Debug)]
 pub(super) struct Claim {
+    profile: PathBuf,
     _file: File,
+}
+
+impl Claim {
+    /// Whether this claim is on `profile`.
+    pub(super) fn on(&self, profile: &Path) -> bool {
+        self.profile == profile
+    }
 }
 
 /// Takes the profile for this process, or says that another dotori process has it.
@@ -57,7 +65,10 @@ pub(super) fn claim(profile: &Path) -> Result<Claim, String> {
         .open(&path)
         .map_err(|error| format!("{}: {error}", path.display()))?;
     match file.try_lock() {
-        Ok(()) => Ok(Claim { _file: file }),
+        Ok(()) => Ok(Claim {
+            profile: profile.to_owned(),
+            _file: file,
+        }),
         Err(TryLockError::WouldBlock) => Err(String::from(
             "another dotori process on this PC is running the browser right now, so this one \
              cannot start it",
