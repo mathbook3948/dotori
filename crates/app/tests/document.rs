@@ -182,6 +182,26 @@ async fn a_pdf_is_parsed_only_as_far_as_the_read_goes_and_kept() {
 }
 
 #[tokio::test]
+async fn a_scanned_pdf_is_read_and_searched_within_the_parser_limits() {
+    let place = Place::new();
+    place.with("scanned.pdf", &fixture("scanned.pdf"));
+    let reader = place.reader(dotori());
+    let read = ask(&reader, json!({ "path": "scanned.pdf" }))
+        .await
+        .expect("read");
+    assert!(read.contains("도서관 이용 안내"), "{read}");
+    assert!(read.ends_with("(the end; 2 pages in all)\n"), "{read}");
+    assert_eq!(place.kept(), [1, 2]);
+    let found = ask(
+        &reader,
+        json!({ "path": "scanned.pdf", "find": "회의실 예약" }),
+    )
+    .await
+    .expect("found");
+    assert!(found.contains("2쪽 "), "{found}");
+}
+
+#[tokio::test]
 async fn a_document_parses_inside_the_parser_sandbox() {
     let place = Place::new();
     place.with("three.pdf", &fixture("three.pdf"));
@@ -383,6 +403,43 @@ async fn a_parser_that_runs_too_long_is_stopped() {
         .expect_err("failed");
     assert!(failed.contains("took longer than 300ms"), "{failed}");
     assert!(started.elapsed() < Duration::from_secs(20));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn past_half_its_time_a_read_leaves_the_next_page_to_a_later_read() {
+    let place = Place::new();
+    place.with("three.pdf", &fixture("three.pdf"));
+    let page = "printf 'P\\001\\000\\000\\000\\000\\000\\000\\000x'";
+    let slow = Parser {
+        program: PathBuf::from("/bin/sh"),
+        args: vec![
+            String::from("-c"),
+            format!(
+                "printf 'O\\004\\000\\000\\000\\000\\000\\000\\000\\003\\000\\000\\000'; \
+                 sleep 3.1; {page}; {page}; {page}; sleep 30"
+            ),
+        ],
+        limit: Duration::from_secs(6),
+        memory: dotori_document::MEMORY,
+        sandbox: None,
+    };
+    let reader = place.reader(slow);
+    let first = ask(&reader, json!({ "path": "three.pdf" }))
+        .await
+        .expect("read");
+    assert_eq!(
+        first,
+        "--- 1쪽 ---\nx\n(3 pages in all; read on with page 2)\n"
+    );
+    assert_eq!(place.kept(), [1]);
+    let next = ask(&reader, json!({ "path": "three.pdf" }))
+        .await
+        .expect("read");
+    assert_eq!(
+        next,
+        "--- 1쪽 ---\nx\n--- 2쪽 ---\nx\n(3 pages in all; read on with page 3)\n"
+    );
 }
 
 #[cfg(unix)]

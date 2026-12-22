@@ -81,3 +81,17 @@ fn no_match_says_so_and_a_failed_page_keeps_what_was_found() {
     fake.failing = Some(1);
     assert!(search(&mut fake, &finding("a")).is_err());
 }
+
+#[test]
+fn a_page_left_to_a_later_read_is_where_to_find_on() {
+    let mut fake = Fake::new(&["hit", "b", "hit"]);
+    fake.left = Some(3);
+    assert_eq!(
+        search(&mut fake, &finding("hit")).expect("found"),
+        "1쪽 1줄: hit\n(1 match before page 3 of 3; find on with page 3)\n"
+    );
+    assert_eq!(
+        search(&mut fake, &finding("zzz")).expect("searched"),
+        "(0 matches before page 3 of 3; find on with page 3)\n"
+    );
+}

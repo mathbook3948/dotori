@@ -1,6 +1,6 @@
 //! What dotori knows about document files: telling what a file is from its content, where it
 //! keeps the files the model reads, and the parser process that turns a PDF, DOCX, DOC, HWP, or
-//! HWPX document into Markdown page by page.
+//! HWPX document into Markdown page by page, reading the text of a scanned page from its picture.
 //!
 //! The parser runs in a process of its own that the reader starts for each read, so a file that
 //! makes a parser spin or grow is ended with that process. The reader sends the file and then
@@ -25,7 +25,7 @@ pub use sniff::sniff;
 
 /// The parsers and their versions, which name what a page parsed before was parsed with, so a
 /// newer parser reads a file again instead of reusing the old result.
-pub const PARSERS: &str = "pdfleaf 0.1.24, docxleaf 0.2.4, hwpleaf 0.2.0";
+pub const PARSERS: &str = "pdfleaf 0.1.24 with ocrleaf 0.1.3, docxleaf 0.2.4, hwpleaf 0.2.0";
 
 /// The most memory the parser process takes, in bytes, past which it ends.
 pub const MEMORY: u64 = 1024 * 1024 * 1024;
