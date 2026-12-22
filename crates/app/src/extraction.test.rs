@@ -6,9 +6,8 @@ use std::sync::atomic::Ordering;
 use std::time::UNIX_EPOCH;
 
 use dotori_connectors::record::sqlite::SqliteStore;
-use dotori_core::BoxFuture;
 use dotori_core::conversation::Action;
-use dotori_core::conversation::Entry;
+use dotori_core::conversation::MessageRef;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
@@ -22,8 +21,6 @@ use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
-use dotori_core::record::Record;
-use dotori_core::record::RecordStore;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_memory::MemoryConfig;
@@ -853,6 +850,80 @@ async fn a_summary_reads_records_even_when_the_owner_speaks_just_as_the_run_star
     ));
 
     activity.summarized();
+
+    assert!(asked_within(&model, 1, Duration::from_secs(5)).await);
+    follow.abort();
+}
+
+struct Gated {
+    store: SqliteStore,
+    opens: Notify,
+}
+
+impl RecordStore for Gated {
+    fn load(&self) -> BoxFuture<'_, Result<Vec<Record>, RecordError>> {
+        self.store.load()
+    }
+
+    fn append(&self, records: Vec<Record>) -> BoxFuture<'_, Result<(), RecordError>> {
+        Box::pin(async move {
+            self.opens.notified().await;
+            self.store.append(records).await
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_summary_is_followed_only_once_it_is_stored() {
+    let mut setup = Setup::new();
+    setup.owner("엄마 생일은 5월 3일이야").await;
+    let model = Scripted::answering(json!([]));
+    let activity = Activity::new();
+    let gated = Arc::new(Gated {
+        store: setup.store.clone(),
+        opens: Notify::new(),
+    });
+    let watched = Watched {
+        store: Arc::clone(&gated) as Arc<dyn RecordStore>,
+        activity: Arc::clone(&activity),
+    };
+    let (tried, mut tries) = watch::channel(0);
+    let follow = tokio::spawn(follow(
+        setup.extraction(&model),
+        activity,
+        move || {
+            tried.send_modify(|count| *count += 1);
+            true
+        },
+        || async {},
+        Timing {
+            quiet: LONG,
+            ..Timing::DEFAULT
+        },
+    ));
+    let summary = Entry::Summarized {
+        kept: MessageRef {
+            channel: ChannelId::parse("app").expect("valid"),
+            id: ExternalMessageId::new("m"),
+        },
+        text: String::from("엄마 생일 이야기"),
+    };
+    let writing = tokio::spawn(async move {
+        watched
+            .append(vec![Record {
+                at: UNIX_EPOCH + Duration::from_millis(AT_MS + 120_000),
+                entry: summary,
+            }])
+            .await
+    });
+
+    assert!(
+        time::timeout(Duration::from_millis(200), tries.changed())
+            .await
+            .is_err()
+    );
+    gated.opens.notify_one();
+    writing.await.expect("not cancelled").expect("stored");
 
     assert!(asked_within(&model, 1, Duration::from_secs(5)).await);
     follow.abort();

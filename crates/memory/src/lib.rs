@@ -601,6 +601,8 @@ async fn wanted(embedder: &Embedder, query: &str) -> Result<Vec<f32>, String> {
     }
 }
 
+const PLAIN_TEXT: &str = "hello";
+
 async fn made<T, Made: Future<Output = Result<Vec<T>, Refused>>>(
     texts: Vec<(String, String)>,
     embed: impl Fn(Vec<String>) -> Made,
@@ -621,6 +623,11 @@ async fn made<T, Made: Future<Output = Result<Vec<T>, Refused>>>(
                     }
                     Err(refused) => return Err(refused.detail),
                 }
+            }
+            if made.is_empty()
+                && let Err(refused) = embed(vec![String::from(PLAIN_TEXT)]).await
+            {
+                return Err(refused.detail);
             }
             Ok(made)
         }

@@ -11,6 +11,7 @@ function said(id: string, at: Date): Line {
   return {
     id,
     speaker: "owner",
+    origin: null,
     text: id,
     files: [],
     blocks: [],

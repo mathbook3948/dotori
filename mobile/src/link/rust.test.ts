@@ -41,6 +41,7 @@ test("the owner's words and the assistant's replies become lines", () => {
   ).toEqual({
     id: "1",
     speaker: "owner",
+    origin: null,
     text: "hi",
     files: [],
     blocks: plainBlocks("hi"),
@@ -52,6 +53,7 @@ test("the owner's words and the assistant's replies become lines", () => {
   ).toEqual({
     id: "2",
     speaker: "assistant",
+    origin: null,
     text: "hello",
     files: [],
     blocks: plainBlocks("hello"),
@@ -70,6 +72,7 @@ test("a line keeps the earlier line it answers", () => {
   ).toEqual({
     id: "1",
     speaker: "owner",
+    origin: null,
     text: "yes",
     files: [],
     blocks: plainBlocks("yes"),
@@ -110,6 +113,7 @@ test("the PC starting over reads as again, its catching up as live, and other wi
     line: {
       id: "3",
       speaker: "assistant",
+      origin: null,
       text: "hi",
       files: [],
       blocks: plainBlocks("hi"),
@@ -527,15 +531,16 @@ test("lines from other chat apps and routines read as the PC window shows them",
       read,
     ),
   ).toEqual({
-    kind: "traffic",
-    traffic: {
-      channel: "slack",
-      place: "C1",
-      mine: true,
+    kind: "line",
+    line: {
+      id: "1",
+      speaker: "owner",
+      origin: { channel: "slack", place: "C1", alsoTo: null },
       text: "hi",
+      files: [],
       blocks: read("hi"),
       at: 5,
-      alsoTo: null,
+      quote: null,
     },
   });
   const routine = heardEvent(
@@ -550,10 +555,10 @@ test("lines from other chat apps and routines read as the PC window shows them",
     "1",
     read,
   );
-  expect(routine?.kind === "traffic" ? routine.traffic : null).toMatchObject({
-    mine: false,
+  expect(routine?.kind === "line" ? routine.line : null).toMatchObject({
+    speaker: "assistant",
+    origin: { channel: "routine", place: "아침 브리핑", alsoTo: "telegram" },
     text: "맑아요",
-    alsoTo: "telegram",
   });
   const chatOnly = heardEvent(
     JSON.stringify({
@@ -568,7 +573,7 @@ test("lines from other chat apps and routines read as the PC window shows them",
     read,
   );
   expect(
-    chatOnly?.kind === "traffic" ? chatOnly.traffic.alsoTo : "x",
+    chatOnly?.kind === "line" ? chatOnly.line.origin?.alsoTo : "x",
   ).toBeNull();
   expect(
     heardEvent(

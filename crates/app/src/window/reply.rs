@@ -14,6 +14,8 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 
+use crate::past::text_of;
+use crate::routines::ROUTINE;
 use crate::window::icons::REPLY_ICON;
 use crate::window::identity;
 use crate::window::line::line;
@@ -28,14 +30,17 @@ pub(super) const MENU_EDGE: f32 = 4.;
 pub(super) const MENU_WIDTH: f32 = 160.;
 const ICON: f32 = 14.;
 
-/// What answering line `line` quotes: the owner's words or dotori's reply, never a card, a tool
-/// line or another channel's traffic. A message of files alone is quoted by their names.
+/// What answering line `line` quotes: the owner's words, dotori's reply or what a routine said,
+/// never a card, a tool line or the traffic of a channel that is answered there. A message of files
+/// alone is quoted by their names.
 pub(super) fn quote_of(line: &ToWindow) -> Option<QuoteForm> {
-    let (by, text, files, at) = match line {
-        ToWindow::Owner {
-            text, files, at, ..
-        } => (SpeakerForm::Owner, text, files, *at),
-        ToWindow::Reply { text, files, at } => (SpeakerForm::Dotori, text, files, *at),
+    let text = text_of(line)?;
+    let (by, files, at) = match line {
+        ToWindow::Owner { files, at, .. } => (SpeakerForm::Owner, files.as_slice(), *at),
+        ToWindow::Reply { files, at, .. } => (SpeakerForm::Dotori, files.as_slice(), *at),
+        ToWindow::Traffic { channel, at, .. } if channel == ROUTINE => {
+            (SpeakerForm::Dotori, &[][..], *at)
+        }
         _ => return None,
     };
     let said = if text.trim().is_empty() {
@@ -45,7 +50,7 @@ pub(super) fn quote_of(line: &ToWindow) -> Option<QuoteForm> {
             .collect::<Vec<_>>()
             .join(", ")
     } else {
-        text.clone()
+        text.to_owned()
     };
     (!said.trim().is_empty()).then(|| QuoteForm::new(by, &said, at))
 }
