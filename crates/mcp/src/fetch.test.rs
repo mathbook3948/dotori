@@ -210,6 +210,12 @@ async fn a_proxy_set_for_some_addresses_leaves_the_rest_held_to_public_ones() {
         .into_iter(),
     );
     assert_eq!(proxies, ["localhost", "proxy.example"]);
+    let page = Url::parse("http://proxy.example:8080/").expect("a URL");
+    assert_eq!(
+        allowed_beside(&page, &proxies),
+        Err(String::from("proxy.example is the proxy, not a page"))
+    );
+    assert_eq!(allowed_beside(&page, &[]), Ok(()));
     let name = || "localhost".parse::<Name>().expect("a name");
     let through = PublicOnly { proxies };
     assert!(through.resolve(name()).await.is_ok(), "the proxy itself");

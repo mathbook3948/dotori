@@ -441,9 +441,8 @@ fn client(timeout: Duration, redirects: redirect::Policy) -> Result<Client, Stri
 /// `builder` made to reach only public addresses, whatever a name resolves to. A proxy the
 /// environment names may be anywhere, and it resolves the names of what goes through it.
 pub(crate) fn public_only(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
-    let named = PROXIES.iter().filter_map(|name| std::env::var(name).ok());
     builder.dns_resolver(PublicOnly {
-        proxies: proxy_hosts(named),
+        proxies: named_proxies(),
     })
 }
 
@@ -482,8 +481,17 @@ pub(crate) async fn body(
     Ok(body)
 }
 
-/// Only http and https to a host that is not written as a private address.
+/// Only http and https to a host that is not written as a private address and is not a proxy
+/// the environment names, whose name may resolve anywhere.
 pub fn allowed(url: &Url) -> Result<(), String> {
+    allowed_beside(url, &named_proxies())
+}
+
+fn named_proxies() -> Vec<String> {
+    proxy_hosts(PROXIES.iter().filter_map(|name| std::env::var(name).ok()))
+}
+
+fn allowed_beside(url: &Url, proxies: &[String]) -> Result<(), String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(format!("`{}` URLs are not fetched", url.scheme()));
     }
@@ -497,6 +505,9 @@ pub fn allowed(url: &Url) -> Result<(), String> {
     let name = host.trim_end_matches('.').to_ascii_lowercase();
     if name == "localhost" || name.ends_with(".localhost") {
         return Err(format!("{host} is this machine"));
+    }
+    if proxies.contains(&name) {
+        return Err(format!("{host} is the proxy, not a page"));
     }
     Ok(())
 }
