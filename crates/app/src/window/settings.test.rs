@@ -3640,6 +3640,38 @@ fn choosing_a_way_makes_a_new_code_and_copies_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn reach_an_invite_turned_on_is_off_again_after_it_though_the_window_closed(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("invite-reach", json!({"peers": {"off": true}}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let reachable = |home: &Home| {
+        Settings::load(&home.settings())
+            .expect("loaded")
+            .reachable()
+            .is_some()
+    };
+    {
+        let (_view, cx) =
+            cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+        cx.run_until_parked();
+        click(cx, "section-pcs");
+        click(cx, "invite");
+        assert!(reachable(&home));
+        cx.update(|window, _| window.remove_window());
+        cx.run_until_parked();
+    }
+    assert!(reachable(&home), "the invite is still good");
+
+    let over = dotori_connectors::peer::now() + 601;
+    let closed = crate::peers::close_opened_reach(&home, over).expect("closed");
+
+    assert!(closed.is_some());
+    assert!(!reachable(&home));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn the_code_shows_until_a_pc_joins_with_it_and_then_that_pc_is_named(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("joined", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");

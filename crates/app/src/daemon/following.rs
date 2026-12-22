@@ -1,10 +1,13 @@
 //! Following the settings file while the daemon runs, and listening for the other PCs as it asks.
+//! The daemon is also what stops the other PCs again once an invite that let them is over, since
+//! the window that made the invite may be closed by then.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_connectors::peer::hub::Hub;
+use dotori_connectors::peer::now;
 use dotori_link::window::Persona;
 use tokio::sync::watch;
 use tokio::time;
@@ -60,6 +63,11 @@ struct Looked {
 }
 
 fn look_at_settings(home: &Home, seen: Option<i64>, ticks: u32, for_hub: bool) -> Looked {
+    if ticks.is_multiple_of(ADDRESS_EVERY)
+        && let Err(error) = peers::close_opened_reach(home, now())
+    {
+        eprintln!("dotori: the other PCs can still reach this one: {error}");
+    }
     let changes = crate::settings::changes(&home.settings());
     let changed = changes != seen;
     if changed {
