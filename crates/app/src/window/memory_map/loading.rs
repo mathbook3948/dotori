@@ -23,6 +23,9 @@ use crate::window::map_layout::NAME;
 use crate::window::map_layout::Piece;
 use crate::window::parts::typeface;
 
+use super::ChoseEntity;
+use super::ChoseFact;
+use super::ChoseGroup;
 use super::Edge;
 use super::FIT_MARGIN;
 use super::Kind;
@@ -165,7 +168,7 @@ impl MapView {
                         view.rename(held.entities.iter().chain(&map.entities));
                         let retied = view.retied(&held);
                         gone.extend(retied.iter().cloned());
-                        view.drop_gone(&gone);
+                        view.drop_gone(&gone, cx);
                         view.take(only(held, &retied), cx);
                         view.take(map, cx);
                     }
@@ -251,7 +254,7 @@ impl MapView {
         .detach();
     }
 
-    pub(super) fn drop_gone(&mut self, gone: &HashSet<String>) {
+    pub(super) fn drop_gone(&mut self, gone: &HashSet<String>, cx: &mut Context<Self>) {
         let mut kept: Vec<bool> = self
             .nodes
             .iter()
@@ -325,7 +328,13 @@ impl MapView {
             .iter()
             .filter_map(|(key, n)| Some((key.clone(), numbers[*n]?)))
             .collect();
+        let chose = self.chosen.is_some();
         self.chosen = self.chosen.and_then(|n| numbers[n]);
+        if chose && self.chosen.is_none() {
+            cx.emit(ChoseFact(None));
+            cx.emit(ChoseEntity(None));
+            cx.emit(ChoseGroup(None));
+        }
         self.hovered = None;
         self.drag = None;
         self.stale = true;
