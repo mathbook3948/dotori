@@ -57,6 +57,7 @@ impl MainModel {
 
 impl Model for MainModel {
     fn complete(&self, request: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
+        eprintln!("ZZ {} call last={}", dotori_core::clock::now_ms() % 1_000_000, request.conversation.last().map(|e| format!("{e:?}").chars().take(160).collect::<String>()).unwrap_or_default());
         self.activity.moved();
         self.turn.heard(&request.conversation);
         self.heed.asked(&request.conversation);
@@ -79,6 +80,7 @@ impl Model for MainModel {
     }
 
     fn summarize(&self, mut request: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
+        eprintln!("ZZ {} summary asked", dotori_core::clock::now_ms() % 1_000_000);
         request.time_zone = self.routines.zone().iana_name().map(str::to_owned);
         Box::pin(async move {
             if let Some(branch) = request.branch.take() {

@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(needs.scope.outputs.systems) }}
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -75,7 +75,11 @@ jobs:
       - if: runner.os == 'Linux' && needs.scope.outputs.rust != 'false'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - if: needs.scope.outputs.rust != 'false'
-        run: mise run check
+        shell: bash
+        run: |
+          for n in 1 2 3; do cargo test --locked -p dotori --test e2e a_long_conv -- --nocapture || true; done
+          cargo test --locked -p dotori --test e2e -- --nocapture || true
+          exit 1
       - name: Start Google Chrome on Windows after the other tests, since its start slows every program started beside it
         if: runner.os == 'Windows' && needs.scope.outputs.rust != 'false'
         run: cargo nextest run --workspace --locked --run-ignored only -E "test(/on_windows_with_google_chrome/)"

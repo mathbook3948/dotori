@@ -125,11 +125,13 @@ impl Activity {
 
     /// A message came in or a reply went out, so the quiet time starts again.
     pub(crate) fn moved(&self) {
+        eprintln!("ZZ {} {}", dotori_core::clock::now_ms() % 1_000_000, "moved");
         self.moved.send_modify(|count| *count += 1);
     }
 
     /// The main session wrote a summary.
     pub(crate) fn summarized(&self) {
+        eprintln!("ZZ {} {}", dotori_core::clock::now_ms() % 1_000_000, "summarized");
         self.summarized.notify_one();
     }
 }
@@ -245,6 +247,7 @@ pub(crate) async fn follow<Gains>(
             () = activity.summarized.notified() => false,
             () = gains_main(), if owed => false,
         };
+        eprintln!("ZZ {} follow quieted={quieted} runs_main={} owed={owed}", dotori_core::clock::now_ms() % 1_000_000, runs_main());
         if !runs_main() {
             owed |= !quieted;
             continue;
@@ -298,7 +301,10 @@ impl Extraction {
         runs_main: &impl Fn() -> bool,
     ) -> Result<(), String> {
         for _ in 0..MOST_BATCHES {
-            if !runs_main() || !self.step().await? || moved.has_changed().unwrap_or(true) {
+            let here = runs_main();
+            let went = if here { self.step().await } else { Ok(false) };
+            eprintln!("ZZ {} ran here={here} went={went:?} moved={:?}", dotori_core::clock::now_ms() % 1_000_000, moved.has_changed());
+            if !here || !went? || moved.has_changed().unwrap_or(true) {
                 break;
             }
         }
@@ -306,6 +312,8 @@ impl Extraction {
     }
 
     async fn step(&self) -> Result<bool, String> {
+        eprintln!("ZZ {} {}", dotori_core::clock::now_ms() % 1_000_000, "step");
+        if let Some(ms) = std::env::var("ZZ_SLOW").ok().and_then(|ms| ms.parse().ok()) { time::sleep(Duration::from_millis(ms)).await; }
         self.memory
             .end_passed_facts(dotori_core::clock::now_ms())
             .await?;

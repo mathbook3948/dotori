@@ -383,6 +383,7 @@ async fn a_long_conversation_is_summarized_and_what_the_owner_said_in_it_is_extr
     })
     .await
     .expect("the conversation is summarized in time");
+    if true { time::sleep(Duration::from_secs(25)).await; eprintln!("ZZLOG {:?} {}", script.asked.borrow(), std::fs::read_to_string(home.join("daemon.log")).unwrap_or_default()); }
     let coffee_kept_before_the_next_part = 2;
     asked(&script, Ask::Facts, coffee_kept_before_the_next_part).await;
 
