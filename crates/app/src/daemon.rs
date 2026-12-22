@@ -36,6 +36,7 @@ use dotori_mcp::Tool;
 use dotori_mcp::daemon_channel::Browse;
 use dotori_mcp::daemon_channel::Browser;
 use dotori_mcp::relay::RelaySet;
+use dotori_memory::Memory;
 use dotori_reach::Reach;
 
 use crate::accounts::VaultListing;
@@ -571,10 +572,15 @@ pub(crate) async fn serve(
     {
         let linked = linked.clone();
         let memory = Arc::clone(&memory);
+        let gaining = (linked.clone(), Arc::clone(&memory));
         tokio::spawn(extraction::follow(
             extraction,
             activity,
-            move || linked.as_ref().is_none_or(Linked::runs_main) && memory.leads(),
+            move || writes_memory(linked.as_ref(), &memory),
+            move || {
+                let (linked, memory) = gaining.clone();
+                async move { until_writes_memory(linked.as_ref(), &memory).await }
+            },
             Timing::DEFAULT,
         ));
     }
@@ -804,6 +810,21 @@ pub(crate) async fn serve(
         time::sleep(RELEASE_SENT).await;
     }
     stopped
+}
+
+fn writes_memory(linked: Option<&Linked>, memory: &Memory) -> bool {
+    linked.is_none_or(Linked::runs_main) && memory.leads()
+}
+
+async fn until_writes_memory(linked: Option<&Linked>, memory: &Memory) {
+    loop {
+        gained(linked).await;
+        memory.led().await;
+        if writes_memory(linked, memory) {
+            return;
+        }
+        time::sleep(SETTLE).await;
+    }
 }
 
 async fn close_windows(app: &AppChannel) {

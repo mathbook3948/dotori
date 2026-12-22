@@ -207,16 +207,21 @@ struct Narrowed {
 /// Runs extraction after each summary and after each quiet time, one run at a time, while
 /// `runs_main` says this PC runs the main session. A run reads at most `MOST_BATCHES` batches,
 /// of facts written in an older way first and then of records, and stops sooner when none are
-/// left, the main session moves, or a batch fails. After a failure, runs wait longer and longer
-/// until one succeeds.
-pub(crate) async fn follow(
+/// left, a batch fails, or the main session moved by the end of one. A summary that comes, or a
+/// run that stops, while this PC does not run the main session is made up for once `gains_main`
+/// ends, which says it does. After a failure, runs wait longer and longer until one succeeds.
+pub(crate) async fn follow<Gains>(
     extraction: Extraction,
     activity: Arc<Activity>,
     runs_main: impl Fn() -> bool + Send + 'static,
+    gains_main: impl Fn() -> Gains + Send + 'static,
     timing: Timing,
-) {
+) where
+    Gains: Future<Output = ()> + Send,
+{
     let mut moved = activity.moved.subscribe();
     let mut armed = true;
+    let mut owed = false;
     let mut failures = 0;
     let mut waits_until: Option<Instant> = None;
     loop {
@@ -238,8 +243,14 @@ pub(crate) async fn follow(
             }
             () = quiet => true,
             () = activity.summarized.notified() => false,
+            () = gains_main(), if owed => false,
         };
-        if !runs_main() || waits_until.is_some_and(|until| Instant::now() < until) {
+        if !runs_main() {
+            owed |= !quieted;
+            continue;
+        }
+        owed = false;
+        if waits_until.is_some_and(|until| Instant::now() < until) {
             continue;
         }
         let stirred = moved.has_changed().unwrap_or(false);
@@ -248,6 +259,7 @@ pub(crate) async fn follow(
             Ok(()) => {
                 failures = 0;
                 waits_until = None;
+                owed = !runs_main();
                 armed = stirred || (armed && !quieted);
             }
             Err(error) => {

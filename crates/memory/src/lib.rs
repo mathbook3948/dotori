@@ -115,7 +115,7 @@ pub struct Memory {
     config: MemoryConfig,
     embedder: RwLock<Current>,
     meaning_ready: AtomicBool,
-    leading: AtomicBool,
+    leading: tokio::sync::watch::Sender<bool>,
     holds_the_right: RwLock<Option<HoldsTheRight>>,
     filling: AtomicBool,
     wake_fill: Arc<tokio::sync::Notify>,
@@ -215,7 +215,7 @@ impl Memory {
             Part::Writes(String::new())
         };
         Arc::new(Self {
-            leading: AtomicBool::new(!config.follows && !config.read_only),
+            leading: tokio::sync::watch::Sender::new(!config.follows && !config.read_only),
             holds_the_right: RwLock::new(None),
             config,
             embedder: RwLock::new(Current::of(embedding)),
@@ -355,7 +355,7 @@ impl Memory {
         let takes_its_part = writes || state.part == Part::Follows;
         if takes_its_part && let Err(error) = graph.take(&state.part) {
             state.part = Part::Follows;
-            self.leading.store(false, Ordering::SeqCst);
+            self.leading.send_replace(false);
             return Err(error);
         }
         state.graph = Some(graph);
