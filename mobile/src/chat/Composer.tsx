@@ -34,6 +34,8 @@ export function Composer({
   readonly scheme: Scheme;
 }) {
   const [draft, setDraft] = useState("");
+  const [typing, setTyping] = useState(false);
+  const [written, setWritten] = useState({ id: 0, focused: false });
   const palette = palettes[scheme];
   const off = !ready || (draft.trim() === "" && drafts.length === 0);
 
@@ -46,6 +48,7 @@ export function Composer({
       browser.putOff();
       tap();
       setDraft("");
+      setWritten({ id: written.id + 1, focused: typing });
     }
   }
 
@@ -107,7 +110,11 @@ export function Composer({
               scheme={scheme}
             />
             <TextInput
+              key={written.id}
               testID="composer"
+              autoFocus={written.focused}
+              onFocus={() => setTyping(true)}
+              onBlur={() => setTyping(false)}
               style={styles.input}
               value={draft}
               onChangeText={setDraft}
