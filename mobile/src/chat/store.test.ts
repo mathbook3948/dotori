@@ -427,6 +427,28 @@ test("picked files wait in the composer and go with the next words", () => {
   expect(store.say("")).toBe(false);
 });
 
+test("two pictures with one name are told apart once sent", () => {
+  const { link, carried } = recordingLink();
+  const store = chatStore(link);
+  const photo = (id: string): Draft => ({
+    ...picked(id, 2),
+    name: "photo.png",
+  });
+  store.attach([photo("first")]);
+  expect(store.say("")).toBe(true);
+  store.attach([photo("second"), photo("third")]);
+  expect(store.say("")).toBe(true);
+
+  expect(carried.map((files) => files.map((file) => file.name))).toEqual([
+    ["photo.png"],
+    ["photo 2.png", "photo 3.png"],
+  ]);
+  const { pictures } = store.snapshot();
+  expect(pictures.get("photo.png")).toBe("first");
+  expect(pictures.get("photo 2.png")).toBe("second");
+  expect(pictures.get("photo 3.png")).toBe("third");
+});
+
 test("files past what one message carries are not taken", () => {
   const { link } = recordingLink();
   const store = chatStore(link);

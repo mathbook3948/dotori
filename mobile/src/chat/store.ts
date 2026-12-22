@@ -210,6 +210,20 @@ export function soughtNext(last: Sought | null, line: string): Sought {
   return { id: `${line}#${times}`, line, times };
 }
 
+function apart(name: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(name)) {
+    return name;
+  }
+  const dot = name.lastIndexOf(".");
+  const [stem, ending] =
+    dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+  let count = 2;
+  while (taken.has(`${stem} ${count}${ending}`)) {
+    count += 1;
+  }
+  return `${stem} ${count}${ending}`;
+}
+
 function sizeOf(drafts: readonly Draft[]): number {
   return drafts.reduce((sum, draft) => sum + draft.size, 0);
 }
@@ -490,14 +504,20 @@ export function chatStore(
         return false;
       }
       const quote = chat.replying === null ? null : quoteOf(chat.replying);
-      const carried = chat.drafts.map(({ name, data }) => ({ name, data }));
+      const taken = new Set(chat.pictures.keys());
+      const drafts = chat.drafts.map((draft) => {
+        const name = apart(draft.name, taken);
+        taken.add(name);
+        return { ...draft, name };
+      });
+      const carried = drafts.map(({ name, data }) => ({ name, data }));
       if (!link.say(said, quote, carried)) {
         return false;
       }
       if (chat.replying !== null || chat.drafts.length > 0 || chat.tooLarge) {
         const pictures = new Map([
           ...chat.pictures,
-          ...chat.drafts
+          ...drafts
             .filter((draft) => draft.image)
             .map((draft) => [draft.name, draft.uri] as const),
         ]);
