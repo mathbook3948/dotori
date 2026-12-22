@@ -17,6 +17,8 @@ use crate::conversation::Entry;
 use crate::conversation::MessageRef;
 use crate::id::ChannelId;
 use crate::id::ExternalMessageId;
+use crate::llm::ModelError;
+use crate::llm::ModelReply;
 use crate::runtime::Wiring;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
@@ -125,7 +127,7 @@ impl AgentState {
     pub(crate) fn working(&self) -> bool {
         matches!(
             self.phase,
-            Phase::Gathering { .. } | Phase::Thinking { .. } | Phase::UsingTools { .. }
+            Phase::Thinking { .. } | Phase::Replied { .. } | Phase::UsingTools { .. }
         )
     }
 }
@@ -148,14 +150,22 @@ pub(crate) enum Summarizing {
 
 pub(crate) enum Phase {
     Idle,
-    /// Owner messages are gathered before a model call. Another one starts the wait over.
-    Gathering {
-        gather: GatherId,
-    },
     /// `reminded` is set on the call made only to tell the model its text reached no one, so
-    /// text alone a second time ends the turn.
+    /// text alone a second time ends the turn. `gather` is the wait for more owner messages that
+    /// began with the call an owner message caused. A reply that comes before the wait ends is
+    /// kept until it does, and another owner message cancels the call and starts both over.
     Thinking {
         call: CallId,
+        after: AfterReply,
+        answered: usize,
+        reminded: bool,
+        gather: Option<GatherId>,
+    },
+    /// The reply came while owner messages were still gathered. It runs once the wait ends, and
+    /// another owner message drops it.
+    Replied {
+        gather: GatherId,
+        reply: Box<Reply>,
         after: AfterReply,
         answered: usize,
         reminded: bool,
@@ -177,6 +187,12 @@ pub(crate) enum Phase {
     },
 }
 
+/// What a model call came back with.
+pub(crate) struct Reply {
+    pub(crate) result: Result<ModelReply, ModelError>,
+    pub(crate) holds_words: bool,
+}
+
 /// What happens when the reply in flight arrives. Its actions always run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AfterReply {
@@ -188,8 +204,8 @@ pub(crate) enum AfterReply {
 
 /// How a new input meets a model call in flight.
 pub(crate) enum Arrival {
-    /// An owner message. The call in flight is cancelled, and the model is called after a wait
-    /// for more.
+    /// An owner message. The call in flight is cancelled and the model is called anew. What it
+    /// replies is kept until a wait for more owner messages ends.
     Interrupts,
     /// Anything else. The reply in flight runs, then the model is called again.
     Joins,

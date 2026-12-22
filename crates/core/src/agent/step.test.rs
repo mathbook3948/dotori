@@ -90,7 +90,7 @@ impl Harness {
     }
 
     fn gather_fires(&mut self) {
-        let Phase::Gathering { gather } = self.state.phase else {
+        let Some(gather) = self.gather() else {
             return;
         };
         let before = mem::take(&mut self.effects);
@@ -99,9 +99,14 @@ impl Harness {
     }
 
     fn pending_gather(&self) -> GatherId {
-        match self.state.phase {
-            Phase::Gathering { gather } => gather,
-            _ => panic!("not gathering"),
+        self.gather().expect("a wait for more owner messages")
+    }
+
+    fn gather(&self) -> Option<GatherId> {
+        match &self.state.phase {
+            Phase::Thinking { gather, .. } => *gather,
+            Phase::Replied { gather, .. } => Some(*gather),
+            _ => None,
         }
     }
 
@@ -377,6 +382,14 @@ fn say(thread: ThreadRef, text: &str) -> Action {
     }
 }
 
+fn acted(entry: &Entry) -> bool {
+    matches!(entry, Entry::Acted { .. })
+}
+
+fn texts<'a>(deliveries: &[(&Address, &'a str)]) -> Vec<&'a str> {
+    deliveries.iter().map(|(_, text)| *text).collect()
+}
+
 fn use_tool(id: &str) -> Action {
     Action::UseTool(ToolCall {
         id: ToolCallId::new(id),
@@ -396,40 +409,108 @@ fn tool_results(conversation: &[Entry]) -> Vec<&str> {
 }
 
 #[test]
-fn owner_message_does_not_call_the_model_until_the_wait_ends() {
+fn an_owner_message_calls_the_model_at_once() {
     let mut h = Harness::new();
 
     h.owner_types("find my flight");
-
-    assert!(h.model_calls().is_empty());
-
-    h.gather_fires();
 
     assert_eq!(heard(h.the_model_call()), vec!["find my flight"]);
 }
 
 #[test]
-fn messages_in_quick_succession_make_one_call_that_heard_both() {
+fn a_reply_that_comes_before_the_wait_ends_runs_when_the_wait_ends() {
     let mut h = Harness::new();
     h.owner_types("find my flight");
-    let first_wait = h.pending_gather();
-    h.owner_types("the one on friday");
+    let thread = h.thread_of("find my flight");
 
-    h.feed(Event::Gathered(first_wait));
+    h.model_answers(vec![say(thread, "it leaves at nine")]);
 
     assert!(h.effects.is_empty());
-    assert!(matches!(h.state.phase, Phase::Gathering { .. }));
+    assert!(h.state.conversation.iter().all(|entry| !acted(entry)));
 
     h.gather_fires();
 
-    assert_eq!(
-        heard(h.the_model_call()),
-        vec!["find my flight", "the one on friday"]
+    assert_eq!(texts(&h.deliveries()), vec!["it leaves at nine"]);
+    assert!(h.state.conversation.iter().any(acted));
+}
+
+#[test]
+fn a_model_that_fails_before_the_wait_ends_fails_when_the_wait_ends() {
+    let mut h = Harness::new();
+    h.owner_types("find my flight");
+    let call = h.call_in_flight();
+
+    h.answer(call, Err(ModelError::other("no route")));
+
+    assert!(h.effects.is_empty());
+
+    h.gather_fires();
+
+    assert!(
+        h.effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Failed { .. }))
     );
 }
 
 #[test]
-fn owner_message_cancels_the_call_in_flight_and_waits_before_calling_again() {
+fn messages_in_quick_succession_get_one_reply_from_a_call_that_heard_both() {
+    let mut h = Harness::new();
+    h.owner_types("find my flight");
+    let first = h.call_in_flight();
+    let first_wait = h.pending_gather();
+
+    h.owner_types("the one on friday");
+
+    assert_eq!(h.cancelled(), vec![first]);
+    assert_eq!(
+        heard(h.the_model_call()),
+        vec!["find my flight", "the one on friday"]
+    );
+
+    let thread = h.thread_of("the one on friday");
+    h.model_answers(vec![say(thread, "it leaves at nine")]);
+    h.feed(Event::Gathered(first_wait));
+
+    assert!(h.effects.is_empty());
+
+    h.gather_fires();
+
+    assert_eq!(texts(&h.deliveries()), vec!["it leaves at nine"]);
+}
+
+#[test]
+fn an_owner_message_drops_the_reply_kept_for_the_wait_and_calls_again() {
+    let mut h = Harness::new();
+    h.owner_types("find my flight");
+    let thread = h.thread_of("find my flight");
+    h.model_answers(vec![say(thread, "which one?")]);
+
+    h.owner_types("the one on friday");
+
+    assert!(h.cancelled().is_empty());
+    assert!(h.deliveries().is_empty());
+    assert_eq!(
+        heard(h.the_model_call()),
+        vec!["find my flight", "the one on friday"]
+    );
+
+    h.gather_fires();
+    h.model_answers(vec![say(thread, "it leaves at nine")]);
+
+    assert_eq!(texts(&h.deliveries()), vec!["it leaves at nine"]);
+    assert_eq!(
+        h.state
+            .conversation
+            .iter()
+            .filter(|entry| acted(entry))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn owner_message_cancels_the_call_in_flight_and_calls_again() {
     let mut h = Harness::new();
     h.owner_says("find my flight");
     let first = h.call_in_flight();
@@ -437,10 +518,6 @@ fn owner_message_cancels_the_call_in_flight_and_waits_before_calling_again() {
     h.owner_types("the one on friday");
 
     assert_eq!(h.cancelled(), vec![first]);
-    assert!(h.model_calls().is_empty());
-
-    h.gather_fires();
-
     assert_eq!(
         heard(h.the_model_call()),
         vec!["find my flight", "the one on friday"]
@@ -449,10 +526,11 @@ fn owner_message_cancels_the_call_in_flight_and_waits_before_calling_again() {
 }
 
 #[test]
-fn a_sub_session_result_while_gathering_waits_for_the_call_after_the_wait() {
+fn a_sub_session_result_while_a_reply_is_kept_gets_a_call_after_the_reply_runs() {
     let mut h = Harness::new();
     let sub_session = h.delegated();
     h.owner_types("any news?");
+    h.model_answers(Vec::new());
 
     h.sub_session_finishes(sub_session);
 
@@ -470,15 +548,17 @@ fn a_sub_session_result_while_gathering_waits_for_the_call_after_the_wait() {
 }
 
 #[test]
-fn shutdown_while_gathering_stops() {
+fn shutdown_while_a_reply_is_kept_stops_without_running_it() {
     let mut h = Harness::new();
     h.owner_types("hello");
+    let thread = h.thread_of("hello");
     let wait = h.pending_gather();
+    h.model_answers(vec![say(thread, "hi")]);
 
     h.shut_down();
 
     assert!(h.stopped());
-    assert!(h.model_calls().is_empty());
+    assert!(h.deliveries().is_empty());
 
     h.feed(Event::Gathered(wait));
 
@@ -486,11 +566,12 @@ fn shutdown_while_gathering_stops() {
 }
 
 #[test]
-fn the_agent_is_working_while_it_gathers() {
+fn the_agent_is_working_while_a_reply_is_kept() {
     let mut h = Harness::new();
     assert!(!h.state.working());
 
     h.owner_types("hello");
+    h.model_answers(Vec::new());
 
     assert!(h.state.working());
 }
