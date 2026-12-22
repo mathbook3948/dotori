@@ -670,6 +670,59 @@ async fn a_thread_reads_its_latest_messages_and_names_the_channel_it_is_in() {
 }
 
 #[tokio::test]
+async fn a_thread_longer_than_one_page_is_read_to_its_end() {
+    let (base, mut requests) = mock::serve(vec![
+        (
+            200,
+            r#"{"ok":true,"channel":{"id":"C1","name":"general","is_channel":true,"is_private":false}}"#,
+        ),
+        (200, r#"{"ok":true,"user_id":"UBOT"}"#),
+        (
+            200,
+            r#"{"ok":true,"has_more":true,"response_metadata":{"next_cursor":"bmV4dA"},"messages":[
+                {"user":"U1","ts":"1.000100","text":"first"},
+                {"user":"U1","ts":"1.000200","text":"second"}
+            ]}"#,
+        ),
+        (
+            200,
+            r#"{"ok":true,"messages":[
+                {"user":"U1","ts":"1.000100","text":"first"},
+                {"user":"U1","ts":"1.000300","text":"third"},
+                {"user":"U1","ts":"1.000400","text":"latest"}
+            ]}"#,
+        ),
+        (
+            200,
+            r#"{"ok":true,"user":{"profile":{"display_name":"Mina"}}}"#,
+        ),
+        (
+            200,
+            r#"{"ok":true,"channel":{"id":"C1","is_channel":true,"is_private":false}}"#,
+        ),
+    ])
+    .await;
+    let channel = channel_at(base);
+
+    let page = channel
+        .read(Place::new("C1/1.000100"), None, 3)
+        .await
+        .expect("read");
+
+    let lines: Vec<&str> = page.said.iter().map(|said| said.text.as_str()).collect();
+    assert_eq!(lines, ["second", "third", "latest"]);
+    assert!(page.older);
+    let mut asked = Vec::new();
+    while let Ok(request) = requests.try_recv() {
+        asked.push(request.head.lines().next().unwrap_or_default().to_owned());
+    }
+    assert_eq!(
+        asked[3],
+        "GET /conversations.replies?channel=C1&ts=1.000100&limit=1000&cursor=bmV4dA HTTP/1.1"
+    );
+}
+
+#[tokio::test]
 async fn a_channel_reads_older_messages_before_a_timestamp() {
     let (base, mut requests) = mock::serve(vec![
         (

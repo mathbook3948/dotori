@@ -1301,6 +1301,34 @@ fn file_at(name: &str, bytes: &[u8]) -> dotori_core::message::Attachment {
 }
 
 #[tokio::test]
+async fn more_files_than_one_message_holds_go_in_several() {
+    let (base, mut requests) =
+        mock::serve(vec![(200, r#"{"id":"700"}"#), (200, r#"{"id":"701"}"#)]).await;
+    let mut config = DiscordConfig::new("bot-token", OWNER);
+    config.api_base = base;
+    let channel = DiscordChannel::new(config).expect("built");
+    let files = (0..11)
+        .map(|n| file_at(&format!("page-{n}.txt"), b"page"))
+        .collect();
+
+    channel
+        .deliver(
+            Place::new("300/500"),
+            Content::with_attachments("", files).expect("said"),
+        )
+        .await
+        .expect("all went");
+
+    let first = requests.recv().await.expect("the first ten");
+    assert!(first.body.contains("name=\"files[9]\"; filename=\"page-9.txt\""));
+    assert!(!first.body.contains("page-10.txt"));
+    assert!(first.body.contains("\"message_reference\""));
+    let rest = requests.recv().await.expect("the one left");
+    assert!(rest.body.contains("name=\"files[0]\"; filename=\"page-10.txt\""));
+    assert!(!rest.body.contains("\"message_reference\""));
+}
+
+#[tokio::test]
 async fn files_go_together_as_an_answer_and_alone_when_too_large_together() {
     let too_large = r#"{"message":"Request entity too large","code":40005}"#;
     let (base, mut requests) = mock::serve(vec![
