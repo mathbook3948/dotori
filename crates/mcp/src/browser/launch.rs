@@ -341,7 +341,7 @@ impl Process {
         Some(self.0.id())
     }
 
-    async fn kill(&mut self) -> std::io::Result<()> {
+    pub(super) async fn kill(&mut self) -> std::io::Result<()> {
         self.0.kill()?;
         self.wait().await.map(drop)
     }
