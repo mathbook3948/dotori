@@ -24,7 +24,6 @@ use super::OWNER_DIRECT;
 use super::OWNER_ROOM;
 use super::ROOMS_LISTED;
 use super::SlackChannel;
-use super::THREAD_MOST;
 use super::envelope;
 
 impl Rooms for SlackChannel {
@@ -241,16 +240,11 @@ impl SlackChannel {
         let me = self.me().await?;
         let limit = limit.clamp(1, room::MOST);
         let (messages, older) = match thread {
-            Some(thread) => {
-                let mut messages = self
-                    .api
-                    .replies(&channel, thread, before.as_deref(), THREAD_MOST)
-                    .await
-                    .map_err(unread)?;
-                let dropped = messages.len().saturating_sub(limit);
-                messages.drain(..dropped);
-                (messages, dropped > 0)
-            }
+            Some(thread) => self
+                .api
+                .replies(&channel, thread, before.as_deref(), limit)
+                .await
+                .map_err(unread)?,
             None => {
                 let (mut messages, older) = self
                     .api

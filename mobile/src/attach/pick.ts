@@ -5,7 +5,7 @@ import {
   UIImagePickerPreferredAssetRepresentationMode,
 } from "expo-image-picker";
 import type { Draft } from "../chat/store";
-import { isImage, namedAs, sizeOf } from "./names";
+import { isImage, namedAs, pastCarrying, sizeOf } from "./names";
 import { base64Of } from "./read";
 
 let picks = 0;
@@ -14,17 +14,15 @@ async function drafted(
   name: string,
   { uri, file }: { readonly uri: string; readonly file?: Blob | undefined },
   image: boolean,
+  bytes: number | null | undefined,
 ): Promise<Draft> {
-  const data = await base64Of(uri, file);
   picks += 1;
-  return {
-    id: `${String(picks)}:${name}`,
-    name,
-    data,
-    size: sizeOf(data),
-    image,
-    uri,
-  };
+  const id = `${String(picks)}:${name}`;
+  if (pastCarrying(bytes)) {
+    return { id, name, data: "", size: bytes ?? 0, image, uri };
+  }
+  const data = await base64Of(uri, file);
+  return { id, name, data, size: sizeOf(data), image, uri };
 }
 
 export async function photos(): Promise<Draft[]> {
@@ -39,7 +37,12 @@ export async function photos(): Promise<Draft[]> {
   }
   return Promise.all(
     picked.assets.map((asset) =>
-      drafted(namedAs(asset.fileName ?? null, asset.uri), asset, true),
+      drafted(
+        namedAs(asset.fileName ?? null, asset.uri),
+        asset,
+        true,
+        asset.fileSize,
+      ),
     ),
   );
 }
@@ -51,7 +54,12 @@ export async function camera(): Promise<Draft[]> {
   }
   return Promise.all(
     taken.assets.map((asset) =>
-      drafted(namedAs(asset.fileName ?? null, asset.uri), asset, true),
+      drafted(
+        namedAs(asset.fileName ?? null, asset.uri),
+        asset,
+        true,
+        asset.fileSize,
+      ),
     ),
   );
 }
@@ -66,7 +74,7 @@ export async function files(): Promise<Draft[]> {
   }
   return Promise.all(
     picked.assets.map((asset) =>
-      drafted(asset.name, asset, isImage(asset.name)),
+      drafted(asset.name, asset, isImage(asset.name), asset.size),
     ),
   );
 }

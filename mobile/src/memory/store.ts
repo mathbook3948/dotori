@@ -20,6 +20,10 @@ export type MemoryStore = {
   readonly split: (page: string, fact: string) => void;
 };
 
+export function nothingKept(list: MemoryList): boolean {
+  return list.facts.length === 0 && list.query === "";
+}
+
 const NOTHING: Kept = { query: "", list: null, facts: {} };
 
 export function memoryStore(link: Link): MemoryStore {

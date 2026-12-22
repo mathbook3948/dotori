@@ -18,6 +18,13 @@ function changed(value: SettingsValue, to: string): SettingsValue {
   return value;
 }
 
+type Change = {
+  readonly part: SettingsPart;
+  readonly row: string;
+  readonly value: string;
+  readonly was: string | null;
+};
+
 export type Desk = {
   readonly pages: Readonly<Partial<Record<SettingsPart, SettingsPage>>>;
 };
@@ -39,6 +46,7 @@ export function settingsStore(link: Link): SettingsStore {
   const listeners = new Set<() => void>();
   let desk: Desk = { pages: {} };
   let asked: readonly SettingsPart[] = [];
+  let unsent: readonly Change[] = [];
   let unhear: (() => void) | null = null;
   const parts = new Map<SettingsPart, PartStore>();
 
@@ -53,6 +61,10 @@ export function settingsStore(link: Link): SettingsStore {
     change({ pages: { ...desk.pages, [page.part]: page } });
   }
 
+  function sent({ part, row, value, was }: Change): boolean {
+    return link.setSetting(part, row, value, was);
+  }
+
   function subscribe(listener: () => void) {
     listeners.add(listener);
     if (unhear === null) {
@@ -60,6 +72,7 @@ export function settingsStore(link: Link): SettingsStore {
         if (event.kind === "settings") {
           kept(event.page);
         } else if (event.kind === "again") {
+          unsent = unsent.filter((change) => !sent(change));
           for (const part of asked) {
             link.settings(part);
           }
@@ -121,7 +134,10 @@ export function settingsStore(link: Link): SettingsStore {
           ),
         });
       }
-      link.setSetting(part, row, value, was);
+      const change = { part, row, value, was };
+      if (!sent(change)) {
+        unsent = [...unsent, change];
+      }
     },
   };
 }

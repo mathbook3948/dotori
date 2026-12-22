@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { FactPage, Link, LinkEvent, MemoryList } from "../link/link";
-import { memoryStore } from "./store";
+import { memoryStore, nothingKept } from "./store";
 
 function remembering() {
   const said: string[] = [];
@@ -161,4 +161,10 @@ test("taking back what tidying merged tells the PC and drops the row at once", (
     store.snapshot().facts["kept"]?.page?.around.map((row) => row.id),
   ).toEqual(["1:old"]);
   unsubscribe();
+});
+
+test("a search that found nothing is not a memory with nothing kept", () => {
+  expect(nothingKept(listOf("", []))).toBe(true);
+  expect(nothingKept(listOf("acorn", []))).toBe(false);
+  expect(nothingKept(listOf("", ["a"]))).toBe(false);
 });

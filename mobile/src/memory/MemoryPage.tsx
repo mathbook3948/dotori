@@ -13,6 +13,7 @@ import { palettes, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { FACT } from "./where";
 import { memory } from ".";
+import { nothingKept } from "./store";
 
 export function MemoryPage() {
   const scheme = useScheme();
@@ -96,7 +97,7 @@ function Listed({
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
-  if (list.facts.length === 0 && query === "") {
+  if (nothingKept(list)) {
     return (
       <View style={styles.pageEmpty}>
         <Ionicons
