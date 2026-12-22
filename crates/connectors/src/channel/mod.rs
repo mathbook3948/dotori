@@ -3,6 +3,7 @@ pub mod card;
 pub mod discord;
 pub(crate) mod files;
 pub mod link;
+mod mention;
 pub mod naming;
 pub mod room;
 pub mod slack;
