@@ -438,14 +438,30 @@ fn client(timeout: Duration, redirects: redirect::Policy) -> Result<Client, Stri
     .map_err(|error| error.to_string())
 }
 
-/// `builder` made to reach only public addresses, whatever a name resolves to. With a proxy the
-/// proxy resolves names, so only addresses written in a URL can be checked.
+/// `builder` made to reach only public addresses, whatever a name resolves to. A proxy the
+/// environment names may be anywhere, and it resolves the names of what goes through it.
 pub(crate) fn public_only(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
-    if proxied() {
-        builder
-    } else {
-        builder.dns_resolver(PublicOnly)
-    }
+    let named = PROXIES.iter().filter_map(|name| std::env::var(name).ok());
+    builder.dns_resolver(PublicOnly {
+        proxies: proxy_hosts(named),
+    })
+}
+
+fn proxy_hosts(named: impl Iterator<Item = String>) -> Vec<String> {
+    named
+        .filter_map(|address| {
+            let address = address.trim();
+            let whole = if address.contains("://") {
+                address.to_owned()
+            } else {
+                format!("http://{address}")
+            };
+            Url::parse(&whole)
+                .ok()?
+                .host_str()
+                .map(|host| host.trim_end_matches('.').to_ascii_lowercase())
+        })
+        .collect()
 }
 
 pub(crate) async fn body(
@@ -566,17 +582,19 @@ pub(crate) fn window(text: &str, start: usize, length: usize) -> String {
 
 /// With a proxy the proxy looks names up, so only addresses written in the URL are checked here.
 pub(crate) fn proxied() -> bool {
-    [
-        "HTTPS_PROXY",
-        "https_proxy",
-        "HTTP_PROXY",
-        "http_proxy",
-        "ALL_PROXY",
-        "all_proxy",
-    ]
-    .iter()
-    .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+    PROXIES
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
 }
+
+const PROXIES: [&str; 6] = [
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+];
 
 fn number(arguments: &Value, key: &str) -> Option<usize> {
     arguments
@@ -614,14 +632,21 @@ fn chain(error: &dyn std::error::Error) -> String {
     text
 }
 
-struct PublicOnly;
+struct PublicOnly {
+    proxies: Vec<String>,
+}
 
 impl Resolve for PublicOnly {
     fn resolve(&self, name: Name) -> Resolving {
+        let host = name.as_str().to_owned();
+        let proxy = self
+            .proxies
+            .contains(&host.trim_end_matches('.').to_ascii_lowercase());
         Box::pin(async move {
-            let host = name.as_str().to_owned();
             let found = tokio::net::lookup_host((host.as_str(), 0)).await?;
-            let addresses: Vec<SocketAddr> = found.filter(|address| public(address.ip())).collect();
+            let addresses: Vec<SocketAddr> = found
+                .filter(|address| proxy || public(address.ip()))
+                .collect();
             if addresses.is_empty() {
                 return Err(format!("{host} has no public address").into());
             }
