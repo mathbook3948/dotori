@@ -27,3 +27,29 @@ fn every_kind_has_a_name_of_its_own() {
 fn a_line_is_built_only_from_an_object() {
     ScreenLine::Take.line(json!("take"));
 }
+
+#[test]
+fn a_long_text_goes_in_lines_that_each_fit_and_together_say_it_all() {
+    assert!(ScreenLine::texts("").is_empty());
+    assert_eq!(
+        ScreenLine::texts("hello"),
+        [serde_json::json!({ "kind": "text", "text": "hello" })]
+    );
+    for text in [
+        "\u{1}".repeat(300_000),
+        "한\"\n".repeat(90_000),
+        "\u{1F600}".repeat(70_000),
+    ] {
+        let lines = ScreenLine::texts(&text);
+        let said: String = lines
+            .iter()
+            .map(|line| {
+                assert!(line.to_string().len() < LINE_LONGEST);
+                assert_eq!(ScreenLine::of(line), Some(ScreenLine::Text));
+                line["text"].as_str().expect("text")
+            })
+            .collect();
+        assert!(lines.len() > 1);
+        assert!(said == text);
+    }
+}
