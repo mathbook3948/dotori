@@ -9,10 +9,11 @@ use super::Opened;
 use super::cache::Cache;
 use super::parser::Session;
 
-/// Where a read takes pages from: how many there are, and the Markdown of each.
+/// Where a read takes pages from: how many there are, and the Markdown of each, or none for a page
+/// that is left to a later read because this one has parsed for long enough.
 pub(crate) trait Source {
     fn count(&mut self) -> Result<u32, String>;
-    fn page(&mut self, number: u32) -> Result<String, String>;
+    fn page(&mut self, number: u32) -> Result<Option<String>, String>;
 }
 
 /// The pages of one opened document: from the cache when it has them, otherwise from a parser
@@ -27,6 +28,7 @@ pub(crate) struct Pages<'a> {
     pub(crate) count: Option<u32>,
     pub(crate) parsed: BTreeMap<u32, String>,
     pub(crate) now_ms: i64,
+    pub(crate) progressed: bool,
     pub(crate) kept: bool,
 }
 
@@ -50,19 +52,22 @@ impl Source for Pages<'_> {
         Ok(count)
     }
 
-    fn page(&mut self, number: u32) -> Result<String, String> {
+    fn page(&mut self, number: u32) -> Result<Option<String>, String> {
         if let Some(text) = self.parsed.remove(&number) {
-            return Ok(text);
+            return Ok(Some(text));
         }
         if let Some(text) = self
             .cache
             .as_ref()
             .and_then(|cache| cache.page(&self.hash, number))
         {
-            return Ok(text);
+            return Ok(Some(text));
         }
         if !self.opened.format.whole() {
-            return self.parse(number);
+            if self.progressed && self.session.as_ref().is_some_and(Session::spent) {
+                return Ok(None);
+            }
+            return self.parse(number).map(Some);
         }
         let count = self.count()?;
         let mut asked = None;
@@ -74,13 +79,16 @@ impl Source for Pages<'_> {
                 self.parsed.insert(each, text);
             }
         }
-        asked.ok_or_else(|| format!("there is no page {number}"))
+        asked
+            .map(Some)
+            .ok_or_else(|| format!("there is no page {number}"))
     }
 }
 
 impl Pages<'_> {
     fn parse(&mut self, number: u32) -> Result<String, String> {
         let text = self.session()?.page(number)?;
+        self.progressed = true;
         if let Some(cache) = &self.cache {
             cache.keep(&self.hash, number, &text);
             self.kept = true;

@@ -31,6 +31,7 @@ pub(crate) struct Session {
     pages: u32,
     timed_out: Arc<AtomicBool>,
     limit: Duration,
+    started: Instant,
     stop: Option<mpsc::Sender<()>>,
 }
 
@@ -60,6 +61,7 @@ impl Session {
             let _ = child.wait();
             return Err(String::from("the document parser has no input or output"));
         };
+        let started = Instant::now();
         let child = Arc::new(Mutex::new(Some(child)));
         let timed_out = Arc::new(AtomicBool::new(false));
         let (stop, stopped) = mpsc::channel::<()>();
@@ -82,6 +84,7 @@ impl Session {
             pages: 0,
             timed_out,
             limit: parser.limit,
+            started,
             stop: Some(stop),
         };
         let sent = session
@@ -104,6 +107,12 @@ impl Session {
     /// How many pages the document has.
     pub(crate) fn pages(&self) -> u32 {
         self.pages
+    }
+
+    /// Whether half the time limit is gone, past which a read starts no other page, so a page
+    /// that takes up to the other half is never cut off for the pages before it.
+    pub(crate) fn spent(&self) -> bool {
+        self.started.elapsed() >= self.limit / 2
     }
 
     /// The Markdown of page `number`, counted from 1.

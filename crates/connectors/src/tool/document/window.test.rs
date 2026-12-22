@@ -75,6 +75,24 @@ fn a_page_that_fails_after_some_text_keeps_what_was_read() {
 }
 
 #[test]
+fn a_page_left_to_a_later_read_is_where_to_read_on() {
+    let mut fake = Fake::new(&["a", "b\nc", "d"]);
+    fake.left = Some(3);
+    assert_eq!(
+        window(&mut fake, "a.pdf", &input(None, None, None)).expect("read"),
+        "--- 1쪽 ---\na\n--- 2쪽 ---\nb\nc\n(3 pages in all; read on with page 3)\n"
+    );
+    assert_eq!(
+        window(&mut fake, "a.pdf", &input(None, Some(6), None)).expect("read"),
+        "(3 pages in all; read on with page 3, offset 3)\n"
+    );
+    let mut blank = Fake::new(&["", "", "text"]);
+    blank.left = Some(3);
+    let read = window(&mut blank, "a.pdf", &input(None, None, None)).expect("read");
+    assert!(read.ends_with("read on with page 3)\n"), "{read}");
+}
+
+#[test]
 fn a_long_line_is_split_rather_than_cut() {
     let long = "가".repeat(LINE * 2 + 5);
     let parts: Vec<&str> = lines(&long).collect();

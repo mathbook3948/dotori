@@ -3672,6 +3672,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "hayro-ccitt"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7386a71562102ab9cdf8c0d48b30112f0fcd44660539c6b671a1d48a91c58833"
+
+[[package]]
+name = "hayro-jbig2"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6401fb0161ebf988b07b23e5b65589f130b3aa4cc812d474af5792729f468af6"
+dependencies = [
+ "hayro-ccitt",
+]
+
+[[package]]
 name = "heck"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5716,6 +5731,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ocrleaf"
+version = "0.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85f9e8abda4791beb52ae049dcf52957da8333b34084cdd37fea50159cba60aa"
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5919,7 +5940,10 @@ version = "0.1.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2ac7e34a4d28f7a63b357356fa1978291a94fb7c45ae2b6c4417e96794b67a2"
 dependencies = [
+ "hayro-ccitt",
+ "hayro-jbig2",
  "miniz_oxide 0.8.9",
+ "ocrleaf",
 ]
 
 [[package]]

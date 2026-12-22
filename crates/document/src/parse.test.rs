@@ -38,6 +38,25 @@ fn a_pdf_answers_each_page_asked_for_without_its_marker() {
 }
 
 #[test]
+fn a_scanned_pdf_answers_the_text_its_pictures_show() {
+    let answers = served(
+        Format::Pdf,
+        include_bytes!("../fixtures/scanned.pdf"),
+        &[1, 2],
+    );
+    assert_eq!(answers[0], Answer::Opened(2));
+    let Answer::Page(first) = &answers[1] else {
+        panic!("not a page: {answers:?}");
+    };
+    assert!(first.contains("도서관 이용 안내"), "{first}");
+    assert!(first.contains("책은 한 번에 다섯 권까지"), "{first}");
+    let Answer::Page(second) = &answers[2] else {
+        panic!("not a page: {answers:?}");
+    };
+    assert!(second.contains("회의실 예약"), "{second}");
+}
+
+#[test]
 fn a_docx_splits_into_the_pages_its_file_records() {
     let answers = served(
         Format::Docx,

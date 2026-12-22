@@ -37,10 +37,15 @@ pub(crate) fn find(
     let mut out = String::new();
     let mut found = 0;
     let mut next = None;
+    let mut later = None;
     let mut stopped = None;
     'pages: for number in start_page..=count {
         let text = match pages.page(number) {
-            Ok(text) => text,
+            Ok(Some(text)) => text,
+            Ok(None) => {
+                later = Some(number);
+                break;
+            }
             Err(why) => {
                 stopped = Some((number, why));
                 break;
@@ -78,7 +83,7 @@ pub(crate) fn find(
             }
         }
     }
-    if found == 0 && stopped.is_none() {
+    if found == 0 && stopped.is_none() && later.is_none() {
         let from = if start_page == 1 && offset == 1 {
             String::new()
         } else {
@@ -91,6 +96,13 @@ pub(crate) fn find(
     }
     if let (Some((number, why)), 0) = (&stopped, found) {
         return Err(format!("page {number}: {why}"));
+    }
+    if let Some(number) = later {
+        out.push_str(&format!(
+            "({} before page {number} of {count}; find on with page {number})\n",
+            matches(found)
+        ));
+        return Ok(out);
     }
     out.push_str(&match (next, stopped) {
         (_, Some((number, why))) => format!(
