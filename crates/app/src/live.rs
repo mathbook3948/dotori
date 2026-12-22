@@ -167,6 +167,31 @@ pub(crate) fn looked(path: &Path, vault: &Vault) -> Looked {
     (crate::settings::changes(path), vault.changes().ok())
 }
 
+/// Which looks the daemon has applied. A look whose settings did not read is not applied, so it
+/// is read again at the next look, and is told of once.
+#[derive(Default)]
+struct Looks {
+    applied: Option<Looked>,
+    unread: Option<Looked>,
+}
+
+impl Looks {
+    fn differs(&self, now: Looked) -> bool {
+        self.applied != Some(now)
+    }
+
+    fn took(&mut self, now: Looked, read: bool) -> bool {
+        if read {
+            self.applied = Some(now);
+            self.unread = None;
+            return false;
+        }
+        let told = self.unread == Some(now);
+        self.unread = Some(now);
+        !told
+    }
+}
+
 /// What the daemon follows.
 pub(crate) struct Followed {
     pub(crate) home: Home,
@@ -192,7 +217,7 @@ pub(crate) struct Followed {
 /// `relayed_at`, the look taken before the servers were first relayed.
 pub(crate) async fn follow(followed: Followed) {
     let path = followed.home.settings();
-    let mut seen = None;
+    let mut looks = Looks::default();
     let mut prints: Vec<(&str, u64)> = Vec::new();
     let mut standing = None;
     loop {
@@ -203,18 +228,20 @@ pub(crate) async fn follow(followed: Followed) {
                 .await
                 .ok()
         };
-        if now.is_some() && now != seen {
-            let reload = now != followed.relayed_at;
-            seen = now;
+        if let Some(now) = now.filter(|now| looks.differs(*now)) {
+            let reload = Some(now) != followed.relayed_at;
             take_settings(&followed.home);
-            match Settings::load(&path) {
-                Ok(settings) => {
-                    standing = Some(apply(&followed, &settings, reload));
-                    prints = fill(&followed, &settings, &prints);
-                }
-                Err(error) => eprintln!(
+            let read = Settings::load(&path);
+            if looks.took(now, read.is_ok())
+                && let Err(error) = &read
+            {
+                eprintln!(
                     "dotori: the changed settings do not read, so the last ones stay: {error}"
-                ),
+                );
+            }
+            if let Ok(settings) = read {
+                standing = Some(apply(&followed, &settings, reload));
+                prints = fill(&followed, &settings, &prints);
             }
         }
         if let Some(standing) = standing {
