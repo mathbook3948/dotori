@@ -15,6 +15,7 @@ use dotori_link::window::FactRow;
 use dotori_link::window::FromWindow;
 use dotori_link::window::Glance;
 use dotori_link::window::Hello;
+use dotori_link::window::KeptFile;
 use dotori_link::window::Learned;
 use dotori_link::window::MemoryList;
 use dotori_link::window::RoutineList;
