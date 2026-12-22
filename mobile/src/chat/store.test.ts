@@ -11,6 +11,7 @@ import {
 } from "../link/link";
 import { fakeLink } from "../link/fake";
 import { dayName } from "./days";
+import { going } from "./jobs";
 import {
   chatStore,
   roomKey,
@@ -228,7 +229,7 @@ test("the PC sending everything again replaces the lines and keeps the reply", (
   store.reply(hi);
   fake.send({ kind: "again" });
   fake.send({ kind: "line", line: hi });
-  fake.send({ kind: "live" });
+  fake.send({ kind: "live", at: null });
   expect(store.snapshot()).toMatchObject({
     lines: [hi],
     replying: hi,
@@ -267,7 +268,7 @@ test("dotori at work shows on while other pages hear from the PC, and ends when 
   const fake = recordingLink();
   const store = chatStore(fake.link);
   const stop = store.subscribe(() => {});
-  fake.send({ kind: "live" });
+  fake.send({ kind: "live", at: null });
   fake.send({ kind: "working", busy: true });
   fake.send({ kind: "screenDown" });
   fake.send({ kind: "noticesGone" });
@@ -655,6 +656,21 @@ test("the clock ticks only while a job runs and someone looks", async () => {
   leave();
 });
 
+test("a running job is timed by the PC's clock when the phone's runs ahead", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link, () => new Date(900_000));
+  const leave = store.subscribe(() => {});
+  fake.send({ kind: "live", at: 600_000 });
+  fake.send({ kind: "job", job: JOB });
+  fake.send({
+    kind: "jobNow",
+    now: { id: "j1", started: 590_000, steps: [], count: 0, ended: null },
+  });
+  const { jobs, clock } = store.snapshot();
+  expect(going(JOB, jobs.get("j1"), clock).took).toBe("0:10");
+  leave();
+});
+
 test("a job opens in its sheet and closes", () => {
   const store = chatStore(recordingLink().link);
   store.openJob("j1");
@@ -678,7 +694,7 @@ test("a backlog shows in one change once the PC says it is live, and later lines
   fake.send({ kind: "working", busy: true });
   expect(heard).toBe(before);
   expect(store.snapshot().lines).toEqual([]);
-  fake.send({ kind: "live" });
+  fake.send({ kind: "live", at: null });
   expect(heard).toBe(before + 1);
   expect(store.snapshot().items.map((item) => item.id)).toEqual([
     "1",
@@ -704,7 +720,7 @@ test("a backlog sent again replaces the lines shown before it in one change", ()
   fake.send({ kind: "again" });
   const cleared = heard;
   fake.send({ kind: "line", line: line("1", "owner", "new") });
-  fake.send({ kind: "live" });
+  fake.send({ kind: "live", at: null });
   expect(heard).toBe(cleared + 1);
   expect(store.snapshot().lines.map((said) => said.text)).toEqual(["new"]);
 });

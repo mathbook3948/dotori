@@ -169,3 +169,15 @@ fn a_phone_and_a_pc_of_the_version_before_still_read_each_others_settings_and_pe
         SettingsValue::Text { blank, .. } if blank.is_empty()
     ));
 }
+
+#[test]
+fn a_window_reads_the_pcs_clock_where_the_backlog_ends_and_none_from_a_pc_before() {
+    assert_eq!(
+        serde_json::to_value(ToWindow::Live { at: 1700 }).expect("written"),
+        json!({ "kind": "live", "at": 1700 })
+    );
+    assert_eq!(
+        serde_json::from_value::<ToWindow>(json!({ "kind": "live" })).expect("read"),
+        ToWindow::Live { at: 0 }
+    );
+}

@@ -221,6 +221,11 @@ export function chatStore(
   let early: LinkEvent[] = [];
   let carrying: ReadonlyMap<string, string> = new Map();
   let quiet = false;
+  let ahead = 0;
+
+  function pcClock(): number {
+    return now().getTime() - ahead;
+  }
 
   function running(next: Chat): boolean {
     return next.cards.some(
@@ -232,7 +237,7 @@ export function chatStore(
   function keepTicking(next: Chat) {
     if (running(next) && listeners.size > 0) {
       ticking ??= setInterval(() => {
-        change({ ...chat, clock: now().getTime() });
+        change({ ...chat, clock: pcClock() });
       }, JOB_TICK_MS);
     } else if (ticking !== null) {
       clearInterval(ticking);
@@ -308,7 +313,7 @@ export function chatStore(
     change({
       ...chat,
       cards: [...chat.cards, handing],
-      clock: now().getTime(),
+      clock: pcClock(),
     });
   }
 
@@ -316,7 +321,7 @@ export function chatStore(
     change({
       ...chat,
       jobs: new Map([...chat.jobs, [news.id, news]]),
-      clock: now().getTime(),
+      clock: pcClock(),
     });
   }
 
@@ -463,6 +468,7 @@ export function chatStore(
           early = [];
           hear(event);
         } else if (event.kind === "live") {
+          ahead = event.at === null ? 0 : now().getTime() - event.at;
           caughtUp();
         } else if (live) {
           hear(event);
@@ -534,7 +540,7 @@ export function chatStore(
     },
     openJob(id) {
       if (chat.opened !== id) {
-        change({ ...chat, opened: id, clock: now().getTime() });
+        change({ ...chat, opened: id, clock: pcClock() });
       }
     },
     closeJob() {

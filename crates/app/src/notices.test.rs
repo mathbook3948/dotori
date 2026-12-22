@@ -306,7 +306,7 @@ async fn a_click_opens_the_window_at_what_the_notification_was_about() {
     let mut lines = tokio::io::BufReader::new(read).lines();
     loop {
         let line = lines.next_line().await.expect("read").expect("a line");
-        if matches!(serde_json::from_str(&line), Ok(ToWindow::Live)) {
+        if matches!(serde_json::from_str(&line), Ok(ToWindow::Live { .. })) {
             break;
         }
     }

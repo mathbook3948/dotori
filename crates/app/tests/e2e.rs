@@ -308,7 +308,7 @@ async fn a_model_changed_in_the_settings_answers_the_next_message_without_a_rest
     window
         .until("the backlog to end and the first greeting", |event| {
             match event {
-                ToWindow::Live => live = true,
+                ToWindow::Live { .. } => live = true,
                 ToWindow::Reply { text, .. } if text == model::GREETED => {
                     greeted = true;
                 }
@@ -355,7 +355,7 @@ async fn a_long_conversation_is_summarized_and_what_the_owner_said_in_it_is_extr
     window
         .until("the backlog to end and the first greeting", |event| {
             match event {
-                ToWindow::Live => live = true,
+                ToWindow::Live { .. } => live = true,
                 ToWindow::Reply { text, .. } if text == model::GREETED => {
                     greeted = true;
                 }
@@ -420,7 +420,7 @@ async fn a_model_that_fails_tells_the_window_and_answers_when_the_owner_tries_ag
     window
         .until("the backlog to end and the first greeting", |event| {
             match event {
-                ToWindow::Live => live = true,
+                ToWindow::Live { .. } => live = true,
                 ToWindow::Reply { text, .. } if text == model::GREETED => {
                     greeted = true;
                 }
@@ -471,7 +471,7 @@ async fn a_stopping_dotori_tells_the_window_before_hanging_up() {
     let mut window = Window::open(&home).await;
     window
         .until("the backlog to end", |event| {
-            matches!(event, ToWindow::Live).then_some(())
+            matches!(event, ToWindow::Live { .. }).then_some(())
         })
         .await;
     let pid = running.daemon.id().expect("running");
@@ -512,7 +512,7 @@ async fn a_process_on_the_port_of_a_dotori_that_died_never_hears_a_window() {
     let mut window = Window::open(&home).await;
     window
         .until("the backlog to end", |event| {
-            matches!(event, ToWindow::Live).then_some(())
+            matches!(event, ToWindow::Live { .. }).then_some(())
         })
         .await;
     drop(window);
@@ -545,7 +545,7 @@ async fn a_process_on_the_port_of_a_dotori_that_died_never_hears_a_window() {
     let mut window = Window::open(&home).await;
     window
         .until("the backlog to end", |event| {
-            matches!(event, ToWindow::Live).then_some(())
+            matches!(event, ToWindow::Live { .. }).then_some(())
         })
         .await;
     assert_ne!(
@@ -572,7 +572,7 @@ async fn an_ask_to_quit_ends_dotori_and_closes_its_windows() {
     let mut window = Window::open(&home).await;
     window
         .until("the backlog to end", |event| {
-            matches!(event, ToWindow::Live).then_some(())
+            matches!(event, ToWindow::Live { .. }).then_some(())
         })
         .await;
 

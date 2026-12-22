@@ -116,7 +116,7 @@ impl Window {
     async fn next(&mut self) -> Option<ToWindow> {
         loop {
             match self.next_raw().await? {
-                ToWindow::Live | ToWindow::Working { .. } => continue,
+                ToWindow::Live { .. } | ToWindow::Working { .. } => continue,
                 event => return Some(event),
             }
         }
@@ -288,7 +288,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
         late.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(late.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(late.next_raw().await, Some(ToWindow::Live { .. })));
 }
 
 #[tokio::test]
@@ -301,7 +301,11 @@ async fn windows_hear_when_dotori_starts_and_stops_working() {
         window.next_raw().await,
         Some(ToWindow::Working { busy: true })
     );
-    assert_eq!(window.next_raw().await, Some(ToWindow::Live));
+    let before = dotori_core::clock::now_ms();
+    let Some(ToWindow::Live { at }) = window.next_raw().await else {
+        panic!("the backlog did not end");
+    };
+    assert!(at >= before - 60_000 && at <= dotori_core::clock::now_ms());
 
     channel.working(false);
     assert_eq!(
@@ -354,7 +358,10 @@ async fn windows_hear_again_whether_dotori_works_while_nothing_changes() {
         window.next_raw().await,
         Some(ToWindow::Working { busy: true })
     );
-    assert_eq!(window.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(
+        window.next_raw().await,
+        Some(ToWindow::Live { .. })
+    ));
 
     for _ in 0..2 {
         assert_eq!(
@@ -1284,7 +1291,7 @@ fn now_secs() -> u64 {
 async fn heard(phone: &away::Window) -> Option<ToWindow> {
     loop {
         match time::timeout(WAIT, phone.next()).await.expect("in time")? {
-            ToWindow::Live | ToWindow::Working { .. } => continue,
+            ToWindow::Live { .. } | ToWindow::Working { .. } => continue,
             line => return Some(untimed(line)),
         }
     }
@@ -1537,7 +1544,10 @@ async fn a_reveal_reaches_open_windows_and_is_not_kept_in_the_conversation() {
         window.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(window.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(
+        window.next_raw().await,
+        Some(ToWindow::Live { .. })
+    ));
 
     channel.reveal(Spot::Ask { id: 7 });
 
@@ -1566,7 +1576,10 @@ async fn a_window_that_connects_soon_after_a_reveal_hears_it_once_caught_up() {
         window.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(window.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(
+        window.next_raw().await,
+        Some(ToWindow::Live { .. })
+    ));
     assert_eq!(
         window.next_raw().await,
         Some(ToWindow::Reveal {
@@ -1593,7 +1606,10 @@ async fn a_reveal_nobody_heard_in_time_is_let_go() {
         window.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(window.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(
+        window.next_raw().await,
+        Some(ToWindow::Live { .. })
+    ));
     channel.reveal(Spot::Ask { id: 1 });
     assert_eq!(
         window.next_raw().await,
@@ -1612,7 +1628,10 @@ async fn a_reveal_a_window_took_is_not_heard_by_the_next_window() {
         first.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(first.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(
+        first.next_raw().await,
+        Some(ToWindow::Live { .. })
+    ));
     assert_eq!(
         first.next_raw().await,
         Some(ToWindow::Reveal {
@@ -1626,7 +1645,10 @@ async fn a_reveal_a_window_took_is_not_heard_by_the_next_window() {
         second.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(second.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(
+        second.next_raw().await,
+        Some(ToWindow::Live { .. })
+    ));
     assert!(
         time::timeout(Duration::from_millis(200), second.lines.next_line())
             .await
@@ -1643,7 +1665,7 @@ async fn a_reveal_sent_to_an_open_window_is_not_held_for_one_that_connects_later
         open.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(open.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(open.next_raw().await, Some(ToWindow::Live { .. })));
     channel.reveal(Spot::End);
     assert_eq!(
         open.next_raw().await,
@@ -1657,7 +1679,10 @@ async fn a_reveal_sent_to_an_open_window_is_not_held_for_one_that_connects_later
         later.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(later.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(
+        later.next_raw().await,
+        Some(ToWindow::Live { .. })
+    ));
     assert!(
         time::timeout(Duration::from_millis(200), later.lines.next_line())
             .await
@@ -1685,10 +1710,10 @@ async fn a_reveal_waits_for_a_window_here_while_only_a_phone_is_open() {
         time::timeout(WAIT, away.next()).await.expect("in time"),
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(
+    assert!(matches!(
         time::timeout(WAIT, away.next()).await.expect("in time"),
-        Some(ToWindow::Live)
-    );
+        Some(ToWindow::Live { .. })
+    ));
 
     home.channel.reveal(Spot::Ask { id: 4 });
     let mut desk = Window::open(&home.address).await;
@@ -1697,7 +1722,7 @@ async fn a_reveal_waits_for_a_window_here_while_only_a_phone_is_open() {
         desk.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(desk.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(desk.next_raw().await, Some(ToWindow::Live { .. })));
     assert_eq!(
         desk.next_raw().await,
         Some(ToWindow::Reveal {

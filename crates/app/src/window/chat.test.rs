@@ -545,7 +545,7 @@ fn what_was_typed_in_a_form_card_stays_when_the_daemon_sends_everything_again(
     wired.updates.send(Update::Event(form())).expect("sent");
     wired
         .updates
-        .send(Update::Event(ToWindow::Live))
+        .send(Update::Event(ToWindow::Live { at: 0 }))
         .expect("sent");
     cx.run_until_parked();
 
@@ -795,7 +795,7 @@ fn only_what_dotori_says_now_moves_in_and_the_history_stays_still(cx: &mut TestA
         Update::Connected,
         owner("어제 한 말"),
         reply("어제 답"),
-        Update::Event(ToWindow::Live),
+        Update::Event(ToWindow::Live { at: 0 }),
         owner("지금 한 말"),
         reply("지금 답"),
     ] {
@@ -816,7 +816,11 @@ fn dotori_shows_it_works_while_the_daemon_says_so_and_not_while_it_waits_on_the_
 ) {
     let (view, cx, wired) = open(cx);
     let busy = |busy| Update::Event(ToWindow::Working { busy });
-    for update in [Update::Connected, Update::Event(ToWindow::Live), busy(true)] {
+    for update in [
+        Update::Connected,
+        Update::Event(ToWindow::Live { at: 0 }),
+        busy(true),
+    ] {
         wired.updates.send(update).expect("sent");
     }
     cx.run_until_parked();
@@ -1773,7 +1777,7 @@ fn dotori_starting_work_keeps_a_long_conversation_at_its_end(cx: &mut TestAppCon
     }
     wired
         .updates
-        .send(Update::Event(ToWindow::Live))
+        .send(Update::Event(ToWindow::Live { at: 0 }))
         .expect("sent");
     cx.run_until_parked();
     view.read_with(cx, |view, _| {
@@ -1843,7 +1847,7 @@ fn allowing_a_call_while_dotori_works_makes_room_for_the_thinking_mark(cx: &mut 
             face: None,
         },
         ToWindow::Working { busy: true },
-        ToWindow::Live,
+        ToWindow::Live { at: 0 },
     ] {
         wired.updates.send(Update::Event(event)).expect("sent");
     }
@@ -2176,7 +2180,7 @@ fn dotori_still_shows_it_works_after_the_owner_puts_the_card_away(cx: &mut TestA
     let (view, cx, wired) = open(cx);
     for update in [
         Update::Connected,
-        Update::Event(ToWindow::Live),
+        Update::Event(ToWindow::Live { at: 0 }),
         Update::Event(ToWindow::Working { busy: true }),
     ] {
         wired.updates.send(update).expect("sent");
@@ -3046,7 +3050,7 @@ fn a_failure_in_the_backlog_is_folded_and_only_the_last_one_asks(cx: &mut TestAp
         failed(Failure::Busy, "old too"),
         reply("답"),
         failed(Failure::Missing, "last"),
-        Update::Event(ToWindow::Live),
+        Update::Event(ToWindow::Live { at: 0 }),
     ] {
         wired.updates.send(update).expect("sent");
     }
@@ -3705,7 +3709,7 @@ fn long_conversation(
     }
     wired
         .updates
-        .send(Update::Event(ToWindow::Live))
+        .send(Update::Event(ToWindow::Live { at: 0 }))
         .expect("sent");
     cx.run_until_parked();
     (view, cx, wired)
@@ -3849,7 +3853,7 @@ fn a_backlog_read_again_after_a_reconnect_is_marked_afresh(cx: &mut TestAppConte
                 cx,
             );
         }
-        view.apply(Update::Event(ToWindow::Live), cx);
+        view.apply(Update::Event(ToWindow::Live { at: 0 }), cx);
         cx.notify();
     });
     cx.run_until_parked();
@@ -4147,7 +4151,7 @@ fn a_right_click_answers_dotoris_reply_and_the_message_carries_it(cx: &mut TestA
         Update::Connected,
         owner("내일 일정 알려 줘"),
         reply("9시에 회의가 있어요"),
-        Update::Event(ToWindow::Live),
+        Update::Event(ToWindow::Live { at: 0 }),
     ] {
         wired.updates.send(update).expect("sent");
     }
@@ -4189,7 +4193,7 @@ fn a_right_click_answers_what_a_routine_said_and_its_quote_leads_back(cx: &mut T
             text: String::from("<routine_delivery>chat</routine_delivery>\n오늘은 맑아요"),
             at: 0,
         }),
-        Update::Event(ToWindow::Live),
+        Update::Event(ToWindow::Live { at: 0 }),
     ] {
         wired.updates.send(update).expect("sent");
     }
@@ -4282,7 +4286,7 @@ fn a_message_shows_what_it_answers_and_leads_back_to_it(cx: &mut TestAppContext)
             quote: Some(quote.clone()),
             at: 0,
         }),
-        Update::Event(ToWindow::Live),
+        Update::Event(ToWindow::Live { at: 0 }),
     ] {
         wired.updates.send(update).expect("sent");
     }
@@ -4614,7 +4618,7 @@ fn a_quote_pressed_at_the_latest_line_glides_up_to_the_line_it_answers(cx: &mut 
             quote: Some(quote),
             at: 0,
         }),
-        Update::Event(ToWindow::Live),
+        Update::Event(ToWindow::Live { at: 0 }),
     ] {
         wired.updates.send(update).expect("sent");
     }
@@ -4665,7 +4669,7 @@ fn ask_card_then_a_long_conversation(
     }
     wired
         .updates
-        .send(Update::Event(ToWindow::Live))
+        .send(Update::Event(ToWindow::Live { at: 0 }))
         .expect("sent");
     cx.run_until_parked();
     (view, cx, wired)

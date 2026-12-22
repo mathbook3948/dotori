@@ -509,7 +509,8 @@ export function heardEvent(
     return { kind: "again" };
   }
   if (field(said, "kind") === "live") {
-    return { kind: "live" };
+    const at = field(said, "at");
+    return { kind: "live", at: typeof at === "number" && at > 0 ? at : null };
   }
   if (field(said, "kind") === "working") {
     return { kind: "working", busy: field(said, "busy") === true };

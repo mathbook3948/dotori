@@ -303,7 +303,7 @@ impl ChatView {
         let (body, hover) = match event {
             ToWindow::BrowserAt { .. }
             | ToWindow::Named { .. }
-            | ToWindow::Live
+            | ToWindow::Live { .. }
             | ToWindow::Working { .. }
             | ToWindow::Decided { .. }
             | ToWindow::Lapsed { .. }

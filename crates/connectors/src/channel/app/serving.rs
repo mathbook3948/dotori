@@ -11,6 +11,7 @@ use std::time::Duration;
 use std::time::SystemTime;
 
 use dotori_core::channel::Inbox;
+use dotori_core::clock::now_ms;
 use dotori_core::message::Attachment;
 use dotori_core::message::Content;
 use serde_json::Value;
@@ -643,7 +644,7 @@ async fn catch_up(
     if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {
         write.send(&line).await?;
     }
-    if let Ok(line) = serde_json::to_string(&ToWindow::Live) {
+    if let Ok(line) = serde_json::to_string(&ToWindow::Live { at: now_ms() }) {
         write.send(&line).await?;
     }
     if let Some(line) = revealed {

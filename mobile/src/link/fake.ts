@@ -366,7 +366,7 @@ export function fakeLink(
       for (const said of sampleBacklog(pc.backlog)) {
         broadcast(said.speaker, said.text, plainBlocks(said.text), null);
       }
-      receive({ kind: "live" });
+      receive({ kind: "live", at: null });
       const later = pc.later;
       if (later !== null) {
         setTimeout(() => {

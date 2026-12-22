@@ -767,8 +767,13 @@ pub enum ToWindow {
     /// kept in the conversation.
     BrowserAt { pc: String, here: bool },
     /// Everything before this came from the backlog, and what follows happens now. Sent once to
-    /// each window, so it can let new lines move in without moving the history.
-    Live,
+    /// each window, so it can let new lines move in without moving the history. `at` is this
+    /// PC's clock as it says so, or 0 from a PC that does not tell, for a window whose own clock
+    /// differs to tell how long ago the times this PC stamped were.
+    Live {
+        #[serde(default)]
+        at: i64,
+    },
     /// Whether dotori is at work now, thinking or running tools. Sent to a window when it
     /// connects, whenever it changes, and again every [`STILL`], and never kept in the
     /// conversation.
