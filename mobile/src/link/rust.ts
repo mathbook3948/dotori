@@ -636,10 +636,6 @@ export function removeSkillLine(name: string, base: string): string {
   return JSON.stringify({ kind: "remove_skill", name, base });
 }
 
-export function confirmSkillLine(name: string, base: string): string {
-  return JSON.stringify({ kind: "confirm_skill", name, base });
-}
-
 export function memoryLine(query: string): string {
   return JSON.stringify({ kind: "memory", query });
 }
@@ -969,7 +965,6 @@ function skillPageOf(said: unknown, read: Read): SkillPage | null {
     body: read(text),
     text,
     base,
-    confirmed: field(said, "confirmed") === true,
     files: listed(said, "files").map((file, n, all) => ({
       id: `${String(n)}:${wordOf(file, "path")}`,
       path: wordOf(file, "path"),
@@ -1070,9 +1065,6 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     removeSkill(name, base) {
       return line.say(removeSkillLine(name, base));
-    },
-    confirmSkill(name, base) {
-      return line.say(confirmSkillLine(name, base));
     },
     memory(query) {
       return line.say(memoryLine(query));

@@ -137,13 +137,6 @@ impl SkillsView {
         };
         let tools = match &detail.edit {
             None => div()
-                .when(!detail.skill.confirmed, |tools| {
-                    tools.child(
-                        icon_button("skill-confirm", CHECK_ICON, said.confirm, theme)
-                            .in_tab_order(theme)
-                            .on_click(cx.listener(|view, _, _, cx| view.confirm(cx))),
-                    )
-                })
                 .child(
                     icon_button(
                         "skill-copy",

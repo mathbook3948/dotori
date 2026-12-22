@@ -437,47 +437,6 @@ fn removing_a_skill_that_changed_since_the_owner_saw_it_is_refused(cx: &mut Test
 }
 
 #[gpui::test]
-fn a_skill_written_from_a_site_is_confirmed_only_by_the_owner(cx: &mut TestAppContext) {
-    let (home, root) = seeded("confirm");
-    write(
-        &home,
-        "shop-example",
-        "SKILL.md",
-        "---\nname: shop-example\ndescription: Order on the shop.\nmetadata:\n  dotori-origin: https://shop.example\n  dotori-unconfirmed: 'true'\n---\n\nOpen Orders.\n",
-    );
-    let (view, cx) = opened(cx, &home);
-
-    click(cx, "skill-shop-example");
-    assert!(cx.debug_bounds("skill-confirm").is_some());
-    let store = Skills::of(&home);
-    store.scan(1).expect("scanned");
-    assert!(
-        !store
-            .index()
-            .is_some_and(|index| index.contains("shop-example"))
-    );
-
-    click(cx, "skill-confirm");
-
-    let kept = skills::read(&home.skill_files(), "shop-example").expect("still a skill");
-    assert!(kept.confirmed);
-    assert_eq!(kept.body, "Open Orders.");
-    assert_eq!(
-        view.read_with(cx, |view, _| view
-            .open
-            .as_ref()
-            .map(|detail| (detail.skill.name.clone(), detail.skill.confirmed))),
-        Some((String::from("shop-example"), true))
-    );
-    assert!(
-        Skills::of(&home)
-            .index()
-            .is_some_and(|index| index.contains("shop-example"))
-    );
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
 fn removing_a_skill_deletes_its_folder_and_leaves_the_page(cx: &mut TestAppContext) {
     let (home, root) = seeded("remove");
     let (view, cx) = opened(cx, &home);

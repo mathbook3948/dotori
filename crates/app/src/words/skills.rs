@@ -27,13 +27,10 @@ pub(crate) struct Skills {
     pub(crate) site: &'static str,
     /// What a folder that is not a skill says under its name.
     pub(crate) broken: &'static str,
-    /// What a skill written from a site's pages says under its name until the owner confirms it.
-    pub(crate) unconfirmed: &'static str,
     /// The names of the parts of one skill: its text and its other files.
     pub(crate) body_title: &'static str,
     pub(crate) files_title: &'static str,
     /// The names of the icon buttons of one skill.
-    pub(crate) confirm: &'static str,
     pub(crate) edit: &'static str,
     pub(crate) copy: &'static str,
     pub(crate) remove: &'static str,
@@ -71,10 +68,8 @@ pub(crate) const KOREAN: Skills = Skills {
     files: |count| format!("{count}개"),
     site: "사이트",
     broken: "읽지 못했어요. 폴더 안의 파일을 고쳐 보세요.",
-    unconfirmed: "확인 전",
     body_title: "본문",
     files_title: "다른 파일",
-    confirm: "확인",
     edit: "본문 고치기",
     copy: "본문 복사",
     remove: "스킬 지우기",
@@ -124,10 +119,8 @@ pub(crate) const ENGLISH: Skills = Skills {
     },
     site: "Site",
     broken: "I couldn't read it. Try fixing the files in the folder.",
-    unconfirmed: "Not confirmed",
     body_title: "Body",
     files_title: "Other files",
-    confirm: "Confirm",
     edit: "Edit body",
     copy: "Copy body",
     remove: "Remove skill",
