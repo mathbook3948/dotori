@@ -232,6 +232,19 @@ pub fn same_program() -> std::io::Result<std::path::PathBuf> {
     own_program()
 }
 
+/// A command that starts [`same_program`], named to the system as this program in its place, so
+/// what it starts is listed under the program's own name.
+pub fn same_command() -> std::io::Result<std::process::Command> {
+    #[cfg_attr(
+        not(unix),
+        expect(unused_mut, reason = "only Unix names a command apart")
+    )]
+    let mut command = command(same_program()?);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::arg0(&mut command, own_program()?);
+    Ok(command)
+}
+
 fn in_place(
     program: std::path::PathBuf,
     there: impl Fn(&std::path::Path) -> bool,

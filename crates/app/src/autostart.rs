@@ -3,6 +3,7 @@
 //! [`IN_TRAY`], so it stays in the tray, while the launcher's start carries nothing and opens a
 //! window.
 
+#[cfg(not(target_os = "windows"))]
 use std::env;
 #[cfg(not(target_os = "windows"))]
 use std::fs;
