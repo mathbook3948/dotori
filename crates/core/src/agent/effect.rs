@@ -23,13 +23,17 @@ pub(crate) enum Effect {
         content: Content,
     },
     Show(Traffic),
-    /// The shell adds the current tool specs to build the request.
+    /// The shell adds the current tool specs to build the request. `gather` is the wait for more
+    /// owner messages still running. The call may be cancelled until it ends, so a model that
+    /// starts over after a dropped request is called only then.
     CallModel {
         call: CallId,
         conversation: Vec<Entry>,
+        gather: Option<GatherId>,
     },
     CancelModel(CallId),
-    /// The shell waits, then sends `Event::Gathered` with the same id.
+    /// The shell waits, then sends `Event::Gathered` with the same id. It comes before the call
+    /// that carries the same id.
     Gather(GatherId),
     /// A result nobody waits for any more is ignored.
     Summarize {

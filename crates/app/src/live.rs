@@ -106,6 +106,10 @@ impl Model for LiveModel {
         Box::pin(async move { model.task(request).await })
     }
 
+    fn restarts_when_dropped(&self) -> bool {
+        self.now().restarts_when_dropped()
+    }
+
     fn room(&self) -> Room {
         self.now().room()
     }

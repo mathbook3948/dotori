@@ -99,6 +99,10 @@ impl Model for MainModel {
         })
     }
 
+    fn restarts_when_dropped(&self) -> bool {
+        self.model.restarts_when_dropped()
+    }
+
     fn room(&self) -> Room {
         self.model.room()
     }

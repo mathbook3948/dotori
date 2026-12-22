@@ -14,6 +14,7 @@ use crate::agent::state::AgentState;
 use crate::agent::state::Arrival;
 use crate::agent::state::MessageKey;
 use crate::agent::state::Phase;
+use crate::agent::state::Reply;
 use crate::agent::state::Summarizing;
 use crate::carried::Reason;
 use crate::carried::carried;
@@ -85,10 +86,7 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
             record,
             ack,
         } => on_returned(state, spec, outcome, record, ack),
-        Event::Forgotten { entries } => {
-            on_forgotten(state, &entries);
-            Vec::new()
-        }
+        Event::Forgotten { entries } => on_forgotten(state, &entries),
         Event::Shutdown { handing_off } => {
             state.handing_off |= handing_off;
             on_shutdown(state)
@@ -147,7 +145,7 @@ fn on_received(
     effects
 }
 
-fn on_forgotten(state: &mut AgentState, entries: &[Entry]) {
+fn on_forgotten(state: &mut AgentState, entries: &[Entry]) -> Vec<Effect> {
     let mut first: Option<usize> = None;
     for forgotten in entries {
         let Some(index) = state
@@ -161,7 +159,7 @@ fn on_forgotten(state: &mut AgentState, entries: &[Entry]) {
         first = Some(first.map_or(index, |first| first.min(index)));
     }
     let Some(first) = first else {
-        return;
+        return Vec::new();
     };
     state.summarizing = Summarizing::Idle;
     for index in (first..state.conversation.len()).rev() {
@@ -169,6 +167,7 @@ fn on_forgotten(state: &mut AgentState, entries: &[Entry]) {
             remove(state, index);
         }
     }
+    call_over(state)
 }
 
 fn remove(state: &mut AgentState, index: usize) {
@@ -180,7 +179,7 @@ fn remove(state: &mut AgentState, index: usize) {
             *answered -= 1;
         }
     }
-    if let Phase::Thinking { answered, .. } = &mut state.phase
+    if let Phase::Thinking { answered, .. } | Phase::Replied { answered, .. } = &mut state.phase
         && *answered > index
     {
         *answered -= 1;
@@ -193,15 +192,44 @@ fn on_model_done(
     result: Result<ModelReply, ModelError>,
     holds_words: bool,
 ) -> Vec<Effect> {
-    let (after, answered, reminded) = match state.phase {
+    let (after, answered, reminded, gather) = match state.phase {
         Phase::Thinking {
             call: current,
             after,
             answered,
             reminded,
-        } if current == call => (after, answered, reminded),
+            gather,
+        } if current == call => (after, answered, reminded, gather),
         _ => return Vec::new(),
     };
+    let reply = Reply {
+        result,
+        holds_words,
+    };
+    let Some(gather) = gather else {
+        return run_reply(state, reply, after, answered, reminded);
+    };
+    state.phase = Phase::Replied {
+        gather,
+        reply: Box::new(reply),
+        after,
+        answered,
+        reminded,
+    };
+    Vec::new()
+}
+
+fn run_reply(
+    state: &mut AgentState,
+    reply: Reply,
+    after: AfterReply,
+    answered: usize,
+    reminded: bool,
+) -> Vec<Effect> {
+    let Reply {
+        result,
+        holds_words,
+    } = reply;
     let reply = match result {
         Ok(reply) => reply,
         Err(error) => {
@@ -295,8 +323,23 @@ fn retryable(conversation: &[Entry]) -> bool {
 }
 
 fn on_gathered(state: &mut AgentState, gather: GatherId) -> Vec<Effect> {
-    match state.phase {
-        Phase::Gathering { gather: current } if current == gather => call_model(state),
+    match &mut state.phase {
+        Phase::Thinking { gather: waited, .. } if *waited == Some(gather) => {
+            *waited = None;
+            Vec::new()
+        }
+        Phase::Replied {
+            gather: current, ..
+        } if *current == gather => match mem::replace(&mut state.phase, Phase::Idle) {
+            Phase::Replied {
+                reply,
+                after,
+                answered,
+                reminded,
+                ..
+            } => run_reply(state, *reply, after, answered, reminded),
+            _ => Vec::new(),
+        },
         _ => Vec::new(),
     }
 }
@@ -382,7 +425,7 @@ fn on_tool_done(
             ..
         } => (waiting, Some((call_again, went, asked))),
         Phase::Stopping { waiting } => (waiting, None),
-        Phase::Idle | Phase::Gathering { .. } | Phase::Thinking { .. } => return Vec::new(),
+        Phase::Idle | Phase::Thinking { .. } | Phase::Replied { .. } => return Vec::new(),
     };
     let Some(call) = waiting.remove(&run) else {
         return Vec::new();
@@ -477,7 +520,7 @@ fn stop(state: &mut AgentState) -> Effect {
 fn on_shutdown(state: &mut AgentState) -> Vec<Effect> {
     let mut effects = Vec::new();
     let waiting = match mem::replace(&mut state.phase, Phase::Idle) {
-        Phase::Idle | Phase::Gathering { .. } => HashMap::new(),
+        Phase::Idle | Phase::Replied { .. } => HashMap::new(),
         Phase::Thinking { call, .. } => {
             effects.push(Effect::CancelModel(call));
             HashMap::new()
@@ -501,12 +544,19 @@ fn on_shutdown(state: &mut AgentState) -> Vec<Effect> {
 fn absorb(state: &mut AgentState, arrival: Arrival) -> Vec<Effect> {
     match (&mut state.phase, arrival) {
         (Phase::Idle, Arrival::Joins) => call_model(state),
-        (Phase::Idle | Phase::Gathering { .. }, Arrival::Interrupts) => vec![gather(state)],
-        (Phase::Gathering { .. }, Arrival::Joins) => Vec::new(),
+        (Phase::Idle | Phase::Replied { .. }, Arrival::Interrupts) => call_and_gather(state),
         (Phase::Thinking { call, .. }, Arrival::Interrupts) => {
-            let cancelled = *call;
-            vec![Effect::CancelModel(cancelled), gather(state)]
+            let mut effects = vec![Effect::CancelModel(*call)];
+            effects.extend(call_and_gather(state));
+            effects
         }
+        (
+            Phase::Thinking {
+                gather: Some(_), ..
+            }
+            | Phase::Replied { .. },
+            Arrival::Joins,
+        ) => call_over(state),
         (Phase::Thinking { after, .. }, Arrival::Joins) => {
             *after = AfterReply::CallAgain;
             Vec::new()
@@ -622,13 +672,34 @@ fn origin(seen: &[Entry]) -> Option<Origin> {
     None
 }
 
-fn gather(state: &mut AgentState) -> Effect {
+fn call_and_gather(state: &mut AgentState) -> Vec<Effect> {
     let gather = state.ids.next_gather();
-    state.phase = Phase::Gathering { gather };
-    Effect::Gather(gather)
+    let mut effects = vec![Effect::Gather(gather)];
+    effects.extend(call(state, Some(gather)));
+    effects
+}
+
+fn call_over(state: &mut AgentState) -> Vec<Effect> {
+    match state.phase {
+        Phase::Thinking {
+            call: dropped,
+            gather: Some(gather),
+            ..
+        } => {
+            let mut effects = vec![Effect::CancelModel(dropped)];
+            effects.extend(call(state, Some(gather)));
+            effects
+        }
+        Phase::Replied { gather, .. } => call(state, Some(gather)),
+        _ => Vec::new(),
+    }
 }
 
 fn call_model(state: &mut AgentState) -> Vec<Effect> {
+    call(state, None)
+}
+
+fn call(state: &mut AgentState, gather: Option<GatherId>) -> Vec<Effect> {
     let mut effects = Vec::new();
     if let Summarizing::Running {
         summary,
@@ -645,10 +716,12 @@ fn call_model(state: &mut AgentState) -> Vec<Effect> {
         after: AfterReply::Finish,
         answered: state.conversation.len(),
         reminded: false,
+        gather,
     };
     effects.push(Effect::CallModel {
         call,
         conversation: state.conversation.clone(),
+        gather,
     });
     effects
 }
