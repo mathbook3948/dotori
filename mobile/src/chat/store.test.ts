@@ -264,6 +264,20 @@ test("dotori at work shows until the PC says it stopped or starts over", () => {
   stop();
 });
 
+test("dotori at work shows on while other pages hear from the PC, and ends when the link closes", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link);
+  const stop = store.subscribe(() => {});
+  fake.send({ kind: "live" });
+  fake.send({ kind: "working", busy: true });
+  fake.send({ kind: "screenDown" });
+  fake.send({ kind: "noticesGone" });
+  expect(store.snapshot().working).toBe(true);
+  fake.send({ kind: "closed" });
+  expect(store.snapshot().working).toBe(false);
+  stop();
+});
+
 function answerOf(store: ChatStore, at: number) {
   const card = store.snapshot().cards[at];
   return card?.kind === "ask" ? card.answer : null;
