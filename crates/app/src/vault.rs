@@ -309,9 +309,11 @@ impl Vault {
     }
 
     /// Takes each secret another PC changed later than this one. A secret dated more than a day
-    /// ahead of this PC's clock is left out. Says whether any was taken.
+    /// ahead of this PC's clock is left out, and removed names do not count toward the most
+    /// names taken. Says whether any was taken.
     pub(crate) fn take(&self, copies: &[SecretCopy], now_ms: i64) -> Result<bool, String> {
         let latest = now_ms.saturating_add(FUTURE_TAKEN);
+        let mut held = 0;
         let wanted: Vec<(&str, &SecretCopy)> = copies
             .iter()
             .filter(|copy| copy.changed_ms > 0 && copy.changed_ms <= latest)
@@ -322,7 +324,10 @@ impl Vault {
                 })
             })
             .filter_map(|copy| Some((checked_name(&copy.name).ok()?, copy)))
-            .take(usize::try_from(MAX_SECRETS).unwrap_or(usize::MAX))
+            .filter(|(_, copy)| {
+                held += i64::from(copy.value.is_some());
+                copy.value.is_none() || held <= MAX_SECRETS
+            })
             .collect();
         if wanted.is_empty() {
             return Ok(false);
