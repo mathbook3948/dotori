@@ -66,13 +66,33 @@ fn only_the_selected_bytes_of_each_word_are_marked() {
     let selection = conversation();
     select(&selection, (0, 1, 3), (1, 1, 3));
     let state = selection.0.borrow();
-    let marked = |line, piece, len| state.marked_in(Key { line, piece }, len);
+    let marked = |line, piece, text| state.marked_in(Key { line, piece }, text);
 
-    assert_eq!(marked(0, 0, 6), None, "before the start");
-    assert_eq!(marked(0, 1, 6), Some(3..6), "from where it starts");
-    assert_eq!(marked(1, 0, 2), Some(0..2), "all of a word in between");
-    assert_eq!(marked(1, 1, 9), Some(0..3), "up to where it ends");
-    assert_eq!(marked(1, 2, 8), None, "after the end");
+    assert_eq!(marked(0, 0, "오늘"), None, "before the start");
+    assert_eq!(marked(0, 1, "날짜"), Some(3..6), "from where it starts");
+    assert_eq!(marked(1, 0, "PC"), Some(0..2), "all of a word in between");
+    assert_eq!(marked(1, 1, "날짜는"), Some(0..3), "up to where it ends");
+    assert_eq!(marked(1, 2, "**2026**"), None, "after the end");
+}
+
+#[test]
+fn a_selection_made_before_a_line_was_written_again_shorter_stays_inside_its_words() {
+    let selection = conversation();
+    select(&selection, (1, 0, 0), (1, 3, 9));
+
+    let reply = selection.pen(1);
+    reply.word("A", Joint::Newline, true);
+    reply.word("B", Joint::Space, true);
+    reply.word("C", Joint::Space, true);
+    reply.word("가나", Joint::Space, true);
+    assert_eq!(selection.copied(|_| None).as_deref(), Some("A B C 가나"));
+
+    select(&selection, (1, 3, 1), (1, 3, 4));
+    assert_eq!(selection.copied(|_| None).as_deref(), Some("가"));
+    assert_eq!(
+        around(&selection, (1, 3, 4), State::word_around).as_deref(),
+        Some("가나")
+    );
 }
 
 fn around(

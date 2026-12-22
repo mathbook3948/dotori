@@ -633,7 +633,14 @@ impl SettingsView {
         } else {
             window.focus(&self.picker_focus);
         }
+        self.highlight_sought = self.search.read(cx).text().to_owned();
         cx.notify();
+    }
+
+    pub(super) fn highlighted(&self, shown: usize, cx: &App) -> usize {
+        let kept = self.search.read(cx).text() == self.highlight_sought;
+        let highlight = if kept { self.highlight } else { 0 };
+        highlight.min(shown.saturating_sub(1))
     }
 
     fn step_highlight(&mut self, by: isize, cx: &mut Context<Self>) {
@@ -643,7 +650,11 @@ impl SettingsView {
         let Some(last) = picks.len().checked_sub(1) else {
             return;
         };
-        self.highlight = self.highlight.min(last).saturating_add_signed(by).min(last);
+        self.highlight = self
+            .highlighted(picks.len(), cx)
+            .saturating_add_signed(by)
+            .min(last);
+        self.highlight_sought = self.search.read(cx).text().to_owned();
         self.picker_scroll.scroll_to_item(self.highlight);
         cx.notify();
     }
@@ -652,7 +663,7 @@ impl SettingsView {
         let Some((id, picks)) = self.shown_picks(cx) else {
             return;
         };
-        let Some(pick) = picks.get(self.highlight.min(picks.len().saturating_sub(1))) else {
+        let Some(pick) = picks.get(self.highlighted(picks.len(), cx)) else {
             return;
         };
         self.pick(id, pick.value.clone(), cx);

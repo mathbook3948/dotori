@@ -216,6 +216,52 @@ pub fn let_any_process_come_to_front() {
     }
 }
 
+/// The file this program runs from. Linux names a file that was replaced while it runs, as an
+/// update does, with ` (deleted)` at its end; the file now at that place is given instead.
+pub fn own_program() -> std::io::Result<std::path::PathBuf> {
+    std::env::current_exe().map(|program| in_place(program, |path| path.is_file()))
+}
+
+/// The program to start for a helper that talks with this process. On Linux it is this
+/// process's own image, so the helper is the same build even after an update replaced the file.
+pub fn same_program() -> std::io::Result<std::path::PathBuf> {
+    let image = std::path::Path::new("/proc/self/exe");
+    if cfg!(target_os = "linux") && image.exists() {
+        return Ok(image.to_path_buf());
+    }
+    own_program()
+}
+
+/// A command that starts [`same_program`], named to the system as this program in its place, so
+/// what it starts is listed under the program's own name.
+pub fn same_command() -> std::io::Result<std::process::Command> {
+    #[cfg_attr(
+        not(unix),
+        expect(unused_mut, reason = "only Unix names a command apart")
+    )]
+    let mut command = command(same_program()?);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::arg0(&mut command, own_program()?);
+    Ok(command)
+}
+
+fn in_place(
+    program: std::path::PathBuf,
+    there: impl Fn(&std::path::Path) -> bool,
+) -> std::path::PathBuf {
+    const REPLACED: &str = " (deleted)";
+    if !cfg!(target_os = "linux") || there(&program) {
+        return program;
+    }
+    match program
+        .to_str()
+        .and_then(|text| text.strip_suffix(REPLACED))
+    {
+        Some(place) if there(std::path::Path::new(place)) => std::path::PathBuf::from(place),
+        _ => program,
+    }
+}
+
 /// A command that runs `program` the way dotori starts every other program: found by
 /// [`find_program`] when it names no folder, with [`search_folders`] as its `PATH`, and on
 /// Windows without a console window of its own, since dotori is a windowed program with no

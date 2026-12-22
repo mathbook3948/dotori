@@ -1536,6 +1536,21 @@ fn downloads_past_the_limits_are_stopped_until_the_span_passes() {
     ));
 }
 
+#[test]
+fn a_download_that_runs_past_the_span_goes_on_when_another_begins() {
+    let now = tokio::time::Instant::now();
+    let later = now + DOWNLOAD_SPAN;
+    let mut downloads = Downloads::default();
+    assert!(!downloads.began(&json!({ "guid": "long" }), now));
+    assert!(!downloads.began(&json!({ "guid": "next" }), later));
+    let grows = json!({ "guid": "long", "receivedBytes": 9.0, "state": "inProgress" });
+    assert!(!downloads.grew(&grows, later), "the long one was stopped");
+    let ends = json!({ "guid": "long", "receivedBytes": 9.0, "state": "completed" });
+    assert!(!downloads.grew(&ends, later));
+    assert!(!downloads.began(&json!({ "guid": "third" }), later));
+    assert!(downloads.grew(&grows, later), "a finished one is let go");
+}
+
 const INSIDE: &str = "<html><head><title>Inside</title></head><body>router secret</body></html>";
 
 #[tokio::test]

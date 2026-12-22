@@ -2933,6 +2933,30 @@ fn a_time_zone_is_found_by_its_korean_name_and_picked_with_the_keys(cx: &mut Tes
 }
 
 #[gpui::test]
+fn enter_after_a_search_picks_the_first_time_zone_found(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("zone-first", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    cx.update(|cx| cx.bind_keys(crate::window::input::bindings()));
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "section-general");
+
+    click(cx, "zone-picker");
+    cx.simulate_keystrokes("down down down");
+    cx.simulate_input("Europe/");
+    cx.run_until_parked();
+    let shown = view.read_with(cx, |view, cx| view.shown_picks(cx).expect("open").1);
+    assert!(shown.len() > 3, "{}", shown.len());
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+
+    let zone = Routines::of(&home).zone_name().expect("read");
+    assert_eq!(zone.as_deref(), Some(shown[1].value.as_str()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn the_arrow_keys_walk_a_list_that_has_no_search(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("language-keys", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");

@@ -3,7 +3,6 @@
 //! and quitting from the tray stops the daemon. A person who starts dotori sees the chat window,
 //! while a start at login or from dotori itself stays in the tray.
 
-use std::env;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
@@ -266,8 +265,8 @@ fn launch(arguments: &[&str]) {
         return;
     }
     dotori_native::let_any_process_come_to_front();
-    let started = env::current_exe()
-        .and_then(|exe| dotori_native::spawn(dotori_native::command(exe).args(arguments)));
+    let started = dotori_native::same_command()
+        .and_then(|mut same| dotori_native::spawn(same.args(arguments)));
     match started {
         Ok(mut child) => {
             thread::spawn(move || child.wait());
