@@ -113,6 +113,7 @@ async fn claude_code_calls_dotoris_tools_over_its_own_channel() {
     let id = said_hello(&reply);
     live.take(Step::Answer {
         results: vec![(id, Ok(String::from("Queued.")))],
+        notes: Vec::new(),
         later: Vec::new(),
     });
     let ended = live.next().await.expect("the turn ends");
@@ -177,6 +178,7 @@ async fn codex_gets_dotoris_tools_in_place_of_its_own() {
     let id = said_hello(&reply);
     live.take(Step::Answer {
         results: vec![(id, Err(String::from("No such thread.")))],
+        notes: Vec::new(),
         later: Vec::new(),
     });
     let ended = live.next().await.expect("the turn ends");
@@ -315,7 +317,8 @@ fn results_answer_the_held_calls_with_what_came_meanwhile() {
     assert_eq!(
         live.follow(&turns),
         Some(Step::Answer {
-            results: vec![(String::from("x"), Ok(String::from("Queued.\n\nb")))],
+            results: vec![(String::from("x"), Ok(String::from("Queued.")))],
+            notes: vec![String::from("b")],
             later: Vec::new(),
         })
     );
@@ -325,6 +328,51 @@ fn results_answer_the_held_calls_with_what_came_meanwhile() {
         Turn::User(vec![result("y", "Queued.")]),
     ];
     assert_eq!(live.follow(&other), None);
+}
+
+#[tokio::test]
+async fn a_call_still_waiting_hears_what_came_meanwhile_with_its_result() {
+    let mut live = idle(Vec::new());
+    let (answer, answered) = oneshot::channel();
+    live.held.push(Held {
+        id: String::from("x"),
+        answer,
+    });
+    live.take(Step::Answer {
+        results: vec![(String::from("x"), Ok(String::from("Queued.")))],
+        notes: vec![String::from("b")],
+        later: Vec::new(),
+    });
+    assert_eq!(answered.await, Ok(Ok(String::from("Queued.\n\nb"))));
+    assert_eq!(live.later, Vec::new());
+}
+
+#[tokio::test]
+async fn what_came_while_the_agent_gave_up_on_its_call_is_its_next_prompt() {
+    let (prompts, mut asked) = mpsc::unbounded_channel();
+    let (said, events) = mpsc::unbounded_channel();
+    let mut live = Live {
+        prompts,
+        events,
+        ..idle(Vec::new())
+    };
+    live.busy = true;
+    live.held.push(Held {
+        id: String::from("x"),
+        answer: oneshot::channel().0,
+    });
+    said.send(Event::Ended(Ok(String::new())))
+        .expect("listening");
+    said.send(Event::Ended(Ok(String::from("Heard."))))
+        .expect("listening");
+    live.take(Step::Answer {
+        results: vec![(String::from("x"), Ok(String::from("Queued.")))],
+        notes: vec![String::from("b")],
+        later: Vec::new(),
+    });
+    let reply = live.next().await.expect("a turn");
+    assert_eq!(asked.try_recv(), Ok(vec![Piece::Text(String::from("b"))]));
+    assert_eq!(reply.unsent.as_deref(), Some("Heard."));
 }
 
 #[test]

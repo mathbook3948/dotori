@@ -178,6 +178,13 @@ fn in_a_server_only_a_mention_or_an_answer_to_the_bot_is_heard() {
     .expect("heard");
     assert_eq!(mentioned.text, "내일 일정");
     assert_eq!(mentioned.place, "300/500");
+    let lines = read(
+        &message(OWNER, Some("1"), "<@999> 첫 줄\n```\na\n  b\n```"),
+        OWNER,
+        &bot(),
+    )
+    .expect("heard");
+    assert_eq!(lines.text, "첫 줄\n```\na\n  b\n```");
     assert_eq!(mentioned.server.as_deref(), Some("1"));
 
     let mut answer = message(OWNER, Some("1"), "고마워");

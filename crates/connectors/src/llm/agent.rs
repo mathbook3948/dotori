@@ -259,6 +259,7 @@ enum Step {
     /// for its turn to end.
     Answer {
         results: Vec<(String, Result<String, String>)>,
+        notes: Vec<String>,
         later: Vec<Piece>,
     },
 }
@@ -526,18 +527,11 @@ impl Live {
         if results.len() != held.len() {
             return None;
         }
-        if !notes.is_empty()
-            && let Some((_, last)) = results.last_mut()
-        {
-            let text = match last {
-                Ok(text) | Err(text) => text,
-            };
-            for note in notes {
-                text.push_str("\n\n");
-                text.push_str(&note);
-            }
-        }
-        Some(Step::Answer { results, later })
+        Some(Step::Answer {
+            results,
+            notes,
+            later,
+        })
     }
 
     fn take(&mut self, step: Step) {
@@ -546,11 +540,28 @@ impl Live {
                 self.busy = true;
                 let _ = self.prompts.send(prompt);
             }
-            Step::Answer { results, later } => {
-                self.later.extend(later);
-                for (held, (_, result)) in self.held.drain(..).zip(results) {
-                    let _ = held.answer.send(result);
+            Step::Answer {
+                results,
+                notes,
+                later,
+            } => {
+                let last = results.len().checked_sub(1);
+                let mut unheard = notes;
+                for (at, (held, (_, mut result))) in self.held.drain(..).zip(results).enumerate() {
+                    let carries = Some(at) == last;
+                    if carries {
+                        let (Ok(text) | Err(text)) = &mut result;
+                        for note in &unheard {
+                            text.push_str("\n\n");
+                            text.push_str(note);
+                        }
+                    }
+                    if held.answer.send(result).is_ok() && carries {
+                        unheard.clear();
+                    }
                 }
+                self.later.extend(unheard.into_iter().map(Piece::Text));
+                self.later.extend(later);
             }
         }
     }

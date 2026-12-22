@@ -88,17 +88,17 @@ where
     F: Fn(Value) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
-    let mut pending = String::new();
+    let mut pending: Vec<u8> = Vec::new();
     let mut scanned = 0;
     loop {
-        while let Some(end) = pending.as_bytes()[scanned..]
+        while let Some(end) = pending[scanned..]
             .windows(2)
             .position(|pair| pair == b"\n\n")
             .map(|at| at + scanned)
         {
             scanned = 0;
-            let event: String = pending.drain(..end + 2).collect();
-            if let Some(message) = event_message(&event) {
+            let event: Vec<u8> = pending.drain(..end + 2).collect();
+            if let Some(message) = event_message(&String::from_utf8_lossy(&event)) {
                 if message.get("method").is_some() {
                     if let Some(reply) = answer_to_server(&message) {
                         answer(reply).await;
@@ -113,10 +113,9 @@ where
             return Err(format!("the server sent an event larger than {LINE} bytes"));
         }
         match response.chunk().await {
-            Ok(Some(chunk)) => pending.push_str(&String::from_utf8_lossy(&chunk).replace('\r', "")),
+            Ok(Some(chunk)) => pending.extend(chunk.iter().filter(|byte| **byte != b'\r')),
             _ => {
-                pending.push_str("\n\n");
-                return Ok(event_message(&pending)
+                return Ok(event_message(&String::from_utf8_lossy(&pending))
                     .filter(|message| message.get("id").and_then(Value::as_u64) == Some(id)));
             }
         }

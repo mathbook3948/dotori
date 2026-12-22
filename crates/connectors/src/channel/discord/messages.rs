@@ -11,6 +11,7 @@ use serde_json::json;
 
 use crate::channel::card;
 use crate::channel::card::Card;
+use crate::channel::mention;
 use crate::channel::room::Said;
 use crate::channel::room::Speaker;
 use crate::channel::written;
@@ -225,18 +226,18 @@ pub(crate) fn card_message(card: Option<&Card>, said: Option<&str>) -> Value {
 }
 
 fn without_mention(text: &str, bot: &Bot) -> (bool, String) {
-    let mut found = false;
-    let mut kept = text.to_owned();
     let tokens = [format!("<@{}>", bot.id), format!("<@!{}>", bot.id)]
         .into_iter()
         .chain(bot.roles.iter().map(|role| format!("<@&{role}>")));
-    for token in tokens {
-        if kept.contains(&token) {
-            found = true;
-            kept = kept.replace(&token, " ");
-        }
-    }
-    (found, kept.split_whitespace().collect::<Vec<_>>().join(" "))
+    let mut mentions: Vec<_> = tokens
+        .flat_map(|token| {
+            text.match_indices(&token)
+                .map(|(at, found)| at..at + found.len())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    mentions.sort_by_key(|mention| mention.start);
+    (!mentions.is_empty(), mention::without(text, &mentions))
 }
 
 /// The channel a place means, and the message to answer there, if any. `None` for the channel

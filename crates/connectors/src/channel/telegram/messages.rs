@@ -7,6 +7,7 @@ use serde_json::Value;
 use serde_json::json;
 
 use crate::channel::card::Card;
+use crate::channel::mention;
 
 use super::BUTTONS;
 use super::OWNER_DIRECT;
@@ -218,27 +219,17 @@ fn without_mention(text: &str, bot: &str) -> (bool, String) {
     }
     let wanted = format!("@{}", bot.to_ascii_lowercase());
     let lower = text.to_ascii_lowercase();
-    let mut kept = String::new();
-    let mut found = false;
-    let mut at = 0;
-    while let Some(offset) = lower[at..].find(&wanted) {
-        let start = at + offset;
-        let end = start + wanted.len();
-        let whole = !lower[end..]
-            .chars()
-            .next()
-            .is_some_and(|next| next.is_ascii_alphanumeric() || next == '_');
-        kept.push_str(&text[at..start]);
-        if whole {
-            found = true;
-            kept.push(' ');
-        } else {
-            kept.push_str(&text[start..end]);
-        }
-        at = end;
-    }
-    kept.push_str(&text[at..]);
-    (found, kept.split_whitespace().collect::<Vec<_>>().join(" "))
+    let mentions: Vec<_> = lower
+        .match_indices(&wanted)
+        .map(|(at, found)| at..at + found.len())
+        .filter(|mention| {
+            !lower[mention.end..]
+                .chars()
+                .next()
+                .is_some_and(|next| next.is_ascii_alphanumeric() || next == '_')
+        })
+        .collect();
+    (!mentions.is_empty(), mention::without(text, &mentions))
 }
 
 /// The chat a place means, and the message to answer there, if any.
