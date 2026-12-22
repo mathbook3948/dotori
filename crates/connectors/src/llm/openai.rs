@@ -26,7 +26,6 @@ use serde_json::value::RawValue;
 use crate::llm::ConnectorError;
 use crate::llm::DEFAULT_SYSTEM;
 use crate::llm::SUMMARY_SYSTEM;
-use crate::llm::capacity;
 use crate::llm::capacity::Capacity;
 use crate::llm::files;
 use crate::llm::files::Files;
@@ -154,12 +153,14 @@ impl OpenAi {
         work: Work,
         write: impl Fn(Room) -> Result<String, ModelError>,
     ) -> Result<String, ModelError> {
-        let mut resizes = 0;
+        let mut resizing = self.capacity.resizing();
+        let mut body = write(self.room())?;
         loop {
-            match self.post(work, write(self.room())?).await {
-                Err(error) if resizes < capacity::RESIZES && self.capacity.shrink(&error) => {
-                    resizes += 1;
-                }
+            match self.post(work, body.clone()).await {
+                Err(error) => match resizing.smaller(&error, &body, || write(self.room())) {
+                    Some(smaller) => body = smaller,
+                    None => return Err(error),
+                },
                 answer => return answer,
             }
         }

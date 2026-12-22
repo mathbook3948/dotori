@@ -51,6 +51,12 @@ pub(crate) enum Refused {
     Settings(String),
 }
 
+impl From<String> for Refused {
+    fn from(error: String) -> Self {
+        Self::Settings(error)
+    }
+}
+
 /// Whether `name` can name a connector: what prefixes its tools.
 pub(crate) fn name_fits(name: &str) -> bool {
     !name.is_empty()
@@ -111,7 +117,7 @@ pub(crate) fn keep(
         token,
         client_secret,
     } = draft;
-    let mut fresh = Settings::load(settings).map_err(Refused::Settings)?;
+    let fresh = Settings::load(settings).map_err(Refused::Settings)?;
     if fresh.mcp.iter().any(|kept| kept.name == server.name) {
         return Err(Refused::Taken);
     }
@@ -138,16 +144,20 @@ pub(crate) fn keep(
         server.token_name = token_name;
         server.client_secret_name = client_secret_name;
         server.login = login;
-        fresh.mcp.push(server);
-        save(settings, &fresh.mcp).map_err(Refused::Settings)
+        rewrite(settings, |connectors| {
+            if connectors.iter().any(|kept| kept.name == server.name) {
+                return Err(Refused::Taken);
+            }
+            connectors.push(server);
+            Ok(connectors.clone())
+        })
     });
-    if let Err(refused) = saved {
+    if saved.is_err() {
         for name in &stored {
             let _ = vault.remove(name, now_ms());
         }
-        return Err(refused);
     }
-    Ok(fresh.mcp)
+    saved
 }
 
 /// Whether `changed` still reaches what the kept connector `was` reached: the same origin, or
@@ -195,7 +205,7 @@ pub(crate) fn change(
     draft: Draft,
     login: Option<Credential>,
 ) -> Result<Vec<RelaySettings>, Refused> {
-    let mut fresh = Settings::load(settings).map_err(Refused::Settings)?;
+    let fresh = Settings::load(settings).map_err(Refused::Settings)?;
     let at = fresh
         .mcp
         .iter()
@@ -262,31 +272,55 @@ pub(crate) fn change(
         ..old.clone()
     });
     let saved = server.and_then(|server| {
-        fresh.mcp[at] = server;
-        save(settings, &fresh.mcp).map_err(Refused::Settings)
+        let used: Vec<String> = server.vault_names().map(str::to_owned).collect();
+        rewrite(settings, |connectors: &mut Vec<RelaySettings>| {
+            let at = connectors
+                .iter()
+                .position(|kept| kept.name == was)
+                .ok_or(Refused::Gone)?;
+            if server.name != was && connectors.iter().any(|kept| kept.name == server.name) {
+                return Err(Refused::Taken);
+            }
+            connectors[at] = server;
+            Ok(connectors.clone())
+        })
+        .map(|connectors| (connectors, used))
     });
-    if let Err(refused) = saved {
-        for name in &stored {
-            let _ = vault.remove(name, now_ms());
+    let (connectors, used) = match saved {
+        Ok(saved) => saved,
+        Err(refused) => {
+            for name in &stored {
+                let _ = vault.remove(name, now_ms());
+            }
+            return Err(refused);
         }
-        return Err(refused);
-    }
-    let used: Vec<&str> = fresh.mcp[at].vault_names().collect();
-    for name in old.vault_names().filter(|name| !used.contains(name)) {
+    };
+    for name in old
+        .vault_names()
+        .filter(|name| !used.iter().any(|used| used == name))
+    {
         if let Err(error) = vault.remove(name, now_ms()) {
             eprintln!("dotori: {name} stays in the vault though nothing uses it: {error}");
         }
     }
-    Ok(fresh.mcp)
+    Ok(connectors)
 }
 
-/// Writes `connectors` as every connector of the settings at `settings`.
-pub(crate) fn save(settings: &Path, connectors: &[RelaySettings]) -> Result<(), String> {
-    Settings {
-        mcp: connectors.to_vec(),
-        ..Settings::default()
-    }
-    .save_parts(settings, &["mcp"])
+/// Changes the connectors of the settings at `settings` as `change` says, in one write that keeps
+/// every other writer out, so a connector another process or PC kept meanwhile stays. Nothing
+/// changes when `change` refuses.
+pub(crate) fn rewrite<T, E: From<String>>(
+    settings: &Path,
+    change: impl FnOnce(&mut Vec<RelaySettings>) -> Result<T, E>,
+) -> Result<T, E> {
+    Settings::change_part(settings, "mcp", |settings| {
+        let before = settings.mcp.clone();
+        let done = change(&mut settings.mcp);
+        if done.is_err() {
+            settings.mcp = before;
+        }
+        done
+    })?
 }
 
 #[cfg(test)]

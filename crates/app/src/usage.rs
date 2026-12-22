@@ -1,4 +1,4 @@
-//! The tokens the models used, counted by the hour for each counter, model and kind of work, and
+//! The tokens the models used, counted by the quarter hour for each counter, model and kind of work, and
 //! summed for the settings page. A counter is one usage file: it gets a random id when it is made
 //! and counts only the calls of the PC it is on, so every row has one writer and its counts only
 //! grow. A PC whose file is lost starts a new counter, and its old rows come back from the other
@@ -43,12 +43,12 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS usage (\
 const UPGRADES: &[versioned::Upgrade<'static>] = &[];
 const COLUMNS: &str = "counter, hour_ms, model, work, calls, input_tokens, cache_read_tokens, \
     cache_write_tokens, output_tokens";
-const HOUR_MS: i64 = 60 * 60 * 1000;
+const QUARTER_MS: i64 = 15 * 60 * 1000;
 const KIND: &str = "usage";
 const BATCH: usize = 500;
 const SEND_EVERY: Duration = Duration::from_secs(60);
 
-/// What one counter's calls to one model for one kind of work used in one hour.
+/// What one counter's calls to one model for one kind of work used in one quarter of an hour, which every time zone's days and hours start on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Row {
     pub(crate) counter: i64,
@@ -130,7 +130,7 @@ impl Usage {
         work: Work,
         tokens: Tokens,
     ) -> Result<(), String> {
-        let hour_ms = at_ms - at_ms.rem_euclid(HOUR_MS);
+        let hour_ms = at_ms - at_ms.rem_euclid(QUARTER_MS);
         self.with(|connection| {
             versioned::immediate(connection, |connection| {
                 connection.execute(

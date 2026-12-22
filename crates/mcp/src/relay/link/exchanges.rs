@@ -11,7 +11,7 @@ use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::io::BufReader;
 use tokio::process::ChildStdin;
-use tokio::sync::Mutex;
+use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 use tokio::time;
 
@@ -28,15 +28,50 @@ use super::super::messages::answer_to_server;
 use super::super::messages::event_message;
 use super::super::messages::meta;
 use super::super::messages::rpc_error;
+use super::CALL_WAIT;
 use super::LINE;
 use super::Link;
 use super::SESSION;
 use super::Waiting;
 
+/// What goes to a command server's standard input, written by a task of its own, so a server
+/// that reads slowly, or not at all, holds up neither a caller nor the reading of what it says.
+#[derive(Clone)]
+pub(in crate::relay) struct Input(mpsc::UnboundedSender<String>);
+
+impl Input {
+    /// Starts writing to `stdin`. A server that takes no line for as long as a call may wait
+    /// counts as stopped, which ends everything in `waiting`.
+    pub(super) fn to(stdin: ChildStdin, waiting: Waiting) -> Self {
+        let (lines, queued) = mpsc::unbounded_channel();
+        tokio::spawn(write_lines(stdin, queued, waiting));
+        Self(lines)
+    }
+
+    /// Queues `message` as one line, and says whether the server still takes lines.
+    pub(super) fn put(&self, message: &Value) -> bool {
+        self.0.send(format!("{message}\n")).is_ok()
+    }
+}
+
+async fn write_lines(
+    mut stdin: ChildStdin,
+    mut queued: mpsc::UnboundedReceiver<String>,
+    waiting: Waiting,
+) {
+    while let Some(line) = queued.recv().await {
+        let written = time::timeout(CALL_WAIT, stdin.write_all(line.as_bytes())).await;
+        if !matches!(written, Ok(Ok(()))) {
+            waiting.lock().expect("unpoisoned").take();
+            return;
+        }
+    }
+}
+
 pub(super) async fn read_lines(
     output: tokio::process::ChildStdout,
     waiting: Waiting,
-    input: Arc<Mutex<ChildStdin>>,
+    input: Input,
 ) {
     let mut lines = BufReader::new(output);
     loop {
@@ -57,11 +92,7 @@ pub(super) async fn read_lines(
         };
         if message.get("method").is_some() {
             if let Some(answer) = answer_to_server(&message) {
-                let _ = input
-                    .lock()
-                    .await
-                    .write_all(format!("{answer}\n").as_bytes())
-                    .await;
+                input.put(&answer);
             }
             continue;
         }
@@ -291,11 +322,10 @@ impl Remote {
                 found.ok_or_else(|| Failure::Other(format!("gave no answer to {method}")))?
             }
             Link::Command { input, waiting, .. } => {
-                let input = Arc::clone(input);
+                let input = input.clone();
                 let waiting = Arc::clone(waiting);
                 drop(link);
-                return Pending::send(id, modern, &message, input, waiting)
-                    .await?
+                return Pending::send(id, modern, &message, input, waiting)?
                     .within(wait)
                     .await;
             }
@@ -320,10 +350,10 @@ impl Remote {
         let modern = *era == Era::Modern;
         let params = if modern { meta(params) } else { params };
         let message = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-        let input = Arc::clone(input);
+        let input = input.clone();
         let waiting = Arc::clone(waiting);
         drop(link);
-        Pending::send(id, modern, &message, input, waiting).await
+        Pending::send(id, modern, &message, input, waiting)
     }
 }
 
@@ -331,16 +361,16 @@ pub(super) struct Pending {
     id: u64,
     modern: bool,
     answer: oneshot::Receiver<Value>,
-    input: Arc<Mutex<ChildStdin>>,
+    input: Input,
     waiting: Waiting,
 }
 
 impl Pending {
-    async fn send(
+    fn send(
         id: u64,
         modern: bool,
         message: &Value,
-        input: Arc<Mutex<ChildStdin>>,
+        input: Input,
         waiting: Waiting,
     ) -> Result<Self, Failure> {
         let (tx, answer) = oneshot::channel();
@@ -350,11 +380,7 @@ impl Pending {
             }
             None => return Err(Failure::Unsent(String::from("the server stopped"))),
         }
-        let written = input
-            .lock()
-            .await
-            .write_all(format!("{message}\n").as_bytes())
-            .await;
+        let queued = input.put(message);
         let pending = Self {
             id,
             modern,
@@ -362,9 +388,11 @@ impl Pending {
             input,
             waiting,
         };
-        written
-            .map(|()| pending)
-            .map_err(|error| Failure::Unsent(format!("the server stopped: {error}")))
+        if queued {
+            Ok(pending)
+        } else {
+            Err(Failure::Unsent(String::from("the server stopped")))
+        }
     }
 
     pub(super) async fn answer(&mut self) -> Result<Value, Failure> {
@@ -392,12 +420,7 @@ impl Pending {
             "method": "notifications/cancelled",
             "params": params,
         });
-        let _ = self
-            .input
-            .lock()
-            .await
-            .write_all(format!("{cancel}\n").as_bytes())
-            .await;
+        self.input.put(&cancel);
     }
 }
 
@@ -419,3 +442,7 @@ fn outcome(answer: &Value) -> Result<Value, Failure> {
         None => Ok(answer.get("result").cloned().unwrap_or(Value::Null)),
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "exchanges.test.rs"]
+mod tests;

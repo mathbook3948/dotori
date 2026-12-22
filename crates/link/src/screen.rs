@@ -3,6 +3,14 @@
 //! `kind` names one of [`ScreenLine`], so the window and the browser cannot disagree on a name.
 
 use serde_json::Value;
+use serde_json::json;
+
+/// The longest line the browser's screen takes, in bytes. It hangs up on a window that sends a
+/// longer one.
+pub const LINE_LONGEST: usize = 64 * 1024;
+
+const ESCAPED: usize = 6;
+const TEXT_PIECE: usize = (LINE_LONGEST - 1024) / ESCAPED;
 
 macro_rules! screen_lines {
     ($($(#[$doc:meta])* $kind:ident => $name:literal,)*) => {
@@ -67,6 +75,24 @@ impl ScreenLine {
             object.insert(String::from("kind"), Value::from(self.name()));
         }
         fields
+    }
+
+    /// The lines that carry `text` the owner typed or pasted, in order: one for a short text,
+    /// and as many as it takes for a long one, so that none passes [`LINE_LONGEST`] however its
+    /// characters are escaped.
+    pub fn texts(text: &str) -> Vec<Value> {
+        let mut lines = Vec::new();
+        let mut rest = text;
+        while !rest.is_empty() {
+            let mut end = rest.len().min(TEXT_PIECE);
+            while !rest.is_char_boundary(end) {
+                end -= 1;
+            }
+            let (piece, later) = rest.split_at(end);
+            lines.push(Self::Text.line(json!({ "text": piece })));
+            rest = later;
+        }
+        lines
     }
 }
 

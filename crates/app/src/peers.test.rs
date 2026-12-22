@@ -126,3 +126,47 @@ fn a_pc_turned_away_listens_and_advertises_nowhere() {
     assert_eq!(listen(&away), None);
     assert_eq!(advertised(&away), None);
 }
+
+fn home(name: &str) -> Home {
+    let root = std::env::temp_dir().join(format!("dotori-peers-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a home");
+    Home { root }
+}
+
+#[test]
+fn an_invite_that_let_the_others_reach_this_pc_stops_them_again_once_it_is_over() {
+    for gone in [false, true] {
+        let home = home(if gone { "invite-gone" } else { "invite-past" });
+        let store = PcStore::new(&home);
+        let_reach(&home, false).expect("off");
+        store.open_invite(1_600).expect("an invite");
+        let_reach(&home, true).expect("on");
+        store.keep_reach_opened(Some(1_600)).expect("noted");
+
+        assert_eq!(close_opened_reach(&home, 1_000), Ok(None));
+        let reachable = |home: &Home| {
+            Settings::load(&home.settings())
+                .expect("loaded")
+                .reachable()
+                .is_some()
+        };
+        assert!(reachable(&home));
+
+        let now = if gone {
+            store.close_invite();
+            1_001
+        } else {
+            1_600
+        };
+        let closed = close_opened_reach(&home, now).expect("closed");
+        assert!(closed.is_some_and(|settings| settings.reachable().is_none()));
+        assert!(!reachable(&home));
+        assert_eq!(store.reach_opened_until(), None);
+
+        let_reach(&home, true).expect("on");
+        assert_eq!(close_opened_reach(&home, 9_999), Ok(None));
+        assert!(reachable(&home), "what the owner turned on stays on");
+        let _ = std::fs::remove_dir_all(&home.root);
+    }
+}

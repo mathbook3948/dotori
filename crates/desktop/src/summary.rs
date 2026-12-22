@@ -35,6 +35,43 @@ struct Writer {
     used: usize,
     room: usize,
     full: bool,
+    short: Short,
+    last: Vec<bool>,
+}
+
+struct Short {
+    late: bool,
+    deepest: Option<usize>,
+}
+
+impl Short {
+    fn of(tree: &Tree) -> Self {
+        Self {
+            late: tree
+                .cut
+                .iter()
+                .any(|limit| matches!(limit, Limit::Nodes | Limit::Time)),
+            deepest: tree
+                .cut
+                .contains(&Limit::Depth)
+                .then(|| depth_of(&tree.root)),
+        }
+    }
+
+    fn reads(&self, node: &Node, depth: usize, last: bool) -> bool {
+        (self.late && last)
+            || self
+                .deepest
+                .is_some_and(|deepest| depth + depth_of(node) >= deepest)
+    }
+}
+
+fn depth_of(node: &Node) -> usize {
+    node.children
+        .iter()
+        .map(|child| depth_of(child) + 1)
+        .max()
+        .unwrap_or(0)
 }
 
 impl Writer {
@@ -58,7 +95,10 @@ impl Writer {
 
 /// Writes `tree` as the model reads it, in at most `room` characters before the notes on what
 /// was cut. Interactive elements are numbered in reading order, text is kept, containers that
-/// hold nothing to show leave no line, and a password field never shows its value.
+/// hold nothing to show leave no line, and a password field never shows its value. A reading cut
+/// short leaves the last element of each level, or the deepest ones, with less inside than the
+/// window holds, so a control named only by such text gets no number, and such text is not what
+/// tells a control from others like it: acting reads the window whole and would find another.
 #[must_use]
 pub fn summarize(tree: &Tree, room: usize) -> Summary {
     let mut writer = Writer {
@@ -67,10 +107,18 @@ pub fn summarize(tree: &Tree, room: usize) -> Summary {
         used: 0,
         room,
         full: false,
+        short: Short::of(tree),
+        last: Vec::new(),
     };
     let mut path = Vec::new();
     let mut above = Vec::new();
-    visit(&tree.root, &mut path, &mut above, false, &mut writer);
+    visit(
+        &tree.root,
+        &mut path,
+        &mut above,
+        (false, true),
+        &mut writer,
+    );
     let mut notes: Vec<&str> = tree
         .cut
         .iter()
@@ -103,15 +151,15 @@ fn visit<'n>(
     node: &'n Node,
     path: &mut Vec<u32>,
     above: &mut Vec<&'n Node>,
-    controls_only: bool,
+    (controls_only, last): (bool, bool),
     writer: &mut Writer,
 ) {
     if writer.full {
         return;
     }
     if node.role.interactive() {
-        control(node, path, above, writer);
-        children(node, path, above, true, writer);
+        control(node, path, above, last, writer);
+        children(node, path, above, (true, last), writer);
         return;
     }
     if !controls_only {
@@ -122,21 +170,21 @@ fn visit<'n>(
                 if !label.is_empty() {
                     writer.push(format!("# {label}"));
                 }
-                children(node, path, above, true, writer);
+                children(node, path, above, (true, last), writer);
                 return;
             }
             Role::Text => {
                 if !text.is_empty() {
                     writer.push(text);
                 }
-                children(node, path, above, true, writer);
+                children(node, path, above, (true, last), writer);
                 return;
             }
             Role::Image => {
                 if !text.is_empty() {
                     writer.push(format!("image: {text}"));
                 }
-                children(node, path, above, true, writer);
+                children(node, path, above, (true, last), writer);
                 return;
             }
             Role::Group | Role::Other => {
@@ -149,29 +197,36 @@ fn visit<'n>(
             _ => {}
         }
     }
-    children(node, path, above, controls_only, writer);
+    children(node, path, above, (controls_only, last), writer);
 }
 
 fn children<'n>(
     node: &'n Node,
     path: &mut Vec<u32>,
     above: &mut Vec<&'n Node>,
-    controls_only: bool,
+    (controls_only, last): (bool, bool),
     writer: &mut Writer,
 ) {
     above.push(node);
+    writer.last.push(last);
     for (index, child) in node.children.iter().enumerate() {
         path.push(u32::try_from(index).unwrap_or(u32::MAX));
-        visit(child, path, above, controls_only, writer);
+        let last = last && index + 1 == node.children.len();
+        visit(child, path, above, (controls_only, last), writer);
         path.pop();
     }
+    writer.last.pop();
     above.pop();
 }
 
-fn control(node: &Node, path: &[u32], above: &[&Node], writer: &mut Writer) {
-    let label = label_of(node);
-    let number = writer.refs.len() + 1;
-    let mut line = format!("[{number}] {}", node.role.label());
+fn control(node: &Node, path: &[u32], above: &[&Node], last: bool, writer: &mut Writer) {
+    let Ok((label, whole)) = labeled(&mut Read(PhantomData), &node, node);
+    let unsure = whole && writer.short.reads(node, path.len(), last);
+    let mut line = if unsure {
+        node.role.label().to_owned()
+    } else {
+        format!("[{}] {}", writer.refs.len() + 1, node.role.label())
+    };
     if !label.is_empty() {
         line.push_str(": ");
         line.push_str(&label);
@@ -195,7 +250,8 @@ fn control(node: &Node, path: &[u32], above: &[&Node], writer: &mut Writer) {
             whole.push_str(row);
         }
     }
-    if writer.push(whole) {
+    let near = near(node, above, writer);
+    if writer.push(whole) && !unsure {
         writer.refs.push(Target {
             path: path.to_vec(),
             steps: above
@@ -208,7 +264,7 @@ fn control(node: &Node, path: &[u32], above: &[&Node], writer: &mut Writer) {
             role: node.role,
             name: own_name(node),
             label,
-            near: near(node, above),
+            near,
         });
     }
 }
@@ -257,12 +313,14 @@ pub(crate) fn own_name(node: &Node) -> String {
     }
 }
 
-fn near(node: &Node, above: &[&Node]) -> Option<Near> {
+fn near(node: &Node, above: &[&Node], writer: &Writer) -> Option<Near> {
     let read = &mut Read(PhantomData);
     let Ok(own) = context(read, &node);
     above.iter().enumerate().rev().find_map(|(depth, holder)| {
-        let Ok(text) = context(read, holder);
-        (!text.is_empty() && text != own).then(|| Near {
+        let Ok((text, whole)) = gathered(read, holder);
+        let last = writer.last.get(depth).copied().unwrap_or(true);
+        let unsure = whole && writer.short.reads(holder, depth, last);
+        (!unsure && !text.is_empty() && text != own).then(|| Near {
             depth: u32::try_from(depth).unwrap_or(u32::MAX),
             text,
         })
@@ -302,21 +360,33 @@ pub(crate) fn label<S: Source>(
     element: &S::Element,
     own: &Node,
 ) -> Result<String, S::Error> {
+    labeled(source, element, own).map(|(label, _)| label)
+}
+
+fn labeled<S: Source>(
+    source: &mut S,
+    element: &S::Element,
+    own: &Node,
+) -> Result<(String, bool), S::Error> {
     let name = one_line(&own.name);
-    let label = if name.is_empty() {
+    let (label, whole) = if name.is_empty() {
         let mut words = Words {
             text: String::new(),
             left: GATHERED,
         };
         inner_text(source, element, &mut words)?;
-        words.text
+        let whole = !words.full();
+        (words.text, whole)
     } else {
-        name
+        (name, false)
     };
-    Ok(match label.char_indices().nth(LABEL) {
-        Some((at, _)) => format!("{}...", &label[..at]),
-        None => label,
-    })
+    Ok((
+        match label.char_indices().nth(LABEL) {
+            Some((at, _)) => format!("{}...", &label[..at]),
+            None => label,
+        },
+        whole,
+    ))
 }
 
 struct Words {
@@ -380,15 +450,23 @@ fn inner_text<S: Source>(
 /// The text `element` and everything inside it show, the names of text fields but not what
 /// they hold, which the owner may be typing, in at most a label's length.
 pub(crate) fn context<S: Source>(source: &mut S, element: &S::Element) -> Result<String, S::Error> {
+    gathered(source, element).map(|(text, _)| text)
+}
+
+fn gathered<S: Source>(source: &mut S, element: &S::Element) -> Result<(String, bool), S::Error> {
     let mut words = Words {
         text: String::new(),
         left: GATHERED,
     };
     gather(source, element, &mut words)?;
-    Ok(match words.text.char_indices().nth(LABEL) {
-        Some((at, _)) => words.text[..at].to_owned(),
-        None => words.text,
-    })
+    let whole = !words.full();
+    Ok((
+        match words.text.char_indices().nth(LABEL) {
+            Some((at, _)) => words.text[..at].to_owned(),
+            None => words.text,
+        },
+        whole,
+    ))
 }
 
 fn gather<S: Source>(

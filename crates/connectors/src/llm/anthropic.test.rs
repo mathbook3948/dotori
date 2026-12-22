@@ -306,6 +306,23 @@ async fn a_model_with_a_smaller_window_is_asked_again_with_less_and_keeps_it() {
 }
 
 #[tokio::test]
+async fn a_request_a_smaller_window_cannot_shorten_is_sent_once_and_keeps_the_window() {
+    let too_long = r#"{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long"}}"#;
+    let (base_url, mut requests) = mock::serve(vec![(400, too_long), (200, TOOL_REPLY)]).await;
+    let model = connector(base_url);
+
+    let error = model
+        .complete(request(vec![heard("hi")]))
+        .await
+        .expect_err("it does not fit");
+
+    assert!(error.detail.contains("prompt is too long"), "{error:?}");
+    requests.recv().await.expect("the one request");
+    assert!(requests.try_recv().is_err(), "the same request went again");
+    assert_eq!(model.room(), Room::DEFAULT);
+}
+
+#[tokio::test]
 async fn a_bad_request_fails_at_once_with_the_api_message() {
     let bad = r#"{"type":"error","error":{"type":"invalid_request_error","message":"messages: roles must alternate"}}"#;
     let (base_url, _requests) = mock::serve(vec![(400, bad), (200, TOOL_REPLY)]).await;

@@ -11,11 +11,8 @@ use reqwest::header::ACCEPT;
 use reqwest::header::CONTENT_TYPE;
 use serde_json::Value;
 use serde_json::json;
-use tokio::io::AsyncWriteExt;
 use tokio::process::Child;
-use tokio::process::ChildStdin;
 use tokio::process::Command;
-use tokio::sync::Mutex;
 use tokio::sync::oneshot;
 use tokio::time;
 
@@ -54,7 +51,7 @@ pub(super) enum Link {
     Command {
         _group: dotori_native::Group,
         _child: Box<Child>,
-        input: Arc<Mutex<ChildStdin>>,
+        input: Input,
         waiting: Waiting,
         era: Era,
     },
@@ -120,12 +117,11 @@ impl Remote {
                         format!("cannot start {program}: {error}"),
                     )
                 })?;
-                let input = Arc::new(Mutex::new(
-                    child.stdin.take().ok_or("the server has no input")?,
-                ));
+                let stdin = child.stdin.take().ok_or("the server has no input")?;
                 let output = child.stdout.take().ok_or("the server has no output")?;
                 let waiting: Waiting = Arc::new(std::sync::Mutex::new(Some(HashMap::new())));
-                tokio::spawn(read_lines(output, Arc::clone(&waiting), Arc::clone(&input)));
+                let input = Input::to(stdin, Arc::clone(&waiting));
+                tokio::spawn(read_lines(output, Arc::clone(&waiting), input.clone()));
                 Link::Command {
                     _group: group,
                     _child: Box::new(child),
@@ -324,11 +320,9 @@ impl Remote {
                 Ok(())
             }
             Link::Command { input, .. } => input
-                .lock()
-                .await
-                .write_all(format!("{message}\n").as_bytes())
-                .await
-                .map_err(|error| error.to_string()),
+                .put(&message)
+                .then_some(())
+                .ok_or_else(|| String::from("the server stopped")),
         }
     }
 
@@ -423,4 +417,5 @@ fn initialize_params() -> Value {
 
 mod exchanges;
 
+use exchanges::Input;
 use exchanges::read_lines;

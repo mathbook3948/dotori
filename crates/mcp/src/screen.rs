@@ -23,7 +23,7 @@ use tokio::sync::watch;
 use tokio::time;
 
 const HELLO_WAIT: Duration = Duration::from_secs(5);
-const LINE: usize = 64 * 1024;
+const LINE: usize = dotori_link::screen::LINE_LONGEST;
 const KEPT: usize = 8;
 const WINDOWS: usize = 8;
 
