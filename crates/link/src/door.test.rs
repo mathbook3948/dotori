@@ -32,6 +32,20 @@ async fn both_ends_that_know_the_secret_talk_after_the_opening() {
 }
 
 #[tokio::test]
+async fn neither_end_holds_a_short_message_back_to_send_it_with_the_next() {
+    let (door, mut proven) = admitted(Name::Daemon).await;
+
+    let dialed = door.dial().await.expect("dialed");
+    let answered = time::timeout(WAIT, proven.next())
+        .await
+        .expect("in time")
+        .expect("a proven connection");
+
+    assert!(dialed.nodelay().expect("read"));
+    assert!(answered.nodelay().expect("read"));
+}
+
+#[tokio::test]
 async fn a_process_on_a_stale_doors_port_gets_only_a_nonce_and_the_dialer_refuses_it() {
     let (door, doorway) = open(Name::Daemon).expect("opened");
     drop(doorway);

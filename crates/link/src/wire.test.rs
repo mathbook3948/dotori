@@ -54,6 +54,25 @@ async fn approved_pcs_link_and_carry_messages_longer_than_a_frame() {
 }
 
 #[tokio::test]
+async fn neither_pc_holds_a_short_message_back_to_send_it_with_the_next() {
+    let a = Identity::generate().expect("a");
+    let b = Identity::generate().expect("b");
+    let (ha, hb) = (hello("a"), hello("b"));
+    let (dialed, answered) = pair().await;
+    let (b_key, a_key) = (b.public, a.public);
+
+    let (dial, answer) = tokio::join!(
+        dial(dialed, &a, &b_key, Start::Link, &ha),
+        answer(answered, &b, |key, _| *key == a_key, || None, &hb),
+    );
+    let dial = dial.expect("dialed");
+    let (answer, _) = answer.expect("answered");
+
+    assert!(dial.write.as_ref().nodelay().expect("read"));
+    assert!(answer.write.as_ref().nodelay().expect("read"));
+}
+
+#[tokio::test]
 async fn a_pc_the_owner_has_not_approved_is_refused() {
     let a = Identity::generate().expect("a");
     let b = Identity::generate().expect("b");
