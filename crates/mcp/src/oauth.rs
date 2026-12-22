@@ -83,7 +83,10 @@ impl Credential {
 
     /// Whether the token runs out within a minute of `now_ms` and can be refreshed.
     pub fn due(&self, now_ms: i64) -> bool {
-        self.refresh_token.is_some() && self.expires_at_ms.is_some_and(|at| at - EARLY_MS <= now_ms)
+        self.refresh_token.is_some()
+            && self
+                .expires_at_ms
+                .is_some_and(|at| at.saturating_sub(EARLY_MS) <= now_ms)
     }
 }
 
@@ -614,7 +617,7 @@ fn given(mut credential: Credential, tokens: &Value, now_ms: i64) -> Credential 
     credential.expires_at_ms = tokens
         .get("expires_in")
         .and_then(Value::as_i64)
-        .map(|seconds| now_ms + seconds * 1000);
+        .map(|seconds| now_ms.saturating_add(seconds.max(0).saturating_mul(1000)));
     credential
 }
 

@@ -231,6 +231,31 @@ const LOADING: &str = "data:text/html,<html><body>\
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn a_page_call_with_nothing_given_is_an_error_the_code_can_catch() {
+    let browser = browser();
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    Page::new(&running, &main)
+        .go(LOADING)
+        .await
+        .expect("opened");
+    let driver = Driver {
+        page: Page::new(&running, &main),
+    };
+    let body = String::from(
+        "const caught = [];\n\
+         for (const call of ['click', 'fill', 'textContent', 'waitForSelector', '$eval', '$$eval']) {\n\
+           try { await page[call](); } catch (e) { caught.push(call); }\n\
+         }\n\
+         return caught.length;",
+    );
+
+    let outcome = run_code(&driver, &body).await.expect("ran");
+
+    assert_eq!(outcome.value.as_deref(), Some("6"));
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
 async fn a_click_waits_until_nothing_covers_its_element() {
     let browser = browser();
     let (running, main) = browser.open(&Tab::Main).await.expect("started");

@@ -868,3 +868,31 @@ async fn a_sign_in_answer_larger_than_any_sign_in_sends_is_not_read() {
         Err(RefreshFailed::Unreached(why)) if why.contains("larger than")
     ));
 }
+
+#[test]
+fn a_token_said_to_last_longer_than_time_can_count_never_runs_out() {
+    let kept = given(
+        Credential {
+            issuer: String::from("https://issuer.example"),
+            token_endpoint: dotori_http::WebAddress::parse("https://issuer.example/token")
+                .expect("a web address"),
+            client_id: String::from("client"),
+            client_secret: None,
+            resources: Vec::new(),
+            scope: None,
+            access_token: Secret::new(String::from("old")),
+            refresh_token: Some(Secret::new(String::from("refresh"))),
+            expires_at_ms: None,
+        },
+        &json!({ "access_token": "new", "expires_in": i64::MAX }),
+        1_700_000_000_000,
+    );
+
+    assert_eq!(kept.expires_at_ms, Some(i64::MAX));
+    assert!(!kept.due(1_700_000_000_000));
+    let long_gone = Credential {
+        expires_at_ms: Some(i64::MIN),
+        ..kept
+    };
+    assert!(long_gone.due(0));
+}

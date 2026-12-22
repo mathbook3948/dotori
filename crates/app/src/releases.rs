@@ -142,7 +142,7 @@ impl Kind {
     }
 
     fn linux(program: &Path) -> Self {
-        if program.starts_with("/usr") {
+        if program.starts_with("/usr") && !program.starts_with("/usr/local") {
             Self::LinuxPackage
         } else {
             Self::LinuxArchive

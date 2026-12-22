@@ -55,3 +55,54 @@ fn the_browser_is_asked_for_each_new_size_of_the_page_once() {
     );
     assert_eq!(refit(&fit, gpui::size(px(0.), px(682.)), 1.), None);
 }
+
+#[gpui::test]
+fn enter_reaches_the_page_the_owner_holds_and_a_letter_is_left_to_typing(
+    cx: &mut gpui::TestAppContext,
+) {
+    crate::words::speak(crate::language::Language::Korean);
+    cx.update(|cx| {
+        cx.bind_keys(crate::window::input::bindings());
+        crate::window::focus::install(cx);
+    });
+    let (seen_tx, seen) = mpsc::unbounded_channel();
+    let (send, mut sent) = mpsc::unbounded_channel();
+    let (view, cx) = cx.add_window_view(|_, cx| ScreenView::new(ScreenLink { seen, send }, cx));
+    seen_tx
+        .send(Seen::State(json!({ "mode": "owner" })))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.focus(&view.read(cx).focus));
+    cx.run_until_parked();
+    while sent.try_recv().is_ok() {}
+
+    cx.simulate_keystrokes("a enter shift-enter");
+
+    let mut keys = Vec::new();
+    while let Ok(line) = sent.try_recv() {
+        keys.push((
+            line["event"].as_str().unwrap_or_default().to_owned(),
+            line["key"].as_str().unwrap_or_default().to_owned(),
+            line["text"].as_str().unwrap_or_default().to_owned(),
+            line["modifiers"].as_i64().unwrap_or_default(),
+        ));
+    }
+    let key = |event: &str, text: &str, modifiers| {
+        (
+            event.to_owned(),
+            String::from("Enter"),
+            text.to_owned(),
+            modifiers,
+        )
+    };
+    assert_eq!(
+        keys,
+        [
+            (String::new(), String::new(), String::from("a"), 0),
+            key("down", "\r", 0),
+            key("up", "", 0),
+            key("down", "\r", 8),
+            key("up", "", 8),
+        ]
+    );
+}

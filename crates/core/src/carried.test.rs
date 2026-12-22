@@ -447,3 +447,14 @@ fn a_quiet_summary_counts_only_what_follows_the_latest_summarys_message() {
 
     assert_eq!(plan(&conversation, Room::DEFAULT, Reason::Quiet), None);
 }
+
+#[test]
+fn a_window_too_small_to_step_through_still_carries_the_latest_message() {
+    for window in [0, 1, 2, 4, 8] {
+        let conversation = long(4);
+
+        let carried = carried(&conversation, Room::for_window(window, 1));
+
+        assert!(carried.start < conversation.len(), "{window}");
+    }
+}
