@@ -64,6 +64,7 @@ const SEND_TRIES: usize = 4;
 const SENT_MOST: u64 = 100 << 20;
 const BASE_MOST: u64 = 10 << 20;
 const UPLOAD_WAIT: Duration = Duration::from_secs(10 * 60);
+const FILES_A_MESSAGE: usize = 10;
 
 /// What the Discord channel needs. The owner is the one Discord user id whose messages are
 /// heard.
@@ -240,6 +241,20 @@ impl DiscordChannel {
     }
 
     async fn send_files(
+        &self,
+        channel: &str,
+        answering: Option<&str>,
+        ready: &[Outgoing],
+    ) -> Vec<Unsent> {
+        let mut unsent = Vec::new();
+        for (n, together) in ready.chunks(FILES_A_MESSAGE).enumerate() {
+            let answering = answering.filter(|_| n == 0);
+            unsent.extend(self.send_together(channel, answering, together).await);
+        }
+        unsent
+    }
+
+    async fn send_together(
         &self,
         channel: &str,
         answering: Option<&str>,

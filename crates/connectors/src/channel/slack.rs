@@ -71,7 +71,6 @@ pub const OWNER_DIRECT: &str = "@owner";
 const WORKSPACE: &str = "the Slack workspace";
 const UNLISTED: &str = "this Slack conversation, whose members could not be listed";
 const OWNER_ROOM: &str = "direct messages with the owner";
-const THREAD_MOST: usize = 1000;
 const JOINED_PAGES: usize = 5;
 const ROOMS_LISTED: usize = 300;
 const NO_FILES_READ: &str = "Slack would not hand it over; the Slack app needs the files:read \

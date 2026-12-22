@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { isImage, kindOf, namedAs, sizeOf } from "./names";
+import { CARRIED_MOST } from "../link/link";
+import { isImage, kindOf, namedAs, pastCarrying, sizeOf } from "./names";
 import { encoded } from "./base64";
 
 test("bytes read as standard base64, whatever their count", () => {
@@ -33,4 +34,11 @@ test("a file's kind is its extension, as the PC window shows it", () => {
 test("pictures are told apart by their names", () => {
   expect(isImage("a.JPG") && isImage("b.webp")).toBe(true);
   expect(isImage("report.pdf")).toBe(false);
+});
+
+test("a file known to be past what a message carries is not read", () => {
+  expect(pastCarrying(CARRIED_MOST + 1)).toBe(true);
+  expect(pastCarrying(CARRIED_MOST)).toBe(false);
+  expect(pastCarrying(undefined)).toBe(false);
+  expect(pastCarrying(null)).toBe(false);
 });

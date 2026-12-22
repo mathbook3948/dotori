@@ -525,6 +525,30 @@ test("a form card is answered once and closes as the PC says", () => {
   unsubscribe();
 });
 
+test("a form answer the link could not send says so, and the card still waits", () => {
+  const fake = recordingLink();
+  const store = chatStore({ ...fake.link, answerForm: () => false });
+  const unsubscribe = store.subscribe(() => {});
+  fake.send({
+    kind: "form",
+    form: {
+      id: 6,
+      title: "t",
+      lines: [],
+      fields: [{ id: "value", label: "v", hidden: false }],
+      keep: "k",
+      later: "l",
+      onPc: false,
+    },
+  });
+
+  expect(store.answerForm(6, { value: "typed" })).toBe(false);
+
+  const card = store.snapshot().cards[0];
+  expect(card?.kind === "form" ? card.sent : null).toBe(false);
+  unsubscribe();
+});
+
 test("lines from other chat apps sit in order with the room each was said in", () => {
   const { link, send } = recordingLink();
   const store = chatStore(link);

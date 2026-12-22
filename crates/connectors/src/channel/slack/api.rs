@@ -21,6 +21,7 @@ const FILE_WAIT: Duration = Duration::from_secs(30 * 60);
 const ATTEMPTS: u32 = 3;
 const MEMBERS_PAGE: usize = 200;
 const JOINED_PAGE: usize = 200;
+const THREAD_PAGE: usize = 1000;
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 const MAX_WAIT: Duration = Duration::from_secs(60);
 const REFUSED_TOKENS: [&str; 5] = [
@@ -231,28 +232,48 @@ impl Api {
         Ok((messages(&reply), more(&reply)))
     }
 
-    /// The first `limit` messages of the thread `thread` in `channel`, or of those before
-    /// `latest`, oldest first, the thread's first message among them.
+    /// The last `keep` messages of the thread `thread` in `channel`, or of those before
+    /// `latest`, oldest first, and whether older ones were left out. Slack gives a thread from
+    /// its start, so every page is read to reach its end.
     pub(crate) async fn replies(
         &self,
         channel: &str,
         thread: &str,
         latest: Option<&str>,
-        limit: usize,
-    ) -> Result<Vec<Value>, ApiError> {
+        keep: usize,
+    ) -> Result<(Vec<Value>, bool), ApiError> {
         let mut url = format!(
-            "{}/conversations.replies?channel={channel}&ts={thread}&limit={limit}",
+            "{}/conversations.replies?channel={channel}&ts={thread}&limit={THREAD_PAGE}",
             self.base
         );
         if let Some(latest) = latest {
             url.push_str(&format!("&latest={latest}&inclusive=false"));
         }
-        let reply = self
-            .call("conversations.replies", || {
-                self.client.get(&url).bearer_auth(self.bot_token.expose())
-            })
-            .await?;
-        Ok(messages(&reply))
+        let mut kept = Vec::new();
+        let mut older = false;
+        let mut cursor: Option<String> = None;
+        loop {
+            let url = match &cursor {
+                Some(cursor) => format!("{url}&cursor={cursor}"),
+                None => url.clone(),
+            };
+            let reply = self
+                .call("conversations.replies", || {
+                    self.client.get(&url).bearer_auth(self.bot_token.expose())
+                })
+                .await?;
+            let first = cursor.is_none();
+            kept.extend(messages(&reply).into_iter().filter(|message| {
+                first || message.get("ts").and_then(Value::as_str) != Some(thread)
+            }));
+            let dropped = kept.len().saturating_sub(keep);
+            kept.drain(..dropped);
+            older |= dropped > 0;
+            cursor = next(&reply);
+            if cursor.is_none() {
+                return Ok((kept, older));
+            }
+        }
     }
 
     /// A page of the conversations the assistant is in, from `cursor`.
@@ -276,11 +297,7 @@ impl Api {
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default(),
-            next: reply
-                .pointer("/response_metadata/next_cursor")
-                .and_then(Value::as_str)
-                .filter(|cursor| !cursor.is_empty())
-                .map(str::to_owned),
+            next: next(&reply),
         })
     }
 
@@ -563,6 +580,14 @@ fn messages(reply: &Value) -> Vec<Value> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default()
+}
+
+fn next(reply: &Value) -> Option<String> {
+    reply
+        .pointer("/response_metadata/next_cursor")
+        .and_then(Value::as_str)
+        .filter(|cursor| !cursor.is_empty())
+        .map(str::to_owned)
 }
 
 fn more(reply: &Value) -> bool {
