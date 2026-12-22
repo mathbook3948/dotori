@@ -26,7 +26,6 @@ function heard() {
     skills: () => false,
     skill: () => false,
     removeSkill: () => false,
-    confirmSkill: () => false,
     memory: () => false,
     fact: () => false,
     forgetFact: () => false,

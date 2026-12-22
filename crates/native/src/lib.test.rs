@@ -271,3 +271,53 @@ fn a_process_is_known_by_its_start_and_ended_by_its_id() {
 
     assert!(!process_runs(id));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_program_replaced_while_it_runs_is_the_file_now_in_its_place() {
+    use std::path::Path;
+    use std::path::PathBuf;
+    let named = PathBuf::from("/opt/dotori/dotori (deleted)");
+    let new = |path: &Path| path == Path::new("/opt/dotori/dotori");
+    assert_eq!(
+        in_place(named.clone(), new),
+        PathBuf::from("/opt/dotori/dotori")
+    );
+    assert_eq!(in_place(named.clone(), |_| true), named);
+    assert_eq!(in_place(named.clone(), |_| false), named);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_helper_is_started_from_the_image_this_process_runs() {
+    let same = same_program().expect("a program");
+    assert_eq!(same, std::path::Path::new("/proc/self/exe"));
+    assert_eq!(
+        std::fs::canonicalize(same).expect("an image"),
+        std::env::current_exe().expect("this test program")
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_helper_is_named_as_the_program_in_its_place() {
+    if std::env::var_os("DOTORI_TEST_NAMED").is_some() {
+        println!("named {}", std::env::args().next().expect("a name"));
+        return;
+    }
+    let mut command = same_command().expect("a command");
+    assert_eq!(command.get_program(), "/proc/self/exe");
+    command
+        .args([
+            "--exact",
+            "tests::a_helper_is_named_as_the_program_in_its_place",
+            "--nocapture",
+        ])
+        .env("DOTORI_TEST_NAMED", "1");
+
+    let shown = output(&mut command).expect("ran");
+
+    let named = format!("named {}", own_program().expect("a program").display());
+    let shown = String::from_utf8_lossy(&shown.stdout);
+    assert!(shown.contains(&named), "{shown}");
+}

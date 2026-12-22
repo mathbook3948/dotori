@@ -197,11 +197,7 @@ pub(crate) fn listed(folder: &Path, failed: Option<String>) -> SkillList {
             .iter()
             .map(|skill| SkillRow {
                 name: skill.name.clone(),
-                summary: if skill.confirmed {
-                    skill.summary()
-                } else {
-                    String::from(said.unconfirmed)
-                },
+                summary: skill.summary(),
                 files: skill.files.len(),
                 site: skill.origin.as_deref().map(accounts::host),
             })
@@ -243,7 +239,7 @@ pub(crate) fn shown(folder: &Path, name: &str) -> Option<SkillPage> {
         name: skill.name,
         description: skill.description,
         site: skill.origin.as_deref().map(accounts::host),
-        confirmed: skill.confirmed,
+        confirmed: true,
         body: skill.body,
     })
 }
@@ -251,11 +247,6 @@ pub(crate) fn shown(folder: &Path, name: &str) -> Option<SkillPage> {
 /// Why the skill was not removed, as the skills page says it.
 pub(crate) fn not_removed(refusal: &Refusal) -> String {
     (words().skills.remove_failed)(refusal.trouble).to_owned()
-}
-
-/// Why the skill was not confirmed, as the skills page says it.
-pub(crate) fn not_confirmed(refusal: &Refusal) -> String {
-    (words().skills.save_failed)(refusal.trouble).to_owned()
 }
 
 /// The skills page. Its list is read in the background, so the page draws at once as waiting.
@@ -487,40 +478,6 @@ impl SkillsView {
         .detach();
     }
 
-    /// Keeps the open skill as the owner confirmed it, if it is still the one they are looking
-    /// at.
-    pub(crate) fn confirm(&mut self, cx: &mut Context<Self>) {
-        let Some(detail) = &self.open else {
-            return;
-        };
-        let (name, base) = (detail.skill.name.clone(), detail.base.clone());
-        let store = self.store.clone();
-        let (folder, icons) = (self.home.skill_files(), self.home.site_icons());
-        cx.spawn(async move |view, cx| {
-            let confirmed = cx
-                .background_spawn({
-                    let name = name.clone();
-                    async move {
-                        store.confirm(&name, &base, now_ms())?;
-                        Ok::<_, Refusal>(Shelf::read(&folder, &icons, true))
-                    }
-                })
-                .await;
-            let _ = view.update(cx, |view, cx| match confirmed {
-                Ok(shelf) => {
-                    view.show(shelf, cx);
-                    view.open_skill(&name, cx);
-                }
-                Err(refusal) => {
-                    eprintln!("dotori: a skill was not confirmed: {refusal}");
-                    view.failed = Some(not_confirmed(&refusal));
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-
     fn removed(&mut self, removed: Result<Shelf, Refusal>, cx: &mut Context<Self>) {
         match removed {
             Ok(shelf) => {
@@ -540,11 +497,7 @@ impl SkillsView {
         let said = &words().skills;
         let name = skill.name.clone();
         let mark = shelf.mark(skill).unwrap_or(Mark::Icon(SKILL_ICON));
-        let under = if skill.confirmed {
-            skill.summary()
-        } else {
-            String::from(said.unconfirmed)
-        };
+        let under = skill.summary();
         let cells = vec![
             table::named(theme, &mark, &skill.name, under.as_str()),
             table::said((said.files)(skill.files.len()), theme.muted),

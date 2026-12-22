@@ -156,4 +156,8 @@ fn the_host_of_an_address() {
     assert_eq!(host("https://[::1]:8080/").as_deref(), Some("::1"));
     assert_eq!(host("file:///etc/passwd"), None);
     assert_eq!(host("https://"), None);
+    assert_eq!(
+        host("https://evil.example\\@good.example/x").as_deref(),
+        Some("evil.example")
+    );
 }

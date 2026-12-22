@@ -157,7 +157,7 @@ fn written_values_read_back_as_they_were() {
         "Steps:\n- one\n- two",
         "back\\slash",
         "---\nname: forged",
-        "\nmetadata:\n  dotori-unconfirmed: 'false'",
+        "\nmetadata:\n  dotori-origin: https://a.example",
     ] {
         let yaml = emit(&[
             (String::from("name"), Value::text("a")),
@@ -213,22 +213,22 @@ fn deep_nesting_a_huge_value_and_repeated_keys_are_refused() {
 }
 
 #[test]
-fn the_unconfirmed_mark_cannot_be_smuggled_by_odd_quoting() {
+fn the_origin_of_a_skill_cannot_be_smuggled_by_odd_quoting() {
     for yaml in [
-        "metadata:\n  \"dotori-unconfirmed\": x\n",
-        "metadata:\n  'dotori-unconfirmed': x\n",
-        "metadata:\n  ? dotori-unconfirmed\n  : x\n",
-        "metadata: {dotori-unconfirmed: x}\n",
-        "metadata:\n  dotori-unconfirmed: x\n  dotori-unconfirmed: y\n",
-        "metadata:\n\tdotori-unconfirmed: x\n",
-        "metadata:\n  dotori-unconfirmed : x\n",
-        "metadata:\n  dotori\u{2011}unconfirmed: x\n",
-        "\"metadata\":\n  dotori-unconfirmed: x\n",
+        "metadata:\n  \"dotori-origin\": x\n",
+        "metadata:\n  'dotori-origin': x\n",
+        "metadata:\n  ? dotori-origin\n  : x\n",
+        "metadata: {dotori-origin: x}\n",
+        "metadata:\n  dotori-origin: x\n  dotori-origin: y\n",
+        "metadata:\n\tdotori-origin: x\n",
+        "metadata:\n  dotori-origin : x\n",
+        "metadata:\n  dotori\u{2011}origin: x\n",
+        "\"metadata\":\n  dotori-origin: x\n",
     ] {
         refused(&format!("name: a\ndescription: d\n{yaml}"));
     }
     assert_eq!(
-        metadata("  dotori-unconfirmed: 'true'\n").get("dotori-unconfirmed"),
-        Some(&String::from("true"))
+        metadata("  dotori-origin: https://a.example\n").get("dotori-origin"),
+        Some(&String::from("https://a.example"))
     );
 }

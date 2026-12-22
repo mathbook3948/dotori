@@ -589,6 +589,7 @@ impl Web for Price {
                 status: 200,
                 headers: Vec::new(),
                 body: String::from(body),
+                elsewhere: None,
             })
         })
     }
@@ -1052,6 +1053,46 @@ async fn a_one_time_routines_answer_goes_where_it_said_after_its_file_is_gone() 
         desk.sent.try_recv().expect("sent"),
         (Place::new("dm"), String::from("답"))
     );
+}
+
+#[tokio::test]
+async fn a_one_time_routine_whose_check_fails_stays_until_it_is_paused_and_says_so() {
+    let mut desk = Desk::new(Vec::new());
+    let due = (Timestamp::now() - jiff::SignedDuration::from_mins(5))
+        .to_zoned_datetime(desk.routines.zone());
+    let meta = Meta::parse(&json!({
+        "name": "once",
+        "schedule": {
+            "date": due.date().to_string(),
+            "at": format!("{:02}:{:02}", due.hour(), due.minute()),
+        },
+        "description": "d",
+        "task": "a",
+    }))
+    .expect("meta");
+    let check = "async function check() { throw new Error('no price'); }";
+    std::fs::create_dir_all(&desk.routines.folder).expect("folder");
+    std::fs::write(
+        desk.routines.path_of("once"),
+        file::write(&meta, Some(check)),
+    )
+    .expect("written");
+    desk.routines.list().expect("listed");
+    desk.again();
+
+    desk.look().await;
+    let routine = desk.routines.find("once").expect("it is still there");
+    assert_eq!(routine.run.failures, 1);
+    assert!(desk.shown.try_recv().is_err());
+
+    desk.look().await;
+    desk.look().await;
+    let routine = desk.routines.find("once").expect("found");
+    assert!(!routine.meta.enabled);
+    let said = (words().routines.stopped)("once", 3);
+    let shown = desk.shown.try_recv().expect("shown");
+    assert_eq!(shown.text, tagged(Deliver::Chat, &said));
+    assert!(desk.pushed.try_recv().is_err());
 }
 
 #[test]

@@ -33,7 +33,7 @@ pub(crate) struct DocumentTool {
 
 impl DocumentTool {
     pub(crate) fn new(home: &Home) -> Result<Self, String> {
-        let program = std::env::current_exe().map_err(|error| error.to_string())?;
+        let program = dotori_native::own_program().map_err(|error| error.to_string())?;
         Ok(Self {
             tool: ReadDocument {
                 files: Files {

@@ -425,15 +425,21 @@ impl RelaySet {
     }
 
     fn flat(&self) -> (Vec<Arc<dyn Tool>>, Vec<String>) {
+        let all = || self.servers.iter().flat_map(|server| &server.tools);
+        let mut shared: Vec<ToolName> = Vec::new();
         let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
-        let mut failed = Vec::new();
-        for tool in self.servers.iter().flat_map(|server| &server.tools) {
-            if tools.iter().any(|taken| taken.name() == tool.name()) {
-                failed.push(format!("{}: another server already has it", tool.name()));
-            } else {
+        for tool in all() {
+            let name = tool.name();
+            if all().filter(|other| other.name() == name).count() == 1 {
                 tools.push(Arc::clone(tool));
+            } else if !shared.contains(&name) {
+                shared.push(name);
             }
         }
+        let failed = shared
+            .iter()
+            .map(|name| format!("{name}: more than one server has it"))
+            .collect();
         (tools, failed)
     }
 }

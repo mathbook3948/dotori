@@ -66,6 +66,28 @@ impl Drop for Workplace {
     }
 }
 
+const SYSTEM_FOLDERS: [&str; 12] = [
+    "/etc",
+    "/bin",
+    "/sbin",
+    "/lib",
+    "/lib64",
+    "/boot",
+    "/dev",
+    "/proc",
+    "/sys",
+    "/System",
+    "/Library",
+    "/private/etc",
+];
+
+const SYSTEM_PLACES: [&str; 4] = [
+    "SystemRoot",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "ProgramData",
+];
+
 /// The folder a sub-session works in: the one its job is about, or a new empty folder outside
 /// dotori's folder when the job names none. Of dotori's folder `private`, a job may name only
 /// what is in its work folder. A folder no sub-session may work in is refused with the reason.
@@ -121,12 +143,25 @@ pub fn working_folder(private: &Private, asked: Option<&str>) -> Result<Workplac
         .folder
         .canonicalize()
         .is_ok_and(|root| folder.starts_with(&root) || root.starts_with(&folder));
-    if hidden || personal || dotori || folder.parent().is_none() {
+    if hidden || personal || dotori || system(&folder) || folder.parent().is_none() {
         return Err(format!(
             "{shown} is not a folder a sub-session may work in: pick the project folder itself"
         ));
     }
     Ok(asked(folder))
+}
+
+fn system(folder: &Path) -> bool {
+    let named = SYSTEM_PLACES
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from);
+    let listed = SYSTEM_FOLDERS.iter().map(PathBuf::from);
+    listed
+        .chain(named)
+        .filter_map(|root| root.canonicalize().ok())
+        .any(|root| folder.starts_with(root))
+        || (folder.starts_with("/usr") && !folder.starts_with("/usr/local"))
 }
 
 fn plain(folder: PathBuf) -> PathBuf {

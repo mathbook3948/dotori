@@ -25,7 +25,6 @@ function remembering() {
     skills: () => false,
     skill: () => false,
     removeSkill: () => false,
-    confirmSkill: () => false,
     memory(query) {
       said.push(`memory:${query}`);
       return true;

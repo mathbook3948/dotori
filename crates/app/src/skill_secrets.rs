@@ -10,6 +10,7 @@ use dotori_mcp::skills::Trouble;
 use dotori_secret::Secret;
 
 use crate::accounts;
+use crate::secrets;
 use crate::vault::Vault;
 
 const SHORTEST: usize = 6;
@@ -43,6 +44,8 @@ fn kept(vault: &Vault) -> Result<Vec<(Kind, Secret<String>)>, String> {
             if let Ok(account) = serde_json::from_str::<Account>(value.expose()) {
                 found.push((Kind::Password, account.password));
             }
+        } else if let Some(named) = secrets::value_of(&name, &value) {
+            found.push((Kind::Key, named));
         } else if let Some(login) = Credential::read(value.expose()) {
             found.push((Kind::Login, login.access_token));
             found.extend(login.refresh_token.map(|token| (Kind::Login, token)));

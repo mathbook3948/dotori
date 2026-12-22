@@ -122,7 +122,7 @@ pub(crate) trait Desktop {
 /// `output`.
 pub fn serve(mut input: impl Read, mut output: impl Write) -> io::Result<()> {
     let request: Request = read_message(&mut input)?;
-    let own = std::env::current_exe().ok();
+    let own = dotori_native::own_program().ok();
     let answer = answer(&mut here(), own.as_deref(), request);
     write_message(&mut output, &answer)
 }

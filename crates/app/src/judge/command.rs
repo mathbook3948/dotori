@@ -424,12 +424,18 @@ fn reads(name: &str, given: &[Word], place: &Place) -> bool {
             .iter()
             .any(|flag| !flag.text.starts_with("--") && flag.text.contains(wanted))
     };
+    let flagless = rest
+        .iter()
+        .all(|word| !word.glob || !word.text.starts_with(['*', '?', '[']));
     let contents = |wide: bool| {
         let all: Vec<&Word> = rest
             .iter()
             .copied()
             .filter(|word| word.text != "-")
             .collect();
+        if !flagless {
+            return false;
+        }
         if wide || all.iter().any(|word| word.glob) {
             return place.in_work(Path::new(""))
                 && all
@@ -439,15 +445,16 @@ fn reads(name: &str, given: &[Word], place: &Place) -> bool {
         all.iter().all(|word| place.reaches(word))
     };
     let names = || {
-        rest.iter().all(|word| {
-            let Some(first) = word.text.find(['*', '?', '[']).filter(|_| word.glob) else {
-                return place.reaches(word);
-            };
-            let mut inside = (*word).clone();
-            let end = word.text[..first].rfind('/').map_or(0, |slash| slash + 1);
-            inside.text.truncate(end);
-            place.reaches(&inside)
-        })
+        flagless
+            && rest.iter().all(|word| {
+                let Some(first) = word.text.find(['*', '?', '[']).filter(|_| word.glob) else {
+                    return place.reaches(word);
+                };
+                let mut inside = (*word).clone();
+                let end = word.text[..first].rfind('/').map_or(0, |slash| slash + 1);
+                inside.text.truncate(end);
+                place.reaches(&inside)
+            })
     };
     match name {
         "true" | "false" | "echo" | "printf" | "basename" | "dirname" | "seq" | "tr" => true,
@@ -465,8 +472,12 @@ fn reads(name: &str, given: &[Word], place: &Place) -> bool {
         "ls" | "stat" | "du" | "df" => known_flags && names(),
         "file" => known_flags && short_of("-abeimpty") && !short('m') && names(),
         "find" => finds(given, place),
-        "cat" | "head" | "tail" | "wc" | "nl" | "cut" | "cmp" | "comm" | "md5" | "strings"
-        | "od" => known_flags && contents(false),
+        "cat" | "head" | "tail" | "wc" | "nl" | "cut" | "cmp" | "comm" | "md5" | "od" => {
+            known_flags && contents(false)
+        }
+        "strings" => {
+            known_flags && rest.iter().all(|word| !word.text.starts_with('@')) && contents(false)
+        }
         "md5sum" | "sha1sum" | "sha256sum" | "shasum" => {
             known_flags && !short('c') && contents(false)
         }

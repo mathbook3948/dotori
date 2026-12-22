@@ -116,6 +116,41 @@ fn hidden_folders_dotori_its_own_folders_home_and_the_root_are_refused() {
 }
 
 #[test]
+fn the_folders_of_the_system_are_refused() {
+    let root = root();
+    let private = dotori(&root);
+    let system = if cfg!(windows) {
+        std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .expect("a system root")
+    } else {
+        PathBuf::from("/etc")
+    };
+    let inside = std::fs::read_dir(&system)
+        .expect("read")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.is_dir()
+                && path
+                    .file_name()
+                    .is_some_and(|name| !name.to_string_lossy().starts_with('.'))
+        })
+        .expect("a folder inside");
+
+    for refused in [system, inside] {
+        let folder = worked_in(&private, asked(&refused).as_deref());
+        assert!(
+            folder
+                .as_ref()
+                .is_err_and(|error| error.contains("not a folder a sub-session may work in")),
+            "{refused:?} gave {folder:?}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_verbatim_windows_path_is_worked_in_as_a_plain_one() {
     assert_eq!(
         plain(PathBuf::from(r"\\?\C:\Users\me\project")),

@@ -869,3 +869,50 @@ fn the_agent_chosen_for_the_conversation_on_one_pc_is_taken_by_another() {
         Some(RunnerKind::Codex)
     );
 }
+
+#[test]
+fn a_part_dated_far_ahead_is_left_out_and_the_rest_is_taken() {
+    let configured = pc("dated-configured");
+    let fresh = pc("dated-fresh");
+    save(
+        &configured,
+        &Settings {
+            slack: Some(slack("U1")),
+            memory: Some(MemorySettings::default()),
+            mcp: vec![
+                connector("notion", "https://mcp.notion.com/mcp"),
+                connector("linear", "https://mcp.linear.app/mcp"),
+            ],
+            ..Settings::default()
+        },
+    );
+    save(&fresh, &Settings::default());
+    let mut sent = configured.current().expect("read");
+    let ahead = now_ms() + FUTURE_TAKEN + 60_000;
+    sent.times.slack = ahead;
+    for shared in &mut sent.connectors {
+        if shared.name == "linear" {
+            shared.at = ahead;
+        }
+    }
+    let heard = Heard {
+        public_key: String::from("key"),
+        device: String::from("configured"),
+        message: json!({
+            "kind": "settings",
+            "times": sent.times,
+            "shared": sent.shared,
+            "connectors": sent.connectors,
+        }),
+    };
+
+    assert!(fresh.take_heard(&heard, false));
+
+    let now = Settings::load(&fresh.settings).expect("loaded");
+    assert_eq!(now.slack, None);
+    assert_eq!(now.memory, Some(MemorySettings::default()));
+    assert_eq!(
+        connectors_of(&fresh),
+        vec![connector("notion", "https://mcp.notion.com/mcp")]
+    );
+}

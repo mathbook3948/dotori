@@ -629,23 +629,29 @@ pub(crate) fn private_among(mut addresses: impl Iterator<Item = IpAddr>) -> Opti
     addresses.find(|address| !fetch::public(*address))
 }
 
-/// What pages downloaded in the last [`DOWNLOAD_SPAN`]: each file by its id, with when it began
-/// and how many bytes it has or says it will have.
+/// What pages downloaded in the last [`DOWNLOAD_SPAN`] or still download: each file by its id,
+/// with when it began, how many bytes it has or says it will have, and whether it still runs.
 #[derive(Default)]
 pub(crate) struct Downloads {
-    files: HashMap<String, (time::Instant, f64)>,
+    files: HashMap<String, (time::Instant, f64, bool)>,
 }
 
 impl Downloads {
     /// Counts the download that begins in `params` at `now`, and says whether it is one past
     /// [`MOST_DOWNLOADS`], which is then not counted.
     pub(crate) fn began(&mut self, params: &Value, now: time::Instant) -> bool {
+        let recent = |began: &time::Instant| now.duration_since(*began) < DOWNLOAD_SPAN;
         self.files
-            .retain(|_, (began, _)| now.duration_since(*began) < DOWNLOAD_SPAN);
-        if self.files.len() >= MOST_DOWNLOADS {
+            .retain(|_, (began, _, running)| *running || recent(began));
+        let counted = self
+            .files
+            .values()
+            .filter(|(began, _, _)| recent(began))
+            .count();
+        if counted >= MOST_DOWNLOADS {
             return true;
         }
-        self.files.insert(guid(params), (now, 0.0));
+        self.files.insert(guid(params), (now, 0.0, true));
         false
     }
 
@@ -657,14 +663,18 @@ impl Downloads {
             .iter()
             .filter_map(|key| params.get(key).and_then(Value::as_f64))
             .fold(0.0, f64::max);
-        let Some((_, kept)) = self.files.get_mut(&guid(params)) else {
+        let Some((_, kept, running)) = self.files.get_mut(&guid(params)) else {
             return true;
         };
         *kept = kept.max(bytes);
+        *running = params
+            .get("state")
+            .and_then(Value::as_str)
+            .is_none_or(|state| state == "inProgress");
         self.files
             .values()
-            .filter(|(began, _)| now.duration_since(*began) < DOWNLOAD_SPAN)
-            .map(|(_, bytes)| bytes)
+            .filter(|(began, _, _)| now.duration_since(*began) < DOWNLOAD_SPAN)
+            .map(|(_, bytes, _)| bytes)
             .sum::<f64>()
             > MOST_DOWNLOADED
     }

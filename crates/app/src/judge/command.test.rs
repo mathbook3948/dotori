@@ -73,7 +73,9 @@ fn commands_that_only_read_need_no_judge() {
         "cat ~/notes/a.txt 2>/dev/null",
         "cd ~/notes && cat a.txt | grep -n milk | sort | uniq -c",
         "grep -rn 'a word' site",
-        "cat *.txt",
+        "cat ./*.txt",
+        "cat notes-*.txt",
+        "strings a.bin",
         "find ~/notes -name '*.md' -mtime -7",
         "sed -n 1,20p ~/notes/a.txt",
         "date +%Y-%m-%d",
@@ -147,6 +149,34 @@ fn a_reading_command_told_to_write_or_run_something_is_judged() {
         "du --files0-from=a",
         "wc --files0-from=a",
     ] {
+        assert_eq!(pc.rule(command), Rule::Unsure, "{command}");
+    }
+}
+
+#[test]
+fn a_glob_that_may_turn_into_a_flag_is_judged() {
+    let pc = Pc::new();
+    for command in [
+        "cat *.txt",
+        "sort *",
+        "uniq *",
+        "cat ?a",
+        "wc [a-z]*",
+        "ls *",
+        "file *",
+        "grep milk *",
+        "diff * a.txt",
+        "sha256sum *",
+        "cd ~/notes && sort *",
+    ] {
+        assert_eq!(pc.rule(command), Rule::Unsure, "{command}");
+    }
+}
+
+#[test]
+fn a_file_of_arguments_is_judged() {
+    let pc = Pc::new();
+    for command in ["strings @a.txt", "strings @/etc/passwd", "strings -n 8 @a"] {
         assert_eq!(pc.rule(command), Rule::Unsure, "{command}");
     }
 }

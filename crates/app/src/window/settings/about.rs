@@ -1,7 +1,6 @@
 //! The About section of the settings: the version, the data folder, and fetching and starting a
 //! newer dotori.
 
-use std::env;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -46,7 +45,9 @@ impl SettingsView {
         self.updating = Some(cx.spawn(async move |view, cx| {
             let found = cx
                 .background_spawn(async move {
-                    env::current_exe().ok().and_then(|program| ask(&program))
+                    dotori_native::own_program()
+                        .ok()
+                        .and_then(|program| ask(&program))
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
@@ -76,8 +77,8 @@ impl SettingsView {
         let (home, install, got) = (self.home.clone(), self.install, Arc::clone(&self.got));
         self.updating = Some(cx.spawn(async move |view, cx| {
             let installing = cx.background_spawn(async move {
-                let program =
-                    env::current_exe().map_err(|error| Unfetched::Failed(error.to_string()))?;
+                let program = dotori_native::own_program()
+                    .map_err(|error| Unfetched::Failed(error.to_string()))?;
                 install(&home, &program, &installer, &|so_far| {
                     got.store(so_far, Ordering::Relaxed);
                 })
@@ -211,7 +212,7 @@ impl SettingsView {
 
     pub(super) fn about_card(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let said = &words().settings;
-        let notices = env::current_exe()
+        let notices = dotori_native::own_program()
             .ok()
             .and_then(|program| about::notices(&program))
             .map(|path| {

@@ -411,7 +411,7 @@ impl Routine<'_> {
         let mut shown = Map::new();
         for (name, value) in answer.headers {
             if name.eq_ignore_ascii_case("set-cookie") {
-                if sent.scheme() == "https" {
+                if sent.scheme() == "https" && answer.elsewhere.is_none() {
                     self.keep_cookie(&host, value.expose());
                 }
                 continue;

@@ -293,7 +293,7 @@ impl SettingsView {
         } = picker;
         let show_default = input.is_none();
         let picks = self.matching(searchable, picks, cx);
-        let highlight = self.highlight.min(picks.len().saturating_sub(1));
+        let highlight = self.highlighted(picks.len(), cx);
         let nothing = picks.is_empty();
         let radius = match sits {
             Sits::Settings => super::super::FIELD_RADIUS,

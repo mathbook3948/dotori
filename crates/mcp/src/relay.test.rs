@@ -312,7 +312,7 @@ async fn a_call_the_server_died_on_is_not_sent_again_but_the_next_one_restarts_i
 }
 
 #[tokio::test]
-async fn two_servers_with_one_name_relay_the_first_ones_tools() {
+async fn tools_two_servers_share_the_names_of_are_relayed_by_neither() {
     let Some(python) = python() else {
         return;
     };
@@ -328,7 +328,7 @@ async fn two_servers_with_one_name_relay_the_first_ones_tools() {
 
     let (tools, failed) = relay(vec![config.clone(), config]).await;
 
-    assert_eq!(tools.len(), 2);
+    assert!(tools.is_empty(), "{:?}", tools.len());
     assert_eq!(failed.len(), 2, "{failed:?}");
 }
 
@@ -1374,6 +1374,10 @@ async fn a_task_is_followed_to_its_result_and_its_question_answered_on_the_task(
 }
 
 async fn google_like_server(publishes: bool) -> String {
+    google_like(publishes, None).await
+}
+
+async fn google_like(publishes: bool, passes: Option<&'static str>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
     let base = format!("http://{}", listener.local_addr().expect("address"));
     let address = base.clone();
@@ -1428,6 +1432,18 @@ async fn google_like_server(publishes: bool) -> String {
                         String::new(),
                         json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": [{ "name": "inbox", "inputSchema": { "type": "object" } }] } }).to_string(),
                     ),
+                    Some("tools/call")
+                        if passes.is_some_and(|token| {
+                            head.to_ascii_lowercase()
+                                .contains(&format!("authorization: bearer {token}"))
+                        }) =>
+                    {
+                        (
+                            200,
+                            String::new(),
+                            json!({ "jsonrpc": "2.0", "id": id, "result": { "content": [{ "type": "text", "text": "read" }] } }).to_string(),
+                        )
+                    }
                     Some("tools/call") => (
                         401,
                         format!("www-authenticate: Bearer resource_metadata=\"{address}/.well-known/oauth-protected-resource/mcp\"\r\n"),
@@ -1485,6 +1501,54 @@ async fn a_server_that_lists_tools_freely_but_publishes_a_sign_in_needs_a_login_
             }
         )]
     );
+}
+
+#[tokio::test]
+async fn a_server_that_refused_a_token_is_connected_again_once_a_call_passes() {
+    let base = google_like(false, Some("fresh")).await;
+    let kept = Arc::new(Kept::default());
+    let signed = |token: &str| Credential {
+        issuer: String::from("https://auth.example"),
+        token_endpoint: dotori_http::WebAddress::parse("https://auth.example/token")
+            .expect("a web address"),
+        client_id: String::from("c1"),
+        client_secret: None,
+        resources: vec![format!("{base}/mcp")],
+        scope: None,
+        access_token: Secret::new(token.to_owned()),
+        refresh_token: None,
+        expires_at_ms: None,
+    };
+    kept.write("connector:g#1", &signed("revoked").text())
+        .expect("kept");
+    let login = Auth::Login(Login {
+        name: String::from("connector:g#1"),
+        logins: Arc::clone(&kept) as Arc<dyn Store>,
+    });
+    let mut set = RelaySet::default();
+    set.connect(vec![http_config(&base, login)]).await;
+    let connected = [(
+        String::from("google_gmail"),
+        State::Connected {
+            tools: 1,
+            icon: None,
+        },
+    )];
+    assert_eq!(set.states(), connected);
+    set.tools()[0]
+        .call(json!({}))
+        .await
+        .expect_err("turned away");
+    assert_eq!(
+        set.states(),
+        [(String::from("google_gmail"), State::NeedsLogin)]
+    );
+
+    kept.write("connector:g#1", &signed("fresh").text())
+        .expect("kept");
+    set.tools()[0].call(json!({})).await.expect("let in");
+
+    assert_eq!(set.states(), connected);
 }
 
 #[tokio::test]
