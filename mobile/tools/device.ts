@@ -20,8 +20,6 @@ const IOS_ID = "io.github.mathbook3948.dotori";
 const BUNDLER = "http://localhost:8081";
 const BUNDLER_TRIES = 180;
 const SAMPLE_TALK = ["샘플", "샘플", "샘플", "샘플", "캐릭터 샘플"];
-const PLAIN_TEXT = "large";
-const BIG_TEXT = "extra-large";
 const WRAP_TALK = [
   "오늘 저녁에는 동네 공원을 한 바퀴 걷고 돌아와서 따뜻한 차를 마시려고 해",
   SAMPLE_WRAP_ASK,
@@ -45,14 +43,18 @@ const IOS_PAGES = [
   { name: "waiting", route: "/setting?part=general", pc: "&quiet=1" },
   { name: "away", route: "/setting?part=general", pc: "&away=1" },
   { name: "relanguage", route: "/setting?part=general", pc: "&later=en" },
+  { name: "usage", route: "/usage", pc: "" },
 ] as const;
+const IOS_TEXT = "large";
+const IOS_BIG_TEXT = "accessibility-extra-large";
+const IOS_LARGER_TEXT = "extra-large";
 
 type Shot = {
   readonly name: string;
   readonly asked: string;
-  readonly languages?: string;
-  readonly textSize?: string;
+  readonly text: string;
   readonly resized?: string;
+  readonly languages?: string;
 };
 
 const { positionals } = parseArgs({
@@ -192,29 +194,49 @@ async function iosShot(): Promise<void> {
   const saying = (said: readonly string[]) =>
     said.map((words) => `&say=${encodeURIComponent(words)}`).join("");
   const shots: readonly Shot[] = [
-    { name: "chat", asked: talk.join("") },
-    { name: "wrap", asked: saying(WRAP_TALK) },
-    { name: "long", asked: `&backlog=${String(LONG_RECORD)}` },
-    { name: "device-ko", asked: "&silent=1", languages: "(ko)" },
-    { name: "wrap-big", asked: saying(WRAP_TALK), textSize: BIG_TEXT },
-    { name: "wrap-grew", asked: saying(WRAP_TALK), resized: BIG_TEXT },
+    { name: "chat", asked: talk.join(""), text: IOS_TEXT },
+    { name: "wrap", asked: saying(WRAP_TALK), text: IOS_TEXT },
+    {
+      name: "long",
+      asked: `&backlog=${String(LONG_RECORD)}`,
+      text: IOS_TEXT,
+    },
+    {
+      name: "device-ko",
+      asked: "&silent=1",
+      text: IOS_TEXT,
+      languages: "(ko)",
+    },
+    { name: "wrap-big", asked: saying(WRAP_TALK), text: IOS_LARGER_TEXT },
+    {
+      name: "wrap-grew",
+      asked: saying(WRAP_TALK),
+      text: IOS_TEXT,
+      resized: IOS_LARGER_TEXT,
+    },
     {
       name: "wrap-shrank",
       asked: saying(WRAP_TALK),
-      textSize: BIG_TEXT,
-      resized: PLAIN_TEXT,
+      text: IOS_LARGER_TEXT,
+      resized: IOS_TEXT,
     },
     ...IOS_PAGES.map(({ name, route, pc }) => ({
       name,
       asked: `&route=${encodeURIComponent(route)}${pc}`,
+      text: IOS_TEXT,
     })),
+    {
+      name: "usage-big-text",
+      asked: `&route=${encodeURIComponent("/usage")}`,
+      text: IOS_BIG_TEXT,
+    },
   ];
   try {
     for (const scheme of SCHEMES) {
       await $`xcrun simctl ui ${udid} appearance ${scheme}`;
-      for (const { name, asked, languages, textSize, resized } of shots) {
+      for (const { name, asked, text, languages, resized } of shots) {
         await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
-        await $`xcrun simctl ui ${udid} content_size ${textSize ?? PLAIN_TEXT}`;
+        await $`xcrun simctl ui ${udid} content_size ${text}`;
         const before = built.count;
         const url = `dotori://?sample=1${asked}`;
         if (languages === undefined) {
@@ -239,7 +261,7 @@ async function iosShot(): Promise<void> {
       }
     }
   } finally {
-    await $`xcrun simctl ui ${udid} content_size ${PLAIN_TEXT}`;
+    await $`xcrun simctl ui ${udid} content_size ${IOS_TEXT}`;
   }
   bundler.kill();
   if (built.failures > 0) {

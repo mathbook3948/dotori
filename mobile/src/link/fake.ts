@@ -585,8 +585,9 @@ export function fakeLink(
       return answer({ kind: "fact", id, fact });
     },
     usage(span) {
-      const usage =
-        span === "today" ? SAMPLE_NO_USAGE : { ...SAMPLE_USAGE, span };
+      const usage = pc.bare
+        ? { ...SAMPLE_NO_USAGE, span }
+        : { ...SAMPLE_USAGE, span };
       return answer({ kind: "usage", usage });
     },
     settings(part) {
