@@ -8,7 +8,7 @@ import { Arrived } from "../page/Arrived";
 import { ICON, ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { Pulled } from "../chat/Pulled";
 import { Toggle } from "../chat/Toggle";
-import { logoOf } from "../chat/TrafficLine";
+import { logoOf } from "../chat/OriginHead";
 import type { Hinted, RoutineList, RoutineRow } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { words } from "../words";

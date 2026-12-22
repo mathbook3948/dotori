@@ -193,6 +193,7 @@ test("a kept PC is opened, and the chat talks through it", async () => {
   const line = {
     id: "1",
     speaker: "owner",
+    origin: null,
     text: "hi",
     files: [],
     blocks: [],

@@ -302,6 +302,7 @@ export function Chat() {
                     line={item.line}
                     day={days.get(item.line.id) ?? null}
                     pictures={pictures}
+                    rooms={rooms}
                     flash={sought?.line === item.line.id ? sought : null}
                     styles={styles}
                     scheme={scheme}
@@ -311,7 +312,6 @@ export function Chat() {
                   <CardView
                     card={item.card}
                     last={item.id === items.at(-1)?.id}
-                    rooms={rooms}
                     styles={styles}
                     scheme={scheme}
                   />

@@ -5,6 +5,7 @@ import { Platform, Share } from "react-native";
 import type { Line, Quote } from "../link/link";
 import { done } from "../feel";
 import { words } from "../words";
+import { quotable } from "./quote";
 import { chat } from ".";
 
 type Icon = ComponentProps<typeof Ionicons>["name"];
@@ -22,13 +23,17 @@ const SHARE_ICON: Icon =
 export function actsOn(line: Line, onQuote: (quote: Quote) => void): Act[] {
   const quote = line.quote;
   return [
-    {
-      id: "reply",
-      label: words.reply,
-      icon: "arrow-undo-outline",
-      act: () => chat.reply(line),
-    },
-    ...(line.text === "" ? [] : saying(line)),
+    ...(quotable(line)
+      ? [
+          {
+            id: "reply",
+            label: words.reply,
+            icon: "arrow-undo-outline" as const,
+            act: () => chat.reply(line),
+          },
+        ]
+      : []),
+    ...(line.text.trim() === "" ? [] : saying(line)),
     ...(quote === null
       ? []
       : [

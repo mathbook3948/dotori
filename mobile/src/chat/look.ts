@@ -495,34 +495,24 @@ function sheet(scheme: Scheme) {
       justifyContent: "flex-end",
       paddingVertical: spacing.md,
     },
-    traffic: {
-      alignSelf: "flex-start",
-      maxWidth: "85%",
-      alignItems: "flex-start",
-      gap: spacing.xs,
-      paddingVertical: spacing.md,
-    },
-    trafficMine: {
-      alignSelf: "flex-end",
-      maxWidth: "80%",
-      alignItems: "flex-end",
-      gap: spacing.xs,
-      paddingVertical: spacing.md,
-    },
-    trafficHead: {
+    origin: {
       flexDirection: "row",
       alignItems: "center",
       gap: spacing.xs,
       flexShrink: 1,
     },
-    trafficText: { color: palette.muted, ...typography.caption, flexShrink: 1 },
-    trafficName: {
+    originText: { color: palette.muted, ...typography.caption, flexShrink: 1 },
+    originName: {
       color: palette.muted,
       ...typography.caption,
       fontWeight: 600,
     },
     ownerSide: { maxWidth: "80%", alignItems: "flex-end", gap: spacing.xs },
-    assistantSide: { maxWidth: "85%", alignItems: "flex-start" },
+    assistantSide: {
+      maxWidth: "85%",
+      alignItems: "flex-start",
+      gap: spacing.xs,
+    },
     assistantRow: {
       flexDirection: "row",
       justifyContent: "flex-start",
