@@ -208,12 +208,6 @@ async function iosShot(): Promise<void> {
       text: IOS_TEXT,
       resized: IOS_LARGER_TEXT,
     },
-    {
-      name: "wrap-shrank",
-      asked: saying(WRAP_TALK),
-      text: IOS_LARGER_TEXT,
-      resized: IOS_TEXT,
-    },
     ...IOS_PAGES.map(({ name, route, pc }) => ({
       name,
       asked: `&route=${encodeURIComponent(route)}${pc}`,
