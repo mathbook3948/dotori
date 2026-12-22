@@ -713,7 +713,7 @@ test("the menu opens the routines page, where a routine turns off, and only a pu
   await page.getByTestId("composer").waitFor();
 });
 
-test("the menu opens the skills, where a skill reads, is confirmed and is removed once asked", async () => {
+test("the menu opens the skills, where a skill reads and is removed once asked", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();
   await page.getByTestId("place-skills").click();
@@ -722,8 +722,6 @@ test("the menu opens the skills, where a skill reads, is confirmed and is remove
   await page.getByTestId(`skill-${first?.id ?? "?"}`).click();
   await page.getByTestId("skill-body").waitFor();
   expect(await read(page.getByTestId("skill-body"))).toContain("PDF");
-  await page.getByTestId("skill-confirm").click();
-  await page.getByTestId("skill-confirm").waitFor({ state: "detached" });
   expect(await page.getByTestId("skill-file-text").count()).toBe(0);
   await page.getByTestId("skill-file").click();
   expect(await read(page.getByTestId("skill-file-text"))).toContain(

@@ -141,7 +141,6 @@ export function fakeLink(
   let skills: SkillList = pc.bare
     ? { ...SAMPLE_SKILLS, skills: [], broken: [] }
     : SAMPLE_SKILLS;
-  let confirmed = SAMPLE_SKILL.confirmed;
   let memory: MemoryList = pc.bare
     ? { ...SAMPLE_MEMORY, facts: [] }
     : SAMPLE_MEMORY;
@@ -542,8 +541,7 @@ export function fakeLink(
       return answer({
         kind: "skill",
         name,
-        skill:
-          name === SAMPLE_SKILL.name ? { ...SAMPLE_SKILL, confirmed } : null,
+        skill: name === SAMPLE_SKILL.name ? SAMPLE_SKILL : null,
       });
     },
     removeSkill(name) {
@@ -551,10 +549,6 @@ export function fakeLink(
         ...skills,
         skills: skills.skills.filter((row) => row.name !== name),
       });
-    },
-    confirmSkill(name) {
-      confirmed = confirmed || name === SAMPLE_SKILL.name;
-      return listSkills(skills);
     },
     memory(query) {
       const found = query.trim();

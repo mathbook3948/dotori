@@ -126,7 +126,8 @@ impl Skills {
     }
 
     /// The skills as the main session is told them, one `name: description` line each in the
-    /// order of the names, or `None` while there are none. The same words come until a skill
+    /// order of the names, or `None` while there are none. A skill bound to a site is left out,
+    /// since its words come from that site's pages and the site's results name it. The same words come until a skill
     /// changes, so a request carries them without breaking the cache of the one before. A look
     /// at the folder renews them.
     pub(crate) fn index(&self) -> Option<String> {
@@ -196,18 +197,6 @@ impl Skills {
         })?;
         self.changed.notify_one();
         Ok(())
-    }
-
-    /// Keeps the skill `name` as the owner confirmed it, when it is still the one `base` is the
-    /// fingerprint of, the one the owner was looking at.
-    pub(crate) fn confirm(&self, name: &str, base: &str, now_ms: i64) -> Result<(), Refusal> {
-        let mut files = skills::read(&self.folder, name)
-            .map_err(|why| Refusal::new(Trouble::Changed, why))?
-            .files;
-        for entry in files.iter_mut().filter(|entry| entry.path == skills::MAIN) {
-            entry.text = skills::without_metadata(&entry.text, skills::UNCONFIRMED_KEY)?;
-        }
-        self.keep(&skills::parse(name, files)?, Some(base), now_ms)
     }
 
     /// Removes the skill `name` as the owner allowed, when it is still the one `base` is the
@@ -389,21 +378,17 @@ impl Skills {
 }
 
 fn skill_index(found: &[Skill]) -> Option<String> {
-    let mut sorted: Vec<&Skill> = found.iter().filter(|skill| skill.confirmed).collect();
+    let mut sorted: Vec<&Skill> = found
+        .iter()
+        .filter(|skill| skill.origin.is_none())
+        .collect();
     if sorted.is_empty() {
         return None;
     }
     sorted.sort_by(|a, b| a.name.cmp(&b.name));
     let mut index = String::from(INDEX_HEADER);
     for skill in sorted {
-        match &skill.origin {
-            Some(origin) => index.push_str(&format!(
-                "\n- {} ({origin}): {}",
-                skill.name,
-                skill.indexed()
-            )),
-            None => index.push_str(&format!("\n- {}: {}", skill.name, skill.indexed())),
-        }
+        index.push_str(&format!("\n- {}: {}", skill.name, skill.indexed()));
     }
     Some(index)
 }

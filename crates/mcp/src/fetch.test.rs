@@ -153,7 +153,7 @@ fn a_page_of_a_site_with_a_skill_comes_with_the_skill_named_in_front() {
     let fetch = WebFetch::new().expect("built").with_skills(folder);
     let with = fetch.told("https://a.example/menu?x=1", String::from("page"));
     assert!(
-        with.starts_with("dotori has a skill for this site, `a-example`"),
+        with.starts_with("dotori has notes for this site, `a-example`"),
         "{with}"
     );
     assert!(with.ends_with("\n\npage"), "{with}");

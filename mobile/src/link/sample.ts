@@ -496,7 +496,6 @@ export const SAMPLE_SKILL: SkillPage = {
   ],
   text: SAMPLE_SKILL_TEXT,
   base: "sample-base",
-  confirmed: false,
   files: [
     {
       id: "0:references/folders.md",

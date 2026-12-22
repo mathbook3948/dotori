@@ -4298,7 +4298,7 @@ async fn a_page_of_a_site_with_a_skill_is_shown_with_the_skill_named_in_front() 
         Some(skills),
     )
     .await;
-    let header = |text: &str| text.starts_with("dotori has a skill for this site, `shop-test`");
+    let header = |text: &str| text.starts_with("dotori has notes for this site, `shop-test`");
     let read = window
         .call(READ, json!({ "url": "https://shop.test/login" }))
         .await

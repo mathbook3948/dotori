@@ -114,22 +114,6 @@ pub fn with_metadata(text: &str, key: &str, value: &str) -> Result<String, Strin
     Ok(format!("{FENCE}\n{yaml}{FENCE}\n{body}"))
 }
 
-/// `text`, a `SKILL.md`, without the `metadata` entry `key`, and the rest as it was.
-pub fn without_metadata(text: &str, key: &str) -> Result<String, String> {
-    let (yaml, body) = split(text)?;
-    let mut fields = fields(yaml)?;
-    if let Some(at) = fields.iter().position(|(name, _)| name == METADATA)
-        && let Value::Map(kept) = &mut fields[at].1
-    {
-        kept.retain(|(name, _)| name != key);
-        if kept.is_empty() {
-            fields.remove(at);
-        }
-    }
-    let yaml = yaml::emit(&fields)?;
-    Ok(format!("{FENCE}\n{yaml}{FENCE}\n{body}"))
-}
-
 /// `text`, a `SKILL.md`, with `description` and `body` in place of its own, and the rest of
 /// its front matter as it was.
 pub fn rewritten(text: &str, description: &str, body: &str) -> Result<String, String> {

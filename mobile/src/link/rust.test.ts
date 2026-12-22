@@ -12,7 +12,6 @@ import {
   removeRoutineLine,
   ROUTINES,
   removeSkillLine,
-  confirmSkillLine,
   memoryLine,
   factLine,
   forgetFactLine,
@@ -783,7 +782,6 @@ test("the skills page and an opened skill read as the PC words them", () => {
       description: "d",
       body: "steps",
       base: "seen",
-      confirmed: false,
       files: [
         { path: "a.md", text: "A" },
         { path: "b.md", text: "B" },
@@ -800,7 +798,6 @@ test("the skills page and an opened skill read as the PC words them", () => {
       body: read("steps"),
       text: "steps",
       base: "seen",
-      confirmed: false,
       files: [
         { id: "0:a.md", path: "a.md", text: "A", last: false },
         { id: "1:b.md", path: "b.md", text: "B", last: true },
@@ -814,11 +811,6 @@ test("the skills page and an opened skill read as the PC words them", () => {
   expect(JSON.parse(skillLine("a"))).toEqual({ kind: "skill", name: "a" });
   expect(JSON.parse(removeSkillLine("a", "seen"))).toEqual({
     kind: "remove_skill",
-    name: "a",
-    base: "seen",
-  });
-  expect(JSON.parse(confirmSkillLine("a", "seen"))).toEqual({
-    kind: "confirm_skill",
     name: "a",
     base: "seen",
   });
