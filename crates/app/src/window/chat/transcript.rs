@@ -325,6 +325,7 @@ impl ChatView {
             | ToWindow::FactShown { .. }
             | ToWindow::UsageShown { .. }
             | ToWindow::Kept { .. }
+            | ToWindow::Taken { .. }
             | ToWindow::SettingsShown { .. }
             | ToWindow::Persona { .. }
             | ToWindow::JobNow { .. }

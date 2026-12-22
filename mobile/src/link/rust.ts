@@ -544,6 +544,9 @@ export function heardEvent(
       ? { kind: "fact", id, fact: factPageOf(field(said, "fact")) }
       : null;
   }
+  if (field(said, "kind") === "taken") {
+    return { kind: "taken", id: wordOf(said, "id") };
+  }
   if (field(said, "kind") === "kept") {
     const files: unknown = field(said, "files");
     return Array.isArray(files)
@@ -617,10 +620,12 @@ export function sayLine(
   text: string,
   quote: Quote | null,
   carried: readonly Carried[] = [],
+  id: string | null = null,
 ): string {
   return JSON.stringify({
     kind: "say",
     text,
+    ...(id === null ? {} : { id }),
     ...(carried.length === 0 ? {} : { carried }),
     ...(quote === null
       ? {}
@@ -1049,8 +1054,8 @@ export function rustLink(line: WindowLine, read: Read): Link {
         receivers.delete(receive);
       };
     },
-    say(text, quote, carried) {
-      return line.say(sayLine(text, quote, carried));
+    say(text, quote, carried, id) {
+      return line.say(sayLine(text, quote, carried, id));
     },
     decide(id, ok) {
       return line.say(decideLine(id, ok));

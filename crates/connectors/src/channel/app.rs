@@ -109,6 +109,14 @@ pub struct Decision {
     pub app_wide: bool,
 }
 
+const NAMES_KEPT: usize = 256;
+
+#[derive(Debug, Default)]
+struct Named {
+    taking: HashSet<String>,
+    taken: VecDeque<String>,
+}
+
 #[derive(Debug)]
 struct Hub {
     shown: Mutex<Shown>,
@@ -134,6 +142,7 @@ struct Hub {
     screen: Mutex<Option<ScreenDoor>>,
     keeping: Mutex<Option<Arc<dyn Keeping>>>,
     phones: Mutex<HashMap<u64, Phone>>,
+    named: Mutex<Named>,
     seats: Mutex<Option<mpsc::UnboundedSender<Seated>>>,
     shape: Mutex<fn(ToWindow) -> Option<ToWindow>>,
 }
@@ -253,6 +262,7 @@ impl AppChannel {
                 reveals: Mutex::new(Reveals::default()),
                 screen: Mutex::new(None),
                 keeping: Mutex::new(None),
+                named: Mutex::new(Named::default()),
                 shape: Mutex::new(Some),
                 phones: Mutex::new(HashMap::new()),
                 seats: Mutex::new(None),
@@ -794,6 +804,12 @@ impl Hub {
     fn leave(&self, window: u64) {
         self.reveals().windows.remove(&window);
         self.phones().remove(&window);
+    }
+
+    fn named(&self) -> std::sync::MutexGuard<'_, Named> {
+        self.named
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn phones(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Phone>> {

@@ -719,6 +719,7 @@ async fn two_pcs_linked_only_through_a_third_see_each_others_conversation() {
         files: Vec::new(),
         carried: Vec::new(),
         quote: Some(quote.clone()),
+        id: None,
     })
     .await;
     let shown = there

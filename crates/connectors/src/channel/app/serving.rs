@@ -42,6 +42,7 @@ use dotori_link::wire::Outbox;
 
 use super::Decision;
 use super::Hub;
+use super::NAMES_KEPT;
 use super::Published;
 use super::Split;
 use super::kept;
@@ -195,12 +196,17 @@ impl In {
             Self::Tcp { reader, line } => match next_line(reader, line, LINE_LONGEST).await {
                 Ok(true) => Some(serde_json::from_slice(line).ok().map(|said| match said {
                     FromWindow::Say {
-                        text, files, quote, ..
+                        text,
+                        files,
+                        quote,
+                        id,
+                        ..
                     } => FromWindow::Say {
                         text,
                         files,
                         carried: Vec::new(),
                         quote,
+                        id,
                     },
                     said => said,
                 })),
@@ -213,12 +219,14 @@ impl In {
                         text,
                         carried,
                         quote,
+                        id,
                         ..
                     } => FromWindow::Say {
                         text,
                         files: Vec::new(),
                         carried,
                         quote,
+                        id,
                     },
                     said => said,
                 }))
@@ -353,13 +361,14 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     };
     let receiving = async {
         while let Some(said) = reader.next().await {
-            let (text, files, carried, quote) = match said {
+            let (text, files, carried, quote, named) = match said {
                 Some(FromWindow::Say {
                     text,
                     files,
                     carried,
                     quote,
-                }) => (text, files, carried, quote),
+                    id,
+                }) => (text, files, carried, quote, id),
                 Some(FromWindow::Decide { id, ok, app_wide }) => {
                     hub.decide(Decision { id, ok, app_wide });
                     continue;
@@ -508,6 +517,15 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 }
                 None => continue,
             };
+            let taking = match named.map(|id| Taking::begin(&hub, id)) {
+                Some(Begun::Taken(id)) => {
+                    say_taken(&own_out, id);
+                    continue;
+                }
+                Some(Begun::Elsewhere) => continue,
+                Some(Begun::Now(taking)) => Some(taking),
+                None => None,
+            };
             let mut attachments = described(files).await;
             if !carried.is_empty() {
                 let ids: Vec<String> = carried.iter().map(|file| file.id.clone()).collect();
@@ -540,11 +558,66 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
             {
                 return;
             }
+            if let Some(taking) = taking {
+                say_taken(&own_out, taking.done());
+            }
         }
     };
     tokio::select! {
         _ = sending => {}
         () = receiving => {}
+    }
+}
+
+fn say_taken(own_out: &mpsc::UnboundedSender<String>, id: String) {
+    if let Ok(line) = serde_json::to_string(&ToWindow::Taken { id }) {
+        let _ = own_out.send(line);
+    }
+}
+
+struct Taking {
+    hub: Arc<Hub>,
+    id: Option<String>,
+}
+
+enum Begun {
+    Now(Taking),
+    Elsewhere,
+    Taken(String),
+}
+
+impl Taking {
+    fn begin(hub: &Arc<Hub>, id: String) -> Begun {
+        let mut named = hub.named();
+        if named.taken.contains(&id) {
+            return Begun::Taken(id);
+        }
+        if !named.taking.insert(id.clone()) {
+            return Begun::Elsewhere;
+        }
+        Begun::Now(Self {
+            hub: Arc::clone(hub),
+            id: Some(id),
+        })
+    }
+
+    fn done(mut self) -> String {
+        let id = self.id.take().unwrap_or_default();
+        let mut named = self.hub.named();
+        named.taking.remove(&id);
+        if named.taken.len() == NAMES_KEPT {
+            named.taken.pop_front();
+        }
+        named.taken.push_back(id.clone());
+        id
+    }
+}
+
+impl Drop for Taking {
+    fn drop(&mut self) {
+        if let Some(id) = self.id.take() {
+            self.hub.named().taking.remove(&id);
+        }
     }
 }
 

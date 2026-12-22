@@ -108,6 +108,7 @@ impl Window {
             files: Vec::new(),
             carried: Vec::new(),
             text: text.to_owned(),
+            id: None,
         })
         .expect("json");
         send(&mut self.write, &line).await.expect("sent");
@@ -233,6 +234,7 @@ async fn a_window_on_this_pc_cannot_carry_files_over() {
             id: String::new(),
         }],
         text: String::from("carried"),
+        id: None,
     })
     .expect("json");
     send(&mut window.write, &line).await.expect("sent");
@@ -1340,6 +1342,7 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
         files: vec![String::from("/etc/hosts")],
         carried: Vec::new(),
         quote: None,
+        id: None,
     }));
 
     let incoming = time::timeout(WAIT, home.inbox.recv())
@@ -1358,6 +1361,7 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
             id: String::from("7:note.txt"),
         }],
         quote: None,
+        id: None,
     }));
     let incoming = time::timeout(WAIT, home.inbox.recv())
         .await
@@ -2293,4 +2297,52 @@ fn jobs_that_never_end_are_still_let_go_once_too_many_are_known() {
     assert_eq!(known.len(), 32);
     assert!(!known.iter().any(|now| now.id == "job-0"));
     assert!(known.iter().any(|now| now.id == "job-39"));
+}
+
+async fn say_named(window: &mut Window, text: &str, id: &str) {
+    let line = serde_json::to_string(&FromWindow::Say {
+        quote: None,
+        files: Vec::new(),
+        carried: Vec::new(),
+        text: text.to_owned(),
+        id: Some(id.to_owned()),
+    })
+    .expect("json");
+    send(&mut window.write, &line).await.expect("sent");
+}
+
+#[tokio::test]
+async fn a_message_a_window_sends_again_under_its_name_is_taken_once_and_answered_both_times() {
+    let (_channel, address, mut inbox) = start().await;
+    let mut first = Window::open(&address).await;
+    let taken = Some(ToWindow::Taken {
+        id: String::from("m1"),
+    });
+    let echo = Some(ToWindow::Owner {
+        quote: None,
+        text: String::from("on my way"),
+        files: Vec::new(),
+        at: 0,
+    });
+
+    say_named(&mut first, "on my way", "m1").await;
+
+    let heard = [first.next_untimed().await, first.next_untimed().await];
+    assert!(heard.contains(&taken) && heard.contains(&echo));
+    let incoming = time::timeout(WAIT, inbox.recv())
+        .await
+        .expect("in time")
+        .expect("pushed");
+    assert_eq!(incoming.content.as_str(), "on my way");
+
+    let mut again = Window::open(&address).await;
+    assert_eq!(again.next_untimed().await, echo);
+    say_named(&mut again, "on my way", "m1").await;
+    assert_eq!(again.next_untimed().await, taken);
+    say_named(&mut again, "and here", "m2").await;
+    let incoming = time::timeout(WAIT, inbox.recv())
+        .await
+        .expect("in time")
+        .expect("pushed");
+    assert_eq!(incoming.content.as_str(), "and here");
 }

@@ -125,6 +125,7 @@ impl Window {
             files: Vec::new(),
             carried: Vec::new(),
             text: text.to_owned(),
+            id: None,
         })
         .await;
     }

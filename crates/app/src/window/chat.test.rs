@@ -244,7 +244,8 @@ fn enter_sends_what_the_owner_typed_and_clears_the_field(cx: &mut TestAppContext
             quote: None,
             files: Vec::new(),
             carried: Vec::new(),
-            text: String::from("안녕")
+            text: String::from("안녕"),
+            id: None,
         })
     );
     view.read_with(cx, |view, cx| assert_eq!(view.input.read(cx).text(), ""));
@@ -2308,7 +2309,8 @@ fn a_card_that_shows_while_the_owner_writes_leaves_the_composer_to_them_and_is_p
             quote: None,
             files: Vec::new(),
             carried: Vec::new(),
-            text: String::from("내일 일정도 알려 줘")
+            text: String::from("내일 일정도 알려 줘"),
+            id: None,
         })
     );
     assert_eq!(
@@ -2355,6 +2357,7 @@ fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
             text: String::from("그걸 너가 해야지"),
             files: Vec::new(),
             carried: Vec::new(),
+            id: None,
         })
     );
     assert_eq!(
@@ -3921,6 +3924,7 @@ fn files_the_owner_drops_go_with_the_message_and_alone_are_enough_to_send(cx: &m
                 shot.to_string_lossy().into_owned(),
             ],
             carried: Vec::new(),
+            id: None,
         })
     );
     view.read_with(cx, |view, _| assert!(view.drafts.is_empty()));
@@ -4175,6 +4179,7 @@ fn a_right_click_answers_dotoris_reply_and_the_message_carries_it(cx: &mut TestA
             files: Vec::new(),
             carried: Vec::new(),
             quote: Some(quote),
+            id: None,
         })
     );
     view.read_with(cx, |view, _| assert_eq!(view.replying, None));
@@ -4269,6 +4274,7 @@ fn the_owner_answers_their_own_message_and_can_stop_answering(cx: &mut TestAppCo
             files: Vec::new(),
             carried: Vec::new(),
             quote: None,
+            id: None,
         })
     );
 }

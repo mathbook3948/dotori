@@ -36,6 +36,7 @@ function line(id: string, speaker: Line["speaker"], text: string): Line {
 
 function recordingLink() {
   const said: [string, Quote | null][] = [];
+  const names: string[] = [];
   const carried: (readonly Carried[])[] = [];
   const decided: [number, boolean][] = [];
   const retried: true[] = [];
@@ -50,9 +51,10 @@ function recordingLink() {
         receiver = null;
       };
     },
-    say(text, quote, files) {
+    say(text, quote, files, id) {
       said.push([text, quote]);
       carried.push(files);
+      names.push(id);
       return true;
     },
     decide(id, ok) {
@@ -92,6 +94,7 @@ function recordingLink() {
   return {
     link,
     said,
+    names,
     carried,
     decided,
     retried,
@@ -668,6 +671,43 @@ test("a running job is timed by the PC's clock when the phone's runs ahead", () 
   });
   const { jobs, clock } = store.snapshot();
   expect(going(JOB, jobs.get("j1"), clock).took).toBe("0:10");
+  leave();
+});
+
+test("words the PC never said it took are sent again under their name once the line is back", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link);
+  const leave = store.subscribe(() => {});
+  fake.send({ kind: "live", at: 1 });
+  store.say("taken at once");
+  store.say("sent into a dead line");
+  fake.send({ kind: "taken", id: fake.names[0] ?? "?" });
+  fake.send({ kind: "again" });
+  expect(fake.said).toHaveLength(2);
+  fake.send({ kind: "live", at: 2 });
+  expect(fake.said.map(([text]) => text)).toEqual([
+    "taken at once",
+    "sent into a dead line",
+    "sent into a dead line",
+  ]);
+  expect(fake.names[2]).toBe(fake.names[1]);
+  expect(fake.names[1]).not.toBe(fake.names[0]);
+  fake.send({ kind: "taken", id: fake.names[1] ?? "?" });
+  fake.send({ kind: "again" });
+  fake.send({ kind: "live", at: 3 });
+  expect(fake.said).toHaveLength(3);
+  leave();
+});
+
+test("nothing is sent again to a PC that does not say what it took", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link);
+  const leave = store.subscribe(() => {});
+  fake.send({ kind: "live", at: null });
+  store.say("to a PC of before");
+  fake.send({ kind: "again" });
+  fake.send({ kind: "live", at: null });
+  expect(fake.said).toHaveLength(1);
   leave();
 });
 
