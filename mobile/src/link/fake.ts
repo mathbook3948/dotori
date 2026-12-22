@@ -384,6 +384,15 @@ export function fakeLink(
     },
     say(text, quote, carried) {
       const files = carried.map((file) => file.name);
+      if (carried.length > 0) {
+        tell({
+          kind: "kept",
+          files: carried.map(({ id, name }) => ({
+            id,
+            path: `${String(count + 1)}/${name}`,
+          })),
+        });
+      }
       broadcast("owner", text, plainBlocks(text), quote, files);
       tell({ kind: "working", busy: true });
       if (text === SAMPLE_THINK) {

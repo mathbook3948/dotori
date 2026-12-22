@@ -543,6 +543,23 @@ export function heardEvent(
       ? { kind: "fact", id, fact: factPageOf(field(said, "fact")) }
       : null;
   }
+  if (field(said, "kind") === "kept") {
+    const files: unknown = field(said, "files");
+    return Array.isArray(files)
+      ? {
+          kind: "kept",
+          files: files.flatMap((file: unknown) => {
+            if (typeof file !== "object" || file === null) {
+              return [];
+            }
+            const [id, path] = [field(file, "id"), field(file, "path")];
+            return typeof id === "string" && typeof path === "string"
+              ? [{ id, path }]
+              : [];
+          }),
+        }
+      : null;
+  }
   if (field(said, "kind") === "persona") {
     const persona = personaOf(field(said, "persona"));
     return persona === null ? null : { kind: "persona", persona };

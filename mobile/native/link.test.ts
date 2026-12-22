@@ -47,9 +47,13 @@ afterAll(() => {
 
 function listened(link: Link) {
   const heard: Line[] = [];
+  const kept: { readonly id: string; readonly path: string }[] = [];
   let wanted = "";
   let heardIt = () => {};
   link.open((event) => {
+    if (event.kind === "kept") {
+      kept.push(...event.files);
+    }
     if (event.kind !== "line") {
       return;
     }
@@ -64,7 +68,7 @@ function listened(link: Link) {
       heardIt = done;
     });
   }
-  return { heard, said };
+  return { heard, kept, said };
 }
 
 const vault = memoryVault();
@@ -128,7 +132,7 @@ test(
       throw new Error(`the kept PC did not open: ${opened.why}`);
     }
     const link = opened.link;
-    const { heard, said } = listened(link);
+    const { heard, kept: paths, said } = listened(link);
     const answered = said("re: back again");
     link.say("back again", null, []);
     await answered;
@@ -141,9 +145,13 @@ test(
       "re: back again",
     ]);
     const photo = said("re: a photo");
-    link.say("a photo", null, [{ name: "dot.png", data: DOT }]);
+    link.say("a photo", null, [
+      { id: "1:Dot One.PNG", name: "Dot One.PNG", data: DOT },
+    ]);
     await photo;
-    expect(heard.at(-2)?.files.map((file) => file.name)).toEqual(["dot.png"]);
+    const sent = heard.at(-2)?.files ?? [];
+    expect(sent.map((file) => file.name)).not.toEqual(["Dot One.PNG"]);
+    expect(paths).toEqual([{ id: "1:Dot One.PNG", path: sent[0]?.id ?? "" }]);
     link.close();
   },
   WAIT_MS,

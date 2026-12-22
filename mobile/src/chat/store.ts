@@ -219,6 +219,7 @@ export function chatStore(
   let ticking: ReturnType<typeof setInterval> | null = null;
   let live = true;
   let early: LinkEvent[] = [];
+  let carrying: ReadonlyMap<string, string> = new Map();
   let quiet = false;
 
   function running(next: Chat): boolean {
@@ -414,8 +415,21 @@ export function chatStore(
       if (event.busy !== chat.working) {
         change({ ...chat, working: event.busy });
       }
-    } else if (event.kind === "closed" && chat.working) {
-      change({ ...chat, working: false });
+    } else if (event.kind === "kept") {
+      const kept = event.files.flatMap(({ id, path }) => {
+        const uri = carrying.get(id);
+        return uri === undefined ? [] : [[path, uri] as const];
+      });
+      const done = new Set(event.files.map((file) => file.id));
+      carrying = new Map([...carrying].filter(([id]) => !done.has(id)));
+      if (kept.length > 0) {
+        change({ ...chat, pictures: new Map([...chat.pictures, ...kept]) });
+      }
+    } else if (event.kind === "closed") {
+      carrying = new Map();
+      if (chat.working) {
+        change({ ...chat, working: false });
+      }
     }
   }
 
@@ -472,24 +486,24 @@ export function chatStore(
         return false;
       }
       const quote = chat.replying === null ? null : quoteOf(chat.replying);
-      const carried = chat.drafts.map(({ name, data }) => ({ name, data }));
+      const carried = chat.drafts.map(({ id, name, data }) => ({
+        id,
+        name,
+        data,
+      }));
+      const waiting = carrying;
+      carrying = new Map([
+        ...waiting,
+        ...chat.drafts
+          .filter((draft) => draft.image)
+          .map((draft) => [draft.id, draft.uri] as const),
+      ]);
       if (!link.say(said, quote, carried)) {
+        carrying = waiting;
         return false;
       }
       if (chat.replying !== null || chat.drafts.length > 0 || chat.tooLarge) {
-        const pictures = new Map([
-          ...chat.pictures,
-          ...chat.drafts
-            .filter((draft) => draft.image)
-            .map((draft) => [draft.name, draft.uri] as const),
-        ]);
-        change({
-          ...chat,
-          replying: null,
-          drafts: [],
-          tooLarge: false,
-          pictures,
-        });
+        change({ ...chat, replying: null, drafts: [], tooLarge: false });
       }
       return true;
     },
