@@ -375,6 +375,22 @@ async fn what_came_while_the_agent_gave_up_on_its_call_is_its_next_prompt() {
     assert_eq!(reply.unsent.as_deref(), Some("Heard."));
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_agent_that_says_nothing_after_a_prompt_ends_the_turn() {
+    let (prompts, _asked) = mpsc::unbounded_channel();
+    let (_said, events) = mpsc::unbounded_channel();
+    let mut live = Live {
+        prompts,
+        events,
+        ..idle(Vec::new())
+    };
+    live.take(Step::Prompt(vec![Piece::Text(String::from("a"))]));
+
+    let ended = live.next().await.expect_err("no answer");
+
+    assert!(ended.detail.contains("said nothing"), "{}", ended.detail);
+}
+
 #[test]
 fn a_new_session_hears_the_conversation_retold() {
     let turns = [
