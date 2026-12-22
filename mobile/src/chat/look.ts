@@ -892,6 +892,7 @@ function sheet(scheme: Scheme) {
       flex: 1,
       alignItems: "center",
       justifyContent: "center",
+      borderRadius: rounded.full,
       backgroundColor: palette.bubble,
     },
     browserArea: { flex: 1, overflow: "hidden" },
