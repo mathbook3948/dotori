@@ -21,7 +21,6 @@ use crate::lock::Exclusive;
 use crate::pc_store::PcStore;
 
 const RETRY: Duration = Duration::from_secs(2);
-const LONGEST_LINE: u64 = 16 * 1024 * 1024;
 const WELCOME_WAIT: Duration = Duration::from_secs(5);
 const QUIT_WAIT: Duration = Duration::from_secs(30);
 const QUIET: Duration = STILL.saturating_mul(3);
@@ -294,7 +293,10 @@ async fn greet(
         &serde_json::to_string(hello).map_err(|error| error.to_string())?,
     )
     .await?;
-    Ok((Lines::new(read, LONGEST_LINE), write))
+    Ok((
+        Lines::new(read, dotori_connectors::channel::app::LINE_LONGEST),
+        write,
+    ))
 }
 
 enum Heard {
