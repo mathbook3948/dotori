@@ -168,7 +168,7 @@ export type ChatStore = {
   readonly answerForm: (
     id: number,
     values: Readonly<Record<string, string>> | null,
-  ) => void;
+  ) => boolean;
   readonly attach: (picked: readonly Draft[]) => void;
   readonly detach: (id: string) => void;
   readonly openJob: (id: string) => void;
@@ -502,9 +502,10 @@ export function chatStore(
         (values !== null && filling.form.onPc) ||
         !link.answerForm(id, values)
       ) {
-        return;
+        return false;
       }
       changed(filling.id, (card) => ({ ...card, sent: true }));
+      return true;
     },
     attach(picked) {
       const fresh = picked.filter(

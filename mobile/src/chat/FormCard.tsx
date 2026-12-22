@@ -38,7 +38,7 @@ export function FormCard({
 
   function send(keep: boolean) {
     tick();
-    chat.answerForm(
+    const sent = chat.answerForm(
       form.id,
       keep
         ? Object.fromEntries(
@@ -46,7 +46,9 @@ export function FormCard({
           )
         : null,
     );
-    setTyped({});
+    if (sent) {
+      setTyped({});
+    }
   }
 
   return (
