@@ -34,6 +34,7 @@ export function Snug({
   const text = useRef<ComponentRef<typeof Text>>(null);
   const [probe, setProbe] = useState("");
   const [box, setBox] = useState("");
+  const [under, setUnder] = useState(0);
 
   function fitted(drawn: readonly Drawn[]) {
     const next = fitOf(key, drawn);
@@ -84,12 +85,17 @@ export function Snug({
           setBox(
             `h${String(Math.round(event.nativeEvent.layout.height * 10) / 10)} W${String(Math.round(event.nativeEvent.layout.width * 10) / 10)}`,
           );
+          setUnder(
+            event.nativeEvent.layout.y + event.nativeEvent.layout.height,
+          );
           fitted(drawnText(text.current));
         }}
       >
         {children}
       </Text>
-      {ON_IOS ? <Text style={styles.probeSpot}>{read}</Text> : null}
+      {ON_IOS ? (
+        <Text style={[styles.probeSpot, placed({ top: under })]}>{read}</Text>
+      ) : null}
     </>
   );
 }

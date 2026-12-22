@@ -1253,7 +1253,6 @@ function sheet(scheme: Scheme) {
     probeSpot: {
       position: "absolute",
       right: 0,
-      bottom: 0,
       color: palette.primary,
       ...typography.hint,
     },
