@@ -137,6 +137,23 @@ impl Times {
             language: changed(self.language),
         }
     }
+
+    fn none_after(self, latest: i64) -> Self {
+        let dated = |time: i64| if time > latest { i64::MIN } else { time };
+        Self {
+            model: dated(self.model),
+            chat_agent: dated(self.chat_agent),
+            commands_ask: dated(self.commands_ask),
+            slack: dated(self.slack),
+            memory: dated(self.memory),
+            dictation: dated(self.dictation),
+            telegram: dated(self.telegram),
+            discord: dated(self.discord),
+            assistant: dated(self.assistant),
+            instructions: dated(self.instructions),
+            language: dated(self.language),
+        }
+    }
 }
 
 /// One connector as a PC shares it: when it was last added, changed or taken away, and what it
@@ -360,7 +377,8 @@ impl SettingsCopies {
     }
 
     /// Takes the settings another PC sent, if `heard` is them, as `take` does. Says whether it
-    /// was.
+    /// was. A part or a connector dated more than a day ahead is left out, and the rest is
+    /// taken.
     pub(crate) fn take_heard(&self, heard: &Heard, joining: bool) -> bool {
         if heard.message.get("kind").and_then(Value::as_str) != Some("settings") {
             return false;
@@ -387,29 +405,11 @@ impl SettingsCopies {
             return true;
         };
         let latest = now_ms().saturating_add(FUTURE_TAKEN);
-        if [
-            times.model,
-            times.chat_agent,
-            times.commands_ask,
-            times.slack,
-            times.memory,
-            times.dictation,
-            times.telegram,
-            times.discord,
-            times.assistant,
-            times.instructions,
-            times.language,
-        ]
-        .iter()
-        .chain(connectors.iter().map(|connector| &connector.at))
-        .any(|time| *time > latest)
-        {
-            eprintln!(
-                "dotori: settings from {} are dated too far ahead",
-                heard.device
-            );
-            return true;
-        }
+        let times = times.none_after(latest);
+        let connectors = connectors
+            .into_iter()
+            .filter(|connector| connector.at <= latest)
+            .collect();
         match self.take(times, shared, connectors, joining) {
             Ok(true) => eprintln!(
                 "dotori: took newer settings from {}; they take effect when dotori starts again",
