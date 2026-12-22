@@ -139,6 +139,7 @@ impl Doorway {
                     time::sleep(ACCEPT_PAUSE).await;
                     continue;
                 };
+                let _ = stream.set_nodelay(true);
                 waiting.retain(|task| !task.is_finished());
                 if waiting.len() >= UNPROVEN
                     && let Some(longest) = waiting.pop_front()
@@ -178,6 +179,7 @@ impl Door {
 
     async fn prove(&self) -> io::Result<TcpStream> {
         let mut stream = TcpStream::connect(("127.0.0.1", self.port)).await?;
+        let _ = stream.set_nodelay(true);
         let dialer = nonce()?;
         stream.write_all(&dialer).await?;
         let mut heard = [0u8; NONCE + PROOF];

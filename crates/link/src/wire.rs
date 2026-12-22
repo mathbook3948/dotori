@@ -254,6 +254,7 @@ async fn dial_now(
     start: Start,
     hello: &Hello,
 ) -> Result<Line, Refused> {
+    let _ = stream.set_nodelay(true);
     let (mut read, mut write) = stream.into_split();
     let psk = start_psk(start);
     let mut handshake = builder(start, identity, psk.as_ref())?
@@ -305,6 +306,7 @@ async fn answer_now(
     invite: impl FnOnce() -> Option<Secret<[u8; SECRET]>>,
     hello: &Hello,
 ) -> Result<(Line, Start), Refused> {
+    let _ = stream.set_nodelay(true);
     let (mut read, mut write) = stream.into_split();
     let (start, mut handshake, heard) = time::timeout(OPENING_WAIT, async {
         let mut kind = [0u8];
@@ -435,8 +437,10 @@ async fn read_handshake(
 
 async fn write_frame(write: &mut OwnedWriteHalf, frame: &[u8]) -> Result<(), String> {
     let length = u16::try_from(frame.len()).map_err(|_| "a frame too long")?;
-    write.write_all(&length.to_be_bytes()).await.map_err(io)?;
-    write.write_all(frame).await.map_err(io)
+    let mut framed = Vec::with_capacity(length.to_be_bytes().len() + frame.len());
+    framed.extend_from_slice(&length.to_be_bytes());
+    framed.extend_from_slice(frame);
+    write.write_all(&framed).await.map_err(io)
 }
 
 async fn read_frame(read: &mut OwnedReadHalf) -> Result<Vec<u8>, String> {
