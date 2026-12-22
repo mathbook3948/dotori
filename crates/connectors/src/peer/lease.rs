@@ -144,11 +144,7 @@ impl Book {
     /// Takes in that `holder` says it holds `job` in `term`, and whether every PC linked to it
     /// agreed. A higher term wins, and between equal terms the smaller key does.
     pub fn heard(&mut self, job: &str, holder: &str, term: u64, confirmed: bool, now: Moment) {
-        if self
-            .released
-            .get(job)
-            .is_some_and(|released| *released >= term)
-        {
+        if self.let_go_after(job, term).is_some() {
             return;
         }
         let wins = match self.jobs.get(job) {
@@ -172,6 +168,14 @@ impl Book {
                 }
             }
         }
+    }
+
+    /// The term `job` was let go after, when a claim of it in `term` is too old to count.
+    pub fn let_go_after(&self, job: &str, term: u64) -> Option<u64> {
+        self.released
+            .get(job)
+            .copied()
+            .filter(|released| *released >= term)
     }
 
     /// Takes in that the holder of `job` let it go after `term`.
@@ -456,6 +460,7 @@ impl Keeper {
             }
             Some("leases") => {
                 let mut agreed = Vec::new();
+                let mut too_old = Vec::new();
                 {
                     let mut book = self.book.lock().expect("unpoisoned");
                     for lease in heard
@@ -475,6 +480,12 @@ impl Keeper {
                                 .and_then(Value::as_bool)
                                 .unwrap_or(false);
                             book.heard(job, holder, term, confirmed, now);
+                            if holder == heard.public_key
+                                && let Some(after) = book.let_go_after(job, term)
+                            {
+                                too_old
+                                    .push(json!({ "kind": "released", "job": job, "term": after }));
+                            }
                             if !confirmed
                                 && holder == heard.public_key
                                 && book.agrees(job, holder, term)
@@ -489,6 +500,9 @@ impl Keeper {
                         &heard.public_key,
                         json!({ "kind": "agreed", "leases": agreed }),
                     );
+                }
+                for released in too_old {
+                    self.hub.send(&heard.public_key, released);
                 }
                 self.told
                     .lock()

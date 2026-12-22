@@ -108,6 +108,27 @@ fn a_released_job_is_free_at_once_and_old_news_cannot_bring_it_back() {
     assert_eq!(book.claim("main", later(start, TTL), false), Some(6));
 }
 
+#[test]
+fn a_pc_that_started_again_claims_past_the_term_another_pc_saw_it_let_go() {
+    let start = Moment::now();
+    let mut other = Book::new("z", start);
+    other.heard("main", "h", 3, true, start);
+    other.released("main", 3);
+    let mut again = Book::new("h", start);
+    let first = again.claim("main", start, true).expect("claimed");
+    other.heard("main", "h", first, false, start);
+    assert!(!other.agrees("main", "h", first));
+
+    let after = other.let_go_after("main", first).expect("too old");
+    again.released("main", after);
+    let second = again.claim("main", start, true).expect("claimed again");
+    other.heard("main", "h", second, false, start);
+
+    assert_eq!((first, after, second), (1, 3, 4));
+    assert!(other.agrees("main", "h", second));
+    assert_eq!(other.let_go_after("main", second), None);
+}
+
 fn keys(keys: &[&str]) -> BTreeSet<String> {
     keys.iter().map(|key| (*key).to_owned()).collect()
 }
@@ -222,6 +243,8 @@ mod linked {
         (folder, config)
     }
 
+    type Hearing = Arc<Mutex<Arc<Keeper>>>;
+
     fn hear_all(keeper: Arc<Keeper>, heard: mpsc::UnboundedReceiver<Heard>) {
         hear_counting(keeper, heard, Arc::default());
     }
@@ -230,13 +253,17 @@ mod linked {
         keeper: Arc<Keeper>,
         mut heard: mpsc::UnboundedReceiver<Heard>,
         count: Arc<std::sync::atomic::AtomicUsize>,
-    ) {
+    ) -> Hearing {
+        let hearing = Arc::new(Mutex::new(keeper));
+        let now = Arc::clone(&hearing);
         tokio::spawn(async move {
             while let Some(heard) = heard.recv().await {
                 count.fetch_add(1, Ordering::SeqCst);
+                let keeper = Arc::clone(&now.lock().expect("unpoisoned"));
                 keeper.hear(&heard);
             }
         });
+        hearing
     }
 
     async fn until(what: &str, mut done: impl FnMut() -> bool) {
@@ -253,6 +280,7 @@ mod linked {
         folders: [PathBuf; 2],
         a: Arc<Keeper>,
         b: Arc<Keeper>,
+        b_hears: Hearing,
         heard_by_b: Arc<std::sync::atomic::AtomicUsize>,
     }
 
@@ -299,7 +327,7 @@ mod linked {
             pace(),
         );
         let heard_by_b = Arc::default();
-        hear_counting(Arc::clone(&b_keeper), b_heard, Arc::clone(&heard_by_b));
+        let b_hears = hear_counting(Arc::clone(&b_keeper), b_heard, Arc::clone(&heard_by_b));
         let mut b_sees = b_keeper.watch("main").expect("watched");
         let a_key = a_hub.own().to_owned();
         time::timeout(
@@ -313,6 +341,7 @@ mod linked {
             folders: [a_folder, b_folder],
             a: a_keeper,
             b: b_keeper,
+            b_hears,
             heard_by_b,
         }
     }
@@ -407,6 +436,43 @@ mod linked {
         time::sleep(pace().renew * 2).await;
         assert!(pair.a.holds("main"), "a keeps the job");
         assert!(!pair.b.holds("main"), "b claimed nothing on old news");
+        for folder in pair.folders {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_pc_that_let_a_job_go_and_started_again_gets_it_back_from_a_pc_that_does_not_want_it()
+    {
+        let pair = pair("again").await;
+        pair.a.give_up("main");
+        until("b takes over", || pair.b.holds("main")).await;
+        let b_key = pair.b.hub.own().to_owned();
+        let a_key = pair.a.hub.own().to_owned();
+        let line = pair.b.hub.line_of(&a_key).expect("linked");
+
+        pair.b.release_all();
+        let a_sees = pair.a.watch("main").expect("watched");
+        until("a hears b let the job go", || a_sees.borrow().is_none()).await;
+        let again = Keeper::start_paced(Arc::clone(&pair.b.hub), b_key.clone(), &["main"], pace());
+        *pair.b_hears.lock().expect("unpoisoned") = Arc::clone(&again);
+        pair.b.hub.hang_up_all();
+        until("b links again", || {
+            pair.b
+                .hub
+                .line_of(&a_key)
+                .is_some_and(|linked| linked != line)
+        })
+        .await;
+
+        let mut holder = again.watch("main").expect("watched");
+        time::timeout(
+            Duration::from_secs(15),
+            holder.wait_for(|holder| holder.as_deref() == Some(b_key.as_str())),
+        )
+        .await
+        .expect("b holds the job again, and a agreed")
+        .expect("watched");
         for folder in pair.folders {
             let _ = std::fs::remove_dir_all(folder);
         }

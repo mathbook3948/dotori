@@ -816,3 +816,31 @@ async fn memory_leaves_the_dictionary_to_be_fetched_when_asked() {
         0
     );
 }
+
+fn refused_by_text() -> Refused {
+    Refused {
+        detail: String::from("HTTP 400: no such model"),
+        by_text: true,
+    }
+}
+
+#[tokio::test]
+async fn an_api_that_refuses_every_text_is_a_failure_and_not_texts_to_give_up_on() {
+    let texts = vec![(String::from("a"), String::from("one"))];
+    let refused = made(texts, |_| async { Err::<Vec<u8>, _>(refused_by_text()) }).await;
+    assert_eq!(refused, Err(String::from("HTTP 400: no such model")));
+}
+
+#[tokio::test]
+async fn a_text_the_api_refuses_alone_is_left_out_while_the_api_takes_plain_text() {
+    let texts = vec![(String::from("a"), String::from("one"))];
+    let made = made(texts, |texts| async move {
+        if texts == ["one"] {
+            Err(refused_by_text())
+        } else {
+            Ok(vec![1u8])
+        }
+    })
+    .await;
+    assert_eq!(made, Ok(Vec::new()));
+}

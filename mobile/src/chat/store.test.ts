@@ -24,6 +24,7 @@ function line(id: string, speaker: Line["speaker"], text: string): Line {
   return {
     id,
     speaker,
+    origin: null,
     text,
     files: [],
     blocks: [],
@@ -496,24 +497,17 @@ test("lines from other chat apps sit in order with the room each was said in", (
   const { link, send } = recordingLink();
   const store = chatStore(link);
   const unsubscribe = store.subscribe(() => {});
-  const traffic = {
-    channel: "slack",
-    place: "C1",
-    mine: true,
-    text: "hi",
-    blocks: [],
-    at: 1,
-    alsoTo: null,
-  };
-  send({ kind: "traffic", traffic });
+  const origin = { channel: "slack", place: "C1", alsoTo: null };
+  send({ kind: "line", line: line("1", "owner", "before") });
+  send({ kind: "line", line: { ...line("2", "owner", "hi"), origin } });
   send({
     kind: "named",
     channel: "slack",
     place: "C1",
     room: { kind: "direct" },
   });
-  const { cards, rooms } = store.snapshot();
-  expect(cards.map((card) => card.kind)).toEqual(["traffic"]);
+  const { items, rooms } = store.snapshot();
+  expect(items.map((item) => item.id)).toEqual(["1", "2"]);
   expect(rooms.get(roomKey("slack", "C1"))).toEqual({ kind: "direct" });
   expect(rooms.has(roomKey("slack", "C2"))).toBe(false);
   unsubscribe();
