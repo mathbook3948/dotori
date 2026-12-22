@@ -30,7 +30,11 @@ pub(crate) fn window(
     let mut stopped = None;
     'pages: for number in start_page..=count {
         let text = match pages.page(number) {
-            Ok(text) => text,
+            Ok(Some(text)) => text,
+            Ok(None) => {
+                next = Some((number, offset.saturating_sub(counted).max(1)));
+                break;
+            }
             Err(why) if lines_shown > 0 => {
                 stopped = Some((number, why));
                 break;
@@ -65,7 +69,7 @@ pub(crate) fn window(
     if !written && next.is_none() && stopped.is_none() {
         return Ok(if start_page == 1 && offset == 1 {
             format!(
-                "{shown} has no text in its {}, as when its pages are scanned pictures",
+                "{shown} has no text in its {}, as when its pages are blank or pictures of no text",
                 pages_in(count)
             )
         } else {

@@ -123,7 +123,8 @@ impl ReadDocument {
              a file fetch_url saved or one the owner sent. Lines are counted from the first line \
              of `page`, and a `--- N쪽 ---` line marks where each page starts. With `find`, it \
              returns the lines that match instead, as `N쪽 L줄: text`, so you can read around one \
-             with `page` N and `offset` L. Use an absolute path; a relative one starts in {folder}."
+             with `page` N and `offset` L. The text of a scanned page is \
+             recognized from its picture, so it can hold misread characters. Use an absolute path; a relative one starts in {folder}."
         )
     }
 
@@ -180,6 +181,7 @@ impl Documents {
             count: None,
             parsed: BTreeMap::new(),
             now_ms: now_ms(),
+            progressed: false,
             kept: false,
         };
         let read = match &input.find {

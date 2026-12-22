@@ -15,8 +15,9 @@ fn the_parser_versions_kept_with_cached_pages_are_the_ones_built_in() {
     assert_eq!(
         PARSERS,
         format!(
-            "pdfleaf {}, docxleaf {}, hwpleaf {}",
+            "pdfleaf {} with ocrleaf {}, docxleaf {}, hwpleaf {}",
             version("pdfleaf"),
+            version("ocrleaf"),
             version("docxleaf"),
             version("hwpleaf")
         )

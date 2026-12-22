@@ -5,6 +5,7 @@ pub(crate) struct Fake {
     pub(crate) pages: Vec<String>,
     pub(crate) asked: Vec<u32>,
     pub(crate) failing: Option<u32>,
+    pub(crate) left: Option<u32>,
 }
 
 impl Fake {
@@ -13,6 +14,7 @@ impl Fake {
             pages: pages.iter().map(|page| (*page).to_owned()).collect(),
             asked: Vec::new(),
             failing: None,
+            left: None,
         }
     }
 }
@@ -22,12 +24,17 @@ impl Source for Fake {
         Ok(u32::try_from(self.pages.len()).expect("small"))
     }
 
-    fn page(&mut self, number: u32) -> Result<String, String> {
+    fn page(&mut self, number: u32) -> Result<Option<String>, String> {
         self.asked.push(number);
         if self.failing == Some(number) {
             return Err(String::from("damaged"));
         }
-        Ok(self.pages[usize::try_from(number - 1).expect("small")].clone())
+        if self.left.is_some_and(|left| number >= left) {
+            return Ok(None);
+        }
+        Ok(Some(
+            self.pages[usize::try_from(number - 1).expect("small")].clone(),
+        ))
     }
 }
 
