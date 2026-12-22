@@ -4,9 +4,10 @@ import { useSyncExternalStore } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
-import { ICON, ICON_SMALL, sheets, type Sheet } from "../chat/look";
+import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
+import { EmptyPart } from "../page/Empty";
 import { tick } from "../feel";
 import type { Hinted, SkillList, SkillRow } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
@@ -46,20 +47,14 @@ function Listed({
 }) {
   if (list.skills.length === 0 && list.broken.length === 0) {
     return (
-      <View style={styles.pageEmpty}>
-        <Ionicons
-          name="book-outline"
-          size={ICON * 1.6}
-          color={palettes[scheme].muted}
-        />
-        <Text testID="skills-empty" style={styles.pageEmptyTitle}>
-          {keptTogether(list.empty.title)}
-        </Text>
-        <Text style={styles.pageEmptyHint}>
-          {keptTogether(list.empty.hint)}
-        </Text>
+      <EmptyPart
+        testID="skills-empty"
+        icon="book-outline"
+        title={list.empty.title}
+        hint={list.empty.hint}
+      >
         <Failed failed={list.failed} styles={styles} />
-      </View>
+      </EmptyPart>
     );
   }
   return (

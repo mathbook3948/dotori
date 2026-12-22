@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { SAMPLE_COMPUTER } from "../src/link/sample";
+import { SAMPLE_COMPUTER, SAMPLE_VERSION } from "../src/link/sample";
 import { wordsFor } from "../src/words";
 import { drawnAs } from "../tools/touch";
 import { build, start, type Web } from "../tools/web";
+
+const SHEET_RISES = 600;
 
 let web: Web | null = null;
 
@@ -68,6 +70,7 @@ test("a part with nothing in it says so, and an unnamed PC shows the name it goe
   });
   await page.getByTestId("setting-empty").waitFor();
   await page.getByTestId("back").filter({ visible: true }).click();
+  await page.getByTestId("settings-about").click();
   const pc = page.getByTestId("setting-pc");
   await pc.waitFor();
   expect(await pc.inputValue()).toBe("");
@@ -84,19 +87,60 @@ test("the settings are one page of what can be done, each row named, with no PC 
     said.shelfAssistant,
     said.shelfAsk,
     said.shelfMessengers,
+    said.shelfAi,
     said.shelfPc,
     "언어",
     "지침",
     said.partModel,
     said.partVault,
     said.usage,
+    said.partAbout,
   ]) {
     const box = await page.getByText(label, { exact: true }).boundingBox();
     expect(box?.height ?? 0).toBeGreaterThan(0);
   }
-  expect(await page.getByText("이름", { exact: true }).count()).toBe(2);
-  await page.getByTestId("shelf-pc").getByTestId("setting-pc").waitFor();
   expect(await page.getByText("100.88.12.7", { exact: false }).count()).toBe(0);
+});
+
+test("the about page gathers the version, the PC's name and dotori's own links", async () => {
+  const page = await opened("");
+  await went(page, {
+    name: "about",
+    steps: ["menu", "place-settings", "settings-about"],
+  });
+  await page
+    .getByTestId("about-version")
+    .getByText(SAMPLE_VERSION, { exact: true })
+    .waitFor();
+  const pc = page.getByTestId("setting-pc");
+  await pc.fill("가".repeat(21));
+  await pc.press("Enter");
+  expect(await pc.inputValue()).toBe("가".repeat(20));
+  for (const link of ["setting-update", "setting-source", "setting-issues"]) {
+    expect(await page.getByTestId(link).getAttribute("role")).toBe("link");
+  }
+  await page.getByTestId("setting-license").waitFor();
+});
+
+test("a choice sheet holds all its options, and a tap beside it puts it away", async () => {
+  const page = await opened("");
+  await went(page, {
+    name: "language",
+    steps: ["menu", "place-settings", "setting-language"],
+  });
+  const sheet = page.getByTestId("choice-sheet");
+  await sheet.waitFor();
+  await page.waitForTimeout(SHEET_RISES);
+  const around = await sheet.boundingBox();
+  const last = await page.getByTestId("choice-en").boundingBox();
+  const screen = page.viewportSize();
+  expect(around === null || last === null || screen === null).toBe(false);
+  expect((last?.y ?? 0) + (last?.height ?? 0)).toBeLessThanOrEqual(
+    (around?.y ?? 0) + (around?.height ?? 0),
+  );
+  expect((around?.y ?? 0) + (around?.height ?? 0)).toBe(screen?.height ?? 0);
+  await page.getByTestId("sheet-away").click({ position: { x: 20, y: 20 } });
+  await sheet.waitFor({ state: "detached" });
 });
 
 test("the phone speaks the language dotori's settings keep, and changing it stays on the page", async () => {
@@ -124,6 +168,6 @@ test("a language the PC changes to while the settings are open redraws them in p
   await page.getByText("이름", { exact: true }).first().waitFor({
     state: "detached",
   });
-  expect(await page.getByText("Name", { exact: true }).count()).toBe(2);
+  expect(await page.getByText("Name", { exact: true }).count()).toBe(1);
   expect(await page.getByTestId("settings").count()).toBe(1);
 });

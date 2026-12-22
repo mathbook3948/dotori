@@ -708,6 +708,10 @@ export const SAMPLE_NO_USAGE: UsageReport = {
 
 export type KeptSettings = Readonly<Record<string, string>>;
 
+export const SAMPLE_VERSION = "0.1.6";
+
+export const SAMPLE_NEWER = "0.1.7";
+
 export const SAMPLE_COMPUTER = "studio-mac";
 
 export const SAMPLE_BARE_SETTINGS: KeptSettings = {
@@ -914,7 +918,50 @@ function settingsRows(
         id: "version",
         label: "dotori",
         under: null,
-        value: { kind: "shown", text: "0.1.6" },
+        value: { kind: "shown", text: SAMPLE_VERSION },
+      },
+      ...(bare
+        ? []
+        : [
+            {
+              id: "update",
+              label: inKept(kept, {
+                ko: `새 버전이 나왔어요 (${SAMPLE_NEWER})`,
+                en: `A new version is out (${SAMPLE_NEWER})`,
+              }),
+              under: null,
+              value: {
+                kind: "link" as const,
+                text: inKept(kept, { ko: "변경점", en: "What's new" }),
+                url: `https://example.com/releases/${SAMPLE_NEWER}`,
+              },
+            },
+          ]),
+      {
+        id: "license",
+        label: inKept(kept, { ko: "라이선스", en: "License" }),
+        under: null,
+        value: { kind: "shown", text: "MIT OR Apache-2.0" },
+      },
+      {
+        id: "source",
+        label: inKept(kept, { ko: "소스 코드", en: "Source code" }),
+        under: null,
+        value: {
+          kind: "link",
+          text: "example.com/dotori",
+          url: "https://example.com/dotori",
+        },
+      },
+      {
+        id: "issues",
+        label: inKept(kept, { ko: "문제 알리기", en: "Report a problem" }),
+        under: null,
+        value: {
+          kind: "link",
+          text: "GitHub",
+          url: "https://example.com/dotori/issues",
+        },
       },
     ];
   }

@@ -484,7 +484,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 }
                 Some(FromWindow::Settings { part }) => {
                     if let Some(keeping) = &keeping {
-                        kept::answer(keeping, kept::Asked::Settings { part }, &own_out).await;
+                        kept::answer_settings(keeping, part, &own_out).await;
                     }
                     continue;
                 }

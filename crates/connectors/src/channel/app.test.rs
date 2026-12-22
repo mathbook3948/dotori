@@ -1,3 +1,5 @@
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_core::channel::InboxClosedError;
@@ -1773,6 +1775,7 @@ async fn a_window_on_this_pc_does_not_watch_the_screen_through_dotori() {
 struct Shelf {
     glance: Glance,
     routines: std::sync::Mutex<RoutineList>,
+    settled: AtomicBool,
 }
 
 impl Keeping for Shelf {
@@ -1880,9 +1883,17 @@ impl Keeping for Shelf {
     fn settings(&self, part: SettingsPart) -> SettingsPage {
         SettingsPage {
             part,
-            title: String::from("General"),
+            title: String::from(if self.settled.load(Ordering::Relaxed) {
+                "Settled"
+            } else {
+                "General"
+            }),
             ..SettingsPage::default()
         }
+    }
+
+    fn settle(&self, part: SettingsPart) -> bool {
+        part == SettingsPart::About && !self.settled.swap(true, Ordering::Relaxed)
     }
 
     fn set_setting(
@@ -1922,6 +1933,7 @@ fn shelf() -> Arc<Shelf> {
             }],
             skills: vec![String::from("receipts")],
         },
+        settled: AtomicBool::new(false),
         routines: std::sync::Mutex::new(RoutineList {
             routines: vec![RoutineRow {
                 id: String::from("brief"),
@@ -2071,6 +2083,29 @@ async fn a_phone_opens_a_settings_part_and_hears_it_again_after_a_change() {
 
     assert_eq!(page.part, SettingsPart::General);
     assert_eq!(page.rows[0].id, "assistant");
+}
+
+#[tokio::test]
+async fn a_phone_hears_a_settings_part_at_once_and_again_when_a_slow_answer_changes_it() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+
+    assert!(window.say(&FromWindow::Settings {
+        part: SettingsPart::About,
+    }));
+
+    for title in ["General", "Settled"] {
+        let Some(ToWindow::SettingsShown { page }) = heard(&window).await else {
+            panic!("the settings part");
+        };
+        assert_eq!(
+            (page.part, page.title.as_str()),
+            (SettingsPart::About, title)
+        );
+    }
 }
 
 #[tokio::test]

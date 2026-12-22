@@ -262,6 +262,7 @@ export type SettingsValue =
     }
   | { readonly kind: "secret"; readonly set: boolean }
   | { readonly kind: "shown"; readonly text: string }
+  | { readonly kind: "link"; readonly text: string; readonly url: string }
   | { readonly kind: "opens"; readonly part: SettingsPart };
 
 export type SettingsRow = {

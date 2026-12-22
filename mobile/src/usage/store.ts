@@ -11,12 +11,9 @@ export type UsageStore = {
   readonly choose: (span: UsageSpan) => void;
 };
 
-export function usageStore(
-  link: Link,
-  initialSpan: UsageSpan = "today",
-): UsageStore {
+export function usageStore(link: Link): UsageStore {
   const listeners = new Set<() => void>();
-  let counting: Counting = { span: initialSpan, report: null };
+  let counting: Counting = { span: "today", report: null };
   let unhear: (() => void) | null = null;
 
   function change(next: Counting) {

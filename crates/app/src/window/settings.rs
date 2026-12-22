@@ -44,6 +44,7 @@ use crate::home::Home;
 use crate::pc_store::PcStore;
 use crate::provider_status;
 use crate::provider_status::Status as ProviderStatus;
+use crate::releases;
 use crate::routines::Routines;
 use crate::secrets;
 use crate::secrets::Named;
@@ -207,7 +208,7 @@ pub(crate) struct SettingsView {
     commands_ask: bool,
     newer: Newer,
     updating: Option<Task<()>>,
-    ask_releases: AskReleases,
+    ask_releases: releases::Ask,
     install: Install,
     open_file: OpenFile,
     got: Arc<AtomicU64>,
@@ -583,7 +584,7 @@ impl SettingsView {
             commands_ask,
             newer: Newer::Unasked,
             updating: None,
-            ask_releases: ASK_RELEASES,
+            ask_releases: releases::ASK,
             install: INSTALL,
             got: Arc::default(),
             open_file: OPEN_FILE,
@@ -978,8 +979,6 @@ mod walking;
 mod wardrobe;
 
 use crate::window::motion::now;
-use about::ASK_RELEASES;
-use about::AskReleases;
 use about::INSTALL;
 use about::Install;
 use about::Newer;

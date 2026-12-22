@@ -6381,7 +6381,7 @@ fn the_about_page_offers_a_newer_version_it_finds(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
     cx.run_until_parked();
     view.update(cx, |view, _| {
-        view.ask_releases = |_| Some(newer_release(true));
+        view.ask_releases = |_| Ok(Some(newer_release(true)));
         view.install = |_, _, installer, got| {
             got(installer.size / 2);
             Ok(Updated::Restarting)
@@ -6427,7 +6427,7 @@ fn an_installer_dotori_cannot_put_in_place_itself_is_opened_for_the_owner(cx: &m
     let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
     cx.run_until_parked();
     view.update(cx, |view, _| {
-        view.ask_releases = |_| Some(newer_release(true));
+        view.ask_releases = |_| Ok(Some(newer_release(true)));
         view.install = |_, _, _, _| Ok(Updated::ByHand(PathBuf::from("/tmp/dotori.dmg")));
         view.open_file = |path, _| *OPENED.lock().expect("unpoisoned") = Some(path.to_owned());
     });
@@ -6458,7 +6458,7 @@ fn the_about_page_asks_for_a_newer_version_once(cx: &mut TestAppContext) {
     view.update(cx, |view, _| {
         view.ask_releases = |_| {
             ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            None
+            Ok(None)
         };
     });
 
@@ -6484,7 +6484,7 @@ fn a_failed_download_offers_the_update_again(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
     cx.run_until_parked();
     view.update(cx, |view, _| {
-        view.ask_releases = |_| Some(newer_release(true));
+        view.ask_releases = |_| Ok(Some(newer_release(true)));
         view.install = |_, _, _, _| Err(Unfetched::Failed(String::from("offline")));
     });
 
@@ -6507,7 +6507,7 @@ fn an_installer_the_checksums_do_not_vouch_for_opens_the_page_instead(cx: &mut T
     let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
     cx.run_until_parked();
     view.update(cx, |view, _| {
-        view.ask_releases = |_| Some(newer_release(true));
+        view.ask_releases = |_| Ok(Some(newer_release(true)));
         view.install = |_, _, _, _| Err(Unfetched::Unverified);
         view.open_file = |_, _| panic!("an unverified installer is never opened");
     });
@@ -6535,7 +6535,7 @@ fn a_release_without_this_pc_s_installer_opens_its_page(cx: &mut TestAppContext)
     let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
     cx.run_until_parked();
     view.update(cx, |view, _| {
-        view.ask_releases = |_| Some(newer_release(false));
+        view.ask_releases = |_| Ok(Some(newer_release(false)));
         view.install = |_, _, _, _| panic!("nothing is installed");
     });
 

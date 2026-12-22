@@ -34,10 +34,17 @@ const LOGGED_QUALITY = 70;
 const SCHEMES = ["light", "dark"] as const;
 const IOS_PAGES = [
   { name: "settings", route: "/settings", pc: "" },
+  {
+    name: "language",
+    route: "/settings?choosing=general:language",
+    pc: "",
+  },
+  { name: "about", route: "/about", pc: "" },
   { name: "instructions", route: "/setting?part=instructions", pc: "" },
   { name: "model", route: "/setting?part=model", pc: "" },
   { name: "bare-settings", route: "/settings", pc: "&bare=1" },
   { name: "bare-vault", route: "/setting?part=vault", pc: "&bare=1" },
+  { name: "bare-memory", route: "/memory", pc: "&bare=1" },
   { name: "waiting", route: "/settings", pc: "&quiet=1" },
   { name: "away", route: "/settings", pc: "&away=1" },
   { name: "relanguage", route: "/settings", pc: "&later=en" },

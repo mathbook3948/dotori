@@ -724,7 +724,11 @@ function settingsValueOf(said: object): SettingsValue {
   if (kind === "opens") {
     return { kind, part: partOf(field(said, "part")) };
   }
-  return { kind: "shown", text: wordOf(said, "text") };
+  const text = wordOf(said, "text");
+  const url = wordOf(said, "url");
+  return kind === "link" && url.startsWith("https://")
+    ? { kind, text, url }
+    : { kind: "shown", text };
 }
 
 function settingsPageOf(said: unknown): SettingsPage {

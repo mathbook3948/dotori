@@ -363,6 +363,45 @@ fn an_unnamed_pc_shows_the_name_it_goes_by_and_every_row_has_a_label() {
 }
 
 #[test]
+fn the_about_part_opens_the_source_and_issues_and_the_newer_version_once_it_is_known() {
+    let (_folder, mut pages) = pages();
+    pages.newest = std::sync::Arc::new(Newest::new(|_| {
+        Ok(Some(Release {
+            version: String::from("9.9.9"),
+            page: String::from("https://example.com/v9.9.9"),
+            installer: None,
+        }))
+    }));
+    let links = |page: &SettingsPage| -> Vec<(String, String)> {
+        page.rows
+            .iter()
+            .filter_map(|row| match &row.value {
+                SettingsValue::Link { url, .. } => Some((row.id.clone(), url.clone())),
+                _ => None,
+            })
+            .collect()
+    };
+    let own = [
+        (String::from(SOURCE), String::from(about::SOURCE)),
+        (String::from(ISSUES), String::from(about::ISSUES)),
+    ];
+
+    assert_eq!(links(&pages.page(SettingsPart::About)), own);
+    assert!(!pages.settle(SettingsPart::Model));
+    assert!(pages.settle(SettingsPart::About));
+    assert!(!pages.settle(SettingsPart::About));
+
+    let known = pages.page(SettingsPart::About);
+    assert_eq!(known.rows[0].id, VERSION);
+    let update = (
+        String::from(UPDATE),
+        String::from("https://example.com/v9.9.9"),
+    );
+    assert_eq!(links(&known)[0], update);
+    assert_eq!(links(&known)[1..], own);
+}
+
+#[test]
 fn a_part_with_nothing_in_it_says_so_and_the_about_part_names_no_folder() {
     let (folder, pages) = pages();
 

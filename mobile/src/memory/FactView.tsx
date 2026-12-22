@@ -7,6 +7,7 @@ import { keptTogether } from "../chat/keep";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
+import { EmptyCard } from "../page/Empty";
 import { lift, tick } from "../feel";
 import type { Around, FactPage, Heard } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
@@ -59,9 +60,7 @@ export function FactView() {
         />
       ) : null}
       {shown?.gone === true ? (
-        <View style={styles.pageEmpty}>
-          <Text style={styles.pageEmptyHint}>{words.factGone}</Text>
-        </View>
+        <EmptyCard testID="fact-gone" said={words.factGone} />
       ) : (
         <Arrived
           value={page}

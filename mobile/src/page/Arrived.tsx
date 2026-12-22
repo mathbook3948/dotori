@@ -1,13 +1,12 @@
-import { Ionicons } from "@expo/vector-icons";
 import type { ReactNode } from "react";
 import { useSyncExternalStore } from "react";
-import { Text, View } from "react-native";
-import { keptTogether } from "../chat/keep";
+import { View } from "react-native";
 import { connection } from "../pc";
-import { palettes, useScheme } from "../theme";
+import { useScheme } from "../theme";
 import { words } from "../words";
 import { arrival } from "./arrival";
-import { STATE_ICON, pageSheets, type PageSheet } from "./look";
+import { EmptyCard } from "./Empty";
+import { pageSheets, type PageSheet } from "./look";
 
 const WAITING_ROWS = [{ id: "first" }, { id: "second" }, { id: "third" }];
 
@@ -29,13 +28,7 @@ export function Arrived<T>({
     return render(arrived.value, arrived.away);
   }
   if (arrived.kind === "away") {
-    return (
-      <Said
-        testID="page-away"
-        icon="cloud-offline-outline"
-        words={words.pcAway}
-      />
-    );
+    return <EmptyCard testID="page-away" said={words.pcAway} />;
   }
   return <Waiting styles={styles} />;
 }
@@ -55,25 +48,6 @@ function Waiting({ styles }: { readonly styles: PageSheet }) {
           </View>
         ))}
       </View>
-    </View>
-  );
-}
-
-export function Said({
-  testID,
-  icon,
-  words: said,
-}: {
-  readonly testID: string;
-  readonly icon: keyof typeof Ionicons.glyphMap;
-  readonly words: string;
-}) {
-  const scheme = useScheme();
-  const styles = pageSheets[scheme];
-  return (
-    <View testID={testID} style={styles.state}>
-      <Ionicons name={icon} size={STATE_ICON} color={palettes[scheme].muted} />
-      <Text style={styles.stateText}>{keptTogether(said)}</Text>
     </View>
   );
 }

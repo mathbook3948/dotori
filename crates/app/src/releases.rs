@@ -1,6 +1,6 @@
 //! Whether a newer dotori is out, and fetching its installer for this PC. dotori asks only
 //! GitHub, where its releases are published, over `https` alone, and only when the owner opens
-//! the About page. An installer is opened only when it came from the release's own download
+//! the About page, in the settings window or on a phone. An installer is opened only when it came from the release's own download
 //! address, the release's `SHA256SUMS` carries a signature by the release key built in here, and
 //! the installer's hash matches the one those signed checksums give.
 
@@ -8,7 +8,10 @@ use std::future::Future;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::PoisonError;
 use std::time::Duration;
+use std::time::Instant;
 
 use dotori_mcp::fetch::HttpsStream;
 use ed25519_dalek::Signature;
@@ -254,16 +257,85 @@ fn sum_of<'a>(sums: &'a str, name: &str) -> Option<&'a str> {
     })
 }
 
-/// Asks GitHub for the latest release and says whether it is newer than this build. Says
-/// nothing when GitHub cannot be reached. Blocks while it asks.
-pub(crate) fn check(program: &Path) -> Option<Release> {
-    let web = HttpsStream::new(STALL).ok()?;
+/// Asks GitHub for the latest release and gives it when it is newer than this build. Fails when
+/// GitHub cannot be reached. Blocks while it asks.
+pub(crate) fn check(program: &Path) -> Result<Option<Release>, String> {
+    let web = HttpsStream::new(STALL)?;
     block_on(asked(
         &web,
         about::SOURCE,
         about::VERSION,
         Kind::of(program),
-    ))?
+    ))
+    .ok_or_else(|| String::from("no runtime"))?
+}
+
+/// Asks whether a release newer than the build at a program is out.
+pub(crate) type Ask = fn(&Path) -> Result<Option<Release>, String>;
+
+/// How dotori asks. Tests never reach GitHub.
+pub(crate) const ASK: Ask = if cfg!(test) { |_| Ok(None) } else { check };
+
+const FRESH: Duration = Duration::from_secs(10 * 60);
+
+/// The newer release found last, for a page drawn again and again: it reads what is known at
+/// once and asks GitHub again only when that is ten minutes old. An ask that failed changes
+/// nothing, and the next one asks again.
+#[derive(Debug)]
+pub(crate) struct Newest {
+    ask: Ask,
+    found: Mutex<Found>,
+}
+
+#[derive(Debug, Default)]
+struct Found {
+    release: Option<Release>,
+    asked: Option<Instant>,
+}
+
+impl Newest {
+    pub(crate) fn new(ask: Ask) -> Self {
+        Self {
+            ask,
+            found: Mutex::default(),
+        }
+    }
+
+    /// The newer release known now.
+    pub(crate) fn known(&self) -> Option<Release> {
+        self.found().release.clone()
+    }
+
+    /// Asks again when what is known is old, and says whether the answer changed it. Blocks while
+    /// it asks, without holding up [`Newest::known`].
+    pub(crate) fn settle(&self) -> bool {
+        {
+            let mut found = self.found();
+            if found.asked.is_some_and(|asked| asked.elapsed() < FRESH) {
+                return false;
+            }
+            found.asked = Some(Instant::now());
+        }
+        let answer = dotori_native::own_program()
+            .map_err(|error| error.to_string())
+            .and_then(|program| (self.ask)(&program));
+        let mut found = self.found();
+        let release = match answer {
+            Ok(release) => release,
+            Err(error) => {
+                eprintln!("dotori: whether a newer version is out is not known: {error}");
+                found.asked = None;
+                return false;
+            }
+        };
+        let changed = found.release != release;
+        found.release = release;
+        changed
+    }
+
+    fn found(&self) -> std::sync::MutexGuard<'_, Found> {
+        self.found.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 pub(crate) async fn asked(
@@ -271,10 +343,16 @@ pub(crate) async fn asked(
     source: &str,
     current: &str,
     kind: Option<Kind>,
-) -> Option<Release> {
-    let address = latest_address(source)?;
-    let answer = whole(web, &address, ANSWER_LONGEST).await.ok()?;
-    newer(&String::from_utf8_lossy(&answer), source, current, kind)
+) -> Result<Option<Release>, String> {
+    let address =
+        latest_address(source).ok_or_else(|| format!("{source} is not a GitHub repository"))?;
+    let answer = whole(web, &address, ANSWER_LONGEST).await?;
+    Ok(newer(
+        &String::from_utf8_lossy(&answer),
+        source,
+        current,
+        kind,
+    ))
 }
 
 /// Fetches `installer` into `folder` and says where it is and what its hash must be, telling `got` how many bytes came so

@@ -22,8 +22,12 @@ use crate::home::Home;
 use crate::instructions;
 use crate::language::Language;
 use crate::pc_store::PcStore;
+use crate::releases;
+use crate::releases::Newest;
+use crate::releases::Release;
 use crate::secrets;
 use crate::vault::Vault;
+use crate::words::facts;
 use crate::words::words;
 
 use super::ASSISTANT_NAME_LONGEST;
@@ -45,6 +49,10 @@ const SUMMARY_MODEL: &str = "summary_model";
 const ADDRESS: &str = "base_url";
 const API_KEY: &str = "api_key";
 const VERSION: &str = "version";
+const UPDATE: &str = "update";
+const LICENSE: &str = "license";
+const SOURCE: &str = "source";
+const ISSUES: &str = "issues";
 const ASKS: &str = "ask:";
 const CONNECTORS: &str = "mcp";
 const MODEL_LONGEST: u32 = 200;
@@ -55,6 +63,7 @@ pub(crate) struct Pages {
     path: PathBuf,
     vault: std::sync::Arc<Vault>,
     store: PcStore,
+    newest: std::sync::Arc<Newest>,
 }
 
 impl Pages {
@@ -63,12 +72,19 @@ impl Pages {
             path: home.settings(),
             vault: std::sync::Arc::new(Vault::new(home)),
             store: PcStore::new(home),
+            newest: std::sync::Arc::new(Newest::new(releases::ASK)),
         }
     }
 
     /// The part `part` now.
     pub(crate) fn page(&self, part: SettingsPart) -> SettingsPage {
         self.worded(part, None)
+    }
+
+    /// Looks up what `part` shows that this PC has to ask elsewhere, and says whether the part
+    /// reads differently since. Blocks while it asks.
+    pub(crate) fn settle(&self, part: SettingsPart) -> bool {
+        part == SettingsPart::About && self.newest.settle()
     }
 
     /// Sets the row `row` of `part` to `value`, then the part, with a note when that did not
@@ -102,7 +118,7 @@ impl Pages {
             (Ok(settings), SettingsPart::Model) => self.model(settings),
             (Ok(_), SettingsPart::Vault) => self.kept(),
             (Ok(settings), SettingsPart::Connectors) => self.connectors(settings),
-            (Ok(_), SettingsPart::About) => about(),
+            (Ok(_), SettingsPart::About) => about(self.newest.known().as_ref()),
             _ => Vec::new(),
         };
         match loaded {
@@ -229,15 +245,47 @@ impl Pages {
     }
 }
 
-fn about() -> Vec<SettingsRow> {
-    vec![SettingsRow {
-        id: String::from(VERSION),
-        label: String::from(about::NAME),
+fn about(newer: Option<&Release>) -> Vec<SettingsRow> {
+    let said = &words().settings;
+    let row = |id: &str, label: String, value: SettingsValue| SettingsRow {
+        id: id.to_owned(),
+        label,
         under: None,
-        value: SettingsValue::Shown {
-            text: String::from(about::VERSION),
-        },
-    }]
+        value,
+    };
+    let shown = |text: &str| SettingsValue::Shown {
+        text: text.to_owned(),
+    };
+    let link = |text: &str, url: &str| SettingsValue::Link {
+        text: text.to_owned(),
+        url: url.to_owned(),
+    };
+    let mut rows = vec![row(
+        VERSION,
+        String::from(about::NAME),
+        shown(about::VERSION),
+    )];
+    rows.extend(newer.map(|release| {
+        row(
+            UPDATE,
+            facts(said.update_out, &[&release.version]),
+            link(said.update_changes, &release.page),
+        )
+    }));
+    rows.extend([
+        row(LICENSE, said.license.to_owned(), shown(about::LICENSE)),
+        row(
+            SOURCE,
+            said.source.to_owned(),
+            link(about::source_shown(), about::SOURCE),
+        ),
+        row(
+            ISSUES,
+            said.issues.to_owned(),
+            link("GitHub", about::ISSUES),
+        ),
+    ]);
+    rows
 }
 
 fn empty(part: SettingsPart) -> String {

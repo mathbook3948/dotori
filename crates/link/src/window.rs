@@ -248,6 +248,9 @@ pub enum SettingsValue {
     Secret { set: bool },
     /// Words only to read.
     Shown { text: String },
+    /// Opens the web address `url`, which `text` stands for. A phone that does not know links
+    /// only shows `text`.
+    Link { text: String, url: String },
     /// Opens the settings part `part`.
     Opens { part: SettingsPart },
 }

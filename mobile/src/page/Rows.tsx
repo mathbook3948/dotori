@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { openURL } from "expo-linking";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { keptTogether } from "../chat/keep";
@@ -106,6 +107,48 @@ export function ShownRow({
         {value}
       </Text>
     </View>
+  );
+}
+
+export function LinkRow({
+  testID,
+  label,
+  under,
+  value,
+  url,
+}: {
+  readonly testID: string;
+  readonly label: string;
+  readonly under: string | null;
+  readonly value: string;
+  readonly url: string;
+}) {
+  const scheme = useScheme();
+  const styles = pageSheets[scheme];
+
+  function opened() {
+    tick();
+    void openURL(url);
+  }
+
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="link"
+      accessibilityLabel={label}
+      onPress={opened}
+      style={({ pressed }) => (pressed ? styles.rowPressed : styles.row)}
+    >
+      <Named label={label} under={under} />
+      <Text numberOfLines={1} ellipsizeMode="middle" style={styles.value}>
+        {value}
+      </Text>
+      <Ionicons
+        name="open-outline"
+        size={CHEVRON}
+        color={palettes[scheme].muted}
+      />
+    </Pressable>
   );
 }
 

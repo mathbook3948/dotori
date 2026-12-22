@@ -12,7 +12,8 @@ export const HEAD_BUTTON = 40;
 export const HEAD = 56;
 export const ROW = 56;
 export const PAGE_ICON = 22;
-export const STATE_ICON = 40;
+export const EMPTY_ICON = 28;
+export const ABOUT_FACE = 96;
 export const CHEVRON = 16;
 export const LINES = 220;
 export const BAR = 14;
@@ -27,7 +28,21 @@ function sheet(scheme: Scheme) {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
   } as const;
+  const choice = { ...row, paddingHorizontal: spacing.xl } as const;
+  const rim =
+    scheme === "dark" ? { borderTopWidth: 1, borderTopColor: palette.rim } : {};
   const grows = { flexGrow: 1, flexShrink: 1, flexBasis: "auto" } as const;
+  const card = {
+    borderWidth: 1,
+    borderColor: palette.line,
+    borderRadius: rounded.group,
+    backgroundColor: palette.surface,
+  } as const;
+  const group = {
+    ...card,
+    paddingVertical: spacing.xs,
+    overflow: "hidden",
+  } as const;
   const segment = {
     ...grows,
     alignItems: "center",
@@ -74,23 +89,8 @@ function sheet(scheme: Scheme) {
       paddingBottom: spacing.group,
     },
     gap: { height: spacing.xl },
-    group: {
-      paddingVertical: spacing.xs,
-      borderWidth: 1,
-      borderColor: palette.line,
-      borderRadius: rounded.group,
-      backgroundColor: palette.surface,
-      overflow: "hidden",
-    },
-    groupAway: {
-      paddingVertical: spacing.xs,
-      borderWidth: 1,
-      borderColor: palette.line,
-      borderRadius: rounded.group,
-      backgroundColor: palette.surface,
-      overflow: "hidden",
-      opacity: 0.55,
-    },
+    group,
+    groupAway: { ...group, opacity: 0.55 },
     row,
     rowPressed: { ...row, backgroundColor: palette.bubble },
     stacked: {
@@ -146,14 +146,27 @@ function sheet(scheme: Scheme) {
       ...typography.small,
       fontWeight: 600,
     },
+    sheetSpot: { ...StyleSheet.absoluteFill, justifyContent: "flex-end" },
+    sheet: {
+      maxHeight: "85%",
+      paddingTop: spacing.xl,
+      borderTopLeftRadius: rounded.group,
+      borderTopRightRadius: rounded.group,
+      backgroundColor: palette.surface,
+      boxShadow: soft(scheme, 2),
+      ...rim,
+    },
     sheetHead: {
       gap: spacing.xs,
-      paddingHorizontal: spacing.sm,
-      paddingBottom: spacing.lg,
+      paddingHorizontal: spacing.xl,
+      paddingBottom: spacing.md,
     },
     sheetTitle: { color: palette.text, ...typography.heading, fontWeight: 700 },
     sheetUnder: { color: palette.muted, ...typography.body },
-    sheetBody: { paddingBottom: spacing.xl },
+    sheetList: { flexGrow: 0 },
+    sheetBody: { paddingBottom: spacing.lg },
+    choice,
+    choicePressed: { ...choice, backgroundColor: palette.bubble },
     choiceText: {
       flexGrow: 1,
       flexShrink: 1,
@@ -168,12 +181,6 @@ function sheet(scheme: Scheme) {
       paddingHorizontal: spacing.lg,
       paddingBottom: spacing.sm,
     },
-    footer: {
-      color: palette.muted,
-      ...typography.small,
-      textAlign: "center",
-      paddingTop: spacing.xl,
-    },
     note: {
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.md,
@@ -181,19 +188,32 @@ function sheet(scheme: Scheme) {
       backgroundColor: palette["danger-soft"],
     },
     noteText: { color: palette.danger, ...typography.small, fontWeight: 500 },
-    state: {
-      flex: 1,
+    emptyCard: {
+      ...card,
       alignItems: "center",
-      justifyContent: "center",
-      gap: spacing.md,
-      paddingHorizontal: spacing.turn,
-      paddingBottom: spacing.turn,
+      marginHorizontal: spacing.lg,
+      marginTop: spacing.sm,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.xl,
     },
-    stateText: {
-      color: palette.text,
-      ...typography.title,
+    emptyPart: {
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingHorizontal: spacing.turn,
+      paddingTop: spacing.group * 2,
+    },
+    emptyText: {
+      color: palette.muted,
+      ...typography.body,
       textAlign: "center",
     },
+    aboutHead: {
+      alignItems: "center",
+      gap: spacing.xs,
+      paddingBottom: spacing.xl,
+    },
+    aboutName: { color: palette.text, ...typography.heading },
+    aboutVersion: { color: palette.muted, ...typography.body },
     bars: { ...row },
     barLabel: {
       width: "32%",

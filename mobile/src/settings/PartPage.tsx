@@ -2,10 +2,11 @@ import { useLocalSearchParams } from "expo-router";
 import { useState, useSyncExternalStore } from "react";
 import { FlatList, Pressable, Text, TextInput, View } from "react-native";
 import type { SettingsPage, SettingsPart, SettingsRow } from "../link/link";
-import { Arrived, Said } from "../page/Arrived";
+import { Arrived } from "../page/Arrived";
+import { EmptyCard } from "../page/Empty";
 import { pageSheets, type PageSheet } from "../page/look";
 import { Page } from "../page/Page";
-import { Group, Named, ShownRow } from "../page/Rows";
+import { Group, LinkRow, Named, ShownRow } from "../page/Rows";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { tick } from "../feel";
 import { words } from "../words";
@@ -17,7 +18,6 @@ const PARTS: readonly SettingsPart[] = [
   "model",
   "connectors",
   "vault",
-  "about",
 ];
 
 const TITLES = {
@@ -86,10 +86,9 @@ function Rows({
   const blocks = blocksOf(page);
   if (page.rows.length === 0 && page.note === null) {
     return (
-      <Said
+      <EmptyCard
         testID="setting-empty"
-        icon="file-tray-outline"
-        words={page.empty === "" ? words.nothingYet : page.empty}
+        said={page.empty === "" ? words.nothingYet : page.empty}
       />
     );
   }
@@ -287,6 +286,17 @@ export function SettingRow({
           style={styles.input}
         />
       </View>
+    );
+  }
+  if (value.kind === "link") {
+    return (
+      <LinkRow
+        testID={`setting-${row.id}`}
+        label={row.label}
+        under={row.under}
+        value={value.text}
+        url={value.url}
+      />
     );
   }
   if (value.kind === "opens") {

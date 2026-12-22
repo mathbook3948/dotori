@@ -240,15 +240,38 @@ fn each_installer_kind_matches_only_its_own_file() {
 fn the_check_asks_github_about_the_repository_dotori_comes_from() {
     let web = Stand::default().with(LATEST, release("v9.0.0").as_bytes());
 
-    let found = run(asked(&web, SOURCE, "0.1.1", None)).expect("newer");
+    let found = run(asked(&web, SOURCE, "0.1.1", None))
+        .expect("answered")
+        .expect("newer");
 
     assert_eq!(found.version, "9.0.0");
     assert_eq!(*web.asked.borrow(), vec![LATEST.to_owned()]);
 }
 
 #[test]
-fn a_check_that_cannot_reach_github_says_nothing() {
-    assert_eq!(run(asked(&Stand::default(), SOURCE, "0.1.1", None)), None);
+fn a_check_that_cannot_reach_github_fails() {
+    assert!(run(asked(&Stand::default(), SOURCE, "0.1.1", None)).is_err());
+}
+
+#[test]
+fn a_failed_check_keeps_the_newer_version_already_found_and_asks_again() {
+    let found = Release {
+        version: String::from("9.9.9"),
+        page: String::from("https://example.com/v9.9.9"),
+        installer: None,
+    };
+    let newest = Newest {
+        ask: |_| Err(String::from("offline")),
+        found: Mutex::new(Found {
+            release: Some(found.clone()),
+            asked: None,
+        }),
+    };
+
+    assert!(!newest.settle());
+
+    assert_eq!(newest.known(), Some(found));
+    assert_eq!(newest.found().asked, None);
 }
 
 #[test]
