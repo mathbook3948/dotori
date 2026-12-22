@@ -10,7 +10,6 @@ import {
   type Link,
   type LinkEvent,
   type Room,
-  type Traffic,
 } from "../link/link";
 import { daysOf } from "./days";
 import { quoteOf } from "./quote";
@@ -57,13 +56,6 @@ export type Filling = {
   readonly after: number;
 };
 
-export type Heard = {
-  readonly kind: "traffic";
-  readonly id: string;
-  readonly traffic: Traffic;
-  readonly after: number;
-};
-
 export type Handed = {
   readonly kind: "job";
   readonly id: string;
@@ -71,7 +63,7 @@ export type Handed = {
   readonly after: number;
 };
 
-export type Card = Asking | Failed | Filling | Heard | Handed;
+export type Card = Asking | Failed | Filling | Handed;
 
 export function roomKey(channel: string, place: string): string {
   return `${channel}\n${place}`;
@@ -224,7 +216,6 @@ export function chatStore(
   const listeners = new Set<() => void>();
   let close: (() => void) | null = null;
   let failures = 0;
-  let heard = 0;
   let ticking: ReturnType<typeof setInterval> | null = null;
   let live = true;
   let early: LinkEvent[] = [];
@@ -390,15 +381,6 @@ export function chatStore(
       answered(event.id, "done", event.came);
     } else if (event.kind === "failed") {
       failed(event.failure, event.detail);
-    } else if (event.kind === "traffic") {
-      heard += 1;
-      const card: Card = {
-        kind: "traffic",
-        id: `traffic-${String(heard)}`,
-        traffic: event.traffic,
-        after: chat.lines.length,
-      };
-      change({ ...chat, cards: [...chat.cards, card] });
     } else if (event.kind === "job") {
       handed(event.job);
     } else if (event.kind === "jobNow") {
@@ -432,7 +414,7 @@ export function chatStore(
       if (event.busy !== chat.working) {
         change({ ...chat, working: event.busy });
       }
-    } else if (chat.working) {
+    } else if (event.kind === "closed" && chat.working) {
       change({ ...chat, working: false });
     }
   }

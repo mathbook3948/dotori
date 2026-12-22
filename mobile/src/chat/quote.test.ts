@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
 import type { Line } from "../link/link";
-import { QUOTE_KEPT, quoteOf, quotedLine } from "./quote";
+import { QUOTE_KEPT, quotable, quoteOf, quotedLine } from "./quote";
 
 function line(id: string, text: string, at: number): Line {
   return {
     id,
     speaker: "assistant",
+    origin: null,
     text,
     files: [],
     blocks: [],
@@ -32,4 +33,26 @@ test("a quote finds the last line it was made from", () => {
   expect(
     quotedLine(lines, { by: "owner", text: "same", at: 5 }),
   ).toBeUndefined();
+});
+
+test("files sent alone are quoted by their names, as the PC does", () => {
+  const files = [
+    { id: "1", name: "report.pdf" },
+    { id: "2", name: "photo.png" },
+  ];
+  expect(quoteOf({ ...line("1", "", 1), files }).text).toBe(
+    "report.pdf, photo.png",
+  );
+});
+
+test("a routine's words are answered here, and another app's in that app", () => {
+  const said = line("1", "hi", 1);
+  const from = (channel: string) => ({
+    ...said,
+    origin: { channel, place: "C1", alsoTo: null },
+  });
+  expect(quotable(said)).toBe(true);
+  expect(quotable(from("routine"))).toBe(true);
+  expect(quotable(from("slack"))).toBe(false);
+  expect(quotable(line("1", " ", 1))).toBe(false);
 });

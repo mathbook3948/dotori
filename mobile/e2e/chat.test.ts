@@ -25,6 +25,7 @@ import {
   SAMPLE_RETRIED,
   SAMPLE_ROOM_NAME,
   SAMPLE_ROUTINE,
+  SAMPLE_ROUTINE_TOLD,
   SAMPLE_ROUTINES,
   SAMPLE_FACTS,
   SAMPLE_MEMORY,
@@ -34,6 +35,8 @@ import {
   SAMPLE_USAGE,
   SAMPLE_SKILLS,
   SAMPLE_TRAFFIC_ASK,
+  SAMPLE_TRAFFIC_ASKED,
+  SAMPLE_TRAFFIC_TOLD,
   SAMPLE_SENT,
   SAMPLE_SHELL_ASK,
   SAMPLE_SHELL_SAID,
@@ -496,12 +499,56 @@ test("a card asking for a token takes it on the phone and says it was kept", asy
   expect(await page.getByText("hunter2").count()).toBe(0);
 });
 
+async function heardElsewhere(page: Page) {
+  await page.getByTestId("composer").fill(SAMPLE_TRAFFIC_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("also-sent").waitFor();
+}
+
+test("holding what a routine or another app said opens the same menu a reply has", async () => {
+  const page = await opened("light");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await heardElsewhere(page);
+  await hold(page, (await said(page)).indexOf(SAMPLE_ROUTINE_TOLD));
+  await page.getByTestId("menu-copy").click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    SAMPLE_ROUTINE_TOLD,
+  );
+  await hold(page, (await said(page)).indexOf(SAMPLE_TRAFFIC_ASKED));
+  await page.getByTestId("menu-copy").waitFor();
+  expect(await page.getByTestId("menu-reply").count()).toBe(0);
+});
+
+test("pulling what another app said does not answer it here", async () => {
+  const page = await opened("light");
+  await heardElsewhere(page);
+  await swipe(page, (await said(page)).indexOf(SAMPLE_TRAFFIC_TOLD));
+  expect(await page.getByTestId("replying").count()).toBe(0);
+});
+
+test("pulling what a routine said answers it, and the quote leads back to it", async () => {
+  const page = await opened("dark");
+  await heardElsewhere(page);
+  await swipe(page, (await said(page)).indexOf(SAMPLE_ROUTINE_TOLD));
+  await say(page, "고마워");
+  const answer = saying(page, "고마워");
+  expect(await read(answer.getByTestId("quote"))).toContain(
+    SAMPLE_ROUTINE_TOLD,
+  );
+  await answer.getByTestId("quote").click();
+  await page
+    .getByTestId("line")
+    .filter({ has: page.getByTestId("also-sent") })
+    .getByTestId("sought")
+    .waitFor();
+});
+
 test("lines from Slack and routines show where they were said", async () => {
   const page = await opened("light");
   await page.getByTestId("composer").fill(SAMPLE_TRAFFIC_ASK);
   await page.getByTestId("send").click();
   await page.getByTestId("also-sent").waitFor();
-  const heads = await page.getByTestId("traffic").allInnerTexts();
+  const heads = await page.getByTestId("origin").allInnerTexts();
   expect(heads).toHaveLength(3);
   const ko = wordsFor("ko");
   const name = `Slack ${SAMPLE_ROOM_NAME}`;

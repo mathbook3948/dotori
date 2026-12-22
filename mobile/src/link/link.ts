@@ -37,9 +37,16 @@ export type Block =
       readonly rows: readonly (readonly Cell[])[];
     };
 
+export type Origin = {
+  readonly channel: string;
+  readonly place: string;
+  readonly alsoTo: string | null;
+};
+
 export type Line = {
   readonly id: string;
   readonly speaker: Speaker;
+  readonly origin: Origin | null;
   readonly text: string;
   readonly files: readonly SentFile[];
   readonly blocks: readonly Block[];
@@ -124,16 +131,6 @@ export type Room =
       readonly name: string;
       readonly thread: Thread | null;
     };
-
-export type Traffic = {
-  readonly channel: string;
-  readonly place: string;
-  readonly mine: boolean;
-  readonly text: string;
-  readonly blocks: readonly Block[];
-  readonly at: number;
-  readonly alsoTo: string | null;
-};
 
 export const ROUTINE = "routine";
 
@@ -384,7 +381,6 @@ export type LinkEvent =
     }
   | { readonly kind: "retried" }
   | { readonly kind: "form"; readonly form: FormAsk }
-  | { readonly kind: "traffic"; readonly traffic: Traffic }
   | { readonly kind: "job"; readonly job: Job }
   | { readonly kind: "jobNow"; readonly now: JobNow }
   | { readonly kind: "screen"; readonly said: ScreenSaid }

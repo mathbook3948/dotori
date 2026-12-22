@@ -40,7 +40,6 @@ import {
   SkillPage,
   Thread,
   Tone,
-  Traffic,
   Speaker,
   Undo,
 } from "./link";
@@ -340,7 +339,7 @@ export function roomOf(room: unknown): Room | null {
     : null;
 }
 
-function trafficOf(said: object, read: Read): Traffic | null {
+function elsewhereOf(said: object, id: string, read: Read): Line | null {
   const channel = field(said, "channel");
   const place = field(said, "place");
   const who = field(said, "who");
@@ -359,13 +358,18 @@ function trafficOf(said: object, read: Read): Traffic | null {
   const told = tagged === null ? text : text.slice(tagged[0].length);
   const deliver = tagged?.[1] ?? null;
   return {
-    channel,
-    place,
-    mine: who !== "dotori",
+    id,
+    speaker: who === "dotori" ? "assistant" : "owner",
+    origin: {
+      channel,
+      place,
+      alsoTo: deliver === null || deliver === "chat" ? null : deliver,
+    },
     text: told,
+    files: [],
     blocks: read(told),
     at: time(field(said, "at")),
-    alsoTo: deliver === null || deliver === "chat" ? null : deliver,
+    quote: null,
   };
 }
 
@@ -375,6 +379,9 @@ export function heardLine(heard: string, id: string, read: Read): Line | null {
 }
 
 function lineOf(said: object, id: string, read: Read): Line | null {
+  if (field(said, "kind") === "traffic") {
+    return elsewhereOf(said, id, read);
+  }
   const speaker = SPEAKERS.get(field(said, "kind"));
   const text = field(said, "text");
   if (speaker === undefined || typeof text !== "string") {
@@ -383,6 +390,7 @@ function lineOf(said: object, id: string, read: Read): Line | null {
   return {
     id,
     speaker,
+    origin: null,
     text,
     files: filesOf(field(said, "files")),
     blocks: read(text),
@@ -569,10 +577,6 @@ export function heardEvent(
   if (field(said, "kind") === "job_now") {
     const now = jobNowOf(field(said, "now"));
     return now === null ? null : { kind: "jobNow", now };
-  }
-  if (field(said, "kind") === "traffic") {
-    const traffic = trafficOf(said, read);
-    return traffic === null ? null : { kind: "traffic", traffic };
   }
   if (field(said, "kind") === "named") {
     const channel = field(said, "channel");

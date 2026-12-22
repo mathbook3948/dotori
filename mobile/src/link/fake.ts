@@ -1,14 +1,16 @@
 import type { ScreenState } from "../browser/screen";
 import { plainBlocks } from "./blocks";
-import type {
-  Block,
-  Line,
-  Link,
-  LinkEvent,
-  MemoryList,
-  Quote,
-  RoutineList,
-  SkillList,
+import {
+  ROUTINE,
+  type Block,
+  type Line,
+  type Link,
+  type LinkEvent,
+  type MemoryList,
+  type Origin,
+  type Quote,
+  type RoutineList,
+  type SkillList,
 } from "./link";
 import { WAITS_IT_OUT, type Pairing, type Pc } from "./pairing";
 import {
@@ -260,6 +262,7 @@ export function fakeLink(
     blocks: readonly Block[],
     quote: Quote | null,
     files: readonly string[] = [],
+    origin: Origin | null = null,
   ) {
     count += 1;
     tell({
@@ -267,6 +270,7 @@ export function fakeLink(
       line: {
         id: String(count),
         speaker,
+        origin,
         text,
         files: files.map((name) => ({ id: `${String(count)}/${name}`, name })),
         blocks,
@@ -276,32 +280,20 @@ export function fakeLink(
     });
   }
 
-  function heard(
-    channel: string,
-    place: string,
-    mine: boolean,
-    text: string,
-    alsoTo: string | null = null,
-  ) {
-    tell({
-      kind: "traffic",
-      traffic: {
-        channel,
-        place,
-        mine,
-        text,
-        blocks: plainBlocks(text),
-        at: Date.now(),
-        alsoTo,
-      },
-    });
+  function heard(speaker: Line["speaker"], text: string, origin: Origin) {
+    broadcast(speaker, text, plainBlocks(text), null, [], origin);
   }
 
   function heardElsewhere() {
     tell({ kind: "named", channel: "slack", place: "C1", room: SAMPLE_ROOM });
-    heard("slack", "C1", true, SAMPLE_TRAFFIC_ASKED);
-    heard("slack", "C1", false, SAMPLE_TRAFFIC_TOLD);
-    heard("routine", SAMPLE_ROUTINE, false, SAMPLE_ROUTINE_TOLD, "telegram");
+    const slack = { channel: "slack", place: "C1", alsoTo: null };
+    heard("owner", SAMPLE_TRAFFIC_ASKED, slack);
+    heard("assistant", SAMPLE_TRAFFIC_TOLD, slack);
+    heard("assistant", SAMPLE_ROUTINE_TOLD, {
+      channel: ROUTINE,
+      place: SAMPLE_ROUTINE,
+      alsoTo: "telegram",
+    });
   }
 
   function handOff() {

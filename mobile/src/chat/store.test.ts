@@ -24,6 +24,7 @@ function line(id: string, speaker: Line["speaker"], text: string): Line {
   return {
     id,
     speaker,
+    origin: null,
     text,
     files: [],
     blocks: [],
@@ -262,6 +263,20 @@ test("dotori at work shows until the PC says it stopped or starts over", () => {
   stop();
 });
 
+test("dotori at work shows on while other pages hear from the PC, and ends when the link closes", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link);
+  const stop = store.subscribe(() => {});
+  fake.send({ kind: "live" });
+  fake.send({ kind: "working", busy: true });
+  fake.send({ kind: "screenDown" });
+  fake.send({ kind: "noticesGone" });
+  expect(store.snapshot().working).toBe(true);
+  fake.send({ kind: "closed" });
+  expect(store.snapshot().working).toBe(false);
+  stop();
+});
+
 function answerOf(store: ChatStore, at: number) {
   const card = store.snapshot().cards[at];
   return card?.kind === "ask" ? card.answer : null;
@@ -458,24 +473,17 @@ test("lines from other chat apps sit in order with the room each was said in", (
   const { link, send } = recordingLink();
   const store = chatStore(link);
   const unsubscribe = store.subscribe(() => {});
-  const traffic = {
-    channel: "slack",
-    place: "C1",
-    mine: true,
-    text: "hi",
-    blocks: [],
-    at: 1,
-    alsoTo: null,
-  };
-  send({ kind: "traffic", traffic });
+  const origin = { channel: "slack", place: "C1", alsoTo: null };
+  send({ kind: "line", line: line("1", "owner", "before") });
+  send({ kind: "line", line: { ...line("2", "owner", "hi"), origin } });
   send({
     kind: "named",
     channel: "slack",
     place: "C1",
     room: { kind: "direct" },
   });
-  const { cards, rooms } = store.snapshot();
-  expect(cards.map((card) => card.kind)).toEqual(["traffic"]);
+  const { items, rooms } = store.snapshot();
+  expect(items.map((item) => item.id)).toEqual(["1", "2"]);
   expect(rooms.get(roomKey("slack", "C1"))).toEqual({ kind: "direct" });
   expect(rooms.has(roomKey("slack", "C2"))).toBe(false);
   unsubscribe();

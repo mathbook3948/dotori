@@ -198,3 +198,32 @@ fn a_refused_fetch_points_at_the_browser_and_a_gone_page_does_not() {
     assert_eq!(missing, "the server answered 404 Not Found");
     assert_eq!(alone, "the server answered 403 Forbidden");
 }
+
+#[tokio::test]
+async fn a_proxy_set_for_some_addresses_leaves_the_rest_held_to_public_ones() {
+    let proxies = proxy_hosts(
+        [
+            String::from("http://LocalHost:3128"),
+            String::from("proxy.example:8080"),
+            String::new(),
+        ]
+        .into_iter(),
+    );
+    assert_eq!(proxies, ["localhost", "proxy.example"]);
+    let page = Url::parse("http://proxy.example:8080/").expect("a URL");
+    assert_eq!(
+        allowed_beside(&page, &proxies),
+        Err(String::from("proxy.example is the proxy, not a page"))
+    );
+    assert_eq!(allowed_beside(&page, &[]), Ok(()));
+    let name = || "localhost".parse::<Name>().expect("a name");
+    let through = PublicOnly { proxies };
+    assert!(through.resolve(name()).await.is_ok(), "the proxy itself");
+    let direct = PublicOnly {
+        proxies: Vec::new(),
+    };
+    let Err(refused) = direct.resolve(name()).await else {
+        panic!("localhost is not public");
+    };
+    assert_eq!(refused.to_string(), "localhost has no public address");
+}

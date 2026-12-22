@@ -2,7 +2,6 @@
 //! line a reply quotes.
 
 use dotori_link::quote::QuoteForm;
-use dotori_link::window::ToWindow;
 use gpui::ClickEvent;
 use gpui::ClipboardItem;
 use gpui::Context;
@@ -24,6 +23,7 @@ use super::Follow;
 use super::HEAD;
 use super::Jump;
 use super::TURN_SPACE;
+use crate::past::text_of;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::COPY_ICON;
 use crate::window::icons::REPLY_ICON;
@@ -124,10 +124,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
         let (n, at) = self.menu?;
-        let copied = match self.line_at(n)? {
-            ToWindow::Owner { text, .. } | ToWindow::Reply { text, .. } => text.clone(),
-            _ => return None,
-        };
+        let copied = text_of(self.line_at(n)?)?.to_owned();
         Some(
             deferred(
                 anchored()

@@ -1,7 +1,7 @@
-import { ROUTINE, type Room, type Traffic } from "../link/link";
+import { ROUTINE, type Origin, type Room, type Speaker } from "../link/link";
 import { filled, words as kept } from "../words";
 
-type TrafficWords = {
+type OriginWords = {
   readonly routineChannel: string;
   readonly alsoSent: string;
   readonly sentTo: string;
@@ -16,7 +16,7 @@ const APPS: ReadonlyMap<string, string> = new Map([
   ["discord", "Discord"],
 ]);
 
-export function appName(channel: string, words: TrafficWords = kept): string {
+export function appName(channel: string, words: OriginWords = kept): string {
   return channel === ROUTINE
     ? words.routineChannel
     : (APPS.get(channel) ?? channel);
@@ -25,7 +25,7 @@ export function appName(channel: string, words: TrafficWords = kept): string {
 export function roomName(
   channel: string,
   room: Room | null,
-  words: TrafficWords = kept,
+  words: OriginWords = kept,
 ): string {
   const app = appName(channel, words);
   if (room === null) {
@@ -54,23 +54,30 @@ export type Head =
   | { readonly kind: "room"; readonly said: string };
 
 export function headOf(
-  traffic: Traffic,
+  origin: Origin,
+  speaker: Speaker,
   room: Room | null,
-  words: TrafficWords = kept,
+  words: OriginWords = kept,
 ): Head {
-  if (traffic.channel === ROUTINE) {
+  if (origin.channel === ROUTINE) {
     return {
       kind: "routine",
-      name: traffic.place,
+      name: origin.place,
       also:
-        traffic.alsoTo === null
+        origin.alsoTo === null
           ? null
-          : filled(words.alsoSent, { name: appName(traffic.alsoTo, words) }),
+          : filled(words.alsoSent, { name: appName(origin.alsoTo, words) }),
     };
   }
-  const name = roomName(traffic.channel, room, words);
+  const name = roomName(origin.channel, room, words);
   return {
     kind: "room",
-    said: filled(traffic.mine ? words.sentFrom : words.sentTo, { name }),
+    said: filled(speaker === "owner" ? words.sentFrom : words.sentTo, { name }),
   };
+}
+
+export function headSaid(head: Head): string {
+  return head.kind === "room"
+    ? head.said
+    : [head.name, head.also].filter((part) => part !== null).join(", ");
 }

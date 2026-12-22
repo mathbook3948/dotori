@@ -59,7 +59,7 @@ export function Pulled({
     readonly actions: readonly PullAction[];
     readonly onAction: (name: string) => void;
   };
-  readonly onPulled: () => void;
+  readonly onPulled: (() => void) | null;
   readonly heldBy?: ReturnType<typeof useLongPressGesture>;
   readonly children: ReactNode;
 }) {
@@ -71,6 +71,7 @@ export function Pulled({
 
   const pan = usePanGesture({
     runOnJS: true,
+    enabled: onPulled !== null,
     activeOffsetX: -START_PULL,
     failOffsetX: START_PULL,
     failOffsetY: [-STAY_STILL, STAY_STILL],
@@ -89,7 +90,7 @@ export function Pulled({
     },
     onDeactivate(event) {
       if (passed.current && !event.canceled) {
-        onPulled();
+        onPulled?.();
       }
       passed.current = false;
       pull.set(withTiming(0, SETTLE));
