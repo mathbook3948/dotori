@@ -46,7 +46,7 @@ impl SettingsView {
                 .background_spawn(async move {
                     dotori_native::own_program()
                         .ok()
-                        .and_then(|program| ask(&program))
+                        .and_then(|program| ask(&program).ok().flatten())
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {

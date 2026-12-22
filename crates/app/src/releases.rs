@@ -257,28 +257,30 @@ fn sum_of<'a>(sums: &'a str, name: &str) -> Option<&'a str> {
     })
 }
 
-/// Asks GitHub for the latest release and says whether it is newer than this build. Says
-/// nothing when GitHub cannot be reached. Blocks while it asks.
-pub(crate) fn check(program: &Path) -> Option<Release> {
-    let web = HttpsStream::new(STALL).ok()?;
+/// Asks GitHub for the latest release and gives it when it is newer than this build. Fails when
+/// GitHub cannot be reached. Blocks while it asks.
+pub(crate) fn check(program: &Path) -> Result<Option<Release>, String> {
+    let web = HttpsStream::new(STALL)?;
     block_on(asked(
         &web,
         about::SOURCE,
         about::VERSION,
         Kind::of(program),
-    ))?
+    ))
+    .ok_or_else(|| String::from("no runtime"))?
 }
 
 /// Asks whether a release newer than the build at a program is out.
-pub(crate) type Ask = fn(&Path) -> Option<Release>;
+pub(crate) type Ask = fn(&Path) -> Result<Option<Release>, String>;
 
 /// How dotori asks. Tests never reach GitHub.
-pub(crate) const ASK: Ask = if cfg!(test) { |_| None } else { check };
+pub(crate) const ASK: Ask = if cfg!(test) { |_| Ok(None) } else { check };
 
 const FRESH: Duration = Duration::from_secs(10 * 60);
 
 /// The newer release found last, for a page drawn again and again: it reads what is known at
-/// once and asks GitHub again only when that is ten minutes old.
+/// once and asks GitHub again only when that is ten minutes old. An ask that failed changes
+/// nothing, and the next one asks again.
 #[derive(Debug)]
 pub(crate) struct Newest {
     ask: Ask,
@@ -314,10 +316,18 @@ impl Newest {
             }
             found.asked = Some(Instant::now());
         }
-        let release = dotori_native::own_program()
-            .ok()
+        let answer = dotori_native::own_program()
+            .map_err(|error| error.to_string())
             .and_then(|program| (self.ask)(&program));
         let mut found = self.found();
+        let release = match answer {
+            Ok(release) => release,
+            Err(error) => {
+                eprintln!("dotori: whether a newer version is out is not known: {error}");
+                found.asked = None;
+                return false;
+            }
+        };
         let changed = found.release != release;
         found.release = release;
         changed
@@ -333,10 +343,16 @@ pub(crate) async fn asked(
     source: &str,
     current: &str,
     kind: Option<Kind>,
-) -> Option<Release> {
-    let address = latest_address(source)?;
-    let answer = whole(web, &address, ANSWER_LONGEST).await.ok()?;
-    newer(&String::from_utf8_lossy(&answer), source, current, kind)
+) -> Result<Option<Release>, String> {
+    let address =
+        latest_address(source).ok_or_else(|| format!("{source} is not a GitHub repository"))?;
+    let answer = whole(web, &address, ANSWER_LONGEST).await?;
+    Ok(newer(
+        &String::from_utf8_lossy(&answer),
+        source,
+        current,
+        kind,
+    ))
 }
 
 /// Fetches `installer` into `folder` and says where it is and what its hash must be, telling `got` how many bytes came so

@@ -366,11 +366,11 @@ fn an_unnamed_pc_shows_the_name_it_goes_by_and_every_row_has_a_label() {
 fn the_about_part_opens_the_source_and_issues_and_the_newer_version_once_it_is_known() {
     let (_folder, mut pages) = pages();
     pages.newest = std::sync::Arc::new(Newest::new(|_| {
-        Some(Release {
+        Ok(Some(Release {
             version: String::from("9.9.9"),
             page: String::from("https://example.com/v9.9.9"),
             installer: None,
-        })
+        }))
     }));
     let links = |page: &SettingsPage| -> Vec<(String, String)> {
         page.rows

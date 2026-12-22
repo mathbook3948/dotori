@@ -279,7 +279,11 @@ fn about(newer: Option<&Release>) -> Vec<SettingsRow> {
             said.source.to_owned(),
             link(about::source_shown(), about::SOURCE),
         ),
-        row(ISSUES, said.issues.to_owned(), link("", about::ISSUES)),
+        row(
+            ISSUES,
+            said.issues.to_owned(),
+            link("GitHub", about::ISSUES),
+        ),
     ]);
     rows
 }

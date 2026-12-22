@@ -959,7 +959,7 @@ function settingsRows(
         under: null,
         value: {
           kind: "link",
-          text: "",
+          text: "GitHub",
           url: "https://example.com/dotori/issues",
         },
       },
