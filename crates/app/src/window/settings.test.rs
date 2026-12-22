@@ -844,8 +844,13 @@ fn a_runner_that_could_not_be_saved_says_so_after_its_form_closes(cx: &mut TestA
     click(cx, "provider-add");
     click(cx, "provider-preset-codex");
     settle(cx);
-    std::fs::remove_dir_all(&root).expect("removed");
-    std::fs::create_dir_all(home.settings()).expect("a folder in the way");
+    rusqlite::Connection::open(home.settings())
+        .expect("opened")
+        .execute(
+            "INSERT OR REPLACE INTO parts (name, value) VALUES ('model', 'unreadable')",
+            [],
+        )
+        .expect("a part that does not read");
 
     click(cx, "provider-save");
 
