@@ -29,8 +29,9 @@ export const ICON_SMALL = 14;
 export const TICK = 18;
 export const PAGE_RATIO = 16 / 10;
 export const BUTTON = 36;
-export const MENU_TOP = spacing.xs + (size.picture - BUTTON) / 2;
-export const MENU_UNDER = MENU_TOP + BUTTON + spacing.sm;
+export const MENU_BUTTON = 44;
+export const MENU_TOP = spacing.xs + (size.picture - MENU_BUTTON) / 2;
+export const MENU_UNDER = MENU_TOP + MENU_BUTTON + spacing.sm;
 export const MENU_WIDTH = 220;
 export const MENU_ROW = 44;
 export const PLACES_WIDTH = 236;
@@ -528,10 +529,9 @@ function sheet(scheme: Scheme) {
     headFloat: { position: "absolute", top: 0, left: 0, right: 0 },
     menuSpot: { position: "absolute", left: spacing.lg, top: MENU_TOP },
     roundButton: {
-      width: BUTTON,
-      height: BUTTON,
+      width: MENU_BUTTON,
+      height: MENU_BUTTON,
       borderRadius: rounded.full,
-      overflow: "hidden",
     },
     roundPress: { flex: 1, alignItems: "center", justifyContent: "center" },
     headFade: {
@@ -882,7 +882,6 @@ function sheet(scheme: Scheme) {
       width: ROUND,
       height: ROUND,
       borderRadius: rounded.full,
-      overflow: "hidden",
     },
     browserRoundPress: {
       flex: 1,
@@ -938,7 +937,6 @@ function sheet(scheme: Scheme) {
       right: spacing.md,
       paddingVertical: spacing.xs,
       borderRadius: rounded.xl,
-      overflow: "hidden",
     },
     browserMenuRow: {
       flexDirection: "row",
@@ -1067,7 +1065,6 @@ function sheet(scheme: Scheme) {
       width: PLACES_WIDTH,
       paddingVertical: spacing.sm,
       borderRadius: rounded.group,
-      overflow: "hidden",
     },
     placesHead: {
       flexDirection: "row",
@@ -1144,7 +1141,6 @@ function sheet(scheme: Scheme) {
       width: BUTTON,
       height: BUTTON,
       borderRadius: rounded.full,
-      overflow: "hidden",
     },
     toLatestPress: { flex: 1, alignItems: "center", justifyContent: "center" },
     composerFloat: { position: "absolute", left: 0, right: 0, bottom: 0 },
