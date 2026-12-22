@@ -47,7 +47,7 @@ mod joining;
 mod keep;
 
 const DIAL_WAIT: Duration = Duration::from_secs(5);
-const SAME_MOMENT: Duration = Duration::from_secs(20);
+const SAME_MOMENT: Duration = DIAL_WAIT.saturating_add(dotori_link::wire::HANDSHAKE_WAIT);
 const BOOK: &str = "book";
 const CARRIED: &str = "carried";
 const ROUTES: &str = "routes";

@@ -2,9 +2,10 @@
 //! waiting longer after each failed dial, and taking each new line until it ends.
 //!
 //! Two PCs that dial each other at the same moment keep the line the PC with the smaller key
-//! dialed. A PC dials only while it holds no line, so a dial that arrives long after a line was
-//! taken means the other PC lost that line, as when its network changed, and the new line takes
-//! its place.
+//! dialed. A PC has one address and dials it only while it holds no line, so a dial that began
+//! before a line was taken arrives within the time a dial and its handshake may take. One that
+//! arrives later means the other PC lost that line, as when its network changed, and the new line
+//! takes its place.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
