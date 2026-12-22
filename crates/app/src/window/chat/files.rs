@@ -89,7 +89,17 @@ impl ChatView {
     pub(super) fn look_at_sent(&mut self, cx: &mut Context<Self>) {
         let from = self.looked_at.min(self.lines.len());
         self.looked_at = self.lines.len();
-        let unseen: Vec<PathBuf> = self.lines[from..]
+        let unseen = self.unseen_files(&self.lines[from..]);
+        self.look_for(unseen, cx);
+    }
+
+    pub(super) fn look_at_files(&mut self, lines: &[ToWindow], cx: &mut Context<Self>) {
+        let unseen = self.unseen_files(lines);
+        self.look_for(unseen, cx);
+    }
+
+    fn unseen_files(&self, lines: &[ToWindow]) -> Vec<PathBuf> {
+        lines
             .iter()
             .filter_map(|line| match line {
                 ToWindow::Owner { files, .. } | ToWindow::Reply { files, .. } => Some(files),
@@ -98,7 +108,10 @@ impl ChatView {
             .flatten()
             .map(PathBuf::from)
             .filter(|path| !self.sent_files.contains_key(path))
-            .collect();
+            .collect()
+    }
+
+    fn look_for(&mut self, unseen: Vec<PathBuf>, cx: &mut Context<Self>) {
         if unseen.is_empty() {
             return;
         }

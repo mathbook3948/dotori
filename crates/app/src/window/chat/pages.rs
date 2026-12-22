@@ -146,7 +146,7 @@ impl ChatView {
         }
     }
 
-    fn turn_to(&mut self, showing: Showing, cx: &mut Context<Self>) {
+    pub(super) fn turn_to(&mut self, showing: Showing, cx: &mut Context<Self>) {
         if self.showing == Showing::Settings && showing != Showing::Settings {
             self.keep_settings(cx);
         }

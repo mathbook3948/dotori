@@ -140,6 +140,17 @@ pub(crate) fn read(line: &ToWindow) -> Option<Change> {
 
 /// `markdown` as plain words on one line, cut to a length a notification holds.
 pub(crate) fn plain(markdown: &str) -> String {
+    let joined = flat(markdown);
+    let mut graphemes = joined.graphemes(true);
+    let mut kept: String = graphemes.by_ref().take(BODY_LIMIT).collect();
+    if graphemes.next().is_some() {
+        kept.push(ELLIPSIS);
+    }
+    kept
+}
+
+/// `markdown` as plain words on one line, whole.
+pub(crate) fn flat(markdown: &str) -> String {
     let lines: Vec<String> = markdown
         .lines()
         .map(str::trim)
@@ -147,17 +158,11 @@ pub(crate) fn plain(markdown: &str) -> String {
         .filter(|line| !is_rule(line))
         .map(|line| inline(block(line)))
         .collect();
-    let joined = lines
+    lines
         .iter()
         .flat_map(|line| line.split_whitespace())
         .collect::<Vec<_>>()
-        .join(" ");
-    let mut graphemes = joined.graphemes(true);
-    let mut kept: String = graphemes.by_ref().take(BODY_LIMIT).collect();
-    if graphemes.next().is_some() {
-        kept.push(ELLIPSIS);
-    }
-    kept
+        .join(" ")
 }
 
 fn is_rule(line: &str) -> bool {

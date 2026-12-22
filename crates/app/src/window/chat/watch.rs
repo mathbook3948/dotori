@@ -41,6 +41,7 @@ impl ChatView {
         match card {
             Some(n) => self.go_to_line(n, cx),
             None => {
+                self.leave_earlier(cx);
                 self.go_down(now(cx));
                 cx.notify();
             }

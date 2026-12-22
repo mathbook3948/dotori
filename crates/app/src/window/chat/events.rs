@@ -169,6 +169,9 @@ impl ChatView {
             ears: None,
             dictating: Dictating::Off,
             _typed: typed,
+            find: None,
+            finding: None,
+            earlier: None,
         }
     }
 
@@ -176,6 +179,7 @@ impl ChatView {
         let event = match update {
             Update::Connected => {
                 self.lines.clear();
+                self.earlier = None;
                 self.selection.forget();
                 self.scroll.forget();
                 self.marked = None;

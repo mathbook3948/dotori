@@ -474,7 +474,7 @@ pub(crate) fn drawer(
 
 /// The button that opens the drawer: an icon button whose icon is in `text`, so it reads as the
 /// window's one way to what dotori holds.
-pub(crate) fn menu_button(theme: &Theme, cx: &mut Context<ChatView>) -> impl IntoElement {
+pub(crate) fn menu_button(theme: &Theme, cx: &mut Context<ChatView>) -> impl IntoElement + use<> {
     inked_icon_button("menu", MENU_ICON, words().chat.menu, theme.text, theme)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .in_tab_order(theme)

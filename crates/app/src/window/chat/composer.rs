@@ -70,6 +70,7 @@ impl ChatView {
                 carried: Vec::new(),
                 quote,
             });
+            self.leave_earlier(cx);
             self.go_down(now(cx));
             self.put_off_cards(cx);
             cx.notify();

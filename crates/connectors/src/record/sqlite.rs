@@ -29,9 +29,13 @@ pub use forgetting::Described;
 pub use forgetting::Forgot;
 pub use forgetting::Forgotten;
 pub use forgetting::Taken;
+pub use past::Numbered;
+pub use past::Past;
+pub use past::Stretch;
 
 mod copies;
 mod forgetting;
+mod past;
 
 const PRAGMAS: &str = "PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;";
 const SCHEMA: &str = "

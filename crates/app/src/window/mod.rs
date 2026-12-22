@@ -8,6 +8,7 @@ mod cut;
 mod event_loop;
 mod feed;
 mod figure;
+mod find;
 mod focus;
 mod fold;
 mod form;

@@ -12,6 +12,8 @@ use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::message::Address;
+use dotori_core::message::Content;
+use dotori_core::message::Message;
 use dotori_core::record::Record;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
@@ -98,30 +100,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                 threads
                     .entry(*thread)
                     .or_insert_with(|| message.address.clone());
-                let text = message.content.as_str().to_owned();
-                if message.address.channel.as_str() == APP {
-                    let files = message
-                        .content
-                        .attachments()
-                        .iter()
-                        .map(|attachment| attachment.path.clone())
-                        .collect();
-                    let quote = message.content.quote().map(QuoteForm::of);
-                    lines.push(Some(ToWindow::Owner {
-                        text,
-                        files,
-                        quote,
-                        at,
-                    }));
-                } else {
-                    lines.push(Some(ToWindow::Traffic {
-                        channel: message.address.channel.as_str().to_owned(),
-                        place: message.address.place.as_str().to_owned(),
-                        who: message.sender.name.clone(),
-                        text,
-                        at,
-                    }));
-                }
+                lines.push(Some(heard(message, at)));
             }
             Entry::SubSessionReturned { spec, outcome } => {
                 if let Some(n) = handed.iter().position(|(handed, _)| *handed == spec) {
@@ -165,33 +144,9 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     let Some(address) = threads.get(thread) else {
                         continue;
                     };
-                    let text = content.as_str();
-                    if address.channel.as_str() == APP {
-                        if !text.trim().is_empty() || !content.attachments().is_empty() {
-                            said.push((*thread, text, lines.len()));
-                            lines.push(Some(ToWindow::Reply {
-                                text: text.to_owned(),
-                                files: content
-                                    .attachments()
-                                    .iter()
-                                    .map(|attachment| attachment.path.clone())
-                                    .collect(),
-                                at,
-                            }));
-                        }
-                    } else if !text.trim().is_empty() {
-                        said.push((*thread, text, lines.len()));
-                        lines.push(Some(ToWindow::Traffic {
-                            channel: address.channel.as_str().to_owned(),
-                            place: if *privately {
-                                String::from(OWNER_DIRECT)
-                            } else {
-                                address.place.as_str().to_owned()
-                            },
-                            who: String::from("dotori"),
-                            text: text.to_owned(),
-                            at,
-                        }));
+                    if let Some(line) = told(address, content, *privately, at) {
+                        said.push((*thread, content.as_str(), lines.len()));
+                        lines.push(Some(line));
                     }
                 }
             }
@@ -224,7 +179,68 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
     lines.split_off(skip)
 }
 
-fn millis(record: &Record) -> i64 {
+/// The line of a message heard at `at`: the owner's own in the app, or traffic of its channel.
+pub(crate) fn heard(message: &Message, at: i64) -> ToWindow {
+    let text = message.content.as_str().to_owned();
+    if message.address.channel.as_str() == APP {
+        ToWindow::Owner {
+            text,
+            files: paths(&message.content),
+            quote: message.content.quote().map(QuoteForm::of),
+            at,
+        }
+    } else {
+        ToWindow::Traffic {
+            channel: message.address.channel.as_str().to_owned(),
+            place: message.address.place.as_str().to_owned(),
+            who: message.sender.name.clone(),
+            text,
+            at,
+        }
+    }
+}
+
+/// The line of what dotori said to `address` at `at`, or nothing when it said nothing a window
+/// shows.
+pub(crate) fn told(
+    address: &Address,
+    content: &Content,
+    privately: bool,
+    at: i64,
+) -> Option<ToWindow> {
+    let text = content.as_str().to_owned();
+    let blank = text.trim().is_empty();
+    if address.channel.as_str() == APP {
+        (!blank || !content.attachments().is_empty()).then(|| ToWindow::Reply {
+            text,
+            files: paths(content),
+            at,
+        })
+    } else {
+        (!blank).then(|| ToWindow::Traffic {
+            channel: address.channel.as_str().to_owned(),
+            place: if privately {
+                String::from(OWNER_DIRECT)
+            } else {
+                address.place.as_str().to_owned()
+            },
+            who: String::from("dotori"),
+            text,
+            at,
+        })
+    }
+}
+
+fn paths(content: &Content) -> Vec<String> {
+    content
+        .attachments()
+        .iter()
+        .map(|attachment| attachment.path.clone())
+        .collect()
+}
+
+/// When `record` was made, in milliseconds since the Unix epoch.
+pub(crate) fn millis(record: &Record) -> i64 {
     record
         .at
         .duration_since(UNIX_EPOCH)

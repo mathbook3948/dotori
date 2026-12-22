@@ -89,7 +89,11 @@ impl ChatView {
             }
         } else {
             head = head.max_w_full().children(channel_icon(channel).map(logo));
-            head = match self.room(channel, place) {
+            let room = match self.room(channel, place) {
+                Awaited::Reading if Self::is_earlier(n) => Awaited::Known(None),
+                room => room,
+            };
+            head = match room {
                 Awaited::Reading => head.child(Skeleton::words(theme, ("room", n), ROOM_SKELETON)),
                 Awaited::Known(room) => {
                     let at = said_at(channel, room);
@@ -157,17 +161,20 @@ impl ChatView {
     }
 
     fn sent_with(&self, n: usize, place: &str) -> Option<Deliver> {
-        self.lines[..n].iter().rev().find_map(|line| match line {
-            ToWindow::Traffic {
-                channel,
-                place: ran,
-                who,
-                text,
-                ..
-            } if channel == ROUTINE && ran == place && who != "dotori" => {
-                Some(routines::delivered_to(text))
-            }
-            _ => None,
-        })?
+        self.lines_over(n)
+            .iter()
+            .rev()
+            .find_map(|line| match line {
+                ToWindow::Traffic {
+                    channel,
+                    place: ran,
+                    who,
+                    text,
+                    ..
+                } if channel == ROUTINE && ran == place && who != "dotori" => {
+                    Some(routines::delivered_to(text))
+                }
+                _ => None,
+            })?
     }
 }

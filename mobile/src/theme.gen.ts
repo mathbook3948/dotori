@@ -311,6 +311,7 @@ export const tokens = {
     settings: 1200,
     walk: 560,
     form: 420,
+    find: 600,
     label: 160,
     choice: 136,
     picker: 280,

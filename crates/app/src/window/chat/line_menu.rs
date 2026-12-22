@@ -73,7 +73,7 @@ impl ChatView {
     }
 
     fn reply_to(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.replying = self.lines.get(n).and_then(reply::quote_of);
+        self.replying = self.line_at(n).and_then(reply::quote_of);
         self.close_menu(window, cx);
     }
 
@@ -84,17 +84,25 @@ impl ChatView {
     }
 
     pub(super) fn go_to_quoted(&mut self, quote: &QuoteForm, cx: &mut Context<Self>) {
-        if let Some(n) = reply::quoted_line(&self.lines, quote) {
+        let earlier = self
+            .earlier
+            .as_ref()
+            .and_then(|earlier| Some(earlier.first + reply::quoted_line(&earlier.lines, quote)?));
+        if let Some(n) = earlier.or_else(|| reply::quoted_line(&self.lines, quote)) {
             self.go_to_line(n, cx);
         }
     }
 
     pub(super) fn go_to_line(&mut self, n: usize, cx: &mut Context<Self>) {
-        self.follow = Follow::Off;
-        self.wheel.stop();
+        if !Self::is_earlier(n) {
+            self.leave_earlier(cx);
+            self.follow = Follow::Off;
+        }
+        self.turning().stop();
         let above = px(HEAD + TURN_SPACE);
-        let shown = self.scroll.bounds();
-        match self.scroll.bounds_for_item(n + 1) {
+        let n = n - self.first_line();
+        let shown = self.feed().bounds();
+        match self.feed().bounds_for_item(n + 1) {
             Some(line) => {
                 self.jump = Some(Jump {
                     began: now(cx),
@@ -104,7 +112,7 @@ impl ChatView {
             }
             None => {
                 self.jump = None;
-                self.scroll.show_line(n, above);
+                self.feed().show_line(n, above);
             }
         }
         cx.notify();
@@ -116,7 +124,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
         let (n, at) = self.menu?;
-        let copied = match self.lines.get(n)? {
+        let copied = match self.line_at(n)? {
             ToWindow::Owner { text, .. } | ToWindow::Reply { text, .. } => text.clone(),
             _ => return None,
         };
