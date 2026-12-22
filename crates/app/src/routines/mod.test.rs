@@ -1281,3 +1281,21 @@ fn every_older_format_moves_to_this_one() {
 
     dotori_connectors::versioned::frozen(&formats, SCHEMA, UPGRADES).expect("every format moves");
 }
+
+#[test]
+fn a_file_that_cannot_be_read_is_not_taken_for_one_the_owner_removed() {
+    let path = Path::new("daily.star");
+    let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    let failed = copy_of(String::from("daily"), path, Err(denied)).expect_err("not read");
+    assert!(failed.starts_with("daily.star: "), "{failed}");
+    let gone = std::io::Error::from(std::io::ErrorKind::NotFound);
+    assert!(
+        copy_of(String::from("daily"), path, Err(gone))
+            .expect("removed")
+            .is_none()
+    );
+    let kept = copy_of(String::from("daily"), path, Ok(b"x = 1".to_vec()))
+        .expect("read")
+        .expect("there");
+    assert_eq!(kept.source, "x = 1");
+}

@@ -414,7 +414,7 @@ export function chatStore(
       if (event.busy !== chat.working) {
         change({ ...chat, working: event.busy });
       }
-    } else if (chat.working) {
+    } else if (event.kind === "closed" && chat.working) {
       change({ ...chat, working: false });
     }
   }
