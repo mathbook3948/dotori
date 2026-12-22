@@ -257,6 +257,7 @@ impl Memory {
         });
         state.graph = None;
         let input = File::open(file).map_err(|error| format!("{}: {error}", file.display()))?;
+        let owed = self.owe_all(&written)?;
         discard(&self.config.graph)?;
         let installed = OpenOptions::new()
             .cache_bytes(CACHE_BYTES)
@@ -264,7 +265,7 @@ impl Memory {
             .map_err(fail)?;
         drop(installed);
         let graph = Graph::open(&self.config.graph, true)?;
-        self.owe_lacking(written, &graph)?;
+        self.owe_lacking(owed, written, &graph)?;
         state.graph = Some(graph);
         drop(state);
         self.wake_fill.notify_one();

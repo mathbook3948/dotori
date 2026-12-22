@@ -31,7 +31,7 @@ fn joined(instructions: Option<String>, skills: Option<String>) -> Option<String
 
 /// The main session's model, which notes whether the owner spoke last, gives the owner's
 /// instructions after the system prompt, attaches related memory to each message, reads
-/// routines in the owner's time zone, and tells extraction when it works and summarizes.
+/// routines in the owner's time zone, and tells extraction when it works.
 pub(crate) struct MainModel {
     pub(crate) model: Arc<dyn Model>,
     pub(crate) turn: Arc<OwnerTurn>,
@@ -88,12 +88,11 @@ impl Model for MainModel {
                 });
             }
             let summary = self.model.summarize(request).await;
-            match &summary {
-                Ok(_) => self.activity.summarized(),
-                Err(error) => eprintln!(
+            if let Err(error) = &summary {
+                eprintln!(
                     "dotori: the conversation could not be summarized: {}",
                     error.detail
-                ),
+                );
             }
             summary
         })

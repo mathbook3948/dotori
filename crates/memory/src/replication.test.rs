@@ -426,6 +426,27 @@ async fn the_facts_a_losing_writer_was_told_and_erased_are_made_again_by_the_wri
 }
 
 #[tokio::test]
+async fn what_this_pc_wrote_stays_owed_when_the_copy_to_put_in_its_place_is_broken() {
+    let config = following(config());
+    said_as(&config, "r1", "here only");
+    let memory = memory(config.clone());
+    memory.lead("b").expect("leads while cut off");
+    memory
+        .add_fact(fact("a fact told here", "r1"))
+        .await
+        .expect("added");
+    memory.follow(&[]).expect("steps down");
+    let file = copy_file(&config);
+    std::fs::write(&file, b"not a graph").expect("written");
+    memory.install(&file).expect_err("a broken copy");
+    let owed = memory.redo_owed(10).expect("owed");
+    assert!(
+        matches!(owed.as_slice(), [Redo::Put { fact, .. }] if fact.text == "a fact told here"),
+        "{owed:?}"
+    );
+}
+
+#[tokio::test]
 async fn an_owed_fact_whose_records_were_forgotten_is_dropped() {
     let config = config();
     said_as(&config, "r1", "곧 지울 말");

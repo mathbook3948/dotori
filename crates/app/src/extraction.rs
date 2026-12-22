@@ -1,6 +1,6 @@
 //! Automatic extraction: on the PC that runs the main session, the records memory has not read
 //! yet become facts the owner stated, in the background and apart from the conversation. It
-//! runs when the main session writes a summary and when it has been quiet for a while. Once every
+//! runs when the main session stores a summary and when it has been quiet for a while. Once every
 //! record is read, it tidies the facts. Before them, it gives each routine without a description
 //! one.
 
@@ -11,10 +11,16 @@ use std::sync::MutexGuard;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
+use dotori_core::BoxFuture;
+use dotori_core::conversation::Entry;
 use dotori_core::llm::Failure;
 use dotori_core::llm::Model;
 use dotori_core::llm::ModelError;
 use dotori_core::llm::TaskRequest;
+use dotori_core::record::Marked;
+use dotori_core::record::Record;
+use dotori_core::record::RecordError;
+use dotori_core::record::RecordStore;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_memory::EntityCard;
@@ -108,7 +114,7 @@ fn instructions(language: Language) -> String {
 }
 
 /// What the main session does that extraction follows: every request to its model and every
-/// summary it writes.
+/// summary it stores.
 #[derive(Debug)]
 pub(crate) struct Activity {
     moved: watch::Sender<u64>,
@@ -128,9 +134,38 @@ impl Activity {
         self.moved.send_modify(|count| *count += 1);
     }
 
-    /// The main session wrote a summary.
-    pub(crate) fn summarized(&self) {
+    fn summarized(&self) {
         self.summarized.notify_one();
+    }
+}
+
+/// The raw record as the main session writes it, telling `activity` of a summary once it is
+/// stored. Records are stored in order, so what the summary covers can be read by then.
+pub(crate) struct Watched {
+    pub(crate) store: Arc<dyn RecordStore>,
+    pub(crate) activity: Arc<Activity>,
+}
+
+impl RecordStore for Watched {
+    fn load(&self) -> BoxFuture<'_, Result<Vec<Record>, RecordError>> {
+        self.store.load()
+    }
+
+    fn load_marked(&self) -> BoxFuture<'_, Result<Vec<Marked>, RecordError>> {
+        self.store.load_marked()
+    }
+
+    fn append(&self, records: Vec<Record>) -> BoxFuture<'_, Result<(), RecordError>> {
+        Box::pin(async move {
+            let summarized = records
+                .iter()
+                .any(|record| matches!(record.entry, Entry::Summarized { .. }));
+            self.store.append(records).await?;
+            if summarized {
+                self.activity.summarized();
+            }
+            Ok(())
+        })
     }
 }
 
