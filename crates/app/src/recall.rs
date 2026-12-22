@@ -18,6 +18,7 @@ use dotori_memory::FoundFact;
 use dotori_memory::Memory;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use tokio::sync::watch;
 use tokio::time;
 
 use crate::confirm::DECISION;
@@ -58,6 +59,24 @@ pub(crate) fn ready(memory: Arc<Memory>) -> Ready {
             Ok(Box::new(turn) as Box<dyn Send>)
         })
     })
+}
+
+/// Gets the model that finds facts ready each time the owner comes to look at the conversation
+/// while `here` says the main session runs on this PC, so what they say next does not wait for
+/// the model to load. It ends when `watched` does.
+pub(crate) async fn ready_when_watched(
+    mut watched: watch::Receiver<bool>,
+    ready: Ready,
+    here: impl Fn() -> bool,
+) {
+    loop {
+        if *watched.borrow_and_update() && here() {
+            drop(ready().await);
+        }
+        if watched.changed().await.is_err() {
+            return;
+        }
+    }
 }
 
 /// Looks up memory once for each message the main session has not read yet, and keeps what each

@@ -571,6 +571,14 @@ pub(crate) async fn serve(
     ));
     {
         let linked = linked.clone();
+        tokio::spawn(recall::ready_when_watched(
+            app.watched(),
+            recall::ready(Arc::clone(&memory)),
+            move || linked.as_ref().is_none_or(Linked::runs_main),
+        ));
+    }
+    {
+        let linked = linked.clone();
         let memory = Arc::clone(&memory);
         let gaining = (linked.clone(), Arc::clone(&memory));
         tokio::spawn(extraction::follow(
