@@ -1320,11 +1320,18 @@ async fn more_files_than_one_message_holds_go_in_several() {
         .expect("all went");
 
     let first = requests.recv().await.expect("the first ten");
-    assert!(first.body.contains("name=\"files[9]\"; filename=\"page-9.txt\""));
+    assert!(
+        first
+            .body
+            .contains("name=\"files[9]\"; filename=\"page-9.txt\"")
+    );
     assert!(!first.body.contains("page-10.txt"));
     assert!(first.body.contains("\"message_reference\""));
     let rest = requests.recv().await.expect("the one left");
-    assert!(rest.body.contains("name=\"files[0]\"; filename=\"page-10.txt\""));
+    assert!(
+        rest.body
+            .contains("name=\"files[0]\"; filename=\"page-10.txt\"")
+    );
     assert!(!rest.body.contains("\"message_reference\""));
 }
 

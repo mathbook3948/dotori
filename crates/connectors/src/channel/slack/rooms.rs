@@ -240,12 +240,11 @@ impl SlackChannel {
         let me = self.me().await?;
         let limit = limit.clamp(1, room::MOST);
         let (messages, older) = match thread {
-            Some(thread) => {
-                self.api
-                    .replies(&channel, thread, before.as_deref(), limit)
-                    .await
-                    .map_err(unread)?
-            }
+            Some(thread) => self
+                .api
+                .replies(&channel, thread, before.as_deref(), limit)
+                .await
+                .map_err(unread)?,
             None => {
                 let (mut messages, older) = self
                     .api
