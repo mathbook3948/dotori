@@ -548,7 +548,15 @@ export function heardEvent(
     return Array.isArray(files)
       ? {
           kind: "kept",
-          files: files.map((file) => (typeof file === "string" ? file : null)),
+          files: files.flatMap((file: unknown) => {
+            if (typeof file !== "object" || file === null) {
+              return [];
+            }
+            const [id, path] = [field(file, "id"), field(file, "path")];
+            return typeof id === "string" && typeof path === "string"
+              ? [{ id, path }]
+              : [];
+          }),
         }
       : null;
   }

@@ -33,6 +33,7 @@ use dotori_link::window::Carried;
 use dotori_link::window::FromWindow;
 use dotori_link::window::Hello;
 use dotori_link::window::JobNow;
+use dotori_link::window::KeptFile;
 use dotori_link::window::ToWindow;
 use dotori_link::window::Welcome;
 use dotori_link::wire;
@@ -513,12 +514,20 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
             };
             let mut attachments = described(files).await;
             if !carried.is_empty() {
+                let ids: Vec<String> = carried.iter().map(|file| file.id.clone()).collect();
                 let kept = kept(carried).await;
-                let files = kept
-                    .iter()
-                    .map(|file| file.as_ref().map(|file| file.path.clone()))
+                let files: Vec<KeptFile> = ids
+                    .into_iter()
+                    .zip(&kept)
+                    .filter(|(id, _)| !id.is_empty())
+                    .filter_map(|(id, file)| {
+                        let path = file.as_ref()?.path.clone();
+                        Some(KeptFile { id, path })
+                    })
                     .collect();
-                if let Ok(line) = serde_json::to_string(&ToWindow::Kept { files }) {
+                if !files.is_empty()
+                    && let Ok(line) = serde_json::to_string(&ToWindow::Kept { files })
+                {
                     let _ = own_out.send(line);
                 }
                 attachments.extend(kept.into_iter().flatten());

@@ -57,6 +57,7 @@ export type Line = {
 export type SentFile = { readonly id: string; readonly name: string };
 
 export type Carried = {
+  readonly id: string;
   readonly name: string;
   readonly data: string;
 };
@@ -419,7 +420,10 @@ export type LinkEvent =
   | { readonly kind: "again" }
   | { readonly kind: "live" }
   | { readonly kind: "working"; readonly busy: boolean }
-  | { readonly kind: "kept"; readonly files: readonly (string | null)[] }
+  | {
+      readonly kind: "kept";
+      readonly files: readonly { readonly id: string; readonly path: string }[];
+    }
   | { readonly kind: "closed" };
 
 export type Link = {

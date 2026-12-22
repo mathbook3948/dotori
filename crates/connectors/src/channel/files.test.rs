@@ -225,6 +225,7 @@ fn carried(name: &str, bytes: &[u8]) -> Carried {
     Carried {
         name: name.to_owned(),
         data: BASE64.encode(bytes),
+        id: String::new(),
     }
 }
 
@@ -241,6 +242,7 @@ fn a_file_a_phone_carries_is_kept_under_its_own_name_and_handed_on_by_path() {
         Carried {
             name: String::from("not base64.txt"),
             data: String::from("%%%"),
+            id: String::new(),
         },
     ]);
 

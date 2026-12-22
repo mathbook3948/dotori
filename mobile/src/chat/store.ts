@@ -219,7 +219,7 @@ export function chatStore(
   let ticking: ReturnType<typeof setInterval> | null = null;
   let live = true;
   let early: LinkEvent[] = [];
-  let carrying: (string | null)[][] = [];
+  let carrying: ReadonlyMap<string, string> = new Map();
   let quiet = false;
 
   function running(next: Chat): boolean {
@@ -416,17 +416,17 @@ export function chatStore(
         change({ ...chat, working: event.busy });
       }
     } else if (event.kind === "kept") {
-      const [uris = [], ...later] = carrying;
-      carrying = later;
-      const kept = event.files.flatMap((path, at) => {
-        const uri = uris[at] ?? null;
-        return path === null || uri === null ? [] : [[path, uri] as const];
+      const kept = event.files.flatMap(({ id, path }) => {
+        const uri = carrying.get(id);
+        return uri === undefined ? [] : [[path, uri] as const];
       });
+      const done = new Set(event.files.map((file) => file.id));
+      carrying = new Map([...carrying].filter(([id]) => !done.has(id)));
       if (kept.length > 0) {
         change({ ...chat, pictures: new Map([...chat.pictures, ...kept]) });
       }
     } else if (event.kind === "closed") {
-      carrying = [];
+      carrying = new Map();
       if (chat.working) {
         change({ ...chat, working: false });
       }
@@ -486,14 +486,18 @@ export function chatStore(
         return false;
       }
       const quote = chat.replying === null ? null : quoteOf(chat.replying);
-      const carried = chat.drafts.map(({ name, data }) => ({ name, data }));
+      const carried = chat.drafts.map(({ id, name, data }) => ({
+        id,
+        name,
+        data,
+      }));
       const waiting = carrying;
-      if (carried.length > 0) {
-        carrying = [
-          ...waiting,
-          chat.drafts.map((draft) => (draft.image ? draft.uri : null)),
-        ];
-      }
+      carrying = new Map([
+        ...waiting,
+        ...chat.drafts
+          .filter((draft) => draft.image)
+          .map((draft) => [draft.id, draft.uri] as const),
+      ]);
       if (!link.say(said, quote, carried)) {
         carrying = waiting;
         return false;

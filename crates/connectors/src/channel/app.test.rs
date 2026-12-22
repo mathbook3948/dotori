@@ -200,6 +200,7 @@ async fn a_window_on_this_pc_cannot_carry_files_over() {
         carried: vec![Carried {
             name: String::from("note.txt"),
             data: String::from("aGk="),
+            id: String::new(),
         }],
         text: String::from("carried"),
     })
@@ -1317,6 +1318,7 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
         carried: vec![Carried {
             name: String::from("note.txt"),
             data: String::from("aGk="),
+            id: String::from("7:note.txt"),
         }],
         quote: None,
     }));
@@ -1342,7 +1344,10 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
     assert_eq!(heard(&window).await, Some(echo.clone()));
     assert_eq!(desk.next_untimed().await, Some(echo));
     let kept = ToWindow::Kept {
-        files: vec![Some(attachments[0].path.clone())],
+        files: vec![KeptFile {
+            id: String::from("7:note.txt"),
+            path: attachments[0].path.clone(),
+        }],
     };
     let answered = [heard(&window).await, heard(&window).await];
     assert!(answered.contains(&Some(kept)), "{answered:?}");
