@@ -500,6 +500,37 @@ fn what_came_of_a_form_card_is_no_wider_than_a_reply(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn what_was_typed_in_a_form_card_stays_when_the_daemon_sends_everything_again(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, wired) = open(cx);
+    let form = || ToWindow::Form {
+        id: 5,
+        form: openai_token(),
+        at: 0,
+        face: None,
+    };
+    wired.updates.send(Update::Connected).expect("sent");
+    wired.updates.send(Update::Event(form())).expect("sent");
+    cx.run_until_parked();
+    let token = view.read_with(cx, |view, _| view.forms[&5].inputs[0].1.clone());
+    token.update(cx, |input, cx| input.set_text("half-typed", cx));
+
+    wired.updates.send(Update::Connected).expect("sent");
+    wired.updates.send(Update::Event(form())).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live))
+        .expect("sent");
+    cx.run_until_parked();
+
+    let typed = view.read_with(cx, |view, cx| {
+        view.forms[&5].inputs[0].1.read(cx).text().to_owned()
+    });
+    assert_eq!(typed, "half-typed");
+}
+
+#[gpui::test]
 fn what_came_of_a_form_card_read_back_is_no_wider_than_a_reply(cx: &mut TestAppContext) {
     use dotori_link::form::Came;
     use dotori_link::form::Closed;

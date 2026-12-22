@@ -175,6 +175,7 @@ pub(crate) struct ChatView {
     decided: HashMap<u64, Option<bool>>,
     ran: HashMap<u64, String>,
     forms: HashMap<u64, FormCard>,
+    forms_before: HashMap<u64, FormCard>,
     came: HashSet<u64>,
     selection: Selection,
     clicked: HashSet<u64>,

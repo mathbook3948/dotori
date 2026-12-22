@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::mem;
 
 use dotori_link::window::ToWindow;
 use gpui::Context;
@@ -117,6 +118,7 @@ impl ChatView {
             decided: HashMap::new(),
             ran: HashMap::new(),
             forms: HashMap::new(),
+            forms_before: HashMap::new(),
             came: HashSet::new(),
             selection: Selection::default(),
             clicked: HashSet::new(),
@@ -185,7 +187,7 @@ impl ChatView {
                 self.marked = None;
                 self.looked_at = 0;
                 self.sent_files.clear();
-                self.forms.clear();
+                self.forms_before = mem::take(&mut self.forms);
                 self.came.clear();
                 self.copied = None;
                 self.hovered = None;
@@ -234,7 +236,12 @@ impl ChatView {
                 }
             }
             ToWindow::Form { id, ref form, .. } => {
-                self.forms.insert(id, FormCard::new(form.clone(), cx));
+                let card = self
+                    .forms_before
+                    .remove(&id)
+                    .filter(|before| before.waits() && before.form == *form)
+                    .unwrap_or_else(|| FormCard::new(form.clone(), cx));
+                self.forms.insert(id, card);
                 self.show(event, now(cx));
             }
             ToWindow::BrowserAt { pc, here } => self.browser_at = Some((pc, here)),
@@ -245,7 +252,10 @@ impl ChatView {
             } => {
                 self.rooms.insert((channel, place), room);
             }
-            ToWindow::Live => self.live = true,
+            ToWindow::Live => {
+                self.live = true;
+                self.forms_before.clear();
+            }
             ToWindow::Reveal { at } => self.reveal(at, cx),
             ToWindow::Working { busy } => self.busy = busy,
             ToWindow::JobNow { now } => {
