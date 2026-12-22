@@ -38,8 +38,11 @@ jobs:
           if tagged="$(git rev-parse --quiet --verify "refs/tags/$name^{commit}")"; then
             if [ "$tagged" = "$GITHUB_SHA" ]; then
               action=none
-            elif gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
-              --jq ".[] | select(.tag_name == \"$name\" and .draft == false) | .id" | grep -q .; then
+            elif ! published="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+              --jq ".[] | select(.tag_name == \"$name\" and .draft == false) | .id")"; then
+              echo "cannot read the releases, so tag $name stays where it is" >&2
+              exit 1
+            elif [ -n "$published" ]; then
               echo "tag $name already names another commit, and its release is published" >&2
               exit 1
             else
