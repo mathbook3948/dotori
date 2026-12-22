@@ -185,3 +185,23 @@ fn a_run_whose_commit_is_no_longer_its_branch_head_is_not_started_again() {
     assert_eq!(requeue(&mut github, REPO, RUN), Ok(Outcome::Superseded));
     assert_eq!(github.started_again, 0);
 }
+
+#[test]
+fn judging_a_starved_run_starts_nothing() {
+    let mut github = Fake::on_attempt(1).job("success", Some(3)).starved();
+
+    assert_eq!(judge(&mut github, REPO, RUN), Ok(Outcome::Starved));
+    assert_eq!(github.started_again, 0);
+}
+
+#[test]
+fn judging_tells_a_real_failure_and_a_spent_run_from_a_starved_one() {
+    let mut failed = Fake::on_attempt(1).starved().job("failure", Some(3));
+    let mut spent = Fake::on_attempt(LAST_ATTEMPT).starved();
+
+    assert_eq!(
+        judge(&mut failed, REPO, RUN),
+        Ok(Outcome::SomethingElseFailed)
+    );
+    assert_eq!(judge(&mut spent, REPO, RUN), Ok(Outcome::OutOfAttempts));
+}
