@@ -44,6 +44,22 @@ impl Harness {
         }
     }
 
+    fn resumed(marked: Vec<(Entry, bool)>) -> Self {
+        let fresh = Self::new();
+        let capacity = NonZeroUsize::new(16).expect("non-zero");
+        Self {
+            state: AgentState::resume(
+                fresh.state.wiring.clone(),
+                capacity,
+                marked,
+                Vec::new(),
+                None,
+            ),
+            effects: Vec::new(),
+            sent: 0,
+        }
+    }
+
     fn owner_says(&mut self, text: &str) {
         self.owner_types(text);
         self.gather_fires();
@@ -1246,6 +1262,49 @@ fn what_the_owner_says_while_dotori_stops_is_kept_for_the_next_start() {
     );
     h.tool_returns(Ok(String::from("notes")));
     assert!(h.stopped());
+}
+
+#[test]
+fn what_was_heard_and_never_answered_is_answered_at_the_next_start() {
+    let mut h = Harness::new();
+    h.owner_says("read the notes");
+    h.model_answers(vec![use_tool("t1")]);
+    h.shut_down();
+    h.owner_says("are you there");
+    h.tool_returns(Ok(String::from("notes")));
+    let marked = h
+        .state
+        .conversation
+        .iter()
+        .cloned()
+        .map(|entry| (entry, true))
+        .collect();
+
+    let mut next = Harness::resumed(marked);
+    next.feed(Event::Resumed);
+
+    let calls = next.model_calls();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(heard(calls[0]), vec!["read the notes", "are you there"]);
+}
+
+#[test]
+fn a_start_after_the_last_word_was_answered_calls_no_model() {
+    let mut h = Harness::new();
+    h.owner_says("hello");
+    h.model_answers(Vec::new());
+    let marked = h
+        .state
+        .conversation
+        .iter()
+        .cloned()
+        .map(|entry| (entry, true))
+        .collect();
+
+    let mut next = Harness::resumed(marked);
+    next.feed(Event::Resumed);
+
+    assert!(next.model_calls().is_empty());
 }
 
 #[test]
