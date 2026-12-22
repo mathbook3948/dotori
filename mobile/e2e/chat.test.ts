@@ -348,6 +348,30 @@ test("dotori at work shows a thinking bubble until the answer comes", async () =
   expect(await said(page)).toEqual([SAMPLE_THINK, "뭐 해", "뭐 해?"]);
 });
 
+test("the thinking bubble keeps the place a reply keeps, above the composer and from the edge", async () => {
+  const page = await opened("light");
+  const above = async (locator: Locator) => {
+    const box = await locator.boundingBox();
+    const composer = await page.getByTestId("composer-area").boundingBox();
+    return box === null || composer === null
+      ? Number.NaN
+      : composer.y - (box.y + box.height);
+  };
+  await page.getByTestId("composer").fill(SAMPLE_THINK);
+  await page.getByTestId("send").click();
+  const thinking = page.getByTestId("thinking");
+  await thinking.waitFor();
+  const waiting = await above(thinking);
+  const waitingLeft = (await thinking.boundingBox())?.x ?? Number.NaN;
+  await page.getByTestId("composer").fill("뭐 해");
+  await page.getByTestId("send").click();
+  await thinking.waitFor({ state: "detached" });
+  const reply = saying(page, "뭐 해?").getByTestId("said").locator("xpath=..");
+  expect(Math.abs(waiting - (await above(reply)))).toBeLessThan(1);
+  const replyLeft = (await reply.boundingBox())?.x ?? Number.NaN;
+  expect(Math.abs(waitingLeft - replyLeft)).toBeLessThan(1);
+});
+
 test("the chat wears dotori's face and names the day above its first line", async () => {
   const page = await opened("light");
   await page.getByTestId("head").waitFor();

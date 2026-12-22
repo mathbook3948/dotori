@@ -14,17 +14,19 @@ export function Thinking({
     return null;
   }
   return (
-    <Animated.View
-      testID="thinking"
-      accessibilityRole="progressbar"
-      accessibilityLabel={words.thinking}
-      style={[styles.thinking, moving.entering]}
-    >
-      <Animated.View style={[styles.dots, moving.breathing]}>
-        <View style={styles.dot} />
-        <View style={styles.dot} />
-        <View style={styles.dot} />
-      </Animated.View>
+    <Animated.View style={[styles.assistantRow, moving.entering]}>
+      <View
+        testID="thinking"
+        accessibilityRole="progressbar"
+        accessibilityLabel={words.thinking}
+        style={styles.thinking}
+      >
+        <Animated.View style={[styles.dots, moving.breathing]}>
+          <View style={styles.dot} />
+          <View style={styles.dot} />
+          <View style={styles.dot} />
+        </Animated.View>
+      </View>
     </Animated.View>
   );
 }

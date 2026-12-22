@@ -45,11 +45,13 @@ const IOS_PAGES = [
 ] as const;
 const IOS_TEXT = "large";
 const IOS_BIG_TEXT = "accessibility-extra-large";
+const IOS_LARGER_TEXT = "extra-large";
 
 type Shot = {
   readonly name: string;
   readonly asked: string;
   readonly text: string;
+  readonly resized?: string;
   readonly languages?: string;
 };
 
@@ -199,6 +201,19 @@ async function iosShot(): Promise<void> {
       languages: "(ko)",
       text: IOS_TEXT,
     },
+    { name: "wrap-big", asked: saying(WRAP_TALK), text: IOS_LARGER_TEXT },
+    {
+      name: "wrap-grew",
+      asked: saying(WRAP_TALK),
+      text: IOS_TEXT,
+      resized: IOS_LARGER_TEXT,
+    },
+    {
+      name: "wrap-shrank",
+      asked: saying(WRAP_TALK),
+      text: IOS_LARGER_TEXT,
+      resized: IOS_TEXT,
+    },
     ...IOS_PAGES.map(({ name, route, pc }) => ({
       name,
       asked: `&route=${encodeURIComponent(route)}${pc}`,
@@ -215,29 +230,37 @@ async function iosShot(): Promise<void> {
       text: IOS_BIG_TEXT,
     },
   ];
-  for (const scheme of SCHEMES) {
-    await $`xcrun simctl ui ${udid} appearance ${scheme}`;
-    for (const { name, asked, text, languages } of shots) {
-      await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
-      await $`xcrun simctl ui ${udid} content_size ${text}`;
-      const before = built.count;
-      const url = `dotori://?sample=1${asked}`;
-      if (languages === undefined) {
-        await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url}`;
-      } else {
-        await $`xcrun simctl keychain ${udid} reset`;
-        await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url} -AppleLanguages ${languages}`;
+  try {
+    for (const scheme of SCHEMES) {
+      await $`xcrun simctl ui ${udid} appearance ${scheme}`;
+      for (const { name, asked, text, languages, resized } of shots) {
+        await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
+        await $`xcrun simctl ui ${udid} content_size ${text}`;
+        const before = built.count;
+        const url = `dotori://?sample=1${asked}`;
+        if (languages === undefined) {
+          await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url}`;
+        } else {
+          await $`xcrun simctl keychain ${udid} reset`;
+          await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url} -AppleLanguages ${languages}`;
+        }
+        await built.past(before);
+        await Bun.sleep(SETTLE_MS);
+        if (resized !== undefined) {
+          await $`xcrun simctl ui ${udid} content_size ${resized}`;
+          await Bun.sleep(SETTLE_MS);
+        }
+        const shot = `${mobile}shots/ios-${name}-${scheme}`;
+        await $`xcrun simctl io ${udid} screenshot ${shot}.png`;
+        await $`sips -Z ${LOGGED_SIDE} -s format jpeg -s formatOptions ${LOGGED_QUALITY} ${shot}.png --out ${shot}.jpg`.quiet();
+        const logged = Buffer.from(await Bun.file(`${shot}.jpg`).arrayBuffer());
+        process.stdout.write(
+          `shot ios-${name}-${scheme} ${logged.toString("base64")}\n`,
+        );
       }
-      await built.past(before);
-      await Bun.sleep(SETTLE_MS);
-      const shot = `${mobile}shots/ios-${name}-${scheme}`;
-      await $`xcrun simctl io ${udid} screenshot ${shot}.png`;
-      await $`sips -Z ${LOGGED_SIDE} -s format jpeg -s formatOptions ${LOGGED_QUALITY} ${shot}.png --out ${shot}.jpg`.quiet();
-      const logged = Buffer.from(await Bun.file(`${shot}.jpg`).arrayBuffer());
-      process.stdout.write(
-        `shot ios-${name}-${scheme} ${logged.toString("base64")}\n`,
-      );
     }
+  } finally {
+    await $`xcrun simctl ui ${udid} content_size ${IOS_TEXT}`;
   }
   bundler.kill();
   if (built.failures > 0) {
