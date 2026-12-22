@@ -15,6 +15,7 @@ use crate::desktop::Heed;
 use crate::extraction::Activity;
 use crate::fleet::Fleet;
 use crate::instructions::Attach;
+use crate::judge::Judge;
 use crate::recall::Recall;
 use crate::routines::Routines;
 use crate::skills::Skills;
@@ -41,6 +42,7 @@ pub(crate) struct MainModel {
     pub(crate) activity: Arc<Activity>,
     pub(crate) fleet: Arc<Fleet>,
     pub(crate) heed: Arc<Heed>,
+    pub(crate) judge: Arc<Judge>,
 }
 
 impl MainModel {
@@ -58,11 +60,13 @@ impl Model for MainModel {
         self.activity.moved();
         self.turn.heard(&request.conversation);
         self.heed.asked(&request.conversation);
+        self.judge.heard(&request.conversation);
         Box::pin(async move {
             let request = self.dressed(request).await;
             let mut reply = self.model.complete(request).await;
             self.activity.moved();
             if let Ok(reply) = &mut reply {
+                self.judge.acts(&reply.actions);
                 for action in &mut reply.actions {
                     if let Action::Delegate(spec) = action {
                         spec.id = uuid::Uuid::now_v7().to_string();

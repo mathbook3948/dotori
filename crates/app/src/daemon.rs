@@ -76,6 +76,8 @@ use crate::history;
 use crate::home::Home;
 use crate::idle::NoTools;
 use crate::instructions::Attach;
+use crate::judge::JUDGE_FOR;
+use crate::judge::Judge;
 use crate::language;
 use crate::live;
 use crate::live::Followed;
@@ -134,8 +136,10 @@ use sub_sessions::chosen_sub_sessions;
 
 const QUEUE: NonZeroUsize = NonZeroUsize::new(256).expect("non-zero");
 const SEEN: NonZeroUsize = NonZeroUsize::new(4096).expect("non-zero");
-const TOOL_TIMEOUT: Duration = Duration::from_secs(120);
 const SHELL_LIMIT: Duration = Duration::from_secs(110);
+const TOOL_TIMEOUT: Duration = SHELL_LIMIT
+    .saturating_add(JUDGE_FOR)
+    .saturating_add(Duration::from_secs(10));
 const GATHER_FOR: Duration = Duration::from_millis(1500);
 const SETTLE: Duration = Duration::from_secs(1);
 const RELEASE_SENT: Duration = Duration::from_millis(300);
@@ -287,10 +291,17 @@ pub(crate) async fn serve(
     };
     let live_model = LiveModel::new(model);
     let activity = Activity::new();
+    let instructions = Arc::new(Attach::new(home.settings()));
+    let judge = Arc::new(Judge::new(
+        Arc::clone(&live_model) as Arc<dyn Model>,
+        Arc::clone(&instructions),
+        Reach::here(Some(home.private())),
+        home.work(),
+    ));
     let model: Arc<dyn Model> = Arc::new(MainModel {
         model: Arc::clone(&live_model) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
-        instructions: Arc::new(Attach::new(home.settings())),
+        instructions,
         skills: Arc::clone(&skills),
         recall: Arc::new(Recall::new(
             recall::nearest(Arc::clone(&memory)),
@@ -300,6 +311,7 @@ pub(crate) async fn serve(
         activity: Arc::clone(&activity),
         fleet: Arc::clone(&fleet),
         heed: desktops.heed(),
+        judge: Arc::clone(&judge),
     });
     let site_model = Arc::clone(&live_model) as Arc<dyn Model>;
     let extraction = Extraction::new(
@@ -404,6 +416,7 @@ pub(crate) async fn serve(
         Arc::clone(&app),
         Arc::clone(&rooms),
     );
+    asking.judged_by(judge);
     let asking = Arc::new(asking);
     let sub_sessions = Arc::new(HandedOff::new(
         Arc::clone(&handoff),

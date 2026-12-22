@@ -25,6 +25,8 @@ pub(crate) use store::kept_at;
 /// change comes after it.
 pub(crate) const UNCHOSEN_MS: i64 = 1;
 const CONNECTOR_TIME: &str = "connector:";
+/// The settings part that keeps [`Settings::commands_ask`].
+pub(crate) const COMMANDS_ASK: &str = "commands_ask";
 
 /// Where the time the connector `name` last changed, was added or was taken away is kept, among
 /// the parts' times. Every PC shares the connectors one by one, so each has a time of its own,
@@ -126,6 +128,11 @@ pub(crate) struct Settings {
     /// the owner chose one. Every PC shares it, and each runs the agent of that kind it has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) chat_agent: Option<RunnerKind>,
+    /// Whether each command and file change of the main session waits for the owner's OK. Unless
+    /// the owner turned this on, a judge reads them and only stops the ones that could do harm.
+    /// Every PC shares it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) commands_ask: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) slack: Option<SlackSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -284,10 +291,13 @@ pub(crate) struct RelaySettings {
 }
 
 /// Which calls to a connector's tools wait for the owner's OK: none, those that change things,
-/// or every one. A connector's own word that a tool only reads counts only under `Changes`.
+/// or every one. Under `Auto` a judge reads each call that changes things and stops the ones that
+/// could do harm. A connector's own word that a tool only reads counts only under `Auto` and
+/// `Changes`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Ask {
+    Auto,
     #[default]
     Never,
     Changes,
@@ -296,9 +306,9 @@ pub(crate) enum Ask {
 
 impl Ask {
     /// The choices in the order the settings window shows them.
-    pub(crate) const ALL: [Self; 3] = [Self::Never, Self::Changes, Self::Every];
+    pub(crate) const ALL: [Self; 4] = [Self::Auto, Self::Never, Self::Changes, Self::Every];
 
-    /// Whether no call waits.
+    /// Whether nothing stands before a call.
     pub(crate) fn never(&self) -> bool {
         *self == Self::Never
     }
@@ -306,6 +316,7 @@ impl Ask {
     /// The id a window on another device names this choice by.
     pub(crate) fn id(self) -> &'static str {
         match self {
+            Self::Auto => "auto",
             Self::Never => "never",
             Self::Changes => "changes",
             Self::Every => "every",
@@ -316,6 +327,7 @@ impl Ask {
     pub(crate) fn word(self) -> &'static str {
         let said = &words().settings;
         match self {
+            Self::Auto => said.connector_ask_auto,
             Self::Never => said.connector_ask_never,
             Self::Changes => said.connector_ask_changes,
             Self::Every => said.connector_ask_every,
@@ -408,12 +420,14 @@ pub(crate) struct DiscordSettings {
     pub(crate) owner: Option<String>,
 }
 
-/// Which tools wait for the owner's OK.
+/// Which tools wait for the owner's OK, and which a judge reads first.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Asked {
     tools: Vec<String>,
     changes: Vec<String>,
     every: Vec<String>,
+    judged_tools: Vec<String>,
+    judged: Vec<String>,
 }
 
 impl Asked {
@@ -422,6 +436,24 @@ impl Asked {
         if !self.tools.iter().any(|asked| asked == tool) {
             self.tools.push(tool.to_owned());
         }
+    }
+
+    /// Makes a judge read every call to `tool` that does not wait for the owner.
+    pub(crate) fn judge(&mut self, tool: &str) {
+        if !self.judged_tools.iter().any(|judged| judged == tool) {
+            self.judged_tools.push(tool.to_owned());
+        }
+    }
+
+    /// Whether a judge reads a call to `tool` before it runs: a tool it always reads, and one
+    /// that does more than read on a server left to it.
+    pub(crate) fn judges(&self, tool: &str, only_reads: bool) -> bool {
+        self.judged_tools.iter().any(|judged| judged == tool)
+            || !only_reads
+                && self
+                    .judged
+                    .iter()
+                    .any(|server| tool.starts_with(server.as_str()))
     }
 
     /// Whether a call to `tool` waits for the owner. A server that asks about changes lets

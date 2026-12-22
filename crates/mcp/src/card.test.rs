@@ -34,6 +34,25 @@ fn kept(id: &str) -> Account {
     }
 }
 
+#[test]
+fn the_first_account_of_an_origin_starts_without_asking_and_a_second_asks() {
+    let me = Some("me@example.com");
+    assert!(starts_trusted(me, &[]));
+    assert!(!starts_trusted(me, &[kept("family@example.com")]));
+}
+
+#[test]
+fn an_account_linked_again_keeps_whether_it_asks() {
+    let me = Some("me@example.com");
+    let asks = kept("me@example.com");
+    let alone = Account {
+        trusted: true,
+        ..asks.clone()
+    };
+    assert!(!starts_trusted(me, &[asks]));
+    assert!(starts_trusted(me, &[kept("family@example.com"), alone]));
+}
+
 fn password_only() -> FillSpec {
     FillSpec::parse(&json!({
         "title": "쿠팡 로그인",

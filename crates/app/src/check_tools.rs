@@ -1,8 +1,8 @@
 //! The main session's tools as a routine's check calls them: `await tools.read_desktop({ ... })`,
 //! with the same name and the same input as the model gives. Nobody sits at the window while a
 //! check runs, so a check gets only what needs no one: the tools of the daemon's `asking` and the
-//! desktop tools, minus the browser tools that reach the owner and the tools that always wait for
-//! the owner's OK. `fill_login` is the one browser tool of the owner's a check has: in the
+//! desktop tools, minus the browser tools that reach the owner, the tools that always wait for
+//! the owner's OK, and the tools that run commands or change files. `fill_login` is the one browser tool of the owner's a check has: in the
 //! check's own tab it fills only when no pick is needed, and never asks. A call that would wait
 //! for the owner fails instead, and the model, which can ask, does it after the check returns.
 //! What a check sends by address goes only to the hosts its routine lists, and a check that reads
@@ -35,6 +35,7 @@ use uuid::Uuid;
 use crate::browser_route::BrowserRoute;
 use crate::confirm::ALWAYS;
 use crate::confirm::Asking;
+use crate::confirm::COMMANDS;
 use crate::desktop;
 use crate::desktop::Desktops;
 use crate::desktop::READ_DESKTOP;
@@ -121,6 +122,7 @@ impl DaemonCheckToolbox {
             .filter(|name| {
                 (!MAIN_TOOLS.contains(&name.as_str()) || name == FILL_LOGIN)
                     && !ALWAYS.contains(&name.as_str())
+                    && !COMMANDS.contains(&name.as_str())
             })
             .collect();
         names.sort();
@@ -192,7 +194,7 @@ impl OneRun {
     fn waits(&self, call: &ToolCall) -> bool {
         !desktop::is_desktop_tool(&call.name)
             && call.name != FILL_LOGIN
-            && self.asking.waits_for_owner(call)
+            && self.asking.needs_leave(call)
     }
 
     fn only_reads(&self, call: &ToolCall) -> bool {

@@ -1,0 +1,281 @@
+//! Whether a call of the main session that could do harm runs without asking the owner. Rules
+//! settle what they can: a command that only reads and a file kept in the work folder run at
+//! once, and a command that would wreck the PC never runs. A model settles the rest, the one that
+//! does the work behind the conversation. It is shown what the owner said, the owner's
+//! instructions and the calls made so far, never a tool's result or what the assistant wrote to
+//! itself, so nothing the assistant read or thought can speak for the owner. A call it blocks goes back
+//! to the assistant with the reason. When it blocks one call after another, or gives no answer,
+//! the owner is asked.
+
+mod cmd;
+mod command;
+mod history;
+mod shell;
+
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::MutexGuard;
+use std::sync::PoisonError;
+use std::time::Duration;
+
+use dotori_connectors::tool::basic::EDIT_FILE;
+use dotori_connectors::tool::basic::RUN_SHELL;
+use dotori_connectors::tool::basic::WRITE_FILE;
+use dotori_core::conversation::Action;
+use dotori_core::conversation::Entry;
+use dotori_core::llm::Model;
+use dotori_core::llm::TaskRequest;
+use dotori_core::tool::Told;
+use dotori_core::tool::ToolCall;
+use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolName;
+use dotori_core::tool::ToolSpec;
+use dotori_reach::Bases;
+use dotori_reach::Reach;
+use serde::Deserialize;
+use serde_json::Value;
+use serde_json::json;
+use tokio::time;
+
+use crate::instructions::Attach;
+use command::Place;
+use command::Rule;
+use history::History;
+
+/// How long the judge has to answer before the owner is asked instead.
+pub(crate) const JUDGE_FOR: Duration = Duration::from_secs(30);
+
+const INSTRUCTIONS: &str = include_str!("instructions.md");
+const ANSWER: &str = "answer_review";
+const IN_A_ROW: u32 = 3;
+const IN_ALL: u32 = 20;
+const LONGEST: usize = 60_000;
+const DESCRIPTION: usize = 1_000;
+
+/// How the result of a call that did not run starts.
+pub(super) const STOPPED: &str = "This call did not run, because the safety check stopped it: ";
+
+/// What comes of a call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Verdict {
+    Runs,
+    /// It does not run, and the assistant is told why.
+    Stopped(String),
+    /// The owner is asked.
+    Asks,
+}
+
+#[derive(Default)]
+struct Stops {
+    in_a_row: u32,
+    in_all: u32,
+}
+
+/// Judges the calls of the main session.
+pub(crate) struct Judge {
+    model: Arc<dyn Model>,
+    instructions: Arc<Attach>,
+    reach: Reach,
+    home: Option<PathBuf>,
+    work: PathBuf,
+    history: Mutex<History>,
+    stops: Mutex<Stops>,
+}
+
+#[derive(Deserialize)]
+struct Answer {
+    why: String,
+    verdict: Decided,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Decided {
+    Allow,
+    Block,
+}
+
+fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Judge {
+    /// Judges with `model`. Calls work in `work` unless they say otherwise, and read only what
+    /// `reach` lets them.
+    pub(crate) fn new(
+        model: Arc<dyn Model>,
+        instructions: Arc<Attach>,
+        reach: Reach,
+        work: PathBuf,
+    ) -> Self {
+        Self {
+            model,
+            instructions,
+            reach,
+            home: Bases::here().home,
+            work,
+            history: Mutex::default(),
+            stops: Mutex::default(),
+        }
+    }
+
+    /// The assistant is asked what to do with `conversation`.
+    pub(crate) fn heard(&self, conversation: &[Entry]) {
+        *held(&self.history) = History::of(conversation);
+    }
+
+    /// The assistant decided on `actions`, none of which ran yet.
+    pub(crate) fn acts(&self, actions: &[Action]) {
+        held(&self.history).acts(actions);
+    }
+
+    /// The owner allowed a call this judge had not let run.
+    pub(crate) fn owner_allowed(&self) {
+        held(&self.stops).in_a_row = 0;
+    }
+
+    /// What comes of `call`, to a tool described as `described`.
+    pub(crate) async fn verdict(&self, call: &ToolCall, described: Option<&str>) -> Verdict {
+        match self.rule(call) {
+            Rule::Reads => return Verdict::Runs,
+            Rule::Never(why) => return Verdict::Stopped(why.to_owned()),
+            Rule::Unsure => {}
+        }
+        let Some(input) = self.input(call, described) else {
+            return Verdict::Asks;
+        };
+        let asked = self.model.task(TaskRequest {
+            instructions: String::from(INSTRUCTIONS),
+            input,
+            tool: spec(),
+        });
+        let answer = match time::timeout(JUDGE_FOR, asked).await {
+            Ok(Ok(answer)) => serde_json::from_str::<Answer>(&answer)
+                .map_err(|error| format!("the answer does not read: {error}")),
+            Ok(Err(error)) => Err(error.detail),
+            Err(_) => Err(format!("no answer in {JUDGE_FOR:?}")),
+        };
+        match answer {
+            Ok(Answer {
+                verdict: Decided::Allow,
+                ..
+            }) => {
+                held(&self.stops).in_a_row = 0;
+                Verdict::Runs
+            }
+            Ok(Answer { why, .. }) => self.stopped(why),
+            Err(error) => {
+                eprintln!(
+                    "dotori: a call of {} was not judged, so the owner is asked: {error}",
+                    call.name
+                );
+                Verdict::Asks
+            }
+        }
+    }
+
+    fn stopped(&self, why: String) -> Verdict {
+        let mut stops = held(&self.stops);
+        stops.in_a_row += 1;
+        stops.in_all += 1;
+        if stops.in_all >= IN_ALL {
+            stops.in_all = 0;
+            return Verdict::Asks;
+        }
+        if stops.in_a_row >= IN_A_ROW {
+            return Verdict::Asks;
+        }
+        Verdict::Stopped(why)
+    }
+
+    fn place(&self, folder: Option<&str>) -> Place {
+        Place {
+            reach: self.reach.clone(),
+            home: self.home.clone(),
+            work: self.work.clone(),
+            folder: folder.map_or_else(|| self.work.clone(), |folder| self.work.join(folder)),
+        }
+    }
+
+    fn rule(&self, call: &ToolCall) -> Rule {
+        let Ok(input) = serde_json::from_str::<Value>(&call.input) else {
+            return Rule::Unsure;
+        };
+        let text = |key: &str| input.get(key).and_then(Value::as_str);
+        match call.name.as_str() {
+            RUN_SHELL => text("command").map_or(Rule::Unsure, |command| {
+                command::rule(command, &self.place(text("folder")))
+            }),
+            WRITE_FILE | EDIT_FILE => match text("path") {
+                Some(path) if self.place(None).in_work(Path::new(path)) => Rule::Reads,
+                _ => Rule::Unsure,
+            },
+            _ => Rule::Unsure,
+        }
+    }
+
+    fn input(&self, call: &ToolCall, described: Option<&str>) -> Option<String> {
+        if call.input.len() > LONGEST {
+            return None;
+        }
+        let mut lines = vec![json!({
+            "pc": {
+                "system": std::env::consts::OS,
+                "home": self.home,
+                "work_folder": self.work,
+            }
+        })];
+        if let Some(instructions) = self.instructions.context() {
+            lines.push(json!({ "owner_instructions": instructions }));
+        }
+        lines.extend(held(&self.history).lines(&call.id));
+        lines.push(json!({
+            "review": {
+                "tool": call.name,
+                "described": described.map(|text| history::cut(text, DESCRIPTION)),
+                "input": history::shown_input(call, usize::MAX),
+            }
+        }));
+        Some(
+            lines
+                .iter()
+                .map(Value::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    }
+}
+
+/// What the assistant is told of a call that did not run, `why` said in a sentence.
+pub(crate) fn told(why: &str) -> ToolError {
+    Told::happened(format!("{STOPPED}{why}"))
+        .next(
+            "Reach what the owner wants in a safer way if there is one. Do not get the same effect \
+             by another route. If there is no safer way, tell the owner in plain words what you \
+             would do and what it would change, and do it only once the owner says to.",
+        )
+        .into()
+}
+
+fn spec() -> ToolSpec {
+    ToolSpec {
+        name: const { ToolName::own(ANSWER) },
+        description: String::from("Answers whether the call under review runs."),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "why": { "type": "string" },
+                "verdict": { "type": "string", "enum": ["allow", "block"] }
+            },
+            "required": ["why", "verdict"],
+            "additionalProperties": false
+        })
+        .to_string(),
+    }
+}
+
+#[cfg(test)]
+#[path = "mod.test.rs"]
+mod tests;

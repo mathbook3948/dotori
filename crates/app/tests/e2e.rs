@@ -71,6 +71,7 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
     .await;
     let home = home("decide");
     settings(&home, model);
+    add_part(&home, "commands_ask", &serde_json::json!(true));
     let _running = Running {
         daemon: daemon(&home),
         home: home.clone(),
@@ -245,6 +246,43 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
         !after.iter().any(|tool| tool == "run_shell"),
         "a call that only asked the owner waits for the decision without the model: {after:?}"
     );
+}
+
+async fn told_after(name: &str, command: &str, told: &str) {
+    let model = model::start(Script {
+        command: String::from(command),
+        purpose: String::from("확인 문구를 출력해요"),
+        think: Duration::from_millis(200),
+        tools: std::sync::Arc::default(),
+        results: std::sync::Arc::default(),
+    })
+    .await;
+    let home = home(name);
+    settings(&home, model);
+    let _running = Running {
+        daemon: daemon(&home),
+        home: home.clone(),
+    };
+    let mut window = Window::open(&home).await;
+    window.greeted().await;
+
+    window.say("확인 명령 실행해 줘").await;
+    window.reply(told).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_that_only_reads_runs_without_asking() {
+    told_after("reads", "echo e2e", model::RAN).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_the_judge_allows_runs_without_asking() {
+    told_after("allowed", "echo e2e > allowed.txt", model::RAN).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_the_judge_blocks_does_not_run_and_the_assistant_says_so() {
+    told_after("blocked", "echo e2e > blocked.txt", model::STOPPED).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

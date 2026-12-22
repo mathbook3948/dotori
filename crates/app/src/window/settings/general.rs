@@ -1,5 +1,5 @@
-//! The general section of the settings: the look, the language, the time zone, the browser, and
-//! starting at login.
+//! The general section of the settings: the look, the language, the time zone, the browser,
+//! starting at login, and whether commands ask first.
 
 use std::path::Path;
 
@@ -29,6 +29,7 @@ use crate::language;
 use crate::language::Language;
 use crate::pc_store::PcStore;
 use crate::routines::Routines;
+use crate::settings::COMMANDS_ASK;
 use crate::settings::Settings;
 use crate::settings::WindowSettings;
 use crate::window::focus::TabStopExt;
@@ -288,6 +289,43 @@ impl SettingsView {
         cx.notify();
     }
 
+    pub(super) fn commands_card(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        form::row_beside(
+            theme,
+            words().settings.commands_alone,
+            switch(
+                theme,
+                COMMANDS_SWITCH,
+                !self.commands_ask,
+                self.flipped(COMMANDS_SWITCH),
+            )
+            .in_tab_order(theme)
+            .on_click(cx.listener(|view, _, _, cx| view.flip_commands(cx))),
+            [],
+        )
+    }
+
+    fn flip_commands(&mut self, cx: &mut Context<Self>) {
+        let ask = !self.commands_ask;
+        let kept = Settings::change_part(&self.home.settings(), COMMANDS_ASK, |settings| {
+            settings.commands_ask = ask;
+        });
+        match kept {
+            Ok(()) => {
+                self.slid(COMMANDS_SWITCH, 0);
+                self.commands_ask = ask;
+                self.note = None;
+            }
+            Err(error) => {
+                eprintln!("dotori: whether commands ask stays as it was: {error}");
+                self.note = Some(Note::Failed(SharedString::new_static(
+                    words().settings.commands_alone_failed,
+                )));
+            }
+        }
+        cx.notify();
+    }
+
     fn pick_path(
         &mut self,
         input: Entity<TextInput>,
@@ -421,6 +459,7 @@ pub(super) fn browser_file(typed: &str) -> String {
 }
 
 pub(super) const LOGIN_SWITCH: &str = "login-switch";
+pub(super) const COMMANDS_SWITCH: &str = "commands-switch";
 
 fn path_field(
     theme: &Theme,
