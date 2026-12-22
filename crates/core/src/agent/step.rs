@@ -86,10 +86,7 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
             record,
             ack,
         } => on_returned(state, spec, outcome, record, ack),
-        Event::Forgotten { entries } => {
-            on_forgotten(state, &entries);
-            Vec::new()
-        }
+        Event::Forgotten { entries } => on_forgotten(state, &entries),
         Event::Shutdown { handing_off } => {
             state.handing_off |= handing_off;
             on_shutdown(state)
@@ -148,7 +145,7 @@ fn on_received(
     effects
 }
 
-fn on_forgotten(state: &mut AgentState, entries: &[Entry]) {
+fn on_forgotten(state: &mut AgentState, entries: &[Entry]) -> Vec<Effect> {
     let mut first: Option<usize> = None;
     for forgotten in entries {
         let Some(index) = state
@@ -162,7 +159,7 @@ fn on_forgotten(state: &mut AgentState, entries: &[Entry]) {
         first = Some(first.map_or(index, |first| first.min(index)));
     }
     let Some(first) = first else {
-        return;
+        return Vec::new();
     };
     state.summarizing = Summarizing::Idle;
     for index in (first..state.conversation.len()).rev() {
@@ -170,6 +167,7 @@ fn on_forgotten(state: &mut AgentState, entries: &[Entry]) {
             remove(state, index);
         }
     }
+    call_over(state)
 }
 
 fn remove(state: &mut AgentState, index: usize) {
@@ -552,7 +550,14 @@ fn absorb(state: &mut AgentState, arrival: Arrival) -> Vec<Effect> {
             effects.extend(call_and_gather(state));
             effects
         }
-        (Phase::Thinking { after, .. } | Phase::Replied { after, .. }, Arrival::Joins) => {
+        (
+            Phase::Thinking {
+                gather: Some(_), ..
+            }
+            | Phase::Replied { .. },
+            Arrival::Joins,
+        ) => call_over(state),
+        (Phase::Thinking { after, .. }, Arrival::Joins) => {
             *after = AfterReply::CallAgain;
             Vec::new()
         }
@@ -669,9 +674,25 @@ fn origin(seen: &[Entry]) -> Option<Origin> {
 
 fn call_and_gather(state: &mut AgentState) -> Vec<Effect> {
     let gather = state.ids.next_gather();
-    let mut effects = call(state, Some(gather));
-    effects.push(Effect::Gather(gather));
+    let mut effects = vec![Effect::Gather(gather)];
+    effects.extend(call(state, Some(gather)));
     effects
+}
+
+fn call_over(state: &mut AgentState) -> Vec<Effect> {
+    match state.phase {
+        Phase::Thinking {
+            call: dropped,
+            gather: Some(gather),
+            ..
+        } => {
+            let mut effects = vec![Effect::CancelModel(dropped)];
+            effects.extend(call(state, Some(gather)));
+            effects
+        }
+        Phase::Replied { gather, .. } => call(state, Some(gather)),
+        _ => Vec::new(),
+    }
 }
 
 fn call_model(state: &mut AgentState) -> Vec<Effect> {
@@ -700,6 +721,7 @@ fn call(state: &mut AgentState, gather: Option<GatherId>) -> Vec<Effect> {
     effects.push(Effect::CallModel {
         call,
         conversation: state.conversation.clone(),
+        gather,
     });
     effects
 }

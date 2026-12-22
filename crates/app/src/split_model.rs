@@ -73,6 +73,10 @@ impl Model for Split {
         })
     }
 
+    fn restarts_when_dropped(&self) -> bool {
+        self.chat.restarts_when_dropped()
+    }
+
     fn room(&self) -> Room {
         self.chat.room()
     }

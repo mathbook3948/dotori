@@ -15,6 +15,7 @@ use crate::agent::AgentState;
 use crate::agent::CallId;
 use crate::agent::Effect;
 use crate::agent::Event;
+use crate::agent::GatherId;
 use crate::agent::SummaryId;
 use crate::agent::step;
 use crate::channel::AppWindow;
@@ -62,6 +63,7 @@ pub(crate) struct Shell {
     acks: Acks,
     tool_timeout: Duration,
     gather_for: Duration,
+    gathering: Option<(GatherId, Instant)>,
     tasks: JoinSet<()>,
     senders: JoinSet<()>,
     model_calls: HashMap<CallId, AbortHandle>,
@@ -122,6 +124,7 @@ impl Shell {
             acks,
             tool_timeout,
             gather_for,
+            gathering: None,
             tasks,
             senders,
             model_calls: HashMap::new(),
@@ -235,7 +238,11 @@ impl Shell {
             Effect::Show(traffic) => {
                 let _ = self.shows.send(traffic);
             }
-            Effect::CallModel { call, conversation } => {
+            Effect::CallModel {
+                call,
+                conversation,
+                gather,
+            } => {
                 self.sent = Some(Instant::now());
                 if let Some(quiet) = self.quiet.take() {
                     quiet.abort();
@@ -243,7 +250,15 @@ impl Shell {
                 let model = Arc::clone(&self.model);
                 let toolbox = Arc::clone(&self.toolbox);
                 let tx = self.tx.clone();
+                let gathered = self
+                    .gathering
+                    .filter(|(current, _)| Some(*current) == gather)
+                    .filter(|_| model.restarts_when_dropped())
+                    .map(|(_, ends)| ends);
                 let handle = self.tasks.spawn(async move {
+                    if let Some(gathered) = gathered {
+                        time::sleep_until(gathered).await;
+                    }
                     let result = caught(|| {
                         model.complete(ModelRequest {
                             conversation,
@@ -299,9 +314,10 @@ impl Shell {
             }
             Effect::Gather(gather) => {
                 let tx = self.tx.clone();
-                let wait = self.gather_for;
+                let ends = Instant::now() + self.gather_for;
+                self.gathering = Some((gather, ends));
                 self.tasks.spawn(async move {
-                    time::sleep(wait).await;
+                    time::sleep_until(ends).await;
                     let _ = tx.send(Event::Gathered(gather)).await;
                 });
             }

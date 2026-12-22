@@ -23,6 +23,7 @@ use crate::conversation::ThreadRef;
 use crate::id::ExternalMessageId;
 use crate::id::ExternalUserId;
 use crate::llm::Failure;
+use crate::llm::Model;
 use crate::llm::ModelError;
 use crate::llm::ModelReply;
 use crate::llm::ModelRequest;
@@ -568,6 +569,49 @@ fn a_reply_reaches_the_owner_as_soon_as_the_wait_for_more_messages_ends() {
         assert!(waited >= Duration::from_millis(200), "{waited:?}");
         assert!(waited < Duration::from_millis(350), "{waited:?}");
         agent.shutdown().await;
+    });
+}
+
+struct Sessioned(Arc<Mutex<Vec<Duration>>>, time::Instant);
+
+impl Model for Sessioned {
+    fn complete(&self, request: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
+        self.0.lock().expect("unpoisoned").push(self.1.elapsed());
+        let heard = heard_texts(&request.conversation).join(" / ");
+        Box::pin(async move { Ok(say(last_heard(&request), &heard)) })
+    }
+
+    fn restarts_when_dropped(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn a_model_that_starts_over_after_a_dropped_request_is_called_once_the_wait_ends() {
+    block_on(async {
+        let (app, mut probe) = FakeChannel::new("app");
+        let mut ports = ports(app, Vec::new());
+        time::pause();
+        let called = Arc::new(Mutex::new(Vec::new()));
+        ports.model = Arc::new(Sessioned(Arc::clone(&called), time::Instant::now()));
+        let config = AgentConfig {
+            gather_for: Duration::from_millis(200),
+            ..config(Duration::from_secs(1))
+        };
+        let agent = Agent::spawn(config, ports).await.expect("valid");
+
+        owner_says(&probe, "m1", "find my flight");
+        time::sleep(Duration::from_millis(50)).await;
+        owner_says(&probe, "m2", "the one on friday");
+
+        assert_eq!(
+            next(&mut probe.delivered).await.1,
+            "find my flight / the one on friday"
+        );
+        agent.shutdown().await;
+        let called = called.lock().expect("unpoisoned").clone();
+        assert_eq!(called.len(), 1, "{called:?}");
+        assert!(called[0] >= Duration::from_millis(250), "{called:?}");
     });
 }
 

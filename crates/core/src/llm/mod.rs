@@ -201,6 +201,12 @@ pub trait Model: Send + Sync + 'static {
         })
     }
 
+    /// Whether the request after a dropped one starts over, as a model that keeps a session does.
+    /// Such a model is not called while the owner may still add to what they said.
+    fn restarts_when_dropped(&self) -> bool {
+        false
+    }
+
     /// How much of the conversation a request to this model carries.
     fn room(&self) -> Room {
         Room::DEFAULT

@@ -525,26 +525,93 @@ fn owner_message_cancels_the_call_in_flight_and_calls_again() {
     assert_ne!(h.call_in_flight(), first);
 }
 
+fn returned(conversation: &[Entry]) -> bool {
+    conversation
+        .iter()
+        .any(|entry| matches!(entry, Entry::SubSessionReturned { .. }))
+}
+
 #[test]
-fn a_sub_session_result_while_a_reply_is_kept_gets_a_call_after_the_reply_runs() {
+fn a_result_that_comes_during_the_wait_is_heard_by_the_one_reply() {
     let mut h = Harness::new();
     let sub_session = h.delegated();
     h.owner_types("any news?");
-    h.model_answers(Vec::new());
+    let first = h.call_in_flight();
+    let wait = h.pending_gather();
 
     h.sub_session_finishes(sub_session);
 
-    assert!(h.effects.is_empty());
+    assert_eq!(h.cancelled(), vec![first]);
+    assert_eq!(heard(h.the_model_call()), vec!["book a table", "any news?"]);
+    assert!(returned(h.the_model_call()));
+    assert_eq!(h.gather(), Some(wait));
+
+    let thread = h.thread_of("any news?");
+    h.model_answers(vec![say(thread, "it is booked")]);
+    h.gather_fires();
+
+    assert_eq!(texts(&h.deliveries()), vec!["it is booked"]);
+    assert!(h.model_calls().is_empty());
+}
+
+#[test]
+fn a_result_that_comes_while_a_reply_is_kept_drops_the_reply_and_calls_again() {
+    let mut h = Harness::new();
+    let sub_session = h.delegated();
+    h.owner_types("any news?");
+    let thread = h.thread_of("any news?");
+    let wait = h.pending_gather();
+    h.model_answers(vec![say(thread, "not yet")]);
+
+    h.sub_session_finishes(sub_session);
+
+    assert!(h.cancelled().is_empty());
+    assert!(returned(h.the_model_call()));
+    assert_eq!(h.gather(), Some(wait));
+
+    h.model_answers(vec![say(thread, "it is booked")]);
+    h.gather_fires();
+
+    assert_eq!(texts(&h.deliveries()), vec!["it is booked"]);
+}
+
+#[test]
+fn a_message_forgotten_during_the_wait_is_not_in_what_the_reply_heard() {
+    let mut h = Harness::new();
+    h.owner_types("my card number is 1234");
+    h.owner_types("what is my name?");
+    let first = h.call_in_flight();
+    let wait = h.pending_gather();
+    let erased = heard_at(&h, "my card number is 1234", Some(SystemTime::UNIX_EPOCH));
+
+    h.feed(Event::Forgotten {
+        entries: vec![erased],
+    });
+
+    assert_eq!(h.cancelled(), vec![first]);
+    assert_eq!(heard(h.the_model_call()), vec!["what is my name?"]);
+    assert_eq!(h.gather(), Some(wait));
+}
+
+#[test]
+fn a_reply_kept_for_the_wait_is_dropped_when_a_message_it_heard_is_forgotten() {
+    let mut h = Harness::new();
+    h.owner_types("my card number is 1234");
+    let thread = h.thread_of("my card number is 1234");
+    h.owner_types("what is my name?");
+    h.model_answers(vec![say(thread, "the one with card 1234")]);
+    let erased = heard_at(&h, "my card number is 1234", Some(SystemTime::UNIX_EPOCH));
+
+    h.feed(Event::Forgotten {
+        entries: vec![erased],
+    });
+
+    assert!(h.cancelled().is_empty());
+    assert_eq!(heard(h.the_model_call()), vec!["what is my name?"]);
 
     h.gather_fires();
 
-    let conversation = h.the_model_call();
-    assert_eq!(heard(conversation), vec!["book a table", "any news?"]);
-    assert!(
-        conversation
-            .iter()
-            .any(|entry| matches!(entry, Entry::SubSessionReturned { .. }))
-    );
+    assert!(h.deliveries().is_empty());
 }
 
 #[test]

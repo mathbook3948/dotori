@@ -213,6 +213,10 @@ impl Model for AgentModel {
         Box::pin(self.task_answer(request))
     }
 
+    fn restarts_when_dropped(&self) -> bool {
+        true
+    }
+
     fn room(&self) -> Room {
         Room::DEFAULT
     }
