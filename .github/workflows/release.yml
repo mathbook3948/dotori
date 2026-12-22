@@ -103,9 +103,14 @@ jobs:
           mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
           printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       - name: Start from the dependencies the check workflow built on main, whose cache this job's name and build settings match
+        id: built
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           save-if: false
+      - name: Say so when main's cache did not match, which means this job's build settings have drifted from the check workflow's
+        if: steps.built.outputs.cache-hit != 'true'
+        shell: bash
+        run: echo "::warning::no build cache of main matched this job, so it builds every dependency from nothing"
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libasound2-dev bubblewrap dbus
       - if: runner.os == 'Linux'
