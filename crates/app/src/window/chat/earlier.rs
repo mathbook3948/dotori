@@ -65,6 +65,7 @@ pub(super) struct Earlier {
     older: Option<String>,
     newer: Option<String>,
     reading: Option<Task<()>>,
+    failed_at: Option<usize>,
 }
 
 impl Earlier {
@@ -86,6 +87,7 @@ impl Earlier {
             older: run.older,
             newer: run.newer,
             reading: None,
+            failed_at: None,
         })
     }
 
@@ -110,6 +112,9 @@ impl Earlier {
             return None;
         }
         let top = self.scroll.top();
+        if self.failed_at == Some(top) {
+            return None;
+        }
         if let Some(older) = self.older.clone().filter(|_| top < NEAR_START) {
             return Some(Side::Older(older));
         }
@@ -120,10 +125,15 @@ impl Earlier {
     }
 
     fn take(&mut self, side: &Side, read: Result<Run, RecordError>) {
-        let run = read.unwrap_or_else(|error| {
-            eprintln!("dotori: the record cannot be read further: {error}");
-            Run::default()
-        });
+        let run = match read {
+            Ok(run) => run,
+            Err(error) => {
+                eprintln!("dotori: the record cannot be read further: {error}");
+                self.failed_at = Some(self.scroll.top());
+                return;
+            }
+        };
+        self.failed_at = None;
         match side {
             Side::Older(_) => {
                 self.older = run.older;

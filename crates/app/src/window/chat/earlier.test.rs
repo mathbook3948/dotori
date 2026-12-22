@@ -293,3 +293,27 @@ fn a_line_that_arrives_meanwhile_waits_among_the_latest(cx: &mut TestAppContext)
     assert!(reads_earlier(&view, cx));
     assert!((top_of(&view, cx, "질문 100번") - px(HEAD + TURN_SPACE)).abs() <= px(1.));
 }
+
+#[gpui::test]
+fn a_read_that_failed_is_tried_again_once_the_owner_scrolls_on(cx: &mut TestAppContext) {
+    let (view, cx, _wired) = talk(cx);
+    go_to(cx, "100번");
+    cx.update(|_, cx| {
+        view.update(cx, |view, _| {
+            let earlier = view.earlier.as_mut().expect("earlier");
+            let older = earlier.older.clone().expect("more");
+            earlier.scroll.show_line(3, px(20.));
+            earlier.take(
+                &Side::Older(older),
+                Err(RecordError {
+                    detail: String::from("the record is busy"),
+                }),
+            );
+            assert!(earlier.older.is_some());
+            assert!(earlier.wanted().is_none(), "not over and over");
+
+            earlier.scroll.show_line(2, px(20.));
+            assert!(matches!(earlier.wanted(), Some(Side::Older(_))));
+        })
+    });
+}

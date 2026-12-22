@@ -16,6 +16,7 @@ use super::parse;
 use super::years;
 
 const LAST: &str = "g";
+const AT_ONCE: i64 = 5_000;
 const FAILED_WITHIN_MS: u64 = 10 * 60 * 1000;
 
 /// A record that holds something said, with its number.
@@ -58,27 +59,39 @@ impl Past {
     }
 
     /// Hands `each` the number and the text of every record that says something, from the newest
-    /// before `before`, or from the newest of all, until `each` breaks.
+    /// before `before`, or from the newest of all, until `each` breaks. It reads a few thousand at
+    /// a time, so a long search never holds back the daemon's checkpoints.
     pub fn texts(
         &self,
         before: Option<&str>,
         mut each: impl FnMut(&str, &str) -> ControlFlow<()>,
     ) -> Result<(), RecordError> {
+        let mut before = before.unwrap_or(LAST).to_owned();
         for year in self.years.iter().rev() {
-            let mut query = year
-                .prepare_cached(
-                    "SELECT id, text FROM records \
-                     WHERE id < ?1 AND text IS NOT NULL AND kind IN ('heard', 'acted') \
-                     ORDER BY id DESC",
-                )
-                .map_err(fail)?;
-            let mut rows = query.query([before.unwrap_or(LAST)]).map_err(fail)?;
-            while let Some(row) = rows.next().map_err(fail)? {
-                let id = row.get_ref(0).map_err(fail)?.as_str().map_err(fail)?;
-                let text = row.get_ref(1).map_err(fail)?.as_str().map_err(fail)?;
-                if each(id, text).is_break() {
-                    return Ok(());
+            loop {
+                let mut query = year
+                    .prepare_cached(
+                        "SELECT id, text FROM records \
+                         WHERE id < ?1 AND text IS NOT NULL AND kind IN ('heard', 'acted') \
+                         ORDER BY id DESC LIMIT ?2",
+                    )
+                    .map_err(fail)?;
+                let mut rows = query.query(params![before, AT_ONCE]).map_err(fail)?;
+                let mut read = 0;
+                let mut last = String::new();
+                while let Some(row) = rows.next().map_err(fail)? {
+                    let id = row.get_ref(0).map_err(fail)?.as_str().map_err(fail)?;
+                    let text = row.get_ref(1).map_err(fail)?.as_str().map_err(fail)?;
+                    if each(id, text).is_break() {
+                        return Ok(());
+                    }
+                    read += 1;
+                    id.clone_into(&mut last);
                 }
+                if read < AT_ONCE {
+                    break;
+                }
+                before = last;
             }
         }
         Ok(())

@@ -37,7 +37,10 @@ pub(crate) struct Feed {
 
 #[derive(Clone, Copy, Debug)]
 enum Landing {
+    /// The next frame draws the line this far below the top, with nothing drawn over it, and
+    /// measures the lines over it.
     Asked(Pixels),
+    /// The lines over it are measured, so the place can be told from them and they are drawn too.
     Drawn(Pixels),
 }
 
