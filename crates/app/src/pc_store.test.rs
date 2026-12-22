@@ -729,6 +729,30 @@ fn a_store_an_older_dotori_wrote_keeps_this_pc_and_its_logins_sealed() {
 }
 
 #[test]
+fn a_store_an_older_dotori_left_with_nothing_to_seal_moves_without_a_key() {
+    let scratch = Scratch::new();
+    let old = std::fs::read_to_string(formats().join("1.sql")).expect("format 1");
+    std::fs::create_dir_all(&scratch.home.root).expect("made");
+    let made = Connection::open(scratch.home.pc()).expect("made");
+    made.execute_batch(&old).expect("schema");
+    made.execute_batch(
+        "INSERT INTO kept (key, value) VALUES ('device', 'pc-old'), ('first_run', 'done'); \
+         PRAGMA user_version = 1;",
+    )
+    .expect("filled");
+    drop(made);
+
+    let store = scratch.store();
+
+    assert_eq!(store.device().expect("read"), "pc-old");
+    assert_eq!(store.first_run().expect("read").as_deref(), Some("done"));
+    assert!(
+        !scratch.home.pc_key().exists(),
+        "a key was made for a store with nothing to seal"
+    );
+}
+
+#[test]
 fn a_store_that_cannot_be_moved_is_left_as_it_was() {
     let scratch = Scratch::new();
     let identity = Identity::generate().expect("made");
