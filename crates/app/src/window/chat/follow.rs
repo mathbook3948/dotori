@@ -42,7 +42,8 @@ impl ChatView {
     }
 
     pub(super) fn shows_to_latest(&self) -> bool {
-        self.scroll.laid_out() && self.follow == Follow::Off && !self.at_bottom()
+        self.earlier.is_some()
+            || self.scroll.laid_out() && self.follow == Follow::Off && !self.at_bottom()
     }
 
     /// How far the round button down to the latest line shows at `now`, from 0 to 1, or nothing
@@ -114,7 +115,11 @@ impl ChatView {
     }
 
     fn go_to_latest(&mut self, cx: &mut Context<Self>) {
-        self.go_down(now(cx));
+        if self.earlier.is_some() {
+            self.leave_earlier(cx);
+        } else {
+            self.go_down(now(cx));
+        }
         cx.notify();
     }
 
@@ -128,11 +133,15 @@ impl ChatView {
     }
 
     pub(super) fn step_follow(&mut self, now: Instant) -> bool {
+        if self.earlier.is_some() {
+            return false;
+        }
         if self.wheel.held() {
             self.follow = Follow::Off;
         }
         match self.follow {
             Follow::Off => {
+                self.scroll.stay();
                 if self.scroll.laid_out()
                     && !self.wheel.gliding()
                     && self.jump.is_none()
@@ -192,7 +201,7 @@ impl ChatView {
         } else {
             jump.distance
         };
-        self.scroll.scroll_by(to - jump.gone);
+        self.feed().scroll_by(to - jump.gone);
         self.jump = moving.then_some(Jump { gone: to, ..jump });
         moving
     }

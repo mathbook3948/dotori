@@ -25,41 +25,8 @@ pub(crate) fn marks(lines: &[ToWindow], zone: &TimeZone, today: Date) -> Vec<Mar
     lines
         .iter()
         .map(|line| {
-            let at = match line {
-                ToWindow::Owner { at, .. }
-                | ToWindow::Reply { at, .. }
-                | ToWindow::Traffic { at, .. }
-                | ToWindow::Ask { at, .. }
-                | ToWindow::Job { at, .. }
-                | ToWindow::Form { at, .. }
-                | ToWindow::ModelFailed { at, .. } => *at,
-                ToWindow::BrowserAt { .. }
-                | ToWindow::Named { .. }
-                | ToWindow::Live
-                | ToWindow::Working { .. }
-                | ToWindow::JobNow { .. }
-                | ToWindow::Decided { .. }
-                | ToWindow::Lapsed { .. }
-                | ToWindow::Ran { .. }
-                | ToWindow::FormClosed { .. }
-                | ToWindow::Retried
-                | ToWindow::Again
-                | ToWindow::Reveal { .. }
-                | ToWindow::Screen { .. }
-                | ToWindow::ScreenDown
-                | ToWindow::Notice { .. }
-                | ToWindow::NoticeGone { .. }
-                | ToWindow::NoticesGone
-                | ToWindow::Glanced { .. }
-                | ToWindow::RoutinesListed { .. }
-                | ToWindow::SkillsListed { .. }
-                | ToWindow::SkillShown { .. }
-                | ToWindow::MemoryListed { .. }
-                | ToWindow::FactShown { .. }
-                | ToWindow::UsageShown { .. }
-                | ToWindow::SettingsShown { .. }
-                | ToWindow::Persona { .. }
-                | ToWindow::Quitting => return Mark::default(),
+            let Some(at) = said_at(line) else {
+                return Mark::default();
             };
             let Some(at) = local(at, zone) else {
                 return Mark::default();
@@ -73,6 +40,46 @@ pub(crate) fn marks(lines: &[ToWindow], zone: &TimeZone, today: Date) -> Vec<Mar
             }
         })
         .collect()
+}
+
+/// When the line was said, in milliseconds since the Unix epoch, for a line the conversation shows.
+pub(crate) fn said_at(line: &ToWindow) -> Option<i64> {
+    match line {
+        ToWindow::Owner { at, .. }
+        | ToWindow::Reply { at, .. }
+        | ToWindow::Traffic { at, .. }
+        | ToWindow::Ask { at, .. }
+        | ToWindow::Job { at, .. }
+        | ToWindow::Form { at, .. }
+        | ToWindow::ModelFailed { at, .. } => Some(*at),
+        ToWindow::BrowserAt { .. }
+        | ToWindow::Named { .. }
+        | ToWindow::Live
+        | ToWindow::Working { .. }
+        | ToWindow::JobNow { .. }
+        | ToWindow::Decided { .. }
+        | ToWindow::Lapsed { .. }
+        | ToWindow::Ran { .. }
+        | ToWindow::FormClosed { .. }
+        | ToWindow::Retried
+        | ToWindow::Again
+        | ToWindow::Reveal { .. }
+        | ToWindow::Screen { .. }
+        | ToWindow::ScreenDown
+        | ToWindow::Notice { .. }
+        | ToWindow::NoticeGone { .. }
+        | ToWindow::NoticesGone
+        | ToWindow::Glanced { .. }
+        | ToWindow::RoutinesListed { .. }
+        | ToWindow::SkillsListed { .. }
+        | ToWindow::SkillShown { .. }
+        | ToWindow::MemoryListed { .. }
+        | ToWindow::FactShown { .. }
+        | ToWindow::UsageShown { .. }
+        | ToWindow::SettingsShown { .. }
+        | ToWindow::Persona { .. }
+        | ToWindow::Quitting => None,
+    }
 }
 
 /// Today where this PC is.

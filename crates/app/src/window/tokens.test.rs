@@ -64,6 +64,7 @@ fn the_sizes_match_design_md() {
         ("drawer", DRAWER),
         ("tooltip", TOOLTIP),
         ("form", FORM),
+        ("find", FIND),
         ("label", LABEL),
         ("choice", CHOICE),
         ("page", PAGE),

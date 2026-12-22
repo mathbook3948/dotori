@@ -16,6 +16,7 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 
+use crate::query::Query;
 use crate::window::icons::BACK_ICON;
 use crate::window::icons::SEARCH_ICON;
 use crate::window::input::TextInput;
@@ -149,11 +150,7 @@ impl SearchField {
 /// Whether every word of `query` shows up in one of `texts`, letter case aside, so "coupang
 /// minji" finds the Coupang account whose id is minji. A query of no words finds everything.
 pub(crate) fn finds(query: &str, texts: &[&str]) -> bool {
-    let texts: Vec<String> = texts.iter().map(|text| text.to_lowercase()).collect();
-    query
-        .to_lowercase()
-        .split_whitespace()
-        .all(|word| texts.iter().any(|text| text.contains(word)))
+    Query::of(query).finds(texts)
 }
 
 /// Puts `search` at the foot of a page's `head`, so the field stays where it is while the list

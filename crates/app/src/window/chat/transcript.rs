@@ -158,15 +158,18 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::of(window);
-        match self.scroll.item(n) {
+        match self.feed().item(n) {
             Item::Top => div().h(px(HEAD + TURN_SPACE)),
-            Item::Line(n) => div().px(px(EDGE)).children(self.row(&theme, n, window, cx)),
+            Item::Line(n) => {
+                let n = self.first_line() + n;
+                div().px(px(EDGE)).children(self.row(&theme, n, window, cx))
+            }
             Item::Card => div().px(px(EDGE)).children(
                 self.browser_card(&theme, window, cx)
                     .map(|card| turn(card, None, Edge::Start)),
             ),
             Item::Bottom => div().h(px(BOTTOM_GAP
-                + if self.shows_working() {
+                + if self.shows_working() && self.earlier.is_none() {
                     WORKING_ROW
                 } else {
                     0.
@@ -182,14 +185,14 @@ impl ChatView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let Some(mark) = self.marks.get(n) else {
+        let (Some(mark), Some(said)) = (self.mark_at(n), self.line_at(n)) else {
             return Vec::new();
         };
         let mut row = Vec::with_capacity(2);
         if let Some(day) = &mark.day {
             row.push(day_line(theme, day).into_any_element());
         }
-        if let Some(line) = self.line(theme, n, &self.lines[n], mark, window, cx) {
+        if let Some(line) = self.line(theme, n, said, mark, window, cx) {
             let line = match self.entered.get(&n) {
                 Some(at) => entering(
                     div().child(line),

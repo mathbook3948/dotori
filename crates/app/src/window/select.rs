@@ -24,6 +24,8 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::relative;
 
+use crate::query::Query;
+use crate::query::joined;
 use crate::window::spaced;
 
 /// What goes between a piece and the one before it when the selection is copied.
@@ -68,6 +70,7 @@ struct State {
     head: Option<Spot>,
     dragging: bool,
     marked: Option<Hsla>,
+    sought: Query,
     #[cfg(test)]
     pens: usize,
 }
@@ -293,11 +296,17 @@ impl Selection {
         *self.0.borrow_mut() = State::default();
     }
 
+    /// Marks the words of `query` wherever the conversation has them, until the next press.
+    pub(crate) fn seek(&self, query: Query) {
+        self.0.borrow_mut().sought = query;
+    }
+
     /// Starts selecting at `position` if a word is there, and says whether one was. The second
     /// press in a row selects the word there and the third its whole line. A press anywhere else
     /// lets the selection go.
     pub(crate) fn press(&self, position: Point<Pixels>, presses: usize) -> bool {
         let mut state = self.0.borrow_mut();
+        state.sought = Query::default();
         let pressed = state
             .spot_at(position, presses < 2)
             .filter(|(_, on)| *on)
@@ -418,6 +427,11 @@ impl Selection {
     }
 
     #[cfg(test)]
+    pub(crate) fn sought(&self) -> Query {
+        self.0.borrow().sought.clone()
+    }
+
+    #[cfg(test)]
     pub(crate) fn bounds_of(&self, word: &str) -> Option<Bounds<Pixels>> {
         self.0
             .borrow()
@@ -460,14 +474,19 @@ impl Pen {
         let goes_on = state.ends().is_some_and(|(_, end)| end.key > key);
         let through = spaced && goes_on && range == Some(0..len);
         let color = self.marked.get().or(state.marked);
-        let marked = range.filter(|_| !through).zip(color).map(|(range, color)| {
-            (
+        let marks = if through {
+            Vec::new()
+        } else {
+            joined(state.sought.places(&text).into_iter().chain(range))
+        };
+        let marked = marks.into_iter().filter_map(|range| {
+            Some((
                 range,
                 HighlightStyle {
-                    background_color: Some(color),
+                    background_color: Some(color?),
                     ..HighlightStyle::default()
                 },
-            )
+            ))
         });
         let styled = StyledText::new(text.clone()).with_highlights(marked);
         state.written.entry(self.line).or_default().push(Written {

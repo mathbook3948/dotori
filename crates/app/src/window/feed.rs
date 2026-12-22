@@ -32,6 +32,13 @@ pub(crate) struct Feed {
     lines: Cell<usize>,
     card: Cell<bool>,
     to_end: Cell<bool>,
+    landing: Cell<Option<Landing>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Landing {
+    Asked(Pixels),
+    Drawn(Pixels),
 }
 
 impl Feed {
@@ -41,6 +48,7 @@ impl Feed {
             lines: Cell::new(0),
             card: Cell::new(false),
             to_end: Cell::new(false),
+            landing: Cell::new(None),
         }
     }
 
@@ -87,12 +95,72 @@ impl Feed {
                 offset_in_item: px(0.),
             });
         }
+        self.settle();
+    }
+
+    /// Takes `more` lines that go before all the others, leaving the place in sight where it is.
+    pub(crate) fn put_before(&self, more: usize) {
+        if more == 0 {
+            return;
+        }
+        let first = 1;
+        let top = self.top();
+        let above = self
+            .bounds_for_item(first)
+            .map(|line| line.top() - self.bounds().top())
+            .filter(|_| top < first);
+        self.lines.set(self.lines.get() + more);
+        self.list.splice(first..first, more);
+        if let Some(above) = above {
+            self.land(first + more, above);
+        } else if top > first {
+            self.list.splice(first + more..first + more + 1, 1);
+        }
+    }
+
+    /// The item at the top of the view.
+    pub(crate) fn top(&self) -> usize {
+        self.list.logical_scroll_top().item_ix
+    }
+
+    /// Whether the end of the column is in sight.
+    pub(crate) fn at_end(&self) -> bool {
+        self.bounds_for_item(self.items() - 1)
+            .is_some_and(|end| end.bottom() <= self.bounds().bottom() + px(1.))
+    }
+
+    /// Whether the column needs one more frame to finish a move to a line.
+    pub(crate) fn landing(&self) -> bool {
+        self.landing.get().is_some()
+    }
+
+    fn land(&self, item_ix: usize, above: Pixels) {
+        self.list.scroll_to(ListOffset {
+            item_ix,
+            offset_in_item: -above,
+        });
+        self.landing.set(Some(Landing::Asked(above)));
+    }
+
+    fn settle(&self) {
+        match self.landing.get() {
+            Some(Landing::Asked(above)) => self.landing.set(Some(Landing::Drawn(above))),
+            Some(Landing::Drawn(above)) => {
+                self.landing.set(None);
+                if self.list.logical_scroll_top().offset_in_item < px(0.) {
+                    self.list.scroll_by(above);
+                    self.list.scroll_by(-above);
+                }
+            }
+            None => {}
+        }
     }
 
     /// Forgets every line and the heights measured, for a conversation that starts over.
     pub(crate) fn forget(&self) {
         self.lines.set(0);
         self.card.set(false);
+        self.landing.set(None);
         self.list.reset(2);
     }
 
@@ -101,13 +169,16 @@ impl Feed {
         self.to_end.set(true);
     }
 
-    /// Scrolls so line `n` starts `above` below the top of the view.
+    /// Lets go of a scroll to the end asked for and not done yet, for a move elsewhere.
+    pub(crate) fn stay(&self) {
+        self.to_end.set(false);
+    }
+
+    /// Scrolls so line `n` starts `above` below the top of the view. The heights of the lines over
+    /// it may not be known yet: the next frame draws the line in its place and measures them, and
+    /// the one after draws them too.
     pub(crate) fn show_line(&self, n: usize, above: Pixels) {
-        self.list.scroll_to(ListOffset {
-            item_ix: n + 1,
-            offset_in_item: px(0.),
-        });
-        self.list.scroll_by(-above);
+        self.land(n + 1, above);
     }
 
     /// Scrolls down by `distance`, or up when it is negative, from the item in sight at the top,

@@ -297,6 +297,7 @@ size:
   settings: 1200px
   walk: 560px
   form: 420px
+  find: 600px
   label: 160px
   choice: 136px
   picker: 280px

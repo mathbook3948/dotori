@@ -137,3 +137,18 @@ fn the_cut_never_splits_a_syllable_spelled_in_jamo() {
         }
     }
 }
+
+#[test]
+fn marks_past_what_a_cut_line_still_shows_are_left_out() {
+    let marked = line("abcdefghij").marked(vec![1..3, 4..8, 9..10], gpui::black());
+    let runs = marked.runs(&TextStyle::default(), "abcdef…", 6);
+
+    let shown: Vec<(usize, bool)> = runs
+        .iter()
+        .map(|run| (run.len, run.background_color.is_some()))
+        .collect();
+    assert_eq!(
+        shown,
+        [(1, false), (2, true), (1, false), (2, true), (3, false)]
+    );
+}

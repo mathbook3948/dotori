@@ -181,3 +181,14 @@ fn a_line_drawn_again_replaces_its_words_and_keeps_the_others() {
         Some("오늘 날짜\n\n새로")
     );
 }
+
+#[test]
+fn words_sought_stay_marked_until_the_next_press() {
+    let selection = conversation();
+    selection.seek(Query::of("날짜"));
+    assert_eq!(selection.sought(), Query::of("날짜"));
+
+    selection.press(gpui::point(gpui::px(0.), gpui::px(0.)), 1);
+
+    assert!(selection.sought().is_empty());
+}

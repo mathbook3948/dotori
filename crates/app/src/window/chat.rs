@@ -48,6 +48,7 @@ use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::WindowHandle;
+use gpui::actions;
 use gpui::div;
 use gpui::list;
 use gpui::prelude::*;
@@ -68,6 +69,7 @@ use crate::window::browser::BrowserWindow;
 use crate::window::chrome::Frame;
 use crate::window::chrome::TOP_HEIGHT;
 use crate::window::feed::Feed;
+use crate::window::find::FindView;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
 use crate::window::head::Head;
@@ -107,6 +109,7 @@ use crate::window::when::marks;
 use crate::window::when::today;
 use crate::words::words;
 use dictation::Dictating;
+use earlier::Earlier;
 use form_card::FormCard;
 use header::cover;
 use header::head;
@@ -133,9 +136,15 @@ const NAME_PAD: (f32, f32) = (4., 8.);
 const HEAD: f32 = HEAD_TOP + PICTURE - NAME_OVER + NAME_LINE + 2. * NAME_PAD.0;
 const GLANCE_EVERY: Duration = Duration::from_secs(5);
 
-/// The keys of the chat window: copying what the owner selected in the conversation.
+actions!(chat, [Find]);
+
+/// The keys of the chat window: copying what the owner selected in the conversation, and
+/// searching it.
 pub(crate) fn bindings() -> Vec<KeyBinding> {
-    vec![KeyBinding::new("secondary-c", Copy, Some(CHAT_KEYS))]
+    vec![
+        KeyBinding::new("secondary-c", Copy, Some(CHAT_KEYS)),
+        KeyBinding::new("secondary-f", Find, Some(CHAT_KEYS)),
+    ]
 }
 
 /// The chat window: the conversation with dotori and the traffic of every other channel.
@@ -208,6 +217,9 @@ pub(crate) struct ChatView {
     home: Option<Home>,
     pub(super) settings: Option<Entity<SettingsView>>,
     kept: Option<Entity<KeptView>>,
+    find: Option<Entity<FindView>>,
+    finding: Option<Task<()>>,
+    earlier: Option<Earlier>,
     showing: Showing,
     menu: Option<(usize, Point<Pixels>)>,
     menu_focus: FocusHandle,
@@ -243,6 +255,8 @@ pub(crate) enum Showing {
     /// A modal card over the conversation, such as the memory, the routines or the skills.
     /// Closing it leaves to the bare conversation, never to the drawer it came from.
     Kept,
+    /// The search card over the conversation.
+    Find,
 }
 
 impl Showing {
@@ -250,7 +264,7 @@ impl Showing {
     pub(crate) fn returns_to_drawer(self) -> bool {
         match self {
             Self::Settings => true,
-            Self::Chat | Self::Kept => false,
+            Self::Chat | Self::Kept | Self::Find => false,
         }
     }
 }
@@ -361,7 +375,7 @@ impl ChatView {
         if self.input.read(cx).has_selection() && self.input.focus_handle(cx).is_focused(window) {
             return;
         }
-        if let Some(text) = self.selection.copied(|n| match self.lines.get(n)? {
+        if let Some(text) = self.selection.copied(|n| match self.line_at(n)? {
             ToWindow::Owner { text, .. }
             | ToWindow::Reply { text, .. }
             | ToWindow::Traffic { text, .. } => Some(text.clone()),
@@ -387,7 +401,11 @@ impl ChatView {
             )
             .on_scroll_wheel(cx.listener(|view, event: &ScrollWheelEvent, window, cx| {
                 let moved = event.delta.pixel_delta(window.line_height()).y;
-                if moved > px(0.) {
+                if view.earlier.is_some() {
+                    if moved < px(0.) && view.earlier.as_ref().is_some_and(Earlier::ended) {
+                        view.leave_earlier(cx);
+                    }
+                } else if moved > px(0.) {
                     view.follow = Follow::Off;
                 }
                 if moved != px(0.) {
@@ -401,15 +419,24 @@ impl ChatView {
                 }
             }));
         let today = today(&self.zone);
-        if self.marked != Some((self.lines.len(), today)) {
-            self.marks = marks(&self.lines, &self.zone, today);
-            self.marked = Some((self.lines.len(), today));
+        match &mut self.earlier {
+            Some(earlier) => earlier.mark(&self.zone, today),
+            None => {
+                if self.marked != Some((self.lines.len(), today)) {
+                    self.marks = marks(&self.lines, &self.zone, today);
+                    self.marked = Some((self.lines.len(), today));
+                }
+                self.scroll.hold(self.lines.len(), self.card.kind.is_some());
+            }
         }
-        self.scroll.hold(self.lines.len(), self.card.kind.is_some());
+        if self.feed().landing() {
+            window.request_animation_frame();
+        }
+        self.read_on(cx);
         let chat = cx.entity().downgrade();
-        pane.child(self.wheel.watch())
+        pane.child(self.turning().watch())
             .child(
-                list(self.scroll.list(), move |n, window, cx| {
+                list(self.feed().list(), move |n, window, cx| {
                     chat.update(cx, |chat, cx| chat.item(n, window, cx))
                         .unwrap_or_else(|_| div().into_any_element())
                 })
@@ -555,7 +582,7 @@ impl Render for ChatView {
         }
         self.working_shown = working;
         self.head.update(cx, |head, _| head.work(working, now));
-        let working_at = if working {
+        let working_at = if working && self.earlier.is_none() {
             if !self.scroll.laid_out() {
                 window.request_animation_frame();
             }
@@ -595,7 +622,7 @@ impl Render for ChatView {
                                     .child(self.working.clone())
                             })),
                     )
-                    .child(self.wheel.bar(Track::Own)),
+                    .child(self.turning().bar(Track::Own)),
             )
             .child(
                 div().flex().justify_center().child(
@@ -609,9 +636,11 @@ impl Render for ChatView {
         let strip = if self.showing != Showing::Chat {
             frame.strip(&theme, div(), div())
         } else {
-            frame
-                .leading()
-                .strip(&theme, side::menu_button(&theme, cx), div())
+            frame.leading().strip(
+                &theme,
+                side::menu_button(&theme, cx),
+                self.find_button(&theme, cx),
+            )
         };
         let drawer = self.drawer_shown(window, now);
         let canvas = Hsla::from(theme.canvas);
@@ -628,6 +657,7 @@ impl Render for ChatView {
                     .child(cover(canvas))
                     .child(head(self.head.clone(), &theme, self.head_jobs(&theme, cx)))
                     .children(self.kept_card())
+                    .children(self.find_card())
                     .child(div().absolute().top_0().left_0().right_0().child(strip))
                     .children(drawer.map(|shown| {
                         side::drawer(
@@ -662,6 +692,7 @@ impl Render for ChatView {
             .keyboard_root()
             .on_action(cx.listener(Self::submit))
             .capture_action(cx.listener(Self::copy_selection))
+            .on_action(cx.listener(|view, _: &Find, window, cx| view.open_find(window, cx)))
             .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {
                 if !view.selection.dragging() {
                     return;
@@ -837,6 +868,7 @@ pub(crate) fn ran_face(tool: &str, text: &str) -> RanFace {
 mod ask_card;
 mod composer;
 mod dictation;
+mod earlier;
 mod events;
 mod files;
 mod follow;

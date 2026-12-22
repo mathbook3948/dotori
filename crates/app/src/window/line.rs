@@ -1,9 +1,12 @@
+use std::ops::Range;
+
 use gpui::App;
 use gpui::AvailableSpace;
 use gpui::Bounds;
 use gpui::Element;
 use gpui::ElementId;
 use gpui::GlobalElementId;
+use gpui::Hsla;
 use gpui::InspectorElementId;
 use gpui::IntoElement;
 use gpui::LayoutId;
@@ -49,6 +52,8 @@ pub(crate) fn line(text: impl Into<SharedString>) -> Line {
     Line {
         text,
         elide: Elide::End,
+        marks: Vec::new(),
+        ink: None,
     }
 }
 
@@ -56,12 +61,44 @@ pub(crate) fn line(text: impl Into<SharedString>) -> Line {
 pub(crate) struct Line {
     text: SharedString,
     elide: Elide,
+    marks: Vec<Range<usize>>,
+    ink: Option<Hsla>,
 }
 
 impl Line {
     /// Where the line loses letters when it is too wide.
     pub(crate) fn elide(self, elide: Elide) -> Self {
         Self { elide, ..self }
+    }
+
+    /// Draws `ink` behind the parts of the text at `places`, which are in order and apart, as far
+    /// as a line that loses letters from its end still shows them.
+    pub(crate) fn marked(self, places: Vec<Range<usize>>, ink: Hsla) -> Self {
+        Self {
+            marks: places,
+            ink: Some(ink),
+            ..self
+        }
+    }
+
+    fn runs(&self, style: &TextStyle, shown: &str, kept: usize) -> Vec<TextRun> {
+        let mut runs = Vec::with_capacity(self.marks.len() * 2 + 1);
+        let mut at = 0;
+        for place in &self.marks {
+            let (from, to) = (place.start.min(kept), place.end.min(kept));
+            if from >= to {
+                break;
+            }
+            runs.push(style.to_run(from - at));
+            runs.push(TextRun {
+                background_color: self.ink,
+                ..style.to_run(to - from)
+            });
+            at = to;
+        }
+        runs.push(style.to_run(shown.len() - at));
+        runs.retain(|run| run.len > 0);
+        runs
     }
 }
 
@@ -124,16 +161,22 @@ impl Element for Line {
         let style = window.text_style();
         let font_size = style.font_size.to_pixels(window.rem_size());
         let run = style.to_run(self.text.len());
-        let shown = fitted(
+        let cut = fitted(
             &self.text,
             &run,
             font_size,
             bounds.size.width,
             self.elide,
             window,
-        )
-        .unwrap_or_else(|| self.text.clone());
-        let shown = shape(shown, &style, font_size, window);
+        );
+        let kept = cut
+            .as_ref()
+            .map_or(self.text.len(), |cut| cut.len() - ELLIPSIS.len());
+        let shown = cut.unwrap_or_else(|| self.text.clone());
+        let runs = self.runs(&style, &shown, kept);
+        let shown = window
+            .text_system()
+            .shape_line(shown, font_size, &runs, None);
         Some((shown, window.line_height()))
     }
 
@@ -148,6 +191,9 @@ impl Element for Line {
         cx: &mut App,
     ) {
         if let Some((shown, height)) = shown.take() {
+            shown
+                .paint_background(bounds.origin, height, window, cx)
+                .ok();
             shown.paint(bounds.origin, height, window, cx).ok();
         }
     }

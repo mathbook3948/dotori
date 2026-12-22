@@ -449,6 +449,11 @@ impl TextInput {
     }
 
     /// Puts the caret at the start of the text, with nothing selected.
+    pub(crate) fn select_whole(&mut self, cx: &mut Context<Self>) {
+        self.move_to(0, cx);
+        self.select_to(self.content.len(), cx)
+    }
+
     pub(crate) fn caret_to_start(&mut self, cx: &mut Context<Self>) {
         self.selected_range = 0..0;
         self.selection_reversed = false;
