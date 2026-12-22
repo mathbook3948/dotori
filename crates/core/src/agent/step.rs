@@ -101,9 +101,6 @@ fn on_received(
     at: SystemTime,
     host: Option<String>,
 ) -> Vec<Effect> {
-    if matches!(state.phase, Phase::Stopping { .. }) {
-        return Vec::new();
-    }
     let key = MessageKey {
         channel: channel.clone(),
         message: incoming.id.clone(),

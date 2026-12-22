@@ -1227,7 +1227,25 @@ fn shutdown_waits_for_running_tools() {
     assert!(h.stopped());
     assert!(h.model_calls().is_empty());
     assert_eq!(tool_results(&h.state.conversation), vec!["t1"]);
-    assert_eq!(heard(&h.state.conversation), vec!["read the notes"]);
+}
+
+#[test]
+fn what_the_owner_says_while_dotori_stops_is_kept_for_the_next_start() {
+    let mut h = Harness::new();
+    h.owner_says("read the notes");
+    h.model_answers(vec![use_tool("t1")]);
+    h.shut_down();
+
+    h.owner_says("are you there");
+    h.owner_says_on_slack_alone("C1", "and here");
+
+    assert!(h.model_calls().is_empty());
+    assert_eq!(
+        heard(&h.state.conversation),
+        vec!["read the notes", "are you there", "and here"]
+    );
+    h.tool_returns(Ok(String::from("notes")));
+    assert!(h.stopped());
 }
 
 #[test]
