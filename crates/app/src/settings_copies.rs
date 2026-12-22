@@ -1,5 +1,5 @@
 //! Keeps the settings that mean the same on every PC the same on all of them: the model and the
-//! kind of coding agent that carries the conversation, Slack,
+//! kind of coding agent that carries the conversation, whether commands ask first, Slack,
 //! Telegram, Discord, memory search, dictation, the assistant's name and icon, the owner's instructions, the
 //! language, and the connectors. What belongs to one machine, such as how other PCs reach it, its
 //! browser, its coding agent, and a connector started as a program or reached on that PC, stays
@@ -23,6 +23,7 @@ use crate::instructions;
 use crate::language::Language;
 use crate::main_session::Linked;
 use crate::settings::AssistantSettings;
+use crate::settings::COMMANDS_ASK;
 use crate::settings::DictationSettings;
 use crate::settings::DiscordSettings;
 use crate::settings::MemorySettings;
@@ -46,6 +47,8 @@ pub(crate) struct Shared {
     pub(crate) model: ModelSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) chat_agent: Option<RunnerKind>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) commands_ask: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) slack: Option<SlackSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -80,6 +83,8 @@ pub(crate) struct Times {
     #[serde(default)]
     pub(crate) chat_agent: i64,
     #[serde(default)]
+    pub(crate) commands_ask: i64,
+    #[serde(default)]
     pub(crate) slack: i64,
     #[serde(default)]
     pub(crate) memory: i64,
@@ -103,6 +108,7 @@ impl Times {
         Self {
             model: time("model"),
             chat_agent: time("chat_agent"),
+            commands_ask: time(COMMANDS_ASK),
             slack: time("slack"),
             memory: time("memory"),
             dictation: time("dictation"),
@@ -119,6 +125,7 @@ impl Times {
         Self {
             model: changed(self.model),
             chat_agent: changed(self.chat_agent),
+            commands_ask: changed(self.commands_ask),
             slack: changed(self.slack),
             memory: changed(self.memory),
             dictation: changed(self.dictation),
@@ -177,6 +184,7 @@ impl Shared {
         Self {
             model: settings.model.clone(),
             chat_agent: settings.chat_agent,
+            commands_ask: settings.commands_ask,
             slack: settings.slack.clone(),
             memory: settings.memory.clone(),
             dictation: settings.dictation.clone(),
@@ -248,6 +256,12 @@ impl SettingsCopies {
             if times.chat_agent > mine.chat_agent && shared.chat_agent != settings.chat_agent {
                 settings.chat_agent = shared.chat_agent;
                 taken.push(("chat_agent", times.chat_agent));
+            }
+            if times.commands_ask > mine.commands_ask
+                && shared.commands_ask != settings.commands_ask
+            {
+                settings.commands_ask = shared.commands_ask;
+                taken.push((COMMANDS_ASK, times.commands_ask));
             }
             if times.slack > mine.slack && shared.slack != settings.slack {
                 settings.slack = shared.slack;
@@ -344,6 +358,7 @@ impl SettingsCopies {
         if [
             times.model,
             times.chat_agent,
+            times.commands_ask,
             times.slack,
             times.memory,
             times.dictation,

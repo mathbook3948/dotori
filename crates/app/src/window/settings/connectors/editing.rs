@@ -124,7 +124,7 @@ impl SettingsView {
             by_program: program.is_some(),
             ask: match &editing {
                 Some(server) => server.ask,
-                None if preset.is_some_and(|preset| preset.asks) => Ask::Changes,
+                None if preset.is_some_and(|preset| preset.asks) => Ask::Auto,
                 None => Ask::Never,
             },
             asks_client: client_id.is_some(),

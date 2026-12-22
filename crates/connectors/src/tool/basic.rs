@@ -194,7 +194,7 @@ impl BasicTools {
                         "command": { "type": "string" },
                         "purpose": {
                             "type": "string",
-                            "description": "What the command does, in one short sentence in the owner's language. The owner reads it on the card before allowing the command."
+                            "description": "What the command does, in one short sentence in the owner's language. The owner reads it when the command waits for their OK."
                         },
                         "folder": { "type": "string" },
                         "seconds": { "type": "integer", "minimum": 1, "description": "How long it may run." }

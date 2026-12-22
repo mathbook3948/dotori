@@ -42,6 +42,7 @@ mod history;
 mod home;
 mod idle;
 mod instructions;
+mod judge;
 mod keychain;
 mod language;
 mod link;

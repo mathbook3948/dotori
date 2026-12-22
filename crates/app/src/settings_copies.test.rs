@@ -780,6 +780,31 @@ fn addresses_on_this_pc_are_told_in_every_spelling() {
 }
 
 #[test]
+fn commands_made_to_ask_on_one_pc_ask_on_another_and_stop_there_too() {
+    let here = pc("commands-ask-here");
+    let there = pc("commands-ask-there");
+    for copies in [&here, &there] {
+        save(copies, &Settings::default());
+    }
+    for ask in [true, false] {
+        Settings::change_part(&here.settings, COMMANDS_ASK, |settings| {
+            settings.commands_ask = ask;
+        })
+        .expect("kept");
+        let changed = here.current().expect("read");
+
+        assert!(
+            there
+                .take(changed.times, changed.shared, Vec::new(), false)
+                .expect("taken")
+        );
+
+        let taken = Settings::load(&there.settings).expect("loaded");
+        assert_eq!(taken.commands_ask, ask);
+    }
+}
+
+#[test]
 fn the_agent_chosen_for_the_conversation_on_one_pc_is_taken_by_another() {
     let here = pc("chat-agent-here");
     let there = pc("chat-agent-there");

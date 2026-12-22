@@ -300,12 +300,20 @@ fn still_joining(home: &Home, built: bool) -> bool {
     false
 }
 
-/// The calls that wait for the owner: those of the servers the settings make ask, and the ones
-/// that always do.
+/// The calls that wait for the owner: those of the servers the settings make ask, commands and
+/// file changes when the settings make them ask, and the ones that always do. A judge reads the
+/// commands and file changes that do not wait, and what the servers left to it change.
 pub(crate) fn asked(settings: &Settings) -> Asked {
     let mut asked = settings.asked();
     for tool in confirm::ALWAYS {
         asked.always(tool);
+    }
+    for tool in confirm::COMMANDS {
+        if settings.commands_ask {
+            asked.always(tool);
+        } else {
+            asked.judge(tool);
+        }
     }
     asked
 }
