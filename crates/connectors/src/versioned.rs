@@ -23,6 +23,11 @@ pub fn format(upgrades: &[Upgrade<'_>]) -> i64 {
 
 /// Opens the SQLite file at `path`, sets the connection up with `pragmas`, and on a new file
 /// makes its tables with `schema` and marks it with the format [`format`] gives for `upgrades`.
+/// A new file is made beside `path`, flushed to the disk and moved there whole unless another
+/// process put its own there first, so no process sees a file half made or waits for one to be
+/// made. The tables are made at `path` itself only on a disk without such a move, in an empty
+/// file, or where a removed file left its journal or WAL, which SQLite would play into a file
+/// moved in beside it. Only the user can read a file made here.
 /// A file in an older format is moved to it through the steps it has not had yet, then `schema`
 /// adds the tables it lacks, all in one transaction, so a failed step leaves the file as it was.
 /// A file in a newer format, or with tables but no format, is refused. A file already in the
@@ -42,6 +47,11 @@ pub fn open(
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     }
+    if !path.exists() && !left_a_log(path) {
+        publish(path, pragmas, schema, version)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    there(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let fail = |error: rusqlite::Error| format!("{}: {error}", path.display());
     let connection = Connection::open(path).map_err(fail)?;
     connection.busy_timeout(BUSY).map_err(fail)?;
@@ -103,6 +113,53 @@ pub fn open(
         ));
     }
     Ok(connection)
+}
+
+fn there(path: &Path) -> std::io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path).map(drop)
+}
+
+fn left_a_log(path: &Path) -> bool {
+    ["-journal", "-wal"].iter().any(|end| {
+        let mut log = path.as_os_str().to_owned();
+        log.push(end);
+        Path::new(&log).exists()
+    })
+}
+
+fn publish(
+    path: &Path,
+    pragmas: &str,
+    schema: &str,
+    version: i64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let folder = path
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(".new-");
+    let draft = tempfile::Builder::new()
+        .prefix(&name)
+        .tempfile_in(folder)?
+        .into_temp_path();
+    let connection = Connection::open(&draft)?;
+    connection.execute_batch(pragmas)?;
+    connection.execute_batch("PRAGMA synchronous = OFF")?;
+    connection.execute_batch(schema)?;
+    connection.pragma_update(None, "user_version", version)?;
+    in_wal(&connection)?;
+    connection.close().map_err(|(_, error)| error)?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&draft)?
+        .sync_all()?;
+    let _ = draft.persist_noclobber(path);
+    Ok(())
 }
 
 fn has_tables(connection: &Connection) -> rusqlite::Result<bool> {
