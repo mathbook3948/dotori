@@ -1103,9 +1103,17 @@ async fn scripted(
                 _ => script(&message),
             };
             let _ = seen_tx.send((head.to_ascii_lowercase(), message));
-            let body = json!({ "jsonrpc": "2.0", "id": id, "result": reply }).to_string();
+            let status = reply
+                .get("httpStatus")
+                .and_then(Value::as_u64)
+                .unwrap_or(200);
+            let body = if status == 200 {
+                json!({ "jsonrpc": "2.0", "id": id, "result": reply }).to_string()
+            } else {
+                String::new()
+            };
             let response = format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
                 body.len(),
                 body
             );
@@ -1130,6 +1138,63 @@ async fn calls(
         }
     }
     found
+}
+
+#[tokio::test]
+async fn an_answer_the_server_could_not_take_can_be_given_again() {
+    let answers = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let tried = Arc::clone(&answers);
+    let (url, _seen) = scripted(Arc::new(move |message: &Value| {
+        match message["method"].as_str().unwrap_or_default() {
+            "tools/list" => one_tool("book"),
+            _ => match message["params"].get("inputResponses") {
+                None => json!({
+                    "resultType": "input_required",
+                    "inputRequests": { "when": { "method": "elicitation/create", "params": {
+                        "mode": "form",
+                        "message": "Which day?",
+                        "requestedSchema": { "type": "object", "properties": { "date": { "type": "string" } }, "required": ["date"] },
+                    } } },
+                }),
+                Some(_) if tried.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 => {
+                    json!({ "httpStatus": 503 })
+                }
+                Some(_) => json!({ "resultType": "complete", "content": [{ "type": "text", "text": "booked" }] }),
+            },
+        }
+    }))
+    .await;
+    let mut set = RelaySet::default();
+    let failed = set
+        .connect(vec![RelayConfig {
+            name: String::from("travel"),
+            reach: Reach::Http {
+                url,
+                auth: Auth::None,
+            },
+        }])
+        .await;
+    assert!(failed.is_empty(), "{failed:?}");
+    let tools = set.tools();
+    let named = |name: &str| {
+        tools
+            .iter()
+            .find(|tool| tool.name() == name)
+            .expect("the tool")
+    };
+    let told = named("travel__book")
+        .call(json!({ "where": "Jeju" }))
+        .await
+        .expect("told");
+    assert!(told.contains("`q1`"), "{told}");
+    let given = json!({ "request": "q1", "answers": { "when": { "action": "accept", "content": { "date": "2026-12-24" } } } });
+
+    let lost = named("travel__answer_question").call(given.clone()).await;
+    assert!(lost.is_err(), "{lost:?}");
+    let again = named("travel__answer_question").call(given).await;
+
+    assert_eq!(again.as_deref(), Ok("booked"));
+    assert_eq!(answers.load(std::sync::atomic::Ordering::SeqCst), 2);
 }
 
 #[tokio::test]

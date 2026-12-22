@@ -308,14 +308,19 @@ impl Skills {
     /// Takes another PC's skills. For each, the one changed later wins: its files replace the
     /// folder as a whole, or its removal removes the folder. A skill whose name, paths or sizes
     /// do not pass the checks, or that this PC cannot write, is left out and tried again at the next
-    /// copy.
+    /// copy. Removals do not count toward the most skills taken.
     pub(crate) fn take(&self, copies: Vec<SkillCopy>, now_ms: i64) -> Result<Taken, String> {
         self.with(|connection| {
             self.look(connection, now_ms)?;
             let fail = |error: rusqlite::Error| error.to_string();
             let mut kept = rows(connection).map_err(fail)?;
             let mut taken = Taken::default();
-            for copy in copies.into_iter().take(skills::MAX_SKILLS) {
+            let mut kept_ones = 0;
+            let within = copies.into_iter().filter(|copy| {
+                kept_ones += usize::from(!copy.removed);
+                copy.removed || kept_ones <= skills::MAX_SKILLS
+            });
+            for copy in within {
                 if !skills::is_name(&copy.name) {
                     taken
                         .refused

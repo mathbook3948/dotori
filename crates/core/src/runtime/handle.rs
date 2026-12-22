@@ -73,6 +73,7 @@ impl Agent {
             Arc::clone(&acks),
         );
         shell.record(&state.conversation[loaded..]);
+        let _ = tx.send(Event::Resumed).await;
         let done = tokio::spawn(shell.run(state));
         Ok(Self { tx, done, acks })
     }

@@ -150,7 +150,9 @@ impl Doorway {
                 let task = tokio::spawn(async move {
                     let proved = time::timeout(PROVE_WAIT, answer(&mut stream, name, &secret));
                     if matches!(proved.await, Ok(Ok(true))) {
-                        let _ = proven_tx.send(stream).await;
+                        tokio::spawn(async move {
+                            let _ = proven_tx.send(stream).await;
+                        });
                     }
                 });
                 waiting.push_back(task.abort_handle());

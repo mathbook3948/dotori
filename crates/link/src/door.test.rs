@@ -142,6 +142,40 @@ async fn silent_dialers_never_keep_a_proving_one_out() {
 }
 
 #[tokio::test]
+async fn silent_dialers_never_push_out_one_that_proved_itself_and_waits_to_be_taken() {
+    let (door, mut proven) = admitted(Name::Daemon).await;
+    let mut proved = Vec::new();
+    for _ in 0..3 {
+        proved.push(door.dial().await.expect("dialed"));
+    }
+    let mut silent = Vec::new();
+    for _ in 0..UNPROVEN * 2 {
+        silent.push(
+            TcpStream::connect(("127.0.0.1", door.port))
+                .await
+                .expect("connected"),
+        );
+    }
+    let last = door.dial().await.expect("dialed");
+
+    for _ in 0..4 {
+        let mut answered = time::timeout(WAIT, proven.next())
+            .await
+            .expect("in time")
+            .expect("a proven connection");
+        answered.write_all(b"in\n").await.expect("sent");
+    }
+    for mut dialed in proved.into_iter().chain([last]) {
+        let mut heard = [0u8; 3];
+        time::timeout(WAIT, dialed.read_exact(&mut heard))
+            .await
+            .expect("in time")
+            .expect("still open");
+        assert_eq!(&heard, b"in\n");
+    }
+}
+
+#[tokio::test]
 async fn a_line_longer_than_allowed_is_refused_and_shorter_ones_come_whole() {
     let (mut write, read) = tokio::io::duplex(1024);
     let mut lines = Lines::new(read, 8);
