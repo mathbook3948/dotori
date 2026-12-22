@@ -159,7 +159,13 @@ impl RoutineChannel {
         tokio::spawn(async move {
             let now = Timestamp::now().as_millisecond();
             let source = routines.source(&routine.stem);
-            if let Err(error) = routines.fired(&routine, slot, now) {
+            let once = routine.meta.schedule.once();
+            let fired = if once {
+                Ok(())
+            } else {
+                routines.fired(&routine, slot, now)
+            };
+            if let Err(error) = fired {
                 eprintln!("dotori: routine {} was not run: {error}", routine.stem);
             } else {
                 let came = match source {
@@ -188,6 +194,9 @@ impl RoutineChannel {
                     .unwrap_or_default();
                 match came {
                     Ok(checked) => {
+                        if once && let Err(error) = routines.fired(&routine, slot, now) {
+                            eprintln!("dotori: routine {} stays: {error}", routine.stem);
+                        }
                         if let Some(fired) = checked.fired
                             && let Some(incoming) = incoming(&routine, slot, Some(&fired))
                         {
