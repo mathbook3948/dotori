@@ -99,6 +99,15 @@ pub(crate) fn replaced(vault: &Vault, name: &str) -> Result<Option<Vec<String>>,
     ))
 }
 
+/// The value itself of the named secret the vault keeps as `text` under `name`. `None` when
+/// `name` is not a named secret's or `text` does not read as one.
+pub(crate) fn value_of(name: &str, text: &Secret<String>) -> Option<Secret<String>> {
+    name.strip_prefix(PREFIX)?;
+    serde_json::from_str::<Stored>(text.expose())
+        .ok()
+        .map(|stored| stored.value)
+}
+
 /// Keeps `value` under `name`, sent only to `hosts`, in place of a secret of that name.
 pub(crate) fn keep(vault: &Vault, name: &str, value: &str, hosts: &[String]) -> Result<(), String> {
     let value = value.trim();

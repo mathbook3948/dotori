@@ -197,13 +197,14 @@ fn seen_by_the_owner(entry: &Entry) -> Result<(), String> {
         if !markdown {
             continue;
         }
-        let Some(tag) = line
-            .trim_start()
-            .strip_prefix("```")
-            .filter(|tag| !tag.contains('`'))
-        else {
+        let line = line.trim_start();
+        let Some(mark) = line.chars().next().filter(|mark| matches!(mark, '`' | '~')) else {
             continue;
         };
+        let tag = line.trim_start_matches(mark);
+        if line.len() - tag.len() < 3 || (mark == '`' && tag.contains('`')) {
+            continue;
+        }
         let tag = tag.trim();
         let plain = tag.len() <= MAX_FENCE_TAG
             && tag.bytes().all(|byte| {
