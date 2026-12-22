@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useState, type ComponentRef, type RefObject } from "react";
+import { useRef, useState, type ComponentRef, type RefObject } from "react";
 import { Image, Pressable, Text, TextInput, View } from "react-native";
 import { camera, files, photos } from "../attach/pick";
 import type { Line } from "../link/link";
@@ -34,8 +34,8 @@ export function Composer({
   readonly scheme: Scheme;
 }) {
   const [draft, setDraft] = useState("");
-  const [typing, setTyping] = useState(false);
   const [written, setWritten] = useState({ id: 0, focused: false });
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
   const palette = palettes[scheme];
   const off = !ready || (draft.trim() === "" && drafts.length === 0);
 
@@ -48,7 +48,8 @@ export function Composer({
       browser.putOff();
       tap();
       setDraft("");
-      setWritten({ id: written.id + 1, focused: typing });
+      const focused = input.current?.isFocused() ?? false;
+      setWritten((was) => ({ id: was.id + 1, focused }));
     }
   }
 
@@ -112,9 +113,8 @@ export function Composer({
             <TextInput
               key={written.id}
               testID="composer"
+              ref={input}
               autoFocus={written.focused}
-              onFocus={() => setTyping(true)}
-              onBlur={() => setTyping(false)}
               style={styles.input}
               value={draft}
               onChangeText={setDraft}
