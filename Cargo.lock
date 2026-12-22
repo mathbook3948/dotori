@@ -3840,9 +3840,9 @@ checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 
 [[package]]
 name = "hwpleaf"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b38b74a5c70fbe43f9d3a6ada77736514462fdf8054b8e3675904d6fd98befc1"
+checksum = "20ec66470af5b33b608a03d7a3afa028473abd1cbc2f753c47d0094d3f5f4494"
 dependencies = [
  "miniz_oxide 0.9.1",
  "quick-xml 0.42.0",
@@ -5732,9 +5732,9 @@ dependencies = [
 
 [[package]]
 name = "ocrleaf"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "85f9e8abda4791beb52ae049dcf52957da8333b34084cdd37fea50159cba60aa"
+checksum = "189519b956f9c8ba7b5b7ac3c4a7174dfb41b8acf6642b5b579ad786c87eb5b0"
 
 [[package]]
 name = "once_cell"
@@ -5936,9 +5936,9 @@ dependencies = [
 
 [[package]]
 name = "pdfleaf"
-version = "0.1.24"
+version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2ac7e34a4d28f7a63b357356fa1978291a94fb7c45ae2b6c4417e96794b67a2"
+checksum = "d968895dd491f36b0d460463f21d87e63f2935f4a1ebdbc2e6a3df7fbef0874f"
 dependencies = [
  "hayro-ccitt",
  "hayro-jbig2",
