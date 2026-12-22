@@ -140,10 +140,13 @@ impl Remote {
             }
             other => other,
         };
-        if let Err(failure) = &last
-            && failure.wants_login()
-        {
-            self.states.turn_away(&self.config.name);
+        match &last {
+            Err(failure) if failure.wants_login() => self
+                .states
+                .turn_away(&self.config.name, failure.refused_token()),
+            Err(_) => {}
+            Ok(_) if method == "tools/call" => self.states.let_in(&self.config.name),
+            Ok(_) => {}
         }
         last
     }

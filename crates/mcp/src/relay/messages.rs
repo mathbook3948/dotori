@@ -150,6 +150,10 @@ impl Failure {
         }
     }
 
+    pub(super) fn refused_token(&self) -> bool {
+        matches!(self, Self::Status { status: 401, .. })
+    }
+
     pub(super) fn modern(&self) -> Option<(i64, Value)> {
         let (code, data) = match self {
             Self::Rpc { code, data, .. } => (*code, data.clone()),
