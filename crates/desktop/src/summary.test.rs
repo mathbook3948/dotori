@@ -244,3 +244,21 @@ fn an_empty_window_says_it_shows_nothing() {
         "(the window shows no text or controls)"
     );
 }
+
+#[test]
+fn an_empty_element_that_keeps_a_place_leaves_no_line_and_moves_no_number() {
+    let root = node(
+        Role::Group,
+        "",
+        vec![
+            node(Role::Button, "Back", Vec::new()),
+            node(Role::Other, "", Vec::new()),
+            node(Role::Button, "Next", Vec::new()),
+        ],
+    );
+
+    let summary = shown(root);
+
+    assert_eq!(summary.text, "[1] button: Back\n[2] button: Next");
+    assert_eq!(summary.refs[1].path, [2]);
+}

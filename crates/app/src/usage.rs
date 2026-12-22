@@ -176,15 +176,16 @@ impl Usage {
 
     fn grown_after(&self, seq: i64) -> Result<(Vec<Row>, i64), String> {
         self.with(|connection| {
+            let snapshot = connection.unchecked_transaction()?;
             let rows = read(
-                connection,
+                &snapshot,
                 &format!(
                     "SELECT {COLUMNS} FROM usage WHERE seq > ?1 \
                      AND counter = (SELECT value FROM meta WHERE key = 'counter')"
                 ),
                 [seq],
             )?;
-            Ok((rows, seq_of(connection)?))
+            Ok((rows, seq_of(&snapshot)?))
         })
     }
 
