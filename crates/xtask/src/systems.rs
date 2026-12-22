@@ -5,7 +5,8 @@
 //! platform, neither inside the file nor on the `mod` line that brings it in, and it is no build
 //! script. Guard rules, the
 //! design tokens and the other workflows are read the same way on every system. So is a text
-//! that a source builds in with `include_str!`, which still needs the Rust checks. Every other file
+//! that a source builds in with `include_str!` under a path written out as one string, which still
+//! needs the Rust checks. Every other file
 //! that the Rust checks read, such as a manifest, a tool version or a fixture, counts as able to.
 //! The main branch runs every system on every push, so what this lets through is seen there.
 

@@ -44,7 +44,8 @@ impl Exclusive {
         }
     }
 
-    /// Whether a process holds the lock right now.
+    /// Whether a process holds the lock right now. The check itself holds the lock while it
+    /// looks, far shorter than the time `try_take_within` keeps trying for.
     pub(crate) fn held(path: &Path) -> Result<bool, String> {
         if !path.exists() {
             return Ok(false);
