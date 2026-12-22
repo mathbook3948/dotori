@@ -110,7 +110,7 @@ impl Swap {
             Self::Bundle { staged, bundle } => trade(staged, bundle),
             Self::Files { staged, folder } => move_in(staged, folder),
             Self::Package { package, sha256 } => {
-                let program = std::env::current_exe().map_err(|error| error.to_string())?;
+                let program = dotori_native::own_program().map_err(|error| error.to_string())?;
                 if !root_owned(&program) {
                     return Err(format!(
                         "{} is not a program only root can change",

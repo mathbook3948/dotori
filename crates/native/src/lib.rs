@@ -216,6 +216,29 @@ pub fn let_any_process_come_to_front() {
     }
 }
 
+/// The file this program runs from. Linux names a file that was replaced while it runs, as an
+/// update does, with ` (deleted)` at its end; the file now at that place is given instead.
+pub fn own_program() -> std::io::Result<std::path::PathBuf> {
+    std::env::current_exe().map(|program| in_place(program, |path| path.is_file()))
+}
+
+fn in_place(
+    program: std::path::PathBuf,
+    there: impl Fn(&std::path::Path) -> bool,
+) -> std::path::PathBuf {
+    const REPLACED: &str = " (deleted)";
+    if !cfg!(target_os = "linux") || there(&program) {
+        return program;
+    }
+    match program
+        .to_str()
+        .and_then(|text| text.strip_suffix(REPLACED))
+    {
+        Some(place) if there(std::path::Path::new(place)) => std::path::PathBuf::from(place),
+        _ => program,
+    }
+}
+
 /// A command that runs `program` the way dotori starts every other program: found by
 /// [`find_program`] when it names no folder, with [`search_folders`] as its `PATH`, and on
 /// Windows without a console window of its own, since dotori is a windowed program with no

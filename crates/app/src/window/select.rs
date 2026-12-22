@@ -81,13 +81,21 @@ impl State {
         (anchor != head).then(|| (anchor.min(head), anchor.max(head)))
     }
 
-    fn marked_in(&self, key: Key, len: usize) -> Option<Range<usize>> {
+    fn marked_in(&self, key: Key, text: &str) -> Option<Range<usize>> {
         let (start, end) = self.ends()?;
         if key < start.key || key > end.key {
             return None;
         }
-        let from = if key == start.key { start.byte } else { 0 };
-        let to = if key == end.key { end.byte } else { len };
+        let from = if key == start.key {
+            text.floor_char_boundary(start.byte)
+        } else {
+            0
+        };
+        let to = if key == end.key {
+            text.floor_char_boundary(end.byte)
+        } else {
+            text.len()
+        };
         (from < to).then_some(from..to)
     }
 
@@ -132,6 +140,10 @@ impl State {
         let text = |index: usize| line[index].text.as_ref();
         let joined = |index: usize| index > 0 && line[index].joint == Joint::Joined;
         let here = text(at.key.piece);
+        let at = Spot {
+            byte: here.floor_char_boundary(at.byte),
+            ..at
+        };
         let kind = match (
             here[at.byte..].chars().next(),
             here[..at.byte].chars().last(),
@@ -375,7 +387,7 @@ impl Selection {
                 let key = Key { line, piece };
                 let within = written.text.is_empty() && key > start.key && key <= end.key;
                 let Some(range) = state
-                    .marked_in(key, written.text.len())
+                    .marked_in(key, &written.text)
                     .or(within.then_some(0..0))
                 else {
                     continue;
@@ -470,7 +482,7 @@ impl Pen {
         self.next.set(key.piece + 1);
         let mut state = self.selection.0.borrow_mut();
         let len = text.len();
-        let range = state.marked_in(key, len);
+        let range = state.marked_in(key, &text);
         let goes_on = state.ends().is_some_and(|(_, end)| end.key > key);
         let through = spaced && goes_on && range == Some(0..len);
         let color = self.marked.get().or(state.marked);

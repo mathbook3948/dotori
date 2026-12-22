@@ -27,7 +27,7 @@ pub(crate) fn settle(store: &PcStore) {
     if !REGISTERS {
         return;
     }
-    let program = match env::current_exe() {
+    let program = match dotori_native::own_program() {
         Ok(program) => program,
         Err(error) => {
             eprintln!("dotori: cannot find its own program: {error}");
@@ -66,7 +66,7 @@ pub(crate) fn choose(store: &PcStore, on: bool) -> Result<(), String> {
     if !REGISTERS {
         return store.set_starts_at_login(on);
     }
-    let program = env::current_exe().map_err(|error| error.to_string())?;
+    let program = dotori_native::own_program().map_err(|error| error.to_string())?;
     write(&program, on)?;
     store.set_starts_at_login(on).inspect_err(|_| {
         let _ = write(&program, !on);

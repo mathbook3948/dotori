@@ -85,7 +85,7 @@ pub(crate) const OLD_COMMAND: &str = "sandbox";
 
 /// The command that sets the sandbox up, for the owner to run in a terminal.
 pub(crate) fn by_hand() -> String {
-    let program = std::env::current_exe()
+    let program = dotori_native::own_program()
         .map(|path| path.display().to_string())
         .unwrap_or_else(|_| String::from("dotori"));
     format!(
@@ -106,7 +106,7 @@ pub(crate) fn needs_admin() -> bool {
 /// Runs `dotori protect install` as root: through `pkexec` unless dotori is root already. It
 /// waits until that ends.
 pub(crate) fn set_up() -> Result<(), Failure> {
-    let program = std::env::current_exe().map_err(|_| Failure::Other)?;
+    let program = dotori_native::own_program().map_err(|_| Failure::Other)?;
     if needs_admin() && !root_owned(&program) {
         return Err(Failure::UnsafePlace);
     }

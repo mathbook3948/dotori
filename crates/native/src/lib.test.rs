@@ -271,3 +271,18 @@ fn a_process_is_known_by_its_start_and_ended_by_its_id() {
 
     assert!(!process_runs(id));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_program_replaced_while_it_runs_is_the_file_now_in_its_place() {
+    use std::path::Path;
+    use std::path::PathBuf;
+    let named = PathBuf::from("/opt/dotori/dotori (deleted)");
+    let new = |path: &Path| path == Path::new("/opt/dotori/dotori");
+    assert_eq!(
+        in_place(named.clone(), new),
+        PathBuf::from("/opt/dotori/dotori")
+    );
+    assert_eq!(in_place(named.clone(), |_| true), named);
+    assert_eq!(in_place(named.clone(), |_| false), named);
+}
