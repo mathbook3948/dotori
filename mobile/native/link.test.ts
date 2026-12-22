@@ -132,7 +132,7 @@ test(
       throw new Error(`the kept PC did not open: ${opened.why}`);
     }
     const link = opened.link;
-    const { heard, kept, said } = listened(link);
+    const { heard, kept: paths, said } = listened(link);
     const answered = said("re: back again");
     link.say("back again", null, []);
     await answered;
@@ -151,7 +151,7 @@ test(
     await photo;
     const sent = heard.at(-2)?.files ?? [];
     expect(sent.map((file) => file.name)).not.toEqual(["Dot One.PNG"]);
-    expect(kept).toEqual([{ id: "1:Dot One.PNG", path: sent[0]?.id ?? "" }]);
+    expect(paths).toEqual([{ id: "1:Dot One.PNG", path: sent[0]?.id ?? "" }]);
     link.close();
   },
   WAIT_MS,
