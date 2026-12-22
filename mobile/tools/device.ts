@@ -171,90 +171,6 @@ function bundled(out: ReadableStream<Uint8Array>): Bundled {
   };
 }
 
-async function logShot(name: string, png: string): Promise<void> {
-  const jpg = png.replace(/\.png$/, ".jpg");
-  await $`sips -Z ${LOGGED_SIDE} -s format jpeg -s formatOptions ${LOGGED_QUALITY} ${png} --out ${jpg}`
-    .quiet()
-    .nothrow();
-  if (!(await Bun.file(jpg).exists())) {
-    process.stdout.write(`probe ${name} missing\n`);
-    return;
-  }
-  const logged = Buffer.from(await Bun.file(jpg).arrayBuffer());
-  process.stdout.write(`shot ${name} ${logged.toString("base64")}\n`);
-}
-
-async function typedProbe(udid: string, asked: string): Promise<void> {
-  const shots = `${mobile}shots/`;
-  await $`xcrun simctl ui ${udid} appearance light`;
-  await $`xcrun simctl ui ${udid} content_size ${IOS_TEXT}`;
-  await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
-  await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${`dotori://?sample=1${asked}`}`;
-  await $`open -a Simulator`.nothrow();
-  await Bun.sleep(SETTLE_MS);
-  const bounds =
-    await $`osascript -e ${'tell application "System Events" to tell process "Simulator" to get {position, size} of window 1'}`
-      .nothrow()
-      .text();
-  process.stdout.write(`probe bounds ${bounds}\n`);
-  await $`screencapture -x ${shots}mac-0.png`.nothrow();
-  await logShot("probe-mac-0", `${shots}mac-0.png`);
-  const [left = 0, top = 0, width = 0, height = 0] = bounds
-    .split(",")
-    .map((part) => Number(part.trim()));
-  const clicker = `${shots}click.swift`;
-  await Bun.write(
-    clicker,
-    [
-      "import CoreGraphics",
-      "import Foundation",
-      "let a = CommandLine.arguments",
-      "let p = CGPoint(x: Double(a[1])!, y: Double(a[2])!)",
-      "for t in [CGEventType.leftMouseDown, CGEventType.leftMouseUp] {",
-      "  CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)!.post(tap: .cghidEventTap)",
-      "  usleep(150000)",
-      "}",
-    ].join("\n"),
-  );
-  const click = async (x: number, y: number) => {
-    const out =
-      await $`swift ${clicker} ${String(Math.round(left + width * x))} ${String(Math.round(top + height * y))}`
-        .nothrow()
-        .quiet();
-    process.stdout.write(
-      `probe click ${String(x)} ${String(y)} -> ${String(out.exitCode)} ${out.stderr.toString().slice(0, 300)}\n`,
-    );
-  };
-  const typed = (words: string) =>
-    `tell application "System Events" to keystroke "${words}"`;
-  await $`osascript -e ${'tell application "Simulator" to activate'}`.nothrow();
-  await Bun.sleep(2000);
-  await click(0.5, 0.9);
-  await Bun.sleep(3000);
-  await $`screencapture -x ${shots}mac-f.png`.nothrow();
-  await logShot("probe-mac-focus", `${shots}mac-f.png`);
-  const steps = [
-    typed(
-      "This is a fairly long message that should wrap onto a second line and then a third line too",
-    ),
-  ];
-  for (const step of steps) {
-    const out = await $`osascript -e ${step}`.nothrow().quiet();
-    process.stdout.write(
-      `probe step ${step.slice(0, 60)} -> ${String(out.exitCode)} ${out.stderr.toString().slice(0, 200)}\n`,
-    );
-    await Bun.sleep(2000);
-  }
-  await $`xcrun simctl io ${udid} screenshot ${shots}typed.png`.nothrow();
-  await logShot("probe-typed", `${shots}typed.png`);
-  await $`screencapture -x ${shots}mac-1.png`.nothrow();
-  await logShot("probe-mac-1", `${shots}mac-1.png`);
-  await click(0.84, 0.9);
-  await Bun.sleep(SETTLE_MS);
-  await $`xcrun simctl io ${udid} screenshot ${shots}sent.png`.nothrow();
-  await logShot("probe-sent", `${shots}sent.png`);
-}
-
 async function iosShot(): Promise<void> {
   await $`mkdir -p ${mobile}shots`;
   const udid = await phone();
@@ -343,7 +259,6 @@ async function iosShot(): Promise<void> {
         );
       }
     }
-    await typedProbe(udid, saying(WRAP_TALK));
   } finally {
     await $`xcrun simctl ui ${udid} content_size ${IOS_TEXT}`;
   }
