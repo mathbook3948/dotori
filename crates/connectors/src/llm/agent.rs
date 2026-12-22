@@ -4,10 +4,13 @@
 //! bridge that hands the call to dotori. A call becomes the reply of [`Model::complete`], and the
 //! next request's result for it answers the call, so dotori still runs every tool and keeps the
 //! conversation. When a request is not the last one carried on, a new session starts with the
-//! conversation retold.
+//! conversation retold. The agent has no tool of its own, so between a prompt or a result and its
+//! next call or answer it only waits for its model, and one that says nothing for [`STEP_WAIT`] is
+//! taken as stopped.
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
@@ -63,6 +66,7 @@ use crate::llm::transcript::Turn;
 /// The provider name in the traces of an agent's replies.
 pub(crate) const PROVIDER: &str = "coding-agent";
 const DONE: &str = "Done.";
+const STEP_WAIT: Duration = Duration::from_secs(30 * 60);
 
 /// How dotori starts the agent that carries its conversation.
 #[derive(Clone, Debug)]
@@ -567,9 +571,14 @@ impl Live {
     }
 
     async fn event(&mut self) -> Result<Event, ModelError> {
-        self.events
-            .recv()
+        tokio::time::timeout(STEP_WAIT, self.events.recv())
             .await
+            .map_err(|_| {
+                ModelError::other(format!(
+                    "the agent said nothing for {} minutes",
+                    STEP_WAIT.as_secs() / 60
+                ))
+            })?
             .ok_or_else(|| ModelError::other("the agent stopped"))
     }
 

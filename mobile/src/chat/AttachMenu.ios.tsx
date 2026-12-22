@@ -1,8 +1,14 @@
 import { Button, Host, Image, Menu } from "@expo/ui/swift-ui";
+import { contentShape, frame, shapes } from "@expo/ui/swift-ui/modifiers";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
 import type { Choices } from "./choices";
-import { ICON, type Sheet } from "./look";
+import { BUTTON, ICON, type Sheet } from "./look";
+
+const WHOLE_BUTTON = [
+  frame({ width: BUTTON, height: BUTTON }),
+  contentShape(shapes.rectangle()),
+];
 
 export function AttachMenu({
   choices,
@@ -17,7 +23,12 @@ export function AttachMenu({
     <Host style={styles.iconButton}>
       <Menu
         label={
-          <Image systemName="plus" size={ICON} color={palettes[scheme].muted} />
+          <Image
+            systemName="plus"
+            size={ICON}
+            color={palettes[scheme].muted}
+            modifiers={WHOLE_BUTTON}
+          />
         }
       >
         <Button

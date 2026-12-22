@@ -238,6 +238,33 @@ fn a_reading_cut_by_its_budget_says_which_limits_cut_it() {
 }
 
 #[test]
+fn a_control_whose_label_a_cut_reading_may_have_read_short_gets_no_number() {
+    let window = || {
+        node(
+            Role::Group,
+            "",
+            vec![
+                node(Role::Button, "", vec![node(Role::Text, "Open", Vec::new())]),
+                node(Role::Button, "", vec![node(Role::Text, "Sav", Vec::new())]),
+            ],
+        )
+    };
+
+    let whole = shown(window());
+    let cut = summarize(&tree(window(), vec![Limit::Nodes]), 40_000);
+
+    assert_eq!(whole.text, "[1] button: Open\n[2] button: Sav");
+    assert_eq!(
+        cut.text,
+        "[1] button: Open\nbutton: Sav\n\
+         [cut: the window has more elements than one reading takes]"
+    );
+    assert_eq!(cut.refs.len(), 1);
+    assert_eq!(cut.refs[0].near, None);
+    assert!(whole.refs[0].near.is_some());
+}
+
+#[test]
 fn an_empty_window_says_it_shows_nothing() {
     assert_eq!(
         shown(node(Role::Group, "", Vec::new())).text,

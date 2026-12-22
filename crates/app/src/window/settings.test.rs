@@ -3470,6 +3470,43 @@ fn a_sign_in_that_does_not_finish_leaves_no_account_behind(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn adding_an_account_while_one_is_signing_in_gives_the_unfinished_one_up(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-login-twice", claude_account_settings());
+    keep_account(&home, "claude-1");
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-1");
+    settle(cx);
+    let unfinished = home.account("claude-2");
+    std::fs::create_dir_all(&unfinished).expect("a folder the sign-in made");
+    view.update(cx, |view, _| {
+        let form = view.provider_form.get_mut().expect("a form");
+        form.signing = Some(Signing {
+            previous: form.account.clone(),
+            id: Some(String::from("claude-2")),
+        });
+        form.account = Some(String::from("claude-2"));
+    });
+
+    click_at_end(&view, cx, "provider-account-add");
+
+    assert!(
+        !unfinished.exists(),
+        "the unfinished account's folder is gone"
+    );
+    let account = view.read_with(cx, |view, _| {
+        view.provider_form
+            .get()
+            .and_then(|form| form.account.clone())
+    });
+    assert_eq!(account.as_deref(), Some("claude-1"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("connectors", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
@@ -3642,6 +3679,38 @@ fn choosing_a_way_makes_a_new_code_and_copies_it(cx: &mut TestAppContext) {
     );
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied, second);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn reach_an_invite_turned_on_is_off_again_after_it_though_the_window_closed(
+    cx: &mut TestAppContext,
+) {
+    let (home, root) = onboarding_home("invite-reach", json!({"peers": {"off": true}}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let reachable = |home: &Home| {
+        Settings::load(&home.settings())
+            .expect("loaded")
+            .reachable()
+            .is_some()
+    };
+    {
+        let (_view, cx) =
+            cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+        cx.run_until_parked();
+        click(cx, "section-pcs");
+        click(cx, "invite");
+        assert!(reachable(&home));
+        cx.update(|window, _| window.remove_window());
+        cx.run_until_parked();
+    }
+    assert!(reachable(&home), "the invite is still good");
+
+    let over = dotori_connectors::peer::now() + 601;
+    let closed = crate::peers::close_opened_reach(&home, over).expect("closed");
+
+    assert!(closed.is_some());
+    assert!(!reachable(&home));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -5777,7 +5846,11 @@ fn a_kept_connector_opens_in_its_form_and_saves_its_changes_in_place(cx: &mut Te
         token_name: Some(String::from("connector:notes#00")),
         ..RelaySettings::default()
     };
-    connector_add::save(&home.settings(), std::slice::from_ref(&kept)).expect("saved");
+    connector_add::rewrite(&home.settings(), |connectors| {
+        *connectors = vec![kept.clone()];
+        Ok::<_, String>(())
+    })
+    .expect("saved");
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
@@ -5860,7 +5933,11 @@ fn a_kept_connector_cannot_take_the_name_of_another(cx: &mut TestAppContext) {
         url: Some(format!("https://{name}.example/mcp")),
         ..RelaySettings::default()
     });
-    connector_add::save(&home.settings(), &kept).expect("saved");
+    connector_add::rewrite(&home.settings(), |connectors| {
+        *connectors = kept.to_vec();
+        Ok::<_, String>(())
+    })
+    .expect("saved");
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
@@ -6214,7 +6291,11 @@ fn a_kept_connector_and_a_vault_entry_fold_out_and_back_in(cx: &mut TestAppConte
         url: Some(String::from("https://notes.example/mcp")),
         ..RelaySettings::default()
     };
-    connector_add::save(&home.settings(), std::slice::from_ref(&kept)).expect("saved");
+    connector_add::rewrite(&home.settings(), |connectors| {
+        *connectors = vec![kept.clone()];
+        Ok::<_, String>(())
+    })
+    .expect("saved");
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));

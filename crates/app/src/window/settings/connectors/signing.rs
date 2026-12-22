@@ -16,7 +16,6 @@ use gpui::prelude::*;
 use crate::connector_add;
 use crate::connector_add::Draft;
 use crate::settings::RelaySettings;
-use crate::settings::Settings;
 use crate::window::input::TextInput;
 use crate::window::parts::Value;
 use crate::window::parts::open_web;
@@ -282,30 +281,35 @@ impl SettingsView {
                     let _ = self.vault.remove(stored, now_ms());
                 }
             };
-            let mut fresh = Settings::load(&self.home.settings())?;
-            let Some(server) = fresh.mcp.iter_mut().find(|server| server.name == name) else {
-                discard(&[&Some(kept), &secret]);
-                return Err(String::from("the connector was removed meanwhile"));
-            };
-            let earlier = server.login.replace(kept.clone());
-            let earlier_secret = client.map(|client| {
-                server.client_id = Some(client.id);
-                std::mem::replace(&mut server.client_secret_name, secret.clone())
+            let saved = connector_add::rewrite(&self.home.settings(), |connectors| {
+                let Some(server) = connectors.iter_mut().find(|server| server.name == name) else {
+                    return Err(String::from("the connector was removed meanwhile"));
+                };
+                let earlier = server.login.replace(kept.clone());
+                let earlier_secret = client.map(|client| {
+                    server.client_id = Some(client.id);
+                    std::mem::replace(&mut server.client_secret_name, secret.clone())
+                });
+                Ok((connectors.clone(), earlier, earlier_secret.flatten()))
             });
-            if let Err(error) = connector_add::save(&self.home.settings(), &fresh.mcp) {
-                discard(&[&Some(kept), &secret]);
-                return Err(error);
+            match saved {
+                Ok((connectors, earlier, earlier_secret)) => {
+                    discard(&[&earlier, &earlier_secret]);
+                    Ok(connectors)
+                }
+                Err(error) => {
+                    discard(&[&Some(kept), &secret]);
+                    Err(error)
+                }
             }
-            discard(&[&earlier, &earlier_secret.flatten()]);
-            Ok(fresh)
         });
         self.connector_login = None;
         match saved {
-            Ok(fresh) => {
-                for server in fresh.mcp.iter().filter(|server| server.name == name) {
+            Ok(connectors) => {
+                for server in connectors.iter().filter(|server| server.name == name) {
                     self.forget_states(server);
                 }
-                self.connectors = fresh.mcp;
+                self.connectors = connectors;
             }
             Err(error) => {
                 eprintln!("dotori: the sign-in to {name} was not kept: {error}");

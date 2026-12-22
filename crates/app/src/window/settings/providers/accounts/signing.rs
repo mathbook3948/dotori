@@ -27,6 +27,12 @@ impl SettingsView {
         fresh: bool,
         cx: &mut Context<Self>,
     ) {
+        if let Some(form) = self.provider_form.get_mut()
+            && form.signing.is_some()
+        {
+            form.give_up_login(&self.home);
+            self.provider_login_task = None;
+        }
         if cfg!(test) {
             return;
         }

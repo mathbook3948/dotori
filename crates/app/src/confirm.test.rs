@@ -603,7 +603,12 @@ async fn a_card_shows_only_once_the_act_under_way_is_done() {
     let acting = hand.lock().await;
     let waiting = tokio::spawn({
         let asking = Arc::clone(&asking);
-        async move { asking.allowed(None, "mail__send", String::from("{}")).await }
+        async move {
+            asking
+                .answered(None, "mail__send", String::from("{}"))
+                .await
+                == Some(true)
+        }
     });
     for _ in 0..20 {
         tokio::task::yield_now().await;
@@ -776,7 +781,7 @@ async fn waits_for_the_same_answer_share_one_card() {
     let wait = |input: &str| {
         let asking = Arc::clone(&asking);
         let input = input.to_owned();
-        tokio::spawn(async move { asking.allowed(None, "mail__send", input).await })
+        tokio::spawn(async move { asking.answered(None, "mail__send", input).await == Some(true) })
     };
 
     let one = wait(r#"{"a":1,"b":2}"#);
@@ -810,7 +815,12 @@ async fn a_shared_card_lapses_once_nobody_waits_for_it() {
     let mut published = app.published();
     let wait = || {
         let asking = Arc::clone(&asking);
-        tokio::spawn(async move { asking.allowed(None, "mail__send", String::from("{}")).await })
+        tokio::spawn(async move {
+            asking
+                .answered(None, "mail__send", String::from("{}"))
+                .await
+                == Some(true)
+        })
     };
 
     let one = wait();
@@ -842,7 +852,12 @@ async fn a_wait_that_joined_still_shows_the_card_when_the_first_leaves_before_it
     let mut published = app.published();
     let wait = || {
         let asking = Arc::clone(&asking);
-        tokio::spawn(async move { asking.allowed(None, "mail__send", String::from("{}")).await })
+        tokio::spawn(async move {
+            asking
+                .answered(None, "mail__send", String::from("{}"))
+                .await
+                == Some(true)
+        })
     };
 
     let acting = hand.lock().await;
