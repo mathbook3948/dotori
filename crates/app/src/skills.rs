@@ -118,7 +118,12 @@ impl Skills {
         let opened = held
             .as_ref()
             .ok_or_else(|| E::from(String::from("no connection")))?;
-        let done = work(opened);
+        let fail = |error: rusqlite::Error| E::from(error.to_string());
+        let done = opened
+            .execute_batch("BEGIN IMMEDIATE")
+            .map_err(fail)
+            .and_then(|()| work(opened))
+            .and_then(|done| opened.execute_batch("COMMIT").map_err(fail).map(|()| done));
         if done.is_err() {
             *held = None;
         }
@@ -263,7 +268,7 @@ impl Skills {
         self.remember(&listing.skills);
         let fail = |error: rusqlite::Error| error.to_string();
         let kept = rows(connection).map_err(fail)?;
-        versioned::immediate(connection, |connection| {
+        (|| {
             let mut changed = false;
             for skill in &listing.skills {
                 let hash = skills::fingerprint(&skill.files);
@@ -291,7 +296,7 @@ impl Skills {
                 versioned::bump(connection)?;
             }
             Ok(())
-        })
+        })()
         .map_err(fail)?;
         let kept = rows(connection).map_err(fail)?;
         Ok(kept

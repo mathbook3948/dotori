@@ -591,3 +591,35 @@ fn every_older_format_moves_to_this_one() {
 
     dotori_connectors::versioned::frozen(&formats, SCHEMA, UPGRADES).expect("every format moves");
 }
+
+#[test]
+fn two_processes_changing_the_same_skill_at_once_both_save() {
+    let base = base();
+    let folder = base.join("skills");
+    let stores: Vec<Arc<Skills>> = (0..2)
+        .map(|_| Skills::new(base.join("skills.sqlite3"), folder.clone()))
+        .collect();
+    stores[0].scan(1).expect("the file is made");
+
+    let working: Vec<_> = stores
+        .into_iter()
+        .enumerate()
+        .map(|(side, store)| {
+            std::thread::spawn(move || {
+                (1..=60_i64)
+                    .map(|round| {
+                        let at = round * 2 + i64::try_from(side).expect("small");
+                        store.take(vec![copy_of("shared", at, &format!("made at {at}"))], at)
+                    })
+                    .collect::<Vec<_>>()
+            })
+        })
+        .collect();
+
+    for side in working {
+        for taken in side.join().expect("worked to the end") {
+            assert_eq!(taken.expect("taken").refused, Vec::<String>::new());
+        }
+    }
+    assert_eq!(hidden_folders(&folder), Vec::<String>::new());
+}
