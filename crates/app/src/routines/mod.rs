@@ -539,6 +539,11 @@ impl Routines {
             .filter(|key| Some(key.as_str()) != keep.map(str::to_lowercase).as_deref())
             .collect();
         let base = file::key_for(name);
+        if let Some(keep) = keep
+            && keep.to_lowercase() == base
+        {
+            return Ok(keep.to_owned());
+        }
         let mut key = base.clone();
         let mut n = 2;
         while taken.contains(&key.to_lowercase()) {
