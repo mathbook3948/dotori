@@ -5748,6 +5748,55 @@ async fn the_owner_answers_the_pages_confirm_and_prompt_while_holding_the_browse
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_window_resized_while_the_page_asks_keeps_taking_the_owners_answer_and_fits_after() {
+    let mut window = watched(&[("/asks", ASKS_THE_OWNER)], None).await;
+    window.open("https://shop.test/asks").await;
+    window.answer(json!({ "kind": "take" })).await;
+    for _ in 0..100 {
+        if window.browser.held.borrow().is_some() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    window.click_as_owner(20.0, 20.0).await;
+    window.dialog("confirm").await;
+
+    let started = std::time::Instant::now();
+    window
+        .answer(json!({ "kind": "size", "width": 1040, "height": 650, "scale": 2 }))
+        .await;
+    time::sleep(Duration::from_millis(300)).await;
+    window
+        .answer(json!({ "kind": "pick", "accept": true }))
+        .await;
+    window.dialog("prompt").await;
+    window
+        .answer(json!({ "kind": "pick", "accept": true, "text": "Kim" }))
+        .await;
+    assert_eq!(window.said().await, "true Kim");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "the owner's answers waited {:?}",
+        started.elapsed()
+    );
+
+    let mut ratio = json!(1);
+    for _ in 0..50 {
+        ratio = window.in_page("devicePixelRatio").await;
+        if ratio != json!(1) {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_ne!(
+        ratio,
+        json!(1),
+        "the new size is used once the page stops asking"
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn a_dialog_the_owner_leaves_open_is_refused_when_they_give_the_browser_back() {
     let mut window = watched(&[("/asks", ASKS_THE_OWNER)], None).await;
     window.open("https://shop.test/asks").await;

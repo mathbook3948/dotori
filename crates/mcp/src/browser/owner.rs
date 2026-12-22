@@ -408,18 +408,52 @@ impl Browser {
     pub(super) async fn follow_sizes(self: Arc<Self>) {
         let mut sizes = self.sizes.subscribe();
         while sizes.changed().await.is_ok() {
-            let fit = *sizes.borrow_and_update();
-            let owner = self.owner.lock().await;
-            if owner.is_none() {
-                continue;
+            loop {
+                let fit = *sizes.borrow_and_update();
+                let Some(behind) = self.fit_or_wait(fit).await else {
+                    break;
+                };
+                let closed = behind.dialog_moved.notified();
+                tokio::pin!(closed);
+                closed.as_mut().enable();
+                if dialog_of(&behind).is_none() {
+                    continue;
+                }
+                tokio::select! {
+                    () = closed => {}
+                    changed = sizes.changed() => {
+                        if changed.is_err() {
+                            return;
+                        }
+                    }
+                }
             }
-            let shown = self.shown.lock().expect("unpoisoned").clone();
-            if let Some(shown) = shown
-                && let Err(error) = self.fit(&shown.cdp, &shown.session(), fit).await
-            {
-                self.screen.update(json!({ "error": error }));
+        }
+    }
+
+    async fn fit_or_wait(&self, fit: Option<Fit>) -> Option<Arc<OpenTab>> {
+        let owner = self.owner.lock().await;
+        owner.as_ref()?;
+        let shown = self.shown.lock().expect("unpoisoned").clone()?;
+        let asked = shown.tab.dialog_moved.notified();
+        tokio::pin!(asked);
+        asked.as_mut().enable();
+        if dialog_of(&shown.tab).is_some() {
+            return Some(Arc::clone(&shown.tab));
+        }
+        let before = self.screen.fit();
+        let session = shown.session();
+        tokio::select! {
+            fitted = self.fit(&shown.cdp, &session, fit) => {
+                if let Err(error) = fitted {
+                    self.screen.update(json!({ "error": error }));
+                }
+                None
             }
-            drop(owner);
+            () = asked => {
+                self.screen.set_fit(before);
+                Some(Arc::clone(&shown.tab))
+            }
         }
     }
 

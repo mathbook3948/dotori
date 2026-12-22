@@ -84,6 +84,7 @@ pub(super) async fn watch(
                             "session": session,
                         });
                         *open.chooser.lock().expect("unpoisoned") = Some(dialog.clone());
+                        open.dialog_moved.notify_waiters();
                         if open.shown.load(Ordering::SeqCst) {
                             screen.update(json!({ "picker": dialog }));
                         }
@@ -120,6 +121,8 @@ pub(super) async fn watch(
                             screen.update(json!({ "picker": null }));
                         }
                     }
+                    drop(chooser);
+                    open.dialog_moved.notify_waiters();
                 }
                 None
             }

@@ -105,6 +105,7 @@ pub(crate) struct OpenTab {
     /// the tools and the owner's screen act on.
     pub(super) popups: std::sync::Mutex<Vec<Arc<Window>>>,
     pub(super) chooser: std::sync::Mutex<Option<Value>>,
+    pub(super) dialog_moved: tokio::sync::Notify,
     /// The dialogs the page showed while nobody held it, answered at once, that no tool result
     /// has told of yet.
     pub(super) dialogs: std::sync::Mutex<Vec<Answered>>,
@@ -125,6 +126,7 @@ impl OpenTab {
             acting: Arc::new(Mutex::new(())),
             popups: std::sync::Mutex::default(),
             chooser: std::sync::Mutex::new(None),
+            dialog_moved: tokio::sync::Notify::new(),
             dialogs: std::sync::Mutex::default(),
             listening: std::sync::Mutex::default(),
             held_dialogs: watch::Sender::new(Vec::new()),
