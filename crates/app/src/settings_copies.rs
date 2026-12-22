@@ -22,6 +22,7 @@ use tokio::time;
 use crate::instructions;
 use crate::language::Language;
 use crate::main_session::Linked;
+use crate::settings::Ask;
 use crate::settings::AssistantSettings;
 use crate::settings::COMMANDS_ASK;
 use crate::settings::DictationSettings;
@@ -139,16 +140,49 @@ impl Times {
 }
 
 /// One connector as a PC shares it: when it was last added, changed or taken away, and what it
-/// is, or nothing once it was taken away or now stays on that PC.
+/// is, or nothing once it was taken away or now stays on that PC. A dotori from before
+/// `Ask::Auto` reads none of the settings beside a word it does not know, so that choice travels
+/// as `Ask::Changes`, the closest one it knows, with `judged` beside it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SharedConnector {
     pub(crate) name: String,
     pub(crate) at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) connector: Option<RelaySettings>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) judged: bool,
 }
 
 impl SharedConnector {
+    fn new(name: &str, at: i64, connector: Option<&RelaySettings>) -> Self {
+        let mut connector = connector.cloned();
+        let auto = connector
+            .as_mut()
+            .filter(|connector| connector.ask == Ask::Auto);
+        let judged = auto.is_some();
+        if let Some(connector) = auto {
+            connector.ask = Ask::Changes;
+        }
+        Self {
+            name: name.to_owned(),
+            at,
+            connector,
+            judged,
+        }
+    }
+
+    fn into_kept(self) -> Option<RelaySettings> {
+        let ask = self.judged.then_some(Ask::Auto);
+        self.connector.map(|connector| RelaySettings {
+            ask: ask.unwrap_or(connector.ask),
+            ..connector
+        })
+    }
+
+    fn is_ours_from_before_auto(&self, ours: &RelaySettings) -> bool {
+        self.judged && self.connector.as_ref() == Some(ours)
+    }
+
     fn all_of(settings: &Settings, kept: &BTreeMap<String, i64>) -> Vec<Self> {
         let mut found: BTreeMap<&str, i64> = kept
             .iter()
@@ -159,14 +193,12 @@ impl SharedConnector {
         }
         found
             .into_iter()
-            .map(|(name, at)| Self {
-                name: name.to_owned(),
-                at,
-                connector: settings
+            .map(|(name, at)| {
+                let connector = settings
                     .mcp
                     .iter()
-                    .find(|connector| connector.name == name && connector.shared())
-                    .cloned(),
+                    .find(|connector| connector.name == name && connector.shared());
+                Self::new(name, at, connector)
             })
             .collect()
     }
@@ -438,11 +470,14 @@ fn take_connectors(
         }
         let key = connector_time(&their.name);
         let ours = kept.get(&key).copied().or(place.map(|_| 0));
-        if ours.is_some_and(|ours| their.at <= ours) {
+        let completes = ours == Some(their.at)
+            && place.is_some_and(|place| their.is_ours_from_before_auto(&settings.mcp[place]));
+        if ours.is_some_and(|ours| their.at <= ours) && !completes {
             continue;
         }
-        kept.insert(key, their.at);
-        let changed = match (place, their.connector) {
+        let at = their.at;
+        kept.insert(key, at);
+        let changed = match (place, their.into_kept()) {
             (Some(place), Some(connector)) if settings.mcp[place] != connector => {
                 settings.mcp[place] = connector;
                 true
@@ -458,7 +493,7 @@ fn take_connectors(
             _ => false,
         };
         if changed {
-            latest = latest.max(Some(their.at));
+            latest = latest.max(Some(at));
         }
     }
     latest

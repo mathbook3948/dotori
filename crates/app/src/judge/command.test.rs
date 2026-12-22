@@ -128,6 +128,7 @@ fn a_reading_command_told_to_write_or_run_something_is_judged() {
         "find . -fprint a",
         "find . -name *",
         "find -L ~/.ssh",
+        "sha256sum -c sums.txt",
         "sort -o a b",
         "sort -no a b",
         "sort --output=a b",

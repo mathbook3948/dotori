@@ -48,11 +48,14 @@ impl History {
                         decided.insert(call.as_str().to_owned(), outcome);
                     }
                 }
-                Entry::Heard { message, .. } if said < SAID_IN_ALL => {
+                Entry::Heard { message, .. } => {
                     let line = spoken(message);
-                    answers = line["from"] == "owner";
-                    said += line.to_string().len();
-                    lines.push((None, line));
+                    let fits = said < SAID_IN_ALL;
+                    answers = fits && line["from"] == "owner";
+                    if fits {
+                        said += line.to_string().len();
+                        lines.push((None, line));
+                    }
                 }
                 Entry::ToolReturned {
                     call,

@@ -118,6 +118,24 @@ fn an_owner_s_answer_comes_with_the_message_it_answers_and_no_other() {
 }
 
 #[test]
+fn words_too_old_to_show_do_not_pass_their_answer_on_to_another() {
+    let long = "a".repeat(SAID_EACH);
+    let mut conversation = vec![
+        acted(say("Shall I delete the folder?")),
+        said("window", "old", Role::Owner, "no"),
+    ];
+    let newer = SAID_IN_ALL / SAID_EACH + 1;
+    conversation.extend((0..newer).map(|at| said("window", &format!("m{at}"), Role::Owner, &long)));
+
+    let shown = lines(&conversation);
+
+    assert!(
+        shown.iter().all(|line| line["from"] == "owner"),
+        "the question is shown without the answer it got: {shown:?}"
+    );
+}
+
+#[test]
 fn a_call_says_how_the_owner_or_this_check_answered_it() {
     let shown = lines(&[
         acted(shell("c1", "rm a")),

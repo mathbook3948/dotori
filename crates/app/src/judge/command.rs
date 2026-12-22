@@ -465,8 +465,11 @@ fn reads(name: &str, given: &[Word], place: &Place) -> bool {
         "ls" | "stat" | "du" | "df" => known_flags && names(),
         "file" => known_flags && short_of("-abeimpty") && !short('m') && names(),
         "find" => finds(given, place),
-        "cat" | "head" | "tail" | "wc" | "nl" | "cut" | "cmp" | "comm" | "md5" | "md5sum"
-        | "sha1sum" | "sha256sum" | "shasum" | "strings" | "od" => known_flags && contents(false),
+        "cat" | "head" | "tail" | "wc" | "nl" | "cut" | "cmp" | "comm" | "md5" | "strings"
+        | "od" => known_flags && contents(false),
+        "md5sum" | "sha1sum" | "sha256sum" | "shasum" => {
+            known_flags && !short('c') && contents(false)
+        }
         "uniq" => short_of("cdui") && rest.len() <= 1 && contents(false),
         "sort" => short_of("bdfghinruVkt0123456789.,:") && contents(false),
         "diff" => known_flags && contents(short('r')),
