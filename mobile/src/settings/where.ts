@@ -5,3 +5,5 @@ export const SETTING = "/setting";
 export function settingFor(part: SettingsPart) {
   return { pathname: SETTING, params: { part } } as const;
 }
+
+export const PC_ROW = "pc";

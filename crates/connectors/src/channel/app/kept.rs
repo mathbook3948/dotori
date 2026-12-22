@@ -146,7 +146,7 @@ pub(super) async fn answer(
             id,
         },
         Asked::Usage { span } => ToWindow::UsageShown {
-            usage: keeping.usage(span),
+            usage: Box::new(keeping.usage(span)),
         },
         Asked::Settings { part } => ToWindow::SettingsShown {
             page: keeping.settings(part),

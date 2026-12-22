@@ -940,12 +940,17 @@ test("the usage page reads as the PC words it", () => {
         { span: "today", label: "Today" },
         { span: "nope", label: "?" },
       ],
+      total: "1.2K tokens",
       totals: [{ label: "Input", value: "1,200" }],
       bars: [{ name: "Dec 19", count: "1,234", height: 1400 }],
       models: {
         title: "By model",
         rows: [
-          { name: "a", figures: [{ label: "Input", value: "1" }] },
+          {
+            name: "a",
+            figures: [{ label: "Input", value: "1" }],
+            total: "1 tokens",
+          },
           { name: "b", figures: [] },
         ],
       },
@@ -960,6 +965,7 @@ test("the usage page reads as the PC words it", () => {
         { id: "today", span: "today", label: "?" },
       ],
       empty: null,
+      total: "1.2K tokens",
       totals: [{ id: "0", label: "Input", value: "1,200" }],
       bars: [{ id: "0", name: "Dec 19", count: "1,234", height: 1000 }],
       models: {
@@ -970,8 +976,9 @@ test("the usage page reads as the PC words it", () => {
             first: true,
             name: "a",
             figures: [{ id: "0", label: "Input", value: "1" }],
+            total: "1 tokens",
           },
-          { id: "1:b", first: false, name: "b", figures: [] },
+          { id: "1:b", first: false, name: "b", figures: [], total: "" },
         ],
       },
       works: { title: "", rows: [] },
