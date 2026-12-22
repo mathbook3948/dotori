@@ -166,7 +166,13 @@ function Totals({
   const last = report.bars.at(-1)?.name ?? "";
   return (
     <View testID="usage-totals" style={styles.usageCard}>
-      <Figures figures={report.totals} total styles={styles} />
+      {report.total === "" ? (
+        <Figures figures={report.totals} total styles={styles} />
+      ) : (
+        <Text testID="usage-total" style={styles.usageTotal}>
+          {keptTogether(report.total)}
+        </Text>
+      )}
       <View>
         <View testID="usage-chart" style={styles.chart}>
           {report.bars.map((bar) => (
@@ -262,6 +268,23 @@ function Row({
   readonly row: CountedRow;
   readonly styles: Sheet;
 }) {
+  if (row.total !== "") {
+    return (
+      <View>
+        {row.first ? null : <View style={styles.pageSeam} />}
+        <View testID="usage-row" style={styles.countedLine}>
+          <Text style={styles.countedName}>{row.name}</Text>
+          <Text
+            testID="usage-count"
+            numberOfLines={1}
+            style={styles.countedTotal}
+          >
+            {row.total}
+          </Text>
+        </View>
+      </View>
+    );
+  }
   return (
     <View>
       {row.first ? null : <View style={styles.pageSeam} />}
