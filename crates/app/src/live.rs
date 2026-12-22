@@ -167,8 +167,6 @@ pub(crate) fn looked(path: &Path, vault: &Vault) -> Looked {
     (crate::settings::changes(path), vault.changes().ok())
 }
 
-/// Which looks the daemon has applied. A look whose settings did not read is not applied, so it
-/// is read again at the next look, and is told of once.
 #[derive(Default)]
 struct Looks {
     applied: Option<Looked>,
