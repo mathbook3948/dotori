@@ -253,13 +253,15 @@ impl Source for Tree {
         let mut label = answered(element.name())?.unwrap_or_default();
         let mut value = None;
         if !secret && interfaces.contains(Interface::Text) && holds_text(role) {
+            let names = role_of(role) == Role::Text && label.is_empty();
+            let keep = if names { walk::VALUE } else { keep };
             let text = match proxy(TextProxyBlocking::builder(&self.bus), name, path) {
                 Some(text) => ends(&text, keep)?,
                 None => None,
             }
             .map(walk::shown)
             .filter(|text| !text.is_empty());
-            if role_of(role) == Role::Text && label.is_empty() {
+            if names {
                 label = text.unwrap_or_default();
             } else {
                 value = text;

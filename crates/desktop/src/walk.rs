@@ -9,6 +9,8 @@ use serde::Serialize;
 use crate::model::Action;
 use crate::model::Limit;
 use crate::model::Node;
+use crate::model::Role;
+use crate::model::States;
 use crate::protocol::Failure;
 
 const NAME: usize = 2000;
@@ -151,7 +153,8 @@ impl<C: Clock> Walk<'_, C> {
 /// A tree that comes back whole but nearly empty, as Chromium gives before it builds its tree
 /// for the first reader, is read once more after a short wait, within the same time.
 ///
-/// An element that went away while it was read is left out, as the window no longer has it.
+/// An element that went away while it was read keeps its place as an empty one, so each element
+/// after it stays where the window lists it.
 /// When the app does not answer for any element, the reading fails rather than leave the
 /// element out, since a tree missing it puts each element after it in the wrong place.
 pub(crate) fn read<S: Source<Error = Failure>>(
@@ -221,11 +224,21 @@ fn visit<S: Source<Error = Failure>, C: Clock>(
         walk.left -= 1;
         match visit(source, child, depth + 1, walk) {
             Ok(read) => node.children.push(read),
-            Err(Failure::Gone) => {}
+            Err(Failure::Gone) => node.children.push(gone()),
             Err(failure) => return Err(failure),
         }
     }
     Ok(node)
+}
+
+fn gone() -> Node {
+    Node {
+        role: Role::Other,
+        name: String::new(),
+        value: None,
+        states: States::default(),
+        children: Vec::new(),
+    }
 }
 
 fn clipped(mut node: Node) -> Node {
