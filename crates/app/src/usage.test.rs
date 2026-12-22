@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
@@ -168,6 +169,34 @@ fn only_this_pcs_rows_that_grew_go_out_again() {
     assert_eq!(next.len(), 1);
     assert_eq!(next[0].work, "summary");
     assert_eq!(next[0].counter, first[0].counter);
+}
+
+#[test]
+fn a_row_counted_while_the_grown_ones_are_read_still_goes_out() {
+    const CALLS: i64 = 1500;
+    let usage = kept();
+    let counting = Arc::clone(&usage);
+    let counted = std::thread::spawn(move || {
+        for hour in 0..CALLS {
+            counting
+                .add(hour * HOUR_MS, "m", Work::Reply, tokens(1, 0, 0, 1))
+                .expect("counted");
+        }
+    });
+    let mut sent = 0;
+    let mut out = HashSet::new();
+    let mut read = |sent: &mut i64| {
+        let (rows, last) = usage.grown_after(*sent).expect("read");
+        out.extend(rows.into_iter().map(|row| row.hour_ms));
+        *sent = last;
+    };
+    while !counted.is_finished() {
+        read(&mut sent);
+    }
+    counted.join().expect("joined");
+    read(&mut sent);
+
+    assert_eq!(out.len(), usize::try_from(CALLS).expect("fits"));
 }
 
 #[test]

@@ -175,44 +175,25 @@ impl Usage {
     }
 
     fn grown_after(&self, seq: i64) -> Result<(Vec<Row>, i64), String> {
-        let rows = self.rows(
-            &format!(
-                "SELECT {COLUMNS} FROM usage WHERE seq > ?1 \
-                 AND counter = (SELECT value FROM meta WHERE key = 'counter')"
-            ),
-            [seq],
-        )?;
-        Ok((rows, self.last_seq()?))
+        self.with(|connection| {
+            let rows = read(
+                connection,
+                &format!(
+                    "SELECT {COLUMNS} FROM usage WHERE seq > ?1 \
+                     AND counter = (SELECT value FROM meta WHERE key = 'counter')"
+                ),
+                [seq],
+            )?;
+            Ok((rows, seq_of(connection)?))
+        })
     }
 
     fn last_seq(&self) -> Result<i64, String> {
-        self.with(|connection| {
-            connection.query_row(
-                "SELECT coalesce((SELECT value FROM meta WHERE key = 'seq'), 0)",
-                [],
-                |row| row.get(0),
-            )
-        })
+        self.with(seq_of)
     }
 
     fn rows(&self, sql: &str, values: impl rusqlite::Params) -> Result<Vec<Row>, String> {
-        self.with(|connection| {
-            let mut statement = connection.prepare(sql)?;
-            let rows = statement.query_map(values, |row| {
-                Ok(Row {
-                    counter: row.get(0)?,
-                    hour_ms: row.get(1)?,
-                    model: row.get(2)?,
-                    work: row.get(3)?,
-                    calls: row.get::<_, i64>(4)?.unsigned_abs(),
-                    input: row.get::<_, i64>(5)?.unsigned_abs(),
-                    cache_read: row.get::<_, i64>(6)?.unsigned_abs(),
-                    cache_write: row.get::<_, i64>(7)?.unsigned_abs(),
-                    output: row.get::<_, i64>(8)?.unsigned_abs(),
-                })
-            })?;
-            rows.collect()
-        })
+        self.with(|connection| read(connection, sql, values))
     }
 
     /// Takes rows another PC sent, keeping the larger of each count.
@@ -247,6 +228,36 @@ impl Usage {
             })
         })
     }
+}
+
+fn seq_of(connection: &Connection) -> rusqlite::Result<i64> {
+    connection.query_row(
+        "SELECT coalesce((SELECT value FROM meta WHERE key = 'seq'), 0)",
+        [],
+        |row| row.get(0),
+    )
+}
+
+fn read(
+    connection: &Connection,
+    sql: &str,
+    values: impl rusqlite::Params,
+) -> rusqlite::Result<Vec<Row>> {
+    let mut statement = connection.prepare(sql)?;
+    let rows = statement.query_map(values, |row| {
+        Ok(Row {
+            counter: row.get(0)?,
+            hour_ms: row.get(1)?,
+            model: row.get(2)?,
+            work: row.get(3)?,
+            calls: row.get::<_, i64>(4)?.unsigned_abs(),
+            input: row.get::<_, i64>(5)?.unsigned_abs(),
+            cache_read: row.get::<_, i64>(6)?.unsigned_abs(),
+            cache_write: row.get::<_, i64>(7)?.unsigned_abs(),
+            output: row.get::<_, i64>(8)?.unsigned_abs(),
+        })
+    })?;
+    rows.collect()
 }
 
 fn count(tokens: u64) -> i64 {
