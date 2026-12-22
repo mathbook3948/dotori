@@ -28,11 +28,8 @@ use crate::settings::served::Listed;
 use crate::settings::served::Served;
 use crate::words::words;
 
-/// How long an answer that was of use stands before it is asked for again.
 const FRESH: Duration = Duration::from_secs(10 * 60);
-/// How long an answer that was of no use, such as a server that is off, stands.
 const FAILED: Duration = Duration::from_secs(10);
-/// How long a sign-in may take, and how often it is looked at.
 const SIGNING: Duration = Duration::from_secs(15 * 60);
 const LOOK: Duration = Duration::from_millis(500);
 
@@ -83,7 +80,6 @@ const NONE: Ways = Ways {
     sign_in: |_, _| Err(LoginTrouble::Failed),
 };
 
-/// Answers kept with when they came and whether they were of use.
 #[derive(Debug)]
 struct Answers<K, V>(Mutex<HashMap<K, Answer<V>>>);
 
@@ -127,7 +123,6 @@ impl<K: Eq + Hash, V: Clone> Answers<K, V> {
         held(&self.0).insert(key, Answer::new(value, useful));
     }
 
-    /// Drops every answer to a question `asked` does not hold any more.
     fn retain(&self, asked: impl Fn(&K) -> bool) {
         held(&self.0).retain(|key, _| asked(key));
     }
@@ -137,11 +132,9 @@ fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A sign-in a phone started for a runner.
 struct Signing {
     runner: String,
     runs: Runs,
-    /// The account it signs in, `None` for the agent's own.
     account: Option<String>,
     login: Login,
     since: Instant,
@@ -160,7 +153,6 @@ pub(super) enum Step {
     Failed,
 }
 
-/// The question a provider was asked last, and its answer.
 type LastServed = Option<(Asked, Answer<Listed>)>;
 
 pub(super) struct Lookups {
@@ -171,7 +163,6 @@ pub(super) struct Lookups {
     statuses: Answers<Runs, Status>,
     models: Answers<Runs, Vec<Model>>,
     signing: Mutex<Option<Signing>>,
-    /// Held while a provider or the runners are asked, so a page opened twice asks once.
     asking: Mutex<()>,
 }
 
@@ -385,7 +376,6 @@ fn works(status: &Status) -> bool {
     matches!(status, Status::Ready { .. } | Status::Present { .. })
 }
 
-/// Asks `ask` about every one of `all` at the same time.
 fn at_once<T: Send>(all: &[&Runs], ask: impl Fn(&Runs) -> T + Sync) -> Vec<(Runs, T)> {
     let ask = &ask;
     std::thread::scope(|scope| {

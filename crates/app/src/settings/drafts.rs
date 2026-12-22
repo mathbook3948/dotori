@@ -13,7 +13,6 @@ use super::ModelSettings;
 use super::Provider;
 use super::TranscriptionSettings;
 
-/// A draft of the settings `T` as the fields `D`, begun when they were `basis`.
 #[derive(Clone, Debug, Default)]
 struct Draft<T, D> {
     basis: Option<T>,
@@ -21,8 +20,6 @@ struct Draft<T, D> {
 }
 
 impl<T: Clone + PartialEq, D: Clone> Draft<T, D> {
-    /// The fields as last typed while the settings are still what they were begun on, and `fresh`
-    /// ones otherwise.
     fn fields(&self, now: &T, fresh: impl FnOnce() -> D) -> D {
         if self.basis.as_ref() == Some(now) {
             self.fields.clone()

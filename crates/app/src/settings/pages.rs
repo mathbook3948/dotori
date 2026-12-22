@@ -70,13 +70,10 @@ pub(crate) struct Pages {
     typed: std::sync::Arc<Mutex<Typed>>,
 }
 
-/// What a phone typed that the settings do not hold.
 #[derive(Debug, Default)]
 struct Typed {
     drafts: Drafts,
-    /// The names of the keys typed since dotori started.
     keys: HashSet<&'static str>,
-    /// Why something a phone started did not end well, until a page says it.
     failed: Option<&'static str>,
 }
 

@@ -82,7 +82,6 @@ fn not_empty(typed: &str) -> Option<String> {
     (!typed.is_empty()).then(|| typed.to_owned())
 }
 
-/// Whether `one` and `other` are the same place, so a key given for one may go to the other.
 fn same_place(one: &str, other: &str) -> bool {
     match (Url::parse(one), Url::parse(other)) {
         (Ok(one), Ok(other)) => one.origin() == other.origin(),
@@ -408,7 +407,6 @@ impl Pages {
         Ok(())
     }
 
-    /// Sets one field of an API and says whether `fields` changed, which a key never does.
     fn set_api(
         &self,
         fields: &mut ApiFields,
@@ -464,9 +462,6 @@ impl Pages {
         Ok(())
     }
 
-    /// Forgets the key kept under `name` before the address it goes to changes to another place,
-    /// so a key given for one server never reaches another. A key typed on a phone before there
-    /// was any address, when `moved` is false, was meant for the new one and stays.
     fn leave_key(&self, name: &'static str, moved: bool) -> Result<(), String> {
         let meant = self.typed().keys.remove(name);
         if (moved || !meant) && self.vault.get(name)?.is_some() {
@@ -480,7 +475,6 @@ fn counted(typed: &str, largest: u32) -> Result<Option<u32>, String> {
     choices::typed_count(typed, largest).map_err(|()| (words().settings.capacity_range)(largest))
 }
 
-/// Whether the owner has to type a model, because the provider listed none to pick from.
 fn unlisted(provider: Provider, served: &Served) -> bool {
     !provider.knows_models()
         && match served {

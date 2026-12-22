@@ -85,7 +85,6 @@ pub(super) enum Asked {
 /// server never holds up the page or the line.
 pub(super) struct OpenParts {
     out: mpsc::UnboundedSender<String>,
-    /// Held while a page is worded and sent, so pages go out in the order they were true.
     turn: Arc<Mutex<()>>,
     following: HashMap<SettingsPart, JoinHandle<()>>,
 }

@@ -224,6 +224,7 @@ function Shelves({
   const chosen = shelves
     .flatMap((shelf) => shelf.items)
     .find((item) => item.id === choosing);
+  const opened = chosen?.kind === "row" ? chosen : null;
   return (
     <>
       <FlatList
@@ -252,14 +253,14 @@ function Shelves({
         keyboardDismissMode="interactive"
         contentContainerStyle={styles.list}
       />
-      {chosen?.kind === "row" ? (
+      {opened === null ? null : (
         <RowChoice
-          part={chosen.part}
-          row={chosen.row}
-          under={chosen.under}
+          part={opened.part}
+          row={opened.row}
+          under={opened.under}
           onClose={() => choose(null)}
         />
-      ) : null}
+      )}
     </>
   );
 }
