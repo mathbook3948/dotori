@@ -5930,6 +5930,36 @@ async fn dialog_listeners_come_and_go_and_a_dialog_left_held_closes_by_the_rule(
     assert_eq!(said().await, "false null");
 }
 
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_call_cut_off_while_it_held_a_dialog_leaves_the_next_call_a_page_that_answers() {
+    let window = watched(&[("/asks", ASKS_IN_DIALOGS)], None).await;
+    window.open("https://shop.test/asks").await;
+    let cut = window.call(
+        RUN,
+        json!({ "code": "const asked = page.waitForEvent('dialog');\n\
+            page.click('#go');\n\
+            await asked;\n\
+            await new Promise(() => {});" }),
+    );
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    cut.abort();
+    let _ = cut.await;
+
+    let started = std::time::Instant::now();
+    let next = window
+        .call(RUN, json!({ "code": "console.log(await page.title());" }))
+        .await
+        .expect("joined");
+
+    assert!(next.is_ok(), "{next:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "the next call took {:?}",
+        started.elapsed()
+    );
+}
+
 const OPENS_A_DIALOG_POPUP: &str = "<html><body><button id=open onclick=\"window.open('/popup', 'pop', 'width=400,height=400')\">Open</button>\
 <script>window.ask = () => confirm('Main page?');</script></body></html>";
 const DIALOG_POPUP: &str = "<html><body><button id=ask>Ask</button><p id=said>none</p>\
