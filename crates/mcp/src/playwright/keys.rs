@@ -50,7 +50,7 @@ pub(crate) fn key_events(combo: &str) -> Result<Vec<Json>, String> {
             let (Some(c), None) = (chars.next(), chars.next()) else {
                 return Err(format!("unknown key `{key}`"));
             };
-            let code = i64::from(u32::from(c.to_ascii_uppercase()));
+            let code = virtual_key(c);
             (c.to_string(), code, c.to_string())
         }
     };
@@ -68,4 +68,32 @@ pub(crate) fn key_events(combo: &str) -> Result<Vec<Json>, String> {
     }
     let up = json!({ "type": "keyUp", "key": key, "windowsVirtualKeyCode": code, "modifiers": modifiers });
     Ok(vec![down, up])
+}
+
+fn virtual_key(c: char) -> i64 {
+    match c {
+        'a'..='z' | 'A'..='Z' | '0'..='9' => i64::from(u32::from(c.to_ascii_uppercase())),
+        ')' => 48,
+        '!' => 49,
+        '@' => 50,
+        '#' => 51,
+        '$' => 52,
+        '%' => 53,
+        '^' => 54,
+        '&' => 55,
+        '*' => 56,
+        '(' => 57,
+        ';' | ':' => 186,
+        '=' | '+' => 187,
+        ',' | '<' => 188,
+        '-' | '_' => 189,
+        '.' | '>' => 190,
+        '/' | '?' => 191,
+        '`' | '~' => 192,
+        '[' | '{' => 219,
+        '\\' | '|' => 220,
+        ']' | '}' => 221,
+        '\'' | '"' => 222,
+        _ => 0,
+    }
 }

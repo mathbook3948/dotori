@@ -59,6 +59,7 @@ impl Web for Pages {
                 status: if found.is_some() { 200 } else { 404 },
                 headers: Vec::new(),
                 body: found.unwrap_or_default(),
+                elsewhere: None,
             })
         })
     }

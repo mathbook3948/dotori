@@ -89,14 +89,20 @@ pub struct States(Arc<Board>);
 
 #[derive(Debug)]
 struct Board {
-    list: std::sync::Mutex<Vec<(String, State)>>,
+    kept: std::sync::Mutex<Kept>,
     changed: watch::Sender<()>,
+}
+
+#[derive(Debug, Default)]
+struct Kept {
+    list: Vec<(String, State)>,
+    turned: Vec<(String, State)>,
 }
 
 impl Default for Board {
     fn default() -> Self {
         Self {
-            list: std::sync::Mutex::default(),
+            kept: std::sync::Mutex::default(),
             changed: watch::channel(()).0,
         }
     }
@@ -106,9 +112,10 @@ impl States {
     /// How each server is doing, in no set order.
     pub fn get(&self) -> Vec<(String, State)> {
         self.0
-            .list
+            .kept
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .list
             .clone()
     }
 
@@ -117,11 +124,11 @@ impl States {
         self.0.changed.subscribe()
     }
 
-    fn change(&self, edit: impl FnOnce(&mut Vec<(String, State)>) -> bool) {
+    fn change(&self, edit: impl FnOnce(&mut Kept) -> bool) {
         let changed = edit(
             &mut self
                 .0
-                .list
+                .kept
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner()),
         );
@@ -131,15 +138,18 @@ impl States {
     }
 
     pub(super) fn keep_only(&self, names: &[String]) {
-        self.change(|list| {
-            let before = list.len();
-            list.retain(|(name, _)| names.contains(name));
-            list.len() != before
+        self.change(|kept| {
+            let before = kept.list.len();
+            kept.list.retain(|(name, _)| names.contains(name));
+            kept.turned.retain(|(name, _)| names.contains(name));
+            kept.list.len() != before
         });
     }
 
     pub(super) fn set(&self, name: &str, state: State) {
-        self.change(|list| {
+        self.change(|kept| {
+            kept.turned.retain(|(turned, _)| turned != name);
+            let list = &mut kept.list;
             if let Some(at) = list.iter().position(|(kept, _)| kept == name) {
                 if list[at].1 == state {
                     return false;
@@ -152,14 +162,38 @@ impl States {
         });
     }
 
-    pub(super) fn turn_away(&self, name: &str) {
-        self.change(|list| {
-            match list
+    /// A call was turned away for a login. `passing` says the server refused the token itself,
+    /// which a later call may pass with a refreshed one; a server that wants more permission
+    /// stays as needing a login until the owner signs in again.
+    pub(super) fn turn_away(&self, name: &str, passing: bool) {
+        self.change(|kept| {
+            match kept
+                .list
                 .iter_mut()
                 .find(|(kept, state)| kept == name && matches!(state, State::Connected { .. }))
             {
                 Some((_, state)) => {
-                    *state = State::NeedsLogin;
+                    let connected = std::mem::replace(state, State::NeedsLogin);
+                    if passing {
+                        kept.turned.push((name.to_owned(), connected));
+                    }
+                    true
+                }
+                None => false,
+            }
+        });
+    }
+
+    /// A server that refused a call's token answered a later call, so it is connected as it was.
+    pub(super) fn let_in(&self, name: &str) {
+        self.change(|kept| {
+            let Some(at) = kept.turned.iter().position(|(turned, _)| turned == name) else {
+                return false;
+            };
+            let (_, connected) = kept.turned.swap_remove(at);
+            match kept.list.iter_mut().find(|(kept, _)| kept == name) {
+                Some((_, state)) => {
+                    *state = connected;
                     true
                 }
                 None => false,
