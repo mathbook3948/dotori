@@ -133,6 +133,68 @@ async fn a_card_lapses_when_its_sub_session_stops_waiting() {
 }
 
 #[tokio::test]
+async fn a_card_that_lapsed_with_the_main_session_asks_the_owner_again() {
+    let (permits, asking, app) = bound();
+    let mut published = app.published();
+    let asked = tokio::spawn({
+        let permits = Arc::clone(&permits);
+        async move { permits.approve(&spec(), removing()).await }
+    });
+    let ToWindow::Ask { id: first, .. } = shown(&published.recv().await.expect("asked").line)
+    else {
+        panic!("an ask first");
+    };
+
+    asking.lapse_waiting();
+
+    let again = loop {
+        match shown(&published.recv().await.expect("asked again").line) {
+            ToWindow::Ask { id, tool, .. } => {
+                assert_eq!(tool, SUB_SESSION_ASK);
+                break id;
+            }
+            ToWindow::Lapsed { id } => assert_eq!(id, first),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_ne!(again, first);
+    assert!(!asked.is_finished());
+    assert!(asking.decide(again, true).await.is_none());
+    assert!(asked.await.expect("answered"));
+}
+
+#[tokio::test]
+async fn a_request_from_another_pc_whose_card_lapsed_shows_again_when_it_asks_again() {
+    let (permits, asking, app) = bound();
+    let mut published = app.published();
+    let heard = Heard {
+        public_key: String::from("laptop"),
+        device: String::from("Laptop"),
+        message: json!({ "kind": ASK, "id": 9, "input": card_input(&spec(), &removing()) }),
+    };
+    assert!(permits.hear(&heard));
+    let ToWindow::Ask { id: first, .. } = shown(&published.recv().await.expect("asked").line)
+    else {
+        panic!("an ask first");
+    };
+
+    asking.lapse_waiting();
+    while lock(&permits.shown).contains_key(&(String::from("laptop"), 9)) {
+        tokio::task::yield_now().await;
+    }
+    assert!(permits.hear(&heard));
+
+    let again = loop {
+        match shown(&published.recv().await.expect("asked again").line) {
+            ToWindow::Ask { id, .. } => break id,
+            ToWindow::Lapsed { id } => assert_eq!(id, first),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_ne!(again, first);
+}
+
+#[tokio::test]
 async fn a_request_before_dotori_is_ready_is_refused() {
     let permits = Permits::default();
     assert!(!permits.approve(&spec(), removing()).await);

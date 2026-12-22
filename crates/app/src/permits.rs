@@ -1,7 +1,9 @@
 //! What a sub-session's coding agent asks leave for waits for the owner on a card, as a delegated
 //! job does. The card shows in the windows of the PC that runs the main session, where the owner
-//! talks to dotori; a sub-session on another PC asks that PC, and asks again when the main session
-//! moves. A card whose sub-session ended lapses.
+//! talks to dotori; a sub-session on another PC asks that PC. Only the owner's answer ends the
+//! wait: a card that lapses because the main session moved or started again is shown again where
+//! the main session runs now, and the PC that runs it is asked again every few seconds, which
+//! shows nothing new while its card still waits. A card whose sub-session ended lapses.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -110,9 +112,9 @@ impl Permits {
         let task = tokio::spawn({
             let key = key.clone();
             async move {
-                let ok = asking.allowed(None, SUB_SESSION_ASK, input).await;
+                let ok = asking.answered(None, SUB_SESSION_ASK, input).await;
                 lock(&shown).remove(&key);
-                if let Some(hub) = hub {
+                if let (Some(hub), Some(ok)) = (hub, ok) {
                     hub.send(&key.0, json!({ "kind": ANSWER, "id": key.1, "ok": ok }));
                 }
             }
@@ -125,8 +127,13 @@ impl Permits {
             return false;
         };
         let input = card_input(spec, &ask);
-        let Some(linked) = bound.linked.as_ref().filter(|linked| !linked.runs_main()) else {
-            return bound.asking.allowed(None, SUB_SESSION_ASK, input).await;
+        let here = || bound.asking.answered(None, SUB_SESSION_ASK, input.clone());
+        let Some(linked) = bound.linked.as_ref() else {
+            loop {
+                if let Some(ok) = here().await {
+                    return ok;
+                }
+            }
         };
         let id = bound.asking.next_id();
         let (answer, answered) = oneshot::channel();
@@ -138,6 +145,13 @@ impl Permits {
         };
         let mut answered = std::pin::pin!(answered);
         loop {
+            if linked.runs_main() {
+                sent.take_back();
+                if let Some(ok) = here().await {
+                    return ok;
+                }
+                continue;
+            }
             if let Some(main) = linked.main_pc() {
                 sent.offer(&main, &input);
             }
@@ -178,15 +192,27 @@ impl Sent<'_> {
         let Some(waiting) = sent.get_mut(&self.id) else {
             return;
         };
-        if waiting.to.as_deref() == Some(main) {
-            return;
-        }
         let hub = &self.linked.hub;
         if !hub.send(main, json!({ "kind": ASK, "id": self.id, "input": input })) {
             return;
         }
-        if let Some(before) = waiting.to.replace(main.to_owned()) {
+        if let Some(before) = waiting.to.replace(main.to_owned())
+            && before != main
+        {
             hub.send(&before, json!({ "kind": DROP, "id": self.id }));
+        }
+    }
+
+    fn take_back(&self) {
+        let before = self
+            .permits
+            .lock_sent()
+            .get_mut(&self.id)
+            .and_then(|waiting| waiting.to.take());
+        if let Some(before) = before {
+            self.linked
+                .hub
+                .send(&before, json!({ "kind": DROP, "id": self.id }));
         }
     }
 }
