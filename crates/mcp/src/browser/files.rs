@@ -74,28 +74,35 @@ impl Browser {
             Some((at, Target::Other(node))) if upload.drop => {
                 return drop_files(page, at, node, &upload.files).await;
             }
-            Some((at, Target::Other(node))) => match chooser(page.tab) {
-                Some(open) => open,
-                None => {
-                    let (frame, _) = page.document().await?;
-                    let world = fresh_world(page, &frame).await?;
-                    page.press_at(&point_of(page, world, at, node).await?)
-                        .await?;
-                    let opened = async {
-                        loop {
-                            if let Some(open) = chooser(page.tab) {
-                                return open;
-                            }
-                            time::sleep(POLL).await;
+            Some((at, Target::Other(node))) => {
+                let (frame, _) = page.document().await?;
+                let world = fresh_world(page, &frame).await?;
+                let point = point_of(page, world, at, node).await?;
+                let earlier = page.tab.chooser.lock().expect("unpoisoned").take();
+                let opened = async {
+                    page.press_at(&point).await?;
+                    loop {
+                        if let Some(open) = chooser(page.tab) {
+                            return Ok(open);
                         }
-                    };
-                    time::timeout(CHOOSER_WAIT, opened).await.map_err(|_| {
-                        format!(
-                            "pressing [{at}] opened no file chooser, so dotori put no file in; name the file input or the drop area instead"
-                        )
-                    })?
+                        time::sleep(POLL).await;
+                    }
+                };
+                let opened: Result<Value, String> = match time::timeout(CHOOSER_WAIT, opened).await
+                {
+                    Ok(opened) => opened,
+                    Err(_) => Err(format!(
+                        "pressing [{at}] opened no file chooser, so dotori put no file in; name the file input or the drop area instead"
+                    )),
+                };
+                if opened.is_err() {
+                    let mut kept = page.tab.chooser.lock().expect("unpoisoned");
+                    if kept.is_none() {
+                        *kept = earlier;
+                    }
                 }
-            },
+                opened?
+            }
             None => chooser(page.tab).ok_or(NO_CHOOSER)?,
         };
         fits(

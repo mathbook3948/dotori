@@ -17,6 +17,7 @@ struct Fake {
     walks: usize,
     fetched: usize,
     busy: Option<Vec<usize>>,
+    gone: Option<Vec<usize>>,
 }
 
 impl Fake {
@@ -26,6 +27,7 @@ impl Fake {
             walks: 0,
             fetched: 0,
             busy: None,
+            gone: None,
         }
     }
 
@@ -46,6 +48,9 @@ impl Source for Fake {
     fn node(&mut self, element: &Vec<usize>, keep: Ends) -> Result<Node, Failure> {
         if self.busy.as_ref() == Some(element) {
             return Err(Failure::Busy);
+        }
+        if self.gone.as_ref() == Some(element) {
+            return Err(Failure::Gone);
         }
         let node = self.at(element).ok_or(Failure::Gone)?;
         Ok(Node {
@@ -237,6 +242,20 @@ fn an_element_whose_app_does_not_answer_fails_the_reading_rather_than_drop_out_o
     let mut stalled = Fake::of(wide(12));
     stalled.busy = Some(vec![4]);
     assert_eq!(read(&mut stalled, Budget::MOST), Err(Failure::Busy));
+}
+
+#[test]
+fn an_element_that_went_away_keeps_its_place_so_the_ones_after_it_are_found_again() {
+    let mut source = Fake::of(wide(9));
+    source.gone = Some(vec![3]);
+
+    let (tree, cut) = read(&mut source, Budget::MOST).expect("read");
+
+    assert!(cut.is_empty());
+    assert_eq!(tree.children.len(), 9);
+    assert_eq!(tree.children[3], node(Role::Other, "", Vec::new()));
+    let after = source.at(&[4]).expect("listed").name.clone();
+    assert_eq!(tree.children[4].name, after);
 }
 
 #[test]

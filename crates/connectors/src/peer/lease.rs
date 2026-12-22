@@ -70,6 +70,15 @@ impl Moment {
         }
     }
 
+    /// The moment `age` before this one.
+    #[must_use]
+    pub fn earlier_by(&self, age: Duration) -> Self {
+        Self {
+            steady: self.steady.checked_sub(age).unwrap_or(self.steady),
+            wall: self.wall.checked_sub(age).unwrap_or(self.wall),
+        }
+    }
+
     pub fn since(&self, earlier: &Self) -> Duration {
         let steady = self.steady.saturating_duration_since(earlier.steady);
         let wall = self.wall.duration_since(earlier.wall).unwrap_or_default();
@@ -144,9 +153,26 @@ impl Book {
     /// Takes in that `holder` says it holds `job` in `term`, and whether every PC linked to it
     /// agreed. A higher term wins, and between equal terms the smaller key does.
     pub fn heard(&mut self, job: &str, holder: &str, term: u64, confirmed: bool, now: Moment) {
+        self.heard_of(job, holder, term, confirmed, now, Duration::ZERO);
+    }
+
+    /// Takes in what another PC knows of `holder` holding `job`, last heard from the holder
+    /// `age` ago. Only word from the holder itself keeps a job with it: news passed on is as old
+    /// as it was when it was passed on, so PCs that link again and again never keep a job with a
+    /// holder none of them hears.
+    pub fn heard_of(
+        &mut self,
+        job: &str,
+        holder: &str,
+        term: u64,
+        confirmed: bool,
+        now: Moment,
+        age: Duration,
+    ) {
         if self.let_go_after(job, term).is_some() {
             return;
         }
+        let at = now.earlier_by(age);
         let wins = match self.jobs.get(job) {
             None => true,
             Some(known) => {
@@ -158,11 +184,13 @@ impl Book {
         if wins {
             match self.jobs.get_mut(job) {
                 Some(known) if known.holder == holder && known.term == term => {
-                    known.heard = now;
+                    if now.since(&at) < now.since(&known.heard) {
+                        known.heard = at;
+                    }
                     known.confirmed |= confirmed && holder != self.own;
                 }
                 _ => {
-                    let mut holding = Holding::new(holder, term, now);
+                    let mut holding = Holding::new(holder, term, at);
                     holding.confirmed = confirmed && holder != self.own;
                     self.jobs.insert(job.to_owned(), holding);
                 }
@@ -324,9 +352,9 @@ impl Book {
             .collect()
     }
 
-    /// Every job someone holds as far as this PC knows, with holder, term, and whether the
-    /// claim is confirmed.
-    pub fn known(&self, now: Moment) -> Vec<(String, String, u64, bool)> {
+    /// Every job someone holds as far as this PC knows, with holder, term, whether the claim is
+    /// confirmed, and how long ago the holder was last heard.
+    pub fn known(&self, now: Moment) -> Vec<(String, String, u64, bool, Duration)> {
         self.jobs
             .iter()
             .filter(|(_, holding)| {
@@ -338,6 +366,11 @@ impl Book {
                     holding.holder.clone(),
                     holding.term,
                     holding.confirmed,
+                    if holding.holder == self.own {
+                        Duration::ZERO
+                    } else {
+                        now.since(&holding.heard)
+                    },
                 )
             })
             .collect()
@@ -448,8 +481,14 @@ impl Keeper {
                 let known = self.book.lock().expect("unpoisoned").known(now);
                 let leases: Vec<Value> = known
                     .into_iter()
-                    .map(|(job, holder, term, confirmed)| {
-                        json!({ "job": job, "holder": holder, "term": term, "confirmed": confirmed })
+                    .map(|(job, holder, term, confirmed, age)| {
+                        json!({
+                            "job": job,
+                            "holder": holder,
+                            "term": term,
+                            "confirmed": confirmed,
+                            "age_ms": u64::try_from(age.as_millis()).unwrap_or(u64::MAX),
+                        })
                     })
                     .collect();
                 self.hub.send(
@@ -479,7 +518,12 @@ impl Keeper {
                                 .get("confirmed")
                                 .and_then(Value::as_bool)
                                 .unwrap_or(false);
-                            book.heard(job, holder, term, confirmed, now);
+                            let age = lease
+                                .get("age_ms")
+                                .and_then(Value::as_u64)
+                                .filter(|_| holder != heard.public_key)
+                                .map_or(Duration::ZERO, Duration::from_millis);
+                            book.heard_of(job, holder, term, confirmed, now, age);
                             if holder == heard.public_key
                                 && let Some(after) = book.let_go_after(job, term)
                             {

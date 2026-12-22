@@ -162,6 +162,7 @@ impl BrowserTool {
             Some(_) => Page::own(&running, &own),
             None => Page::new(&running, &own),
         };
+        page.stop_dialogs().await;
         if open.is_none() {
             self.browser.locked_here(&page).await?;
         }

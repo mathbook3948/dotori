@@ -42,7 +42,8 @@ const MESSAGE_LONGEST: usize = 64 * 1024 * 1024;
 pub const QUEUE_COUNT: usize = 4096;
 const QUEUE_BYTES: usize = 2 * MESSAGE_LONGEST;
 const PING_MESSAGE: &[u8] = br#"{"kind":"ping"}"#;
-const HANDSHAKE_WAIT: Duration = Duration::from_secs(10);
+/// The longest a handshake may take from its first byte to its last.
+pub const HANDSHAKE_WAIT: Duration = Duration::from_secs(10);
 const OPENING_WAIT: Duration = Duration::from_secs(3);
 const PING: Duration = Duration::from_secs(15);
 const SILENCE: Duration = Duration::from_secs(45);

@@ -506,3 +506,45 @@ fn a_huge_term_from_another_pc_cannot_overflow_a_claim() {
 
     assert_eq!(book.claim("main", later(start, TTL), false), Some(u64::MAX));
 }
+
+#[test]
+fn pcs_that_pass_on_what_they_know_never_keep_a_job_with_a_holder_none_of_them_hears() {
+    let start = Moment::now();
+    let mut one = Book::new("b", start);
+    let mut two = Book::new("d", start);
+    one.heard("main", "a", 3, true, start);
+    two.heard("main", "a", 3, true, start);
+
+    for round in 1..=6 {
+        let now = later(start, RENEW * round);
+        let (from, to) = if round % 2 == 0 {
+            (&one, &mut two)
+        } else {
+            (&two, &mut one)
+        };
+        for (job, holder, term, confirmed, age) in from.known(now) {
+            to.heard_of(&job, &holder, term, confirmed, now, age);
+        }
+    }
+
+    let quiet = later(start, RENEW * 6);
+    assert_eq!(one.holder("main", quiet), None);
+    assert_eq!(two.holder("main", quiet), None);
+    assert_eq!(one.claim("main", quiet, true), Some(4));
+}
+
+#[test]
+fn a_pc_that_just_linked_learns_of_a_holder_with_the_time_left_to_it() {
+    let start = Moment::now();
+    let mut knows = Book::new("b", start);
+    let mut joins = Book::new("d", later(start, RENEW * 3));
+    knows.heard("main", "a", 3, true, start);
+
+    let now = later(start, RENEW * 3);
+    for (job, holder, term, confirmed, age) in knows.known(now) {
+        joins.heard_of(&job, &holder, term, confirmed, now, age);
+    }
+
+    assert_eq!(joins.holder("main", now), Some("a"));
+    assert_eq!(joins.holder("main", later(start, TTL)), None);
+}

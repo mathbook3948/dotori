@@ -672,6 +672,26 @@ async fn a_mark_left_under_an_older_host_name_is_cleared_and_the_browser_starts(
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_browser_that_ended_starts_again_while_a_call_still_holds_the_ended_one() {
+    let browser = browser();
+    let (held, _) = browser.open(&Tab::Main).await.expect("the first started");
+    held.child.lock().await.kill().await.expect("ended");
+    let closed = time::timeout(CLOSE_WAIT, async {
+        while held.cdp.open() {
+            time::sleep(POLL).await;
+        }
+    })
+    .await;
+    assert!(closed.is_ok(), "the connection outlived the browser");
+
+    let again = browser.open(&Tab::Main).await;
+
+    let (running, _) = again.expect("a new browser started");
+    assert!(!Arc::ptr_eq(&running, &held));
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn a_second_dotori_process_on_the_same_profile_is_told_so() {
     let config = config();
     let first = Browser::new(config.clone());
@@ -5022,6 +5042,61 @@ async fn files_go_to_an_input_its_label_and_the_chooser_a_button_opens() {
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn files_for_a_named_button_go_to_its_chooser_and_not_to_one_left_open() {
+    let window = watched(&[("/up", UPLOADS)], None).await;
+    let (first, second) = uploadable(&window._site.folder);
+    window.open("https://shop.test/up").await;
+    let read = window.read().await;
+    window
+        .call(
+            RUN,
+            json!({ "code": "await page.getByRole('button', { name: 'Open' }).click();" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert!(window.chooser().is_some(), "the click left a chooser open");
+
+    window
+        .call(
+            UPLOAD,
+            json!({ "files": [second], "site": "shop.test", "ref": ref_of(&read, "button: Pick") }),
+        )
+        .await
+        .expect("joined")
+        .expect("put");
+    assert_eq!(
+        window
+            .in_page("document.getElementById('said').textContent")
+            .await,
+        "labeled:second.txt/3;"
+    );
+
+    window
+        .call(
+            RUN,
+            json!({ "code": "await page.getByRole('button', { name: 'Open' }).click();" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    let nothing = window
+        .call(
+            UPLOAD,
+            json!({ "files": [first], "site": "shop.test", "ref": ref_of(&read, "button: Nothing") }),
+        )
+        .await
+        .expect("joined")
+        .expect_err("no chooser");
+    assert!(nothing.contains("opened no file chooser"), "{nothing}");
+    assert!(
+        window.chooser().is_some(),
+        "the chooser left open is still there"
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn a_chooser_the_models_click_left_open_is_told_and_takes_the_files() {
     let window = watched(&[("/up", UPLOADS)], None).await;
     let (first, second) = uploadable(&window._site.folder);
@@ -5773,6 +5848,55 @@ async fn the_owner_answers_the_pages_confirm_and_prompt_while_holding_the_browse
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_window_resized_while_the_page_asks_keeps_taking_the_owners_answer_and_fits_after() {
+    let mut window = watched(&[("/asks", ASKS_THE_OWNER)], None).await;
+    window.open("https://shop.test/asks").await;
+    window.answer(json!({ "kind": "take" })).await;
+    for _ in 0..100 {
+        if window.browser.held.borrow().is_some() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    window.click_as_owner(20.0, 20.0).await;
+    window.dialog("confirm").await;
+
+    let started = std::time::Instant::now();
+    window
+        .answer(json!({ "kind": "size", "width": 1040, "height": 650, "scale": 2 }))
+        .await;
+    time::sleep(Duration::from_millis(300)).await;
+    window
+        .answer(json!({ "kind": "pick", "accept": true }))
+        .await;
+    window.dialog("prompt").await;
+    window
+        .answer(json!({ "kind": "pick", "accept": true, "text": "Kim" }))
+        .await;
+    assert_eq!(window.said().await, "true Kim");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "the owner's answers waited {:?}",
+        started.elapsed()
+    );
+
+    let mut ratio = json!(1);
+    for _ in 0..50 {
+        ratio = window.in_page("devicePixelRatio").await;
+        if ratio != json!(1) {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_ne!(
+        ratio,
+        json!(1),
+        "the new size is used once the page stops asking"
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn a_dialog_the_owner_leaves_open_is_refused_when_they_give_the_browser_back() {
     let mut window = watched(&[("/asks", ASKS_THE_OWNER)], None).await;
     window.open("https://shop.test/asks").await;
@@ -5968,6 +6092,36 @@ async fn dialog_listeners_come_and_go_and_a_dialog_left_held_closes_by_the_rule(
         "a click left waiting on a held dialog goes on once the code is done"
     );
     assert_eq!(said().await, "false null");
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_call_cut_off_while_it_held_a_dialog_leaves_the_next_call_a_page_that_answers() {
+    let window = watched(&[("/asks", ASKS_IN_DIALOGS)], None).await;
+    window.open("https://shop.test/asks").await;
+    let cut = window.call(
+        RUN,
+        json!({ "code": "const asked = page.waitForEvent('dialog');\n\
+            page.click('#go');\n\
+            await asked;\n\
+            await new Promise(() => {});" }),
+    );
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    cut.abort();
+    let _ = cut.await;
+
+    let started = std::time::Instant::now();
+    let next = window
+        .call(RUN, json!({ "code": "console.log(await page.title());" }))
+        .await
+        .expect("joined");
+
+    assert!(next.is_ok(), "{next:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "the next call took {:?}",
+        started.elapsed()
+    );
 }
 
 const OPENS_A_DIALOG_POPUP: &str = "<html><body><button id=open onclick=\"window.open('/popup', 'pop', 'width=400,height=400')\">Open</button>\

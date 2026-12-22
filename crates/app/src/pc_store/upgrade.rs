@@ -40,15 +40,16 @@ impl PcStore {
         then(&[&from_1])
     }
 
-    /// The key to seal the store with when it is still in format 1, made while this process holds
-    /// the lock that only one process at a time makes a key under, which stays held until the
-    /// store is open. A store in any other format needs none.
+    /// The key to seal the store with when it is still in format 1 and holds something to seal,
+    /// made while this process holds the lock that only one process at a time makes a key under,
+    /// which stays held until the store is open. A store in any other format, or one with
+    /// nothing to seal, needs none.
     pub(super) fn sealing_for_format_1(&self) -> Result<Option<(Sealing, std::fs::File)>, String> {
-        if format_on_disk(&self.path)? != Some(1) {
+        if !secrets_in_format_1(&self.path)? {
             return Ok(None);
         }
         let lock = keychain::lock(&self.lock_file)?;
-        if format_on_disk(&self.path)? != Some(1) {
+        if !secrets_in_format_1(&self.path)? {
             return Ok(None);
         }
         Ok(Some((self.new_seal()?, lock)))
@@ -63,29 +64,39 @@ pub(super) fn unused((_, id): &Sealing) {
     }
 }
 
-fn format_on_disk(path: &std::path::Path) -> Result<Option<i64>, String> {
+fn secrets_in_format_1(path: &std::path::Path) -> Result<bool, String> {
     if !path.exists() {
-        return Ok(None);
+        return Ok(false);
     }
     let fail = |error: rusqlite::Error| format!("{}: {error}", path.display());
     let connection = Connection::open(path).map_err(fail)?;
     connection.busy_timeout(BUSY).map_err(fail)?;
-    connection
+    let format: i64 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
-        .map(Some)
-        .map_err(fail)
+        .map_err(fail)?;
+    if format != 1 {
+        return Ok(false);
+    }
+    Ok(identity_in_format_1(&connection).map_err(fail)?.is_some()
+        || connection
+            .query_row("SELECT EXISTS (SELECT 1 FROM logins)", [], |row| row.get(0))
+            .map_err(fail)?)
+}
+
+fn identity_in_format_1(connection: &Connection) -> rusqlite::Result<Option<String>> {
+    let identity: Option<String> = connection
+        .query_row("SELECT value FROM kept WHERE key = ?1", [PEER_KEY], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(identity.filter(|text| Identity::read(text).is_some()))
 }
 
 fn sealed_from_format_1(
     connection: &Connection,
     sealing: Option<&Sealing>,
 ) -> rusqlite::Result<()> {
-    let identity: Option<String> = connection
-        .query_row("SELECT value FROM kept WHERE key = ?1", [PEER_KEY], |row| {
-            row.get(0)
-        })
-        .optional()?;
-    let identity = identity.filter(|text| Identity::read(text).is_some());
+    let identity = identity_in_format_1(connection)?;
     for table in RENAMED {
         connection.execute_batch(&format!("ALTER TABLE {table} RENAME TO old_{table}"))?;
     }

@@ -672,12 +672,30 @@ async fn the_owner_lets_an_app_on_the_card_and_its_other_windows_go_without_aski
         "every window of a let app goes"
     );
     let bound = tools.desktops.bind(&elsewhere.input).expect("bound");
-    let card: Value =
-        serde_json::from_str(&tools.desktops.card(elsewhere, &bound).expect("card").input)
-            .expect("card");
+    let card: Value = serde_json::from_str(
+        &tools
+            .desktops
+            .card(elsewhere.clone(), &bound)
+            .expect("card")
+            .input,
+    )
+    .expect("card");
     assert_eq!(card.get(OFFERS_APP), None, "the app is let already");
     let send = act(json!({ "window": "3", "element": 2, "action": "press" }));
     assert!(tools.waits_for_owner(&send), "a send still asks");
+    tools.run(elsewhere.clone()).await.expect("pressed at once");
+    desktop_apps::remove(&settings, "/apps/Terminal").expect("removed");
+    for window in ["1", "3"] {
+        tools
+            .run(call(json!({ "window": window })))
+            .await
+            .expect("read again");
+        let press = act(json!({ "window": window, "element": 1, "action": "press" }));
+        assert!(
+            tools.waits_for_owner(&press),
+            "window {window} was acted on only as the app's, so it asks once the app is removed"
+        );
+    }
 }
 
 #[tokio::test]

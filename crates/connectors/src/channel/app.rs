@@ -990,6 +990,7 @@ mod serving;
 
 pub use kept::Keeping;
 pub use screen::ScreenDoor;
+pub use serving::LINE_LONGEST;
 
 #[cfg(test)]
 #[path = "app.test.rs"]

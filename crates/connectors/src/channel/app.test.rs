@@ -192,6 +192,33 @@ async fn what_the_owner_writes_reaches_the_inbox_and_every_window() {
 }
 
 #[tokio::test]
+async fn a_long_text_the_owner_pastes_reaches_the_inbox_like_a_short_one() {
+    let (_channel, address, mut inbox) = start().await;
+    let mut window = Window::open(&address).await;
+    let pasted = "a line of a long log, ".repeat(20_000) + "and its end";
+    assert!(pasted.len() > 256 * 1024);
+
+    window.say(&pasted).await;
+
+    let incoming = time::timeout(WAIT, inbox.recv())
+        .await
+        .expect("in time")
+        .expect("pushed");
+    assert!(
+        incoming.content.as_str() == pasted,
+        "{} bytes arrived of {}",
+        incoming.content.as_str().len(),
+        pasted.len()
+    );
+    window.say("after").await;
+    let after = time::timeout(WAIT, inbox.recv())
+        .await
+        .expect("in time")
+        .expect("the window is still connected");
+    assert_eq!(after.content.as_str(), "after");
+}
+
+#[tokio::test]
 async fn a_window_on_this_pc_cannot_carry_files_over() {
     let (_channel, address, mut inbox) = start().await;
     let mut window = Window::open(&address).await;

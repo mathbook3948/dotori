@@ -251,6 +251,11 @@ impl MemoryView {
             let query = searching.then(|| query.clone());
             map.update(cx, |map, cx| map.load(query, cx));
         }
+        let kept = match &self.wanted {
+            Some(Wanted::Fact(id)) => Some(id.clone()),
+            Some(Wanted::Newest) => None,
+            None => self.open.get().map(|open| open.id.clone()),
+        };
         cx.spawn(async move |view, cx| {
             let loaded = cx
                 .background_spawn(async move {
@@ -260,7 +265,9 @@ impl MemoryView {
                             .search_facts_by_words(&query, SEARCH)
                             .map(|found| found.facts)
                     } else {
-                        memory.latest_facts(LIST)
+                        memory
+                            .latest_facts(LIST)
+                            .and_then(|facts| with_kept(&memory, facts, kept))
                     };
                     (overview, facts)
                 })
@@ -338,6 +345,10 @@ impl MemoryView {
         if self.open.opens(&id) {
             self.open.close(&id, cx);
             cx.notify();
+            return;
+        }
+        if !self.facts.iter().any(|fact| fact.id == id) {
+            self.reveal(id, cx);
             return;
         }
         self.open
@@ -609,6 +620,20 @@ impl Render for MemoryView {
         }
         part.into_any_element()
     }
+}
+
+fn with_kept(
+    memory: &Memory,
+    mut facts: Vec<FoundFact>,
+    kept: Option<String>,
+) -> Result<Vec<FoundFact>, String> {
+    if let Some(id) = kept
+        && !facts.iter().any(|fact| fact.id == id)
+        && let Some(detail) = memory.fact_detail(&id)?
+    {
+        facts.push(detail.fact);
+    }
+    Ok(facts)
 }
 
 fn nothing_yet(theme: &Theme) -> impl IntoElement {

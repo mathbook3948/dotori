@@ -180,6 +180,31 @@ fn type_and_send(view: &Entity<ChatView>, cx: &mut VisualTestContext, text: &str
     cx.run_until_parked();
 }
 
+#[gpui::test]
+fn enter_in_a_field_outside_the_conversation_leaves_the_draft_unsent(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let field = view.read(cx).input.focus_handle(cx);
+        window.focus(&field);
+    });
+    cx.simulate_input("half written");
+
+    cx.update(|window, cx| {
+        let outside = view.read(cx).keys.clone();
+        window.focus(&outside);
+        window.dispatch_action(Box::new(Submit), cx);
+    });
+    cx.run_until_parked();
+
+    assert!(wired.said.try_recv().is_err(), "the draft was sent");
+    assert_eq!(
+        view.read_with(cx, |view, cx| view.input.read(cx).text().to_owned()),
+        "half written"
+    );
+}
+
 fn open_settings(cx: &mut VisualTestContext) {
     open_drawer(cx);
     click(cx, "side-settings");
@@ -497,6 +522,37 @@ fn what_came_of_a_form_card_is_no_wider_than_a_reply(cx: &mut TestAppContext) {
     }
     cx.run_until_parked();
     no_wider_than_a_reply(cx);
+}
+
+#[gpui::test]
+fn what_was_typed_in_a_form_card_stays_when_the_daemon_sends_everything_again(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, wired) = open(cx);
+    let form = || ToWindow::Form {
+        id: 5,
+        form: openai_token(),
+        at: 0,
+        face: None,
+    };
+    wired.updates.send(Update::Connected).expect("sent");
+    wired.updates.send(Update::Event(form())).expect("sent");
+    cx.run_until_parked();
+    let token = view.read_with(cx, |view, _| view.forms[&5].inputs[0].1.clone());
+    token.update(cx, |input, cx| input.set_text("half-typed", cx));
+
+    wired.updates.send(Update::Connected).expect("sent");
+    wired.updates.send(Update::Event(form())).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live))
+        .expect("sent");
+    cx.run_until_parked();
+
+    let typed = view.read_with(cx, |view, cx| {
+        view.forms[&5].inputs[0].1.read(cx).text().to_owned()
+    });
+    assert_eq!(typed, "half-typed");
 }
 
 #[gpui::test]

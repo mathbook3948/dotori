@@ -54,7 +54,7 @@ pub(crate) struct Running {
     pub(super) tabs: Arc<Tabs>,
     pub(super) opening: Mutex<()>,
     pub(super) agent: Option<Value>,
-    pub(super) _claim: Claim,
+    pub(super) _claim: Arc<Claim>,
 }
 
 impl Drop for Running {
@@ -341,7 +341,7 @@ impl Process {
         Some(self.0.id())
     }
 
-    async fn kill(&mut self) -> std::io::Result<()> {
+    pub(super) async fn kill(&mut self) -> std::io::Result<()> {
         self.0.kill()?;
         self.wait().await.map(drop)
     }
@@ -427,11 +427,21 @@ impl Browser {
         }
     }
 
+    fn claim(&self, profile: &Path) -> Result<Arc<Claim>, String> {
+        let mut held = self.claim.lock().expect("unpoisoned");
+        if let Some(claim) = held.upgrade().filter(|claim| claim.on(profile)) {
+            return Ok(claim);
+        }
+        let claim = Arc::new(profile::claim(profile)?);
+        *held = Arc::downgrade(&claim);
+        Ok(claim)
+    }
+
     async fn launch(&self) -> Result<Running, String> {
         let chosen = self.executable()?;
         let profile = profile_for(&self.config.profiles, chosen.kind);
         std::fs::create_dir_all(&profile).map_err(|error| error.to_string())?;
-        let claim = profile::claim(&profile)?;
+        let claim = self.claim(&profile)?;
         set_preferences(&profile)?;
         let mut started = None;
         if let Some(kept) = Agent::kept(&profile) {

@@ -8,6 +8,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 const RETRY: Duration = Duration::from_millis(10);
+const CHECK: Duration = Duration::from_millis(200);
 
 /// Held for as long as the process that took it runs, so a second process cannot share what it
 /// guards.
@@ -28,9 +29,10 @@ impl Exclusive {
     }
 
     /// Takes the lock like `try_take`, trying again until `within` passes. A check with `held`
-    /// holds the lock for a moment, so one refusal does not mean another process keeps it.
+    /// holds the lock for a moment, so one refusal does not mean another process keeps it, and
+    /// the tries go on at least as long as such a check can last.
     pub(crate) fn try_take_within(path: &Path, within: Duration) -> Result<Option<Self>, String> {
-        let until = Instant::now() + within;
+        let until = Instant::now() + within.max(CHECK);
         loop {
             if let Some(lock) = Self::try_take(path)? {
                 return Ok(Some(lock));
@@ -42,7 +44,8 @@ impl Exclusive {
         }
     }
 
-    /// Whether a process holds the lock right now.
+    /// Whether a process holds the lock right now. The check itself holds the lock while it
+    /// looks, far shorter than the time `try_take_within` keeps trying for.
     pub(crate) fn held(path: &Path) -> Result<bool, String> {
         if !path.exists() {
             return Ok(false);

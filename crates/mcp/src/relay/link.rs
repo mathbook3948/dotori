@@ -52,6 +52,7 @@ pub(super) enum Link {
         era: Era,
     },
     Command {
+        _group: dotori_native::Group,
         _child: Box<Child>,
         input: Arc<Mutex<ChildStdin>>,
         waiting: Waiting,
@@ -105,7 +106,7 @@ impl Remote {
                 if let Some(given) = token {
                     command.env(&given.variable, given.value.expose());
                 }
-                let mut child = dotori_native::spawn_async(
+                let (mut child, group) = dotori_native::spawn_grouped(
                     command
                         .args(args)
                         .stdin(Stdio::piped())
@@ -126,6 +127,7 @@ impl Remote {
                 let waiting: Waiting = Arc::new(std::sync::Mutex::new(Some(HashMap::new())));
                 tokio::spawn(read_lines(output, Arc::clone(&waiting), Arc::clone(&input)));
                 Link::Command {
+                    _group: group,
                     _child: Box::new(child),
                     input,
                     waiting,

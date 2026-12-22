@@ -82,6 +82,34 @@ for line in sys.stdin:
     sys.stdout.flush()
 "#;
 
+const WRAPS: &str = r#"
+import subprocess, sys
+sys.exit(subprocess.call([sys.executable, "-c", sys.argv[1], sys.argv[2]]))
+"#;
+
+const BEATS: &str = r#"
+import json, sys, threading, time
+def beat():
+    count = 0
+    while True:
+        count += 1
+        with open(sys.argv[1], "w") as out:
+            out.write(str(count))
+        time.sleep(0.05)
+threading.Thread(target=beat, daemon=True).start()
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    if message["method"] == "initialize":
+        result = {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "beats"}}
+    else:
+        result = {"tools": []}
+    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}) + "\n")
+    sys.stdout.flush()
+time.sleep(600)
+"#;
+
 async fn relay(configs: Vec<RelayConfig>) -> (Vec<Arc<dyn Tool>>, Vec<String>) {
     let mut set = RelaySet::default();
     let failed = set.connect(configs).await;
@@ -473,6 +501,46 @@ async fn adding_a_server_leaves_the_running_ones_alone() {
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(process_of(&set, "one__who").await, first);
     assert_ne!(process_of(&set, "two__who").await, first);
+}
+
+#[tokio::test]
+async fn a_server_started_through_a_wrapper_ends_with_its_connection() {
+    let Some(python) = python() else {
+        return;
+    };
+    let beat = std::env::temp_dir().join(format!("dotori-relay-beat-{}", std::process::id()));
+    let _ = std::fs::remove_file(&beat);
+    let mut set = RelaySet::default();
+    let failed = set
+        .connect(vec![RelayConfig {
+            name: String::from("wrapped"),
+            reach: Reach::Command {
+                program: python,
+                args: vec![
+                    String::from("-c"),
+                    WRAPS.to_owned(),
+                    BEATS.to_owned(),
+                    beat.display().to_string(),
+                ],
+                token: None,
+                hidden_env: Vec::new(),
+            },
+        }])
+        .await;
+    assert_eq!(failed, Vec::<String>::new());
+    assert!(beat.exists(), "the server behind the wrapper runs");
+
+    drop(set);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let after = std::fs::read_to_string(&beat).expect("the last beat");
+    tokio::time::sleep(Duration::from_millis(700)).await;
+
+    assert_eq!(
+        std::fs::read_to_string(&beat).expect("the same beat"),
+        after,
+        "the server behind the wrapper went on running"
+    );
+    let _ = std::fs::remove_file(&beat);
 }
 
 #[tokio::test]

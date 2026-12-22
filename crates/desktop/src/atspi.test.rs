@@ -130,6 +130,62 @@ fn a_gtk_button_is_pressed_and_an_entry_set_through_atspi() {
 }
 
 #[test]
+#[ignore = "needs a display and an accessibility bus; see docs/engineering/testing.md"]
+fn a_link_inside_text_with_no_name_of_its_own_is_found_again() {
+    let title = format!("dotori-link-{}", std::process::id());
+    let mut app = Command::new("python3")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/window.py"))
+        .arg(&title)
+        .spawn()
+        .expect("the GTK window starts");
+    let mut desktop = Atspi::default();
+    let started = Instant::now();
+    let window = loop {
+        let windows = desktop.windows().expect("the windows are listed");
+        if let Some((window, _)) = windows
+            .into_iter()
+            .find(|(window, _)| window.title == title)
+        {
+            break window;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "the window shows up in the list"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let (root, cut) = desktop.read(&window.id, Budget::MOST).expect("read");
+    let summary = summarize(
+        &Tree {
+            window: window.clone(),
+            root,
+            cut,
+        },
+        40_000,
+    );
+    let link = summary
+        .refs
+        .iter()
+        .find(|target| target.role == Role::Link)
+        .cloned()
+        .unwrap_or_else(|| panic!("a link in {}", summary.text));
+
+    let pressed = desktop.act(&window.id, &link, &Action::Press);
+    let _ = app.kill();
+    let _ = app.wait();
+
+    assert!(
+        link.steps.iter().any(|step| step.name.contains("Read the")),
+        "the text around the link is a step on the way to it: {:?}",
+        link.steps
+    );
+    assert!(
+        matches!(pressed, Err(Failure::NoAction(_))),
+        "the link is reached, and GTK gives a link in a label no action to take: {pressed:?}"
+    );
+}
+
+#[test]
 #[ignore = "needs an X display and an accessibility bus; see docs/engineering/testing.md"]
 fn a_gtk_window_is_captured_from_the_x_display() {
     let title = format!("dotori-capture-{}", std::process::id());

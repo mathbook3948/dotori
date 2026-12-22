@@ -50,7 +50,9 @@ use super::screen::Watch;
 use crate::channel::files::keep_carried;
 use crate::peer::hub::Window;
 
-const MAX_LINE: u64 = 256 * 1024;
+const HELLO_LONGEST: u64 = 256 * 1024;
+/// The longest line a window and the daemon send each other once the window is let in.
+pub const LINE_LONGEST: u64 = 16 * 1024 * 1024;
 const HELLO_WAIT: Duration = Duration::from_secs(5);
 
 pub(super) struct Gate {
@@ -70,7 +72,7 @@ pub(super) async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: A
             say_quitting(&mut write).await;
             return;
         }
-        greeted = time::timeout(HELLO_WAIT, next_line(&mut reader, &mut line)) => greeted,
+        greeted = time::timeout(HELLO_WAIT, next_line(&mut reader, &mut line, HELLO_LONGEST)) => greeted,
     };
     let hello = match greeted {
         Ok(Ok(true)) => serde_json::from_slice::<Hello>(&line).ok(),
@@ -189,7 +191,7 @@ enum In {
 impl In {
     async fn next(&mut self) -> Option<Option<FromWindow>> {
         match self {
-            Self::Tcp { reader, line } => match next_line(reader, line).await {
+            Self::Tcp { reader, line } => match next_line(reader, line, LINE_LONGEST).await {
                 Ok(true) => Some(serde_json::from_slice(line).ok().map(|said| match said {
                     FromWindow::Say {
                         text, files, quote, ..
@@ -671,16 +673,21 @@ async fn kept(carried: Vec<Carried>) -> Vec<Option<Attachment>> {
         .unwrap_or_else(|_| vec![None; count])
 }
 
-async fn next_line(reader: &mut BufReader<OwnedReadHalf>, line: &mut Vec<u8>) -> io::Result<bool> {
+async fn next_line(
+    reader: &mut BufReader<OwnedReadHalf>,
+    line: &mut Vec<u8>,
+    longest: u64,
+) -> io::Result<bool> {
     line.clear();
+    line.shrink_to(HELLO_LONGEST as usize);
     let read = (&mut *reader)
-        .take(MAX_LINE + 1)
+        .take(longest + 1)
         .read_until(b'\n', line)
         .await?;
     if read == 0 {
         return Ok(false);
     }
-    if line.len() as u64 > MAX_LINE {
+    if line.len() as u64 > longest {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "line too long"));
     }
     Ok(true)

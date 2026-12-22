@@ -169,11 +169,14 @@ impl Toolbox for Allowed {
                 .ok_or_else(|| ToolError {
                     detail: String::from("the allowed act could not be read"),
                 })?;
-            self.desktops.allow(&bound);
             let kept = app_wide.then(|| self.desktops.allow_app(&bound));
+            let by_window = bound.at.is_some() || !matches!(kept, Some(Ok(())));
+            if by_window {
+                self.desktops.allow(&bound);
+            }
             let mut output = self
                 .desktops
-                .act(&bound, true, false)
+                .act(&bound, by_window, false)
                 .await
                 .map_err(|detail| ToolError { detail })?;
             match kept {
@@ -217,9 +220,10 @@ impl Toolbox for WithDesktop {
                 });
                 return self.asking.ask(card, allowed);
             }
+            let by_window = self.desktops.window_allowed(&bound);
             return Box::pin(async move {
                 self.desktops
-                    .act(&bound, true, true)
+                    .act(&bound, by_window, true)
                     .await
                     .map_err(|detail| ToolError { detail })
             });

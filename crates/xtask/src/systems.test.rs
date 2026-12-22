@@ -206,3 +206,28 @@ fn a_build_script_runs_everywhere() {
     assert_eq!(reach(&["crates/app/build.rs"], &sources), Reach::Every);
     assert_eq!(reach(&["crates/app/src/icon.rs"], &sources), Reach::Every);
 }
+
+#[test]
+fn a_text_that_a_source_builds_in_needs_the_rust_checks() {
+    let sources = tree(&[
+        (
+            "crates/app/src/judge/mod.rs",
+            "const INSTRUCTIONS: &str = include_str!(\"instructions.md\");\n",
+        ),
+        (
+            "crates/app/src/window/art.rs",
+            "const NOTE: &str = include_str!(\"../note.md\");\n",
+        ),
+    ]);
+
+    for path in [
+        "crates/app/src/judge/instructions.md",
+        "crates/app/src/note.md",
+    ] {
+        assert_eq!(reach(&[path], &sources), Reach::Linux, "{path}");
+    }
+    assert_eq!(
+        reach(&["crates/document/fixtures/README.md"], &sources),
+        Reach::Guards
+    );
+}

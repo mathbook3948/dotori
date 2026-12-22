@@ -4,7 +4,9 @@
 //! behave differently there. A Rust source under `crates/` cannot when no build condition names a
 //! platform, neither inside the file nor on the `mod` line that brings it in, and it is no build
 //! script. Guard rules, the
-//! design tokens and the other workflows are read the same way on every system. Every other file
+//! design tokens and the other workflows are read the same way on every system. So is a text
+//! that a source builds in with `include_str!` under a path written out as one string, which still
+//! needs the Rust checks. Every other file
 //! that the Rust checks read, such as a manifest, a tool version or a fixture, counts as able to.
 //! The main branch runs every system on every push, so what this lets through is seen there.
 
@@ -108,9 +110,14 @@ pub fn reach(changed: &[&str], sources: &BTreeMap<String, String>) -> Reach {
             } else if NOT_READ_BY_RUST
                 .iter()
                 .any(|folder| path.starts_with(folder))
-                || path.ends_with(".md")
             {
                 Reach::Guards
+            } else if path.ends_with(".md") {
+                if built_in(path, sources) {
+                    Reach::Linux
+                } else {
+                    Reach::Guards
+                }
             } else if sources.contains_key(*path) && !platform.holds(path) {
                 Reach::Linux
             } else {
@@ -119,6 +126,28 @@ pub fn reach(changed: &[&str], sources: &BTreeMap<String, String>) -> Reach {
         })
         .max()
         .unwrap_or(Reach::Every)
+}
+
+fn built_in(path: &str, sources: &BTreeMap<String, String>) -> bool {
+    sources.iter().any(|(source, text)| {
+        let folder = source.rsplit_once('/').map_or("", |(folder, _)| folder);
+        text.split("include_str!(")
+            .skip(1)
+            .filter_map(|after| after.split('"').nth(1))
+            .any(|named| beside(folder, named) == path)
+    })
+}
+
+fn beside(folder: &str, named: &str) -> String {
+    let mut parts: Vec<&str> = folder.split('/').collect();
+    for part in named.split('/') {
+        if part == ".." {
+            parts.pop();
+        } else if part != "." {
+            parts.push(part);
+        }
+    }
+    parts.join("/")
 }
 
 fn names_a_platform(text: &str) -> bool {

@@ -1,5 +1,11 @@
 //! The lines themselves: listening for the other PCs, dialing those whose address is known,
 //! waiting longer after each failed dial, and taking each new line until it ends.
+//!
+//! Two PCs that dial each other at the same moment keep the line the PC with the smaller key
+//! dialed. A PC has one address and dials it only while it holds no line, so a dial that began
+//! before a line was taken arrives within the time a dial and its handshake may take. One that
+//! arrives later means the other PC lost that line, as when its network changed, and the new line
+//! takes its place.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -36,6 +42,7 @@ use super::Hub;
 use super::LinkState;
 use super::Linked;
 use super::ROUTES;
+use super::SAME_MOMENT;
 use super::encoded;
 use super::hearing::routes;
 
@@ -321,7 +328,7 @@ impl Hub {
         true
     }
 
-    async fn take(self: Arc<Self>, line: Line, dialed_by: [u8; KEY]) {
+    pub(super) async fn take(self: Arc<Self>, line: Line, dialed_by: [u8; KEY]) {
         let key = hex(&line.public_key);
         if key == self.own {
             return;
@@ -334,6 +341,7 @@ impl Hub {
             if let Some(held) = lines.get(&key)
                 && held.dialed_by == preferred
                 && dialed_by != preferred
+                && held.since.elapsed() < SAME_MOMENT
             {
                 return;
             }
@@ -342,6 +350,7 @@ impl Hub {
                 Linked {
                     id,
                     dialed_by,
+                    since: time::Instant::now(),
                     device: line.hello.device.clone(),
                     outbox: outbox.clone(),
                 },

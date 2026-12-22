@@ -280,6 +280,32 @@ fn opening_and_closing_a_fact_moves_and_then_closes(cx: &mut TestAppContext) {
 #[gpui::test]
 fn opening_another_fact_folds_the_first_one_away(cx: &mut TestAppContext) {
     let (home, id, root) = seeded("switch");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let another = runtime.block_on(async {
+        Memory::new(MemoryConfig {
+            record: home.record(),
+            graph: home.graph(),
+            dictionaries: home.dictionaries(),
+            embedding: None,
+            follows: false,
+            read_only: false,
+        })
+        .add_fact(NewFact {
+            text: String::from("지어낸 다른 사실"),
+            valid_from_ms: 500,
+            source: FactSource::Extracted,
+            about: Vec::new(),
+            mentions: Vec::new(),
+            evidence: vec![String::from("r0001")],
+            style: 0,
+        })
+        .await
+        .expect("added")
+    });
+    drop(runtime);
     let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
@@ -288,13 +314,13 @@ fn opening_another_fact_folds_the_first_one_away(cx: &mut TestAppContext) {
     cx.executor()
         .advance_clock(crate::window::motion::EXPAND.duration * 2);
 
-    view.update(cx, |view, cx| view.choose(String::from("another"), cx));
+    view.update(cx, |view, cx| view.choose(another.clone(), cx));
     view.read_with(cx, |view, cx| {
         let leaving = view.open.find(&id, cx).expect("the first fact folds away");
         assert!(!leaving.opens());
         assert_eq!(
             view.open.get().map(|open| open.id.as_str()),
-            Some("another")
+            Some(another.as_str())
         );
     });
 
@@ -305,7 +331,7 @@ fn opening_another_fact_folds_the_first_one_away(cx: &mut TestAppContext) {
         assert!(view.open.opens(&id));
         assert!(open.detail.is_some(), "it keeps the records it had");
         assert!(
-            view.open.find("another", cx).is_none(),
+            view.open.find(&another, cx).is_none(),
             "the other had not opened yet"
         );
     });
@@ -604,6 +630,88 @@ fn a_fact_tidying_ended_shows_on_the_newer_one_and_comes_back_at_a_click(cx: &mu
             .expect("still open, not moved to the older fact");
         assert_eq!(open.id, newer);
         assert_eq!(open.detail.as_ref().expect("loaded").previous, []);
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn an_earlier_fact_too_old_for_the_list_still_opens_from_the_one_that_replaced_it(
+    cx: &mut TestAppContext,
+) {
+    let (home, _, root) = seeded("earlier");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let (older, latest) = runtime.block_on(async {
+        let writer = Memory::new(MemoryConfig {
+            record: home.record(),
+            graph: home.graph(),
+            dictionaries: home.dictionaries(),
+            embedding: None,
+            follows: false,
+            read_only: false,
+        });
+        let mut made = Vec::new();
+        for at in 0..=LIST + 1 {
+            let fact = writer
+                .add_fact(NewFact {
+                    text: format!("지어낸 사실 {at}"),
+                    valid_from_ms: 500,
+                    source: FactSource::Extracted,
+                    about: Vec::new(),
+                    mentions: Vec::new(),
+                    evidence: vec![String::from("r0001")],
+                    style: 0,
+                })
+                .await
+                .expect("added");
+            made.push(fact);
+        }
+        let (older, latest) = (made[0].clone(), made[made.len() - 1].clone());
+        writer
+            .tidy_facts(
+                1,
+                Vec::new(),
+                Tidying {
+                    changes: vec![(latest.clone(), older.clone())],
+                    ..Tidying::default()
+                },
+            )
+            .await
+            .expect("ended");
+        (older, latest)
+    });
+    drop(runtime);
+    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    cx.simulate_resize(gpui::size(px(880.), px(1200.)));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(!view.facts.iter().any(|fact| fact.id == older));
+    });
+
+    click(cx, format!("memory-fact-{latest}").leak());
+    cx.executor()
+        .advance_clock(crate::window::motion::EXPAND.duration);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    click(cx, format!("memory-related-{older}").leak());
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        let open = view.open.get().expect("the earlier fact is open");
+        assert_eq!(open.id, older);
+        assert!(open.detail.is_some());
+        assert!(view.facts.iter().any(|fact| fact.id == older));
+    });
+    cx.executor().advance_clock(REFRESH);
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(
+            view.open.get().map(|open| open.id.clone()),
+            Some(older.clone()),
+            "a refresh keeps the fact being read"
+        );
     });
     let _ = std::fs::remove_dir_all(&root);
 }

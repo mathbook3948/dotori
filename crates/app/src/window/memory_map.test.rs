@@ -299,6 +299,48 @@ fn a_fact_no_longer_in_memory_leaves_with_nothing_else_moved(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_chosen_fact_no_longer_in_memory_is_let_go_and_said_so(cx: &mut TestAppContext) {
+    let (home, _, _, root) = two_facts("map-chosen-gone");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.simulate_resize(size(px(880.), px(640.)));
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        view.take(
+            MemoryMap {
+                facts: vec![dotori_memory::MapFact {
+                    id: String::from("gone"),
+                    text: String::from("지워진 기억"),
+                }],
+                entities: Vec::new(),
+                links: Vec::new(),
+                groups: Vec::new(),
+            },
+            cx,
+        );
+        view.pick_fact("gone", cx);
+    });
+    cx.run_until_parked();
+    let heard = Rc::new(RefCell::new(Vec::new()));
+    let heard_at = Rc::clone(&heard);
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, chose: &ChoseFact, _| {
+            heard_at.borrow_mut().push(chose.0.clone());
+        })
+        .detach();
+    });
+
+    view.update(cx, |view, cx| view.load(None, cx));
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| assert_eq!(view.chosen_fact(), None));
+    assert_eq!(*heard.borrow(), [None]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn a_search_shows_what_it_found_with_the_facts_around_it(cx: &mut TestAppContext) {
     let (home, older, newer, root) = two_facts("map-search");
     let (view, cx) = cx.add_window_view(|_, cx| {
@@ -562,14 +604,14 @@ fn the_owners_pcs_gather_around_one_node_that_goes_with_the_last_pc(cx: &mut Tes
         );
     });
 
-    view.update(cx, |view, _| {
-        view.drop_gone(&HashSet::from([String::from("on-desk")]));
+    view.update(cx, |view, cx| {
+        view.drop_gone(&HashSet::from([String::from("on-desk")]), cx);
     });
     view.read_with(cx, |view, _| {
         assert_eq!(view.pc_ties().len(), 2, "one PC is still on the graph");
     });
-    view.update(cx, |view, _| {
-        view.drop_gone(&HashSet::from([String::from("on-laptop")]));
+    view.update(cx, |view, cx| {
+        view.drop_gone(&HashSet::from([String::from("on-laptop")]), cx);
     });
     view.read_with(cx, |view, _| {
         assert!(!view.nodes.iter().any(|node| matches!(node, Node::Pcs)));
@@ -679,8 +721,8 @@ fn a_group_gathers_its_members_and_goes_with_the_last_of_them(cx: &mut TestAppCo
         view.choose_fact(None, cx);
     });
 
-    view.update(cx, |view, _| {
-        view.drop_gone(&HashSet::from([String::from("on-dad")]));
+    view.update(cx, |view, cx| {
+        view.drop_gone(&HashSet::from([String::from("on-dad")]), cx);
     });
     view.read_with(cx, |view, _| {
         assert!(group(view, "가족").is_some(), "mom is still in it");
@@ -688,7 +730,7 @@ fn a_group_gathers_its_members_and_goes_with_the_last_of_them(cx: &mut TestAppCo
     });
     view.update(cx, |view, cx| {
         view.rename([person("mom", "엄마", &[])].iter());
-        view.drop_gone(&HashSet::new());
+        view.drop_gone(&HashSet::new(), cx);
         view.take(MemoryMap::default(), cx);
     });
     view.read_with(cx, |view, _| {

@@ -175,6 +175,7 @@ pub(crate) struct ChatView {
     decided: HashMap<u64, Option<bool>>,
     ran: HashMap<u64, String>,
     forms: HashMap<u64, FormCard>,
+    forms_before: HashMap<u64, FormCard>,
     came: HashSet<u64>,
     selection: Selection,
     clicked: HashSet<u64>,
@@ -690,7 +691,6 @@ impl Render for ChatView {
             .key_context(CHAT_KEYS)
             .track_focus(&self.keys)
             .keyboard_root()
-            .on_action(cx.listener(Self::submit))
             .capture_action(cx.listener(Self::copy_selection))
             .on_action(cx.listener(|view, _: &Find, window, cx| view.open_find(window, cx)))
             .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {

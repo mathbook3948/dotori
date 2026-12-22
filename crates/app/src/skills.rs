@@ -108,6 +108,19 @@ impl Skills {
         &self,
         work: impl FnOnce(&Connection) -> Result<T, E>,
     ) -> Result<T, E> {
+        self.held(|opened| {
+            let fail = |error: rusqlite::Error| E::from(error.to_string());
+            opened.execute_batch("BEGIN IMMEDIATE").map_err(fail)?;
+            let done = work(opened)?;
+            opened.execute_batch("COMMIT").map_err(fail)?;
+            Ok(done)
+        })
+    }
+
+    fn held<T, E: From<String>>(
+        &self,
+        work: impl FnOnce(&Connection) -> Result<T, E>,
+    ) -> Result<T, E> {
         let mut held = self
             .connection
             .lock()
@@ -159,12 +172,12 @@ impl Skills {
     /// How many changes any process counted in the skills file. A window that saves or removes a
     /// skill counts one, which is how the daemon learns of it without a look at the folder.
     pub(crate) fn changes(&self) -> Result<i64, String> {
-        self.with(|connection| versioned::changes(connection).map_err(|error| error.to_string()))
+        self.held(|connection| versioned::changes(connection).map_err(|error| error.to_string()))
     }
 
     /// When each skill kept here last changed, in milliseconds, by name.
     pub(crate) fn changed_ms(&self) -> Result<BTreeMap<String, i64>, String> {
-        self.with(|connection| {
+        self.held(|connection| {
             let kept = rows(connection).map_err(|error| error.to_string())?;
             Ok(kept
                 .into_iter()
@@ -252,7 +265,7 @@ impl Skills {
         self.remember(&listing.skills);
         let fail = |error: rusqlite::Error| error.to_string();
         let kept = rows(connection).map_err(fail)?;
-        versioned::immediate(connection, |connection| {
+        (|| {
             let mut changed = false;
             for skill in &listing.skills {
                 let hash = skills::fingerprint(&skill.files);
@@ -280,7 +293,7 @@ impl Skills {
                 versioned::bump(connection)?;
             }
             Ok(())
-        })
+        })()
         .map_err(fail)?;
         let kept = rows(connection).map_err(fail)?;
         Ok(kept
