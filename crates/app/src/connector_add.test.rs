@@ -63,6 +63,38 @@ fn a_second_connector_of_the_same_name_is_refused_and_leaves_the_vault_as_it_was
 }
 
 #[test]
+fn connectors_kept_at_the_same_moment_all_stay() {
+    let folder = folder("together");
+    let settings = folder.join("settings.sqlite3");
+    let vault = Vault::without_keychain(&folder.join("vault"));
+    keep(&settings, &vault, draft("first", Some("tok")), None).expect("kept");
+    let names: Vec<String> = (0..8).map(|n| format!("tools-{n}")).collect();
+    let together = std::sync::Barrier::new(names.len());
+
+    std::thread::scope(|scope| {
+        for name in &names {
+            scope.spawn(|| {
+                together.wait();
+                keep(&settings, &vault, draft(name, Some("tok")), None).expect("kept");
+            });
+        }
+    });
+
+    let mut kept: Vec<String> = Settings::load(&settings)
+        .expect("loaded")
+        .mcp
+        .into_iter()
+        .map(|server| server.name)
+        .collect();
+    kept.sort();
+    let mut all = names.clone();
+    all.push(String::from("first"));
+    all.sort();
+    assert_eq!(kept, all);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
 fn a_name_is_what_prefixes_tools_and_an_address_is_on_the_web() {
     for fits in ["github", "my-tools_2"] {
         assert!(name_fits(fits), "{fits}");

@@ -5771,7 +5771,11 @@ fn a_kept_connector_opens_in_its_form_and_saves_its_changes_in_place(cx: &mut Te
         token_name: Some(String::from("connector:notes#00")),
         ..RelaySettings::default()
     };
-    connector_add::save(&home.settings(), std::slice::from_ref(&kept)).expect("saved");
+    connector_add::rewrite(&home.settings(), |connectors| {
+        *connectors = vec![kept.clone()];
+        Ok::<_, String>(())
+    })
+    .expect("saved");
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
@@ -5854,7 +5858,11 @@ fn a_kept_connector_cannot_take_the_name_of_another(cx: &mut TestAppContext) {
         url: Some(format!("https://{name}.example/mcp")),
         ..RelaySettings::default()
     });
-    connector_add::save(&home.settings(), &kept).expect("saved");
+    connector_add::rewrite(&home.settings(), |connectors| {
+        *connectors = kept.to_vec();
+        Ok::<_, String>(())
+    })
+    .expect("saved");
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
@@ -6208,7 +6216,11 @@ fn a_kept_connector_and_a_vault_entry_fold_out_and_back_in(cx: &mut TestAppConte
         url: Some(String::from("https://notes.example/mcp")),
         ..RelaySettings::default()
     };
-    connector_add::save(&home.settings(), std::slice::from_ref(&kept)).expect("saved");
+    connector_add::rewrite(&home.settings(), |connectors| {
+        *connectors = vec![kept.clone()];
+        Ok::<_, String>(())
+    })
+    .expect("saved");
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
