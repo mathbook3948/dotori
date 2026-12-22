@@ -118,6 +118,20 @@ fn a_key_that_does_not_open_the_vault_is_never_used() {
 }
 
 #[test]
+fn a_key_file_that_is_no_key_gives_way_to_a_new_key_before_anything_is_kept() {
+    let folder = folder();
+    std::fs::create_dir_all(key_file(&folder).parent().expect("a folder")).expect("the folder");
+    std::fs::write(key_file(&folder), b"not a key").expect("a broken file");
+
+    vault(&folder).set("TOKEN", "first", 10).expect("kept");
+
+    assert_eq!(
+        vault(&folder).get("TOKEN").expect("read again").shown(),
+        Some("first")
+    );
+}
+
+#[test]
 fn a_lost_key_lets_the_owner_give_keys_again_and_the_other_pcs_refill_the_rest() {
     let here = folder();
     let there = folder();

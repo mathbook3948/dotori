@@ -41,3 +41,36 @@ fn a_lock_let_go_soon_is_taken_within_the_wait() {
     letting_go.join().expect("let go");
     assert!(second.is_some());
 }
+
+#[test]
+fn a_free_lock_is_taken_without_waiting_while_others_keep_checking_it() {
+    let path = std::env::temp_dir()
+        .join(format!("dotori-lock-checked-{}", std::process::id()))
+        .join("daemon.lock");
+    let _ = fs::remove_file(&path);
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let checking: Vec<_> = (0..4)
+        .map(|_| {
+            let (path, done) = (path.clone(), done.clone());
+            std::thread::spawn(move || {
+                while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                    Exclusive::held(&path).expect("checked");
+                }
+            })
+        })
+        .collect();
+
+    let taken = (0..2_000)
+        .filter(|_| {
+            Exclusive::try_take_within(&path, Duration::ZERO)
+                .expect("checked")
+                .is_some()
+        })
+        .count();
+
+    done.store(true, std::sync::atomic::Ordering::SeqCst);
+    for thread in checking {
+        thread.join().expect("checked to the end");
+    }
+    assert_eq!(taken, 2_000);
+}

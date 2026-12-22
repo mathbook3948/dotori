@@ -180,7 +180,7 @@ impl Desktops {
         !allowed || bound.waits(leave) || self.repeats(bound)
     }
 
-    fn window_allowed(&self, bound: &Bound) -> bool {
+    pub(super) fn window_allowed(&self, bound: &Bound) -> bool {
         self.allowed
             .lock()
             .expect("unpoisoned")

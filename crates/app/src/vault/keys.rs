@@ -76,7 +76,9 @@ impl Vault {
                 self.forget_unreadable()?;
                 self.make_key()
             }
-            (Found::Gone | Found::Unreadable(_), None, Make::New | Make::Recover) => {
+            (Found::Gone, None, Make::New | Make::Recover) => self.make_key(),
+            (Found::Unreadable(_), None, Make::New | Make::Recover) => {
+                self.drop_key_file()?;
                 self.make_key()
             }
         }
@@ -158,6 +160,14 @@ impl Vault {
             )?;
             Ok(())
         })
+    }
+
+    fn drop_key_file(&self) -> Result<(), String> {
+        match std::fs::remove_file(&self.key_file) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("{}: {error}", self.key_file.display())),
+        }
     }
 
     fn forget_unreadable(&self) -> Result<(), String> {
