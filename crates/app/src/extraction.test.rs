@@ -822,6 +822,33 @@ async fn a_run_gives_way_when_the_main_session_moves() {
 }
 
 #[tokio::test]
+async fn a_summary_reads_records_even_when_the_owner_speaks_just_as_the_run_starts() {
+    let mut setup = Setup::new();
+    setup.owner("엄마 생일은 5월 3일이야").await;
+    let model = Scripted::answering(json!([]));
+    let activity = Activity::new();
+    let timing = Timing {
+        quiet: LONG,
+        ..Timing::DEFAULT
+    };
+    let speaking = Arc::clone(&activity);
+    let follow = tokio::spawn(follow(
+        setup.extraction(&model),
+        Arc::clone(&activity),
+        move || {
+            speaking.moved();
+            true
+        },
+        timing,
+    ));
+
+    activity.summarized();
+
+    assert!(asked_within(&model, 1, Duration::from_secs(5)).await);
+    follow.abort();
+}
+
+#[tokio::test]
 async fn a_run_writes_older_facts_again_before_it_reads_records() {
     let mut setup = Setup::new();
     let said = setup.owner("내 강아지 이름은 보리야").await;

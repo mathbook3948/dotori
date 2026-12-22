@@ -21,8 +21,7 @@ async fn main() {
             .nth(3)
             .unwrap_or_else(|| String::from("다운로드 폴더의 PDF를 영수증 폴더로 옮겨요")),
         think: std::time::Duration::from_millis(1500),
-        tools: std::sync::Arc::default(),
-        results: std::sync::Arc::default(),
+        ..model::Script::default()
     })
     .await;
     std::fs::write(&port_file, address.port().to_string()).expect("port written");
