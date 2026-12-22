@@ -23,6 +23,8 @@ use super::Mode;
 use super::ScreenView;
 use super::fitted;
 
+const ENTER: &str = "Enter";
+
 pub(super) fn bits(modifiers: Modifiers) -> i64 {
     i64::from(modifiers.alt)
         | i64::from(modifiers.control) << 1
@@ -33,7 +35,7 @@ pub(super) fn bits(modifiers: Modifiers) -> i64 {
 /// The DOM key, its Windows key code, and the text it types, for a GPUI key name.
 pub(crate) fn dom_key(key: &str) -> Option<(String, i64, Option<String>)> {
     let named = match key {
-        "enter" => ("Enter", 13, Some("\r")),
+        "enter" => (ENTER, 13, Some("\r")),
         "tab" => ("Tab", 9, None),
         "escape" => ("Escape", 27, None),
         "backspace" => ("Backspace", 8, None),
@@ -199,7 +201,8 @@ impl ScreenView {
         let Some((key, code, typed)) = dom_key(&stroke.key) else {
             return;
         };
-        if typed.is_some() && !held {
+        let written = typed.is_some() && key != ENTER;
+        if written && !held {
             return;
         }
         let modifiers = bits(stroke.modifiers);

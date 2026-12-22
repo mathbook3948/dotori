@@ -27,7 +27,10 @@ impl Driver<'_> {
         if let Some(step) = get_by(method, args) {
             return Ok(locator(Json::Array(vec![step])));
         }
-        let first = args.first().cloned().unwrap_or(Value::Undefined);
+        let (first, rest) = match args.split_first() {
+            Some((first, rest)) => (first.clone(), rest),
+            None => (Value::Undefined, args),
+        };
         Ok(match method {
             "goto" => {
                 let url =
@@ -107,15 +110,15 @@ impl Driver<'_> {
             }
             "waitForSelector" => {
                 let chain = vec![json!({ "css": string(&first) })];
-                self.locator_call(&chain, "waitFor", &args[1..]).await?
+                self.locator_call(&chain, "waitFor", rest).await?
             }
             "evaluate" => self.run_in_page(None, args, false).await?,
             "$eval" | "$$eval" => {
                 let chain = vec![json!({ "css": string(&first) })];
                 if method == "$eval" {
-                    self.locator_call(&chain, "evaluate", &args[1..]).await?
+                    self.locator_call(&chain, "evaluate", rest).await?
                 } else {
-                    self.locator_call(&chain, "evaluateAll", &args[1..]).await?
+                    self.locator_call(&chain, "evaluateAll", rest).await?
                 }
             }
             "screenshot" => {
@@ -128,7 +131,7 @@ impl Driver<'_> {
             | "inputValue" | "getAttribute" | "isVisible" | "isHidden" | "isChecked"
             | "isEnabled" | "isDisabled" => {
                 let chain = vec![json!({ "css": string(&first) })];
-                self.locator_call(&chain, method, &args[1..]).await?
+                self.locator_call(&chain, method, rest).await?
             }
             "setInputFiles" => return Err(String::from(UPLOAD_ONLY)),
             "__nextDialog" => from_json(&self.page.next_dialog(number(&first) as u64).await?),

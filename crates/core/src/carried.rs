@@ -59,7 +59,7 @@ impl Room {
     /// How far the start of what is carried moves at a time, so the start of the conversation
     /// stays the same between most requests and the provider can reuse its cache.
     pub fn step(self) -> usize {
-        self.kept / 3
+        (self.kept / 3).max(1)
     }
 
     /// How much of the conversation after the latest summary's message starts a new summary.

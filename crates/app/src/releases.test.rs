@@ -216,6 +216,10 @@ fn linux_takes_the_package_only_when_a_package_put_the_program_under_usr() {
         Kind::linux(Path::new("/home/owner/dotori/dotori")),
         Kind::LinuxArchive
     );
+    assert_eq!(
+        Kind::linux(Path::new("/usr/local/bin/dotori")),
+        Kind::LinuxArchive
+    );
 }
 
 #[test]
