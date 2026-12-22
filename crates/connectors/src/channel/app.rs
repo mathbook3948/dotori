@@ -50,6 +50,7 @@ use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 
+use tokio::sync::Notify;
 use tokio::sync::broadcast;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
@@ -110,6 +111,7 @@ pub struct Decision {
 }
 
 const NAMES_KEPT: usize = 256;
+const NAME_LONGEST: usize = 64;
 
 #[derive(Debug, Default)]
 struct Named {
@@ -143,6 +145,7 @@ struct Hub {
     keeping: Mutex<Option<Arc<dyn Keeping>>>,
     phones: Mutex<HashMap<u64, Phone>>,
     named: Mutex<Named>,
+    named_let_go: Notify,
     seats: Mutex<Option<mpsc::UnboundedSender<Seated>>>,
     shape: Mutex<fn(ToWindow) -> Option<ToWindow>>,
 }
@@ -263,6 +266,7 @@ impl AppChannel {
                 screen: Mutex::new(None),
                 keeping: Mutex::new(None),
                 named: Mutex::new(Named::default()),
+                named_let_go: Notify::new(),
                 shape: Mutex::new(Some),
                 phones: Mutex::new(HashMap::new()),
                 seats: Mutex::new(None),

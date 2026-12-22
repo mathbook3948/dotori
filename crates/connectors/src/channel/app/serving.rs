@@ -42,6 +42,7 @@ use dotori_link::wire::Outbox;
 
 use super::Decision;
 use super::Hub;
+use super::NAME_LONGEST;
 use super::NAMES_KEPT;
 use super::Published;
 use super::Split;
@@ -517,13 +518,15 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 }
                 None => continue,
             };
-            let taking = match named.map(|id| Taking::begin(&hub, id)) {
-                Some(Begun::Taken(id)) => {
-                    say_taken(&own_out, id);
-                    continue;
-                }
-                Some(Begun::Elsewhere) => continue,
-                Some(Begun::Now(taking)) => Some(taking),
+            let named = named.filter(|id| id.len() <= NAME_LONGEST);
+            let taking = match named {
+                Some(id) => match Taking::begin(&hub, id).await {
+                    Ok(taking) => Some(taking),
+                    Err(id) => {
+                        say_taken(&own_out, id);
+                        continue;
+                    }
+                },
                 None => None,
             };
             let mut attachments = described(files).await;
@@ -580,25 +583,24 @@ struct Taking {
     id: Option<String>,
 }
 
-enum Begun {
-    Now(Taking),
-    Elsewhere,
-    Taken(String),
-}
-
 impl Taking {
-    fn begin(hub: &Arc<Hub>, id: String) -> Begun {
-        let mut named = hub.named();
-        if named.taken.contains(&id) {
-            return Begun::Taken(id);
+    async fn begin(hub: &Arc<Hub>, id: String) -> Result<Self, String> {
+        loop {
+            let let_go = hub.named_let_go.notified();
+            {
+                let mut named = hub.named();
+                if named.taken.contains(&id) {
+                    return Err(id);
+                }
+                if named.taking.insert(id.clone()) {
+                    return Ok(Self {
+                        hub: Arc::clone(hub),
+                        id: Some(id),
+                    });
+                }
+            }
+            let_go.await;
         }
-        if !named.taking.insert(id.clone()) {
-            return Begun::Elsewhere;
-        }
-        Begun::Now(Self {
-            hub: Arc::clone(hub),
-            id: Some(id),
-        })
     }
 
     fn done(mut self) -> String {
@@ -609,6 +611,8 @@ impl Taking {
             named.taken.pop_front();
         }
         named.taken.push_back(id.clone());
+        drop(named);
+        self.hub.named_let_go.notify_waiters();
         id
     }
 }
@@ -617,6 +621,7 @@ impl Drop for Taking {
     fn drop(&mut self) {
         if let Some(id) = self.id.take() {
             self.hub.named().taking.remove(&id);
+            self.hub.named_let_go.notify_waiters();
         }
     }
 }

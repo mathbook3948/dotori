@@ -2346,3 +2346,22 @@ async fn a_message_a_window_sends_again_under_its_name_is_taken_once_and_answere
         .expect("pushed");
     assert_eq!(incoming.content.as_str(), "and here");
 }
+
+#[tokio::test]
+async fn a_message_under_a_name_too_long_to_keep_is_taken_as_one_with_no_name() {
+    let (_channel, address, mut inbox) = start().await;
+    let mut window = Window::open(&address).await;
+    let long = "n".repeat(65);
+
+    say_named(&mut window, "one", &long).await;
+    say_named(&mut window, "two", &long).await;
+
+    for text in ["one", "two"] {
+        let incoming = time::timeout(WAIT, inbox.recv())
+            .await
+            .expect("in time")
+            .expect("pushed");
+        assert_eq!(incoming.content.as_str(), text);
+        assert!(matches!(window.next().await, Some(ToWindow::Owner { .. })));
+    }
+}
