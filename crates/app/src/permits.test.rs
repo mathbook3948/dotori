@@ -179,7 +179,10 @@ async fn a_request_from_another_pc_whose_card_lapsed_shows_again_when_it_asks_ag
     };
 
     asking.lapse_waiting();
-    while lock(&permits.shown).contains_key(&(String::from("laptop"), 9)) {
+    while lock(&permits.shown)
+        .open
+        .contains_key(&(String::from("laptop"), 9))
+    {
         tokio::task::yield_now().await;
     }
     assert!(permits.hear(&heard));
@@ -192,6 +195,35 @@ async fn a_request_from_another_pc_whose_card_lapsed_shows_again_when_it_asks_ag
         }
     };
     assert_ne!(again, first);
+}
+
+#[tokio::test]
+async fn a_request_the_owner_answered_shows_no_second_card_when_it_is_asked_again() {
+    let (permits, asking, app) = bound();
+    let mut published = app.published();
+    let heard = Heard {
+        public_key: String::from("laptop"),
+        device: String::from("Laptop"),
+        message: json!({ "kind": ASK, "id": 9, "input": card_input(&spec(), &removing()) }),
+    };
+    assert!(permits.hear(&heard));
+    let ToWindow::Ask { id, .. } = shown(&published.recv().await.expect("asked").line) else {
+        panic!("an ask first");
+    };
+    assert!(asking.decide(id, true).await.is_none());
+    assert_eq!(
+        shown(&published.recv().await.expect("decided").line),
+        ToWindow::Decided { id, ok: true }
+    );
+    while lock(&permits.shown).answered.is_empty() {
+        tokio::task::yield_now().await;
+    }
+
+    assert!(permits.hear(&heard));
+    tokio::task::yield_now().await;
+
+    assert!(published.try_recv().is_err(), "no second card");
+    assert!(lock(&permits.shown).open.is_empty());
 }
 
 #[tokio::test]
@@ -284,7 +316,7 @@ async fn another_pc_keeps_only_so_many_cards_open() {
         };
         assert!(permits.hear(&heard));
     }
-    assert_eq!(lock(&permits.shown).len(), OPEN_PER_PC);
+    assert_eq!(lock(&permits.shown).open.len(), OPEN_PER_PC);
 }
 
 #[test]

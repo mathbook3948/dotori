@@ -3,9 +3,12 @@
 //! talks to dotori; a sub-session on another PC asks that PC. Only the owner's answer ends the
 //! wait: a card that lapses because the main session moved or started again is shown again where
 //! the main session runs now, and the PC that runs it is asked again every few seconds, which
-//! shows nothing new while its card still waits. A card whose sub-session ended lapses.
+//! shows nothing new while its card still waits and gets the answer again once the owner gave
+//! it. A request goes by a number drawn at random, so an answer kept for one is never taken for
+//! another PC's or a later run's. A card whose sub-session ended lapses.
 
 use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
@@ -34,6 +37,7 @@ const ANSWER: &str = "permit_answer";
 const DROP: &str = "permit_drop";
 const LOOK_AGAIN: Duration = Duration::from_secs(2);
 const OPEN_PER_PC: usize = 16;
+const ANSWERS_KEPT: usize = 64;
 
 struct Bound {
     asking: Arc<Asking>,
@@ -44,8 +48,14 @@ struct Bound {
 #[derive(Default)]
 pub(crate) struct Permits {
     bound: OnceLock<Bound>,
-    shown: Arc<Mutex<HashMap<(String, u64), AbortHandle>>>,
+    shown: Arc<Mutex<Shown>>,
     sent: Mutex<HashMap<u64, Waiting>>,
+}
+
+#[derive(Default)]
+struct Shown {
+    open: HashMap<(String, u64), AbortHandle>,
+    answered: VecDeque<((String, u64), bool)>,
 }
 
 struct Waiting {
@@ -86,7 +96,9 @@ impl Permits {
                 true
             }
             Some(DROP) => {
-                let shown = lock(&self.shown).remove(&(heard.public_key.clone(), id));
+                let shown = lock(&self.shown)
+                    .open
+                    .remove(&(heard.public_key.clone(), id));
                 if let Some(shown) = shown {
                     shown.abort();
                 }
@@ -105,21 +117,36 @@ impl Permits {
         let shown = Arc::clone(&self.shown);
         let key = (pc, id);
         let mut held = lock(&self.shown);
-        let open = held.keys().filter(|(from, _)| *from == key.0).count();
-        if held.contains_key(&key) || open >= OPEN_PER_PC {
+        if let Some((_, ok)) = held.answered.iter().find(|(answered, _)| *answered == key) {
+            if let Some(hub) = &hub {
+                hub.send(&key.0, json!({ "kind": ANSWER, "id": key.1, "ok": ok }));
+            }
+            return;
+        }
+        let open = held.open.keys().filter(|(from, _)| *from == key.0).count();
+        if held.open.contains_key(&key) || open >= OPEN_PER_PC {
             return;
         }
         let task = tokio::spawn({
             let key = key.clone();
             async move {
                 let ok = asking.answered(None, SUB_SESSION_ASK, input).await;
-                lock(&shown).remove(&key);
+                {
+                    let mut shown = lock(&shown);
+                    shown.open.remove(&key);
+                    if let Some(ok) = ok {
+                        if shown.answered.len() == ANSWERS_KEPT {
+                            shown.answered.pop_front();
+                        }
+                        shown.answered.push_back((key.clone(), ok));
+                    }
+                }
                 if let (Some(hub), Some(ok)) = (hub, ok) {
                     hub.send(&key.0, json!({ "kind": ANSWER, "id": key.1, "ok": ok }));
                 }
             }
         });
-        held.insert(key, task.abort_handle());
+        held.open.insert(key, task.abort_handle());
     }
 
     async fn ask(&self, spec: &SubSessionSpec, ask: PermissionAsk) -> bool {
@@ -135,7 +162,7 @@ impl Permits {
                 }
             }
         };
-        let id = bound.asking.next_id();
+        let id = uuid::Uuid::now_v7().as_u64_pair().1;
         let (answer, answered) = oneshot::channel();
         self.lock_sent().insert(id, Waiting { to: None, answer });
         let sent = Sent {
