@@ -18,6 +18,7 @@ use crate::settings::DICTATION_KEY;
 use crate::settings::DictationSettings;
 use crate::settings::Settings;
 use crate::settings::TranscriptionSettings;
+use crate::settings::choices::LOCAL_DICTATION;
 use crate::window::focus::TabStopExt;
 use crate::window::form;
 use crate::window::input::TextInput;
@@ -28,7 +29,6 @@ pub(super) const DICTATION: &str = "dictation";
 
 const ADDRESS_EXAMPLE: &str = "https://api.openai.com/v1";
 const MODEL_EXAMPLE: &str = "whisper-1";
-const LOCAL_TITLE: &str = "SenseVoice Small";
 
 /// What writes down what the owner says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,7 +160,7 @@ impl SettingsView {
             HeardBy::Local => fields.child(form::row(
                 theme,
                 said.model,
-                model_chip(theme, LOCAL_TITLE, said.dictation_for),
+                model_chip(theme, LOCAL_DICTATION, said.dictation_for),
                 [],
             )),
             HeardBy::Api => fields

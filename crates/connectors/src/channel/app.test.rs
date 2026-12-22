@@ -1910,15 +1910,18 @@ impl Keeping for Shelf {
                 id: row.to_owned(),
                 label: String::from("Name"),
                 under: None,
+                group: String::new(),
                 value: SettingsValue::Text {
                     text: value.to_owned(),
                     longest: 20,
                     lines: false,
                     blank: String::new(),
+                    digits: false,
                 },
             }],
             empty: String::new(),
             note: None,
+            late: false,
         }
     }
 }
@@ -2102,8 +2105,8 @@ async fn a_phone_hears_a_settings_part_at_once_and_again_when_a_slow_answer_chan
             panic!("the settings part");
         };
         assert_eq!(
-            (page.part, page.title.as_str()),
-            (SettingsPart::About, title)
+            (page.part, page.title.as_str(), page.late),
+            (SettingsPart::About, title, title == "Settled")
         );
     }
 }

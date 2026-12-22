@@ -15,6 +15,7 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::relative;
 
+use crate::settings::choices;
 use crate::window::form;
 use crate::window::input::TextInput;
 use crate::window::motion::SWITCH;
@@ -92,16 +93,7 @@ pub(super) fn typed_count(
     largest: u32,
     cx: &App,
 ) -> Result<Option<u32>, ()> {
-    let typed = input.read(cx).text().trim();
-    if typed.is_empty() {
-        return Ok(None);
-    }
-    typed
-        .parse::<u32>()
-        .ok()
-        .filter(|count| (1..=largest).contains(count))
-        .map(Some)
-        .ok_or(())
+    choices::typed_count(input.read(cx).text(), largest)
 }
 
 pub(super) fn field(

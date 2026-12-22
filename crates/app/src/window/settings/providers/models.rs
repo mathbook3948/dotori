@@ -14,29 +14,23 @@ use gpui::prelude::*;
 use crate::provider_status;
 use crate::provider_status::Status as ProviderStatus;
 use crate::settings::RunnerKind;
+use crate::settings::runners::Runs;
 use crate::window::skeleton::Awaited;
 
 use super::super::SettingsView;
 use super::super::picker::runner_model_shown;
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(in crate::window::settings) struct ModelsOf {
-    pub(in crate::window::settings) kind: RunnerKind,
-    pub(in crate::window::settings) program: Option<PathBuf>,
-    pub(in crate::window::settings) account: Option<PathBuf>,
-}
 
 pub(in crate::window::settings) type ReadModels =
     fn(RunnerKind, Option<&Path>, Option<&Path>, &[String]) -> Vec<provider_status::Model>;
 
 #[derive(Default)]
 pub(in crate::window::settings) struct RunnerModels {
-    pub(super) read: HashMap<ModelsOf, Vec<provider_status::Model>>,
-    pub(in crate::window::settings) reading: HashSet<ModelsOf>,
+    pub(super) read: HashMap<Runs, Vec<provider_status::Model>>,
+    pub(in crate::window::settings) reading: HashSet<Runs>,
 }
 
 impl RunnerModels {
-    fn of(&self, of: &ModelsOf) -> Awaited<&[provider_status::Model]> {
+    fn of(&self, of: &Runs) -> Awaited<&[provider_status::Model]> {
         match self.read.get(of) {
             Some(models) => Awaited::Known(models.as_slice()),
             None if self.reading.contains(of) => Awaited::Reading,
@@ -44,13 +38,13 @@ impl RunnerModels {
         }
     }
 
-    pub(in crate::window::settings) fn begin(&mut self, of: &ModelsOf) -> bool {
+    pub(in crate::window::settings) fn begin(&mut self, of: &Runs) -> bool {
         self.reading.insert(of.clone())
     }
 
     pub(in crate::window::settings) fn end(
         &mut self,
-        of: ModelsOf,
+        of: Runs,
         models: Vec<provider_status::Model>,
     ) {
         self.reading.remove(&of);
@@ -68,16 +62,16 @@ impl SettingsView {
         kind: RunnerKind,
         command: &str,
         account: Option<&str>,
-    ) -> ModelsOf {
+    ) -> Runs {
         let typed = command.trim();
-        ModelsOf {
+        Runs {
             kind,
             program: (!typed.is_empty()).then(|| PathBuf::from(typed)),
             account: account.map(|id| self.home.account(id)),
         }
     }
 
-    fn form_models_of(&self, cx: &App) -> Option<ModelsOf> {
+    fn form_models_of(&self, cx: &App) -> Option<Runs> {
         let form = self.provider_form.get()?;
         Some(self.models_of(
             form.kind,
@@ -120,7 +114,7 @@ impl SettingsView {
         }
     }
 
-    pub(super) fn read_models_of(&mut self, of: ModelsOf, cx: &mut Context<Self>) {
+    pub(super) fn read_models_of(&mut self, of: Runs, cx: &mut Context<Self>) {
         if !self.runner_models.begin(&of) {
             return;
         }

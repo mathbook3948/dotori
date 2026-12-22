@@ -17,6 +17,7 @@ use crate::provider_status::Account as ProviderAccount;
 use crate::provider_status::Seen as LoginSeen;
 use crate::provider_status::Status as ProviderStatus;
 use crate::settings::RunnerKind;
+use crate::settings::runners::account_title;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::REFRESH_ICON;
 use crate::window::icons::TRASH_ICON;
@@ -68,17 +69,6 @@ fn account_state_line(
         .child(line(facts(said, &[plan, version])))
 }
 
-fn account_slug(kind: RunnerKind) -> &'static str {
-    match kind {
-        RunnerKind::ClaudeCode => "claude",
-        RunnerKind::Codex => "codex",
-        RunnerKind::OpenCode => "opencode",
-        RunnerKind::Pi => "pi",
-        RunnerKind::Gemini => "gemini",
-        RunnerKind::Antigravity => "antigravity",
-    }
-}
-
 impl SettingsView {
     pub(super) fn provider_account_cards(
         &self,
@@ -111,18 +101,7 @@ impl SettingsView {
         } else {
             form.card_state(id.as_deref())
         };
-        let title = match account {
-            Some(account) => account
-                .named()
-                .unwrap_or_else(|| words.account_unnamed.to_owned()),
-            None => match status {
-                Some(ProviderStatus::Ready {
-                    account: Some(email),
-                    ..
-                }) => email.clone(),
-                _ => words.account_default.to_owned(),
-            },
-        };
+        let title = account_title(account, status);
         let selector = match &id {
             Some(id) => format!("provider-account-{id}"),
             None => String::from("provider-account-default"),

@@ -7,6 +7,7 @@ use crate::provider_status::Account as ProviderAccount;
 use crate::provider_status::Seen as LoginSeen;
 use crate::provider_status::Status as ProviderStatus;
 use crate::settings::RunnerKind;
+use crate::settings::choices;
 use crate::settings::new_provider_id;
 use crate::words::words;
 
@@ -35,7 +36,14 @@ impl SettingsView {
                 provider.account.clone(),
             ),
             None => (
-                self.free_label(kind.default_label()),
+                choices::free_label(
+                    kind.default_label(),
+                    &self
+                        .providers
+                        .iter()
+                        .map(|runner| runner.label.as_str())
+                        .collect::<Vec<_>>(),
+                ),
                 String::new(),
                 String::new(),
                 None,
@@ -110,20 +118,26 @@ impl SettingsView {
         if form.login.is_some() {
             return;
         }
-        let label = form.label.read(cx).text().trim().to_owned();
+        let label = form.label.read(cx).text().to_owned();
         let at = form.at;
         let kind = form.kind;
-        let duplicate = self.providers.iter().enumerate().any(|(n, provider)| {
-            Some(n) != at && provider.label.to_lowercase() == label.to_lowercase()
-        });
-        if label.is_empty() || duplicate {
-            if let Some(form) = self.provider_form.get_mut() {
-                form.note = Some(words().settings.provider_label_problem);
-                form.bad_label = true;
+        let others = self
+            .providers
+            .iter()
+            .enumerate()
+            .filter(|(n, _)| Some(*n) != at)
+            .map(|(_, runner)| runner.label.as_str());
+        let label = match choices::runner_label(&label, others) {
+            Ok(label) => label,
+            Err(problem) => {
+                if let Some(form) = self.provider_form.get_mut() {
+                    form.note = Some(problem);
+                    form.bad_label = true;
+                }
+                cx.notify();
+                return;
             }
-            cx.notify();
-            return;
-        }
+        };
         let command = form.command.read(cx).text().trim().to_owned();
         let model = form.model.read(cx).text().trim().to_owned();
         let account = form.account.clone();
@@ -149,25 +163,6 @@ impl SettingsView {
         self.close_provider(cx);
         self.note = unsaved;
         cx.notify();
-    }
-
-    fn free_label(&self, base: String) -> String {
-        let taken = |label: &str| {
-            self.providers
-                .iter()
-                .any(|provider| provider.label.eq_ignore_ascii_case(label))
-        };
-        if !taken(&base) {
-            return base;
-        }
-        let mut n = 2;
-        loop {
-            let label = format!("{base} {n}");
-            if !taken(&label) {
-                return label;
-            }
-            n += 1;
-        }
     }
 
     pub(super) fn remove_provider(&mut self, at: usize, cx: &mut Context<Self>) {

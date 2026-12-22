@@ -2,6 +2,7 @@
 //! lists, the routines page, the skills page, the memory page, the usage page and the settings. Such a window cannot read this PC's files, so this PC reads and
 //! changes them for it and words what it shows the way its own windows draw it.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use dotori_link::window::FactPage;
@@ -15,7 +16,9 @@ use dotori_link::window::SkillPage;
 use dotori_link::window::ToWindow;
 use dotori_link::window::UsageReport;
 use dotori_link::window::UsageSpan;
+use tokio::sync::Mutex;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 
 /// Reads and changes what this PC keeps for a window on another device.
 pub trait Keeping: Send + Sync + 'static {
@@ -43,8 +46,8 @@ pub trait Keeping: Send + Sync + 'static {
     /// The settings part `part` now.
     fn settings(&self, part: SettingsPart) -> SettingsPage;
     /// Looks up what the settings part `part` shows that this PC has to ask elsewhere, such as
-    /// whether a newer dotori is out, and says whether the part reads differently since. Blocks
-    /// while it asks.
+    /// whether a newer dotori is out or how far a sign-in got, and says whether there may be more
+    /// to look up after that. Blocks while it asks.
     fn settle(&self, part: SettingsPart) -> bool;
     /// Sets the row `row` of the settings part `part` to `value`, then the part, saying why
     /// when that did not take.
@@ -67,58 +70,123 @@ impl std::fmt::Debug for dyn Keeping {
 pub(super) enum Asked {
     Glance,
     Routines,
-    Turn {
-        id: String,
-        on: bool,
-    },
-    Remove {
-        id: String,
-    },
+    Turn { id: String, on: bool },
+    Remove { id: String },
     Skills,
-    Skill {
-        name: String,
-    },
-    RemoveSkill {
-        name: String,
-        base: String,
-    },
-    Memory {
-        query: String,
-    },
-    Fact {
-        id: String,
-    },
-    Usage {
-        span: UsageSpan,
-    },
-    Settings {
-        part: SettingsPart,
-    },
-    Set {
+    Skill { name: String },
+    RemoveSkill { name: String, base: String },
+    Memory { query: String },
+    Fact { id: String },
+    Usage { span: UsageSpan },
+}
+
+/// The settings parts one window on another device has open. Each part is answered at once with
+/// what this PC knows, and again whenever what it has to ask elsewhere changes the page, so a slow
+/// server never holds up the page or the line.
+pub(super) struct OpenParts {
+    out: mpsc::UnboundedSender<String>,
+    /// Held while a page is worded and sent, so pages go out in the order they were true.
+    turn: Arc<Mutex<()>>,
+    following: HashMap<SettingsPart, JoinHandle<()>>,
+}
+
+impl OpenParts {
+    pub(super) fn new(out: mpsc::UnboundedSender<String>) -> Self {
+        Self {
+            out,
+            turn: Arc::default(),
+            following: HashMap::new(),
+        }
+    }
+
+    pub(super) async fn open(&mut self, keeping: &Arc<dyn Keeping>, part: SettingsPart) {
+        self.answer(keeping, part, move |keeping| keeping.settings(part))
+            .await;
+    }
+
+    pub(super) async fn set(
+        &mut self,
+        keeping: &Arc<dyn Keeping>,
         part: SettingsPart,
         row: String,
         value: String,
         was: Option<String>,
-    },
+    ) {
+        self.answer(keeping, part, move |keeping| {
+            keeping.set_setting(part, &row, &value, was.as_deref())
+        })
+        .await;
+    }
+
+    async fn answer(
+        &mut self,
+        keeping: &Arc<dyn Keeping>,
+        part: SettingsPart,
+        page: impl FnOnce(&dyn Keeping) -> SettingsPage + Send + 'static,
+    ) {
+        if let Some(before) = self.following.remove(&part) {
+            before.abort();
+        }
+        let sent = {
+            let _turn = self.turn.lock().await;
+            let sent = worked(keeping, page).await;
+            if let Some(page) = &sent {
+                send(&self.out, page);
+            }
+            sent
+        };
+        if let Some(sent) = sent {
+            let followed = follow(
+                Arc::clone(keeping),
+                Arc::clone(&self.turn),
+                self.out.clone(),
+                sent,
+            );
+            self.following.insert(part, tokio::spawn(followed));
+        }
+    }
 }
 
-/// Answers the settings part `part` on `out` with what this PC knows now, and once more when
-/// what it has to ask elsewhere came back different, so a slow server never holds up the page or
-/// the line.
-pub(super) async fn answer_settings(
-    keeping: &Arc<dyn Keeping>,
-    part: SettingsPart,
-    out: &mpsc::UnboundedSender<String>,
+async fn follow(
+    keeping: Arc<dyn Keeping>,
+    turn: Arc<Mutex<()>>,
+    out: mpsc::UnboundedSender<String>,
+    mut sent: SettingsPage,
 ) {
-    answer(keeping, Asked::Settings { part }, out).await;
-    let (keeping, out) = (Arc::clone(keeping), out.clone());
-    tokio::spawn(async move {
-        let asking = Arc::clone(&keeping);
-        let settled = tokio::task::spawn_blocking(move || asking.settle(part)).await;
-        if settled.unwrap_or(false) {
-            answer(&keeping, Asked::Settings { part }, &out).await;
+    let part = sent.part;
+    loop {
+        let more = worked(&keeping, move |keeping| keeping.settle(part))
+            .await
+            .unwrap_or(false);
+        let _turn = turn.lock().await;
+        let Some(mut page) = worked(&keeping, move |keeping| keeping.settings(part)).await else {
+            return;
+        };
+        if page.note.is_some() || page.rows != sent.rows || page.title != sent.title {
+            page.late = true;
+            send(&out, &page);
+            sent = page;
         }
-    });
+        if !more {
+            return;
+        }
+    }
+}
+
+fn send(out: &mpsc::UnboundedSender<String>, page: &SettingsPage) {
+    if let Ok(line) = serde_json::to_string(&ToWindow::SettingsShown { page: page.clone() }) {
+        let _ = out.send(line);
+    }
+}
+
+async fn worked<T: Send + 'static>(
+    keeping: &Arc<dyn Keeping>,
+    work: impl FnOnce(&dyn Keeping) -> T + Send + 'static,
+) -> Option<T> {
+    let keeping = Arc::clone(keeping);
+    tokio::task::spawn_blocking(move || work(keeping.as_ref()))
+        .await
+        .ok()
 }
 
 /// Answers `asked` on `out`, reading or changing this PC's files off the line's task.
@@ -160,17 +228,6 @@ pub(super) async fn answer(
         },
         Asked::Usage { span } => ToWindow::UsageShown {
             usage: Box::new(keeping.usage(span)),
-        },
-        Asked::Settings { part } => ToWindow::SettingsShown {
-            page: keeping.settings(part),
-        },
-        Asked::Set {
-            part,
-            row,
-            value,
-            was,
-        } => ToWindow::SettingsShown {
-            page: keeping.set_setting(part, &row, &value, was.as_deref()),
         },
     })
     .await;

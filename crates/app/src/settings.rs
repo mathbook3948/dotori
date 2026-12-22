@@ -782,9 +782,13 @@ pub(crate) fn new_provider_id() -> String {
     uuid::Uuid::now_v7().to_string()
 }
 
+pub(crate) mod choices;
 mod configs;
+mod drafts;
 mod forms;
 pub(crate) mod pages;
+pub(crate) mod runners;
+pub(crate) mod served;
 mod store;
 
 #[cfg(test)]

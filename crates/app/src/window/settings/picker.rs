@@ -2,8 +2,6 @@
 //! how hard it thinks. A Claude API key offers the Claude models; an OpenAI compatible server
 //! offers the models it lists.
 
-use dotori_connectors::llm::anthropic::DEFAULT_MODEL;
-use dotori_connectors::llm::anthropic::DEFAULT_SUMMARY_MODEL;
 use gpui::App;
 use gpui::Div;
 use gpui::Entity;
@@ -17,6 +15,10 @@ use super::usage::span_label;
 use crate::language::Language;
 use crate::provider_status;
 use crate::settings::RunnerKind;
+use crate::settings::choices;
+use crate::settings::choices::Choice;
+use crate::settings::choices::Choices;
+use crate::settings::served::Served;
 use crate::usage::Span;
 use crate::window::input::TextInput;
 use crate::window::skeleton::Awaited;
@@ -24,20 +26,11 @@ use crate::window::theme::Theme;
 use crate::words::words;
 pub(super) use menu::Action;
 pub(super) use menu::Drawn;
-pub(super) use served::Asked;
 pub(super) use served::LIST;
 pub(super) use served::List;
-pub(super) use served::Served;
 
 mod menu;
 mod served;
-
-const CLAUDE_MODELS: [(&str, &str); 4] = [
-    ("claude-fable-5-2", "Claude Fable 5.2"),
-    ("claude-opus-5-5", "Claude Opus 5.5"),
-    (DEFAULT_MODEL, "Claude Sonnet 5.5"),
-    (DEFAULT_SUMMARY_MODEL, "Claude Haiku 5.5"),
-];
 
 /// The name a runner's model goes by: the agent's own name for it, the words for the agent's
 /// default when none is set, or the value as the owner typed it when the agent does not list it.
@@ -67,15 +60,6 @@ pub(super) fn runner_model_shown(
     }
 }
 
-const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
-
-fn default_effort(model: &str) -> &'static str {
-    match model {
-        "claude-opus-5-5" | "claude-haiku-5-5" => "medium",
-        _ => "high",
-    }
-}
-
 const ROWS_SHOWN: usize = 8;
 
 pub(super) const MODEL_PICKER: &str = "model-picker";
@@ -90,6 +74,16 @@ pub(super) struct Pick {
     pub(super) value: String,
     pub(super) label: SharedString,
     default: bool,
+}
+
+impl From<Choice> for Pick {
+    fn from(choice: Choice) -> Self {
+        Self {
+            value: choice.value,
+            label: SharedString::from(choice.label),
+            default: choice.default,
+        }
+    }
 }
 
 /// How a picker sits: on the surface of the settings, or raised on the canvas of the onboarding.
@@ -108,6 +102,23 @@ struct Picker {
     searchable: bool,
     prefix: Option<&'static str>,
     input: Option<Entity<TextInput>>,
+}
+
+impl Picker {
+    fn of(id: &'static str, choices: Choices) -> Self {
+        let shown = choices.shown().unwrap_or_default().to_owned();
+        let picks: Vec<Pick> = choices.all.into_iter().map(Pick::from).collect();
+        Self {
+            id,
+            sits: Sits::Settings,
+            shown: Awaited::Known(SharedString::from(shown)),
+            chosen: choices.chosen,
+            searchable: picks.len() > ROWS_SHOWN,
+            picks,
+            prefix: None,
+            input: None,
+        }
+    }
 }
 
 pub(super) const LANGUAGE_PICKER: &str = "language-picker";
@@ -198,140 +209,35 @@ impl SettingsView {
     }
 
     fn model_picks(&self, id: &'static str, cx: &App) -> Picker {
-        let summary = id == SUMMARY_PICKER;
         let typed = self
             .model_part_input(id)
-            .map(|input| input.read(cx).text().trim().to_owned())
+            .map(|input| input.read(cx).text().to_owned())
             .unwrap_or_default();
-        let said = &words().settings;
-        let claude = self.provider.knows_models();
-        let usual = if summary {
-            DEFAULT_SUMMARY_MODEL
+        let choices = if id == SUMMARY_PICKER {
+            choices::summary_models(self.provider, &typed, &self.served)
         } else {
-            DEFAULT_MODEL
+            choices::chat_models(self.provider, &typed, &self.served)
         };
-        let pick = |model: &str, name: &str| {
-            let default = claude && model == usual;
-            Pick {
-                value: if default {
-                    String::new()
-                } else {
-                    model.to_owned()
-                },
-                label: SharedString::from(name.to_owned()),
-                default,
-            }
-        };
-        let same_as_chat = (summary && !claude).then(|| Pick {
-            value: String::new(),
-            label: SharedString::new_static(said.same_as_chat),
-            default: true,
-        });
-        let mut picks: Vec<Pick> = same_as_chat
-            .into_iter()
-            .chain(match &self.served {
-                Served::Found(names) if !names.is_empty() || !claude => names
-                    .iter()
-                    .map(|(model, name)| pick(model, name))
-                    .collect(),
-                _ if claude => CLAUDE_MODELS
-                    .iter()
-                    .map(|(model, name)| pick(model, name))
-                    .collect(),
-                _ => Vec::new(),
-            })
-            .collect();
-        let chosen = if claude && typed == usual {
-            String::new()
-        } else {
-            typed.clone()
-        };
-        let unnamed = !chosen.is_empty() && !picks.iter().any(|pick| pick.value == chosen);
         let naming = match self.served {
             Served::Asking => true,
             Served::Unasked => self.can_ask_served(cx),
             Served::NoKey | Served::Found(_) | Served::Failed(_) => false,
         };
-        let at = usize::from(summary && !claude);
-        if unnamed {
-            picks.insert(
-                at,
-                Pick {
-                    value: chosen.clone(),
-                    label: SharedString::from(chosen.clone()),
-                    default: false,
-                },
-            );
-        }
-        let shown = if unnamed && naming {
+        let shown = if choices.unnamed && naming {
             Awaited::Reading
         } else {
-            Awaited::Known(picks.iter().find(|pick| pick.value == chosen).map_or_else(
-                || SharedString::new_static(said.choose_model),
-                |pick| pick.label.clone(),
-            ))
+            let label = choices.shown().unwrap_or(words().settings.choose_model);
+            Awaited::Known(SharedString::from(label.to_owned()))
         };
-        let searchable = picks.len() > ROWS_SHOWN;
         Picker {
-            id,
-            sits: Sits::Settings,
             shown,
-            chosen,
-            picks,
-            searchable,
-            prefix: None,
-            input: None,
+            ..Picker::of(id, choices)
         }
     }
 
     fn effort_picks(&self, cx: &App) -> Picker {
-        let said = &words().settings;
-        let model = self.model.read(cx).text().trim().to_owned();
-        let model = if model.is_empty() {
-            DEFAULT_MODEL
-        } else {
-            model.as_str()
-        };
-        let usual = default_effort(model);
-        let typed = self.effort.read(cx).text().trim().to_owned();
-        let chosen = if typed == usual { String::new() } else { typed };
-        let mut picks: Vec<Pick> = EFFORTS
-            .iter()
-            .zip(said.efforts)
-            .map(|(level, label)| Pick {
-                value: if *level == usual {
-                    String::new()
-                } else {
-                    (*level).to_owned()
-                },
-                label: SharedString::new_static(label),
-                default: *level == usual,
-            })
-            .collect();
-        if !chosen.is_empty() && !picks.iter().any(|pick| pick.value == chosen) {
-            picks.insert(
-                0,
-                Pick {
-                    value: chosen.clone(),
-                    label: SharedString::from(chosen.clone()),
-                    default: false,
-                },
-            );
-        }
-        let shown = picks
-            .iter()
-            .find(|pick| pick.value == chosen)
-            .map_or_else(SharedString::default, |pick| pick.label.clone());
-        Picker {
-            id: EFFORT_PICKER,
-            sits: Sits::Settings,
-            shown: shown.into(),
-            chosen,
-            picks,
-            searchable: false,
-            prefix: None,
-            input: None,
-        }
+        let choices = choices::efforts(self.model.read(cx).text(), self.effort.read(cx).text());
+        Picker::of(EFFORT_PICKER, choices)
     }
 
     pub(super) fn chat_picker(
@@ -344,35 +250,13 @@ impl SettingsView {
         self.picker(theme, window, cx, picker, Sits::Settings)
     }
 
+    /// What the owner may choose to carry the conversation.
+    pub(super) fn chat_choices(&self) -> Choices {
+        choices::chat_by(self.chat, self.providers.iter().map(|runner| runner.kind))
+    }
+
     fn chat_picks(&self) -> Picker {
-        let mut picks = vec![Pick {
-            value: String::new(),
-            label: SharedString::new_static(words().settings.chat_by_model),
-            default: true,
-        }];
-        picks.extend(self.chat_kinds().into_iter().map(|kind| Pick {
-            value: String::from(kind.code()),
-            label: SharedString::from(kind.default_label()),
-            default: false,
-        }));
-        let chosen = self
-            .chat_kind()
-            .map(|kind| String::from(kind.code()))
-            .unwrap_or_default();
-        let shown = picks
-            .iter()
-            .find(|pick| pick.value == chosen)
-            .map_or_else(SharedString::default, |pick| pick.label.clone());
-        Picker {
-            id: CHAT_PICKER,
-            sits: Sits::Settings,
-            shown: shown.into(),
-            chosen,
-            picks,
-            searchable: false,
-            prefix: None,
-            input: None,
-        }
+        Picker::of(CHAT_PICKER, self.chat_choices())
     }
 
     fn runner_model_picks(&self, cx: &App) -> Picker {
@@ -391,35 +275,11 @@ impl SettingsView {
         };
         let typed = form.model.read(cx).text().trim().to_owned();
         let awaited = self.form_models(cx);
-        let models = awaited.known().unwrap_or_default();
-        let mut picks: Vec<Pick> = vec![Pick {
-            value: String::new(),
-            label: SharedString::new_static(words().settings.provider_default_model),
-            default: true,
-        }];
-        if !typed.is_empty() && !models.iter().any(|model| model.value == typed) {
-            picks.push(Pick {
-                value: typed.clone(),
-                label: SharedString::from(typed.clone()),
-                default: false,
-            });
-        }
-        picks.extend(models.iter().map(|model| Pick {
-            value: model.value.clone(),
-            label: SharedString::from(model.label.clone()),
-            default: false,
-        }));
-        let shown = runner_model_shown(awaited, &typed);
-        let searchable = picks.len() > ROWS_SHOWN;
+        let choices = choices::runner_models(awaited.known().unwrap_or_default(), &typed);
         Picker {
-            id: RUNNER_MODEL_PICKER,
-            sits: Sits::Settings,
-            shown,
-            chosen: typed,
-            picks,
-            searchable,
-            prefix: None,
+            shown: runner_model_shown(awaited, &typed),
             input: Some(form.model.clone()),
+            ..Picker::of(RUNNER_MODEL_PICKER, choices)
         }
     }
 
