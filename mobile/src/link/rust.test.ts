@@ -454,11 +454,13 @@ test("files sent with a line are named without the PC's folders", () => {
 
 test("files the phone carries ride on the line it says", () => {
   expect(
-    JSON.parse(sayLine("look", null, [{ name: "a.png", data: "aGk=" }])),
+    JSON.parse(
+      sayLine("look", null, [{ id: "1:a.png", name: "a.png", data: "aGk=" }]),
+    ),
   ).toEqual({
     kind: "say",
     text: "look",
-    carried: [{ name: "a.png", data: "aGk=" }],
+    carried: [{ id: "1:a.png", name: "a.png", data: "aGk=" }],
   });
 });
 
@@ -925,6 +927,21 @@ test("the memory page and an opened fact read as the PC words them", () => {
   expect(JSON.parse(splitFactLine("f2"))).toEqual({
     kind: "split_fact",
     id: "f2",
+  });
+});
+
+test("where the PC kept carried files is heard file by file", () => {
+  const kept = {
+    kind: "kept",
+    files: [
+      { id: "3:Sea View.JPG", path: "/work/attachments/Sea_View-2.jpg" },
+      { id: 4, path: "/work/attachments/other.jpg" },
+      null,
+    ],
+  };
+  expect(heardEvent(JSON.stringify(kept), "1", read)).toEqual({
+    kind: "kept",
+    files: [{ id: "3:Sea View.JPG", path: "/work/attachments/Sea_View-2.jpg" }],
   });
 });
 

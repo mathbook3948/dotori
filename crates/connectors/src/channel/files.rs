@@ -219,22 +219,23 @@ async fn fetch_one(
 }
 
 /// Keeps the files a window on another device carried over in one message, in the attachments
-/// folder, as the files a chat channel sends are kept. A message whose files come to more than
-/// [`CARRIED_MOST`] bytes keeps none of them, and a file that is not base64 is passed over.
-pub(crate) fn keep_carried(carried: Vec<Carried>) -> Vec<Attachment> {
-    let decoded: Vec<(String, Vec<u8>)> = carried
+/// folder, as the files a chat channel sends are kept. The answer has one entry per file, in the
+/// order they came, and `None` for one that was not kept. A message whose files come to more
+/// than [`CARRIED_MOST`] bytes keeps none of them, and a file that is not base64 is passed over.
+pub(crate) fn keep_carried(carried: Vec<Carried>) -> Vec<Option<Attachment>> {
+    let count = carried.len();
+    let decoded: Vec<Option<(String, Vec<u8>)>> = carried
         .into_iter()
-        .filter_map(|file| Some((file.name, BASE64.decode(file.data).ok()?)))
+        .map(|file| Some((file.name, BASE64.decode(file.data).ok()?)))
         .collect();
-    if decoded.iter().map(|(_, bytes)| bytes.len()).sum::<usize>() > CARRIED_MOST {
-        return Vec::new();
-    }
-    let Some(work) = attachment::attachments_folder().and_then(Path::parent) else {
-        return Vec::new();
+    let size: usize = decoded.iter().flatten().map(|(_, bytes)| bytes.len()).sum();
+    let work = attachment::attachments_folder().and_then(Path::parent);
+    let Some(work) = work.filter(|_| size <= CARRIED_MOST) else {
+        return vec![None; count];
     };
     decoded
         .into_iter()
-        .filter_map(|(name, bytes)| keep_one(work, &name, &bytes).ok())
+        .map(|file| file.and_then(|(name, bytes)| keep_one(work, &name, &bytes).ok()))
         .collect()
 }
 

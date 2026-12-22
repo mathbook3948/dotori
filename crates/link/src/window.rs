@@ -276,11 +276,21 @@ pub enum UsageSpan {
 pub const CARRIED_MOST: usize = 24 * 1024 * 1024;
 
 /// A file a window on another device brings over whole: its name, and its bytes in standard
-/// base64.
+/// base64. `id` is the window's own name for it, which comes back in [`ToWindow::Kept`] beside
+/// the path it was kept at, and is empty from a window that asks for none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Carried {
     pub name: String,
     pub data: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+}
+
+/// A carried file this PC kept: the `id` its window gave it, and the path it is at.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptFile {
+    pub id: String,
+    pub path: String,
 }
 
 /// What a window's drawer lists: the routines that run next, the facts dotori learned lately and
@@ -680,6 +690,9 @@ pub enum ToWindow {
         #[serde(default)]
         at: i64,
     },
+    /// Where this PC kept the files this window carried over with one message, for those the
+    /// window gave an id. Only that window gets it.
+    Kept { files: Vec<KeptFile> },
     /// What dotori answered in the app, and the paths of the files it sent with it.
     Reply {
         text: String,

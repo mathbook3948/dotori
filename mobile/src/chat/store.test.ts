@@ -420,10 +420,66 @@ test("picked files wait in the composer and go with the next words", () => {
 
   expect(store.say("  ")).toBe(true);
   expect(said).toEqual([["", null]]);
-  expect(carried).toEqual([[{ name: "a.png", data: "aGk=" }]]);
+  expect(carried).toEqual([[{ id: "a", name: "a.png", data: "aGk=" }]]);
   expect(store.snapshot().drafts).toEqual([]);
-  expect(store.snapshot().pictures.get("a.png")).toBe("a");
   expect(store.say("")).toBe(false);
+});
+
+test("a sent picture is shown under the path the PC kept it at", () => {
+  const { link, carried, send } = recordingLink();
+  const store = chatStore(link);
+  store.subscribe(() => undefined);
+  const photo = (id: string): Draft => ({
+    ...picked(id, 2),
+    name: "Sea View.JPG",
+  });
+  store.attach([photo("first")]);
+  expect(store.say("")).toBe(true);
+  store.attach([
+    photo("second"),
+    { ...picked("notes", 2), name: "notes.txt", image: false },
+    photo("third"),
+  ]);
+  expect(store.say("")).toBe(true);
+  expect(carried.map((files) => files.map((file) => file.id))).toEqual([
+    ["first"],
+    ["second", "notes", "third"],
+  ]);
+  expect(store.snapshot().pictures.size).toBe(0);
+
+  send({
+    kind: "kept",
+    files: [
+      { id: "second", path: "/work/attachments/Sea_View-2.jpg" },
+      { id: "notes", path: "/work/attachments/notes.txt" },
+    ],
+  });
+  send({
+    kind: "kept",
+    files: [{ id: "first", path: "/work/attachments/Sea_View.jpg" }],
+  });
+  send({
+    kind: "kept",
+    files: [{ id: "second", path: "/work/attachments/again.jpg" }],
+  });
+
+  expect([...store.snapshot().pictures]).toEqual([
+    ["/work/attachments/Sea_View-2.jpg", "second"],
+    ["/work/attachments/Sea_View.jpg", "first"],
+  ]);
+});
+
+test("pictures whose answer a closed link lost are dropped", () => {
+  const { link, send } = recordingLink();
+  const store = chatStore(link);
+  store.subscribe(() => undefined);
+  store.attach([picked("lost", 2)]);
+  expect(store.say("")).toBe(true);
+  send({ kind: "closed" });
+
+  send({ kind: "kept", files: [{ id: "lost", path: "/work/lost.png" }] });
+
+  expect(store.snapshot().pictures.size).toBe(0);
 });
 
 test("files past what one message carries are not taken", () => {

@@ -144,8 +144,10 @@ impl SettingsView {
         }
         self.note = None;
         self.save_part("sub_sessions", false, cx);
+        let unsaved = self.note.take();
         self.refresh_provider_status(cx);
         self.close_provider(cx);
+        self.note = unsaved;
         cx.notify();
     }
 

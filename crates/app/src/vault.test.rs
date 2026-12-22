@@ -261,6 +261,22 @@ fn a_key_dated_far_ahead_is_left_out_and_the_rest_is_taken() {
 }
 
 #[test]
+fn names_removed_elsewhere_do_not_crowd_out_a_key_that_comes_after_them() {
+    let folder = folder();
+    let vault = vault(&folder);
+    let now = 1_000_000_000;
+    let mut copies: Vec<SecretCopy> = (0..MAX_SECRETS)
+        .map(|n| copy(&format!("GONE_{n}"), None, now - 5))
+        .collect();
+    copies.push(copy("ZED", Some("z"), now - 5));
+
+    assert!(vault.take(&copies, now).expect("took"));
+
+    assert_eq!(vault.names().expect("names"), vec!["ZED"]);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
 fn a_change_is_noticed_even_behind_a_key_dated_ahead() {
     let folder = folder();
     let vault = vault(&folder);

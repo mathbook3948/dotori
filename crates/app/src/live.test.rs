@@ -251,6 +251,22 @@ async fn a_change_made_while_the_servers_connected_is_relayed_again_and_none_mad
 }
 
 #[test]
+fn a_look_whose_settings_did_not_read_is_read_again_and_told_of_once() {
+    let mut looks = Looks::default();
+    let (first, second) = ((Some(1), Some(1)), (Some(2), Some(1)));
+    assert!(looks.differs(first));
+    assert!(!looks.took(first, true));
+    assert!(!looks.differs(first));
+
+    assert!(looks.differs(second));
+    assert!(looks.took(second, false), "told of the first time");
+    assert!(looks.differs(second), "it is read again at the next look");
+    assert!(!looks.took(second, false), "and not told of again");
+    assert!(!looks.took(second, true));
+    assert!(!looks.differs(second));
+}
+
+#[test]
 fn a_server_that_asks_lets_its_reading_tools_through_but_the_tools_that_always_ask_still_wait() {
     let settings: Settings = serde_json::from_value(json!({
         "mcp": [

@@ -834,6 +834,38 @@ fn cards_other_than_the_chosen_account_are_checked_too(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn a_runner_that_could_not_be_saved_says_so_after_its_form_closes(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("providers-unsaved", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-add");
+    click(cx, "provider-preset-codex");
+    settle(cx);
+    rusqlite::Connection::open(home.settings())
+        .expect("opened")
+        .execute(
+            "INSERT OR REPLACE INTO parts (name, value) VALUES ('model', 'unreadable')",
+            [],
+        )
+        .expect("a part that does not read");
+
+    click(cx, "provider-save");
+
+    let (open, failed) = view.read_with(cx, |view, _| {
+        (
+            view.provider_form.get().is_some(),
+            matches!(view.note, Some(Note::Failed(_))),
+        )
+    });
+    assert!(!open);
+    assert!(failed, "the failure is still told");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn cancelling_a_new_runner_takes_it_away_at_once(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-cancel", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");

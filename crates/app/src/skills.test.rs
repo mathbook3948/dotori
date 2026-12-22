@@ -194,6 +194,20 @@ fn the_index_is_the_same_bytes_until_a_skill_changes() {
 }
 
 #[test]
+fn skills_removed_elsewhere_do_not_crowd_out_one_that_comes_after_them() {
+    let (skills, folder) = pc();
+    let mut copies: Vec<SkillCopy> = (0..dotori_mcp::skills::MAX_SKILLS)
+        .map(|n| gone(&format!("gone-{n}"), 900))
+        .collect();
+    copies.push(copy_of("zed", 900, "Last."));
+
+    let taken = skills.take(copies, 5_000).expect("taken");
+
+    assert!(taken.refused.is_empty(), "{:?}", taken.refused);
+    assert!(folder.join("zed/SKILL.md").exists());
+}
+
+#[test]
 fn the_newer_copy_of_a_skill_wins_and_the_older_does_not() {
     let (skills, folder) = pc();
     keep(&folder, "pay", "Mine.");

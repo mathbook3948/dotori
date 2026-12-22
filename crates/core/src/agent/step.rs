@@ -59,6 +59,7 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
         } => on_model_done(state, call, result, holds_words),
         Event::Gathered(gather) => on_gathered(state, gather),
         Event::Retry => on_retry(state),
+        Event::Resumed => on_resumed(state),
         Event::Quiet => on_quiet(state),
         Event::SummaryDone { summary, result } => {
             on_summary_done(state, summary, result);
@@ -101,9 +102,6 @@ fn on_received(
     at: SystemTime,
     host: Option<String>,
 ) -> Vec<Effect> {
-    if matches!(state.phase, Phase::Stopping { .. }) {
-        return Vec::new();
-    }
     let key = MessageKey {
         channel: channel.clone(),
         message: incoming.id.clone(),
@@ -308,6 +306,25 @@ fn on_retry(state: &mut AgentState) -> Vec<Effect> {
     std::iter::once(Effect::Retried)
         .chain(call_model(state))
         .collect()
+}
+
+fn on_resumed(state: &mut AgentState) -> Vec<Effect> {
+    if !matches!(state.phase, Phase::Idle) || !owed(&state.conversation) {
+        return Vec::new();
+    }
+    call_model(state)
+}
+
+fn owed(conversation: &[Entry]) -> bool {
+    conversation
+        .iter()
+        .rev()
+        .find_map(|entry| match entry {
+            Entry::Heard { .. } => Some(true),
+            Entry::Acted { .. } | Entry::ModelFailed { .. } | Entry::Unsent { .. } => Some(false),
+            _ => None,
+        })
+        .unwrap_or(false)
 }
 
 fn retryable(conversation: &[Entry]) -> bool {

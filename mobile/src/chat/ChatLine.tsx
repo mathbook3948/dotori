@@ -136,7 +136,7 @@ export function ChatLine({
                   <SentChip
                     key={file.id}
                     file={file}
-                    picture={pictures.get(file.name) ?? null}
+                    picture={pictures.get(file.id) ?? null}
                     styles={styles}
                     scheme={scheme}
                   />

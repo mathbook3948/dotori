@@ -70,6 +70,9 @@ pub(crate) enum Event {
     },
     /// The owner asks to call the model again after it failed.
     Retry,
+    /// The conversation was loaded from the record. What was heard last and never answered,
+    /// because the agent stopped first, is answered now.
+    Resumed,
     /// The conversation has been quiet since the last request for a reply, and the provider's
     /// cache of that request is about to run out.
     Quiet,
