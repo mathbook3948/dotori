@@ -107,10 +107,10 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           save-if: false
-      - name: Say so when main's cache did not match, which means this job's build settings have drifted from the check workflow's
+      - name: Say so when no cache of main matched exactly, which a release commit that main never checked or build settings that drifted from the check workflow can cause
         if: steps.built.outputs.cache-hit != 'true'
         shell: bash
-        run: echo "::warning::no build cache of main matched this job, so it builds every dependency from nothing"
+        run: echo "::warning::no build cache of main matched this job exactly, so it builds some or all dependencies again"
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libasound2-dev bubblewrap dbus
       - if: runner.os == 'Linux'
