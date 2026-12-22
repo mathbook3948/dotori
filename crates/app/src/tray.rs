@@ -265,7 +265,7 @@ fn launch(arguments: &[&str]) {
         return;
     }
     dotori_native::let_any_process_come_to_front();
-    let started = dotori_native::own_program()
+    let started = dotori_native::same_program()
         .and_then(|exe| dotori_native::spawn(dotori_native::command(exe).args(arguments)));
     match started {
         Ok(mut child) => {

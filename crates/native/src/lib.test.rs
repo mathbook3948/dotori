@@ -286,3 +286,14 @@ fn a_program_replaced_while_it_runs_is_the_file_now_in_its_place() {
     assert_eq!(in_place(named.clone(), |_| true), named);
     assert_eq!(in_place(named.clone(), |_| false), named);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_helper_is_started_from_the_image_this_process_runs() {
+    let same = same_program().expect("a program");
+    assert_eq!(same, std::path::Path::new("/proc/self/exe"));
+    assert_eq!(
+        std::fs::canonicalize(same).expect("an image"),
+        std::env::current_exe().expect("this test program")
+    );
+}

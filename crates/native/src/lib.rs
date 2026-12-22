@@ -222,6 +222,16 @@ pub fn own_program() -> std::io::Result<std::path::PathBuf> {
     std::env::current_exe().map(|program| in_place(program, |path| path.is_file()))
 }
 
+/// The program to start for a helper that talks with this process. On Linux it is this
+/// process's own image, so the helper is the same build even after an update replaced the file.
+pub fn same_program() -> std::io::Result<std::path::PathBuf> {
+    let image = std::path::Path::new("/proc/self/exe");
+    if cfg!(target_os = "linux") && image.exists() {
+        return Ok(image.to_path_buf());
+    }
+    own_program()
+}
+
 fn in_place(
     program: std::path::PathBuf,
     there: impl Fn(&std::path::Path) -> bool,

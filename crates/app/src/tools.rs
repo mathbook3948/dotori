@@ -479,7 +479,7 @@ async fn launch(daemon: &Door) -> Result<Running, String> {
     if cfg!(test) {
         return Err(String::from("tests never start the MCP server"));
     }
-    let exe = dotori_native::own_program().map_err(|error| error.to_string())?;
+    let exe = dotori_native::same_program().map_err(|error| error.to_string())?;
     let mut child = dotori_native::spawn_async(
         Command::from(dotori_native::command(exe))
             .arg("mcp")

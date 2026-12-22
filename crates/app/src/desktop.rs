@@ -413,7 +413,7 @@ impl Desktops {
 
     /// Reads this PC's windows with `dotori desktop`, the helper this binary serves.
     pub(crate) fn helper() -> ReadHere {
-        match dotori_native::own_program() {
+        match dotori_native::same_program() {
             Ok(program) => {
                 let helper = Helper {
                     program,
