@@ -242,9 +242,23 @@ impl Memory {
         Ok(())
     }
 
-    /// Keeps the writes of `before`, from the graph this PC just gave up, that the graph now in
-    /// its place lacks.
-    pub(crate) fn owe_lacking(&self, before: Vec<Redo>, graph: &Graph) -> Result<(), String> {
+    /// Keeps every write of `written`, from the graph this PC is about to give up, so none is
+    /// lost when the graph meant for its place never arrives. Gives what was owed before.
+    pub(crate) fn owe_all(&self, written: &[Redo]) -> Result<Vec<Redo>, String> {
+        let owed = self.owed()?;
+        let (all, _) = merged(owed.clone(), written.to_vec());
+        self.keep_owed(&all)?;
+        Ok(owed)
+    }
+
+    /// Keeps `owed` and the writes of `before`, from the graph this PC just gave up, that the
+    /// graph now in its place lacks.
+    pub(crate) fn owe_lacking(
+        &self,
+        owed: Vec<Redo>,
+        before: Vec<Redo>,
+        graph: &Graph,
+    ) -> Result<(), String> {
         let ids: Vec<String> = before
             .iter()
             .filter_map(|redo| match redo {
@@ -263,7 +277,8 @@ impl Memory {
         let held = found("Fact")?;
         let erased = found("ErasedFact")?;
         let apart = graph.apart()?;
-        self.owe(
+        self.owe_beside(
+            owed,
             before
                 .into_iter()
                 .filter(|redo| match redo {
@@ -293,18 +308,11 @@ impl Memory {
         if redo.is_empty() {
             return Ok(());
         }
-        let mut owed = self.owed()?;
-        let mut new = false;
-        for redo in redo {
-            if let Redo::Erase { id } = &redo {
-                owed.retain(|known| !matches!(known, Redo::Put { id: put, .. } if put == id));
-            }
-            let id = redo.id();
-            if !owed.iter().any(|known| known.id() == id) {
-                owed.push(redo);
-                new = true;
-            }
-        }
+        self.owe_beside(self.owed()?, redo)
+    }
+
+    fn owe_beside(&self, owed: Vec<Redo>, redo: Vec<Redo>) -> Result<(), String> {
+        let (owed, new) = merged(owed, redo);
         self.keep_owed(&owed)?;
         if new {
             self.owes.notify_one();
@@ -344,6 +352,21 @@ impl Memory {
         file.push(".redo");
         PathBuf::from(file)
     }
+}
+
+fn merged(mut owed: Vec<Redo>, redo: Vec<Redo>) -> (Vec<Redo>, bool) {
+    let mut new = false;
+    for redo in redo {
+        if let Redo::Erase { id } = &redo {
+            owed.retain(|known| !matches!(known, Redo::Put { id: put, .. } if put == id));
+        }
+        let id = redo.id();
+        if !owed.iter().any(|known| known.id() == id) {
+            owed.push(redo);
+            new = true;
+        }
+    }
+    (owed, new)
 }
 
 impl Graph {

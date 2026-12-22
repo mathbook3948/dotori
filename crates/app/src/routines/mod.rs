@@ -17,6 +17,7 @@ pub(crate) mod schedule;
 mod state;
 
 use std::collections::HashSet;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -197,6 +198,24 @@ pub(crate) struct Routines {
     changes: Notify,
 }
 
+fn copy_of(
+    stem: String,
+    path: &Path,
+    read: std::io::Result<Vec<u8>>,
+) -> Result<Option<FileCopy>, String> {
+    let bytes = match read {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    let source = if bytes.len() > file::MAX_FILE {
+        String::new()
+    } else {
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    Ok(Some(FileCopy { stem, source }))
+}
+
 impl Routines {
     pub(crate) fn new(path: PathBuf, folder: PathBuf) -> Arc<Self> {
         Arc::new(Self {
@@ -254,18 +273,14 @@ impl Routines {
             .collect();
         keys.sort();
         keys.truncate(MAX_ROUTINES);
-        Ok(keys
-            .into_iter()
-            .filter_map(|key| {
-                let bytes = std::fs::read(self.path_of(&key)).ok()?;
-                let source = if bytes.len() > file::MAX_FILE {
-                    String::new()
-                } else {
-                    String::from_utf8_lossy(&bytes).into_owned()
-                };
-                Some(FileCopy { stem: key, source })
-            })
-            .collect())
+        let mut copies = Vec::new();
+        for key in keys {
+            let path = self.path_of(&key);
+            if let Some(copy) = copy_of(key, &path, std::fs::read(&path))? {
+                copies.push(copy);
+            }
+        }
+        Ok(copies)
     }
 
     /// Every routine, by its file's name, with what happened while it ran. A file that changed

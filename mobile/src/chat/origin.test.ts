@@ -1,25 +1,12 @@
 import { expect, test } from "bun:test";
-import { plainBlocks } from "../link/blocks";
-import type { Traffic } from "../link/link";
+import type { Origin } from "../link/link";
 import { wordsFor } from "../words";
-import { headOf, roomName } from "./traffic";
+import { headOf, headSaid, roomName } from "./origin";
 
 const ko = wordsFor("ko");
 
-function traffic(
-  channel: string,
-  mine: boolean,
-  alsoTo: string | null = null,
-): Traffic {
-  return {
-    channel,
-    place: "C1",
-    mine,
-    text: "hi",
-    blocks: plainBlocks("hi"),
-    at: 0,
-    alsoTo,
-  };
+function from(channel: string, alsoTo: string | null = null): Origin {
+  return { channel, place: "C1", alsoTo };
 }
 
 test("rooms are named as the PC window names them", () => {
@@ -58,20 +45,23 @@ test("a line says where it was sent from or to", () => {
     name: "#team",
     thread: null,
   } as const;
-  expect(headOf(traffic("slack", true), room, ko)).toEqual({
+  expect(headOf(from("slack"), "owner", room, ko)).toEqual({
     kind: "room",
     said: "Slack #team에서 보낸 메시지",
   });
-  expect(headOf(traffic("slack", false), room, ko)).toEqual({
+  expect(headOf(from("slack"), "assistant", room, ko)).toEqual({
     kind: "room",
     said: "Slack #team에 보낸 메시지",
   });
 });
 
 test("a routine's line names the routine and where else it went", () => {
-  expect(headOf(traffic("routine", false, "telegram"), null, ko)).toEqual({
+  const head = headOf(from("routine", "telegram"), "assistant", null, ko);
+  expect(head).toEqual({
     kind: "routine",
     name: "C1",
     also: "Telegram에도 보냈어요",
   });
+  expect(headSaid(head)).toBe("C1, Telegram에도 보냈어요");
+  expect(headSaid(headOf(from("routine"), "assistant", null, ko))).toBe("C1");
 });

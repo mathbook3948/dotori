@@ -62,6 +62,7 @@ use crate::extraction;
 use crate::extraction::Activity;
 use crate::extraction::Extraction;
 use crate::extraction::Timing;
+use crate::extraction::Watched;
 use crate::first_run;
 use crate::first_run::FirstRun;
 use crate::first_run::Step;
@@ -553,6 +554,10 @@ pub(crate) async fn serve(
         room_names::Timing::DEFAULT,
     ));
     let (records, linked, heard) = link(peers, records, &app, &main_keeper, &store);
+    let records: Arc<dyn RecordStore> = Arc::new(Watched {
+        store: records,
+        activity: Arc::clone(&activity),
+    });
     let screen = ScreenRelay::new(
         shared
             .clone()

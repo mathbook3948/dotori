@@ -4121,6 +4121,44 @@ fn a_right_click_answers_dotoris_reply_and_the_message_carries_it(cx: &mut TestA
 }
 
 #[gpui::test]
+fn a_right_click_answers_what_a_routine_said_and_its_quote_leads_back(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    for update in [
+        Update::Connected,
+        owner("좋은 아침"),
+        Update::Event(ToWindow::Traffic {
+            channel: String::from("routine"),
+            place: String::from("아침 브리핑"),
+            who: String::from("dotori"),
+            text: String::from("<routine_delivery>chat</routine_delivery>\n오늘은 맑아요"),
+            at: 0,
+        }),
+        Update::Event(ToWindow::Live),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+
+    right_click(cx, "line-1");
+    click(cx, "menu-copy");
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|item| item.text()),
+        Some(String::from("오늘은 맑아요"))
+    );
+
+    right_click(cx, "line-1");
+    click(cx, "menu-reply");
+    view.read_with(cx, |view, _| {
+        let quote = QuoteForm::new(SpeakerForm::Dotori, "오늘은 맑아요", 0);
+        assert_eq!(view.replying.as_ref(), Some(&quote));
+        assert_eq!(
+            crate::window::reply::quoted_line(&view.lines, &quote),
+            Some(1)
+        );
+    });
+}
+
+#[gpui::test]
 fn the_owner_answers_their_own_message_and_can_stop_answering(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
     for update in [
