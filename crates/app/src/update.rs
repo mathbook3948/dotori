@@ -35,6 +35,7 @@ pub(crate) const COMMAND: &str = "update";
 /// The command the installed dotori runs as root, through `pkexec`, to install a package.
 pub(crate) const PACKAGE_COMMAND: &str = "install-package";
 const PKEXEC: &str = "/usr/bin/pkexec";
+#[cfg(target_os = "linux")]
 const SUDO: &str = "/usr/bin/sudo";
 const APT: &str = "/usr/bin/apt-get";
 const STAGED: &str = ".dotori-update";
