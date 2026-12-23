@@ -760,26 +760,31 @@ async fn a_browser_an_ended_dotori_left_is_ended_and_a_new_one_starts_on_windows
     let _ = std::fs::remove_dir_all(&base);
     let browser = Browser::new(config_in(&base, Some(windows_chrome())));
     let profile = chosen_profile(&browser);
+    std::fs::create_dir_all(&base).expect("a folder");
+    let said = base.join("left-browser-said.txt");
     let mut left = dotori_native::command(windows_chrome());
     left.arg(format!("--user-data-dir={}", profile.display()))
         .args([
             "--headless=new",
             "--no-first-run",
             "--remote-debugging-port=0",
+            "--enable-logging=stderr",
             "about:blank",
         ])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
+        .stderr(std::fs::File::create(&said).expect("a file for what the browser says"));
     let mut left = dotori_native::spawn(&mut left).expect("a left browser");
     let until = std::time::Instant::now() + START_WAIT;
     while !profile.join("DevToolsActivePort").exists() {
         assert!(
             std::time::Instant::now() < until,
-            "the left browser never started: {:?}",
+            "the left browser never started: its profile holds {:?}, it ended with {:?}, and it said:\n{}",
             std::fs::read_dir(&profile).map(|entries| entries
                 .filter_map(|entry| Some(entry.ok()?.file_name()))
-                .collect::<Vec<_>>())
+                .collect::<Vec<_>>()),
+            left.try_wait(),
+            std::fs::read_to_string(&said).unwrap_or_default()
         );
         std::thread::sleep(POLL);
     }
