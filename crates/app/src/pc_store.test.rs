@@ -51,6 +51,7 @@ fn copy(at: i64) -> LoginCopy {
         cookies: Secret::new(vec![
             json!({ "name": "sid", "value": format!("v{at}"), "domain": "example.com" }),
         ]),
+        stayed: vec![String::from("bound.example")],
     }
 }
 
@@ -192,6 +193,33 @@ fn a_copy_of_the_store_without_this_pcs_key_is_a_new_pc_with_no_logins() {
 }
 
 #[test]
+fn a_copy_kept_before_sites_could_stay_on_their_pc_still_reads() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let key = store.seal_key().expect("a key");
+    let sealed = crate::keychain::seal(
+        &key,
+        &logins::sealed_name("ours"),
+        br#"[{"name":"sid","value":"older","domain":"example.com"}]"#,
+    )
+    .expect("sealed");
+    store
+        .with(|connection| {
+            connection.execute(
+                "INSERT INTO logins (side, made_ms, sealed) VALUES ('ours', 7, ?1)",
+                [sealed],
+            )
+        })
+        .expect("written");
+
+    let read = store.ours().expect("read");
+
+    assert_eq!(read.at, 7);
+    assert_eq!(read.cookies.expose()[0]["value"], "older");
+    assert!(read.stayed.is_empty());
+}
+
+#[test]
 fn the_store_holds_neither_the_link_key_nor_the_cookies_in_plain_text() {
     let scratch = Scratch::new();
     let store = scratch.store();
@@ -199,6 +227,7 @@ fn the_store_holds_neither_the_link_key_nor_the_cookies_in_plain_text() {
     let cookie = |at: i64, value: &str| LoginCopy {
         at,
         cookies: Secret::new(vec![json!({ "name": "sid", "value": value })]),
+        stayed: Vec::new(),
     };
     store
         .keep_ours(&cookie(10, "ours-session-0f3a9c"))
