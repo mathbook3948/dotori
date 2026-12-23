@@ -288,6 +288,20 @@ test("lines that land while the chat glides down still bring it to the latest", 
   ).toBe(true);
 });
 
+test("the menu button sits level with the assistant's picture", async () => {
+  const page = await opened("light");
+  const picture = await page.getByTestId("character").boundingBox();
+  const menu = await page.getByTestId("menu").boundingBox();
+  expect(picture).not.toBeNull();
+  expect(menu).not.toBeNull();
+  if (picture !== null && menu !== null) {
+    expect(menu.y + menu.height / 2).toBeCloseTo(
+      picture.y + picture.height / 2,
+      0,
+    );
+  }
+});
+
 test("the head, the menu and quotes take the name the PC gives the assistant", async () => {
   const page = await opened("light");
   await say(page, "hello");
