@@ -132,6 +132,38 @@ impl AgentState {
     }
 }
 
+/// The loaded entries without a message heard again. Two PCs that were apart can each hear the
+/// same message, such as one routine's run, and both records are kept once they link again. It is
+/// one message, so an answer to it on either PC is the answer, by the same rule that hears a
+/// redelivered message once while the assistant runs.
+pub(crate) fn heard_once(
+    marked: Vec<(Entry, bool)>,
+    seen_capacity: NonZeroUsize,
+) -> Vec<(Entry, bool)> {
+    let mut seen = Seen::new(seen_capacity);
+    let mut again: Vec<usize> = Vec::new();
+    let mut once = Vec::with_capacity(marked.len());
+    for (index, (mut entry, mine)) in marked.into_iter().enumerate() {
+        match &mut entry {
+            Entry::Heard { message, .. } => {
+                if !seen.first_time(MessageKey {
+                    channel: message.address.channel.clone(),
+                    message: message.id.clone(),
+                }) {
+                    again.push(index);
+                    continue;
+                }
+            }
+            Entry::Acted { answered, .. } => {
+                *answered -= again.partition_point(|dropped| *dropped < *answered);
+            }
+            _ => {}
+        }
+        once.push((entry, mine));
+    }
+    once
+}
+
 /// Whether the conversation is being summarized in the background. A restart starts `Idle`.
 pub(crate) enum Summarizing {
     Idle,

@@ -40,6 +40,9 @@ use crate::routines::file::Deliver;
 use crate::vault::Vault;
 use crate::words::words;
 
+use super::Elsewhere;
+use super::LAST_CALL_MS;
+use super::LATE_MS;
 use super::LOOK_EVERY;
 use super::ROUTINE;
 use super::Routine;
@@ -59,8 +62,14 @@ pub(crate) struct RoutineChannel {
     pub(super) checks: Arc<dyn CheckToolbox>,
     pub(super) outlets: Vec<Arc<dyn Cards>>,
     pub(super) app: Arc<dyn AppWindow>,
-    pub(super) record: Arc<dyn RunRecord>,
+    pub(super) runs: KnownRuns,
     pub(super) running: Arc<Mutex<HashSet<String>>>,
+}
+
+/// What this PC knows of the runs so far, here and on the owner's other PCs.
+pub(crate) struct KnownRuns {
+    pub(crate) record: Arc<dyn RunRecord>,
+    pub(crate) elsewhere: Arc<dyn Elsewhere>,
 }
 
 /// Where the routine channel finds where a run's answer goes: the record, which keeps every
@@ -84,7 +93,7 @@ impl RoutineChannel {
         checks: Arc<dyn CheckToolbox>,
         outlets: Vec<Arc<dyn Cards>>,
         app: Arc<dyn AppWindow>,
-        record: Arc<dyn RunRecord>,
+        runs: KnownRuns,
     ) -> Self {
         Self {
             id: ChannelId::parse(ROUTINE).expect("a valid channel id"),
@@ -94,7 +103,7 @@ impl RoutineChannel {
             checks,
             outlets,
             app,
-            record,
+            runs,
             running: Arc::default(),
         }
     }
@@ -122,6 +131,11 @@ impl RoutineChannel {
             let Some(slot) = routine.due(&zone, now) else {
                 continue;
             };
+            if now.as_millisecond() - slot < LATE_MS - LAST_CALL_MS
+                && self.runs.elsewhere.may_have_run(slot)
+            {
+                continue;
+            }
             if routine.checks {
                 self.check(routine, slot, Arc::clone(inbox));
                 continue;
@@ -317,6 +331,7 @@ impl Channel for RoutineChannel {
     fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
         Box::pin(async move {
             let deliver = self
+                .runs
                 .record
                 .last_run(place.as_str())
                 .await
