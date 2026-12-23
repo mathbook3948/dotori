@@ -1,15 +1,15 @@
 import { useLocalSearchParams } from "expo-router";
 import { useState, useSyncExternalStore } from "react";
-import { FlatList, Pressable, Text, TextInput, View } from "react-native";
+import { FlatList, Text, TextInput, View } from "react-native";
 import type { SettingsPage, SettingsPart, SettingsRow } from "../link/link";
 import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
 import { pageSheets, type PageSheet } from "../page/look";
 import { Page } from "../page/Page";
-import { Group, LinkRow, Named, ShownRow } from "../page/Rows";
+import { Group, LinkRow, Named, PreviewRow, ShownRow } from "../page/Rows";
 import { palettes, useScheme, type Scheme } from "../theme";
-import { tick } from "../feel";
 import { words } from "../words";
+import { RowChoice } from "./ChoiceSheet";
 import { settings } from ".";
 
 const PARTS: readonly SettingsPart[] = [
@@ -54,24 +54,29 @@ type Block =
   | {
       readonly id: string;
       readonly kind: "rows";
+      readonly name: string;
       readonly rows: readonly SettingsRow[];
     }
   | { readonly id: string; readonly kind: "lines"; readonly row: SettingsRow };
 
+function withRow(blocks: readonly Block[], row: SettingsRow): readonly Block[] {
+  if (row.value.kind === "text" && row.value.lines) {
+    return [...blocks, { id: row.id, kind: "lines", row }];
+  }
+  const last = blocks.at(-1);
+  if (last?.kind === "rows" && last.name === row.group) {
+    return [...blocks.slice(0, -1), { ...last, rows: [...last.rows, row] }];
+  }
+  return [
+    ...blocks,
+    { id: row.id, kind: "rows", name: row.group, rows: [row] },
+  ];
+}
+
 function blocksOf(page: SettingsPage): readonly Block[] {
   const note: readonly Block[] =
     page.note === null ? [] : [{ id: "note", kind: "note", note: page.note }];
-  const lines = page.rows.filter(
-    (row) => row.value.kind === "text" && row.value.lines,
-  );
-  const short = page.rows.filter((row) => !lines.includes(row));
-  const rows: readonly Block[] =
-    short.length === 0 ? [] : [{ id: "rows", kind: "rows", rows: short }];
-  return [
-    ...note,
-    ...rows,
-    ...lines.map((row) => ({ id: row.id, kind: "lines" as const, row })),
-  ];
+  return page.rows.reduce(withRow, note);
 }
 
 function Rows({
@@ -83,7 +88,10 @@ function Rows({
 }) {
   const scheme = useScheme();
   const styles = pageSheets[scheme];
+  const { choosing: asked } = useLocalSearchParams<{ choosing?: string }>();
+  const [choosing, setChoosing] = useState<string | null>(asked ?? null);
   const blocks = blocksOf(page);
+  const chosen = page.rows.find((row) => row.id === choosing);
   if (page.rows.length === 0 && page.note === null) {
     return (
       <EmptyCard
@@ -93,23 +101,35 @@ function Rows({
     );
   }
   return (
-    <FlatList
-      data={blocks}
-      keyExtractor={(block) => block.id}
-      renderItem={({ item }) => (
-        <Shown
-          block={item}
+    <>
+      <FlatList
+        testID="setting-rows"
+        data={blocks}
+        keyExtractor={(block) => block.id}
+        renderItem={({ item }) => (
+          <Shown
+            block={item}
+            part={page.part}
+            away={away}
+            choose={setChoosing}
+            styles={styles}
+            scheme={scheme}
+          />
+        )}
+        ItemSeparatorComponent={() => <View style={styles.gap} />}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        contentContainerStyle={styles.list}
+      />
+      {chosen === undefined ? null : (
+        <RowChoice
           part={page.part}
-          away={away}
-          styles={styles}
-          scheme={scheme}
+          row={chosen}
+          under={null}
+          onClose={() => setChoosing(null)}
         />
       )}
-      ItemSeparatorComponent={() => <View style={styles.gap} />}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="interactive"
-      contentContainerStyle={styles.list}
-    />
+    </>
   );
 }
 
@@ -117,12 +137,14 @@ function Shown({
   block,
   part,
   away,
+  choose,
   styles,
   scheme,
 }: {
   readonly block: Block;
   readonly part: SettingsPart;
   readonly away: boolean;
+  readonly choose: (row: string) => void;
   readonly styles: PageSheet;
   readonly scheme: Scheme;
 }) {
@@ -141,17 +163,25 @@ function Shown({
     );
   }
   return (
-    <Group away={away}>
-      {block.rows.map((row) => (
-        <SettingRow
-          key={row.id}
-          row={row}
-          part={part}
-          away={away}
-          scheme={scheme}
-        />
-      ))}
-    </Group>
+    <View>
+      {block.name === "" ? null : (
+        <Text accessibilityRole="header" style={styles.shelfName}>
+          {block.name}
+        </Text>
+      )}
+      <Group away={away}>
+        {block.rows.map((row) => (
+          <SettingRow
+            key={row.id}
+            row={row}
+            part={part}
+            away={away}
+            choose={() => choose(row.id)}
+            scheme={scheme}
+          />
+        ))}
+      </Group>
+    </View>
   );
 }
 
@@ -201,11 +231,13 @@ export function SettingRow({
   row,
   part,
   away,
+  choose,
   scheme,
 }: {
   readonly row: SettingsRow;
   readonly part: SettingsPart;
   readonly away: boolean;
+  readonly choose?: () => void;
   readonly scheme: Scheme;
 }) {
   const styles = pageSheets[scheme];
@@ -221,39 +253,19 @@ export function SettingRow({
   }
 
   if (value.kind === "choice") {
+    const chosen = value.options.find((option) => option.id === value.chosen);
     return (
-      <View style={styles.stacked}>
-        <Named label={row.label} under={row.under} wide />
-        <View accessibilityRole="radiogroup" style={styles.segments}>
-          {value.options.map((option) => (
-            <Pressable
-              key={option.id}
-              testID={`setting-${row.id}-${option.id}`}
-              role="radio"
-              aria-checked={option.id === value.chosen}
-              disabled={away}
-              onPress={() => {
-                tick();
-                settings.set(part, row.id, option.id);
-              }}
-              style={
-                option.id === value.chosen ? styles.segmentOn : styles.segment
-              }
-            >
-              <Text
-                numberOfLines={1}
-                style={
-                  option.id === value.chosen
-                    ? styles.segmentTextOn
-                    : styles.segmentText
-                }
-              >
-                {option.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
+      <PreviewRow
+        testID={`setting-${row.id}`}
+        label={row.label}
+        under={row.under}
+        value={chosen?.label ?? value.blank}
+        onOpen={() => {
+          if (!away) {
+            choose?.();
+          }
+        }}
+      />
     );
   }
   if (value.kind === "text" || value.kind === "secret") {
@@ -281,7 +293,10 @@ export function SettingRow({
           placeholder={blank}
           placeholderTextColor={palette.muted}
           autoCapitalize="none"
-          autoCorrect={!secret}
+          autoCorrect={false}
+          keyboardType={
+            value.kind === "text" && value.digits ? "number-pad" : "default"
+          }
           returnKeyType="done"
           style={styles.input}
         />

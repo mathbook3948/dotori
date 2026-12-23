@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { SAMPLE_COMPUTER, SAMPLE_VERSION } from "../src/link/sample";
+import { SAMPLE_COMPUTER, SAMPLE_VERSION } from "../src/link/samplesettings";
 import { wordsFor } from "../src/words";
 import { drawnAs } from "../tools/touch";
 import { build, start, type Web } from "../tools/web";
@@ -170,4 +170,43 @@ test("a language the PC changes to while the settings are open redraws them in p
   });
   expect(await page.getByText("Name", { exact: true }).count()).toBe(1);
   expect(await page.getByTestId("settings").count()).toBe(1);
+});
+
+async function showing(page: Page, row: string, text: string) {
+  await page.getByTestId(row).getByText(text, { exact: true }).waitFor();
+}
+
+test("the model page holds what the PC's settings hold, each group under its name", async () => {
+  const page = await opened("");
+  await went(page, {
+    name: "model",
+    steps: ["menu", "place-settings", "settings-model"],
+  });
+  for (const row of [
+    "provider",
+    "base_url",
+    "chat_model",
+    "summary_model",
+    "api_key",
+    "effort",
+    "context_window",
+    "max_tokens",
+  ]) {
+    await page.getByTestId(`setting-${row}`).waitFor();
+  }
+  for (const group of ["언어 모델", "임베딩 모델"]) {
+    await page.getByText(group, { exact: true }).waitFor();
+  }
+});
+
+test("another provider takes its own model, and an effort it lacks goes away", async () => {
+  const page = await opened("");
+  await went(page, {
+    name: "model",
+    steps: ["menu", "place-settings", "settings-model"],
+  });
+  await page.getByTestId("setting-provider").click();
+  await page.getByTestId("choice-openai").click();
+  await showing(page, "setting-chat_model", "모델을 선택해 주세요");
+  expect(await page.getByTestId("setting-effort").count()).toBe(0);
 });

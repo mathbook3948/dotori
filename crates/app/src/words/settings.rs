@@ -217,6 +217,7 @@ pub(crate) struct Settings {
     /// The caption under the search card's title, which calls the assistant by its name.
     pub(crate) search_about: fn() -> String,
     pub(crate) search_local: &'static str,
+    pub(crate) search_on_pc: &'static str,
     /// Under the name of the model on this PC, for each language.
     pub(crate) search_for_korean: &'static str,
     pub(crate) search_for_english: &'static str,
@@ -566,6 +567,7 @@ pub(crate) const KOREAN: Settings = Settings {
         )
     },
     search_local: "이 PC에서",
+    search_on_pc: "PC에서",
     search_for_korean: "한국어에 맞춘 모델이에요",
     search_for_english: "영어에 맞춘 모델이에요",
     search_api_about: "대화 내용이 이 서버로 전송돼요",
@@ -896,6 +898,7 @@ pub(crate) const ENGLISH: Settings = Settings {
         )
     },
     search_local: "On this PC",
+    search_on_pc: "On the PC",
     search_for_korean: "Made for Korean",
     search_for_english: "Made for English",
     search_api_about: "Your conversations are sent to this server.",

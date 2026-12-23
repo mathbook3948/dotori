@@ -26,12 +26,12 @@ const WRAP_TALK = [
 ];
 const LONG_RECORD = 2000;
 const SETTLE_MS = 10_000;
+const REPAINT_MS = 3_000;
 const BUNDLED = "iOS Bundled";
 const FAILED = " ERROR ";
 const BUNDLE_TRIES = 600;
 const LOGGED_SIDE = 1200;
 const LOGGED_QUALITY = 70;
-const SCHEMES = ["light", "dark"] as const;
 const IOS_PAGES = [
   { name: "settings", route: "/settings", pc: "" },
   {
@@ -42,6 +42,11 @@ const IOS_PAGES = [
   { name: "about", route: "/about", pc: "" },
   { name: "instructions", route: "/setting?part=instructions", pc: "" },
   { name: "model", route: "/setting?part=model", pc: "" },
+  {
+    name: "model-choice",
+    route: "/setting?part=model&choosing=chat_model",
+    pc: "",
+  },
   { name: "bare-settings", route: "/settings", pc: "&bare=1" },
   { name: "bare-vault", route: "/setting?part=vault", pc: "&bare=1" },
   { name: "bare-memory", route: "/memory", pc: "&bare=1" },
@@ -178,6 +183,14 @@ function bundled(out: ReadableStream<Uint8Array>): Bundled {
   };
 }
 
+async function taken(udid: string, name: string): Promise<void> {
+  const shot = `${mobile}shots/${name}`;
+  await $`xcrun simctl io ${udid} screenshot ${shot}.png`;
+  await $`sips -Z ${LOGGED_SIDE} -s format jpeg -s formatOptions ${LOGGED_QUALITY} ${shot}.png --out ${shot}.jpg`.quiet();
+  const logged = Buffer.from(await Bun.file(`${shot}.jpg`).arrayBuffer());
+  process.stdout.write(`shot ${name} ${logged.toString("base64")}\n`);
+}
+
 async function iosShot(): Promise<void> {
   await $`mkdir -p ${mobile}shots`;
   const udid = await phone();
@@ -232,33 +245,28 @@ async function iosShot(): Promise<void> {
     },
   ];
   try {
-    for (const scheme of SCHEMES) {
-      await $`xcrun simctl ui ${udid} appearance ${scheme}`;
-      for (const { name, asked, text, languages, resized } of shots) {
-        await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
-        await $`xcrun simctl ui ${udid} content_size ${text}`;
-        const before = built.count;
-        const url = `dotori://?sample=1${asked}`;
-        if (languages === undefined) {
-          await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url}`;
-        } else {
-          await $`xcrun simctl keychain ${udid} reset`;
-          await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url} -AppleLanguages ${languages}`;
-        }
-        await built.past(before);
-        await Bun.sleep(SETTLE_MS);
-        if (resized !== undefined) {
-          await $`xcrun simctl ui ${udid} content_size ${resized}`;
-          await Bun.sleep(SETTLE_MS);
-        }
-        const shot = `${mobile}shots/ios-${name}-${scheme}`;
-        await $`xcrun simctl io ${udid} screenshot ${shot}.png`;
-        await $`sips -Z ${LOGGED_SIDE} -s format jpeg -s formatOptions ${LOGGED_QUALITY} ${shot}.png --out ${shot}.jpg`.quiet();
-        const logged = Buffer.from(await Bun.file(`${shot}.jpg`).arrayBuffer());
-        process.stdout.write(
-          `shot ios-${name}-${scheme} ${logged.toString("base64")}\n`,
-        );
+    for (const { name, asked, text, languages, resized } of shots) {
+      await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
+      await $`xcrun simctl ui ${udid} content_size ${text}`;
+      await $`xcrun simctl ui ${udid} appearance light`;
+      const before = built.count;
+      const url = `dotori://?sample=1${asked}`;
+      if (languages === undefined) {
+        await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url}`;
+      } else {
+        await $`xcrun simctl keychain ${udid} reset`;
+        await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url} -AppleLanguages ${languages}`;
       }
+      await built.past(before);
+      await Bun.sleep(SETTLE_MS);
+      if (resized !== undefined) {
+        await $`xcrun simctl ui ${udid} content_size ${resized}`;
+        await Bun.sleep(SETTLE_MS);
+      }
+      await taken(udid, `ios-${name}-light`);
+      await $`xcrun simctl ui ${udid} appearance dark`;
+      await Bun.sleep(REPAINT_MS);
+      await taken(udid, `ios-${name}-dark`);
     }
   } finally {
     await $`xcrun simctl ui ${udid} content_size ${IOS_TEXT}`;

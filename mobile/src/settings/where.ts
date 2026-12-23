@@ -9,3 +9,7 @@ export function settingFor(part: SettingsPart) {
 export const ABOUT = "/about";
 
 export const PC_ROW = "pc";
+
+export const CHAT_MODEL = "chat_model";
+
+export const CHAT_BY = "chat_by";
