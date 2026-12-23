@@ -199,13 +199,14 @@ impl Theme {
 
     fn inks(&self) -> (Rgba, Rgba) {
         let black = hex(0x0000_00FF);
-        let (lighter, darker) = if contrast(self.text, black) > contrast(self.surface, black) {
+        let dark_look = contrast(self.text, black) > contrast(self.surface, black);
+        let (lighter, darker) = if dark_look {
             (self.text, self.surface)
         } else {
             (self.surface, self.text)
         };
         let light_stands = contrast(lighter, self.primary);
-        let light_reads = if self.is_dark() {
+        let light_reads = if dark_look {
             light_stands >= OWNER_WORDS
         } else {
             light_stands >= contrast(darker, self.primary)
