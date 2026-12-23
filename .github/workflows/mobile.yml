@@ -195,7 +195,7 @@ jobs:
           key: ubrn-${{ runner.os }}-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
       - run: mise run mobile-native
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.generator.outputs.cache-hit != 'true' && hashFiles('target/ubrn-cli/kept/from') != '' }}
+        if: ${{ !cancelled() && steps.generator.outputs.cache-hit != 'true' && hashFiles('target/ubrn-cli/kept/from') != '' }}
         with:
           path: target/ubrn-cli/kept
           key: ${{ steps.generator.outputs.cache-primary-key }}
@@ -247,7 +247,7 @@ jobs:
           CCACHE_COMPILERCHECK: content
         run: mise run mobile-android
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.generator.outputs.cache-hit != 'true' && hashFiles('target/ubrn-cli/kept/from') != '' }}
+        if: ${{ !cancelled() && steps.generator.outputs.cache-hit != 'true' && hashFiles('target/ubrn-cli/kept/from') != '' }}
         with:
           path: target/ubrn-cli/kept
           key: ${{ steps.generator.outputs.cache-primary-key }}
@@ -369,7 +369,7 @@ jobs:
           USE_CCACHE: "1"
           CCACHE_BINARY: /opt/homebrew/bin/ccache
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.generator.outputs.cache-hit != 'true' && hashFiles('target/ubrn-cli/kept/from') != '' }}
+        if: ${{ !cancelled() && steps.generator.outputs.cache-hit != 'true' && hashFiles('target/ubrn-cli/kept/from') != '' }}
         with:
           path: target/ubrn-cli/kept
           key: ${{ steps.generator.outputs.cache-primary-key }}
