@@ -220,6 +220,7 @@ impl Screen {
         }
         let first = self.watching.fetch_add(1, Ordering::SeqCst) == 0;
         if first {
+            *self.newest.lock().expect("unpoisoned") = None;
             let _ = self.asks.send(Ask::Watch(true));
         } else if let Some(newest) = self.newest_of(&state)
             && (write.write_all(newest.as_bytes()).await.is_err()

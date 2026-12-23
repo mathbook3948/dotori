@@ -86,7 +86,7 @@ impl Running {
             .cdp
             .send(
                 "Target.createTarget",
-                json!({ "url": "about:blank", "newWindow": true }),
+                json!({ "url": "about:blank", "newWindow": true, "width": WIDTH, "height": HEIGHT }),
                 None,
             )
             .await?;

@@ -5341,11 +5341,15 @@ async fn every_tab_is_drawn_while_other_runs_have_tabs_too() {
             tab,
             "Promise.race([new Promise(done => requestAnimationFrame(() => done('drawn'))), \
              new Promise(done => setTimeout(() => done('never drawn'), 3000))])\
-             .then(drawn => `${document.visibilityState}, ${drawn}`)",
+             .then(drawn => `${document.visibilityState}, ${drawn}, ${outerWidth}x${outerHeight}`)",
         )
         .await;
 
-        assert_eq!(drawn, "visible, drawn", "{tab:?}");
+        assert_eq!(
+            drawn,
+            format!("visible, drawn, {WIDTH}x{HEIGHT}"),
+            "{tab:?}"
+        );
     }
 }
 
