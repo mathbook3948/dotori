@@ -1,5 +1,7 @@
 use super::*;
 
+const OWNER_WORDS: f32 = 3.5;
+
 #[test]
 fn hex_values_become_colors() {
     let color = hex(0x2F6F_EB40);
@@ -30,59 +32,48 @@ fn looks_read_back_as_they_are_written() {
 }
 
 #[test]
-fn the_owner_message_words_read_on_primary_selected_or_not_in_every_theme_and_look() {
+fn the_owner_message_words_read_on_its_fill_selected_or_not_in_every_theme_and_look() {
     for (name, light, dark) in THEMES {
         for (look, theme) in [("light", light), ("dark", dark)] {
             let contrast = crate::window::figure::contrast;
-            let ratio = contrast(theme.on_primary(), theme.primary);
+            let ratio = contrast(theme.on_owner, theme.owner);
             assert!(ratio >= OWNER_WORDS, "{name} {look}: {ratio}");
-            let mark = theme.on_primary_selection();
+            let mark = theme.owner_selection();
             let blend = |base: f32, over: f32| base * (1. - mark.a) + over * mark.a;
             let marked = Rgba {
-                r: blend(theme.primary.r, mark.r),
-                g: blend(theme.primary.g, mark.g),
-                b: blend(theme.primary.b, mark.b),
+                r: blend(theme.owner.r, mark.r),
+                g: blend(theme.owner.g, mark.g),
+                b: blend(theme.owner.b, mark.b),
                 a: 1.,
             };
-            let selected = contrast(theme.on_primary(), marked);
+            let selected = contrast(theme.on_owner, marked);
             assert!(
                 selected >= OWNER_WORDS,
                 "{name} {look} selected: {selected}"
             );
-            let shows = contrast(marked, theme.primary);
-            assert!(shows >= 1.2, "{name} {look} mark shows: {shows}");
+            let shows = contrast(marked, theme.owner);
+            assert!(shows >= MARK_SHOWS, "{name} {look} mark shows: {shows}");
         }
     }
 }
 
 #[test]
-fn the_owner_message_words_are_white_in_a_dark_look_outside_the_paper_theme() {
+fn the_owner_message_shows_on_the_canvas_in_every_theme_and_look() {
     let contrast = crate::window::figure::contrast;
-    let lightness = |color: Rgba| contrast(color, hex(0x0000_00FF));
-    for (name, _, dark) in THEMES {
-        if name == "paper" {
-            continue;
+    for (name, light, dark) in THEMES {
+        for (look, theme) in [("light", light), ("dark", dark)] {
+            let shows = contrast(theme.owner, theme.canvas);
+            assert!(shows >= 1.5, "{name} {look}: {shows}");
         }
-        let lighter = if lightness(dark.text) > lightness(dark.surface) {
-            dark.text
-        } else {
-            dark.surface
-        };
-        assert_eq!(dark.on_primary(), lighter, "{name}");
     }
 }
 
 #[test]
-fn the_owner_message_words_are_the_further_ink_in_a_light_look() {
+fn the_owner_message_has_dark_words_on_a_bright_fill_in_the_light_acorn_look() {
     let contrast = crate::window::figure::contrast;
-    for (name, light, _) in THEMES {
-        let words = contrast(light.on_primary(), light.primary);
-        for ink in [light.text, light.surface] {
-            assert!(words >= contrast(ink, light.primary), "{name}");
-        }
-    }
     let (acorn, _) = named("acorn").expect("acorn is a theme");
-    assert_eq!(acorn.on_primary(), acorn.text);
+    assert_eq!(acorn.on_owner, acorn.text);
+    assert!(contrast(acorn.on_owner, acorn.owner) >= 4.5);
 }
 
 #[test]
