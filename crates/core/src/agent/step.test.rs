@@ -1160,6 +1160,29 @@ fn words_beside_a_call_that_does_not_hold_them_go_at_once() {
 }
 
 #[test]
+fn words_a_call_that_only_asks_the_owner_does_not_hold_go_at_once_with_the_card() {
+    let mut h = Harness::new();
+    h.owner_says("check my mail");
+    let thread = h.thread_of("check my mail");
+
+    h.model_answers(vec![
+        say(thread, "Two came. Sign in for the rest"),
+        use_tool("t1"),
+    ]);
+    assert_eq!(
+        texts(&h.deliveries()),
+        vec!["Two came. Sign in for the rest"]
+    );
+    h.tool_asks_the_owner();
+
+    assert!(
+        h.model_calls().is_empty(),
+        "the owner answers the card first"
+    );
+    assert!(not_delivered(&h.state.conversation).is_empty());
+}
+
+#[test]
 fn held_words_go_once_every_call_beside_them_went_through() {
     let mut h = Harness::new();
     h.owner_says("remember my birthday");

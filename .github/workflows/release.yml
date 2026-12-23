@@ -135,10 +135,16 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        os: [ubuntu-22.04, macos-latest, windows-latest]
+        include:
+          - os: ubuntu-22.04
+          - os: ubuntu-22.04
+            server: -server
+          - os: macos-latest
+          - os: windows-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
+      FEATURES: ${{ matrix.server && '--no-default-features' || '' }}
       CARGO_ABOUT: "0.9.3"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -148,9 +154,10 @@ jobs:
         with:
           version: 2026.12.10
           install_args: rust
-      - if: runner.os == 'Linux'
+      - if: runner.os == 'Linux' && !matrix.server
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libasound2-dev
-      - run: cargo build --release --locked --package dotori
+      - shell: bash
+        run: cargo build --release --locked --package dotori $FEATURES
       - name: Write the notices of what the program is built from
         shell: bash
         run: |
@@ -204,40 +211,43 @@ jobs:
           ln -s /Applications image/Applications
           hdiutil create -volname dotori -srcfolder image -fs HFS+ -format UDZO \
             "dotori-$TAG-macos-arm64.dmg"
-      - name: Build the Linux package and archive
+      - name: Build the Linux package and archive, for a PC or for a server without a desktop
         if: runner.os == 'Linux'
         shell: bash
         env:
           TAG: ${{ needs.tag.outputs.name }}
+          SERVER: ${{ matrix.server }}
         run: |
           set -euo pipefail
           version="${TAG#v}"
           root=deb
           install -Dm755 target/release/dotori "$root/usr/bin/dotori"
-          install -Dm644 .github/assets/dotori.desktop "$root/usr/share/applications/dotori.desktop"
-          for side in 32 48 64 128 256 512; do
-            icon="$root/usr/share/icons/hicolor/${side}x${side}/apps/dotori.png"
-            mkdir -p "$(dirname "$icon")"
-            target/release/dotori icon "$side" "$icon"
-          done
+          if [ -z "$SERVER" ]; then
+            install -Dm644 .github/assets/dotori.desktop "$root/usr/share/applications/dotori.desktop"
+            for side in 32 48 64 128 256 512; do
+              icon="$root/usr/share/icons/hicolor/${side}x${side}/apps/dotori.png"
+              mkdir -p "$(dirname "$icon")"
+              target/release/dotori icon "$side" "$icon"
+            done
+          fi
           mkdir -p "$root/usr/share/doc/dotori"
           cp carried/* "$root/usr/share/doc/dotori/"
           mkdir -p debian "$root/DEBIAN"
           printf 'Source: dotori\n\nPackage: dotori\nArchitecture: amd64\n' > debian/control
           depends="$(dpkg-shlibdeps -O "$root/usr/bin/dotori" | sed -n 's/^shlibs:Depends=//p')"
           rm -r debian
-          sed -e "s/{version}/$version/" -e "s/{depends}/$depends/" .github/assets/control \
+          sed -e "s/{version}/$version/" -e "s/{depends}/$depends/" ".github/assets/control$SERVER" \
             > "$root/DEBIAN/control"
           cat "$root/DEBIAN/control"
-          dpkg-deb --root-owner-group --build "$root" "dotori-$TAG-linux-amd64.deb"
-          dpkg-deb --info "dotori-$TAG-linux-amd64.deb"
-          name="dotori-$TAG-linux-x86_64"
+          dpkg-deb --root-owner-group --build "$root" "dotori-$TAG-linux$SERVER-amd64.deb"
+          dpkg-deb --info "dotori-$TAG-linux$SERVER-amd64.deb"
+          name="dotori-$TAG-linux$SERVER-x86_64"
           mkdir "$name"
           cp target/release/dotori carried/* "$name/"
           tar -czf "$name.tar.gz" "$name"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: dotori-${{ matrix.os }}
+          name: dotori-${{ matrix.os }}${{ matrix.server }}
           if-no-files-found: error
           path: |
             dotori-*-setup.exe

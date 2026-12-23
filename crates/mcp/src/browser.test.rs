@@ -9,6 +9,7 @@ use crate::playwright::Driver;
 use crate::script;
 use crate::script::value::Native;
 
+use super::bound::Sites;
 use super::events::DOWNLOAD_SPAN;
 use super::events::Downloads;
 use super::events::MOST_DOWNLOADED;
@@ -187,6 +188,7 @@ fn a_login_copy_keeps_its_cookies_out_of_debug_output() {
     let copy = LoginCopy {
         at: 7,
         cookies: Secret::new(vec![json!({ "name": "sid", "value": "cookie-value-9f3" })]),
+        stayed: Vec::new(),
     };
 
     let shown = format!("{copy:?}");
@@ -760,26 +762,31 @@ async fn a_browser_an_ended_dotori_left_is_ended_and_a_new_one_starts_on_windows
     let _ = std::fs::remove_dir_all(&base);
     let browser = Browser::new(config_in(&base, Some(windows_chrome())));
     let profile = chosen_profile(&browser);
+    std::fs::create_dir_all(&base).expect("a folder");
+    let said = base.join("left-browser-said.txt");
     let mut left = dotori_native::command(windows_chrome());
     left.arg(format!("--user-data-dir={}", profile.display()))
         .args([
             "--headless=new",
             "--no-first-run",
             "--remote-debugging-port=0",
+            "--enable-logging=stderr",
             "about:blank",
         ])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
+        .stderr(std::fs::File::create(&said).expect("a file for what the browser says"));
     let mut left = dotori_native::spawn(&mut left).expect("a left browser");
     let until = std::time::Instant::now() + START_WAIT;
     while !profile.join("DevToolsActivePort").exists() {
         assert!(
             std::time::Instant::now() < until,
-            "the left browser never started: {:?}",
+            "the left browser never started: its profile holds {:?}, it ended with {:?}, and it said:\n{}",
             std::fs::read_dir(&profile).map(|entries| entries
                 .filter_map(|entry| Some(entry.ok()?.file_name()))
-                .collect::<Vec<_>>())
+                .collect::<Vec<_>>()),
+            left.try_wait(),
+            std::fs::read_to_string(&said).unwrap_or_default()
         );
         std::thread::sleep(POLL);
     }
@@ -1459,9 +1466,10 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
                 .chain(copied.cookies.expose().clone())
                 .collect(),
         ),
+        stayed: Vec::new(),
     };
     b_logins.carry(newer.clone());
-    take_logins(&running.cdp, b_logins.as_ref()).await;
+    take_logins(&running.cdp, b_logins.as_ref(), &Sites::default()).await;
     let names: Vec<String> = running
         .cdp
         .send("Storage.getCookies", json!({}), None)
@@ -1482,6 +1490,159 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
         b_logins.newer().is_none(),
         "a copy already taken is not taken twice"
     );
+}
+
+#[test]
+fn a_copy_from_a_pc_that_names_no_stayed_sites_reads_as_one_where_none_stayed() {
+    let copy: LoginCopy = serde_json::from_value(json!({
+        "at": 7,
+        "cookies": [{ "name": "sid", "value": "v", "domain": "example.com" }],
+    }))
+    .expect("read");
+
+    assert_eq!(copy.at, 7);
+    assert!(copy.stayed.is_empty());
+}
+
+fn login_cookie(name: &str, value: &str, domain: &str) -> Value {
+    json!({
+        "name": name, "value": value, "domain": domain, "path": "/",
+        "secure": true, "httpOnly": true, "expires": 4_102_444_800_i64
+    })
+}
+
+async fn cookies_of(running: &Running) -> Vec<(String, String, String)> {
+    let mut cookies: Vec<(String, String, String)> = running
+        .cdp
+        .send("Storage.getCookies", json!({}), None)
+        .await
+        .expect("cookies")["cookies"]
+        .as_array()
+        .expect("list")
+        .iter()
+        .map(|cookie| {
+            let text = |key: &str| cookie[key].as_str().unwrap_or_default().to_owned();
+            (text("domain"), text("name"), text("value"))
+        })
+        .collect();
+    cookies.sort();
+    cookies
+}
+
+fn bound_session(site: &str) -> Value {
+    json!({ "sessions": [{ "key": { "site": site, "id": "s1" } }] })
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn a_login_bound_to_a_pc_stays_there_while_the_others_move() {
+    let base = std::env::temp_dir().join(format!("dotori-bound-real-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let made = |name: &str, logins: Arc<HeldLogins>| {
+        Browser::new(BrowserConfig {
+            executable: test_chrome(),
+            downloads: base.join("chrome"),
+            profiles: base.join(name).join("profile"),
+            hidden_env: Vec::new(),
+            logins: Some(logins),
+            accounts: None,
+            skills: None,
+            trail: None,
+            work: None,
+        })
+    };
+    let set = |running: Arc<Running>, cookies: Vec<Value>| async move {
+        running
+            .cdp
+            .send("Storage.setCookies", json!({ "cookies": cookies }), None)
+            .await
+            .expect("cookies set");
+    };
+
+    let a_logins = Arc::new(HeldLogins::default());
+    let a = made("a", Arc::clone(&a_logins));
+    let (a_running, _) = a.open(&Tab::Main).await.expect("a started");
+    set(
+        Arc::clone(&a_running),
+        vec![
+            login_cookie("sid", "bound-on-a", ".bound.test"),
+            login_cookie("__Host-sid", "bound-on-a", "accounts.bound.test"),
+            login_cookie("sid", "from-a", ".plain.test"),
+        ],
+    )
+    .await;
+    a.bound.added(&bound_session("https://bound.test"));
+    tokio::spawn(Arc::clone(&a).share_logins(|| true));
+    for _ in 0..100 {
+        if a_logins.ours().is_some() {
+            break;
+        }
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    let from_a = a_logins.ours().expect("a kept its logins");
+    let domains: Vec<&str> = from_a
+        .cookies
+        .expose()
+        .iter()
+        .filter_map(|cookie| cookie["domain"].as_str())
+        .collect();
+    assert_eq!(domains, [".plain.test"], "the bound login is not copied");
+    assert_eq!(from_a.stayed, ["bound.test"]);
+
+    let b_logins = Arc::new(HeldLogins::default());
+    let b = made("b", Arc::clone(&b_logins));
+    let (b_running, _) = b.open(&Tab::Main).await.expect("b started");
+    set(
+        Arc::clone(&b_running),
+        vec![
+            login_cookie("sid", "own-on-b", ".bound.test"),
+            login_cookie("sid", "stale-on-b", ".plain.test"),
+            login_cookie("old", "stale-on-b", ".gone.test"),
+            json!({ "name": "visit", "value": "stale-on-b", "domain": "gone.test", "path": "/", "secure": true }),
+        ],
+    )
+    .await;
+    b_logins.carry(from_a);
+    take_logins(&b_running.cdp, b_logins.as_ref(), &b.bound.sites()).await;
+    assert_eq!(
+        cookies_of(&b_running).await,
+        [
+            (".bound.test", "sid", "own-on-b"),
+            (".plain.test", "sid", "from-a"),
+        ]
+        .map(|(domain, name, value)| (
+            domain.to_owned(),
+            name.to_owned(),
+            value.to_owned()
+        )),
+        "b keeps its own login where a's is bound to a, and takes the rest from a"
+    );
+
+    let from_b = LoginCopy {
+        at: now_ms() + 60_000,
+        cookies: Secret::new(vec![
+            login_cookie("sid", "own-on-b", ".bound.test"),
+            login_cookie("sid", "from-b", ".plain.test"),
+        ]),
+        stayed: Vec::new(),
+    };
+    a_logins.carry(from_b);
+    take_logins(&a_running.cdp, a_logins.as_ref(), &a.bound.sites()).await;
+    assert_eq!(
+        cookies_of(&a_running).await,
+        [
+            (".bound.test", "sid", "bound-on-a"),
+            (".plain.test", "sid", "from-b"),
+            ("accounts.bound.test", "__Host-sid", "bound-on-a"),
+        ]
+        .map(|(domain, name, value)| (
+            domain.to_owned(),
+            name.to_owned(),
+            value.to_owned()
+        )),
+        "another PC's cookies never replace a login bound to this PC"
+    );
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 const FRAMED: &str = "data:text/html,<html><head><title>Framed</title></head><body><h1>Outer</h1>\

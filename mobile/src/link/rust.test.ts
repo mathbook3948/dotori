@@ -145,6 +145,7 @@ test("lines wait for the first listener instead of being dropped", async () => {
       say: () => true,
       next: () => Promise.resolve(waiting.shift()),
       close: () => {},
+      address: () => "10.0.0.2:7000",
     },
     read,
   );
@@ -180,6 +181,7 @@ function stubCalls(fail: unknown = null) {
             say: () => true,
             next: () => Promise.resolve(undefined),
             close: () => {},
+            address: () => "10.0.0.2:7000",
           })
         : Promise.reject(fail),
     blocks: () => "[]",
@@ -198,11 +200,11 @@ test("each join makes a new key, and the phone opens with the one it joined with
   const joined = await pairing.join("dotori://x#y");
   expect(joined).toEqual({
     kind: "joined",
-    pc: { key: "pc-of-phone-1", name: "Desk", address: "10.0.0.2:7000" },
+    pc: { key: "pc-of-phone-1", name: "Desk", addresses: ["10.0.0.2:7000"] },
   });
   expect(JSON.parse((await vault.read(DEVICE)) ?? "{}").device).toBe("phone-1");
   expect(
-    (await pairing.open({ key: "k", name: "Desk", address: "a" })).kind,
+    (await pairing.open({ key: "k", name: "Desk", addresses: ["a"] })).kind,
   ).toBe("opened");
   expect(stub.made()).toBe(1);
 
@@ -243,13 +245,13 @@ test("join failures are named by the link's error tag", async () => {
 test("the kept PC lives in the vault", async () => {
   const vault = memoryVault();
   const pairing = rustPairing(stubCalls().calls, vault, "Phone");
-  expect(await pairing.kept()).toBeNull();
+  expect(await pairing.kept()).toEqual([]);
   await pairing.join("c");
-  const pc = { key: "a".repeat(64), name: "Desk", address: "a" };
-  await pairing.keep(pc);
-  expect(await rustPairing(stubCalls().calls, vault, "Phone").kept()).toEqual(
+  const pc = { key: "a".repeat(64), name: "Desk", addresses: ["a"] };
+  await pairing.keep([pc]);
+  expect(await rustPairing(stubCalls().calls, vault, "Phone").kept()).toEqual([
     pc,
-  );
+  ]);
 });
 
 test("a PC that cannot be opened says why", async () => {
@@ -258,7 +260,9 @@ test("a PC that cannot be opened says why", async () => {
     memoryVault(),
     "Phone",
   );
-  expect(await pairing.open({ key: "k", name: "Desk", address: "a" })).toEqual({
+  expect(
+    await pairing.open({ key: "k", name: "Desk", addresses: ["a"] }),
+  ).toEqual({
     kind: "failed",
     why: "other-version",
   });
@@ -292,7 +296,7 @@ test("a kept device that cannot be read starts the phone over", async () => {
   );
   const stub = stubCalls();
   const pairing = rustPairing(stub.calls, vault, "Phone");
-  expect(await pairing.kept()).toBeNull();
+  expect(await pairing.kept()).toEqual([]);
   expect(await vault.read(PC)).toBeNull();
   expect(await vault.read(DEVICE)).toBeNull();
   await pairing.join("c");
@@ -1168,7 +1172,7 @@ test("a phone asks for a settings part and sets one of its rows", () => {
 test("a handed job reads as its card, and how it goes as its news", () => {
   expect(
     heardEvent(
-      '{"kind":"job","id":"j1","title":"Weekly weather","about":" Asked for the week. ","at":5}',
+      '{"kind":"job","id":"j1","title":"Weekly weather","brief":" List the week by day. ","at":5}',
       "1",
       read,
     ),
@@ -1177,7 +1181,7 @@ test("a handed job reads as its card, and how it goes as its news", () => {
     job: {
       id: "j1",
       title: "Weekly weather",
-      about: "Asked for the week.",
+      brief: "List the week by day.",
       at: 5,
       ended: null,
     },
@@ -1207,4 +1211,30 @@ test("a handed job reads as its card, and how it goes as its news", () => {
   expect(
     heardEvent('{"kind":"job_now","now":{"id":""}}', "4", read),
   ).toBeNull();
+});
+
+test("the PCs the phone may open read with where each is, and nonsense is left out", () => {
+  expect(
+    heardEvent(
+      JSON.stringify({
+        kind: "pcs",
+        pcs: [
+          { key: "a", name: "Desk", address: "10.0.0.2:7000" },
+          { key: "b", name: "Laptop" },
+          { name: "no key" },
+          7,
+        ],
+        gone: ["c", 1],
+      }),
+      "1",
+      read,
+    ),
+  ).toEqual({
+    kind: "pcs",
+    pcs: [
+      { key: "a", name: "Desk", address: "10.0.0.2:7000" },
+      { key: "b", name: "Laptop", address: null },
+    ],
+    gone: ["c"],
+  });
 });

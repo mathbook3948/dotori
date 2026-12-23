@@ -62,6 +62,12 @@ export type Carried = {
   readonly data: string;
 };
 
+export type KnownPc = {
+  readonly key: string;
+  readonly name: string;
+  readonly address: string | null;
+};
+
 export const CARRIED_MOST = 24 * 1024 * 1024;
 
 export type AskRow = {
@@ -346,7 +352,7 @@ export type JobEnd = { readonly at: number; readonly finished: boolean };
 export type Job = {
   readonly id: string;
   readonly title: string;
-  readonly about: string;
+  readonly brief: string;
   readonly at: number;
   readonly ended: JobEnd | null;
 };
@@ -421,6 +427,11 @@ export type LinkEvent =
   | { readonly kind: "notice"; readonly preview: Preview }
   | { readonly kind: "noticeGone"; readonly tag: string }
   | { readonly kind: "noticesGone" }
+  | {
+      readonly kind: "pcs";
+      readonly pcs: readonly KnownPc[];
+      readonly gone: readonly string[];
+    }
   | { readonly kind: "again" }
   | { readonly kind: "live"; readonly at: number | null }
   | { readonly kind: "working"; readonly busy: boolean }

@@ -333,10 +333,9 @@ impl Hub {
         if key == self.own {
             return;
         }
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (outbox, outgoing) = wire::outbox();
         let preferred = self.config.identity.public.min(line.public_key);
-        {
+        let id = {
             let mut lines = self.lines.lock().expect("unpoisoned");
             if let Some(held) = lines.get(&key)
                 && held.dialed_by == preferred
@@ -345,6 +344,7 @@ impl Hub {
             {
                 return;
             }
+            let id = self.next.fetch_add(1, Ordering::SeqCst);
             lines.insert(
                 key.clone(),
                 Linked {
@@ -355,7 +355,8 @@ impl Hub {
                     outbox: outbox.clone(),
                 },
             );
-        }
+            id
+        };
         let began = time::Instant::now();
         let book = self
             .edit_book(|book| book.moved(&key, &line.hello))
@@ -371,6 +372,7 @@ impl Hub {
         let _ = self.heard.send(Heard {
             public_key: key.clone(),
             device: line.hello.device.clone(),
+            line: id,
             message: json!({ "kind": "linked" }),
         });
         let (heard_tx, mut heard) = mpsc::unbounded_channel::<Value>();
@@ -379,7 +381,7 @@ impl Hub {
             match message.get("kind").and_then(Value::as_str) {
                 Some(BOOK) => self.hear_book(&key, &message),
                 Some(ROUTES) => self.hear_routes(&key, &message),
-                Some(CARRIED) => self.hear_carried(&key, message),
+                Some(CARRIED) => self.hear_carried(&key, id, message),
                 _ => {}
             }
         }

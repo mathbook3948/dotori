@@ -47,3 +47,12 @@ fn whoever_starts_dotori_before_first_run_sees_the_onboarding() {
     assert_eq!(Start::Person.window(true), Some("onboarding"));
     assert_eq!(Start::InTray.window(true), Some("onboarding"));
 }
+
+#[test]
+fn the_mac_app_bundle_starts_every_process_outside_the_dock() {
+    let bundle: String = include_str!("../../../.github/assets/Info.plist")
+        .split_whitespace()
+        .collect();
+
+    assert!(bundle.contains("<key>LSUIElement</key><true/>"));
+}

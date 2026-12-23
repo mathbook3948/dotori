@@ -8,6 +8,7 @@ use serde_json::Value;
 use tokio::net::TcpStream;
 use tokio::sync::Mutex;
 use tokio::sync::mpsc;
+use tokio::task::JoinSet;
 use tokio::time;
 
 use crate::Code;
@@ -17,6 +18,7 @@ use crate::window::FromWindow;
 use crate::window::ToWindow;
 use crate::wire;
 use crate::wire::Hello;
+use crate::wire::Line;
 use crate::wire::Outbox;
 use crate::wire::Refused;
 use crate::wire::Start;
@@ -59,6 +61,7 @@ pub struct Window {
     outbox: Outbox,
     heard: Mutex<mpsc::UnboundedReceiver<Value>>,
     carrying: tokio::task::JoinHandle<Result<(), String>>,
+    address: String,
 }
 
 impl Drop for Window {
@@ -68,16 +71,16 @@ impl Drop for Window {
     }
 }
 
-/// Opens a line to the PC with `key` at `address`, which approved this device as a window. The
-/// PC first sends what the conversation holds, then everything new.
+/// Opens a line to the PC with `key`, which approved this device as a window. It tries every one
+/// of `addresses` at once and keeps the first that leads to that PC. The PC first sends what the
+/// conversation holds, then everything new.
 pub async fn open(
     identity: &Identity,
     hello: &Hello,
     key: &[u8; KEY],
-    address: &str,
+    addresses: &[String],
 ) -> Result<Window, Refused> {
-    let stream = reach(address).await?;
-    let line = wire::dial(stream, identity, key, Start::Link, &as_window(hello)).await?;
+    let (line, address) = first_line(identity, hello, key, addresses).await?;
     let (outbox, outgoing) = wire::outbox();
     let (heard, hearing) = mpsc::unbounded_channel();
     let carrying = tokio::spawn(line.carry(outgoing, heard));
@@ -85,7 +88,37 @@ pub async fn open(
         outbox,
         heard: Mutex::new(hearing),
         carrying,
+        address,
     })
+}
+
+async fn first_line(
+    identity: &Identity,
+    hello: &Hello,
+    key: &[u8; KEY],
+    addresses: &[String],
+) -> Result<(Line, String), Refused> {
+    let mut reaching = JoinSet::new();
+    for address in addresses {
+        let address = address.clone();
+        reaching.spawn(async move { (reach(&address).await, address) });
+    }
+    let mut failed = Refused::from(String::from("no address leads to the PC"));
+    while let Some(reached) = reaching.join_next().await {
+        let Ok((stream, address)) = reached else {
+            continue;
+        };
+        let opened = match stream {
+            Ok(stream) => wire::dial(stream, identity, key, Start::Link, &as_window(hello)).await,
+            Err(refused) => Err(refused),
+        };
+        match opened {
+            Ok(line) => return Ok((line, address)),
+            Err(_) if matches!(failed, Refused::OtherVersion { .. }) => {}
+            Err(refused) => failed = refused,
+        }
+    }
+    Err(failed)
 }
 
 impl Window {
@@ -93,6 +126,11 @@ impl Window {
     pub fn say(&self, said: &FromWindow) -> bool {
         serde_json::to_vec(said)
             .is_ok_and(|said| self.outbox.put(Arc::from(said.into_boxed_slice())))
+    }
+
+    /// The address that led to the PC.
+    pub fn address(&self) -> &str {
+        &self.address
     }
 
     /// Ends the line at once. A caller waiting on [`Window::next`] gets `None`.

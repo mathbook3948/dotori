@@ -806,25 +806,41 @@ async fn a_time_runs_before_it_is_too_late_when_the_other_pcs_stay_silent() {
 
 #[test]
 fn a_time_is_unheard_until_the_pc_that_ran_the_main_session_or_all_tell_their_runs() {
-    let at = |ms: u64| UNIX_EPOCH + Duration::from_millis(ms);
+    let at = |seconds: u64| UNIX_EPOCH + Duration::from_secs(seconds);
     let others = [String::from("home"), String::from("office")];
     let mut gap = Gap {
         holder: Some(String::from("home")),
         from: Some(at(100)),
         to: at(300),
     };
-    let none = |_: &str| false;
-    assert!(unheard(&gap, &others, 200, none));
-    assert!(!unheard(&gap, &others, 100, none), "home was heard then");
-    assert!(!unheard(&gap, &others, 300, none), "it is this pc's time");
-    assert!(!unheard(&gap, &others, 200, |pc| pc == "home"));
-    assert!(unheard(&gap, &others, 200, |pc| pc == "office"));
+    let none = |_: &str, _: i64| false;
+    assert!(unheard(&gap, &others, 200_000, none));
+    assert!(!unheard(&gap, &others, 80_000, none), "home was heard then");
+    assert!(
+        unheard(&gap, &others, 99_000, none),
+        "home was heard before it had to look"
+    );
+    assert!(
+        !unheard(&gap, &others, 300_000, none),
+        "it is this pc's time"
+    );
+    assert!(!unheard(&gap, &others, 200_000, |pc, _| pc == "home"));
+    assert!(unheard(&gap, &others, 200_000, |pc, _| pc == "office"));
+    let told_at = |told: i64| move |_: &str, after: i64| told > after;
+    assert!(
+        unheard(&gap, &others, 200_000, told_at(201_000)),
+        "home may run it after it told"
+    );
+    assert!(!unheard(&gap, &others, 200_000, told_at(221_000)));
 
     gap.holder = None;
     gap.from = None;
-    assert!(unheard(&gap, &others, 50, |pc| pc == "home"));
-    assert!(!unheard(&gap, &others, 50, |_| true));
-    assert!(!unheard(&gap, &[], 50, none), "a pc alone waits for no one");
+    assert!(unheard(&gap, &others, 50_000, |pc, _| pc == "home"));
+    assert!(!unheard(&gap, &others, 50_000, |_, _| true));
+    assert!(
+        !unheard(&gap, &[], 50_000, none),
+        "a pc alone waits for no one"
+    );
 }
 
 #[tokio::test]

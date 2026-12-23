@@ -8,6 +8,9 @@ use dotori_secret::Secret;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use rusqlite::params;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::keychain;
 use crate::keychain::Key;
@@ -64,9 +67,23 @@ impl Logins for PcStore {
     }
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Sealed {
+    Whole {
+        cookies: Secret<Vec<Value>>,
+        stayed: Vec<String>,
+    },
+    Bare(Secret<Vec<Value>>),
+}
+
 fn sealed_copy(key: &Key, side: &str, copy: &LoginCopy) -> Result<Vec<u8>, String> {
-    let cookies = serde_json::to_vec(copy.cookies.expose()).map_err(|error| error.to_string())?;
-    keychain::seal(key, &sealed_name(side), &cookies)
+    let whole = serde_json::to_vec(&Sealed::Whole {
+        cookies: copy.cookies.clone(),
+        stayed: copy.stayed.clone(),
+    })
+    .map_err(|error| error.to_string())?;
+    keychain::seal(key, &sealed_name(side), &whole)
 }
 
 pub(super) fn sealed_name(side: &str) -> String {
@@ -87,10 +104,15 @@ impl PcStore {
             )
             .optional()?;
         Ok(found.and_then(|(at, sealed)| {
-            let cookies = keychain::open(key, &sealed_name(side), &sealed).ok()?;
+            let opened = keychain::open(key, &sealed_name(side), &sealed).ok()?;
+            let (cookies, stayed) = match serde_json::from_slice(&opened).ok()? {
+                Sealed::Whole { cookies, stayed } => (cookies, stayed),
+                Sealed::Bare(cookies) => (cookies, Vec::new()),
+            };
             Some(LoginCopy {
                 at,
-                cookies: Secret::new(serde_json::from_slice(&cookies).ok()?),
+                cookies,
+                stayed,
             })
         }))
     }

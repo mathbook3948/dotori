@@ -16,7 +16,7 @@ import {
   SAMPLE_FAILURE_DETAIL,
   SAMPLE_FORM_ASK,
   SAMPLE_FORM_KEPT,
-  SAMPLE_JOB_ABOUT,
+  SAMPLE_JOB_BRIEF,
   SAMPLE_JOB_ASK,
   SAMPLE_JOB_BACK,
   SAMPLE_JOB_STEPS,
@@ -53,6 +53,7 @@ import {
   drawnAs,
   hold,
   holdThenPull,
+  middleOf,
   read,
   said,
   say,
@@ -95,6 +96,11 @@ async function talked(page: Page, ...lines: string[]) {
     await say(page, line);
   }
 }
+
+const ROWS = Array.from(
+  { length: 60 },
+  (_, n) => `row ${n + 1} of a list that runs on and on`,
+);
 
 beforeAll(async () => {
   await build();
@@ -204,6 +210,63 @@ test("holding a line opens its menu, and the menu answers it", async () => {
   expect(await read(page.getByTestId("replying"))).toContain("hello?");
 });
 
+async function placeOf(page: Page, id: string) {
+  const box = await page.getByTestId(id).boundingBox();
+  if (box === null) {
+    throw new Error(`${id} is not drawn`);
+  }
+  return box;
+}
+
+async function atRest(page: Page, id: string) {
+  let before = await placeOf(page, id);
+  await soon(async () => {
+    await Bun.sleep(100);
+    const now = await placeOf(page, id);
+    const still = now.y === before.y && now.height === before.height;
+    before = now;
+    return still;
+  });
+  return before;
+}
+
+test("a held bubble and its menu stay apart, both on the screen", async () => {
+  const page = await opened("light");
+  const height = page.viewportSize()?.height ?? 0;
+  await talked(page, "hi", ROWS.slice(0, 16).join("\n"));
+  for (const n of [0, 1, 2, 3]) {
+    await hold(page, n);
+    const menu = await atRest(page, "held-menu");
+    const lifted = await atRest(page, "lifted");
+    expect(menu.y).toBeGreaterThanOrEqual(0);
+    expect(menu.y + menu.height).toBeLessThanOrEqual(height);
+    expect(lifted.y).toBeGreaterThanOrEqual(0);
+    expect(lifted.y + lifted.height).toBeLessThanOrEqual(height);
+    expect(
+      menu.y >= lifted.y + lifted.height || menu.y + menu.height <= lifted.y,
+    ).toBe(true);
+    await page.getByTestId("scrim").click({ position: { x: 10, y: 10 } });
+  }
+}, 20_000);
+
+test("a bubble taller than the screen opens its menu by the finger, and a tap on the bubble closes it", async () => {
+  const page = await opened("dark");
+  const height = page.viewportSize()?.height ?? 0;
+  await talked(page, ROWS.join("\n"));
+  for (const n of [0, 1]) {
+    const finger = await middleOf(page, n);
+    await hold(page, n);
+    const menu = await atRest(page, "held-menu");
+    expect(menu.y).toBeGreaterThanOrEqual(0);
+    expect(menu.y + menu.height).toBeLessThanOrEqual(height);
+    expect(menu.x).toBeLessThan(finger.x);
+    expect(menu.x + menu.width).toBeGreaterThan(finger.x);
+    expect(Math.abs(menu.y - finger.y)).toBeLessThan(40);
+    await page.mouse.click(finger.x, finger.y - 80);
+    expect(await page.getByTestId("line-menu").count()).toBe(0);
+  }
+}, 20_000);
+
 test("the menu copies the line and closes on a tap outside", async () => {
   const page = await opened("light");
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -287,6 +350,20 @@ test("lines that land while the chat glides down still bring it to the latest", 
       return latest !== null && latest.y + latest.height <= composer.y;
     }),
   ).toBe(true);
+});
+
+test("the menu button sits level with the assistant's picture", async () => {
+  const page = await opened("light");
+  const picture = await page.getByTestId("character").boundingBox();
+  const menu = await page.getByTestId("menu").boundingBox();
+  expect(picture).not.toBeNull();
+  expect(menu).not.toBeNull();
+  if (picture !== null && menu !== null) {
+    expect(menu.y + menu.height / 2).toBeCloseTo(
+      picture.y + picture.height / 2,
+      0,
+    );
+  }
 });
 
 test("the head, the menu and quotes take the name the PC gives the assistant", async () => {
@@ -559,7 +636,7 @@ test("lines from Slack and routines show where they were said", async () => {
   expect(heads[2]).toContain(filled(ko.alsoSent, { name: "Telegram" }));
 });
 
-test("a handed job shows how it goes, and its sheet shows the steps and what was asked", async () => {
+test("a handed job shows how it goes, and its sheet shows the steps and the brief", async () => {
   const page = await opened("light");
   const ko = wordsFor("ko");
   await page.getByTestId("composer").fill(SAMPLE_JOB_ASK);
@@ -574,9 +651,13 @@ test("a handed job shows how it goes, and its sheet shows the steps and what was
   await card.click();
   const sheet = page.getByTestId("job-sheet");
   await sheet.waitFor();
-  expect(await read(page.getByTestId("job-asked"))).toContain(SAMPLE_JOB_ABOUT);
+  expect(await read(page.getByTestId("job-brief"))).toContain(SAMPLE_JOB_BRIEF);
   expect(await read(sheet)).toContain(ko.jobHanded);
+  expect(
+    await page.getByTestId("job-sheet-list").getByTestId("job-close").count(),
+  ).toBe(0);
   await page.getByTestId("job-close").click();
+  expect(await sheet.count()).toBe(1);
   await sheet.waitFor({ state: "detached" });
   await page.getByTestId("head-jobs").click();
   await sheet.waitFor();

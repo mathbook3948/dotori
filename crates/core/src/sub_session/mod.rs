@@ -9,9 +9,6 @@ pub struct SubSessionSpec {
     /// windows that show it. A job from before jobs were named has none.
     pub id: String,
     pub title: String,
-    /// What was asked, in a sentence or two the owner reads, without the brief's instructions. A
-    /// job from before it was asked for has none.
-    pub about: String,
     pub brief: String,
     /// An absolute folder on this PC the work is about, which the sub-session works in.
     pub folder: Option<String>,
@@ -39,7 +36,8 @@ pub enum SubSessionOutcome {
 }
 
 /// One thing a sub-session does as it works, as dotori shows it to the owner. It names what was
-/// done to what, and never carries a command, code, or the agent's own words.
+/// done to what, and never carries a command, code, or the agent's own words. What cannot be
+/// named this way is no step, and the owner is not told of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
     /// Searched the web for the words.
@@ -60,8 +58,10 @@ pub enum Step {
     Browse,
     /// Looked through what the owner said before.
     Recall,
-    /// Used some other tool.
-    Other,
+    /// Searched the connector of that name for the words.
+    Find(String, String),
+    /// Used the connector of that name.
+    Use(String),
 }
 
 /// Hears each step of a sub-session as it happens.

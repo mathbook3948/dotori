@@ -6,6 +6,7 @@
 //! only through this gate, reaches them; sub-sessions never see them.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::LazyLock;
 use std::sync::Mutex;
@@ -42,6 +43,8 @@ use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use dotori_core::tool::origin;
 use dotori_mcp::Tool;
+use dotori_mcp::browser::ASK;
+use dotori_mcp::browser::FILL;
 use dotori_mcp::browser::MAIN_TOOLS;
 use dotori_mcp::browser::OWNER_TOOLS;
 use dotori_mcp::browser::UPLOAD;
@@ -190,14 +193,14 @@ pub(crate) struct Outcome {
 /// The tools of the servers only the daemon relays beside the other tools. A name two tools
 /// share is neither listed nor run.
 pub(crate) struct Guarded {
-    tools: RwLock<Vec<Arc<dyn Tool>>>,
+    tools: RwLock<Arc<[Arc<dyn Tool>]>>,
     pub(crate) rest: Arc<dyn Toolbox>,
 }
 
 impl Guarded {
     pub(crate) fn new(tools: Vec<Arc<dyn Tool>>, rest: Arc<dyn Toolbox>) -> Self {
         Self {
-            tools: RwLock::new(tools),
+            tools: RwLock::new(tools.into()),
             rest,
         }
     }
@@ -207,14 +210,20 @@ impl Guarded {
         *self
             .tools
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = tools;
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = tools.into();
+    }
+
+    fn relayed(&self) -> Arc<[Arc<dyn Tool>]> {
+        Arc::clone(
+            &self
+                .tools
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        )
     }
 
     fn pick(&self, name: &str) -> Pick {
-        let tools = self
-            .tools
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let tools = self.relayed();
         let mut named = tools.iter().filter(|tool| tool.name() == name);
         let Some(tool) = named.next() else {
             return Pick::Rest;
@@ -242,18 +251,15 @@ enum Pick {
 
 impl Toolbox for Guarded {
     fn specs(&self) -> Vec<ToolSpec> {
-        let mut specs: Vec<ToolSpec> = self
-            .rest
-            .specs()
-            .into_iter()
-            .filter(|spec| !matches!(self.pick(spec.name.as_str()), Pick::Clash))
-            .collect();
+        let relayed = self.relayed();
+        let mut specs = self.rest.specs();
+        let rest: HashSet<ToolName> = specs.iter().map(|spec| spec.name.clone()).collect();
+        let named = |name: &ToolName| relayed.iter().filter(|tool| tool.name() == *name).count();
+        specs.retain(|spec| named(&spec.name) == 0);
         specs.extend(
-            self.tools
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+            relayed
                 .iter()
-                .filter(|tool| matches!(self.pick(tool.name().as_str()), Pick::Relayed(_)))
+                .filter(|tool| !rest.contains(&tool.name()) && named(&tool.name()) == 1)
                 .map(|tool| ToolSpec {
                     name: tool.name(),
                     description: tool.description().to_owned(),
@@ -528,6 +534,10 @@ impl Toolbox for Asking {
         self.waits(call)
     }
 
+    fn holds_words(&self, call: &ToolCall) -> bool {
+        self.waits(call)
+    }
+
     fn only_reads(&self, call: &ToolCall) -> bool {
         self.inner.only_reads(call)
     }
@@ -768,6 +778,11 @@ impl Drop for Pending<'_> {
     }
 }
 
+/// The tools that ask the owner to do something themselves, such as take the browser or type a
+/// value. Nothing is done for the owner on their word, so what the model says beside one cannot
+/// claim it was, and it goes out with the card.
+pub(crate) const ASKS_THE_OWNER: [&str; 3] = [ASK, FILL, forms::ADD];
+
 /// The main session's tools: the browser tools that reach the owner in the chat window, which
 /// only the main session has, and then the rest. The owner tools never wait for the owner's OK,
 /// since they already answer to the owner. Each waits for the owner in the chat window instead,
@@ -792,6 +807,10 @@ impl Toolbox for Waits {
         MAIN_TOOLS.contains(&call.name.as_str())
             || call.name == forms::ADD
             || self.asking.waits_for_owner(call)
+    }
+
+    fn holds_words(&self, call: &ToolCall) -> bool {
+        !ASKS_THE_OWNER.contains(&call.name.as_str()) && self.waits_for_owner(call)
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {

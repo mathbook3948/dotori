@@ -402,11 +402,11 @@ impl AppChannel {
 
     /// Shows every window a job dotori handed to a sub-session, where it sits in the
     /// conversation.
-    pub fn job(&self, id: String, title: String, about: String) {
+    pub fn job(&self, id: String, title: String, brief: String) {
         self.hub.publish(&ToWindow::Job {
             id,
             title,
-            about,
+            brief,
             at: now_ms(),
             ended: None,
         });

@@ -428,7 +428,6 @@ fn spec_json(spec: &SubSessionSpec) -> Value {
     json!({
         "id": spec.id,
         "title": spec.title,
-        "about": spec.about,
         "brief": spec.brief,
         "folder": spec.folder,
         "provider": spec.provider,
@@ -441,7 +440,6 @@ fn spec_of(sent: &Value) -> Option<SubSessionSpec> {
     Some(SubSessionSpec {
         id: text("id").unwrap_or_default(),
         title: text("title")?,
-        about: text("about").unwrap_or_default(),
         brief: text("brief")?,
         folder: text("folder"),
         provider: text("provider"),

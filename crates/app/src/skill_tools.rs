@@ -513,6 +513,10 @@ impl Toolbox for Drafted {
         self.inner.waits_for_owner(call)
     }
 
+    fn holds_words(&self, call: &ToolCall) -> bool {
+        self.inner.holds_words(call)
+    }
+
     fn run(&self, mut call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if !TOOLS.contains(&call.name.as_str()) {
             return self.inner.run(call);

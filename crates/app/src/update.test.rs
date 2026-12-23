@@ -126,7 +126,7 @@ fn a_new_bundle_trades_places_with_the_old_one_and_the_old_one_goes() {
         staged: staged.clone(),
         bundle: bundle.clone(),
     }
-    .apply()
+    .apply(PKEXEC)
     .expect("applied");
 
     assert_eq!(read(&bundle.join("Contents/MacOS/dotori")), "new");
@@ -146,7 +146,7 @@ fn a_bundle_that_cannot_go_in_puts_the_old_one_back() {
         staged: folder.join(".dotori-update.app"),
         bundle: bundle.clone(),
     }
-    .apply();
+    .apply(PKEXEC);
 
     assert!(applied.is_err());
     assert_eq!(read(&bundle.join("Contents/MacOS/dotori")), "old");
@@ -166,7 +166,7 @@ fn unpacked_files_move_over_the_ones_beside_the_program() {
         staged: staged.clone(),
         folder: folder.clone(),
     }
-    .apply()
+    .apply(PKEXEC)
     .expect("applied");
 
     assert_eq!(read(&folder.join("dotori")), "new");

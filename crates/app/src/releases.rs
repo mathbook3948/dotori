@@ -117,6 +117,10 @@ pub(crate) enum Kind {
     MacDisk,
     LinuxPackage,
     LinuxArchive,
+    /// The package of the build without windows.
+    ServerPackage,
+    /// The archive of the build without windows.
+    ServerArchive,
 }
 
 impl Kind {
@@ -126,29 +130,33 @@ impl Kind {
             Self::MacDisk => "-macos-arm64.dmg",
             Self::LinuxPackage => "-linux-amd64.deb",
             Self::LinuxArchive => "-linux-x86_64.tar.gz",
+            Self::ServerPackage => "-linux-server-amd64.deb",
+            Self::ServerArchive => "-linux-server-x86_64.tar.gz",
         }
     }
 
     /// The installer the build at `program` came from: on Linux the package when a package put
-    /// the program in a `bin` folder under `/usr`, and the archive otherwise. A PC no release
-    /// is built for takes none.
+    /// the program in a `bin` folder under `/usr`, and the archive otherwise, each with windows
+    /// only when this build has them. A PC no release is built for takes none.
     pub(crate) fn of(program: &Path) -> Option<Self> {
         if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
             Some(Self::WindowsSetup)
         } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
             Some(Self::MacDisk)
         } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-            Some(Self::linux(program))
+            Some(Self::linux(program, cfg!(feature = "window")))
         } else {
             None
         }
     }
 
-    fn linux(program: &Path) -> Self {
-        if program.starts_with("/usr") && !program.starts_with("/usr/local") {
-            Self::LinuxPackage
-        } else {
-            Self::LinuxArchive
+    fn linux(program: &Path, windows: bool) -> Self {
+        let packaged = program.starts_with("/usr") && !program.starts_with("/usr/local");
+        match (packaged, windows) {
+            (true, true) => Self::LinuxPackage,
+            (false, true) => Self::LinuxArchive,
+            (true, false) => Self::ServerPackage,
+            (false, false) => Self::ServerArchive,
         }
     }
 }

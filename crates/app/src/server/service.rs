@@ -43,6 +43,20 @@ pub(super) fn start() -> Result<(), String> {
     Ok(())
 }
 
+/// Starts the service again, so it runs the program as it is now.
+pub(super) fn restart() -> Result<(), String> {
+    if !os_files::REGISTERS {
+        return Ok(());
+    }
+    run(systemctl().args(["restart", UNIT])).map_err(|why| {
+        eprintln!("dotori: {why}");
+        with_command(
+            words().server.not_restarted,
+            &format!("systemctl --user restart {UNIT}"),
+        )
+    })
+}
+
 fn systemctl() -> Command {
     let mut command = dotori_native::command("systemctl");
     command.arg("--user");
