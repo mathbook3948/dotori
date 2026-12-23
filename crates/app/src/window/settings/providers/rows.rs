@@ -14,8 +14,6 @@ use gpui::svg;
 
 use crate::provider_status::Status as ProviderStatus;
 use crate::settings::RunnerKind;
-use crate::settings::runners::Mood;
-use crate::settings::runners::state_words;
 use crate::window::focus::TabStopExt;
 use crate::window::fold::Folded;
 use crate::window::form;
@@ -93,13 +91,28 @@ pub(super) fn provider_state_text<'a>(
     theme: &Theme,
     status: &'a ProviderStatus,
 ) -> Option<(String, &'a str, Rgba)> {
-    state_words(status).map(|(said, version, mood)| {
-        let color = match mood {
-            Mood::Fine => theme.muted,
-            Mood::Warns => theme.warn,
-            Mood::Fails => theme.danger,
-        };
-        (said, version, color)
+    let words = &words().settings;
+    Some(match status {
+        ProviderStatus::Checking => return None,
+        ProviderStatus::Missing => (words.account_missing.to_owned(), "", theme.danger),
+        ProviderStatus::SignedOut { version } => {
+            (words.account_needs_login.to_owned(), version, theme.warn)
+        }
+        ProviderStatus::Present { version } => {
+            (words.account_present.to_owned(), version, theme.muted)
+        }
+        ProviderStatus::Ready {
+            version,
+            account,
+            plan,
+        } => {
+            let said = match plan {
+                Some(plan) if account.is_none() => (words.account_signed_in_with)(plan),
+                _ => words.account_signed_in.to_owned(),
+            };
+            (said, version, theme.muted)
+        }
+        ProviderStatus::Failed => (words.account_failed.to_owned(), "", theme.warn),
     })
 }
 

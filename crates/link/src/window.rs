@@ -180,8 +180,6 @@ pub enum SettingsPart {
     General,
     Instructions,
     Model,
-    /// The runners of sub-sessions.
-    SubSessions,
     Connectors,
     Vault,
     About,
@@ -257,14 +255,6 @@ pub enum SettingsValue {
         options: Vec<SettingsOption>,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         blank: String,
-    },
-    /// On or off, set as `on` or `off`.
-    Toggle { on: bool },
-    /// Something the label names, done when the row is set to anything. `removes` when it takes
-    /// something away.
-    Action {
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        removes: bool,
     },
     /// A secret the owner can replace but never read back: `set` says whether one is kept.
     Secret { set: bool },

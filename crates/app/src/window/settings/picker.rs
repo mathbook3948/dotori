@@ -250,13 +250,35 @@ impl SettingsView {
         self.picker(theme, window, cx, picker, Sits::Settings)
     }
 
-    /// What the owner may choose to carry the conversation.
-    pub(super) fn chat_choices(&self) -> Choices {
-        choices::chat_by(self.chat, self.providers.iter().map(|runner| runner.kind))
-    }
-
     fn chat_picks(&self) -> Picker {
-        Picker::of(CHAT_PICKER, self.chat_choices())
+        let mut picks = vec![Pick {
+            value: String::new(),
+            label: SharedString::new_static(words().settings.chat_by_model),
+            default: true,
+        }];
+        picks.extend(self.chat_kinds().into_iter().map(|kind| Pick {
+            value: String::from(kind.code()),
+            label: SharedString::from(kind.default_label()),
+            default: false,
+        }));
+        let chosen = self
+            .chat_kind()
+            .map(|kind| String::from(kind.code()))
+            .unwrap_or_default();
+        let shown = picks
+            .iter()
+            .find(|pick| pick.value == chosen)
+            .map_or_else(SharedString::default, |pick| pick.label.clone());
+        Picker {
+            id: CHAT_PICKER,
+            sits: Sits::Settings,
+            shown: shown.into(),
+            chosen,
+            picks,
+            searchable: false,
+            prefix: None,
+            input: None,
+        }
     }
 
     fn runner_model_picks(&self, cx: &App) -> Picker {
@@ -275,11 +297,35 @@ impl SettingsView {
         };
         let typed = form.model.read(cx).text().trim().to_owned();
         let awaited = self.form_models(cx);
-        let choices = choices::runner_models(awaited.known().unwrap_or_default(), &typed);
+        let models = awaited.known().unwrap_or_default();
+        let mut picks: Vec<Pick> = vec![Pick {
+            value: String::new(),
+            label: SharedString::new_static(words().settings.provider_default_model),
+            default: true,
+        }];
+        if !typed.is_empty() && !models.iter().any(|model| model.value == typed) {
+            picks.push(Pick {
+                value: typed.clone(),
+                label: SharedString::from(typed.clone()),
+                default: false,
+            });
+        }
+        picks.extend(models.iter().map(|model| Pick {
+            value: model.value.clone(),
+            label: SharedString::from(model.label.clone()),
+            default: false,
+        }));
+        let shown = runner_model_shown(awaited, &typed);
+        let searchable = picks.len() > ROWS_SHOWN;
         Picker {
-            shown: runner_model_shown(awaited, &typed),
+            id: RUNNER_MODEL_PICKER,
+            sits: Sits::Settings,
+            shown,
+            chosen: typed,
+            picks,
+            searchable,
+            prefix: None,
             input: Some(form.model.clone()),
-            ..Picker::of(RUNNER_MODEL_PICKER, choices)
         }
     }
 

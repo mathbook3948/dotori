@@ -7,9 +7,9 @@ use gpui::prelude::*;
 
 use crate::provider_status;
 use crate::provider_status::Status as ProviderStatus;
-use crate::settings::runners::Runs;
 
 use super::super::SettingsView;
+use super::models::ModelsOf;
 
 impl SettingsView {
     pub(in crate::window::settings) fn refresh_provider_status(&mut self, cx: &mut Context<Self>) {
@@ -20,7 +20,7 @@ impl SettingsView {
             return;
         }
         let hidden = self.earlier.secret_names();
-        let snapshot: Vec<(Runs, bool)> = self
+        let snapshot: Vec<(ModelsOf, bool)> = self
             .providers
             .iter()
             .map(|provider| {
@@ -64,7 +64,7 @@ impl SettingsView {
     pub(in crate::window::settings) fn provider_checked(
         &mut self,
         at: usize,
-        of: Runs,
+        of: ModelsOf,
         named: bool,
         status: ProviderStatus,
         cx: &mut Context<Self>,

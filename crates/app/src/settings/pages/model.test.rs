@@ -3,8 +3,6 @@ use dotori_link::window::SettingsPage;
 use dotori_link::window::SettingsPart;
 
 use crate::settings::ModelSettings;
-use crate::settings::ProviderSettings;
-use crate::settings::SubSessionSettings;
 use crate::settings::served::Listed;
 
 use super::super::tests::Folder;
@@ -19,7 +17,6 @@ fn listing(list: fn(Asked) -> Listed) -> (Folder, Pages) {
     let (folder, mut pages) = pages();
     std::sync::Arc::get_mut(&mut pages.lookups)
         .expect("one owner")
-        .ways
         .list = list;
     (folder, pages)
 }
@@ -70,13 +67,10 @@ fn the_part_holds_what_the_settings_window_shows_for_the_models_under_the_same_n
             MAX_TOKENS,
             "search:by",
             "search:model",
-            "dictation:by",
-            "dictation:model",
         ]
     );
     assert_eq!(row_of(&page, EFFORT).group, said.model_title);
     assert_eq!(row_of(&page, "search:by").group, said.search_title);
-    assert_eq!(row_of(&page, "dictation:by").group, said.dictation_title);
 }
 
 #[test]
@@ -246,52 +240,34 @@ fn the_models_of_a_server_come_after_the_page_and_can_be_typed_when_it_lists_non
 }
 
 #[test]
-fn a_coding_agent_on_this_pc_can_carry_the_conversation_and_then_needs_no_model() {
+fn a_coding_agent_chosen_on_the_pc_is_only_named() {
     let (_folder, pages) = pages();
-    let refused = set(&pages, CHAT_BY, "codex");
-    assert!(refused.note.is_some());
-    Settings::change_part(&pages.path, "sub_sessions", |settings| {
-        settings.sub_sessions = Some(SubSessionSettings {
-            providers: vec![ProviderSettings {
-                id: String::from("r1"),
-                label: String::from("Codex"),
-                kind: RunnerKind::Codex,
-                command: None,
-                model: None,
-                account: None,
-            }],
-        });
+    Settings::change_part(&pages.path, "chat_agent", |settings| {
+        settings.chat_agent = Some(RunnerKind::Codex);
     })
     .expect("saved");
 
-    let page = set(&pages, CHAT_BY, "codex");
+    let page = set(&pages, CHAT_BY, "");
 
-    assert_eq!(page.note, None);
+    assert_eq!(page.note.as_deref(), Some(words().settings.not_on_phone));
     assert_eq!(kept(&pages).chat_agent, Some(RunnerKind::Codex));
     assert_eq!(ids(&page)[..2], [CHAT_BY, "search:by"]);
+    assert_eq!(row_of(&page, CHAT_BY).value, shown("Codex"));
     assert!(!pages.settle(SettingsPart::Model));
-    let back = set(&pages, CHAT_BY, "");
-    assert_eq!(kept(&pages).chat_agent, None);
-    assert_eq!(ids(&back)[..2], [CHAT_BY, PROVIDER]);
 }
 
 #[test]
-fn memory_search_and_dictation_move_to_an_api_once_it_has_an_address_and_a_model() {
+fn memory_search_moves_to_an_api_once_it_has_an_address_and_a_model() {
     let (_folder, pages) = pages();
-    for ids in [SEARCH, HEARD] {
-        let id = |field: &str| format!("{ids}{field}");
-        let page = set(&pages, &id(BY), API);
-        assert_eq!(text_of(&page, &id(BY)).as_deref(), Some(API));
-        set(&pages, &id(ADDRESS), HERE);
-        assert_eq!(kept(&pages).memory.is_some(), ids == HEARD);
-        assert_eq!(kept(&pages).dictation, None);
-        set(&pages, &id(API_KEY), "sk-api");
-        set(&pages, &id(API_MODEL), "small");
-    }
+    let page = set(&pages, "search:by", API);
+    assert_eq!(text_of(&page, "search:by").as_deref(), Some(API));
+    set(&pages, "search:base_url", HERE);
+    assert_eq!(kept(&pages).memory, None);
+    set(&pages, "search:api_key", "sk-api");
+    set(&pages, "search:model", "small");
     set(&pages, "search:dimensions", "512");
 
-    let settings = kept(&pages);
-    let search = settings
+    let search = kept(&pages)
         .memory
         .and_then(|memory| memory.embeddings)
         .expect("an API");
@@ -303,7 +279,6 @@ fn memory_search_and_dictation_move_to_an_api_once_it_has_an_address_and_a_model
         ),
         (HERE, "small", Some(512))
     );
-    assert!(settings.dictation.and_then(|heard| heard.api).is_some());
 
     set(&pages, "search:by", LOCAL);
     assert_eq!(kept(&pages).memory, None);
@@ -313,5 +288,4 @@ fn memory_search_and_dictation_move_to_an_api_once_it_has_an_address_and_a_model
 
     set(&pages, "search:base_url", ELSEWHERE);
     assert!(pages.vault.get(EMBEDDING_KEY).expect("vault").is_none());
-    assert!(pages.vault.get(DICTATION_KEY).expect("vault").is_some());
 }

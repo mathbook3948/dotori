@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use dotori_core::clock::now_ms;
 use gpui::Context;
 use gpui::prelude::*;
 
@@ -10,11 +11,11 @@ use crate::provider_status::LoginTrouble;
 use crate::provider_status::Seen as LoginSeen;
 use crate::provider_status::Status as ProviderStatus;
 use crate::settings::RunnerKind;
-use crate::settings::runners::new_account_id;
 use crate::words::words;
 
 use super::super::super::SettingsView;
 use super::Signing;
+use super::account_slug;
 
 impl SettingsView {
     pub(super) fn login_account_for(&mut self, id: Option<String>, cx: &mut Context<Self>) {
@@ -47,7 +48,7 @@ impl SettingsView {
             let typed = form.command.read(cx).text().trim().to_owned();
             let program = (!typed.is_empty()).then(|| PathBuf::from(typed));
             let id = if fresh {
-                Some(new_account_id(kind))
+                Some(format!("{}-{}", account_slug(kind), now_ms()))
             } else {
                 form.account.clone()
             };

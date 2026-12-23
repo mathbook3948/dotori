@@ -32,7 +32,6 @@ use crate::words::words;
 use super::ASSISTANT_NAME_LONGEST;
 use super::Ask;
 use super::AssistantSettings;
-use super::COMMANDS_ASK;
 use super::PC_NAME_LONGEST;
 use super::PcSettings;
 use super::Settings;
@@ -48,9 +47,6 @@ const ASSISTANT: &str = "assistant";
 const LANGUAGE: &str = "language";
 const PC: &str = "pc";
 const INSTRUCTIONS: &str = "instructions";
-const COMMANDS_ALONE: &str = "commands_alone";
-const ON: &str = "on";
-const OFF: &str = "off";
 const VERSION: &str = "version";
 const UPDATE: &str = "update";
 const LICENSE: &str = "license";
@@ -62,7 +58,6 @@ const CONNECTORS: &str = "mcp";
 /// Reads and changes the settings and the vault of one dotori home.
 #[derive(Clone)]
 pub(crate) struct Pages {
-    home: Home,
     path: PathBuf,
     vault: std::sync::Arc<Vault>,
     store: PcStore,
@@ -74,27 +69,22 @@ pub(crate) struct Pages {
 struct Typed {
     drafts: Drafts,
     keys: HashSet<&'static str>,
-    failed: Option<&'static str>,
 }
 
 impl Pages {
     pub(crate) fn new(home: &Home) -> Self {
         Self {
-            home: home.clone(),
             path: home.settings(),
             vault: std::sync::Arc::new(Vault::new(home)),
             store: PcStore::new(home),
-            lookups: std::sync::Arc::new(Lookups::new(home)),
+            lookups: std::sync::Arc::new(Lookups::new()),
             typed: std::sync::Arc::default(),
         }
     }
 
     /// The part `part` now.
     pub(crate) fn page(&self, part: SettingsPart) -> SettingsPage {
-        let failed = (part == SettingsPart::SubSessions)
-            .then(|| self.typed().failed.take())
-            .flatten();
-        self.worded(part, failed.map(String::from))
+        self.worded(part, None)
     }
 
     /// Looks up what `part` shows that this PC has to ask elsewhere, and says whether there may
@@ -104,9 +94,6 @@ impl Pages {
             SettingsPart::About => self.lookups.newest.settle(),
             SettingsPart::Model => {
                 Settings::load(&self.path).is_ok_and(|settings| self.list_models(&settings))
-            }
-            SettingsPart::SubSessions => {
-                Settings::load(&self.path).is_ok_and(|settings| self.look_at_runners(&settings))
             }
             SettingsPart::Index
             | SettingsPart::General
@@ -131,7 +118,6 @@ impl Pages {
     ) -> SettingsPage {
         let set = match part {
             SettingsPart::Model => self.set_model(row, value),
-            SettingsPart::SubSessions => self.set_runner(row, value),
             _ => set(&self.path, part, row, value, was),
         };
         self.worded(part, set.err())
@@ -141,7 +127,6 @@ impl Pages {
         let loaded = Settings::load(&self.path);
         let extra = match (&loaded, part) {
             (Ok(settings), SettingsPart::Model) => self.model_rows(settings),
-            (Ok(settings), SettingsPart::SubSessions) => self.runner_rows(settings),
             (Ok(_), SettingsPart::Vault) => self.kept(),
             (Ok(settings), SettingsPart::Connectors) => self.connectors(settings),
             (Ok(_), SettingsPart::About) => about(self.lookups.newest.known().as_ref()),
@@ -260,7 +245,6 @@ fn empty(part: SettingsPart) -> String {
         | SettingsPart::General
         | SettingsPart::Instructions
         | SettingsPart::Model
-        | SettingsPart::SubSessions
         | SettingsPart::About => String::new(),
     }
 }
@@ -272,7 +256,6 @@ fn title(part: SettingsPart) -> String {
         SettingsPart::General => String::from(said.general),
         SettingsPart::Instructions => String::from(said.instructions_title),
         SettingsPart::Model => String::from(said.models),
-        SettingsPart::SubSessions => String::from(said.sub_sessions),
         SettingsPart::Connectors => String::from(said.group_connections),
         SettingsPart::Vault => String::from(said.vault_title),
         SettingsPart::About => String::from(said.about),
@@ -300,7 +283,6 @@ fn page(
             },
         )],
         SettingsPart::Model
-        | SettingsPart::SubSessions
         | SettingsPart::Connectors
         | SettingsPart::Vault
         | SettingsPart::About => Vec::new(),
@@ -320,7 +302,6 @@ fn index() -> Vec<SettingsRow> {
         SettingsPart::General,
         SettingsPart::Instructions,
         SettingsPart::Model,
-        SettingsPart::SubSessions,
         SettingsPart::Connectors,
         SettingsPart::Vault,
         SettingsPart::About,
@@ -364,13 +345,6 @@ fn general(settings: &Settings, path: &Path) -> Vec<SettingsRow> {
                 count(PC_NAME_LONGEST),
                 &crate::peers::unnamed(),
             ),
-        ),
-        row(
-            COMMANDS_ALONE,
-            said.commands_alone,
-            SettingsValue::Toggle {
-                on: !settings.commands_ask,
-            },
         ),
     ]
 }
@@ -422,16 +396,6 @@ fn set(
                 .map(|_| ())
                 .map_err(|refused| refused.worded())
         }
-        (SettingsPart::General, COMMANDS_ALONE) => {
-            let ask = match value {
-                ON => false,
-                OFF => true,
-                other => return Err(other.to_owned()),
-            };
-            Settings::change_part(path, COMMANDS_ASK, |settings| {
-                settings.commands_ask = ask;
-            })
-        }
         (SettingsPart::Connectors, row) if row.starts_with(ASKS) => {
             let name = &row[ASKS.len()..];
             let ask = Ask::ALL
@@ -454,7 +418,6 @@ fn set(
 mod lookups;
 mod model;
 mod rows;
-mod sub_sessions;
 
 #[cfg(test)]
 #[path = "pages.test.rs"]

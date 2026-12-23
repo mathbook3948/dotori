@@ -24,7 +24,6 @@ use crate::provider_status::Seen as LoginSeen;
 use crate::provider_status::Status as ProviderStatus;
 use crate::settings::Provider;
 use crate::settings::RunnerKind;
-use crate::settings::choices;
 use crate::window::focus::TabStopExt;
 use crate::window::form;
 use crate::window::input::TextInput;
@@ -137,7 +136,7 @@ impl SettingsView {
                 .child(effort)
                 .child(capacity)
         };
-        let chat = (self.chat_choices().all.len() > 1).then(|| {
+        let chat = (!self.chat_kinds().is_empty()).then(|| {
             form::row(
                 theme,
                 words.chat_by,
@@ -184,7 +183,20 @@ impl SettingsView {
 
     /// The kind of coding agent chosen to carry the conversation, if it can.
     pub(super) fn chat_kind(&self) -> Option<RunnerKind> {
-        choices::chat_agent(self.chat)
+        self.chat.filter(|kind| kind.agent().chats())
+    }
+
+    /// The kinds of coding agent the owner may choose to carry the conversation: those this PC
+    /// registered and the one chosen, which every PC shares.
+    pub(super) fn chat_kinds(&self) -> Vec<RunnerKind> {
+        RunnerKind::ALL
+            .into_iter()
+            .filter(|kind| kind.agent().chats())
+            .filter(|kind| {
+                self.chat_kind() == Some(*kind)
+                    || self.providers.iter().any(|provider| provider.kind == *kind)
+            })
+            .collect()
     }
 
     pub(super) fn sub_sessions_card(

@@ -1,5 +1,5 @@
-//! The model part: what carries the conversation and its model, the model memory search finds
-//! meaning with, and the one that writes down what the owner dictates.
+//! The model part: the model that carries the conversation, and the one memory search finds
+//! meaning with.
 
 use dotori_core::clock::now_ms;
 use dotori_http::WebAddress;
@@ -8,7 +8,6 @@ use dotori_link::window::SettingsValue;
 use dotori_mcp::fetch::Url;
 
 use crate::language;
-use crate::settings::DICTATION_KEY;
 use crate::settings::EMBEDDING_KEY;
 use crate::settings::LARGEST_CONTEXT_WINDOW;
 use crate::settings::LARGEST_MAX_TOKENS;
@@ -16,7 +15,6 @@ use crate::settings::Provider;
 use crate::settings::RunnerKind;
 use crate::settings::Settings;
 use crate::settings::choices;
-use crate::settings::choices::LOCAL_DICTATION;
 use crate::settings::drafts::ApiFields;
 use crate::settings::local_model;
 use crate::settings::served::Asked;
@@ -35,9 +33,7 @@ use super::rows::shown;
 use super::rows::text;
 
 const MODEL: &str = "model";
-const CHAT_AGENT: &str = "chat_agent";
 const MEMORY: &str = "memory";
-const DICTATION: &str = "dictation";
 
 pub(super) const CHAT_BY: &str = "chat_by";
 pub(super) const PROVIDER: &str = "provider";
@@ -48,9 +44,8 @@ pub(super) const API_KEY: &str = "api_key";
 pub(super) const EFFORT: &str = "effort";
 pub(super) const CONTEXT_WINDOW: &str = "context_window";
 pub(super) const MAX_TOKENS: &str = "max_tokens";
-/// The rows of the memory search and the dictation, by what follows this in their ids.
+/// The rows of the memory search, by what follows this in their ids.
 pub(super) const SEARCH: &str = "search:";
-pub(super) const HEARD: &str = "dictation:";
 const BY: &str = "by";
 const API_MODEL: &str = "model";
 const DIMENSIONS: &str = "dimensions";
@@ -77,6 +72,10 @@ fn provider_name(provider: Provider) -> &'static str {
     }
 }
 
+fn chat_agent(settings: &Settings) -> Option<RunnerKind> {
+    settings.chat_agent.filter(|kind| kind.agent().chats())
+}
+
 fn not_empty(typed: &str) -> Option<String> {
     let typed = typed.trim();
     (!typed.is_empty()).then(|| typed.to_owned())
@@ -94,45 +93,21 @@ impl Pages {
     pub(super) fn model_rows(&self, settings: &Settings) -> Vec<SettingsRow> {
         let said = &words().settings;
         let memory = self.typed().drafts.memory(&settings.memory);
-        let dictation = self.typed().drafts.dictation(&settings.dictation);
         let local = local_model(language::saved(&self.path));
         grouped(said.model_title, self.chat_rows(settings))
             .chain(grouped(
                 said.search_title,
-                self.api_rows(
-                    SEARCH,
-                    &memory,
-                    said.search_by,
-                    local.title(),
-                    EMBEDDING_KEY,
-                    true,
-                ),
-            ))
-            .chain(grouped(
-                said.dictation_title,
-                self.api_rows(
-                    HEARD,
-                    &dictation,
-                    said.search_by,
-                    LOCAL_DICTATION,
-                    DICTATION_KEY,
-                    false,
-                ),
+                self.search_rows(&memory, local.title()),
             ))
             .collect()
     }
 
     fn chat_rows(&self, settings: &Settings) -> Vec<SettingsRow> {
         let said = &words().settings;
-        let chat_by = choices::chat_by(settings.chat_agent, settings.runner_kinds());
-        let by_agent = !chat_by.chosen.is_empty();
+        if let Some(agent) = chat_agent(settings) {
+            return vec![row(CHAT_BY, said.chat_by, shown(agent.default_label()))];
+        }
         let mut rows = Vec::new();
-        if chat_by.all.len() > 1 {
-            rows.push(row(CHAT_BY, said.chat_by, choice(chat_by, "")));
-        }
-        if by_agent {
-            return rows;
-        }
         let form = self.typed().drafts.model(&settings.model).form;
         let provider = form.provider;
         let address = form.base_url.clone().unwrap_or_default();
@@ -211,24 +186,16 @@ impl Pages {
         rows
     }
 
-    fn api_rows(
-        &self,
-        ids: &str,
-        fields: &ApiFields,
-        by: &str,
-        local: &str,
-        key: &str,
-        sized: bool,
-    ) -> Vec<SettingsRow> {
+    fn search_rows(&self, fields: &ApiFields, local: &str) -> Vec<SettingsRow> {
         let said = &words().settings;
-        let id = |field: &str| format!("{ids}{field}");
+        let id = |field: &str| format!("{SEARCH}{field}");
         let mut rows = vec![row(
             id(BY),
-            by,
+            said.search_by,
             SettingsValue::Choice {
                 chosen: String::from(if fields.on { API } else { LOCAL }),
                 options: vec![
-                    option(LOCAL, said.search_local),
+                    option(LOCAL, said.search_on_pc),
                     option(API, said.openai_compatible),
                 ],
                 blank: String::new(),
@@ -248,14 +215,12 @@ impl Pages {
             said.model,
             text(fields.model.as_str(), MODEL_LONGEST, ""),
         ));
-        rows.push(row(id(API_KEY), said.api_key, self.secret(key)));
-        if sized {
-            rows.push(row(
-                id(DIMENSIONS),
-                said.dimensions,
-                number(fields.dimensions, said.server_chooses),
-            ));
-        }
+        rows.push(row(id(API_KEY), said.api_key, self.secret(EMBEDDING_KEY)));
+        rows.push(row(
+            id(DIMENSIONS),
+            said.dimensions,
+            number(fields.dimensions, said.server_chooses),
+        ));
         rows
     }
 
@@ -272,7 +237,7 @@ impl Pages {
 
     /// Asks the provider chosen for its models, and says whether it did.
     pub(super) fn list_models(&self, settings: &Settings) -> bool {
-        if choices::chat_agent(settings.chat_agent).is_some() {
+        if chat_agent(settings).is_some() {
             return false;
         }
         let form = self.typed().drafts.model(&settings.model).form;
@@ -282,19 +247,13 @@ impl Pages {
             form.base_url.as_deref().unwrap_or_default(),
             key,
         )
-        .is_ok_and(|asked| self.lookups.list(asked))
+        .is_ok_and(|asked| self.lookups.ask(asked))
     }
 
     /// Sets a row of the model part.
     pub(super) fn set_model(&self, id: &str, value: &str) -> Result<(), String> {
         if let Some(field) = id.strip_prefix(SEARCH) {
             return self.set_search(field, value);
-        }
-        if let Some(field) = id.strip_prefix(HEARD) {
-            return self.set_dictation(field, value);
-        }
-        if id == CHAT_BY {
-            return self.set_chat_by(value);
         }
         let said = &words().settings;
         let settings = Settings::load(&self.path)?;
@@ -359,67 +318,14 @@ impl Pages {
         Ok(())
     }
 
-    fn set_chat_by(&self, value: &str) -> Result<(), String> {
-        let kind = RunnerKind::ALL
-            .into_iter()
-            .find(|kind| kind.code() == value);
-        Settings::change_part(&self.path, CHAT_AGENT, |settings| {
-            let offered = choices::chat_by(settings.chat_agent, settings.runner_kinds());
-            if !offered.all.iter().any(|choice| choice.value == value) {
-                return Err(value.to_owned());
-            }
-            settings.chat_agent = kind;
-            Ok(())
-        })?
-    }
-
     fn set_search(&self, field: &str, value: &str) -> Result<(), String> {
+        let said = &words().settings;
         let settings = Settings::load(&self.path)?;
         let mut fields = self.typed().drafts.memory(&settings.memory);
-        if !self.set_api(&mut fields, field, value, EMBEDDING_KEY)? {
-            return Ok(());
-        }
-        let mut memory = settings.memory;
-        if fields.whole() {
-            memory = fields.memory();
-            Settings::change_part(&self.path, MEMORY, |settings| {
-                settings.memory.clone_from(&memory);
-            })?;
-        }
-        self.typed().drafts.keep_memory(memory, fields);
-        Ok(())
-    }
-
-    fn set_dictation(&self, field: &str, value: &str) -> Result<(), String> {
-        let settings = Settings::load(&self.path)?;
-        let mut fields = self.typed().drafts.dictation(&settings.dictation);
-        if !self.set_api(&mut fields, field, value, DICTATION_KEY)? {
-            return Ok(());
-        }
-        let mut dictation = settings.dictation;
-        if fields.whole() {
-            dictation = fields.dictation();
-            Settings::change_part(&self.path, DICTATION, |settings| {
-                settings.dictation.clone_from(&dictation);
-            })?;
-        }
-        self.typed().drafts.keep_dictation(dictation, fields);
-        Ok(())
-    }
-
-    fn set_api(
-        &self,
-        fields: &mut ApiFields,
-        field: &str,
-        value: &str,
-        key: &'static str,
-    ) -> Result<bool, String> {
-        let said = &words().settings;
         let typed = value.trim();
         match field {
             API_KEY => {
-                self.keep_key(key, value)?;
-                return Ok(false);
+                return self.keep_key(EMBEDDING_KEY, value);
             }
             BY => {
                 fields.on = match value {
@@ -430,16 +336,16 @@ impl Pages {
             }
             ADDRESS => {
                 if typed.is_empty() {
-                    return Ok(false);
+                    return Ok(());
                 }
                 let before = std::mem::replace(&mut fields.base_url, typed.to_owned());
                 if !same_place(&before, typed) {
-                    self.leave_key(key, !before.is_empty())?;
+                    self.leave_key(EMBEDDING_KEY, !before.is_empty())?;
                 }
             }
             API_MODEL => {
                 if typed.is_empty() {
-                    return Ok(false);
+                    return Ok(());
                 }
                 typed.clone_into(&mut fields.model);
             }
@@ -449,7 +355,15 @@ impl Pages {
             }
             _ => return Err(String::from(said.not_on_phone)),
         }
-        Ok(true)
+        let mut memory = settings.memory;
+        if fields.whole() {
+            memory = fields.memory();
+            Settings::change_part(&self.path, MEMORY, |settings| {
+                settings.memory.clone_from(&memory);
+            })?;
+        }
+        self.typed().drafts.keep_memory(memory, fields);
+        Ok(())
     }
 
     fn keep_key(&self, name: &'static str, value: &str) -> Result<(), String> {

@@ -4,12 +4,9 @@
 use dotori_connectors::llm::anthropic::DEFAULT_MODEL;
 use dotori_connectors::llm::anthropic::DEFAULT_SUMMARY_MODEL;
 
-use crate::provider_status;
 use crate::words::words;
 
 use super::Provider;
-use super::RunnerKind;
-use super::Settings;
 use super::served::Served;
 
 const CLAUDE_MODELS: [(&str, &str); 4] = [
@@ -20,9 +17,6 @@ const CLAUDE_MODELS: [(&str, &str); 4] = [
 ];
 
 const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
-
-/// The speech model that writes down what the owner dictates on this PC.
-pub(crate) const LOCAL_DICTATION: &str = "SenseVoice Small";
 
 /// One thing the owner can pick: the value the settings keep, empty for the default, and its
 /// words.
@@ -154,73 +148,6 @@ pub(crate) fn efforts(model: &str, typed: &str) -> Choices {
     Choices::of(chosen.to_owned(), all, 0)
 }
 
-/// The coding agent that carries the conversation, if one does.
-pub(crate) fn chat_agent(chosen: Option<RunnerKind>) -> Option<RunnerKind> {
-    chosen.filter(|kind| kind.agent().chats())
-}
-
-/// What carries the conversation: the API model, one of the agents in `registered` that can, or
-/// the one `chosen`, which every PC shares.
-pub(crate) fn chat_by(
-    chosen: Option<RunnerKind>,
-    registered: impl IntoIterator<Item = RunnerKind>,
-) -> Choices {
-    let chosen = chat_agent(chosen);
-    let registered: Vec<RunnerKind> = registered.into_iter().collect();
-    let mut all = vec![Choice::default(words().settings.chat_by_model)];
-    all.extend(
-        RunnerKind::ALL
-            .into_iter()
-            .filter(|kind| kind.agent().chats())
-            .filter(|kind| chosen == Some(*kind) || registered.contains(kind))
-            .map(|kind| Choice::new(kind.code(), &kind.default_label())),
-    );
-    let chosen = chosen.map_or("", RunnerKind::code);
-    Choices::of(chosen.to_owned(), all, 1)
-}
-
-/// The model of a runner whose agent offers `models`, `typed` in the settings.
-pub(crate) fn runner_models(models: &[provider_status::Model], typed: &str) -> Choices {
-    let mut all = vec![Choice::default(words().settings.provider_default_model)];
-    all.extend(
-        models
-            .iter()
-            .map(|model| Choice::new(&model.value, &model.label)),
-    );
-    Choices::of(typed.trim().to_owned(), all, 1)
-}
-
-/// A name for a new runner that none of `taken` goes by: `base`, or `base` with a number.
-pub(crate) fn free_label(base: String, taken: &[&str]) -> String {
-    let free = |label: &str| !taken.iter().any(|taken| taken.eq_ignore_ascii_case(label));
-    if free(&base) {
-        return base;
-    }
-    let mut n = 2;
-    loop {
-        let label = format!("{base} {n}");
-        if free(&label) {
-            return label;
-        }
-        n += 1;
-    }
-}
-
-/// `typed` as the name of a runner beside those named `others`, or why it cannot be one.
-pub(crate) fn runner_label<'a>(
-    typed: &str,
-    others: impl IntoIterator<Item = &'a str>,
-) -> Result<String, &'static str> {
-    let label = typed.trim();
-    let taken = others
-        .into_iter()
-        .any(|other| other.to_lowercase() == label.to_lowercase());
-    if label.is_empty() || taken {
-        return Err(words().settings.provider_label_problem);
-    }
-    Ok(label.to_owned())
-}
-
 /// `typed` as a whole number of 1 to `largest`, or `None` when nothing is typed.
 pub(crate) fn typed_count(typed: &str, largest: u32) -> Result<Option<u32>, ()> {
     let typed = typed.trim();
@@ -233,16 +160,6 @@ pub(crate) fn typed_count(typed: &str, largest: u32) -> Result<Option<u32>, ()> 
         .filter(|count| (1..=largest).contains(count))
         .map(Some)
         .ok_or(())
-}
-
-impl Settings {
-    /// The kinds of runner this PC registered.
-    pub(crate) fn runner_kinds(&self) -> impl Iterator<Item = RunnerKind> + '_ {
-        self.sub_sessions
-            .iter()
-            .flat_map(|runners| &runners.providers)
-            .map(|runner| runner.kind)
-    }
 }
 
 #[cfg(test)]

@@ -94,8 +94,6 @@ function sheet(scheme: Scheme) {
     named: { flexShrink: 0, maxWidth: "62%", gap: spacing.ring },
     namedWide: { ...grows, gap: spacing.ring },
     label: { color: palette.text, ...typography.title, fontWeight: 500 },
-    acts: { color: palette.primary, ...typography.title, fontWeight: 500 },
-    removes: { color: palette.danger, ...typography.title, fontWeight: 500 },
     under: { color: palette.muted, ...typography.small },
     value: {
       ...grows,

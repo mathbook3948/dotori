@@ -241,7 +241,6 @@ export type SettingsPart =
   | "general"
   | "instructions"
   | "model"
-  | "sub_sessions"
   | "connectors"
   | "vault"
   | "about";
@@ -263,8 +262,6 @@ export type SettingsValue =
       readonly options: readonly SettingsOption[];
       readonly blank: string;
     }
-  | { readonly kind: "toggle"; readonly on: boolean }
-  | { readonly kind: "action"; readonly removes: boolean }
   | { readonly kind: "secret"; readonly set: boolean }
   | { readonly kind: "shown"; readonly text: string }
   | { readonly kind: "link"; readonly text: string; readonly url: string }

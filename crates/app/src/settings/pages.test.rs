@@ -62,7 +62,6 @@ fn the_index_opens_each_part_a_phone_can_change() {
             SettingsPart::General,
             SettingsPart::Instructions,
             SettingsPart::Model,
-            SettingsPart::SubSessions,
             SettingsPart::Connectors,
             SettingsPart::Vault,
             SettingsPart::About,
@@ -333,7 +332,6 @@ fn an_unnamed_pc_shows_the_name_it_goes_by_and_every_row_has_a_label() {
         SettingsPart::General,
         SettingsPart::Instructions,
         SettingsPart::Model,
-        SettingsPart::SubSessions,
         SettingsPart::Connectors,
         SettingsPart::Vault,
         SettingsPart::About,
@@ -399,24 +397,4 @@ fn a_part_with_nothing_in_it_says_so_and_the_about_part_names_no_folder() {
     );
     let about = serde_json::to_string(&pages.page(SettingsPart::About)).expect("json");
     assert!(!about.contains(&*folder.0.to_string_lossy()));
-}
-
-#[test]
-fn a_phone_lets_safe_commands_run_or_makes_every_command_ask() {
-    let (_folder, pages) = pages();
-    let alone = |page: &SettingsPage| {
-        page.rows
-            .iter()
-            .find(|row| row.id == COMMANDS_ALONE)
-            .map(|row| row.value.clone())
-    };
-
-    let before = pages.page(SettingsPart::General);
-    let after = pages.set(SettingsPart::General, COMMANDS_ALONE, OFF, None);
-
-    assert_eq!(alone(&before), Some(SettingsValue::Toggle { on: true }));
-    assert_eq!(alone(&after), Some(SettingsValue::Toggle { on: false }));
-    assert!(Settings::load(&pages.path).expect("settings").commands_ask);
-    let refused = pages.set(SettingsPart::General, COMMANDS_ALONE, "maybe", None);
-    assert!(refused.note.is_some());
 }

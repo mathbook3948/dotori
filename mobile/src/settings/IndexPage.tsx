@@ -37,7 +37,6 @@ type Shelf = {
 };
 
 type Pages = {
-  readonly index: SettingsPage | null;
   readonly general: SettingsPage;
   readonly instructions: SettingsPage | null;
   readonly model: SettingsPage | null;
@@ -51,7 +50,6 @@ function useShown(part: SettingsPart): SettingsPage | null {
 }
 
 export function IndexPage() {
-  const index = useShown("index");
   const general = useShown("general");
   const instructions = useShown("instructions");
   const model = useShown("model");
@@ -66,7 +64,6 @@ export function IndexPage() {
         render={(arrived, away) => (
           <Shelves
             pages={{
-              index,
               general: arrived,
               instructions,
               model,
@@ -93,7 +90,7 @@ function firstLine(page: SettingsPage | null): string {
 }
 
 function chosenOf(row: SettingsRow | undefined): string {
-  if (row?.value.kind === "text") {
+  if (row?.value.kind === "text" || row?.value.kind === "shown") {
     return row.value.text;
   }
   if (row?.value.kind !== "choice") {
@@ -106,12 +103,6 @@ function chosenOf(row: SettingsRow | undefined): string {
 function modelOf(page: SettingsPage | null): string {
   const named = (id: string) => page?.rows.find((row) => row.id === id);
   return chosenOf(named(CHAT_MODEL) ?? named(CHAT_BY));
-}
-
-function lists(page: SettingsPage | null, part: SettingsPart): boolean {
-  return (page?.rows ?? []).some(
-    (row) => row.value.kind === "opens" && row.value.part === part,
-  );
 }
 
 function rowsOf(
@@ -160,16 +151,6 @@ function shelvesOf(pages: Pages): readonly Shelf[] {
           modelOf(pages.model),
           settingFor("model"),
         ),
-        ...(lists(pages.index, "sub_sessions")
-          ? [
-              opens(
-                "sub_sessions",
-                words.partSubSessions,
-                "",
-                settingFor("sub_sessions"),
-              ),
-            ]
-          : []),
         opens("usage", words.usage, "", USAGE),
       ],
     },
@@ -177,7 +158,6 @@ function shelvesOf(pages: Pages): readonly Shelf[] {
       id: "ask",
       name: words.shelfAsk,
       items: [
-        ...rowsOf(pages.general, "general", "toggle", null),
         ...rowsOf(pages.connectors, "connectors", "choice", words.shelfAsk),
       ],
     },

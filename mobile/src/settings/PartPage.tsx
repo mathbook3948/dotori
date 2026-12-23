@@ -1,32 +1,21 @@
 import { useLocalSearchParams } from "expo-router";
 import { useState, useSyncExternalStore } from "react";
 import { FlatList, Text, TextInput, View } from "react-native";
-import { sheets } from "../chat/look";
-import { Toggle } from "../chat/Toggle";
 import type { SettingsPage, SettingsPart, SettingsRow } from "../link/link";
 import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
 import { pageSheets, type PageSheet } from "../page/look";
 import { Page } from "../page/Page";
-import {
-  ActionRow,
-  Group,
-  LinkRow,
-  Named,
-  PreviewRow,
-  ShownRow,
-} from "../page/Rows";
+import { Group, LinkRow, Named, PreviewRow, ShownRow } from "../page/Rows";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { RowChoice } from "./ChoiceSheet";
-import { OFF, ON } from "./store";
 import { settings } from ".";
 
 const PARTS: readonly SettingsPart[] = [
   "general",
   "instructions",
   "model",
-  "sub_sessions",
   "connectors",
   "vault",
 ];
@@ -36,7 +25,6 @@ const TITLES = {
   general: "partGeneral",
   instructions: "partInstructions",
   model: "partModel",
-  sub_sessions: "partSubSessions",
   connectors: "partConnectors",
   vault: "partVault",
   about: "partAbout",
@@ -275,38 +263,6 @@ export function SettingRow({
         onOpen={() => {
           if (!away) {
             choose?.();
-          }
-        }}
-      />
-    );
-  }
-  if (value.kind === "toggle") {
-    return (
-      <View style={styles.row}>
-        <Named label={row.label} under={row.under} wide />
-        <Toggle
-          id={`setting-${row.id}`}
-          label={row.label}
-          on={value.on}
-          onTurn={(on) => {
-            if (!away) {
-              settings.set(part, row.id, on ? ON : OFF);
-            }
-          }}
-          styles={sheets[scheme]}
-        />
-      </View>
-    );
-  }
-  if (value.kind === "action") {
-    return (
-      <ActionRow
-        testID={`setting-${row.id}`}
-        label={row.label}
-        removes={value.removes}
-        onAct={() => {
-          if (!away) {
-            settings.set(part, row.id, "");
           }
         }}
       />

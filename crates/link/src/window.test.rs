@@ -192,8 +192,4 @@ fn a_settings_row_from_before_groups_and_blank_choices_still_reads() {
             blank: String::new(),
         }
     );
-    assert_eq!(
-        serde_json::to_value(SettingsValue::Action { removes: false }).expect("json"),
-        json!({ "kind": "action" })
-    );
 }

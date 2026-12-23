@@ -1895,7 +1895,7 @@ impl Keeping for Shelf {
     }
 
     fn settle(&self, part: SettingsPart) -> bool {
-        if part == SettingsPart::SubSessions {
+        if part == SettingsPart::Model {
             self.looks.fetch_add(1, Ordering::Relaxed);
             std::thread::sleep(Duration::from_millis(5));
             return true;
@@ -2128,7 +2128,7 @@ async fn looking_for_an_open_settings_part_stops_when_the_phone_goes() {
     phone.join(&home).await;
     let window = phone.open(&home).await.expect("opened");
     assert!(window.say(&FromWindow::Settings {
-        part: SettingsPart::SubSessions,
+        part: SettingsPart::Model,
     }));
     let looks = || shelf.looks.load(Ordering::Relaxed);
     time::timeout(WAIT, async {

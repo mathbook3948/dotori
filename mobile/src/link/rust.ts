@@ -687,7 +687,6 @@ const PARTS: readonly SettingsPart[] = [
   "general",
   "instructions",
   "model",
-  "sub_sessions",
   "connectors",
   "vault",
   "about",
@@ -720,12 +719,6 @@ function settingsValueOf(said: object): SettingsValue {
       })),
       blank: wordOf(said, "blank"),
     };
-  }
-  if (kind === "toggle") {
-    return { kind, on: field(said, "on") === true };
-  }
-  if (kind === "action") {
-    return { kind, removes: field(said, "removes") === true };
   }
   if (kind === "secret") {
     return { kind, set: field(said, "set") === true };

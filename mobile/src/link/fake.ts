@@ -83,7 +83,6 @@ import {
 import {
   SAMPLE_BARE_SETTINGS,
   SAMPLE_SETTINGS,
-  settingChanged,
   settingsPage,
   settingsRefusal,
   type KeptSettings,
@@ -597,7 +596,7 @@ export function fakeLink(
     setSetting(part, row, value) {
       const note = settingsRefusal(row, value);
       if (note === null) {
-        kept = settingChanged(kept, row, value);
+        kept = { ...kept, [row]: value.trim() };
       }
       if (note === null && row === LANGUAGE_ROW) {
         tell({

@@ -5,13 +5,11 @@
 
 use std::collections::HashMap;
 
-use super::DictationSettings;
 use super::EmbeddingSettings;
 use super::Form;
 use super::MemorySettings;
 use super::ModelSettings;
 use super::Provider;
-use super::TranscriptionSettings;
 
 #[derive(Clone, Debug, Default)]
 struct Draft<T, D> {
@@ -90,18 +88,6 @@ impl ApiFields {
             .unwrap_or_default()
     }
 
-    fn of_dictation(dictation: Option<&DictationSettings>) -> Self {
-        dictation
-            .and_then(|dictation| dictation.api.as_ref())
-            .map(|api| Self {
-                on: true,
-                base_url: api.base_url.clone(),
-                model: api.model.clone(),
-                dimensions: None,
-            })
-            .unwrap_or_default()
-    }
-
     /// The memory part these fields ask for: none for the model on this PC.
     pub(crate) fn memory(&self) -> Option<MemorySettings> {
         self.on.then(|| MemorySettings {
@@ -112,16 +98,6 @@ impl ApiFields {
             }),
         })
     }
-
-    /// The dictation part these fields ask for: none for the model on this PC.
-    pub(crate) fn dictation(&self) -> Option<DictationSettings> {
-        self.on.then(|| DictationSettings {
-            api: Some(TranscriptionSettings {
-                base_url: self.base_url.clone(),
-                model: self.model.clone(),
-            }),
-        })
-    }
 }
 
 /// Every draft of one PC's settings.
@@ -129,7 +105,6 @@ impl ApiFields {
 pub(crate) struct Drafts {
     model: Draft<ModelSettings, ModelFields>,
     memory: Draft<Option<MemorySettings>, ApiFields>,
-    dictation: Draft<Option<DictationSettings>, ApiFields>,
 }
 
 impl Drafts {
@@ -151,14 +126,5 @@ impl Drafts {
 
     pub(crate) fn keep_memory(&mut self, now: Option<MemorySettings>, fields: ApiFields) {
         self.memory.keep(now, fields);
-    }
-
-    pub(crate) fn dictation(&self, now: &Option<DictationSettings>) -> ApiFields {
-        self.dictation
-            .fields(now, || ApiFields::of_dictation(now.as_ref()))
-    }
-
-    pub(crate) fn keep_dictation(&mut self, now: Option<DictationSettings>, fields: ApiFields) {
-        self.dictation.keep(now, fields);
     }
 }

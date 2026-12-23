@@ -16,7 +16,6 @@ export const SAMPLE_COMPUTER = "studio-mac";
 
 export const SAMPLE_BARE_SETTINGS: KeptSettings = {
   language: "ko",
-  commands_alone: "on",
 };
 
 export const SAMPLE_SETTINGS: KeptSettings = {
@@ -24,15 +23,8 @@ export const SAMPLE_SETTINGS: KeptSettings = {
   language: "ko",
   pc: "서재 PC",
   instructions: "",
-  commands_alone: "on",
   api_key: "kept",
   "ask:notion": "every",
-  runners: "r1 r2",
-  "kind:r1": "claude-code",
-  "name:r1": "Claude Code",
-  "account:r1": "a1",
-  "kind:r2": "codex",
-  "name:r2": "Codex",
 };
 
 const NAME_LONGEST = 20;
@@ -48,7 +40,6 @@ const TITLES: Readonly<Record<SettingsPart, Said>> = {
   general: { ko: "일반", en: "General" },
   instructions: { ko: "지침", en: "Instructions" },
   model: { ko: "모델", en: "Models" },
-  sub_sessions: { ko: "서브 세션", en: "Sub-sessions" },
   connectors: { ko: "연결", en: "Connections" },
   vault: { ko: "금고", en: "Vault" },
   about: { ko: "정보", en: "About" },
@@ -58,19 +49,9 @@ const OPENED: readonly SettingsPart[] = [
   "general",
   "instructions",
   "model",
-  "sub_sessions",
   "connectors",
   "vault",
   "about",
-];
-
-const KINDS: readonly SettingsOption[] = [
-  { id: "claude-code", label: "Claude Code" },
-  { id: "codex", label: "Codex" },
-  { id: "opencode", label: "OpenCode" },
-  { id: "pi", label: "Pi" },
-  { id: "gemini", label: "Gemini CLI" },
-  { id: "antigravity", label: "Antigravity" },
 ];
 
 const CLAUDE_MODELS: readonly SettingsOption[] = [
@@ -155,82 +136,45 @@ function generalRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
       say("이 PC", "This PC"),
       text(kept["pc"] ?? "", NAME_LONGEST, SAMPLE_COMPUTER),
     ),
-    row(
-      "commands_alone",
-      say("안전한 명령 바로 실행", "Auto-run safe commands"),
-      {
-        kind: "toggle",
-        on: kept["commands_alone"] === "on",
-      },
-    ),
   ];
 }
 
-function runnersOf(kept: KeptSettings): readonly string[] {
-  return (kept["runners"] ?? "").split(" ").filter((id) => id !== "");
-}
-
-function apiRows(
-  ids: string,
-  local: string,
-  kept: KeptSettings,
-  say: Say,
-): readonly SettingsRow[] {
-  const by = kept[`${ids}:by`] ?? "local";
+function searchRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
+  const by = kept["search:by"] ?? "local";
   const first = row(
-    `${ids}:by`,
+    "search:by",
     say("실행 위치", "Runs on"),
     choice(by, [
-      { id: "local", label: say("이 PC에서", "On this PC") },
+      { id: "local", label: say("PC에서", "On the PC") },
       { id: "api", label: say("OpenAI 호환", "OpenAI compatible") },
     ]),
   );
   const model = say("모델", "Model");
   if (by === "local") {
-    return [first, row(`${ids}:model`, model, shown(local))];
+    return [first, row("search:model", model, shown("KURE v1"))];
   }
   return [
     first,
     row(
-      `${ids}:base_url`,
+      "search:base_url",
       say("API 주소", "API address"),
-      text(kept[`${ids}:base_url`] ?? "", TYPED_LONGEST, "https://"),
+      text(kept["search:base_url"] ?? "", TYPED_LONGEST, "https://"),
     ),
-    row(`${ids}:model`, model, text(kept[`${ids}:model`] ?? "", TYPED_LONGEST)),
-    row(`${ids}:api_key`, say("API 키", "API key"), {
+    row("search:model", model, text(kept["search:model"] ?? "", TYPED_LONGEST)),
+    row("search:api_key", say("API 키", "API key"), {
       kind: "secret",
-      set: (kept[`${ids}:api_key`] ?? "") !== "",
+      set: (kept["search:api_key"] ?? "") !== "",
     }),
   ];
 }
 
 function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
-  const kinds = runnersOf(kept).map((id) => kept[`kind:${id}`]);
-  const agents = KINDS.filter((kind) => kinds.includes(kind.id));
-  const by = kept["chat_by"] ?? "";
-  const first =
-    agents.length === 0
-      ? []
-      : [
-          row(
-            "chat_by",
-            say("대화 담당", "Conversation by"),
-            choice(by, [
-              { id: "", label: say("API 모델", "API model") },
-              ...agents,
-            ]),
-          ),
-        ];
-  if (by !== "") {
-    return first;
-  }
   const provider = kept["provider"] ?? "anthropic";
   const claude = provider === "anthropic";
   const models = claude ? CLAUDE_MODELS : SERVED;
   const choose = say("모델을 골라 주세요", "Choose a model");
   const usual = say("기본", "Default");
   return [
-    ...first,
     row(
       "provider",
       say("공급자", "Provider"),
@@ -305,76 +249,6 @@ function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
       digits(kept["max_tokens"] ?? "", usual),
     ),
   ];
-}
-
-function runnerRows(
-  id: string,
-  kept: KeptSettings,
-  say: Say,
-): readonly SettingsRow[] {
-  const kind = kept[`kind:${id}`] ?? "";
-  const accounts = kind === "claude-code" || kind === "codex";
-  const signing = kept["signing"] === id;
-  const name = kept[`name:${id}`] ?? "";
-  const act = { kind: "action", removes: false } as const;
-  return grouped(name, [
-    {
-      ...row(`name:${id}`, say("이름", "Name"), text(name, NAME_LONGEST)),
-      under: accounts
-        ? say("로그인했어요 (2.1.0)", "Signed in (2.1.0)")
-        : say("설치돼 있어요 (1.4.2)", "Installed (1.4.2)"),
-    },
-    row(
-      `model:${id}`,
-      say("모델", "Model"),
-      choice(kept[`model:${id}`] ?? "", [
-        { id: "", label: say("기본 모델", "Default model") },
-        { id: "opus", label: "Opus 5.5" },
-        { id: "sonnet", label: "Sonnet 5.5" },
-      ]),
-    ),
-    ...(accounts
-      ? [
-          row(
-            `account:${id}`,
-            say("계정", "Account"),
-            choice(kept[`account:${id}`] ?? "", [
-              { id: "", label: say("기본 로그인", "Default login") },
-              { id: "a1", label: "mina@example.com" },
-            ]),
-          ),
-        ]
-      : []),
-    ...(accounts && !signing
-      ? [row(`add_account:${id}`, say("계정 추가", "Add account"), act)]
-      : []),
-    ...(accounts && signing
-      ? [
-          row(
-            `page:${id}`,
-            say(
-              "브라우저에서 로그인을 마쳐 주세요",
-              "Finish signing in in your browser",
-            ),
-            {
-              kind: "link",
-              text: "",
-              url: "https://claude.example.com/login",
-            },
-          ),
-          row(
-            `code:${id}`,
-            say("브라우저에 나온 코드", "the code the browser shows"),
-            text("", TYPED_LONGEST),
-          ),
-          row(`cancel:${id}`, say("취소", "Cancel"), act),
-        ]
-      : []),
-    row(`remove:${id}`, say("실행기 지우기", "Remove runner"), {
-      kind: "action",
-      removes: true,
-    }),
-  ]);
 }
 
 function connectorRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
@@ -457,19 +331,8 @@ function settingsRows(
         ...grouped(say("언어 모델", "Language model"), chatRows(kept, say)),
         ...grouped(
           say("임베딩 모델", "Embedding model"),
-          apiRows("search", "KURE v1", kept, say),
+          searchRows(kept, say),
         ),
-        ...grouped(
-          say("받아쓰기", "Dictation"),
-          apiRows("dictation", "SenseVoice Small", kept, say),
-        ),
-      ];
-    case "sub_sessions":
-      return [
-        ...runnersOf(kept).flatMap((id) => runnerRows(id, kept, say)),
-        ...grouped(say("새 실행기", "New runner"), [
-          row("add", say("실행기 추가", "Add runner"), choice("", KINDS)),
-        ]),
       ];
     case "connectors":
       return bare ? [] : connectorRows(kept, say);
@@ -507,51 +370,16 @@ export function settingsPage(
   };
 }
 
-const NAMES: readonly string[] = ["assistant", "pc", "name"];
+const NAMES: readonly string[] = ["assistant", "pc"];
 
 export function settingsRefusal(id: string, value: string): string | null {
   const instructions = id === "instructions";
   const longest = instructions ? INSTRUCTIONS_LONGEST : NAME_LONGEST;
-  const limited = instructions || NAMES.includes(id.split(":")[0] ?? "");
+  const limited = instructions || NAMES.includes(id);
   if (!limited || value.trim().length <= longest) {
     return null;
   }
   return instructions
     ? `지침은 ${String(longest)}자까지 적을 수 있어요`
     : `이름은 ${String(longest)}자까지 쓸 수 있어요`;
-}
-
-export function settingChanged(
-  kept: KeptSettings,
-  id: string,
-  value: string,
-): KeptSettings {
-  const [field = "", runner = ""] = id.split(":");
-  const runners = runnersOf(kept);
-  if (id === "add") {
-    const added = `r${String(runners.length + 1)}`;
-    const kind = KINDS.find((each) => each.id === value);
-    return {
-      ...kept,
-      runners: [...runners, added].join(" "),
-      [`kind:${added}`]: value,
-      [`name:${added}`]: kind?.label ?? value,
-    };
-  }
-  if (field === "remove") {
-    return {
-      ...kept,
-      runners: runners.filter((each) => each !== runner).join(" "),
-    };
-  }
-  if (field === "add_account") {
-    return { ...kept, signing: runner };
-  }
-  if (field === "cancel") {
-    return { ...kept, signing: "" };
-  }
-  if (field === "code") {
-    return { ...kept, signing: "", [`account:${runner}`]: "a1" };
-  }
-  return { ...kept, [id]: value.trim() };
 }

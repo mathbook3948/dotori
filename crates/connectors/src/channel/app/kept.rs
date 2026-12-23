@@ -46,8 +46,8 @@ pub trait Keeping: Send + Sync + 'static {
     /// The settings part `part` now.
     fn settings(&self, part: SettingsPart) -> SettingsPage;
     /// Looks up what the settings part `part` shows that this PC has to ask elsewhere, such as
-    /// whether a newer dotori is out or how far a sign-in got, and says whether there may be more
-    /// to look up after that. Blocks while it asks.
+    /// whether a newer dotori is out, and says whether there may be more to look up after that.
+    /// Blocks while it asks.
     fn settle(&self, part: SettingsPart) -> bool;
     /// Sets the row `row` of the settings part `part` to `value`, then the part, saying why
     /// when that did not take.

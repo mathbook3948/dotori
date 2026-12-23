@@ -5,19 +5,12 @@ import type {
   SettingsValue,
 } from "../link/link";
 
-export const ON = "on";
-
-export const OFF = "off";
-
 function changed(value: SettingsValue, to: string): SettingsValue {
   if (value.kind === "text") {
     return { ...value, text: to };
   }
   if (value.kind === "choice") {
     return { ...value, chosen: to };
-  }
-  if (value.kind === "toggle") {
-    return { ...value, on: to === ON };
   }
   if (value.kind === "secret") {
     return { ...value, set: to !== "" };

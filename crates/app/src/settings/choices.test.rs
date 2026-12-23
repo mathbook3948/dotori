@@ -46,30 +46,6 @@ fn the_usual_effort_depends_on_the_model() {
 }
 
 #[test]
-fn an_agent_carries_the_conversation_only_when_it_can_and_is_on_this_pc_or_chosen() {
-    let registered = [RunnerKind::Pi, RunnerKind::Codex];
-
-    assert_eq!(values(&chat_by(None, registered)), ["", "codex"]);
-    assert_eq!(
-        values(&chat_by(Some(RunnerKind::Gemini), registered)),
-        ["", "codex", "gemini"]
-    );
-    assert_eq!(chat_by(Some(RunnerKind::Pi), registered).chosen, "");
-}
-
-#[test]
-fn every_runner_goes_by_a_name_of_its_own() {
-    assert_eq!(free_label(String::from("Codex"), &[]), "Codex");
-    assert_eq!(
-        free_label(String::from("Codex"), &["codex", "Codex 2"]),
-        "Codex 3"
-    );
-    assert_eq!(runner_label(" Mine ", ["Codex"]), Ok(String::from("Mine")));
-    assert!(runner_label("CODEX", ["Codex"]).is_err());
-    assert!(runner_label("  ", []).is_err());
-}
-
-#[test]
 fn a_size_is_a_whole_number_within_its_range() {
     assert_eq!(typed_count(" ", 10), Ok(None));
     assert_eq!(typed_count(" 10 ", 10), Ok(Some(10)));
