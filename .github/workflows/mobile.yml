@@ -56,7 +56,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Find whether the pull request touches what only the iOS build checks, counting a Cargo.lock change only when it moves a crate the phone library builds
+      - name: Find whether the pull request touches what only the iOS build and its screenshots check, counting a Cargo.lock change only when it moves a crate the phone library builds
         id: files
         shell: bash
         env:
@@ -88,6 +88,7 @@ jobs:
           from_rust=$(grep -F -f <(sed 's|$|/|' <<<"$linked") <<<"$files" | grep -E '^crates/[^/]+/' || true)
           native=$(grep -E \
             -e '^mobile/(src|app)/.*\.(native|ios)\.tsx?$' \
+            -e '^mobile/src/words\.ts$' \
             -e '^mobile/tools/(device|ffi|ubrn)\.ts$' \
             -e '^mobile/tools/ubrn\.Cargo\.lock$' \
             -e '^mobile/[^/]+$' \
