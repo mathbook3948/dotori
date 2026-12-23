@@ -98,7 +98,11 @@ fn stack() -> Stack {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("data")).expect("a folder");
     let folder = root.join("skills");
-    let skills = Skills::new(root.join("skills.sqlite3"), folder.clone());
+    let skills = Skills::new(
+        root.join("skills.sqlite3"),
+        folder.clone(),
+        root.join("skills.lock"),
+    );
     let shelf = Arc::new(Shelf {
         skills: Arc::clone(&skills),
         vault: Arc::new(Vault::without_keychain(&root)),
