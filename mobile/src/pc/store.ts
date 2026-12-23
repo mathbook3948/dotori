@@ -234,8 +234,8 @@ export function connectionStore(
           receivers.delete(receive);
         };
       },
-      say: (text, quote, carried) =>
-        current?.say(text, quote, carried) ?? false,
+      say: (text, quote, carried, id) =>
+        current?.say(text, quote, carried, id) ?? false,
       decide: (id, ok) => current?.decide(id, ok) ?? false,
       retry: () => current?.retry() ?? false,
       answerForm: (id, values) => current?.answerForm(id, values) ?? false,

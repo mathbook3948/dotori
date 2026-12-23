@@ -69,6 +69,7 @@ impl ChatView {
                 files,
                 carried: Vec::new(),
                 quote,
+                id: None,
             });
             self.leave_earlier(cx);
             self.go_down(now(cx));

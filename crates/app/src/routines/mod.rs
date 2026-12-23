@@ -12,10 +12,12 @@
 
 mod channel;
 pub(crate) mod describing;
+mod elsewhere;
 pub(crate) mod file;
 pub(crate) mod schedule;
 mod state;
 
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
@@ -42,6 +44,7 @@ use dotori_connectors::versioned;
 use dotori_core::clock::now_ms;
 use state::keep_in_step;
 
+pub(crate) use channel::KnownRuns;
 pub(crate) use channel::NoWeb;
 pub(crate) use channel::RoutineChannel;
 pub(crate) use channel::RunRecord;
@@ -49,6 +52,8 @@ pub(crate) use channel::delivered_to;
 pub(crate) use channel::delivery;
 pub(crate) use channel::reaches;
 pub(crate) use channel::try_check;
+pub(crate) use elsewhere::Elsewhere;
+pub(crate) use elsewhere::OtherPcs;
 pub(crate) use state::hear;
 pub(crate) use state::share;
 
@@ -68,6 +73,7 @@ const DESCRIPTION_NEEDED: &str = "`description` is required: one short line, in 
     name";
 const LOOK_EVERY: Duration = Duration::from_secs(20);
 const LATE_MS: i64 = 30 * 60 * 1000;
+const LAST_CALL_MS: i64 = 60 * 1000;
 const EXTENSION: &str = "js";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS runs (\
     key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, since_ms INTEGER NOT NULL, \
@@ -196,6 +202,7 @@ pub(crate) struct Routines {
     folder: PathBuf,
     connection: Mutex<Option<Connection>>,
     changes: Notify,
+    told: Mutex<HashMap<String, i64>>,
 }
 
 fn copy_of(
@@ -223,6 +230,7 @@ impl Routines {
             folder,
             connection: Mutex::new(None),
             changes: Notify::new(),
+            told: Mutex::default(),
         })
     }
 

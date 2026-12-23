@@ -14,6 +14,7 @@ use super::SettingsView;
 use super::usage::span_label;
 use crate::language::Language;
 use crate::provider_status;
+use crate::settings::Ask;
 use crate::settings::RunnerKind;
 use crate::settings::choices;
 use crate::settings::choices::Choice;
@@ -65,10 +66,6 @@ const ROWS_SHOWN: usize = 8;
 pub(super) const MODEL_PICKER: &str = "model-picker";
 pub(super) const SUMMARY_PICKER: &str = "summary-model-picker";
 pub(super) const EFFORT_PICKER: &str = "effort-picker";
-
-fn names_models(id: &str) -> bool {
-    matches!(id, MODEL_PICKER | SUMMARY_PICKER | RUNNER_MODEL_PICKER)
-}
 
 pub(super) struct Pick {
     pub(super) value: String,
@@ -126,6 +123,7 @@ pub(super) const ZONE_PICKER: &str = "zone-picker";
 pub(super) const SPAN_PICKER: &str = "usage-span-picker";
 pub(super) const RUNNER_MODEL_PICKER: &str = "runner-model-picker";
 pub(super) const CHAT_PICKER: &str = "chat-picker";
+pub(super) const CONNECTOR_ASK_PICKER: &str = "connector-ask";
 
 fn zone_names() -> &'static [String] {
     static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
@@ -386,6 +384,39 @@ impl SettingsView {
         self.picker(theme, window, cx, picker, Sits::Settings)
     }
 
+    fn connector_ask_picks(chosen: Ask) -> Picker {
+        let picks: Vec<Pick> = Ask::ALL
+            .iter()
+            .map(|ask| Pick {
+                value: ask.id().to_owned(),
+                label: SharedString::new_static(ask.word()),
+                default: false,
+            })
+            .collect();
+        Picker {
+            id: CONNECTOR_ASK_PICKER,
+            sits: Sits::Settings,
+            shown: SharedString::new_static(chosen.word()).into(),
+            chosen: chosen.id().to_owned(),
+            picks,
+            searchable: false,
+            prefix: None,
+            input: None,
+        }
+    }
+
+    /// Which calls to the connector whose form this is wait for the owner's approval.
+    pub(super) fn connector_ask_picker(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+        chosen: Ask,
+    ) -> Div {
+        let picker = Self::connector_ask_picks(chosen);
+        self.picker(theme, window, cx, picker, Sits::Settings)
+    }
+
     fn zone_picks(&self) -> Picker {
         let system = jiff::tz::TimeZone::system().iana_name().map(str::to_owned);
         let follow = match &system {
@@ -493,6 +524,10 @@ impl SettingsView {
             LANGUAGE_PICKER => Some(self.language_picks()),
             ZONE_PICKER => Some(self.zone_picks()),
             SPAN_PICKER => Some(self.span_picks()),
+            CONNECTOR_ASK_PICKER => self
+                .connector_form
+                .get()
+                .map(|form| Self::connector_ask_picks(form.ask)),
             _ => None,
         }
     }
@@ -597,6 +632,13 @@ impl SettingsView {
             SPAN_PICKER => {
                 if let Some(span) = Span::ALL.into_iter().find(|span| span.name() == value) {
                     self.show_span(span);
+                }
+            }
+            CONNECTOR_ASK_PICKER => {
+                if let Some(ask) = Ask::ALL.into_iter().find(|ask| ask.id() == value)
+                    && let Some(form) = self.connector_form.get_mut()
+                {
+                    form.ask = ask;
                 }
             }
             CHAT_PICKER => {

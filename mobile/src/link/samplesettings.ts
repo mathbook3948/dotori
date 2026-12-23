@@ -57,7 +57,7 @@ const OPENED: readonly SettingsPart[] = [
 const CLAUDE_MODELS: readonly SettingsOption[] = [
   { id: "claude-fable-5-2", label: "Claude Fable 5.2" },
   { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
-  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
+  { id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6" },
   { id: "claude-haiku-5-5", label: "Claude Haiku 5.5" },
 ];
 
@@ -157,7 +157,7 @@ function searchRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
     first,
     row(
       "search:base_url",
-      say("API 주소", "API address"),
+      say("API 주소", "API URL"),
       text(kept["search:base_url"] ?? "", TYPED_LONGEST, "https://"),
     ),
     row("search:model", model, text(kept["search:model"] ?? "", TYPED_LONGEST)),
@@ -172,8 +172,8 @@ function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
   const provider = kept["provider"] ?? "anthropic";
   const claude = provider === "anthropic";
   const models = claude ? CLAUDE_MODELS : SERVED;
-  const choose = say("모델을 골라 주세요", "Choose a model");
-  const usual = say("기본", "Default");
+  const choose = say("모델을 선택해 주세요", "Choose a model");
+  const usual = say("서버 기본값", "Server default");
   return [
     row(
       "provider",
@@ -189,7 +189,7 @@ function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
     ),
     row(
       "base_url",
-      say("API 주소", "API address"),
+      say("API 주소", "API URL"),
       text(
         kept["base_url"] ?? "",
         TYPED_LONGEST,
@@ -200,20 +200,20 @@ function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
       "chat_model",
       say("대화 모델", "Chat model"),
       choice(
-        kept["chat_model"] ?? (claude ? "claude-sonnet-5-5" : ""),
+        kept["chat_model"] ?? (claude ? "claude-sonnet-5-6" : ""),
         models,
         choose,
       ),
     ),
     row(
       "summary_model",
-      say("요약 모델", "Summary model"),
+      say("보조 모델", "Background model"),
       choice(
         kept["summary_model"] ?? (claude ? "claude-haiku-5-5" : ""),
         claude
           ? models
           : [
-              { id: "", label: say("대화 모델과 같게", "Same as chat model") },
+              { id: "", label: say("대화 모델과 동일", "Same as chat model") },
               ...models,
             ],
         choose,
@@ -227,12 +227,12 @@ function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
       ? [
           row(
             "effort",
-            say("생각하는 정도", "Thinking effort"),
+            say("추론 강도", "Reasoning effort"),
             choice(kept["effort"] ?? "", [
               { id: "low", label: say("낮음", "Low") },
-              { id: "medium", label: say("보통", "Medium") },
-              { id: "", label: say("높음", "High") },
-              { id: "xhigh", label: say("아주 높음", "Extra high") },
+              { id: "", label: say("보통", "Medium") },
+              { id: "high", label: say("높음", "High") },
+              { id: "xhigh", label: say("매우 높음", "Extra high") },
               { id: "max", label: say("최대", "Max") },
             ]),
           ),
@@ -240,12 +240,12 @@ function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
       : []),
     row(
       "context_window",
-      say("문맥 크기", "Context window"),
+      say("컨텍스트 크기", "Context window"),
       digits(kept["context_window"] ?? "", usual),
     ),
     row(
       "max_tokens",
-      say("답 길이 한도", "Reply limit"),
+      say("최대 답변 길이", "Longest reply"),
       digits(kept["max_tokens"] ?? "", usual),
     ),
   ];
@@ -259,9 +259,10 @@ function connectorRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
         "ask:notion",
         "notion",
         choice(kept["ask:notion"] ?? "", [
-          { id: "never", label: say("안 물어요", "Never ask") },
-          { id: "changes", label: say("바꿀 때만", "Only for changes") },
-          { id: "every", label: say("매번", "Every time") },
+          { id: "auto", label: say("자동 판단", "Automatic") },
+          { id: "never", label: say("없음", "Nothing") },
+          { id: "changes", label: say("데이터 변경", "Data changes") },
+          { id: "every", label: say("모든 작업", "Everything") },
         ]),
       ),
       under: say("다시 로그인해 주세요", "Sign in again"),
@@ -281,7 +282,7 @@ function aboutRows(say: Say, bare: boolean): readonly SettingsRow[] {
       : [
           row("update", newer, {
             kind: "link",
-            text: say("변경점", "What's new"),
+            text: say("변경 사항", "What's new"),
             url: `https://example.com/releases/${SAMPLE_NEWER}`,
           }),
         ]),
@@ -291,7 +292,7 @@ function aboutRows(say: Say, bare: boolean): readonly SettingsRow[] {
       text: "example.com/dotori",
       url: "https://example.com/dotori",
     }),
-    row("issues", say("문제 알리기", "Report a problem"), {
+    row("issues", say("문제 신고", "Report a problem"), {
       kind: "link",
       text: "GitHub",
       url: "https://example.com/dotori/issues",
@@ -354,7 +355,7 @@ const EMPTY: Readonly<Partial<Record<SettingsPart, Said>>> = {
     en: "No messenger or connector is set up yet.",
   },
   vault: {
-    ko: "아직 금고에 맡긴 것이 없어요",
+    ko: "아직 금고에 저장한 항목이 없어요",
     en: "Nothing is kept in the vault yet.",
   },
 };

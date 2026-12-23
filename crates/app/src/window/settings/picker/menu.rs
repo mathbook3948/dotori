@@ -34,7 +34,7 @@ use crate::window::input::Down;
 use crate::window::input::Submit;
 use crate::window::input::Up;
 use crate::window::line::line;
-use crate::window::parts::tip;
+use crate::window::parts::name_line;
 use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;
 use crate::window::surface::SurfaceExt;
@@ -48,7 +48,6 @@ use super::super::SettingsView;
 use super::Picker;
 use super::ROWS_SHOWN;
 use super::Sits;
-use super::names_models;
 
 const ROW: f32 = 38.;
 const SHOWN_SKELETON: f32 = 96.;
@@ -119,7 +118,7 @@ impl Action {
 
 fn shown_line(theme: &Theme, picker: &Picker) -> AnyElement {
     match &picker.shown {
-        Awaited::Known(shown) => line(shown.clone()).into_any_element(),
+        Awaited::Known(shown) => name_line("name", shown.clone()).into_any_element(),
         Awaited::Reading => {
             let id = picker.id;
             div()
@@ -131,14 +130,6 @@ fn shown_line(theme: &Theme, picker: &Picker) -> AnyElement {
                 ))
                 .into_any_element()
         }
-    }
-}
-
-fn tip_lines(label: &SharedString, value: &str) -> Vec<SharedString> {
-    if value.is_empty() || value == label.as_str() {
-        vec![label.clone()]
-    } else {
-        vec![label.clone(), SharedString::from(value.to_owned())]
     }
 }
 
@@ -236,13 +227,6 @@ impl SettingsView {
             .gap_2()
             .rounded(px(radius) - px(width))
             .bg(theme.canvas)
-            .when_some(
-                names_models(id)
-                    .then_some(&picker.shown)
-                    .and_then(|shown| shown.as_ref().known())
-                    .map(|shown| tip_lines(shown, &picker.chosen)),
-                |trigger, lines| trigger.tooltip(tip(lines)),
-            )
             .when(sits == Sits::Settings, |trigger| trigger.px_3().py_2())
             .when(sits != Sits::Settings, |trigger| {
                 trigger.h(px(42.) - px(2. * width)).px_3p5()
@@ -327,7 +311,6 @@ impl SettingsView {
                 } else {
                     pick.value.clone()
                 };
-                let tip_text = names_models(id).then(|| tip_lines(&pick.label, &pick.value));
                 let value = pick.value.clone();
                 div()
                     .id(SharedString::from(format!("{id}-{name}")))
@@ -340,7 +323,6 @@ impl SettingsView {
                     .gap_2()
                     .rounded_md()
                     .cursor_pointer()
-                    .when_some(tip_text, |row, lines| row.tooltip(tip(lines)))
                     .when(n == highlight, |row| row.bg(theme.bubble))
                     .hover(|row| row.bg(theme.bubble))
                     .child(
@@ -348,7 +330,7 @@ impl SettingsView {
                             .flex_1()
                             .min_w_0()
                             .when(is_chosen, |text| text.font_weight(FontWeight::SEMIBOLD))
-                            .child(line(pick.label)),
+                            .child(name_line("name", pick.label)),
                     )
                     .when(pick.default && show_default, |row| {
                         row.child(

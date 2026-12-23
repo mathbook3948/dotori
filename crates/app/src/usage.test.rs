@@ -64,12 +64,12 @@ fn calls_in_one_quarter_hour_add_up_and_other_quarters_stay_apart() {
     let usage = kept();
     let at = ms(&seoul(10, 5));
     usage
-        .add(at, "claude-sonnet-5-5", Work::Reply, tokens(10, 900, 50, 5))
+        .add(at, "claude-sonnet-5-6", Work::Reply, tokens(10, 900, 50, 5))
         .expect("counted");
     usage
         .add(
             at + 4 * 60 * 1000,
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             Work::Reply,
             tokens(3, 100, 0, 2),
         )
@@ -77,7 +77,7 @@ fn calls_in_one_quarter_hour_add_up_and_other_quarters_stay_apart() {
     usage
         .add(
             at + QUARTER_MS,
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             Work::Reply,
             tokens(1, 0, 0, 1),
         )

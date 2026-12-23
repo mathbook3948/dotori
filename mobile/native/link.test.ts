@@ -91,14 +91,14 @@ test(
     const { heard, said } = listened(link);
 
     const first = said("re: hello from bun");
-    link.say("hello from bun", null, []);
+    link.say("hello from bun", null, [], "m1");
     await first;
     const answer = heard[1];
     if (answer === undefined) {
       throw new Error("the PC did not answer");
     }
     const second = said("re: and again");
-    link.say("and again", quoteOf(answer), []);
+    link.say("and again", quoteOf(answer), [], "m2");
     await second;
 
     expect(heard.map((one) => [one.speaker, one.text])).toEqual([
@@ -114,7 +114,7 @@ test(
       at: answer.at,
     });
     link.close();
-    expect(link.say("after closing", null, [])).toBe(false);
+    expect(link.say("after closing", null, [], "m3")).toBe(false);
   },
   WAIT_MS,
 );
@@ -134,7 +134,7 @@ test(
     const link = opened.link;
     const { heard, kept: paths, said } = listened(link);
     const answered = said("re: back again");
-    link.say("back again", null, []);
+    link.say("back again", null, [], "m4");
     await answered;
     expect(heard.map((one) => one.text)).toEqual([
       "hello from bun",
@@ -145,9 +145,12 @@ test(
       "re: back again",
     ]);
     const photo = said("re: a photo");
-    link.say("a photo", null, [
-      { id: "1:Dot One.PNG", name: "Dot One.PNG", data: DOT },
-    ]);
+    link.say(
+      "a photo",
+      null,
+      [{ id: "1:Dot One.PNG", name: "Dot One.PNG", data: DOT }],
+      "m5",
+    );
     await photo;
     const sent = heard.at(-2)?.files ?? [];
     expect(sent.map((file) => file.name)).not.toEqual(["Dot One.PNG"]);

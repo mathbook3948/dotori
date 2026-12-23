@@ -1,6 +1,8 @@
 use std::future;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
+use std::time::UNIX_EPOCH;
 
 use dotori_connectors::channel::card::Card;
 use dotori_connectors::channel::card::Cards;
@@ -8,6 +10,7 @@ use dotori_connectors::channel::card::Posted;
 use dotori_connectors::channel::card::Press;
 use dotori_connectors::channel::link::Link;
 use dotori_connectors::channel::room::Rooms;
+use dotori_connectors::peer::lease::Gap;
 use dotori_core::BoxFuture;
 use dotori_core::channel::AppWindow;
 use dotori_core::channel::Channel;
@@ -44,6 +47,7 @@ use crate::words::speak;
 use crate::words::words;
 
 use super::channel::tagged;
+use super::elsewhere::unheard;
 use super::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -616,7 +620,17 @@ impl Web for Price {
     }
 }
 
+#[derive(Default)]
+struct Apart(AtomicBool);
+
+impl Elsewhere for Apart {
+    fn may_have_run(&self, _slot: i64) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
 struct Desk {
+    elsewhere: Arc<Apart>,
     routines: Arc<Routines>,
     vault: Arc<Vault>,
     channel: RoutineChannel,
@@ -646,6 +660,7 @@ impl Desk {
             sent: sent_to,
         });
         let book = Book::default();
+        let elsewhere = Arc::new(Apart::default());
         let vault = Arc::new(Vault::without_keychain(
             &routines.folder.with_file_name("vault"),
         ));
@@ -656,12 +671,16 @@ impl Desk {
             checks,
             vec![telegram],
             screen,
-            Arc::new(Kept(Arc::clone(&book))),
+            KnownRuns {
+                record: Arc::new(Kept(Arc::clone(&book))),
+                elsewhere: Arc::clone(&elsewhere) as Arc<dyn Elsewhere>,
+            },
         );
         Self {
             routines,
             vault,
             channel,
+            elsewhere,
             inbox: Arc::new(Pushed(pushed_to, book)),
             pushed,
             shown,
@@ -722,6 +741,90 @@ async fn a_routine_without_a_check_hands_its_task_to_the_model() {
     assert_eq!(incoming.sender_name, "예약");
     desk.look().await;
     assert!(desk.pushed.try_recv().is_err(), "once per time");
+}
+
+fn once_ago(desk: &Desk, minutes: i64) -> i64 {
+    let zone = TimeZone::system();
+    let now = Timestamp::now();
+    let slot = now - jiff::SignedDuration::from_mins(minutes);
+    let time = slot
+        .to_zoned_datetime(zone.clone())
+        .strftime("%H:%M")
+        .to_string();
+    desk.add(json!({ "name": "브리핑", "schedule": { "at": time }, "description": "d", "task": "할 일" }));
+    let routine = desk.routines.find("브리핑").expect("found");
+    routine.due(&zone, now).expect("due")
+}
+
+#[tokio::test]
+async fn a_time_another_pc_may_have_run_waits_for_word_from_it() {
+    let mut desk = Desk::new(Vec::new());
+    let slot = once_ago(&desk, 6);
+    desk.elsewhere.0.store(true, Ordering::SeqCst);
+
+    desk.look().await;
+    assert!(desk.pushed.try_recv().is_err(), "it may have run already");
+
+    let mut copy = desk.routines.copy().expect("copied");
+    for (_, run) in &mut copy.runs {
+        run.fired_ms = slot;
+    }
+    desk.routines.take(&copy).expect("taken");
+    desk.elsewhere.0.store(false, Ordering::SeqCst);
+    desk.look().await;
+    assert!(desk.pushed.try_recv().is_err(), "the other pc ran it");
+}
+
+#[tokio::test]
+async fn a_time_no_other_pc_ran_runs_once_they_say_so() {
+    let mut desk = Desk::new(Vec::new());
+    once_ago(&desk, 6);
+    desk.elsewhere.0.store(true, Ordering::SeqCst);
+    desk.look().await;
+    assert!(desk.pushed.try_recv().is_err());
+
+    desk.elsewhere.0.store(false, Ordering::SeqCst);
+    desk.look().await;
+    assert!(desk.pushed.try_recv().is_ok());
+}
+
+#[tokio::test]
+async fn a_time_runs_before_it_is_too_late_when_the_other_pcs_stay_silent() {
+    let mut desk = Desk::new(Vec::new());
+    let zone = TimeZone::system();
+    let now = Timestamp::now().to_zoned_datetime(zone);
+    if now.second() > 50 {
+        time::sleep(Duration::from_secs(11)).await;
+    }
+    once_ago(&desk, 29);
+    desk.elsewhere.0.store(true, Ordering::SeqCst);
+
+    desk.look().await;
+
+    assert!(desk.pushed.try_recv().is_ok());
+}
+
+#[test]
+fn a_time_is_unheard_until_the_pc_that_ran_the_main_session_or_all_tell_their_runs() {
+    let at = |ms: u64| UNIX_EPOCH + Duration::from_millis(ms);
+    let others = [String::from("home"), String::from("office")];
+    let mut gap = Gap {
+        holder: Some(String::from("home")),
+        from: Some(at(100)),
+        to: at(300),
+    };
+    let none = |_: &str| false;
+    assert!(unheard(&gap, &others, 200, none));
+    assert!(!unheard(&gap, &others, 100, none), "home was heard then");
+    assert!(!unheard(&gap, &others, 300, none), "it is this pc's time");
+    assert!(!unheard(&gap, &others, 200, |pc| pc == "home"));
+    assert!(unheard(&gap, &others, 200, |pc| pc == "office"));
+
+    gap.holder = None;
+    gap.from = None;
+    assert!(unheard(&gap, &others, 50, |pc| pc == "home"));
+    assert!(!unheard(&gap, &others, 50, |_| true));
+    assert!(!unheard(&gap, &[], 50, none), "a pc alone waits for no one");
 }
 
 #[tokio::test]

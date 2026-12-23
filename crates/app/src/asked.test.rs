@@ -10,14 +10,14 @@ fn fields_are_named_as_the_owner_would_say() {
     assert!(is_own("run_shell") && is_own("remove_memory"));
     assert!(!is_own("mail__send"));
     assert_eq!(field_label("command"), "명령");
-    assert_eq!(field_label("records_shown"), "지울 기록");
-    assert_eq!(field_label("facts_shown"), "지울 기억");
+    assert_eq!(field_label("records_shown"), "삭제할 기록");
+    assert_eq!(field_label("facts_shown"), "삭제할 기억");
     assert_eq!(field_label("to"), "to");
 
     speak(Language::English);
     assert_eq!(field_label("command"), "Command");
-    assert_eq!(field_label("records_shown"), "Records to erase");
-    assert_eq!(field_label("facts_shown"), "Memories to erase");
+    assert_eq!(field_label("records_shown"), "Records to delete");
+    assert_eq!(field_label("facts_shown"), "Memories to delete");
     assert_eq!(field_label("to"), "to");
 }
 
@@ -44,7 +44,7 @@ fn a_forget_card_without_what_goes_says_how_many_go() {
         [(String::from("counted"), String::from("기억 2개, 기록 1개"))],
         "the call as the model made it, as after a start, still says what it erases"
     );
-    assert_eq!(field_label("counted"), "지울 것");
+    assert_eq!(field_label("counted"), "삭제할 항목");
 
     speak(Language::English);
     let (counted, _) = asked_fields("remove_memory", r#"{"facts":["019c"]}"#, false);
@@ -72,12 +72,12 @@ fn a_long_value_is_cut_until_the_whole_is_asked_for() {
 #[test]
 fn a_card_asks_in_the_owners_words() {
     speak(Language::Korean);
-    assert_eq!(title("run_shell", "별이"), "별이 이 일을 해도 될지 물어요");
-    assert_eq!(title(FORGET, "별이"), "별이 이 기억을 지워도 될지 물어요");
+    assert_eq!(title("run_shell"), "이 작업을 실행할까요?");
+    assert_eq!(title(FORGET), "이 기억을 삭제할까요?");
 
     speak(Language::English);
-    assert_eq!(title("run_shell", "별이"), "Can I do this?");
-    assert_eq!(title(FORGET, "별이"), "Can I erase this memory?");
+    assert_eq!(title("run_shell"), "Can I do this?");
+    assert_eq!(title(FORGET), "Can I delete this memory?");
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn an_upload_card_lists_the_files_and_the_site_and_nothing_only_the_page_knows()
     let (fields, _) = asked_fields(UPLOAD, input, false);
 
     assert!(is_own(UPLOAD));
-    assert_eq!(title(UPLOAD, "별이"), "별이 이 파일을 올려도 될지 물어요");
+    assert_eq!(title(UPLOAD), "이 파일을 업로드할까요?");
     assert_eq!(
         fields
             .iter()
@@ -114,7 +114,7 @@ fn what_a_command_does_comes_first_on_its_card() {
             .iter()
             .map(|(key, _)| field_label(key))
             .collect::<Vec<_>>(),
-        ["하는 일", "명령"],
+        ["목적", "명령"],
         "how long it may run is for dotori, not the owner"
     );
 }
@@ -128,7 +128,7 @@ fn a_log_in_card_names_the_account_in_either_language() {
     );
     assert_eq!(
         log_in_note("별이", "login.coupang.com", "/login"),
-        "별이 login.coupang.com/login 로그인 칸에 직접 채워 넣어요. 대화하는 AI는 비밀번호를 보지 못해요."
+        "별이 login.coupang.com/login에 직접 입력해요. AI에게는 비밀번호를 보여 주지 않아요."
     );
 
     speak(Language::English);
@@ -167,26 +167,14 @@ fn the_skill_tools_are_the_assistants_own_and_each_card_says_what_it_asks() {
         assert!(is_own(tool) && is_skill_tool(tool));
     }
     assert!(!is_skill_tool("read_skill"));
-    assert_eq!(
-        title("add_skill", "Dotori가"),
-        "Dotori가 이 스킬을 만들어도 될지 물어요"
-    );
-    assert_eq!(
-        title("edit_skill", "Dotori가"),
-        "Dotori가 이 스킬을 고쳐도 될지 물어요"
-    );
-    assert_eq!(
-        title("remove_skill", "Dotori가"),
-        "Dotori가 이 스킬을 지워도 될지 물어요"
-    );
-    assert_eq!(
-        title("fetch_skill", "Dotori가"),
-        "Dotori가 인터넷의 스킬을 가져와도 될지 물어요"
-    );
+    assert_eq!(title("add_skill"), "이 스킬을 만들까요?");
+    assert_eq!(title("edit_skill"), "이 스킬을 수정할까요?");
+    assert_eq!(title("remove_skill"), "이 스킬을 삭제할까요?");
+    assert_eq!(title("fetch_skill"), "인터넷에서 이 스킬을 가져올까요?");
     speak(Language::English);
-    assert_eq!(title("add_skill", "Dotori"), "Can I save this skill?");
+    assert_eq!(title("add_skill"), "Can I save this skill?");
     assert_eq!(
-        title("fetch_skill", "Dotori"),
+        title("fetch_skill"),
         "Can I add this skill from the internet?"
     );
 }
@@ -244,7 +232,7 @@ fn a_skill_card_reads_as_rows_with_the_owners_labels_for_a_chat_room() {
                 String::from("Pays bills.\nBound to https://shop.example.com")
             ),
             (
-                String::from("From"),
+                String::from("Source"),
                 String::from("https://github.com/acme/skills/tree/main/pay")
             ),
             (String::from("Other files"), String::from("scripts/run.js")),
@@ -396,18 +384,12 @@ fn a_fact_or_instructions_card_shows_what_changes_in_the_owners_words() {
         [(String::from("new"), String::from("답은 짧게"))]
     );
     assert!(is_own(ADD_FACT) && is_own(EDIT_INSTRUCTIONS));
-    assert_eq!(
-        title(ADD_FACT, "별이"),
-        "별이 이 내용을 기억해도 될지 물어요"
-    );
-    assert_eq!(
-        title(EDIT_INSTRUCTIONS, "별이"),
-        "별이 지침을 바꿔도 될지 물어요"
-    );
+    assert_eq!(title(ADD_FACT), "이 내용을 기억할까요?");
+    assert_eq!(title(EDIT_INSTRUCTIONS), "지침을 변경할까요?");
 
     speak(Language::English);
-    assert_eq!(field_label("fact"), "To remember");
-    assert_eq!(title(ADD_FACT, "별이"), "Can I remember this?");
+    assert_eq!(field_label("fact"), "What to remember");
+    assert_eq!(title(ADD_FACT), "Can I remember this?");
 }
 
 #[test]
@@ -416,7 +398,7 @@ fn a_card_for_a_phone_reads_as_a_chat_room_card() {
         "mail__send",
         r#"{"to":"mina@example.com","purpose":"say hello"}"#,
     );
-    assert_eq!(face.title, title("mail__send", &called(Particle::Subject)));
+    assert_eq!(face.title, title("mail__send"));
     assert_eq!(face.rows[0].value, "mail send");
     assert!(face.rows.iter().any(|row| row.value == "mina@example.com"));
     assert!(face.rows.iter().all(|row| !row.code));
