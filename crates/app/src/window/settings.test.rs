@@ -587,19 +587,6 @@ fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
             .iter()
             .any(|pick| pick.value == "other/deepseek-v4.1-flash")
     );
-    let row = cx
-        .debug_bounds("runner-model-picker-opencode-go/model-3")
-        .expect("the row is drawn");
-    cx.update(|window, _| window.activate_window());
-    cx.run_until_parked();
-    cx.simulate_mouse_move(row.center(), None::<gpui::MouseButton>, Modifiers::none());
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(600));
-    cx.run_until_parked();
-    assert!(
-        cx.debug_bounds("tooltip").is_some(),
-        "a model row shows its whole name on hover"
-    );
     click(cx, "runner-model-picker-opencode-go/model-3");
 
     let model = view.read_with(cx, |view, cx| {
@@ -612,6 +599,66 @@ fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
             .to_owned()
     });
     assert_eq!(model, "opencode-go/model-3");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+const LONG_MODEL: &str = "A model whose name is far too long for the one line that a list of models gives each of them, however wide the window it is drawn in may be";
+
+fn a_short_and_a_long_model(
+    _: RunnerKind,
+    _: Option<&Path>,
+    _: Option<&Path>,
+    _: &[String],
+) -> Vec<provider_status::Model> {
+    [("short", "Short 5.5"), ("long", LONG_MODEL)]
+        .map(|(value, label)| provider_status::Model {
+            value: String::from(value),
+            label: String::from(label),
+        })
+        .into()
+}
+
+fn rest_on(cx: &mut VisualTestContext, selector: &'static str) {
+    let place = cx.debug_bounds(selector).expect("drawn").center();
+    cx.simulate_mouse_move(place, None::<gpui::MouseButton>, Modifiers::none());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_picker_explains_a_name_only_while_it_is_cut(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("picker-cut-names", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    view.update(cx, |view, _| {
+        view.read_runner_models = a_short_and_a_long_model;
+    });
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-add");
+    click(cx, "provider-preset-opencode");
+    settle(cx);
+    click(cx, "runner-model-picker-toggle");
+    rest_on(cx, "runner-model-picker-short");
+    click(cx, "runner-model-picker-short");
+    rest_on(cx, "runner-model-picker");
+    assert!(
+        cx.debug_bounds("tooltip").is_none(),
+        "a name in full view needs no tooltip"
+    );
+
+    click(cx, "runner-model-picker-toggle");
+    rest_on(cx, "runner-model-picker-long");
+    let tooltip = cx
+        .debug_bounds("tooltip")
+        .expect("a cut name shows whole under the pointer");
+    assert!(
+        tooltip.size.height > gpui::px(60.),
+        "a name that wraps gets room for each of its lines: {tooltip:?}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

@@ -1,4 +1,6 @@
+use std::cell::Cell;
 use std::ops::Range;
+use std::rc::Rc;
 
 use gpui::App;
 use gpui::AvailableSpace;
@@ -54,6 +56,17 @@ pub(crate) fn line(text: impl Into<SharedString>) -> Line {
         elide: Elide::End,
         marks: Vec::new(),
         ink: None,
+        shortened: Shortened::default(),
+    }
+}
+
+/// Whether a line lost letters to "…" where it was last drawn.
+#[derive(Clone, Default)]
+pub(crate) struct Shortened(Rc<Cell<bool>>);
+
+impl Shortened {
+    pub(crate) fn get(&self) -> bool {
+        self.0.get()
     }
 }
 
@@ -63,6 +76,7 @@ pub(crate) struct Line {
     elide: Elide,
     marks: Vec<Range<usize>>,
     ink: Option<Hsla>,
+    shortened: Shortened,
 }
 
 impl Line {
@@ -77,6 +91,14 @@ impl Line {
         Self {
             marks: places,
             ink: Some(ink),
+            ..self
+        }
+    }
+
+    /// Notes in `shortened`, each time the line is drawn, whether it lost letters.
+    pub(crate) fn noting(self, shortened: &Shortened) -> Self {
+        Self {
+            shortened: shortened.clone(),
             ..self
         }
     }
@@ -169,6 +191,7 @@ impl Element for Line {
             self.elide,
             window,
         );
+        self.shortened.0.set(cut.is_some());
         let kept = cut
             .as_ref()
             .map_or(self.text.len(), |cut| cut.len() - ELLIPSIS.len());
@@ -201,6 +224,18 @@ impl Element for Line {
 
 fn whole_pixels(width: Pixels, scale: f32) -> Pixels {
     px((f32::from(width) * scale).ceil() / scale)
+}
+
+/// How wide `text`, which has no line breaks, is when shaped in `run` at `font_size`, rounded up
+/// to whole device pixels.
+pub(crate) fn whole_width(text: &str, run: &TextRun, font_size: Pixels, window: &Window) -> Pixels {
+    let shaped = window.text_system().shape_line(
+        SharedString::from(text.to_owned()),
+        font_size,
+        std::slice::from_ref(run),
+        None,
+    );
+    whole_pixels(shaped.width, window.scale_factor())
 }
 
 fn shape(text: SharedString, style: &TextStyle, font_size: Pixels, window: &Window) -> ShapedLine {

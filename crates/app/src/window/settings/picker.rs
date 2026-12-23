@@ -66,10 +66,6 @@ pub(super) const MODEL_PICKER: &str = "model-picker";
 pub(super) const SUMMARY_PICKER: &str = "summary-model-picker";
 pub(super) const EFFORT_PICKER: &str = "effort-picker";
 
-fn names_models(id: &str) -> bool {
-    matches!(id, MODEL_PICKER | SUMMARY_PICKER | RUNNER_MODEL_PICKER)
-}
-
 pub(super) struct Pick {
     pub(super) value: String,
     pub(super) label: SharedString,
