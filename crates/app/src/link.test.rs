@@ -297,7 +297,10 @@ fn a_backlog_starting_over_reads_as_connecting_again() {
     ));
 
     assert_eq!(read.try_recv().ok(), Some(Update::Connected));
-    assert_eq!(read.try_recv().ok(), Some(Update::Event(ToWindow::Live)));
+    assert_eq!(
+        read.try_recv().ok(),
+        Some(Update::Event(ToWindow::Live { at: 0 }))
+    );
 }
 
 #[tokio::test]

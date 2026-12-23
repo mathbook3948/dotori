@@ -109,6 +109,7 @@ impl Window {
             files: Vec::new(),
             carried: Vec::new(),
             text: text.to_owned(),
+            id: None,
         })
         .expect("json");
         send(&mut self.write, &line).await.expect("sent");
@@ -117,7 +118,7 @@ impl Window {
     async fn next(&mut self) -> Option<ToWindow> {
         loop {
             match self.next_raw().await? {
-                ToWindow::Live | ToWindow::Working { .. } => continue,
+                ToWindow::Live { .. } | ToWindow::Working { .. } => continue,
                 event => return Some(event),
             }
         }
@@ -234,6 +235,7 @@ async fn a_window_on_this_pc_cannot_carry_files_over() {
             id: String::new(),
         }],
         text: String::from("carried"),
+        id: None,
     })
     .expect("json");
     send(&mut window.write, &line).await.expect("sent");
@@ -289,7 +291,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
         late.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(late.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(late.next_raw().await, Some(ToWindow::Live { .. })));
 }
 
 #[tokio::test]
@@ -302,7 +304,11 @@ async fn windows_hear_when_dotori_starts_and_stops_working() {
         window.next_raw().await,
         Some(ToWindow::Working { busy: true })
     );
-    assert_eq!(window.next_raw().await, Some(ToWindow::Live));
+    let before = dotori_core::clock::now_ms();
+    let Some(ToWindow::Live { at }) = window.next_raw().await else {
+        panic!("the backlog did not end");
+    };
+    assert!(at >= before - 60_000 && at <= dotori_core::clock::now_ms());
 
     channel.working(false);
     assert_eq!(
@@ -355,7 +361,10 @@ async fn windows_hear_again_whether_dotori_works_while_nothing_changes() {
         window.next_raw().await,
         Some(ToWindow::Working { busy: true })
     );
-    assert_eq!(window.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(
+        window.next_raw().await,
+        Some(ToWindow::Live { .. })
+    ));
 
     for _ in 0..2 {
         assert_eq!(
@@ -1285,7 +1294,7 @@ fn now_secs() -> u64 {
 async fn heard(phone: &away::Window) -> Option<ToWindow> {
     loop {
         match time::timeout(WAIT, phone.next()).await.expect("in time")? {
-            ToWindow::Live | ToWindow::Working { .. } => continue,
+            ToWindow::Live { .. } | ToWindow::Working { .. } => continue,
             line => return Some(untimed(line)),
         }
     }
@@ -1334,6 +1343,7 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
         files: vec![String::from("/etc/hosts")],
         carried: Vec::new(),
         quote: None,
+        id: None,
     }));
 
     let incoming = time::timeout(WAIT, home.inbox.recv())
@@ -1352,6 +1362,7 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
             id: String::from("7:note.txt"),
         }],
         quote: None,
+        id: None,
     }));
     let incoming = time::timeout(WAIT, home.inbox.recv())
         .await
@@ -1538,7 +1549,10 @@ async fn a_reveal_reaches_open_windows_and_is_not_kept_in_the_conversation() {
         window.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(window.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(
+        window.next_raw().await,
+        Some(ToWindow::Live { .. })
+    ));
 
     channel.reveal(Spot::Ask { id: 7 });
 
@@ -1567,7 +1581,10 @@ async fn a_window_that_connects_soon_after_a_reveal_hears_it_once_caught_up() {
         window.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(window.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(
+        window.next_raw().await,
+        Some(ToWindow::Live { .. })
+    ));
     assert_eq!(
         window.next_raw().await,
         Some(ToWindow::Reveal {
@@ -1594,7 +1611,10 @@ async fn a_reveal_nobody_heard_in_time_is_let_go() {
         window.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(window.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(
+        window.next_raw().await,
+        Some(ToWindow::Live { .. })
+    ));
     channel.reveal(Spot::Ask { id: 1 });
     assert_eq!(
         window.next_raw().await,
@@ -1613,7 +1633,10 @@ async fn a_reveal_a_window_took_is_not_heard_by_the_next_window() {
         first.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(first.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(
+        first.next_raw().await,
+        Some(ToWindow::Live { .. })
+    ));
     assert_eq!(
         first.next_raw().await,
         Some(ToWindow::Reveal {
@@ -1627,7 +1650,10 @@ async fn a_reveal_a_window_took_is_not_heard_by_the_next_window() {
         second.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(second.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(
+        second.next_raw().await,
+        Some(ToWindow::Live { .. })
+    ));
     assert!(
         time::timeout(Duration::from_millis(200), second.lines.next_line())
             .await
@@ -1644,7 +1670,7 @@ async fn a_reveal_sent_to_an_open_window_is_not_held_for_one_that_connects_later
         open.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(open.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(open.next_raw().await, Some(ToWindow::Live { .. })));
     channel.reveal(Spot::End);
     assert_eq!(
         open.next_raw().await,
@@ -1658,7 +1684,10 @@ async fn a_reveal_sent_to_an_open_window_is_not_held_for_one_that_connects_later
         later.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(later.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(
+        later.next_raw().await,
+        Some(ToWindow::Live { .. })
+    ));
     assert!(
         time::timeout(Duration::from_millis(200), later.lines.next_line())
             .await
@@ -1686,10 +1715,10 @@ async fn a_reveal_waits_for_a_window_here_while_only_a_phone_is_open() {
         time::timeout(WAIT, away.next()).await.expect("in time"),
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(
+    assert!(matches!(
         time::timeout(WAIT, away.next()).await.expect("in time"),
-        Some(ToWindow::Live)
-    );
+        Some(ToWindow::Live { .. })
+    ));
 
     home.channel.reveal(Spot::Ask { id: 4 });
     let mut desk = Window::open(&home.address).await;
@@ -1698,7 +1727,7 @@ async fn a_reveal_waits_for_a_window_here_while_only_a_phone_is_open() {
         desk.next_raw().await,
         Some(ToWindow::Working { busy: false })
     );
-    assert_eq!(desk.next_raw().await, Some(ToWindow::Live));
+    assert!(matches!(desk.next_raw().await, Some(ToWindow::Live { .. })));
     assert_eq!(
         desk.next_raw().await,
         Some(ToWindow::Reveal {
@@ -2306,4 +2335,71 @@ fn jobs_that_never_end_are_still_let_go_once_too_many_are_known() {
     assert_eq!(known.len(), 32);
     assert!(!known.iter().any(|now| now.id == "job-0"));
     assert!(known.iter().any(|now| now.id == "job-39"));
+}
+
+async fn say_named(window: &mut Window, text: &str, id: &str) {
+    let line = serde_json::to_string(&FromWindow::Say {
+        quote: None,
+        files: Vec::new(),
+        carried: Vec::new(),
+        text: text.to_owned(),
+        id: Some(id.to_owned()),
+    })
+    .expect("json");
+    send(&mut window.write, &line).await.expect("sent");
+}
+
+#[tokio::test]
+async fn a_message_a_window_sends_again_under_its_name_is_taken_once_and_answered_both_times() {
+    let (_channel, address, mut inbox) = start().await;
+    let mut first = Window::open(&address).await;
+    let taken = Some(ToWindow::Taken {
+        id: String::from("m1"),
+    });
+    let echo = Some(ToWindow::Owner {
+        quote: None,
+        text: String::from("on my way"),
+        files: Vec::new(),
+        at: 0,
+    });
+
+    say_named(&mut first, "on my way", "m1").await;
+
+    let heard = [first.next_untimed().await, first.next_untimed().await];
+    assert!(heard.contains(&taken) && heard.contains(&echo));
+    let incoming = time::timeout(WAIT, inbox.recv())
+        .await
+        .expect("in time")
+        .expect("pushed");
+    assert_eq!(incoming.content.as_str(), "on my way");
+
+    let mut again = Window::open(&address).await;
+    assert_eq!(again.next_untimed().await, echo);
+    say_named(&mut again, "on my way", "m1").await;
+    assert_eq!(again.next_untimed().await, taken);
+    say_named(&mut again, "and here", "m2").await;
+    let incoming = time::timeout(WAIT, inbox.recv())
+        .await
+        .expect("in time")
+        .expect("pushed");
+    assert_eq!(incoming.content.as_str(), "and here");
+}
+
+#[tokio::test]
+async fn a_message_under_a_name_too_long_to_keep_is_taken_as_one_with_no_name() {
+    let (_channel, address, mut inbox) = start().await;
+    let mut window = Window::open(&address).await;
+    let long = "n".repeat(65);
+
+    say_named(&mut window, "one", &long).await;
+    say_named(&mut window, "two", &long).await;
+
+    for text in ["one", "two"] {
+        let incoming = time::timeout(WAIT, inbox.recv())
+            .await
+            .expect("in time")
+            .expect("pushed");
+        assert_eq!(incoming.content.as_str(), text);
+        assert!(matches!(window.next().await, Some(ToWindow::Owner { .. })));
+    }
 }

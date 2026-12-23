@@ -422,8 +422,9 @@ export type LinkEvent =
   | { readonly kind: "noticeGone"; readonly tag: string }
   | { readonly kind: "noticesGone" }
   | { readonly kind: "again" }
-  | { readonly kind: "live" }
+  | { readonly kind: "live"; readonly at: number | null }
   | { readonly kind: "working"; readonly busy: boolean }
+  | { readonly kind: "taken"; readonly id: string }
   | {
       readonly kind: "kept";
       readonly files: readonly { readonly id: string; readonly path: string }[];
@@ -436,6 +437,7 @@ export type Link = {
     text: string,
     quote: Quote | null,
     carried: readonly Carried[],
+    id: string,
   ) => boolean;
   readonly decide: (id: number, ok: boolean) => boolean;
   readonly retry: () => boolean;

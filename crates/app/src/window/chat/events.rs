@@ -252,7 +252,7 @@ impl ChatView {
             } => {
                 self.rooms.insert((channel, place), room);
             }
-            ToWindow::Live => {
+            ToWindow::Live { .. } => {
                 self.live = true;
                 self.forms_before.clear();
             }
