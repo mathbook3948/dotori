@@ -479,7 +479,6 @@ fn a_way_to_go_on_is_suggested_rather_than_said_to_be_enough() {
     }
 }
 
-/// Words that read as offhand or go by another name elsewhere, each with the word to use.
 const OFFHAND: [(&str, &str); 25] = [
     ("채팅창", "대화창"),
     ("허락", "승인"),
