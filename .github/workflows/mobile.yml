@@ -416,7 +416,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           behind=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mobile.yml/runs?branch=$GITHUB_REF_NAME&event=push&per_page=20" \
-            --jq "[.workflow_runs[] | select(.id > $GITHUB_RUN_ID and .status != \"completed\")] | length") || behind=0
+            --jq "[.workflow_runs[] | select(.run_number > $GITHUB_RUN_NUMBER and .status != \"completed\")] | length") || behind=0
           if [ "$behind" -gt 0 ]; then
             echo "a newer commit of $GITHUB_REF_NAME waits behind this run, so its run builds for iOS"
             echo "left=true" >> "$GITHUB_OUTPUT"
