@@ -88,8 +88,8 @@ fn the_icon_file_is_a_png_of_the_side_asked_for() {
 }
 
 #[test]
-fn the_flat_tile_fills_the_canvas_at_every_size_windows_shows() {
-    for side in [16, 20, 24, 30, 32, 36, 48, 64, 96, 256] {
+fn the_flat_tile_fills_the_canvas_at_every_size() {
+    for side in (16..=96).chain([128, 256]) {
         let icon = flat(side);
         let (middle, last) = (side / 2, side - 1);
 
