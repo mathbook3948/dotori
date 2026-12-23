@@ -876,6 +876,7 @@ fn left_by(version: &str, pc: &str) -> PathBuf {
     made
 }
 
+#[cfg(target_os = "linux")]
 fn moves_of(home: &Path, job: &str) -> Vec<(Option<String>, bool)> {
     let store = rusqlite::Connection::open(home.join("pc.sqlite3")).expect("the PC's store");
     store.busy_timeout(WAIT).expect("waits");
