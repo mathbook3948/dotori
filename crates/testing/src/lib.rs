@@ -37,3 +37,26 @@ pub fn program(path: &std::path::Path, script: &str) {
     #[cfg(not(unix))]
     std::fs::write(path, script).expect("the script is written");
 }
+
+/// Waits until the process `pid` has ended, for a test that had it stopped, and gives its line of
+/// `/proc` when it still runs ten seconds later. Start one that would run far longer on its own.
+///
+/// A stopped process is not gone at once: on a busy PC it first waits for its turn, and then
+/// spends a moment in the kernel giving back what it held.
+#[cfg(target_os = "linux")]
+pub fn left_running(pid: &str) -> Option<String> {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        if state
+            .rsplit_once(')')
+            .is_none_or(|(_, rest)| rest.trim_start().starts_with(['Z', 'X']))
+        {
+            return None;
+        }
+        if std::time::Instant::now() >= until {
+            return Some(state);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}

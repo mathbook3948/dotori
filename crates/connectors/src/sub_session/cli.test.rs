@@ -179,12 +179,8 @@ async fn a_run_past_its_limit_ends_with_everything_it_started() {
         "{outcome:?}"
     );
     let child = std::fs::read_to_string(&marker).expect("the child started");
-    std::thread::sleep(Duration::from_millis(200));
-    let state = std::fs::read_to_string(format!("/proc/{}/stat", child.trim())).unwrap_or_default();
-    let running = state
-        .rsplit_once(')')
-        .is_some_and(|(_, rest)| !rest.trim_start().starts_with(['Z', 'X']));
-    assert!(!running, "the child of the agent was left running: {state}");
+    let left = dotori_testing::left_running(child.trim());
+    assert_eq!(left, None, "the child of the agent was left running");
     let _ = std::fs::remove_dir_all(&folder);
 }
 

@@ -194,12 +194,8 @@ async fn a_command_gives_its_code_and_output_and_a_slow_one_is_stopped_with_its_
         .expect("pid")
         .trim()
         .to_owned();
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let state = std::fs::read_to_string(format!("/proc/{child}/stat")).unwrap_or_default();
-    let running = state
-        .rsplit_once(')')
-        .is_some_and(|(_, rest)| !rest.trim_start().starts_with(['Z', 'X']));
-    assert!(!running, "the command's child was left running: {state}");
+    let left = dotori_testing::left_running(&child);
+    assert_eq!(left, None, "the command's child was left running");
     let _ = std::fs::remove_dir_all(folder);
 }
 
