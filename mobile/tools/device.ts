@@ -1,5 +1,6 @@
 import { $ } from "bun";
 import { ubrn } from "./ubrn";
+import { shade, turnedDark } from "./shade";
 import { SAMPLE_WRAP_ASK } from "../src/link/sample";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -26,7 +27,9 @@ const WRAP_TALK = [
 ];
 const LONG_RECORD = 2000;
 const SETTLE_MS = 10_000;
-const REPAINT_MS = 3_000;
+const SHADE_SIDE = 16;
+const DARK_TRIES = 120;
+const DARK_EVERY_MS = 250;
 const BUNDLED = "iOS Bundled";
 const FAILED = " ERROR ";
 const BUNDLE_TRIES = 600;
@@ -192,6 +195,32 @@ async function taken(udid: string, name: string): Promise<void> {
   process.stdout.write(`shot ${name} ${logged.toString("base64")}\n`);
 }
 
+async function shadeOf(udid: string): Promise<number> {
+  const seen = `${mobile}shots/seen`;
+  await $`xcrun simctl io ${udid} screenshot ${seen}.png`.quiet();
+  await $`sips -z ${SHADE_SIDE} ${SHADE_SIDE} -s format bmp ${seen}.png --out ${seen}.bmp`.quiet();
+  const found = shade(
+    new Uint8Array(await Bun.file(`${seen}.bmp`).arrayBuffer()),
+  );
+  await $`rm -f ${seen}.png ${seen}.bmp`;
+  return found;
+}
+
+async function dark(udid: string, name: string, light: number): Promise<void> {
+  let earlier = light;
+  for (let tries = 0; tries < DARK_TRIES; tries += 1) {
+    const now = await shadeOf(udid);
+    if (turnedDark(light, earlier, now)) {
+      return;
+    }
+    earlier = now;
+    await Bun.sleep(DARK_EVERY_MS);
+  }
+  throw new Error(
+    `${name} never turned dark: its shade stayed ${String(earlier)}, and it was ${String(light)} in light`,
+  );
+}
+
 async function iosShot(): Promise<void> {
   await $`mkdir -p ${mobile}shots`;
   const udid = await phone();
@@ -265,8 +294,9 @@ async function iosShot(): Promise<void> {
         await Bun.sleep(SETTLE_MS);
       }
       await taken(udid, `ios-${name}-light`);
+      const light = await shadeOf(udid);
       await $`xcrun simctl ui ${udid} appearance dark`;
-      await Bun.sleep(REPAINT_MS);
+      await dark(udid, name, light);
       await taken(udid, `ios-${name}-dark`);
     }
   } finally {
