@@ -2364,7 +2364,7 @@ fn listed(asked: picker::Asked) -> oneshot::Receiver<Result<Vec<(String, String)
         assert_eq!(asked.key.shown(), Some("sk-ant-listed"));
         named(&[
             ("claude-opus-5-5", "Claude Opus 5.5"),
-            ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+            ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
             ("claude-opus-4-8", "Claude Opus 4.8"),
         ])
     };
@@ -2497,6 +2497,17 @@ fn a_claude_model_and_its_effort_are_picked_from_lists(cx: &mut TestAppContext) 
     };
     assert_eq!(model, None, "the default model leaves the setting unset");
     assert_eq!(effort, None);
+
+    click(cx, "effort-picker");
+    click(cx, "effort-picker-high");
+    let ModelSettings::Anthropic { effort, .. } = saved_model(&home) else {
+        panic!("a Claude model");
+    };
+    assert_eq!(
+        effort.as_deref(),
+        Some("high"),
+        "the default model thinks at medium unless told otherwise"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -6650,7 +6661,7 @@ fn the_usage_section_sums_what_this_pc_counted_over_the_chosen_span(cx: &mut Tes
     usage
         .add(
             now,
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             dotori_core::llm::Work::Reply,
             tokens,
         )
@@ -6684,7 +6695,7 @@ fn the_usage_section_sums_what_this_pc_counted_over_the_chosen_span(cx: &mut Tes
             .collect::<Vec<_>>(),
         other => panic!("not read: {other:?}"),
     };
-    assert_eq!(models(&today), [(String::from("claude-sonnet-5-5"), 244)]);
+    assert_eq!(models(&today), [(String::from("claude-sonnet-5-6"), 244)]);
     assert_eq!(models(&all).len(), 2);
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -6709,7 +6720,7 @@ fn a_phone_reads_the_usage_worded_as_the_section_shows_it() {
     usage
         .add(
             dotori_core::clock::now_ms(),
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             dotori_core::llm::Work::Reply,
             tokens,
         )
@@ -6722,7 +6733,7 @@ fn a_phone_reads_the_usage_worded_as_the_section_shows_it() {
     assert_eq!(week.bars.len(), 7);
     assert_eq!(week.bars.iter().map(|bar| bar.height).max(), Some(1000));
     assert_eq!(week.models.rows.len(), 1);
-    assert_eq!(week.models.rows[0].name, "claude-sonnet-5-5");
+    assert_eq!(week.models.rows[0].name, "claude-sonnet-5-6");
     assert_eq!(week.works.rows[0].name, words().usage.reply);
     let _ = std::fs::remove_dir_all(&root);
 }

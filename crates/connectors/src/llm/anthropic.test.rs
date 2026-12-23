@@ -25,7 +25,7 @@ use crate::llm::BRANCH_SUMMARY;
 use crate::llm::files::Files;
 use crate::llm::mock;
 
-const TOOL_REPLY: &str = r#"{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[{"type":"thinking","thinking":"They said hi.","signature":"sig"},{"type":"tool_use","id":"toolu_1","name":"say","input":{"thread":0,"text":"hello"}},{"type":"tool_use","id":"toolu_2","name":"read_file","input":{"path":"a.txt"}}],"stop_reason":"tool_use","stop_details":null,"usage":{"input_tokens":10,"output_tokens":5}}"#;
+const TOOL_REPLY: &str = r#"{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5-6","content":[{"type":"thinking","thinking":"They said hi.","signature":"sig"},{"type":"tool_use","id":"toolu_1","name":"say","input":{"thread":0,"text":"hello"}},{"type":"tool_use","id":"toolu_2","name":"read_file","input":{"path":"a.txt"}}],"stop_reason":"tool_use","stop_details":null,"usage":{"input_tokens":10,"output_tokens":5}}"#;
 
 fn heard(text: &str) -> Entry {
     Entry::Heard {
@@ -81,7 +81,7 @@ fn the_request_asks_for_adaptive_thinking_auto_tools_and_default_fallbacks() {
 
     let body = sent(&config, &request(vec![heard("hi")]));
 
-    assert_eq!(body["model"], "claude-sonnet-5-5");
+    assert_eq!(body["model"], "claude-sonnet-5-6");
     assert_eq!(body["max_tokens"], 16000);
     assert_eq!(body["system"][0]["text"], DEFAULT_SYSTEM);
     assert_eq!(body["system"][0]["cache_control"]["type"], "ephemeral");
@@ -268,7 +268,7 @@ async fn complete_posts_to_the_messages_api_with_its_headers() {
         "anthropic-beta: server-side-fallback-2026-07-01,thinking-binding-controls-2026-08-01"
     ));
     let body: Value = serde_json::from_str(&captured.body).expect("json body");
-    assert_eq!(body["model"], "claude-sonnet-5-5");
+    assert_eq!(body["model"], "claude-sonnet-5-6");
 }
 
 #[tokio::test]
@@ -500,7 +500,7 @@ fn the_listed_models_keep_their_order_and_names() {
     );
 }
 
-const SUMMARY_REPLY: &str = r#"{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[{"type":"thinking","thinking":"hm","signature":"sig"},{"type":"text","text":"  Open requests\n- none"},{"type":"text","text":"\n- more  "}],"stop_reason":"end_turn","stop_details":null,"usage":{"input_tokens":10,"output_tokens":5}}"#;
+const SUMMARY_REPLY: &str = r#"{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5-6","content":[{"type":"thinking","thinking":"hm","signature":"sig"},{"type":"text","text":"  Open requests\n- none"},{"type":"text","text":"\n- more  "}],"stop_reason":"end_turn","stop_details":null,"usage":{"input_tokens":10,"output_tokens":5}}"#;
 
 fn summary_request() -> SummaryRequest {
     SummaryRequest {
@@ -524,7 +524,7 @@ fn the_summary_request_has_the_prompt_the_input_and_nothing_else() {
     )
     .expect("json");
 
-    assert_eq!(body["model"], "claude-sonnet-5-5");
+    assert_eq!(body["model"], "claude-sonnet-5-6");
     assert_eq!(body["max_tokens"], 16000);
     assert_eq!(body["fallbacks"], "default");
     assert_eq!(body["system"].as_array().expect("system").len(), 1);
@@ -873,7 +873,7 @@ fn every_body(config: &AnthropicConfig) -> [Value; 3] {
 
 #[test]
 fn a_model_with_a_server_side_fallback_is_asked_with_it_in_every_kind_of_request() {
-    for body in every_body(&configured("claude-sonnet-5-5")) {
+    for body in every_body(&configured("claude-sonnet-5-6")) {
         assert_eq!(body["fallbacks"], "default");
     }
 }
@@ -963,7 +963,7 @@ async fn a_refused_call_counts_nothing() {
 
 #[tokio::test]
 async fn the_model_takes_the_input_limit_anthropic_describes() {
-    let described = r#"{"id":"claude-sonnet-5-5","max_input_tokens":200000,"max_tokens":128000}"#;
+    let described = r#"{"id":"claude-sonnet-5-6","max_input_tokens":200000,"max_tokens":128000}"#;
     let (base_url, mut requests) = mock::serve(vec![(200, described)]).await;
     let model = connector(base_url);
 
@@ -975,6 +975,6 @@ async fn the_model_takes_the_input_limit_anthropic_describes() {
         .expect("request")
         .head
         .to_ascii_lowercase();
-    assert!(head.starts_with("get /v1/models/claude-sonnet-5-5 http/1.1"));
+    assert!(head.starts_with("get /v1/models/claude-sonnet-5-6 http/1.1"));
     assert_eq!(model.room(), Room::for_window(200_000, DEFAULT_MAX_TOKENS));
 }

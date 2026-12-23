@@ -652,9 +652,9 @@ export const SAMPLE_USAGE: UsageReport = {
     title: "모델별",
     rows: [
       {
-        id: "0:claude-sonnet-5-5",
+        id: "0:claude-sonnet-5-6",
         first: true,
-        name: "claude-sonnet-5-5",
+        name: "claude-sonnet-5-6",
         figures: figures(["1,204", "301,775,912", "24,087,301", "306,118"]),
         total: "3억 2,617만 토큰",
       },
@@ -716,7 +716,7 @@ export const SAMPLE_COMPUTER = "studio-mac";
 
 export const SAMPLE_BARE_SETTINGS: KeptSettings = {
   language: "ko",
-  chat_model: "claude-sonnet-5-5",
+  chat_model: "claude-sonnet-5-6",
   summary_model: "claude-haiku-5-5",
 };
 
@@ -725,7 +725,7 @@ export const SAMPLE_SETTINGS: KeptSettings = {
   language: "ko",
   pc: "서재 PC",
   instructions: "",
-  chat_model: "claude-sonnet-5-5",
+  chat_model: "claude-sonnet-5-6",
   summary_model: "claude-haiku-5-5",
   api_key: "kept",
   "ask:notion": "every",
