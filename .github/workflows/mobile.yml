@@ -352,18 +352,23 @@ jobs:
               ahead=$((ahead + ${unstarted:-0}))
             done
             restarting=$(gh api "$runs/workflows/requeue.yml/runs?per_page=10" \
-              --jq '[.workflow_runs[] | select(.status != "completed")] | length') || asked=false
+              --jq '[.workflow_runs[] | select(.status != "completed" and .display_title == "requeue mobile")] | length') || asked=false
             ahead=$((ahead + ${restarting:-0}))
             if [ "$asked" = true ] && [ "$ahead" -eq 0 ]; then
-              echo "no earlier iOS build is without a runner after $((waited / 2)) minutes"
+              echo "no earlier iOS build is without a runner after $waited minutes"
               exit 0
             fi
+            if [ "$asked" = false ]; then
+              echo "GitHub did not answer, which is what it does past its hourly limit, so ask again in five minutes"
+              waited=$((waited + 4))
+              sleep 240
+            fi
             waited=$((waited + 1))
-            if [ "$waited" -ge 120 ]; then
+            if [ "$waited" -ge 60 ]; then
               echo "::warning::an earlier iOS build has had no runner for an hour, so this one stops waiting behind it"
               exit 0
             fi
-            sleep 30
+            sleep 60
           done
 
   ios:
