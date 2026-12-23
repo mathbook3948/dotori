@@ -207,6 +207,6 @@ test("another provider takes its own model, and an effort it lacks goes away", a
   });
   await page.getByTestId("setting-provider").click();
   await page.getByTestId("choice-openai").click();
-  await showing(page, "setting-chat_model", "모델을 골라 주세요");
+  await showing(page, "setting-chat_model", "모델을 선택해 주세요");
   expect(await page.getByTestId("setting-effort").count()).toBe(0);
 });

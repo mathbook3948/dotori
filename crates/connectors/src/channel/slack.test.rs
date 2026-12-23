@@ -333,17 +333,17 @@ async fn a_private_reply_opens_the_owners_direct_messages_once() {
 fn asking_card() -> Card {
     Card {
         tag: String::from("00112233445566778899aabb"),
-        title: String::from("dotori가 이 일을 해도 될지 물어요"),
+        title: String::from("이 작업을 실행할까요?"),
         rows: vec![(String::from("명령"), String::from("rm <@U9> *a*"))],
         cut: true,
-        notes: vec![String::from("허락하면 바로 실행해요")],
+        notes: vec![String::from("승인하면 바로 실행해요")],
         buttons: vec![
             card::Button {
                 label: String::from("거절"),
                 primary: false,
             },
             card::Button {
-                label: String::from("허락"),
+                label: String::from("승인"),
                 primary: true,
             },
         ],
@@ -491,7 +491,7 @@ async fn a_card_is_posted_with_buttons_in_its_thread_and_settled_without_them() 
         .settle(
             posted.clone(),
             Some(asking_card()),
-            String::from("김민지 님이 허락했어요"),
+            String::from("김민지 님이 승인했어요"),
         )
         .await
         .expect("settled");
@@ -529,7 +529,7 @@ async fn a_card_is_posted_with_buttons_in_its_thread_and_settled_without_them() 
     assert!(blocks.iter().all(|block| block["type"] != "actions"));
     assert_eq!(
         blocks.last().expect("said")["text"]["text"],
-        "김민지 님이 허락했어요"
+        "김민지 님이 승인했어요"
     );
 }
 

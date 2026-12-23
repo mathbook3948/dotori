@@ -111,12 +111,12 @@ export const SAMPLE_CARD_ASK = "허락 샘플";
 
 export const SAMPLE_CARD: Ask = {
   id: 1,
-  title: "도토리가 이 일을 해도 될지 물어요",
+  title: "이 작업을 실행할까요?",
   rows: [
     { id: "0:도구", label: "도구", value: "gmail send_email", code: false },
     {
-      id: "1:하는 일",
-      label: "하는 일",
+      id: "1:목적",
+      label: "목적",
       value: "민아에게 내일 약속 시간을 알려요",
       code: false,
     },
@@ -143,11 +143,11 @@ export const SAMPLE_SHELL_ASK = "명령 샘플";
 
 export const SAMPLE_SHELL: Ask = {
   id: 2,
-  title: "도토리가 이 일을 해도 될지 물어요",
+  title: "이 작업을 실행할까요?",
   rows: [
     {
-      id: "0:하는 일",
-      label: "하는 일",
+      id: "0:목적",
+      label: "목적",
       value: "디스크 남은 공간을 봐요",
       code: false,
     },
@@ -184,15 +184,15 @@ export const SAMPLE_FORM_ASK = "토큰 맡길게";
 
 export const SAMPLE_FORM: FormAsk = {
   id: 2,
-  title: "todoist 토큰을 맡겨 주세요",
-  lines: ["api.todoist.com에 보낼 때만 써요"],
+  title: "todoist 토큰을 입력해 주세요",
+  lines: ["api.todoist.com에만 전송해요"],
   fields: [{ id: "value", label: "토큰이나 키", hidden: true }],
-  keep: "맡기기",
+  keep: "저장",
   later: "나중에",
   onPc: false,
 };
 
-export const SAMPLE_FORM_KEPT = "todoist 토큰을 금고에 맡겼어요";
+export const SAMPLE_FORM_KEPT = "todoist 토큰을 금고에 저장했어요";
 
 export const SAMPLE_FORM_LATER = "나중에 하기로 했어요";
 
@@ -414,7 +414,7 @@ export const SAMPLE_ROUTINES: RoutineList = {
       under: "매일 오후 7:30",
       next: "내일 오후 7:30",
       on: true,
-      failed: "마지막 실행이 실패했어요. 채팅창에서 이유를 물어보세요.",
+      failed: "마지막 실행이 실패했어요. 대화창에서 이유를 물어보세요.",
       app: null,
     },
   ],
@@ -422,7 +422,7 @@ export const SAMPLE_ROUTINES: RoutineList = {
   empty: {
     id: "empty",
     title: "아직 루틴이 없어요",
-    hint: '채팅창에서 "평일 아침 8시에 오늘 일정 알려 줘"처럼 부탁해 보세요',
+    hint: '대화창에서 "평일 아침 8시에 오늘 일정 알려 줘"처럼 부탁해 보세요',
   },
   failed: null,
 };
@@ -448,7 +448,7 @@ export const SAMPLE_SKILLS: SkillList = {
   empty: {
     id: "empty",
     title: "아직 스킬이 없어요",
-    hint: '채팅창에서 "경비 보고서 올리는 법을 스킬로 만들어 줘"처럼 부탁해 보세요',
+    hint: '대화창에서 "경비 보고서 올리는 법을 스킬로 만들어 줘"처럼 부탁해 보세요',
   },
   failed: null,
 };
@@ -505,7 +505,7 @@ export const SAMPLE_SKILL: SkillPage = {
 
 export const SAMPLE_MEMORY: MemoryList = {
   query: "",
-  overview: "기록 9개에서 기억 6개를 간직하고 있어요",
+  overview: "기록 9개에서 알게 된 기억 6개를 보관하고 있어요",
   facts: [
     {
       id: "f5",
@@ -532,7 +532,7 @@ export const SAMPLE_MEMORY: MemoryList = {
 
 export const SAMPLE_NO_MATCH: Hinted = {
   id: "empty",
-  title: "찾는 기억이 없어요",
+  title: "일치하는 기억이 없어요",
   hint: "",
 };
 
@@ -560,7 +560,7 @@ export const SAMPLE_FACTS: ReadonlyMap<string, FactPage> = new Map([
       around: [
         {
           id: "0:f0",
-          label: "옛 기억",
+          label: "이전 기억",
           text: "회사는 역삼에 있다",
           when: "2025-03-02 ~ 2025-12-10",
           opens: "f0",
@@ -572,7 +572,7 @@ export const SAMPLE_FACTS: ReadonlyMap<string, FactPage> = new Map([
           text: "판교 사무실로 출근한다",
           when: "2025-12-18",
           opens: null,
-          undo: { fact: "f6", label: "나누기" },
+          undo: { fact: "f6", label: "분리" },
         },
       ],
     },
@@ -695,7 +695,7 @@ export const SAMPLE_USAGE: UsageReport = {
 export const SAMPLE_NO_USAGE: UsageReport = {
   span: "today",
   spans: SAMPLE_SPANS,
-  empty: "아직 쓴 토큰이 없어요",
+  empty: "아직 사용한 토큰이 없어요",
   total: "",
   totals: [],
   bars: [],
@@ -716,7 +716,7 @@ export const SAMPLE_JOB_STEPS: readonly string[] = [
   "'서울 이번 주 날씨'를 검색했어요",
   "weather.example에서 페이지를 열었어요",
   "'서울 미세먼지 예보'를 검색했어요",
-  "날씨.md를 썼어요",
+  "날씨.md를 작성했어요",
 ];
 
 export const SAMPLE_JOB_BACK = "정리했어요. 목요일 오후에만 비가 와요.";
