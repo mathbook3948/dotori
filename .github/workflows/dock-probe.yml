@@ -1,0 +1,91 @@
+name: dock-probe
+
+on:
+  push:
+    branches: [claude/project-thread-64ymh7]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Probe
+        shell: bash
+        run: |
+          set -uo pipefail
+          sw_vers
+          mkdir -p probe shots
+          curl -fsSL -o probe/dotori.dmg https://github.com/mathbook3948/dotori/releases/download/v0.1.9/dotori-v0.1.9-macos-arm64.dmg
+          hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$PWD/probe/mnt" probe/dotori.dmg
+          mkdir -p "$HOME/Applications"
+          app="$HOME/Applications/dotori.app"
+          ditto probe/mnt/dotori.app "$app"
+          hdiutil detach -force "$PWD/probe/mnt"
+          bin="$app/Contents/MacOS/dotori"
+          "$bin" --version
+
+          apps() {
+            lsappinfo list | awk 'BEGIN{RS="";ORS="\n"} /dotori/ {gsub(/\n[ \t]*/," | "); print}' \
+              | sed -E 's/.*pid = ([0-9]+) type="([A-Za-z]+)".*/pid \1 \2/' | sort | tr '\n' ';'
+          }
+          watch() {
+            local label=$1 i
+            for i in $(seq 1 25); do echo "$label t=$(printf '%02d' "$i")x0.2s: $(apps)"; sleep 0.2; done
+            for i in $(seq 1 20); do echo "$label t=$((5 + i * 2))s: $(apps)"; sleep 2; done
+            echo "--- $label full"
+            lsappinfo list | awk 'BEGIN{RS="";ORS="\n\n"} /dotori/'
+            ps -axo pid,ppid,command | grep -i "[d]otori" || true
+            screencapture -x "shots/$label.png" || echo "no screenshot"
+          }
+          stop() {
+            pkill -f "$app" || true
+            sleep 3
+            pkill -9 -f "$app" || true
+            rm -rf "$HOME/Library/Application Support/dotori"
+            sleep 2
+          }
+          pin() {
+            defaults write com.apple.dock persistent-apps -array-add "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>$app</string><key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>"
+            defaults write com.apple.dock autohide -bool false
+            killall Dock
+            sleep 8
+          }
+          round() {
+            local name=$1
+            echo "===== $name: opened as an app (Finder or Dock click)"
+            open "$app"
+            watch "$name-open"
+            echo "===== $name: the app clicked again while it runs"
+            open "$app"
+            sleep 5
+            echo "$name-reopen: $(apps)"
+            screencapture -x "shots/$name-reopen.png" || true
+            stop
+            echo "===== $name: started in the tray as at login, then a window"
+            "$bin" --tray >/dev/null 2>&1 &
+            watch "$name-tray"
+            stop
+          }
+
+          round plain
+          pin
+          round pinned
+
+          echo "===== marking the bundle as an agent"
+          plutil -insert LSUIElement -bool true "$app/Contents/Info.plist"
+          codesign --force --sign - "$app"
+          touch "$app"
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+          round agent-pinned
+          defaults delete com.apple.dock persistent-apps
+          killall Dock
+          sleep 8
+          round agent-plain
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: shots
+          path: shots
