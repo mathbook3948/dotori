@@ -15,3 +15,4 @@ test("the app bundles the windows' font under the name the styles ask for", asyn
   expect(config).toContain("crates/app/fonts/KakaoSmallSans-Regular.ttf");
   expect(config).toContain("crates/app/fonts/KakaoSmallSans-Bold.ttf");
 });
+// probe
