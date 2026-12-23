@@ -4,6 +4,9 @@ import { shade, turnedDark } from "./shade";
 import { SAMPLE_WRAP_ASK } from "../src/link/sample";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const mobile = fileURLToPath(new URL("..", import.meta.url));
 const link = `${mobile}link/`;
@@ -195,21 +198,24 @@ async function taken(udid: string, name: string): Promise<void> {
   process.stdout.write(`shot ${name} ${logged.toString("base64")}\n`);
 }
 
-async function shadeOf(udid: string): Promise<number> {
-  const seen = `${mobile}shots/seen`;
-  await $`xcrun simctl io ${udid} screenshot ${seen}.png`.quiet();
-  await $`sips -z ${SHADE_SIDE} ${SHADE_SIDE} -s format bmp ${seen}.png --out ${seen}.bmp`.quiet();
-  const found = shade(
-    new Uint8Array(await Bun.file(`${seen}.bmp`).arrayBuffer()),
-  );
-  await $`rm -f ${seen}.png ${seen}.bmp`;
-  return found;
+async function shadeOf(png: string, scratch: string): Promise<number> {
+  const small = `${scratch}/small.bmp`;
+  await $`sips -z ${SHADE_SIDE} ${SHADE_SIDE} -s format bmp ${png} --out ${small}`.quiet();
+  return shade(new Uint8Array(await Bun.file(small).arrayBuffer()));
 }
 
-async function dark(udid: string, name: string, light: number): Promise<void> {
+async function dark(
+  udid: string,
+  name: string,
+  scratch: string,
+): Promise<void> {
+  const light = await shadeOf(`${mobile}shots/ios-${name}-light.png`, scratch);
+  const seen = `${scratch}/seen.png`;
+  await $`xcrun simctl ui ${udid} appearance dark`;
   let earlier = light;
   for (let tries = 0; tries < DARK_TRIES; tries += 1) {
-    const now = await shadeOf(udid);
+    await $`xcrun simctl io ${udid} screenshot ${seen}`.quiet();
+    const now = await shadeOf(seen, scratch);
     if (turnedDark(light, earlier, now)) {
       return;
     }
@@ -274,6 +280,7 @@ async function iosShot(): Promise<void> {
       text: IOS_BIG_TEXT,
     },
   ];
+  const scratch = await mkdtemp(join(tmpdir(), "dotori-shade-"));
   try {
     for (const { name, asked, text, languages, resized } of shots) {
       await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
@@ -294,12 +301,11 @@ async function iosShot(): Promise<void> {
         await Bun.sleep(SETTLE_MS);
       }
       await taken(udid, `ios-${name}-light`);
-      const light = await shadeOf(udid);
-      await $`xcrun simctl ui ${udid} appearance dark`;
-      await dark(udid, name, light);
+      await dark(udid, name, scratch);
       await taken(udid, `ios-${name}-dark`);
     }
   } finally {
+    await rm(scratch, { recursive: true, force: true });
     await $`xcrun simctl ui ${udid} content_size ${IOS_TEXT}`;
   }
   bundler.kill();
