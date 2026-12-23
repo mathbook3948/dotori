@@ -47,6 +47,7 @@ const IOS_PAGES = [
     route: "/setting?part=model&choosing=chat_model",
     pc: "",
   },
+  { name: "vault", route: "/setting?part=vault", pc: "" },
   { name: "bare-settings", route: "/settings", pc: "&bare=1" },
   { name: "bare-vault", route: "/setting?part=vault", pc: "&bare=1" },
   { name: "bare-memory", route: "/memory", pc: "&bare=1" },
