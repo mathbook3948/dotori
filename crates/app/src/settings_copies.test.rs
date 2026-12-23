@@ -896,6 +896,7 @@ fn a_part_dated_far_ahead_is_left_out_and_the_rest_is_taken() {
         }
     }
     let heard = Heard {
+        line: 0,
         public_key: String::from("key"),
         device: String::from("configured"),
         message: json!({

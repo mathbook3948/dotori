@@ -85,6 +85,7 @@ async fn list_providers_is_offered_only_while_there_is_a_provider_and_lists_ids(
 fn a_list_another_pc_sent_is_kept_and_a_broken_entry_is_skipped() {
     let fleet = Fleet::default();
     let heard = Heard {
+        line: 0,
         public_key: String::from("work-pc"),
         device: String::from("work"),
         message: json!({
@@ -117,6 +118,7 @@ fn a_list_another_pc_sent_is_kept_and_a_broken_entry_is_skipped() {
 fn a_pc_that_cannot_carry_the_conversation_says_so_and_one_that_says_nothing_can() {
     let fleet = Fleet::default();
     let heard = |key: &str, message: Value| Heard {
+        line: 0,
         public_key: key.to_owned(),
         device: key.to_owned(),
         message,

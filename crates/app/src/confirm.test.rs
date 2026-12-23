@@ -239,6 +239,7 @@ async fn a_declined_call_never_runs() {
 #[test]
 fn a_decision_passed_on_by_another_pc_reads_back() {
     let from = |message: Value| Heard {
+        line: 0,
         public_key: String::from("k"),
         device: String::from("d"),
         message,
@@ -408,6 +409,27 @@ async fn every_owner_tool_returns_at_once_and_what_came_of_it_arrives_on_the_dec
         owner.0.load(Ordering::SeqCst),
         dotori_mcp::browser::OWNER_TOOLS.len()
     );
+}
+
+#[tokio::test]
+async fn words_beside_a_call_that_asks_the_owner_to_act_go_out_and_beside_one_done_for_them_wait() {
+    let (asking, _, app) = asking();
+    let (outcomes, _heard) = mpsc::unbounded_channel();
+    let waits = Waits {
+        forms: forms(&app),
+        asking: Arc::new(asking),
+        owner: Arc::new(Counting(AtomicUsize::new(0))),
+        outcomes,
+    };
+
+    for tool in ASKS_THE_OWNER {
+        assert!(waits.waits_for_owner(&call(tool)), "{tool}");
+        assert!(!waits.holds_words(&call(tool)), "{tool}");
+    }
+    for tool in [dotori_mcp::browser::FILL_LOGIN, UPLOAD] {
+        assert!(waits.waits_for_owner(&call(tool)), "{tool}");
+        assert!(waits.holds_words(&call(tool)), "{tool}");
+    }
 }
 
 struct Echo;
