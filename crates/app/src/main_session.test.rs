@@ -1,4 +1,5 @@
 use std::sync::Mutex as StdMutex;
+use std::time::SystemTime;
 
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
@@ -31,15 +32,24 @@ impl Inbox for Kept {
 }
 
 fn said(text: &str) -> Incoming {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
     Incoming {
-        id: ExternalMessageId::new("1"),
+        id: ExternalMessageId::new(format!("said-{n}")),
         place: Place::new("main"),
         sender_id: ExternalUserId::new("owner"),
         sender_name: String::from("owner"),
         content: Content::parse(text.to_owned()).expect("content"),
         audience: Audience::Owner,
         at: None,
+        pc: Some(String::from("집")),
+    }
+}
+
+fn from_phone(text: &str) -> Incoming {
+    Incoming {
         pc: None,
+        ..said(text)
     }
 }
 
@@ -63,7 +73,7 @@ async fn words_reach_the_agent_while_it_runs_here_and_wait_otherwise() {
         .lock()
         .expect("unpoisoned")
         .iter()
-        .map(|(content, _, _)| content.as_str().to_owned())
+        .map(|said| said.incoming.content.as_str().to_owned())
         .collect();
     assert_eq!(waiting, ["나중"]);
 }
@@ -121,32 +131,52 @@ async fn words_that_wait_keep_the_time_they_were_said() {
         .lock()
         .expect("unpoisoned")
         .iter()
-        .map(|(_, _, at)| *at)
+        .map(|said| said.incoming.at)
         .collect();
     assert_eq!(kept, [Some(at)]);
 }
 
 #[tokio::test]
-async fn words_typed_here_name_this_pc_and_words_from_another_keep_theirs() {
+async fn words_the_agent_already_has_are_not_handed_to_it_again() {
     let route = Route::new(None, String::from("집"));
     let agent = Arc::new(Kept::default());
     let (app, _) = AppChannel::bind().expect("bound");
+    let sent = from_phone("한 번만");
+    route.push(sent.clone()).await.expect("kept");
+    route.push(sent.clone()).await.expect("kept");
+
     route
         .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &app)
         .await;
-    let mut elsewhere = said("저기서");
-    elsewhere.pc = Some(String::from("회사"));
+    route.push(sent).await.expect("pushed");
 
-    route.push(said("여기서")).await.expect("pushed");
-    route.push(elsewhere).await.expect("pushed");
+    assert_eq!(agent.held(), [(String::from("한 번만"), None)]);
+}
 
-    assert_eq!(
-        agent.held(),
-        [
-            (String::from("여기서"), Some(String::from("집"))),
-            (String::from("저기서"), Some(String::from("회사"))),
-        ]
-    );
+struct Shuts(Kept);
+
+impl Inbox for Shuts {
+    fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
+        Box::pin(async move {
+            self.0.push(incoming).await?;
+            Err(InboxClosedError)
+        })
+    }
+}
+
+#[tokio::test]
+async fn words_an_agent_did_not_take_still_reach_the_next_one() {
+    let route = Route::new(None, String::from("집"));
+    let (app, _) = AppChannel::bind().expect("bound");
+    route.push(said("먼저")).await.expect("kept");
+    route.hand_to(Arc::new(Shuts(Kept::default())), &app).await;
+
+    let agent = Arc::new(Kept::default());
+    route
+        .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &app)
+        .await;
+
+    assert_eq!(agent.texts(), ["먼저"]);
 }
 
 #[tokio::test]
@@ -547,7 +577,11 @@ mod two_pcs {
             .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &main_app)
             .await;
 
-        pcs.later_route.push(said("회사에서")).await.expect("sent");
+        let typed_there = Incoming {
+            pc: Some(String::from("회사")),
+            ..said("회사에서")
+        };
+        pcs.later_route.push(typed_there).await.expect("sent");
         pcs.main_route.push(said("집에서")).await.expect("pushed");
 
         until(
@@ -560,10 +594,178 @@ mod two_pcs {
         assert_eq!(
             held,
             [
-                (String::from("집에서"), Some(String::from("main"))),
+                (String::from("집에서"), Some(String::from("집"))),
                 (String::from("회사에서"), Some(String::from("later"))),
             ]
         );
+    }
+
+    fn shown(app: &AppChannel, wanted: &str) -> usize {
+        app.backlog()
+            .lines
+            .iter()
+            .filter(|line| {
+                matches!(
+                    serde_json::from_str(line),
+                    Ok(ToWindow::Owner { text, .. }) if text == wanted
+                )
+            })
+            .count()
+    }
+
+    #[tokio::test]
+    async fn words_from_a_phone_on_another_pc_name_no_pc_and_reach_the_main_session_once() {
+        let main_app = app();
+        let pcs = two_pcs(Arc::clone(&main_app), app(), &[]).await;
+        let agent = Arc::new(Kept::default());
+        pcs.main_route
+            .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &main_app)
+            .await;
+        let sent = from_phone("폰에서");
+
+        pcs.later_route.push(sent.clone()).await.expect("sent");
+        pcs.later_route.push(sent.clone()).await.expect("sent");
+        pcs.later_route.push(said("끝")).await.expect("sent");
+        until("the last words reach the main session", || {
+            agent.texts().iter().any(|text| text == "끝")
+        })
+        .await;
+        pcs.main_route.push(sent).await.expect("pushed");
+
+        assert_eq!(agent.texts(), ["폰에서", "끝"]);
+        assert_eq!(agent.held()[0].1, None);
+        assert_eq!(shown(&main_app, "폰에서"), 1);
+    }
+
+    #[tokio::test]
+    async fn words_from_another_pc_that_a_stopping_agent_does_not_take_go_to_the_next_agent() {
+        let main_app = app();
+        let pcs = two_pcs(Arc::clone(&main_app), app(), &[]).await;
+        pcs.main_route
+            .hand_to(Arc::new(Shuts(Kept::default())), &main_app)
+            .await;
+
+        pcs.later_route
+            .push(from_phone("폰에서"))
+            .await
+            .expect("sent");
+        until("the words wait on the main PC", || {
+            pcs.main_route.waiting.lock().expect("unpoisoned").len() == 1
+        })
+        .await;
+        let agent = Arc::new(Kept::default());
+        pcs.main_route
+            .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &main_app)
+            .await;
+
+        assert_eq!(agent.texts(), ["폰에서"]);
+        assert_eq!(shown(&main_app, "폰에서"), 1);
+    }
+
+    #[tokio::test]
+    async fn words_sent_at_once_from_another_pc_come_once_and_in_order() {
+        let main_app = app();
+        let pcs = two_pcs(Arc::clone(&main_app), app(), &[]).await;
+        let agent = Arc::new(Kept::default());
+        pcs.main_route
+            .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &main_app)
+            .await;
+        let texts: Vec<String> = (0..20).map(|n| format!("말 {n}")).collect();
+
+        let sending = texts.iter().map(|text| pcs.later_route.push(said(text)));
+        let sending: Vec<_> = sending.collect();
+        let flushing = Arc::clone(&pcs.later_route);
+        let other = tokio::spawn(async move { flushing.flush().await });
+        for sent in sending {
+            sent.await.expect("sent");
+        }
+        other.await.expect("flushed");
+
+        until("every word comes", || agent.texts().len() >= 20).await;
+        assert_eq!(agent.texts(), texts);
+        assert!(
+            pcs.later_route
+                .waiting
+                .lock()
+                .expect("unpoisoned")
+                .is_empty()
+        );
+    }
+
+    struct Files(StdMutex<Vec<Attachment>>);
+
+    impl Inbox for Files {
+        fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
+            self.0
+                .lock()
+                .expect("unpoisoned")
+                .extend(incoming.content.attachments().iter().cloned());
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_kept_on_another_pc_comes_whole_and_one_with_its_own_place_there_by_path() {
+        let folder = std::env::temp_dir().join(format!("dotori-said-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let kept_in = folder.join("work/attachments");
+        std::fs::create_dir_all(&kept_in).expect("folder");
+        dotori_connectors::attachment::attachments_in(kept_in.clone());
+        let photo = kept_in.join("beach.png");
+        std::fs::write(&photo, b"\x89PNG\r\n\x1a\n waves").expect("written");
+        let own_place = folder.join("notes.txt");
+        std::fs::write(&own_place, b"notes").expect("written");
+        let main_app = app();
+        let pcs = two_pcs(Arc::clone(&main_app), app(), &[]).await;
+        let agent = Arc::new(Files(StdMutex::new(Vec::new())));
+        pcs.main_route
+            .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &main_app)
+            .await;
+        let files = [&photo, &own_place]
+            .map(|path| dotori_connectors::attachment::describe(path).expect("described"));
+
+        let sent = Incoming {
+            content: Content::with_attachments("사진", files.to_vec()).expect("content"),
+            ..from_phone("사진")
+        };
+        pcs.later_route.push(sent).await.expect("sent");
+
+        until("the files reach the main session", || {
+            agent.0.lock().expect("unpoisoned").len() == 2
+        })
+        .await;
+        let came = agent.0.lock().expect("unpoisoned").clone();
+        assert_eq!(came[0].pc, None);
+        assert_ne!(came[0].path, files[0].path);
+        assert!(came[0].image.is_some());
+        assert_eq!(
+            std::fs::read(&came[0].path).expect("kept"),
+            std::fs::read(&photo).expect("read")
+        );
+        assert_eq!(came[1].pc.as_deref(), Some("later"));
+        assert_eq!(came[1].path, files[1].path);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[tokio::test]
+    async fn words_the_main_session_took_are_known_as_taken_on_the_other_pcs() {
+        let main_app = app();
+        let pcs = two_pcs(Arc::clone(&main_app), app(), &[]).await;
+        let sent = from_phone("메인에서");
+        until("the later PC follows the main one", || {
+            main_app.show_said(&said("준비"), String::from("elsewhere"));
+            shown(&pcs.later_app, "준비") > 0
+        })
+        .await;
+
+        main_app.show_said(&sent, String::from("elsewhere"));
+        until("the later PC shows it", || {
+            shown(&pcs.later_app, "메인에서") == 1
+        })
+        .await;
+        pcs.later_app.show_said(&sent, String::from("elsewhere"));
+
+        assert_eq!(shown(&pcs.later_app, "메인에서"), 1);
     }
 }
 
@@ -601,7 +803,7 @@ async fn words_this_pc_has_not_handed_over_when_it_lets_the_main_session_go_stay
         .lock()
         .expect("unpoisoned")
         .iter()
-        .map(|(content, _, _)| content.as_str().to_owned())
+        .map(|said| said.incoming.content.as_str().to_owned())
         .collect();
     assert_eq!(waiting, ["다음", "나중"]);
 }

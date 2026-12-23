@@ -16,10 +16,15 @@ use crate::support::home::keep;
 use crate::support::home::part;
 use crate::support::home::until_kept;
 
+/// The ports test PCs listen on: below the range every system hands out on its own to a socket
+/// bound to port 0, which is what the other tests running beside this one ask for.
+const PEER_PORTS: std::ops::Range<u16> = 20_000..30_000;
+
 /// The port the PC at `home` listens on for the others: a free one of its own for each home, so
 /// that tests whose PCs listen run side by side, in one test process or in several. A process
 /// holds a lock on a file named for each port it hands out until it ends, so no other test
-/// process takes the same port meanwhile.
+/// process takes the same port meanwhile. The port is not one the system could give away between
+/// this call and the PC's own bind, as a port found by binding to port 0 is.
 pub fn peer_port(home: &Path) -> u16 {
     static PORTS: Mutex<BTreeMap<PathBuf, (u16, std::fs::File)>> = Mutex::new(BTreeMap::new());
     let mut ports = PORTS.lock().expect("unpoisoned");
@@ -28,11 +33,10 @@ pub fn peer_port(home: &Path) -> u16 {
     }
     let claims = std::env::temp_dir().join("dotori-e2e-ports");
     std::fs::create_dir_all(&claims).expect("a folder for claimed ports");
-    loop {
-        let port = std::net::TcpListener::bind(("0.0.0.0", 0))
-            .and_then(|free| free.local_addr())
-            .expect("a free port")
-            .port();
+    let span = PEER_PORTS.end - PEER_PORTS.start;
+    let first = u16::try_from(std::process::id() % u32::from(span)).expect("within the span");
+    for step in 0..span {
+        let port = PEER_PORTS.start + (first + step) % span;
         if ports.values().any(|(taken, _)| *taken == port) {
             continue;
         }
@@ -42,11 +46,12 @@ pub fn peer_port(home: &Path) -> u16 {
             .write(true)
             .open(claims.join(port.to_string()))
             .expect("a claim file");
-        if claim.try_lock().is_ok() {
+        if claim.try_lock().is_ok() && std::net::TcpListener::bind(("0.0.0.0", port)).is_ok() {
             ports.insert(home.to_path_buf(), (port, claim));
             return port;
         }
     }
+    panic!("no free port for a test PC in {PEER_PORTS:?}");
 }
 
 /// A code that joins the PC at `first`, as its windows hand one out.

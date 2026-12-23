@@ -125,8 +125,10 @@ pub struct Gap {
 }
 
 impl Gap {
-    pub fn covers(&self, at: SystemTime) -> bool {
-        self.from.is_none_or(|from| from < at) && at < self.to
+    /// Whether another PC may have done, unheard, what came due at `at` and is done up to
+    /// `within` later.
+    pub fn covers(&self, at: SystemTime, within: Duration) -> bool {
+        self.from.is_none_or(|from| from < at + within) && at < self.to
     }
 }
 
@@ -369,13 +371,17 @@ impl Book {
         }
     }
 
+    fn slept(&self, now: Moment) -> bool {
+        now.since(&self.awake) >= self.pace.ttl
+    }
+
     /// Notes that this PC is running at `now`, and says whether it could not run for a whole
     /// lease before, as when it slept. What it knew then about the others is old news: the
     /// lines it had may be long gone, and the others may hold other jobs now. So it waits to
     /// hear them again as if it just started, and its keeper hangs up those lines so they link
     /// again.
     pub fn woke(&mut self, now: Moment) -> bool {
-        let slept = now.since(&self.awake) >= self.pace.ttl;
+        let slept = self.slept(now);
         self.awake = now;
         if slept {
             self.started = now;
@@ -541,10 +547,21 @@ impl Keeper {
         self.step();
     }
 
-    /// Takes a message about leases from another PC. Says whether it was one.
+    /// Takes a message about leases from another PC. Says whether it was one. One that waited
+    /// while this PC slept is no word of who holds what now, so it counts for nothing, also when
+    /// it is the first sign that this PC woke.
     pub fn hear(&self, heard: &Heard) -> bool {
         let now = Moment::now();
-        match heard.message.get("kind").and_then(Value::as_str) {
+        let slept = self.book.lock().expect("unpoisoned").slept(now);
+        if slept {
+            self.step_at(now);
+        }
+        let kind = heard.message.get("kind").and_then(Value::as_str);
+        if matches!(kind, Some("leases" | "agreed" | "released")) && self.hub.from_ended_line(heard)
+        {
+            return true;
+        }
+        match kind {
             Some("linked") => {
                 let known = self.book.lock().expect("unpoisoned").known(now);
                 let leases: Vec<Value> = known

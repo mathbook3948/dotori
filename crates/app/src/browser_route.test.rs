@@ -105,6 +105,7 @@ async fn an_answer_from_the_browsers_pc_reaches_the_call_waiting_for_it() {
         .expect("unpoisoned")
         .insert(7, (String::from("b"), tx));
     let from = |key: &str, message: Value| Heard {
+        line: 0,
         public_key: key.to_owned(),
         device: key.to_owned(),
         message,
@@ -568,6 +569,7 @@ async fn a_call_the_caller_gave_up_on_is_stopped_and_only_by_that_caller() {
         .expect("unpoisoned")
         .insert((String::from("a"), 3), task.abort_handle());
     let from = |key: &str| Heard {
+        line: 0,
         public_key: key.to_owned(),
         device: key.to_owned(),
         message: json!({ "kind": "tool_cancel", "id": 3 }),

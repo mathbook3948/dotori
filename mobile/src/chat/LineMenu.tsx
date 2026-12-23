@@ -1,11 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import Animated from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Quote } from "../link/link";
 import { palettes, placed, spacing, type Scheme } from "../theme";
 import { ICON, MENU_ROW, MENU_WIDTH, moving, type Sheet } from "./look";
 import { actsOn } from "./acts";
 import { Glass } from "./Glass";
+import { heldPlace } from "./held";
 import { Said } from "./Said";
 import type { Held } from "./store";
 import { chat } from ".";
@@ -21,41 +23,55 @@ export function LineMenu({
   readonly scheme: Scheme;
   readonly onQuote: (quote: Quote) => void;
 }) {
-  const { line, frame } = held;
+  const { line, room } = held;
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const owner = line.speaker === "owner";
 
   const items = actsOn(line, onQuote);
 
-  const tall = items.length * MENU_ROW + spacing.sm;
-  const below = frame.y + frame.height + spacing.md;
-  const top =
-    below + tall <= height - spacing.xl
-      ? below
-      : Math.max(spacing.xl, frame.y - spacing.md - tall);
-  const left = owner
-    ? Math.max(spacing.lg, frame.x + frame.width - MENU_WIDTH)
-    : Math.min(frame.x, width - spacing.lg - MENU_WIDTH);
+  const { band, lifts, bubble, menu } = heldPlace(
+    held,
+    owner ? "owner" : "assistant",
+    { width: MENU_WIDTH, height: items.length * MENU_ROW + spacing.sm },
+    {
+      width,
+      band: {
+        top: Math.max(room.y, insets.top),
+        bottom: Math.min(room.y + room.height, height - insets.bottom),
+      },
+    },
+  );
 
-  const lifted = placed({ left: frame.x, top: frame.y, width: frame.width });
-  const menuAt = placed({ left, top });
+  const liftedRoom = placed({ top: band.top, height: band.bottom - band.top });
+  const lifted = placed({
+    left: bubble.left,
+    top: bubble.top - band.top,
+    width: bubble.width,
+  });
+  const menuAt = placed(menu);
 
   return (
     <View testID="line-menu" style={styles.overlay}>
-      <Animated.View style={[styles.scrim, moving.scrim]}>
-        <Pressable testID="scrim" style={styles.overlay} onPress={chat.letGo} />
-      </Animated.View>
+      <Animated.View style={[styles.scrim, moving.scrim]} />
+      <View style={[styles.liftedRoom, liftedRoom]}>
+        <Animated.View
+          testID="lifted"
+          style={[
+            styles.lifted,
+            owner ? styles.ownerBubble : styles.assistantBubble,
+            lifts ? moving.lifted : null,
+            lifted,
+          ]}
+        >
+          <Said line={line} styles={styles} />
+        </Animated.View>
+      </View>
+      <Pressable testID="scrim" style={styles.overlay} onPress={chat.letGo} />
       <Animated.View
-        style={[
-          styles.lifted,
-          owner ? styles.ownerBubble : styles.assistantBubble,
-          moving.lifted,
-          lifted,
-        ]}
+        testID="held-menu"
+        style={[styles.menuPlace, moving.menu, menuAt]}
       >
-        <Said line={line} styles={styles} />
-      </Animated.View>
-      <Animated.View style={[styles.menuPlace, moving.menu, menuAt]}>
         <Glass styles={styles} scheme={scheme} shape="menu">
           {items.map((item) => (
             <Pressable

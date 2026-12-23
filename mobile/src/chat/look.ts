@@ -6,6 +6,7 @@ import { Platform, StyleSheet } from "react-native";
 import { css } from "react-native-reanimated";
 import { moves } from "../character/look";
 import { HEAD_BUTTON } from "../page/look";
+import { LIFT } from "./held";
 import {
   inkOn,
   motion,
@@ -67,7 +68,7 @@ const fadeIn = css.keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
 
 const grow = css.keyframes({
   from: { transform: [{ scale: 1 }] },
-  to: { transform: [{ scale: 1.04 }] },
+  to: { transform: [{ scale: LIFT }] },
 });
 
 const glow = css.keyframes({
@@ -1222,6 +1223,12 @@ function sheet(scheme: Scheme) {
     },
     overlay: { ...StyleSheet.absoluteFill },
     scrim: { ...StyleSheet.absoluteFill, backgroundColor: palette.scrim },
+    liftedRoom: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      overflow: "hidden",
+    },
     lifted: { position: "absolute" },
     menuPlace: { position: "absolute" },
     menu: {

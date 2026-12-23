@@ -1,4 +1,4 @@
-use crate::window::identity;
+use crate::identity;
 
 /// Strings more than one window or the tray shows.
 #[derive(Debug)]

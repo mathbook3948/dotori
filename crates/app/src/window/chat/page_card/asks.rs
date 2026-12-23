@@ -15,9 +15,9 @@ use gpui::prelude::*;
 use gpui::px;
 
 use crate::asked;
+use crate::identity::Particle;
+use crate::identity::called;
 use crate::window::focus::TabStopExt;
-use crate::window::identity::Particle;
-use crate::window::identity::called;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::parts;
