@@ -16,7 +16,10 @@ const COLORS: art::Colors = art::Colors {
     nut: "#C98A4B",
     tile: "#F7F3EE",
 };
-const SIDES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
+/// Every size Windows 11 shows an app's icon at in the title bar, on the taskbar and in the Start
+/// menu, from 100% to 400% display scale, so it scales none there, and 128 for Explorer's large
+/// icons.
+const SIDES: [u32; 15] = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256];
 
 fn main() {
     println!("cargo:rerun-if-changed=src/window/acorn.svg");
