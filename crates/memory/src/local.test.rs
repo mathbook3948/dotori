@@ -163,3 +163,38 @@ fn background_embedding_waits_while_a_query_is_asked() {
     assert_eq!(finished.recv_timeout(Duration::from_secs(5)), Ok(()));
     worker.join().expect("joined");
 }
+
+#[tokio::test]
+#[ignore = "temporary: prints vectors for texts"]
+async fn temporary_vectors_for_texts() {
+    let models = std::env::temp_dir().join("dotori-models-test");
+    let texts = std::fs::read_to_string("fixtures/tmp-vectors/texts.jsonl").expect("texts");
+    let mut locals = std::collections::HashMap::new();
+    for (at, line) in texts.lines().enumerate() {
+        let row: serde_json::Value = serde_json::from_str(line).expect("json");
+        let model = if row["model"] == "ko" {
+            LocalModel::Korean
+        } else {
+            LocalModel::English
+        };
+        let key = row["model"].as_str().expect("model").to_owned();
+        if !locals.contains_key(&key) {
+            let local = Local::new(model, &models);
+            local.prepare().await.expect("downloaded");
+            locals.insert(key.clone(), local);
+        }
+        let wanted = if row["use"] == "query" {
+            Use::Query
+        } else {
+            Use::Record
+        };
+        let text = row["text"].as_str().expect("text").to_owned();
+        let made = locals[&key].embed(&[text], wanted).await.expect("vector");
+        let hex: String = made[0]
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        println!("VEC {at} {hex}");
+    }
+}
