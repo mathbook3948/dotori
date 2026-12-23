@@ -23,11 +23,13 @@ const TARGET = join(
 const KEPT = join(TARGET, "kept");
 const BUILT_FROM = join(KEPT, "from");
 
-export function builtFrom(manifest: string, lock: string): string {
+export function builtFrom(
+  place: string,
+  manifest: string,
+  lock: string,
+): string {
   return new Bun.CryptoHasher("sha256")
-    .update(manifest)
-    .update("\n")
-    .update(lock)
+    .update(JSON.stringify([place, manifest, lock]))
     .digest("hex");
 }
 
@@ -50,7 +52,11 @@ export function programIn(messages: string): string | null {
 }
 
 async function program(): Promise<string> {
-  const from = builtFrom(MANIFEST, readFileSync(LOCK, "utf8"));
+  const from = builtFrom(
+    MANIFEST,
+    readFileSync(MANIFEST, "utf8"),
+    readFileSync(LOCK, "utf8"),
+  );
   if (existsSync(BUILT_FROM)) {
     const [was, name] = readFileSync(BUILT_FROM, "utf8").split("\n");
     if (was === from && name !== undefined && existsSync(join(KEPT, name))) {
