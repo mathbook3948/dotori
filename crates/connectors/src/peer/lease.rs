@@ -79,6 +79,11 @@ impl Moment {
         }
     }
 
+    /// This moment as the PC's clock shows it.
+    pub fn wall(&self) -> SystemTime {
+        self.wall
+    }
+
     pub fn since(&self, earlier: &Self) -> Duration {
         let steady = self.steady.saturating_duration_since(earlier.steady);
         let wall = self.wall.duration_since(earlier.wall).unwrap_or_default();
@@ -107,6 +112,24 @@ impl Holding {
     }
 }
 
+/// The time before a claim in which another PC may have done the job without this PC knowing,
+/// as while this PC slept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gap {
+    /// The PC last known to hold the job, if this PC heard of any since it started.
+    pub holder: Option<String>,
+    /// When that PC was last heard to hold it.
+    pub from: Option<SystemTime>,
+    /// When this PC claimed the job.
+    pub to: SystemTime,
+}
+
+impl Gap {
+    pub fn covers(&self, at: SystemTime) -> bool {
+        self.from.is_none_or(|from| from < at) && at < self.to
+    }
+}
+
 /// What this PC knows about who holds each job. It decides; the keeper below talks.
 #[derive(Debug)]
 pub struct Book {
@@ -116,6 +139,8 @@ pub struct Book {
     awake: Moment,
     jobs: BTreeMap<String, Holding>,
     released: BTreeMap<String, u64>,
+    known: BTreeMap<String, (String, Moment)>,
+    gaps: BTreeMap<String, Gap>,
 }
 
 impl Book {
@@ -131,6 +156,8 @@ impl Book {
             awake: now,
             jobs: BTreeMap::new(),
             released: BTreeMap::new(),
+            known: BTreeMap::new(),
+            gaps: BTreeMap::new(),
         }
     }
 
@@ -173,6 +200,7 @@ impl Book {
             return;
         }
         let at = now.earlier_by(age);
+        self.know(job, holder, at);
         let wins = match self.jobs.get(job) {
             None => true,
             Some(known) => {
@@ -198,6 +226,27 @@ impl Book {
         }
     }
 
+    fn know(&mut self, job: &str, holder: &str, at: Moment) {
+        let newer = self
+            .known
+            .get(job)
+            .is_none_or(|(_, known)| known.wall <= at.wall);
+        if newer {
+            self.known.insert(job.to_owned(), (holder.to_owned(), at));
+        }
+    }
+
+    /// The time before this PC's claim of `job` in which another PC may have done it unheard,
+    /// while this PC holds it.
+    pub fn gap(&self, job: &str) -> Option<&Gap> {
+        self.gaps.get(job).filter(|_| self.holds(job))
+    }
+
+    /// Notes that no other PC there is could have done `job` before this PC's claim.
+    pub fn nothing_unheard(&mut self, job: &str) {
+        self.gaps.remove(job);
+    }
+
     /// The term `job` was let go after, when a claim of it in `term` is too old to count.
     pub fn let_go_after(&self, job: &str, term: u64) -> Option<u64> {
         self.released
@@ -207,13 +256,14 @@ impl Book {
     }
 
     /// Takes in that the holder of `job` let it go after `term`.
-    pub fn released(&mut self, job: &str, term: u64) {
+    pub fn released(&mut self, job: &str, term: u64, now: Moment) {
         if self
             .jobs
             .get(job)
             .is_some_and(|holding| holding.term <= term)
+            && let Some(holding) = self.jobs.remove(job)
         {
-            self.jobs.remove(job);
+            self.know(job, &holding.holder, now);
         }
         let mark = self.released.entry(job.to_owned()).or_default();
         *mark = (*mark).max(term);
@@ -237,6 +287,17 @@ impl Book {
             .max()
             .unwrap_or(0)
             .saturating_add(1);
+        let known = self.known.get(job);
+        self.gaps.insert(
+            job.to_owned(),
+            Gap {
+                holder: known
+                    .map(|(holder, _)| holder.clone())
+                    .filter(|holder| *holder != self.own),
+                from: known.map(|(_, at)| at.wall),
+                to: now.wall,
+            },
+        );
         self.jobs
             .insert(job.to_owned(), Holding::new(&self.own, term, now));
         Some(term)
@@ -303,6 +364,8 @@ impl Book {
             && holding.holder == self.own
         {
             holding.heard = now;
+            let own = self.own.clone();
+            self.know(job, &own, now);
         }
     }
 
@@ -464,6 +527,11 @@ impl Keeper {
             .confirmed(job, &linked)
     }
 
+    /// The time before this PC took `job` in which another PC may have done it unheard.
+    pub fn gap(&self, job: &str) -> Option<Gap> {
+        self.book.lock().expect("unpoisoned").gap(job).cloned()
+    }
+
     fn linked(&self) -> BTreeSet<String> {
         self.hub.linked().into_iter().map(|(key, _)| key).collect()
     }
@@ -593,7 +661,10 @@ impl Keeper {
                     heard.message.get("job").and_then(Value::as_str),
                     heard.message.get("term").and_then(Value::as_u64),
                 ) {
-                    self.book.lock().expect("unpoisoned").released(job, term);
+                    self.book
+                        .lock()
+                        .expect("unpoisoned")
+                        .released(job, term, Moment::now());
                     self.step();
                 }
                 true
@@ -614,7 +685,10 @@ impl Keeper {
             .into_iter()
             .find_map(|(held, term)| (held == job).then_some(term));
         if let Some(term) = term {
-            self.book.lock().expect("unpoisoned").released(job, term);
+            self.book
+                .lock()
+                .expect("unpoisoned")
+                .released(job, term, Moment::now());
             self.hub
                 .broadcast(&json!({ "kind": "released", "job": job, "term": term }));
             self.tell();
@@ -626,7 +700,10 @@ impl Keeper {
         self.stopping.store(true, Ordering::SeqCst);
         let held = self.book.lock().expect("unpoisoned").held();
         for (job, term) in held {
-            self.book.lock().expect("unpoisoned").released(&job, term);
+            self.book
+                .lock()
+                .expect("unpoisoned")
+                .released(&job, term, Moment::now());
             self.hub
                 .broadcast(&json!({ "kind": "released", "job": job, "term": term }));
         }
@@ -656,6 +733,7 @@ impl Keeper {
             told.retain(|key| linked.contains(key));
             self.hub.approved().iter().all(|key| told.contains(key))
         };
+        let alone = self.hub.approved().is_empty();
         let mut said = Vec::new();
         {
             let mut book = self.book.lock().expect("unpoisoned");
@@ -663,11 +741,13 @@ impl Keeper {
                 everyone_told
             } else {
                 self.told.lock().expect("unpoisoned").clear();
-                self.hub.approved().is_empty()
+                alone
             };
             if !self.stopping.load(Ordering::SeqCst) {
                 for job in self.wanted.lock().expect("unpoisoned").iter() {
-                    book.claim(job, now, everyone_told);
+                    if book.claim(job, now, everyone_told).is_some() && alone {
+                        book.nothing_unheard(job);
+                    }
                 }
             }
             for (job, term) in book.held() {

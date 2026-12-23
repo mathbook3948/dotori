@@ -25,7 +25,6 @@ use crate::words::words;
 use super::super::SettingsView;
 use super::super::fields::masked_field;
 use super::super::vault::vault_failed;
-use super::CONNECTOR_ASK;
 use super::CONNECTOR_KIND;
 use super::ConnectorBad;
 use super::ConnectorForm;
@@ -135,7 +134,6 @@ impl SettingsView {
         self.connector_note = None;
         self.connector_bad = None;
         self.slides.remove(CONNECTOR_KIND);
-        self.slides.remove(CONNECTOR_ASK);
         cx.notify();
     }
 
@@ -144,7 +142,6 @@ impl SettingsView {
         self.connector_note = None;
         self.connector_bad = None;
         self.slides.remove(CONNECTOR_KIND);
-        self.slides.remove(CONNECTOR_ASK);
         cx.notify();
     }
 

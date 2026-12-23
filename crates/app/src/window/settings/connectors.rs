@@ -450,4 +450,3 @@ fn worst_state<'a>(states: impl Iterator<Item = &'a State>) -> Option<&'a State>
 }
 
 const CONNECTOR_KIND: &str = "connector-kind";
-const CONNECTOR_ASK: &str = "connector-ask";

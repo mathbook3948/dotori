@@ -347,7 +347,7 @@ fn log_in_card() -> Card {
         buttons: vec![
             button("거절", false),
             button("로그인", true),
-            button("로그인, 다음부터 묻지 않기", false),
+            button("로그인 (다음부터 자동)", false),
         ],
     }
 }
@@ -375,7 +375,7 @@ fn a_card_with_more_than_two_buttons_puts_each_on_its_own_row() {
     assert_eq!(three["inline_keyboard"].as_array().expect("rows").len(), 3);
     assert_eq!(
         three["inline_keyboard"][2][0],
-        json!({ "text": "로그인, 다음부터 묻지 않기", "callback_data": "00112233445566778899aabb:2" })
+        json!({ "text": "로그인 (다음부터 자동)", "callback_data": "00112233445566778899aabb:2" })
     );
     assert_eq!(two["inline_keyboard"][0].as_array().expect("row").len(), 2);
 }
@@ -515,7 +515,7 @@ async fn a_card_is_posted_with_its_keyboard_and_settled_by_editing_it_away() {
         .settle(
             posted.clone(),
             Some(log_in_card()),
-            String::from("민지 님이 허락했어요"),
+            String::from("민지 님이 승인했어요"),
         )
         .await
         .expect("settled");
@@ -544,7 +544,7 @@ async fn a_card_is_posted_with_its_keyboard_and_settled_by_editing_it_away() {
         edited["text"]
             .as_str()
             .expect("text")
-            .ends_with("\n\n민지 님이 허락했어요")
+            .ends_with("\n\n민지 님이 승인했어요")
     );
 }
 

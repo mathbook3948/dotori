@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.9
+
+- dotori runs safe commands and file changes without asking. It lets commands that only read run at once, never runs one that would wreck the PC, and leaves the rest to the background model, which stops what could do harm. A connector can be set to Automatic to be judged the same way. To be asked every time as before, turn off "Auto-run safe commands" in the settings.
+- Search the whole conversation from the magnifier beside the menu button, or with Ctrl+F (Cmd+F on a Mac). A line you pick opens in the conversation, however old it is.
+- dotori reads the text of scanned PDF pages.
+- Answers start sooner: dotori calls the model as soon as you speak instead of waiting 1.5 seconds first, and messages between its windows and linked PCs go out at once.
+- The browser signs in through a window a page opens at another site, such as a "sign in with" button.
+- A skill dotori made from watching a site no longer waits for you to confirm it.
+- The microphone takes the send button's place while there is nothing to send, and your own messages are in white on a slightly deeper color.
+- A long text pasted into the chat or into the browser arrives whole, and what you typed in a form card stays when the window connects again.
+- A message that came while dotori was stopping is answered at the next start.
+- Connectors changed in two windows at once are all kept, and a request from a coding agent on another PC still waits for your answer after the main PC restarts.
+- A routine runs once at each time when your PCs were out of touch with each other, instead of once on each PC.
+- Discord takes more than ten files at a time, long Slack threads are read to their end, and line breaks stay in messages that mention dotori.
+- Unless you picked a model yourself, the chat runs on Claude Sonnet 5.6 when it uses Anthropic, and the reasoning effort starts at medium instead of high. What you set yourself stays.
+- The settings and messages say more plainly what each choice does.
+- Many smaller faults in memory, routines, connectors, usage counts, desktop control and the browser are fixed.
+- The Windows icon fills its place in the taskbar and the Start menu, and a picker in the settings shows a name in full only when it is cut.
+- PCs on 0.1.8 stay linked.
+
 ## 0.1.8
 
 - The browser opens again when a browser an earlier dotori left behind still ran on dotori's own profile, or a crashed browser left a lock under an old host name. When a start still fails, dotori says why instead of asking you to close your own Chrome or Edge.

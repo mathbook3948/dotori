@@ -99,7 +99,7 @@ fn talk(cx: &mut TestAppContext) -> (Entity<ChatView>, &mut VisualTestContext, W
     }
     wired
         .updates
-        .send(Update::Event(ToWindow::Live))
+        .send(Update::Event(ToWindow::Live { at: 0 }))
         .expect("sent");
     frames(cx);
     cx.update(|window, cx| window.focus(&view.read(cx).input.focus_handle(cx)));

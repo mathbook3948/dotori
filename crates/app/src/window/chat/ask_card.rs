@@ -22,8 +22,6 @@ use crate::asked::is_own;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::CHEVRON_ICON;
 use crate::window::icons::CHEVRON_UP_ICON;
-use crate::window::identity::Particle;
-use crate::window::identity::called;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::now;
 use crate::window::parts::Card;
@@ -206,7 +204,7 @@ impl ChatView {
                     div()
                         .flex_1()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(asked::title(tool, &called(Particle::Subject))),
+                        .child(asked::title(tool)),
                 ),
             )
             .when(!own, |card| {

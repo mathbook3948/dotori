@@ -11,6 +11,7 @@ use std::time::Duration;
 use std::time::SystemTime;
 
 use dotori_core::channel::Inbox;
+use dotori_core::clock::now_ms;
 use dotori_core::message::Attachment;
 use dotori_core::message::Content;
 use serde_json::Value;
@@ -41,6 +42,8 @@ use dotori_link::wire::Outbox;
 
 use super::Decision;
 use super::Hub;
+use super::NAME_LONGEST;
+use super::NAMES_KEPT;
 use super::Published;
 use super::Split;
 use super::kept;
@@ -194,12 +197,17 @@ impl In {
             Self::Tcp { reader, line } => match next_line(reader, line, LINE_LONGEST).await {
                 Ok(true) => Some(serde_json::from_slice(line).ok().map(|said| match said {
                     FromWindow::Say {
-                        text, files, quote, ..
+                        text,
+                        files,
+                        quote,
+                        id,
+                        ..
                     } => FromWindow::Say {
                         text,
                         files,
                         carried: Vec::new(),
                         quote,
+                        id,
                     },
                     said => said,
                 })),
@@ -212,12 +220,14 @@ impl In {
                         text,
                         carried,
                         quote,
+                        id,
                         ..
                     } => FromWindow::Say {
                         text,
                         files: Vec::new(),
                         carried,
                         quote,
+                        id,
                     },
                     said => said,
                 }))
@@ -353,13 +363,14 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     let receiving = async {
         let mut parts = kept::OpenParts::new(own_out.clone());
         while let Some(said) = reader.next().await {
-            let (text, files, carried, quote) = match said {
+            let (text, files, carried, quote, named) = match said {
                 Some(FromWindow::Say {
                     text,
                     files,
                     carried,
                     quote,
-                }) => (text, files, carried, quote),
+                    id,
+                }) => (text, files, carried, quote, id),
                 Some(FromWindow::Decide { id, ok, app_wide }) => {
                     hub.decide(Decision { id, ok, app_wide });
                     continue;
@@ -502,6 +513,17 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 }
                 None => continue,
             };
+            let named = named.filter(|id| id.len() <= NAME_LONGEST);
+            let taking = match named {
+                Some(id) => match Taking::begin(&hub, id).await {
+                    Ok(taking) => Some(taking),
+                    Err(id) => {
+                        say_taken(&own_out, id);
+                        continue;
+                    }
+                },
+                None => None,
+            };
             let mut attachments = described(files).await;
             if !carried.is_empty() {
                 let ids: Vec<String> = carried.iter().map(|file| file.id.clone()).collect();
@@ -534,11 +556,68 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
             {
                 return;
             }
+            if let Some(taking) = taking {
+                say_taken(&own_out, taking.done());
+            }
         }
     };
     tokio::select! {
         _ = sending => {}
         () = receiving => {}
+    }
+}
+
+fn say_taken(own_out: &mpsc::UnboundedSender<String>, id: String) {
+    if let Ok(line) = serde_json::to_string(&ToWindow::Taken { id }) {
+        let _ = own_out.send(line);
+    }
+}
+
+struct Taking {
+    hub: Arc<Hub>,
+    id: Option<String>,
+}
+
+impl Taking {
+    async fn begin(hub: &Arc<Hub>, id: String) -> Result<Self, String> {
+        loop {
+            let let_go = hub.named_let_go.notified();
+            {
+                let mut named = hub.named();
+                if named.taken.contains(&id) {
+                    return Err(id);
+                }
+                if named.taking.insert(id.clone()) {
+                    return Ok(Self {
+                        hub: Arc::clone(hub),
+                        id: Some(id),
+                    });
+                }
+            }
+            let_go.await;
+        }
+    }
+
+    fn done(mut self) -> String {
+        let id = self.id.take().unwrap_or_default();
+        let mut named = self.hub.named();
+        named.taking.remove(&id);
+        if named.taken.len() == NAMES_KEPT {
+            named.taken.pop_front();
+        }
+        named.taken.push_back(id.clone());
+        drop(named);
+        self.hub.named_let_go.notify_waiters();
+        id
+    }
+}
+
+impl Drop for Taking {
+    fn drop(&mut self) {
+        if let Some(id) = self.id.take() {
+            self.hub.named().taking.remove(&id);
+            self.hub.named_let_go.notify_waiters();
+        }
     }
 }
 
@@ -638,7 +717,7 @@ async fn catch_up(
     if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {
         write.send(&line).await?;
     }
-    if let Ok(line) = serde_json::to_string(&ToWindow::Live) {
+    if let Ok(line) = serde_json::to_string(&ToWindow::Live { at: now_ms() }) {
         write.send(&line).await?;
     }
     if let Some(line) = revealed {

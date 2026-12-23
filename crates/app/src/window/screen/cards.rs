@@ -113,7 +113,7 @@ impl ScreenView {
         }
     }
 
-    /// Turns "이 계정은 다음부터 묻지 않기" on or off.
+    /// Turns logging in to this account automatically from now on on or off.
     pub(crate) fn toggle_trust(&mut self, cx: &mut Context<Self>) {
         self.trust = !self.trust;
         cx.notify();
