@@ -89,14 +89,17 @@ sys.exit(subprocess.call([sys.executable, "-c", sys.argv[1], sys.argv[2]]))
 
 const BEATS: &str = r#"
 import json, sys, threading, time
-def beat():
-    count = 0
+def beat(count):
+    with open(sys.argv[1], "w") as out:
+        out.write(str(count))
+def go_on():
+    count = 1
     while True:
-        count += 1
-        with open(sys.argv[1], "w") as out:
-            out.write(str(count))
         time.sleep(0.05)
-threading.Thread(target=beat, daemon=True).start()
+        count += 1
+        beat(count)
+beat(1)
+threading.Thread(target=go_on, daemon=True).start()
 for line in sys.stdin:
     message = json.loads(line)
     if "id" not in message:
