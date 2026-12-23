@@ -242,7 +242,6 @@ async fn a_call_asked_in_a_chat_room_goes_there_as_the_window_shows_it() {
             (String::from("명령"), String::from("ls -la")),
         ]
     );
-    assert!(!card.cut);
     assert!(card.notes.is_empty(), "no note about the sandbox");
     assert_eq!(labels(&card), ["거절", "승인"]);
     assert!(card.buttons[1].primary);
@@ -356,8 +355,7 @@ async fn a_long_value_is_shortened_and_the_card_says_the_window_shows_it_whole()
     );
 
     let (_, card) = desk.posted().await;
-    assert!(card.cut);
-    assert!(card.text(None, 4000).contains(card::WHOLE_ON_PC));
+    assert_eq!(card.notes, ["전체 내용은 PC의 대화창에서 확인해 보세요"]);
 }
 
 #[tokio::test]
@@ -475,7 +473,6 @@ async fn a_press_on_a_card_from_before_dotori_started_says_it_can_no_longer_be_d
         tag: card::tag().expect("random"),
         title: String::new(),
         rows: Vec::new(),
-        cut: false,
         notes: Vec::new(),
         buttons: Vec::new(),
     };

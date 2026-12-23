@@ -5,7 +5,6 @@ use serde_json::Value;
 use serde_json::json;
 
 use crate::channel::card::Card;
-use crate::channel::card::WHOLE_ON_PC;
 use crate::channel::card::cut;
 use crate::channel::written;
 
@@ -294,10 +293,8 @@ pub(crate) fn blocks(card: Option<&Card>, said: Option<&str>) -> Value {
             }));
         }
         let notes: Vec<Value> = card
-            .cut
-            .then_some(WHOLE_ON_PC)
-            .into_iter()
-            .chain(card.notes.iter().map(String::as_str))
+            .notes
+            .iter()
             .map(|note| json!({ "type": "plain_text", "text": cut(note, SECTION), "emoji": false }))
             .collect();
         if !notes.is_empty() {

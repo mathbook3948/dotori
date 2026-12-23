@@ -74,8 +74,10 @@ pub(crate) fn choose(store: &PcStore, on: bool) -> Result<(), String> {
     })
 }
 
+/// Puts `text` in the file at `path`, or takes the file away when there is none. A file that
+/// already holds it is left as it is.
 #[cfg(not(target_os = "windows"))]
-fn place(path: &Path, text: Option<&[u8]>) -> Result<(), String> {
+pub(crate) fn place(path: &Path, text: Option<&[u8]>) -> Result<(), String> {
     let done = match text {
         Some(text) if fs::read(path).is_ok_and(|old| old == text) => Ok(()),
         Some(text) => path
@@ -104,10 +106,7 @@ const ICON_SIDE: u32 = 256;
 
 #[cfg(target_os = "linux")]
 fn write(program: &Path, on: bool) -> Result<(), String> {
-    let config = match xdg("XDG_CONFIG_HOME") {
-        Some(config) => config,
-        None => user_folder()?.join(".config"),
-    };
+    let config = config_folder()?;
     let entry = on
         .then(|| desktop_entry(program, Some(IN_TRAY)))
         .transpose()?;
@@ -148,6 +147,15 @@ fn list_in_launcher(program: &Path) -> Result<(), String> {
 #[cfg(target_os = "linux")]
 fn listed_by_package(program: &Path) -> bool {
     program.starts_with("/usr") && !program.starts_with("/usr/local")
+}
+
+/// The folder this user's programs keep their settings in.
+#[cfg(target_os = "linux")]
+pub(crate) fn config_folder() -> Result<PathBuf, String> {
+    match xdg("XDG_CONFIG_HOME") {
+        Some(config) => Ok(config),
+        None => Ok(user_folder()?.join(".config")),
+    }
 }
 
 #[cfg(target_os = "linux")]

@@ -32,6 +32,7 @@ use tokio::sync::mpsc;
 use tokio::sync::watch;
 use tokio::time;
 
+use crate::channel::card::OnlyOwner;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
 use crate::channel::files;
@@ -72,15 +73,22 @@ const FILES_A_MESSAGE: usize = 10;
 pub struct DiscordConfig {
     pub token: Secret<String>,
     pub owner: String,
+    /// What someone else is told when they press a button of the owner's card.
+    pub only_owner: OnlyOwner,
     pub api_base: String,
     pub pace: Pace,
 }
 
 impl DiscordConfig {
-    pub fn new(token: impl Into<Secret<String>>, owner: impl Into<String>) -> Self {
+    pub fn new(
+        token: impl Into<Secret<String>>,
+        owner: impl Into<String>,
+        only_owner: OnlyOwner,
+    ) -> Self {
         Self {
             token: token.into(),
             owner: owner.into(),
+            only_owner,
             api_base: String::from(API_BASE),
             pace: Pace::default(),
         }
@@ -91,6 +99,7 @@ impl DiscordConfig {
 pub struct DiscordChannel {
     id: ChannelId,
     owner: String,
+    only_owner: OnlyOwner,
     token: Secret<String>,
     base: String,
     client: Client,
@@ -133,6 +142,7 @@ impl DiscordChannel {
                 detail: error.to_string(),
             })?,
             owner: config.owner,
+            only_owner: config.only_owner,
             token: config.token,
             base: config.api_base.trim_end_matches('/').to_owned(),
             client,

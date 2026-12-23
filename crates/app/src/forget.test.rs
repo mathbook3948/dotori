@@ -19,6 +19,9 @@ use dotori_core::record::Record;
 use dotori_core::record::RecordStore;
 use dotori_core::tool::ToolCallId;
 
+use crate::language::Language;
+use crate::words::speak;
+
 use super::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -203,6 +206,7 @@ fn result_carrying(id: &str, ms: u64) -> Record {
 
 #[tokio::test]
 async fn only_the_carriers_the_owner_saw_go_with_the_record() {
+    let korean = speak(Language::Korean);
     let folder = folder();
     let (store, ids) = store(&folder).await;
     store
@@ -230,7 +234,7 @@ async fn only_the_carriers_the_owner_saw_go_with_the_record() {
     assert!(
         shown[CARRIERS_SHOWN]
             .as_str()
-            .is_some_and(|also| also.contains("도구 결과")),
+            .is_some_and(|also| also.contains(korean.chat.record_tool)),
         "{shown}"
     );
     store
@@ -479,4 +483,26 @@ async fn an_erase_that_stops_partway_says_what_it_already_erased() {
     assert_eq!(left[0].id, facts[1]);
     assert_eq!(store.load().await.expect("loaded").len(), 2);
     let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn a_record_line_speaks_english_when_dotori_does() {
+    let english = speak(Language::English);
+    let record = |kind: &str, text: Option<&str>| Described {
+        id: String::from("made-up"),
+        at_ms: 1_767_225_600_000,
+        kind: String::from(kind),
+        sender: None,
+        text: text.map(String::from),
+    };
+
+    let said = line(&record("acted", Some("Hello")), &TimeZone::UTC);
+    let elsewhere = line(&record("tool_returned", None), &TimeZone::UTC);
+
+    assert!(said.contains(english.chat.record_assistant), "{said}");
+    assert!(elsewhere.contains(english.chat.record_tool), "{elsewhere}");
+    assert!(
+        elsewhere.contains(english.chat.record_elsewhere),
+        "{elsewhere}"
+    );
 }

@@ -44,7 +44,6 @@ fn log_in(subject: &str, host: &str, site: &str, path: &str, ids: &[Option<Strin
     (
         asked::log_in_title(host, site),
         vec![(String::from(label), accounts.join("\n"))],
-        false,
         notes,
     )
 }
