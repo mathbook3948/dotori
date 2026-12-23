@@ -2,6 +2,8 @@
 //! fields, the join itself, and what went wrong.
 
 use dotori_connectors::peer::hub::JoinError;
+use dotori_link::Code;
+use gpui::App;
 use gpui::Div;
 use gpui::Entity;
 use gpui::Focusable;
@@ -14,12 +16,12 @@ use gpui::px;
 
 use crate::first_run;
 use crate::first_run::FirstRun;
+use crate::joining::Unjoinable;
+use crate::joining::cleaned;
+use crate::joining::join_target;
 use crate::pc_store::PcStore;
 use crate::window::input::TextInput;
 use crate::window::parts::prose;
-use crate::window::pcs::Unjoinable;
-use crate::window::pcs::copied_code;
-use crate::window::pcs::join_target;
 use crate::window::theme::Theme;
 use crate::words::words;
 
@@ -264,4 +266,11 @@ impl SettingsView {
                     .children(under(!code_wrong))
             })
     }
+}
+
+fn copied_code(cx: &App) -> Option<String> {
+    cx.read_from_clipboard()
+        .and_then(|item| item.text())
+        .map(|text| cleaned(&text))
+        .filter(|text| Code::read(text).is_some())
 }

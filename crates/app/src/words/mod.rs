@@ -10,6 +10,8 @@ mod onboarding;
 mod pcs;
 mod routines;
 mod screen;
+#[cfg(target_os = "linux")]
+mod server;
 mod settings;
 mod skills;
 pub(crate) mod usage;
@@ -26,6 +28,8 @@ pub(crate) struct Words {
     pub(crate) chat: chat::Chat,
     pub(crate) pcs: pcs::Pcs,
     pub(crate) screen: screen::Screen,
+    #[cfg(target_os = "linux")]
+    pub(crate) server: server::Server,
     pub(crate) routines: routines::Routines,
     pub(crate) connectors: connectors::Abouts,
     pub(crate) memory: memory::Memory,
@@ -40,6 +44,8 @@ static KOREAN: Words = Words {
     chat: chat::KOREAN,
     pcs: pcs::KOREAN,
     screen: screen::KOREAN,
+    #[cfg(target_os = "linux")]
+    server: server::KOREAN,
     routines: routines::KOREAN,
     connectors: connectors::KOREAN,
     memory: memory::KOREAN,
@@ -54,6 +60,8 @@ static ENGLISH: Words = Words {
     chat: chat::ENGLISH,
     pcs: pcs::ENGLISH,
     screen: screen::ENGLISH,
+    #[cfg(target_os = "linux")]
+    server: server::ENGLISH,
     routines: routines::ENGLISH,
     connectors: connectors::ENGLISH,
     memory: memory::ENGLISH,

@@ -219,10 +219,25 @@ impl Window {
 }
 
 pub fn daemon(home: &Path) -> Child {
-    let log = std::fs::File::create(home.join("daemon.log")).expect("a log");
-    Command::new(env!("CARGO_BIN_EXE_dotori"))
+    let mut daemon = program(home);
+    daemon
         .env("DOTORI_TEST_WITHOUT_TRAY", "1")
-        .env("DOTORI_TEST_WITHOUT_KEYCHAIN", "1")
+        .env("DOTORI_TEST_WITHOUT_KEYCHAIN", "1");
+    logged(daemon, home)
+}
+
+/// `dotori serve` on the server at `home`, which keeps its keys out of the keychain by itself.
+#[cfg(target_os = "linux")]
+pub fn server(home: &Path) -> Child {
+    let mut server = program(home);
+    server.arg("serve").env("DOTORI_TEST_AS_ROOT", "1");
+    logged(server, home)
+}
+
+/// The program as a test PC at `home` runs it.
+pub fn program(home: &Path) -> Command {
+    let mut program = Command::new(env!("CARGO_BIN_EXE_dotori"));
+    program
         .env("DOTORI_HOME", home)
         .env("DOTORI_PEER_PORT", peer_port(home).to_string())
         .env("DOTORI_LEASE_RENEW_MS", "500")
@@ -230,7 +245,13 @@ pub fn daemon(home: &Path) -> Child {
         .env("HTTPS_PROXY", OFFLINE)
         .env("HTTP_PROXY", OFFLINE)
         .env("ALL_PROXY", OFFLINE)
-        .env("NO_PROXY", "127.0.0.1,localhost")
+        .env("NO_PROXY", "127.0.0.1,localhost");
+    program
+}
+
+fn logged(mut program: Command, home: &Path) -> Child {
+    let log = std::fs::File::create(home.join("daemon.log")).expect("a log");
+    program
         .stdin(Stdio::null())
         .stdout(log.try_clone().expect("a log"))
         .stderr(log)

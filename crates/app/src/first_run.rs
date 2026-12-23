@@ -107,6 +107,12 @@ pub(crate) fn write(store: &PcStore, state: FirstRun) -> Result<(), String> {
     store.set_first_run(text)
 }
 
+/// Keeps that `dotori join` made this PC a server that joined another PC.
+#[cfg(target_os = "linux")]
+pub(crate) fn write_server(store: &PcStore) -> Result<(), String> {
+    store.keep_as_server(JOINED)
+}
+
 #[cfg(test)]
 #[path = "first_run.test.rs"]
 mod tests;
