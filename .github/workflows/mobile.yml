@@ -46,6 +46,9 @@ concurrency:
   group: mobile-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  CARGO_PROFILE_DEV_DEBUG: "false"
+
 jobs:
   scope:
     runs-on: ubuntu-latest
@@ -192,6 +195,11 @@ jobs:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           version: 2026.12.10
           install_args: rust bun
+      - name: Build the dependencies without debug info too, which no step here reads and which doubles what the cache holds
+        shell: bash
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: native-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
@@ -218,6 +226,11 @@ jobs:
       - if: runner.os == 'Windows'
         run: New-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 0 -PropertyType DWORD -Force
       - run: rustup target add aarch64-linux-android
+      - name: Build the dependencies without debug info too, which no step here reads and which doubles what the cache holds
+        shell: bash
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: android-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
@@ -389,6 +402,11 @@ jobs:
           version: 2026.12.10
           install_args: rust bun
       - run: rustup target add aarch64-apple-ios-sim
+      - name: Build the dependencies without debug info too, which no step here reads and which doubles what the cache holds
+        shell: bash
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: ios-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
