@@ -2352,7 +2352,9 @@ fn named(names: &[(&str, &str)]) -> Vec<(String, String)> {
         .collect()
 }
 
-fn listed(asked: picker::Asked) -> oneshot::Receiver<Result<Vec<(String, String)>, CheckError>> {
+fn listed(
+    asked: crate::settings::served::Asked,
+) -> oneshot::Receiver<Result<Vec<(String, String)>, CheckError>> {
     let (tell, told) = oneshot::channel();
     let names = if asked.provider == Provider::OpenaiCompatible {
         named(&[("gemma4", "gemma4"), ("qwen3", "qwen3")])
@@ -2372,13 +2374,17 @@ fn listed(asked: picker::Asked) -> oneshot::Receiver<Result<Vec<(String, String)
     told
 }
 
-fn unlisted(_: picker::Asked) -> oneshot::Receiver<Result<Vec<(String, String)>, CheckError>> {
+fn unlisted(
+    _: crate::settings::served::Asked,
+) -> oneshot::Receiver<Result<Vec<(String, String)>, CheckError>> {
     let (tell, told) = oneshot::channel();
     let _ = tell.send(Err(CheckError::NoAnswer));
     told
 }
 
-fn unanswered(_: picker::Asked) -> oneshot::Receiver<Result<Vec<(String, String)>, CheckError>> {
+fn unanswered(
+    _: crate::settings::served::Asked,
+) -> oneshot::Receiver<Result<Vec<(String, String)>, CheckError>> {
     let (tell, told) = oneshot::channel();
     std::mem::forget(tell);
     told
@@ -2506,7 +2512,7 @@ fn a_claude_model_and_its_effort_are_picked_from_lists(cx: &mut TestAppContext) 
     assert_eq!(
         effort.as_deref(),
         Some("high"),
-        "the default model thinks at medium unless told otherwise"
+        "picking high saves it, since the default is medium"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

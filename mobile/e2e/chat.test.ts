@@ -31,7 +31,6 @@ import {
   SAMPLE_MEMORY,
   SAMPLE_NO_MATCH,
   SAMPLE_SKILL,
-  SAMPLE_SETTINGS,
   SAMPLE_USAGE,
   SAMPLE_SKILLS,
   SAMPLE_TRAFFIC_ASK,
@@ -45,6 +44,7 @@ import {
   SAMPLE_PERSONA_ASK,
   SAMPLE_WRAP_ASK,
 } from "../src/link/sample";
+import { SAMPLE_SETTINGS } from "../src/link/samplesettings";
 import { GLOW_MS } from "../src/chat/store";
 import { filled, wordsFor } from "../src/words";
 import {
@@ -884,7 +884,7 @@ test("the instructions are written on many lines, kept, and their first line sho
   );
 });
 
-test("the model part takes a new key without showing the one kept, and a connector asks as chosen in a sheet", async () => {
+test("the model part takes a new key without showing the one kept, and the settings name the model chosen", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
@@ -896,13 +896,20 @@ test("the model part takes a new key without showing the one kept, and a connect
   await key.fill("sk-new");
   await key.press("Enter");
   expect(await key.inputValue()).toBe("");
-  await page.getByTestId("setting-chat_model").fill("claude-opus-5-5");
-  await page.getByTestId("setting-chat_model").press("Enter");
+  await page.getByTestId("setting-chat_model").click();
+  await page.getByTestId("choice-claude-opus-5-5").click();
+  await page.getByTestId("choice-sheet").waitFor({ state: "detached" });
   await page.getByTestId("back").filter({ visible: true }).click();
   await page
     .getByTestId("settings-model")
-    .getByText("claude-opus-5-5")
+    .getByText("Claude Opus 5.5", { exact: true })
     .waitFor();
+});
+
+test("a connector asks as chosen in a sheet", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-settings").click();
   const asks = page.getByTestId("setting-ask:notion");
   await asks.getByText("매번", { exact: true }).waitFor();
   await asks.click();
