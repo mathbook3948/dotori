@@ -42,7 +42,7 @@ pub fn program(path: &std::path::Path, script: &str) {
 /// `/proc` when it still runs ten seconds later. Start one that would run far longer on its own.
 ///
 /// A stopped process is not gone at once: on a busy PC it first waits for its turn, and then
-/// spends a moment in the kernel giving back what it held.
+/// spends a moment in the kernel giving back what it held. This blocks its thread meanwhile.
 #[cfg(target_os = "linux")]
 pub fn left_running(pid: &str) -> Option<String> {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);

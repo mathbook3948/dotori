@@ -38,6 +38,8 @@ use tokio::sync::watch;
 use crate::peer::Book;
 use crate::peer::Peer;
 use crate::peer::route::Routes;
+#[cfg(test)]
+pub(crate) use dialing::BOOK_READ;
 use dialing::Redial;
 pub use joining::JoinError;
 pub use joining::join;

@@ -1303,7 +1303,9 @@ async fn heard(phone: &away::Window) -> Option<ToWindow> {
 
 async fn told_pcs(phone: &away::Window) -> KnownPcs {
     loop {
-        let line = time::timeout(WAIT, phone.next()).await.expect("in time");
+        let line = time::timeout(hub::BOOK_READ + WAIT, phone.next())
+            .await
+            .expect("in time");
         if let ToWindow::Pcs { known } = line.expect("open") {
             return known;
         }
