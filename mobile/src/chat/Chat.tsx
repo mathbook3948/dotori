@@ -28,7 +28,7 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import type { Quote } from "../link/link";
+import type { Line, Quote } from "../link/link";
 import { palettes, placed, spacing, useScheme } from "../theme";
 import { words } from "../words";
 import { tick } from "../feel";
@@ -58,7 +58,7 @@ import {
 } from "./look";
 import { Glass } from "./Glass";
 import { quotedLine } from "./quote";
-import { runs, waitsOnOwner, type Item } from "./store";
+import { runs, waitsOnOwner, type Frame, type Item, type Point } from "./store";
 import { connection } from "../pc";
 import { chat } from ".";
 import { STAY_STILL } from "./pull";
@@ -106,6 +106,7 @@ export function Chat() {
   const styles = sheets[scheme];
   const list = useRef<FlatList<Item>>(null);
   const behind = useRef<ComponentRef<typeof View>>(null);
+  const area = useRef<ComponentRef<typeof View>>(null);
   const following = useRef(true);
   const steered = useRef(false);
   const contentHeight = useRef(0);
@@ -257,6 +258,12 @@ export function Chat() {
     setTop(items[Math.max(0, from - SHOWN_MORE)]?.id ?? null);
   }
 
+  function hold(line: Line, frame: Frame, touch: Point) {
+    area.current?.measureInWindow((x, y, width, height) => {
+      chat.hold({ line, frame, touch, room: { x, y, width, height } });
+    });
+  }
+
   function openMenu() {
     tick();
     siding.show();
@@ -298,7 +305,7 @@ export function Chat() {
         style={styles.screen}
       >
         <GestureDetector gesture={sliding}>
-          <View style={styles.lineArea}>
+          <View ref={area} style={styles.lineArea}>
             <BlurTargetView ref={behind} style={styles.lineList}>
               <FlatList
                 ref={list}
@@ -329,6 +336,7 @@ export function Chat() {
                       styles={styles}
                       scheme={scheme}
                       onQuote={toQuoted}
+                      onHold={hold}
                     />
                   ) : (
                     <CardView

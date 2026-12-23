@@ -15,17 +15,7 @@ export type Shown = ReturnType<typeof useSharedValue<number>>;
 
 const Blurring = Animated.createAnimatedComponent(BlurView);
 
-export function Veil({
-  testID,
-  label,
-  behind,
-  onPress,
-}: {
-  readonly testID: string;
-  readonly label: string;
-  readonly behind?: Behind | undefined;
-  readonly onPress: () => void;
-}) {
+export function Veil({ behind }: { readonly behind?: Behind | undefined }) {
   const styles = sheets[useScheme()];
   return (
     <>
@@ -34,14 +24,28 @@ export function Veil({
         style={[styles.scrim, moving.scrim]}
         pointerEvents="none"
       />
-      <Pressable
-        testID={testID}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        style={styles.overlay}
-        onPress={onPress}
-      />
     </>
+  );
+}
+
+export function Away({
+  testID,
+  label,
+  onPress,
+}: {
+  readonly testID: string;
+  readonly label: string;
+  readonly onPress: () => void;
+}) {
+  const styles = sheets[useScheme()];
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={styles.overlay}
+      onPress={onPress}
+    />
   );
 }
 
@@ -96,13 +100,7 @@ export function VeilBy({
         pointerEvents="none"
       />
       <Animated.View style={[styles.scrim, dim]} pointerEvents="none" />
-      <Pressable
-        testID={testID}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        style={styles.overlay}
-        onPress={onPress}
-      />
+      <Away testID={testID} label={label} onPress={onPress} />
     </>
   );
 }

@@ -6,7 +6,7 @@ import { moving } from "../chat/look";
 import { useScheme } from "../theme";
 import { words } from "../words";
 import { pageSheets } from "./look";
-import { Veil } from "./Veil";
+import { Away, Veil } from "./Veil";
 
 export function Sheet({
   testID,
@@ -26,7 +26,8 @@ export function Sheet({
       navigationBarTranslucent
       onRequestClose={onClose}
     >
-      <Veil testID="sheet-away" label={words.jobClose} onPress={onClose} />
+      <Veil />
+      <Away testID="sheet-away" label={words.jobClose} onPress={onClose} />
       <Animated.View
         style={[styles.sheetSpot, moving.sheet]}
         pointerEvents="box-none"

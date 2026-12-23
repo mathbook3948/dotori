@@ -63,9 +63,12 @@ async function boxOf(page: Page, n: number) {
   return box;
 }
 
-async function middleOf(page: Page, n: number) {
+export async function middleOf(page: Page, n: number) {
   const box = await boxOf(page, n);
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const height = page.viewportSize()?.height ?? 0;
+  const top = Math.max(0, box.y);
+  const bottom = Math.min(height, box.y + box.height);
+  return { x: box.x + box.width / 2, y: (top + bottom) / 2 };
 }
 
 async function besideOf(page: Page, n: number) {
