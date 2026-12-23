@@ -4,10 +4,11 @@
 //! again: the pull request sits on a cancelled check until someone notices. Such a job never had
 //! a runner and carries GitHub's own note that none took it, which sets it apart from a job a
 //! person or a newer push cancelled. A run is started again only when every job that did not
-//! pass is of that kind, so a real failure stays as it is, and only for a few attempts, so a
-//! long shortage ends in a cancelled check and not in an endless loop. A run is left alone too
-//! unless its commit is still the head of its branch in this repository, since starting it again
-//! would cancel a newer commit's run, and a fork's branch cannot be told from here. A job that
+//! pass is of that kind, so a real failure stays as it is, and only for half a day after the run
+//! began, so the loop ends. Time bounds it and not a count of attempts, because GitHub gives up on
+//! a job after as little as fifteen minutes and a shortage has lasted eight hours. A run is left
+//! alone too unless its commit is still the head of its branch in this repository, since starting
+//! it again would cancel a newer commit's run, and a fork's branch cannot be told from here. A job that
 //! waits on another run asks the same question through `xtask starved`, so it keeps waiting for
 //! exactly the runs that are started again.
 
@@ -18,7 +19,7 @@ use crate::publish::Gh;
 use crate::publish::GitHub;
 
 const NO_RUNNER_TOOK_IT: &str = "was not acquired by Runner";
-const LAST_ATTEMPT: u64 = 6;
+const GIVES_UP_AFTER_HOURS: u64 = 12;
 const PASSED: [&str; 3] = ["success", "skipped", "neutral"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,8 +28,34 @@ pub enum Outcome {
     Starved,
     NothingStarved,
     SomethingElseFailed,
-    OutOfAttempts,
+    OutOfTime,
     Superseded,
+}
+
+fn moment(value: &Value) -> Result<u64, String> {
+    let text = value
+        .as_str()
+        .ok_or_else(|| format!("{value} is no time"))?;
+    let unreadable = || format!("{text} is no time GitHub writes");
+    let numbers = text
+        .trim_end_matches('Z')
+        .split(['-', 'T', ':'])
+        .map(str::parse)
+        .collect::<Result<Vec<u64>, _>>()
+        .map_err(|_| unreadable())?;
+    let &[year, month, day, hour, minute, second] = numbers.as_slice() else {
+        return Err(unreadable());
+    };
+    if year < 1970 || !(1..=12).contains(&month) || day == 0 {
+        return Err(unreadable());
+    }
+    let shifted = if month <= 2 { year - 1 } else { year };
+    let era = shifted / 400;
+    let year_of_era = shifted - era * 400;
+    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+    Ok(days * 86_400 + hour * 3600 + minute * 60 + second)
 }
 
 fn starved(github: &mut impl GitHub, repo: &str, job: &Value) -> Result<bool, String> {
@@ -57,7 +84,7 @@ pub fn judge(github: &mut impl GitHub, repo: &str, run: u64) -> Result<Outcome, 
     let jobs = jobs["jobs"]
         .as_array()
         .ok_or_else(|| format!("run {run} lists no jobs: {jobs}"))?;
-    let mut any_starved = false;
+    let mut last_starved = None;
     for job in jobs {
         let passed = job["conclusion"]
             .as_str()
@@ -68,17 +95,15 @@ pub fn judge(github: &mut impl GitHub, repo: &str, run: u64) -> Result<Outcome, 
         if !starved(github, repo, job)? {
             return Ok(Outcome::SomethingElseFailed);
         }
-        any_starved = true;
+        last_starved = last_starved.max(Some(moment(&job["completed_at"])?));
     }
-    if !any_starved {
+    let Some(last_starved) = last_starved else {
         return Ok(Outcome::NothingStarved);
-    }
+    };
     let about = github.get(&format!("repos/{repo}/actions/runs/{run}"))?;
-    let attempt = about["run_attempt"]
-        .as_u64()
-        .ok_or_else(|| format!("run {run} has no attempt number"))?;
-    if attempt >= LAST_ATTEMPT {
-        return Ok(Outcome::OutOfAttempts);
+    let began = moment(&about["created_at"])?;
+    if last_starved.saturating_sub(began) >= GIVES_UP_AFTER_HOURS * 3600 {
+        return Ok(Outcome::OutOfTime);
     }
     let commit = about["head_sha"]
         .as_str()
@@ -119,9 +144,9 @@ pub fn run(run: Option<String>) -> Result<Vec<String>, Box<dyn std::error::Error
     let run: u64 = run.ok_or("usage: xtask requeue <run id>")?.parse()?;
     let outcome = requeue(&mut Gh, &repo, run)?;
     println!("run {run}: {outcome:?}");
-    if outcome == Outcome::OutOfAttempts {
+    if outcome == Outcome::OutOfTime {
         println!(
-            "::warning::run {run} never got a runner in {LAST_ATTEMPT} attempts and stays cancelled"
+            "::warning::run {run} got no runner for {GIVES_UP_AFTER_HOURS} hours and stays cancelled"
         );
     }
     Ok(Vec::new())
