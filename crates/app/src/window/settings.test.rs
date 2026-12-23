@@ -587,19 +587,6 @@ fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
             .iter()
             .any(|pick| pick.value == "other/deepseek-v4.1-flash")
     );
-    let row = cx
-        .debug_bounds("runner-model-picker-opencode-go/model-3")
-        .expect("the row is drawn");
-    cx.update(|window, _| window.activate_window());
-    cx.run_until_parked();
-    cx.simulate_mouse_move(row.center(), None::<gpui::MouseButton>, Modifiers::none());
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(600));
-    cx.run_until_parked();
-    assert!(
-        cx.debug_bounds("tooltip").is_some(),
-        "a model row shows its whole name on hover"
-    );
     click(cx, "runner-model-picker-opencode-go/model-3");
 
     let model = view.read_with(cx, |view, cx| {
@@ -612,6 +599,66 @@ fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
             .to_owned()
     });
     assert_eq!(model, "opencode-go/model-3");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+const LONG_MODEL: &str = "A model whose name is far too long for the one line that a list of models gives each of them, however wide the window it is drawn in may be";
+
+fn a_short_and_a_long_model(
+    _: RunnerKind,
+    _: Option<&Path>,
+    _: Option<&Path>,
+    _: &[String],
+) -> Vec<provider_status::Model> {
+    [("short", "Short 5.5"), ("long", LONG_MODEL)]
+        .map(|(value, label)| provider_status::Model {
+            value: String::from(value),
+            label: String::from(label),
+        })
+        .into()
+}
+
+fn rest_on(cx: &mut VisualTestContext, selector: &'static str) {
+    let place = cx.debug_bounds(selector).expect("drawn").center();
+    cx.simulate_mouse_move(place, None::<gpui::MouseButton>, Modifiers::none());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_picker_explains_a_name_only_while_it_is_cut(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("picker-cut-names", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    view.update(cx, |view, _| {
+        view.read_runner_models = a_short_and_a_long_model;
+    });
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-add");
+    click(cx, "provider-preset-opencode");
+    settle(cx);
+    click(cx, "runner-model-picker-toggle");
+    rest_on(cx, "runner-model-picker-short");
+    click(cx, "runner-model-picker-short");
+    rest_on(cx, "runner-model-picker");
+    assert!(
+        cx.debug_bounds("tooltip").is_none(),
+        "a name in full view needs no tooltip"
+    );
+
+    click(cx, "runner-model-picker-toggle");
+    rest_on(cx, "runner-model-picker-long");
+    let tooltip = cx
+        .debug_bounds("tooltip")
+        .expect("a cut name shows whole under the pointer");
+    assert!(
+        tooltip.size.height > gpui::px(60.),
+        "a name that wraps gets room for each of its lines: {tooltip:?}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2366,7 +2413,7 @@ fn listed(
         assert_eq!(asked.key.shown(), Some("sk-ant-listed"));
         named(&[
             ("claude-opus-5-5", "Claude Opus 5.5"),
-            ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+            ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
             ("claude-opus-4-8", "Claude Opus 4.8"),
         ])
     };
@@ -2503,6 +2550,17 @@ fn a_claude_model_and_its_effort_are_picked_from_lists(cx: &mut TestAppContext) 
     };
     assert_eq!(model, None, "the default model leaves the setting unset");
     assert_eq!(effort, None);
+
+    click(cx, "effort-picker");
+    click(cx, "effort-picker-high");
+    let ModelSettings::Anthropic { effort, .. } = saved_model(&home) else {
+        panic!("a Claude model");
+    };
+    assert_eq!(
+        effort.as_deref(),
+        Some("high"),
+        "picking high saves it, since the default is medium"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -6658,7 +6716,7 @@ fn the_usage_section_sums_what_this_pc_counted_over_the_chosen_span(cx: &mut Tes
     usage
         .add(
             now,
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             dotori_core::llm::Work::Reply,
             tokens,
         )
@@ -6692,7 +6750,7 @@ fn the_usage_section_sums_what_this_pc_counted_over_the_chosen_span(cx: &mut Tes
             .collect::<Vec<_>>(),
         other => panic!("not read: {other:?}"),
     };
-    assert_eq!(models(&today), [(String::from("claude-sonnet-5-5"), 244)]);
+    assert_eq!(models(&today), [(String::from("claude-sonnet-5-6"), 244)]);
     assert_eq!(models(&all).len(), 2);
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -6717,7 +6775,7 @@ fn a_phone_reads_the_usage_worded_as_the_section_shows_it() {
     usage
         .add(
             dotori_core::clock::now_ms(),
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             dotori_core::llm::Work::Reply,
             tokens,
         )
@@ -6730,7 +6788,7 @@ fn a_phone_reads_the_usage_worded_as_the_section_shows_it() {
     assert_eq!(week.bars.len(), 7);
     assert_eq!(week.bars.iter().map(|bar| bar.height).max(), Some(1000));
     assert_eq!(week.models.rows.len(), 1);
-    assert_eq!(week.models.rows[0].name, "claude-sonnet-5-5");
+    assert_eq!(week.models.rows[0].name, "claude-sonnet-5-6");
     assert_eq!(week.works.rows[0].name, words().usage.reply);
     let _ = std::fs::remove_dir_all(&root);
 }

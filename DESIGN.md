@@ -403,7 +403,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Everything in the conversation uses `body`, dotori's replies and the owner's messages alike, so both sides read at one size.
 - Headings are never colored.
 - Korean text breaks only between words, and words stand one space of their own font and size apart, rounded to a whole pixel, wherever they are drawn.
-- A sentence wraps, and the card or row around it grows to hold it. A name, an address or a command stays on one line and ends in "…" where it does not fit. A path loses its middle instead, so the file or folder it names stays whole. A field of one line does the same while it does not hold the focus, and scrolls to the caret while it does. No text is cut through a letter.
+- A sentence wraps, and the card or row around it grows to hold it. A name, an address or a command stays on one line and ends in "…" where it does not fit. A path loses its middle instead, so the file or folder it names stays whole. A field of one line does the same while it does not hold the focus, and scrolls to the caret while it does. No text is cut through a letter. A tooltip names what an icon does or gives whole a name that was cut. It never repeats words in full view and never shows an id.
 - Bold marks a few words that matter, such as the time of an event.
 
 ## Layout

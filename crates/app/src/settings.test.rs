@@ -1594,7 +1594,7 @@ fn the_summary_model_defaults_to_haiku_on_anthropic_and_to_the_chat_model_elsewh
         json!({"provider": "openai-compatible", "base_url": "http://a", "model": "qwen3"}),
     );
 
-    assert_eq!(anthropic.chat_model(), "claude-sonnet-5-5");
+    assert_eq!(anthropic.chat_model(), "claude-sonnet-5-6");
     assert_eq!(anthropic.summary_model(), "claude-haiku-5-5");
     assert_eq!(sonnet.chat_model(), "claude-opus-5-5");
     assert_eq!(sonnet.summary_model(), "claude-haiku-5-5");
@@ -1646,7 +1646,7 @@ fn a_summary_model_written_back_reads_the_same_and_none_is_not_written() {
 fn a_model_is_built_with_or_without_a_summary_model_of_its_own() {
     let key = |_: &str| Some(Secret::from("k"));
     let apart = model_of(json!({"provider": "anthropic", "summary_model": "claude-opus-5-5"}));
-    let same = model_of(json!({"provider": "anthropic", "summary_model": "claude-sonnet-5-5"}));
+    let same = model_of(json!({"provider": "anthropic", "summary_model": "claude-sonnet-5-6"}));
     let local =
         model_of(json!({"provider": "openai-compatible", "base_url": "http://a", "model": "m"}));
 
