@@ -91,6 +91,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.not_connected", (chat.not_connected)()),
         ("chat.other_build", (chat.other_build)()),
         ("chat.input_card_on_pc", (chat.input_card_on_pc)()),
+        ("chat.only_owner", (chat.only_owner)("Mina")),
         ("chat.rest_on_pc", (chat.rest_on_pc)()),
         ("chat.keep_account", (chat.keep_account)("example.com")),
         ("chat.log_in_to", (chat.log_in_to)("example.com")),

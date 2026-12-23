@@ -9,6 +9,7 @@ use gpui::FontWeight;
 use gpui::div;
 use gpui::prelude::*;
 
+use crate::window::spaced;
 use crate::window::theme::Theme;
 use crate::window::tokens::GROUP_INSET;
 use crate::window::tokens::GROUP_RADIUS;
@@ -62,6 +63,25 @@ pub(super) fn row_beside(
             .child(name(label))
             .child(div().flex_1().min_w_0().flex().justify_end().child(control)),
         notes,
+    )
+}
+
+/// A form row for a choice track: beside `label` at the row's right end where the whole track
+/// fits, and under it where the form is too narrow for both.
+pub(super) fn row_track(theme: &Theme, label: impl IntoElement, track: impl IntoElement) -> Div {
+    noted(
+        theme,
+        div().flex().items_center().min_h(px(FIELD_HEIGHT)).child(
+            spaced::wrapping()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .gap_x_5()
+                .gap_y_2()
+                .child(name(label))
+                .child(div().max_w_full().min_w_0().child(track)),
+        ),
+        [],
     )
 }
 

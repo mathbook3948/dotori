@@ -100,7 +100,7 @@ impl SettingsView {
             theme,
             [
                 theme_row,
-                form::row_beside(theme, said.look, self.look_switch(theme, window, cx), []),
+                form::row_track(theme, said.look, self.look_switch(theme, window, cx)),
             ],
         )
     }
@@ -408,21 +408,31 @@ impl SettingsView {
     }
 }
 
-pub(super) fn choice_width(window: &Window, labels: impl Iterator<Item = SharedString>) -> f32 {
+/// How wide each choice of a track is: all alike where `size.choice` holds every label, and
+/// otherwise each as wide as its own label needs, so a long one takes no room from the others.
+pub(super) fn choice_widths(
+    window: &Window,
+    labels: impl Iterator<Item = SharedString>,
+) -> Vec<f32> {
     let mut style = window.text_style();
     style.font_weight = FontWeight::SEMIBOLD;
-    let widest = labels
+    let widths: Vec<f32> = labels
         .map(|label| {
             let run = style.to_run(label.len());
-            f32::from(
+            let said = f32::from(
                 window
                     .text_system()
                     .shape_line(label, px(SEGMENT_TEXT), &[run], None)
                     .width,
-            )
+            );
+            (said + 2. * SEGMENT_PADDING).ceil()
         })
-        .fold(0., f32::max);
-    (widest + 2. * SEGMENT_PADDING).ceil().max(CHOICE)
+        .collect();
+    if widths.iter().all(|width| *width <= CHOICE) {
+        vec![CHOICE; widths.len()]
+    } else {
+        widths
+    }
 }
 
 fn theme_label(name: &str) -> &'static str {
