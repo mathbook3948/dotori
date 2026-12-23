@@ -44,10 +44,12 @@ pub fn automatic(downloads: &Path) -> Option<PathBuf> {
 /// The command that installs Google Chrome on Ubuntu, whose own profile lets it start.
 pub const INSTALL_CHROME: &str = "curl -fLO https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb && sudo apt install ./google-chrome-stable_current_amd64.deb";
 
-/// Whether this system keeps the browser dotori downloads from starting and has no Chrome or
-/// Edge to use instead.
+/// Whether this system keeps the browser dotori downloads from starting, has no Chrome or Edge
+/// to use instead, and can run what [`INSTALL_CHROME`] installs, which Google makes for x86-64.
 pub fn needs_chrome() -> bool {
-    dotori_native::user_namespaces_restricted() && installed::found().is_none()
+    cfg!(target_arch = "x86_64")
+        && dotori_native::user_namespaces_restricted()
+        && installed::found().is_none()
 }
 
 fn detect(downloads: &Path) -> Option<Chosen> {

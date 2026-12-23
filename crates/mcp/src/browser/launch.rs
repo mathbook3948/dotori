@@ -36,6 +36,8 @@ use super::bound::Sites;
 use super::events::watch;
 use super::fit_in;
 use super::install::Install;
+use super::install::Kind;
+use super::install::needs_chrome;
 use super::install::profile_for;
 use super::install::set_preferences;
 use super::page::guard_documents;
@@ -412,14 +414,18 @@ fn start(
     ))
 }
 
-fn ended_at_once(status: Option<std::process::ExitStatus>, said: &[String]) -> String {
+fn ended_at_once(
+    status: Option<std::process::ExitStatus>,
+    said: &[String],
+    chrome_helps: bool,
+) -> String {
     if root() {
         String::from(
             "the browser cannot run as root: Chrome refuses to start its sandbox then, and dotori \
              never runs it without one; run dotori as your own user",
         )
     } else {
-        profile::why_ended(status, said)
+        profile::why_ended(status, said, chrome_helps)
     }
 }
 
@@ -482,9 +488,7 @@ impl Browser {
         let bound_before = self.bound.sites();
         let mut started = None;
         if let Some(kept) = Agent::kept(&profile) {
-            let (mut child, cdp, version) = self
-                .start(&chosen.executable, &profile, Some(&kept))
-                .await?;
+            let (mut child, cdp, version) = self.start(&chosen, &profile, Some(&kept)).await?;
             if version_of(&version) == Some(kept.version.as_str()) {
                 started = Some((child, cdp, version, Some(kept)));
             } else {
@@ -502,9 +506,7 @@ impl Browser {
                         None
                     }
                 };
-                let (child, cdp, version) = self
-                    .start(&chosen.executable, &profile, agent.as_ref())
-                    .await?;
+                let (child, cdp, version) = self.start(&chosen, &profile, agent.as_ref()).await?;
                 (child, cdp, version, agent)
             }
         };
@@ -616,10 +618,11 @@ impl Browser {
 impl Browser {
     async fn start(
         &self,
-        executable: &Path,
+        chosen: &Chosen,
         profile: &Path,
         agent: Option<&Agent>,
     ) -> Result<(Process, Arc<Cdp>, Value), String> {
+        let executable = &chosen.executable;
         let trying = time::Instant::now();
         loop {
             let mut args = vec![
@@ -661,7 +664,8 @@ impl Browser {
                     if trying.elapsed() > CLOSE_WAIT {
                         time::sleep(POLL).await;
                         let said = said.lines();
-                        let why = ended_at_once(ended.ok(), &said);
+                        let chrome_helps = chosen.kind == Kind::Testing && needs_chrome();
+                        let why = ended_at_once(ended.ok(), &said, chrome_helps);
                         profile::keep_failure(profile, &why, &said);
                         *self.install.lock().expect("unpoisoned") = Install::Failed(why.clone());
                         return Err(why);
@@ -672,7 +676,7 @@ impl Browser {
     }
 
     async fn learn(&self, chosen: &Chosen, profile: &Path) -> Result<Agent, String> {
-        let (mut child, cdp, version) = self.start(&chosen.executable, profile, None).await?;
+        let (mut child, cdp, version) = self.start(chosen, profile, None).await?;
         let learned = async {
             let target = first_page(&cdp).await?;
             let attached = cdp

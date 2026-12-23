@@ -273,7 +273,8 @@ impl Said {
 }
 
 /// Why a browser that would not start ended, for the model, from how it ended and what it said.
-pub(super) fn why_ended(status: Option<ExitStatus>, said: &[String]) -> String {
+/// `chrome_helps` when an installed Google Chrome would start where this one could not.
+pub(super) fn why_ended(status: Option<ExitStatus>, said: &[String], chrome_helps: bool) -> String {
     let code = status.and_then(|status| status.code());
     if code == Some(PROFILE_IN_USE) {
         return String::from(
@@ -283,12 +284,18 @@ pub(super) fn why_ended(status: Option<ExitStatus>, said: &[String]) -> String {
         );
     }
     if said.iter().any(|line| line.contains(UNPROTECTED)) {
+        let way_out = if chrome_helps {
+            format!(
+                "Ask the owner to install Google Chrome, which the system allows, with \
+                 `{INSTALL_CHROME}`, and then try again. "
+            )
+        } else {
+            String::new()
+        };
         return format!(
-            "the browser would not start because this system does not let a browser that dotori \
-             downloaded protect the PC from web pages, and dotori never runs one unprotected. \
-             Ask the owner to install Google Chrome, which the system allows, with \
-             `{INSTALL_CHROME}`, and then try again. Never suggest turning the protection of the \
-             system or the browser off"
+            "the browser would not start because this system does not let it protect the PC from \
+             web pages, and dotori never runs one unprotected. {way_out}Never suggest turning the \
+             protection of the system or the browser off"
         );
     }
     let ended = match code {

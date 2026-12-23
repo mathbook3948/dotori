@@ -87,7 +87,7 @@ fn the_mark_is_read_from_the_link_the_browser_leaves() {
 fn a_profile_in_use_says_dotori_could_not_free_it_and_never_blames_the_owners_browser() {
     use std::os::unix::process::ExitStatusExt;
 
-    let why = why_ended(Some(ExitStatus::from_raw(21 << 8)), &[]);
+    let why = why_ended(Some(ExitStatus::from_raw(21 << 8)), &[], false);
 
     assert!(why.contains("holds dotori's own browser profile"), "{why}");
     assert!(
@@ -108,7 +108,7 @@ fn another_end_names_the_code_and_the_browsers_last_error() {
         String::from("trailing noise"),
     ];
 
-    let why = why_ended(Some(ExitStatus::from_raw(3 << 8)), &said);
+    let why = why_ended(Some(ExitStatus::from_raw(3 << 8)), &said, false);
 
     assert_eq!(
         why,
@@ -117,7 +117,7 @@ fn another_end_names_the_code_and_the_browsers_last_error() {
 }
 
 #[test]
-fn a_browser_the_system_keeps_from_protecting_the_pc_asks_for_chrome_instead() {
+fn a_browser_the_system_keeps_from_protecting_the_pc_asks_for_chrome_only_where_it_helps() {
     let said = [
         String::from(
             "[7:7:1223/112142.166165:FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:145] \
@@ -126,10 +126,15 @@ fn a_browser_the_system_keeps_from_protecting_the_pc_asks_for_chrome_instead() {
         String::from("trailing noise"),
     ];
 
-    let why = why_ended(None, &said);
+    let with_chrome = why_ended(None, &said, true);
+    let without = why_ended(None, &said, false);
 
-    assert!(why.contains(INSTALL_CHROME), "{why}");
-    assert!(!why.contains("sandbox"), "{why}");
+    assert!(with_chrome.contains(INSTALL_CHROME), "{with_chrome}");
+    assert!(!without.contains("install"), "{without}");
+    for why in [with_chrome, without] {
+        assert!(why.contains("protect the PC from web pages"), "{why}");
+        assert!(!why.contains("sandbox"), "{why}");
+    }
 }
 
 #[test]
