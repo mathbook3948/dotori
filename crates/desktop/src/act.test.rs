@@ -90,6 +90,78 @@ fn targets(root: &Node) -> Vec<Target> {
     summarize(&tree, 40_000).refs
 }
 
+fn rows() -> Node {
+    node(
+        Role::Group,
+        "",
+        (0..12)
+            .map(|row| {
+                node(
+                    Role::Group,
+                    "",
+                    vec![
+                        text(&format!("Row {row}")),
+                        node(
+                            Role::Button,
+                            "",
+                            vec![text("Open"), node(Role::Group, "", vec![text("now")])],
+                        ),
+                        node(Role::Button, "Remove", Vec::new()),
+                    ],
+                )
+            })
+            .collect(),
+    )
+}
+
+#[test]
+fn every_element_a_cut_reading_numbers_can_be_acted_on() {
+    let window = rows();
+    let mut cut_readings = 0;
+    for (nodes, depth) in (1..80)
+        .map(|nodes| (nodes, 64))
+        .chain((0..5).map(|depth| (500, depth)))
+    {
+        let budget = crate::walk::Budget {
+            nodes,
+            depth,
+            text: 40_000,
+            millis: 60_000,
+        };
+        let (root, cut) = crate::walk::read(
+            &mut Fake::of(window.clone()),
+            &Vec::new(),
+            budget,
+            &mut crate::walk::Wall::start(),
+        )
+        .expect("read");
+        cut_readings += usize::from(!cut.is_empty());
+        let tree = Tree {
+            window: Window {
+                id: String::from("1"),
+                app: String::from("App"),
+                program: String::from("/usr/bin/app"),
+                pid: 1,
+                title: String::from("Title"),
+                focused: true,
+            },
+            root,
+            cut,
+        };
+        for target in summarize(&tree, 40_000).refs {
+            let acted = act(
+                &mut Fake::of(window.clone()),
+                &Vec::new(),
+                &target,
+                &Action::Press,
+            );
+            assert_eq!(acted, Ok(()), "{nodes} elements, {depth} deep: {target:?}");
+        }
+    }
+    assert!(cut_readings > 50);
+    assert_eq!(targets(&window).len(), 24);
+}
+
 fn numbered(root: &Node, label: &str) -> Target {
     targets(root)
         .into_iter()

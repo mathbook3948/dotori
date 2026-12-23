@@ -75,6 +75,42 @@ async fn a_window_with_the_token_sees_the_state_and_frames_and_is_heard() {
 }
 
 #[tokio::test]
+async fn a_long_text_the_owner_pastes_is_heard_whole_and_the_window_stays() {
+    let (_screen, mut asks, door) = served().await;
+    let stream = door.dial().await.expect("dialed");
+    let (read, mut write) = stream.into_split();
+    let mut lines = BufReader::new(read);
+    write.write_all(b"{}\n").await.expect("sent");
+    assert_eq!(next_line(&mut lines).await["kind"], "state");
+    assert_eq!(
+        time::timeout(WAIT, asks.recv()).await.expect("in time"),
+        Some(Ask::Watch(true))
+    );
+    let pasted = "붙여 넣은 글 \"한 줄\"\n".repeat(12_000);
+
+    for line in dotori_link::screen::ScreenLine::texts(&pasted) {
+        write
+            .write_all(format!("{line}\n").as_bytes())
+            .await
+            .expect("sent");
+    }
+    write
+        .write_all(b"{\"kind\":\"give\"}\n")
+        .await
+        .expect("sent");
+
+    let mut heard = String::new();
+    loop {
+        match time::timeout(WAIT, asks.recv()).await.expect("in time") {
+            Some(Ask::Input(line)) => heard.push_str(line["text"].as_str().expect("text")),
+            Some(Ask::Give(_)) => break,
+            other => panic!("{other:?}"),
+        }
+    }
+    assert!(heard == pasted);
+}
+
+#[tokio::test]
 async fn a_window_without_the_secret_gets_nothing() {
     let (_screen, mut asks, door) = served().await;
     let guess = Door {

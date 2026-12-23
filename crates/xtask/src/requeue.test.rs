@@ -7,9 +7,12 @@ use super::*;
 
 const REPO: &str = "owner/app";
 const RUN: u64 = 7;
+const BEGAN: &str = "2026-02-28T20:00:00Z";
+const SOON: &str = "2026-02-28T20:15:00Z";
 
 #[derive(Debug, Default)]
 struct Fake {
+    starved_at: String,
     attempt: u64,
     jobs: Vec<Value>,
     noted: Vec<u64>,
@@ -18,9 +21,9 @@ struct Fake {
 }
 
 impl Fake {
-    fn on_attempt(attempt: u64) -> Self {
+    fn starved_at(moment: &str) -> Self {
         Self {
-            attempt,
+            starved_at: moment.to_owned(),
             ..Self::default()
         }
     }
@@ -28,7 +31,7 @@ impl Fake {
     fn job(mut self, conclusion: &str, runner: Option<u64>) -> Self {
         let id = self.jobs.len() as u64 + 1;
         self.jobs
-            .push(json!({"id": id, "conclusion": conclusion, "runner_id": runner}));
+            .push(json!({"id": id, "conclusion": conclusion, "runner_id": runner, "completed_at": self.starved_at}));
         self
     }
 
@@ -43,7 +46,7 @@ impl GitHub for Fake {
     fn get(&mut self, path: &str) -> Result<Value, String> {
         if path == format!("repos/{REPO}/actions/runs/{RUN}") {
             return Ok(
-                json!({"run_attempt": self.attempt, "head_branch": "fix/a#b", "head_sha": "aaa"}),
+                json!({"created_at": BEGAN, "run_attempt": self.attempt.max(1), "head_branch": "fix/a#b", "head_sha": "aaa"}),
             );
         }
         if path == format!("repos/{REPO}/commits/aaa/branches-where-head") {
@@ -94,7 +97,7 @@ impl GitHub for Fake {
 
 #[test]
 fn a_job_no_runner_took_is_started_again() {
-    let mut github = Fake::on_attempt(1).job("success", Some(3)).starved();
+    let mut github = Fake::starved_at(SOON).job("success", Some(3)).starved();
 
     assert_eq!(requeue(&mut github, REPO, RUN), Ok(Outcome::Requeued));
     assert_eq!(github.started_again, 1);
@@ -102,7 +105,7 @@ fn a_job_no_runner_took_is_started_again() {
 
 #[test]
 fn a_run_that_passed_is_left_alone() {
-    let mut github = Fake::on_attempt(1)
+    let mut github = Fake::starved_at(SOON)
         .job("success", Some(3))
         .job("skipped", None);
 
@@ -112,7 +115,7 @@ fn a_run_that_passed_is_left_alone() {
 
 #[test]
 fn a_real_failure_is_not_started_again_even_beside_a_starved_job() {
-    let mut github = Fake::on_attempt(1).starved().job("failure", Some(3));
+    let mut github = Fake::starved_at(SOON).starved().job("failure", Some(3));
 
     assert_eq!(
         requeue(&mut github, REPO, RUN),
@@ -123,7 +126,7 @@ fn a_real_failure_is_not_started_again_even_beside_a_starved_job() {
 
 #[test]
 fn a_job_cancelled_while_it_ran_is_not_started_again() {
-    let mut github = Fake::on_attempt(1).job("cancelled", Some(3));
+    let mut github = Fake::starved_at(SOON).job("cancelled", Some(3));
 
     assert_eq!(
         requeue(&mut github, REPO, RUN),
@@ -134,7 +137,7 @@ fn a_job_cancelled_while_it_ran_is_not_started_again() {
 
 #[test]
 fn a_job_a_person_or_a_newer_push_cancelled_in_line_is_not_started_again() {
-    let mut github = Fake::on_attempt(1).job("cancelled", None);
+    let mut github = Fake::starved_at(SOON).job("cancelled", None);
 
     assert_eq!(
         requeue(&mut github, REPO, RUN),
@@ -144,13 +147,22 @@ fn a_job_a_person_or_a_newer_push_cancelled_in_line_is_not_started_again() {
 }
 
 #[test]
-fn a_long_shortage_stops_after_the_last_attempt() {
-    let mut before = Fake::on_attempt(LAST_ATTEMPT - 1).starved();
-    let mut at = Fake::on_attempt(LAST_ATTEMPT).starved();
+fn a_long_shortage_stops_half_a_day_after_the_run_began() {
+    let mut before = Fake::starved_at("2026-03-01T07:59:59Z").starved();
+    let mut at = Fake::starved_at("2026-03-01T08:00:00Z").starved();
 
     assert_eq!(requeue(&mut before, REPO, RUN), Ok(Outcome::Requeued));
-    assert_eq!(requeue(&mut at, REPO, RUN), Ok(Outcome::OutOfAttempts));
+    assert_eq!(requeue(&mut at, REPO, RUN), Ok(Outcome::OutOfTime));
     assert_eq!(at.started_again, 0);
+}
+
+#[test]
+fn a_time_github_writes_is_read_in_seconds() {
+    assert_eq!(moment(&json!("1970-01-01T00:00:00Z")), Ok(0));
+    assert_eq!(moment(&json!("2000-03-01T00:00:00Z")), Ok(951_868_800));
+    assert_eq!(moment(&json!("2026-12-23T00:43:39Z")), Ok(1_797_986_619));
+    assert!(moment(&json!("yesterday")).is_err());
+    assert!(moment(&json!(null)).is_err());
 }
 
 #[test]
@@ -179,9 +191,41 @@ fn a_run_that_lists_no_jobs_fails() {
 
 #[test]
 fn a_run_whose_commit_is_no_longer_its_branch_head_is_not_started_again() {
-    let mut github = Fake::on_attempt(1).starved();
+    let mut github = Fake::starved_at(SOON).starved();
     github.branch_moved_on = true;
 
     assert_eq!(requeue(&mut github, REPO, RUN), Ok(Outcome::Superseded));
     assert_eq!(github.started_again, 0);
+}
+
+#[test]
+fn judging_a_starved_run_starts_nothing() {
+    let mut github = Fake::starved_at(SOON).job("success", Some(3)).starved();
+
+    assert_eq!(judge(&mut github, REPO, RUN), Ok(Outcome::Starved));
+    assert_eq!(github.started_again, 0);
+}
+
+#[test]
+fn judging_tells_a_real_failure_and_a_spent_run_from_a_starved_one() {
+    let mut failed = Fake::starved_at(SOON).starved().job("failure", Some(3));
+    let mut spent = Fake::starved_at("2026-03-02T00:00:00Z").starved();
+
+    assert_eq!(
+        judge(&mut failed, REPO, RUN),
+        Ok(Outcome::SomethingElseFailed)
+    );
+    assert_eq!(judge(&mut spent, REPO, RUN), Ok(Outcome::OutOfTime));
+}
+
+#[test]
+fn a_run_github_would_refuse_to_start_again_is_left_alone() {
+    let mut before = Fake::starved_at(SOON).starved();
+    before.attempt = LAST_ATTEMPT - 1;
+    let mut at = Fake::starved_at(SOON).starved();
+    at.attempt = LAST_ATTEMPT;
+
+    assert_eq!(requeue(&mut before, REPO, RUN), Ok(Outcome::Requeued));
+    assert_eq!(requeue(&mut at, REPO, RUN), Ok(Outcome::OutOfReruns));
+    assert_eq!(at.started_again, 0);
 }

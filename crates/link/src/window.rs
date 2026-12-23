@@ -176,7 +176,7 @@ pub enum FromWindow {
 }
 
 /// A part of this PC's settings a window on another device opens. `Index` lists the others.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SettingsPart {
     #[default]
@@ -205,7 +205,9 @@ pub struct Persona {
 }
 
 /// A settings part worded by this PC: its title, its rows, what it says while it has no rows,
-/// and `note`, which says why the last change did not take when it did not.
+/// and `note`, which says why the last change did not take when it did not. `late` marks a page
+/// that follows one the window already has with what this PC heard elsewhere since, so a note
+/// shown there stays unless this one brings its own.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsPage {
     pub part: SettingsPart,
@@ -216,16 +218,21 @@ pub struct SettingsPage {
     pub empty: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub late: bool,
 }
 
 /// One row of a settings part: what [`FromWindow::SetSetting`] names it by, its label, words
-/// under the label, and what it holds.
+/// under the label, and what it holds. Rows that follow each other with the same `group` stand
+/// together under that name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsRow {
     pub id: String,
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub under: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
     pub value: SettingsValue,
 }
 
@@ -235,6 +242,7 @@ pub struct SettingsRow {
 pub enum SettingsValue {
     /// Words the owner types, at most `longest` characters, on many lines when `lines`, and what
     /// stands in for them while there are none: `blank`, such as the name this PC goes by then.
+    /// Only digits when `digits`.
     Text {
         text: String,
         longest: u32,
@@ -242,11 +250,15 @@ pub enum SettingsValue {
         lines: bool,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         blank: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        digits: bool,
     },
-    /// One of `options`, by id.
+    /// One of `options`, by id. `blank` stands in for the choice while none of them is chosen.
     Choice {
         chosen: String,
         options: Vec<SettingsOption>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        blank: String,
     },
     /// A secret the owner can replace but never read back: `set` says whether one is kept.
     Secret { set: bool },

@@ -16,7 +16,11 @@ fn pc() -> (Arc<Skills>, PathBuf) {
     let base = base();
     let folder = base.join("skills");
     (
-        Skills::new(base.join("skills.sqlite3"), folder.clone()),
+        Skills::new(
+            base.join("skills.sqlite3"),
+            folder.clone(),
+            base.join("skills.lock"),
+        ),
         folder,
     )
 }
@@ -233,6 +237,37 @@ fn the_newer_copy_of_a_skill_wins_and_the_older_does_not() {
     let copies = skills.scan(9_000).expect("scanned");
     assert_eq!(find(&copies, "pay").changed_ms, 2_000);
     assert!(skills.index().expect("an index").contains("- pay: Newer."));
+}
+
+#[test]
+fn a_change_made_here_wins_over_the_version_a_pc_with_a_fast_clock_sent() {
+    let (skills, folder) = pc();
+    skills
+        .take(vec![copy_of("notes", 9_000, "from the fast PC")], 1_000)
+        .expect("taken");
+    skills
+        .take(vec![copy_of("old", 9_000, "from the fast PC")], 1_000)
+        .expect("taken");
+
+    keep(&folder, "notes", "changed here");
+    std::fs::remove_dir_all(folder.join("old")).expect("removed");
+    let copies = skills.scan(2_000).expect("scanned");
+
+    assert_eq!(find(&copies, "notes").changed_ms, 9_001);
+    assert_eq!(find(&copies, "old").changed_ms, 9_001);
+    assert!(find(&copies, "old").removed);
+    skills
+        .take(
+            vec![
+                copy_of("notes", 9_000, "from the fast PC"),
+                copy_of("old", 9_000, "from the fast PC"),
+            ],
+            3_000,
+        )
+        .expect("taken");
+    let text = std::fs::read_to_string(folder.join("notes").join("SKILL.md")).expect("read");
+    assert!(text.contains("changed here"));
+    assert!(!folder.join("old").exists());
 }
 
 #[test]
@@ -538,7 +573,7 @@ fn a_removal_this_pc_cannot_make_is_refused_and_the_next_one_is_still_taken() {
 #[test]
 fn a_skill_kept_by_another_process_counts_a_change_the_daemon_can_read() {
     let (daemon, folder) = pc();
-    let window = Skills::new(daemon.path.clone(), folder);
+    let window = Skills::new(daemon.path.clone(), folder, daemon.lock.clone());
     let before = daemon.changes().expect("a count");
 
     let skill = skills::parse(
@@ -566,7 +601,13 @@ fn two_processes_changing_the_same_skill_at_once_both_save() {
     let base = base();
     let folder = base.join("skills");
     let stores: Vec<Arc<Skills>> = (0..2)
-        .map(|_| Skills::new(base.join("skills.sqlite3"), folder.clone()))
+        .map(|_| {
+            Skills::new(
+                base.join("skills.sqlite3"),
+                folder.clone(),
+                base.join("skills.lock"),
+            )
+        })
         .collect();
     stores[0].scan(1).expect("the file is made");
 

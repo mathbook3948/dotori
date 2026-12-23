@@ -6,9 +6,7 @@ use dotori_core::carried::Room;
 use dotori_core::llm::ModelError;
 use serde_json::Value;
 
-/// How many times one request is sent again at a smaller window after the provider said it does
-/// not fit.
-pub(crate) const RESIZES: u32 = 4;
+const RESIZES: u32 = 4;
 
 const OVERFLOW_WORDS: [&str; 5] = [
     "prompt is too long",
@@ -71,6 +69,15 @@ impl Capacity {
         true
     }
 
+    /// Follows one request as it is sent again at smaller windows.
+    pub(crate) fn resizing(&self) -> Resizing<'_> {
+        Resizing {
+            capacity: self,
+            resizes: 0,
+            known: self.limit.load(Ordering::Relaxed),
+        }
+    }
+
     /// Keeps the window at or under `tokens`, the most the provider says the model takes.
     pub(crate) fn hold(&self, tokens: u32) {
         if tokens == 0 {
@@ -81,6 +88,55 @@ impl Capacity {
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |limit| {
                 (limit == 0 || tokens < limit).then_some(tokens)
             });
+    }
+}
+
+/// One request on its way through smaller windows. A window the provider named stays. A window
+/// that was only guessed stays once a request went through at it, and goes back when the request
+/// fails anyway, so one request that cannot get smaller does not narrow every later one.
+#[derive(Debug)]
+pub(crate) struct Resizing<'a> {
+    capacity: &'a Capacity,
+    resizes: u32,
+    known: u32,
+}
+
+impl Resizing<'_> {
+    /// The request to send in place of `sent`, which failed with `error`: `rebuilt` at a smaller
+    /// window when the provider said `sent` does not fit and the smaller window made it shorter.
+    /// None when the request is not worth sending again.
+    pub(crate) fn smaller(
+        &mut self,
+        error: &ModelError,
+        sent: &str,
+        rebuilt: impl FnOnce() -> Result<String, ModelError>,
+    ) -> Option<String> {
+        let next = self.shrunk(error).then(rebuilt).and_then(Result::ok);
+        match next {
+            Some(next) if next != sent => {
+                self.resizes += 1;
+                Some(next)
+            }
+            _ => {
+                self.capacity.limit.store(self.known, Ordering::Relaxed);
+                None
+            }
+        }
+    }
+
+    fn shrunk(&mut self, error: &ModelError) -> bool {
+        if self.resizes >= RESIZES {
+            return false;
+        }
+        let before = self.capacity.tokens();
+        let named = overflow(&error.detail).flatten();
+        if !self.capacity.shrink(error) {
+            return false;
+        }
+        if let Some(named) = named.filter(|named| *named < before) {
+            self.known = named;
+        }
+        true
     }
 }
 

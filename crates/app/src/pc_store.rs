@@ -118,6 +118,7 @@ const LINKS: [(&str, Link); 8] = [
 const IDENTITY: &str = "identity";
 const FIRST_RUN: &str = "first_run";
 const START_AT_LOGIN: &str = "start_at_login";
+const REACH_OPENED: &str = "reach_opened_until";
 const MS: u64 = 1000;
 
 /// Who relays an MCP server, and so keeps its state here: the daemon relays those that ask the
@@ -233,6 +234,27 @@ impl PcStore {
             )?;
             Ok(())
         })
+    }
+
+    /// Until when an invite keeps the other PCs able to reach this one, in seconds, when making
+    /// the invite is what let them: once it is past or the invite is gone, they are stopped again.
+    pub(crate) fn reach_opened_until(&self) -> Option<u64> {
+        self.kept(REACH_OPENED)
+            .ok()
+            .flatten()
+            .and_then(|until| until.parse().ok())
+    }
+
+    /// Notes that an invite good until `until` is what lets the other PCs reach this one, or
+    /// with `None` that nothing has to stop them again.
+    pub(crate) fn keep_reach_opened(&self, until: Option<u64>) -> Result<(), String> {
+        match until {
+            Some(until) => self.keep(REACH_OPENED, &until.to_string()),
+            None => self.with(|connection| {
+                connection.execute("DELETE FROM kept WHERE key = ?1", [REACH_OPENED])?;
+                Ok(())
+            }),
+        }
     }
 
     fn kept_or_made(

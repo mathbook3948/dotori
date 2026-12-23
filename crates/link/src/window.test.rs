@@ -88,17 +88,20 @@ fn a_settings_part_and_a_change_to_it_travel_in_the_words_a_phone_reads() {
                     id: String::from("assistant"),
                     label: String::from("Name"),
                     under: None,
+                    group: String::new(),
                     value: SettingsValue::Text {
                         text: String::from("Dotori"),
                         longest: 20,
                         lines: false,
                         blank: String::from("Study PC"),
+                        digits: false,
                     },
                 },
                 SettingsRow {
                     id: String::from("general"),
                     label: String::from("General"),
                     under: None,
+                    group: String::new(),
                     value: SettingsValue::Opens {
                         part: SettingsPart::Instructions,
                     },
@@ -106,6 +109,7 @@ fn a_settings_part_and_a_change_to_it_travel_in_the_words_a_phone_reads() {
             ],
             empty: String::new(),
             note: None,
+            late: false,
         },
     };
 
@@ -180,4 +184,24 @@ fn a_phone_and_a_pc_of_the_version_before_still_read_each_others_settings_and_pe
         &page.rows[0].value,
         SettingsValue::Text { blank, .. } if blank.is_empty()
     ));
+}
+
+#[test]
+fn a_settings_row_from_before_groups_and_blank_choices_still_reads() {
+    let row: SettingsRow = serde_json::from_value(json!({
+        "id": "language",
+        "label": "Language",
+        "value": { "kind": "choice", "chosen": "ko", "options": [] }
+    }))
+    .expect("a row");
+
+    assert_eq!(row.group, "");
+    assert_eq!(
+        row.value,
+        SettingsValue::Choice {
+            chosen: String::from("ko"),
+            options: Vec::new(),
+            blank: String::new(),
+        }
+    );
 }

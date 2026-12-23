@@ -24,6 +24,7 @@ use crate::settings::EMBEDDING_KEY;
 use crate::settings::EmbeddingSettings;
 use crate::settings::MemorySettings;
 use crate::settings::Settings;
+use crate::settings::choices;
 use crate::settings::local_model;
 use crate::window::focus::TabStopExt;
 use crate::window::form;
@@ -113,16 +114,7 @@ impl SettingsView {
     /// The vector size typed for the API: `Ok(None)` when the field is empty, so the server
     /// chooses, and `Err` when it is not a whole number of at least 1.
     pub(super) fn typed_dimensions(&self, cx: &Context<Self>) -> Result<Option<u32>, ()> {
-        let typed = self.typed_search(&self.embedding.dimensions, cx);
-        if typed.is_empty() {
-            return Ok(None);
-        }
-        typed
-            .parse::<u32>()
-            .ok()
-            .filter(|size| *size >= 1)
-            .map(Some)
-            .ok_or(())
+        choices::typed_count(self.embedding.dimensions.read(cx).text(), u32::MAX)
     }
 
     /// The `[memory]` table the card wants: none for the model on this PC.

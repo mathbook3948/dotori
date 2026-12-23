@@ -5,6 +5,21 @@ import type { View } from "react-native";
 import type { Scheme } from "../theme";
 import { FROST, GLASS, GLASS_IN, GLASS_OUT, type Sheet } from "./look";
 
+type Clipped = {
+  [Name in keyof Sheet]: "overflow" extends keyof Sheet[Name] ? Name : never;
+}[keyof Sheet];
+
+type Shape = Exclude<
+  | "composer"
+  | "menu"
+  | "places"
+  | "toLatestButton"
+  | "roundButton"
+  | "browserRound"
+  | "browserMenu",
+  Clipped
+>;
+
 export function Glass({
   styles,
   scheme,
@@ -16,14 +31,7 @@ export function Glass({
 }: {
   readonly styles: Sheet;
   readonly scheme: Scheme;
-  readonly shape:
-    | "composer"
-    | "menu"
-    | "places"
-    | "toLatestButton"
-    | "roundButton"
-    | "browserRound"
-    | "browserMenu";
+  readonly shape: Shape;
   readonly shown?: boolean | undefined;
   readonly interactive?: boolean;
   readonly behind?: RefObject<ComponentRef<typeof View> | null> | undefined;

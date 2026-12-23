@@ -332,15 +332,17 @@ impl SettingsView {
         name: &str,
         cx: &mut Context<Self>,
     ) {
-        let gone = Settings::load(&self.home.settings()).and_then(|mut fresh| {
-            let gone = fresh.mcp.iter().find(|server| server.name == name).cloned();
-            fresh.mcp.retain(|server| server.name != name);
-            connector_add::save(&self.home.settings(), &fresh.mcp)?;
-            Ok((fresh, gone))
+        let gone = connector_add::rewrite(&self.home.settings(), |connectors| {
+            let gone = connectors
+                .iter()
+                .find(|server| server.name == name)
+                .cloned();
+            connectors.retain(|server| server.name != name);
+            Ok::<_, String>((connectors.clone(), gone))
         });
         self.connector_note = match gone {
-            Ok((fresh, gone)) => {
-                self.connectors = fresh.mcp;
+            Ok((connectors, gone)) => {
+                self.connectors = connectors;
                 if let Some(server) = &gone {
                     self.forget_states(server);
                 }

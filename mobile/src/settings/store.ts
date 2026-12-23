@@ -61,6 +61,11 @@ export function settingsStore(link: Link): SettingsStore {
     change({ pages: { ...desk.pages, [page.part]: page } });
   }
 
+  function heard(page: SettingsPage) {
+    const before = desk.pages[page.part]?.note ?? null;
+    kept(page.late && page.note === null ? { ...page, note: before } : page);
+  }
+
   function sent({ part, row, value, was }: Change): boolean {
     return link.setSetting(part, row, value, was);
   }
@@ -70,7 +75,7 @@ export function settingsStore(link: Link): SettingsStore {
     if (unhear === null) {
       unhear = link.open((event) => {
         if (event.kind === "settings") {
-          kept(event.page);
+          heard(event.page);
         } else if (event.kind === "again") {
           unsent = unsent.filter((change) => !sent(change));
           for (const part of asked) {

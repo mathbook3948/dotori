@@ -284,6 +284,27 @@ fn every_other_week_counts_from_the_day_it_was_made() {
 }
 
 #[test]
+fn a_new_name_that_differs_from_the_files_name_by_letter_case_keeps_the_file() {
+    let routines = routines();
+    add(
+        &routines,
+        json!({ "name": "Report", "schedule": { "at": "08:00" }, "description": "d", "task": "a" }),
+        100,
+    )
+    .expect("added");
+    std::fs::rename(routines.path_of("report"), routines.path_of("Report")).expect("renamed");
+
+    let draft = routines
+        .draft_edit(&json!({ "name": "Report", "new_name": "Report!" }), 200)
+        .expect("drafted");
+    assert_eq!((draft.stem.as_str(), &draft.was), ("Report", &None));
+    routines.save(&draft, 200).expect("saved");
+
+    assert_eq!(names(&routines), ["Report!"]);
+    assert_eq!(routines.find("Report!").expect("found").stem, "Report");
+}
+
+#[test]
 fn a_file_changed_by_hand_starts_again_and_a_broken_one_is_listed() {
     let routines = routines();
     add(

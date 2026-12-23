@@ -1,10 +1,16 @@
+use crate::releases::Newest;
+use crate::settings::ModelSettings;
 use crate::settings::Provider;
 use dotori_link::window::SettingsPart;
 use dotori_link::window::SettingsValue;
 
+use super::model::API_KEY;
+use super::model::CHAT_MODEL;
 use super::*;
 
-struct Folder(PathBuf);
+const MODEL: &str = "model";
+
+pub(super) struct Folder(PathBuf);
 
 impl Drop for Folder {
     fn drop(&mut self) {
@@ -12,7 +18,7 @@ impl Drop for Folder {
     }
 }
 
-fn pages() -> (Folder, Pages) {
+pub(super) fn pages() -> (Folder, Pages) {
     let folder = std::env::temp_dir().join(format!(
         "dotori-pages-{}-{}",
         std::process::id(),
@@ -25,7 +31,7 @@ fn pages() -> (Folder, Pages) {
     (Folder(folder), pages)
 }
 
-fn text_of(page: &SettingsPage, row: &str) -> Option<String> {
+pub(super) fn text_of(page: &SettingsPage, row: &str) -> Option<String> {
     page.rows
         .iter()
         .find(|shown| shown.id == row)
@@ -201,35 +207,6 @@ fn an_openai_model_cannot_be_left_empty() {
 }
 
 #[test]
-fn a_compatible_address_is_only_shown_so_the_kept_key_never_goes_elsewhere() {
-    let (_folder, pages) = pages();
-    Settings::change_part(&pages.path, MODEL, |settings| {
-        settings.model = ModelSettings::OpenaiCompatible {
-            base_url: String::from("https://models.example.com/v1"),
-            model: String::from("local"),
-            max_tokens: None,
-            context_window: None,
-            summary_model: None,
-        };
-    })
-    .expect("saved");
-
-    let page = pages.set(
-        SettingsPart::Model,
-        ADDRESS,
-        "https://elsewhere.example.com/v1",
-        None,
-    );
-
-    assert_eq!(page.note.as_deref(), Some(words().settings.not_on_phone));
-    let address = page.rows.iter().find(|row| row.id == ADDRESS);
-    assert!(matches!(
-        address.map(|row| &row.value),
-        Some(SettingsValue::Shown { text }) if text == "https://models.example.com/v1"
-    ));
-}
-
-#[test]
 fn instructions_written_elsewhere_while_the_phone_typed_are_kept() {
     let (_folder, pages) = pages();
     pages.set(
@@ -299,7 +276,10 @@ fn a_phone_chooses_how_a_connector_asks_as_the_window_does_and_sees_only_messeng
     let shown = pages.page(SettingsPart::Connectors);
     let ids: Vec<&str> = shown.rows.iter().map(|row| row.id.as_str()).collect();
     assert_eq!(ids, ["telegram", "ask:notion"]);
-    let SettingsValue::Choice { chosen, options } = &shown.rows[1].value else {
+    let SettingsValue::Choice {
+        chosen, options, ..
+    } = &shown.rows[1].value
+    else {
         panic!("a choice");
     };
     assert_eq!(chosen, "every");
@@ -365,13 +345,15 @@ fn an_unnamed_pc_shows_the_name_it_goes_by_and_every_row_has_a_label() {
 #[test]
 fn the_about_part_opens_the_source_and_issues_and_the_newer_version_once_it_is_known() {
     let (_folder, mut pages) = pages();
-    pages.newest = std::sync::Arc::new(Newest::new(|_| {
+    std::sync::Arc::get_mut(&mut pages.lookups)
+        .expect("one owner")
+        .newest = Newest::new(|_| {
         Ok(Some(Release {
             version: String::from("9.9.9"),
             page: String::from("https://example.com/v9.9.9"),
             installer: None,
         }))
-    }));
+    });
     let links = |page: &SettingsPage| -> Vec<(String, String)> {
         page.rows
             .iter()

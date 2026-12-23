@@ -4,6 +4,8 @@
 //! is kept apart in a SQLite file: for each skill, a hash of its files and when it last changed.
 //! A look at the folder, every few seconds and when another PC speaks, raises a skill's time to
 //! now when its hash is not the one kept, and keeps a removed skill as a removal with its time.
+//! A change is always dated after the version it changes, so it wins over that version even when
+//! that came from a PC whose clock runs ahead.
 //!
 //! Skills copy to the other PCs skill by skill, and for each the later change wins. A skill that
 //! wins replaces the folder as a whole, so a folder is never half one version and half another,
@@ -37,6 +39,7 @@ use tokio::sync::Notify;
 use tokio::time;
 
 use crate::home::Home;
+use crate::lock::Turn;
 
 const LOOK_EVERY: Duration = Duration::from_secs(20);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
@@ -84,16 +87,20 @@ struct Row {
 pub(crate) struct Skills {
     path: PathBuf,
     folder: PathBuf,
+    lock: PathBuf,
     connection: Mutex<Option<Connection>>,
     index: Mutex<Option<Option<String>>>,
     changed: Notify,
 }
 
 impl Skills {
-    pub(crate) fn new(path: PathBuf, folder: PathBuf) -> Arc<Self> {
+    /// The skills kept at `path` with their files in `folder`. Every process that changes them
+    /// takes its turn at `lock` first.
+    pub(crate) fn new(path: PathBuf, folder: PathBuf, lock: PathBuf) -> Arc<Self> {
         Arc::new(Self {
             path,
             folder,
+            lock,
             connection: Mutex::new(None),
             index: Mutex::new(None),
             changed: Notify::new(),
@@ -101,13 +108,14 @@ impl Skills {
     }
 
     pub(crate) fn of(home: &Home) -> Arc<Self> {
-        Self::new(home.skills(), home.skill_files())
+        Self::new(home.skills(), home.skill_files(), home.skills_lock())
     }
 
     fn with<T, E: From<String>>(
         &self,
         work: impl FnOnce(&Connection) -> Result<T, E>,
     ) -> Result<T, E> {
+        let _turn = Turn::wait(&self.lock)?;
         self.held(|opened| {
             let fail = |error: rusqlite::Error| E::from(error.to_string());
             opened.execute_batch("BEGIN IMMEDIATE").map_err(fail)?;
@@ -269,11 +277,10 @@ impl Skills {
             let mut changed = false;
             for skill in &listing.skills {
                 let hash = skills::fingerprint(&skill.files);
-                let same = kept
-                    .get(&skill.name)
-                    .is_some_and(|row| !row.removed && row.hash == hash);
+                let before = kept.get(&skill.name);
+                let same = before.is_some_and(|row| !row.removed && row.hash == hash);
                 if !same {
-                    put(connection, &skill.name, &hash, now_ms, false)?;
+                    put(connection, &skill.name, &hash, after(before, now_ms), false)?;
                     changed = true;
                 }
             }
@@ -284,7 +291,7 @@ impl Skills {
                         Err(error) if error.kind() == std::io::ErrorKind::NotFound
                     );
                     if gone {
-                        put(connection, name, "", now_ms, true)?;
+                        put(connection, name, "", after(Some(row), now_ms), true)?;
                         changed = true;
                     }
                 }
@@ -393,6 +400,10 @@ impl Skills {
             Ok(taken)
         })
     }
+}
+
+fn after(before: Option<&Row>, now_ms: i64) -> i64 {
+    before.map_or(now_ms, |row| now_ms.max(row.changed_ms.saturating_add(1)))
 }
 
 fn skill_index(found: &[Skill]) -> Option<String> {

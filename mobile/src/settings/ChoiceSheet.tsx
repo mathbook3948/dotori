@@ -1,12 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { FlatList, Pressable, Text, View } from "react-native";
 import { tick } from "../feel";
-import type { SettingsOption } from "../link/link";
+import type { SettingsOption, SettingsPart, SettingsRow } from "../link/link";
 import { PAGE_ICON, pageSheets } from "../page/look";
 import { Sheet } from "../page/Sheet";
 import { palettes, useScheme } from "../theme";
+import { settings } from ".";
 
-export type Choosing = {
+type Choosing = {
   readonly title: string;
   readonly under: string | null;
   readonly chosen: string;
@@ -14,7 +15,7 @@ export type Choosing = {
   readonly choose: (option: string) => void;
 };
 
-export function ChoiceSheet({
+function ChoiceSheet({
   choosing,
   onClose,
 }: {
@@ -69,5 +70,33 @@ export function ChoiceSheet({
         contentContainerStyle={styles.sheetBody}
       />
     </Sheet>
+  );
+}
+
+export function RowChoice({
+  part,
+  row,
+  under,
+  onClose,
+}: {
+  readonly part: SettingsPart;
+  readonly row: SettingsRow;
+  readonly under: string | null;
+  readonly onClose: () => void;
+}) {
+  if (row.value.kind !== "choice") {
+    return null;
+  }
+  return (
+    <ChoiceSheet
+      choosing={{
+        title: row.label,
+        under,
+        chosen: row.value.chosen,
+        options: row.value.options,
+        choose: (option) => settings.set(part, row.id, option),
+      }}
+      onClose={onClose}
+    />
   );
 }

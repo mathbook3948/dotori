@@ -54,6 +54,39 @@ async fn approved_pcs_link_and_carry_messages_longer_than_a_frame() {
 }
 
 #[tokio::test]
+async fn two_pcs_that_send_each_other_long_messages_at_once_both_hear_them() {
+    let a = Identity::generate().expect("a");
+    let b = Identity::generate().expect("b");
+    let (dialed, answered) = pair().await;
+    let (a_key, b_key) = (a.public, b.public);
+    let (ha, hb) = (hello("a"), hello("b"));
+    let (dial, answer) = tokio::join!(
+        dial(dialed, &a, &b_key, Start::Link, &ha),
+        answer(answered, &b, |key, _| *key == a_key, || None, &hb),
+    );
+    let (a_send, a_sent) = outbox();
+    let (a_heard, mut a_hearing) = mpsc::unbounded_channel();
+    let (b_send, b_sent) = outbox();
+    let (b_heard, mut b_hearing) = mpsc::unbounded_channel();
+    tokio::spawn(dial.expect("dialed").carry(a_sent, a_heard));
+    tokio::spawn(answer.expect("answered").0.carry(b_sent, b_heard));
+    let long = "x".repeat(24 * 1024 * 1024);
+    let message = encode(&serde_json::json!({ "kind": "note", "text": long })).expect("encoded");
+
+    assert!(a_send.put(message.clone()));
+    assert!(b_send.put(message));
+
+    let both = async { tokio::join!(a_hearing.recv(), b_hearing.recv()) };
+    let (by_a, by_b) = time::timeout(Duration::from_secs(30), both)
+        .await
+        .expect("each PC went on reading while it sent");
+    for heard in [by_a, by_b] {
+        let heard = heard.expect("heard");
+        assert_eq!(heard["text"].as_str().map(str::len), Some(long.len()));
+    }
+}
+
+#[tokio::test]
 async fn neither_pc_holds_a_short_message_back_to_send_it_with_the_next() {
     let a = Identity::generate().expect("a");
     let b = Identity::generate().expect("b");

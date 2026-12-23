@@ -50,7 +50,6 @@ pub(crate) struct PcsView {
     via: Option<Route>,
     invite: Option<(Secret<String>, u64)>,
     invited_at: Option<u64>,
-    opened_by_code: bool,
     flips: Option<usize>,
     copied: Copied,
     pub(super) note: Option<Result<SharedString, SharedString>>,
@@ -85,7 +84,6 @@ impl PcsView {
             seen: Seen::default(),
             invite: None,
             invited_at: None,
-            opened_by_code: false,
             flips: None,
             copied: Copied::default(),
             note: None,
@@ -112,7 +110,15 @@ impl PcsView {
         if let Some((_, until)) = &self.invite
             && (*until <= now() || store.invite().is_none())
         {
-            self.close_invite();
+            self.invite = None;
+        }
+        match peers::close_opened_reach(&self.home, now()) {
+            Ok(Some(settings)) => {
+                self.settings.peers = settings.peers;
+                self.reaches = peers::reaches();
+            }
+            Ok(None) => {}
+            Err(error) => self.note = Some(Err(SharedString::from(error))),
         }
         if let Some(at) = self.invited_at
             && let Some(joined) = book.peers.iter().find(|peer| {
@@ -168,22 +174,30 @@ impl PcsView {
             secret,
             addresses: peers::offered(self.via, &self.reaches),
         };
-        let was_off = !self.reachable();
-        if let Err(error) = self.reach(true) {
+        let opened = !self.reachable() || store.reach_opened_until().is_some();
+        let reached = self.reach(true).and_then(|()| {
+            if opened {
+                store.keep_reach_opened(Some(until))?;
+            }
+            Ok(())
+        });
+        if let Err(error) = reached {
             store.close_invite();
             return Err(error);
         }
-        self.opened_by_code |= was_off;
         self.invited_at = Some(made);
         Ok((code.write(), until))
     }
 
     fn close_invite(&mut self) {
         self.invite = None;
-        if std::mem::take(&mut self.opened_by_code)
-            && let Err(error) = self.reach(false)
-        {
-            self.note = Some(Err(SharedString::from(error)));
+        match peers::close_opened_reach(&self.home, now()) {
+            Ok(Some(settings)) => {
+                self.settings.peers = settings.peers;
+                self.reaches = peers::reaches();
+            }
+            Ok(None) => {}
+            Err(error) => self.note = Some(Err(SharedString::from(error))),
         }
     }
 
@@ -209,8 +223,8 @@ impl PcsView {
 
     fn set_reachable(&mut self, on: bool, cx: &mut Context<Self>) {
         self.flips = Some(self.flips.map_or(1, |flips| flips + 1));
-        self.opened_by_code = false;
-        match self.reach(on) {
+        let kept = PcStore::new(&self.home).keep_reach_opened(None);
+        match kept.and_then(|()| self.reach(on)) {
             Ok(()) => self.note = None,
             Err(error) => self.note = Some(Err(SharedString::from(error))),
         }

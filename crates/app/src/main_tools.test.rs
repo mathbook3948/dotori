@@ -649,7 +649,11 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
         model: Arc::clone(&seen) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
         instructions: Arc::clone(&instructions),
-        skills: Skills::new(folder.join("skills.sqlite3"), folder.join("skills")),
+        skills: Skills::new(
+            folder.join("skills.sqlite3"),
+            folder.join("skills"),
+            folder.join("skills.lock"),
+        ),
         recall: Arc::new(Recall::new(
             Arc::new(|_| {
                 Box::pin(async {
