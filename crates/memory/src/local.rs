@@ -17,6 +17,7 @@ use tokenizers::TruncationParams;
 use tract_onnx::prelude::*;
 
 use super::chunks;
+use super::embedding::Near;
 use super::embedding::Refused;
 use super::embedding::Use;
 use super::embedding::unit;
@@ -54,6 +55,7 @@ struct Model {
     query: &'static str,
     record: &'static str,
     pooling: Pooling,
+    near: Near,
 }
 
 const KOREAN: Model = Model {
@@ -78,6 +80,10 @@ const KOREAN: Model = Model {
     query: "query: ",
     record: "passage: ",
     pooling: Pooling::Mean,
+    near: Near {
+        alone: 0.44,
+        worded: 0.30,
+    },
 };
 
 const ENGLISH: Model = Model {
@@ -102,6 +108,10 @@ const ENGLISH: Model = Model {
     query: "Represent this sentence for searching relevant passages: ",
     record: "",
     pooling: Pooling::First,
+    near: Near {
+        alone: 0.57,
+        worded: 0.54,
+    },
 };
 
 impl LocalModel {
@@ -192,6 +202,10 @@ impl Local {
 
     pub(crate) fn name(&self) -> String {
         self.model.name.to_owned()
+    }
+
+    pub(crate) fn near(&self) -> Near {
+        self.model.near
     }
 
     /// Downloads the model's files unless they are here, and checks the digests of what it
