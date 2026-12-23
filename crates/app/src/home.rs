@@ -113,6 +113,11 @@ impl Home {
         self.data().join("skills.sqlite3")
     }
 
+    /// The lock a process holds while it changes the skills.
+    pub(crate) fn skills_lock(&self) -> PathBuf {
+        self.run().join("skills.lock")
+    }
+
     /// The skills' folders, one for each way of doing something that dotori kept.
     pub(crate) fn skill_files(&self) -> PathBuf {
         self.data().join("skills")
