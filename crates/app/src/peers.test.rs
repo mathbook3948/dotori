@@ -170,3 +170,65 @@ fn an_invite_that_let_the_others_reach_this_pc_stops_them_again_once_it_is_over(
         let _ = std::fs::remove_dir_all(&home.root);
     }
 }
+
+#[tokio::test]
+async fn a_device_that_joined_with_the_invite_can_still_reach_this_pc_afterwards() {
+    use dotori_connectors::peer::hub::KeptInMemory;
+    use dotori_connectors::peer::hub::join;
+    use dotori_link::Code;
+    use dotori_link::Identity;
+
+    let home = home("invite-joined");
+    let store = PcStore::new(&home);
+    let_reach(&home, false).expect("off");
+    let until = dotori_connectors::peer::now() + 600;
+    let secret = store.open_invite(until).expect("an invite");
+    let (_, settings) = let_reach(&home, true).expect("on");
+    store.keep_reach_opened(Some(until)).expect("noted");
+    let config = HubConfig {
+        listen: Some("127.0.0.1:0".parse().expect("address")),
+        ..config(&home, &settings).expect("config")
+    };
+    let public_key = config.identity.public;
+    let (hub, _heard) = Hub::start(config).await.expect("started");
+    let address = hub.listening().expect("listening").to_string();
+    let phone = Identity::generate().expect("key");
+    let greeting = Hello {
+        device: String::from("phone"),
+        name: String::from("phone"),
+        address: None,
+        window: true,
+    };
+
+    join(
+        &phone,
+        &greeting,
+        &Code {
+            public_key,
+            secret,
+            addresses: Vec::new(),
+        },
+        std::slice::from_ref(&address),
+        &KeptInMemory::default(),
+    )
+    .await
+    .expect("joined");
+    for _ in 0..200 {
+        if store.invite().is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    assert!(store.invite().is_none(), "the invite is used");
+    assert_eq!(close_opened_reach(&home, until - 1), Ok(None));
+    assert_eq!(close_opened_reach(&home, until + 1), Ok(None));
+    assert!(
+        Settings::load(&home.settings())
+            .expect("loaded")
+            .reachable()
+            .is_some(),
+        "the device has no other way back in"
+    );
+    let _ = std::fs::remove_dir_all(&home.root);
+}

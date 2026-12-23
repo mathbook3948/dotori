@@ -237,7 +237,8 @@ impl PcStore {
     }
 
     /// Until when an invite keeps the other PCs able to reach this one, in seconds, when making
-    /// the invite is what let them: once it is past or the invite is gone, they are stopped again.
+    /// the invite is what let them: once it is past or taken back, they are stopped again. A
+    /// device that joins with the invite ends this, and they stay able to.
     pub(crate) fn reach_opened_until(&self) -> Option<u64> {
         self.kept(REACH_OPENED)
             .ok()

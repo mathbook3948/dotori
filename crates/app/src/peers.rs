@@ -67,8 +67,9 @@ pub(crate) fn let_reach(home: &Home, on: bool) -> Result<(bool, Settings), Strin
 }
 
 /// Stops the other PCs from reaching this one again when only an invite let them and that invite
-/// is past `now` or gone, and gives the settings as they are then. An owner who turned reaching
-/// on themselves is left alone, since nothing notes an invite for them.
+/// is past `now` or taken back, and gives the settings as they are then. An owner who turned
+/// reaching on themselves is left alone, since nothing notes an invite for them, and so is an
+/// invite a device joined with, since a phone has no other way back in.
 pub(crate) fn close_opened_reach(home: &Home, now: u64) -> Result<Option<Settings>, String> {
     let store = PcStore::new(home);
     let Some(until) = store.reach_opened_until() else {
