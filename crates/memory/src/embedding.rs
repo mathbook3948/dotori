@@ -29,7 +29,8 @@ pub(crate) enum Use {
 /// How near in meaning a fact must be to a message to be attached to it, as the cosine
 /// similarity one model gives: `alone` when only its meaning is near, `worded` when the words of
 /// the message find the fact too. Each model spreads its similarities its own way, so the two
-/// are measured for each model with the cases under `fixtures/attach`.
+/// are measured for each model with the cases under `fixtures/attach`, and measured again when a
+/// model changes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Near {
     pub(crate) alone: f64,

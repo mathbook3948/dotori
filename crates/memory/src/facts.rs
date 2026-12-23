@@ -331,34 +331,34 @@ impl Memory {
         limit: u64,
         near: Option<Near>,
     ) -> Result<Vec<FoundFact>, String> {
+        let Some(near) = near else {
+            let Some(graph) = self.caught_up(state)? else {
+                return Ok(Vec::new());
+            };
+            let found = graph.live_facts_by_meaning(model, wanted)?;
+            let mut ids = graph.holding(found.into_iter().map(|(id, _)| id).collect())?;
+            ids.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+            return graph.found_facts(&ids);
+        };
         let Some((graph, analyzer)) = self.worded(state)? else {
             return Ok(Vec::new());
         };
-        let by_meaning = graph.live_facts_by_meaning(model, wanted)?;
-        let mut ids: Vec<String> = match near {
-            None => graph.holding(by_meaning.into_iter().map(|(id, _)| id).collect())?,
-            Some(near) => {
-                let terms = analyzer.terms(said);
-                let mut worded = if terms.is_empty() {
-                    Vec::new()
-                } else {
-                    graph.holding(graph.by_words(
-                        "fact_words",
-                        &graph::any_of(&terms),
-                        CANDIDATES,
-                    )?)?
-                };
-                worded.truncate(WORDED);
-                let enough: Vec<String> = by_meaning
-                    .into_iter()
-                    .filter(|(id, score)| {
-                        *score >= near.alone || (*score >= near.worded && worded.contains(id))
-                    })
-                    .map(|(id, _)| id)
-                    .collect();
-                graph.holding(enough)?
-            }
+        let terms = analyzer.terms(said);
+        let mut worded = if terms.is_empty() {
+            Vec::new()
+        } else {
+            graph.holding(graph.by_words("fact_words", &graph::any_of(&terms), CANDIDATES)?)?
         };
+        worded.truncate(WORDED);
+        let enough: Vec<String> = graph
+            .live_facts_by_meaning(model, wanted)?
+            .into_iter()
+            .filter(|(id, score)| {
+                *score >= near.alone || (*score >= near.worded && worded.contains(id))
+            })
+            .map(|(id, _)| id)
+            .collect();
+        let mut ids = graph.holding(enough)?;
         ids.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
         graph.found_facts(&ids)
     }
