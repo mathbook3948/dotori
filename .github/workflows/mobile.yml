@@ -89,6 +89,7 @@ jobs:
           native=$(grep -E \
             -e '^mobile/(src|app)/.*\.(native|ios)\.tsx?$' \
             -e '^mobile/src/words\.ts$' \
+            -e '^mobile/src/(ink|theme|theme\.gen)\.ts$' \
             -e '^mobile/tools/(device|ffi|ubrn)\.ts$' \
             -e '^mobile/tools/ubrn\.Cargo\.lock$' \
             -e '^mobile/[^/]+$' \
