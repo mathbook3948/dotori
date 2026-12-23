@@ -12,13 +12,13 @@ use dotori_memory::FactDetail;
 use dotori_memory::FoundFact;
 use dotori_memory::Memory;
 use dotori_memory::Replaced;
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 
 use crate::words::words;
 
-use super::LIST;
-use super::SEARCH;
-use super::facts::date;
-use super::facts::stamp;
+pub(crate) const LIST: u64 = 60;
+pub(crate) const SEARCH: u64 = 60;
 
 /// The memory page: the newest facts, or those `query` finds when it is not empty.
 pub(crate) fn listed(memory: &Memory, query: &str) -> MemoryList {
@@ -157,4 +157,22 @@ fn page(detail: &FactDetail) -> FactPage {
         heard,
         around,
     }
+}
+
+pub(crate) fn date(at_ms: i64) -> String {
+    stamp_with(at_ms, "%Y-%m-%d")
+}
+
+pub(crate) fn stamp(at_ms: i64) -> String {
+    stamp_with(at_ms, "%Y-%m-%d %H:%M")
+}
+
+pub(crate) fn stamp_with(at_ms: i64, format: &str) -> String {
+    Timestamp::from_millisecond(at_ms)
+        .map(|at| {
+            at.to_zoned_datetime(TimeZone::system())
+                .strftime(format)
+                .to_string()
+        })
+        .unwrap_or_default()
 }

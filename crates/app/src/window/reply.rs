@@ -14,10 +14,10 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 
+use crate::identity;
 use crate::past::text_of;
 use crate::routines::ROUTINE;
 use crate::window::icons::REPLY_ICON;
-use crate::window::identity;
 use crate::window::line::line;
 use crate::window::theme::Theme;
 use crate::words::words;

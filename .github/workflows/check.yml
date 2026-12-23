@@ -76,6 +76,9 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - if: needs.scope.outputs.rust != 'false'
         run: mise run check
+      - name: Lint the build for a server without a desktop, which only Linux has
+        if: runner.os == 'Linux' && needs.scope.outputs.rust != 'false'
+        run: mise run server
       - name: Start Google Chrome on Windows after the other tests, since its start slows every program started beside it
         if: runner.os == 'Windows' && needs.scope.outputs.rust != 'false'
         run: cargo nextest run --workspace --locked --run-ignored only -E "test(/on_windows_with_google_chrome/)"

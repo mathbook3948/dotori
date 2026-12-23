@@ -29,8 +29,8 @@ use tokio::sync::watch;
 use tokio::time;
 
 use super::*;
+use crate::identity;
 use crate::language::Language;
-use crate::window::identity;
 use crate::words::speak;
 use crate::words::words;
 use dotori_core::message::Content;

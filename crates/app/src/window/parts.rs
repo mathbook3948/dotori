@@ -3,7 +3,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_http::WebAddress;
-use dotori_mcp::fetch::Url;
 use gpui::Animation;
 use gpui::AnyElement;
 use gpui::AnyView;
@@ -278,27 +277,6 @@ pub(crate) fn value_field<V: 'static>(
 /// program the way a `file:` or `search-ms:` address would.
 pub(crate) fn open_web(page: &WebAddress, cx: &App) {
     cx.open_url(page.as_str());
-}
-
-/// `address` cut to fit one line of a field. Its scheme and host are always whole, so the owner
-/// sees where it goes; only a long path is cut.
-pub(crate) fn short_url(address: &str) -> String {
-    const SHOWN: usize = 56;
-    let Ok(url) = Url::parse(address) else {
-        return address.to_owned();
-    };
-    let origin = url.origin().ascii_serialization();
-    let mut rest = url.path().to_owned();
-    if let Some(query) = url.query() {
-        rest.push('?');
-        rest.push_str(query);
-    }
-    let room = SHOWN.saturating_sub(origin.chars().count()).max(2);
-    if rest.chars().count() <= room {
-        return format!("{origin}{rest}");
-    }
-    let cut: String = rest.chars().take(room - 1).collect();
-    format!("{origin}{cut}…")
 }
 
 /// Which copy button of a view shows its check, and which one has turned since it was drawn,
