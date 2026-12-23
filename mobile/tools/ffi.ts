@@ -33,40 +33,49 @@ if (target === null) {
 }
 
 await $`cargo build --package dotori-mobile-ffi --lib --example pc`.cwd(repo);
-await ubrn([
-  "generate",
-  "napi",
-  "bindings",
-  "--library",
-  `${target}/debug/${library}`,
-  "--ts-dir",
-  `${mobile}ffi`,
-  "--lib-absolute",
-  "--no-format",
-]).cwd(repo);
+await ubrn(
+  [
+    "generate",
+    "napi",
+    "bindings",
+    "--library",
+    `${target}/debug/${library}`,
+    "--ts-dir",
+    `${mobile}ffi`,
+    "--lib-absolute",
+    "--no-format",
+  ],
+  repo,
+);
 await Bun.write(
   `${mobile}ffi/pc.ts`,
   `export const PC = ${JSON.stringify(`${target}/debug/examples/pc${process.platform === "win32" ? ".exe" : ""}`)};\n`,
 );
 
 const link = `${mobile}link/`;
-await ubrn([
-  "generate",
-  "jsi",
-  "bindings",
-  "--library",
-  `${target}/debug/${library}`,
-  "--ts-dir",
-  `${link}src/generated`,
-  "--cpp-dir",
-  `${link}cpp/generated`,
-  "--no-format",
-]).cwd(repo);
-await ubrn([
-  "generate",
-  "jsi",
-  "turbo-module",
-  "--config",
-  "ubrn.config.yaml",
-  "dotori_mobile_ffi",
-]).cwd(link);
+await ubrn(
+  [
+    "generate",
+    "jsi",
+    "bindings",
+    "--library",
+    `${target}/debug/${library}`,
+    "--ts-dir",
+    `${link}src/generated`,
+    "--cpp-dir",
+    `${link}cpp/generated`,
+    "--no-format",
+  ],
+  repo,
+);
+await ubrn(
+  [
+    "generate",
+    "jsi",
+    "turbo-module",
+    "--config",
+    "ubrn.config.yaml",
+    "dotori_mobile_ffi",
+  ],
+  link,
+);

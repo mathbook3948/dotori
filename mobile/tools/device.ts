@@ -81,15 +81,18 @@ const { positionals } = parseArgs({
 const platform = positionals[0];
 
 if (platform === "android") {
-  await ubrn([
-    "build",
-    "android",
-    "--config",
-    "ubrn.config.yaml",
-    "--targets",
-    ANDROID_ABI,
-    "--and-generate",
-  ]).cwd(link);
+  await ubrn(
+    [
+      "build",
+      "android",
+      "--config",
+      "ubrn.config.yaml",
+      "--targets",
+      ANDROID_ABI,
+      "--and-generate",
+    ],
+    link,
+  );
   await $`${process.execPath} ${expo} prebuild --platform android --no-install --clean`
     .cwd(mobile)
     .env({ ...process.env, EXPO_OFFLINE: "1", CI: "1" });
@@ -97,15 +100,18 @@ if (platform === "android") {
     `${mobile}android`,
   );
 } else if (platform === "ios") {
-  await ubrn([
-    "build",
-    "ios",
-    "--config",
-    "ubrn.config.yaml",
-    "--targets",
-    IOS_TARGET,
-    "--and-generate",
-  ]).cwd(link);
+  await ubrn(
+    [
+      "build",
+      "ios",
+      "--config",
+      "ubrn.config.yaml",
+      "--targets",
+      IOS_TARGET,
+      "--and-generate",
+    ],
+    link,
+  );
   await $`${process.execPath} ${expo} prebuild --platform ios --no-install --clean`
     .cwd(mobile)
     .env({ ...process.env, EXPO_OFFLINE: "1", CI: "1" });
