@@ -35,19 +35,27 @@ const MESSAGE_LENGTH: usize = 300;
 const HEADER: &str =
     "Related memory (not the owner's words; a fact with no subject is about the owner):";
 
-/// Finds the facts for a search text.
+/// What facts are looked up with for one message: `said` is the message, and `text` is the few
+/// turns before it and the message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Search {
+    pub(crate) text: String,
+    pub(crate) said: String,
+}
+
+/// Finds the facts for a search.
 pub(crate) type Find =
-    Arc<dyn Fn(String) -> BoxFuture<'static, Result<Vec<FoundFact>, String>> + Send + Sync>;
+    Arc<dyn Fn(Search) -> BoxFuture<'static, Result<Vec<FoundFact>, String>> + Send + Sync>;
 
 /// Gets the model that finds facts ready, and holds it ready until what it returns is dropped.
 pub(crate) type Ready =
     Arc<dyn Fn() -> BoxFuture<'static, Result<Box<dyn Send>, String>> + Send + Sync>;
 
-/// The facts that have not ended nearest in meaning to the search text, from `memory`.
+/// The facts that have not ended near enough in meaning to the search, from `memory`.
 pub(crate) fn nearest(memory: Arc<Memory>) -> Find {
-    Arc::new(move |query| {
+    Arc::new(move |search: Search| {
         let memory = Arc::clone(&memory);
-        Box::pin(async move { memory.nearest_facts(query, FACTS).await })
+        Box::pin(async move { memory.nearest_facts(search.text, search.said, FACTS).await })
     })
 }
 
@@ -243,7 +251,7 @@ fn spoken(entry: &Entry) -> Vec<&str> {
     }
 }
 
-fn query(conversation: &[Entry], index: usize) -> String {
+fn query(conversation: &[Entry], index: usize) -> Search {
     let mut lines: Vec<String> = conversation[..index]
         .iter()
         .rev()
@@ -252,12 +260,15 @@ fn query(conversation: &[Entry], index: usize) -> String {
         .map(|text| clip(text, EARLIER_LENGTH))
         .collect();
     lines.reverse();
-    lines.extend(
-        spoken(&conversation[index])
-            .into_iter()
-            .map(|text| clip(text, MESSAGE_LENGTH)),
-    );
-    lines.join("\n")
+    let said: Vec<String> = spoken(&conversation[index])
+        .into_iter()
+        .map(|text| clip(text, MESSAGE_LENGTH))
+        .collect();
+    lines.extend(said.iter().cloned());
+    Search {
+        text: lines.join("\n"),
+        said: said.join("\n"),
+    }
 }
 
 fn clip(text: &str, length: usize) -> String {

@@ -105,7 +105,7 @@ fn reference(id: &str) -> MessageRef {
 }
 
 struct Asked {
-    queries: Mutex<Vec<String>>,
+    queries: Mutex<Vec<Search>>,
     facts: Mutex<Result<Vec<FoundFact>, String>>,
 }
 
@@ -130,6 +130,13 @@ impl Asked {
     }
 
     fn queries(&self) -> Vec<String> {
+        self.searches()
+            .into_iter()
+            .map(|search| search.text)
+            .collect()
+    }
+
+    fn searches(&self) -> Vec<Search> {
         self.queries.lock().expect("unpoisoned").clone()
     }
 
@@ -180,8 +187,11 @@ async fn the_search_text_is_the_last_few_turns_and_the_message() {
     recall.attach(&conversation, &TimeZone::UTC).await;
 
     assert_eq!(
-        asked.queries(),
-        ["둘째 말\n둘째 답\n셋째 말\n셋째 답\n새 말"]
+        asked.searches(),
+        [Search {
+            text: String::from("둘째 말\n둘째 답\n셋째 말\n셋째 답\n새 말"),
+            said: String::from("새 말"),
+        }]
     );
 }
 
@@ -303,8 +313,8 @@ async fn a_lookup_that_takes_too_long_attaches_nothing() {
 #[tokio::test]
 async fn a_slow_lookup_does_not_keep_memory_from_the_messages_after_it() {
     let recall = Recall {
-        find: Arc::new(|query: String| {
-            if query.ends_with("느린 질문") {
+        find: Arc::new(|search: Search| {
+            if search.said.ends_with("느린 질문") {
                 Box::pin(std::future::pending())
             } else {
                 Box::pin(async { Ok(vec![fact("f1", "커피는 아이스로 마신다")]) })

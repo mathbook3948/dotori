@@ -296,14 +296,16 @@ impl Memory {
     }
 
     /// Finds at most `limit` facts that have not ended and are near enough in meaning to `query`
-    /// to be attached to it, nearest first. Where it is measured how near the embedding model
-    /// puts a fact that matters, a fact farther than that is left out, and one the words of
-    /// `query` find too may be a little farther. A fact whose time passed counts as ended before
+    /// to be attached to the message `said`, nearest first. `query` is the message with what
+    /// leads to it. Where it is measured how near the embedding model puts a fact that matters,
+    /// a fact farther than that is left out, and one the words of `said` find too may be a
+    /// little farther. A fact whose time passed counts as ended before
     /// [`Self::end_passed_facts`] ends it. Finds none until the vectors of the embedding are
     /// ready.
     pub async fn nearest_facts(
         self: &Arc<Self>,
         query: String,
+        said: String,
         limit: u64,
     ) -> Result<Vec<FoundFact>, String> {
         let Some(meaning) = self.meaning_of(&query).await else {
@@ -314,7 +316,7 @@ impl Memory {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
-            memory.near_facts(&mut state, &query, &meaning.model, &wanted, limit, near)
+            memory.near_facts(&mut state, &said, &meaning.model, &wanted, limit, near)
         })
         .await
         .map_err(|error| error.to_string())?
@@ -323,7 +325,7 @@ impl Memory {
     pub(crate) fn near_facts(
         &self,
         state: &mut State,
-        query: &str,
+        said: &str,
         model: &str,
         wanted: &[f32],
         limit: u64,
@@ -336,7 +338,7 @@ impl Memory {
         let mut ids: Vec<String> = match near {
             None => graph.holding(by_meaning.into_iter().map(|(id, _)| id).collect())?,
             Some(near) => {
-                let terms = analyzer.terms(query);
+                let terms = analyzer.terms(said);
                 let mut worded = if terms.is_empty() {
                     Vec::new()
                 } else {

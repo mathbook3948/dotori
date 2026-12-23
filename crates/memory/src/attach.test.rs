@@ -25,8 +25,10 @@ struct Told {
 struct Case {
     id: String,
     query: String,
+    said: String,
     expect: HashSet<String>,
     allowed: HashSet<String>,
+    conversation: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -180,13 +182,20 @@ async fn score(language: &str, near: Option<Near>) -> Score {
     }
 
     let (mut found, mut asked, mut unrelated, mut unasked, mut quiet) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    let mut shown: HashMap<&str, HashSet<String>> = HashMap::new();
     for case in &set.cases {
         let meaning = memory.meaning_of(&case.query).await.expect("an embedding");
         let wanted = meaning.wanted.expect("a vector");
+        let before = case
+            .conversation
+            .as_deref()
+            .and_then(|conversation| shown.get(conversation))
+            .cloned()
+            .unwrap_or_default();
         let attached: Vec<String> = memory
             .near_facts(
                 &mut memory.lock(),
-                &case.query,
+                &case.said,
                 &meaning.model,
                 &wanted,
                 ATTACHED,
@@ -200,12 +209,18 @@ async fn score(language: &str, near: Option<Near>) -> Score {
                     .unwrap_or_else(|| panic!("{}: an ended fact is attached", case.id))
                     .clone()
             })
+            .filter(|id| !before.contains(id))
             .collect();
-        let beside = attached
+        if let Some(conversation) = case.conversation.as_deref() {
+            shown
+                .entry(conversation)
+                .or_default()
+                .extend(attached.iter().cloned());
+        }
+        unrelated += attached
             .iter()
             .filter(|id| !case.expect.contains(*id) && !case.allowed.contains(*id))
             .count() as f64;
-        unrelated += beside;
         if case.expect.is_empty() {
             quiet += 1.0;
             unasked += attached.len() as f64;
@@ -213,6 +228,7 @@ async fn score(language: &str, near: Option<Near>) -> Score {
             asked += 1.0;
             let got = attached
                 .iter()
+                .chain(&before)
                 .filter(|id| case.expect.contains(*id))
                 .count();
             found += got as f64 / case.expect.len() as f64;
@@ -225,14 +241,14 @@ async fn score(language: &str, near: Option<Near>) -> Score {
     }
 }
 
+fn near(model: LocalModel) -> Option<Near> {
+    Some(Local::new(model, Path::new("m")).near())
+}
+
 #[tokio::test]
 async fn a_fact_far_from_a_korean_message_is_left_out_and_few_that_matter_are_lost() {
     let every = score("ko", None).await;
-    let near = score(
-        "ko",
-        Some(Local::new(LocalModel::Korean, Path::new("m")).near()),
-    )
-    .await;
+    let near = score("ko", near(LocalModel::Korean)).await;
 
     assert!(every.unasked > 4.5, "{every:?}");
     assert!(near.unasked < 0.6, "{near:?}");
@@ -242,13 +258,19 @@ async fn a_fact_far_from_a_korean_message_is_left_out_and_few_that_matter_are_lo
 }
 
 #[tokio::test]
+async fn short_follow_ups_in_a_small_korean_memory_get_few_facts_and_lose_none_that_matter() {
+    let every = score("tone", None).await;
+    let near = score("tone", near(LocalModel::Korean)).await;
+
+    assert!(near.unasked < 0.6, "{near:?}");
+    assert!(near.unrelated < every.unrelated / 3.0, "{near:?} {every:?}");
+    assert!(near.found >= every.found, "{near:?} {every:?}");
+}
+
+#[tokio::test]
 async fn a_fact_far_from_an_english_message_is_left_out_and_few_that_matter_are_lost() {
     let every = score("en", None).await;
-    let near = score(
-        "en",
-        Some(Local::new(LocalModel::English, Path::new("m")).near()),
-    )
-    .await;
+    let near = score("en", near(LocalModel::English)).await;
 
     assert!(every.unasked > 4.5, "{every:?}");
     assert!(near.unasked < 0.6, "{near:?}");
@@ -261,7 +283,11 @@ async fn a_fact_far_from_an_english_message_is_left_out_and_few_that_matter_are_
 #[ignore = "downloads both embedding models, about 76 MB, from Hugging Face, and writes the fixtures"]
 async fn the_models_on_this_pc_make_the_vectors_again() {
     let models = std::env::temp_dir().join("dotori-models-test");
-    for (language, model) in [("ko", LocalModel::Korean), ("en", LocalModel::English)] {
+    for (language, model) in [
+        ("ko", LocalModel::Korean),
+        ("tone", LocalModel::Korean),
+        ("en", LocalModel::English),
+    ] {
         let set = set(language);
         let local = Local::new(model, &models);
         local.prepare().await.expect("downloaded");
