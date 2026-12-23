@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useId } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import type { Job, JobNow } from "../link/link";
 import { Sheet } from "../page/Sheet";
@@ -24,12 +25,14 @@ export function JobSheet({
   readonly scheme: Scheme;
 }) {
   const palette = palettes[scheme];
+  const id = useId();
+  const close = () => chat.closeJob(job.id);
   const state = going(job, now, clock);
   const said =
     state.took === null ? state.said : `${state.said} (${state.took})`;
 
   return (
-    <Sheet testID="job-sheet" onClose={chat.closeJob}>
+    <Sheet id={id} testID="job-sheet" onClose={close}>
       <View style={styles.jobSheetHead}>
         <View style={styles.jobMark}>
           <Ionicons
@@ -51,7 +54,7 @@ export function JobSheet({
           testID="job-close"
           accessibilityRole="button"
           accessibilityLabel={words.jobClose}
-          onPress={() => sheet.leave(chat.closeJob)}
+          onPress={() => sheet.leave(id, close)}
           style={styles.iconButton}
         >
           <Ionicons name="close" size={ICON} color={palette.muted} />

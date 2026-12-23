@@ -715,7 +715,9 @@ test("a job opens in its sheet and closes", () => {
   const store = chatStore(recordingLink().link);
   store.openJob("j1");
   expect(store.snapshot().opened).toBe("j1");
-  store.closeJob();
+  store.closeJob("j2");
+  expect(store.snapshot().opened).toBe("j1");
+  store.closeJob("j1");
   expect(store.snapshot().opened).toBeNull();
 });
 

@@ -2,12 +2,10 @@ import { tokens } from "../theme.gen";
 
 const LEAVE_MS = Number.parseInt(tokens.motion.greet.duration, 10);
 
-let leaving = false;
-let timer: ReturnType<typeof setTimeout> | null = null;
+const leaving = new Set<string>();
 const listeners = new Set<() => void>();
 
-function change(next: boolean) {
-  leaving = next;
+function changed() {
   for (const listener of listeners) {
     listener();
   }
@@ -20,18 +18,19 @@ export const sheet = {
       listeners.delete(listener);
     };
   },
-  leaving() {
-    return leaving;
+  leaving(id: string) {
+    return leaving.has(id);
   },
-  leave(onClose: () => void) {
-    if (timer !== null) {
+  leave(id: string, onClose: () => void) {
+    if (leaving.has(id)) {
       return;
     }
-    change(true);
-    timer = setTimeout(() => {
-      timer = null;
+    leaving.add(id);
+    changed();
+    setTimeout(() => {
       onClose();
-      change(false);
+      leaving.delete(id);
+      changed();
     }, LEAVE_MS);
   },
 };

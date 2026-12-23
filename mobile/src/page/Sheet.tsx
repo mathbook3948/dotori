@@ -9,10 +9,12 @@ import { pageSheets } from "./look";
 import { sheet } from "./store";
 
 export function Sheet({
+  id,
   testID,
   onClose,
   children,
 }: {
+  readonly id: string;
   readonly testID: string;
   readonly onClose: () => void;
   readonly children: ReactNode;
@@ -20,10 +22,10 @@ export function Sheet({
   const styles = pageSheets[useScheme()];
   const leaving = useSyncExternalStore(
     sheet.subscribe,
-    sheet.leaving,
-    sheet.leaving,
+    () => sheet.leaving(id),
+    () => sheet.leaving(id),
   );
-  const leave = () => sheet.leave(onClose);
+  const leave = () => sheet.leave(id, onClose);
   return (
     <Modal
       transparent
