@@ -211,11 +211,12 @@ test("holding a line opens its menu, and replying or letting go closes it", () =
   const store = chatStore(recordingLink().link);
   const held = line("1", "owner", "hi");
   const frame = { x: 1, y: 2, width: 3, height: 4 };
-  store.hold(held, frame);
-  expect(store.snapshot().held).toEqual({ line: held, frame });
+  const holding = { line: held, frame, touch: { x: 2, y: 3 }, room: frame };
+  store.hold(holding);
+  expect(store.snapshot().held).toEqual(holding);
   store.letGo();
   expect(store.snapshot().held).toBeNull();
-  store.hold(held, frame);
+  store.hold(holding);
   store.reply(held);
   expect(store.snapshot().held).toBeNull();
   expect(store.snapshot().replying).toBe(held);
@@ -606,7 +607,7 @@ test("a new jump keeps its own glow when an earlier one runs out", async () => {
 const JOB = {
   id: "j1",
   title: "Weekly weather",
-  about: "Asked for the week by day.",
+  brief: "List the week by day.",
   at: 1,
   ended: null,
 } as const;
@@ -715,7 +716,9 @@ test("a job opens in its sheet and closes", () => {
   const store = chatStore(recordingLink().link);
   store.openJob("j1");
   expect(store.snapshot().opened).toBe("j1");
-  store.closeJob();
+  store.closeJob("j2");
+  expect(store.snapshot().opened).toBe("j1");
+  store.closeJob("j1");
   expect(store.snapshot().opened).toBeNull();
 });
 

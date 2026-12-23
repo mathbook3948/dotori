@@ -453,6 +453,33 @@ export const SAMPLE_SKILLS: SkillList = {
   failed: null,
 };
 
+function withMore<Row extends { readonly id: string; readonly name: string }>(
+  rows: readonly Row[],
+  more: number,
+): readonly Row[] {
+  const [first] = rows;
+  if (first === undefined) {
+    return rows;
+  }
+  const added = Array.from({ length: more }, (_, index) => ({
+    ...first,
+    id: `more-${String(index + 1)}`,
+    name: `more-${String(index + 1)}`,
+  }));
+  return [...rows, ...added];
+}
+
+export function sampleSkills(more: number): SkillList {
+  return { ...SAMPLE_SKILLS, skills: withMore(SAMPLE_SKILLS.skills, more) };
+}
+
+export function sampleRoutines(more: number): RoutineList {
+  return {
+    ...SAMPLE_ROUTINES,
+    routines: withMore(SAMPLE_ROUTINES.routines, more),
+  };
+}
+
 const SAMPLE_SKILL_TEXT =
   "## 순서\n\n1. 주문 내역에서 이번 달 주문을 열어요.\n2. 주문마다 영수증을 PDF로 받아요.\n3. `영수증/2026-12` 폴더에 날짜 순으로 넣어요.\n\n받지 못한 영수증은 주문 번호와 함께 알려 줘요.";
 
@@ -707,8 +734,8 @@ export const SAMPLE_JOB_ASK = "맡김 샘플";
 
 export const SAMPLE_JOB_TITLE = "이번 주 날씨 정리";
 
-export const SAMPLE_JOB_ABOUT =
-  "이번 주 서울 날씨를 찾아서 요일별로 정리해 달라고 했어요.";
+export const SAMPLE_JOB_BRIEF =
+  "이번 주 서울 날씨를 검색해서 요일별로 최고 기온, 최저 기온, 비 소식을 정리해 줘. 출처는 기상청을 먼저 보고, 결과는 표 하나로 돌려줘.";
 
 export const SAMPLE_JOB_TOLD = "맡겼어요. 다 되면 알려 드릴게요.";
 

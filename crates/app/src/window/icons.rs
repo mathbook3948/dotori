@@ -228,6 +228,27 @@ pub(crate) fn channel_icon(channel: &str) -> Option<&'static str> {
     }
 }
 
+/// The mark of a connector the settings offer ready-made, by its name, or a plug for one
+/// without a mark.
+pub(crate) fn preset_icon(preset: &str) -> &'static str {
+    match preset {
+        "kakao" => KAKAO_ICON,
+        "notion" => NOTION_ICON,
+        "todoist" => TODOIST_ICON,
+        "linear" => LINEAR_ICON,
+        "atlassian" => ATLASSIAN_ICON,
+        "airtable" => AIRTABLE_ICON,
+        "monday" => MONDAY_ICON,
+        "miro" => MIRO_ICON,
+        "zapier" => ZAPIER_ICON,
+        "github" => GITHUB_ICON,
+        "exa" => EXA_ICON,
+        "firecrawl" => FIRECRAWL_ICON,
+        "context7" => CONTEXT7_ICON,
+        _ => PLUG_ICON,
+    }
+}
+
 /// Angle brackets, for a script that runs before something happens.
 pub(crate) const SCRIPT_ICON: &str = "icons/script.svg";
 /// An open book, for the skills dotori kept.

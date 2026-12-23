@@ -131,12 +131,13 @@ pub async fn join(device: Device, code: String) -> Result<JoinedPc, LinkError> {
     Err(failed)
 }
 
-/// Opens a line to the PC with `pc_key` at `address`, which approved this phone.
+/// Opens a line to the PC with `pc_key`, which approved this phone, at whichever of `addresses`
+/// leads to it first.
 #[uniffi::export(async_runtime = "tokio")]
 pub async fn open(
     device: Device,
     pc_key: String,
-    address: String,
+    addresses: Vec<String>,
 ) -> Result<Arc<WindowLine>, LinkError> {
     let identity = read_key(&device.key)?;
     let pc = unhex(&pc_key)
@@ -144,7 +145,7 @@ pub async fn open(
         .ok_or_else(|| LinkError::Unreadable {
             what: String::from("PC key"),
         })?;
-    let window = away::open(&identity, &hello(&device), &pc, &address).await?;
+    let window = away::open(&identity, &hello(&device), &pc, &addresses).await?;
     Ok(Arc::new(WindowLine { window }))
 }
 
@@ -160,6 +161,11 @@ impl WindowLine {
     /// when it is not such a message or the line is gone.
     pub fn say(&self, line: String) -> bool {
         serde_json::from_str::<FromWindow>(&line).is_ok_and(|said| self.window.say(&said))
+    }
+
+    /// The address that led to the PC.
+    pub fn address(&self) -> String {
+        self.window.address().to_owned()
     }
 
     /// Ends the line at once. A call waiting on `next` gets nothing.

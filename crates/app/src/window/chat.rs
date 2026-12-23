@@ -11,10 +11,6 @@ use dotori_link::quote::QuoteForm;
 use dotori_link::room::RoomName;
 use dotori_link::window::FromWindow;
 use dotori_link::window::JobNow;
-use dotori_link::window::RanFace;
-use dotori_link::window::RanNote;
-use dotori_link::window::RanOutput;
-use dotori_link::window::RanTone;
 use dotori_link::window::ToWindow;
 use gpui::AnyElement;
 use gpui::AnyView;
@@ -57,12 +53,14 @@ use gpui::svg;
 use jiff::tz::TimeZone;
 use tokio::sync::mpsc;
 
-use crate::asked;
 use crate::dictation::Ears;
 use crate::home::Home;
 use crate::link;
 use crate::link::Link;
 use crate::screen_link::ScreenLink;
+use crate::when::Mark;
+use crate::when::marks;
+use crate::when::today;
 use crate::window::Title;
 use crate::window::attach;
 use crate::window::browser::BrowserWindow;
@@ -72,6 +70,7 @@ use crate::window::feed::Feed;
 use crate::window::find::FindView;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
+use crate::window::fold::Folding;
 use crate::window::head::Head;
 use crate::window::input::Copy;
 use crate::window::input::Submit;
@@ -93,8 +92,6 @@ use crate::window::screen::ScreenView;
 use crate::window::select::Selection;
 use crate::window::settings::SettingsView;
 use crate::window::side;
-use crate::window::side::Held;
-use crate::window::side::Keeper;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::tokens::COLUMN;
@@ -104,9 +101,8 @@ use crate::window::tokens::RING;
 use crate::window::wheel::Track;
 use crate::window::wheel::Wheel;
 use crate::window::wheel::Wheels;
-use crate::window::when::Mark;
-use crate::window::when::marks;
-use crate::window::when::today;
+use crate::worded::drawer::Held;
+use crate::worded::drawer::Keeper;
 use crate::words::words;
 use dictation::Dictating;
 use earlier::Earlier;
@@ -115,9 +111,6 @@ use header::cover;
 use header::head;
 use jiff::civil::Date;
 use page_card::CardKey;
-use tool_lines::Tone;
-use tool_lines::decision_shown;
-use tool_lines::shell_shown;
 
 const BOTTOM_SLACK: f32 = 8.;
 const TURN_SPACE: f32 = 36.;
@@ -182,7 +175,7 @@ pub(crate) struct ChatView {
     whole: HashSet<u64>,
     unfolded: HashMap<u64, Instant>,
     jobs: HashMap<String, JobNow>,
-    jobs_open: HashMap<String, Instant>,
+    jobs_open: Folding<()>,
     ticking: Option<Task<()>>,
     failure_open: Option<(usize, Instant)>,
     live: bool,
@@ -309,7 +302,7 @@ impl ChatView {
         let mut view = Self::talking(link, screen, cx);
         cx.observe_window_activation(window, |_, _, cx| cx.notify())
             .detach();
-        view.keeper = home.as_ref().map(|home| Keeper::of(home, cx));
+        view.keeper = home.as_ref().map(|home| side::keeper(home, cx));
         view.ears = home.clone().map(Ears::of);
         view.home = home;
         if settings_first {
@@ -533,9 +526,9 @@ impl Render for ChatView {
         let unfolding = self
             .unfolded
             .values()
-            .chain(self.jobs_open.values())
             .chain(self.failure_open.as_ref().map(|(_, at)| at))
             .any(|at| MESSAGE_ENTER.moving(now.saturating_duration_since(*at)));
+        self.jobs_open.settle(window, cx);
         if following || jumping || unfolding || !self.entered.is_empty() {
             window.request_animation_frame();
         }
@@ -770,98 +763,6 @@ impl Render for WorkingView {
                     .child(thinking(theme.muted, "working-dots")),
             )
             .animate("working", MESSAGE_ENTER.animation(), entering)
-    }
-}
-
-struct Came {
-    status: Option<(SharedString, Tone)>,
-    body: String,
-    streams: Vec<(&'static str, String)>,
-}
-
-impl Came {
-    fn copied(&self) -> String {
-        self.streams
-            .iter()
-            .map(|(_, output)| output.as_str())
-            .chain((!self.body.trim().is_empty()).then_some(self.body.as_str()))
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-}
-
-fn came(tool: &str, text: &str) -> Came {
-    let (status, body) = decision_shown(text);
-    let body = if !asked::shows_output(tool) {
-        String::new()
-    } else if tool == "run_shell" {
-        body
-    } else {
-        asked::readable_text(&body)
-    };
-    let came = match &status {
-        Some((_, tone)) if tool == "run_shell" => match shell_shown(*tone == Tone::Ok, &body) {
-            Some(shell) => Came {
-                status: Some(shell.status),
-                body: String::new(),
-                streams: shell.streams,
-            },
-            None => Came {
-                status,
-                body,
-                streams: Vec::new(),
-            },
-        },
-        _ => Came {
-            status,
-            body,
-            streams: Vec::new(),
-        },
-    };
-    match came.status {
-        Some((_, Tone::Danger)) => Came {
-            status: came.status,
-            body: String::new(),
-            streams: Vec::new(),
-        },
-        _ => came,
-    }
-}
-
-/// The foot of a card for a call to `tool` the owner allowed, worded from what the main session
-/// heard of it, `text`, as this window draws it, for windows that do not word it themselves.
-pub(crate) fn ran_face(tool: &str, text: &str) -> RanFace {
-    let came = came(tool, text);
-    let note = came.status.and_then(|(said, tone)| match tone {
-        Tone::Quiet => Some(RanNote {
-            text: said.to_string(),
-            tone: RanTone::Quiet,
-        }),
-        Tone::Warn => Some(RanNote {
-            text: said.to_string(),
-            tone: RanTone::Warn,
-        }),
-        Tone::Danger => Some(RanNote {
-            text: String::from(words().chat.error),
-            tone: RanTone::Danger,
-        }),
-        Tone::Ok => None,
-    });
-    RanFace {
-        note,
-        body: if came.body.trim().is_empty() {
-            String::new()
-        } else {
-            came.body
-        },
-        outputs: came
-            .streams
-            .into_iter()
-            .map(|(label, text)| RanOutput {
-                label: String::from(label),
-                text,
-            })
-            .collect(),
     }
 }
 

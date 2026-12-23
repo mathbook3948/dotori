@@ -76,6 +76,7 @@ use crate::handoff::HandedOff;
 use crate::handoff::Handoff;
 use crate::history;
 use crate::home::Home;
+use crate::identity;
 use crate::idle::NoTools;
 use crate::instructions::Attach;
 use crate::judge::JUDGE_FOR;
@@ -127,8 +128,7 @@ use crate::usage;
 use crate::usage::Usage;
 use crate::vault;
 use crate::vault::Vault;
-use crate::window::identity;
-use crate::window::side::Keeper as Drawer;
+use crate::worded::drawer::Keeper as Drawer;
 use dotori_connectors::channel::app::ScreenDoor;
 use dotori_mcp::fetch::WebFetch;
 use dotori_mcp::routine::Web;
@@ -629,6 +629,7 @@ pub(crate) async fn serve(
     write_job(&store, "linked", linked.is_some());
     if let Some(linked) = linked.clone() {
         tokio::spawn(logins::share(linked.clone(), store.clone()));
+        tokio::spawn(jobs::write_moves(linked.clone(), store.clone()));
         tokio::spawn(jobs::write_browser_holder(linked, store.clone()));
     }
     let replication = linked

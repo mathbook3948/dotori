@@ -3,11 +3,14 @@
 use std::sync::Arc;
 
 use dotori_connectors::channel::app::AppChannel;
+use dotori_core::clock::now_ms;
 use tokio::sync::watch;
 
 use crate::main_session;
 use crate::main_session::Linked;
 use crate::main_session::Route;
+use crate::pc_store::Moved;
+use crate::pc_store::Mover;
 use crate::pc_store::PcStore;
 
 use super::BROWSER_JOB;
@@ -23,6 +26,35 @@ pub(super) async fn write_browser_holder(linked: Linked, jobs: PcStore) {
         write_job(&jobs, BROWSER_JOB, holds);
         if holder.changed().await.is_err() {
             return;
+        }
+    }
+}
+
+/// Writes down each change of who holds a job among the linked PCs, with why the job left its
+/// holder as this PC saw it.
+pub(super) async fn write_moves(linked: Linked, jobs: PcStore) {
+    let Some(mut moves) = linked.keeper.moves() else {
+        return;
+    };
+    while let Some(moved) = moves.recv().await {
+        let mover = |key: Option<String>| {
+            key.map(|public_key| Mover {
+                name: linked.hub.name_of(&public_key),
+                public_key,
+            })
+        };
+        let moved = Moved {
+            job: moved.job,
+            at_ms: now_ms(),
+            was: mover(moved.from),
+            now: mover(moved.to),
+            why: moved.why.map(|why| why.word().to_owned()),
+        };
+        if let Err(error) = jobs.keep_move(&moved) {
+            eprintln!(
+                "dotori: a move of the {} job was not written down: {error}",
+                moved.job
+            );
         }
     }
 }

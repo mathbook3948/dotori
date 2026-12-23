@@ -1,9 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useId } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import { tick } from "../feel";
 import type { SettingsOption, SettingsPart, SettingsRow } from "../link/link";
 import { PAGE_ICON, pageSheets } from "../page/look";
 import { Sheet } from "../page/Sheet";
+import { sheet } from "../page/store";
 import { palettes, useScheme } from "../theme";
 import { settings } from ".";
 
@@ -25,15 +27,10 @@ function ChoiceSheet({
   const scheme = useScheme();
   const styles = pageSheets[scheme];
   const palette = palettes[scheme];
-
-  function chose(option: string) {
-    tick();
-    choosing.choose(option);
-    onClose();
-  }
+  const id = useId();
 
   return (
-    <Sheet testID="choice-sheet" onClose={onClose}>
+    <Sheet id={id} testID="choice-sheet" onClose={onClose}>
       <View style={styles.sheetHead}>
         <Text accessibilityRole="header" style={styles.sheetTitle}>
           {choosing.title}
@@ -51,7 +48,11 @@ function ChoiceSheet({
             testID={`choice-${item.id}`}
             role="radio"
             aria-checked={item.id === choosing.chosen}
-            onPress={() => chose(item.id)}
+            onPress={() => {
+              tick();
+              choosing.choose(item.id);
+              sheet.leave(id, onClose);
+            }}
             style={({ pressed }) =>
               pressed ? styles.choicePressed : styles.choice
             }

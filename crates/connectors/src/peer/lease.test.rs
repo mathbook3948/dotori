@@ -91,9 +91,13 @@ fn a_claim_after_a_sleep_names_the_time_this_pc_heard_no_one() {
 
     let gap = book.gap("main").expect("claimed");
     assert_eq!(gap.holder.as_deref(), Some("a"));
-    assert!(gap.covers(later(start, TTL).wall()));
-    assert!(!gap.covers(start.wall()), "a was heard then");
-    assert!(!gap.covers(later(claimed, RENEW).wall()));
+    assert!(gap.covers(later(start, TTL).wall(), Duration::ZERO));
+    assert!(
+        !gap.covers(start.wall(), Duration::ZERO),
+        "a was heard then"
+    );
+    assert!(gap.covers(start.wall(), RENEW), "a may do it after that");
+    assert!(!gap.covers(later(claimed, RENEW).wall(), Duration::ZERO));
 }
 
 #[test]
@@ -107,8 +111,8 @@ fn a_job_let_go_leaves_no_time_unheard() {
     book.claim("main", let_go, true);
 
     let gap = book.gap("main").expect("claimed");
-    assert!(!gap.covers(later(start, RENEW / 2).wall()));
-    assert!(!gap.covers(let_go.wall()));
+    assert!(!gap.covers(later(start, RENEW / 2).wall(), Duration::ZERO));
+    assert!(!gap.covers(let_go.wall(), Duration::ZERO));
 }
 
 #[test]
@@ -124,7 +128,7 @@ fn a_holder_that_slept_knows_only_that_it_held_the_job_before() {
 
     let gap = book.gap("main").expect("claimed");
     assert_eq!(gap.holder, None);
-    assert!(gap.covers(later(start, TTL).wall()));
+    assert!(gap.covers(later(start, TTL).wall(), Duration::ZERO));
 }
 
 #[test]
@@ -414,6 +418,78 @@ mod linked {
         }
     }
 
+    fn sleep_after_last_heard(keeper: &Keeper) -> SystemTime {
+        let mut book = keeper.book.lock().expect("unpoisoned");
+        let slept = pace().ttl * 3;
+        book.awake = book.awake.earlier_by(slept);
+        for holding in book.jobs.values_mut() {
+            holding.heard = holding.heard.earlier_by(slept);
+        }
+        let (_, heard) = book.known.get_mut("main").expect("a pc holds it");
+        *heard = heard.earlier_by(slept);
+        heard.wall()
+    }
+
+    fn last_heard(keeper: &Keeper) -> SystemTime {
+        keeper.book.lock().expect("unpoisoned").known["main"]
+            .1
+            .wall()
+    }
+
+    fn waited(from: &str, line: u64) -> Heard {
+        Heard {
+            public_key: from.to_owned(),
+            device: String::from("a"),
+            line,
+            message: json!({
+                "kind": "leases",
+                "leases": [{ "job": "main", "holder": from, "term": 1, "confirmed": true }],
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn news_that_waited_while_a_pc_slept_is_not_heard_as_new() {
+        let Pair { folders, a, b, .. } = pair("waited").await;
+        let a_key = a.hub.own().to_owned();
+        let line = b.hub.line_of(&a_key).expect("linked");
+        let before = sleep_after_last_heard(&b);
+        let waited = waited(&a_key, line);
+
+        assert!(b.hear(&waited));
+
+        assert!(b.hub.from_ended_line(&waited));
+        assert_eq!(last_heard(&b), before);
+        until("b hears a again on a new line", || last_heard(&b) > before).await;
+        assert!(b.hub.line_of(&a_key).is_some_and(|now| now > line));
+        assert!(a.holds("main") && !b.holds("main"));
+
+        for folder in folders {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_pc_that_wakes_apart_claims_with_the_whole_sleep_unheard() {
+        let Pair { folders, a, b, .. } = pair("apart").await;
+        let a_key = a.hub.own().to_owned();
+        let line = b.hub.line_of(&a_key).expect("linked");
+        a.hub.stop_listening();
+        let before = sleep_after_last_heard(&b);
+
+        assert!(b.hear(&waited(&a_key, line)));
+        until("b takes the job alone", || b.holds("main")).await;
+
+        let gap = b.gap("main").expect("claimed");
+        assert_eq!(gap.holder.as_deref(), Some(a_key.as_str()));
+        assert_eq!(gap.from, Some(before));
+        assert!(gap.covers(before + pace().ttl, Duration::ZERO));
+
+        for folder in folders {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+
     #[tokio::test]
     async fn a_pc_that_does_not_want_a_free_job_leaves_it_until_it_wants_it_again() {
         let Pair {
@@ -448,13 +524,121 @@ mod linked {
             ..
         } = pair("given").await;
 
-        a_keeper.give_up("main");
+        a_keeper.give_up("main", "unwanted");
         until("b takes over", || b_keeper.holds("main")).await;
-        b_keeper.give_up("main");
+        b_keeper.give_up("main", "unwanted");
         time::sleep(pace().renew * 2).await;
         assert!(!a_keeper.holds("main"));
 
         for folder in folders {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+
+    fn left(moves: &mut mpsc::UnboundedReceiver<Move>, holder: &str) -> Vec<Option<Why>> {
+        std::iter::from_fn(|| moves.try_recv().ok())
+            .filter(|moved| moved.from.as_deref() == Some(holder))
+            .map(|moved| moved.why)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_job_a_pc_declines_is_told_with_the_reason_there_and_as_let_go_on_the_other() {
+        let pair = pair("declined").await;
+        let a_key = pair.a.hub.own().to_owned();
+        let mut a_moves = pair.a.moves().expect("given once");
+        let mut b_moves = pair.b.moves().expect("given once");
+        assert!(pair.a.moves().is_none());
+
+        pair.a.give_up("main", "no_model");
+        until("b takes over", || pair.b.holds("main")).await;
+
+        assert_eq!(
+            left(&mut a_moves, &a_key),
+            [Some(Why::Declined("no_model"))]
+        );
+        assert_eq!(left(&mut b_moves, &a_key), [Some(Why::LetGo)]);
+        for folder in pair.folders {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_job_of_a_pc_whose_dotori_ends_is_told_as_stopped_there() {
+        let pair = pair("stopped").await;
+        let a_key = pair.a.hub.own().to_owned();
+        let mut a_moves = pair.a.moves().expect("given once");
+        let mut b_moves = pair.b.moves().expect("given once");
+
+        pair.a.release_all();
+        until("b takes over", || pair.b.holds("main")).await;
+
+        assert_eq!(left(&mut a_moves, &a_key), [Some(Why::Stopped)]);
+        assert_eq!(left(&mut b_moves, &a_key), [Some(Why::LetGo)]);
+        for folder in pair.folders {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_holder_not_heard_for_a_lease_is_told_as_silent_and_one_that_slept_as_slept() {
+        let pair = pair("unheard").await;
+        let a_key = pair.a.hub.own().to_owned();
+        let mut a_moves = pair.a.moves().expect("given once");
+        let mut b_moves = pair.b.moves().expect("given once");
+        let past_a_lease = pace().ttl + pace().renew;
+
+        pair.b.step_at(later(Moment::now(), past_a_lease));
+        assert_eq!(left(&mut b_moves, &a_key), [Some(Why::Silent)]);
+
+        pair.a.step_at(slept(Moment::now(), past_a_lease));
+        assert_eq!(left(&mut a_moves, &a_key), [Some(Why::Slept)]);
+        for folder in pair.folders {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+
+    fn says_it_holds(from: &str, line: u64, job: &str, term: u64) -> Heard {
+        Heard {
+            public_key: from.to_owned(),
+            device: String::from("a"),
+            line,
+            message: json!({
+                "kind": "leases",
+                "leases": [{ "job": job, "holder": from, "term": term, "confirmed": true }],
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_job_taken_from_a_holder_long_unheard_is_told_as_silent_and_from_one_just_heard_as_outranked()
+     {
+        let pair = pair("taken").await;
+        let line = pair.b.hub.line_of(pair.a.hub.own()).expect("linked");
+        let mut moves = pair.b.moves().expect("given once");
+        let _watched = pair.b.watch("other");
+        assert!(pair.b.hear(&says_it_holds("x", line, "other", 1)));
+        {
+            let mut book = pair.b.book.lock().expect("unpoisoned");
+            let holding = book.jobs.get_mut("other").expect("x holds it");
+            holding.heard = holding.heard.earlier_by(pace().ttl + pace().renew);
+        }
+
+        assert!(pair.b.hear(&says_it_holds("y", line, "other", 2)));
+        assert!(pair.b.hear(&says_it_holds("z", line, "other", 3)));
+
+        let told: Vec<(Option<String>, Option<Why>)> = std::iter::from_fn(|| moves.try_recv().ok())
+            .filter(|moved| moved.job == "other" && moved.from.is_some())
+            .map(|moved| (moved.from, moved.why))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                (Some(String::from("x")), Some(Why::Silent)),
+                (Some(String::from("y")), Some(Why::Outranked))
+            ]
+        );
+        for folder in pair.folders {
             let _ = std::fs::remove_dir_all(folder);
         }
     }
@@ -495,7 +679,7 @@ mod linked {
     async fn a_pc_that_let_a_job_go_and_started_again_gets_it_back_from_a_pc_that_does_not_want_it()
     {
         let pair = pair("again").await;
-        pair.a.give_up("main");
+        pair.a.give_up("main", "unwanted");
         until("b takes over", || pair.b.holds("main")).await;
         let b_key = pair.b.hub.own().to_owned();
         let a_key = pair.a.hub.own().to_owned();

@@ -65,8 +65,6 @@ struct SayInput {
 #[derive(Deserialize)]
 struct DelegateInput {
     title: String,
-    #[serde(default)]
-    about: String,
     brief: String,
     #[serde(default)]
     folder: Option<String>,
@@ -121,7 +119,6 @@ fn action_of(call: &Use) -> Result<Action, String> {
             }
             Ok(Action::Delegate(SubSessionSpec {
                 title: input.title,
-                about: input.about.trim().to_owned(),
                 brief: input.brief,
                 folder: input
                     .folder
@@ -196,7 +193,7 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
                  id. The folder is on that provider's PC.",
             ),
             input_schema: String::from(
-                r#"{"type":"object","properties":{"title":{"type":"string","description":"A few words naming the job, in the language the owner writes in."},"about":{"type":"string","description":"One or two plain sentences telling the owner what you asked for, in the language they write in. The owner reads it beside the job, so leave out instructions, code, and tool names."},"brief":{"type":"string","description":"Everything the sub-session needs to know to do the job."},"folder":{"type":"string","description":"An absolute folder on the owner's PC the job is about, such as a project to change. The sub-session works there: its relative paths and commands start in it."},"provider":{"type":"string","description":"The id of the provider to run it, from list_providers. Leave it out only while one PC alone has providers."}},"required":["title","about","brief"],"additionalProperties":false}"#,
+                r#"{"type":"object","properties":{"title":{"type":"string","description":"A few words naming the job, in the language the owner writes in."},"brief":{"type":"string","description":"Everything the sub-session needs to know to do the job. The owner can read it beside the job."},"folder":{"type":"string","description":"An absolute folder on the owner's PC the job is about, such as a project to change. The sub-session works there: its relative paths and commands start in it."},"provider":{"type":"string","description":"The id of the provider to run it, from list_providers. Leave it out only while one PC alone has providers."}},"required":["title","brief"],"additionalProperties":false}"#,
             ),
         },
     ];

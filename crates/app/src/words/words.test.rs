@@ -368,7 +368,12 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
     said.push(("usage.hour", (usage.hour)(9)));
     said.push(("usage.day", (usage.day)(date(2026, 12, 24))));
     #[cfg(target_os = "linux")]
-    said.push(("server.joined", (words.server.joined)("laptop")));
+    said.extend([
+        ("server.joined", (words.server.joined)("laptop")),
+        ("server.newest", (words.server.newest)("0.2.0")),
+        ("server.fetching", (words.server.fetching)("0.2.0")),
+        ("server.updated", (words.server.updated)("0.2.0")),
+    ]);
     said.push(("usage.month_of", (usage.month_of)(date(2026, 12, 24))));
     said.push(("usage.tokens", (usage.tokens)(1_234_567)));
     said.push(("usage.total", (usage.total)(37_841_259)));
@@ -531,7 +536,7 @@ fn no_korean_string_is_formal_or_a_bare_order() {
 #[test]
 fn the_english_strings_carry_no_korean() {
     let english = of(Language::English);
-    let name = crate::window::identity::name();
+    let name = crate::identity::name();
 
     for (field, text) in every_function(english) {
         assert!(!hangul(&text.replace(&name, "")), "{field}: {text}");

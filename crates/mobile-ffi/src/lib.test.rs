@@ -93,7 +93,7 @@ async fn heard(line: &WindowLine) -> Value {
             .expect("in time")
             .expect("a line");
         let next: Value = serde_json::from_str(&next).expect("json");
-        if !matches!(next["kind"].as_str(), Some("live" | "working")) {
+        if !matches!(next["kind"].as_str(), Some("live" | "working" | "pcs")) {
             return next;
         }
     }
@@ -121,9 +121,14 @@ async fn a_phone_joins_by_code_then_talks_to_the_pc_in_window_lines() {
             address: pc.address(),
         }
     );
-    let line = open(phone, joined.public_key, joined.address)
-        .await
-        .expect("opened");
+    let line = open(
+        phone,
+        joined.public_key,
+        vec![String::from("127.0.0.1:9"), joined.address],
+    )
+    .await
+    .expect("opened");
+    assert_eq!(line.address(), pc.address());
     let said = json!({"kind": "say", "text": "hi from the phone"}).to_string();
     assert!(line.say(said));
     let incoming = time::timeout(WAIT, pc.inbox.recv())
@@ -156,7 +161,7 @@ async fn unreadable_keys_and_codes_are_named() {
             what: String::from("code")
         })
     );
-    let wrong_pc = open(phone.clone(), String::from("zz"), pc.address()).await;
+    let wrong_pc = open(phone.clone(), String::from("zz"), vec![pc.address()]).await;
     assert_eq!(
         wrong_pc.err(),
         Some(LinkError::Unreadable {
@@ -177,7 +182,7 @@ async fn unreadable_keys_and_codes_are_named() {
 async fn a_phone_that_never_joined_is_refused() {
     let pc = pc().await;
 
-    let opened = open(phone(), hex(&pc.identity.public), pc.address()).await;
+    let opened = open(phone(), hex(&pc.identity.public), vec![pc.address()]).await;
 
     assert!(matches!(opened, Err(LinkError::Refused { .. })));
 }

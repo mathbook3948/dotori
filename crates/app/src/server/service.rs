@@ -2,8 +2,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 
-use crate::autostart;
 use crate::home::HOME_VARIABLE;
+use crate::os_files;
 use crate::words::words;
 
 use super::SERVE;
@@ -16,17 +16,17 @@ const RUNTIME_FOLDER: &str = "XDG_RUNTIME_DIR";
 /// Writes dotori into systemd as a service of this user and starts it, now and with the system.
 /// A development build leaves the system as it is.
 pub(super) fn start() -> Result<(), String> {
-    if !autostart::REGISTERS {
+    if !os_files::REGISTERS {
         return Ok(());
     }
     let program = dotori_native::own_program().map_err(|error| error.to_string())?;
     let home = std::env::var_os(HOME_VARIABLE).map(PathBuf::from);
     let unit = unit(&program, home.as_deref())?;
-    let path = autostart::config_folder()?
+    let path = os_files::config_folder()?
         .join("systemd")
         .join("user")
         .join(UNIT);
-    autostart::place(&path, Some(unit.as_bytes()))?;
+    os_files::place(&path, Some(unit.as_bytes()))?;
     let lingers = run(dotori_native::command(LINGER[0]).args([LINGER[1], &user()])).is_ok();
     run(systemctl().arg("daemon-reload"))?;
     run(systemctl().args(["enable", "--now", UNIT]))?;
@@ -41,6 +41,20 @@ pub(super) fn start() -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// Starts the service again, so it runs the program as it is now.
+pub(super) fn restart() -> Result<(), String> {
+    if !os_files::REGISTERS {
+        return Ok(());
+    }
+    run(systemctl().args(["restart", UNIT])).map_err(|why| {
+        eprintln!("dotori: {why}");
+        with_command(
+            words().server.not_restarted,
+            &format!("systemctl --user restart {UNIT}"),
+        )
+    })
 }
 
 fn systemctl() -> Command {

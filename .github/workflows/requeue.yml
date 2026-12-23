@@ -1,4 +1,5 @@
 name: requeue
+run-name: requeue ${{ github.event.workflow_run.name }}
 
 on:
   workflow_run:

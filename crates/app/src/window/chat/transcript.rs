@@ -23,6 +23,7 @@ use gpui::px;
 use gpui::relative;
 
 use crate::routines::ROUTINE;
+use crate::when::Mark;
 use crate::window::feed::Item;
 use crate::window::focus::TabStopExt;
 use crate::window::hug::Edge;
@@ -44,7 +45,7 @@ use crate::window::rich::rich;
 use crate::window::select::Pen;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
-use crate::window::when::Mark;
+use crate::worded::outcome::came;
 use crate::words::words;
 
 use super::BOTTOM_GAP;
@@ -54,7 +55,6 @@ use super::HEAD;
 use super::META_TOP;
 use super::TURN_SPACE;
 use super::WORKING_ROW;
-use super::came;
 use super::entering;
 use super::form_card;
 use super::tool_lines::Hover;
@@ -63,13 +63,13 @@ use crate::window::motion::Animate;
 use crate::window::motion::now;
 
 fn owner_bubble(theme: &Theme, text: &str, pen: &Pen) -> Div {
-    pen.mark_with(theme.on_primary_selection().into());
+    pen.mark_with(theme.owner_selection().into());
     div()
         .px_3p5()
         .py_2()
         .rounded_2xl()
-        .bg(theme.primary)
-        .text_color(theme.on_primary())
+        .bg(theme.owner)
+        .text_color(theme.on_owner)
         .child(written(text, Writer::Person, theme, pen))
 }
 
@@ -328,6 +328,7 @@ impl ChatView {
             | ToWindow::Taken { .. }
             | ToWindow::SettingsShown { .. }
             | ToWindow::Persona { .. }
+            | ToWindow::Pcs { .. }
             | ToWindow::JobNow { .. }
             | ToWindow::Quitting => {
                 return None;
@@ -335,11 +336,11 @@ impl ChatView {
             ToWindow::Job {
                 id,
                 title,
-                about,
+                brief,
                 ended,
                 ..
             } => (
-                self.job_card(theme, (id, title, about, *ended), &pen, cx)
+                self.job_card(theme, (id, title, brief, *ended), &pen, cx)
                     .into_element(),
                 None,
             ),

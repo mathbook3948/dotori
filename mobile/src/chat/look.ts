@@ -6,9 +6,9 @@ import { Platform, StyleSheet } from "react-native";
 import { css } from "react-native-reanimated";
 import { moves } from "../character/look";
 import { HEAD_BUTTON } from "../page/look";
+import { LIFT } from "./held";
 import {
   inkOn,
-  onPrimary,
   motion,
   palettes,
   soft,
@@ -30,7 +30,8 @@ export const TICK = 18;
 export const PAGE_RATIO = 16 / 10;
 export const BUTTON = 36;
 export const MENU_BUTTON = 44;
-export const MENU_TOP = spacing.xs + (size.picture - MENU_BUTTON) / 2;
+export const PLATE = size.picture + spacing.sm;
+export const MENU_TOP = spacing.xs + (PLATE - MENU_BUTTON) / 2;
 export const MENU_UNDER = MENU_TOP + MENU_BUTTON + spacing.sm;
 export const MENU_WIDTH = 220;
 export const MENU_ROW = 44;
@@ -68,7 +69,7 @@ const fadeIn = css.keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
 
 const grow = css.keyframes({
   from: { transform: [{ scale: 1 }] },
-  to: { transform: [{ scale: 1.04 }] },
+  to: { transform: [{ scale: LIFT }] },
 });
 
 const glow = css.keyframes({
@@ -92,6 +93,13 @@ const lift = css.keyframes({
   from: { opacity: 0, transform: [{ translateY: spacing.slide }] },
   to: { opacity: 1, transform: [{ translateY: 0 }] },
 });
+
+const drop = css.keyframes({
+  from: { opacity: 1, transform: [{ translateY: 0 }] },
+  to: { opacity: 0, transform: [{ translateY: spacing.slide }] },
+});
+
+const fadeOut = css.keyframes({ from: { opacity: 1 }, to: { opacity: 0 } });
 
 export const moving = css.create({
   entering: {
@@ -131,6 +139,17 @@ export const moving = css.create({
   scrim: {
     animationName: fadeIn,
     animationDuration: "160ms",
+    animationFillMode: "both",
+  },
+  sheetLeaving: {
+    animationName: drop,
+    animationDuration: motion.greet.duration,
+    animationTimingFunction: motion.greet.timingFunction,
+    animationFillMode: "both",
+  },
+  scrimLeaving: {
+    animationName: fadeOut,
+    animationDuration: motion.greet.duration,
     animationFillMode: "both",
   },
   sought: {
@@ -250,19 +269,17 @@ function sheet(scheme: Scheme) {
       flexDirection: "row",
       alignItems: "flex-start",
       gap: spacing.md,
+      marginHorizontal: spacing.xl,
+      paddingBottom: spacing.lg,
+      borderBottomWidth: 1,
+      borderBottomColor: palette.line,
     },
     jobSheetTitle: { color: palette.text, ...typography.title },
     jobSheetList: { flexGrow: 0 },
     jobSheetBody: {
       paddingHorizontal: spacing.xl,
-      paddingBottom: spacing.xl,
-    },
-    jobSheetFold: {
-      marginTop: spacing.lg,
       paddingTop: spacing.lg,
-      gap: spacing.sm,
-      borderTopWidth: 1,
-      borderTopColor: palette.line,
+      paddingBottom: spacing.xl,
     },
     jobSheetPart: { marginTop: spacing.xl, gap: spacing.sm },
     jobSheetLabel: {
@@ -284,7 +301,7 @@ function sheet(scheme: Scheme) {
       ...typography.caption,
       fontVariant: ["tabular-nums"],
     },
-    jobAbout: { color: palette.text, ...typography.body },
+    jobBrief: { color: palette.text, ...typography.body },
     failed: { ...card, backgroundColor: palette["danger-soft"] },
     failedHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
     failedFoot: {
@@ -517,7 +534,14 @@ function sheet(scheme: Scheme) {
       paddingBottom: spacing.sm,
     },
     dayText: { color: palette.muted, ...typography.caption, fontWeight: 500 },
-    head: { alignItems: "center", paddingTop: spacing.xs },
+    head: { alignItems: "center", paddingTop: spacing.xs, gap: spacing.xs },
+    plate: {
+      width: PLATE,
+      height: PLATE,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: rounded.full,
+    },
     headFloat: { position: "absolute", top: 0, left: 0, right: 0 },
     menuSpot: { position: "absolute", left: spacing.lg, top: MENU_TOP },
     roundButton: {
@@ -542,6 +566,11 @@ function sheet(scheme: Scheme) {
       backgroundColor: palette.bubble,
     },
     pageList: { paddingHorizontal: spacing.lg, paddingBottom: spacing.group },
+    listPage: {
+      flex: 1,
+      paddingHorizontal: spacing.lg,
+      paddingBottom: spacing.group,
+    },
     pageCard: {
       flexGrow: 0,
       borderWidth: 1,
@@ -672,11 +701,6 @@ function sheet(scheme: Scheme) {
       color: inkOn(palette, palette.danger),
       ...typography.body,
       fontWeight: 600,
-    },
-    memoryPage: {
-      flex: 1,
-      paddingHorizontal: spacing.lg,
-      paddingBottom: spacing.group,
     },
     memorySearch: {
       flexDirection: "row",
@@ -1069,12 +1093,11 @@ function sheet(scheme: Scheme) {
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.xs,
       borderRadius: rounded.full,
-      backgroundColor: palette.bubble,
     },
     nameText: { color: palette.text, ...typography.small, fontWeight: 600 },
     nameRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
     nameCount: { color: palette.muted, ...typography.small, fontWeight: 600 },
-    ownerBubble: { ...bubble, backgroundColor: palette.primary },
+    ownerBubble: { ...bubble, backgroundColor: palette.owner },
     assistantBubble: {
       ...bubble,
       backgroundColor: palette.surface,
@@ -1097,7 +1120,7 @@ function sheet(scheme: Scheme) {
       justifyContent: "center",
     },
     lineText: { color: palette.text, ...typography.body },
-    ownerText: { color: onPrimary(palette), ...typography.body },
+    ownerText: { color: palette["on-owner"], ...typography.body },
     quoted: {
       ...heldRow,
       alignItems: "flex-start",
@@ -1223,6 +1246,12 @@ function sheet(scheme: Scheme) {
     },
     overlay: { ...StyleSheet.absoluteFill },
     scrim: { ...StyleSheet.absoluteFill, backgroundColor: palette.scrim },
+    liftedRoom: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      overflow: "hidden",
+    },
     lifted: { position: "absolute" },
     menuPlace: { position: "absolute" },
     menu: {
@@ -1332,6 +1361,6 @@ export type Sheet = ReturnType<typeof sheet>;
 
 export const sheets = { light: sheet("light"), dark: sheet("dark") };
 
-export const HEAD = size.picture;
+export const HEAD = PLATE - 2 * spacing.sm;
 
 export const head = moves(HEAD);

@@ -74,6 +74,86 @@ async fn a_window_with_the_token_sees_the_state_and_frames_and_is_heard() {
     assert!(!screen.watched());
 }
 
+async fn window_on(
+    door: &Door,
+) -> (
+    BufReader<tokio::net::tcp::OwnedReadHalf>,
+    tokio::net::tcp::OwnedWriteHalf,
+) {
+    let stream = door.dial().await.expect("dialed");
+    let (read, mut write) = stream.into_split();
+    write.write_all(b"{}\n").await.expect("sent");
+    let mut lines = BufReader::new(read);
+    assert_eq!(next_line(&mut lines).await["kind"], "state");
+    (lines, write)
+}
+
+async fn watching(screen: &Screen, windows: usize) {
+    time::timeout(WAIT, async {
+        while screen.watching.load(Ordering::SeqCst) != windows {
+            time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("in time");
+}
+
+#[tokio::test]
+async fn a_window_that_comes_while_another_watches_a_still_page_sees_its_picture() {
+    let (screen, _asks, door) = served().await;
+    screen.update(json!({ "view": "page-1" }));
+    let (mut first, _first_write) = window_on(&door).await;
+    watching(&screen, 1).await;
+    screen.frame("AAAA", 1280.0, 800.0, "page-1");
+    assert_eq!(next_line(&mut first).await["jpeg"], "AAAA");
+
+    let (mut second, _second_write) = window_on(&door).await;
+
+    let frame = next_line(&mut second).await;
+    assert_eq!(frame["kind"], "frame");
+    assert_eq!(frame["jpeg"], "AAAA");
+    assert_eq!(frame["view"], "page-1");
+}
+
+#[tokio::test]
+async fn a_window_that_comes_later_is_not_shown_a_picture_of_another_page() {
+    let (screen, _asks, door) = served().await;
+    screen.update(json!({ "view": "page-1" }));
+    let (mut first, _first_write) = window_on(&door).await;
+    watching(&screen, 1).await;
+    screen.frame("AAAA", 1280.0, 800.0, "page-1");
+    assert_eq!(next_line(&mut first).await["jpeg"], "AAAA");
+    screen.update(json!({ "view": "page-2" }));
+
+    let (mut second, _second_write) = window_on(&door).await;
+    watching(&screen, 2).await;
+    screen.pointer(1.0, 2.0);
+
+    assert_eq!(next_line(&mut second).await["kind"], "pointer");
+}
+
+#[tokio::test]
+async fn a_picture_from_before_every_window_left_is_not_shown_again() {
+    let (screen, _asks, door) = served().await;
+    screen.update(json!({ "view": "page-1" }));
+    let (mut first, first_write) = window_on(&door).await;
+    watching(&screen, 1).await;
+    screen.frame("AAAA", 1280.0, 800.0, "page-1");
+    assert_eq!(next_line(&mut first).await["jpeg"], "AAAA");
+    drop(first_write);
+    drop(first);
+    watching(&screen, 0).await;
+    screen.frame("BBBB", 1280.0, 800.0, "page-1");
+
+    let (_third, _third_write) = window_on(&door).await;
+    watching(&screen, 1).await;
+    let (mut fourth, _fourth_write) = window_on(&door).await;
+    watching(&screen, 2).await;
+    screen.pointer(1.0, 2.0);
+
+    assert_eq!(next_line(&mut fourth).await["kind"], "pointer");
+}
+
 #[tokio::test]
 async fn a_long_text_the_owner_pastes_is_heard_whole_and_the_window_stays() {
     let (_screen, mut asks, door) = served().await;

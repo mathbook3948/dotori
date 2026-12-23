@@ -24,7 +24,14 @@ export type Frame = {
   readonly height: number;
 };
 
-export type Held = { readonly line: Line; readonly frame: Frame };
+export type Point = { readonly x: number; readonly y: number };
+
+export type Held = {
+  readonly line: Line;
+  readonly frame: Frame;
+  readonly touch: Point;
+  readonly room: Frame;
+};
 
 export type Answer =
   "waiting" | "sent" | "allowed" | "declined" | "lapsed" | "done";
@@ -162,7 +169,7 @@ export type ChatStore = {
   readonly say: (text: string) => boolean;
   readonly reply: (line: Line) => void;
   readonly stopReplying: () => void;
-  readonly hold: (line: Line, frame: Frame) => void;
+  readonly hold: (held: Held) => void;
   readonly letGo: () => void;
   readonly seek: (id: string) => void;
   readonly decide: (id: number, ok: boolean) => void;
@@ -174,7 +181,7 @@ export type ChatStore = {
   readonly attach: (picked: readonly Draft[]) => void;
   readonly detach: (id: string) => void;
   readonly openJob: (id: string) => void;
-  readonly closeJob: () => void;
+  readonly closeJob: (id: string) => void;
 };
 
 const EMPTY: Chat = {
@@ -573,8 +580,8 @@ export function chatStore(
         change({ ...chat, opened: id, clock: pcClock() });
       }
     },
-    closeJob() {
-      if (chat.opened !== null) {
+    closeJob(id) {
+      if (chat.opened === id) {
         change({ ...chat, opened: null });
       }
     },
@@ -593,8 +600,8 @@ export function chatStore(
         change({ ...chat, replying: null });
       }
     },
-    hold(line, frame) {
-      change({ ...chat, held: { line, frame } });
+    hold(held) {
+      change({ ...chat, held });
     },
     letGo() {
       if (chat.held !== null) {

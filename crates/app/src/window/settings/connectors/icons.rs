@@ -11,6 +11,7 @@ use crate::settings::RelaySettings;
 use crate::site_icons;
 use crate::site_icons::Kept;
 use crate::site_icons::Source;
+use crate::window::icons::preset_icon;
 use crate::window::skeleton::Awaited;
 use crate::window::table::Mark;
 use crate::words::connectors::PRESETS;
@@ -41,7 +42,7 @@ impl SettingsView {
 
     pub(in crate::window::settings) fn connector_mark(&self, server: &RelaySettings) -> Mark {
         if let Some(preset) = PRESETS.iter().find(|preset| preset.name == server.name) {
-            return Mark::Icon(preset.icon);
+            return Mark::Icon(preset_icon(preset.name));
         }
         let mut shown = Awaited::Known(None);
         for source in self.connector_icon_sources(server) {

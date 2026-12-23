@@ -58,7 +58,7 @@ function Listed({
     );
   }
   return (
-    <View style={styles.pageList}>
+    <View style={styles.listPage}>
       <FlatList
         data={list.skills}
         keyExtractor={(row) => row.id}

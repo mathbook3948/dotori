@@ -14,6 +14,7 @@ const BARE = "bare";
 const AWAY = "away";
 const LATER = "later";
 const BACKLOG = "backlog";
+const MORE = "more";
 const SILENT = "silent";
 const ROUTE = "route";
 
@@ -68,6 +69,7 @@ function sampled(): Sampled | null {
       away: has(AWAY),
       later: first(LATER),
       backlog: Number(first(BACKLOG) ?? 0),
+      more: Number(first(MORE) ?? 0),
       silent: has(SILENT),
     },
     route: first(ROUTE),

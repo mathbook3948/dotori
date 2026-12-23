@@ -1,6 +1,6 @@
-use crate::window::identity::Particle;
-use crate::window::identity::called;
-use crate::window::identity::name;
+use crate::identity::Particle;
+use crate::identity::called;
+use crate::identity::name;
 
 /// Strings of the browser window.
 #[derive(Debug)]

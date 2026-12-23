@@ -15,6 +15,7 @@ import {
   JobEnd,
   JobNow,
   JobStep,
+  KnownPc,
   Line,
   Link,
   LinkEvent,
@@ -44,12 +45,13 @@ import {
   Undo,
 } from "./link";
 import type { JoinFailure, Pairing } from "./pairing";
-import { DEVICE, deviceOf, PC, pcOf, SEAL, sealOf, type Vault } from "./vault";
+import { DEVICE, deviceOf, PC, pcsOf, SEAL, sealOf, type Vault } from "./vault";
 
 export type WindowLine = {
   readonly say: (line: string) => boolean;
   readonly next: () => Promise<string | undefined>;
   readonly close: () => void;
+  readonly address: () => string;
 };
 
 const SPEAKERS: ReadonlyMap<unknown, Speaker> = new Map([
@@ -445,12 +447,12 @@ function endOf(ended: unknown): JobEnd | null {
 function jobOf(said: object): Job | null {
   const id = field(said, "id");
   const title = field(said, "title");
-  const about = field(said, "about");
+  const brief = field(said, "brief");
   return typeof id === "string" && id !== "" && typeof title === "string"
     ? {
         id,
         title,
-        about: typeof about === "string" ? about.trim() : "",
+        brief: typeof brief === "string" ? brief.trim() : "",
         at: time(field(said, "at")),
         ended: endOf(field(said, "ended")),
       }
@@ -494,6 +496,23 @@ function jobNowOf(now: unknown): JobNow | null {
     count: first + read.length,
     ended: endOf(field(now, "ended")),
   };
+}
+
+function knownPcOf(said: unknown): readonly KnownPc[] {
+  if (typeof said !== "object" || said === null) {
+    return [];
+  }
+  const key = wordOf(said, "key");
+  const address: unknown = field(said, "address");
+  return key === ""
+    ? []
+    : [
+        {
+          key,
+          name: wordOf(said, "name"),
+          address: typeof address === "string" ? address : null,
+        },
+      ];
 }
 
 export function heardEvent(
@@ -543,6 +562,17 @@ export function heardEvent(
     return typeof id === "string"
       ? { kind: "fact", id, fact: factPageOf(field(said, "fact")) }
       : null;
+  }
+  if (field(said, "kind") === "pcs") {
+    const pcs: unknown = field(said, "pcs");
+    const gone: unknown = field(said, "gone");
+    return {
+      kind: "pcs",
+      pcs: Array.isArray(pcs) ? pcs.flatMap(knownPcOf) : [],
+      gone: Array.isArray(gone)
+        ? gone.filter((key): key is string => typeof key === "string")
+        : [],
+    };
   }
   if (field(said, "kind") === "taken") {
     return { kind: "taken", id: wordOf(said, "id") };
@@ -1149,7 +1179,7 @@ export type RustCalls = {
   readonly open: (
     device: Device,
     pcKey: string,
-    address: string,
+    addresses: string[],
   ) => Promise<WindowLine>;
   readonly blocks: (text: string) => string;
   readonly newSeal: () => string;
@@ -1208,12 +1238,12 @@ export function rustPairing(
       const written = await vault.read(DEVICE);
       if (written !== null && deviceOf(written) === null) {
         await startOver();
-        return null;
+        return [];
       }
-      return written === null ? null : pcOf(await vault.read(PC));
+      return written === null ? [] : pcsOf(await vault.read(PC));
     },
-    async keep(pc) {
-      await vault.write(PC, JSON.stringify(pc));
+    async keep(pcs) {
+      await vault.write(PC, JSON.stringify(pcs));
     },
     async join(code) {
       try {
@@ -1226,7 +1256,7 @@ export function rustPairing(
           pc: {
             key: joined.publicKey,
             name: joined.name,
-            address: joined.address,
+            addresses: [joined.address],
           },
         };
       } catch (thrown) {
@@ -1244,8 +1274,12 @@ export function rustPairing(
     },
     async open(pc) {
       try {
-        const line = await calls.open(await me(), pc.key, pc.address);
-        return { kind: "opened", link: rustLink(line, read) };
+        const line = await calls.open(await me(), pc.key, [...pc.addresses]);
+        return {
+          kind: "opened",
+          link: rustLink(line, read),
+          address: line.address(),
+        };
       } catch (thrown) {
         return { kind: "failed", why: failureOf(thrown) };
       }

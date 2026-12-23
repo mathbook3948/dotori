@@ -42,6 +42,8 @@ use crate::first_run::FirstRun;
 use crate::fleet::Fleet;
 use crate::handoff::HandedOff;
 use crate::home::Home;
+use crate::identity;
+use crate::identity::Identity;
 use crate::language;
 use crate::main_session::MAIN_JOB;
 use crate::memory_search;
@@ -54,8 +56,6 @@ use crate::settings::Settings;
 use crate::settings::TELEGRAM_KEY;
 use crate::vault;
 use crate::vault::Vault;
-use crate::window::identity;
-use crate::window::identity::Identity;
 
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
@@ -259,6 +259,10 @@ impl Standing {
     fn claims(self, another_carries: bool) -> bool {
         !self.joining && (self.built || !another_carries)
     }
+
+    fn unfit(self) -> &'static str {
+        if self.joining { "joining" } else { "no_model" }
+    }
 }
 
 fn claim_main(followed: &Followed, standing: Standing) {
@@ -268,7 +272,7 @@ fn claim_main(followed: &Followed, standing: Standing) {
     if standing.claims(followed.fleet.another_carries()) {
         keeper.want(MAIN_JOB, true);
     } else {
-        keeper.give_up(MAIN_JOB);
+        keeper.give_up(MAIN_JOB, standing.unfit());
     }
 }
 
