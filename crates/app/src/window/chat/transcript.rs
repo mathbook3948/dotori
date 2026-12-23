@@ -328,6 +328,7 @@ impl ChatView {
             | ToWindow::Taken { .. }
             | ToWindow::SettingsShown { .. }
             | ToWindow::Persona { .. }
+            | ToWindow::Pcs { .. }
             | ToWindow::JobNow { .. }
             | ToWindow::Quitting => {
                 return None;

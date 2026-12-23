@@ -2,9 +2,11 @@ import type { Link, LinkEvent } from "../link/link";
 import {
   WAITS_IT_OUT,
   type JoinFailure,
+  type Opened,
   type Pairing,
   type Pc,
 } from "../link/pairing";
+import { reached, told } from "./pcs";
 
 export type Phase =
   "starting" | "unpaired" | "stuck" | "connecting" | "open" | "lost";
@@ -28,6 +30,12 @@ export type ConnectionStore = {
 
 export const RETRY_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 15_000];
 
+const HEAD_START_MS = 800;
+
+type Dialed =
+  | (Extract<Opened, { readonly kind: "opened" }> & { readonly key: string })
+  | Extract<Opened, { readonly kind: "failed" }>;
+
 const STARTING: Connection = {
   phase: "starting",
   pc: null,
@@ -40,10 +48,12 @@ const STARTING: Connection = {
 export function connectionStore(
   pairing: Pairing,
   retries: readonly number[] = RETRY_MS,
+  headStart: number = HEAD_START_MS,
 ): ConnectionStore {
   let state = STARTING;
   const listeners = new Set<() => void>();
   const receivers = new Set<(event: LinkEvent) => void>();
+  let known: readonly Pc[] = [];
   let current: Link | null = null;
   let unhear: (() => void) | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -82,7 +92,12 @@ export function connectionStore(
     attempt = 0;
     tell({ kind: "again" });
     unhear = opened.open(hear);
-    change({ ...state, phase: "open", failure: null, blocked: null });
+    change({
+      ...state,
+      phase: "open",
+      failure: null,
+      blocked: null,
+    });
   }
 
   function letGo() {
@@ -92,7 +107,20 @@ export function connectionStore(
     current = null;
   }
 
+  function know(next: readonly Pc[]) {
+    const same = JSON.stringify(next) === JSON.stringify(known);
+    known = next;
+    if (same) {
+      return;
+    }
+    void pairing.keep(next).catch(() => {});
+  }
+
   function hear(event: LinkEvent) {
+    if (event.kind === "pcs") {
+      know(told(known, event.pcs, event.gone));
+      return;
+    }
     if (event.kind === "closed") {
       letGo();
       lost();
@@ -115,9 +143,64 @@ export function connectionStore(
     }, pause);
   }
 
+  function dial(mine: number): Promise<Dialed> {
+    return new Promise((settle) => {
+      const [first, ...rest] = known;
+      let others: readonly Pc[] = rest;
+      let left = known.length;
+      let why: JoinFailure | null = null;
+      let done = false;
+      let waiting: ReturnType<typeof setTimeout> | null = null;
+
+      function finish(dialed: Dialed) {
+        done = true;
+        if (waiting !== null) {
+          clearTimeout(waiting);
+        }
+        settle(dialed);
+      }
+
+      async function call(pc: Pc) {
+        const opened = await pairing.open(pc);
+        left -= 1;
+        if (opened.kind === "opened") {
+          if (done || mine !== round || !running) {
+            opened.link.close();
+          } else {
+            finish({ ...opened, key: pc.key });
+            return;
+          }
+        } else if (why !== WAITS_IT_OUT) {
+          why = opened.why;
+        }
+        callOthers();
+        if (left === 0 && !done) {
+          finish({ kind: "failed", why: why ?? WAITS_IT_OUT });
+        }
+      }
+
+      function callOthers() {
+        if (done) {
+          return;
+        }
+        const calling = others;
+        others = [];
+        for (const pc of calling) {
+          void call(pc);
+        }
+      }
+
+      if (first === undefined) {
+        finish({ kind: "failed", why: WAITS_IT_OUT });
+        return;
+      }
+      waiting = setTimeout(callOthers, headStart);
+      void call(first);
+    });
+  }
+
   async function connect() {
-    const pc = state.pc;
-    if (!running || pc === null) {
+    if (!running || known.length === 0) {
       return;
     }
     wait();
@@ -126,7 +209,7 @@ export function connectionStore(
     if (state.phase !== "lost") {
       change({ ...state, phase: "connecting" });
     }
-    const opened = await pairing.open(pc);
+    const opened = await dial(mine);
     if (mine !== round || !running) {
       if (opened.kind === "opened") {
         opened.link.close();
@@ -134,6 +217,8 @@ export function connectionStore(
       return;
     }
     if (opened.kind === "opened") {
+      know(reached(known, opened.key, opened.address));
+      change({ ...state, pc: known[0] ?? state.pc });
       attach(opened.link);
       return;
     }
@@ -149,14 +234,16 @@ export function connectionStore(
       await connect();
       return;
     }
-    const pc = await pairing.kept();
+    const kept = await pairing.kept();
     if (!running || state.pc !== null) {
       return;
     }
-    if (pc === null) {
+    const pc = kept[0];
+    if (pc === undefined) {
       change({ ...state, phase: "unpaired" });
       return;
     }
+    known = kept;
     change({ ...state, phase: "connecting", pc });
     await connect();
   }
@@ -212,7 +299,8 @@ export function connectionStore(
         change({ ...state, joining: false, failure: joined.why });
         return false;
       }
-      await pairing.keep(joined.pc);
+      known = [joined.pc];
+      await pairing.keep(known);
       round += 1;
       wait();
       letGo();

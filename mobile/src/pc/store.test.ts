@@ -3,7 +3,7 @@ import type { Link, LinkEvent } from "../link/link";
 import type { JoinFailure, Joined, Opened, Pairing, Pc } from "../link/pairing";
 import { connectionStore, draftStore, scanGate, stepStore } from "./store";
 
-const PC: Pc = { key: "k", name: "PC", address: "a:1" };
+const PC: Pc = { key: "k", name: "PC", addresses: ["a:1"] };
 const SHORT = [5];
 
 function testLink() {
@@ -126,14 +126,14 @@ function testPairing(
   joinMs = 0,
 ) {
   const links: ReturnType<typeof testLink>[] = [];
-  let keep: Pc | null = kept;
+  let keep: readonly Pc[] = kept === null ? [] : [kept];
   let refuse = 0;
   let stuck: JoinFailure | null = null;
   const pairing: Pairing = {
     kept: () => Promise.resolve(keep),
     seal: () => Promise.resolve("seal"),
-    keep(pc) {
-      keep = pc;
+    keep(pcs) {
+      keep = pcs;
       return Promise.resolve();
     },
     join: () => Bun.sleep(joinMs).then(() => joined),
@@ -147,7 +147,11 @@ function testPairing(
       }
       const made = testLink();
       links.push(made);
-      return Promise.resolve({ kind: "opened", link: made.link });
+      return Promise.resolve({
+        kind: "opened",
+        link: made.link,
+        address: "a:1",
+      });
     },
   };
   return {
@@ -225,7 +229,7 @@ test("a code that joins keeps the PC and opens it", async () => {
   store.subscribe(() => {});
   await until(() => store.snapshot().phase === "unpaired");
   expect(await store.join("  code  ")).toBe(true);
-  expect(fake.kept()).toEqual(PC);
+  expect(fake.kept()).toEqual([PC]);
   expect(store.snapshot()).toEqual({
     phase: "open",
     pc: PC,
@@ -456,4 +460,128 @@ test("pulling with no PC kept does nothing", async () => {
   await store.refresh();
   expect(store.snapshot().phase).toBe("unpaired");
   expect(fake.links).toHaveLength(0);
+});
+
+const LAPTOP: Pc = { key: "l", name: "Laptop", addresses: ["l:1"] };
+const TOWER: Pc = { key: "t", name: "Tower", addresses: ["t:1", "t:2"] };
+
+function manyPcs(pcs: readonly Pc[]) {
+  let kept = pcs;
+  const asked: string[] = [];
+  const links = new Map<string, ReturnType<typeof testLink>[]>();
+  const answers = new Map<string, () => Promise<JoinFailure | null>>();
+  const pairing: Pairing = {
+    kept: () => Promise.resolve(kept),
+    seal: () => Promise.resolve("seal"),
+    keep(next) {
+      kept = next;
+      return Promise.resolve();
+    },
+    join: () => Promise.resolve({ kind: "joined", pc: PC }),
+    async open(pc): Promise<Opened> {
+      asked.push(pc.key);
+      const why = await answers.get(pc.key)?.();
+      if (why !== undefined && why !== null) {
+        return { kind: "failed", why };
+      }
+      const made = testLink();
+      links.set(pc.key, [...(links.get(pc.key) ?? []), made]);
+      return {
+        kind: "opened",
+        link: made.link,
+        address: pc.addresses.at(-1) ?? "",
+      };
+    },
+  };
+  return {
+    pairing,
+    asked,
+    kept: () => kept,
+    link: (key: string) => links.get(key)?.at(-1),
+    answer: (key: string, how: () => Promise<JoinFailure | null>) => {
+      answers.set(key, how);
+    },
+  };
+}
+
+test("the PC used last is opened alone while it answers", async () => {
+  const fake = manyPcs([PC, LAPTOP]);
+  const store = connectionStore(fake.pairing, SHORT, 20);
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  await Bun.sleep(30);
+  expect(fake.asked).toEqual(["k"]);
+  expect(store.snapshot().pc?.name).toBe("PC");
+});
+
+test("when the PC used last is off, another takes over and is used first from then on", async () => {
+  const fake = manyPcs([PC, LAPTOP, TOWER]);
+  fake.answer("k", () => Promise.resolve("refused"));
+  fake.answer("l", () => Promise.resolve("refused"));
+  const store = connectionStore(fake.pairing, SHORT, 60_000);
+  const greeted: (string | undefined)[] = [];
+  store.link.open((event) => {
+    if (event.kind === "again") {
+      greeted.push(store.snapshot().pc?.name);
+    }
+  });
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  expect(store.snapshot().pc?.name).toBe("Tower");
+  expect(greeted).toEqual(["Tower"]);
+  expect(fake.kept().map((pc) => pc.key)).toEqual(["t", "k", "l"]);
+  expect(fake.kept()[0]?.addresses).toEqual(["t:2", "t:1"]);
+});
+
+test("a PC that takes too long lets the others try, and its late line is closed", async () => {
+  const fake = manyPcs([PC, LAPTOP]);
+  fake.answer("k", () => Bun.sleep(40).then(() => null));
+  const store = connectionStore(fake.pairing, SHORT, 5);
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  expect(store.snapshot().pc?.name).toBe("Laptop");
+  await until(() => fake.link("k")?.closed() === true);
+  expect(fake.link("l")?.live()).toBe(true);
+});
+
+test("the phone asks for a code only when no PC can be waited for", async () => {
+  const fake = manyPcs([PC, LAPTOP]);
+  fake.answer("k", () => Promise.resolve("other-version"));
+  fake.answer("l", () => Promise.resolve("refused"));
+  const store = connectionStore(fake.pairing, [60_000], 5);
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "lost");
+  fake.answer("l", () => Promise.resolve("other-version"));
+  await store.refresh();
+  expect(store.snapshot().phase).toBe("stuck");
+});
+
+test("the PCs the open one names are kept, opened when it goes, and dropped when taken away", async () => {
+  const fake = manyPcs([PC]);
+  const store = connectionStore(fake.pairing, SHORT, 5);
+  const heard: LinkEvent[] = [];
+  store.link.open((event) => heard.push(event));
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  fake.link("k")?.send({
+    kind: "pcs",
+    pcs: [
+      { key: "k", name: "PC", address: "a:1" },
+      { key: "l", name: "Laptop", address: "l:1" },
+      { key: "n", name: "Unreachable", address: null },
+    ],
+    gone: [],
+  });
+  expect(fake.kept()).toEqual([PC, LAPTOP]);
+  expect(heard).toEqual([{ kind: "again" }]);
+  fake.answer("k", () => Promise.resolve("refused"));
+  fake.link("k")?.send({ kind: "closed" });
+  await until(() => store.snapshot().phase === "open");
+  expect(store.snapshot().pc?.name).toBe("Laptop");
+  fake.link("l")?.send({
+    kind: "pcs",
+    pcs: [{ key: "l", name: "Laptop", address: "l:9" }],
+    gone: ["k"],
+  });
+  expect(fake.kept()).toEqual([{ ...LAPTOP, addresses: ["l:1", "l:9"] }]);
 });

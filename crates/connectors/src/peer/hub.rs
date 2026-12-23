@@ -21,6 +21,8 @@ use dotori_core::clock::now_ms;
 use dotori_link::Identity;
 use dotori_link::KEY;
 use dotori_link::hex;
+use dotori_link::window::KnownPc;
+use dotori_link::window::KnownPcs;
 use dotori_link::wire;
 use dotori_link::wire::Hello;
 use dotori_link::wire::Line;
@@ -34,6 +36,7 @@ use tokio::sync::mpsc;
 use tokio::sync::watch;
 
 use crate::peer::Book;
+use crate::peer::Peer;
 use crate::peer::route::Routes;
 use dialing::Redial;
 pub use joining::JoinError;
@@ -160,15 +163,17 @@ pub struct Hub {
     windows: mpsc::UnboundedSender<Window>,
     unserved: Mutex<Option<mpsc::UnboundedReceiver<Window>>>,
     cuts: Mutex<Vec<(String, watch::Sender<bool>)>>,
+    pcs: watch::Sender<KnownPcs>,
 }
 
 /// A line an approved window, such as a phone, opened to this PC. `cut` turns true once the owner
 /// takes the window away, or the same window opens a newer line, so whoever serves the line ends
-/// it.
+/// it. `pcs` holds the PCs the window may open a line to, as this PC knows them now.
 #[derive(Debug)]
 pub struct Window {
     pub line: Line,
     pub cut: watch::Receiver<bool>,
+    pub pcs: watch::Receiver<KnownPcs>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -211,7 +216,9 @@ impl Hub {
             windows,
             unserved: Mutex::new(Some(unserved)),
             cuts: Mutex::new(Vec::new()),
+            pcs: watch::Sender::default(),
         });
+        hub.pcs_changed(&hub.book());
         let _ = hub.write_seen();
         if let Some(address) = hub.config.listen {
             hub.listen_at(address).await?;
@@ -244,7 +251,8 @@ impl Hub {
         });
         cuts.push((key.clone(), cutting.clone()));
         drop(cuts);
-        if self.windows.send(Window { line, cut }).is_err() {
+        let pcs = self.pcs.subscribe();
+        if self.windows.send(Window { line, cut, pcs }).is_err() {
             return;
         }
         self.mark(&key, LinkState::Linked, None);
@@ -367,13 +375,7 @@ impl Hub {
         }
         self.book()
             .find(key)
-            .map(|peer| {
-                if peer.name.trim().is_empty() {
-                    format!("PC {}", peer.device.get(..6).unwrap_or(&peer.device))
-                } else {
-                    peer.name.clone()
-                }
-            })
+            .map(called)
             .unwrap_or_else(|| format!("PC {}", key.get(..6).unwrap_or(key)))
     }
 
@@ -475,6 +477,33 @@ impl Hub {
     /// with, as when the owner lets the others reach it or stops them.
     pub fn set_address(&self, address: Option<String>) {
         *self.address.lock().expect("unpoisoned") = address;
+        self.pcs_changed(&self.book());
+    }
+
+    fn pcs_changed(&self, book: &Book) {
+        let own = KnownPc {
+            public_key: self.own.clone(),
+            name: self.config.name.clone(),
+            address: self.address(),
+        };
+        let others = book
+            .peers
+            .iter()
+            .filter(|peer| !peer.window && peer.public_key != self.own)
+            .map(|peer| KnownPc {
+                public_key: peer.public_key.clone(),
+                name: called(peer),
+                address: peer.address.clone(),
+            });
+        let now = KnownPcs {
+            pcs: std::iter::once(own).chain(others).collect(),
+            gone: book.removed.iter().cloned().collect(),
+        };
+        self.pcs.send_if_modified(|pcs| {
+            let changed = *pcs != now;
+            *pcs = now;
+            changed
+        });
     }
 
     fn book(&self) -> Book {
@@ -513,6 +542,7 @@ impl Hub {
     }
 
     fn share_changed(&self, book: &Book, except: Option<&str>) {
+        self.pcs_changed(book);
         {
             let mut shared = self.shared.lock().expect("unpoisoned");
             if shared.as_ref() == Some(book) {
@@ -550,6 +580,14 @@ impl Hub {
                 cutting.send_replace(true);
                 false
             });
+    }
+}
+
+fn called(peer: &Peer) -> String {
+    if peer.name.trim().is_empty() {
+        format!("PC {}", peer.device.get(..6).unwrap_or(&peer.device))
+    } else {
+        peer.name.clone()
     }
 }
 

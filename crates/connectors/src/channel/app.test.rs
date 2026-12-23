@@ -19,6 +19,7 @@ use dotori_link::window::FromWindow;
 use dotori_link::window::Glance;
 use dotori_link::window::Hello;
 use dotori_link::window::KeptFile;
+use dotori_link::window::KnownPcs;
 use dotori_link::window::Learned;
 use dotori_link::window::MemoryList;
 use dotori_link::window::RoutineList;
@@ -47,6 +48,7 @@ use tokio::time;
 
 use super::serving::send;
 use super::*;
+use crate::peer::Peer;
 use crate::peer::hub;
 use crate::peer::hub::Keep;
 use dotori_core::clock::now_ms;
@@ -1273,7 +1275,7 @@ impl Phone {
             &self.identity,
             &self.hello,
             &home.identity.public,
-            &home.pc_address(),
+            &[home.pc_address()],
         )
         .await
         .map_err(|refused| refused.to_string())
@@ -1293,10 +1295,112 @@ fn now_secs() -> u64 {
 async fn heard(phone: &away::Window) -> Option<ToWindow> {
     loop {
         match time::timeout(WAIT, phone.next()).await.expect("in time")? {
-            ToWindow::Live { .. } | ToWindow::Working { .. } => continue,
+            ToWindow::Live { .. } | ToWindow::Working { .. } | ToWindow::Pcs { .. } => continue,
             line => return Some(untimed(line)),
         }
     }
+}
+
+async fn told_pcs(phone: &away::Window) -> KnownPcs {
+    loop {
+        let line = time::timeout(WAIT, phone.next()).await.expect("in time");
+        if let ToWindow::Pcs { known } = line.expect("open") {
+            return known;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_phone_that_joined_one_pc_is_told_of_the_others_and_opens_them() {
+    let desk = home_with_phones().await;
+    let laptop = home_with_phones().await;
+    let phone = Phone::new();
+    phone.join(&desk).await;
+    let line = phone.open(&desk).await.expect("opened");
+    let desk_key = hex(&desk.identity.public);
+    let laptop_key = hex(&laptop.identity.public);
+
+    let alone = told_pcs(&line).await;
+    let approved = Peer {
+        device: String::from("laptop"),
+        name: String::from("Laptop"),
+        public_key: laptop_key.clone(),
+        address: Some(laptop.pc_address()),
+        since: now_secs(),
+        heard: now_secs(),
+        window: false,
+    };
+    desk.keep
+        .edit_book(&mut |book| book.approve(approved.clone()))
+        .expect("kept");
+    laptop
+        .keep
+        .edit_book(&mut |book| {
+            book.approve(Peer {
+                device: String::from("desk"),
+                name: String::from("Desk"),
+                public_key: desk_key.clone(),
+                address: None,
+                ..approved.clone()
+            })
+        })
+        .expect("kept");
+    let both = told_pcs(&line).await;
+    time::timeout(WAIT * 4, async {
+        while phone.open(&laptop).await.is_err() {
+            time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the other PC hears of the phone and takes it");
+    desk.keep
+        .edit_book(&mut |book| book.remove(&laptop_key))
+        .expect("kept");
+    let after = told_pcs(&line).await;
+
+    let named = |known: &KnownPcs| -> Vec<(String, Option<String>)> {
+        known
+            .pcs
+            .iter()
+            .map(|pc| (pc.public_key.clone(), pc.address.clone()))
+            .collect()
+    };
+    assert_eq!(named(&alone), [(desk_key.clone(), None)]);
+    assert_eq!(alone.pcs[0].name, "Desk");
+    assert_eq!(
+        named(&both),
+        [
+            (desk_key.clone(), None),
+            (laptop_key.clone(), Some(laptop.pc_address())),
+        ]
+    );
+    assert_eq!(named(&after), [(desk_key, None)]);
+    assert_eq!(after.gone, [laptop_key]);
+}
+
+#[tokio::test]
+async fn a_window_opens_at_the_address_that_leads_to_its_pc() {
+    let desk = home_with_phones().await;
+    let other = home_with_phones().await;
+    let phone = Phone::new();
+    phone.join(&desk).await;
+
+    let line = away::open(
+        &phone.identity,
+        &phone.hello,
+        &desk.identity.public,
+        &[
+            other.pc_address(),
+            String::from("127.0.0.1:9"),
+            desk.pc_address(),
+        ],
+    )
+    .await
+    .expect("opened");
+    let nowhere = away::open(&phone.identity, &phone.hello, &desk.identity.public, &[]).await;
+
+    assert_eq!(line.address(), desk.pc_address());
+    assert!(nowhere.is_err());
 }
 
 #[tokio::test]
