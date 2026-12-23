@@ -8,6 +8,8 @@ use super::PcStore;
 
 /// How long a move is kept, in milliseconds.
 pub(crate) const KEPT_FOR_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+/// How many moves are kept at most, so a link that keeps dropping cannot fill the disk.
+pub(crate) const KEPT_AT_MOST: i64 = 10_000;
 
 /// One PC of a move, by its key and the name it had then.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,7 +30,8 @@ pub(crate) struct Moved {
 }
 
 impl PcStore {
-    /// Keeps `moved`, and forgets the moves older than [`KEPT_FOR_MS`].
+    /// Keeps `moved`, and forgets the moves older than [`KEPT_FOR_MS`] and all but the last
+    /// [`KEPT_AT_MOST`].
     pub(crate) fn keep_move(&self, moved: &Moved) -> Result<(), String> {
         let key = |mover: &Option<Mover>| mover.as_ref().map(|mover| mover.public_key.clone());
         let name = |mover: &Option<Mover>| mover.as_ref().map(|mover| mover.name.clone());
@@ -50,6 +53,10 @@ impl PcStore {
                 connection.execute(
                     "DELETE FROM job_moves WHERE at_ms < ?1",
                     [moved.at_ms.saturating_sub(KEPT_FOR_MS)],
+                )?;
+                connection.execute(
+                    "DELETE FROM job_moves WHERE seq <= (SELECT MAX(seq) FROM job_moves) - ?1",
+                    [KEPT_AT_MOST],
                 )?;
                 Ok(())
             })

@@ -676,6 +676,9 @@ impl Keeper {
                                 .and_then(Value::as_u64)
                                 .filter(|_| holder != heard.public_key)
                                 .map_or(Duration::ZERO, Duration::from_millis);
+                            if book.silent(job, now) {
+                                self.because(job, Why::Silent);
+                            }
                             book.heard_of(job, holder, term, confirmed, now, age);
                             if holder == heard.public_key
                                 && let Some(after) = book.let_go_after(job, term)

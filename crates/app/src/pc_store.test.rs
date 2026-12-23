@@ -737,6 +737,33 @@ fn moves_older_than_the_time_they_are_kept_for_are_forgotten() {
 }
 
 #[test]
+fn only_the_last_moves_are_kept_however_fast_they_come() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+
+    store
+        .with(|connection| {
+            connection.execute(
+                "WITH RECURSIVE counted(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM counted WHERE n + 1 < ?1) \
+                 INSERT INTO job_moves (job, at_ms, was, was_name) SELECT 'browser', n, 'k', 'Desk' FROM counted",
+                [moves::KEPT_AT_MOST],
+            )
+        })
+        .expect("filled");
+
+    for at_ms in moves::KEPT_AT_MOST..moves::KEPT_AT_MOST + 3 {
+        store.keep_move(&moved(at_ms, None)).expect("kept");
+    }
+
+    let times: Vec<i64> = moves_kept(&store).into_iter().map(|kept| kept.0).collect();
+    assert_eq!(
+        times.len(),
+        usize::try_from(moves::KEPT_AT_MOST).expect("fits")
+    );
+    assert_eq!(times.first(), Some(&3));
+}
+
+#[test]
 fn a_store_from_before_moves_were_kept_takes_them_once_opened() {
     let scratch = Scratch::new();
     let old = std::fs::read_to_string(formats().join("2.sql")).expect("format 2");

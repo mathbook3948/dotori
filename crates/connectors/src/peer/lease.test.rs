@@ -598,6 +598,51 @@ mod linked {
         }
     }
 
+    fn says_it_holds(from: &str, line: u64, job: &str, term: u64) -> Heard {
+        Heard {
+            public_key: from.to_owned(),
+            device: String::from("a"),
+            line,
+            message: json!({
+                "kind": "leases",
+                "leases": [{ "job": job, "holder": from, "term": term, "confirmed": true }],
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_job_taken_from_a_holder_long_unheard_is_told_as_silent_and_from_one_just_heard_as_outranked()
+     {
+        let pair = pair("taken").await;
+        let line = pair.b.hub.line_of(pair.a.hub.own()).expect("linked");
+        let mut moves = pair.b.moves().expect("given once");
+        let _watched = pair.b.watch("other");
+        assert!(pair.b.hear(&says_it_holds("x", line, "other", 1)));
+        {
+            let mut book = pair.b.book.lock().expect("unpoisoned");
+            let holding = book.jobs.get_mut("other").expect("x holds it");
+            holding.heard = holding.heard.earlier_by(pace().ttl + pace().renew);
+        }
+
+        assert!(pair.b.hear(&says_it_holds("y", line, "other", 2)));
+        assert!(pair.b.hear(&says_it_holds("z", line, "other", 3)));
+
+        let told: Vec<(Option<String>, Option<Why>)> = std::iter::from_fn(|| moves.try_recv().ok())
+            .filter(|moved| moved.job == "other" && moved.from.is_some())
+            .map(|moved| (moved.from, moved.why))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                (Some(String::from("x")), Some(Why::Silent)),
+                (Some(String::from("y")), Some(Why::Outranked))
+            ]
+        );
+        for folder in pair.folders {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+
     #[tokio::test]
     async fn a_pc_that_slept_links_again_and_leaves_the_job_with_the_pc_that_kept_it() {
         let pair = pair("slept").await;
