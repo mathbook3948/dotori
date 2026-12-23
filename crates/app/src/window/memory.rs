@@ -49,17 +49,13 @@ use crate::window::table::Width;
 use crate::window::table::table;
 use crate::window::theme::Theme;
 use crate::window::wheel::Wheels;
+use crate::worded::memory::LIST;
+use crate::worded::memory::SEARCH;
 use crate::words::words;
 
 mod facts;
 mod picked;
-mod worded;
 
-pub(crate) use worded::listed;
-pub(crate) use worded::shown;
-
-const LIST: u64 = 60;
-const SEARCH: u64 = 60;
 const REFRESH: Duration = Duration::from_secs(3);
 const LEARNED: f32 = 84.;
 const PANEL: f32 = 300.;

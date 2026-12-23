@@ -2,20 +2,6 @@
 //! and the table says how it is reached and how the owner signs in. Only what the owner reads
 //! about each one differs by language.
 
-use crate::window::icons::AIRTABLE_ICON;
-use crate::window::icons::ATLASSIAN_ICON;
-use crate::window::icons::CONTEXT7_ICON;
-use crate::window::icons::EXA_ICON;
-use crate::window::icons::FIRECRAWL_ICON;
-use crate::window::icons::GITHUB_ICON;
-use crate::window::icons::KAKAO_ICON;
-use crate::window::icons::LINEAR_ICON;
-use crate::window::icons::MIRO_ICON;
-use crate::window::icons::MONDAY_ICON;
-use crate::window::icons::NOTION_ICON;
-use crate::window::icons::TODOIST_ICON;
-use crate::window::icons::ZAPIER_ICON;
-
 /// How the owner signs in to a connector.
 #[derive(Debug)]
 pub(crate) enum SignIn {
@@ -35,8 +21,6 @@ pub(crate) struct Preset {
     /// The Streamable HTTP address of its server.
     pub(crate) address: &'static str,
     pub(crate) sign_in: SignIn,
-    /// The mark drawn beside it.
-    pub(crate) icon: &'static str,
     /// Whether the form starts with each call that changes things read by the judge, for a server
     /// that lets it act for the owner or toward others.
     pub(crate) asks: bool,
@@ -48,7 +32,6 @@ pub(crate) const PRESETS: [Preset; 13] = [
         title: "Kakao PlayMCP",
         address: "https://playmcp.kakao.com/mcp",
         sign_in: SignIn::Registers,
-        icon: KAKAO_ICON,
         asks: true,
     },
     Preset {
@@ -56,7 +39,6 @@ pub(crate) const PRESETS: [Preset; 13] = [
         title: "Notion",
         address: "https://mcp.notion.com/mcp",
         sign_in: SignIn::Registers,
-        icon: NOTION_ICON,
         asks: true,
     },
     Preset {
@@ -64,7 +46,6 @@ pub(crate) const PRESETS: [Preset; 13] = [
         title: "Todoist",
         address: "https://ai.todoist.net/mcp",
         sign_in: SignIn::Registers,
-        icon: TODOIST_ICON,
         asks: false,
     },
     Preset {
@@ -72,7 +53,6 @@ pub(crate) const PRESETS: [Preset; 13] = [
         title: "Linear",
         address: "https://mcp.linear.app/mcp",
         sign_in: SignIn::Registers,
-        icon: LINEAR_ICON,
         asks: true,
     },
     Preset {
@@ -80,7 +60,6 @@ pub(crate) const PRESETS: [Preset; 13] = [
         title: "Atlassian",
         address: "https://mcp.atlassian.com/v2/mcp",
         sign_in: SignIn::Registers,
-        icon: ATLASSIAN_ICON,
         asks: true,
     },
     Preset {
@@ -88,7 +67,6 @@ pub(crate) const PRESETS: [Preset; 13] = [
         title: "Airtable",
         address: "https://mcp.airtable.com/mcp",
         sign_in: SignIn::Registers,
-        icon: AIRTABLE_ICON,
         asks: true,
     },
     Preset {
@@ -96,7 +74,6 @@ pub(crate) const PRESETS: [Preset; 13] = [
         title: "monday.com",
         address: "https://mcp.monday.com/mcp",
         sign_in: SignIn::Registers,
-        icon: MONDAY_ICON,
         asks: true,
     },
     Preset {
@@ -104,7 +81,6 @@ pub(crate) const PRESETS: [Preset; 13] = [
         title: "Miro",
         address: "https://mcp.miro.com",
         sign_in: SignIn::Registers,
-        icon: MIRO_ICON,
         asks: true,
     },
     Preset {
@@ -114,7 +90,6 @@ pub(crate) const PRESETS: [Preset; 13] = [
         sign_in: SignIn::Token {
             page: "https://mcp.zapier.com",
         },
-        icon: ZAPIER_ICON,
         asks: true,
     },
     Preset {
@@ -124,7 +99,6 @@ pub(crate) const PRESETS: [Preset; 13] = [
         sign_in: SignIn::Token {
             page: "https://github.com/settings/tokens",
         },
-        icon: GITHUB_ICON,
         asks: true,
     },
     Preset {
@@ -132,7 +106,6 @@ pub(crate) const PRESETS: [Preset; 13] = [
         title: "Exa",
         address: "https://mcp.exa.ai/mcp",
         sign_in: SignIn::Registers,
-        icon: EXA_ICON,
         asks: false,
     },
     Preset {
@@ -142,7 +115,6 @@ pub(crate) const PRESETS: [Preset; 13] = [
         sign_in: SignIn::Token {
             page: "https://www.firecrawl.dev/app/api-keys",
         },
-        icon: FIRECRAWL_ICON,
         asks: false,
     },
     Preset {
@@ -152,7 +124,6 @@ pub(crate) const PRESETS: [Preset; 13] = [
         sign_in: SignIn::Token {
             page: "https://context7.com/dashboard",
         },
-        icon: CONTEXT7_ICON,
         asks: false,
     },
 ];

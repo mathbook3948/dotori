@@ -20,8 +20,8 @@ use serde_json::json;
 use tokio::sync::mpsc;
 
 use super::Platform;
+use crate::identity;
 use crate::pc_store::PcStore;
-use crate::window::identity;
 use crate::words::words;
 
 /// Where Expo takes push messages for the phones it knows.

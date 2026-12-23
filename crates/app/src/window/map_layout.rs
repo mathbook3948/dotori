@@ -39,15 +39,21 @@ const ROOM: f32 = 26.;
 const CLEAR: f32 = 10.;
 const PUSH: f32 = 12.;
 
+/// The smallest scale a map is arranged for. From here up no name covers another. A graph too
+/// big to show whole at this scale is seen whole by drawing it smaller still, and then the names
+/// that would cover each other are left out.
+pub(crate) const CLEAR_FROM: f32 = 0.3;
+
 /// The names on a map at `scale` are drawn this many times their full size.
 pub(crate) fn name_zoom(scale: f32) -> f32 {
     scale.clamp(0.8, 1.4)
 }
 
 /// How much bigger than the map's scale a map drawn at `scale` draws its circles and dots, so
-/// they stay easy to see and to point at.
+/// they stay easy to see and to point at. Below [`CLEAR_FROM`] they shrink with the map, or
+/// they would cover each other.
 pub(crate) fn body_zoom(scale: f32) -> f32 {
-    scale.max(0.55) / scale
+    scale.max(0.55) / scale.max(CLEAR_FROM)
 }
 
 /// A point on the map, in the map's own units.
@@ -344,7 +350,8 @@ impl Layout {
         let Some((low, high)) = self.extent() else {
             return 1.;
         };
-        ((wide / (high.x - low.x).max(1.)).min(tall / (high.y - low.y).max(1.))).clamp(0.3, 1.)
+        ((wide / (high.x - low.x).max(1.)).min(tall / (high.y - low.y).max(1.)))
+            .clamp(CLEAR_FROM, 1.)
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -363,6 +370,12 @@ impl Layout {
     /// The radius of `body` on a map drawn at `scale`, in the map's units.
     pub(crate) fn drawn_radius(&self, body: usize, scale: f32) -> f32 {
         self.bodies[body].radius / self.grow.max(f32::EPSILON) * body_zoom(scale)
+    }
+
+    /// How wide the name beside `body` is at full size, nothing for a body with no name beside
+    /// it.
+    pub(crate) fn name_width(&self, body: usize) -> f32 {
+        self.names[body] / self.zoom.max(f32::EPSILON)
     }
 
     pub(crate) fn side(&self, body: usize) -> Side {

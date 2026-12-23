@@ -27,3 +27,13 @@ fn every_coding_agent_has_its_own_mark() {
         assert!(svg.contains("<svg"), "{name}");
     }
 }
+
+#[test]
+fn every_connector_offered_ready_made_has_its_own_mark() {
+    let marks: std::collections::HashSet<_> = crate::words::connectors::PRESETS
+        .iter()
+        .map(|preset| preset_icon(preset.name))
+        .collect();
+    assert_eq!(marks.len(), crate::words::connectors::PRESETS.len());
+    assert!(!marks.contains(PLUG_ICON));
+}
