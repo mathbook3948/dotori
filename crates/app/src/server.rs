@@ -132,8 +132,7 @@ async fn link(home: &Home, store: &PcStore, address: &str) -> Result<String, Str
             JoinError::There(_) => (words().onboarding.join_failed)(),
             JoinError::Here(error) => (words().onboarding.join_here_failed)(&error),
         })?;
-    store.keep_as_server()?;
-    first_run::write(store, FirstRun::Joined)?;
+    first_run::write_server(store)?;
     Ok(shown_name(&joined.name, &joined.device))
 }
 

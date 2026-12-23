@@ -310,9 +310,18 @@ impl PcStore {
         Ok(self.kept(SERVER)?.is_some())
     }
 
+    /// Keeps that this PC is a server together with its first run, `code`, so neither is ever
+    /// kept without the other.
     #[cfg(target_os = "linux")]
-    pub(crate) fn keep_as_server(&self) -> Result<(), String> {
-        self.keep(SERVER, "on")
+    pub(crate) fn keep_as_server(&self, code: &str) -> Result<(), String> {
+        self.with(|connection| {
+            connection.execute(
+                "INSERT INTO kept (key, value) VALUES (?1, 'on'), (?2, ?3) \
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                params![SERVER, FIRST_RUN, code],
+            )?;
+            Ok(())
+        })
     }
 
     /// Whether dotori starts when the owner logs in: on until the owner turns it off.
