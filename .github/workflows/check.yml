@@ -58,7 +58,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          cache: false
           version: 2026.12.10
           install_args: rust ast-grep cargo-deny cargo-nextest
       - name: Build the dependencies without debug info too, which no step here reads and which doubles what the cache holds

@@ -175,7 +175,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          cache: false
           version: 2026.12.10
           install_args: bun
       - run: mise run mobile
@@ -193,7 +193,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          cache: false
           version: 2026.12.10
           install_args: rust bun
       - name: Build the dependencies without debug info too, which no step here reads and which doubles what the cache holds
@@ -232,7 +232,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          cache: false
           version: 2026.12.10
           install_args: rust bun
       - if: runner.os == 'Windows'
@@ -289,7 +289,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          cache: false
           version: 2026.12.10
           install_args: rust
       - run: rustup target add aarch64-apple-ios-sim
@@ -313,7 +313,7 @@ jobs:
         with:
           version: 2026.12.10
           install_args: rust
-          cache_save: false
+          cache: false
       - name: Build the judge of a run that got no runner now, so its answer is ready when a check run ends
         run: cargo build --locked --quiet --package xtask
       - name: Wait until the required checks of this commit pass, so the iOS build takes a macOS runner only after them
@@ -436,7 +436,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          cache: false
           version: 2026.12.10
           install_args: rust bun
       - run: rustup target add aarch64-apple-ios-sim
