@@ -1,11 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ComponentRef, type RefObject } from "react";
 import { Pressable, Text, View } from "react-native";
 import { tick } from "../feel";
 import { Character } from "../character/Character";
 import { persona } from "../persona";
 import { palettes, type Scheme } from "../theme";
 import { filled, words } from "../words";
+import { Glass } from "./Glass";
 import { HEAD, ICON_SMALL, head, type Sheet } from "./look";
 import { chat } from ".";
 
@@ -13,33 +14,43 @@ export function ChatHead({
   styles,
   scheme,
   running,
+  behind,
 }: {
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly running: readonly string[];
+  readonly behind: RefObject<ComponentRef<typeof View> | null>;
 }) {
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
 
   return (
     <View testID="head" style={styles.head} pointerEvents="box-none">
-      <Character
-        side={HEAD}
-        ground={palettes[scheme].canvas}
-        scheme={scheme}
-        moving={head}
-      />
-      {running.length === 0 ? (
-        <View style={styles.name}>
-          <Text style={styles.nameText}>{look.name}</Text>
-        </View>
-      ) : (
-        <Running
-          name={look.name}
-          running={running}
-          styles={styles}
+      <Glass styles={styles} scheme={scheme} shape="plate" behind={behind}>
+        <Character
+          side={HEAD}
+          ground={palettes[scheme].canvas}
           scheme={scheme}
+          moving={head}
         />
-      )}
+      </Glass>
+      <Glass
+        styles={styles}
+        scheme={scheme}
+        shape="name"
+        interactive={running.length > 0}
+        behind={behind}
+      >
+        {running.length === 0 ? (
+          <Text style={styles.nameText}>{look.name}</Text>
+        ) : (
+          <Running
+            name={look.name}
+            running={running}
+            styles={styles}
+            scheme={scheme}
+          />
+        )}
+      </Glass>
     </View>
   );
 }
@@ -72,7 +83,7 @@ function Running({
         n: String(running.length),
       })}
       onPress={open}
-      style={[styles.name, styles.nameRow]}
+      style={styles.nameRow}
     >
       <Text style={styles.nameText}>{name}</Text>
       <Ionicons

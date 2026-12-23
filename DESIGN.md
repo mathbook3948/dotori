@@ -539,7 +539,7 @@ These parts are shared by every window. Build a screen from them before making a
 - **Card with a meaning**: `warn-soft` when it waits for the owner and `danger-soft` when something failed.
 - **Result line**: what came of a card takes the card's place as one line, its mark at the left.
 - **Modal**: one plain `surface` card over the whole window on a `scrim`, asking the owner to allow or turn down one thing. A click on the `scrim` or its quiet button turns it down.
-- **Assistant picture**: the character right on what holds it, with no tile or shadow under it, the same in every window.
+- **Assistant picture**: the character right on what holds it, with no tile or shadow under it, the same in every window. Where the chat runs behind it, as on the phone, it stands on a round glass and its name on a glass pill, so words passing behind never show around it.
 
 ## Do's and Don'ts
 

@@ -379,7 +379,12 @@ export function Chat() {
             onLayout={(event) => setOver(event.nativeEvent.layout.height)}
           >
             <View pointerEvents="box-none">
-              <ChatHead styles={styles} scheme={scheme} running={running} />
+              <ChatHead
+                styles={styles}
+                scheme={scheme}
+                running={running}
+                behind={behind}
+              />
               <View style={styles.menuSpot}>
                 <Glass
                   styles={styles}

@@ -30,7 +30,8 @@ export const TICK = 18;
 export const PAGE_RATIO = 16 / 10;
 export const BUTTON = 36;
 export const MENU_BUTTON = 44;
-export const MENU_TOP = spacing.xs + (size.picture - MENU_BUTTON) / 2;
+export const PLATE = size.picture + spacing.sm;
+export const MENU_TOP = spacing.xs + (PLATE - MENU_BUTTON) / 2;
 export const MENU_UNDER = MENU_TOP + MENU_BUTTON + spacing.sm;
 export const MENU_WIDTH = 220;
 export const MENU_ROW = 44;
@@ -533,7 +534,14 @@ function sheet(scheme: Scheme) {
       paddingBottom: spacing.sm,
     },
     dayText: { color: palette.muted, ...typography.caption, fontWeight: 500 },
-    head: { alignItems: "center", paddingTop: spacing.xs },
+    head: { alignItems: "center", paddingTop: spacing.xs, gap: spacing.xs },
+    plate: {
+      width: PLATE,
+      height: PLATE,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: rounded.full,
+    },
     headFloat: { position: "absolute", top: 0, left: 0, right: 0 },
     menuSpot: { position: "absolute", left: spacing.lg, top: MENU_TOP },
     roundButton: {
@@ -1085,7 +1093,6 @@ function sheet(scheme: Scheme) {
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.xs,
       borderRadius: rounded.full,
-      backgroundColor: palette.bubble,
     },
     nameText: { color: palette.text, ...typography.small, fontWeight: 600 },
     nameRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
@@ -1354,6 +1361,6 @@ export type Sheet = ReturnType<typeof sheet>;
 
 export const sheets = { light: sheet("light"), dark: sheet("dark") };
 
-export const HEAD = size.picture;
+export const HEAD = PLATE - 2 * spacing.sm;
 
 export const head = moves(HEAD);
