@@ -16,6 +16,7 @@ use rusqlite::OptionalExtension;
 use rusqlite::params;
 
 use super::PcStore;
+use super::REACH_OPENED;
 use super::ms;
 use super::seconds;
 
@@ -70,6 +71,19 @@ impl Keep for PcStore {
 
     fn close_invite(&self) {
         if let Err(error) = self.with(|connection| connection.execute("DELETE FROM invite", [])) {
+            eprintln!("dotori: the invite stays open: {error}");
+        }
+    }
+
+    fn spend_invite(&self) {
+        let spent = self.with(|connection| {
+            immediate(connection, |connection| {
+                connection.execute("DELETE FROM invite", [])?;
+                connection.execute("DELETE FROM kept WHERE key = ?1", [REACH_OPENED])?;
+                Ok(())
+            })
+        });
+        if let Err(error) = spent {
             eprintln!("dotori: the invite stays open: {error}");
         }
     }
