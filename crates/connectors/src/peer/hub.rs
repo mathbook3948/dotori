@@ -454,7 +454,8 @@ impl Hub {
     }
 
     /// Whether `heard` came on a line that `hang_up_all` ended. Nothing tells how long ago such a
-    /// message was sent, so it says nothing of how its PC stands now.
+    /// message was sent, so it says nothing of how its PC stands now. It holds for what another PC
+    /// sent, by the line that brought it, and not for the hub's own `linked`.
     pub fn from_ended_line(&self, heard: &Heard) -> bool {
         heard.line < self.ended_before.load(Ordering::SeqCst)
     }
