@@ -31,6 +31,7 @@ use dotori_connectors::versioned::immediate;
 pub(crate) use footprints::Stored;
 pub(crate) use moves::Moved;
 pub(crate) use moves::Mover;
+pub(crate) use seats::KeptSeat;
 
 const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
 
@@ -49,9 +50,11 @@ CREATE TABLE IF NOT EXISTS peers (
 CREATE TABLE IF NOT EXISTS removed_peers (key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS push_seats (
     phone TEXT PRIMARY KEY,
-    address TEXT NOT NULL,
-    seal TEXT NOT NULL,
-    pusher TEXT NOT NULL CHECK (pusher IN ('apple', 'google'))
+    said_ms INTEGER NOT NULL,
+    address TEXT,
+    seal TEXT,
+    pusher TEXT CHECK (pusher IN ('apple', 'google')),
+    CHECK ((address IS NULL) = (seal IS NULL) AND (address IS NULL) = (pusher IS NULL))
 );
 CREATE TABLE IF NOT EXISTS invite (
     only INTEGER PRIMARY KEY CHECK (only = 1),

@@ -154,6 +154,7 @@ struct Hub {
     screen: Mutex<Option<ScreenDoor>>,
     keeping: Mutex<Option<Arc<dyn Keeping>>>,
     phones: Mutex<HashMap<u64, Phone>>,
+    staying: watch::Sender<HashSet<String>>,
     named: Mutex<Named>,
     here: Mutex<Option<String>>,
     named_let_go: Notify,
@@ -282,6 +283,7 @@ impl AppChannel {
                 named_let_go: Notify::new(),
                 shape: Mutex::new(Some),
                 phones: Mutex::new(HashMap::new()),
+                staying: watch::Sender::default(),
                 seats: Mutex::new(None),
             }),
         };
@@ -522,13 +524,8 @@ impl AppChannel {
 
     /// The phones, by public key in hex, that are connected now and stay connected while in the
     /// background, so a notice line reaches them without a push.
-    pub fn staying(&self) -> HashSet<String> {
-        self.hub
-            .phones()
-            .values()
-            .filter(|phone| phone.stays)
-            .map(|phone| phone.id.clone())
-            .collect()
+    pub fn staying(&self) -> watch::Receiver<HashSet<String>> {
+        self.hub.staying.subscribe()
     }
 
     /// Sends `line` to every phone connected now that said how it hears notifications. It is
@@ -869,7 +866,22 @@ impl Hub {
 
     fn leave(&self, window: u64) {
         self.reveals().windows.remove(&window);
-        self.phones().remove(&window);
+        let mut phones = self.phones();
+        phones.remove(&window);
+        self.staying_changed(&phones);
+    }
+
+    fn staying_changed(&self, phones: &HashMap<u64, Phone>) {
+        let now: HashSet<String> = phones
+            .values()
+            .filter(|phone| phone.stays)
+            .map(|phone| phone.id.clone())
+            .collect();
+        self.staying.send_if_modified(|staying| {
+            let changed = *staying != now;
+            *staying = now;
+            changed
+        });
     }
 
     fn named(&self) -> std::sync::MutexGuard<'_, Named> {
@@ -892,7 +904,8 @@ impl Hub {
         push: Option<Seat>,
         lines: mpsc::UnboundedSender<String>,
     ) {
-        self.phones().insert(
+        let mut phones = self.phones();
+        phones.insert(
             window,
             Phone {
                 id: phone.clone(),
@@ -900,6 +913,8 @@ impl Hub {
                 lines,
             },
         );
+        self.staying_changed(&phones);
+        drop(phones);
         if let Some(seats) = self
             .seats
             .lock()

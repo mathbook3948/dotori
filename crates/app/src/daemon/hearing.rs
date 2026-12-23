@@ -26,6 +26,7 @@ use crate::logins;
 use crate::main_session;
 use crate::main_session::Linked;
 use crate::main_session::Route;
+use crate::notices::seats::Seats;
 use crate::pc_store::PcStore;
 use crate::permits::Permits;
 use crate::replication::Replication;
@@ -60,6 +61,7 @@ pub(super) struct Hearers {
     pub(super) browser: Arc<BrowserRoute>,
     pub(super) screen: Arc<ScreenRelay>,
     pub(super) store: PcStore,
+    pub(super) seats: Arc<Seats>,
     pub(super) routines: Arc<Routines>,
     pub(super) skills: Arc<Skills>,
     pub(super) usage: Arc<Usage>,
@@ -109,6 +111,9 @@ impl Hearers {
                 continue;
             }
             if logins::hear(&self.linked, &self.store, &heard) {
+                continue;
+            }
+            if self.seats.hear(&heard) {
                 continue;
             }
             if routines::hear(&self.routines, &self.linked.hub, &heard) {

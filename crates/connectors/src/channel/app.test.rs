@@ -2308,7 +2308,7 @@ async fn a_phone_says_how_it_hears_notices_and_hears_them_until_it_goes() {
             push: Some(seat),
         }
     );
-    assert_eq!(home.channel.staying(), HashSet::from([id]));
+    assert_eq!(*home.channel.staying().borrow(), HashSet::from([id]));
     let preview = Preview {
         tag: String::from("reply"),
         title: String::from("dotori"),
@@ -2320,7 +2320,7 @@ async fn a_phone_says_how_it_hears_notices_and_hears_them_until_it_goes() {
     assert_eq!(heard(&window).await, Some(ToWindow::Notice { preview }));
     drop(window);
     time::timeout(WAIT, async {
-        while !home.channel.staying().is_empty() {
+        while !home.channel.staying().borrow().is_empty() {
             time::sleep(Duration::from_millis(10)).await;
         }
     })
@@ -2346,7 +2346,7 @@ async fn a_window_on_this_pc_never_counts_as_a_phone() {
         .expect("in time")
         .expect("heard");
     assert!(seats.try_recv().is_err());
-    assert!(home.channel.staying().is_empty());
+    assert!(home.channel.staying().borrow().is_empty());
 }
 
 fn only_bob(event: ToWindow) -> Option<ToWindow> {

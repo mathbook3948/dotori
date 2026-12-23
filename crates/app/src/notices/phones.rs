@@ -8,8 +8,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
 use dotori_connectors::channel::app::AppChannel;
-use dotori_connectors::channel::app::Seated;
-use dotori_connectors::peer::hub::Keep;
 use dotori_link::notice;
 use dotori_link::notice::Preview;
 use dotori_link::notice::Pusher;
@@ -17,11 +15,10 @@ use dotori_link::notice::Seat;
 use dotori_link::window::ToWindow;
 use serde_json::Value;
 use serde_json::json;
-use tokio::sync::mpsc;
 
 use super::Platform;
+use super::seats::Seats;
 use crate::identity;
-use crate::pc_store::PcStore;
 use crate::words::words;
 
 /// Where Expo takes push messages for the phones it knows.
@@ -30,17 +27,17 @@ pub(crate) const EXPO: &str = "https://exp.host/--/api/v2/push/send";
 /// The owner's phones as a place to notify.
 pub(crate) struct Phones {
     app: Arc<AppChannel>,
-    store: PcStore,
+    seats: Arc<Seats>,
     endpoint: String,
     client: reqwest::Client,
     logged: Arc<AtomicBool>,
 }
 
 impl Phones {
-    pub(crate) fn new(app: Arc<AppChannel>, store: PcStore, endpoint: &str) -> Self {
+    pub(crate) fn new(app: Arc<AppChannel>, seats: Arc<Seats>, endpoint: &str) -> Self {
         Self {
             app,
-            store,
+            seats,
             endpoint: endpoint.to_owned(),
             client: dotori_http::client().build().unwrap_or_default(),
             logged: Arc::new(AtomicBool::new(false)),
@@ -48,21 +45,10 @@ impl Phones {
     }
 
     fn asleep(&self) -> Vec<(String, Seat)> {
-        let seats = match self.store.seats() {
-            Ok(seats) => seats,
-            Err(error) => {
-                failed(&self.logged, &error);
-                return Vec::new();
-            }
-        };
-        let Ok(book) = self.store.book() else {
-            return Vec::new();
-        };
-        let staying = self.app.staying();
-        seats
-            .into_iter()
-            .filter(|(phone, _)| book.find(phone).is_some() && !staying.contains(phone))
-            .collect()
+        self.seats.asleep().unwrap_or_else(|error| {
+            failed(&self.logged, &error);
+            Vec::new()
+        })
     }
 }
 
@@ -93,7 +79,7 @@ impl Platform for Phones {
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .header(reqwest::header::ACCEPT, "application/json")
             .body(Value::Array(messages).to_string());
-        let store = self.store.clone();
+        let seats = Arc::clone(&self.seats);
         let logged = Arc::clone(&self.logged);
         running.spawn(async move {
             let answer = match pushing.send().await {
@@ -104,7 +90,7 @@ impl Platform for Phones {
                 }
             };
             for phone in gone(&phones, &answer) {
-                if let Err(error) = store.keep_seat(&phone, None) {
+                if let Err(error) = seats.keep(&phone, None) {
                     failed(&logged, &error);
                 }
             }
@@ -159,15 +145,6 @@ fn gone(phones: &[String], answer: &str) -> Vec<String> {
         })
         .map(|(phone, _)| phone.clone())
         .collect()
-}
-
-/// Keeps where each phone says to push its notifications, until the channel ends.
-pub(crate) async fn keep_seats(mut seats: mpsc::UnboundedReceiver<Seated>, store: PcStore) {
-    while let Some(Seated { phone, push }) = seats.recv().await {
-        if let Err(error) = store.keep_seat(&phone, push.as_ref()) {
-            eprintln!("dotori: a phone's notifications stay where they were: {error}");
-        }
-    }
 }
 
 fn failed(logged: &AtomicBool, error: &str) {

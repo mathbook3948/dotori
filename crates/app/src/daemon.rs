@@ -473,14 +473,15 @@ pub(crate) async fn serve(
             move |id| asking.status(id),
         ));
     }
-    tokio::spawn(notices::phones::keep_seats(app.seats(), store.clone()));
+    let seats = notices::seats::Seats::new(Arc::clone(&app), store.clone());
+    tokio::spawn(notices::seats::keep(app.seats(), Arc::clone(&seats)));
     tokio::spawn(notices::follow(
         Arc::clone(&app),
         Arc::new(notices::Everywhere(vec![
             Arc::new(notices::Desktop::new(Arc::clone(&app))),
             Arc::new(notices::phones::Phones::new(
                 Arc::clone(&app),
-                store.clone(),
+                Arc::clone(&seats),
                 notices::phones::EXPO,
             )),
         ])),
@@ -624,6 +625,8 @@ pub(crate) async fn serve(
         delegated.link(linked.clone());
         fleet.link(linked.clone());
         desktops.link(linked.clone());
+        seats.link(linked.clone());
+        tokio::spawn(notices::seats::share(Arc::clone(&seats), linked.clone()));
     }
     write_job(&store, BROWSER_JOB, linked.is_none());
     write_job(&store, "linked", linked.is_some());
@@ -696,6 +699,7 @@ pub(crate) async fn serve(
                 browser,
                 screen: Arc::clone(&screen),
                 store: store.clone(),
+                seats,
                 routines: Arc::clone(&routines),
                 skills: Arc::clone(&skills),
                 usage: Arc::clone(&usage),

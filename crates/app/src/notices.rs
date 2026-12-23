@@ -19,6 +19,7 @@ use tokio::sync::broadcast::error::RecvError;
 use unicode_segmentation::UnicodeSegmentation;
 
 pub(crate) mod phones;
+pub(crate) mod seats;
 
 use crate::asked;
 use crate::identity;
