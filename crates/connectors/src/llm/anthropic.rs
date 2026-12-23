@@ -45,7 +45,7 @@ const CACHE: Duration = Duration::from_secs(5 * 60);
 const BETAS: &str = "server-side-fallback-2026-07-01,thinking-binding-controls-2026-08-01";
 
 /// The model a Claude API key thinks with when the settings name none.
-pub const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
+pub const DEFAULT_MODEL: &str = "claude-sonnet-5-6";
 /// The model background work, such as summaries, thinks with when the settings name none. It is
 /// quick and cheap, and its answers are read by dotori, not by the owner.
 pub const DEFAULT_SUMMARY_MODEL: &str = "claude-haiku-5-5";

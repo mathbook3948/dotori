@@ -12,7 +12,7 @@ use super::served::Served;
 const CLAUDE_MODELS: [(&str, &str); 4] = [
     ("claude-fable-5-2", "Claude Fable 5.2"),
     ("claude-opus-5-5", "Claude Opus 5.5"),
-    (DEFAULT_MODEL, "Claude Sonnet 5.5"),
+    (DEFAULT_MODEL, "Claude Sonnet 5.6"),
     (DEFAULT_SUMMARY_MODEL, "Claude Haiku 5.5"),
 ];
 
@@ -119,7 +119,9 @@ fn models(
 
 fn default_effort(model: &str) -> &'static str {
     match model {
-        "claude-opus-5-5" | "claude-haiku-5-5" => "medium",
+        "claude-opus-5-6" | "claude-opus-5-5" | "claude-sonnet-5-6" | "claude-haiku-5-5" => {
+            "medium"
+        }
         _ => "high",
     }
 }

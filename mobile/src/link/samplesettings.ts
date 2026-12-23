@@ -57,7 +57,7 @@ const OPENED: readonly SettingsPart[] = [
 const CLAUDE_MODELS: readonly SettingsOption[] = [
   { id: "claude-fable-5-2", label: "Claude Fable 5.2" },
   { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
-  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
+  { id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6" },
   { id: "claude-haiku-5-5", label: "Claude Haiku 5.5" },
 ];
 
@@ -200,7 +200,7 @@ function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
       "chat_model",
       say("대화 모델", "Chat model"),
       choice(
-        kept["chat_model"] ?? (claude ? "claude-sonnet-5-5" : ""),
+        kept["chat_model"] ?? (claude ? "claude-sonnet-5-6" : ""),
         models,
         choose,
       ),
@@ -230,8 +230,8 @@ function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
             say("생각하는 정도", "Thinking effort"),
             choice(kept["effort"] ?? "", [
               { id: "low", label: say("낮음", "Low") },
-              { id: "medium", label: say("보통", "Medium") },
-              { id: "", label: say("높음", "High") },
+              { id: "", label: say("보통", "Medium") },
+              { id: "high", label: say("높음", "High") },
               { id: "xhigh", label: say("아주 높음", "Extra high") },
               { id: "max", label: say("최대", "Max") },
             ]),

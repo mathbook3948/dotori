@@ -14,7 +14,7 @@ fn values(choices: &Choices) -> Vec<&str> {
 fn the_default_model_is_kept_as_nothing_and_a_name_no_list_has_stands_for_itself() {
     let usual = chat_models(Provider::Anthropic, DEFAULT_MODEL, &Served::Unasked);
     assert_eq!(usual.chosen, "");
-    assert_eq!(usual.shown(), Some("Claude Sonnet 5.5"));
+    assert_eq!(usual.shown(), Some("Claude Sonnet 5.6"));
     assert!(!usual.unnamed);
 
     let own = chat_models(Provider::Anthropic, "claude-next", &Served::NoKey);
@@ -40,7 +40,8 @@ fn another_provider_offers_only_what_it_lists_and_the_summary_can_follow_the_cha
 
 #[test]
 fn the_usual_effort_depends_on_the_model() {
-    assert_eq!(values(&efforts("", ""))[2], "");
+    assert_eq!(values(&efforts("", ""))[1], "");
+    assert_eq!(values(&efforts("claude-sonnet-5-5", ""))[2], "");
     assert_eq!(values(&efforts("claude-opus-5-5", "high"))[1], "");
     assert_eq!(efforts("claude-opus-5-5", "high").chosen, "high");
 }

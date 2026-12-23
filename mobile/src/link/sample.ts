@@ -649,9 +649,9 @@ export const SAMPLE_USAGE: UsageReport = {
     title: "모델별",
     rows: [
       {
-        id: "0:claude-sonnet-5-5",
+        id: "0:claude-sonnet-5-6",
         first: true,
-        name: "claude-sonnet-5-5",
+        name: "claude-sonnet-5-6",
         figures: figures(["1,204", "301,775,912", "24,087,301", "306,118"]),
         total: "3억 2,617만 토큰",
       },
