@@ -239,6 +239,45 @@ pub(crate) fn keep_carried(carried: Vec<Carried>) -> Vec<Option<Attachment>> {
         .collect()
 }
 
+/// The files among `sent` that this PC keeps in its attachments folder, whole, for another PC to
+/// keep with [`keep`]. The answer has one entry per file, in order, and `None` for
+/// one that has a home of its own on this PC, that cannot be read, or that would take the message
+/// past [`CARRIED_MOST`] bytes.
+pub fn carry(sent: &[Attachment]) -> Vec<Option<Carried>> {
+    let mut room = CARRIED_MOST as u64;
+    sent.iter()
+        .map(|file| {
+            let path = Path::new(&file.path);
+            if file.pc.is_some()
+                || path.parent() != attachment::attachments_folder()
+                || file.size > room
+            {
+                return None;
+            }
+            let mut bytes = Vec::new();
+            let opened = std::fs::File::open(path).ok()?;
+            std::io::Read::read_to_end(&mut std::io::Read::take(opened, room + 1), &mut bytes)
+                .ok()?;
+            room = room.checked_sub(bytes.len() as u64)?;
+            Some(Carried {
+                name: path.file_name()?.to_string_lossy().into_owned(),
+                data: BASE64.encode(bytes),
+                id: String::new(),
+            })
+        })
+        .collect()
+}
+
+/// Keeps the files [`carry`] took from another PC, as [`keep_carried`] does, with `None` for each
+/// file that did not come or was not kept.
+pub fn keep(carried: Vec<Option<Carried>>) -> Vec<Option<Attachment>> {
+    let came: Vec<bool> = carried.iter().map(Option::is_some).collect();
+    let mut kept = keep_carried(carried.into_iter().flatten().collect()).into_iter();
+    came.into_iter()
+        .map(|came| if came { kept.next().flatten() } else { None })
+        .collect()
+}
+
 fn keep_one(work: &Path, name: &str, bytes: &[u8]) -> std::io::Result<Attachment> {
     let (stem, extension) = kept::split(name, FALLBACK);
     let (path, mut file) = kept::create(work, kept::ATTACHMENTS, &stem, &extension)?;

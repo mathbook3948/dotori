@@ -344,6 +344,7 @@ pub(crate) async fn serve(
         );
         app.keeping(Arc::new(drawer));
     }
+    app.on_pc(here.clone());
     let app = Arc::new(app);
     delegated.serve(Arc::clone(&app));
     app.persona(identity::persona());
