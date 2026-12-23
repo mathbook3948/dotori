@@ -13,8 +13,10 @@
 - A message that came while dotori was stopping is answered at the next start.
 - Connectors changed in two windows at once are all kept, and a request from a coding agent on another PC still waits for your answer after the main PC restarts.
 - Discord takes more than ten files at a time, long Slack threads are read to their end, and line breaks stay in messages that mention dotori.
+- Unless you picked a model yourself, the chat runs on Claude Sonnet 5.6 when it uses Anthropic, and the thinking level starts at medium instead of high. What you set yourself stays.
 - The settings and messages say more plainly what each choice does.
 - Many smaller faults in memory, routines, connectors, usage counts, desktop control and the browser are fixed.
+- The Windows icon fills its place in the taskbar and the Start menu, and a picker in the settings shows a name in full only when it is cut.
 - PCs on 0.1.8 stay linked.
 
 ## 0.1.8
