@@ -13,6 +13,7 @@ const SOON: &str = "2026-02-28T20:15:00Z";
 #[derive(Debug, Default)]
 struct Fake {
     starved_at: String,
+    attempt: u64,
     jobs: Vec<Value>,
     noted: Vec<u64>,
     branch_moved_on: bool,
@@ -44,7 +45,9 @@ impl Fake {
 impl GitHub for Fake {
     fn get(&mut self, path: &str) -> Result<Value, String> {
         if path == format!("repos/{REPO}/actions/runs/{RUN}") {
-            return Ok(json!({"created_at": BEGAN, "head_branch": "fix/a#b", "head_sha": "aaa"}));
+            return Ok(
+                json!({"created_at": BEGAN, "run_attempt": self.attempt.max(1), "head_branch": "fix/a#b", "head_sha": "aaa"}),
+            );
         }
         if path == format!("repos/{REPO}/commits/aaa/branches-where-head") {
             return Ok(if self.branch_moved_on {
@@ -213,4 +216,16 @@ fn judging_tells_a_real_failure_and_a_spent_run_from_a_starved_one() {
         Ok(Outcome::SomethingElseFailed)
     );
     assert_eq!(judge(&mut spent, REPO, RUN), Ok(Outcome::OutOfTime));
+}
+
+#[test]
+fn a_run_github_would_refuse_to_start_again_is_left_alone() {
+    let mut before = Fake::starved_at(SOON).starved();
+    before.attempt = LAST_ATTEMPT - 1;
+    let mut at = Fake::starved_at(SOON).starved();
+    at.attempt = LAST_ATTEMPT;
+
+    assert_eq!(requeue(&mut before, REPO, RUN), Ok(Outcome::Requeued));
+    assert_eq!(requeue(&mut at, REPO, RUN), Ok(Outcome::OutOfReruns));
+    assert_eq!(at.started_again, 0);
 }

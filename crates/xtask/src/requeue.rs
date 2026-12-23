@@ -6,11 +6,13 @@
 //! or a newer push cancelled. A run is started again only when every job that did not pass is of
 //! that kind, so a real failure stays as it is, and only for half a day after the run began, so the
 //! loop ends. Time bounds it and not a count of attempts, because GitHub gives up on a job after as
-//! little as fifteen minutes and a shortage has lasted eight hours. A run is left alone too unless
-//! its commit is still the head of its branch in this repository, since starting it again would
-//! cancel a newer commit's run, and a fork's branch cannot be told from here. A job that waits on
-//! another run asks the same question through `xtask starved`, so it keeps waiting for exactly the
-//! runs that are started again.
+//! little as fifteen minutes and a shortage has lasted eight hours. GitHub itself starts one run
+//! again fifty times at most, people's own restarts counted, so the judgement stops there too and
+//! never asks for a restart GitHub would refuse. A run is left alone too unless its commit is still
+//! the head of its branch in this repository, since starting it again would cancel a newer commit's
+//! run, and a fork's branch cannot be told from here. A job that waits on another run asks the same
+//! question through `xtask starved`, so it keeps waiting for exactly the runs that are started
+//! again.
 
 use serde_json::Value;
 use serde_json::json;
@@ -20,6 +22,7 @@ use crate::publish::GitHub;
 
 const NO_RUNNER_TOOK_IT: &str = "was not acquired by Runner";
 const GIVES_UP_AFTER_HOURS: u64 = 12;
+const LAST_ATTEMPT: u64 = 50;
 const PASSED: [&str; 3] = ["success", "skipped", "neutral"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +32,7 @@ pub enum Outcome {
     NothingStarved,
     SomethingElseFailed,
     OutOfTime,
+    OutOfReruns,
     Superseded,
 }
 
@@ -105,6 +109,12 @@ pub fn judge(github: &mut impl GitHub, repo: &str, run: u64) -> Result<Outcome, 
     if last_starved.saturating_sub(began) >= GIVES_UP_AFTER_HOURS * 3600 {
         return Ok(Outcome::OutOfTime);
     }
+    let attempt = about["run_attempt"]
+        .as_u64()
+        .ok_or_else(|| format!("run {run} has no attempt number"))?;
+    if attempt >= LAST_ATTEMPT {
+        return Ok(Outcome::OutOfReruns);
+    }
     let commit = about["head_sha"]
         .as_str()
         .ok_or_else(|| format!("run {run} has no commit"))?;
@@ -147,6 +157,11 @@ pub fn run(run: Option<String>) -> Result<Vec<String>, Box<dyn std::error::Error
     if outcome == Outcome::OutOfTime {
         println!(
             "::warning::run {run} got no runner for {GIVES_UP_AFTER_HOURS} hours and stays cancelled"
+        );
+    }
+    if outcome == Outcome::OutOfReruns {
+        println!(
+            "::warning::run {run} got no runner in {LAST_ATTEMPT} attempts, and GitHub starts a run again no more often than that"
         );
     }
     Ok(Vec::new())
