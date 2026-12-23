@@ -851,6 +851,7 @@ async fn missed_lines_settle_the_cards_by_what_became_of_each_call() {
             line: String::from("{}"),
             origin: None,
             seq: 0,
+            said: None,
         });
     }
 
