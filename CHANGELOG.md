@@ -9,7 +9,7 @@
 - Every browser tab is drawn, so a page you take over is no longer blank or frozen once another job has opened a tab, and a window that opens late shows the page as it is.
 - A login that a site binds to one PC, as Google does in Chrome on Windows, stays signed in when the browser moves between your PCs.
 - A photo or file sent from the phone reaches the PC that runs the conversation, and a message sent again through another PC is taken once.
-- The phone gets each notification once, from the PC that runs the conversation, whichever PC it opened.
+- Once every PC runs 0.1.10, the phone gets each notification once, from the PC that runs the conversation, whichever PC it opened.
 - A routine no longer runs a second time on a PC that wakes from sleep.
 - dotori keeps answering when a setting changes just as you speak.
 - A job card shows what the coding agent was asked and names each step by what it did.
