@@ -45,7 +45,7 @@ pub(super) fn routes(said: &[Lines]) -> Option<Arc<[u8]>> {
 }
 
 impl Hub {
-    pub(super) fn hear_carried(&self, by: &str, carried: Value) {
+    pub(super) fn hear_carried(&self, by: &str, line: u64, carried: Value) {
         let (Some(from), Some(to), Some(id)) = (
             carried.get("from").and_then(Value::as_str),
             carried.get("to").and_then(Value::as_str),
@@ -91,6 +91,7 @@ impl Hub {
         let _ = self.heard.send(Heard {
             public_key: from,
             device,
+            line,
             message,
         });
     }
@@ -176,7 +177,7 @@ impl Hub {
                         .get(&key)
                         .filter(|way| way.by == by && !lines.contains_key(&key))
                         .map_or_else(
-                            || self.next.fetch_add(1, Ordering::Relaxed),
+                            || self.next.fetch_add(1, Ordering::SeqCst),
                             |way| way.number,
                         ),
                 };
@@ -189,6 +190,7 @@ impl Hub {
                 let _ = self.heard.send(Heard {
                     public_key: key.clone(),
                     device: self.device_of(key),
+                    line: way.number,
                     message: json!({ "kind": "linked" }),
                 });
             }

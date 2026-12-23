@@ -63,13 +63,13 @@ use crate::window::motion::Animate;
 use crate::window::motion::now;
 
 fn owner_bubble(theme: &Theme, text: &str, pen: &Pen) -> Div {
-    pen.mark_with(theme.on_primary_selection().into());
+    pen.mark_with(theme.owner_selection().into());
     div()
         .px_3p5()
         .py_2()
         .rounded_2xl()
-        .bg(theme.primary)
-        .text_color(theme.on_primary())
+        .bg(theme.owner)
+        .text_color(theme.on_owner)
         .child(written(text, Writer::Person, theme, pen))
 }
 

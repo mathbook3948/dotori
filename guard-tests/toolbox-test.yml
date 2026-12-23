@@ -1,0 +1,7 @@
+id: a-toolbox-that-says-what-waits-says-what-holds-words
+valid:
+  - 'impl Toolbox for Wrapped { fn waits_for_owner(&self, call: &ToolCall) -> bool { self.inner.waits_for_owner(call) } fn holds_words(&self, call: &ToolCall) -> bool { self.inner.holds_words(call) } }'
+  - 'impl Toolbox for Plain { fn specs(&self) -> Vec<ToolSpec> { Vec::new() } }'
+  - 'impl Other for Wrapped { fn waits_for_owner(&self, call: &ToolCall) -> bool { true } }'
+invalid:
+  - 'impl Toolbox for Wrapped { fn waits_for_owner(&self, call: &ToolCall) -> bool { self.inner.waits_for_owner(call) } }'

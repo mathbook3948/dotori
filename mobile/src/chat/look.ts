@@ -9,7 +9,6 @@ import { HEAD_BUTTON } from "../page/look";
 import { LIFT } from "./held";
 import {
   inkOn,
-  onPrimary,
   motion,
   palettes,
   soft,
@@ -1075,7 +1074,7 @@ function sheet(scheme: Scheme) {
     nameText: { color: palette.text, ...typography.small, fontWeight: 600 },
     nameRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
     nameCount: { color: palette.muted, ...typography.small, fontWeight: 600 },
-    ownerBubble: { ...bubble, backgroundColor: palette.primary },
+    ownerBubble: { ...bubble, backgroundColor: palette.owner },
     assistantBubble: {
       ...bubble,
       backgroundColor: palette.surface,
@@ -1098,7 +1097,7 @@ function sheet(scheme: Scheme) {
       justifyContent: "center",
     },
     lineText: { color: palette.text, ...typography.body },
-    ownerText: { color: onPrimary(palette), ...typography.body },
+    ownerText: { color: palette["on-owner"], ...typography.body },
     quoted: {
       ...heldRow,
       alignItems: "flex-start",

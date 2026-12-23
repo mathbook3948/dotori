@@ -14,6 +14,8 @@ colors:
       muted: "#736D66"
       primary: "#CA711A"
       selection: "#CA711A40"
+      owner: "#F0A85C"
+      on-owner: "#1D1B19"
       ok: "#2F7A4A"
       ok-soft: "#E3EFE6"
       warn: "#96601F"
@@ -32,6 +34,8 @@ colors:
       muted: "#A39C94"
       primary: "#BD670D"
       selection: "#BD670D55"
+      owner: "#BD670D"
+      on-owner: "#F3EEE8"
       ok: "#5CBF7E"
       ok-soft: "#263828"
       warn: "#E0A458"
@@ -51,6 +55,8 @@ colors:
       muted: "#5D6570"
       primary: "#2F6FEB"
       selection: "#2F6FEB40"
+      owner: "#2F6FEB"
+      on-owner: "#FFFFFF"
       ok: "#1B7540"
       ok-soft: "#DFEDE5"
       warn: "#A0590C"
@@ -69,6 +75,8 @@ colors:
       muted: "#9AA2AD"
       primary: "#2D72F9"
       selection: "#2D72F955"
+      owner: "#2D72F9"
+      on-owner: "#E7EAEE"
       ok: "#3FB871"
       ok-soft: "#193227"
       warn: "#E0A458"
@@ -88,6 +96,8 @@ colors:
       muted: "#68635A"
       primary: "#1E1C19"
       selection: "#1E1C1940"
+      owner: "#1E1C19"
+      on-owner: "#FFFFFF"
       ok: "#2A7349"
       ok-soft: "#E1ECE6"
       warn: "#98560F"
@@ -106,6 +116,8 @@ colors:
       muted: "#A19C92"
       primary: "#ECE9E2"
       selection: "#ECE9E255"
+      owner: "#ECE9E2"
+      on-owner: "#1E1D1A"
       ok: "#58B47E"
       ok-soft: "#223428"
       warn: "#D9A25A"
@@ -125,6 +137,8 @@ colors:
       muted: "#59675F"
       primary: "#2E6B52"
       selection: "#2E6B5240"
+      owner: "#2E6B52"
+      on-owner: "#FFFFFF"
       ok: "#2A7349"
       ok-soft: "#E1ECE6"
       warn: "#9B5A0D"
@@ -143,6 +157,8 @@ colors:
       muted: "#92A299"
       primary: "#3D8765"
       selection: "#3D876555"
+      owner: "#3D8765"
+      on-owner: "#E3EBE5"
       ok: "#5FBF85"
       ok-soft: "#1F3628"
       warn: "#DDA35A"
@@ -162,6 +178,8 @@ colors:
       muted: "#5F5E75"
       primary: "#5A4ED6"
       selection: "#5A4ED640"
+      owner: "#5A4ED6"
+      on-owner: "#FFFFFF"
       ok: "#1B7540"
       ok-soft: "#DFECE5"
       warn: "#9C560C"
@@ -180,6 +198,8 @@ colors:
       muted: "#A2A1BD"
       primary: "#7061FA"
       selection: "#7061FA55"
+      owner: "#7061FA"
+      on-owner: "#E7E6F4"
       ok: "#4CC285"
       ok-soft: "#1D3432"
       warn: "#E3A65B"
@@ -383,10 +403,10 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 - The owner picks a theme in the settings window and every window changes at once. Each theme has a light and a dark set, chosen by the system look or by the owner. Acorn is the default.
 - `canvas` is the window background. `surface` is anything that sits on it, such as a card or a button. A field on a card takes `canvas`. `raised` is a window's top bar and the composer area.
-- The owner's message is filled with `primary`, its words in the lighter of `text` and `surface`, so they are white and the owner's side reads apart from dotori's at a glance. Each `primary` is deep enough for those words to stand at least 3.5:1 from it. Where the lighter one would stand under 3.5:1, as in the dark paper theme whose `primary` is its light ink, the words take the other. Words selected in it are marked in the color of its words at the strength of `selection`, since `selection` would not show on `primary`.
+- The owner's message is filled with `owner` and its words are `on-owner`. The two are chosen as a pair in each theme and look, so the owner's side reads apart from dotori's at a glance and the fill is as bright as its words allow: a bright orange under dark words in light acorn, a deep fill under white words elsewhere. The words stand at least 3.5:1 from the fill, and the fill shows on `canvas`. Words selected in it are marked at the strength of `selection` in whichever of `text` and `surface` lifts them further off the fill, or in their own color where that mark would not show on the fill, since `selection` would not show there.
 - `bubble` is a neutral shade of the canvas for quiet fills that must show on `surface`, such as code in dotori's words.
 - The main button is the `text` color filled in, with `canvas` words. Each screen has at most one, for the action the owner most likely takes next.
-- `primary` colors small marks only, such as a check by a chosen item, list bullets, a focused field's line and the ring of a control the keys reached. A mark drawn on `primary` would not stand out in every theme, so a filled mark such as a ticked checkbox takes the main button's colors. Apart from the owner's message it never fills a large area or a button, and it is never text.
+- `primary` colors small marks only, such as a check by a chosen item, list bullets, a focused field's line and the ring of a control the keys reached. A mark drawn on `primary` would not stand out in every theme, so a filled mark such as a ticked checkbox takes the main button's colors. It never fills a large area or a button, and it is never text.
 - `selection` is the background of selected text.
 - `ok`, `warn` and `danger` say a result worked, waits for the owner, or failed. Each has a `-soft` fill for a card that carries that meaning. They are used as words, icons and fills, never as dots.
 - Every color used for text reaches 4.5:1 against every background it sits on, placeholders included.
