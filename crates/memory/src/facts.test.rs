@@ -436,7 +436,7 @@ async fn the_nearest_facts_are_those_that_have_not_ended_closest_in_meaning() {
         .expect("replaced");
 
     let nearest: Vec<String> = memory
-        .nearest_facts(String::from("meeting"), 5)
+        .nearest_facts(String::from("meeting"), String::from("meeting"), 5)
         .await
         .expect("searched")
         .into_iter()
@@ -444,7 +444,7 @@ async fn the_nearest_facts_are_those_that_have_not_ended_closest_in_meaning() {
         .collect();
     assert_eq!(nearest, [moved.clone(), lunch]);
     let one = memory
-        .nearest_facts(String::from("meeting"), 1)
+        .nearest_facts(String::from("meeting"), String::from("meeting"), 1)
         .await
         .expect("searched");
     assert_eq!(one.len(), 1);
@@ -465,7 +465,9 @@ async fn without_an_embedding_no_fact_is_near() {
         .expect("added");
 
     assert_eq!(
-        memory.nearest_facts(String::from("미팅"), 5).await,
+        memory
+            .nearest_facts(String::from("미팅"), String::from("미팅"), 5)
+            .await,
         Ok(Vec::new())
     );
 }
@@ -487,7 +489,11 @@ async fn a_failing_embedding_fails_the_nearest_facts() {
 
     assert!(
         memory
-            .nearest_facts(String::from("거절 meeting"), 5)
+            .nearest_facts(
+                String::from("거절 meeting"),
+                String::from("거절 meeting"),
+                5
+            )
             .await
             .is_err()
     );
@@ -672,7 +678,7 @@ async fn a_fact_whose_time_passed_is_not_nearest_before_it_is_ended() {
         .expect("tidied");
 
     let nearest: Vec<String> = memory
-        .nearest_facts(String::from("meeting"), 5)
+        .nearest_facts(String::from("meeting"), String::from("meeting"), 5)
         .await
         .expect("searched")
         .into_iter()
