@@ -13,7 +13,7 @@ const WORDS_LONGEST: usize = 80;
 pub(crate) fn of_claude(name: &str, input: &Value) -> Option<Step> {
     if let Some(tool) = name.strip_prefix("mcp__") {
         let (server, tool) = tool.split_once("__").unwrap_or(("", tool));
-        return Some(of_mcp(server, tool, input));
+        return of_mcp(server, tool, input);
     }
     Some(match name {
         "WebSearch" => Step::Search(words(input.get("query"))?),
@@ -24,8 +24,7 @@ pub(crate) fn of_claude(name: &str, input: &Value) -> Option<Step> {
         "NotebookEdit" => Step::Change(file(input.get("notebook_path"))?),
         "Grep" | "Glob" | "LS" => Step::Look,
         "Bash" | "BashOutput" | "KillShell" => Step::Run,
-        "TodoWrite" | "ExitPlanMode" => return None,
-        _ => Step::Other,
+        _ => return None,
     })
 }
 
@@ -46,12 +45,9 @@ pub(crate) fn of_codex(item: &Value) -> Option<Step> {
         "mcpToolCall" => {
             let text = |name: &str| item.get(name).and_then(Value::as_str).unwrap_or("");
             let input = item.get("arguments").unwrap_or(&Value::Null);
-            of_mcp(text("server"), text("tool"), input)
+            of_mcp(text("server"), text("tool"), input)?
         }
-        "reasoning" | "agentMessage" | "userMessage" | "plan" | "contextCompaction" => {
-            return None;
-        }
-        _ => Step::Other,
+        _ => return None,
     })
 }
 
@@ -65,27 +61,36 @@ pub(crate) fn of_acp(call: &Value) -> Option<Step> {
             .or_else(|| file(input.get("filePath")))
     };
     let title = call.get("title").and_then(Value::as_str).unwrap_or("");
-    Some(
-        match call.get("kind").and_then(Value::as_str).unwrap_or("other") {
-            "read" => at().map_or(Step::Look, Step::Read),
-            "edit" | "delete" | "move" => at().map_or(Step::Other, Step::Change),
-            "search" => Step::Look,
-            "execute" => Step::Run,
-            "fetch" => site(input.get("url"))
-                .map(Step::Open)
-                .or_else(|| words(input.get("query")).map(Step::Search))
-                .unwrap_or(Step::Other),
-            "think" | "switch_mode" => return None,
-            _ => dotori_tool(title).map_or(Step::Other, |name| of_dotori(name, input)),
-        },
-    )
+    match call.get("kind").and_then(Value::as_str).unwrap_or("other") {
+        "read" => Some(at().map_or(Step::Look, Step::Read)),
+        "edit" | "delete" | "move" => at().map(Step::Change),
+        "search" => Some(Step::Look),
+        "execute" => Some(Step::Run),
+        "fetch" => site(input.get("url"))
+            .map(Step::Open)
+            .or_else(|| words(input.get("query")).map(Step::Search)),
+        "think" | "switch_mode" => None,
+        _ => of_dotori(dotori_tool(title)?, input),
+    }
 }
 
-fn of_mcp(server: &str, tool: &str, input: &Value) -> Step {
-    match dotori_tool(tool) {
-        Some(name) if server.is_empty() || server == "dotori" => of_dotori(name, input),
-        _ => Step::Other,
+fn of_mcp(server: &str, tool: &str, input: &Value) -> Option<Step> {
+    if server.is_empty() || server == "dotori" {
+        return of_dotori(dotori_tool(tool)?, input);
     }
+    let name = connector(server)?;
+    let sought = words(input.get("query")).or_else(|| words(input.get("q")));
+    Some(match sought {
+        Some(words) => Step::Find(name, words),
+        None => Step::Use(name),
+    })
+}
+
+fn connector(server: &str) -> Option<String> {
+    let name = server.strip_prefix("claude_ai_").unwrap_or(server);
+    let name = name.split(['_', '-']).filter(|word| !word.is_empty());
+    let name = name.collect::<Vec<_>>().join(" ");
+    (!name.is_empty()).then_some(name)
 }
 
 fn dotori_tool(named: &str) -> Option<&str> {
@@ -109,13 +114,13 @@ fn browses(tool: &str) -> bool {
         || matches!(tool, "screenshot" | "act" | "fill" | "upload")
 }
 
-fn of_dotori(tool: &str, input: &Value) -> Step {
+fn of_dotori(tool: &str, input: &Value) -> Option<Step> {
     match tool {
-        "fetch_url" => site(input.get("url")).map_or(Step::Other, Step::Open),
-        "read_document" | "read_file" => file(input.get("path")).map_or(Step::Other, Step::Read),
-        "search_memory" => Step::Recall,
-        tool if browses(tool) => Step::Browse,
-        _ => Step::Other,
+        "fetch_url" => site(input.get("url")).map(Step::Open),
+        "read_document" | "read_file" => file(input.get("path")).map(Step::Read),
+        "search_memory" => Some(Step::Recall),
+        tool if browses(tool) => Some(Step::Browse),
+        _ => None,
     }
 }
 

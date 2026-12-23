@@ -87,7 +87,6 @@ pub const SENT_FILE: &str = "정리한 보고서를 보내 드려요.";
 /// The job dotori hands out when the owner asks it to hand one off, and what it says once the job
 /// comes back.
 pub const HANDED_TITLE: &str = "이번 주 날씨 정리";
-pub const HANDED_ABOUT: &str = "이번 주 서울 날씨를 찾아서 요일별로 정리해 달라고 했어요.";
 pub const HANDED_BACK: &str = "정리했어요. 목요일 오후에만 비가 와요.";
 
 /// The file the fake model sends the owner when asked for something as a file, written fresh
@@ -442,7 +441,6 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                     "delegate",
                     json!({
                         "title": HANDED_TITLE,
-                        "about": HANDED_ABOUT,
                         "brief": "Search this week's weather in Seoul and list it by day.",
                     }),
                 );

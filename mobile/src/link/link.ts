@@ -346,7 +346,7 @@ export type JobEnd = { readonly at: number; readonly finished: boolean };
 export type Job = {
   readonly id: string;
   readonly title: string;
-  readonly about: string;
+  readonly brief: string;
   readonly at: number;
   readonly ended: JobEnd | null;
 };

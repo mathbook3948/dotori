@@ -384,9 +384,6 @@ impl Builder {
                         failed: false,
                     });
                     let mut input = serde_json::json!({ "title": spec.title });
-                    if !spec.about.is_empty() {
-                        input["about"] = serde_json::json!(spec.about);
-                    }
                     input["brief"] = serde_json::json!(spec.brief);
                     if let Some(folder) = &spec.folder {
                         input["folder"] = serde_json::json!(folder);

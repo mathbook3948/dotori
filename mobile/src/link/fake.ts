@@ -15,7 +15,7 @@ import {
 import { WAITS_IT_OUT, type Pairing, type Pc } from "./pairing";
 import {
   SAMPLE_ASK,
-  SAMPLE_JOB_ABOUT,
+  SAMPLE_JOB_BRIEF,
   SAMPLE_JOB_ASK,
   SAMPLE_JOB_BACK,
   SAMPLE_JOB_STEP_MS,
@@ -306,7 +306,7 @@ export function fakeLink(
       job: {
         id,
         title: SAMPLE_JOB_TITLE,
-        about: SAMPLE_JOB_ABOUT,
+        brief: SAMPLE_JOB_BRIEF,
         at: started,
         ended: null,
       },

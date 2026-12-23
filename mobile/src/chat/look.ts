@@ -93,6 +93,13 @@ const lift = css.keyframes({
   to: { opacity: 1, transform: [{ translateY: 0 }] },
 });
 
+const drop = css.keyframes({
+  from: { opacity: 1, transform: [{ translateY: 0 }] },
+  to: { opacity: 0, transform: [{ translateY: spacing.slide }] },
+});
+
+const fadeOut = css.keyframes({ from: { opacity: 1 }, to: { opacity: 0 } });
+
 export const moving = css.create({
   entering: {
     animationName: fadeIn,
@@ -131,6 +138,17 @@ export const moving = css.create({
   scrim: {
     animationName: fadeIn,
     animationDuration: "160ms",
+    animationFillMode: "both",
+  },
+  sheetLeaving: {
+    animationName: drop,
+    animationDuration: motion.greet.duration,
+    animationTimingFunction: motion.greet.timingFunction,
+    animationFillMode: "both",
+  },
+  scrimLeaving: {
+    animationName: fadeOut,
+    animationDuration: motion.greet.duration,
     animationFillMode: "both",
   },
   sought: {
@@ -250,19 +268,17 @@ function sheet(scheme: Scheme) {
       flexDirection: "row",
       alignItems: "flex-start",
       gap: spacing.md,
+      marginHorizontal: spacing.xl,
+      paddingBottom: spacing.lg,
+      borderBottomWidth: 1,
+      borderBottomColor: palette.line,
     },
     jobSheetTitle: { color: palette.text, ...typography.title },
     jobSheetList: { flexGrow: 0 },
     jobSheetBody: {
       paddingHorizontal: spacing.xl,
-      paddingBottom: spacing.xl,
-    },
-    jobSheetFold: {
-      marginTop: spacing.lg,
       paddingTop: spacing.lg,
-      gap: spacing.sm,
-      borderTopWidth: 1,
-      borderTopColor: palette.line,
+      paddingBottom: spacing.xl,
     },
     jobSheetPart: { marginTop: spacing.xl, gap: spacing.sm },
     jobSheetLabel: {
@@ -284,7 +300,7 @@ function sheet(scheme: Scheme) {
       ...typography.caption,
       fontVariant: ["tabular-nums"],
     },
-    jobAbout: { color: palette.text, ...typography.body },
+    jobBrief: { color: palette.text, ...typography.body },
     failed: { ...card, backgroundColor: palette["danger-soft"] },
     failedHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
     failedFoot: {

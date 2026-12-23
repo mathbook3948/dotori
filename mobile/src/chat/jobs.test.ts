@@ -6,7 +6,7 @@ import { clock, going, stepsHead, timeline } from "./jobs";
 const JOB: Job = {
   id: "j1",
   title: "Weekly weather",
-  about: "",
+  brief: "",
   at: 0,
   ended: null,
 };

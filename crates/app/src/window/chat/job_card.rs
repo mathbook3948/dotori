@@ -1,5 +1,6 @@
 //! The card of a job dotori handed to a sub-session: its name and what it does now, folding out
-//! to every step it took and what was asked. It only shows the job, and never asks anything.
+//! to every step it took and the brief it was handed. It only shows the job, and never asks
+//! anything.
 
 use std::time::Duration;
 
@@ -20,15 +21,12 @@ use gpui::px;
 use gpui::svg;
 
 use super::ChatView;
-use super::entering;
 use super::header::name_pill;
 use crate::identity;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::CHEVRON_ICON;
 use crate::window::icons::CHEVRON_UP_ICON;
 use crate::window::icons::RUNNER_ICON;
-use crate::window::motion::MESSAGE_ENTER;
-use crate::window::motion::now;
 use crate::window::parts::Card;
 use crate::window::parts::card;
 use crate::window::parts::prose_in;
@@ -168,7 +166,9 @@ impl ChatView {
                 })
                 .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                    view.jobs_open.entry(id.clone()).or_insert_with(|| now(cx));
+                    if !view.jobs_open.opens(&id) {
+                        view.jobs_open.open(id.clone(), (), cx);
+                    }
                     view.go_to_line(n, cx);
                 })),
         )
@@ -177,12 +177,13 @@ impl ChatView {
     pub(super) fn job_card(
         &self,
         theme: &Theme,
-        (id, title, about, ended): (&str, &str, &str, Option<JobEnd>),
+        (id, title, brief, ended): (&str, &str, &str, Option<JobEnd>),
         pen: &Pen,
         cx: &mut Context<Self>,
     ) -> Card {
         let going = self.going(id, ended);
-        let opened = self.jobs_open.get(id).copied();
+        let folded = self.jobs_open.find(id, cx);
+        let opens = folded.as_ref().is_some_and(|folded| folded.opens());
         let said = going.said();
         let said = match going.took(now_ms()) {
             Some(took) => format!("{said} ({took})"),
@@ -229,11 +230,7 @@ impl ChatView {
             )
             .child(
                 svg()
-                    .path(if opened.is_some() {
-                        CHEVRON_UP_ICON
-                    } else {
-                        CHEVRON_ICON
-                    })
+                    .path(if opens { CHEVRON_UP_ICON } else { CHEVRON_ICON })
                     .flex_none()
                     .mt(px(4.))
                     .size(px(14.))
@@ -241,21 +238,22 @@ impl ChatView {
             )
             .in_tab_order(theme)
             .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                if view.jobs_open.remove(&key).is_none() {
-                    view.jobs_open.insert(key.clone(), now(cx));
+                if view.jobs_open.opens(&key) {
+                    view.jobs_open.close(&key, cx);
+                } else {
+                    view.jobs_open.open(key.clone(), (), cx);
                 }
                 cx.notify();
             }));
-        let folded = opened.map(|at| {
-            let elapsed = now(cx).saturating_duration_since(at);
-            let progress = if MESSAGE_ENTER.moving(elapsed) {
-                MESSAGE_ENTER.at(elapsed)
-            } else {
-                1.0
-            };
-            entering(self.job_details(theme, &going, about, pen), progress)
+        let folded = folded.map(|folded| {
+            folded.body(
+                div()
+                    .pt_3()
+                    .child(self.job_details(theme, &going, brief, pen)),
+            )
         });
         card(theme, theme.surface)
+            .gap_0()
             .debug_selector({
                 let id = id.to_owned();
                 move || format!("job-card-{id}")
@@ -266,7 +264,7 @@ impl ChatView {
             .children(folded)
     }
 
-    fn job_details(&self, theme: &Theme, going: &Going, about: &str, pen: &Pen) -> Div {
+    fn job_details(&self, theme: &Theme, going: &Going, brief: &str, pen: &Pen) -> Div {
         let chat = &words().chat;
         let head = |words: String| {
             div()
@@ -352,14 +350,14 @@ impl ChatView {
                     }))
                     .children(steps),
             )
-            .when(!about.is_empty(), |details| {
+            .when(!brief.is_empty(), |details| {
                 details.child(
                     div()
                         .flex()
                         .flex_col()
                         .gap_1p5()
-                        .child(head(String::from(chat.job_asked)))
-                        .child(prose_in(about, Some(pen))),
+                        .child(head(String::from(chat.job_brief)))
+                        .child(prose_in(brief, Some(pen))),
                 )
             })
     }

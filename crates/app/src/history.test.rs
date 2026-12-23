@@ -427,7 +427,6 @@ fn a_handed_job_shows_where_it_was_handed_with_how_it_ended() {
     let done = SubSessionSpec {
         id: String::from("job-a"),
         title: String::from("Weather"),
-        about: String::from("Find this week's weather."),
         brief: String::from("Search and list it."),
         ..SubSessionSpec::default()
     };
@@ -457,7 +456,7 @@ fn a_handed_job_shows_where_it_was_handed_with_how_it_ended() {
             ToWindow::Job {
                 id: String::from("job-a"),
                 title: String::from("Weather"),
-                about: String::from("Find this week's weather."),
+                brief: String::from("Search and list it."),
                 at: 10_000,
                 ended: Some(JobEnd {
                     at: 70_000,
@@ -467,14 +466,14 @@ fn a_handed_job_shows_where_it_was_handed_with_how_it_ended() {
             ToWindow::Job {
                 id: String::from("job-b"),
                 title: String::from("Report"),
-                about: String::new(),
+                brief: String::new(),
                 at: 11_000,
                 ended: None,
             },
             ToWindow::Job {
                 id: String::from("recorded-2"),
                 title: String::from("Old"),
-                about: String::new(),
+                brief: String::new(),
                 at: 12_000,
                 ended: Some(JobEnd {
                     at: 80_000,
