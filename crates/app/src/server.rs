@@ -7,6 +7,7 @@ use std::io::Write;
 
 use dotori_connectors::peer::hub::JoinError;
 use dotori_connectors::sandbox::Sandbox;
+use dotori_mcp::browser;
 
 use crate::daemon;
 use crate::door::Opener;
@@ -87,6 +88,12 @@ pub(crate) async fn join(home: Home, address: Option<String>) -> Result<(), Stri
         println!(
             "{}",
             with_command(words().server.commands_blocked, &sandbox::by_hand())
+        );
+    }
+    if browser::needs_chrome() {
+        println!(
+            "{}",
+            with_command(words().server.browser_blocked, browser::INSTALL_CHROME)
         );
     }
     service::start().map_err(|why| {
