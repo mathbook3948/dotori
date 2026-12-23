@@ -20,6 +20,7 @@ struct Saved {
 struct Fake {
     saved: Vec<Saved>,
     refuse_deletes: bool,
+    asked: Vec<String>,
 }
 
 impl Fake {
@@ -52,6 +53,7 @@ impl Fake {
 
 impl GitHub for Fake {
     fn get(&mut self, path: &str) -> Result<Value, String> {
+        self.asked.push(path.to_owned());
         let (path, query) = path
             .split_once('?')
             .ok_or("the list was asked without a query")?;
@@ -63,13 +65,13 @@ impl GitHub for Fake {
                 .find(|(key, _)| *key == name)
                 .map(|(_, value)| value)
         };
-        let reference = asked("ref").ok_or("the list was asked for every ref")?;
+        let reference = asked("ref");
         let per_page: usize = asked("per_page").map_or(30, |n| n.parse().unwrap());
         let page: usize = asked("page").map_or(1, |n| n.parse().unwrap());
         let listed: Vec<Value> = self
             .saved
             .iter()
-            .filter(|saved| saved.reference == reference)
+            .filter(|saved| reference.is_none_or(|reference| saved.reference == reference))
             .skip((page - 1) * per_page)
             .take(per_page)
             .map(|saved| {
@@ -79,6 +81,8 @@ impl GitHub for Fake {
                     "key": saved.name,
                     "version": saved.version,
                     "created_at": saved.created_at,
+                    "last_accessed_at": saved.created_at,
+                    "size_in_bytes": saved.id * 1_000_000,
                 })
             })
             .collect();
@@ -300,4 +304,56 @@ fn a_list_in_a_shape_this_step_does_not_know_fails_rather_than_deleting_nothing(
     let error = prune(&mut Odd, REPO).unwrap_err();
 
     assert!(error.contains("no entries"), "{error}");
+}
+
+#[test]
+fn what_is_held_is_summed_by_saving_place_and_family_with_the_largest_first() {
+    let mut github = Fake::default();
+    github.on_main("v0-rust-check-Linux-x64-679e3130-aaaaaaaa", "linux", 1);
+    github.on_main("v0-rust-check-Linux-x64-679e3130-bbbbbbbb", "linux", 2);
+    github.save("refs/pull/7/merge", "mise-v1-linux", "tools", 3);
+    github.on_main("mise-v1-linux", "tools", 4);
+
+    let held = held(&mut github, REPO).unwrap();
+
+    assert_eq!(
+        held,
+        [
+            Held {
+                saved_by: SAVING_REF.to_owned(),
+                family: "mise-v1-linux".to_owned(),
+                entries: 1,
+                bytes: 4_000_000,
+                read_at: "2026-01-01T00:04:00.000Z".to_owned(),
+            },
+            Held {
+                saved_by: "refs/pull/7/merge".to_owned(),
+                family: "mise-v1-linux".to_owned(),
+                entries: 1,
+                bytes: 3_000_000,
+                read_at: "2026-01-01T00:03:00.000Z".to_owned(),
+            },
+            Held {
+                saved_by: SAVING_REF.to_owned(),
+                family: "v0-rust-check-Linux-x64-679e3130".to_owned(),
+                entries: 2,
+                bytes: 3_000_000,
+                read_at: "2026-01-01T00:02:00.000Z".to_owned(),
+            },
+        ]
+    );
+}
+
+#[test]
+fn pruning_lists_only_what_main_saved() {
+    let mut github = Fake::default();
+    github.on_main("v0-rust-check-Linux-x64-679e3130-aaaaaaaa", "linux", 1);
+    github.on_main("v0-rust-check-Linux-x64-679e3130-bbbbbbbb", "linux", 2);
+
+    prune(&mut github, REPO).unwrap();
+
+    assert!(!github.asked.is_empty());
+    for asked in &github.asked {
+        assert!(asked.contains("ref=refs/heads/main"), "{asked}");
+    }
 }

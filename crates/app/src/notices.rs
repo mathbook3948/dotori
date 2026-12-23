@@ -21,12 +21,12 @@ use unicode_segmentation::UnicodeSegmentation;
 pub(crate) mod phones;
 
 use crate::asked;
+use crate::identity;
+use crate::launch;
 use crate::routines;
 use crate::routines::ROUTINE;
 #[cfg(target_os = "windows")]
 use crate::shell_name;
-use crate::tray;
-use crate::window::identity;
 use crate::words::words;
 
 const BODY_LIMIT: usize = 200;
@@ -299,7 +299,7 @@ pub(crate) fn click(app: &AppChannel, tag: &str) {
     let Some(topic) = Topic::parse(tag) else {
         return;
     };
-    tray::open("window");
+    launch::open("window");
     app.reveal(topic.spot());
 }
 

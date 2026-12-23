@@ -80,7 +80,8 @@ impl AppChannel {
                 return Followed::Behind;
             }
         }
-        self.hub.publish_held(&mut held, line.to_owned(), None);
+        self.hub
+            .publish_held(&mut held, line.to_owned(), None, None);
         Followed::Shown
     }
 

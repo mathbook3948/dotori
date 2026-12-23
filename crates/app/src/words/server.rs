@@ -1,5 +1,5 @@
-use crate::window::identity::Particle;
-use crate::window::identity::followed;
+use crate::identity::Particle;
+use crate::identity::followed;
 
 /// Strings `dotori join` and `dotori serve` print in the terminal of a Linux server.
 #[derive(Debug)]

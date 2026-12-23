@@ -11,8 +11,8 @@ use gpui::point;
 use gpui::px;
 use gpui::size;
 
-use super::pointer::LEAST_SCALE;
 use super::*;
+use crate::window::map_layout::CLEAR_FROM;
 use crate::window::memory::shared;
 use crate::window::memory::tests::seeded;
 use crate::words::words;
@@ -462,7 +462,7 @@ fn a_subject_zoomed_far_out_draws_no_icon(cx: &mut TestAppContext) {
 
     let drawn = view.update(cx, |view, _| {
         view.following = false;
-        view.camera.scale = LEAST_SCALE;
+        view.camera.scale = CLEAR_FROM;
         view.scene(&theme)
             .dots
             .iter()
@@ -1007,5 +1007,208 @@ fn the_graph_fits_the_view_again_when_new_things_rearrange_it(cx: &mut TestAppCo
             "with nothing chosen to keep in view, a moved camera is fitted again"
         );
     });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn crowded(subjects: usize) -> MemoryMap {
+    let mut map = MemoryMap {
+        facts: Vec::new(),
+        entities: Vec::new(),
+        links: Vec::new(),
+        groups: Vec::new(),
+    };
+    for n in 0..subjects {
+        map.entities.push(dotori_memory::MapEntity {
+            id: format!("subject-{n}"),
+            kind: String::from("thing"),
+            name: format!("Made-up subject {n}"),
+            pc: false,
+            aliases: Vec::new(),
+            groups: Vec::new(),
+        });
+        map.facts.push(dotori_memory::MapFact {
+            id: format!("mine-{n}"),
+            text: format!("I keep subject {n}"),
+        });
+        map.links.push(dotori_memory::MapLink {
+            fact: format!("mine-{n}"),
+            entity: format!("subject-{n}"),
+            naming: Naming::Mentions,
+        });
+        map.facts.push(dotori_memory::MapFact {
+            id: format!("on-{n}"),
+            text: format!("Subject {n} is made up"),
+        });
+        map.links.push(dotori_memory::MapLink {
+            fact: format!("on-{n}"),
+            entity: format!("subject-{n}"),
+            naming: Naming::About,
+        });
+    }
+    map
+}
+
+fn crowded_map<'a>(
+    name: &str,
+    cx: &'a mut TestAppContext,
+) -> (
+    Entity<MapView>,
+    &'a mut VisualTestContext,
+    std::path::PathBuf,
+) {
+    let (view, cx, _, root) = opened_map(name, cx);
+    view.update(cx, |view, cx| view.take(crowded(90), cx));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    (view, cx, root)
+}
+
+fn all_in_view(view: &MapView) -> bool {
+    (0..view.nodes.len()).all(|n| view.bounds.contains(&view.place(view.layout.at(n))))
+}
+
+#[gpui::test]
+fn a_graph_too_big_for_the_view_is_still_fitted_whole(cx: &mut TestAppContext) {
+    let (view, cx, root) = crowded_map("map-crowded-fit", cx);
+    view.read_with(cx, |view, _| {
+        assert!(view.following);
+        assert!(
+            view.camera.scale < CLEAR_FROM,
+            "the test needs a graph that does not fit at {CLEAR_FROM}: {}",
+            view.camera.scale
+        );
+        assert!(all_in_view(view), "fitted at {}", view.camera.scale);
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_button_and_the_wheel_both_zoom_out_until_the_whole_graph_shows(cx: &mut TestAppContext) {
+    let (view, cx, root) = crowded_map("map-crowded-out", cx);
+    let whole = view.read_with(cx, |view, _| view.camera.scale);
+    let zoom_in = cx.debug_bounds("map-zoom-in").expect("the zoom in button");
+    let zoom_out = cx
+        .debug_bounds("map-zoom-out")
+        .expect("the zoom out button");
+    let closer = |cx: &mut VisualTestContext| {
+        for _ in 0..12 {
+            cx.simulate_click(zoom_in.center(), Modifiers::none());
+        }
+        cx.run_until_parked();
+    };
+
+    closer(cx);
+    for _ in 0..40 {
+        cx.simulate_click(zoom_out.center(), Modifiers::none());
+    }
+    cx.run_until_parked();
+    let by_button = view.read_with(cx, |view, _| {
+        assert!(all_in_view(view), "seen at {}", view.camera.scale);
+        view.camera.scale
+    });
+    assert!(
+        (by_button - whole).abs() < 0.001,
+        "the button stops at {by_button}, the whole graph shows at {whole}"
+    );
+
+    closer(cx);
+    let middle = view.read_with(cx, |view, _| view.bounds.center());
+    for _ in 0..40 {
+        cx.simulate_event(ScrollWheelEvent {
+            position: middle,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
+            modifiers: Modifiers::secondary_key(),
+            ..Default::default()
+        });
+    }
+    cx.run_until_parked();
+    let by_wheel = view.read_with(cx, |view, _| {
+        assert!(all_in_view(view), "seen at {}", view.camera.scale);
+        view.camera.scale
+    });
+    assert!(
+        (by_wheel - whole).abs() < 0.001,
+        "the wheel stops at {by_wheel}, the whole graph shows at {whole}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn no_name_covers_another_however_far_out_the_graph_is_seen(cx: &mut TestAppContext) {
+    let (view, cx, root) = crowded_map("map-crowded-names", cx);
+    let whole = view.read_with(cx, |view, _| view.camera.scale);
+    for scale in [whole, (whole + CLEAR_FROM) / 2., CLEAR_FROM, 1.] {
+        let names: Vec<_> = view.update(cx, |view, _| {
+            view.following = false;
+            view.camera.scale = scale;
+            view.names()
+                .into_iter()
+                .enumerate()
+                .filter_map(|(n, name)| Some((n, name?)))
+                .collect()
+        });
+        assert!(names.len() > 1, "some names are drawn at {scale}");
+        for (n, (name, covers)) in names.iter().enumerate() {
+            for (other, under) in &names[..n] {
+                assert!(
+                    !covers.intersects(under),
+                    "at {scale}, the name of node {name} covers that of node {other}"
+                );
+            }
+        }
+    }
+    let shown = |scale: f32, cx: &mut VisualTestContext| {
+        view.update(cx, |view, _| {
+            view.camera.scale = scale;
+            view.names().into_iter().flatten().count()
+        })
+    };
+    assert!(
+        shown(whole, cx) < shown(CLEAR_FROM, cx),
+        "fewer names fit on the whole graph than up close"
+    );
+    let subjects = view.read_with(cx, |view, _| {
+        view.nodes
+            .iter()
+            .filter(|node| matches!(node, Node::Entity { .. }))
+            .count()
+    });
+    assert_eq!(
+        shown(CLEAR_FROM, cx),
+        subjects,
+        "every subject is named from {CLEAR_FROM}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_name_under_the_pointer_shows_even_where_names_are_left_out(cx: &mut TestAppContext) {
+    let (view, cx, root) = crowded_map("map-crowded-hover", cx);
+    let theme = cx.update(|window, _| Theme::of(window));
+    let hidden = view.update(cx, |view, _| {
+        let shown: HashSet<SharedString> = view
+            .scene(&theme)
+            .labels
+            .iter()
+            .map(|label| label.text.clone())
+            .collect();
+        view.nodes
+            .iter()
+            .position(|node| matches!(node, Node::Entity { name, .. } if !shown.contains(name)))
+            .expect("a name is left out on the whole graph")
+    });
+    let (name, drawn) = view.update(cx, |view, _| {
+        view.hovered = Some(hidden);
+        let Node::Entity { name, .. } = &view.nodes[hidden] else {
+            unreachable!()
+        };
+        let drawn = view
+            .scene(&theme)
+            .labels
+            .iter()
+            .any(|label| &label.text == name);
+        (name.clone(), drawn)
+    });
+    assert!(drawn, "{name} shows under the pointer");
     let _ = std::fs::remove_dir_all(&root);
 }

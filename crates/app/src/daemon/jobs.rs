@@ -41,7 +41,8 @@ pub(super) async fn follow_main(
         if holder.changed().await.is_err() {
             return;
         }
-        route.flush();
+        let flushing = Arc::clone(&route);
+        tokio::spawn(async move { flushing.flush().await });
         app.answerer_changed();
     }
 }

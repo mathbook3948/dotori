@@ -257,6 +257,44 @@ fn the_about_part_says_the_version_and_the_vault_part_only_names() {
 }
 
 #[test]
+fn the_vault_part_names_the_site_accounts_kept_beside_the_secrets() {
+    let (_folder, pages) = pages();
+    secrets::keep(
+        &pages.vault,
+        "books",
+        "hunter2",
+        &[String::from("api.books.example")],
+    )
+    .expect("a secret");
+    secrets::keep_login(
+        &pages.vault,
+        "Books",
+        "books.example",
+        "reader",
+        "correct horse",
+    )
+    .expect("an account");
+
+    let vault = pages.page(SettingsPart::Vault);
+
+    let rows: Vec<(&str, &SettingsValue)> = vault
+        .rows
+        .iter()
+        .map(|row| (row.label.as_str(), &row.value))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("books", &shown("api.books.example")),
+            ("Books", &shown("reader"))
+        ]
+    );
+    assert_ne!(vault.rows[0].id, vault.rows[1].id);
+    let sent = serde_json::to_string(&vault).expect("json");
+    assert!(!sent.contains("hunter2") && !sent.contains("correct horse"));
+}
+
+#[test]
 fn a_phone_chooses_how_a_connector_asks_as_the_window_does_and_sees_only_messengers_turned_on() {
     let (_folder, pages) = pages();
     Settings::change_part(&pages.path, CONNECTORS, |settings| {

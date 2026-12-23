@@ -11,8 +11,8 @@ use gpui::linear_gradient;
 use gpui::prelude::*;
 use gpui::px;
 
+use crate::identity;
 use crate::window::head::Head;
-use crate::window::identity;
 use crate::window::line::line;
 use crate::window::theme::Theme;
 use crate::window::tokens::COLUMN;

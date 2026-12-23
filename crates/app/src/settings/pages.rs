@@ -17,6 +17,7 @@ use dotori_link::window::SettingsValue;
 use dotori_mcp::relay::State;
 
 use crate::about;
+use crate::accounts;
 use crate::channel_states;
 use crate::connector_states;
 use crate::home::Home;
@@ -53,6 +54,7 @@ const LICENSE: &str = "license";
 const SOURCE: &str = "source";
 const ISSUES: &str = "issues";
 const ASKS: &str = "ask:";
+const SECRETS: &str = "secret:";
 const CONNECTORS: &str = "mcp";
 
 /// Reads and changes the settings and the vault of one dotori home.
@@ -196,17 +198,20 @@ impl Pages {
     }
 
     fn kept(&self) -> Vec<SettingsRow> {
-        secrets::named(&self.vault)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|named| {
-                row(
-                    named.name.as_str(),
-                    &named.name,
-                    shown(named.hosts.join(", ")),
-                )
-            })
-            .collect()
+        let secrets = secrets::named(&self.vault).unwrap_or_default();
+        let sites = accounts::sites(&self.vault).unwrap_or_default();
+        let secrets = secrets.into_iter().map(|named| {
+            row(
+                format!("{SECRETS}{}", named.name),
+                &named.name,
+                shown(named.hosts.join(", ")),
+            )
+        });
+        let sites = sites.into_iter().map(|site| {
+            let id = site.id.as_deref().unwrap_or(words().settings.no_id);
+            row(site.name.as_str(), &site.site, shown(id))
+        });
+        secrets.chain(sites).collect()
     }
 }
 
