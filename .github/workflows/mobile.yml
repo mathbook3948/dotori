@@ -369,6 +369,8 @@ jobs:
     concurrency:
       group: mobile-ios-turn
       queue: max
+    outputs:
+      left: ${{ steps.newer.outputs.left }}
     steps:
       - name: Wait until no earlier iOS build is still without a runner, since GitHub hands macOS runners out in no order and ends a build left waiting
         shell: bash
@@ -406,13 +408,26 @@ jobs:
             fi
             sleep 60
           done
+      - name: Leave the build to a newer commit of main that already waits behind this one, since a macOS runner spent on this commit is one the newer commit and every pull request wait for
+        id: newer
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          behind=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mobile.yml/runs?branch=$GITHUB_REF_NAME&event=push&per_page=20" \
+            --jq "[.workflow_runs[] | select(.id > $GITHUB_RUN_ID and .status != \"completed\")] | length") || behind=0
+          if [ "$behind" -gt 0 ]; then
+            echo "a newer commit of $GITHUB_REF_NAME waits behind this run, so its run builds for iOS"
+            echo "left=true" >> "$GITHUB_OUTPUT"
+          fi
 
   ios:
     needs: [scope, checked, turn]
     if: >-
       !cancelled() && needs.scope.outputs.ios == 'true'
       && (needs.checked.result == 'success' || needs.checked.result == 'skipped')
-      && needs.turn.result == 'success'
+      && needs.turn.result == 'success' && needs.turn.outputs.left != 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
