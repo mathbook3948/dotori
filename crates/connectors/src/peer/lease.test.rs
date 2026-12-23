@@ -78,6 +78,56 @@ fn a_pc_that_slept_waits_as_if_it_just_started() {
 }
 
 #[test]
+fn a_claim_after_a_sleep_names_the_time_this_pc_heard_no_one() {
+    let start = Moment::now();
+    let mut book = Book::new("b", start);
+    book.heard("main", "a", 1, true, start);
+    assert_eq!(book.gap("main"), None, "another pc holds it");
+
+    let woke = slept(start, TTL * 3);
+    book.woke(woke);
+    let claimed = later(woke, TTL);
+    assert_eq!(book.claim("main", claimed, false), Some(2));
+
+    let gap = book.gap("main").expect("claimed");
+    assert_eq!(gap.holder.as_deref(), Some("a"));
+    assert!(gap.covers(later(start, TTL).wall()));
+    assert!(!gap.covers(start.wall()), "a was heard then");
+    assert!(!gap.covers(later(claimed, RENEW).wall()));
+}
+
+#[test]
+fn a_job_let_go_leaves_no_time_unheard() {
+    let start = Moment::now();
+    let mut book = Book::new("b", start);
+    book.heard("main", "a", 1, true, start);
+
+    let let_go = later(start, RENEW);
+    book.released("main", 1, let_go);
+    book.claim("main", let_go, true);
+
+    let gap = book.gap("main").expect("claimed");
+    assert!(!gap.covers(later(start, RENEW / 2).wall()));
+    assert!(!gap.covers(let_go.wall()));
+}
+
+#[test]
+fn a_holder_that_slept_knows_only_that_it_held_the_job_before() {
+    let start = Moment::now();
+    let mut book = Book::new("a", start);
+    book.claim("main", start, true);
+    book.renewed("main", start);
+
+    let woke = slept(start, TTL * 3);
+    book.lapse(woke);
+    book.claim("main", woke, true);
+
+    let gap = book.gap("main").expect("claimed");
+    assert_eq!(gap.holder, None);
+    assert!(gap.covers(later(start, TTL).wall()));
+}
+
+#[test]
 fn between_two_holders_the_higher_term_and_then_the_smaller_key_wins() {
     let start = Moment::now();
     let mut b = Book::new("b", start);
@@ -101,7 +151,7 @@ fn a_released_job_is_free_at_once_and_old_news_cannot_bring_it_back() {
     let mut book = Book::new("b", start);
     book.heard("main", "a", 5, false, start);
 
-    book.released("main", 5);
+    book.released("main", 5, start);
     book.heard("main", "a", 5, false, start);
 
     assert_eq!(book.holder("main", start), None);
@@ -113,14 +163,14 @@ fn a_pc_that_started_again_claims_past_the_term_another_pc_saw_it_let_go() {
     let start = Moment::now();
     let mut other = Book::new("z", start);
     other.heard("main", "h", 3, true, start);
-    other.released("main", 3);
+    other.released("main", 3, start);
     let mut again = Book::new("h", start);
     let first = again.claim("main", start, true).expect("claimed");
     other.heard("main", "h", first, false, start);
     assert!(!other.agrees("main", "h", first));
 
     let after = other.let_go_after("main", first).expect("too old");
-    again.released("main", after);
+    again.released("main", after, start);
     let second = again.claim("main", start, true).expect("claimed again");
     other.heard("main", "h", second, false, start);
 
@@ -198,7 +248,7 @@ fn an_agreement_to_an_older_term_does_not_confirm_a_newer_claim() {
     let start = Moment::now();
     let mut a = Book::new("a", start);
     let first = a.claim("main", start, true).expect("claims");
-    a.released("main", first);
+    a.released("main", first, start);
     a.claim("main", start, true).expect("claims again");
 
     assert!(!a.agreed("main", "b", first, &keys(&["b"])));
@@ -502,7 +552,7 @@ fn a_huge_term_from_another_pc_cannot_overflow_a_claim() {
     let start = Moment::now();
     let mut book = Book::new("b", start);
     book.heard("main", "a", u64::MAX, false, start);
-    book.released("main", u64::MAX);
+    book.released("main", u64::MAX, Moment::now());
 
     assert_eq!(book.claim("main", later(start, TTL), false), Some(u64::MAX));
 }

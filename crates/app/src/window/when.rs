@@ -54,7 +54,7 @@ pub(crate) fn said_at(line: &ToWindow) -> Option<i64> {
         | ToWindow::ModelFailed { at, .. } => Some(*at),
         ToWindow::BrowserAt { .. }
         | ToWindow::Named { .. }
-        | ToWindow::Live
+        | ToWindow::Live { .. }
         | ToWindow::Working { .. }
         | ToWindow::JobNow { .. }
         | ToWindow::Decided { .. }
@@ -77,6 +77,7 @@ pub(crate) fn said_at(line: &ToWindow) -> Option<i64> {
         | ToWindow::FactShown { .. }
         | ToWindow::UsageShown { .. }
         | ToWindow::Kept { .. }
+        | ToWindow::Taken { .. }
         | ToWindow::SettingsShown { .. }
         | ToWindow::Persona { .. }
         | ToWindow::Quitting => None,

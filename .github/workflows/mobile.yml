@@ -57,7 +57,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Find whether the pull request touches what only the iOS build checks, or only the Rust under the phone library, which compiling it for iOS on Linux checks
+      - name: Find whether the pull request touches what only the iOS build and its screenshots check, or only the Rust under the phone library, which compiling it for iOS on Linux checks
         id: files
         shell: bash
         env:
@@ -94,6 +94,7 @@ jobs:
           fi
           native=$(grep -E \
             -e '^mobile/(src|app)/.*\.(native|ios)\.tsx?$' \
+            -e '^mobile/src/words\.ts$' \
             -e '^mobile/tools/(device|ffi|ubrn)\.ts$' \
             -e '^mobile/tools/ubrn\.Cargo\.lock$' \
             -e '^mobile/[^/]+$' \

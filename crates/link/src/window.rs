@@ -68,6 +68,8 @@ pub enum FromWindow {
     /// `files` are absolute paths on this PC, sent with the text. `carried` are files a window
     /// on another device, such as a phone, brings over whole, which this PC keeps with the files
     /// the owner sends. `quote` is the earlier line the owner answers, when they picked one.
+    /// `id` names the message for a window that sends it again when its line broke before this
+    /// PC said [`ToWindow::Taken`], and this PC takes a message of one name once.
     Say {
         text: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -76,6 +78,8 @@ pub enum FromWindow {
         carried: Vec<Carried>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quote: Option<QuoteForm>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
     },
     /// The owner allows (`ok`) or declines a call dotori asked about. With `app_wide`, the owner
     /// also lets dotori act on that app from now on without asking.
@@ -85,8 +89,8 @@ pub enum FromWindow {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         app_wide: bool,
     },
-    /// A window asks to offer a fact for erasing, with the owner's OK on a card. It is not the
-    /// owner's words to the agent.
+    /// A window asks to erase a fact the owner chose to erase on its memory screen. It is not
+    /// the owner's words to the agent.
     ForgetFact { id: String },
     /// The owner takes a fact back out of the fact that absorbed it, on the memory page. It is
     /// not the owner's words to the agent.
@@ -708,6 +712,8 @@ pub enum ToWindow {
     /// Where this PC kept the files this window carried over with one message, for those the
     /// window gave an id. Only that window gets it.
     Kept { files: Vec<KeptFile> },
+    /// This PC took the message a window named `id`. Only that window gets it.
+    Taken { id: String },
     /// What dotori answered in the app, and the paths of the files it sent with it.
     Reply {
         text: String,
@@ -779,8 +785,13 @@ pub enum ToWindow {
     /// kept in the conversation.
     BrowserAt { pc: String, here: bool },
     /// Everything before this came from the backlog, and what follows happens now. Sent once to
-    /// each window, so it can let new lines move in without moving the history.
-    Live,
+    /// each window, so it can let new lines move in without moving the history. `at` is this
+    /// PC's clock as it says so, or 0 from a PC that does not tell, for a window whose own clock
+    /// differs to tell how long ago the times this PC stamped were.
+    Live {
+        #[serde(default)]
+        at: i64,
+    },
     /// Whether dotori is at work now, thinking or running tools. Sent to a window when it
     /// connects, whenever it changes, and again every [`STILL`], and never kept in the
     /// conversation.
