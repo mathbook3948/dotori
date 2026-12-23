@@ -221,7 +221,7 @@ jobs:
           key: android-${{ runner.os }}-${{ github.run_id }}
           restore-keys: android-${{ runner.os }}-
           append-timestamp: false
-          max-size: 2G
+          max-size: 200M
           save: ${{ github.ref == 'refs/heads/main' }}
       - name: Build the app, telling ccache to know the compiler by its bytes, since the NDK is installed anew on each run and its file times change
         env:
@@ -323,7 +323,7 @@ jobs:
           key: ios-${{ runner.os }}-${{ github.run_id }}
           restore-keys: ios-${{ runner.os }}-
           append-timestamp: false
-          max-size: 2G
+          max-size: 500M
           save: ${{ github.ref == 'refs/heads/main' }}
       - name: Point ccache's default folder at the one the cache step saves, since React Native's compiler wrapper reads its own config
         run: |
