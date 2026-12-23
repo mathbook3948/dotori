@@ -8,7 +8,7 @@ import {
 import type { Line, Quote, Room, SentFile } from "../link/link";
 import { headOf, headSaid } from "./origin";
 import { OriginHead } from "./OriginHead";
-import { roomKey, type Sought } from "./store";
+import { roomKey, type Frame, type Point, type Sought } from "./store";
 import { palettes, type Scheme } from "../theme";
 import { lift } from "../feel";
 import { persona } from "../persona";
@@ -33,6 +33,7 @@ export function ChatLine({
   rooms,
   flash,
   onQuote,
+  onHold,
 }: {
   readonly line: Line;
   readonly flash: Sought | null;
@@ -42,6 +43,7 @@ export function ChatLine({
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly onQuote: (quote: Quote) => void;
+  readonly onHold: (line: Line, frame: Frame, touch: Point) => void;
 }) {
   const bubble = useRef<ComponentRef<typeof View>>(null);
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
@@ -71,10 +73,11 @@ export function ChatLine({
     enabled: acts.length > 0,
     minDuration: HOLD_MS,
     maxDistance: STAY_STILL,
-    onActivate() {
+    onActivate(event) {
       lift();
+      const touch = { x: event.absoluteX, y: event.absoluteY };
       bubble.current?.measureInWindow((x, y, width, height) => {
-        chat.hold(line, { x, y, width, height });
+        onHold(line, { x, y, width, height }, touch);
       });
     },
   });
