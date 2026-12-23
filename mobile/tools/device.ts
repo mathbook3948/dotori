@@ -254,6 +254,11 @@ async function iosShot(): Promise<void> {
   const shots: readonly Shot[] = [
     { name: "chat", asked: talk.join(""), text: IOS_TEXT },
     { name: "wrap", asked: saying(WRAP_TALK), text: IOS_TEXT },
+    {
+      name: "places",
+      asked: `${talk.join("")}&places=1`,
+      text: IOS_TEXT,
+    },
     { name: "long", asked: `&backlog=${String(LONG_RECORD)}`, text: IOS_TEXT },
     {
       name: "again",

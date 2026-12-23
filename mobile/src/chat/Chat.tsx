@@ -11,6 +11,7 @@ import {
   Pressable,
   RefreshControl,
   View,
+  useWindowDimensions,
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -21,6 +22,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import {
   SafeAreaView,
@@ -36,7 +38,7 @@ import { ChatLine } from "./ChatLine";
 import { Composer } from "./Composer";
 import { LineMenu } from "./LineMenu";
 import { JobSheet } from "./JobSheet";
-import { Places } from "./Places";
+import { Places, useSiding } from "./Places";
 import { ChatFoot } from "./ChatFoot";
 import {
   AWAY_FROM_LATEST,
@@ -46,7 +48,8 @@ import {
   FOLLOW_SLACK,
   ICON,
   KEEPS_PLACE,
-  MENU_UNDER,
+  PLACES_SHARE,
+  PLACES_WIDTH,
   WINDOW,
   RISE,
   SHOWN_FIRST,
@@ -58,7 +61,8 @@ import { quotedLine } from "./quote";
 import { runs, waitsOnOwner, type Frame, type Item, type Point } from "./store";
 import { connection } from "../pc";
 import { chat } from ".";
-import { menu } from "../menu";
+import { STAY_STILL } from "./pull";
+import { START_SLIDE } from "./slide";
 
 const EXPAND = {
   duration: EXPAND_MS,
@@ -118,9 +122,24 @@ export function Chat() {
   const from = kept >= 0 ? kept : Math.max(0, items.length - SHOWN_FIRST);
   const shownItems = from === 0 ? items : items.slice(from);
   const [away, setAway] = useState(false);
-  const menuOpen = useSyncExternalStore(menu.subscribe, menu.snapshot);
   const [under, setUnder] = useState(0);
   const [over, setOver] = useState(0);
+  const { width } = useWindowDimensions();
+  const siding = useSiding(Math.min(PLACES_WIDTH, width * PLACES_SHARE));
+  const sliding = usePanGesture({
+    runOnJS: true,
+    enabled: !siding.open && held === null,
+    activeOffsetX: START_SLIDE,
+    failOffsetX: -START_SLIDE,
+    failOffsetY: [-STAY_STILL, STAY_STILL],
+    hitSlop: { bottom: -under },
+    onUpdate(event) {
+      siding.dragged(event.translationX);
+    },
+    onDeactivate(event) {
+      siding.dropped(event.translationX, event.velocityX, event.canceled);
+    },
+  });
   const latest = useSharedValue(0);
   const aimed = useRef(false);
   const latestShown = useAnimatedStyle(() => ({
@@ -249,7 +268,7 @@ export function Chat() {
 
   function openMenu() {
     tick();
-    menu.open();
+    siding.show();
   }
 
   function pulled() {
@@ -287,193 +306,191 @@ export function Chat() {
         keyboardVerticalOffset={-insets.bottom}
         style={styles.screen}
       >
-        <View ref={area} style={styles.lineArea}>
-          <BlurTargetView ref={behind} style={styles.lineList}>
-            <FlatList
-              ref={list}
-              testID="lines"
-              style={[styles.lineList, onScreen ? null : styles.unplaced]}
-              data={shownItems}
-              initialNumToRender={KEEPS_PLACE ? SHOWN_FIRST : shownItems.length}
-              windowSize={
-                KEEPS_PLACE ? undefined : Math.max(WINDOW, shownItems.length)
-              }
-              onStartReached={more}
-              onStartReachedThreshold={1}
-              maintainVisibleContentPosition={
-                KEEPS_PLACE ? { minIndexForVisible: 0 } : undefined
-              }
-              scrollsToTop={false}
-              keyExtractor={(item) => item.id}
-              renderItem={({ item }) =>
-                item.kind === "line" ? (
-                  <ChatLine
-                    line={item.line}
-                    day={days.get(item.line.id) ?? null}
-                    pictures={pictures}
-                    rooms={rooms}
-                    flash={sought?.line === item.line.id ? sought : null}
-                    styles={styles}
-                    scheme={scheme}
-                    onQuote={toQuoted}
-                    onHold={hold}
+        <GestureDetector gesture={sliding}>
+          <View ref={area} style={styles.lineArea}>
+            <BlurTargetView ref={behind} style={styles.lineList}>
+              <FlatList
+                ref={list}
+                testID="lines"
+                style={[styles.lineList, onScreen ? null : styles.unplaced]}
+                data={shownItems}
+                initialNumToRender={
+                  KEEPS_PLACE ? SHOWN_FIRST : shownItems.length
+                }
+                windowSize={
+                  KEEPS_PLACE ? undefined : Math.max(WINDOW, shownItems.length)
+                }
+                onStartReached={more}
+                onStartReachedThreshold={1}
+                maintainVisibleContentPosition={
+                  KEEPS_PLACE ? { minIndexForVisible: 0 } : undefined
+                }
+                scrollsToTop={false}
+                keyExtractor={(item) => item.id}
+                renderItem={({ item }) =>
+                  item.kind === "line" ? (
+                    <ChatLine
+                      line={item.line}
+                      day={days.get(item.line.id) ?? null}
+                      pictures={pictures}
+                      rooms={rooms}
+                      flash={sought?.line === item.line.id ? sought : null}
+                      styles={styles}
+                      scheme={scheme}
+                      onQuote={toQuoted}
+                      onHold={hold}
+                    />
+                  ) : (
+                    <CardView
+                      card={item.card}
+                      last={item.id === items.at(-1)?.id}
+                      styles={styles}
+                      scheme={scheme}
+                    />
+                  )
+                }
+                onScroll={scrolled}
+                onScrollBeginDrag={steering}
+                onScrollEndDrag={letGoUnflung}
+                onMomentumScrollEnd={letGo}
+                onTouchMove={TOUCHES_STEER ? steering : undefined}
+                onTouchEnd={TOUCHES_STEER ? letGo : undefined}
+                onContentSizeChange={grew}
+                onLayout={resized}
+                scrollEventThrottle={64}
+                automaticallyAdjustsScrollIndicatorInsets={false}
+                scrollIndicatorInsets={{ top: over, bottom: under }}
+                onScrollToIndexFailed={(failed) =>
+                  list.current?.scrollToOffset({
+                    offset: failed.averageItemLength * failed.index,
+                    animated: true,
+                  })
+                }
+                ListHeaderComponent={<View style={placed({ height: over })} />}
+                ListFooterComponent={
+                  <>
+                    <ChatFoot
+                      thinking={thinking}
+                      styles={styles}
+                      scheme={scheme}
+                    />
+                    <View style={placed({ height: under })} />
+                  </>
+                }
+                refreshControl={
+                  <RefreshControl
+                    refreshing={pulling}
+                    onRefresh={pulled}
+                    tintColor={palettes[scheme].muted}
+                    colors={[palettes[scheme].muted]}
+                    progressBackgroundColor={palettes[scheme].surface}
+                    progressViewOffset={over}
                   />
-                ) : (
-                  <CardView
-                    card={item.card}
-                    last={item.id === items.at(-1)?.id}
-                    styles={styles}
-                    scheme={scheme}
-                  />
-                )
-              }
-              onScroll={scrolled}
-              onScrollBeginDrag={steering}
-              onScrollEndDrag={letGoUnflung}
-              onMomentumScrollEnd={letGo}
-              onTouchMove={TOUCHES_STEER ? steering : undefined}
-              onTouchEnd={TOUCHES_STEER ? letGo : undefined}
-              onContentSizeChange={grew}
-              onLayout={resized}
-              scrollEventThrottle={64}
-              automaticallyAdjustsScrollIndicatorInsets={false}
-              scrollIndicatorInsets={{ top: over, bottom: under }}
-              onScrollToIndexFailed={(failed) =>
-                list.current?.scrollToOffset({
-                  offset: failed.averageItemLength * failed.index,
-                  animated: true,
-                })
-              }
-              ListHeaderComponent={<View style={placed({ height: over })} />}
-              ListFooterComponent={
-                <>
-                  <ChatFoot
-                    thinking={thinking}
-                    styles={styles}
-                    scheme={scheme}
-                  />
-                  <View style={placed({ height: under })} />
-                </>
-              }
-              refreshControl={
-                <RefreshControl
-                  refreshing={pulling}
-                  onRefresh={pulled}
-                  tintColor={palettes[scheme].muted}
-                  colors={[palettes[scheme].muted]}
-                  progressBackgroundColor={palettes[scheme].surface}
-                  progressViewOffset={over}
-                />
-              }
-              keyboardDismissMode="interactive"
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.lines}
-            />
-          </BlurTargetView>
-          <View
-            style={[styles.headFade, placed({ height: over })]}
-            pointerEvents="none"
-          />
-          <SafeAreaView
-            edges={["top"]}
-            style={styles.headFloat}
-            pointerEvents="box-none"
-            onLayout={(event) => setOver(event.nativeEvent.layout.height)}
-          >
-            <View pointerEvents="box-none">
-              <ChatHead
-                styles={styles}
-                scheme={scheme}
-                running={running}
-                behind={behind}
+                }
+                keyboardDismissMode="interactive"
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={styles.lines}
               />
-              <View style={styles.menuSpot}>
-                <Glass
+            </BlurTargetView>
+            <View
+              style={[styles.headFade, placed({ height: over })]}
+              pointerEvents="none"
+            />
+            <SafeAreaView
+              edges={["top"]}
+              style={styles.headFloat}
+              pointerEvents="box-none"
+              onLayout={(event) => setOver(event.nativeEvent.layout.height)}
+            >
+              <View pointerEvents="box-none">
+                <ChatHead
                   styles={styles}
                   scheme={scheme}
-                  shape="roundButton"
-                  interactive
+                  running={running}
                   behind={behind}
-                >
-                  <Pressable
-                    testID="menu"
-                    accessibilityRole="button"
-                    accessibilityLabel={words.menu}
-                    accessibilityState={{ expanded: menuOpen }}
-                    onPress={openMenu}
-                    style={styles.roundPress}
+                />
+                <View style={styles.menuSpot}>
+                  <Glass
+                    styles={styles}
+                    scheme={scheme}
+                    shape="roundButton"
+                    interactive
+                    behind={behind}
                   >
+                    <Pressable
+                      testID="menu"
+                      accessibilityRole="button"
+                      accessibilityLabel={words.menu}
+                      accessibilityState={{ expanded: siding.open }}
+                      onPress={openMenu}
+                      style={styles.roundPress}
+                    >
+                      <Ionicons
+                        name="menu"
+                        size={ICON}
+                        color={palettes[scheme].text}
+                      />
+                    </Pressable>
+                  </Glass>
+                </View>
+              </View>
+            </SafeAreaView>
+            <Animated.View
+              testID="to-latest-place"
+              pointerEvents={away ? "box-none" : "none"}
+              accessibilityElementsHidden={!away}
+              importantForAccessibility={away ? "auto" : "no-hide-descendants"}
+              style={[
+                styles.toLatest,
+                placed({ bottom: under + spacing.md }),
+                latestShown,
+              ]}
+            >
+              <Glass
+                styles={styles}
+                scheme={scheme}
+                shape="toLatestButton"
+                shown={away}
+                interactive
+                behind={behind}
+              >
+                <Pressable
+                  testID="to-latest"
+                  disabled={!away}
+                  accessibilityRole="button"
+                  accessibilityLabel={words.toLatest}
+                  onPress={toLatest}
+                  style={styles.toLatestPress}
+                >
+                  <Animated.View pointerEvents="none" style={latestFace}>
                     <Ionicons
-                      name="menu"
+                      name="chevron-down"
                       size={ICON}
                       color={palettes[scheme].text}
                     />
-                  </Pressable>
-                </Glass>
-              </View>
-            </View>
-          </SafeAreaView>
-          <Animated.View
-            testID="to-latest-place"
-            pointerEvents={away ? "box-none" : "none"}
-            accessibilityElementsHidden={!away}
-            importantForAccessibility={away ? "auto" : "no-hide-descendants"}
-            style={[
-              styles.toLatest,
-              placed({ bottom: under + spacing.md }),
-              latestShown,
-            ]}
-          >
-            <Glass
-              styles={styles}
-              scheme={scheme}
-              shape="toLatestButton"
-              shown={away}
-              interactive
-              behind={behind}
+                  </Animated.View>
+                </Pressable>
+              </Glass>
+            </Animated.View>
+            <SafeAreaView
+              edges={["bottom"]}
+              style={styles.composerFloat}
+              onLayout={(event) => setUnder(event.nativeEvent.layout.height)}
             >
-              <Pressable
-                testID="to-latest"
-                disabled={!away}
-                accessibilityRole="button"
-                accessibilityLabel={words.toLatest}
-                onPress={toLatest}
-                style={styles.toLatestPress}
-              >
-                <Animated.View pointerEvents="none" style={latestFace}>
-                  <Ionicons
-                    name="chevron-down"
-                    size={ICON}
-                    color={palettes[scheme].text}
-                  />
-                </Animated.View>
-              </Pressable>
-            </Glass>
-          </Animated.View>
-          <SafeAreaView
-            edges={["bottom"]}
-            style={styles.composerFloat}
-            onLayout={(event) => setUnder(event.nativeEvent.layout.height)}
-          >
-            <Composer
-              replying={replying}
-              drafts={drafts}
-              tooLarge={tooLarge}
-              ready={phase === "open"}
-              behind={behind}
-              styles={styles}
-              scheme={scheme}
-            />
-          </SafeAreaView>
-        </View>
+              <Composer
+                replying={replying}
+                drafts={drafts}
+                tooLarge={tooLarge}
+                ready={phase === "open"}
+                behind={behind}
+                styles={styles}
+                scheme={scheme}
+              />
+            </SafeAreaView>
+          </View>
+        </GestureDetector>
       </KeyboardAvoidingView>
-      <Places
-        styles={styles}
-        scheme={scheme}
-        top={insets.top + MENU_UNDER}
-        open={menuOpen}
-        onClose={menu.close}
-      />
+      <Places styles={styles} scheme={scheme} siding={siding} behind={behind} />
       {openedJob === undefined ? null : (
         <JobSheet
           job={openedJob}
@@ -488,6 +505,7 @@ export function Chat() {
           held={held}
           styles={styles}
           scheme={scheme}
+          behind={behind}
           onQuote={toQuoted}
         />
       )}

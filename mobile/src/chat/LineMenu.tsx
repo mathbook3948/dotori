@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import type { ComponentRef, RefObject } from "react";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -10,17 +11,21 @@ import { Glass } from "./Glass";
 import { heldPlace } from "./held";
 import { Said } from "./Said";
 import type { Held } from "./store";
+import { Away, Veil } from "../page/Veil";
+import { words } from "../words";
 import { chat } from ".";
 
 export function LineMenu({
   held,
   styles,
   scheme,
+  behind,
   onQuote,
 }: {
   readonly held: Held;
   readonly styles: Sheet;
   readonly scheme: Scheme;
+  readonly behind: RefObject<ComponentRef<typeof View> | null>;
   readonly onQuote: (quote: Quote) => void;
 }) {
   const { line, room } = held;
@@ -53,7 +58,7 @@ export function LineMenu({
 
   return (
     <View testID="line-menu" style={styles.overlay}>
-      <Animated.View style={[styles.scrim, moving.scrim]} />
+      <Veil behind={behind} />
       <View style={[styles.liftedRoom, liftedRoom]}>
         <Animated.View
           testID="lifted"
@@ -67,7 +72,7 @@ export function LineMenu({
           <Said line={line} styles={styles} />
         </Animated.View>
       </View>
-      <Pressable testID="scrim" style={styles.overlay} onPress={chat.letGo} />
+      <Away testID="scrim" label={words.closeMenu} onPress={chat.letGo} />
       <Animated.View
         testID="held-menu"
         style={[styles.menuPlace, moving.menu, menuAt]}

@@ -57,6 +57,7 @@ import {
   read,
   said,
   say,
+  slide,
   swipe,
 } from "../tools/touch";
 
@@ -1096,17 +1097,26 @@ for (const width of [375, 180]) {
   });
 }
 
-test("the menu button opens a menu of places, and a press beside it closes it", async () => {
+test("the menu button slides the places in from the left, and a press beside them closes them", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();
   for (const place of ["routines", "memory", "skills", "settings"]) {
     await page.getByTestId(`place-${place}`).waitFor();
   }
-  await page.getByTestId("places-away").click({ position: { x: 200, y: 700 } });
+  const panel = await settledBox(page.getByTestId("places"));
+  expect(panel.x).toBe(0);
+  expect(panel.y).toBe(0);
+  expect(panel.height).toBe(PHONE.height);
+  expect(panel.width).toBeLessThan(PHONE.width);
+  await page
+    .getByTestId("places-away")
+    .click({ position: { x: PHONE.width - 20, y: 700 } });
   await page.getByTestId("places").waitFor({ state: "detached" });
+  const shut = await settledBox(page.getByTestId("places-shut"));
+  expect(shut.x + shut.width).toBeLessThanOrEqual(0);
 });
 
-test("the menu opens on the press itself, drawn once, under its button", async () => {
+test("the places are drawn once, shut or open", async () => {
   const page = await opened("dark");
   const settings = page.getByTestId("place-settings");
   const before = await settings.elementHandle();
@@ -1116,14 +1126,80 @@ test("the menu opens on the press itself, drawn once, under its button", async (
   expect(
     await settings.evaluate((now, was) => now.isSameNode(was), before),
   ).toBe(true);
-  const button = await page.getByTestId("menu").boundingBox();
-  const menu = await page.getByTestId("places").boundingBox();
-  expect(button).not.toBeNull();
-  expect(menu?.y ?? 0).toBeGreaterThan(
-    (button?.y ?? 0) + (button?.height ?? 0),
-  );
-  expect(Math.abs((menu?.x ?? 0) - (button?.x ?? 0))).toBeLessThanOrEqual(1);
 });
+
+test("a swipe to the right brings the places with the finger, and a swipe back sends them away", async () => {
+  const page = await opened("light");
+  await say(page, "hello");
+  const middle = { x: PHONE.width / 2, y: PHONE.height / 2 };
+  await slide(page, { x: 30, y: middle.y }, 120, true);
+  const dragged = await page.getByTestId("places-shut").boundingBox();
+  expect(dragged).not.toBeNull();
+  expect((dragged?.x ?? 0) + (dragged?.width ?? 0)).toBeGreaterThan(60);
+  expect(dragged?.x ?? 0).toBeLessThan(0);
+  await page.mouse.move(250, middle.y, { steps: 6 });
+  await page.mouse.up();
+  await page.getByTestId("places").waitFor();
+  expect((await settledBox(page.getByTestId("places"))).x).toBe(0);
+  await slide(page, middle, -200);
+  await page.getByTestId("places").waitFor({ state: "detached" });
+});
+
+test("a short swipe to the right leaves the places shut, and a swipe to the left still answers a line", async () => {
+  const page = await opened("light");
+  await say(page, "hello");
+  await slide(page, { x: 100, y: PHONE.height / 2 }, 50);
+  const shut = await settledBox(page.getByTestId("places-shut"));
+  expect(shut.x + shut.width).toBeLessThanOrEqual(0);
+  expect(await page.getByTestId("places").count()).toBe(0);
+  await swipe(page, 0);
+  await page.getByTestId("replying").waitFor();
+  expect(await page.getByTestId("places").count()).toBe(0);
+});
+
+test("a drag across the composer moves no panel", async () => {
+  const page = await opened("light");
+  await say(page, "hello");
+  await page.getByTestId("composer").fill("some words to drag across");
+  const box = await page.getByTestId("composer").boundingBox();
+  expect(box).not.toBeNull();
+  await slide(
+    page,
+    { x: (box?.x ?? 0) + 10, y: (box?.y ?? 0) + (box?.height ?? 0) / 2 },
+    220,
+  );
+  const shut = await settledBox(page.getByTestId("places-shut"));
+  expect(shut.x + shut.width).toBeLessThanOrEqual(0);
+  expect(await page.getByTestId("places").count()).toBe(0);
+});
+
+test("a sample asked for with the places open starts with them open, and they close like any other", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?places=1", { scheme: "light", scale: 1 });
+  await page.getByTestId("places").waitFor();
+  expect((await settledBox(page.getByTestId("places"))).x).toBe(0);
+  await page
+    .getByTestId("places-away")
+    .click({ position: { x: PHONE.width - 20, y: 700 } });
+  await page.getByTestId("places").waitFor({ state: "detached" });
+  await page.getByTestId("menu").click();
+  await page.getByTestId("places").waitFor();
+});
+
+async function settledBox(locator: Locator) {
+  let last = await locator.boundingBox();
+  for (let tries = 0; tries < 40; tries += 1) {
+    await locator.page().waitForTimeout(50);
+    const now = await locator.boundingBox();
+    if (now !== null && last !== null && now.x === last.x) {
+      return now;
+    }
+    last = now;
+  }
+  throw new Error("the element never came to rest");
+}
 
 const WHEEL = 400;
 

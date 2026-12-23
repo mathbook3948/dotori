@@ -11,6 +11,7 @@ const BACKLOG = "backlog";
 const MORE = "more";
 const SILENT = "silent";
 const DROPS = "drops";
+const PLACES = "places";
 
 function asked(): URLSearchParams {
   const url = getLinkingURL();
@@ -22,6 +23,8 @@ const params = asked();
 export const sampling = true;
 
 export const sampledRoute: string | null = null;
+
+export const sampledPlaces = params.has(PLACES);
 
 export const pairing = fakePairing(
   params.has(FIRST_RUN) ? null : FAKE_PC,
