@@ -678,6 +678,111 @@ fn a_closed_invite_leaves_its_secret_in_neither_the_file_nor_its_log() {
     );
 }
 
+fn moved(at_ms: i64, why: Option<&str>) -> Moved {
+    Moved {
+        job: String::from("browser"),
+        at_ms,
+        was: Some(Mover {
+            public_key: String::from("aa"),
+            name: String::from("Desk"),
+        }),
+        now: None,
+        why: why.map(str::to_owned),
+    }
+}
+
+fn moves_kept(store: &PcStore) -> Vec<(i64, Option<String>, Option<String>)> {
+    store
+        .with(|connection| {
+            connection
+                .prepare("SELECT at_ms, was_name, why FROM job_moves WHERE job = 'browser' AND now IS NULL ORDER BY seq")?
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                .collect()
+        })
+        .expect("read")
+}
+
+#[test]
+fn a_move_of_a_job_is_kept_with_its_time_its_pcs_and_its_reason() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+
+    store
+        .keep_move(&moved(1_000, Some("stopped")))
+        .expect("kept");
+
+    assert_eq!(
+        moves_kept(&store),
+        [(
+            1_000,
+            Some(String::from("Desk")),
+            Some(String::from("stopped"))
+        )]
+    );
+}
+
+#[test]
+fn moves_older_than_the_time_they_are_kept_for_are_forgotten() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    store.keep_move(&moved(1_000, None)).expect("kept");
+    store.keep_move(&moved(2_000, None)).expect("kept");
+
+    store
+        .keep_move(&moved(1_500 + moves::KEPT_FOR_MS, Some("silent")))
+        .expect("kept");
+
+    let times: Vec<i64> = moves_kept(&store).into_iter().map(|kept| kept.0).collect();
+    assert_eq!(times, [2_000, 1_500 + moves::KEPT_FOR_MS]);
+}
+
+#[test]
+fn only_the_last_moves_are_kept_however_fast_they_come() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+
+    store
+        .with(|connection| {
+            connection.execute(
+                "WITH RECURSIVE counted(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM counted WHERE n + 1 < ?1) \
+                 INSERT INTO job_moves (job, at_ms, was, was_name) SELECT 'browser', n, 'k', 'Desk' FROM counted",
+                [moves::KEPT_AT_MOST],
+            )
+        })
+        .expect("filled");
+
+    for at_ms in moves::KEPT_AT_MOST..moves::KEPT_AT_MOST + 3 {
+        store.keep_move(&moved(at_ms, None)).expect("kept");
+    }
+
+    let times: Vec<i64> = moves_kept(&store).into_iter().map(|kept| kept.0).collect();
+    assert_eq!(
+        times.len(),
+        usize::try_from(moves::KEPT_AT_MOST).expect("fits")
+    );
+    assert_eq!(times.first(), Some(&3));
+}
+
+#[test]
+fn a_store_from_before_moves_were_kept_takes_them_once_opened() {
+    let scratch = Scratch::new();
+    let old = std::fs::read_to_string(formats().join("2.sql")).expect("format 2");
+    std::fs::create_dir_all(&scratch.home.root).expect("made");
+    let made = Connection::open(scratch.home.pc()).expect("made");
+    made.execute_batch(&old).expect("schema");
+    made.execute_batch(
+        "INSERT INTO jobs (name, held) VALUES ('browser', 1); PRAGMA user_version = 2;",
+    )
+    .expect("filled");
+    drop(made);
+
+    let store = scratch.store();
+
+    assert_eq!(store.job("browser").expect("read"), Some(true));
+    store.keep_move(&moved(1_000, Some("slept"))).expect("kept");
+    assert_eq!(moves_kept(&store).len(), 1);
+}
+
 fn formats() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/pc_store")
 }

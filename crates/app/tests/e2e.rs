@@ -736,6 +736,11 @@ async fn a_server_joins_from_the_terminal_and_answers_once_the_pc_it_joined_is_o
     })
     .await
     .expect("the server takes over in time");
+    assert!(
+        moves_of(&server, "main").contains(&(Some(String::from("silent")), true)),
+        "the server wrote down that it took the main job from a PC gone silent: {:?}",
+        moves_of(&server, "main")
+    );
     let mut window = Window::open(&server).await;
     ready(&mut window).await;
     window.say("안녕").await;
@@ -871,6 +876,22 @@ fn left_by(version: &str, pc: &str) -> PathBuf {
     made
 }
 
+#[cfg(target_os = "linux")]
+fn moves_of(home: &Path, job: &str) -> Vec<(Option<String>, bool)> {
+    let store = rusqlite::Connection::open(home.join("pc.sqlite3")).expect("the PC's store");
+    store.busy_timeout(WAIT).expect("waits");
+    let mut moves = store
+        .prepare(
+            "SELECT why, now IS NOT NULL FROM job_moves WHERE job = ?1 AND at_ms > 0 ORDER BY seq",
+        )
+        .expect("a query");
+    moves
+        .query_map([job], |row| Ok((row.get(0)?, row.get(1)?)))
+        .expect("read")
+        .collect::<rusqlite::Result<_>>()
+        .expect("read")
+}
+
 fn kept_keys(home: &Path) -> (i64, Vec<String>) {
     let store = rusqlite::Connection::open(home.join("pc.sqlite3")).expect("the PC's store");
     store.busy_timeout(WAIT).expect("waits");
@@ -953,7 +974,7 @@ async fn two_pcs_dotori_0_1_6_left_open_with_all_they_kept_and_link_again() {
         .await;
     for home in [&first, &later] {
         let (version, keys) = kept_keys(home);
-        assert_eq!(version, 2, "{}", home.display());
+        assert_eq!(version, 3, "{}", home.display());
         assert!(
             !keys.iter().any(|key| key == "peer_key"),
             "the link key is sealed: {keys:?}"
