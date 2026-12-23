@@ -337,7 +337,12 @@ function settingsRows(
     case "connectors":
       return bare ? [] : connectorRows(kept, say);
     case "vault":
-      return bare ? [] : [row("bank", "bank", shown("bank.example.com"))];
+      return bare
+        ? []
+        : [
+            row("bank", "bank", shown("bank.example.com")),
+            row("site", "책방", shown("reader@example.com")),
+          ];
     case "about":
       return aboutRows(say, bare);
   }
