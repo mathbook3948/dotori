@@ -42,12 +42,12 @@ permissions:
   pull-requests: read
   actions: read
 
-env:
-  CARGO_PROFILE_DEV_DEBUG: "false"
-
 concurrency:
   group: mobile-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: "false"
 
 jobs:
   scope:
