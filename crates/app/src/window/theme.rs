@@ -19,6 +19,8 @@ pub(crate) struct Theme {
     pub(crate) muted: Rgba,
     pub(crate) primary: Rgba,
     pub(crate) selection: Rgba,
+    pub(crate) owner: Rgba,
+    pub(crate) on_owner: Rgba,
     pub(crate) ok: Rgba,
     pub(crate) ok_soft: Rgba,
     pub(crate) warn: Rgba,
@@ -76,10 +78,8 @@ pub(crate) const fn hex(value: u32) -> Rgba {
     }
 }
 
-const SAME: f32 = 1.1;
-
-/// The least contrast the owner's words keep against `primary`.
-pub(crate) const OWNER_WORDS: f32 = 3.5;
+/// The least contrast a selection mark keeps against the fill it is drawn on.
+pub(crate) const MARK_SHOWS: f32 = 1.2;
 
 const THEME_VARIABLE: &str = "DOTORI_THEME";
 
@@ -168,45 +168,31 @@ impl Theme {
         0.2126 * self.canvas.r + 0.7152 * self.canvas.g + 0.0722 * self.canvas.b < 0.5
     }
 
-    /// The words on the owner's message, which is filled with `primary`: the lighter of `text`
-    /// and `surface`, so the words are white, unless it would not read there, as in the paper
-    /// theme's dark look, where `primary` is its light ink.
-    pub(crate) fn on_primary(&self) -> Rgba {
-        self.inks().0
-    }
-
     /// The color of a mark drawn on `fill`: `text` or `surface`, whichever stands further from it.
     pub(crate) fn on(&self, fill: Rgba) -> Rgba {
         self.inks_on(fill).0
     }
 
     /// The mark under words selected in the owner's message, at the strength of `selection`:
-    /// the other of `text` and `surface`, which lifts the words further off `primary`, or the
-    /// words' own color where `primary` already is that other one, as in the paper theme.
-    pub(crate) fn on_primary_selection(&self) -> Rgba {
-        let (ink, other) = self.inks();
-        let mark = if contrast(other, self.primary) < SAME {
-            ink
+    /// whichever of `text` and `surface` lifts the words further off the fill, or the words' own
+    /// color where that one would not show on the fill, as on light acorn's bright orange.
+    pub(crate) fn owner_selection(&self) -> Rgba {
+        let (lift, _) = self.inks_on(self.on_owner);
+        let strength = self.selection.a;
+        let over = |ink: Rgba, fill: Rgba| Rgba {
+            r: fill.r * (1. - strength) + ink.r * strength,
+            g: fill.g * (1. - strength) + ink.g * strength,
+            b: fill.b * (1. - strength) + ink.b * strength,
+            a: 1.,
+        };
+        let mark = if contrast(over(lift, self.owner), self.owner) < MARK_SHOWS {
+            self.on_owner
         } else {
-            other
+            lift
         };
         Rgba {
-            a: self.selection.a,
+            a: strength,
             ..mark
-        }
-    }
-
-    fn inks(&self) -> (Rgba, Rgba) {
-        let black = hex(0x0000_00FF);
-        let (lighter, darker) = if contrast(self.text, black) > contrast(self.surface, black) {
-            (self.text, self.surface)
-        } else {
-            (self.surface, self.text)
-        };
-        if contrast(lighter, self.primary) >= OWNER_WORDS {
-            (lighter, darker)
-        } else {
-            (darker, lighter)
         }
     }
 
