@@ -67,10 +67,13 @@ export function onPrimary(
   palette: Palette & { readonly primary: string },
 ): string {
   const lighter = lighterInk(palette);
-  if (contrast(lighter, palette.primary) >= OWNER_WORDS) {
-    return lighter;
-  }
-  return lighter === palette.text ? palette.surface : palette.text;
+  const darker = lighter === palette.text ? palette.surface : palette.text;
+  const stands = contrast(lighter, palette.primary);
+  const darkLook = lighter === palette.text;
+  const reads = darkLook
+    ? stands >= OWNER_WORDS
+    : stands >= contrast(darker, palette.primary);
+  return reads ? lighter : darker;
 }
 
 export function inkOn(palette: Palette, fill: string): string {

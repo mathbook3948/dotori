@@ -168,9 +168,10 @@ impl Theme {
         0.2126 * self.canvas.r + 0.7152 * self.canvas.g + 0.0722 * self.canvas.b < 0.5
     }
 
-    /// The words on the owner's message, which is filled with `primary`: the lighter of `text`
-    /// and `surface`, so the words are white, unless it would not read there, as in the paper
-    /// theme's dark look, where `primary` is its light ink.
+    /// The words on the owner's message, which is filled with `primary`. In a light look they are
+    /// whichever of `text` and `surface` stands further from it. In a dark look they are the
+    /// lighter of the two, unless it would not read there, as in the paper theme, where `primary`
+    /// is its light ink.
     pub(crate) fn on_primary(&self) -> Rgba {
         self.inks().0
     }
@@ -203,7 +204,13 @@ impl Theme {
         } else {
             (self.surface, self.text)
         };
-        if contrast(lighter, self.primary) >= OWNER_WORDS {
+        let light_stands = contrast(lighter, self.primary);
+        let light_reads = if self.is_dark() {
+            light_stands >= OWNER_WORDS
+        } else {
+            light_stands >= contrast(darker, self.primary)
+        };
+        if light_reads {
             (lighter, darker)
         } else {
             (darker, lighter)

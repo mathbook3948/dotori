@@ -56,22 +56,33 @@ fn the_owner_message_words_read_on_primary_selected_or_not_in_every_theme_and_lo
 }
 
 #[test]
-fn the_owner_message_words_are_white_outside_the_paper_theme() {
+fn the_owner_message_words_are_white_in_a_dark_look_outside_the_paper_theme() {
     let contrast = crate::window::figure::contrast;
     let lightness = |color: Rgba| contrast(color, hex(0x0000_00FF));
-    for (name, light, dark) in THEMES {
+    for (name, _, dark) in THEMES {
         if name == "paper" {
             continue;
         }
-        for (look, theme) in [("light", light), ("dark", dark)] {
-            let lighter = if lightness(theme.text) > lightness(theme.surface) {
-                theme.text
-            } else {
-                theme.surface
-            };
-            assert_eq!(theme.on_primary(), lighter, "{name} {look}");
+        let lighter = if lightness(dark.text) > lightness(dark.surface) {
+            dark.text
+        } else {
+            dark.surface
+        };
+        assert_eq!(dark.on_primary(), lighter, "{name}");
+    }
+}
+
+#[test]
+fn the_owner_message_words_are_the_further_ink_in_a_light_look() {
+    let contrast = crate::window::figure::contrast;
+    for (name, light, _) in THEMES {
+        let words = contrast(light.on_primary(), light.primary);
+        for ink in [light.text, light.surface] {
+            assert!(words >= contrast(ink, light.primary), "{name}");
         }
     }
+    let (acorn, _) = named("acorn").expect("acorn is a theme");
+    assert_eq!(acorn.on_primary(), acorn.text);
 }
 
 #[test]

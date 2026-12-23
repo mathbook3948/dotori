@@ -29,14 +29,22 @@ test("words on the owner's message stand far enough from primary in both looks",
   }
 });
 
-test("words on the owner's message are white outside the paper theme", () => {
+test("words on the owner's message are white in a dark look outside the paper theme", () => {
   const { acorn, graphite, forest, indigo } = tokens.colors;
-  for (const palette of [acorn, graphite, forest, indigo].flatMap((theme) => [
-    theme.light,
-    theme.dark,
-  ])) {
-    expect(onPrimary(palette)).toBe(lighterInk(palette));
+  for (const { dark } of [acorn, graphite, forest, indigo]) {
+    expect(onPrimary(dark)).toBe(lighterInk(dark));
   }
+});
+
+test("words on the owner's message are the further ink in a light look", () => {
+  const { acorn, graphite, paper, forest, indigo } = tokens.colors;
+  for (const { light } of [acorn, graphite, paper, forest, indigo]) {
+    const words = contrast(onPrimary(light), light.primary);
+    for (const ink of [light.text, light.surface]) {
+      expect(words).toBeGreaterThanOrEqual(contrast(ink, light.primary));
+    }
+  }
+  expect(onPrimary(acorn.light)).toBe(acorn.light.text);
 });
 
 test("a shadow is two soft layers of one warm shade, stronger in the dark", () => {
