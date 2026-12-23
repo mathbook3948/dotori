@@ -315,6 +315,28 @@ impl Graph {
         }
     }
 
+    /// What `query` finds by meaning with how near each is, nearest first. The query returns a
+    /// number and its score.
+    pub(crate) fn scored_by_meaning(
+        &self,
+        query: &str,
+        model: &str,
+        wanted: &[f32],
+        count: u64,
+    ) -> Result<Vec<(String, f64)>, String> {
+        let Some(found) = self.meaning_query(query, model, wanted, count)? else {
+            return Ok(Vec::new());
+        };
+        Ok(found
+            .rows()
+            .iter()
+            .filter_map(|row| match row.as_slice() {
+                [id, Value::Float(score)] => Some((text(id)?, *score)),
+                _ => None,
+            })
+            .collect())
+    }
+
     /// The records whose vectors of `model`, of any of their pieces, are closest to `wanted`,
     /// closest first. A record counts once, by its closest piece.
     pub(crate) fn nearest_records(

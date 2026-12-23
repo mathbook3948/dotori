@@ -1,7 +1,7 @@
 use dotori_mcp::skills::Trouble;
 
-use crate::window::identity::Particle;
-use crate::window::identity::called;
+use crate::identity::Particle;
+use crate::identity::called;
 
 /// Strings of the skills page: the skills dotori kept, one skill's text and files, and the
 /// modal that asks before one is removed.

@@ -1,6 +1,7 @@
-//! Memory attached to each message the main session hears: the facts nearest in meaning to the
-//! message and the few turns before it. What a message got stays the same in every later
-//! request, and the raw record never holds it.
+//! Memory attached to each message the main session hears: the facts near enough in meaning to
+//! the message and the few turns before it. A fact an earlier message still in the conversation
+//! got is not attached again. What a message got stays the same in every later request, and the
+//! raw record never holds it.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -34,19 +35,27 @@ const MESSAGE_LENGTH: usize = 300;
 const HEADER: &str =
     "Related memory (not the owner's words; a fact with no subject is about the owner):";
 
-/// Finds the facts for a search text.
+/// What facts are looked up with for one message: `said` is the message, and `text` is the few
+/// turns before it and the message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Search {
+    pub(crate) text: String,
+    pub(crate) said: String,
+}
+
+/// Finds the facts for a search.
 pub(crate) type Find =
-    Arc<dyn Fn(String) -> BoxFuture<'static, Result<Vec<FoundFact>, String>> + Send + Sync>;
+    Arc<dyn Fn(Search) -> BoxFuture<'static, Result<Vec<FoundFact>, String>> + Send + Sync>;
 
 /// Gets the model that finds facts ready, and holds it ready until what it returns is dropped.
 pub(crate) type Ready =
     Arc<dyn Fn() -> BoxFuture<'static, Result<Box<dyn Send>, String>> + Send + Sync>;
 
-/// The facts that have not ended nearest in meaning to the search text, from `memory`.
+/// The facts that have not ended near enough in meaning to the search, from `memory`.
 pub(crate) fn nearest(memory: Arc<Memory>) -> Find {
-    Arc::new(move |query| {
+    Arc::new(move |search: Search| {
         let memory = Arc::clone(&memory);
-        Box::pin(async move { memory.nearest_facts(query, FACTS).await })
+        Box::pin(async move { memory.nearest_facts(search.text, search.said, FACTS).await })
     })
 }
 
@@ -79,6 +88,11 @@ pub(crate) async fn ready_when_watched(
     }
 }
 
+struct Got {
+    facts: Vec<String>,
+    text: Option<String>,
+}
+
 /// Looks up memory once for each message the main session has not read yet, and keeps what each
 /// message got, even nothing, while the message is in the conversation.
 pub(crate) struct Recall {
@@ -86,7 +100,7 @@ pub(crate) struct Recall {
     ready: Ready,
     wait: Duration,
     load_wait: Duration,
-    kept: Mutex<HashMap<MessageRef, Option<String>>>,
+    kept: Mutex<HashMap<MessageRef, Got>>,
 }
 
 impl Recall {
@@ -118,37 +132,53 @@ impl Recall {
                 (message, tokio::spawn(time::timeout_at(deadline, find)))
             })
             .collect();
-        for (message, lookup) in lookups {
-            let text = match lookup.await {
-                Ok(Ok(Ok(facts))) => block(&facts, zone),
-                Ok(Ok(Err(error))) => {
-                    eprintln!("dotori: no memory is attached to a message: {error}");
-                    None
-                }
-                Ok(Err(_)) => {
-                    eprintln!("dotori: no memory is attached to a message: it took too long");
-                    None
-                }
-                Err(error) => {
-                    eprintln!("dotori: no memory is attached to a message: {error}");
-                    None
-                }
-            };
-            self.kept().entry(message).or_insert(text);
-        }
-        drop(ready);
         let heard: Vec<MessageRef> = conversation
             .iter()
             .filter_map(heard)
             .map(MessageRef::of)
             .collect();
         let present: HashSet<&MessageRef> = heard.iter().collect();
-        let mut kept = self.kept();
-        kept.retain(|message, _| present.contains(message));
+        self.kept().retain(|message, _| present.contains(message));
+        for (message, lookup) in lookups {
+            let facts = match lookup.await {
+                Ok(Ok(Ok(facts))) => facts,
+                Ok(Ok(Err(error))) => {
+                    eprintln!("dotori: no memory is attached to a message: {error}");
+                    Vec::new()
+                }
+                Ok(Err(_)) => {
+                    eprintln!("dotori: no memory is attached to a message: it took too long");
+                    Vec::new()
+                }
+                Err(error) => {
+                    eprintln!("dotori: no memory is attached to a message: {error}");
+                    Vec::new()
+                }
+            };
+            let mut kept = self.kept();
+            if kept.contains_key(&message) {
+                continue;
+            }
+            let shown: HashSet<&str> = kept
+                .values()
+                .flat_map(|got| got.facts.iter().map(String::as_str))
+                .collect();
+            let new: Vec<FoundFact> = facts
+                .into_iter()
+                .filter(|fact| !shown.contains(fact.id.as_str()))
+                .collect();
+            let got = Got {
+                facts: new.iter().map(|fact| fact.id.clone()).collect(),
+                text: block(&new, zone),
+            };
+            kept.insert(message, got);
+        }
+        drop(ready);
+        let kept = self.kept();
         heard
             .into_iter()
             .filter_map(|message| {
-                let text = kept.get(&message).cloned().flatten()?;
+                let text = kept.get(&message)?.text.clone()?;
                 Some(Attached { message, text })
             })
             .collect()
@@ -187,7 +217,7 @@ impl Recall {
             .collect()
     }
 
-    fn kept(&self) -> std::sync::MutexGuard<'_, HashMap<MessageRef, Option<String>>> {
+    fn kept(&self) -> std::sync::MutexGuard<'_, HashMap<MessageRef, Got>> {
         self.kept
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -221,7 +251,7 @@ fn spoken(entry: &Entry) -> Vec<&str> {
     }
 }
 
-fn query(conversation: &[Entry], index: usize) -> String {
+fn query(conversation: &[Entry], index: usize) -> Search {
     let mut lines: Vec<String> = conversation[..index]
         .iter()
         .rev()
@@ -230,12 +260,15 @@ fn query(conversation: &[Entry], index: usize) -> String {
         .map(|text| clip(text, EARLIER_LENGTH))
         .collect();
     lines.reverse();
-    lines.extend(
-        spoken(&conversation[index])
-            .into_iter()
-            .map(|text| clip(text, MESSAGE_LENGTH)),
-    );
-    lines.join("\n")
+    let said: Vec<String> = spoken(&conversation[index])
+        .into_iter()
+        .map(|text| clip(text, MESSAGE_LENGTH))
+        .collect();
+    lines.extend(said.iter().cloned());
+    Search {
+        text: lines.join("\n"),
+        said: said.join("\n"),
+    }
 }
 
 fn clip(text: &str, length: usize) -> String {

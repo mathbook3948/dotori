@@ -804,3 +804,7 @@ fn when(at_ms: i64) -> String {
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "attach.test.rs"]
+mod attach;

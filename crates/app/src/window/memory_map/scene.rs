@@ -21,6 +21,7 @@ use gpui::px;
 use gpui::quad;
 use gpui::size;
 
+use crate::window::map_layout::CLEAR_FROM;
 use crate::window::map_layout::FAR_NAME;
 use crate::window::map_layout::NAME;
 use crate::window::map_layout::NAME_GAP;
@@ -39,6 +40,8 @@ const DIMMED: f32 = 0.3;
 const FAR_FADE: f32 = 0.45;
 const ICON_SHARE: f32 = 1.1;
 const SMALLEST_ICON_RADIUS: f32 = 9.;
+const LINE: f32 = 1.3;
+const NAME_ROOM: f32 = 2.;
 
 #[derive(Default)]
 pub(super) struct Scene {
@@ -154,15 +157,21 @@ pub(super) fn paint(scene: Scene, window: &mut Window, cx: &mut App) {
             }],
             None,
         );
-        let height = size * 1.3;
-        let origin = match label.place {
-            Placing::Inside => point(label.at.x - line.width / 2., label.at.y - height / 2.),
-            Placing::Below => point(label.at.x - line.width / 2., label.at.y),
-            Placing::Right => point(label.at.x, label.at.y - height / 2.),
-            Placing::Left => point(label.at.x - line.width, label.at.y - height / 2.),
-            Placing::Above => point(label.at.x - line.width / 2., label.at.y - height),
-        };
+        let height = size * LINE;
+        let origin = label.place.origin(label.at, line.width, height);
         let _ = line.paint(origin, height, window, cx);
+    }
+}
+
+impl Placing {
+    fn origin(self, at: Point<Pixels>, wide: Pixels, tall: Pixels) -> Point<Pixels> {
+        match self {
+            Self::Inside => point(at.x - wide / 2., at.y - tall / 2.),
+            Self::Below => point(at.x - wide / 2., at.y),
+            Self::Right => point(at.x, at.y - tall / 2.),
+            Self::Left => point(at.x - wide, at.y - tall / 2.),
+            Self::Above => point(at.x - wide / 2., at.y - tall),
+        }
     }
 }
 
@@ -176,8 +185,80 @@ fn clipped(text: &SharedString) -> SharedString {
 }
 
 impl MapView {
+    fn radius(&self, node: usize) -> f32 {
+        let scale = match self.nodes[node] {
+            Node::Owner | Node::Pcs => self.camera.scale.max(CLEAR_FROM),
+            _ => self.camera.scale,
+        };
+        self.layout.drawn_radius(node, scale) * f32::from(px(1.)) * scale
+    }
+
+    /// What the name beside each subject covers at this camera, by node, for the names drawn.
+    /// Names keep a size that reads however small the graph is drawn, so on a graph seen from
+    /// far the ones that would cover the middle of a circle or a name already drawn are left out. What the
+    /// owner points at or chose is always named. Of the rest, what is linked to the owner comes
+    /// first, then what has more facts.
+    pub(super) fn names(&self) -> Vec<Option<Bounds<Pixels>>> {
+        let near = self.near_chosen();
+        let mut facts = vec![0_usize; self.nodes.len()];
+        for home in self.homes().into_iter().flatten() {
+            facts[home] += 1;
+        }
+        let unit = self.unit();
+        let mut order: Vec<usize> = (0..self.nodes.len())
+            .filter(|n| matches!(self.nodes[*n], Node::Group { .. } | Node::Entity { .. }))
+            .collect();
+        let asked = |n: usize| self.hovered == Some(n) || near.as_ref().is_some_and(|near| near[n]);
+        order.sort_by_key(|&n| {
+            (
+                !asked(n),
+                self.layout.is_far(n),
+                std::cmp::Reverse(facts[n]),
+                n,
+            )
+        });
+        let mut names = vec![None; self.nodes.len()];
+        let mut taken: Vec<(usize, Bounds<Pixels>)> = (0..self.nodes.len())
+            .filter(|n| !matches!(self.nodes[*n], Node::Fact { .. }))
+            .map(|n| {
+                (
+                    n,
+                    Bounds::new(self.place(self.layout.at(n)), size(px(0.), px(0.))),
+                )
+            })
+            .collect();
+        for n in order {
+            let zoom = name_zoom(self.camera.scale);
+            let far = if self.layout.is_far(n) { FAR_NAME } else { 1. };
+            let wide = px(self.layout.name_width(n) * zoom);
+            let tall = px(NAME * zoom * far * LINE);
+            let at = self.place(self.layout.at(n));
+            let gap = px(self.radius(n) + NAME_GAP * unit);
+            let (at, place) = match self.layout.side(n) {
+                Side::Right => (point(at.x + gap, at.y), Placing::Right),
+                Side::Left => (point(at.x - gap, at.y), Placing::Left),
+                Side::Above => (point(at.x, at.y - gap), Placing::Above),
+                Side::Below => (point(at.x, at.y + gap), Placing::Below),
+            };
+            let covers = Bounds::new(place.origin(at, wide, tall), size(wide, tall));
+            let room = covers.dilate(px(NAME_ROOM));
+            let asked = asked(n);
+            if !asked
+                && taken
+                    .iter()
+                    .any(|(of, other)| *of != n && other.intersects(&room))
+            {
+                continue;
+            }
+            taken.push((n, covers));
+            names[n] = Some(covers);
+        }
+        names
+    }
+
     pub(super) fn scene(&self, theme: &Theme) -> Scene {
         let near = self.near_chosen();
+        let names = self.names();
         let lit = |node: usize| near.as_ref().is_none_or(|near| near[node]);
         let fade = |color: Rgba, node: usize| -> Hsla {
             let color: Hsla = color.into();
@@ -194,7 +275,6 @@ impl MapView {
         };
         let read_all = self.camera.scale >= READ_FACTS_FROM;
         let named_near = self.chosen_fact().is_some();
-        let unit = self.unit();
         let mut scene = Scene::default();
         let pointed = |n: usize| self.hovered == Some(n);
         for &(a, b) in &self.ties {
@@ -240,7 +320,7 @@ impl MapView {
         }
         for (n, node) in self.nodes.iter().enumerate() {
             let at = self.place(self.layout.at(n));
-            let radius = self.layout.drawn_radius(n, self.camera.scale) * unit;
+            let radius = self.radius(n);
             match node {
                 Node::Owner | Node::Pcs => {
                     scene.dots.push(Dot {
@@ -282,22 +362,26 @@ impl MapView {
                             icon: None,
                         },
                     });
-                    let far = self.layout.is_far(n);
-                    let gap = px(radius + NAME_GAP * unit);
-                    let (at, place) = match self.layout.side(n) {
-                        Side::Right => (point(at.x + gap, at.y), Placing::Right),
-                        Side::Left => (point(at.x - gap, at.y), Placing::Left),
-                        Side::Above => (point(at.x, at.y - gap), Placing::Above),
-                        Side::Below => (point(at.x, at.y + gap), Placing::Below),
-                    };
-                    scene.labels.push(Label {
-                        text: name.clone(),
-                        at,
-                        place,
-                        color: fade(theme.text, n),
-                        size: NAME * name_zoom(self.camera.scale) * if far { FAR_NAME } else { 1. },
-                        bold: !far,
-                    });
+                    if let Some(covers) = names[n] {
+                        let middle = covers.center();
+                        let (at, place) = match self.layout.side(n) {
+                            Side::Right => (point(covers.left(), middle.y), Placing::Right),
+                            Side::Left => (point(covers.right(), middle.y), Placing::Left),
+                            Side::Above => (point(middle.x, covers.bottom()), Placing::Above),
+                            Side::Below => (point(middle.x, covers.top()), Placing::Below),
+                        };
+                        let far = self.layout.is_far(n);
+                        scene.labels.push(Label {
+                            text: name.clone(),
+                            at,
+                            place,
+                            color: fade(theme.text, n),
+                            size: NAME
+                                * name_zoom(self.camera.scale)
+                                * if far { FAR_NAME } else { 1. },
+                            bold: !far,
+                        });
+                    }
                 }
                 Node::Fact { id, text } => {
                     let chosen = Some(n) == self.chosen;

@@ -156,7 +156,7 @@ async fn keep(
                 return;
             }
             Step::Start => {
-                crate::tray::start();
+                crate::launch::start();
                 String::from(STARTING)
             }
             Step::Starting => String::from(STARTING),

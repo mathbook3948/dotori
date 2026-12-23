@@ -13,10 +13,10 @@ use tokio::sync::watch;
 use tokio::time;
 
 use crate::home::Home;
+use crate::identity::Identity;
 use crate::live;
 use crate::peers;
 use crate::settings::Settings;
-use crate::window::identity::Identity;
 
 const FOLLOW_EVERY: Duration = Duration::from_millis(500);
 const ADDRESS_EVERY: u32 = 6;

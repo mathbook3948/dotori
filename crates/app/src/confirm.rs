@@ -60,7 +60,7 @@ use crate::judge::Verdict;
 use crate::main_session::Linked;
 use crate::room_cards::RoomCards;
 use crate::settings::Asked;
-use crate::window::ran_face;
+use crate::worded::outcome::ran_face;
 
 pub(crate) use dotori_connectors::channel::DECISION;
 

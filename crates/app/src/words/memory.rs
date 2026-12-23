@@ -1,4 +1,4 @@
-use crate::window::identity;
+use crate::identity;
 
 /// Strings of the memory page: what dotori remembers and the words it heard.
 #[derive(Debug)]
