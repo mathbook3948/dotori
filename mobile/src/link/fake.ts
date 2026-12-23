@@ -67,6 +67,8 @@ import {
   SAMPLE_PC_PERSONA,
   SAMPLE_SKILL,
   SAMPLE_SKILLS,
+  sampleRoutines,
+  sampleSkills,
   SAMPLE_ROUTINE_TOLD,
   SAMPLE_TEXT,
   SAMPLE_THINK,
@@ -117,6 +119,7 @@ export type FakePc = {
   readonly away: boolean;
   readonly later: string | null;
   readonly backlog: number;
+  readonly more: number;
   readonly silent: boolean;
 };
 
@@ -126,6 +129,7 @@ export const PLAIN_PC: FakePc = {
   away: false,
   later: null,
   backlog: 0,
+  more: 0,
   silent: false,
 };
 
@@ -141,10 +145,10 @@ export function fakeLink(
   let screen: ScreenState = IDLE;
   let routines: RoutineList = pc.bare
     ? { ...SAMPLE_ROUTINES, routines: [], broken: [] }
-    : SAMPLE_ROUTINES;
+    : sampleRoutines(pc.more);
   let skills: SkillList = pc.bare
     ? { ...SAMPLE_SKILLS, skills: [], broken: [] }
-    : SAMPLE_SKILLS;
+    : sampleSkills(pc.more);
   let memory: MemoryList = pc.bare
     ? { ...SAMPLE_MEMORY, facts: [] }
     : SAMPLE_MEMORY;
