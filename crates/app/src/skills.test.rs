@@ -16,7 +16,11 @@ fn pc() -> (Arc<Skills>, PathBuf) {
     let base = base();
     let folder = base.join("skills");
     (
-        Skills::new(base.join("skills.sqlite3"), folder.clone()),
+        Skills::new(
+            base.join("skills.sqlite3"),
+            folder.clone(),
+            base.join("skills.lock"),
+        ),
         folder,
     )
 }
@@ -569,7 +573,7 @@ fn a_removal_this_pc_cannot_make_is_refused_and_the_next_one_is_still_taken() {
 #[test]
 fn a_skill_kept_by_another_process_counts_a_change_the_daemon_can_read() {
     let (daemon, folder) = pc();
-    let window = Skills::new(daemon.path.clone(), folder);
+    let window = Skills::new(daemon.path.clone(), folder, daemon.lock.clone());
     let before = daemon.changes().expect("a count");
 
     let skill = skills::parse(
@@ -597,7 +601,13 @@ fn two_processes_changing_the_same_skill_at_once_both_save() {
     let base = base();
     let folder = base.join("skills");
     let stores: Vec<Arc<Skills>> = (0..2)
-        .map(|_| Skills::new(base.join("skills.sqlite3"), folder.clone()))
+        .map(|_| {
+            Skills::new(
+                base.join("skills.sqlite3"),
+                folder.clone(),
+                base.join("skills.lock"),
+            )
+        })
         .collect();
     stores[0].scan(1).expect("the file is made");
 

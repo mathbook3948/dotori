@@ -39,6 +39,7 @@ use tokio::sync::Notify;
 use tokio::time;
 
 use crate::home::Home;
+use crate::lock::Turn;
 
 const LOOK_EVERY: Duration = Duration::from_secs(20);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
@@ -86,16 +87,20 @@ struct Row {
 pub(crate) struct Skills {
     path: PathBuf,
     folder: PathBuf,
+    lock: PathBuf,
     connection: Mutex<Option<Connection>>,
     index: Mutex<Option<Option<String>>>,
     changed: Notify,
 }
 
 impl Skills {
-    pub(crate) fn new(path: PathBuf, folder: PathBuf) -> Arc<Self> {
+    /// The skills kept at `path` with their files in `folder`. Every process that changes them
+    /// takes its turn at `lock` first.
+    pub(crate) fn new(path: PathBuf, folder: PathBuf, lock: PathBuf) -> Arc<Self> {
         Arc::new(Self {
             path,
             folder,
+            lock,
             connection: Mutex::new(None),
             index: Mutex::new(None),
             changed: Notify::new(),
@@ -103,13 +108,14 @@ impl Skills {
     }
 
     pub(crate) fn of(home: &Home) -> Arc<Self> {
-        Self::new(home.skills(), home.skill_files())
+        Self::new(home.skills(), home.skill_files(), home.skills_lock())
     }
 
     fn with<T, E: From<String>>(
         &self,
         work: impl FnOnce(&Connection) -> Result<T, E>,
     ) -> Result<T, E> {
+        let _turn = Turn::wait(&self.lock)?;
         self.held(|opened| {
             let fail = |error: rusqlite::Error| E::from(error.to_string());
             opened.execute_batch("BEGIN IMMEDIATE").map_err(fail)?;
