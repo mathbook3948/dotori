@@ -301,7 +301,7 @@ const ASKED = JSON.stringify({
   input: '{"to":"mina@example.com"}',
   at: 5,
   face: {
-    title: "도토리가 이 일을 해도 될지 물어요",
+    title: "이 작업을 실행할까요?",
     rows: [
       { label: "도구", value: "mail send" },
       { label: "받는 사람", value: "mina@example.com", code: true },
@@ -316,7 +316,7 @@ test("a call that waits for the owner reads as the card the PC worded", () => {
     kind: "ask",
     ask: {
       id: 7,
-      title: "도토리가 이 일을 해도 될지 물어요",
+      title: "이 작업을 실행할까요?",
       rows: [
         { id: "0:도구", label: "도구", value: "mail send", code: false },
         {
@@ -478,7 +478,7 @@ test("a card that asks the owner to type reads as the PC worded it", () => {
           { name: "id", label: "아이디", hidden: false },
           { name: "password", label: "비밀번호", hidden: true },
         ],
-        keep: "맡기기",
+        keep: "저장",
         later: "나중에",
         on_pc: false,
       },
@@ -496,7 +496,7 @@ test("a card that asks the owner to type reads as the PC worded it", () => {
         { id: "id", label: "아이디", hidden: false },
         { id: "password", label: "비밀번호", hidden: true },
       ],
-      keep: "맡기기",
+      keep: "저장",
       later: "나중에",
       onPc: false,
     },

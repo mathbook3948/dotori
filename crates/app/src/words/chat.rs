@@ -18,25 +18,25 @@ pub(crate) struct Chat {
     pub(crate) allow_app: &'static str,
     /// The title of a card that waits for the owner's OK, naming the assistant where the language
     /// needs it.
-    pub(crate) asking: fn(&str) -> String,
+    pub(crate) asking: &'static str,
     /// The title of a card that waits for the owner's OK to erase memories.
-    pub(crate) asking_to_erase: fn(&str) -> String,
+    pub(crate) asking_to_erase: &'static str,
     /// The titles of the cards that wait for the owner's OK to save, change, remove or add a
     /// skill, naming the assistant where the language needs it.
-    pub(crate) asking_to_add_skill: fn(&str) -> String,
-    pub(crate) asking_to_edit_skill: fn(&str) -> String,
-    pub(crate) asking_to_remove_skill: fn(&str) -> String,
-    pub(crate) asking_to_fetch_skill: fn(&str) -> String,
-    pub(crate) asking_to_upload: fn(&str) -> String,
+    pub(crate) asking_to_add_skill: &'static str,
+    pub(crate) asking_to_edit_skill: &'static str,
+    pub(crate) asking_to_remove_skill: &'static str,
+    pub(crate) asking_to_fetch_skill: &'static str,
+    pub(crate) asking_to_upload: &'static str,
     /// The title of a card that waits for the owner's OK to act on another app's window.
-    pub(crate) asking_to_act: fn(&str) -> String,
+    pub(crate) asking_to_act: &'static str,
     /// The title of a card that waits for the owner's OK to remember what they asked for.
-    pub(crate) asking_to_remember: fn(&str) -> String,
+    pub(crate) asking_to_remember: &'static str,
     /// The title of a card that waits for the owner's OK to change their instructions.
-    pub(crate) asking_to_change_instructions: fn(&str) -> String,
+    pub(crate) asking_to_change_instructions: &'static str,
     /// The titles of the cards that wait for the owner's OK to set up or change a routine.
-    pub(crate) asking_to_add_routine: fn(&str) -> String,
-    pub(crate) asking_to_change_routine: fn(&str) -> String,
+    pub(crate) asking_to_add_routine: &'static str,
+    pub(crate) asking_to_change_routine: &'static str,
     /// The labels of the rows of such a card.
     pub(crate) routine_name_field: &'static str,
     pub(crate) routine_schedule_field: &'static str,
@@ -46,7 +46,7 @@ pub(crate) struct Chat {
     pub(crate) routine_tools_field: &'static str,
     pub(crate) routine_hosts_field: &'static str,
     /// The title of a card where a coding agent doing a job dotori handed out asks leave.
-    pub(crate) asking_in_sub_session: fn(&str) -> String,
+    pub(crate) asking_in_sub_session: &'static str,
     pub(crate) job_field: &'static str,
     pub(crate) details_field: &'static str,
     pub(crate) paths_field: &'static str,
@@ -303,131 +303,131 @@ pub(crate) struct Chat {
 pub(crate) const KOREAN: Chat = Chat {
     back: "대화",
     declined: "거절했어요",
-    expired: "이제 할 수 없어요. 다시 부탁해 보세요.",
+    expired: "요청이 만료됐어요. 다시 부탁해 보세요.",
     decline: "거절",
-    allow: "허락",
-    allow_app: "이 앱은 묻지 않기",
-    asking: |subject| format!("{subject} 이 일을 해도 될지 물어요"),
-    asking_to_erase: |subject| format!("{subject} 이 기억을 지워도 될지 물어요"),
-    asking_to_add_skill: |subject| format!("{subject} 이 스킬을 만들어도 될지 물어요"),
-    asking_to_edit_skill: |subject| format!("{subject} 이 스킬을 고쳐도 될지 물어요"),
-    asking_to_remove_skill: |subject| format!("{subject} 이 스킬을 지워도 될지 물어요"),
-    asking_to_fetch_skill: |subject| format!("{subject} 인터넷의 스킬을 가져와도 될지 물어요"),
-    asking_to_upload: |subject| format!("{subject} 이 파일을 올려도 될지 물어요"),
-    asking_to_act: |subject| format!("{subject} 이 창을 다뤄도 될지 물어요"),
-    asking_to_remember: |subject| format!("{subject} 이 내용을 기억해도 될지 물어요"),
-    asking_to_change_instructions: |subject| format!("{subject} 지침을 바꿔도 될지 물어요"),
-    asking_to_add_routine: |subject| format!("{subject} 이 루틴을 만들어도 될지 물어요"),
-    asking_to_change_routine: |subject| format!("{subject} 루틴을 이렇게 바꿔도 될지 물어요"),
+    allow: "승인",
+    allow_app: "이 앱은 자동 승인",
+    asking: "이 작업을 실행할까요?",
+    asking_to_erase: "이 기억을 삭제할까요?",
+    asking_to_add_skill: "이 스킬을 만들까요?",
+    asking_to_edit_skill: "이 스킬을 수정할까요?",
+    asking_to_remove_skill: "이 스킬을 삭제할까요?",
+    asking_to_fetch_skill: "인터넷에서 이 스킬을 가져올까요?",
+    asking_to_upload: "이 파일을 업로드할까요?",
+    asking_to_act: "이 창을 조작할까요?",
+    asking_to_remember: "이 내용을 기억할까요?",
+    asking_to_change_instructions: "지침을 변경할까요?",
+    asking_to_add_routine: "이 루틴을 만들까요?",
+    asking_to_change_routine: "루틴을 이렇게 변경할까요?",
     routine_name_field: "루틴",
-    routine_schedule_field: "언제",
+    routine_schedule_field: "실행 시간",
     routine_description_field: "설명",
-    routine_deliver_field: "결과 보낼 곳",
+    routine_deliver_field: "결과를 보낼 곳",
     routine_secrets_field: "금고",
     routine_tools_field: "도구",
-    routine_hosts_field: "요청하는 곳",
-    asking_in_sub_session: |subject| format!("{subject} 맡긴 일을 하다가 이걸 해도 될지 물어요"),
-    job_field: "맡긴 일",
+    routine_hosts_field: "접속하는 곳",
+    asking_in_sub_session: "맡긴 작업에서 이 작업을 실행할까요?",
+    job_field: "맡긴 작업",
     details_field: "내용",
     paths_field: "위치",
     fact_field: "기억할 내용",
     fact_about_field: "관련 대상",
-    action_field: "할 일",
-    text_field: "넣을 글",
+    action_field: "작업",
+    text_field: "입력할 내용",
     act_in: |pc, app| match pc {
         Some(pc) => format!("{pc}의 {app}에서"),
         None => format!("{app}에서"),
     },
-    act_press: |place, called| format!("{place} '{called}' 누르기"),
-    act_double_click: |place, called| format!("{place} '{called}' 두 번 누르기"),
-    act_set_text: |place, called| format!("{place} '{called}'에 글 넣기"),
-    act_focus: |place, called| format!("{place} '{called}'에 커서 옮기기"),
-    act_key: |place, called, key| format!("{place} '{called}'에서 {key} 키 누르기"),
-    act_spot: |place| format!("{place} 사진에 표시한 곳 누르기"),
-    act_spot_double: |place| format!("{place} 사진에 표시한 곳 두 번 누르기"),
+    act_press: |place, called| format!("{place} '{called}' 클릭"),
+    act_double_click: |place, called| format!("{place} '{called}' 더블클릭"),
+    act_set_text: |place, called| format!("{place} '{called}'에 텍스트 입력"),
+    act_focus: |place, called| format!("{place} '{called}'로 커서 이동"),
+    act_key: |place, called, key| format!("{place} '{called}'에서 {key} 키 입력"),
+    act_spot: |place| format!("{place} 사진에 표시한 위치 클릭"),
+    act_spot_double: |place| format!("{place} 사진에 표시한 위치 더블클릭"),
     skill_name_field: "이름",
     skill_description_field: "설명",
-    skill_source_field: "가져올 곳",
+    skill_source_field: "출처",
     skill_files_field: "다른 파일",
     skill_skipped_field: "가져오지 않는 파일",
-    skill_origin_note: |origin| format!("{origin}에 묶인 스킬이에요"),
+    skill_origin_note: |origin| format!("{origin}에서만 사용하는 스킬이에요"),
     skill_added: "새 파일",
     skill_changed: "바뀐 파일",
-    skill_removed: "없어진 파일",
+    skill_removed: "삭제된 파일",
     show_whole: "전체 보기",
-    related_records: |count| format!("함께 지울 기록 {count}개"),
+    related_records: |count| format!("함께 삭제할 기록 {count}개"),
     more_records: |count| format!("{count}개 더 보기"),
-    in_browser: "브라우저 창에서 하는 중이에요",
+    in_browser: "브라우저 창에서 진행하고 있어요",
     in_browser_hint: || {
         format!(
-            "다 하면 \"다 했어요\"를 누르거나 브라우저 창을 닫아 주세요. {} 이어서 할게요.",
+            "마치면 \"완료\"를 누르거나 브라우저 창을 닫아 주세요. {} 이어서 할게요.",
             called(Particle::Subject)
         )
     },
-    show_browser: "창 다시 보기",
-    browser_done: "다 했어요",
+    show_browser: "브라우저 창 보기",
+    browser_done: "완료",
     log_in_to: |site| format!("{site}에 로그인해 주세요"),
     login_name: "아이디",
     login_secret: "비밀번호",
-    login_wrong: "아이디나 비밀번호가 맞지 않았어요. 다시 넣어 주세요.",
-    login_kept: "이 페이지에만 넘기고 대화 기록에는 남기지 않아요",
-    login_in_browser: "브라우저 창에서 할게요",
+    login_wrong: "아이디나 비밀번호가 올바르지 않아요. 다시 입력해 주세요.",
+    login_kept: "이 페이지에만 전달하고 대화 기록에는 남기지 않아요",
+    login_in_browser: "브라우저에서 로그인",
     cancel: "취소",
     log_in: "로그인",
-    finish_in_browser: "브라우저에서 마저 해 주세요",
+    finish_in_browser: "브라우저에서 마무리해 주세요",
     later: "나중에",
     open_browser: "브라우저 열기",
-    could_not_start: "켜지 못했어요",
-    open_again: "앱을 다시 열어 보세요",
+    could_not_start: "시작하지 못했어요",
+    open_again: "앱을 다시 실행해 보세요",
     closed: || {
         format!(
-            "{} 연결을 끊었어요. 다시 연결하고 있어요.",
-            called(Particle::Subject)
+            "{} 연결이 끊겼어요. 다시 연결하고 있어요.",
+            called(Particle::With)
         )
     },
     unreachable: || {
         format!(
-            "{} 닿지 않아요. 다시 연결하고 있어요.",
-            called(Particle::To)
+            "{} 연결할 수 없어요. 다시 연결하고 있어요.",
+            called(Particle::With)
         )
     },
     not_connected: || {
         format!(
-            "{} 연결하지 못했어요. 다시 해 보고 있어요.",
+            "{} 연결하지 못했어요. 다시 시도하고 있어요.",
             called(Particle::With)
         )
     },
     other_build: || {
         format!(
-            "창과 다른 버전의 {} 떠 있어요. 끄고 다시 켜 보세요.",
+            "창과 버전이 다른 {} 실행되고 있어요. 종료한 뒤 다시 실행해 보세요.",
             called(Particle::Subject)
         )
     },
     welcome: "무엇을 도와드릴까요?",
     attach: "파일 첨부",
-    dictate: "말로 입력",
-    microphone_failed: "마이크를 쓰지 못했어요. 시스템 설정에서 마이크 권한을 확인해 보세요.",
-    dictation_failed: "말한 내용을 받아쓰지 못했어요. 다시 해 보세요.",
+    dictate: "음성 입력",
+    microphone_failed: "마이크를 사용하지 못했어요. 시스템 설정에서 마이크 권한을 확인해 보세요.",
+    dictation_failed: "음성을 글로 옮기지 못했어요. 다시 시도해 보세요.",
     find: "대화 검색",
-    find_none: "찾는 대화가 없어요",
-    find_failed: "지난 대화를 읽지 못했어요",
+    find_none: "일치하는 대화가 없어요",
+    find_failed: "지난 대화를 불러오지 못했어요",
     to_latest: "맨 아래로 이동",
-    take_off: "빼기",
+    take_off: "제거",
     reply: "답글",
     reply_off: "답글 취소",
     me: "나",
-    file_gone: "옮겼거나 지운 파일",
+    file_gone: "이동했거나 삭제한 파일",
     succeeded: "성공했어요",
     failed: "실패했어요",
     declined_not_run: "거절해서 실행하지 않았어요",
-    already_settled: "이미 끝난 요청이라 실행하지 않았어요",
+    already_settled: "이미 처리한 요청이라 실행하지 않았어요",
     result: "결과",
     error: "오류",
     stdout: "결과",
     stderr: "오류",
     only_the_end: "(끝부분만 보여요)",
-    left_running: "(명령이 남겨 둔 프로세스가 아직 쓰고 있어요)",
-    purpose_field: "하는 일",
+    left_running: "(명령이 남긴 프로세스가 아직 출력하고 있어요)",
+    purpose_field: "목적",
     command_field: "명령",
     folder_field: "폴더",
     path_field: "파일",
@@ -437,15 +437,15 @@ pub(crate) const KOREAN: Chat = Chat {
     files_field: "파일",
     site_field: "사이트",
     content_field: "내용",
-    input_field: "보낼 값",
+    input_field: "입력값",
     empty_value: "(비어 있어요)",
-    old_field: "바꿀 글",
-    new_field: "새 글",
+    old_field: "기존 내용",
+    new_field: "새 내용",
     all_field: "모두 바꾸기",
-    facts_shown_field: "지울 기억",
-    records_shown_field: "지울 기록",
-    carriers_shown_field: "함께 지울 기록",
-    counted_field: "지울 것",
+    facts_shown_field: "삭제할 기억",
+    records_shown_field: "삭제할 기록",
+    carriers_shown_field: "함께 삭제할 기록",
+    counted_field: "삭제할 항목",
     erase_count: |facts, records| {
         let counts: Vec<String> = [("기억", facts), ("기록", records)]
             .into_iter()
@@ -461,114 +461,112 @@ pub(crate) const KOREAN: Chat = Chat {
     sent_from: |name| format!("{name}에서 보낸 메시지"),
     direct: |app| format!("{app} DM"),
     thread: |room| format!("{room} 스레드"),
-    decision_channel: "허락한 일",
+    decision_channel: "승인 내역",
     tool_row: "도구",
     decided_by: |owner, allowed| {
         if allowed {
-            format!("{owner} 님이 허락했어요")
+            format!("{owner} 님이 승인했어요")
         } else {
             format!("{owner} 님이 거절했어요")
         }
     },
-    sent_by_dm: "확인할 일을 DM으로 보냈어요",
-    spot_in_window: "누를 곳은 대화창에서 사진으로 보고 허락해 주세요",
-    no_answer: "답하지 못했어요",
-    retry: "다시 해 보기",
+    sent_by_dm: "승인 요청을 DM으로 보냈어요",
+    spot_in_window: "클릭할 위치를 대화창의 사진에서 확인하고 승인해 주세요",
+    no_answer: "답변하지 못했어요",
+    retry: "다시 시도",
     open_settings: "설정 열기",
     details: "자세히",
-    retried_by: |owner| format!("{owner} 님이 다시 해 봤어요"),
+    retried_by: |owner| format!("{owner} 님이 다시 시도했어요"),
     sealed_notice: "새 소식이 있어요",
     failure_reason: |failure| match failure {
-        Failure::Key => "모델 서버가 키를 받지 않았어요. 설정에서 키를 다시 넣어 주세요.",
+        Failure::Key => "모델 서버가 API 키를 거절했어요. 설정에서 키를 다시 입력해 주세요.",
         Failure::Missing => {
-            "모델 서버가 이 모델이나 주소를 찾지 못했어요. 설정에서 주소와 모델 이름을 확인해 보세요."
+            "모델 서버에서 이 모델이나 주소를 찾지 못했어요. 설정에서 주소와 모델 이름을 확인해 보세요."
         }
-        Failure::Busy => "모델 서버가 지금 붐벼요. 잠시 뒤에 다시 시도해 보세요.",
-        Failure::Unreachable => "모델 서버에 닿지 못했어요. 인터넷 연결을 확인해 보세요.",
-        Failure::Unfinished => "모델이 쓸 수 있는 답을 주지 않았어요",
-        Failure::Other => "모델 서버가 요청을 받지 않았어요",
+        Failure::Busy => "지금 모델 서버에 요청이 많아요. 잠시 뒤에 다시 시도해 보세요.",
+        Failure::Unreachable => "모델 서버에 연결하지 못했어요. 인터넷 연결을 확인해 보세요.",
+        Failure::Unfinished => "모델이 답변을 제대로 보내지 않았어요",
+        Failure::Other => "모델 서버가 요청을 거절했어요",
         Failure::NoAgent => {
-            "대화를 맡은 코딩 에이전트를 어느 PC에서도 찾지 못했어요. 에이전트를 설치하거나 설정에서 대화 담당을 바꿔 주세요."
+            "대화에 사용할 AI를 어느 PC에서도 찾지 못했어요. PC에 설치하거나 설정에서 다른 AI를 선택해 주세요."
         }
     },
     failure_reason_away: |failure| match failure {
         Failure::Key => {
-            Some("모델 서버가 키를 받지 않았어요. PC의 설정 창에서 키를 다시 넣어 주세요.")
+            Some("모델 서버가 API 키를 거절했어요. PC의 설정 창에서 키를 다시 입력해 주세요.")
         }
         Failure::Missing => Some(
-            "모델 서버가 이 모델이나 주소를 찾지 못했어요. PC의 설정 창에서 주소와 모델 이름을 확인해 보세요.",
+            "모델 서버에서 이 모델이나 주소를 찾지 못했어요. PC의 설정 창에서 주소와 모델 이름을 확인해 보세요.",
         ),
         Failure::Other => {
-            Some("모델 서버가 요청을 받지 않았어요. 이유는 PC의 채팅창에서 확인해 보세요.")
+            Some("모델 서버가 요청을 거절했어요. 이유는 PC의 대화창에서 확인해 보세요.")
         }
         Failure::NoAgent => Some(
-            "대화를 맡은 코딩 에이전트를 어느 PC에서도 찾지 못했어요. PC에 에이전트를 설치하거나 PC의 설정 창에서 대화 담당을 바꿔 주세요.",
+            "대화에 사용할 AI를 어느 PC에서도 찾지 못했어요. PC에 설치하거나 PC의 설정 창에서 다른 AI를 선택해 주세요.",
         ),
         Failure::Busy | Failure::Unreachable | Failure::Unfinished => None,
     },
     card_on_pc: |host, log_in| {
         let kind = if log_in { "로그인" } else { "입력" };
         format!(
-            "PC의 {} 창에 {host} {kind} 카드를 띄웠어요",
+            "PC의 {} 창에 {host} {kind} 카드를 표시했어요",
             identity::name()
         )
     },
-    input_card_on_pc: || format!("PC의 {} 창에 입력 카드를 띄웠어요", identity::name()),
+    input_card_on_pc: || format!("PC의 {} 창에 입력 카드를 표시했어요", identity::name()),
     log_in_with_kept: |host, site| format!("금고의 {host} ({site}) 계정으로 로그인해도 될까요?"),
     log_in_note: |subject, host, path| {
-        format!(
-            "{subject} {host}{path} 로그인 칸에 직접 채워 넣어요. 대화하는 AI는 비밀번호를 보지 못해요."
-        )
+        format!("{subject} {host}{path}에 직접 입력해요. AI에게는 비밀번호를 보여 주지 않아요.")
     },
-    choose_account: "계정 고르기",
+    choose_account: "계정 선택",
     account: "계정",
-    stop_asking: "이 계정은 다음부터 묻지 않기",
-    log_in_and_stop_asking: "로그인, 다음부터 묻지 않기",
+    stop_asking: "다음부터 자동 로그인",
+    log_in_and_stop_asking: "로그인 (다음부터 자동)",
     log_in_as: |id| format!("{id} 계정으로 로그인"),
     log_in_without_id: "아이디 없는 계정으로 로그인",
     without_id: "아이디 없이",
-    rest_on_pc: || format!("나머지는 PC의 {} 창에서 골라 주세요", identity::name()),
-    keep_account: |host| format!("{host}에 이 계정 저장"),
+    rest_on_pc: || format!("나머지는 PC의 {} 창에서 선택해 주세요", identity::name()),
+    keep_account: |host| format!("{host} 계정을 금고에 저장"),
     keep_id: "저장할 아이디",
     menu: "메뉴",
     side_routines: "다음 루틴",
     side_remembered: "최근 기억",
     side_skills: "최근 스킬",
     pressed: |label| format!("{} 눌렀어요", followed(label, Particle::Object)),
-    code_entered: "인증번호를 넣었어요",
-    filled: |title| format!("{title} 정보를 넣었어요"),
+    code_entered: "인증번호를 입력했어요",
+    filled: |title| format!("{title} 정보를 입력했어요"),
     linked: |site| format!("{site} 계정을 연동했어요"),
-    unlink_in_vault: "연동은 설정의 금고에서 언제든 끊을 수 있어요",
+    unlink_in_vault: "연동은 설정의 금고에서 언제든 해제할 수 있어요",
     chose_later: "나중에 하기로 했어요",
-    lapsed: |title| format!("{title} 카드는 답이 없어서 닫았어요"),
+    lapsed: |title| format!("{title} 카드는 응답이 없어 닫았어요"),
     logged_in_with_kept: |site| format!("금고의 {site} 계정으로 로그인했어요"),
     login_declined: |site| format!("{site} 로그인을 거절했어요"),
     form_title: |name, login| {
         if login {
-            format!("{name} 아이디와 비밀번호를 맡겨 주세요")
+            format!("{name} 아이디와 비밀번호를 입력해 주세요")
         } else {
-            format!("{name} 토큰을 맡겨 주세요")
+            format!("{name} 토큰을 입력해 주세요")
         }
     },
-    form_hosts: |hosts| format!("{hosts}에 보낼 때만 써요"),
-    form_replaces_same: "같은 이름의 값은 이 값으로 바뀌어요",
-    form_replaces: |hosts| format!("{hosts}에 보내던 같은 이름의 값은 이 값으로 바뀌어요"),
+    form_hosts: |hosts| format!("{hosts}에만 전송해요"),
+    form_replaces_same: "같은 이름으로 저장한 값을 대체해요",
+    form_replaces: |hosts| format!("{hosts}에 전송하던 같은 이름의 값을 대체해요"),
     form_value: "토큰이나 키",
-    form_keep: "맡기기",
+    form_keep: "저장",
     form_kept: |name, login| {
         if login {
-            format!("{name} 계정을 금고에 맡겼어요")
+            format!("{name} 계정을 금고에 저장했어요")
         } else {
-            format!("{name} 토큰을 금고에 맡겼어요")
+            format!("{name} 토큰을 금고에 저장했어요")
         }
     },
-    form_failed: "금고에 맡기지 못했어요. 다시 부탁해 보세요.",
-    grant_line: |name, hosts| format!("{name}: {hosts}에만 보내요"),
+    form_failed: "금고에 저장하지 못했어요. 다시 부탁해 보세요.",
+    grant_line: |name, hosts| format!("{name}: {hosts}에만 전송해요"),
     connector_title: |name| format!("{name} 커넥터를 연결할까요?"),
     connect: "연결",
     connector_kept: |name| format!("{name} 커넥터를 연결했어요"),
     connector_failed: "커넥터를 추가하지 못했어요. 다시 부탁해 보세요.",
-    connector_needs_client_id: "이 서버는 미리 등록한 앱으로만 로그인할 수 있어요. 설정의 커넥터에서 클라이언트 ID를 넣고 추가해 주세요.",
+    connector_needs_client_id: "이 서버는 미리 등록한 앱으로만 로그인할 수 있어요. 설정의 커넥터에서 클라이언트 ID를 입력하고 추가해 주세요.",
     job_step: |step| match step {
         Step::Search(words) => format!(
             "{} 검색했어요",
@@ -576,55 +574,55 @@ pub(crate) const KOREAN: Chat = Chat {
         ),
         Step::Open(site) => format!("{site}에서 페이지를 열었어요"),
         Step::Read(file) => format!("{} 읽었어요", followed(file, Particle::Object)),
-        Step::Write(file) => format!("{} 썼어요", followed(file, Particle::Object)),
-        Step::Change(file) => format!("{} 고쳤어요", followed(file, Particle::Object)),
+        Step::Write(file) => format!("{} 작성했어요", followed(file, Particle::Object)),
+        Step::Change(file) => format!("{} 수정했어요", followed(file, Particle::Object)),
         Step::Look => String::from("파일을 찾아봤어요"),
         Step::Run => String::from("명령을 실행했어요"),
         Step::Browse => String::from("브라우저로 페이지를 봤어요"),
         Step::Recall => String::from("지난 대화를 찾아봤어요"),
-        Step::Other => String::from("도구를 썼어요"),
+        Step::Other => String::from("도구를 사용했어요"),
     },
-    job_handed: |name| format!("{} 일을 맡겼어요", followed(name, Particle::Subject)),
-    job_waiting: "맡기는 중이에요",
-    job_started: "일을 시작했어요",
-    job_finished: "다 했어요",
-    job_failed: "끝내지 못했어요",
+    job_handed: |name| format!("{} 작업을 맡겼어요", followed(name, Particle::Subject)),
+    job_waiting: "작업을 맡기고 있어요",
+    job_started: "작업을 시작했어요",
+    job_finished: "완료했어요",
+    job_failed: "완료하지 못했어요",
     job_steps: "과정",
     job_count: |count| format!("{count}단계"),
-    job_asked: "맡긴 내용",
+    job_asked: "요청한 내용",
 };
 
 pub(crate) const ENGLISH: Chat = Chat {
     back: "Chat",
     declined: "Declined",
-    expired: "I can't do this anymore. Ask me again.",
+    expired: "This request expired. Ask me again.",
     decline: "Decline",
-    allow: "Allow",
-    allow_app: "Don't ask for this app",
-    asking: |_| String::from("Can I do this?"),
-    asking_to_erase: |_| String::from("Can I erase this memory?"),
-    asking_to_add_skill: |_| String::from("Can I save this skill?"),
-    asking_to_edit_skill: |_| String::from("Can I change this skill?"),
-    asking_to_remove_skill: |_| String::from("Can I remove this skill?"),
-    asking_to_fetch_skill: |_| String::from("Can I add this skill from the internet?"),
-    asking_to_upload: |_| String::from("Can I upload these files?"),
-    asking_to_act: |_| String::from("Can I use this window?"),
-    asking_to_remember: |_| String::from("Can I remember this?"),
-    asking_to_change_instructions: |_| String::from("Can I change my instructions?"),
-    asking_to_add_routine: |_| String::from("Can I set up this routine?"),
-    asking_to_change_routine: |_| String::from("Can I change the routine to this?"),
+    allow: "Approve",
+    allow_app: "Auto-approve this app",
+    asking: "Can I do this?",
+    asking_to_erase: "Can I delete this memory?",
+    asking_to_add_skill: "Can I save this skill?",
+    asking_to_edit_skill: "Can I change this skill?",
+    asking_to_remove_skill: "Can I delete this skill?",
+    asking_to_fetch_skill: "Can I add this skill from the internet?",
+    asking_to_upload: "Can I upload these files?",
+    asking_to_act: "Can I use this window?",
+    asking_to_remember: "Can I remember this?",
+    asking_to_change_instructions: "Can I change my instructions?",
+    asking_to_add_routine: "Can I set up this routine?",
+    asking_to_change_routine: "Can I change the routine to this?",
     routine_name_field: "Routine",
     routine_schedule_field: "When",
     routine_description_field: "Description",
-    routine_deliver_field: "Results also go to",
+    routine_deliver_field: "Also send results to",
     routine_secrets_field: "Vault",
     routine_tools_field: "Tools",
-    routine_hosts_field: "Fetches from",
-    asking_in_sub_session: |_| String::from("Can the job I handed out do this?"),
+    routine_hosts_field: "Connects to",
+    asking_in_sub_session: "Can the job I handed out do this?",
     job_field: "Job",
     details_field: "Details",
     paths_field: "Where",
-    fact_field: "To remember",
+    fact_field: "What to remember",
     fact_about_field: "About",
     action_field: "Action",
     text_field: "Text",
@@ -641,7 +639,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     act_spot_double: |place| format!("Double-click the marked spot {place}"),
     skill_name_field: "Name",
     skill_description_field: "Description",
-    skill_source_field: "From",
+    skill_source_field: "Source",
     skill_files_field: "Other files",
     skill_skipped_field: "Not imported",
     skill_origin_note: |origin| format!("Bound to {origin}"),
@@ -651,32 +649,32 @@ pub(crate) const ENGLISH: Chat = Chat {
     show_whole: "Show all",
     related_records: |count| {
         if count == 1 {
-            String::from("1 record erased with it")
+            String::from("1 record deleted with it")
         } else {
-            format!("{count} records erased with it")
+            format!("{count} records deleted with it")
         }
     },
     more_records: |count| format!("Show {count} more"),
-    in_browser: "Working in the browser window",
+    in_browser: "In progress in the browser window",
     in_browser_hint: || {
         String::from(
             "When you're done, select \"I'm done\" or close the browser window. I'll take it from there.",
         )
     },
-    show_browser: "Show window",
-    browser_done: "I'm done",
+    show_browser: "Show browser window",
+    browser_done: "Done",
     log_in_to: |site| format!("Log in to {site}"),
     login_name: "Username",
     login_secret: "Password",
     login_wrong: "That username or password didn't work. Try again.",
     login_kept: "I pass this only to the page and keep it out of the chat history.",
-    login_in_browser: "Use the browser window",
+    login_in_browser: "Log in in the browser",
     cancel: "Cancel",
     log_in: "Log in",
     finish_in_browser: "Finish this in the browser",
     later: "Later",
     open_browser: "Open browser",
-    could_not_start: "It couldn't start.",
+    could_not_start: "Couldn't start.",
     open_again: "Open the app again.",
     closed: || format!("{} closed the connection. Reconnecting.", identity::name()),
     unreachable: || format!("Can't reach {}. Reconnecting.", identity::name()),
@@ -691,10 +689,10 @@ pub(crate) const ENGLISH: Chat = Chat {
     attach: "Attach files",
     dictate: "Dictate",
     microphone_failed: "Couldn't use the microphone. Check the microphone permission in your system settings.",
-    dictation_failed: "Couldn't write down what you said. Try again.",
+    dictation_failed: "Couldn't turn your speech into text. Try again.",
     find: "Search messages",
-    find_none: "No message matches.",
-    find_failed: "Past messages could not be read.",
+    find_none: "No matches",
+    find_failed: "Couldn't load past messages.",
     to_latest: "Scroll to bottom",
     take_off: "Remove",
     reply: "Reply",
@@ -704,14 +702,14 @@ pub(crate) const ENGLISH: Chat = Chat {
     succeeded: "Succeeded",
     failed: "Failed",
     declined_not_run: "Declined, so I didn't run it",
-    already_settled: "Already settled, so I didn't run it",
+    already_settled: "Already handled, so I didn't run it",
     result: "Result",
     error: "Error",
     stdout: "Result",
     stderr: "Errors",
     only_the_end: "(showing only the end)",
-    left_running: "(a process the command left behind still writes here)",
-    purpose_field: "What it does",
+    left_running: "(a process the command left behind is still writing here)",
+    purpose_field: "Purpose",
     command_field: "Command",
     folder_field: "Folder",
     path_field: "File",
@@ -726,10 +724,10 @@ pub(crate) const ENGLISH: Chat = Chat {
     old_field: "Old text",
     new_field: "New text",
     all_field: "Replace all",
-    facts_shown_field: "Memories to erase",
-    records_shown_field: "Records to erase",
-    carriers_shown_field: "Also erased",
-    counted_field: "To erase",
+    facts_shown_field: "Memories to delete",
+    records_shown_field: "Records to delete",
+    carriers_shown_field: "Also deleted",
+    counted_field: "To delete",
     erase_count: |facts, records| {
         let counted = |count: usize, one: &str, many: &str| match count {
             0 => None,
@@ -756,19 +754,19 @@ pub(crate) const ENGLISH: Chat = Chat {
     tool_row: "Tool",
     decided_by: |owner, allowed| {
         if allowed {
-            format!("{owner} allowed it")
+            format!("{owner} approved it")
         } else {
             format!("{owner} declined it")
         }
     },
-    sent_by_dm: "I sent you a DM to check.",
-    spot_in_window: "See where it clicks in the chat window, and allow it there.",
+    sent_by_dm: "I sent you a DM to approve.",
+    spot_in_window: "See where it clicks in the chat window, and approve it there.",
     no_answer: "I couldn't answer",
     retry: "Try again",
     open_settings: "Open settings",
     details: "Details",
     retried_by: |owner| format!("{owner} tried again"),
-    sealed_notice: "Something new",
+    sealed_notice: "New activity",
     failure_reason: |failure| match failure {
         Failure::Key => "The model server didn't accept the key. Enter the key again in settings.",
         Failure::Missing => {
@@ -781,7 +779,7 @@ pub(crate) const ENGLISH: Chat = Chat {
         Failure::Unfinished => "The model didn't give an answer I could use.",
         Failure::Other => "The model server didn't accept the request.",
         Failure::NoAgent => {
-            "No PC has the coding agent chosen to carry the conversation. Install it, or choose another in settings."
+            "No PC has the AI you chose for the chat. Install it, or choose another in settings."
         }
     },
     failure_reason_away: |failure| match failure {
@@ -795,7 +793,7 @@ pub(crate) const ENGLISH: Chat = Chat {
             "The model server didn't accept the request. See why in the chat window on your PC.",
         ),
         Failure::NoAgent => Some(
-            "No PC has the coding agent chosen to carry the conversation. Install it on a PC, or choose another in the settings window on your PC.",
+            "No PC has the AI you chose for the chat. Install it on a PC, or choose another in the settings window on your PC.",
         ),
         Failure::Busy | Failure::Unreachable | Failure::Unfinished => None,
     },
@@ -816,12 +814,12 @@ pub(crate) const ENGLISH: Chat = Chat {
         format!("Can I log in with the {host} ({site}) account from your vault?")
     },
     log_in_note: |_, host, path| {
-        format!("I fill in the login on {host}{path} myself. The AI model never sees the password.")
+        format!("I fill in the login on {host}{path} myself. The AI never sees the password.")
     },
     choose_account: "Choose an account",
     account: "Account",
-    stop_asking: "Don't ask again for this account",
-    log_in_and_stop_asking: "Log in and don't ask again",
+    stop_asking: "Log in automatically next time",
+    log_in_and_stop_asking: "Log in (automatic next time)",
     log_in_as: |id| format!("Log in as {id}"),
     log_in_without_id: "Log in with the account without a username",
     without_id: "no username",
@@ -831,11 +829,11 @@ pub(crate) const ENGLISH: Chat = Chat {
             identity::name()
         )
     },
-    keep_account: |host| format!("Save this account for {host}"),
-    keep_id: "ID to save",
+    keep_account: |host| format!("Save the {host} account in the vault"),
+    keep_id: "Username to save",
     menu: "Menu",
-    side_routines: "Next routines",
-    side_remembered: "Remembered lately",
+    side_routines: "Upcoming routines",
+    side_remembered: "Recent memories",
     side_skills: "Recent skills",
     pressed: |label| format!("You selected {label}"),
     code_entered: "You entered the code",
@@ -848,15 +846,15 @@ pub(crate) const ENGLISH: Chat = Chat {
     login_declined: |site| format!("You declined the {site} login"),
     form_title: |name, login| {
         if login {
-            format!("Give me the ID and password for {name}")
+            format!("Enter the username and password for {name}")
         } else {
-            format!("Give me the {name} token")
+            format!("Enter the {name} token")
         }
     },
     form_hosts: |hosts| format!("Only sent to {hosts}"),
-    form_replaces_same: "This replaces the one saved under the same name.",
+    form_replaces_same: "Replaces the value saved under the same name.",
     form_replaces: |hosts| {
-        format!("This replaces the one saved under the same name, sent to {hosts}.")
+        format!("Replaces the value saved under the same name, sent to {hosts}.")
     },
     form_value: "Token or key",
     form_keep: "Save",
@@ -886,8 +884,8 @@ pub(crate) const ENGLISH: Chat = Chat {
         Step::Recall => String::from("Looked through past conversations"),
         Step::Other => String::from("Used a tool"),
     },
-    job_handed: |name| format!("{name} handed it off"),
-    job_waiting: "Handing it off",
+    job_handed: |name| format!("{name} handed off a job"),
+    job_waiting: "Handing off the job",
     job_started: "Started",
     job_finished: "Done",
     job_failed: "Couldn't finish",

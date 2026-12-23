@@ -44,35 +44,11 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         &words.skills,
     );
     let mut said = vec![
-        ("chat.asking", (chat.asking)("Dotori")),
         ("chat.also_sent", (chat.also_sent)("Telegram")),
         ("chat.sent_to", (chat.sent_to)("Slack")),
         ("chat.sent_from", (chat.sent_from)("Slack")),
         ("chat.direct", (chat.direct)("Slack")),
         ("chat.thread", (chat.thread)("Slack #general")),
-        ("chat.asking_to_erase", (chat.asking_to_erase)("Dotori")),
-        (
-            "chat.asking_to_add_skill",
-            (chat.asking_to_add_skill)("Dotori"),
-        ),
-        (
-            "chat.asking_to_edit_skill",
-            (chat.asking_to_edit_skill)("Dotori"),
-        ),
-        (
-            "chat.asking_to_remove_skill",
-            (chat.asking_to_remove_skill)("Dotori"),
-        ),
-        (
-            "chat.asking_to_fetch_skill",
-            (chat.asking_to_fetch_skill)("Dotori"),
-        ),
-        ("chat.asking_to_upload", (chat.asking_to_upload)("Dotori")),
-        ("chat.asking_to_act", (chat.asking_to_act)("Dotori")),
-        (
-            "chat.asking_in_sub_session",
-            (chat.asking_in_sub_session)("Dotori"),
-        ),
         ("chat.act_in", (chat.act_in)(Some("Laptop"), "KakaoTalk")),
         (
             "chat.act_press",
@@ -101,22 +77,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         (
             "chat.act_focus",
             (chat.act_focus)(&(chat.act_in)(None, "KakaoTalk"), "Message"),
-        ),
-        (
-            "chat.asking_to_remember",
-            (chat.asking_to_remember)("Dotori"),
-        ),
-        (
-            "chat.asking_to_change_instructions",
-            (chat.asking_to_change_instructions)("Dotori"),
-        ),
-        (
-            "chat.asking_to_add_routine",
-            (chat.asking_to_add_routine)("Dotori"),
-        ),
-        (
-            "chat.asking_to_change_routine",
-            (chat.asking_to_change_routine)("Dotori"),
         ),
         (
             "chat.skill_origin_note",
@@ -478,7 +438,7 @@ fn no_caption_says_what_an_empty_field_does() {
 }
 
 #[test]
-fn an_optional_field_says_it_can_stay_empty_instead_of_suggesting_what_to_put() {
+fn an_optional_field_says_it_is_optional_instead_of_suggesting_what_to_put() {
     for language in [Language::Korean, Language::English] {
         let words = of(language);
         let optional: Vec<(String, String)> = fixed_strings(words)
@@ -490,10 +450,8 @@ fn an_optional_field_says_it_can_stay_empty_instead_of_suggesting_what_to_put() 
             "the placeholders of optional fields are read by name"
         );
         for (name, text) in optional {
-            let empty = text.contains("비워") || text.to_lowercase().contains("empty");
-            let suggests = text.contains("보세요") || text.to_lowercase().contains("try");
             assert!(
-                empty && !suggests,
+                ["선택 사항", "Optional"].contains(&text.as_str()),
                 "{name} is the placeholder of a field that may stay empty, so it says so: {text}"
             );
         }
@@ -518,6 +476,58 @@ fn a_way_to_go_on_is_suggested_rather_than_said_to_be_enough() {
                 "{name} tells the owner what is enough or allowed instead of suggesting it: {text}"
             );
         }
+    }
+}
+
+/// Words that read as offhand or go by another name elsewhere, each with the word to use.
+const OFFHAND: [(&str, &str); 25] = [
+    ("채팅창", "대화창"),
+    ("허락", "승인"),
+    ("허가", "승인"),
+    ("지우", "삭제"),
+    ("지울", "삭제"),
+    ("지워", "삭제"),
+    ("지웠", "삭제"),
+    ("고르", "선택"),
+    ("골라", "선택"),
+    ("고치", "수정"),
+    ("고쳐", "수정"),
+    ("고쳤", "수정"),
+    ("찾기", "검색"),
+    ("빼기", "제거"),
+    ("끝내기", "종료"),
+    ("알아서", "자동으로"),
+    ("묻지 않", "자동"),
+    ("안 물", "자동"),
+    ("맡겨 주", "입력, 저장"),
+    ("넣어 주세요. ", "입력해 주세요"),
+    ("닿지", "연결하지"),
+    ("다시 해 ", "다시 시도"),
+    ("erase", "delete"),
+    ("without asking", "automatically"),
+    ("Allow it", "Approve it"),
+];
+
+#[test]
+fn no_string_says_offhand_what_has_a_settled_word() {
+    for language in [Language::Korean, Language::English] {
+        let words = of(language);
+        let functions = every_function(words)
+            .into_iter()
+            .filter(|(name, _)| *name != "every string")
+            .map(|(name, text)| (name.to_owned(), text));
+        let offhand: Vec<String> = fixed_strings(words)
+            .into_iter()
+            .chain(functions)
+            .flat_map(|(name, text)| {
+                OFFHAND
+                    .iter()
+                    .filter(|(said, _)| text.contains(said))
+                    .map(|(said, settled)| format!("{name} says {said}, not {settled}: {text}"))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        assert!(offhand.is_empty(), "{}", offhand.join("\n"));
     }
 }
 
@@ -594,10 +604,10 @@ fn every_theme_has_a_name_in_each_language() {
 
 #[test]
 fn a_test_can_speak_either_language_whatever_the_locale() {
-    assert_eq!(speak(Language::English).chat.allow, "Allow");
-    assert_eq!(words().chat.allow, "Allow");
-    assert_eq!(speak(Language::Korean).chat.allow, "허락");
-    assert_eq!(words().chat.allow, "허락");
+    assert_eq!(speak(Language::English).chat.allow, "Approve");
+    assert_eq!(words().chat.allow, "Approve");
+    assert_eq!(speak(Language::Korean).chat.allow, "승인");
+    assert_eq!(words().chat.allow, "승인");
 }
 
 #[test]
@@ -605,11 +615,11 @@ fn a_channel_names_every_missing_field_with_the_right_particles() {
     let said = &crate::words::settings::KOREAN;
     assert_eq!(
         (said.channel_missing)("Slack", &[said.missing_app_token, said.missing_member_id]),
-        "Slack을 쓰려면 앱 토큰, 내 멤버 ID를 넣어 주세요"
+        "Slack을 사용하려면 앱 토큰, 내 멤버 ID를 입력해 주세요"
     );
     assert_eq!(
         (said.channel_missing)("Discord", &[said.missing_bot_token]),
-        "Discord를 쓰려면 봇 토큰을 넣어 주세요"
+        "Discord를 사용하려면 봇 토큰을 입력해 주세요"
     );
     let said = &crate::words::settings::ENGLISH;
     assert_eq!(
