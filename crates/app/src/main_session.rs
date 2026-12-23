@@ -10,13 +10,13 @@ use std::sync::OnceLock;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
 use dotori_connectors::attachment::AttachmentForm;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Backlog;
 use dotori_connectors::channel::app::Followed;
+use dotori_connectors::channel::files;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::lease::Keeper;
@@ -28,6 +28,7 @@ use dotori_core::channel::Inbox;
 use dotori_core::channel::InboxClosedError;
 use dotori_core::channel::Traffic;
 use dotori_core::id::ChannelId;
+use dotori_core::id::ExternalMessageId;
 use dotori_core::llm::Failure;
 use dotori_core::message::Attachment;
 use dotori_core::message::Content;
@@ -41,6 +42,7 @@ use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use dotori_link::quote::QuoteForm;
+use dotori_link::window::Carried;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
@@ -53,7 +55,40 @@ const WAITING: usize = 100;
 const BACKLOG_ASK: &str = "window_backlog_ask";
 const BACKLOG: &str = "window_backlog";
 
-type Said = (Content, Option<String>, Option<SystemTime>);
+const HANDED_KEPT: usize = 256;
+
+#[derive(Clone, Debug)]
+struct Said {
+    incoming: Incoming,
+    origin: Option<String>,
+}
+
+impl Said {
+    fn message(&self, own: &str) -> Value {
+        let content = &self.incoming.content;
+        let at = self
+            .incoming
+            .at
+            .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+            .map(|at| u64::try_from(at.as_millis()).unwrap_or(u64::MAX));
+        let files: Vec<AttachmentForm> = content
+            .attachments()
+            .iter()
+            .map(AttachmentForm::of)
+            .collect();
+        json!({
+            "kind": "owner_said",
+            "text": content.as_str(),
+            "files": files,
+            "carried": files::carry(content.attachments()),
+            "quote": content.quote().map(QuoteForm::of),
+            "origin": self.origin.as_deref().unwrap_or(own),
+            "at": at,
+            "id": self.incoming.id.as_str(),
+            "phone": self.incoming.pc.is_none(),
+        })
+    }
+}
 
 /// The other PCs and who among them runs which job. Without them this PC runs everything.
 #[derive(Clone, Debug)]
@@ -87,6 +122,8 @@ pub(crate) struct Route {
     linked: Option<Linked>,
     here: String,
     waiting: Mutex<VecDeque<Said>>,
+    sending: tokio::sync::Mutex<()>,
+    handed: Mutex<VecDeque<ExternalMessageId>>,
     generation: AtomicU64,
     retries: Mutex<Option<Retries>>,
     heed: OnceLock<Arc<Heed>>,
@@ -100,6 +137,8 @@ impl Route {
             linked,
             here,
             waiting: Mutex::new(VecDeque::new()),
+            sending: tokio::sync::Mutex::default(),
+            handed: Mutex::new(VecDeque::new()),
             generation: AtomicU64::new(0),
             retries: Mutex::new(None),
             heed: OnceLock::new(),
@@ -123,7 +162,6 @@ impl Route {
     /// agent takes over only while this PC has not let the main session go since the handing
     /// began, so a word the agent never took goes on to the PC that runs the main session next.
     pub(crate) async fn hand_to(&self, inbox: Arc<dyn Inbox>, app: &AppChannel) {
-        let own = self.linked.as_ref().map(|linked| linked.own.clone());
         let began = {
             let _target = self.target.lock().expect("unpoisoned");
             self.generation.load(Ordering::SeqCst)
@@ -144,32 +182,28 @@ impl Route {
             let Some(taken) = next else {
                 return;
             };
-            let (content, origin, at) = taken.clone();
-            let incoming = match origin {
-                Some(origin) if Some(&origin) != own.as_ref() => {
-                    let pc = self.name_of(&origin);
-                    app.heard_elsewhere(content, origin, at)
-                        .map(|incoming| typed_on(incoming, pc))
-                }
-                _ => Some(typed_on(app.incoming(content, at), self.here.clone())),
-            };
-            if let Some(incoming) = incoming
-                && inbox.push(incoming).await.is_err()
+            if let Some(origin) = &taken.origin {
+                app.show_said(&taken.incoming, origin.clone());
+            }
+            if self
+                .hand(inbox.as_ref(), taken.incoming.clone())
+                .await
+                .is_err()
             {
                 return;
             }
             let _target = self.target.lock().expect("unpoisoned");
-            let mut waiting = self.waiting.lock().expect("unpoisoned");
-            if waiting.front() == Some(&taken) {
-                waiting.pop_front();
-            }
+            self.no_longer_waits(&taken.incoming.id);
         }
     }
 
-    fn name_of(&self, key: &str) -> String {
-        self.linked
-            .as_ref()
-            .map_or_else(|| self.here.clone(), |linked| linked.hub.name_of(key))
+    async fn hand(&self, inbox: &dyn Inbox, incoming: Incoming) -> Result<(), InboxClosedError> {
+        let Some(handing) = Handing::begin(self, &incoming.id) else {
+            return Ok(());
+        };
+        inbox.push(incoming).await?;
+        handing.done();
+        Ok(())
     }
 
     pub(crate) fn elsewhere(&self) {
@@ -201,76 +235,124 @@ impl Route {
         }
     }
 
-    /// Sends the words that waited to the PC running the main session, if one does now.
-    pub(crate) fn flush(&self) {
+    /// Sends the words that waited to the PC running the main session, if one does now, oldest
+    /// first. The files that go with them are read with no lock held, so words said meanwhile
+    /// wait behind them without stopping anyone.
+    pub(crate) async fn flush(&self) {
         let Some(linked) = &self.linked else {
             return;
         };
-        let Some(main) = linked.main_pc().filter(|main| *main != linked.own) else {
-            return;
+        let main = || {
+            linked
+                .main_pc()
+                .filter(|main| *main != linked.own && linked.hub.line_of(main).is_some())
         };
-        let mut waiting = self.waiting.lock().expect("unpoisoned");
-        while let Some((content, origin, at)) = waiting.front() {
-            let origin = origin.as_deref().unwrap_or(&linked.own);
-            let at = at.and_then(|at| at.duration_since(UNIX_EPOCH).ok());
-            let at = at.map(|at| u64::try_from(at.as_millis()).unwrap_or(u64::MAX));
-            let files: Vec<AttachmentForm> = content
-                .attachments()
-                .iter()
-                .map(AttachmentForm::of)
-                .collect();
-            if !linked.hub.send(
-                &main,
-                json!({
-                    "kind": "owner_said",
-                    "text": content.as_str(),
-                    "files": files,
-                    "quote": content.quote().map(QuoteForm::of),
-                    "origin": origin,
-                    "at": at,
-                }),
-            ) {
+        let _sending = self.sending.lock().await;
+        while main().is_some() {
+            let next = self.waiting.lock().expect("unpoisoned").front().cloned();
+            let Some(said) = next else {
+                return;
+            };
+            let id = said.incoming.id.clone();
+            let own = linked.own.clone();
+            let Ok(message) = tokio::task::spawn_blocking(move || said.message(&own)).await else {
+                return;
+            };
+            let Some(main) = main() else {
+                return;
+            };
+            if !linked.hub.send(&main, message) {
                 return;
             }
+            self.no_longer_waits(&id);
+        }
+    }
+
+    fn no_longer_waits(&self, id: &ExternalMessageId) {
+        let mut waiting = self.waiting.lock().expect("unpoisoned");
+        if waiting
+            .front()
+            .is_some_and(|front| front.incoming.id == *id)
+        {
             waiting.pop_front();
         }
     }
 
     /// Takes words the owner said on the PC `origin`: to the agent here while it runs here and
     /// this PC holds the main session, or else on to the PC that does, waiting until one does.
+    /// Words an agent that is stopping no longer takes wait for the next.
     pub(crate) async fn take_said(
         &self,
         app: &AppChannel,
         main_here: bool,
-        content: Content,
+        incoming: Incoming,
         origin: String,
-        at: Option<SystemTime>,
     ) {
-        let inbox = {
+        let agent = {
             let target = self.target.lock().expect("unpoisoned");
             match &*target {
-                Target::Agent(inbox) if main_here => Arc::clone(inbox),
+                Target::Agent(inbox) if main_here => Some(Arc::clone(inbox)),
                 _ => {
-                    self.wait(content, Some(origin), at);
-                    drop(target);
-                    self.flush();
-                    return;
+                    self.wait(incoming.clone(), Some(origin.clone()));
+                    None
                 }
             }
         };
-        let pc = self.name_of(&origin);
-        if let Some(incoming) = app.heard_elsewhere(content, origin, at) {
+        if let Some(inbox) = agent {
+            app.show_said(&incoming, origin.clone());
             self.spoke(&incoming);
-            let _ = inbox.push(typed_on(incoming, pc)).await;
+            if self.hand(inbox.as_ref(), incoming.clone()).await.is_ok() {
+                return;
+            }
+            self.wait(incoming, Some(origin));
         }
+        self.flush().await;
     }
 
-    fn wait(&self, content: Content, origin: Option<String>, at: Option<SystemTime>) {
+    fn wait(&self, incoming: Incoming, origin: Option<String>) {
         let mut waiting = self.waiting.lock().expect("unpoisoned");
         if waiting.len() == WAITING {
             waiting.pop_front();
         }
-        waiting.push_back((content, origin, at));
+        waiting.push_back(Said { incoming, origin });
+    }
+}
+
+struct Handing<'a> {
+    route: &'a Route,
+    id: Option<ExternalMessageId>,
+}
+
+impl<'a> Handing<'a> {
+    fn begin(route: &'a Route, id: &ExternalMessageId) -> Option<Self> {
+        let mut handed = route.handed.lock().expect("unpoisoned");
+        if handed.contains(id) {
+            return None;
+        }
+        if handed.len() == HANDED_KEPT {
+            handed.pop_front();
+        }
+        handed.push_back(id.clone());
+        Some(Self {
+            route,
+            id: Some(id.clone()),
+        })
+    }
+
+    fn done(mut self) {
+        self.id = None;
+    }
+}
+
+impl Drop for Handing<'_> {
+    fn drop(&mut self) {
+        if let Some(id) = self.id.take() {
+            self.route
+                .handed
+                .lock()
+                .expect("unpoisoned")
+                .retain(|handed| *handed != id);
+        }
     }
 }
 
@@ -281,7 +363,7 @@ impl Inbox for Route {
             match &*target {
                 Target::Agent(inbox) => Some(Arc::clone(inbox)),
                 Target::Elsewhere => {
-                    self.wait(incoming.content.clone(), None, incoming.at);
+                    self.wait(incoming.clone(), None);
                     None
                 }
             }
@@ -290,14 +372,10 @@ impl Inbox for Route {
             match agent {
                 Some(inbox) => {
                     self.spoke(&incoming);
-                    let incoming = Incoming {
-                        pc: incoming.pc.or_else(|| Some(self.here.clone())),
-                        ..incoming
-                    };
-                    inbox.push(incoming).await
+                    self.hand(inbox.as_ref(), incoming).await
                 }
                 None => {
-                    self.flush();
+                    self.flush().await;
                     Ok(())
                 }
             }
@@ -363,13 +441,6 @@ impl AppWindow for AgentApp {
 
     fn host(&self) -> Option<String> {
         Some(self.route.here.clone())
-    }
-}
-
-fn typed_on(incoming: Incoming, pc: String) -> Incoming {
-    Incoming {
-        pc: Some(pc),
-        ..incoming
     }
 }
 
@@ -480,11 +551,15 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                 .and_then(|files| serde_json::from_value::<Vec<AttachmentForm>>(files).ok())
                 .unwrap_or_default();
             let on = linked.hub.name_of(&origin);
+            let kept = keep_carried(&heard.message).await;
             let attachments = files
                 .into_iter()
-                .map(|file| Attachment {
-                    pc: Some(on.clone()),
-                    ..file.into_attachment()
+                .zip(kept.into_iter().chain(std::iter::repeat(None)))
+                .map(|(file, kept)| {
+                    kept.unwrap_or_else(|| Attachment {
+                        pc: Some(on.clone()),
+                        ..file.into_attachment()
+                    })
                 })
                 .collect();
             let Ok(content) = Content::with_attachments(text.unwrap_or_default(), attachments)
@@ -502,8 +577,12 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                 .get("at")
                 .and_then(Value::as_u64)
                 .map(|ms| UNIX_EPOCH + Duration::from_millis(ms));
+            let id = heard.message.get("id").and_then(Value::as_str);
+            let phone = heard.message.get("phone").and_then(Value::as_bool);
+            let pc = (phone != Some(true)).then_some(on);
+            let incoming = app.incoming(id.map(str::to_owned), content, at, pc);
             route
-                .take_said(app, linked.runs_main(), content, origin, at)
+                .take_said(app, linked.runs_main(), incoming, origin)
                 .await;
             true
         }
@@ -527,6 +606,9 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                 heard.message.get("origin").and_then(Value::as_str) == Some(linked.own.as_str());
             let run = heard.message.get("run").and_then(Value::as_str);
             let seq = heard.message.get("seq").and_then(Value::as_u64);
+            if let Some(id) = heard.message.get("said").and_then(Value::as_str) {
+                app.shown_elsewhere(id.to_owned());
+            }
             if !from_here
                 && !linked.runs_main()
                 && let Some(line) = heard.message.get("line").and_then(Value::as_str)
@@ -575,6 +657,20 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
     }
 }
 
+async fn keep_carried(message: &Value) -> Vec<Option<Attachment>> {
+    let carried = message
+        .get("carried")
+        .cloned()
+        .and_then(|carried| serde_json::from_value::<Vec<Option<Carried>>>(carried).ok())
+        .filter(|carried| carried.iter().any(Option::is_some));
+    let Some(carried) = carried else {
+        return Vec::new();
+    };
+    tokio::task::spawn_blocking(move || files::keep(carried))
+        .await
+        .unwrap_or_default()
+}
+
 /// Asks the PC that runs the main session for what its windows show, so the windows here show
 /// the conversation from its start and not only from when the PCs linked. Ask it whenever that
 /// PC changes or links again. The ask carries what this PC showed while it answered, as while
@@ -617,6 +713,7 @@ pub(crate) async fn mirror(linked: Linked, app: Arc<AppChannel>) {
                             "origin": published.origin,
                             "run": app.run_id(),
                             "seq": published.seq,
+                            "said": published.said,
                         }));
                     }
                 }

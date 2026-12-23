@@ -1,3 +1,5 @@
+use crate::worded::memory::listed;
+use crate::worded::memory::shown;
 use std::path::PathBuf;
 
 use dotori_memory::EntityName;
@@ -366,7 +368,7 @@ fn the_screen_refreshes_while_shown_and_stops_when_hidden(cx: &mut TestAppContex
 #[gpui::test]
 fn the_drawer_and_the_screen_read_the_memory_side_by_side(cx: &mut TestAppContext) {
     let (home, _, root) = seeded("side-by-side");
-    let keeper = cx.update(|cx| crate::window::side::Keeper::of(&home, cx));
+    let keeper = cx.update(|cx| crate::window::side::keeper(&home, cx));
     assert_eq!(keeper.read().remembered.len(), 1);
     let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, false, cx));
     cx.run_until_parked();

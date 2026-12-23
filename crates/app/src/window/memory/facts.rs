@@ -12,8 +12,6 @@ use gpui::Stateful;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
-use jiff::Timestamp;
-use jiff::tz::TimeZone;
 
 use crate::window::cut::cut;
 use crate::window::focus::TabStopExt;
@@ -27,6 +25,9 @@ use crate::window::parts::prose;
 use crate::window::table;
 use crate::window::table::Row;
 use crate::window::theme::Theme;
+use crate::worded::memory::date;
+use crate::worded::memory::stamp;
+use crate::worded::memory::stamp_with;
 use crate::words::words;
 
 use super::ForgetFact;
@@ -320,24 +321,6 @@ fn related_row(
         }))
         .in_tab_order(theme)
         .on_click(cx.listener(move |view, _, _, cx| view.choose(id.clone(), cx)))
-}
-
-pub(super) fn date(at_ms: i64) -> String {
-    stamp_with(at_ms, "%Y-%m-%d")
-}
-
-pub(super) fn stamp(at_ms: i64) -> String {
-    stamp_with(at_ms, "%Y-%m-%d %H:%M")
-}
-
-fn stamp_with(at_ms: i64, format: &str) -> String {
-    Timestamp::from_millisecond(at_ms)
-        .map(|at| {
-            at.to_zoned_datetime(TimeZone::system())
-                .strftime(format)
-                .to_string()
-        })
-        .unwrap_or_default()
 }
 
 impl MemoryView {

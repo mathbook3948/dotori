@@ -13,13 +13,13 @@ use gpui::Div;
 use gpui::SharedString;
 use gpui::prelude::*;
 
+use crate::asked::short_url;
 use crate::connector_add;
 use crate::connector_add::Draft;
 use crate::settings::RelaySettings;
 use crate::window::input::TextInput;
 use crate::window::parts::Value;
 use crate::window::parts::open_web;
-use crate::window::parts::short_url;
 use crate::window::parts::value_field;
 use crate::window::sign_in;
 use crate::window::theme::Theme;

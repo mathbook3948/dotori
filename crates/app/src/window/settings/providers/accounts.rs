@@ -13,6 +13,7 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 
+use crate::asked::short_url;
 use crate::provider_status::Account as ProviderAccount;
 use crate::provider_status::Seen as LoginSeen;
 use crate::provider_status::Status as ProviderStatus;
@@ -22,7 +23,6 @@ use crate::window::icons::REFRESH_ICON;
 use crate::window::icons::TRASH_ICON;
 use crate::window::line::line;
 use crate::window::parts::Value;
-use crate::window::parts::short_url;
 use crate::window::parts::value_field;
 use crate::window::skeleton::Skeleton;
 use crate::window::surface::SurfaceExt;

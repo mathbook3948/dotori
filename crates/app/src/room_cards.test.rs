@@ -29,8 +29,8 @@ use tokio::sync::watch;
 use tokio::time;
 
 use super::*;
+use crate::identity;
 use crate::language::Language;
-use crate::window::identity;
 use crate::words::speak;
 use crate::words::words;
 use dotori_core::message::Content;
@@ -851,6 +851,7 @@ async fn missed_lines_settle_the_cards_by_what_became_of_each_call() {
             line: String::from("{}"),
             origin: None,
             seq: 0,
+            said: None,
         });
     }
 

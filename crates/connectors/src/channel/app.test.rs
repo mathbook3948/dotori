@@ -455,10 +455,9 @@ async fn a_window_that_cannot_prove_the_secret_never_gets_in() {
 async fn message_ids_never_repeat() {
     let (channel, _address, _inbox) = start().await;
 
-    let first = channel.hub.message_id();
-    let second = channel.hub.message_id();
+    let words = |text| channel.incoming(None, Content::parse(text).expect("words"), None, None);
 
-    assert_ne!(first, second);
+    assert_ne!(words("one").id, words("two").id);
 }
 
 #[tokio::test]
@@ -2402,4 +2401,57 @@ async fn a_message_under_a_name_too_long_to_keep_is_taken_as_one_with_no_name() 
         assert_eq!(incoming.content.as_str(), text);
         assert!(matches!(window.next().await, Some(ToWindow::Owner { .. })));
     }
+}
+
+#[tokio::test]
+async fn a_message_another_pc_took_is_answered_and_not_taken_again() {
+    let (channel, address, mut inbox) = start().await;
+    let mut window = Window::open(&address).await;
+    channel.shown_elsewhere(String::from("m1"));
+
+    say_named(&mut window, "said to the other PC", "m1").await;
+    assert_eq!(
+        window.next_untimed().await,
+        Some(ToWindow::Taken {
+            id: String::from("m1"),
+        })
+    );
+    say_named(&mut window, "said here", "m2").await;
+
+    let incoming = time::timeout(WAIT, inbox.recv())
+        .await
+        .expect("in time")
+        .expect("pushed");
+    assert_eq!(incoming.content.as_str(), "said here");
+    assert_eq!(incoming.id.as_str(), "m2");
+}
+
+#[tokio::test]
+async fn words_name_this_pc_when_typed_on_it_and_no_pc_when_typed_on_a_phone() {
+    let mut home = home_with_phones().await;
+    home.channel.on_pc(String::from("Desk"));
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let away = phone.open(&home).await.expect("opened");
+    let mut desk = Window::open(&home.address).await;
+
+    desk.say("typed on the desk").await;
+    let typed = time::timeout(WAIT, home.inbox.recv())
+        .await
+        .expect("in time")
+        .expect("pushed");
+    assert!(away.say(&FromWindow::Say {
+        text: String::from("typed on the phone"),
+        files: Vec::new(),
+        carried: Vec::new(),
+        quote: None,
+        id: None,
+    }));
+    let away_typed = time::timeout(WAIT, home.inbox.recv())
+        .await
+        .expect("in time")
+        .expect("pushed");
+
+    assert_eq!(typed.pc.as_deref(), Some("Desk"));
+    assert_eq!(away_typed.pc, None);
 }

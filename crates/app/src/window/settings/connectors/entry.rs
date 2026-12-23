@@ -11,6 +11,7 @@ use gpui::px;
 use crate::window::focus::TabStopExt;
 use crate::window::form;
 use crate::window::icons::PLUS_ICON;
+use crate::window::icons::preset_icon;
 use crate::window::parts::link;
 use crate::window::table::Column;
 use crate::window::table::Mark;
@@ -282,7 +283,7 @@ impl SettingsView {
                     format!("preset-{}", preset.name),
                     vec![named(
                         theme,
-                        &Mark::Icon(preset.icon),
+                        &Mark::Icon(preset_icon(preset.name)),
                         preset.title,
                         words().connectors[at],
                     )],
