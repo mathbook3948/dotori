@@ -164,21 +164,25 @@ pub fn run() -> Result<Vec<String>, Box<dyn std::error::Error>> {
         println!("deleted {name}");
     }
     println!("{} replaced cache entries deleted", deleted.len());
-    let held = held(&mut Gh, &repo)?;
-    for sum in &held {
-        println!(
-            "held {:>6} MB {:>3} {} {} {}",
-            sum.bytes / 1_000_000,
-            sum.entries,
-            sum.read_at,
-            sum.saved_by,
-            sum.family
-        );
+    match held(&mut Gh, &repo) {
+        Ok(held) => {
+            for sum in &held {
+                println!(
+                    "held {:>6} MB {:>3} {} {} {}",
+                    sum.bytes / 1_000_000,
+                    sum.entries,
+                    sum.read_at,
+                    sum.saved_by,
+                    sum.family
+                );
+            }
+            println!(
+                "{} MB held in all",
+                held.iter().map(|sum| sum.bytes).sum::<u64>() / 1_000_000
+            );
+        }
+        Err(error) => println!("what the cache holds could not be listed: {error}"),
     }
-    println!(
-        "{} MB held in all",
-        held.iter().map(|sum| sum.bytes).sum::<u64>() / 1_000_000
-    );
     Ok(Vec::new())
 }
 

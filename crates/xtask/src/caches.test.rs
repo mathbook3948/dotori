@@ -20,6 +20,7 @@ struct Saved {
 struct Fake {
     saved: Vec<Saved>,
     refuse_deletes: bool,
+    asked: Vec<String>,
 }
 
 impl Fake {
@@ -52,6 +53,7 @@ impl Fake {
 
 impl GitHub for Fake {
     fn get(&mut self, path: &str) -> Result<Value, String> {
+        self.asked.push(path.to_owned());
         let (path, query) = path
             .split_once('?')
             .ok_or("the list was asked without a query")?;
@@ -340,4 +342,18 @@ fn what_is_held_is_summed_by_saving_place_and_family_with_the_largest_first() {
             },
         ]
     );
+}
+
+#[test]
+fn pruning_lists_only_what_main_saved() {
+    let mut github = Fake::default();
+    github.on_main("v0-rust-check-Linux-x64-679e3130-aaaaaaaa", "linux", 1);
+    github.on_main("v0-rust-check-Linux-x64-679e3130-bbbbbbbb", "linux", 2);
+
+    prune(&mut github, REPO).unwrap();
+
+    assert!(!github.asked.is_empty());
+    for asked in &github.asked {
+        assert!(asked.contains("ref=refs/heads/main"), "{asked}");
+    }
 }
