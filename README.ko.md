@@ -20,7 +20,7 @@
 * **Windows:** 설치 파일(`dotori-…-setup.exe`)을 실행합니다. SmartScreen이 막으면 **추가 정보**를 누른 뒤 **실행**을 누릅니다. 관리자 권한 없이 내 계정에 설치되고 시작 메뉴에 추가됩니다.
 * **macOS:** `.dmg`를 열어 `dotori`를 응용 프로그램 폴더로 끌어 놓은 뒤 엽니다. 막히면 **시스템 설정 → 개인정보 보호 및 보안**에서 **그래도 열기**를 누릅니다.
 * **Linux:** Debian이나 Ubuntu에서는 `sudo apt install ./<파일>.deb`로 `.deb`를 설치합니다. 다른 배포판에서는 `.tar.gz`를 풀고 `./dotori`를 실행합니다. Ubuntu 22.04 이상(glibc 2.35 이상)과 Vulkan 드라이버가 필요합니다.
-* **화면 없는 Linux 서버:** 이름에 `linux-server`가 들어간 `.deb`를 설치하거나 `.tar.gz`를 풉니다. `dotori join`을 실행하고, 이미 dotori를 쓰는 PC의 **설정 → 기기**에서 만든 연결 코드를 붙여 넣습니다. PC가 꺼져 있어도 서버에서 dotori가 계속 실행되고, 대화는 폰이나 다른 PC에서 합니다. 새 버전은 `dotori update`로 설치합니다.
+* **화면 없는 Linux 서버:** 이름에 `linux-server`가 들어간 `.deb`를 설치하거나 `.tar.gz`를 풉니다. `dotori join`을 실행하고, 이미 dotori를 쓰는 PC의 **설정 → 기기**에서 만든 연결 코드를 붙여 넣습니다. PC가 꺼져 있어도 서버에서 dotori가 계속 실행되고, 대화는 폰이나 다른 PC에서 합니다. 새 버전은 `dotori update`로 설치합니다. Ubuntu 23.10 이상에서 dotori가 브라우저를 쓰게 하려면 Google Chrome도 설치해야 합니다. 설치 명령은 `dotori join`이 알려 줍니다.
 
 처음 실행하면 시작하기 창이 열리고, Anthropic, OpenAI, OpenAI 호환 API 중 한 곳의 키를 넣는 것부터 안내합니다. 그다음부터는 트레이에서 dotori를 엽니다.
 

@@ -48,8 +48,10 @@ use crate::trail::Footprint;
 use crate::trail::Trail;
 
 pub(crate) use install::Chosen;
+pub use install::INSTALL_CHROME;
 pub(crate) use install::Kind;
 pub use install::automatic;
+pub use install::needs_chrome;
 pub use tool::BrowserTool;
 
 const START_WAIT: Duration = Duration::from_secs(20);

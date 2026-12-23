@@ -117,6 +117,22 @@ fn another_end_names_the_code_and_the_browsers_last_error() {
 }
 
 #[test]
+fn a_browser_the_system_keeps_from_protecting_the_pc_asks_for_chrome_instead() {
+    let said = [
+        String::from(
+            "[7:7:1223/112142.166165:FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:145] \
+             No usable sandbox! If you are running on Ubuntu 23.10+ or another Linux distro",
+        ),
+        String::from("trailing noise"),
+    ];
+
+    let why = why_ended(None, &said);
+
+    assert!(why.contains(INSTALL_CHROME), "{why}");
+    assert!(!why.contains("sandbox"), "{why}");
+}
+
+#[test]
 fn a_second_claim_on_the_same_profile_is_refused_until_the_first_ends() {
     let folder = folder("claim");
     let first = claim(&folder).expect("the first claim");

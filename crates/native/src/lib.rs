@@ -311,6 +311,15 @@ pub fn spawn(command: &mut std::process::Command) -> std::io::Result<std::proces
     command.spawn()
 }
 
+/// Whether this Linux lets only the programs its AppArmor profiles name set up a user namespace,
+/// as Ubuntu does since 23.10. Browsers and bubblewrap protect the PC with one.
+#[must_use]
+pub fn user_namespaces_restricted() -> bool {
+    cfg!(target_os = "linux")
+        && std::fs::read_to_string("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+            .is_ok_and(|value| value.trim() == "1")
+}
+
 /// Runs `command` through [`spawn`] to its end, with what it prints as `command` sets it.
 pub fn status(command: &mut std::process::Command) -> std::io::Result<std::process::ExitStatus> {
     spawn(command)?.wait()

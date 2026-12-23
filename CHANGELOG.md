@@ -3,6 +3,7 @@
 ## Unreleased
 
 - dotori runs on a Linux server without a desktop. Install the server package, run `dotori join` and paste the code from a PC that already runs dotori. The server keeps dotori running and answers your phone and other PCs while your PCs are off. `dotori update` installs a new version there.
+- On Ubuntu 23.10 or later without Chrome or Edge, dotori says how to install Chrome when it needs a browser, instead of only failing.
 
 ## 0.1.9
 

@@ -35,6 +35,7 @@ use super::agent::version_of;
 use super::bound::Sites;
 use super::events::watch;
 use super::fit_in;
+use super::install::Install;
 use super::install::profile_for;
 use super::install::set_preferences;
 use super::page::guard_documents;
@@ -662,6 +663,7 @@ impl Browser {
                         let said = said.lines();
                         let why = ended_at_once(ended.ok(), &said);
                         profile::keep_failure(profile, &why, &said);
+                        *self.install.lock().expect("unpoisoned") = Install::Failed(why.clone());
                         return Err(why);
                     }
                 }

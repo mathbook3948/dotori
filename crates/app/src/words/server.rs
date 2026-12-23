@@ -22,6 +22,9 @@ pub(crate) struct Server {
     pub(crate) lingers_not: &'static str,
     /// Above the command that lets dotori run shell commands.
     pub(crate) commands_blocked: &'static str,
+    /// Above the command that installs Chrome, where the system keeps the browser dotori downloads
+    /// from starting.
+    pub(crate) browser_blocked: &'static str,
     /// Above the command that runs dotori by hand, when the service did not start.
     pub(crate) no_service: &'static str,
     /// When `dotori update` finds nothing newer than the given version.
@@ -46,6 +49,7 @@ pub(crate) const KOREAN: Server = Server {
     running: "이제 서버가 켜져 있는 동안 계속 실행돼요. 대화는 폰이나 다른 PC에서 해 주세요.",
     lingers_not: "로그아웃하면 멈춰요. 계속 실행하려면 이 명령을 실행해 주세요.",
     commands_blocked: "아직 셸 명령을 실행할 수 없어요. 쓰려면 이 명령을 실행해 주세요.",
+    browser_blocked: "아직 브라우저를 쓸 수 없어요. 쓰려면 이 명령으로 Chrome을 설치해 주세요.",
     no_service: "서비스를 시작하지 못했어요. 직접 실행하려면 이 명령을 써 보세요.",
     newest: |version| format!("이미 최신 버전이에요 ({version})"),
     fetching: |version| format!("새 버전을 받고 있어요 ({version})"),
@@ -65,6 +69,7 @@ pub(crate) const ENGLISH: Server = Server {
     running: "It now runs whenever this server is on. Chat from your phone or another PC.",
     lingers_not: "It stops when you log out. To keep it running, run this command.",
     commands_blocked: "Shell commands can't run yet. To use them, run this command.",
+    browser_blocked: "The browser can't run yet. To use it, install Chrome with this command.",
     no_service: "The service didn't start. To run it yourself, try this command.",
     newest: |version| format!("Already the newest version. ({version})"),
     fetching: |version| format!("Downloading the new version. ({version})"),
