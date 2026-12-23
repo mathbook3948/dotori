@@ -80,6 +80,7 @@ pub(crate) fn said_at(line: &ToWindow) -> Option<i64> {
         | ToWindow::Taken { .. }
         | ToWindow::SettingsShown { .. }
         | ToWindow::Persona { .. }
+        | ToWindow::Pcs { .. }
         | ToWindow::Quitting => None,
     }
 }

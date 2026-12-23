@@ -305,6 +305,26 @@ pub struct Carried {
     pub id: String,
 }
 
+/// The owner's PCs as one of them tells a window on another device, and the keys of the devices
+/// the owner took away, so the window forgets a PC among them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnownPcs {
+    pub pcs: Vec<KnownPc>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gone: Vec<String>,
+}
+
+/// One of the owner's PCs: its key, what the owner calls it, and the address the others reach
+/// it at, when it gives one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnownPc {
+    #[serde(rename = "key")]
+    pub public_key: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+}
+
 /// A carried file this PC kept: the `id` its window gave it, and the path it is at.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeptFile {
@@ -780,6 +800,13 @@ pub enum ToWindow {
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         face: Option<RanFace>,
+    },
+    /// The owner's PCs a window on another device, such as a phone, may open a line to, this one
+    /// included, and the keys of the devices the owner took away. Sent only to such a window,
+    /// once it is caught up and whenever they change, and never kept in the conversation.
+    Pcs {
+        #[serde(flatten)]
+        known: KnownPcs,
     },
     /// Which of the owner's PCs holds the browser now. Sent only while PCs are linked, and never
     /// kept in the conversation.

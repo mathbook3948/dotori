@@ -50,20 +50,30 @@ export function deviceOf(kept: string | null): Device | null {
     : { key, device, name };
 }
 
-export function pcOf(kept: string | null): Pc | null {
-  const said = record(kept);
-  if (said === null) {
+function pcOf(said: unknown): Pc | null {
+  if (typeof said !== "object" || said === null) {
     return null;
   }
   const key = text(said, "key");
   const name = text(said, "name");
-  const address = text(said, "address");
+  const several: unknown = Reflect.get(said, "addresses");
+  const addresses = (
+    Array.isArray(several) ? several : [text(said, "address")]
+  ).filter((address): address is string => typeof address === "string");
   return key === null ||
     !PUBLIC_KEY.test(key) ||
     name === null ||
-    address === null
+    addresses.length === 0
     ? null
-    : { key, name, address };
+    : { key, name, addresses };
+}
+
+export function pcsOf(kept: string | null): readonly Pc[] {
+  const said = record(kept);
+  return (Array.isArray(said) ? said : [said]).flatMap((one: unknown) => {
+    const pc = pcOf(one);
+    return pc === null ? [] : [pc];
+  });
 }
 
 export function memoryVault(): Vault {
