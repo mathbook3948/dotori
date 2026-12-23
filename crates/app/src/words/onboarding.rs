@@ -1,9 +1,9 @@
 use dotori_connectors::sandbox::Blocked;
 
+use crate::identity;
+use crate::identity::Particle;
+use crate::identity::called;
 use crate::sandbox::Failure;
-use crate::window::identity;
-use crate::window::identity::Particle;
-use crate::window::identity::called;
 
 /// Strings of the onboarding window.
 #[derive(Debug)]

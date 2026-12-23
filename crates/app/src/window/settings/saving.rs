@@ -10,6 +10,8 @@ use gpui::SharedString;
 
 use crate::accounts;
 use crate::first_run::Step;
+use crate::identity;
+use crate::identity::Identity;
 use crate::secrets;
 use crate::settings::ASSISTANT_NAME;
 use crate::settings::ASSISTANT_NAME_LONGEST;
@@ -20,8 +22,6 @@ use crate::settings::PcSettings;
 use crate::settings::Settings;
 use crate::settings::checked_name;
 use crate::settings::optional_key;
-use crate::window::identity;
-use crate::window::identity::Identity;
 
 use super::ALL_PARTS;
 use super::ModelForm;

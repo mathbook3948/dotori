@@ -8,8 +8,8 @@ use dotori_mcp::card::Shown;
 use serde_json::Value;
 
 use crate::asked;
-use crate::window::identity::Particle;
-use crate::window::identity::called;
+use crate::identity::Particle;
+use crate::identity::called;
 use crate::words::words;
 
 use super::Answer;

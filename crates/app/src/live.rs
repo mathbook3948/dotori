@@ -42,6 +42,8 @@ use crate::first_run::FirstRun;
 use crate::fleet::Fleet;
 use crate::handoff::HandedOff;
 use crate::home::Home;
+use crate::identity;
+use crate::identity::Identity;
 use crate::language;
 use crate::main_session::MAIN_JOB;
 use crate::memory_search;
@@ -54,8 +56,6 @@ use crate::settings::Settings;
 use crate::settings::TELEGRAM_KEY;
 use crate::vault;
 use crate::vault::Vault;
-use crate::window::identity;
-use crate::window::identity::Identity;
 
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 

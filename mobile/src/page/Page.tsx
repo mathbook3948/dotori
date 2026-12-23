@@ -15,11 +15,7 @@ export function Page({
 }) {
   const styles = pageSheets[useScheme()];
   return (
-    <SafeAreaView
-      testID={testID}
-      edges={["top", "bottom"]}
-      style={styles.screen}
-    >
+    <SafeAreaView testID={testID} edges={["top"]} style={styles.screen}>
       <PageHead title={title} />
       {children}
     </SafeAreaView>

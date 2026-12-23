@@ -24,6 +24,7 @@ use crate::fleet::Listing;
 use crate::greeting;
 use crate::greeting::Greeting;
 use crate::handoff::HandedOff;
+use crate::identity;
 use crate::language;
 use crate::main_session::AgentApp;
 use crate::main_session::Fenced;
@@ -37,7 +38,6 @@ use crate::routines::RoutineChannel;
 use crate::routines::Routines;
 use crate::routines::RunRecord;
 use crate::vault::Vault;
-use crate::window::identity;
 
 /// The services a turn of the assistant is wired from.
 pub(super) struct Turn {

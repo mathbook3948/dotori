@@ -145,7 +145,7 @@ pub(super) async fn flush_every(route: Arc<Route>) {
     let mut every = time::interval(FLUSH_EVERY);
     loop {
         every.tick().await;
-        route.flush();
+        route.flush().await;
     }
 }
 
