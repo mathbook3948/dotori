@@ -488,7 +488,7 @@ pub(crate) const KOREAN: Chat = Chat {
         Failure::Unfinished => "모델이 답변을 제대로 보내지 않았어요",
         Failure::Other => "모델 서버가 요청을 거절했어요",
         Failure::NoAgent => {
-            "대화에 사용할 AI를 어느 PC에서도 찾지 못했어요. PC에 설치하거나 설정에서 다른 AI를 선택해 주세요."
+            "대화에 사용할 코딩 에이전트를 어느 PC에서도 찾지 못했어요. PC에 설치하거나 설정에서 다른 AI를 선택해 주세요."
         }
     },
     failure_reason_away: |failure| match failure {
@@ -502,7 +502,7 @@ pub(crate) const KOREAN: Chat = Chat {
             Some("모델 서버가 요청을 거절했어요. 이유는 PC의 대화창에서 확인해 보세요.")
         }
         Failure::NoAgent => Some(
-            "대화에 사용할 AI를 어느 PC에서도 찾지 못했어요. PC에 설치하거나 PC의 설정 창에서 다른 AI를 선택해 주세요.",
+            "대화에 사용할 코딩 에이전트를 어느 PC에서도 찾지 못했어요. PC에 설치하거나 PC의 설정 창에서 다른 AI를 선택해 주세요.",
         ),
         Failure::Busy | Failure::Unreachable | Failure::Unfinished => None,
     },
@@ -520,7 +520,7 @@ pub(crate) const KOREAN: Chat = Chat {
     },
     choose_account: "계정 선택",
     account: "계정",
-    stop_asking: "다음부터 자동 로그인",
+    stop_asking: "이 계정으로 자동 로그인",
     log_in_and_stop_asking: "로그인 (다음부터 자동)",
     log_in_as: |id| format!("{id} 계정으로 로그인"),
     log_in_without_id: "아이디 없는 계정으로 로그인",
@@ -779,7 +779,7 @@ pub(crate) const ENGLISH: Chat = Chat {
         Failure::Unfinished => "The model didn't give an answer I could use.",
         Failure::Other => "The model server didn't accept the request.",
         Failure::NoAgent => {
-            "No PC has the AI you chose for the chat. Install it, or choose another in settings."
+            "No PC has the coding agent you chose for the chat. Install it, or choose another in settings."
         }
     },
     failure_reason_away: |failure| match failure {
@@ -793,7 +793,7 @@ pub(crate) const ENGLISH: Chat = Chat {
             "The model server didn't accept the request. See why in the chat window on your PC.",
         ),
         Failure::NoAgent => Some(
-            "No PC has the AI you chose for the chat. Install it on a PC, or choose another in the settings window on your PC.",
+            "No PC has the coding agent you chose for the chat. Install it on a PC, or choose another in the settings window on your PC.",
         ),
         Failure::Busy | Failure::Unreachable | Failure::Unfinished => None,
     },
@@ -818,7 +818,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     },
     choose_account: "Choose an account",
     account: "Account",
-    stop_asking: "Log in automatically next time",
+    stop_asking: "Log in automatically with this account",
     log_in_and_stop_asking: "Log in (automatic next time)",
     log_in_as: |id| format!("Log in as {id}"),
     log_in_without_id: "Log in with the account without a username",

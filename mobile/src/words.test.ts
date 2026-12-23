@@ -1,24 +1,15 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { wordsFor } from "./words";
 
-const OFFHAND = [
-  "채팅창",
-  "허락",
-  "지우",
-  "지울",
-  "고르",
-  "골라",
-  "찾기",
-  "빼기",
-  "알아서",
-  "묻지 않",
-  "맡겨 주",
-  "닿지",
-  "다시 해 ",
-  "erase",
-  "Erase",
-  "without asking",
-];
+const OFFHAND = readFileSync(
+  join(import.meta.dir, "../../guards/offhand-words.txt"),
+  "utf8",
+)
+  .trim()
+  .split("\n")
+  .map((line) => line.trim().split(" = ")[0] ?? line);
 
 function strings(value: unknown): readonly string[] {
   if (typeof value === "string") {
@@ -32,8 +23,11 @@ function strings(value: unknown): readonly string[] {
 test("no string says offhand what has a settled word", () => {
   const said = [...strings(wordsFor("ko")), ...strings(wordsFor("en"))];
   expect(said.length).toBeGreaterThan(100);
+  expect(OFFHAND.length).toBeGreaterThan(20);
   expect(
-    said.filter((text) => OFFHAND.some((word) => text.includes(word))),
+    said.filter((text) =>
+      OFFHAND.some((word) => text.toLowerCase().includes(word)),
+    ),
   ).toEqual([]);
 });
 

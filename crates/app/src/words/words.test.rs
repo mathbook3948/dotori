@@ -479,33 +479,7 @@ fn a_way_to_go_on_is_suggested_rather_than_said_to_be_enough() {
     }
 }
 
-const OFFHAND: [(&str, &str); 25] = [
-    ("채팅창", "대화창"),
-    ("허락", "승인"),
-    ("허가", "승인"),
-    ("지우", "삭제"),
-    ("지울", "삭제"),
-    ("지워", "삭제"),
-    ("지웠", "삭제"),
-    ("고르", "선택"),
-    ("골라", "선택"),
-    ("고치", "수정"),
-    ("고쳐", "수정"),
-    ("고쳤", "수정"),
-    ("찾기", "검색"),
-    ("빼기", "제거"),
-    ("끝내기", "종료"),
-    ("알아서", "자동으로"),
-    ("묻지 않", "자동"),
-    ("안 물", "자동"),
-    ("맡겨 주", "입력, 저장"),
-    ("넣어 주세요. ", "입력해 주세요"),
-    ("닿지", "연결하지"),
-    ("다시 해 ", "다시 시도"),
-    ("erase", "delete"),
-    ("without asking", "automatically"),
-    ("Allow it", "Approve it"),
-];
+const OFFHAND: &str = include_str!("../../../../guards/offhand-words.txt");
 
 #[test]
 fn no_string_says_offhand_what_has_a_settled_word() {
@@ -520,8 +494,9 @@ fn no_string_says_offhand_what_has_a_settled_word() {
             .chain(functions)
             .flat_map(|(name, text)| {
                 OFFHAND
-                    .iter()
-                    .filter(|(said, _)| text.contains(said))
+                    .lines()
+                    .map(|line| line.split_once(" = ").expect("a word and the one to use"))
+                    .filter(|(said, _)| text.to_lowercase().contains(said))
                     .map(|(said, settled)| format!("{name} says {said}, not {settled}: {text}"))
                     .collect::<Vec<_>>()
             })

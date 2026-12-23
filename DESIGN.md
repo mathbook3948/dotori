@@ -469,7 +469,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Each fact is said once per screen. A button names its action, and nothing beside it says that again. A title, a label, a placeholder and a caption each add something the others do not; the one that only repeats goes.
 - A button or link that does something on the screen is the action itself, as short as it can be, such as 저장 or Save. It names what happens, never a bare 확인 or OK when a verb fits.
 - A choice reads on its own next to its row's label, to someone who has never seen the setting: the label names what is chosen and each choice names one answer to it, such as 승인이 필요한 작업 with 없음, 데이터 변경 and 모든 작업. Never the tail of a sentence, such as 바꿀 때만.
-- Words are those a well-made app uses in its settings, never offhand ones: 삭제, not 지우기; 승인, not 허락; 자동, not 알아서. `OFFHAND` in `words.test.rs` holds the ones with a settled word, and a new one joins it.
+- Words are those a well-made app uses in its settings, never offhand ones: 삭제, not 지우기; 승인, not 허락; 자동, not 알아서. `guards/offhand-words.txt` holds the ones with a settled word for the PC and the phone, and a new one joins it.
 - A sentence says what happens or what the owner can do next, such as "다시 연결하고 있어요".
 - Say what the owner can do. A negative is for something that truly cannot happen, and then it says why or what to do instead.
 - An error says what went wrong and how to fix it, in one or two short sentences, without blaming the owner.
