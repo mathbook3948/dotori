@@ -866,15 +866,27 @@ fn signal(running: &Running, signal: &str) {
     assert!(sent.success());
 }
 
+/// The PCs that ran a routine, as far as the record at `home` tells, once for each run.
 #[cfg(unix)]
-fn runs_heard(home: &Path) -> usize {
-    if !home.join("data").join("record").exists() {
-        return 0;
-    }
-    recorded(home)
-        .iter()
-        .filter(|line| line.contains("\"heard\"") && line.contains("\"id\":\"routine-"))
-        .count()
+fn runs_by(home: &Path) -> Vec<String> {
+    let Ok(files) = std::fs::read_dir(home.join("data").join("record")) else {
+        return Vec::new();
+    };
+    files
+        .map(|file| file.expect("a file").path())
+        .filter(|file| file.extension().is_some_and(|kind| kind == "sqlite3"))
+        .flat_map(|file| {
+            let record = rusqlite::Connection::open(file).expect("a record");
+            record.busy_timeout(WAIT).expect("waits");
+            let mut runs = record
+                .prepare("SELECT device FROM records WHERE kind = 'heard' AND channel = 'routine'")
+                .expect("runs");
+            runs.query_map([], |row| row.get(0))
+                .expect("read")
+                .map(|device| device.expect("a device"))
+                .collect::<Vec<String>>()
+        })
+        .collect()
 }
 
 /// When the PC at `home` last ran its one routine, as far as it knows.
@@ -954,21 +966,28 @@ async fn a_pc_that_wakes_apart_does_not_run_a_routine_the_other_pc_ran_while_it_
         jiff::Timestamp::now().as_millisecond() < slot,
         "it sleeps before the routine's time"
     );
-    until("the first PC runs the routine", || runs_heard(&first) == 1).await;
+    until("the first PC runs the routine", || {
+        runs_by(&first).len() == 1
+    })
+    .await;
     signal(&running, "-STOP");
+    let ran = runs_by(&first);
     signal(&later_running, "-CONT");
     until("the PC that woke runs the assistant alone", || {
         holds_main(&later)
     })
     .await;
     time::sleep(Duration::from_secs(3)).await;
-    let apart = runs_heard(&later);
+    let apart = runs_by(&later);
     signal(&running, "-CONT");
-    assert_eq!(apart, 0, "it cannot know whether the first PC ran it");
+    assert!(
+        apart.is_empty() || apart == ran,
+        "it runs nothing itself, though the first PC's run may have come over: {apart:?}"
+    );
 
     until("the PC that woke learns of the run", || {
-        last_run(&later) == slot && runs_heard(&later) == 1
+        last_run(&later) == slot && runs_by(&later) == ran
     })
     .await;
-    assert_eq!(runs_heard(&first), 1);
+    assert_eq!(runs_by(&first), ran);
 }

@@ -68,6 +68,8 @@ pub struct HubConfig {
 pub struct Heard {
     pub public_key: String,
     pub device: String,
+    /// The number of the line it came on. Later lines have higher numbers.
+    pub line: u64,
     pub message: Value,
 }
 
@@ -148,6 +150,7 @@ pub struct Hub {
     seen: Mutex<Seen>,
     heard: mpsc::UnboundedSender<Heard>,
     next: AtomicU64,
+    ended_before: AtomicU64,
     listening: Mutex<Option<(SocketAddr, tokio::task::AbortHandle)>>,
     address: Mutex<Option<String>>,
     kept: Mutex<Book>,
@@ -200,6 +203,7 @@ impl Hub {
             seen: Mutex::new(seen),
             heard,
             next: AtomicU64::new(1),
+            ended_before: AtomicU64::new(0),
             listening: Mutex::new(None),
             kept: Mutex::new(Book::default()),
             shared: Mutex::new(None),
@@ -441,9 +445,18 @@ impl Hub {
     /// Ends every line now, so each PC links again. A line from before a sleep can look alive
     /// here long after the other PC gave up on it.
     pub fn hang_up_all(&self) {
-        for line in self.lines.lock().expect("unpoisoned").values() {
+        let lines = self.lines.lock().expect("unpoisoned");
+        self.ended_before
+            .store(self.next.load(Ordering::SeqCst), Ordering::SeqCst);
+        for line in lines.values() {
             line.outbox.hang_up();
         }
+    }
+
+    /// Whether `heard` came on a line that `hang_up_all` ended. Nothing tells how long ago such a
+    /// message was sent, so it says nothing of how its PC stands now.
+    pub fn from_ended_line(&self, heard: &Heard) -> bool {
+        heard.line < self.ended_before.load(Ordering::SeqCst)
     }
 
     /// The number of the way that leads to the PC with `key` while it is reached. A PC that

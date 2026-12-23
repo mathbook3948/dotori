@@ -314,6 +314,7 @@ async fn the_main_pcs_facts_reach_the_other_pc_which_finds_them_and_writes_nothi
     ] {
         assert!(
             !other.replication.hear(&Heard {
+                line: 0,
                 public_key: main.linked.own.clone(),
                 device: main.name.clone(),
                 message: old,
@@ -563,6 +564,7 @@ async fn two_copies_of_the_graph_arriving_at_once_leave_the_last_one_in() {
             async move {
                 replication
                     .take(Heard {
+                        line: 0,
                         public_key,
                         device: String::from("main"),
                         message,

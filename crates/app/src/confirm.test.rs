@@ -236,6 +236,7 @@ async fn a_declined_call_never_runs() {
 #[test]
 fn a_decision_passed_on_by_another_pc_reads_back() {
     let from = |message: Value| Heard {
+        line: 0,
         public_key: String::from("k"),
         device: String::from("d"),
         message,
