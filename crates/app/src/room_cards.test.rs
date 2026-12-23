@@ -231,20 +231,19 @@ async fn a_call_asked_in_a_chat_room_goes_there_as_the_window_shows_it() {
 
     let (place, card) = desk.posted().await;
     assert_eq!(place, Place::new("C1/10.5"));
-    assert_eq!(card.title, "Dotori가 이 일을 해도 될지 물어요");
+    assert_eq!(card.title, "이 작업을 실행할까요?");
     assert_eq!(
         card.rows,
         [
             (
-                String::from("하는 일"),
+                String::from("목적"),
                 String::from("폴더의 파일을 모두 보여 줘요")
             ),
             (String::from("명령"), String::from("ls -la")),
         ]
     );
-    assert!(!card.cut);
     assert!(card.notes.is_empty(), "no note about the sandbox");
-    assert_eq!(labels(&card), ["거절", "허락"]);
+    assert_eq!(labels(&card), ["거절", "승인"]);
     assert!(card.buttons[1].primary);
 }
 
@@ -267,7 +266,7 @@ async fn a_click_at_a_marked_point_is_allowed_only_in_the_window_that_shows_the_
     assert_eq!(
         card.rows,
         [(
-            String::from("할 일"),
+            String::from("작업"),
             String::from("KakaoTalk에서 사진에 표시한 곳 누르기")
         )],
         "the picture never goes as words"
@@ -295,7 +294,7 @@ async fn a_card_names_the_assistant_as_the_settings_call_it_now() {
     );
 
     let (_, card) = desk.posted().await;
-    assert_eq!(card.title, "별이 이 일을 해도 될지 물어요");
+    assert_eq!(card.title, "이 작업을 실행할까요?");
 }
 
 #[tokio::test]
@@ -317,9 +316,9 @@ async fn a_card_in_a_chat_room_speaks_english_when_dotori_does() {
         [(String::from("Command"), String::from("ls -la")),]
     );
     assert!(card.notes.is_empty(), "no note about the sandbox");
-    assert_eq!(labels(&card), ["Decline", "Allow"]);
+    assert_eq!(labels(&card), ["Decline", "Approve"]);
     desk.cards.decided(7, Some(true));
-    assert_eq!(desk.settled().await.2, "김민지 allowed it");
+    assert_eq!(desk.settled().await.2, "김민지 approved it");
     desk.cards.ask(from("slack"), 8, "mail__send", "{}");
     desk.posted().await;
     desk.cards.decided(8, None);
@@ -356,8 +355,7 @@ async fn a_long_value_is_shortened_and_the_card_says_the_window_shows_it_whole()
     );
 
     let (_, card) = desk.posted().await;
-    assert!(card.cut);
-    assert!(card.text(None, 4000).contains(card::WHOLE_ON_PC));
+    assert_eq!(card.notes, ["전체 내용은 PC의 대화창에서 확인해 보세요"]);
 }
 
 #[tokio::test]
@@ -385,7 +383,7 @@ async fn the_owners_press_decides_as_a_window_would_and_the_card_says_who() {
     let (posted, kept, said) = desk.settled().await;
     assert_eq!(posted.message, "1");
     assert_eq!(kept, Some(card));
-    assert_eq!(said, "김민지 님이 허락했어요");
+    assert_eq!(said, "김민지 님이 승인했어요");
 }
 
 #[tokio::test]
@@ -447,13 +445,13 @@ async fn a_call_that_no_longer_waits_says_it_can_no_longer_be_done() {
     desk.app.lapsed(7);
     assert_eq!(
         desk.settled().await.2,
-        "이제 할 수 없어요. 다시 부탁해 보세요."
+        "요청이 만료됐어요. 다시 부탁해 보세요."
     );
     desk.cards.lapse_calls();
     let (posted, _, said) = desk.settled().await;
     assert_eq!(
         (posted.message.as_str(), said.as_str()),
-        ("2", "이제 할 수 없어요. 다시 부탁해 보세요.")
+        ("2", "요청이 만료됐어요. 다시 부탁해 보세요.")
     );
 }
 
@@ -465,7 +463,7 @@ async fn a_call_decided_before_its_card_was_posted_is_settled_once_it_is() {
     desk.cards.decided(7, Some(true));
 
     desk.posted().await;
-    assert_eq!(desk.settled().await.2, "김민지 님이 허락했어요");
+    assert_eq!(desk.settled().await.2, "김민지 님이 승인했어요");
 }
 
 #[tokio::test]
@@ -475,7 +473,6 @@ async fn a_press_on_a_card_from_before_dotori_started_says_it_can_no_longer_be_d
         tag: card::tag().expect("random"),
         title: String::new(),
         rows: Vec::new(),
-        cut: false,
         notes: Vec::new(),
         buttons: Vec::new(),
     };
@@ -485,7 +482,7 @@ async fn a_press_on_a_card_from_before_dotori_started_says_it_can_no_longer_be_d
     let (posted, card, said) = desk.settled().await;
     assert_eq!(posted.message, "9");
     assert_eq!(card, None);
-    assert_eq!(said, "이제 할 수 없어요. 다시 부탁해 보세요.");
+    assert_eq!(said, "요청이 만료됐어요. 다시 부탁해 보세요.");
 }
 
 struct Ran;
@@ -538,7 +535,7 @@ async fn a_window_answer_first_closes_the_rooms_card_and_a_later_press_changes_n
         "the window decides"
     );
 
-    assert_eq!(desk.settled().await.2, "김민지 님이 허락했어요");
+    assert_eq!(desk.settled().await.2, "김민지 님이 승인했어요");
     desk.press(&card, 0, "1");
     time::sleep(Duration::from_millis(50)).await;
     assert!(decisions.try_recv().is_err(), "the press came second");
@@ -585,13 +582,10 @@ async fn a_log_in_card_offers_to_stop_asking_and_answers_the_browser_as_the_wind
     assert_eq!(
         card.notes,
         [String::from(
-            "Dotori가 login.coupang.com/login 로그인 칸에 직접 채워 넣어요. 대화하는 AI는 비밀번호를 보지 못해요."
+            "Dotori가 login.coupang.com/login에 직접 입력해요. AI에게는 비밀번호를 보여 주지 않아요."
         )]
     );
-    assert_eq!(
-        labels(&card),
-        ["거절", "로그인", "로그인, 다음부터 묻지 않기"]
-    );
+    assert_eq!(labels(&card), ["거절", "로그인", "로그인 (다음부터 자동)"]);
 
     desk.press(&card, 2, "1");
     let line = time::timeout(WAIT, desk.screen.recv())
@@ -607,7 +601,7 @@ async fn a_log_in_card_offers_to_stop_asking_and_answers_the_browser_as_the_wind
             site: String::from("쿠팡"),
         }),
     );
-    assert_eq!(desk.settled().await.2, "김민지 님이 허락했어요");
+    assert_eq!(desk.settled().await.2, "김민지 님이 승인했어요");
 }
 
 #[tokio::test]
@@ -627,7 +621,7 @@ async fn several_accounts_get_a_button_each_with_the_whole_id_and_no_trust() {
         Place::new("C1/10.5"),
         "a log-in card stays where it was asked"
     );
-    assert_eq!(card.rows[0].0, "계정 고르기");
+    assert_eq!(card.rows[0].0, "계정 선택");
     assert_eq!(
         labels(&card),
         [
@@ -672,7 +666,7 @@ async fn a_log_in_card_that_waited_too_long_says_it_can_no_longer_be_done() {
 
     assert_eq!(
         desk.settled().await.2,
-        "이제 할 수 없어요. 다시 부탁해 보세요."
+        "요청이 만료됐어요. 다시 부탁해 보세요."
     );
 }
 
@@ -710,13 +704,13 @@ async fn a_card_that_takes_typed_values_only_tells_the_room_the_window_shows_it(
 
     assert_eq!(
         note.title,
-        "PC의 Dotori 창에 bank.example.com 입력 카드를 띄웠어요"
+        "PC의 Dotori 창에 bank.example.com 입력 카드를 표시했어요"
     );
     assert_eq!(
         log_in.title,
-        "PC의 Dotori 창에 bank.example.com 로그인 카드를 띄웠어요"
+        "PC의 Dotori 창에 bank.example.com 로그인 카드를 표시했어요"
     );
-    assert_eq!(plain.title, "PC의 Dotori 창에 입력 카드를 띄웠어요");
+    assert_eq!(plain.title, "PC의 Dotori 창에 입력 카드를 표시했어요");
     for card in [note, log_in, plain] {
         assert!(card.rows.is_empty() && card.notes.is_empty() && card.buttons.is_empty());
         let text = card.text(None, 4000);
@@ -749,7 +743,7 @@ async fn a_shared_room_gets_only_a_pointer_and_the_card_goes_to_the_owners_direc
     assert_eq!(direct, Place::new("@owner"));
     assert_eq!(card.rows[0].1, "cat ~/secret");
     assert_eq!(room, Place::new("C1/10.5"));
-    assert_eq!(pointer.title, "확인할 일을 DM으로 보냈어요");
+    assert_eq!(pointer.title, "승인 요청을 DM으로 보냈어요");
     assert!(pointer.rows.is_empty() && pointer.notes.is_empty() && pointer.buttons.is_empty());
 
     desk.press(&card, 1, "1");
@@ -768,7 +762,7 @@ async fn a_shared_room_gets_only_a_pointer_and_the_card_goes_to_the_owners_direc
     assert!(
         settled
             .iter()
-            .all(|(_, _, said)| said == "김민지 님이 허락했어요")
+            .all(|(_, _, said)| said == "김민지 님이 승인했어요")
     );
 }
 
@@ -837,7 +831,7 @@ async fn thirty_accounts_show_a_few_and_leave_the_rest_to_the_window() {
     assert_eq!(card.rows[0].1.lines().count(), MOST_ACCOUNTS);
     assert!(
         card.notes
-            .contains(&String::from("나머지는 PC의 Dotori 창에서 골라 주세요"))
+            .contains(&String::from("나머지는 PC의 Dotori 창에서 선택해 주세요"))
     );
 }
 
@@ -868,8 +862,8 @@ async fn missed_lines_settle_the_cards_by_what_became_of_each_call() {
 
     let mut settled = [desk.settled().await, desk.settled().await];
     settled.sort_by(|one, other| one.0.message.cmp(&other.0.message));
-    assert_eq!(settled[0].2, "김민지 님이 허락했어요");
-    assert_eq!(settled[1].2, "이제 할 수 없어요. 다시 부탁해 보세요.");
+    assert_eq!(settled[0].2, "김민지 님이 승인했어요");
+    assert_eq!(settled[1].2, "요청이 만료됐어요. 다시 부탁해 보세요.");
     time::sleep(Duration::from_millis(50)).await;
     assert!(
         desk.seen.settles.try_recv().is_err(),
@@ -894,12 +888,12 @@ async fn a_failure_goes_to_the_room_the_owner_spoke_in_with_a_button_to_try_agai
 
     let (place, card) = desk.posted().await;
     assert_eq!(place, Place::new("C1/10.5"));
-    assert_eq!(card.title, "답하지 못했어요");
+    assert_eq!(card.title, "답변하지 못했어요");
     assert_eq!(
         card.notes,
-        ["모델 서버가 지금 붐벼요. 잠시 뒤에 다시 시도해 보세요."]
+        ["지금 모델 서버에 요청이 많아요. 잠시 뒤에 다시 시도해 보세요."]
     );
-    assert_eq!(labels(&card), ["다시 해 보기"]);
+    assert_eq!(labels(&card), ["다시 시도"]);
     assert!(card.buttons[0].primary);
 }
 
@@ -913,7 +907,7 @@ async fn a_rejected_key_has_no_button_and_says_where_to_fix_it() {
     assert!(card.buttons.is_empty());
     assert_eq!(
         card.notes,
-        ["모델 서버가 키를 받지 않았어요. PC의 설정 창에서 키를 다시 넣어 주세요."]
+        ["모델 서버가 API 키를 거절했어요. PC의 설정 창에서 키를 다시 입력해 주세요."]
     );
 }
 
@@ -946,7 +940,7 @@ async fn the_owners_press_tries_again_and_the_card_says_who_did() {
     let (posted, kept, said) = desk.settled().await;
     assert_eq!(posted.message, "1");
     assert_eq!(kept, Some(card));
-    assert_eq!(said, "김민지 님이 다시 해 봤어요");
+    assert_eq!(said, "김민지 님이 다시 시도했어요");
 }
 
 #[tokio::test]
@@ -976,7 +970,7 @@ async fn a_try_from_the_window_settles_the_rooms_card_too() {
 
     desk.app.retried();
 
-    assert_eq!(desk.settled().await.2, "김민지 님이 다시 해 봤어요");
+    assert_eq!(desk.settled().await.2, "김민지 님이 다시 시도했어요");
 }
 
 #[tokio::test]
@@ -1042,7 +1036,7 @@ async fn only_the_newest_failure_card_keeps_its_button() {
         ("1", Some(first), String::new())
     );
     let (_, second) = desk.posted().await;
-    assert_eq!(labels(&second), ["다시 해 보기"]);
+    assert_eq!(labels(&second), ["다시 시도"]);
 }
 
 #[tokio::test]
@@ -1064,7 +1058,7 @@ async fn a_skill_asked_in_a_chat_room_goes_there_as_plain_rows_without_the_tool_
     desk.cards.ask(from("slack"), 7, "add_skill", &input);
 
     let (_, card) = desk.posted().await;
-    assert_eq!(card.title, "Dotori가 이 스킬을 만들어도 될지 물어요");
+    assert_eq!(card.title, "이 스킬을 만들까요?");
     assert_eq!(
         card.rows,
         [
@@ -1073,7 +1067,7 @@ async fn a_skill_asked_in_a_chat_room_goes_there_as_plain_rows_without_the_tool_
         ],
         "no row names the tool or holds the instructions"
     );
-    assert_eq!(labels(&card), ["거절", "허락"]);
+    assert_eq!(labels(&card), ["거절", "승인"]);
 }
 
 #[tokio::test]

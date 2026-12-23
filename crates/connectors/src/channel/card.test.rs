@@ -3,20 +3,22 @@ use super::*;
 fn card() -> Card {
     Card {
         tag: String::from("00112233445566778899aabb"),
-        title: String::from("dotori가 이 일을 해도 될지 물어요"),
+        title: String::from("이 작업을 실행할까요?"),
         rows: vec![
             (String::from("도구"), String::from("명령 실행")),
             (String::from("명령"), String::from("ls\n-la")),
         ],
-        cut: true,
-        notes: vec![String::from("허락하면 바로 실행해요")],
+        notes: vec![
+            String::from("전체 내용은 PC의 대화창에서 확인해 보세요"),
+            String::from("승인하면 바로 실행해요"),
+        ],
         buttons: vec![
             Button {
                 label: String::from("거절"),
                 primary: false,
             },
             Button {
-                label: String::from("허락"),
+                label: String::from("승인"),
                 primary: true,
             },
         ],
@@ -24,10 +26,10 @@ fn card() -> Card {
 }
 
 #[test]
-fn a_card_reads_as_its_title_rows_and_notes_and_says_when_it_was_shortened() {
+fn a_card_reads_as_its_title_rows_and_notes() {
     assert_eq!(
         card().text(None, 2000),
-        "dotori가 이 일을 해도 될지 물어요\n\n도구: 명령 실행\n\n명령\nls\n-la\n\n전체 보기는 PC의 dotori 창에서 해요\n\n허락하면 바로 실행해요"
+        "이 작업을 실행할까요?\n\n도구: 명령 실행\n\n명령\nls\n-la\n\n전체 내용은 PC의 대화창에서 확인해 보세요\n\n승인하면 바로 실행해요"
     );
 }
 
@@ -36,10 +38,10 @@ fn a_settled_card_keeps_what_it_said_within_the_limit() {
     let mut long = card();
     long.rows[1].1 = "가".repeat(3000);
 
-    let text = long.text(Some("김민지 님이 허락했어요"), 2000);
+    let text = long.text(Some("김민지 님이 승인했어요"), 2000);
 
     assert_eq!(text.chars().count(), 2000);
-    assert!(text.ends_with("…\n\n김민지 님이 허락했어요"));
+    assert!(text.ends_with("…\n\n김민지 님이 승인했어요"));
 }
 
 #[test]
@@ -76,7 +78,7 @@ fn a_long_label_is_cut() {
 
     assert_eq!(labels[0].chars().count(), LABEL);
     assert!(labels[0].ends_with('…'));
-    assert_eq!(labels[1], "허락");
+    assert_eq!(labels[1], "승인");
 }
 
 #[test]

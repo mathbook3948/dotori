@@ -16,8 +16,6 @@ use crate::channel::link::Link;
 
 use crate::channel::room::Rooms;
 
-/// What a shortened card says at its end, since only the window shows a value whole.
-pub const WHOLE_ON_PC: &str = "전체 보기는 PC의 dotori 창에서 해요";
 const TOKEN_BYTES: usize = 12;
 const LABEL: usize = 70;
 const REFUSALS_KEPT: usize = 1024;
@@ -28,8 +26,6 @@ pub struct Card {
     pub tag: String,
     pub title: String,
     pub rows: Vec<(String, String)>,
-    /// Some value was shortened.
-    pub cut: bool,
     pub notes: Vec<String>,
     pub buttons: Vec<Button>,
 }
@@ -130,9 +126,6 @@ impl Card {
                 format!("{label}: {value}")
             });
         }
-        if self.cut {
-            lines.push(String::from(WHOLE_ON_PC));
-        }
         lines.extend(self.notes.iter().cloned());
         let tail = said
             .filter(|said| !said.is_empty())
@@ -160,10 +153,9 @@ pub fn tag() -> Result<String, String> {
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-/// What someone other than the owner is told, only them, when they press a card's button.
-pub fn only_owner(owner: &str) -> String {
-    format!("이 버튼은 {owner} 님만 누를 수 있어요")
-}
+/// What someone other than the owner is told, only them, when they press a card's button, given
+/// the owner's name. It is asked for at each press, so it follows the owner's language.
+pub type OnlyOwner = fn(&str) -> String;
 
 /// `text` cut to at most `limit` characters, ending with `…` when cut.
 pub fn cut(text: &str, limit: usize) -> String {

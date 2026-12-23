@@ -18,6 +18,10 @@ use super::messages::Clicked;
 use super::messages::keyboard;
 use super::*;
 
+fn only_owner(owner: &str) -> String {
+    format!("이 버튼은 {owner} 님만 누를 수 있어요")
+}
+
 const OWNER: i64 = 42;
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -169,7 +173,7 @@ fn many_short_lines_part_before_telegram_counts_too_many_blocks() {
 
 #[test]
 fn the_config_hides_its_token() {
-    let config = TelegramConfig::new("123:secret-token", OWNER);
+    let config = TelegramConfig::new("123:secret-token", OWNER, only_owner);
 
     assert!(!format!("{config:?}").contains("secret-token"));
 }
@@ -190,7 +194,7 @@ async fn the_owners_message_reaches_the_inbox_and_a_reply_answers_it() {
         (200, Box::leak(update.into_boxed_str())),
     ])
     .await;
-    let mut config = TelegramConfig::new("123:t", OWNER);
+    let mut config = TelegramConfig::new("123:t", OWNER, only_owner);
     config.api_base = base;
     let channel = Arc::new(TelegramChannel::new(config).expect("made"));
     let (tx, mut inbox) = mpsc::unbounded_channel();
@@ -218,7 +222,7 @@ async fn the_owners_message_reaches_the_inbox_and_a_reply_answers_it() {
 #[tokio::test]
 async fn a_reply_in_a_group_answers_the_mention_in_rich_markdown() {
     let (base, mut requests) = mock::serve(vec![(200, r#"{"ok":true,"result":{}}"#)]).await;
-    let mut config = TelegramConfig::new("123:t", OWNER);
+    let mut config = TelegramConfig::new("123:t", OWNER, only_owner);
     config.api_base = base;
     let channel = TelegramChannel::new(config).expect("made");
 
@@ -249,7 +253,7 @@ async fn a_reply_in_a_group_answers_the_mention_in_rich_markdown() {
 async fn a_token_telegram_does_not_know_is_shown_and_tried_again_later() {
     let unknown = r#"{"ok":false,"description":"Unauthorized"}"#;
     let (base, mut requests) = mock::serve(vec![(401, unknown), (401, unknown)]).await;
-    let mut config = TelegramConfig::new("123:bad", OWNER);
+    let mut config = TelegramConfig::new("123:bad", OWNER, only_owner);
     config.api_base = base;
     config.pace = link::quick();
     let channel = Arc::new(TelegramChannel::new(config).expect("made"));
@@ -282,7 +286,7 @@ async fn a_bot_read_elsewhere_is_shown_and_becomes_up_once_it_is_free() {
         ),
     ])
     .await;
-    let mut config = TelegramConfig::new("123:t", OWNER);
+    let mut config = TelegramConfig::new("123:t", OWNER, only_owner);
     config.api_base = base;
     config.pace = link::quick();
     let channel = Arc::new(TelegramChannel::new(config).expect("made"));
@@ -342,12 +346,11 @@ fn log_in_card() -> Card {
         tag: String::from("00112233445566778899aabb"),
         title: String::from("금고의 nid.naver.com (네이버) 계정으로 로그인해도 될까요?"),
         rows: vec![(String::from("계정"), String::from("minji"))],
-        cut: false,
         notes: Vec::new(),
         buttons: vec![
             button("거절", false),
             button("로그인", true),
-            button("로그인, 다음부터 묻지 않기", false),
+            button("로그인 (다음부터 자동)", false),
         ],
     }
 }
@@ -375,7 +378,7 @@ fn a_card_with_more_than_two_buttons_puts_each_on_its_own_row() {
     assert_eq!(three["inline_keyboard"].as_array().expect("rows").len(), 3);
     assert_eq!(
         three["inline_keyboard"][2][0],
-        json!({ "text": "로그인, 다음부터 묻지 않기", "callback_data": "00112233445566778899aabb:2" })
+        json!({ "text": "로그인 (다음부터 자동)", "callback_data": "00112233445566778899aabb:2" })
     );
     assert_eq!(two["inline_keyboard"][0].as_array().expect("row").len(), 2);
 }
@@ -427,7 +430,7 @@ async fn only_the_owners_press_is_passed_on_and_anyone_else_is_told_only_them() 
         (200, r#"{"ok":true,"result":true}"#),
     ])
     .await;
-    let mut config = TelegramConfig::new("123:t", OWNER);
+    let mut config = TelegramConfig::new("123:t", OWNER, only_owner);
     config.api_base = base;
     let channel = Arc::new(TelegramChannel::new(config).expect("made"));
     let mut presses = channel.presses();
@@ -503,7 +506,7 @@ async fn a_card_is_posted_with_its_keyboard_and_settled_by_editing_it_away() {
         (200, r#"{"ok":true,"result":{"message_id":77}}"#),
     ])
     .await;
-    let mut config = TelegramConfig::new("123:t", OWNER);
+    let mut config = TelegramConfig::new("123:t", OWNER, only_owner);
     config.api_base = base;
     let channel = TelegramChannel::new(config).expect("made");
 
@@ -515,7 +518,7 @@ async fn a_card_is_posted_with_its_keyboard_and_settled_by_editing_it_away() {
         .settle(
             posted.clone(),
             Some(log_in_card()),
-            String::from("민지 님이 허락했어요"),
+            String::from("민지 님이 승인했어요"),
         )
         .await
         .expect("settled");
@@ -544,7 +547,7 @@ async fn a_card_is_posted_with_its_keyboard_and_settled_by_editing_it_away() {
         edited["text"]
             .as_str()
             .expect("text")
-            .ends_with("\n\n민지 님이 허락했어요")
+            .ends_with("\n\n민지 님이 승인했어요")
     );
 }
 
@@ -574,7 +577,7 @@ fn thirty_accounts_keep_the_decline_button_on_the_keyboard() {
 async fn a_card_settled_with_nothing_to_say_is_edited_without_a_trailing_line() {
     let (base, mut requests) =
         mock::serve(vec![(200, r#"{"ok":true,"result":{"message_id":77}}"#)]).await;
-    let mut config = TelegramConfig::new("123:t", OWNER);
+    let mut config = TelegramConfig::new("123:t", OWNER, only_owner);
     config.api_base = base;
     let channel = TelegramChannel::new(config).expect("made");
     let posted = Posted {
@@ -599,7 +602,7 @@ async fn a_group_is_named_by_its_title_and_the_private_chat_as_direct() {
         r#"{"ok":true,"result":{"id":-100,"type":"supergroup","title":"Family"}}"#,
     )])
     .await;
-    let mut config = TelegramConfig::new("123:t", OWNER);
+    let mut config = TelegramConfig::new("123:t", OWNER, only_owner);
     config.api_base = base;
     let channel = TelegramChannel::new(config).expect("made");
 
@@ -625,7 +628,8 @@ async fn a_group_is_named_by_its_title_and_the_private_chat_as_direct() {
 
 #[test]
 fn a_new_group_title_replaces_the_kept_one() {
-    let channel = TelegramChannel::new(TelegramConfig::new("123:t", OWNER)).expect("made");
+    let channel =
+        TelegramChannel::new(TelegramConfig::new("123:t", OWNER, only_owner)).expect("made");
     channel.learn_title(&json!({ "id": -100, "type": "group", "title": "Family" }));
     channel.learn_title(&json!({ "id": -100, "type": "group", "title": "Home" }));
     channel.learn_title(&json!({ "id": OWNER, "type": "private", "first_name": "Yuno" }));
@@ -728,7 +732,7 @@ async fn a_sent_file_is_fetched_and_heard_by_its_path() {
         ("/file/", String::from("%PDF-1.7 body")),
     ])
     .await;
-    let mut config = TelegramConfig::new("123:t", OWNER);
+    let mut config = TelegramConfig::new("123:t", OWNER, only_owner);
     config.api_base = base;
     let channel = Arc::new(TelegramChannel::new(config).expect("made"));
     let (tx, mut inbox) = mpsc::unbounded_channel();
@@ -840,7 +844,8 @@ async fn routed(
 
 #[tokio::test]
 async fn a_file_past_what_bots_may_fetch_is_named_without_asking_for_it() {
-    let channel = TelegramChannel::new(TelegramConfig::new("123:t", OWNER)).expect("made");
+    let channel =
+        TelegramChannel::new(TelegramConfig::new("123:t", OWNER, only_owner)).expect("made");
 
     let (fetched, missed) = files::fetch(vec![channel.offered(Sent {
         id: String::from("big"),
@@ -878,7 +883,7 @@ async fn files_go_after_the_text_and_a_picture_goes_as_a_photo() {
         (200, r#"{"ok":true,"result":{}}"#),
     ])
     .await;
-    let mut config = TelegramConfig::new("123:t", OWNER);
+    let mut config = TelegramConfig::new("123:t", OWNER, only_owner);
     config.api_base = base;
     let channel = TelegramChannel::new(config).expect("made");
     let png = file_at("chart.png", b"\x89PNG\r\n\x1a\n chart");
@@ -925,7 +930,7 @@ async fn files_go_after_the_text_and_a_picture_goes_as_a_photo() {
 #[tokio::test]
 async fn a_file_larger_than_telegram_takes_is_named_and_not_sent() {
     let (base, mut requests) = mock::serve(vec![(200, r#"{"ok":true,"result":{}}"#)]).await;
-    let mut config = TelegramConfig::new("123:t", OWNER);
+    let mut config = TelegramConfig::new("123:t", OWNER, only_owner);
     config.api_base = base;
     let channel = TelegramChannel::new(config).expect("made");
     let big = file_at("movie.mp4", b"");
@@ -958,7 +963,7 @@ async fn a_file_larger_than_telegram_takes_is_named_and_not_sent() {
 async fn a_photo_that_may_have_gone_is_not_sent_again_as_a_document() {
     let (base, mut requests) =
         mock::serve(vec![(502, r#"{"ok":false,"description":"Bad Gateway"}"#)]).await;
-    let mut config = TelegramConfig::new("123:t", OWNER);
+    let mut config = TelegramConfig::new("123:t", OWNER, only_owner);
     config.api_base = base;
     let channel = TelegramChannel::new(config).expect("made");
     let png = file_at("chart-once.png", b"\x89PNG\r\n\x1a\n chart");

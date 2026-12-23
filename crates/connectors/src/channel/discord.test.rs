@@ -40,6 +40,10 @@ use super::rooms::everyone_sees;
 use super::rooms::server_rooms;
 use super::*;
 
+fn only_owner(owner: &str) -> String {
+    format!("이 버튼은 {owner} 님만 누를 수 있어요")
+}
+
 const WAIT: Duration = Duration::from_secs(5);
 const OWNER: &str = "111";
 const BOT: &str = "999";
@@ -240,7 +244,10 @@ fn long_replies_break_between_blocks_and_blank_text_sends_nothing() {
 
 #[test]
 fn the_config_hides_its_token() {
-    let shown = format!("{:?}", DiscordConfig::new("secret-token", OWNER));
+    let shown = format!(
+        "{:?}",
+        DiscordConfig::new("secret-token", OWNER, only_owner)
+    );
     assert!(!shown.contains("secret-token"));
 }
 
@@ -261,7 +268,7 @@ async fn the_owners_mention_reaches_the_inbox_and_heartbeats_keep_the_gateway() 
         (200, r#"{"id":"1","approximate_member_count":40}"#),
     ])
     .await;
-    let mut config = DiscordConfig::new("bot-token", OWNER);
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
     config.api_base = base;
     let channel = Arc::new(DiscordChannel::new(config).expect("built"));
     let (tx, mut rx) = mpsc::unbounded_channel();
@@ -327,7 +334,7 @@ async fn the_owners_mention_reaches_the_inbox_and_heartbeats_keep_the_gateway() 
 async fn a_reply_answers_the_mention_without_pinging_anyone() {
     let (base, mut requests) =
         mock::serve(vec![(200, r#"{"id":"600"}"#), (200, r#"{"id":"601"}"#)]).await;
-    let mut config = DiscordConfig::new("bot-token", OWNER);
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
 
@@ -359,7 +366,7 @@ async fn a_private_answer_opens_the_owners_direct_messages_once() {
         (200, r#"{"id":"2"}"#),
     ])
     .await;
-    let mut config = DiscordConfig::new("bot-token", OWNER);
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
 
@@ -394,7 +401,7 @@ async fn a_private_answer_opens_the_owners_direct_messages_once() {
 async fn a_token_discord_refuses_is_shown_and_tried_again_later() {
     let refused = r#"{"message":"401: Unauthorized","code":0}"#;
     let (base, mut requests) = mock::serve(vec![(401, refused), (401, refused)]).await;
-    let mut config = DiscordConfig::new("bad", OWNER);
+    let mut config = DiscordConfig::new("bad", OWNER, only_owner);
     config.api_base = base;
     config.pace = link::quick();
     let channel = Arc::new(DiscordChannel::new(config).expect("built"));
@@ -430,7 +437,7 @@ async fn a_missing_message_content_intent_is_turned_on_with_the_bots_own_token()
         (200, leaked(format!(r#"{{"url":"{welcoming}"}}"#))),
     ])
     .await;
-    let mut config = DiscordConfig::new("bot-token", OWNER);
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
     config.api_base = base;
     config.pace = link::quick();
     let channel = Arc::new(DiscordChannel::new(config).expect("built"));
@@ -466,7 +473,7 @@ async fn a_message_content_intent_it_cannot_turn_on_is_shown_until_the_owner_tur
         (200, leaked(format!(r#"{{"url":"{welcoming}"}}"#))),
     ])
     .await;
-    let mut config = DiscordConfig::new("bot-token", OWNER);
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
     config.api_base = base;
     config.pace = link::quick();
     let channel = Arc::new(DiscordChannel::new(config).expect("built"));
@@ -496,7 +503,7 @@ async fn a_gateway_that_asks_to_reconnect_is_resumed_where_it_left_off() {
     .await;
     let (base, _requests) =
         mock::serve(vec![(200, leaked(format!(r#"{{"url":"{first}"}}"#)))]).await;
-    let mut config = DiscordConfig::new("bot-token", OWNER);
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
     config.api_base = base;
     let channel = Arc::new(DiscordChannel::new(config).expect("built"));
     let (tx, _rx) = mpsc::unbounded_channel();
@@ -539,7 +546,7 @@ fn the_bots_role_or_a_ping_in_a_reply_counts_as_calling_it() {
 async fn a_server_with_only_the_owner_and_the_bot_is_still_not_private() {
     let (base, _requests) =
         mock::serve(vec![(200, r#"{"id":"1","approximate_member_count":2}"#)]).await;
-    let mut config = DiscordConfig::new("bot-token", OWNER);
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
 
@@ -557,7 +564,7 @@ async fn a_rate_limited_answer_waits_and_tries_again() {
         (200, r#"{"id":"600"}"#),
     ])
     .await;
-    let mut config = DiscordConfig::new("bot-token", OWNER);
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
 
@@ -578,17 +585,16 @@ async fn a_rate_limited_answer_waits_and_tries_again() {
 fn asking_card() -> Card {
     Card {
         tag: String::from("00112233445566778899aabb"),
-        title: String::from("dotori가 이 일을 해도 될지 물어요"),
+        title: String::from("이 작업을 실행할까요?"),
         rows: vec![(String::from("명령"), String::from("ls"))],
-        cut: false,
-        notes: vec![String::from("허락하면 바로 실행해요")],
+        notes: vec![String::from("승인하면 바로 실행해요")],
         buttons: vec![
             card::Button {
                 label: String::from("거절"),
                 primary: false,
             },
             card::Button {
-                label: String::from("허락"),
+                label: String::from("승인"),
                 primary: true,
             },
         ],
@@ -616,13 +622,13 @@ fn a_card_is_a_message_with_a_row_of_buttons_and_none_once_settled() {
     let card = asking_card();
 
     let posted = card_message(Some(&card), None);
-    let settled = card_message(Some(&card), Some("유노 님이 허락했어요"));
+    let settled = card_message(Some(&card), Some("유노 님이 승인했어요"));
 
     assert_eq!(
         posted["components"],
         json!([{ "type": 1, "components": [
             { "type": 2, "style": 2, "label": "거절", "custom_id": "00112233445566778899aabb:0" },
-            { "type": 2, "style": 1, "label": "허락", "custom_id": "00112233445566778899aabb:1" },
+            { "type": 2, "style": 1, "label": "승인", "custom_id": "00112233445566778899aabb:1" },
         ] }])
     );
     assert_eq!(posted["allowed_mentions"], json!({ "parse": [] }));
@@ -630,14 +636,14 @@ fn a_card_is_a_message_with_a_row_of_buttons_and_none_once_settled() {
         posted["content"]
             .as_str()
             .expect("text")
-            .starts_with("dotori가")
+            .starts_with("이 작업을")
     );
     assert_eq!(settled["components"], json!([]));
     assert!(
         settled["content"]
             .as_str()
             .expect("text")
-            .ends_with("\n\n유노 님이 허락했어요")
+            .ends_with("\n\n유노 님이 승인했어요")
     );
 }
 
@@ -677,7 +683,7 @@ async fn only_the_owners_press_is_passed_on_and_anyone_else_is_told_only_them() 
         (204, ""),
     ])
     .await;
-    let mut config = DiscordConfig::new("bot-token", OWNER);
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
     config.api_base = base;
     let channel = Arc::new(DiscordChannel::new(config).expect("built"));
     let mut presses = channel.presses();
@@ -744,7 +750,7 @@ async fn a_card_is_posted_as_an_answer_and_edited_without_its_buttons() {
         (200, r#"{"id":"650"}"#),
     ])
     .await;
-    let mut config = DiscordConfig::new("bot-token", OWNER);
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
 
@@ -771,7 +777,7 @@ async fn a_card_is_posted_as_an_answer_and_edited_without_its_buttons() {
     let sent = requests.recv().await.expect("post");
     let body: Value = serde_json::from_str(&sent.body).expect("json");
     assert_eq!(body["message_reference"]["message_id"], "500");
-    assert_eq!(body["components"][0]["components"][1]["label"], "허락");
+    assert_eq!(body["components"][0]["components"][1]["label"], "승인");
     let edited = requests.recv().await.expect("edit");
     assert!(
         edited.head.starts_with("PATCH /channels/300/messages/650"),
@@ -923,7 +929,7 @@ async fn a_server_room_reads_its_latest_messages_oldest_first_with_its_readers()
         ),
     ])
     .await;
-    let mut config = DiscordConfig::new("token", OWNER);
+    let mut config = DiscordConfig::new("token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
 
@@ -968,7 +974,7 @@ async fn a_thread_reads_older_messages_and_names_the_channel_it_is_in() {
         (200, r#"[{"id":"401","type":0,"content":"first","author":{"id":"222","username":"mina"},"mentions":[]}]"#),
     ])
     .await;
-    let mut config = DiscordConfig::new("token", OWNER);
+    let mut config = DiscordConfig::new("token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
 
@@ -997,7 +1003,7 @@ async fn a_thread_reads_older_messages_and_names_the_channel_it_is_in() {
 async fn a_room_the_bot_cannot_see_says_which_permissions_it_needs() {
     let (base, _requests) =
         mock::serve(vec![(403, r#"{"message":"Missing Access","code":50001}"#)]).await;
-    let mut config = DiscordConfig::new("token", OWNER);
+    let mut config = DiscordConfig::new("token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
 
@@ -1020,7 +1026,7 @@ async fn someone_elses_direct_messages_with_the_bot_are_not_read() {
         r#"{"id":"600","type":1,"recipients":[{"id":"222","username":"mina"}]}"#,
     )])
     .await;
-    let mut config = DiscordConfig::new("token", OWNER);
+    let mut config = DiscordConfig::new("token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
 
@@ -1093,7 +1099,7 @@ async fn a_channel_locked_to_some_roles_is_not_the_whole_servers() {
         (200, r#"[]"#),
     ])
     .await;
-    let mut config = DiscordConfig::new("token", OWNER);
+    let mut config = DiscordConfig::new("token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
 
@@ -1126,7 +1132,7 @@ async fn a_private_thread_or_a_server_whose_roles_cannot_be_read_is_not_the_whol
         (200, r#"[]"#),
     ])
     .await;
-    let mut config = DiscordConfig::new("token", OWNER);
+    let mut config = DiscordConfig::new("token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
 
@@ -1147,7 +1153,7 @@ async fn a_private_thread_or_a_server_whose_roles_cannot_be_read_is_not_the_whol
 async fn a_rooms_space_is_its_server_and_a_direct_message_has_none() {
     let (base, _requests) =
         mock::serve(vec![(200, r#"{"id":"300","type":0,"guild_id":"1"}"#)]).await;
-    let mut config = DiscordConfig::new("token", OWNER);
+    let mut config = DiscordConfig::new("token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
 
@@ -1175,7 +1181,7 @@ async fn a_server_message_is_named_after_its_server_and_channel_and_a_direct_one
         (200, r#"{"id":"1","name":"Home"}"#),
     ])
     .await;
-    let mut config = DiscordConfig::new("bot-token", OWNER);
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
 
@@ -1209,7 +1215,7 @@ async fn a_server_message_is_named_after_its_server_and_channel_and_a_direct_one
 #[tokio::test]
 async fn a_channel_discord_does_not_show_has_no_name() {
     let (base, _requests) = mock::serve(vec![(403, r#"{"message":"Missing Access"}"#)]).await;
-    let mut config = DiscordConfig::new("bot-token", OWNER);
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
 
@@ -1227,7 +1233,7 @@ async fn a_channel_is_direct_only_when_discord_says_so_whatever_its_place_looks_
         (200, r#"{"id":"1","name":"Home"}"#),
     ])
     .await;
-    let mut config = DiscordConfig::new("bot-token", OWNER);
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
 
@@ -1253,7 +1259,7 @@ async fn with_no_gateway_sessions_left_it_waits_for_discord_to_give_more() {
             .to_string(),
     );
     let (base, mut requests) = mock::serve(vec![(200, spent), (200, spent)]).await;
-    let mut config = DiscordConfig::new("bot-token", OWNER);
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
     config.api_base = base;
     config.pace = link::quick();
     let channel = Arc::new(DiscordChannel::new(config).expect("built"));
@@ -1311,7 +1317,7 @@ fn file_at(name: &str, bytes: &[u8]) -> dotori_core::message::Attachment {
 async fn more_files_than_one_message_holds_go_in_several() {
     let (base, mut requests) =
         mock::serve(vec![(200, r#"{"id":"700"}"#), (200, r#"{"id":"701"}"#)]).await;
-    let mut config = DiscordConfig::new("bot-token", OWNER);
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
     let files = (0..11)
@@ -1351,7 +1357,7 @@ async fn files_go_together_as_an_answer_and_alone_when_too_large_together() {
         (413, too_large),
     ])
     .await;
-    let mut config = DiscordConfig::new("bot-token", OWNER);
+    let mut config = DiscordConfig::new("bot-token", OWNER, only_owner);
     config.api_base = base;
     let channel = DiscordChannel::new(config).expect("built");
     let small = file_at("small.txt", b"small");

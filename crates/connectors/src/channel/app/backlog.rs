@@ -55,7 +55,7 @@ impl AppChannel {
             !matches!(
                 shown,
                 ToWindow::BrowserAt { .. }
-                    | ToWindow::Live
+                    | ToWindow::Live { .. }
                     | ToWindow::Working { .. }
                     | ToWindow::Named { .. }
                     | ToWindow::Reveal { .. }

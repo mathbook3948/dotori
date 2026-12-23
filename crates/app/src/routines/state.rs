@@ -8,6 +8,7 @@ use std::sync::Arc;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::versioned;
+use dotori_core::clock::now_ms;
 use jiff::tz::TimeZone;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
@@ -211,11 +212,13 @@ pub(crate) fn hear(routines: &Routines, hub: &Hub, heard: &Heard) -> bool {
                 .get("copy")
                 .and_then(|copy| serde_json::from_value::<RoutinesCopy>(copy.clone()).ok())
                 .map(|copy| routines.take(&copy));
-            if let Some(Err(error)) = taken {
-                eprintln!(
+            match taken {
+                Some(Ok(_)) => routines.told_by(&heard.public_key, now_ms()),
+                Some(Err(error)) => eprintln!(
                     "dotori: routines from {} were not kept: {error}",
                     heard.device
-                );
+                ),
+                None => {}
             }
             true
         }
@@ -260,6 +263,22 @@ fn write_zone(connection: &Connection, name: Option<&str>) -> rusqlite::Result<(
 }
 
 impl Routines {
+    /// Notes that the PC `pc` told every run it knows of at `now_ms`.
+    pub(super) fn told_by(&self, pc: &str, now_ms: i64) {
+        self.told
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(pc.to_owned(), now_ms);
+    }
+
+    pub(super) fn told_after(&self, pc: &str, slot: i64) -> bool {
+        self.told
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(pc)
+            .is_some_and(|told| *told > slot)
+    }
+
     pub(super) fn fired(&self, routine: &Routine, slot: i64, now_ms: i64) -> Result<(), String> {
         if routine.meta.schedule.once() {
             self.remove_key(&routine.stem, now_ms)?;

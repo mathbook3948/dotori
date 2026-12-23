@@ -42,6 +42,7 @@ mod history;
 mod home;
 mod idle;
 mod instructions;
+mod joining;
 mod judge;
 mod keychain;
 mod language;
@@ -74,6 +75,8 @@ mod screen_link;
 mod screen_relay;
 mod search_eval;
 mod secrets;
+#[cfg(target_os = "linux")]
+mod server;
 mod settings;
 mod settings_copies;
 #[cfg(any(target_os = "windows", test))]
@@ -106,7 +109,8 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 const ICON_LARGEST: u32 = 1024;
 const USAGE: &str = "usage: dotori [--version | --tray | window | settings | onboarding | search-eval <file> | protect install | icon <side> <file>]\n\
-       dotori memory [list [n] | show <id> | search <words> | status]";
+       dotori memory [list [n] | show <id> | search <words> | status]\n\
+       dotori join [<address>] | serve (on a Linux server)";
 
 fn main() -> ExitCode {
     dotori_link::window::build();
@@ -176,6 +180,10 @@ fn main() -> ExitCode {
         Some(tray::IN_TRAY) => {
             runtime().and_then(|runtime| tray::run(home, &runtime, tray::Start::InTray))
         }
+        #[cfg(target_os = "linux")]
+        Some(server::JOIN) => on_runtime(server::join(home, env::args().nth(2))),
+        #[cfg(target_os = "linux")]
+        Some(server::SERVE) => on_runtime(server::serve(home)),
         Some("mcp") => on_runtime(tools::serve(home)),
         Some("window") => {
             daemon::keep_to_itself();

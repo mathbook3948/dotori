@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 
+use crate::words::words;
 use dotori_connectors::peer::copies::Copies;
 use dotori_connectors::record::sqlite::Described;
 use dotori_connectors::record::sqlite::SqliteStore;
@@ -303,17 +304,18 @@ pub(crate) fn line(record: &Described, zone: &TimeZone) -> String {
         .map(|at| at.to_zoned_datetime(zone.clone()))
         .map(|at| at.strftime("%Y-%m-%d %H:%M").to_string())
         .unwrap_or_default();
+    let chat = &words().chat;
     let who = match (&record.sender, record.kind.as_str()) {
         (Some(sender), _) => sender.clone(),
-        (None, "acted") => String::from("비서"),
-        (None, "tool_returned") => String::from("도구 결과"),
-        (None, "sub_task_returned") => String::from("서브 세션 결과"),
+        (None, "acted") => String::from(chat.record_assistant),
+        (None, "tool_returned") => String::from(chat.record_tool),
+        (None, "sub_task_returned") => String::from(chat.record_sub_session),
         (None, kind) => kind.to_owned(),
     };
     let text = record
         .text
         .as_deref()
-        .unwrap_or("(내용은 원본 기록에만 있어요)")
+        .unwrap_or(chat.record_elsewhere)
         .replace('\n', " ");
     let mut cut: String = text.chars().take(SHOWN).collect();
     if cut.len() < text.len() {

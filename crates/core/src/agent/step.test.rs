@@ -6,6 +6,7 @@ use std::time::Duration;
 use std::time::SystemTime;
 
 use super::*;
+use crate::agent::heard_once;
 use crate::carried::Room;
 use crate::channel::ChannelError;
 use crate::id::ExternalMessageId;
@@ -51,7 +52,7 @@ impl Harness {
             state: AgentState::resume(
                 fresh.state.wiring.clone(),
                 capacity,
-                marked,
+                heard_once(marked, capacity),
                 Vec::new(),
                 None,
             ),
@@ -1305,6 +1306,58 @@ fn a_start_after_the_last_word_was_answered_calls_no_model() {
     next.feed(Event::Resumed);
 
     assert!(next.model_calls().is_empty());
+}
+
+#[test]
+fn a_message_two_pcs_heard_apart_is_not_answered_again_at_the_next_start() {
+    let mut h = Harness::new();
+    h.owner_says("the seven o'clock briefing");
+    h.model_answers(Vec::new());
+    let mut marked: Vec<(Entry, bool)> = h
+        .state
+        .conversation
+        .iter()
+        .cloned()
+        .map(|entry| (entry, true))
+        .collect();
+    let elsewhere = (marked[0].0.clone(), false);
+    marked.push(elsewhere);
+
+    let mut next = Harness::resumed(marked);
+    next.feed(Event::Resumed);
+
+    assert!(next.model_calls().is_empty());
+    assert_eq!(
+        heard(&next.state.conversation),
+        ["the seven o'clock briefing"]
+    );
+}
+
+#[test]
+fn a_reply_keeps_its_place_when_a_message_heard_twice_is_left_out() {
+    let mut h = Harness::new();
+    h.owner_says("first");
+    h.model_answers(Vec::new());
+    h.owner_says("second");
+    h.model_answers(Vec::new());
+    let mut marked: Vec<(Entry, bool)> = h
+        .state
+        .conversation
+        .iter()
+        .cloned()
+        .map(|entry| (entry, true))
+        .collect();
+    let kept: Vec<Entry> = marked.iter().map(|(entry, _)| entry.clone()).collect();
+    marked.insert(1, (marked[0].0.clone(), false));
+    for (entry, _) in &mut marked[2..] {
+        if let Entry::Acted { answered, .. } = entry {
+            *answered += 1;
+        }
+    }
+
+    let next = Harness::resumed(marked);
+
+    assert_eq!(next.state.conversation, kept);
 }
 
 #[test]

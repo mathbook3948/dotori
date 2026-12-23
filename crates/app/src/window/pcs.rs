@@ -21,6 +21,7 @@ use gpui::prelude::*;
 use gpui::px;
 
 use crate::home::Home;
+use crate::joining::shown_name;
 use crate::pc_store::PcStore;
 use crate::peers;
 use crate::peers::Reach;
@@ -289,14 +290,6 @@ impl Render for PcsView {
 }
 
 mod cards;
-mod joining;
-
-pub(crate) use joining::Joiner;
-pub(crate) use joining::Unjoinable;
-pub(crate) use joining::copied_code;
-pub(crate) use joining::join_in_background;
-pub(crate) use joining::join_target;
-use joining::shown_name;
 
 #[cfg(test)]
 #[path = "pcs.test.rs"]

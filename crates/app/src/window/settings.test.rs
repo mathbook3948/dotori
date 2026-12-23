@@ -2002,7 +2002,7 @@ fn a_code_that_does_not_read_stays_on_the_join_screen_and_says_why(cx: &mut Test
     assert_eq!(
         joining(&view, cx),
         Some(onboarding::Joining::Typing(Some(
-            onboarding::Failure::Typed(crate::window::pcs::Unjoinable::UnreadableCode)
+            onboarding::Failure::Typed(crate::joining::Unjoinable::UnreadableCode)
         )))
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -3586,6 +3586,7 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
         form.token
             .update(cx, |input, cx| input.set_text("notes-secret", cx));
     });
+    click(cx, "connector-ask");
     click(cx, "connector-ask-every");
     view.update(cx, |view, cx| view.submit_connector(cx));
 
@@ -4718,8 +4719,7 @@ fn the_search_tab_slides_and_opening_models_moves_nothing(cx: &mut TestAppContex
 fn a_code_is_read_through_what_chat_apps_wrap_around_it() {
     let code = a_code();
     let target = |text: &str| {
-        crate::window::pcs::join_target(text, "")
-            .map(|(code, addresses)| (code.addresses, addresses))
+        crate::joining::join_target(text, "").map(|(code, addresses)| (code.addresses, addresses))
     };
     let read = Ok((
         vec![String::from("127.0.0.1:1")],
@@ -4739,7 +4739,7 @@ fn a_code_is_read_through_what_chat_apps_wrap_around_it() {
         target(
             "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
         ),
-        Err(crate::window::pcs::Unjoinable::UnreadableCode),
+        Err(crate::joining::Unjoinable::UnreadableCode),
         "a code from before the address was written in it is not read"
     );
 }
@@ -4821,18 +4821,13 @@ fn a_section_in_a_wide_window_sits_centered_and_keeps_its_controls_their_size(
         "the section {part:?} sits centered in its pane, which sits with the sections in a \
          group centered in the window"
     );
-    let never = bounds("connector-ask-never");
-    let every = bounds("connector-ask-every");
+    let asks = bounds("connector-ask");
     let kind = bounds("connector-kind-address");
     let program = bounds("connector-kind-program");
-    assert_eq!(
-        never.size.width, every.size.width,
-        "the ask choices are as wide as each other"
-    );
     assert!(
-        (every.right() - program.right()).abs() < px(4.),
-        "the ask track ending at {:?} and the kind track ending at {:?} end in one column",
-        every.right(),
+        (asks.right() - program.right()).abs() < px(4.),
+        "the ask picker ending at {:?} and the kind track ending at {:?} end in one column",
+        asks.right(),
         program.right()
     );
     assert!(
@@ -4855,6 +4850,11 @@ fn a_section_in_a_wide_window_sits_centered_and_keeps_its_controls_their_size(
         program.right() <= part.right(),
         "the track {program:?} stays inside the section, which ends at {:?}",
         part.right()
+    );
+    let asks = cx.debug_bounds("connector-ask").expect("asks");
+    assert!(
+        asks.left() >= part.left() && asks.right() <= part.right(),
+        "the ask picker {asks:?} stays inside the section {part:?}"
     );
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -5942,6 +5942,7 @@ fn a_kept_connector_opens_in_its_form_and_saves_its_changes_in_place(cx: &mut Te
         let form = view.connector_form.get_mut().expect("the form");
         form.name.update(cx, |input, cx| input.set_text("memo", cx));
     });
+    click(cx, "connector-ask");
     click(cx, "connector-ask-changes");
     click(cx, "connector-save");
 

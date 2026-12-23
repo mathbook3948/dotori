@@ -33,33 +33,33 @@ pub(crate) struct Screen {
 }
 
 pub(crate) const KOREAN: Screen = Screen {
-    upload_prompt: "브라우저에 올릴 파일",
-    select_title: "고르기",
-    value_title: "값 넣기",
-    files_title: "파일 고르기",
+    upload_prompt: "브라우저에 업로드할 파일",
+    select_title: "선택",
+    value_title: "값 입력",
+    files_title: "파일 선택",
     dialog_title: "페이지 메시지",
     ok: "확인",
-    put: "넣기",
-    files_owner: "파일 대화상자에서 고르면 브라우저에 올라가요",
-    files_agent: "페이지가 파일을 달라고 해요. 넘겨받아서 직접 골라 보세요.",
+    put: "입력",
+    files_owner: "파일을 선택하면 브라우저에 업로드돼요",
+    files_agent: "페이지에서 파일을 요청했어요. 직접 조작해서 선택해 보세요.",
     close: "닫기",
     login_title: "로그인이 필요해요",
     login_name: "아이디",
     login_secret: "비밀번호",
-    login_failed: "아이디나 비밀번호가 맞지 않았어요. 다시 넣어 주세요.",
-    login_kept: "이 페이지에만 넘기고 대화 기록에는 남기지 않아요",
+    login_failed: "아이디나 비밀번호가 올바르지 않아요. 다시 입력해 주세요.",
+    login_kept: "이 페이지에만 전달하고 대화 기록에는 남기지 않아요",
     cancel: "취소",
     log_in: "로그인",
-    done: "다 했어요",
-    take: "넘겨받기",
-    page_connecting: || format!("{} 브라우저에 연결하는 중이에요", called(Particle::Of)),
+    done: "완료",
+    take: "직접 조작",
+    page_connecting: || format!("{} 브라우저에 연결하고 있어요", called(Particle::Of)),
     page_empty: || {
         format!(
-            "{} 브라우저를 쓰면 여기에 보여요",
+            "{} 브라우저를 사용하면 여기에 표시돼요",
             called(Particle::Subject)
         )
     },
-    asks: |asked| format!("{} 부탁해요: {asked}", called(Particle::Subject)),
+    asks: |asked| format!("{} 요청했어요: {asked}", called(Particle::Subject)),
 };
 
 pub(crate) const ENGLISH: Screen = Screen {
@@ -69,7 +69,7 @@ pub(crate) const ENGLISH: Screen = Screen {
     files_title: "Choose a file",
     dialog_title: "Message from the page",
     ok: "OK",
-    put: "Fill in",
+    put: "Enter",
     files_owner: "Pick a file in the dialog to upload it to the page.",
     files_agent: "The page wants a file. Take over to pick one.",
     close: "Close",
@@ -80,7 +80,7 @@ pub(crate) const ENGLISH: Screen = Screen {
     login_kept: "These go to this page only and stay out of the chat history.",
     cancel: "Cancel",
     log_in: "Log in",
-    done: "I'm done",
+    done: "Done",
     take: "Take over",
     page_connecting: || format!("Connecting to {}'s browser.", name()),
     page_empty: || format!("When {} uses the browser, it shows up here.", name()),

@@ -11,6 +11,7 @@ use tokio::task::JoinHandle;
 
 use crate::agent::AgentState;
 use crate::agent::Event;
+use crate::agent::heard_once;
 use crate::conversation::Entry;
 use crate::record::RecordError;
 use crate::runtime::AgentConfig;
@@ -55,11 +56,14 @@ impl Agent {
             .await
             .unwrap_or_else(|detail| Err(RecordError { detail }))
             .map_err(SpawnError::Load)?;
-        let loaded = records.len();
-        let marked = records
-            .into_iter()
-            .map(|marked| (marked.record.entry, marked.here))
-            .collect();
+        let marked = heard_once(
+            records
+                .into_iter()
+                .map(|marked| (marked.record.entry, marked.here))
+                .collect(),
+            config.seen_capacity,
+        );
+        let loaded = marked.len();
         let state =
             AgentState::resume(wiring, config.seen_capacity, marked, running, pc.as_deref());
         let (tx, rx) = mpsc::channel(config.queue_capacity.get());

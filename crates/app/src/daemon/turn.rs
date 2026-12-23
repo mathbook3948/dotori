@@ -31,6 +31,8 @@ use crate::main_session::FencedTools;
 use crate::main_session::Linked;
 use crate::main_session::Route;
 use crate::room_cards::RoomCards;
+use crate::routines::KnownRuns;
+use crate::routines::OtherPcs;
 use crate::routines::RoutineChannel;
 use crate::routines::Routines;
 use crate::routines::RunRecord;
@@ -76,7 +78,13 @@ impl Turn {
                 Arc::clone(&self.checks),
                 self.slots.all(),
                 Arc::clone(&self.app) as Arc<dyn AppWindow>,
-                Arc::clone(&self.runs),
+                KnownRuns {
+                    record: Arc::clone(&self.runs),
+                    elsewhere: Arc::new(OtherPcs {
+                        linked: self.linked.clone(),
+                        routines: Arc::clone(&self.routines),
+                    }),
+                },
             )) as Arc<dyn Channel>,
             false,
         ));

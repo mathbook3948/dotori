@@ -308,7 +308,7 @@ async fn a_model_changed_in_the_settings_answers_the_next_message_without_a_rest
     window
         .until("the backlog to end and the first greeting", |event| {
             match event {
-                ToWindow::Live => live = true,
+                ToWindow::Live { .. } => live = true,
                 ToWindow::Reply { text, .. } if text == model::GREETED => {
                     greeted = true;
                 }
@@ -355,7 +355,7 @@ async fn a_long_conversation_is_summarized_and_what_the_owner_said_in_it_is_extr
     window
         .until("the backlog to end and the first greeting", |event| {
             match event {
-                ToWindow::Live => live = true,
+                ToWindow::Live { .. } => live = true,
                 ToWindow::Reply { text, .. } if text == model::GREETED => {
                     greeted = true;
                 }
@@ -420,7 +420,7 @@ async fn a_model_that_fails_tells_the_window_and_answers_when_the_owner_tries_ag
     window
         .until("the backlog to end and the first greeting", |event| {
             match event {
-                ToWindow::Live => live = true,
+                ToWindow::Live { .. } => live = true,
                 ToWindow::Reply { text, .. } if text == model::GREETED => {
                     greeted = true;
                 }
@@ -471,7 +471,7 @@ async fn a_stopping_dotori_tells_the_window_before_hanging_up() {
     let mut window = Window::open(&home).await;
     window
         .until("the backlog to end", |event| {
-            matches!(event, ToWindow::Live).then_some(())
+            matches!(event, ToWindow::Live { .. }).then_some(())
         })
         .await;
     let pid = running.daemon.id().expect("running");
@@ -512,7 +512,7 @@ async fn a_process_on_the_port_of_a_dotori_that_died_never_hears_a_window() {
     let mut window = Window::open(&home).await;
     window
         .until("the backlog to end", |event| {
-            matches!(event, ToWindow::Live).then_some(())
+            matches!(event, ToWindow::Live { .. }).then_some(())
         })
         .await;
     drop(window);
@@ -545,7 +545,7 @@ async fn a_process_on_the_port_of_a_dotori_that_died_never_hears_a_window() {
     let mut window = Window::open(&home).await;
     window
         .until("the backlog to end", |event| {
-            matches!(event, ToWindow::Live).then_some(())
+            matches!(event, ToWindow::Live { .. }).then_some(())
         })
         .await;
     assert_ne!(
@@ -572,7 +572,7 @@ async fn an_ask_to_quit_ends_dotori_and_closes_its_windows() {
     let mut window = Window::open(&home).await;
     window
         .until("the backlog to end", |event| {
-            matches!(event, ToWindow::Live).then_some(())
+            matches!(event, ToWindow::Live { .. }).then_some(())
         })
         .await;
 
@@ -648,6 +648,112 @@ async fn a_pc_that_joins_shows_the_conversation_so_far_at_once() {
         .await;
 }
 
+/// What `dotori join` printed with `typed` at its prompt, and whether it did what it was for.
+#[cfg(target_os = "linux")]
+async fn joined_by_typing(home: &Path, typed: &str) -> (bool, String) {
+    use tokio::io::AsyncWriteExt;
+
+    let mut join = support::daemon::program(home)
+        .arg("join")
+        .env("DOTORI_TEST_AS_ROOT", "1")
+        .env("DOTORI_LANGUAGE", "en")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("dotori join starts");
+    let mut stdin = join.stdin.take().expect("its input");
+    let _ = stdin.write_all(format!("{typed}\n").as_bytes()).await;
+    drop(stdin);
+    let ended = time::timeout(WAIT, join.wait_with_output())
+        .await
+        .expect("dotori join ends in time")
+        .expect("dotori join ended");
+    let printed = [ended.stdout, ended.stderr].concat();
+    (
+        ended.status.success(),
+        String::from_utf8_lossy(&printed).into_owned(),
+    )
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_joins_from_the_terminal_and_answers_once_the_pc_it_joined_is_off() {
+    let model = model::start(Script {
+        command: String::from("echo e2e"),
+        purpose: String::from("확인 문구를 출력해요"),
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    let desk = home("server-desk");
+    settings(&desk, model);
+    add_part(&desk, "peers", &serde_json::json!({}));
+    chosen_now(&desk);
+    let mut desk_running = Running {
+        daemon: daemon(&desk),
+        home: desk.clone(),
+    };
+    Window::open(&desk).await.greeted().await;
+
+    let server = home("server");
+    let early = support::daemon::server(&server)
+        .wait()
+        .await
+        .expect("dotori serve ended");
+    assert!(!early.success(), "a server that joined no PC does not run");
+    let (joined, printed) = joined_by_typing(&server, "not a code").await;
+    assert!(!joined, "{printed}");
+    let code = support::pcs::invite_from(&desk).await;
+    let (joined, printed) = joined_by_typing(&server, code.write().expose()).await;
+    assert!(joined, "{printed}");
+    assert!(!printed.contains(code.write().expose()), "{printed}");
+    assert!(
+        server.join("data").join("pc.key").exists(),
+        "a server keeps its key in a file"
+    );
+    let (again, printed) = joined_by_typing(&server, "").await;
+    assert!(again, "joining again is harmless: {printed}");
+
+    let mut serving = Running {
+        daemon: support::daemon::server(&server),
+        home: server.clone(),
+    };
+    time::timeout(WAIT, async {
+        while !part(&server, "model").is_some_and(|model| model.contains("fake")) {
+            time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .expect("the model comes over in time");
+    let _ = desk_running.daemon.start_kill();
+    let _ = desk_running.daemon.wait().await;
+    time::timeout(WAIT, async {
+        while !holds_main(&server) {
+            time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .expect("the server takes over in time");
+    let mut window = Window::open(&server).await;
+    ready(&mut window).await;
+    window.say("안녕").await;
+    window.reply(model::OTHER).await;
+
+    let pid = serving.daemon.id().expect("it runs").to_string();
+    let told = std::process::Command::new("kill")
+        .arg(pid)
+        .status()
+        .expect("kill runs");
+    assert!(told.success());
+    let ended = time::timeout(WAIT, serving.daemon.wait())
+        .await
+        .expect("the server ends in time")
+        .expect("the server ended");
+    assert!(ended.success(), "{ended}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn two_pcs_linked_only_through_a_third_see_each_others_conversation() {
     let model = model::start(Script {
@@ -719,6 +825,7 @@ async fn two_pcs_linked_only_through_a_third_see_each_others_conversation() {
         files: Vec::new(),
         carried: Vec::new(),
         quote: Some(quote.clone()),
+        id: None,
     })
     .await;
     let shown = there
@@ -852,4 +959,122 @@ async fn two_pcs_dotori_0_1_6_left_open_with_all_they_kept_and_link_again() {
             "the link key is sealed: {keys:?}"
         );
     }
+}
+
+/// Stops the daemon where it is, as a PC that sleeps does, or lets it go on.
+#[cfg(unix)]
+fn signal(running: &Running, signal: &str) {
+    let id = running.daemon.id().expect("a running daemon").to_string();
+    let sent = std::process::Command::new("kill")
+        .args([signal, &id])
+        .status()
+        .expect("kill runs");
+    assert!(sent.success());
+}
+
+#[cfg(unix)]
+fn runs_heard(home: &Path) -> usize {
+    if !home.join("data").join("record").exists() {
+        return 0;
+    }
+    recorded(home)
+        .iter()
+        .filter(|line| line.contains("\"heard\"") && line.contains("\"id\":\"routine-"))
+        .count()
+}
+
+/// When the PC at `home` last ran its one routine, as far as it knows.
+#[cfg(unix)]
+fn last_run(home: &Path) -> i64 {
+    let store =
+        rusqlite::Connection::open(home.join("data").join("routines.sqlite3")).expect("routines");
+    store.busy_timeout(WAIT).expect("waits");
+    store
+        .query_row("SELECT max(fired_ms) FROM runs", [], |row| row.get(0))
+        .expect("a run")
+}
+
+/// Waits until `done`, looking every so often.
+#[cfg(unix)]
+async fn until(what: &str, mut done: impl FnMut() -> bool) {
+    time::timeout(WAIT, async {
+        while !done() {
+            time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{what} in time"));
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pc_that_wakes_apart_does_not_run_a_routine_the_other_pc_ran_while_it_slept() {
+    let model = model::start(Script {
+        command: String::from("echo e2e"),
+        purpose: String::from("확인 문구를 출력해요"),
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    let first = home("routine-first");
+    settings(&first, model);
+    add_part(&first, "peers", &serde_json::json!({}));
+    chosen_now(&first);
+    let running = Running {
+        daemon: daemon(&first),
+        home: first.clone(),
+    };
+    ready(&mut Window::open(&first).await).await;
+    let later = home("routine-later");
+    let later_running = Running {
+        daemon: daemon(&later),
+        home: later.clone(),
+    };
+    takes_settings_from(&first, &later).await;
+    until("the PCs settle on the first", || {
+        holds_main(&first) && !holds_main(&later)
+    })
+    .await;
+    let soon = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(90);
+    let time = soon
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .strftime("%H:%M");
+    let slot = soon.as_millisecond() / 60_000 * 60_000;
+    let folder = first.join("data").join("routines");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(
+        folder.join("briefing.js"),
+        format!(
+            "const meta = {{ \"name\": \"briefing\", \"description\": \"d\", \
+             \"schedule\": {{ \"at\": \"{time}\" }}, \"task\": \"안녕\" }};\n"
+        ),
+    )
+    .expect("written");
+    until("the routine comes over", || {
+        routines_named(&later, "briefing") == 1
+    })
+    .await;
+
+    signal(&later_running, "-STOP");
+    assert!(
+        jiff::Timestamp::now().as_millisecond() < slot,
+        "it sleeps before the routine's time"
+    );
+    until("the first PC runs the routine", || runs_heard(&first) == 1).await;
+    signal(&running, "-STOP");
+    signal(&later_running, "-CONT");
+    until("the PC that woke runs the assistant alone", || {
+        holds_main(&later)
+    })
+    .await;
+    time::sleep(Duration::from_secs(3)).await;
+    let apart = runs_heard(&later);
+    signal(&running, "-CONT");
+    assert_eq!(apart, 0, "it cannot know whether the first PC ran it");
+
+    until("the PC that woke learns of the run", || {
+        last_run(&later) == slot && runs_heard(&later) == 1
+    })
+    .await;
+    assert_eq!(runs_heard(&first), 1);
 }

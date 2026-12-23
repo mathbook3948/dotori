@@ -351,7 +351,7 @@ export function fakeLink(
   function talkAlong() {
     const [first, ...rest] = untold;
     untold = rest;
-    if (first !== undefined && link.say(first, null, [])) {
+    if (first !== undefined && link.say(first, null, [], "first")) {
       setTimeout(talkAlong, REPLY_DELAY_MS * 2);
     }
   }
@@ -368,7 +368,7 @@ export function fakeLink(
       for (const said of sampleBacklog(pc.backlog)) {
         broadcast(said.speaker, said.text, plainBlocks(said.text), null);
       }
-      receive({ kind: "live" });
+      receive({ kind: "live", at: Date.now() });
       const later = pc.later;
       if (later !== null) {
         setTimeout(() => {
@@ -384,8 +384,9 @@ export function fakeLink(
         receivers.delete(receive);
       };
     },
-    say(text, quote, carried) {
+    say(text, quote, carried, id) {
       const files = carried.map((file) => file.name);
+      tell({ kind: "taken", id });
       if (carried.length > 0) {
         tell({
           kind: "kept",

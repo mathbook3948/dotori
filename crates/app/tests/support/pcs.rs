@@ -49,15 +49,10 @@ pub fn peer_port(home: &Path) -> u16 {
     }
 }
 
-/// Joins the PC at `first` from the PC at `later`, as the greeting's link does: `first` hands
-/// out a code, and `later` takes it and keeps `first` among its PCs.
-pub async fn join_from(first: &Path, later: &Path) {
+/// A code that joins the PC at `first`, as its windows hand one out.
+pub async fn invite_from(first: &Path) -> dotori_link::Code {
     use dotori_connectors::peer::Invite;
-    use dotori_connectors::peer::hub::KeptInMemory;
-    use dotori_connectors::peer::hub::join;
     use dotori_connectors::peer::now;
-    use dotori_link::Code;
-    use dotori_link::wire::Hello;
 
     let inviting = identity(first).await;
     let (invite, secret) = Invite::new(now() + 600).expect("an invite");
@@ -72,11 +67,21 @@ pub async fn join_from(first: &Path, later: &Path) {
             ],
         )
         .expect("an invite kept");
-    let code = Code {
+    dotori_link::Code {
         public_key: inviting.public,
         secret,
         addresses: vec![format!("127.0.0.1:{}", peer_port(first))],
-    };
+    }
+}
+
+/// Joins the PC at `first` from the PC at `later`, as the greeting's link does: `first` hands
+/// out a code, and `later` takes it and keeps `first` among its PCs.
+pub async fn join_from(first: &Path, later: &Path) {
+    use dotori_connectors::peer::hub::KeptInMemory;
+    use dotori_connectors::peer::hub::join;
+    use dotori_link::wire::Hello;
+
+    let code = invite_from(first).await;
     let joining = identity(later).await;
     let hello = Hello {
         device: until_kept(later, "device").await,
@@ -115,7 +120,7 @@ pub fn holds_main(home: &Path) -> bool {
 pub async fn ready(window: &mut Window) {
     window
         .until("the backlog to end", |event| {
-            matches!(event, ToWindow::Live).then_some(())
+            matches!(event, ToWindow::Live { .. }).then_some(())
         })
         .await;
 }
