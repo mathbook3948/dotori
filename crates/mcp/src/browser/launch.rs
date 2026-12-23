@@ -85,7 +85,11 @@ impl Running {
         let mut arrived = self.tabs.arrived.subscribe();
         let made = self
             .cdp
-            .send("Target.createTarget", json!({ "url": "about:blank" }), None)
+            .send(
+                "Target.createTarget",
+                json!({ "url": "about:blank", "newWindow": true, "width": WIDTH, "height": HEIGHT }),
+                None,
+            )
             .await?;
         let target = text_at(&made, "targetId")?;
         let session = time::timeout(
