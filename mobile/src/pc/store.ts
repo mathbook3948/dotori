@@ -143,7 +143,7 @@ export function connectionStore(
     }, pause);
   }
 
-  function dial(mine: number): Promise<Dialed> {
+  function dial(): Promise<Dialed> {
     return new Promise((settle) => {
       const [first, ...rest] = known;
       let others: readonly Pc[] = rest;
@@ -164,13 +164,14 @@ export function connectionStore(
         const opened = await pairing.open(pc);
         left -= 1;
         if (opened.kind === "opened") {
-          if (done || mine !== round || !running) {
+          if (done) {
             opened.link.close();
           } else {
             finish({ ...opened, key: pc.key });
-            return;
           }
-        } else if (why !== WAITS_IT_OUT) {
+          return;
+        }
+        if (why !== WAITS_IT_OUT) {
           why = opened.why;
         }
         callOthers();
@@ -209,7 +210,7 @@ export function connectionStore(
     if (state.phase !== "lost") {
       change({ ...state, phase: "connecting" });
     }
-    const opened = await dial(mine);
+    const opened = await dial();
     if (mine !== round || !running) {
       if (opened.kind === "opened") {
         opened.link.close();
