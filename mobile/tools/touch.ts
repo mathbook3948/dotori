@@ -96,6 +96,21 @@ export async function swipe(
   await page.mouse.up();
 }
 
+export async function slide(
+  page: Page,
+  from: { readonly x: number; readonly y: number },
+  distance: number,
+  stopped = false,
+): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + distance, from.y, { steps: STEPS });
+  if (stopped) {
+    return;
+  }
+  await page.mouse.up();
+}
+
 export async function holdThenPull(page: Page, n: number): Promise<void> {
   const { x, y } = await middleOf(page, n);
   await page.mouse.move(x, y);

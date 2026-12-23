@@ -169,7 +169,7 @@ severity: error
 message: 'Import only the motion, gesture, and keyboard APIs this rule allows. The others run code when a value changes, on every frame, or on the UI thread, which is an effect.'
 note: |
   - react-native-reanimated: the default `Animated`, `css`, `Easing`, `useSharedValue`,
-    `useAnimatedStyle`, `withTiming`, `withSpring`, each under its own name.
+    `useAnimatedStyle`, `useAnimatedProps`, `withTiming`, `withSpring`, each under its own name.
   - react-native-gesture-handler: `GestureDetector`, `GestureHandlerRootView`, and the
     `use...Gesture` hooks for pan, pinch, long press, tap and fling, and the `use...Gestures` hooks.
   - react-native-keyboard-controller: `KeyboardProvider`, `KeyboardAvoidingView`,
@@ -199,7 +199,7 @@ rule:
       not:
         has:
           field: name
-          regex: ^(css|Easing|useSharedValue|useAnimatedStyle|withTiming|withSpring)$
+          regex: ^(css|Easing|useSharedValue|useAnimatedStyle|useAnimatedProps|withTiming|withSpring)$
     - kind: import_specifier
       inside:
         stopBy: end
@@ -293,7 +293,7 @@ rule:
 id: animated-styles-call-only-worklets
 language: tsx
 severity: error
-message: 'Inside `useAnimatedStyle` call only `withTiming`, `withSpring`, `Math.<fn>` and `<value>.get()`, and pass it an arrow function written in place. It runs on the UI runtime, where any other function is not there and the phone logs an error, though the web build runs it fine.'
+message: 'Inside `useAnimatedStyle` and `useAnimatedProps` call only `withTiming`, `withSpring`, `Math.<fn>` and `<value>.get()`, and pass it an arrow function written in place. It runs on the UI runtime, where any other function is not there and the phone logs an error, though the web build runs it fine.'
 files:
   - mobile/**/*.ts
   - mobile/**/*.tsx
@@ -309,7 +309,7 @@ utils:
         has:
           field: function
           kind: identifier
-          regex: ^useAnimatedStyle$
+          regex: ^useAnimated(Style|Props)$
   allowed-call:
     any:
       - has:
@@ -354,14 +354,14 @@ rule:
         - has:
             field: function
             kind: identifier
-            regex: ^useAnimatedStyle$
+            regex: ^useAnimated(Style|Props)$
         - has:
             field: arguments
             not:
               has:
                 kind: arrow_function
     - kind: identifier
-      regex: ^useAnimatedStyle$
+      regex: ^useAnimated(Style|Props)$
       not:
         any:
           - inside:
@@ -370,7 +370,7 @@ rule:
           - inside:
               kind: import_specifier
     - kind: property_identifier
-      regex: ^useAnimatedStyle$
+      regex: ^useAnimated(Style|Props)$
 ---
 id: gestures-run-on-js
 language: tsx
@@ -405,7 +405,7 @@ rule:
 id: no-shared-value-writes-while-rendering
 language: tsx
 severity: error
-message: 'Write a shared value (`.set(...)`) only in a handler. A write in the body of a component runs on every render, and one in `useAnimatedStyle` on every change.'
+message: 'Write a shared value (`.set(...)`) only in a handler. A write in the body of a component runs on every render, and one in `useAnimatedStyle` or `useAnimatedProps` on every change.'
 files:
   - mobile/**/*.tsx
 rule:
@@ -422,7 +422,7 @@ rule:
         kind: call_expression
         has:
           field: function
-          regex: ^useAnimatedStyle$
+          regex: ^useAnimated(Style|Props)$
     - inside:
         stopBy:
           any:

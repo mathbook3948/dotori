@@ -1,7 +1,7 @@
 export type MenuStore = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly snapshot: () => boolean;
-  readonly open: () => void;
+  readonly open: (shut: () => void) => void;
   readonly close: () => void;
 };
 
@@ -12,9 +12,10 @@ export type Back = {
   ) => { readonly remove: () => void };
 };
 
-export function menuStore(back: Back): MenuStore {
+export function menuStore(back: Back, initial = false): MenuStore {
   const listeners = new Set<() => void>();
-  let open = false;
+  let open = initial;
+  let shutting: (() => void) | null = null;
   let heard: { readonly remove: () => void } | null = null;
 
   function set(next: boolean) {
@@ -31,9 +32,10 @@ export function menuStore(back: Back): MenuStore {
     subscribe(listener) {
       listeners.add(listener);
       heard ??= back.addEventListener("hardwareBackPress", () => {
-        if (!open) {
+        if (!open || shutting === null) {
           return false;
         }
+        shutting();
         set(false);
         return true;
       });
@@ -42,12 +44,19 @@ export function menuStore(back: Back): MenuStore {
         if (listeners.size === 0) {
           heard?.remove();
           heard = null;
+          shutting = null;
           open = false;
         }
       };
     },
     snapshot: () => open,
-    open: () => set(true),
-    close: () => set(false),
+    open(shut) {
+      shutting = shut;
+      set(true);
+    },
+    close() {
+      shutting = null;
+      set(false);
+    },
   };
 }
