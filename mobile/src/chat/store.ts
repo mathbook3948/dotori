@@ -488,8 +488,10 @@ export function chatStore(
           unheard = unheard.filter((sent) => sent.id !== event.id);
         } else if (event.kind === "again") {
           live = false;
-          early = [];
-          hear(event);
+          early = [event];
+          if (chat.working) {
+            change({ ...chat, working: false });
+          }
         } else if (event.kind === "live") {
           ahead = event.at === null ? 0 : now().getTime() - event.at;
           names = event.at !== null;

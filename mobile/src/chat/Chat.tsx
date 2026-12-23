@@ -163,10 +163,11 @@ export function Chat() {
   }
 
   function toEnd(animated: boolean) {
-    list.current?.scrollToOffset({
-      offset: Math.max(0, contentHeight.current - viewHeight.current),
-      animated,
-    });
+    const end = Math.max(0, contentHeight.current - viewHeight.current);
+    if (!animated) {
+      offset.current = end;
+    }
+    list.current?.scrollToOffset({ offset: end, animated });
   }
 
   function seek() {
@@ -204,6 +205,7 @@ export function Chat() {
     marked.current = mark;
     if (shownItems.length === 0) {
       settled.current = false;
+      offset.current = Number.POSITIVE_INFINITY;
       setOnScreen(false);
       setTop(null);
       return;
