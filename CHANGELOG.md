@@ -1,9 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.1.10
 
 - dotori runs on a Linux server without a desktop. Install the server package, run `dotori join` and paste the code from a PC that already runs dotori. The server keeps dotori running and answers your phone and other PCs while your PCs are off. `dotori update` installs a new version there.
 - On Ubuntu 23.10 or later without Chrome or Edge, dotori says how to install Chrome when it needs a browser, instead of only failing.
+- A message gets only the remembered facts that bear on it, and each fact once in a conversation, instead of the five nearest facts every time.
+- What dotori says beside a card that asks you to act, such as handing the browser over, arrives with the card instead of after you answer it.
+- Every browser tab is drawn, so a page you take over is no longer blank or frozen once another job has opened a tab, and a window that opens late shows the page as it is.
+- A login that a site binds to one PC, as Google does in Chrome on Windows, stays signed in when the browser moves between your PCs.
+- A photo or file sent from the phone reaches the PC that runs the conversation, and a message sent again through another PC is taken once.
+- Once every PC runs 0.1.10, the phone gets each notification once, from the PC that runs the conversation, whichever PC it opened.
+- A routine no longer runs a second time on a PC that wakes from sleep.
+- dotori keeps answering when a setting changes just as you speak.
+- A job card shows what the coding agent was asked and names each step by what it did.
+- The memory graph zooms out until the whole graph shows.
+- On a Mac, dotori shows one icon in the Dock instead of two.
+- Notes on messenger cards and forget cards are in your language, and long choices and theme names fit in a narrow settings window.
+- In the light acorn look, your own messages are in dark words on a brighter orange.
+- dotori moves the data of 0.1.9 on its own, and PCs on 0.1.9 stay linked.
 
 ## 0.1.9
 
