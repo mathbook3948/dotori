@@ -648,6 +648,112 @@ async fn a_pc_that_joins_shows_the_conversation_so_far_at_once() {
         .await;
 }
 
+/// What `dotori join` printed with `typed` at its prompt, and whether it did what it was for.
+#[cfg(target_os = "linux")]
+async fn joined_by_typing(home: &Path, typed: &str) -> (bool, String) {
+    use tokio::io::AsyncWriteExt;
+
+    let mut join = support::daemon::program(home)
+        .arg("join")
+        .env("DOTORI_TEST_AS_ROOT", "1")
+        .env("DOTORI_LANGUAGE", "en")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("dotori join starts");
+    let mut stdin = join.stdin.take().expect("its input");
+    let _ = stdin.write_all(format!("{typed}\n").as_bytes()).await;
+    drop(stdin);
+    let ended = time::timeout(WAIT, join.wait_with_output())
+        .await
+        .expect("dotori join ends in time")
+        .expect("dotori join ended");
+    let printed = [ended.stdout, ended.stderr].concat();
+    (
+        ended.status.success(),
+        String::from_utf8_lossy(&printed).into_owned(),
+    )
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_joins_from_the_terminal_and_answers_once_the_pc_it_joined_is_off() {
+    let model = model::start(Script {
+        command: String::from("echo e2e"),
+        purpose: String::from("확인 문구를 출력해요"),
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    let desk = home("server-desk");
+    settings(&desk, model);
+    add_part(&desk, "peers", &serde_json::json!({}));
+    chosen_now(&desk);
+    let mut desk_running = Running {
+        daemon: daemon(&desk),
+        home: desk.clone(),
+    };
+    Window::open(&desk).await.greeted().await;
+
+    let server = home("server");
+    let early = support::daemon::server(&server)
+        .wait()
+        .await
+        .expect("dotori serve ended");
+    assert!(!early.success(), "a server that joined no PC does not run");
+    let (joined, printed) = joined_by_typing(&server, "not a code").await;
+    assert!(!joined, "{printed}");
+    let code = support::pcs::invite_from(&desk).await;
+    let (joined, printed) = joined_by_typing(&server, code.write().expose()).await;
+    assert!(joined, "{printed}");
+    assert!(!printed.contains(code.write().expose()), "{printed}");
+    assert!(
+        server.join("data").join("pc.key").exists(),
+        "a server keeps its key in a file"
+    );
+    let (again, printed) = joined_by_typing(&server, "").await;
+    assert!(again, "joining again is harmless: {printed}");
+
+    let mut serving = Running {
+        daemon: support::daemon::server(&server),
+        home: server.clone(),
+    };
+    time::timeout(WAIT, async {
+        while !part(&server, "model").is_some_and(|model| model.contains("fake")) {
+            time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .expect("the model comes over in time");
+    let _ = desk_running.daemon.start_kill();
+    let _ = desk_running.daemon.wait().await;
+    time::timeout(WAIT, async {
+        while !holds_main(&server) {
+            time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .expect("the server takes over in time");
+    let mut window = Window::open(&server).await;
+    ready(&mut window).await;
+    window.say("안녕").await;
+    window.reply(model::OTHER).await;
+
+    let pid = serving.daemon.id().expect("it runs").to_string();
+    let told = std::process::Command::new("kill")
+        .arg(pid)
+        .status()
+        .expect("kill runs");
+    assert!(told.success());
+    let ended = time::timeout(WAIT, serving.daemon.wait())
+        .await
+        .expect("the server ends in time")
+        .expect("the server ended");
+    assert!(ended.success(), "{ended}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn two_pcs_linked_only_through_a_third_see_each_others_conversation() {
     let model = model::start(Script {

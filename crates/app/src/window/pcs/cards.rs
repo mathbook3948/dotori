@@ -12,6 +12,7 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 
+use crate::joining::shown_name;
 use crate::peers;
 use crate::peers::Route;
 use crate::window::focus::TabStopExt;
@@ -39,7 +40,6 @@ use crate::words::words;
 
 use super::INVITE;
 use super::PcsView;
-use super::joining::shown_name;
 
 fn radio(theme: &Theme, on: bool) -> gpui::Div {
     div()

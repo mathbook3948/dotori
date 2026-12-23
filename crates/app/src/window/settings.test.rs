@@ -2002,7 +2002,7 @@ fn a_code_that_does_not_read_stays_on_the_join_screen_and_says_why(cx: &mut Test
     assert_eq!(
         joining(&view, cx),
         Some(onboarding::Joining::Typing(Some(
-            onboarding::Failure::Typed(crate::window::pcs::Unjoinable::UnreadableCode)
+            onboarding::Failure::Typed(crate::joining::Unjoinable::UnreadableCode)
         )))
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -4718,8 +4718,7 @@ fn the_search_tab_slides_and_opening_models_moves_nothing(cx: &mut TestAppContex
 fn a_code_is_read_through_what_chat_apps_wrap_around_it() {
     let code = a_code();
     let target = |text: &str| {
-        crate::window::pcs::join_target(text, "")
-            .map(|(code, addresses)| (code.addresses, addresses))
+        crate::joining::join_target(text, "").map(|(code, addresses)| (code.addresses, addresses))
     };
     let read = Ok((
         vec![String::from("127.0.0.1:1")],
@@ -4739,7 +4738,7 @@ fn a_code_is_read_through_what_chat_apps_wrap_around_it() {
         target(
             "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
         ),
-        Err(crate::window::pcs::Unjoinable::UnreadableCode),
+        Err(crate::joining::Unjoinable::UnreadableCode),
         "a code from before the address was written in it is not read"
     );
 }

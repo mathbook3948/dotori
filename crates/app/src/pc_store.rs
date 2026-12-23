@@ -118,6 +118,8 @@ const LINKS: [(&str, Link); 8] = [
 const IDENTITY: &str = "identity";
 const FIRST_RUN: &str = "first_run";
 const START_AT_LOGIN: &str = "start_at_login";
+#[cfg(target_os = "linux")]
+const SERVER: &str = "server";
 const REACH_OPENED: &str = "reach_opened_until";
 const MS: u64 = 1000;
 
@@ -300,6 +302,17 @@ impl PcStore {
 
     pub(crate) fn set_first_run(&self, code: &str) -> Result<(), String> {
         self.keep(FIRST_RUN, code)
+    }
+
+    /// Whether `dotori join` made this PC a server, which runs without a desktop.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn is_server(&self) -> Result<bool, String> {
+        Ok(self.kept(SERVER)?.is_some())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn keep_as_server(&self) -> Result<(), String> {
+        self.keep(SERVER, "on")
     }
 
     /// Whether dotori starts when the owner logs in: on until the owner turns it off.

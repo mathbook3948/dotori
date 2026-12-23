@@ -7,6 +7,8 @@ use std::fs::File;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use chacha20poly1305::KeyInit;
@@ -44,10 +46,20 @@ pub(crate) enum Found {
     Unreadable(String),
 }
 
-/// Whether keys may go into the keychain: never in unit tests, nor in test daemons, which say so
-/// in `DOTORI_TEST_WITHOUT_KEYCHAIN` so they never touch the keychain of the PC the tests run on.
+static IN_FILES: AtomicBool = AtomicBool::new(false);
+
+/// Keeps the keys this process makes from now on in files, not in the keychain. A dotori that
+/// starts with the system does this, since no one has unlocked a keychain by then.
+#[cfg(target_os = "linux")]
+pub(crate) fn keep_in_files() {
+    IN_FILES.store(true, Ordering::Relaxed);
+}
+
+/// Whether keys may go into the keychain: not once [`keep_in_files`] said otherwise, and never in
+/// unit tests, nor in test daemons, which say so in `DOTORI_TEST_WITHOUT_KEYCHAIN` so they never
+/// touch the keychain of the PC the tests run on.
 pub(crate) fn usable() -> bool {
-    !cfg!(test) && std::env::var_os(WITHOUT_KEYCHAIN).is_none()
+    !cfg!(test) && !IN_FILES.load(Ordering::Relaxed) && std::env::var_os(WITHOUT_KEYCHAIN).is_none()
 }
 
 /// A new random key.
