@@ -22,25 +22,33 @@ test("the menu opens and closes, telling listeners only of changes", () => {
     heard += 1;
   });
   expect(menu.snapshot()).toBe(false);
-  menu.open();
-  menu.open();
+  menu.open(() => {});
+  menu.open(() => {});
   expect(menu.snapshot()).toBe(true);
   menu.close();
   expect(menu.snapshot()).toBe(false);
   expect(heard).toBe(2);
-  menu.open();
+  menu.open(() => {});
   leave();
   expect(menu.snapshot()).toBe(false);
 });
 
-test("back closes an open menu and is passed on when it is shut", () => {
+test("back closes an open menu the way it was told to, and is passed on when it is shut", () => {
   const back = backs();
   const menu = menuStore(back.back);
   const leave = menu.subscribe(() => {});
   expect(back.press()).toBe(false);
-  menu.open();
+  let shut = 0;
+  menu.open(() => {
+    shut += 1;
+  });
   expect(back.press()).toBe(true);
   expect(menu.snapshot()).toBe(false);
+  expect(shut).toBe(1);
+  menu.open(() => {});
+  menu.close();
+  expect(back.press()).toBe(false);
+  expect(shut).toBe(1);
   leave();
   expect(back.count()).toBe(0);
 });

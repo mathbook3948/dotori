@@ -1,7 +1,7 @@
 export type MenuStore = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly snapshot: () => boolean;
-  readonly open: () => void;
+  readonly open: (shut: () => void) => void;
   readonly close: () => void;
 };
 
@@ -15,6 +15,7 @@ export type Back = {
 export function menuStore(back: Back): MenuStore {
   const listeners = new Set<() => void>();
   let open = false;
+  let shutting: (() => void) | null = null;
   let heard: { readonly remove: () => void } | null = null;
 
   function set(next: boolean) {
@@ -34,6 +35,7 @@ export function menuStore(back: Back): MenuStore {
         if (!open) {
           return false;
         }
+        shutting?.();
         set(false);
         return true;
       });
@@ -47,7 +49,10 @@ export function menuStore(back: Back): MenuStore {
       };
     },
     snapshot: () => open,
-    open: () => set(true),
+    open(shut) {
+      shutting = shut;
+      set(true);
+    },
     close: () => set(false),
   };
 }

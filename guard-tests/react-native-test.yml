@@ -78,7 +78,7 @@ invalid:
 ---
 id: motion-and-gestures-from-the-allowed-list
 valid:
-  - 'import Animated, { css, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";'
+  - 'import Animated, { css, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";'
   - 'import { GestureDetector, useCompetingGestures, useLongPressGesture, usePanGesture } from "react-native-gesture-handler";'
   - 'import { usePinchGesture, useTapGesture } from "react-native-gesture-handler";'
   - 'import { KeyboardAvoidingView, KeyboardProvider } from "react-native-keyboard-controller";'
@@ -118,6 +118,7 @@ valid:
   - "const look = useAnimatedStyle(() => ({ opacity: withTiming(shown.get()) }));"
   - "const moved = pulledTo(event.translationX, reach);"
   - "import { useAnimatedStyle } from 'react-native-reanimated';"
+  - "const blur = useAnimatedProps(() => ({ intensity: shown.get() * VEIL }));"
 invalid:
   - "const look = useAnimatedStyle(() => ({ opacity: shownBy(pull.get(), REACH) }));"
   - "const look = useAnimatedStyle(() => {\n  const shown = shownBy(pull.get(), REACH);\n  return { opacity: shown };\n});"
@@ -134,6 +135,9 @@ invalid:
   - "const look = useAnimatedStyle(() => ({ opacity: Math.min(1, help(pull.get())) }));"
   - "const use = useAnimatedStyle;"
   - "const look = Reanimated.useAnimatedStyle(() => ({ opacity: 1 }));"
+  - "const blur = useAnimatedProps(() => ({ intensity: eased(shown.get()) }));"
+  - "const blur = useAnimatedProps(blurring);"
+  - "const use = useAnimatedProps;"
 ---
 id: gestures-run-on-js
 valid:

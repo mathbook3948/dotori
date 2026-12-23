@@ -31,10 +31,12 @@ export const PAGE_RATIO = 16 / 10;
 export const BUTTON = 36;
 export const MENU_BUTTON = 44;
 export const MENU_TOP = spacing.xs + (size.picture - MENU_BUTTON) / 2;
-export const MENU_UNDER = MENU_TOP + MENU_BUTTON + spacing.sm;
 export const MENU_WIDTH = 220;
 export const MENU_ROW = 44;
-export const PLACES_WIDTH = 236;
+export const PLACES_WIDTH = 304;
+export const PLACES_SHARE = 0.82;
+export const VEIL = 36;
+export const NEEDS_TARGET = Platform.OS === "android";
 export const PLACE_ROW = 50;
 export const ASK_BUTTON = 44;
 export const ROUND = 48;
@@ -105,22 +107,6 @@ export const moving = css.create({
     animationDuration: motion.working.duration,
     animationTimingFunction: motion.working.timingFunction,
     animationIterationCount: "infinite",
-  },
-  placesShut: {
-    opacity: 0,
-    transform: [{ scale: 0.6 }],
-    transformOrigin: "0% 0%",
-    transitionProperty: ["opacity", "transform"],
-    transitionDuration: motion.greet.duration,
-    transitionTimingFunction: motion.greet.timingFunction,
-  },
-  placesOpen: {
-    opacity: 1,
-    transform: [{ scale: 1 }],
-    transformOrigin: "0% 0%",
-    transitionProperty: ["opacity", "transform"],
-    transitionDuration: motion.greet.duration,
-    transitionTimingFunction: motion.greet.timingFunction,
   },
   sheet: {
     animationName: lift,
@@ -1039,30 +1025,32 @@ function sheet(scheme: Scheme) {
       ...typography.caption,
       fontWeight: 500,
     },
-    placesSpot: { position: "absolute", left: spacing.lg },
+    placesSpot: { position: "absolute", left: 0, top: 0, bottom: 0 },
     places: {
-      width: PLACES_WIDTH,
-      paddingVertical: spacing.sm,
-      borderRadius: rounded.group,
+      flex: 1,
+      borderTopRightRadius: rounded.group,
+      borderBottomRightRadius: rounded.group,
     },
+    placesBody: { flex: 1, paddingTop: spacing.lg, gap: spacing.xs },
     placesHead: {
       flexDirection: "row",
       alignItems: "center",
-      paddingLeft: spacing.lg,
-      paddingRight: spacing.xs,
+      paddingLeft: spacing.xl,
+      paddingRight: spacing.md,
+      paddingBottom: spacing.md,
     },
     placesName: {
       flex: 1,
-      color: palette.muted,
-      ...typography.small,
-      fontWeight: 600,
+      color: palette.text,
+      ...typography.heading,
+      fontWeight: 700,
     },
     placeRow: {
       height: PLACE_ROW,
       flexDirection: "row",
       alignItems: "center",
-      gap: spacing.md,
-      paddingHorizontal: spacing.lg,
+      gap: spacing.lg,
+      paddingHorizontal: spacing.xl,
     },
     placeText: { color: palette.text, ...typography.title, fontWeight: 500 },
     name: {
