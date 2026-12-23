@@ -755,7 +755,7 @@ pub(crate) async fn serve(
     };
     store.open_door(&screen_door)?;
     store.open_door(&door)?;
-    eprintln!("dotori: running; open the chat window from the tray");
+    eprintln!("dotori: running");
     ready();
     let stopped = loop {
         tokio::select! {

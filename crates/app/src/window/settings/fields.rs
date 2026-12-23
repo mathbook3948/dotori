@@ -26,7 +26,7 @@ use crate::window::theme::Theme;
 use crate::window::tokens::FIELD_RADIUS;
 
 use super::SettingsView;
-use super::general::choice_width;
+use super::general::choice_widths;
 use crate::window::motion::Animate;
 
 pub(in crate::window) fn switch(
@@ -258,9 +258,7 @@ pub(super) fn segment(
     div()
         .id(SharedString::from(id.clone()))
         .debug_selector(move || id.clone())
-        .flex_1()
-        .min_w_0()
-        .px(px(SEGMENT_PADDING))
+        .flex_none()
         .py_1()
         .rounded(px(8.))
         .flex()
@@ -294,45 +292,48 @@ impl SettingsView {
         chosen: usize,
         options: Vec<(SharedString, gpui::Stateful<Div>)>,
     ) -> Div {
-        let count = options.len().max(1) as f32;
-        let choice = choice_width(window, options.iter().map(|(label, _)| label.clone()));
-        let options = options.into_iter().map(|(_, option)| option);
-        let to = chosen as f32;
+        let widths = choice_widths(window, options.iter().map(|(label, _)| label.clone()));
+        let total: f32 = widths.iter().sum();
+        let place = |at: usize| {
+            let before: f32 = widths.iter().take(at).sum();
+            let own = widths.get(at).copied().unwrap_or_default();
+            (before / total, own / total)
+        };
+        let (left, width) = place(chosen);
         let thumb = div()
             .absolute()
             .top_0()
             .bottom_0()
-            .w(relative(1. / count))
-            .left(relative(to / count))
+            .w(relative(width))
+            .left(relative(left))
             .rounded(px(8.))
             .raised(theme);
         let thumb = match self.slides.get(switch).copied() {
             Some((from, moved)) => {
-                let from = from as f32;
+                let (from_left, from_width) = place(from);
                 thumb
                     .animate((switch, moved), SWITCH.animation(), move |thumb, t| {
-                        thumb.left(relative((from + (to - from) * t) / count))
+                        thumb
+                            .left(relative(from_left + (left - from_left) * t))
+                            .w(relative(from_width + (width - from_width) * t))
                     })
                     .into_any_element()
             }
             None => thumb.into_any_element(),
         };
+        let options = options
+            .into_iter()
+            .zip(&widths)
+            .map(|((_, option), width)| option.w(relative(width / total)));
         div().flex().min_w_0().child(
             div()
-                .w(px(choice * count + 2. * TRACK_PADDING))
+                .w(px(total + 2. * TRACK_PADDING))
                 .max_w_full()
                 .min_w_0()
                 .p(px(TRACK_PADDING))
                 .rounded(px(11.))
                 .bg(theme.bubble)
-                .child(
-                    div()
-                        .relative()
-                        .grid()
-                        .grid_cols(options.len().max(1) as u16)
-                        .child(thumb)
-                        .children(options),
-                ),
+                .child(div().relative().flex().child(thumb).children(options)),
         )
     }
 }

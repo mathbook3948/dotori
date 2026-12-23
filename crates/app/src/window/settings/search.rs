@@ -233,7 +233,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap_4()
-            .child(form::row_beside(
+            .child(form::row_track(
                 theme,
                 said.search_by,
                 self.track(
@@ -246,7 +246,6 @@ impl SettingsView {
                         option("search-api", said.openai_compatible, SearchBy::Api, cx),
                     ],
                 ),
-                [],
             ))
             .child(fields);
         form::titled(

@@ -125,7 +125,7 @@ impl SettingsView {
                 self.connector_bad == Some(ConnectorBad::Name),
             ))
             .children((form.asks_token() && !parts).then(|| {
-                form::row_beside(
+                form::row_track(
                     theme,
                     said.connector_kind,
                     self.track(
@@ -138,7 +138,6 @@ impl SettingsView {
                             (said.connector_program.into(), program),
                         ],
                     ),
-                    [],
                 )
             }))
             .children((!parts).then_some(where_))

@@ -8,8 +8,10 @@ fn card() -> Card {
             (String::from("도구"), String::from("명령 실행")),
             (String::from("명령"), String::from("ls\n-la")),
         ],
-        cut: true,
-        notes: vec![String::from("승인하면 바로 실행해요")],
+        notes: vec![
+            String::from("전체 내용은 PC의 대화창에서 확인해 보세요"),
+            String::from("승인하면 바로 실행해요"),
+        ],
         buttons: vec![
             Button {
                 label: String::from("거절"),
@@ -24,7 +26,7 @@ fn card() -> Card {
 }
 
 #[test]
-fn a_card_reads_as_its_title_rows_and_notes_and_says_when_it_was_shortened() {
+fn a_card_reads_as_its_title_rows_and_notes() {
     assert_eq!(
         card().text(None, 2000),
         "이 작업을 실행할까요?\n\n도구: 명령 실행\n\n명령\nls\n-la\n\n전체 내용은 PC의 대화창에서 확인해 보세요\n\n승인하면 바로 실행해요"

@@ -228,6 +228,19 @@ pub(crate) struct Chat {
     pub(crate) log_in_as: fn(&str) -> String,
     pub(crate) log_in_without_id: &'static str,
     pub(crate) without_id: &'static str,
+    /// Who a record on a forget card comes from, when it has no sender: the assistant, a tool or
+    /// a sub-session.
+    pub(crate) record_assistant: &'static str,
+    pub(crate) record_tool: &'static str,
+    pub(crate) record_sub_session: &'static str,
+    /// What a forget card shows for a record whose text is only in the original record.
+    pub(crate) record_elsewhere: &'static str,
+    /// What a chat room's card says when a value on it was shortened, since only the window shows
+    /// it whole.
+    pub(crate) whole_on_pc: &'static str,
+    /// What someone else in a chat room is told when they press the owner's button, given the
+    /// owner's name.
+    pub(crate) only_owner: fn(&str) -> String,
     /// Where a chat room's owner picks from the accounts left, naming the assistant's window.
     pub(crate) rest_on_pc: fn() -> String,
     /// The checkbox that keeps a login card's account in the vault, given the host.
@@ -525,6 +538,12 @@ pub(crate) const KOREAN: Chat = Chat {
     log_in_as: |id| format!("{id} 계정으로 로그인"),
     log_in_without_id: "아이디 없는 계정으로 로그인",
     without_id: "아이디 없이",
+    record_assistant: "비서",
+    record_tool: "도구 결과",
+    record_sub_session: "서브 세션 결과",
+    record_elsewhere: "(내용은 원본 기록에만 있어요)",
+    whole_on_pc: "전체 내용은 PC의 대화창에서 확인해 보세요",
+    only_owner: |owner| format!("이 버튼은 {owner} 님만 누를 수 있어요"),
     rest_on_pc: || format!("나머지는 PC의 {} 창에서 선택해 주세요", identity::name()),
     keep_account: |host| format!("{host} 계정을 금고에 저장"),
     keep_id: "저장할 아이디",
@@ -823,6 +842,12 @@ pub(crate) const ENGLISH: Chat = Chat {
     log_in_as: |id| format!("Log in as {id}"),
     log_in_without_id: "Log in with the account without a username",
     without_id: "no username",
+    record_assistant: "Assistant",
+    record_tool: "Tool result",
+    record_sub_session: "Sub-session result",
+    record_elsewhere: "(Only the original record has the text.)",
+    whole_on_pc: "The chat window on your PC shows all of it.",
+    only_owner: |owner| format!("Only {owner} can press this button."),
     rest_on_pc: || {
         format!(
             "Pick from the rest in the {} window on your PC.",

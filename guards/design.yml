@@ -40,8 +40,8 @@ severity: error
 message: A settings row says more than its label only through its notes, which sit on their own lines under the whole row. Pass the words as `form::about`, `form::warn` or `form::alarm` instead of drawing them inside the row.
 note: |
   Words drawn inside a row's field or control land wherever that row lays them out, so two rows
-  put their captions in two places. `form::row` and `form::row_beside` take the notes as their
-  last argument and draw every row's the same way.
+  put their captions in two places. `form::row`, `form::row_beside` and `form::row_roomy` take
+  the notes as their last argument and draw every row's the same way.
 files:
   - crates/app/src/window/**/*.rs
 rule:
@@ -51,7 +51,7 @@ rule:
     kind: call_expression
     has:
       field: function
-      regex: ^form::row(_beside)?$
+      regex: ^form::row(_beside|_track|_roomy)?$
 ---
 id: nothing-drawn-past-its-box
 language: rust

@@ -34,6 +34,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::backoff::Backoff;
 use crate::channel::card;
+use crate::channel::card::OnlyOwner;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
@@ -86,6 +87,8 @@ pub struct SlackConfig {
     pub app_token: Secret<String>,
     pub bot_token: Secret<String>,
     pub owner: String,
+    /// What someone else is told when they press a button of the owner's card.
+    pub only_owner: OnlyOwner,
     pub api_base: String,
     pub pace: Pace,
 }
@@ -95,11 +98,13 @@ impl SlackConfig {
         app_token: impl Into<Secret<String>>,
         bot_token: impl Into<Secret<String>>,
         owner: impl Into<String>,
+        only_owner: OnlyOwner,
     ) -> Self {
         Self {
             app_token: app_token.into(),
             bot_token: bot_token.into(),
             owner: owner.into(),
+            only_owner,
             api_base: String::from(API_BASE),
             pace: Pace::default(),
         }
@@ -111,6 +116,7 @@ impl SlackConfig {
 pub struct SlackChannel {
     id: ChannelId,
     owner: String,
+    only_owner: OnlyOwner,
     api: Api,
     names: Mutex<HashMap<String, String>>,
     rooms: Mutex<HashMap<String, (Instant, Audience)>>,
@@ -143,6 +149,7 @@ impl SlackChannel {
                 detail: error.to_string(),
             })?,
             owner: config.owner,
+            only_owner: config.only_owner,
             api,
             names: Mutex::new(HashMap::new()),
             rooms: Mutex::new(HashMap::new()),
@@ -271,6 +278,7 @@ impl SlackChannel {
                 return;
             }
             let api = self.api.once();
+            let only_owner = self.only_owner;
             let owner = self.owner.clone();
             let known = self.names.lock().expect("unpoisoned").get(&owner).cloned();
             tokio::spawn(async move {
@@ -278,7 +286,7 @@ impl SlackChannel {
                     Some(name) => name,
                     None => api.user_name(&owner).await.unwrap_or(owner),
                 };
-                let told = card::only_owner(&name);
+                let told = only_owner(&name);
                 if let Err(error) = api
                     .whisper(
                         &clicked.channel,

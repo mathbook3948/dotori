@@ -43,6 +43,9 @@ use crate::window::tokens::CHOICE;
 use crate::window::tokens::PICKER;
 use crate::words::words;
 
+const THEME_NAME: f32 = 12.;
+const THEME_GAP: f32 = 10.;
+
 impl SettingsView {
     fn set_look(&mut self, name: &str, look: Look, cx: &mut Context<Self>) {
         let was = crate::window::theme::saved().1;
@@ -89,18 +92,22 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let said = &words().settings;
-        let list = div().w_full().child(self.theme_list(theme, cx));
-        let theme_row = form::row(
+        let widest = crate::window::theme::names()
+            .map(|name| label_width(window, theme_label(name).into(), THEME_NAME))
+            .fold(0., f32::max);
+        let count = crate::window::theme::names().count() as f32;
+        let theme_row = form::row_roomy(
             theme,
             said.theme,
-            list,
+            self.theme_list(theme, cx),
+            widest * count + THEME_GAP * (count - 1.),
             crate::window::theme::overridden().then(|| form::about(said.theme_overridden)),
         );
         form::rows(
             theme,
             [
                 theme_row,
-                form::row_beside(theme, said.look, self.look_switch(theme, window, cx), []),
+                form::row_track(theme, said.look, self.look_switch(theme, window, cx)),
             ],
         )
     }
@@ -155,7 +162,7 @@ impl SettingsView {
                 )
                 .child(
                     div()
-                        .text_xs()
+                        .text_size(px(THEME_NAME))
                         .text_color(if chosen { theme.text } else { theme.muted })
                         .when(chosen, |name| name.font_weight(FontWeight::SEMIBOLD))
                         .child(theme_label(name)),
@@ -163,7 +170,11 @@ impl SettingsView {
                 .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _, _, cx| view.set_look(name, look, cx)))
         });
-        div().grid().grid_cols(5).gap_2p5().children(themes)
+        div()
+            .grid()
+            .grid_cols(5)
+            .gap(px(THEME_GAP))
+            .children(themes)
     }
 
     pub(super) fn look_switch(
@@ -408,21 +419,30 @@ impl SettingsView {
     }
 }
 
-pub(super) fn choice_width(window: &Window, labels: impl Iterator<Item = SharedString>) -> f32 {
+fn label_width(window: &Window, label: SharedString, size: f32) -> f32 {
     let mut style = window.text_style();
     style.font_weight = FontWeight::SEMIBOLD;
-    let widest = labels
-        .map(|label| {
-            let run = style.to_run(label.len());
-            f32::from(
-                window
-                    .text_system()
-                    .shape_line(label, px(SEGMENT_TEXT), &[run], None)
-                    .width,
-            )
-        })
-        .fold(0., f32::max);
-    (widest + 2. * SEGMENT_PADDING).ceil().max(CHOICE)
+    let run = style.to_run(label.len());
+    let line = window
+        .text_system()
+        .shape_line(label, px(size), &[run], None);
+    f32::from(line.width).ceil()
+}
+
+/// How wide each choice of a track is: all alike where `size.choice` holds every label, and
+/// otherwise each as wide as its own label needs, so a long one takes no room from the others.
+pub(super) fn choice_widths(
+    window: &Window,
+    labels: impl Iterator<Item = SharedString>,
+) -> Vec<f32> {
+    let widths: Vec<f32> = labels
+        .map(|label| label_width(window, label, SEGMENT_TEXT) + 2. * SEGMENT_PADDING)
+        .collect();
+    if widths.iter().all(|width| *width <= CHOICE) {
+        vec![CHOICE; widths.len()]
+    } else {
+        widths
+    }
 }
 
 fn theme_label(name: &str) -> &'static str {
