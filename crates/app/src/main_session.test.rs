@@ -637,6 +637,61 @@ mod two_pcs {
         assert_eq!(shown(&main_app, "폰에서"), 1);
     }
 
+    #[tokio::test]
+    async fn words_from_another_pc_that_a_stopping_agent_does_not_take_go_to_the_next_agent() {
+        let main_app = app();
+        let pcs = two_pcs(Arc::clone(&main_app), app(), &[]).await;
+        pcs.main_route
+            .hand_to(Arc::new(Shuts(Kept::default())), &main_app)
+            .await;
+
+        pcs.later_route
+            .push(from_phone("폰에서"))
+            .await
+            .expect("sent");
+        until("the words wait on the main PC", || {
+            pcs.main_route.waiting.lock().expect("unpoisoned").len() == 1
+        })
+        .await;
+        let agent = Arc::new(Kept::default());
+        pcs.main_route
+            .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &main_app)
+            .await;
+
+        assert_eq!(agent.texts(), ["폰에서"]);
+        assert_eq!(shown(&main_app, "폰에서"), 1);
+    }
+
+    #[tokio::test]
+    async fn words_sent_at_once_from_another_pc_come_once_and_in_order() {
+        let main_app = app();
+        let pcs = two_pcs(Arc::clone(&main_app), app(), &[]).await;
+        let agent = Arc::new(Kept::default());
+        pcs.main_route
+            .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &main_app)
+            .await;
+        let texts: Vec<String> = (0..20).map(|n| format!("말 {n}")).collect();
+
+        let sending = texts.iter().map(|text| pcs.later_route.push(said(text)));
+        let sending: Vec<_> = sending.collect();
+        let flushing = Arc::clone(&pcs.later_route);
+        let other = tokio::spawn(async move { flushing.flush().await });
+        for sent in sending {
+            sent.await.expect("sent");
+        }
+        other.await.expect("flushed");
+
+        until("every word comes", || agent.texts().len() >= 20).await;
+        assert_eq!(agent.texts(), texts);
+        assert!(
+            pcs.later_route
+                .waiting
+                .lock()
+                .expect("unpoisoned")
+                .is_empty()
+        );
+    }
+
     struct Files(StdMutex<Vec<Attachment>>);
 
     impl Inbox for Files {

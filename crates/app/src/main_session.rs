@@ -63,6 +63,33 @@ struct Said {
     origin: Option<String>,
 }
 
+impl Said {
+    fn message(&self, own: &str) -> Value {
+        let content = &self.incoming.content;
+        let at = self
+            .incoming
+            .at
+            .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+            .map(|at| u64::try_from(at.as_millis()).unwrap_or(u64::MAX));
+        let files: Vec<AttachmentForm> = content
+            .attachments()
+            .iter()
+            .map(AttachmentForm::of)
+            .collect();
+        json!({
+            "kind": "owner_said",
+            "text": content.as_str(),
+            "files": files,
+            "carried": files::carry(content.attachments()),
+            "quote": content.quote().map(QuoteForm::of),
+            "origin": self.origin.as_deref().unwrap_or(own),
+            "at": at,
+            "id": self.incoming.id.as_str(),
+            "phone": self.incoming.pc.is_none(),
+        })
+    }
+}
+
 /// The other PCs and who among them runs which job. Without them this PC runs everything.
 #[derive(Clone, Debug)]
 pub(crate) struct Linked {
@@ -95,6 +122,7 @@ pub(crate) struct Route {
     linked: Option<Linked>,
     here: String,
     waiting: Mutex<VecDeque<Said>>,
+    sending: tokio::sync::Mutex<()>,
     handed: Mutex<VecDeque<ExternalMessageId>>,
     generation: AtomicU64,
     retries: Mutex<Option<Retries>>,
@@ -109,6 +137,7 @@ impl Route {
             linked,
             here,
             waiting: Mutex::new(VecDeque::new()),
+            sending: tokio::sync::Mutex::default(),
             handed: Mutex::new(VecDeque::new()),
             generation: AtomicU64::new(0),
             retries: Mutex::new(None),
@@ -164,13 +193,7 @@ impl Route {
                 return;
             }
             let _target = self.target.lock().expect("unpoisoned");
-            let mut waiting = self.waiting.lock().expect("unpoisoned");
-            if waiting
-                .front()
-                .is_some_and(|front| front.incoming.id == taken.incoming.id)
-            {
-                waiting.pop_front();
-            }
+            self.no_longer_waits(&taken.incoming.id);
         }
     }
 
@@ -212,49 +235,52 @@ impl Route {
         }
     }
 
-    /// Sends the words that waited to the PC running the main session, if one does now.
-    pub(crate) fn flush(&self) {
+    /// Sends the words that waited to the PC running the main session, if one does now, oldest
+    /// first. The files that go with them are read with no lock held, so words said meanwhile
+    /// wait behind them without stopping anyone.
+    pub(crate) async fn flush(&self) {
         let Some(linked) = &self.linked else {
             return;
         };
-        let Some(main) = linked.main_pc().filter(|main| *main != linked.own) else {
-            return;
+        let main = || {
+            linked
+                .main_pc()
+                .filter(|main| *main != linked.own && linked.hub.line_of(main).is_some())
         };
-        let mut waiting = self.waiting.lock().expect("unpoisoned");
-        while let Some(Said { incoming, origin }) = waiting.front() {
-            let content = &incoming.content;
-            let origin = origin.as_deref().unwrap_or(&linked.own);
-            let at = incoming
-                .at
-                .and_then(|at| at.duration_since(UNIX_EPOCH).ok());
-            let at = at.map(|at| u64::try_from(at.as_millis()).unwrap_or(u64::MAX));
-            let files: Vec<AttachmentForm> = content
-                .attachments()
-                .iter()
-                .map(AttachmentForm::of)
-                .collect();
-            if !linked.hub.send(
-                &main,
-                json!({
-                    "kind": "owner_said",
-                    "text": content.as_str(),
-                    "files": files,
-                    "carried": files::carry(content.attachments()),
-                    "quote": content.quote().map(QuoteForm::of),
-                    "origin": origin,
-                    "at": at,
-                    "id": incoming.id.as_str(),
-                    "phone": incoming.pc.is_none(),
-                }),
-            ) {
+        let _sending = self.sending.lock().await;
+        while main().is_some() {
+            let next = self.waiting.lock().expect("unpoisoned").front().cloned();
+            let Some(said) = next else {
+                return;
+            };
+            let id = said.incoming.id.clone();
+            let own = linked.own.clone();
+            let Ok(message) = tokio::task::spawn_blocking(move || said.message(&own)).await else {
+                return;
+            };
+            let Some(main) = main() else {
+                return;
+            };
+            if !linked.hub.send(&main, message) {
                 return;
             }
+            self.no_longer_waits(&id);
+        }
+    }
+
+    fn no_longer_waits(&self, id: &ExternalMessageId) {
+        let mut waiting = self.waiting.lock().expect("unpoisoned");
+        if waiting
+            .front()
+            .is_some_and(|front| front.incoming.id == *id)
+        {
             waiting.pop_front();
         }
     }
 
     /// Takes words the owner said on the PC `origin`: to the agent here while it runs here and
     /// this PC holds the main session, or else on to the PC that does, waiting until one does.
+    /// Words an agent that is stopping no longer takes wait for the next.
     pub(crate) async fn take_said(
         &self,
         app: &AppChannel,
@@ -262,21 +288,25 @@ impl Route {
         incoming: Incoming,
         origin: String,
     ) {
-        let inbox = {
+        let agent = {
             let target = self.target.lock().expect("unpoisoned");
             match &*target {
-                Target::Agent(inbox) if main_here => Arc::clone(inbox),
+                Target::Agent(inbox) if main_here => Some(Arc::clone(inbox)),
                 _ => {
-                    self.wait(incoming, Some(origin));
-                    drop(target);
-                    self.flush();
-                    return;
+                    self.wait(incoming.clone(), Some(origin.clone()));
+                    None
                 }
             }
         };
-        app.show_said(&incoming, origin);
-        self.spoke(&incoming);
-        let _ = self.hand(inbox.as_ref(), incoming).await;
+        if let Some(inbox) = agent {
+            app.show_said(&incoming, origin.clone());
+            self.spoke(&incoming);
+            if self.hand(inbox.as_ref(), incoming.clone()).await.is_ok() {
+                return;
+            }
+            self.wait(incoming, Some(origin));
+        }
+        self.flush().await;
     }
 
     fn wait(&self, incoming: Incoming, origin: Option<String>) {
@@ -345,7 +375,7 @@ impl Inbox for Route {
                     self.hand(inbox.as_ref(), incoming).await
                 }
                 None => {
-                    self.flush();
+                    self.flush().await;
                     Ok(())
                 }
             }
