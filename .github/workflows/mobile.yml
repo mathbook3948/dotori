@@ -232,7 +232,21 @@ jobs:
     if: github.event_name == 'pull_request' && needs.scope.outputs.ios == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          version: 2026.12.10
+          install_args: rust
+          cache_save: false
+      - name: Build the judge of a run that got no runner now, so its answer is ready when a check run ends
+        run: cargo build --locked --quiet --package xtask
       - name: Wait until the required checks of this commit pass, so the iOS build takes a macOS runner only after them
         shell: bash
         env:
@@ -240,28 +254,38 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          cancelled=0
+          # A check run that ended without passing counts as failed at once, unless the requeue
+          # workflow is about to start it again because no runner took its jobs. The same
+          # judgement answers that here. Such a run, and a question GitHub did not answer, count
+          # as failed only after forty rounds of thirty seconds with nothing new.
+          waited=0
           while :; do
-            state=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
-              --jq '[.workflow_runs[] | select(.path == ".github/workflows/check.yml")] | max_by(.id) // {} | "\(.status // "none")/\(.conclusion // "")"')
+            if found=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
+              --jq '[.workflow_runs[] | select(.path == ".github/workflows/check.yml")] | max_by(.id) // {} | "\(.id // 0) \(.status // "none")/\(.conclusion // "")"'); then
+              read -r run state <<< "$found"
+            else
+              state=unknown
+            fi
             echo "check: $state"
             case "$state" in
               completed/success) exit 0 ;;
-              completed/cancelled)
-                # The requeue workflow starts a run again when no runner took its jobs, so a
-                # cancelled run counts only once it has stayed cancelled for twenty minutes.
-                cancelled=$((cancelled + 1))
-                if [ "$cancelled" -ge 40 ]; then
-                  echo "::error::the check workflow of this commit stayed cancelled"
-                  exit 1
-                fi
-                ;;
               completed/*)
-                echo "::error::the check workflow of this commit did not pass"
-                exit 1
+                if starved=$(cargo run --locked --quiet --package xtask -- starved "$run"); then
+                  status=$(gh api "repos/$REPO/actions/runs/$run" --jq .status) || status=unknown
+                  if [ "$starved" != true ] && [ "$status" = completed ]; then
+                    echo "::error::the check workflow of this commit did not pass"
+                    exit 1
+                  fi
+                fi
+                waited=$((waited + 1))
                 ;;
-              *) cancelled=0 ;;
+              unknown) waited=$((waited + 1)) ;;
+              *) waited=0 ;;
             esac
+            if [ "$waited" -ge 40 ]; then
+              echo "::error::the check workflow of this commit got no runner and was not started again"
+              exit 1
+            fi
             sleep 30
           done
 

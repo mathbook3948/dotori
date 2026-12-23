@@ -7,7 +7,9 @@
 //! pass is of that kind, so a real failure stays as it is, and only for a few attempts, so a
 //! long shortage ends in a cancelled check and not in an endless loop. A run is left alone too
 //! unless its commit is still the head of its branch in this repository, since starting it again
-//! would cancel a newer commit's run, and a fork's branch cannot be told from here.
+//! would cancel a newer commit's run, and a fork's branch cannot be told from here. A job that
+//! waits on another run asks the same question through `xtask starved`, so it keeps waiting for
+//! exactly the runs that are started again.
 
 use serde_json::Value;
 use serde_json::json;
@@ -22,6 +24,7 @@ const PASSED: [&str; 3] = ["success", "skipped", "neutral"];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Requeued,
+    Starved,
     NothingStarved,
     SomethingElseFailed,
     OutOfAttempts,
@@ -46,8 +49,8 @@ fn starved(github: &mut impl GitHub, repo: &str, job: &Value) -> Result<bool, St
     }))
 }
 
-/// Starts the run's unfinished jobs again when a missing runner is all that stopped them.
-pub fn requeue(github: &mut impl GitHub, repo: &str, run: u64) -> Result<Outcome, String> {
+/// Says whether a missing runner is all that stopped the run, and whether it may start again.
+pub fn judge(github: &mut impl GitHub, repo: &str, run: u64) -> Result<Outcome, String> {
     let jobs = github.get(&format!(
         "repos/{repo}/actions/runs/{run}/jobs?filter=latest&per_page=100"
     ))?;
@@ -92,6 +95,15 @@ pub fn requeue(github: &mut impl GitHub, repo: &str, run: u64) -> Result<Outcome
     {
         return Ok(Outcome::Superseded);
     }
+    Ok(Outcome::Starved)
+}
+
+/// Starts the run's unfinished jobs again when a missing runner is all that stopped them.
+pub fn requeue(github: &mut impl GitHub, repo: &str, run: u64) -> Result<Outcome, String> {
+    let outcome = judge(github, repo, run)?;
+    if outcome != Outcome::Starved {
+        return Ok(outcome);
+    }
     github.send(
         "POST",
         &format!("repos/{repo}/actions/runs/{run}/rerun-failed-jobs"),
@@ -112,6 +124,15 @@ pub fn run(run: Option<String>) -> Result<Vec<String>, Box<dyn std::error::Error
             "::warning::run {run} never got a runner in {LAST_ATTEMPT} attempts and stays cancelled"
         );
     }
+    Ok(Vec::new())
+}
+
+/// `xtask starved <run id>`: prints `true` when `xtask requeue` would start the run again, so a
+/// job that waits on the run knows to keep waiting.
+pub fn starved_run(run: Option<String>) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let repo = std::env::var("GITHUB_REPOSITORY").map_err(|_| "GITHUB_REPOSITORY is not set")?;
+    let run: u64 = run.ok_or("usage: xtask starved <run id>")?.parse()?;
+    println!("{}", judge(&mut Gh, &repo, run)? == Outcome::Starved);
     Ok(Vec::new())
 }
 

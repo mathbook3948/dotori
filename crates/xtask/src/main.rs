@@ -42,10 +42,11 @@ fn main() -> ExitCode {
         "publish" => publish::run(&workspace_root),
         "caches" => caches::run(),
         "requeue" => requeue::run(std::env::args().nth(2)),
+        "starved" => requeue::starved_run(std::env::args().nth(2)),
         "release-run" => publish::check_source(std::env::args().nth(2)),
         _ => {
             eprintln!(
-                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|systems|publish|release-run <run id>|caches|requeue <run id>>"
+                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|systems|publish|release-run <run id>|caches|requeue <run id>|starved <run id>>"
             );
             return ExitCode::from(2);
         }
