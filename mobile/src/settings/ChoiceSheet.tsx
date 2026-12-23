@@ -4,6 +4,7 @@ import { tick } from "../feel";
 import type { SettingsOption, SettingsPart, SettingsRow } from "../link/link";
 import { PAGE_ICON, pageSheets } from "../page/look";
 import { Sheet } from "../page/Sheet";
+import { sheet } from "../page/store";
 import { palettes, useScheme } from "../theme";
 import { settings } from ".";
 
@@ -29,7 +30,7 @@ function ChoiceSheet({
   function chose(option: string) {
     tick();
     choosing.choose(option);
-    onClose();
+    sheet.leave(onClose);
   }
 
   return (

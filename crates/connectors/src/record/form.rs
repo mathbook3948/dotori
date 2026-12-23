@@ -145,8 +145,6 @@ struct SpecForm {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     id: String,
     title: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    about: String,
     brief: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     folder: Option<String>,
@@ -326,7 +324,6 @@ fn spec_form(spec: &SubSessionSpec) -> SpecForm {
     SpecForm {
         id: spec.id.clone(),
         title: spec.title.clone(),
-        about: spec.about.clone(),
         brief: spec.brief.clone(),
         folder: spec.folder.clone(),
         provider: spec.provider.clone(),
@@ -481,7 +478,6 @@ fn spec_of(form: SpecForm) -> SubSessionSpec {
     SubSessionSpec {
         id: form.id,
         title: form.title,
-        about: form.about,
         brief: form.brief,
         folder: form.folder,
         provider: form.provider,

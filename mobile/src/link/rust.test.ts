@@ -1168,7 +1168,7 @@ test("a phone asks for a settings part and sets one of its rows", () => {
 test("a handed job reads as its card, and how it goes as its news", () => {
   expect(
     heardEvent(
-      '{"kind":"job","id":"j1","title":"Weekly weather","about":" Asked for the week. ","at":5}',
+      '{"kind":"job","id":"j1","title":"Weekly weather","brief":" List the week by day. ","at":5}',
       "1",
       read,
     ),
@@ -1177,7 +1177,7 @@ test("a handed job reads as its card, and how it goes as its news", () => {
     job: {
       id: "j1",
       title: "Weekly weather",
-      about: "Asked for the week.",
+      brief: "List the week by day.",
       at: 5,
       ended: null,
     },

@@ -32,7 +32,8 @@ fn claude_code_tools_read_as_steps_without_commands_or_folders() {
         ),
         ("Grep", json!({ "pattern": "fn main" }), Some(Step::Look)),
         ("TodoWrite", json!({ "todos": [] }), None),
-        ("Task", json!({ "prompt": "go" }), Some(Step::Other)),
+        ("Task", json!({ "prompt": "go" }), None),
+        ("mcp__dotori__add_fact", json!({ "text": "x" }), None),
         (
             "mcp__dotori__fetch_url",
             json!({ "url": "https://news.example.org/today" }),
@@ -50,9 +51,14 @@ fn claude_code_tools_read_as_steps_without_commands_or_folders() {
             Some(Step::Read(String::from("report.pdf"))),
         ),
         (
-            "mcp__other__fetch_url",
-            json!({ "url": "https://a.example" }),
-            Some(Step::Other),
+            "mcp__claude_ai_Mail_Box__list_threads",
+            json!({ "label": "inbox" }),
+            Some(Step::Use(String::from("Mail Box"))),
+        ),
+        (
+            "mcp__notes__search",
+            json!({ "query": "trip  plan" }),
+            Some(Step::Find(String::from("notes"), String::from("trip plan"))),
         ),
     ];
     for (name, input, step) in cases {
@@ -97,7 +103,11 @@ fn codex_items_read_as_steps() {
         ),
         (json!({ "type": "reasoning" }), None),
         (json!({ "type": "agentMessage", "text": "hi" }), None),
-        (json!({ "type": "imageView" }), Some(Step::Other)),
+        (json!({ "type": "imageView" }), None),
+        (
+            json!({ "type": "mcpToolCall", "server": "calendar", "tool": "list_events" }),
+            Some(Step::Use(String::from("calendar"))),
+        ),
     ];
     for (item, step) in cases {
         assert_eq!(of_codex(&item), step, "{item}");
@@ -137,7 +147,8 @@ fn acp_tool_calls_read_as_steps_by_their_kind() {
             json!({ "kind": "other", "title": "dotori/fetch_url", "rawInput": { "url": "https://x.example" } }),
             Some(Step::Open(String::from("x.example"))),
         ),
-        (json!({ "title": "something" }), Some(Step::Other)),
+        (json!({ "title": "something" }), None),
+        (json!({ "kind": "edit", "title": "Edit" }), None),
     ];
     for (call, step) in cases {
         assert_eq!(of_acp(&call), step, "{call}");

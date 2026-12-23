@@ -752,14 +752,14 @@ pub enum ToWindow {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         face: Option<AskFace>,
     },
-    /// dotori handed the job `id` to a sub-session, named `title`, with `about` saying what it
-    /// asked for in the owner's words, or nothing for a job from before that was asked. `ended`
-    /// is how it ended, when the record already says so, as after a restart.
+    /// dotori handed the job `id` to a sub-session, named `title`, with `brief` as the
+    /// sub-session got it. `ended` is how it ended, when the record already says so, as after a
+    /// restart.
     Job {
         id: String,
         title: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
-        about: String,
+        brief: String,
         #[serde(default)]
         at: i64,
         #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -335,11 +335,11 @@ impl ChatView {
             ToWindow::Job {
                 id,
                 title,
-                about,
+                brief,
                 ended,
                 ..
             } => (
-                self.job_card(theme, (id, title, about, *ended), &pen, cx)
+                self.job_card(theme, (id, title, brief, *ended), &pen, cx)
                     .into_element(),
                 None,
             ),

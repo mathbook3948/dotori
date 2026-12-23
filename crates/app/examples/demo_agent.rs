@@ -49,6 +49,9 @@ fn main() {
                 json!({ "url": "https://www.weather.example/seoul/week" }),
             ),
             tool("WebSearch", json!({ "query": "서울 미세먼지 예보" })),
+            tool("mcp__claude_ai_Calendar__list_events", json!({})),
+            tool("mcp__claude_ai_Calendar__get_event", json!({})),
+            tool("Task", json!({ "prompt": "" })),
             tool(
                 "Write",
                 json!({ "file_path": "/tmp/날씨.md", "content": "" }),

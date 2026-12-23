@@ -124,7 +124,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                                 spec.id.clone()
                             },
                             title: spec.title.clone(),
-                            about: spec.about.clone(),
+                            brief: spec.brief.clone(),
                             at,
                             ended: None,
                         }));

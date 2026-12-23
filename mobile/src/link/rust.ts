@@ -445,12 +445,12 @@ function endOf(ended: unknown): JobEnd | null {
 function jobOf(said: object): Job | null {
   const id = field(said, "id");
   const title = field(said, "title");
-  const about = field(said, "about");
+  const brief = field(said, "brief");
   return typeof id === "string" && id !== "" && typeof title === "string"
     ? {
         id,
         title,
-        about: typeof about === "string" ? about.trim() : "",
+        brief: typeof brief === "string" ? brief.trim() : "",
         at: time(field(said, "at")),
         ended: endOf(field(said, "ended")),
       }

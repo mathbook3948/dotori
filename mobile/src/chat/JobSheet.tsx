@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { FlatList, Pressable, Text, View } from "react-native";
 import type { Job, JobNow } from "../link/link";
 import { Sheet } from "../page/Sheet";
+import { sheet } from "../page/store";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
 import { going, stepsHead, timeline, type Row } from "./jobs";
@@ -29,51 +30,44 @@ export function JobSheet({
 
   return (
     <Sheet testID="job-sheet" onClose={chat.closeJob}>
+      <View style={styles.jobSheetHead}>
+        <View style={styles.jobMark}>
+          <Ionicons
+            name="git-branch-outline"
+            size={ICON_SMALL}
+            color={palette.muted}
+          />
+        </View>
+        <View style={styles.jobWords}>
+          <Text style={styles.jobSheetTitle}>{keptTogether(job.title)}</Text>
+          <Text
+            testID="job-sheet-said"
+            style={state.ink === "danger" ? styles.jobFailed : styles.jobSaid}
+          >
+            {keptTogether(said)}
+          </Text>
+        </View>
+        <Pressable
+          testID="job-close"
+          accessibilityRole="button"
+          accessibilityLabel={words.jobClose}
+          onPress={() => sheet.leave(chat.closeJob)}
+          style={styles.iconButton}
+        >
+          <Ionicons name="close" size={ICON} color={palette.muted} />
+        </Pressable>
+      </View>
       <FlatList
+        testID="job-sheet-list"
         style={styles.jobSheetList}
         contentContainerStyle={styles.jobSheetBody}
         data={timeline(job, now)}
         keyExtractor={(row) => row.id}
         ListHeaderComponent={
-          <>
-            <View style={styles.jobSheetHead}>
-              <View style={styles.jobMark}>
-                <Ionicons
-                  name="git-branch-outline"
-                  size={ICON_SMALL}
-                  color={palette.muted}
-                />
-              </View>
-              <View style={styles.jobWords}>
-                <Text style={styles.jobSheetTitle}>
-                  {keptTogether(job.title)}
-                </Text>
-                <Text
-                  testID="job-sheet-said"
-                  style={
-                    state.ink === "danger" ? styles.jobFailed : styles.jobSaid
-                  }
-                >
-                  {keptTogether(said)}
-                </Text>
-              </View>
-              <Pressable
-                testID="job-close"
-                accessibilityRole="button"
-                accessibilityLabel={words.jobClose}
-                onPress={chat.closeJob}
-                style={styles.iconButton}
-              >
-                <Ionicons name="close" size={ICON} color={palette.muted} />
-              </Pressable>
-            </View>
-            <View style={styles.jobSheetFold}>
-              <Text style={styles.jobSheetLabel}>{stepsHead(now)}</Text>
-            </View>
-          </>
+          <Text style={styles.jobSheetLabel}>{stepsHead(now)}</Text>
         }
         renderItem={({ item }) => <Step row={item} styles={styles} />}
-        ListFooterComponent={<Asked about={job.about} styles={styles} />}
+        ListFooterComponent={<Brief brief={job.brief} styles={styles} />}
       />
     </Sheet>
   );
@@ -100,18 +94,18 @@ function Step({ row, styles }: { readonly row: Row; readonly styles: Look }) {
   );
 }
 
-function Asked({
-  about,
+function Brief({
+  brief,
   styles,
 }: {
-  readonly about: string;
+  readonly brief: string;
   readonly styles: Look;
 }) {
-  return about === "" ? null : (
-    <View testID="job-asked" style={styles.jobSheetPart}>
-      <Text style={styles.jobSheetLabel}>{words.jobAsked}</Text>
-      <Text selectable style={styles.jobAbout}>
-        {about}
+  return brief === "" ? null : (
+    <View testID="job-brief" style={styles.jobSheetPart}>
+      <Text style={styles.jobSheetLabel}>{words.jobBrief}</Text>
+      <Text selectable style={styles.jobBrief}>
+        {brief}
       </Text>
     </View>
   );

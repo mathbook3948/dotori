@@ -72,6 +72,7 @@ use crate::window::feed::Feed;
 use crate::window::find::FindView;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
+use crate::window::fold::Folding;
 use crate::window::head::Head;
 use crate::window::input::Copy;
 use crate::window::input::Submit;
@@ -182,7 +183,7 @@ pub(crate) struct ChatView {
     whole: HashSet<u64>,
     unfolded: HashMap<u64, Instant>,
     jobs: HashMap<String, JobNow>,
-    jobs_open: HashMap<String, Instant>,
+    jobs_open: Folding<()>,
     ticking: Option<Task<()>>,
     failure_open: Option<(usize, Instant)>,
     live: bool,
@@ -533,9 +534,9 @@ impl Render for ChatView {
         let unfolding = self
             .unfolded
             .values()
-            .chain(self.jobs_open.values())
             .chain(self.failure_open.as_ref().map(|(_, at)| at))
             .any(|at| MESSAGE_ENTER.moving(now.saturating_duration_since(*at)));
+        self.jobs_open.settle(window, cx);
         if following || jumping || unfolding || !self.entered.is_empty() {
             window.request_animation_frame();
         }

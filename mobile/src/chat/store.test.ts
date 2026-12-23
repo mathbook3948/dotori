@@ -606,7 +606,7 @@ test("a new jump keeps its own glow when an earlier one runs out", async () => {
 const JOB = {
   id: "j1",
   title: "Weekly weather",
-  about: "Asked for the week by day.",
+  brief: "List the week by day.",
   at: 1,
   ended: null,
 } as const;

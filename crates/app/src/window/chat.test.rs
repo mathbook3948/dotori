@@ -5132,7 +5132,7 @@ fn the_head_takes_the_owner_to_a_job_that_runs_and_opens_it(cx: &mut TestAppCont
         .send(Update::Event(ToWindow::Job {
             id: String::from("j1"),
             title: String::from("Weekly weather"),
-            about: String::new(),
+            brief: String::new(),
             at: 1,
             ended: None,
         }))
@@ -5154,8 +5154,49 @@ fn the_head_takes_the_owner_to_a_job_that_runs_and_opens_it(cx: &mut TestAppCont
     click(cx, "head-name");
 
     view.read_with(cx, |view, _| {
-        assert!(view.jobs_open.contains_key("j1"));
+        assert!(view.jobs_open.opens("j1"));
     });
+}
+
+#[gpui::test]
+fn a_job_card_folds_out_and_back_in_as_the_owner_clicks_it(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Job {
+            id: String::from("j1"),
+            title: String::from("Weekly weather"),
+            brief: String::from("Search this week's weather and list it by day."),
+            at: 1,
+            ended: None,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let moved = moved_while(cx, |cx| click(cx, "job-j1"));
+    assert_eq!(moved, ["expand"]);
+    view.read_with(cx, |view, _| assert!(view.jobs_open.opens("j1")));
+
+    let moved = moved_while(cx, |cx| click(cx, "job-j1"));
+    assert_eq!(moved, ["expand"]);
+    view.read_with(cx, |view, _| assert!(!view.jobs_open.opens("j1")));
+
+    let moved = moved_while(cx, |_| {
+        wired
+            .updates
+            .send(Update::Event(ToWindow::JobNow {
+                now: dotori_link::window::JobNow {
+                    id: String::from("j1"),
+                    started: 1,
+                    ..dotori_link::window::JobNow::default()
+                },
+            }))
+            .expect("sent");
+    });
+    assert_eq!(moved, [] as [&str; 0], "news of a job moves nothing");
 }
 
 fn with_a_broken_microphone(

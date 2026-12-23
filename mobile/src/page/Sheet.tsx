@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useSyncExternalStore } from "react";
 import { Modal, Pressable } from "react-native";
 import Animated from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -6,6 +6,7 @@ import { moving, sheets } from "../chat/look";
 import { useScheme } from "../theme";
 import { words } from "../words";
 import { pageSheets } from "./look";
+import { sheet } from "./store";
 
 export function Sheet({
   testID,
@@ -17,17 +18,23 @@ export function Sheet({
   readonly children: ReactNode;
 }) {
   const styles = pageSheets[useScheme()];
+  const leaving = useSyncExternalStore(
+    sheet.subscribe,
+    sheet.leaving,
+    sheet.leaving,
+  );
+  const leave = () => sheet.leave(onClose);
   return (
     <Modal
       transparent
       animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={onClose}
+      onRequestClose={leave}
     >
-      <Behind onClose={onClose} />
+      <Behind leaving={leaving} onClose={leave} />
       <Animated.View
-        style={[styles.sheetSpot, moving.sheet]}
+        style={[styles.sheetSpot, leaving ? moving.sheetLeaving : moving.sheet]}
         pointerEvents="box-none"
       >
         <SafeAreaView testID={testID} edges={["bottom"]} style={styles.sheet}>
@@ -38,11 +45,19 @@ export function Sheet({
   );
 }
 
-function Behind({ onClose }: { readonly onClose: () => void }) {
+function Behind({
+  leaving,
+  onClose,
+}: {
+  readonly leaving: boolean;
+  readonly onClose: () => void;
+}) {
   const styles = sheets[useScheme()];
   return (
     <>
-      <Animated.View style={[styles.scrim, moving.scrim]} />
+      <Animated.View
+        style={[styles.scrim, leaving ? moving.scrimLeaving : moving.scrim]}
+      />
       <Pressable
         testID="sheet-away"
         accessibilityRole="button"

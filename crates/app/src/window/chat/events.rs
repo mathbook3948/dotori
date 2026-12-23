@@ -14,6 +14,7 @@ use crate::link::Update;
 use crate::screen_link::ScreenLink;
 use crate::window::Title;
 use crate::window::feed::Feed;
+use crate::window::fold::Folding;
 use crate::window::head::Head;
 use crate::window::identity;
 use crate::window::input::PastedPicture;
@@ -125,7 +126,7 @@ impl ChatView {
             whole: HashSet::new(),
             unfolded: HashMap::new(),
             jobs: HashMap::new(),
-            jobs_open: HashMap::new(),
+            jobs_open: Folding::default(),
             ticking: None,
             failure_open: None,
             live: false,

@@ -307,10 +307,10 @@ pub(crate) struct Chat {
     pub(crate) job_started: &'static str,
     pub(crate) job_finished: &'static str,
     pub(crate) job_failed: &'static str,
-    /// The heads of all a job's steps, with how many there were, and of what was asked.
+    /// The heads of all a job's steps, with how many there were, and of the brief it was handed.
     pub(crate) job_steps: &'static str,
     pub(crate) job_count: fn(u32) -> String,
-    pub(crate) job_asked: &'static str,
+    pub(crate) job_brief: &'static str,
 }
 
 pub(crate) const KOREAN: Chat = Chat {
@@ -599,7 +599,11 @@ pub(crate) const KOREAN: Chat = Chat {
         Step::Run => String::from("명령을 실행했어요"),
         Step::Browse => String::from("브라우저로 페이지를 봤어요"),
         Step::Recall => String::from("지난 대화를 찾아봤어요"),
-        Step::Other => String::from("도구를 사용했어요"),
+        Step::Find(name, words) => format!(
+            "{name}에서 {} 검색했어요",
+            followed(&format!("'{words}'"), Particle::Object)
+        ),
+        Step::Use(name) => format!("{} 사용했어요", followed(name, Particle::Object)),
     },
     job_handed: |name| format!("{} 작업을 맡겼어요", followed(name, Particle::Subject)),
     job_waiting: "작업을 맡기고 있어요",
@@ -608,7 +612,7 @@ pub(crate) const KOREAN: Chat = Chat {
     job_failed: "완료하지 못했어요",
     job_steps: "과정",
     job_count: |count| format!("{count}단계"),
-    job_asked: "요청한 내용",
+    job_brief: "프롬프트",
 };
 
 pub(crate) const ENGLISH: Chat = Chat {
@@ -907,7 +911,8 @@ pub(crate) const ENGLISH: Chat = Chat {
         Step::Run => String::from("Ran a command"),
         Step::Browse => String::from("Looked at a page in the browser"),
         Step::Recall => String::from("Looked through past conversations"),
-        Step::Other => String::from("Used a tool"),
+        Step::Find(name, words) => format!("Searched {name} for '{words}'"),
+        Step::Use(name) => format!("Used {name}"),
     },
     job_handed: |name| format!("{name} handed off a job"),
     job_waiting: "Handing off the job",
@@ -922,5 +927,5 @@ pub(crate) const ENGLISH: Chat = Chat {
             format!("{count} steps")
         }
     },
-    job_asked: "What was asked",
+    job_brief: "Prompt",
 };
