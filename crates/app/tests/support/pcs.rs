@@ -120,7 +120,7 @@ pub fn holds_main(home: &Path) -> bool {
 pub async fn ready(window: &mut Window) {
     window
         .until("the backlog to end", |event| {
-            matches!(event, ToWindow::Live).then_some(())
+            matches!(event, ToWindow::Live { .. }).then_some(())
         })
         .await;
 }

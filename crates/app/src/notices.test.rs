@@ -184,15 +184,10 @@ fn a_card_that_waits_is_shown_as_its_card_is_titled_and_taken_back_once_it_ends(
     notices.line(&ask(7));
     notices.line(&form(8));
 
-    let subject = identity::called(Particle::Subject);
     assert_eq!(
         platform.take(),
         [
-            shown(
-                "ask:7",
-                &asked::title("send_email", &subject),
-                "팀에 메일을 보내요"
-            ),
+            shown("ask:7", asked::title("send_email"), "팀에 메일을 보내요"),
             shown("form:8", &asked::form_title(&github()), ""),
         ]
     );
@@ -306,7 +301,7 @@ async fn a_click_opens_the_window_at_what_the_notification_was_about() {
     let mut lines = tokio::io::BufReader::new(read).lines();
     loop {
         let line = lines.next_line().await.expect("read").expect("a line");
-        if matches!(serde_json::from_str(&line), Ok(ToWindow::Live)) {
+        if matches!(serde_json::from_str(&line), Ok(ToWindow::Live { .. })) {
             break;
         }
     }

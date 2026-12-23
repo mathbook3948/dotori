@@ -93,6 +93,15 @@ test("what is not a line of the conversation is passed over", () => {
 
 test("saying names the line it answers the way the PC reads it", () => {
   expect(JSON.parse(sayLine("hi", null))).toEqual({ kind: "say", text: "hi" });
+  expect(JSON.parse(sayLine("hi", null, [], "m1"))).toEqual({
+    kind: "say",
+    text: "hi",
+    id: "m1",
+  });
+  expect(heardEvent('{"kind":"taken","id":"m1"}', "1", read)).toEqual({
+    kind: "taken",
+    id: "m1",
+  });
   expect(
     JSON.parse(sayLine("yes", { by: "assistant", text: "ready?", at: 4 })),
   ).toEqual({
@@ -104,7 +113,14 @@ test("saying names the line it answers the way the PC reads it", () => {
 
 test("the PC starting over reads as again, its catching up as live, and other window news is passed", () => {
   expect(heardEvent('{"kind":"again"}', "1", read)).toEqual({ kind: "again" });
-  expect(heardEvent('{"kind":"live"}', "1", read)).toEqual({ kind: "live" });
+  expect(heardEvent('{"kind":"live"}', "1", read)).toEqual({
+    kind: "live",
+    at: null,
+  });
+  expect(heardEvent('{"kind":"live","at":1700}', "1", read)).toEqual({
+    kind: "live",
+    at: 1700,
+  });
   expect(
     heardEvent('{"kind":"reply","text":"hi","files":[]}', "3", read),
   ).toEqual({
@@ -301,7 +317,7 @@ const ASKED = JSON.stringify({
   input: '{"to":"mina@example.com"}',
   at: 5,
   face: {
-    title: "도토리가 이 일을 해도 될지 물어요",
+    title: "이 작업을 실행할까요?",
     rows: [
       { label: "도구", value: "mail send" },
       { label: "받는 사람", value: "mina@example.com", code: true },
@@ -316,7 +332,7 @@ test("a call that waits for the owner reads as the card the PC worded", () => {
     kind: "ask",
     ask: {
       id: 7,
-      title: "도토리가 이 일을 해도 될지 물어요",
+      title: "이 작업을 실행할까요?",
       rows: [
         { id: "0:도구", label: "도구", value: "mail send", code: false },
         {
@@ -478,7 +494,7 @@ test("a card that asks the owner to type reads as the PC worded it", () => {
           { name: "id", label: "아이디", hidden: false },
           { name: "password", label: "비밀번호", hidden: true },
         ],
-        keep: "맡기기",
+        keep: "저장",
         later: "나중에",
         on_pc: false,
       },
@@ -496,7 +512,7 @@ test("a card that asks the owner to type reads as the PC worded it", () => {
         { id: "id", label: "아이디", hidden: false },
         { id: "password", label: "비밀번호", hidden: true },
       ],
-      keep: "맡기기",
+      keep: "저장",
       later: "나중에",
       onPc: false,
     },
