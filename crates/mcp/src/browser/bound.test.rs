@@ -33,13 +33,14 @@ fn a_cookie_belongs_to_a_site_on_its_host_and_under_it_only() {
 }
 
 #[test]
-fn the_sessions_the_browser_tells_replace_the_ones_told_before() {
+fn sessions_told_later_add_to_the_ones_told_before() {
     let bound = Bound::default();
     bound.added(&json!({ "sessions": [session("https://shop.test", "a")] }));
 
+    bound.added(&json!({ "sessions": [] }));
     bound.added(&json!({ "sessions": [session("https://other.test", "b")] }));
 
-    assert_eq!(bound.sites(), Sites::from(["other.test"]));
+    assert_eq!(bound.sites(), Sites::from(["other.test", "shop.test"]));
 }
 
 #[test]

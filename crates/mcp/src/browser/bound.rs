@@ -7,8 +7,9 @@
 //! leaves them alone.
 //!
 //! The browser tells which sessions it holds over the DevTools protocol, a while after a tab asks.
-//! `dotori-bound` in the profile keeps what it told last, a site and a session id on each line, so
-//! a browser that just started knows them before it tells again.
+//! `dotori-bound` in the profile keeps every session it told and has not said ended, a site and a
+//! session id on each line, so a browser that just started knows them before it tells again. A
+//! session that ended unheard only keeps its site's cookies on this PC.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -103,9 +104,11 @@ impl Bound {
         };
     }
 
-    /// Takes `Network.deviceBoundSessionsAdded`: every session the browser holds now.
+    /// Takes `Network.deviceBoundSessionsAdded`: sessions the browser holds. They add to the ones
+    /// known, as a browser may tell them before it has read all it kept, and only a session it
+    /// says ended is dropped.
     pub(super) fn added(&self, params: &Value) {
-        let sessions = params
+        let sessions: Vec<(String, String)> = params
             .get("sessions")
             .and_then(Value::as_array)
             .map(Vec::as_slice)
@@ -113,7 +116,7 @@ impl Bound {
             .iter()
             .filter_map(key_of)
             .collect();
-        self.change(|told| *told = sessions);
+        self.change(|told| told.extend(sessions));
     }
 
     /// Takes `Network.deviceBoundSessionEventOccurred`: a session made, changed or ended.

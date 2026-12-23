@@ -1487,6 +1487,18 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
     );
 }
 
+#[test]
+fn a_copy_from_a_pc_that_names_no_stayed_sites_reads_as_one_where_none_stayed() {
+    let copy: LoginCopy = serde_json::from_value(json!({
+        "at": 7,
+        "cookies": [{ "name": "sid", "value": "v", "domain": "example.com" }],
+    }))
+    .expect("read");
+
+    assert_eq!(copy.at, 7);
+    assert!(copy.stayed.is_empty());
+}
+
 fn login_cookie(name: &str, value: &str, domain: &str) -> Value {
     json!({
         "name": name, "value": value, "domain": domain, "path": "/",
