@@ -16,11 +16,14 @@ use gpui::Font;
 use gpui::FontFeatures;
 use gpui::FontStyle;
 use gpui::FontWeight;
+use gpui::Pixels;
+use gpui::Rems;
 use gpui::Rgba;
 use gpui::SharedString;
 use gpui::Stateful;
 use gpui::Svg;
 use gpui::Task;
+use gpui::TextRun;
 use gpui::Transformation;
 use gpui::Window;
 use gpui::div;
@@ -40,7 +43,9 @@ use crate::window::icons::OPEN_ICON;
 use crate::window::icons::PLUS_ICON;
 use crate::window::icons::SPINNER_ICON;
 use crate::window::icons::THINKING_ICON;
+use crate::window::line::Shortened;
 use crate::window::line::line;
+use crate::window::line::whole_width;
 use crate::window::modal;
 use crate::window::motion::Animate;
 use crate::window::motion::Animated;
@@ -715,7 +720,12 @@ pub(crate) const MONO: &str = "DejaVu Sans Mono";
 #[path = "parts.test.rs"]
 mod tests;
 
-/// A small card that shows lines of text while the pointer rests on what it explains.
+const TIP_TEXT: Rems = Rems(0.75);
+const TIP_SIDE: Rems = Rems(0.5);
+
+/// A small card that shows lines of text while the pointer rests on what it explains. It
+/// measures its words to set its own width: GPUI lays a tooltip out with no width to wrap in,
+/// which would leave a line that wraps the height of one row.
 pub(crate) struct Tip {
     lines: Vec<SharedString>,
 }
@@ -728,6 +738,23 @@ impl Tip {
             &self.lines
         }
     }
+
+    fn width(&self, window: &Window) -> Pixels {
+        let rem = window.rem_size();
+        let widest = self
+            .lines
+            .iter()
+            .flat_map(|line| line.lines())
+            .map(|line| {
+                let run = TextRun {
+                    font: typeface(),
+                    ..window.text_style().to_run(line.len())
+                };
+                whole_width(line, &run, TIP_TEXT.to_pixels(rem), window)
+            })
+            .fold(px(0.), Pixels::max);
+        widest.min(px(TOOLTIP) - TIP_SIDE.to_pixels(rem) * 2.)
+    }
 }
 
 impl Render for Tip {
@@ -738,18 +765,22 @@ impl Render for Tip {
         let theme = Theme::of(window);
         div()
             .debug_selector(|| String::from("tooltip"))
-            .flex()
-            .flex_col()
-            .gap_0p5()
-            .max_w(px(TOOLTIP))
-            .px_2()
+            .px(TIP_SIDE)
             .py_1p5()
             .rounded_md()
             .bg(theme.canvas)
             .lifted(&theme)
             .text_color(theme.text)
-            .text_xs()
-            .children(self.lines.clone())
+            .font(typeface())
+            .text_size(TIP_TEXT)
+            .child(
+                div()
+                    .w(self.width(window))
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .children(self.lines.clone()),
+            )
     }
 }
 
@@ -847,4 +878,17 @@ pub(crate) fn tip(lines: Vec<SharedString>) -> impl Fn(&mut Window, &mut App) ->
             lines: lines.clone(),
         }))
     }
+}
+
+/// A name on one line that a tooltip gives whole while the line is too narrow for it.
+pub(crate) fn name_line(id: impl Into<ElementId>, name: SharedString) -> Stateful<Div> {
+    let shortened = Shortened::default();
+    let shown = line(name.clone()).noting(&shortened);
+    div()
+        .id(id)
+        .tooltip(move |window, cx| {
+            let whole = shortened.get().then(|| name.clone());
+            tip(whole.into_iter().collect())(window, cx)
+        })
+        .child(shown)
 }
