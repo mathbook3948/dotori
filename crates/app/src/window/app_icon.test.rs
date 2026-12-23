@@ -88,36 +88,48 @@ fn the_icon_file_is_a_png_of_the_side_asked_for() {
 }
 
 #[test]
-fn the_flat_tile_reaches_near_the_edge_without_a_shadow() {
+fn the_flat_tile_fills_the_canvas_at_every_size_windows_shows() {
+    for side in [16, 20, 24, 30, 32, 36, 48, 64, 96, 256] {
+        let icon = flat(side);
+        let (middle, last) = (side / 2, side - 1);
+
+        for (x, y) in [(0, middle), (last, middle), (middle, 0), (middle, last)] {
+            assert_eq!(
+                icon.get_pixel(x, y).0[3],
+                255,
+                "the tile is solid to the edge at {x}, {y} of {side}"
+            );
+        }
+        assert!(
+            icon.get_pixel(0, 0).0[3] < 128,
+            "the corner is rounded away at {side}"
+        );
+    }
+}
+
+#[test]
+fn a_faint_darker_rim_edges_the_flat_tile() {
     let side = 256;
-    let icon = image(
-        in_logo_colors(|colors| art::tiled(side, art::FLAT, colors)),
-        side,
-    );
-    let inset = (32. * side as f32 / 1024.) as u32;
+    let icon = flat(side);
     let tile = [0xF7, 0xF3, 0xEE, 255];
 
-    assert_eq!(
-        icon.get_pixel(inset / 2, side / 2).0[3],
-        0,
-        "no shadow beside the tile"
-    );
-    assert_eq!(
-        icon.get_pixel(side / 2, side - inset / 2).0[3],
-        0,
-        "no shadow below the tile"
-    );
-    assert_eq!(
-        icon.get_pixel(inset * 5 / 2, side / 2).0,
-        tile,
-        "the tile fills to its rim"
-    );
-    let rim = icon.get_pixel(inset * 2 - 2, side / 2).0;
+    let rim = icon.get_pixel(2, side / 2).0;
     assert!(
         rim[3] == 255 && rim[0] < tile[0] - 20,
-        "a faint darker rim edges the tile"
+        "the rim is darker than the tile"
     );
-    assert_eq!(icon.get_pixel(0, 0).0[3], 0, "the corner is rounded away");
+    assert_eq!(
+        icon.get_pixel(12, side / 2).0,
+        tile,
+        "the tile's color fills inside the rim"
+    );
+}
+
+fn flat(side: u32) -> RgbaImage {
+    image(
+        in_logo_colors(|colors| art::tiled(side, art::FLAT, colors)),
+        side,
+    )
 }
 
 #[test]

@@ -16,7 +16,9 @@ const COLORS: art::Colors = art::Colors {
     nut: "#C98A4B",
     tile: "#F7F3EE",
 };
-const SIDES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
+/// Every size Windows 11 shows an icon at, from the title bar to the Start menu and from 100% to
+/// 400% display scale, so it finds each one drawn and scales none.
+const SIDES: [u32; 14] = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256];
 
 fn main() {
     println!("cargo:rerun-if-changed=src/window/acorn.svg");
