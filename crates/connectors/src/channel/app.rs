@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 use std::time::SystemTime;
@@ -119,11 +118,22 @@ struct Named {
     taken: VecDeque<String>,
 }
 
+impl Named {
+    fn take(&mut self, id: String) {
+        if self.taken.contains(&id) {
+            return;
+        }
+        if self.taken.len() == NAMES_KEPT {
+            self.taken.pop_front();
+        }
+        self.taken.push_back(id);
+    }
+}
+
 #[derive(Debug)]
 struct Hub {
     shown: Mutex<Shown>,
     live: broadcast::Sender<Published>,
-    next_id: AtomicU64,
     browser: watch::Sender<Option<String>>,
     persona: watch::Sender<Option<String>>,
     working: watch::Sender<bool>,
@@ -145,6 +155,7 @@ struct Hub {
     keeping: Mutex<Option<Arc<dyn Keeping>>>,
     phones: Mutex<HashMap<u64, Phone>>,
     named: Mutex<Named>,
+    here: Mutex<Option<String>>,
     named_let_go: Notify,
     seats: Mutex<Option<mpsc::UnboundedSender<Seated>>>,
     shape: Mutex<fn(ToWindow) -> Option<ToWindow>>,
@@ -226,6 +237,8 @@ pub struct Published {
     pub origin: Option<String>,
     /// The number of the line here, or of the last line before it when it is not kept.
     pub seq: u64,
+    /// The id of the owner's message the line shows, if it shows one.
+    pub said: Option<String>,
 }
 
 impl AppChannel {
@@ -245,7 +258,6 @@ impl AppChannel {
             hub: Arc::new(Hub {
                 shown: Mutex::new(Shown::default()),
                 live,
-                next_id: AtomicU64::new(0),
                 browser: watch::channel(None).0,
                 persona: watch::channel(None).0,
                 working: watch::channel(false).0,
@@ -266,6 +278,7 @@ impl AppChannel {
                 screen: Mutex::new(None),
                 keeping: Mutex::new(None),
                 named: Mutex::new(Named::default()),
+                here: Mutex::new(None),
                 named_let_go: Notify::new(),
                 shape: Mutex::new(Some),
                 phones: Mutex::new(HashMap::new()),
@@ -625,28 +638,51 @@ impl AppChannel {
             line,
             origin: None,
             seq: shown.seq,
+            said: None,
         });
     }
 
-    /// Words the owner already saw in a window here, ready to hand to the agent. `at` is when
-    /// the owner said them.
-    pub fn incoming(&self, content: Content, at: Option<SystemTime>) -> Incoming {
-        self.hub.incoming(content, at)
+    /// Names this PC as the one the owner types on in the windows here. What they say on a
+    /// window of another device, such as a phone, names no PC. Give it before the channel runs.
+    pub fn on_pc(&self, name: String) {
+        *self
+            .hub
+            .here
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(name);
     }
 
-    /// What the owner said in a window on the PC `origin`, shown here as if said in a window
-    /// here, and ready to hand to the agent.
-    pub fn heard_elsewhere(
+    /// What the owner said in a window on another PC, ready to hand to the agent. `id` is the
+    /// message's own, or a new one for a message from a PC that tells none, `at` is when the
+    /// owner said it, and `pc` is the PC they typed it on.
+    pub fn incoming(
         &self,
+        id: Option<String>,
         content: Content,
-        origin: String,
         at: Option<SystemTime>,
-    ) -> Option<Incoming> {
-        let Ok(line) = serde_json::to_string(&owner_line(&content)) else {
-            return None;
-        };
-        self.hub.publish_line(line, Some(origin));
-        Some(self.hub.incoming(content, at))
+        pc: Option<String>,
+    ) -> Incoming {
+        self.hub.incoming(id, content, at, pc)
+    }
+
+    /// Shows what the owner said in a window on the PC `origin` as if said in a window here,
+    /// unless the windows here already show that message.
+    pub fn show_said(&self, incoming: &Incoming, origin: String) {
+        let id = incoming.id.as_str();
+        {
+            let mut named = self.hub.named();
+            if named.taking.contains(id) || named.taken.iter().any(|taken| taken == id) {
+                return;
+            }
+            named.take(id.to_owned());
+        }
+        self.hub.publish_said(incoming, Some(origin));
+    }
+
+    /// Notes that the windows on every PC show the owner's message `id`, so a phone that sends
+    /// it again to this PC is told it was taken.
+    pub fn shown_elsewhere(&self, id: String) {
+        self.hub.named().take(id);
     }
 }
 
@@ -713,19 +749,38 @@ impl Hub {
         let Ok(line) = serde_json::to_string(&event) else {
             return;
         };
-        self.publish_line(line, None);
+        self.publish_line(line, None, None);
     }
 
-    fn incoming(&self, content: Content, at: Option<SystemTime>) -> Incoming {
+    fn publish_said(&self, incoming: &Incoming, origin: Option<String>) {
+        if let Ok(line) = serde_json::to_string(&owner_line(&incoming.content)) {
+            self.publish_line(line, origin, Some(incoming.id.as_str().to_owned()));
+        }
+    }
+
+    fn here(&self) -> Option<String> {
+        self.here
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn incoming(
+        &self,
+        id: Option<String>,
+        content: Content,
+        at: Option<SystemTime>,
+        pc: Option<String>,
+    ) -> Incoming {
         Incoming {
-            id: self.message_id(),
+            id: id.map_or_else(message_id, ExternalMessageId::new),
             place: Place::new(MAIN),
             sender_id: ExternalUserId::new(OWNER),
             sender_name: String::from(OWNER),
             content,
             audience: Audience::Owner,
             at,
-            pc: None,
+            pc,
         }
     }
 
@@ -756,7 +811,7 @@ impl Hub {
         shown(event)
     }
 
-    fn publish_line(&self, line: String, origin: Option<String>) {
+    fn publish_line(&self, line: String, origin: Option<String>, said: Option<String>) {
         let mut held = self.held();
         if held.answering && origin.is_none() {
             if held.apart.len() == BACKLOG {
@@ -764,10 +819,16 @@ impl Hub {
             }
             held.apart.push_back(line.clone());
         }
-        self.publish_held(&mut held, line, origin);
+        self.publish_held(&mut held, line, origin, said);
     }
 
-    fn publish_held(&self, shown: &mut Shown, line: String, origin: Option<String>) {
+    fn publish_held(
+        &self,
+        shown: &mut Shown,
+        line: String,
+        origin: Option<String>,
+        said: Option<String>,
+    ) {
         let backlog = &mut shown.lines;
         if backlog.len() == BACKLOG {
             backlog.pop_front();
@@ -778,6 +839,7 @@ impl Hub {
             line,
             origin,
             seq: shown.seq,
+            said,
         });
     }
 
@@ -847,12 +909,10 @@ impl Hub {
             let _ = seats.send(Seated { phone, push });
         }
     }
+}
 
-    fn message_id(&self) -> ExternalMessageId {
-        let millis = now_ms();
-        let n = self.next_id.fetch_add(1, Ordering::Relaxed);
-        ExternalMessageId::new(format!("{millis}-{n}"))
-    }
+fn message_id() -> ExternalMessageId {
+    ExternalMessageId::new(uuid::Uuid::now_v7().to_string())
 }
 
 impl Channel for AppChannel {
