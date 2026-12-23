@@ -69,6 +69,29 @@ pub(super) fn row_beside(
 /// A form row for a choice track: beside `label` at the row's right end where the whole track
 /// fits, and under it where the form is too narrow for both.
 pub(super) fn row_track(theme: &Theme, label: impl IntoElement, track: impl IntoElement) -> Div {
+    fitted(theme, label, div().child(track), [])
+}
+
+/// A form row for a part that fills the rest of the row, like a field, but is never narrower than
+/// `least` while the form has that much room: where it is not left beside `label`, the part moves
+/// under it.
+pub(super) fn row_roomy(
+    theme: &Theme,
+    label: impl IntoElement,
+    part: impl IntoElement,
+    least: f32,
+    notes: impl IntoIterator<Item = Note>,
+) -> Div {
+    let part = div().flex_grow().flex_basis(px(least)).child(part);
+    fitted(theme, label, part, notes)
+}
+
+fn fitted(
+    theme: &Theme,
+    label: impl IntoElement,
+    part: Div,
+    notes: impl IntoIterator<Item = Note>,
+) -> Div {
     noted(
         theme,
         div().flex().items_center().min_h(px(FIELD_HEIGHT)).child(
@@ -79,9 +102,9 @@ pub(super) fn row_track(theme: &Theme, label: impl IntoElement, track: impl Into
                 .gap_x_5()
                 .gap_y_2()
                 .child(name(label))
-                .child(div().max_w_full().min_w_0().child(track)),
+                .child(part.max_w_full().min_w_0()),
         ),
-        [],
+        notes,
     )
 }
 
