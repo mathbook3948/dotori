@@ -24,6 +24,15 @@ pub(crate) struct Server {
     pub(crate) commands_blocked: &'static str,
     /// Above the command that runs dotori by hand, when the service did not start.
     pub(crate) no_service: &'static str,
+    /// When `dotori update` finds nothing newer than the given version.
+    pub(crate) newest: fn(&str) -> String,
+    pub(crate) fetching: fn(&str) -> String,
+    /// Once the given version is in place, before the service starts again.
+    pub(crate) updated: fn(&str) -> String,
+    /// Above the release's address, when this server cannot take it by itself.
+    pub(crate) update_by_hand: &'static str,
+    /// Above the command that starts the service again, when it did not.
+    pub(crate) not_restarted: &'static str,
 }
 
 pub(crate) const KOREAN: Server = Server {
@@ -38,6 +47,11 @@ pub(crate) const KOREAN: Server = Server {
     lingers_not: "로그아웃하면 멈춰요. 계속 실행하려면 이 명령을 실행해 주세요.",
     commands_blocked: "아직 셸 명령을 실행할 수 없어요. 쓰려면 이 명령을 실행해 주세요.",
     no_service: "서비스를 시작하지 못했어요. 직접 실행하려면 이 명령을 써 보세요.",
+    newest: |version| format!("이미 최신 버전이에요 ({version})"),
+    fetching: |version| format!("새 버전을 받고 있어요 ({version})"),
+    updated: |version| format!("새 버전으로 업데이트했어요 ({version})"),
+    update_by_hand: "이 서버에서는 업데이트하지 못했어요. 이 페이지에서 직접 받아 주세요.",
+    not_restarted: "업데이트했지만 다시 시작하지 못했어요. 이 명령을 실행해 주세요.",
 };
 
 pub(crate) const ENGLISH: Server = Server {
@@ -52,4 +66,9 @@ pub(crate) const ENGLISH: Server = Server {
     lingers_not: "It stops when you log out. To keep it running, run this command.",
     commands_blocked: "Shell commands can't run yet. To use them, run this command.",
     no_service: "The service didn't start. To run it yourself, try this command.",
+    newest: |version| format!("Already the newest version. ({version})"),
+    fetching: |version| format!("Downloading the new version. ({version})"),
+    updated: |version| format!("Updated to the new version. ({version})"),
+    update_by_hand: "This server couldn't take the update. Download it from this page.",
+    not_restarted: "Updated, but it didn't start again. Run this command.",
 };

@@ -133,9 +133,9 @@ const ICON_LARGEST: u32 = 1024;
 #[cfg(feature = "window")]
 const USAGE: &str = "usage: dotori [--version | --tray | window | settings | onboarding | search-eval <file> | protect install | icon <side> <file>]\n\
        dotori memory [list [n] | show <id> | search <words> | status]\n\
-       dotori join [<address>] | serve (on a Linux server)";
+       dotori join [<address>] | serve | update (on a Linux server)";
 #[cfg(not(feature = "window"))]
-const USAGE: &str = "usage: dotori [--version | join [<address>] | serve | search-eval <file> | protect install]\n\
+const USAGE: &str = "usage: dotori [--version | join [<address>] | serve | update | search-eval <file> | protect install]\n\
        dotori memory [list [n] | show <id> | search <words> | status]";
 
 fn main() -> ExitCode {
@@ -233,6 +233,8 @@ fn main() -> ExitCode {
         }
         Some("memory") => on_runtime(memory_cli::run(home, env::args().skip(2).collect())),
         Some("search-eval") => on_runtime(search_eval::run(home, env::args().nth(2))),
+        #[cfg(target_os = "linux")]
+        Some(update::COMMAND) if env::args().len() == 2 => server::update(&home),
         Some(update::COMMAND) => update::serve(&home, &env::args().skip(2).collect::<Vec<_>>()),
         Some(_) => return fail(USAGE),
     };

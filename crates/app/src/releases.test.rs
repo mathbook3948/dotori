@@ -55,6 +55,8 @@ fn release(tag: &str) -> String {
             asset(format!("dotori-{tag}-macos-arm64.dmg")),
             asset(format!("dotori-{tag}-linux-amd64.deb")),
             asset(format!("dotori-{tag}-linux-x86_64.tar.gz")),
+            asset(format!("dotori-{tag}-linux-server-amd64.deb")),
+            asset(format!("dotori-{tag}-linux-server-x86_64.tar.gz")),
             asset(String::from("SHA256SUMS")),
             asset(String::from("SHA256SUMS.sig")),
         ]
@@ -208,18 +210,22 @@ fn an_answer_that_is_not_a_release_says_nothing() {
 
 #[test]
 fn linux_takes_the_package_only_when_a_package_put_the_program_under_usr() {
-    assert_eq!(
-        Kind::linux(Path::new("/usr/bin/dotori")),
-        Kind::LinuxPackage
-    );
-    assert_eq!(
-        Kind::linux(Path::new("/home/owner/dotori/dotori")),
-        Kind::LinuxArchive
-    );
-    assert_eq!(
-        Kind::linux(Path::new("/usr/local/bin/dotori")),
-        Kind::LinuxArchive
-    );
+    for (program, with_windows, without) in [
+        ("/usr/bin/dotori", Kind::LinuxPackage, Kind::ServerPackage),
+        (
+            "/home/owner/dotori/dotori",
+            Kind::LinuxArchive,
+            Kind::ServerArchive,
+        ),
+        (
+            "/usr/local/bin/dotori",
+            Kind::LinuxArchive,
+            Kind::ServerArchive,
+        ),
+    ] {
+        assert_eq!(Kind::linux(Path::new(program), true), with_windows);
+        assert_eq!(Kind::linux(Path::new(program), false), without);
+    }
 }
 
 #[test]
@@ -229,6 +235,8 @@ fn each_installer_kind_matches_only_its_own_file() {
         Kind::MacDisk,
         Kind::LinuxPackage,
         Kind::LinuxArchive,
+        Kind::ServerPackage,
+        Kind::ServerArchive,
     ] {
         let found = newer(&release("v0.1.2"), SOURCE, "0.1.1", Some(kind)).expect("newer");
         let name = found.installer.expect("an installer").name;
