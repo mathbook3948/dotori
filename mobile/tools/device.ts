@@ -216,7 +216,7 @@ async function iosShot(): Promise<void> {
     { name: "wrap", asked: saying(WRAP_TALK), text: IOS_TEXT },
     {
       name: "places",
-      asked: `${talk.join("")}&route=${encodeURIComponent("/?places=1")}`,
+      asked: `${talk.join("")}&places=1`,
       text: IOS_TEXT,
     },
     { name: "long", asked: `&backlog=${String(LONG_RECORD)}`, text: IOS_TEXT },

@@ -16,6 +16,7 @@ const LATER = "later";
 const BACKLOG = "backlog";
 const SILENT = "silent";
 const ROUTE = "route";
+const PLACES = "places";
 
 function launchedWith(): string | null {
   const argument: unknown =
@@ -49,6 +50,7 @@ type Sampled = {
   readonly talk: readonly string[];
   readonly pc: FakePc;
   readonly route: string | null;
+  readonly places: boolean;
 };
 
 function sampled(): Sampled | null {
@@ -71,6 +73,7 @@ function sampled(): Sampled | null {
       silent: has(SILENT),
     },
     route: first(ROUTE),
+    places: has(PLACES),
   };
 }
 
@@ -92,3 +95,5 @@ export const pairing =
     : fakePairing(FAKE_PC, sample.talk, sample.pc);
 
 export const sampledRoute = sample?.route ?? null;
+
+export const sampledPlaces = sample?.places ?? false;

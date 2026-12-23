@@ -1057,7 +1057,23 @@ test("a short swipe to the right leaves the places shut, and a swipe to the left
   expect(await page.getByTestId("places").count()).toBe(0);
 });
 
-test("a screen asked for with the places open starts with them open, and they close like any other", async () => {
+test("a drag across the composer moves no panel", async () => {
+  const page = await opened("light");
+  await say(page, "hello");
+  await page.getByTestId("composer").fill("some words to drag across");
+  const box = await page.getByTestId("composer").boundingBox();
+  expect(box).not.toBeNull();
+  await slide(
+    page,
+    { x: (box?.x ?? 0) + 10, y: (box?.y ?? 0) + (box?.height ?? 0) / 2 },
+    220,
+  );
+  const shut = await settledBox(page.getByTestId("places-shut"));
+  expect(shut.x + shut.width).toBeLessThanOrEqual(0);
+  expect(await page.getByTestId("places").count()).toBe(0);
+});
+
+test("a sample asked for with the places open starts with them open, and they close like any other", async () => {
   if (web === null) {
     throw new Error("the web build did not start");
   }

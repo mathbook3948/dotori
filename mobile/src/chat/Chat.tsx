@@ -121,6 +121,8 @@ export function Chat() {
   const from = kept >= 0 ? kept : Math.max(0, items.length - SHOWN_FIRST);
   const shownItems = from === 0 ? items : items.slice(from);
   const [away, setAway] = useState(false);
+  const [under, setUnder] = useState(0);
+  const [over, setOver] = useState(0);
   const { width } = useWindowDimensions();
   const siding = useSiding(Math.min(PLACES_WIDTH, width * PLACES_SHARE));
   const sliding = usePanGesture({
@@ -129,6 +131,7 @@ export function Chat() {
     activeOffsetX: START_SLIDE,
     failOffsetX: -START_SLIDE,
     failOffsetY: [-STAY_STILL, STAY_STILL],
+    hitSlop: { bottom: -under },
     onUpdate(event) {
       siding.dragged(event.translationX);
     },
@@ -136,8 +139,6 @@ export function Chat() {
       siding.dropped(event.translationX, event.velocityX, event.canceled);
     },
   });
-  const [under, setUnder] = useState(0);
-  const [over, setOver] = useState(0);
   const latest = useSharedValue(0);
   const aimed = useRef(false);
   const latestShown = useAnimatedStyle(() => ({
@@ -291,12 +292,12 @@ export function Chat() {
       style={styles.screen}
       edges={["left", "right"]}
     >
-      <GestureDetector gesture={sliding}>
-        <KeyboardAvoidingView
-          behavior="padding"
-          keyboardVerticalOffset={-insets.bottom}
-          style={styles.screen}
-        >
+      <KeyboardAvoidingView
+        behavior="padding"
+        keyboardVerticalOffset={-insets.bottom}
+        style={styles.screen}
+      >
+        <GestureDetector gesture={sliding}>
           <View style={styles.lineArea}>
             <BlurTargetView ref={behind} style={styles.lineList}>
               <FlatList
@@ -472,8 +473,8 @@ export function Chat() {
               />
             </SafeAreaView>
           </View>
-        </KeyboardAvoidingView>
-      </GestureDetector>
+        </GestureDetector>
+      </KeyboardAvoidingView>
       <Places styles={styles} scheme={scheme} siding={siding} behind={behind} />
       {openedJob === undefined ? null : (
         <JobSheet

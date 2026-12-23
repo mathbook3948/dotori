@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useSyncExternalStore, type ComponentRef, type RefObject } from "react";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { Keyboard, Pressable, Text, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
@@ -70,12 +70,8 @@ export type Siding = {
 };
 
 export function useSiding(wide: number): Siding {
-  const { places } = useLocalSearchParams<{ places?: string }>();
-  const router = useRouter();
-  const asked = places !== undefined;
-  const stored = useSyncExternalStore(menu.subscribe, menu.snapshot);
-  const open = stored || asked;
-  const shown = useSharedValue(asked ? 1 : 0);
+  const open = useSyncExternalStore(menu.subscribe, menu.snapshot);
+  const shown = useSharedValue(menu.snapshot() ? 1 : 0);
 
   function slideShut() {
     shown.set(withTiming(0, SLIDE));
@@ -89,9 +85,6 @@ export function useSiding(wide: number): Siding {
 
   function shut() {
     slideShut();
-    if (asked) {
-      router.setParams({ places: undefined });
-    }
     menu.close();
   }
 

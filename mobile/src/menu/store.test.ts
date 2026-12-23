@@ -52,3 +52,15 @@ test("back closes an open menu the way it was told to, and is passed on when it 
   leave();
   expect(back.count()).toBe(0);
 });
+
+test("a menu that starts open has no way to slide shut yet, so back is passed on and it stays open", () => {
+  const back = backs();
+  const menu = menuStore(back.back, true);
+  const leave = menu.subscribe(() => {});
+  expect(menu.snapshot()).toBe(true);
+  expect(back.press()).toBe(false);
+  expect(menu.snapshot()).toBe(true);
+  menu.close();
+  expect(menu.snapshot()).toBe(false);
+  leave();
+});
