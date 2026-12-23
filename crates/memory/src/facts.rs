@@ -17,6 +17,7 @@ use super::Redo;
 use super::SHOWN;
 use super::State;
 use super::embedding::Embedder;
+use super::embedding::Near;
 use super::embedding::Use;
 use super::graph;
 use super::graph::Graph;
@@ -27,6 +28,8 @@ use super::local::Asking;
 use super::made;
 use super::vectors;
 use super::when;
+
+const WORDED: usize = 5;
 
 /// Where a fact came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -292,9 +295,12 @@ impl Memory {
         Ok(QueryTurn { _asking: asking })
     }
 
-    /// Finds the `limit` facts that have not ended, nearest in meaning to `query`, best first. A
-    /// fact whose time passed counts as ended before [`Self::end_passed_facts`] ends it. Finds
-    /// none until the vectors of the embedding are ready.
+    /// Finds at most `limit` facts that have not ended and are near enough in meaning to `query`
+    /// to be attached to it, nearest first. Where it is measured how near the embedding model
+    /// puts a fact that matters, a fact farther than that is left out, and one the words of
+    /// `query` find too may be a little farther. A fact whose time passed counts as ended before
+    /// [`Self::end_passed_facts`] ends it. Finds none until the vectors of the embedding are
+    /// ready.
     pub async fn nearest_facts(
         self: &Arc<Self>,
         query: String,
@@ -304,27 +310,55 @@ impl Memory {
             return Ok(Vec::new());
         };
         let wanted = meaning.wanted?;
+        let near = self.embedder().and_then(|embedder| embedder.near());
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
-            let Some(graph) = memory.caught_up(&mut state)? else {
-                return Ok(Vec::new());
-            };
-            let mut ids = graph.live_facts_by_meaning(&meaning.model, &wanted)?;
-            let holding = graph::ids(&graph.execute(
-                concat!(
-                    "MATCH (f:Fact) WHERE f.id IN $ids AND ",
-                    graph::live!(),
-                    " RETURN f.id"
-                ),
-                &Parameters::from([("ids", graph::strings(&ids)), graph::now()]),
-            )?)?;
-            ids.retain(|id| holding.contains(id));
-            ids.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
-            graph.found_facts(&ids)
+            memory.near_facts(&mut state, &query, &meaning.model, &wanted, limit, near)
         })
         .await
         .map_err(|error| error.to_string())?
+    }
+
+    pub(crate) fn near_facts(
+        &self,
+        state: &mut State,
+        query: &str,
+        model: &str,
+        wanted: &[f32],
+        limit: u64,
+        near: Option<Near>,
+    ) -> Result<Vec<FoundFact>, String> {
+        let Some((graph, analyzer)) = self.worded(state)? else {
+            return Ok(Vec::new());
+        };
+        let by_meaning = graph.live_facts_by_meaning(model, wanted)?;
+        let mut ids: Vec<String> = match near {
+            None => graph.holding(by_meaning.into_iter().map(|(id, _)| id).collect())?,
+            Some(near) => {
+                let terms = analyzer.terms(query);
+                let mut worded = if terms.is_empty() {
+                    Vec::new()
+                } else {
+                    graph.holding(graph.by_words(
+                        "fact_words",
+                        &graph::any_of(&terms),
+                        CANDIDATES,
+                    )?)?
+                };
+                worded.truncate(WORDED);
+                let enough: Vec<String> = by_meaning
+                    .into_iter()
+                    .filter(|(id, score)| {
+                        *score >= near.alone || (*score >= near.worded && worded.contains(id))
+                    })
+                    .map(|(id, _)| id)
+                    .collect();
+                graph.holding(enough)?
+            }
+        };
+        ids.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+        graph.found_facts(&ids)
     }
 
     pub(crate) fn ranked_facts(
@@ -629,14 +663,31 @@ impl Graph {
         Ok(ids)
     }
 
-    fn live_facts_by_meaning(&self, model: &str, wanted: &[f32]) -> Result<Vec<String>, String> {
-        self.by_meaning(
-            "CALL db.index.vector.queryNodes('fact_vectors', $wanted, $count) YIELD node \
-             WHERE node.model = $model AND node.valid_to_ms IS NULL RETURN node.id",
+    fn live_facts_by_meaning(
+        &self,
+        model: &str,
+        wanted: &[f32],
+    ) -> Result<Vec<(String, f64)>, String> {
+        self.scored_by_meaning(
+            "CALL db.index.vector.queryNodes('fact_vectors', $wanted, $count) YIELD node, score \
+             WHERE node.model = $model AND node.valid_to_ms IS NULL RETURN node.id, score",
             model,
             wanted,
             CANDIDATES,
         )
+    }
+
+    fn holding(&self, mut ids: Vec<String>) -> Result<Vec<String>, String> {
+        let holding = graph::ids(&self.execute(
+            concat!(
+                "MATCH (f:Fact) WHERE f.id IN $ids AND ",
+                graph::live!(),
+                " RETURN f.id"
+            ),
+            &Parameters::from([("ids", graph::strings(&ids)), graph::now()]),
+        )?)?;
+        ids.retain(|id| holding.contains(id));
+        Ok(ids)
     }
 
     pub(crate) fn found_facts(&self, ids: &[String]) -> Result<Vec<FoundFact>, String> {

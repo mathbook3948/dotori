@@ -468,3 +468,34 @@ async fn the_model_is_left_alone_while_another_pc_runs_the_main_session() {
 
     assert!(loaded.try_recv().is_err());
 }
+
+#[tokio::test]
+async fn a_fact_an_earlier_message_got_is_not_attached_again_while_that_message_stays() {
+    let asked = Asked::answering(Ok(vec![fact("f1", "커피는 아이스로 마신다")]));
+    let recall = asked.recall();
+    let first = vec![owner("m1", "커피 주문해 줘")];
+    recall.attach(&first, &TimeZone::UTC).await;
+
+    asked.answer(Ok(vec![
+        fact("f1", "커피는 아이스로 마신다"),
+        fact("f2", "우유 대신 두유를 마신다"),
+    ]));
+    let mut later = first.clone();
+    later.extend([said(1, "주문했어요"), owner("m2", "라떼로 바꿔 줘")]);
+    let attached = recall.attach(&later, &TimeZone::UTC).await;
+
+    assert_eq!(attached.len(), 2);
+    assert!(attached[0].text.contains("[fact f1]"), "{attached:?}");
+    assert!(!attached[1].text.contains("[fact f1]"), "{attached:?}");
+    assert!(attached[1].text.contains("[fact f2]"), "{attached:?}");
+
+    let mut again = later.clone();
+    again.extend([said(3, "바꿨어요"), owner("m3", "커피 하나 더")]);
+    let attached = recall.attach(&again, &TimeZone::UTC).await;
+    assert_eq!(attached.len(), 2, "nothing new for the third: {attached:?}");
+
+    let moved_on = vec![owner("m4", "커피 또 주문해 줘")];
+    let attached = recall.attach(&moved_on, &TimeZone::UTC).await;
+    assert_eq!(attached.len(), 1);
+    assert!(attached[0].text.contains("[fact f1]"), "{attached:?}");
+}

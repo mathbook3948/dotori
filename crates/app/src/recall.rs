@@ -1,6 +1,7 @@
-//! Memory attached to each message the main session hears: the facts nearest in meaning to the
-//! message and the few turns before it. What a message got stays the same in every later
-//! request, and the raw record never holds it.
+//! Memory attached to each message the main session hears: the facts near enough in meaning to
+//! the message and the few turns before it. A fact an earlier message still in the conversation
+//! got is not attached again. What a message got stays the same in every later request, and the
+//! raw record never holds it.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -79,6 +80,11 @@ pub(crate) async fn ready_when_watched(
     }
 }
 
+struct Got {
+    facts: Vec<String>,
+    text: Option<String>,
+}
+
 /// Looks up memory once for each message the main session has not read yet, and keeps what each
 /// message got, even nothing, while the message is in the conversation.
 pub(crate) struct Recall {
@@ -86,7 +92,7 @@ pub(crate) struct Recall {
     ready: Ready,
     wait: Duration,
     load_wait: Duration,
-    kept: Mutex<HashMap<MessageRef, Option<String>>>,
+    kept: Mutex<HashMap<MessageRef, Got>>,
 }
 
 impl Recall {
@@ -118,37 +124,53 @@ impl Recall {
                 (message, tokio::spawn(time::timeout_at(deadline, find)))
             })
             .collect();
-        for (message, lookup) in lookups {
-            let text = match lookup.await {
-                Ok(Ok(Ok(facts))) => block(&facts, zone),
-                Ok(Ok(Err(error))) => {
-                    eprintln!("dotori: no memory is attached to a message: {error}");
-                    None
-                }
-                Ok(Err(_)) => {
-                    eprintln!("dotori: no memory is attached to a message: it took too long");
-                    None
-                }
-                Err(error) => {
-                    eprintln!("dotori: no memory is attached to a message: {error}");
-                    None
-                }
-            };
-            self.kept().entry(message).or_insert(text);
-        }
-        drop(ready);
         let heard: Vec<MessageRef> = conversation
             .iter()
             .filter_map(heard)
             .map(MessageRef::of)
             .collect();
         let present: HashSet<&MessageRef> = heard.iter().collect();
-        let mut kept = self.kept();
-        kept.retain(|message, _| present.contains(message));
+        self.kept().retain(|message, _| present.contains(message));
+        for (message, lookup) in lookups {
+            let facts = match lookup.await {
+                Ok(Ok(Ok(facts))) => facts,
+                Ok(Ok(Err(error))) => {
+                    eprintln!("dotori: no memory is attached to a message: {error}");
+                    Vec::new()
+                }
+                Ok(Err(_)) => {
+                    eprintln!("dotori: no memory is attached to a message: it took too long");
+                    Vec::new()
+                }
+                Err(error) => {
+                    eprintln!("dotori: no memory is attached to a message: {error}");
+                    Vec::new()
+                }
+            };
+            let mut kept = self.kept();
+            if kept.contains_key(&message) {
+                continue;
+            }
+            let shown: HashSet<&str> = kept
+                .values()
+                .flat_map(|got| got.facts.iter().map(String::as_str))
+                .collect();
+            let new: Vec<FoundFact> = facts
+                .into_iter()
+                .filter(|fact| !shown.contains(fact.id.as_str()))
+                .collect();
+            let got = Got {
+                facts: new.iter().map(|fact| fact.id.clone()).collect(),
+                text: block(&new, zone),
+            };
+            kept.insert(message, got);
+        }
+        drop(ready);
+        let kept = self.kept();
         heard
             .into_iter()
             .filter_map(|message| {
-                let text = kept.get(&message).cloned().flatten()?;
+                let text = kept.get(&message)?.text.clone()?;
                 Some(Attached { message, text })
             })
             .collect()
@@ -187,7 +209,7 @@ impl Recall {
             .collect()
     }
 
-    fn kept(&self) -> std::sync::MutexGuard<'_, HashMap<MessageRef, Option<String>>> {
+    fn kept(&self) -> std::sync::MutexGuard<'_, HashMap<MessageRef, Got>> {
         self.kept
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
