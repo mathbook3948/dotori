@@ -1,0 +1,28 @@
+id: a-toolbox-that-says-what-waits-says-what-holds-words
+language: rust
+severity: error
+message: A toolbox that says which calls wait for the owner also says which hold the words beside them.
+note: |
+  Without `holds_words`, the toolbox holds words beside every call that waits, whatever the
+  toolbox it wraps says. Pass `holds_words` on to the wrapped toolbox, or say it here.
+files:
+  - crates/**/*.rs
+rule:
+  kind: impl_item
+  all:
+    - has:
+        field: trait
+        regex: ^Toolbox$
+    - has:
+        stopBy: end
+        kind: function_item
+        has:
+          field: name
+          regex: ^waits_for_owner$
+    - not:
+        has:
+          stopBy: end
+          kind: function_item
+          has:
+            field: name
+            regex: ^holds_words$
