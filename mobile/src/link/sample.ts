@@ -881,19 +881,23 @@ function settingsRows(
               chosen: kept["ask:notion"] ?? "",
               options: [
                 {
+                  id: "auto",
+                  label: inKept(kept, { ko: "자동 판단", en: "Automatic" }),
+                },
+                {
                   id: "never",
-                  label: inKept(kept, { ko: "안 물어요", en: "Never ask" }),
+                  label: inKept(kept, { ko: "없음", en: "Nothing" }),
                 },
                 {
                   id: "changes",
                   label: inKept(kept, {
-                    ko: "바꿀 때만",
-                    en: "Only for changes",
+                    ko: "데이터 변경",
+                    en: "Data changes",
                   }),
                 },
                 {
                   id: "every",
-                  label: inKept(kept, { ko: "매번", en: "Every time" }),
+                  label: inKept(kept, { ko: "모든 작업", en: "Everything" }),
                 },
               ],
             },

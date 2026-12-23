@@ -674,7 +674,7 @@ fn last_word(text: &str) -> &str {
 
 fn ends_in_a_noun_made_from_a_verb(word: &str) -> bool {
     const ENDINGS: [&str; 7] = ["됨", "함", "짐", "뀜", "김", "음", "임"];
-    const NAMES: [&str; 4] = ["다음", "처음", "낮음", "높음"];
+    const NAMES: [&str; 5] = ["다음", "처음", "낮음", "높음", "없음"];
     word == "중"
         || ENDINGS.iter().any(|end| word.ends_with(end))
             && !NAMES.iter().any(|name| word.ends_with(name))
@@ -698,6 +698,7 @@ fn a_noun_made_from_a_verb_is_caught() {
         "지침",
         "다음",
         "높음",
+        "없음",
         "로그인",
         "지금 쓰고 있어요",
         "새 파일",

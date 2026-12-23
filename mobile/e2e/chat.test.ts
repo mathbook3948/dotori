@@ -904,7 +904,7 @@ test("the model part takes a new key without showing the one kept, and a connect
     .getByText("claude-opus-5-5")
     .waitFor();
   const asks = page.getByTestId("setting-ask:notion");
-  await asks.getByText("매번", { exact: true }).waitFor();
+  await asks.getByText("모든 작업", { exact: true }).waitFor();
   await asks.click();
   await page
     .getByTestId("choice-sheet")
@@ -915,7 +915,7 @@ test("the model part takes a new key without showing the one kept, and a connect
   ).toBe("true");
   await page.getByTestId("choice-changes").click();
   await page.getByTestId("choice-sheet").waitFor({ state: "detached" });
-  await asks.getByText("바꿀 때만", { exact: true }).waitFor();
+  await asks.getByText("데이터 변경", { exact: true }).waitFor();
 });
 
 test("the menu opens the settings, where the usage counts over the span chosen", async () => {
