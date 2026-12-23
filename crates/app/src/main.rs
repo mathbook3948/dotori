@@ -7,10 +7,22 @@
     )
 )]
 #![cfg_attr(not(test), windows_subsystem = "windows")]
+#![cfg_attr(
+    not(feature = "window"),
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "what only the windows ask for stays, though a server build has none"
+    )
+)]
+
+#[cfg(not(any(feature = "window", target_os = "linux")))]
+compile_error!("only a Linux server runs dotori without its windows");
 
 mod about;
 mod accounts;
 mod asked;
+#[cfg(feature = "window")]
 mod autostart;
 mod browser_route;
 mod channel_slots;
@@ -25,6 +37,7 @@ mod delegated;
 mod desktop;
 mod desktop_apps;
 mod desktop_spot;
+#[cfg(feature = "window")]
 mod dictation;
 mod document;
 mod door;
@@ -40,12 +53,14 @@ mod greeting;
 mod handoff;
 mod history;
 mod home;
+mod identity;
 mod idle;
 mod instructions;
 mod joining;
 mod judge;
 mod keychain;
 mod language;
+mod launch;
 mod link;
 mod live;
 mod lock;
@@ -55,6 +70,7 @@ mod main_tools;
 mod memory_cli;
 mod memory_search;
 mod notices;
+mod os_files;
 mod past;
 mod pc_store;
 mod peers;
@@ -80,6 +96,7 @@ mod server;
 mod settings;
 mod settings_copies;
 #[cfg(any(target_os = "windows", test))]
+#[cfg(feature = "window")]
 mod shell_name;
 mod site_icons;
 mod site_skills;
@@ -90,11 +107,15 @@ mod skills;
 mod split_model;
 mod tidy;
 mod tools;
+#[cfg(feature = "window")]
 mod tray;
 mod update;
 mod usage;
 mod vault;
+mod when;
+#[cfg(feature = "window")]
 mod window;
+mod worded;
 mod words;
 
 use std::env;
@@ -107,10 +128,15 @@ use crate::home::Home;
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+#[cfg(feature = "window")]
 const ICON_LARGEST: u32 = 1024;
+#[cfg(feature = "window")]
 const USAGE: &str = "usage: dotori [--version | --tray | window | settings | onboarding | search-eval <file> | protect install | icon <side> <file>]\n\
        dotori memory [list [n] | show <id> | search <words> | status]\n\
        dotori join [<address>] | serve (on a Linux server)";
+#[cfg(not(feature = "window"))]
+const USAGE: &str = "usage: dotori [--version | join [<address>] | serve | search-eval <file> | protect install]\n\
+       dotori memory [list [n] | show <id> | search <words> | status]";
 
 fn main() -> ExitCode {
     dotori_link::window::build();
@@ -122,7 +148,7 @@ fn main() -> ExitCode {
     if !matches!(
         command.as_deref(),
         None | Some(
-            tray::IN_TRAY
+            launch::IN_TRAY
                 | "mcp"
                 | "window"
                 | "settings"
@@ -162,6 +188,7 @@ fn main() -> ExitCode {
             Err(error) => fail(&error),
         };
     }
+    #[cfg(feature = "window")]
     if command.as_deref() == Some("icon") {
         return match icon(env::args().nth(2), env::args().nth(3)) {
             Ok(()) => ExitCode::SUCCESS,
@@ -176,8 +203,12 @@ fn main() -> ExitCode {
     let result = match command.as_deref() {
         #[cfg(debug_assertions)]
         None if env::var_os("DOTORI_TEST_WITHOUT_TRAY").is_some() => on_runtime(daemon::run(home)),
+        #[cfg(feature = "window")]
         None => runtime().and_then(|runtime| tray::run(home, &runtime, tray::Start::Person)),
-        Some(tray::IN_TRAY) => {
+        #[cfg(not(feature = "window"))]
+        None => Err(server::no_desktop()),
+        #[cfg(feature = "window")]
+        Some(launch::IN_TRAY) => {
             runtime().and_then(|runtime| tray::run(home, &runtime, tray::Start::InTray))
         }
         #[cfg(target_os = "linux")]
@@ -185,14 +216,17 @@ fn main() -> ExitCode {
         #[cfg(target_os = "linux")]
         Some(server::SERVE) => on_runtime(server::serve(home)),
         Some("mcp") => on_runtime(tools::serve(home)),
+        #[cfg(feature = "window")]
         Some("window") => {
             daemon::keep_to_itself();
             window::run(home, window::Which::Chat)
         }
+        #[cfg(feature = "window")]
         Some("settings") => {
             daemon::keep_to_itself();
             window::run(home, window::Which::Settings)
         }
+        #[cfg(feature = "window")]
         Some("onboarding") => {
             daemon::keep_to_itself();
             window::run(home, window::Which::Onboarding)
@@ -208,6 +242,7 @@ fn main() -> ExitCode {
     }
 }
 
+#[cfg(feature = "window")]
 fn icon(side: Option<String>, path: Option<String>) -> Result<(), String> {
     let side = side
         .and_then(|side| side.parse::<u32>().ok())

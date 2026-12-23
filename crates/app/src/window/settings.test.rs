@@ -1,3 +1,4 @@
+use crate::worded::usage::shown as usage_worded;
 use std::sync::atomic::Ordering;
 
 use dotori_connectors::peer::hub::JoinError;
@@ -1011,7 +1012,7 @@ fn the_owner_names_the_assistant_and_dresses_its_character(cx: &mut TestAppConte
     );
     assert_eq!(PRESETS[3].texture, Texture::Scale, "the pattern stays");
     assert_eq!(
-        crate::window::identity::character(),
+        crate::identity::character(),
         dressed.character.expect("dressed"),
         "every window wears it"
     );

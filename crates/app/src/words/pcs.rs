@@ -1,5 +1,5 @@
-use crate::window::identity::Particle;
-use crate::window::identity::followed;
+use crate::identity::Particle;
+use crate::identity::followed;
 
 /// Strings of the other PCs card and the PC list.
 #[derive(Debug)]
