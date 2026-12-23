@@ -118,7 +118,10 @@ export type FakePc = {
   readonly later: string | null;
   readonly backlog: number;
   readonly silent: boolean;
+  readonly drops: number | null;
 };
+
+type Drop = { readonly after: number; readonly done: () => void };
 
 export const PLAIN_PC: FakePc = {
   quiet: false,
@@ -127,11 +130,13 @@ export const PLAIN_PC: FakePc = {
   later: null,
   backlog: 0,
   silent: false,
+  drops: null,
 };
 
 export function fakeLink(
   talk: readonly string[] = [],
   pc: FakePc = PLAIN_PC,
+  drop: Drop | null = null,
 ): Link {
   const receivers = new Set<(event: LinkEvent) => void>();
   let count = 0;
@@ -365,10 +370,20 @@ export function fakeLink(
           ? { ...SAMPLE_PC_PERSONA, language: "" }
           : SAMPLE_PC_PERSONA,
       });
-      for (const said of sampleBacklog(pc.backlog)) {
-        broadcast(said.speaker, said.text, plainBlocks(said.text), null);
+      setTimeout(() => {
+        for (const said of sampleBacklog(pc.backlog)) {
+          broadcast(said.speaker, said.text, plainBlocks(said.text), null);
+        }
+        receive({ kind: "live", at: Date.now() });
+      }, REPLY_DELAY_MS);
+      if (drop !== null) {
+        setTimeout(() => {
+          if (receivers.has(receive)) {
+            drop.done();
+            tell({ kind: "closed" });
+          }
+        }, drop.after);
       }
-      receive({ kind: "live", at: Date.now() });
       const later = pc.later;
       if (later !== null) {
         setTimeout(() => {
@@ -697,6 +712,7 @@ export function fakePairing(
   pc: FakePc = PLAIN_PC,
 ): Pairing {
   let kept = first;
+  let dropped = false;
 
   function soon<T>(value: T): Promise<T> {
     return new Promise((done) => setTimeout(() => done(value), REPLY_DELAY_MS));
@@ -716,9 +732,18 @@ export function fakePairing(
           : { kind: "failed", why: "unreadable" },
       );
     },
-    open: () =>
-      pc.away
-        ? soon({ kind: "failed", why: WAITS_IT_OUT })
-        : Promise.resolve({ kind: "opened", link: fakeLink(talk, pc) }),
+    open() {
+      if (pc.away) {
+        return soon({ kind: "failed", why: WAITS_IT_OUT });
+      }
+      const after = dropped ? null : pc.drops;
+      const done = () => {
+        dropped = true;
+      };
+      return Promise.resolve({
+        kind: "opened",
+        link: fakeLink(talk, pc, after === null ? null : { after, done }),
+      });
+    },
   };
 }

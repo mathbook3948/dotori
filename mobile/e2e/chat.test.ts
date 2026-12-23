@@ -46,6 +46,7 @@ import {
 } from "../src/link/sample";
 import { SAMPLE_SETTINGS } from "../src/link/samplesettings";
 import { GLOW_MS } from "../src/chat/store";
+import { RETRY_MS } from "../src/pc/store";
 import { filled, wordsFor } from "../src/words";
 import {
   FULL_PULL,
@@ -1099,6 +1100,32 @@ test("a long record opens at its latest line and never scrolls down through it",
   expect(shown.length).toBeGreaterThan(0);
   expect(shown.filter((frame) => frame.left > 2)).toEqual([]);
 }, 60_000);
+
+test("a record the PC sends again after the link dropped stays shown at its latest line", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const drops = 1500;
+  const page = await web.open(
+    `/?backlog=300&drops=${String(drops)}`,
+    { scheme: "light", scale: 1 },
+    filmed,
+  );
+  const last = saying(
+    page,
+    "300. 우유, 달걀, 사과, 식빵을 넣어 뒀어요. 더 넣을 게 있으면 말해 주세요.",
+  );
+  await last.waitFor();
+  await Bun.sleep(drops + (RETRY_MS[0] ?? 0) + 1500);
+  expect(await inView(page, last)).toBe(true);
+  const frames = await framesOf(page);
+  const since = frames.slice(frames.findIndex((frame) => frame.shown));
+  const first = since[0]?.lines ?? 0;
+  expect(first).toBeGreaterThan(0);
+  expect(since.filter((frame) => !frame.shown)).toEqual([]);
+  expect(since.filter((frame) => frame.left > 2)).toEqual([]);
+  expect(since.filter((frame) => frame.lines !== first)).toEqual([]);
+}, 20_000);
 
 test("older lines of a long record fill in above as it is scrolled up, without moving what shows", async () => {
   if (web === null) {
