@@ -961,7 +961,7 @@ async fn two_pcs_dotori_0_1_6_left_open_with_all_they_kept_and_link_again() {
     }
 }
 
-/// Stops the daemon where it is, as a PC that sleeps does, or lets it go on.
+/// Stops the daemon where it is, as a PC the others lost does, or lets it go on.
 #[cfg(unix)]
 fn signal(running: &Running, signal: &str) {
     let id = running.daemon.id().expect("a running daemon").to_string();
@@ -1006,6 +1006,20 @@ fn last_run(home: &Path) -> i64 {
         .expect("a run")
 }
 
+/// Makes the one routine at `home` due for a time that came before it was made, so that no test
+/// waits for the clock to reach a routine's time.
+#[cfg(unix)]
+fn made_long_ago(home: &Path) {
+    let store =
+        rusqlite::Connection::open(home.join("data").join("routines.sqlite3")).expect("routines");
+    store.busy_timeout(WAIT).expect("waits");
+    assert_eq!(
+        store.execute("UPDATE runs SET since_ms = 0", []),
+        Ok(1),
+        "one routine"
+    );
+}
+
 /// Waits until `done`, looking every so often.
 #[cfg(unix)]
 async fn until(what: &str, mut done: impl FnMut() -> bool) {
@@ -1020,7 +1034,7 @@ async fn until(what: &str, mut done: impl FnMut() -> bool) {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-async fn a_pc_that_wakes_apart_does_not_run_a_routine_the_other_pc_ran_while_it_slept() {
+async fn a_pc_that_starts_apart_does_not_run_a_routine_the_other_pc_ran_while_it_was_off() {
     let model = model::start(Script {
         command: String::from("echo e2e"),
         purpose: String::from("확인 문구를 출력해요"),
@@ -1038,7 +1052,7 @@ async fn a_pc_that_wakes_apart_does_not_run_a_routine_the_other_pc_ran_while_it_
     };
     ready(&mut Window::open(&first).await).await;
     let later = home("routine-later");
-    let later_running = Running {
+    let mut later_running = Running {
         daemon: daemon(&later),
         home: later.clone(),
     };
@@ -1047,11 +1061,11 @@ async fn a_pc_that_wakes_apart_does_not_run_a_routine_the_other_pc_ran_while_it_
         holds_main(&first) && !holds_main(&later)
     })
     .await;
-    let soon = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(90);
-    let time = soon
+    let passed = jiff::Timestamp::now() - jiff::SignedDuration::from_mins(2);
+    let time = passed
         .to_zoned_datetime(jiff::tz::TimeZone::system())
         .strftime("%H:%M");
-    let slot = soon.as_millisecond() / 60_000 * 60_000;
+    let slot = passed.as_millisecond() / 60_000 * 60_000;
     let folder = first.join("data").join("routines");
     std::fs::create_dir_all(&folder).expect("a folder");
     std::fs::write(
@@ -1067,19 +1081,17 @@ async fn a_pc_that_wakes_apart_does_not_run_a_routine_the_other_pc_ran_while_it_
     })
     .await;
 
-    signal(&later_running, "-STOP");
-    assert!(
-        jiff::Timestamp::now().as_millisecond() < slot,
-        "it sleeps before the routine's time"
-    );
+    later_running.daemon.kill().await.expect("killed");
+    made_long_ago(&later);
+    made_long_ago(&first);
     until("the first PC runs the routine", || {
         runs_by(&first).len() == 1
     })
     .await;
     signal(&running, "-STOP");
     let ran = runs_by(&first);
-    signal(&later_running, "-CONT");
-    until("the PC that woke runs the assistant alone", || {
+    later_running.daemon = daemon(&later);
+    until("the PC that starts runs the assistant alone", || {
         holds_main(&later)
     })
     .await;
@@ -1087,11 +1099,11 @@ async fn a_pc_that_wakes_apart_does_not_run_a_routine_the_other_pc_ran_while_it_
     let apart = runs_by(&later);
     signal(&running, "-CONT");
     assert!(
-        apart.is_empty() || apart == ran,
-        "it runs nothing itself, though the first PC's run may have come over: {apart:?}"
+        apart.is_empty(),
+        "it cannot know whether the first PC ran it: {apart:?}"
     );
 
-    until("the PC that woke learns of the run", || {
+    until("the PC that started learns of the run", || {
         last_run(&later) == slot && runs_by(&later) == ran
     })
     .await;
