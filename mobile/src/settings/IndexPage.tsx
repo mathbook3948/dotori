@@ -3,10 +3,11 @@ import { useState, useSyncExternalStore } from "react";
 import { FlatList, Text, View } from "react-native";
 import type { SettingsPage, SettingsPart, SettingsRow } from "../link/link";
 import { Arrived } from "../page/Arrived";
+import { useListEnd } from "../page/end";
 import { pageSheets, type PageSheet } from "../page/look";
 import { Page } from "../page/Page";
 import { Group, PreviewRow } from "../page/Rows";
-import { useScheme } from "../theme";
+import { placed, useScheme } from "../theme";
 import { USAGE } from "../usage/where";
 import { filled, words } from "../words";
 import { RowChoice } from "./ChoiceSheet";
@@ -200,6 +201,7 @@ function Shelves({
   readonly choose: (id: string | null) => void;
 }) {
   const styles = pageSheets[useScheme()];
+  const end = useListEnd();
   const shelves = shelvesOf(pages);
   const chosen = shelves
     .flatMap((shelf) => shelf.items)
@@ -231,7 +233,7 @@ function Shelves({
         ItemSeparatorComponent={() => <View style={styles.gap} />}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, placed({ paddingBottom: end })]}
       />
       {opened === null ? null : (
         <RowChoice

@@ -43,11 +43,9 @@ use dotori_link::wire::Outbox;
 use super::Decision;
 use super::Hub;
 use super::NAME_LONGEST;
-use super::NAMES_KEPT;
 use super::Published;
 use super::Split;
 use super::kept;
-use super::owner_line;
 use super::screen::Asked;
 use super::screen::Watch;
 use crate::channel::files::keep_carried;
@@ -548,16 +546,17 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 continue;
             };
             let content = content.quoting(quote.map(QuoteForm::into_quote));
-            hub.publish(&owner_line(&content));
-            if inbox
-                .push(hub.incoming(content, Some(SystemTime::now())))
-                .await
-                .is_err()
-            {
+            let id = taking.as_ref().and_then(|taking| taking.id.clone());
+            let pc = if on_this_pc { hub.here() } else { None };
+            let incoming = hub.incoming(id, content, Some(SystemTime::now()), pc);
+            let id = incoming.id.as_str().to_owned();
+            hub.publish_said(&incoming, None);
+            if inbox.push(incoming).await.is_err() {
                 return;
             }
-            if let Some(taking) = taking {
-                say_taken(&own_out, taking.done());
+            match taking {
+                Some(taking) => say_taken(&own_out, taking.done()),
+                None => hub.named().take(id),
             }
         }
     };
@@ -602,10 +601,7 @@ impl Taking {
         let id = self.id.take().unwrap_or_default();
         let mut named = self.hub.named();
         named.taking.remove(&id);
-        if named.taken.len() == NAMES_KEPT {
-            named.taken.pop_front();
-        }
-        named.taken.push_back(id.clone());
+        named.take(id.clone());
         drop(named);
         self.hub.named_let_go.notify_waiters();
         id

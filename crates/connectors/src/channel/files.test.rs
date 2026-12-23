@@ -297,3 +297,33 @@ fn a_carried_file_is_answered_by_the_name_it_was_kept_under() {
     assert_eq!(read(&kept[0]), b"one");
     assert_eq!(read(&kept[1]), b"two");
 }
+
+#[test]
+fn only_files_with_no_other_home_are_carried_to_another_pc_and_only_as_many_as_fit() {
+    let work = work();
+    let kept = keep_carried(vec![carried("wave.txt", b"sea")]);
+    let kept = kept[0].clone().expect("kept");
+    let own_place = work.join("own-place.txt");
+    std::fs::write(&own_place, b"mine").expect("written");
+    let own_place = attachment::describe(&own_place).expect("described");
+    let gone = Attachment {
+        path: format!("{}-gone", kept.path),
+        ..kept.clone()
+    };
+    let elsewhere = Attachment {
+        pc: Some(String::from("Office")),
+        ..kept.clone()
+    };
+    let too_large = Attachment {
+        size: CARRIED_MOST as u64 + 1,
+        ..kept.clone()
+    };
+
+    let sent = carry(&[own_place, gone, elsewhere, too_large, kept.clone()]);
+    let came = keep(sent);
+
+    assert_eq!(came[..4], [None, None, None, None]);
+    let came = came[4].as_ref().expect("kept");
+    assert_ne!(came.path, kept.path);
+    assert_eq!(std::fs::read(&came.path).expect("kept"), b"sea");
+}

@@ -22,11 +22,11 @@ use gpui::svg;
 
 use super::ChatView;
 use super::header::name_pill;
+use crate::identity;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::CHEVRON_ICON;
 use crate::window::icons::CHEVRON_UP_ICON;
 use crate::window::icons::RUNNER_ICON;
-use crate::window::identity;
 use crate::window::parts::Card;
 use crate::window::parts::card;
 use crate::window::parts::prose_in;

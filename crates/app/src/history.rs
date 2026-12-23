@@ -26,7 +26,7 @@ use dotori_link::window::ToWindow;
 use crate::confirm::DECLINED;
 use crate::confirm::told_about;
 use crate::confirm::waited;
-use crate::window::ran_face;
+use crate::worded::outcome::ran_face;
 
 /// How many of the last lines windows are shown after a start.
 pub(crate) const SHOWN: usize = 200;

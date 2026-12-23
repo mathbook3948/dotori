@@ -1,4 +1,6 @@
 use super::*;
+use dotori_connectors::channel::app::Keeping;
+use jiff::Timestamp;
 
 fn home(name: &str) -> (Home, std::path::PathBuf) {
     let root = std::env::temp_dir().join(format!("dotori-side-{name}-{}", std::process::id()));
@@ -29,7 +31,7 @@ fn the_routines_come_soonest_first_and_at_most_three(cx: &mut gpui::TestAppConte
     ] {
         add(&home, name, at);
     }
-    let held = cx.update(|cx| Keeper::of(&home, cx)).read();
+    let held = cx.update(|cx| keeper(&home, cx)).read();
 
     assert_eq!(held.routines.len(), 3);
     let routines = Routines::of(&home);
@@ -62,12 +64,7 @@ fn a_paused_routine_is_not_listed(cx: &mut gpui::TestAppContext) {
         .set_enabled("morning", false, 1)
         .expect("paused");
 
-    assert!(
-        cx.update(|cx| Keeper::of(&home, cx))
-            .read()
-            .routines
-            .is_empty()
-    );
+    assert!(cx.update(|cx| keeper(&home, cx)).read().routines.is_empty());
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -76,7 +73,7 @@ fn the_routines_are_read_with_the_day_they_are_read_on(cx: &mut gpui::TestAppCon
     let (home, root) = home("days");
     add(&home, "Soon", "08:00");
     let zone = Routines::of(&home).zone();
-    let held = cx.update(|cx| Keeper::of(&home, cx)).read();
+    let held = cx.update(|cx| keeper(&home, cx)).read();
 
     assert_eq!(held.today, Timestamp::now().to_zoned_datetime(zone).date());
     let coming = &held.routines[0];
@@ -100,7 +97,7 @@ fn the_skills_come_by_name_newest_first_and_at_most_three(cx: &mut gpui::TestApp
         .expect("a skill");
         store.scan(at).expect("scanned");
     }
-    let held = cx.update(|cx| Keeper::of(&home, cx)).read();
+    let held = cx.update(|cx| keeper(&home, cx)).read();
 
     let names: Vec<_> = held
         .skills
@@ -115,71 +112,13 @@ fn the_skills_come_by_name_newest_first_and_at_most_three(cx: &mut gpui::TestApp
     let _ = std::fs::remove_dir_all(&root);
 }
 
-#[test]
-fn a_phone_reads_the_drawer_worded_as_the_pc_draws_it() {
-    let today = jiff::civil::date(2026, 12, 7);
-    let held = Held {
-        today,
-        routines: vec![
-            Coming {
-                stem: String::from("morning"),
-                name: String::from("Morning brief"),
-                at: today.at(8, 5, 0, 0),
-            },
-            Coming {
-                stem: String::from("plants"),
-                name: String::from("Plants"),
-                at: jiff::civil::date(2026, 12, 8).at(19, 30, 0, 0),
-            },
-        ],
-        remembered: vec![
-            Learned {
-                id: String::from("tea"),
-                text: String::from("Mina likes tea"),
-                on: today,
-            },
-            Learned {
-                id: String::from("dentist"),
-                text: String::from("The dentist is on Friday"),
-                on: jiff::civil::date(2026, 12, 6),
-            },
-        ],
-        skills: vec![Changed {
-            name: String::from("receipts"),
-            on: Some(today),
-        }],
-    };
-    let glance = worded(&held);
-    let morning = (words().routines.clock_apart)(8, 5);
-    assert_eq!(
-        glance.routines[0],
-        link::Coming {
-            name: String::from("Morning brief"),
-            before: String::from(morning.before),
-            time: morning.face,
-            after: String::from(morning.after),
-            day: None,
-        }
-    );
-    assert_eq!(
-        glance.routines[1].day.as_deref(),
-        Some(words().routines.tomorrow)
-    );
-    assert_eq!(glance.facts[0].day, None);
-    assert_eq!(
-        glance.facts[1].day,
-        Some(String::from(words().routines.yesterday))
-    );
-    assert_eq!(glance.skills, ["receipts"]);
-}
-
 #[gpui::test]
 fn a_phone_turns_a_routine_off_and_removes_it_as_the_routines_page_does(
     cx: &mut gpui::TestAppContext,
 ) {
     let (home, root) = home("phone-routines");
     add(&home, "Morning", "08:00");
-    let keeper = cx.update(|cx| Keeper::of(&home, cx));
+    let keeper = cx.update(|cx| keeper(&home, cx));
 
     let listed = Keeping::routines(&keeper);
     assert_eq!(listed.routines.len(), 1);
@@ -219,7 +158,7 @@ fn a_skill_an_earlier_dotori_marked_unconfirmed_shows_as_any_other(cx: &mut gpui
     )
     .expect("a skill");
     store.scan(1).expect("scanned");
-    let keeper = cx.update(|cx| Keeper::of(&home, cx));
+    let keeper = cx.update(|cx| keeper(&home, cx));
 
     let listed = Keeping::skills(&keeper);
     assert_eq!(listed.skills[0].summary, "Files receipts.");
@@ -242,7 +181,7 @@ fn a_phone_opens_a_skill_and_removes_it_only_as_it_saw_it(cx: &mut gpui::TestApp
     .expect("a skill");
     std::fs::write(folder.join("references/form.md"), "Fill the form").expect("a file");
     store.scan(1).expect("scanned");
-    let keeper = cx.update(|cx| Keeper::of(&home, cx));
+    let keeper = cx.update(|cx| keeper(&home, cx));
 
     let listed = Keeping::skills(&keeper);
     assert_eq!(listed.skills.len(), 1);

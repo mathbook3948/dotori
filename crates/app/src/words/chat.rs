@@ -1,10 +1,10 @@
 use dotori_core::llm::Failure;
 use dotori_core::sub_session::Step;
 
-use crate::window::identity;
-use crate::window::identity::Particle;
-use crate::window::identity::called;
-use crate::window::identity::followed;
+use crate::identity;
+use crate::identity::Particle;
+use crate::identity::called;
+use crate::identity::followed;
 
 /// Strings of the chat window.
 #[derive(Debug)]
