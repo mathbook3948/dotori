@@ -322,11 +322,61 @@ jobs:
             sleep 30
           done
 
-  ios:
+  turn:
+    name: ios (waits its turn for a macOS runner)
     needs: [scope, checked]
     if: >-
       !cancelled() && needs.scope.outputs.ios == 'true'
       && (needs.checked.result == 'success' || needs.checked.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency:
+      group: mobile-ios-turn
+      queue: max
+    steps:
+      - name: Wait until no earlier iOS build is still without a runner, since GitHub hands macOS runners out in no order and ends a build left waiting
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions"
+          waited=0
+          while :; do
+            ahead=0
+            asked=true
+            active=$(gh api "$runs/workflows/mobile.yml/runs?per_page=100" \
+              --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID and (.status == \"queued\" or .status == \"in_progress\")) | .id") || asked=false
+            for run in $active; do
+              unstarted=$(gh api "$runs/runs/$run/jobs?per_page=100" \
+                --jq '[.jobs[] | select(.name == "ios" and .status == "queued")] | length') || asked=false
+              ahead=$((ahead + ${unstarted:-0}))
+            done
+            restarting=$(gh api "$runs/workflows/requeue.yml/runs?per_page=10" \
+              --jq '[.workflow_runs[] | select(.status != "completed" and .display_title == "requeue mobile")] | length') || asked=false
+            ahead=$((ahead + ${restarting:-0}))
+            if [ "$asked" = true ] && [ "$ahead" -eq 0 ]; then
+              echo "no earlier iOS build is without a runner after $waited minutes"
+              exit 0
+            fi
+            if [ "$asked" = false ]; then
+              echo "GitHub did not answer, which is what it does past its hourly limit, so ask again in five minutes"
+              waited=$((waited + 4))
+              sleep 240
+            fi
+            waited=$((waited + 1))
+            if [ "$waited" -ge 60 ]; then
+              echo "::warning::an earlier iOS build has had no runner for an hour, so this one stops waiting behind it"
+              exit 0
+            fi
+            sleep 60
+          done
+
+  ios:
+    needs: [scope, checked, turn]
+    if: >-
+      !cancelled() && needs.scope.outputs.ios == 'true'
+      && (needs.checked.result == 'success' || needs.checked.result == 'skipped')
+      && needs.turn.result == 'success'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
