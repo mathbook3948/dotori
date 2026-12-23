@@ -20,7 +20,7 @@ Download the file for your system from [Releases](https://github.com/mathbook394
 * **Windows:** run the installer (`dotori-…-setup.exe`). If SmartScreen stops it, click **More info**, then **Run anyway**. It installs for your account without admin rights and adds dotori to the Start menu.
 * **macOS:** open the `.dmg`, drag `dotori` to Applications, and open it from there. If macOS blocks it, go to **System Settings → Privacy & Security** and click **Open Anyway**.
 * **Linux:** on Debian or Ubuntu, install the `.deb` with `sudo apt install ./<file>.deb`. Elsewhere, unpack the `.tar.gz` and run `./dotori`. It needs glibc 2.35 or later, as in Ubuntu 22.04, and a Vulkan driver.
-* **Linux server without a desktop:** install the `.deb` with `linux-server` in its name, or unpack that `.tar.gz`. Then run `dotori join` and paste the code from **Settings → Devices** on a PC that already runs dotori. The server keeps dotori running while your PCs are off, and you talk to it from your phone or another PC. `dotori update` installs a new version.
+* **Linux server without a desktop:** install the `.deb` with `linux-server` in its name, or unpack that `.tar.gz`. Then run `dotori join` and paste the code from **Settings → Devices** on a PC that already runs dotori. The server keeps dotori running while your PCs are off, and you talk to it from your phone or another PC. `dotori update` installs a new version. On Ubuntu 23.10 or later, install Google Chrome too if dotori should use a browser. `dotori join` shows the command.
 
 The first run walks you through setup, starting with a key for the Anthropic API, the OpenAI API, or any OpenAI-compatible API. After that, dotori is in your tray.
 

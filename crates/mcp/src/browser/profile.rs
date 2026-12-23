@@ -31,6 +31,8 @@ use std::process::ExitStatus;
 use std::sync::Arc;
 use std::sync::Mutex;
 
+use super::install::INSTALL_CHROME;
+
 const CLAIM: &str = "dotori.lock";
 const STARTED: &str = "dotori-browser";
 pub(super) const FAILED: &str = "dotori-start-failed.txt";
@@ -39,6 +41,7 @@ const MARKS: [&str; 3] = ["SingletonLock", "SingletonCookie", "SingletonSocket"]
 #[cfg(unix)]
 const SAID_LINES: usize = 40;
 const PROFILE_IN_USE: i32 = 21;
+const UNPROTECTED: &str = "No usable sandbox!";
 
 /// Held while a browser dotori started runs on the profile, so no second dotori process starts
 /// one there too.
@@ -270,13 +273,29 @@ impl Said {
 }
 
 /// Why a browser that would not start ended, for the model, from how it ended and what it said.
-pub(super) fn why_ended(status: Option<ExitStatus>, said: &[String]) -> String {
+/// `chrome_helps` when an installed Google Chrome would start where this one could not.
+pub(super) fn why_ended(status: Option<ExitStatus>, said: &[String], chrome_helps: bool) -> String {
     let code = status.and_then(|status| status.code());
     if code == Some(PROFILE_IN_USE) {
         return String::from(
             "the browser would not start because another browser process still holds dotori's \
              own browser profile, and dotori could not end it. dotori's browser has a profile of \
              its own, apart from any browser the owner uses",
+        );
+    }
+    if said.iter().any(|line| line.contains(UNPROTECTED)) {
+        let way_out = if chrome_helps {
+            format!(
+                "Ask the owner to install Google Chrome, which the system allows, with \
+                 `{INSTALL_CHROME}`, and then try again. "
+            )
+        } else {
+            String::new()
+        };
+        return format!(
+            "the browser would not start because this system does not let it protect the PC from \
+             web pages, and dotori never runs one unprotected. {way_out}Never suggest turning the \
+             protection of the system or the browser off"
         );
     }
     let ended = match code {

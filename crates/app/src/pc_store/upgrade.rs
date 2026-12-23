@@ -26,6 +26,12 @@ const FORMAT_2: &str = include_str!("../../formats/pc_store/2.sql");
 /// the move so that no process waits on the keychain while it holds the store.
 pub(super) type Sealing = (Key, Option<i64>);
 
+const FORMAT_3: &str = include_str!("../../formats/pc_store/3.sql");
+
+fn job_moves_from_format_2(connection: &Connection) -> rusqlite::Result<()> {
+    connection.execute_batch(FORMAT_3)
+}
+
 const RENAMED: [&str; 3] = ["peers", "removed_peers", "logins"];
 
 impl PcStore {
@@ -37,7 +43,7 @@ impl PcStore {
         then: impl FnOnce(&[Upgrade<'_>]) -> T,
     ) -> T {
         let from_1 = |connection: &Connection| sealed_from_format_1(connection, sealing);
-        then(&[&from_1])
+        then(&[&from_1, &job_moves_from_format_2])
     }
 
     /// The key to seal the store with when it is still in format 1 and holds something to seal,

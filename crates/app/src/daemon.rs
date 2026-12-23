@@ -629,6 +629,7 @@ pub(crate) async fn serve(
     write_job(&store, "linked", linked.is_some());
     if let Some(linked) = linked.clone() {
         tokio::spawn(logins::share(linked.clone(), store.clone()));
+        tokio::spawn(jobs::write_moves(linked.clone(), store.clone()));
         tokio::spawn(jobs::write_browser_holder(linked, store.clone()));
     }
     let replication = linked

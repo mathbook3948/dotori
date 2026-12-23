@@ -46,6 +46,9 @@ concurrency:
   group: mobile-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  CARGO_PROFILE_DEV_DEBUG: "false"
+
 jobs:
   scope:
     runs-on: ubuntu-latest
@@ -192,6 +195,11 @@ jobs:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           version: 2026.12.10
           install_args: rust bun
+      - name: Build the dependencies without debug info too, which no step here reads and which doubles what the cache holds
+        shell: bash
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: native-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
@@ -218,6 +226,11 @@ jobs:
       - if: runner.os == 'Windows'
         run: New-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 0 -PropertyType DWORD -Force
       - run: rustup target add aarch64-linux-android
+      - name: Build the dependencies without debug info too, which no step here reads and which doubles what the cache holds
+        shell: bash
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: android-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
@@ -322,11 +335,61 @@ jobs:
             sleep 30
           done
 
-  ios:
+  turn:
+    name: ios (waits its turn for a macOS runner)
     needs: [scope, checked]
     if: >-
       !cancelled() && needs.scope.outputs.ios == 'true'
       && (needs.checked.result == 'success' || needs.checked.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency:
+      group: mobile-ios-turn
+      queue: max
+    steps:
+      - name: Wait until no earlier iOS build is still without a runner, since GitHub hands macOS runners out in no order and ends a build left waiting
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions"
+          waited=0
+          while :; do
+            ahead=0
+            asked=true
+            active=$(gh api "$runs/workflows/mobile.yml/runs?per_page=100" \
+              --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID and (.status == \"queued\" or .status == \"in_progress\")) | .id") || asked=false
+            for run in $active; do
+              unstarted=$(gh api "$runs/runs/$run/jobs?per_page=100" \
+                --jq '[.jobs[] | select(.name == "ios" and .status == "queued")] | length') || asked=false
+              ahead=$((ahead + ${unstarted:-0}))
+            done
+            restarting=$(gh api "$runs/workflows/requeue.yml/runs?per_page=10" \
+              --jq '[.workflow_runs[] | select(.status != "completed" and .display_title == "requeue mobile")] | length') || asked=false
+            ahead=$((ahead + ${restarting:-0}))
+            if [ "$asked" = true ] && [ "$ahead" -eq 0 ]; then
+              echo "no earlier iOS build is without a runner after $waited minutes"
+              exit 0
+            fi
+            if [ "$asked" = false ]; then
+              echo "GitHub did not answer, which is what it does past its hourly limit, so ask again in five minutes"
+              waited=$((waited + 4))
+              sleep 240
+            fi
+            waited=$((waited + 1))
+            if [ "$waited" -ge 60 ]; then
+              echo "::warning::an earlier iOS build has had no runner for an hour, so this one stops waiting behind it"
+              exit 0
+            fi
+            sleep 60
+          done
+
+  ios:
+    needs: [scope, checked, turn]
+    if: >-
+      !cancelled() && needs.scope.outputs.ios == 'true'
+      && (needs.checked.result == 'success' || needs.checked.result == 'skipped')
+      && needs.turn.result == 'success'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -339,6 +402,11 @@ jobs:
           version: 2026.12.10
           install_args: rust bun
       - run: rustup target add aarch64-apple-ios-sim
+      - name: Build the dependencies without debug info too, which no step here reads and which doubles what the cache holds
+        shell: bash
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: ios-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}

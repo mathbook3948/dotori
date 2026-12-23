@@ -29,6 +29,8 @@ use dotori_connectors::versioned;
 use dotori_connectors::versioned::immediate;
 
 pub(crate) use footprints::Stored;
+pub(crate) use moves::Moved;
+pub(crate) use moves::Mover;
 
 const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
 
@@ -63,6 +65,16 @@ CREATE TABLE IF NOT EXISTS links (
 );
 CREATE TABLE IF NOT EXISTS doors (name TEXT PRIMARY KEY, port INTEGER NOT NULL, token TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs (name TEXT PRIMARY KEY, held INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS job_moves (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    job TEXT NOT NULL,
+    at_ms INTEGER NOT NULL,
+    was TEXT,
+    was_name TEXT,
+    now TEXT,
+    now_name TEXT,
+    why TEXT
+);
 CREATE TABLE IF NOT EXISTS connector_states (
     relay TEXT NOT NULL,
     name TEXT NOT NULL,
@@ -672,6 +684,7 @@ fn only_the_user(_: &Path) -> Result<(), String> {
 
 mod footprints;
 mod logins;
+mod moves;
 mod peers;
 mod sealed;
 mod seats;

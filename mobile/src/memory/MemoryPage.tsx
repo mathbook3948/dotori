@@ -112,7 +112,7 @@ function Listed({
   }
   const missed = list.facts.length === 0;
   return (
-    <View style={styles.memoryPage}>
+    <View style={styles.listPage}>
       <Search query={query} styles={styles} scheme={scheme} />
       <Text testID="memory-overview" style={styles.memorySaid}>
         {keptTogether(missed ? list.empty.title : list.overview)}

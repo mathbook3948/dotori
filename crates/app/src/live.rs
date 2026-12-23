@@ -259,6 +259,10 @@ impl Standing {
     fn claims(self, another_carries: bool) -> bool {
         !self.joining && (self.built || !another_carries)
     }
+
+    fn unfit(self) -> &'static str {
+        if self.joining { "joining" } else { "no_model" }
+    }
 }
 
 fn claim_main(followed: &Followed, standing: Standing) {
@@ -268,7 +272,7 @@ fn claim_main(followed: &Followed, standing: Standing) {
     if standing.claims(followed.fleet.another_carries()) {
         keeper.want(MAIN_JOB, true);
     } else {
-        keeper.give_up(MAIN_JOB);
+        keeper.give_up(MAIN_JOB, standing.unfit());
     }
 }
 

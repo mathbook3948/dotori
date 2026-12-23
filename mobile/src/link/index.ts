@@ -8,6 +8,7 @@ const BARE = "bare";
 const AWAY = "away";
 const LATER = "later";
 const BACKLOG = "backlog";
+const MORE = "more";
 const SILENT = "silent";
 const DROPS = "drops";
 
@@ -31,6 +32,7 @@ export const pairing = fakePairing(
     away: params.has(AWAY),
     later: params.get(LATER),
     backlog: Number(params.get(BACKLOG) ?? 0),
+    more: Number(params.get(MORE) ?? 0),
     silent: params.has(SILENT),
     drops: params.has(DROPS) ? Number(params.get(DROPS)) : null,
   },

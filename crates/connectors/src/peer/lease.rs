@@ -17,6 +17,7 @@ use std::time::SystemTime;
 
 use serde_json::Value;
 use serde_json::json;
+use tokio::sync::mpsc;
 use tokio::sync::watch;
 use tokio::time;
 
@@ -132,6 +133,47 @@ impl Gap {
     }
 }
 
+/// Why a job left the PC that held it, as this PC saw it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// This PC's dotori is ending and let its jobs go.
+    Stopped,
+    /// This PC stopped wanting the job, for the reason named.
+    Declined(&'static str),
+    /// This PC could not say it held the job for a whole lease, as when it slept.
+    Slept,
+    /// The holder said it let the job go.
+    LetGo,
+    /// The holder was not heard for a whole lease.
+    Silent,
+    /// Another PC's claim won over the holder's.
+    Outranked,
+}
+
+impl Why {
+    /// A word for the reason, as it is written down.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Stopped => "stopped",
+            Self::Declined(reason) => reason,
+            Self::Slept => "slept",
+            Self::LetGo => "let_go",
+            Self::Silent => "silent",
+            Self::Outranked => "outranked",
+        }
+    }
+}
+
+/// A change of who holds a job, as this PC came to see it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Move {
+    pub job: String,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// Why the job left `from`. None when no PC held it before, or when this PC saw no reason.
+    pub why: Option<Why>,
+}
+
 /// What this PC knows about who holds each job. It decides; the keeper below talks.
 #[derive(Debug)]
 pub struct Book {
@@ -177,6 +219,13 @@ impl Book {
         self.jobs
             .get(job)
             .is_some_and(|holding| holding.holder == self.own)
+    }
+
+    /// Whether another PC held `job` when last heard and has not been heard for a whole lease.
+    pub fn silent(&self, job: &str, now: Moment) -> bool {
+        self.jobs.get(job).is_some_and(|holding| {
+            holding.holder != self.own && now.since(&holding.heard) >= self.pace.ttl
+        })
     }
 
     /// Takes in that `holder` says it holds `job` in `term`, and whether every PC linked to it
@@ -457,6 +506,9 @@ pub struct Keeper {
     told: Mutex<BTreeSet<String>>,
     stopping: AtomicBool,
     holders: Mutex<BTreeMap<String, watch::Sender<Option<String>>>>,
+    why: Mutex<BTreeMap<String, Why>>,
+    moved: mpsc::UnboundedSender<Move>,
+    moves: Mutex<Option<mpsc::UnboundedReceiver<Move>>>,
 }
 
 impl Keeper {
@@ -471,6 +523,7 @@ impl Keeper {
             .iter()
             .map(|job| ((*job).to_owned(), watch::channel(None).0))
             .collect();
+        let (moved, moves) = mpsc::unbounded_channel();
         let keeper = Arc::new(Self {
             hub,
             pace,
@@ -479,6 +532,9 @@ impl Keeper {
             told: Mutex::new(BTreeSet::new()),
             stopping: AtomicBool::new(false),
             holders: Mutex::new(holders),
+            why: Mutex::default(),
+            moved,
+            moves: Mutex::new(Some(moves)),
         });
         tokio::spawn(Arc::clone(&keeper).keep());
         keeper
@@ -493,6 +549,20 @@ impl Keeper {
         } else {
             jobs.remove(job);
         }
+    }
+
+    /// Every change of who holds a watched job since this keeper started, with why the job left
+    /// its holder. They are given out once.
+    pub fn moves(&self) -> Option<mpsc::UnboundedReceiver<Move>> {
+        self.moves.lock().expect("unpoisoned").take()
+    }
+
+    fn because(&self, job: &str, why: Why) {
+        self.why
+            .lock()
+            .expect("unpoisoned")
+            .entry(job.to_owned())
+            .or_insert(why);
     }
 
     /// Who holds `job`, now and as it changes. Any job can be watched, also one this PC does
@@ -517,13 +587,11 @@ impl Keeper {
     /// Whether this PC still holds `job`, with its claim confirmed by every linked PC. Ask
     /// before acting for the job toward the outside.
     pub fn holds(&self, job: &str) -> bool {
-        let lapsed = !self
-            .book
-            .lock()
-            .expect("unpoisoned")
-            .lapse(Moment::now())
-            .is_empty();
-        if lapsed {
+        let lapsed = self.book.lock().expect("unpoisoned").lapse(Moment::now());
+        if !lapsed.is_empty() {
+            for job in &lapsed {
+                self.because(job, Why::Slept);
+            }
             self.after_lapse();
         }
         let linked = self.linked();
@@ -608,6 +676,9 @@ impl Keeper {
                                 .and_then(Value::as_u64)
                                 .filter(|_| holder != heard.public_key)
                                 .map_or(Duration::ZERO, Duration::from_millis);
+                            if book.silent(job, now) {
+                                self.because(job, Why::Silent);
+                            }
                             book.heard_of(job, holder, term, confirmed, now, age);
                             if holder == heard.public_key
                                 && let Some(after) = book.let_go_after(job, term)
@@ -682,6 +753,7 @@ impl Keeper {
                         .lock()
                         .expect("unpoisoned")
                         .released(job, term, Moment::now());
+                    self.because(job, Why::LetGo);
                     self.step();
                 }
                 true
@@ -690,9 +762,9 @@ impl Keeper {
         }
     }
 
-    /// Stops wanting `job` and lets it go if this PC holds it, telling the others so one of them
-    /// takes over at once.
-    pub fn give_up(&self, job: &str) {
+    /// Stops wanting `job` for `reason` and lets it go if this PC holds it, telling the others so
+    /// one of them takes over at once.
+    pub fn give_up(&self, job: &str, reason: &'static str) {
         self.want(job, false);
         let term = self
             .book
@@ -708,6 +780,7 @@ impl Keeper {
                 .released(job, term, Moment::now());
             self.hub
                 .broadcast(&json!({ "kind": "released", "job": job, "term": term }));
+            self.because(job, Why::Declined(reason));
             self.tell();
         }
     }
@@ -723,6 +796,7 @@ impl Keeper {
                 .released(&job, term, Moment::now());
             self.hub
                 .broadcast(&json!({ "kind": "released", "job": job, "term": term }));
+            self.because(&job, Why::Stopped);
         }
         self.tell();
     }
@@ -754,7 +828,16 @@ impl Keeper {
         let mut said = Vec::new();
         {
             let mut book = self.book.lock().expect("unpoisoned");
-            let everyone_told = if book.lapse(now).is_empty() && !woke {
+            for job in self.holders.lock().expect("unpoisoned").keys() {
+                if book.silent(job, now) {
+                    self.because(job, Why::Silent);
+                }
+            }
+            let lapsed = book.lapse(now);
+            for job in &lapsed {
+                self.because(job, Why::Slept);
+            }
+            let everyone_told = if lapsed.is_empty() && !woke {
                 everyone_told
             } else {
                 self.told.lock().expect("unpoisoned").clear();
@@ -779,20 +862,34 @@ impl Keeper {
             self.hub
                 .broadcast(&json!({ "kind": "leases", "leases": said }));
         }
-        self.tell();
+        self.tell_at(now);
     }
 
     fn tell(&self) {
-        let now = Moment::now();
+        self.tell_at(Moment::now());
+    }
+
+    fn tell_at(&self, now: Moment) {
         let linked = self.linked();
         let mut book = self.book.lock().expect("unpoisoned");
+        let mut why = std::mem::take(&mut *self.why.lock().expect("unpoisoned"));
         for (job, holders) in self.holders.lock().expect("unpoisoned").iter() {
             let holder = book.settled_holder(job, now, &linked);
-            holders.send_if_modified(|known| {
-                let changed = *known != holder;
-                *known = holder.clone();
-                changed
+            let before = holders.borrow().clone();
+            if before == holder {
+                continue;
+            }
+            let why = before.as_ref().and_then(|_| {
+                why.remove(job)
+                    .or_else(|| holder.is_some().then_some(Why::Outranked))
             });
+            let _ = self.moved.send(Move {
+                job: job.clone(),
+                from: before,
+                to: holder.clone(),
+                why,
+            });
+            holders.send_replace(holder);
         }
     }
 }

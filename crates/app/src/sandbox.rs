@@ -12,7 +12,6 @@ use dotori_connectors::sandbox::HELPER;
 use dotori_connectors::sandbox::root_owned;
 
 const PROFILE_PATH: &str = "/etc/apparmor.d/dotori-bwrap";
-const RESTRICTED: &str = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
 const NAMESPACES: [&str; 2] = [
     "/proc/sys/user/max_user_namespaces",
     "/proc/sys/kernel/unprivileged_userns_clone",
@@ -179,7 +178,7 @@ fn install() -> Result<String, (Failure, String)> {
             String::from("the kernel lets no ordinary program make a user namespace"),
         ));
     }
-    if read(RESTRICTED).is_none_or(|value| value != "1") {
+    if !dotori_native::user_namespaces_restricted() {
         return Ok(format!("commands are protected with {}", bwrap.display()));
     }
     let apparmor = |why: String| (Failure::NoAppArmor, why);

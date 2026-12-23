@@ -868,6 +868,24 @@ test("the menu opens the skills, where a skill reads and is removed once asked",
   expect(await page.getByTestId(`skill-${second?.id ?? "?"}`).count()).toBe(1);
 });
 
+for (const place of ["skills", "routines"]) {
+  test(`a long list of ${place} scrolls down to its last row`, async () => {
+    if (web === null) {
+      throw new Error("the web build did not start");
+    }
+    const page = await web.open("/?more=30", { scheme: "light", scale: 1 });
+    await page.getByTestId("menu").click();
+    await page.getByTestId(`place-${place}`).click();
+    await page.getByTestId(place).waitFor();
+    const last = page.getByText("more-30", { exact: true });
+    await page.mouse.move(PHONE.width / 2, PHONE.height / 2);
+    for (let turns = 0; turns < 40; turns += 1) {
+      await page.mouse.wheel(0, WHEEL);
+    }
+    expect(await soon(() => inView(page, last))).toBe(true);
+  });
+}
+
 test("the menu opens the memory, where a search narrows it", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();
