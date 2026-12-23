@@ -799,7 +799,8 @@ async fn two_pcs_linked_only_through_a_third_see_each_others_conversation() {
     middle_running.daemon = daemon(&middle);
     let answering = time::timeout(WAIT, async {
         loop {
-            let holding: Vec<&PathBuf> = ends.iter().filter(|end| holds_main(end)).collect();
+            let all = || std::iter::once(&middle).chain(&ends);
+            let holding: Vec<&PathBuf> = all().filter(|home| holds_main(home)).collect();
             if holding.len() == 1 {
                 return holding[0].clone();
             }
@@ -807,13 +808,14 @@ async fn two_pcs_linked_only_through_a_third_see_each_others_conversation() {
         }
     })
     .await
-    .expect("one end answers once the middle links them again");
-    let other = ends
-        .iter()
-        .find(|end| **end != answering)
-        .expect("the other end");
+    .expect("one PC answers once the middle links them all again");
+    let (one, other) = if ends[1] == answering {
+        (&ends[1], &ends[0])
+    } else {
+        (&ends[0], &ends[1])
+    };
 
-    let mut there = Window::open(&answering).await;
+    let mut there = Window::open(one).await;
     ready(&mut there).await;
     let mut here = Window::open(other).await;
     ready(&mut here).await;
