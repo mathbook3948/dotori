@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use dotori_connectors::peer::Peer;
+use dotori_connectors::peer::hub::Keep;
 use dotori_secret::Secret;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
@@ -10,6 +11,7 @@ use tokio::time;
 
 use super::*;
 use crate::home::Home;
+use crate::pc_store::PcStore;
 
 const WAIT: Duration = Duration::from_secs(5);
 const PHONE: &str = "aa";
@@ -156,9 +158,11 @@ fn approve(store: &PcStore, phone: &str) {
         .expect("approved");
 }
 
-fn channel() -> Arc<AppChannel> {
-    let (channel, _) = AppChannel::bind().expect("bound");
-    Arc::new(channel)
+fn phones(store: &PcStore, endpoint: &str) -> Phones {
+    let (app, _) = AppChannel::bind().expect("bound");
+    let app = Arc::new(app);
+    let seats = Seats::new(Arc::clone(&app), store.clone());
+    Phones::new(app, seats, endpoint)
 }
 
 #[tokio::test]
@@ -169,7 +173,7 @@ async fn a_sleeping_phone_is_pushed_the_sealed_notice() {
     let seat = seat(Pusher::Google);
     store.keep_seat(PHONE, Some(&seat)).expect("kept");
     let (endpoint, heard) = expo(r#"{"data":[{"status":"ok","id":"1"}]}"#).await;
-    let phones = Phones::new(channel(), store, &endpoint);
+    let phones = phones(&store, &endpoint);
 
     phones.show("ask:7", "Run a command?", "Clean the downloads folder");
 
@@ -189,7 +193,7 @@ async fn a_phone_taken_away_is_never_pushed() {
     store
         .keep_seat(PHONE, Some(&seat(Pusher::Apple)))
         .expect("kept");
-    let phones = Phones::new(channel(), store, "http://127.0.0.1:9/never");
+    let phones = phones(&store, "http://127.0.0.1:9/never");
     assert!(phones.asleep().is_empty());
 }
 
@@ -203,7 +207,7 @@ async fn a_phone_expo_no_longer_knows_loses_its_seat() {
         .expect("kept");
     let (endpoint, heard) =
         expo(r#"{"data":[{"status":"error","details":{"error":"DeviceNotRegistered"}}]}"#).await;
-    let phones = Phones::new(channel(), store.clone(), &endpoint);
+    let phones = phones(&store, &endpoint);
 
     phones.show("reply", "dotori", "Done");
 

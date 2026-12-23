@@ -21,12 +21,12 @@ const PEER_KEY: &str = "peer_key";
 const BUSY: std::time::Duration = std::time::Duration::from_secs(5);
 
 const FORMAT_2: &str = include_str!("../../formats/pc_store/2.sql");
+const FORMAT_3: &str = include_str!("../../formats/pc_store/3.sql");
+const FORMAT_4: &str = include_str!("../../formats/pc_store/4.sql");
 
 /// The key a store moved from format 1 is sealed with, and its id in the keychain, made before
 /// the move so that no process waits on the keychain while it holds the store.
 pub(super) type Sealing = (Key, Option<i64>);
-
-const FORMAT_3: &str = include_str!("../../formats/pc_store/3.sql");
 
 fn job_moves_from_format_2(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(FORMAT_3)
@@ -43,7 +43,11 @@ impl PcStore {
         then: impl FnOnce(&[Upgrade<'_>]) -> T,
     ) -> T {
         let from_1 = |connection: &Connection| sealed_from_format_1(connection, sealing);
-        then(&[&from_1, &job_moves_from_format_2])
+        then(&[
+            &from_1,
+            &job_moves_from_format_2,
+            &seats_with_when_they_were_said,
+        ])
     }
 
     /// The key to seal the store with when it is still in format 1 and holds something to seal,
@@ -149,6 +153,16 @@ fn sealed_from_format_1(
         connection.execute_batch(&format!("DROP TABLE old_{table}"))?;
     }
     Ok(())
+}
+
+fn seats_with_when_they_were_said(connection: &Connection) -> rusqlite::Result<()> {
+    connection.execute_batch("ALTER TABLE push_seats RENAME TO old_push_seats")?;
+    connection.execute_batch(FORMAT_4)?;
+    connection.execute_batch(
+        "INSERT INTO push_seats (phone, said_ms, address, seal, pusher) \
+             SELECT phone, 0, address, seal, pusher FROM old_push_seats; \
+             DROP TABLE old_push_seats;",
+    )
 }
 
 fn failed(error: String) -> rusqlite::Error {

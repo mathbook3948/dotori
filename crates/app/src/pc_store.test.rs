@@ -887,6 +887,52 @@ fn a_store_an_older_dotori_left_with_nothing_to_seal_moves_without_a_key() {
 }
 
 #[test]
+fn a_push_seat_from_format_2_stays_until_its_phone_says_another() {
+    let scratch = Scratch::new();
+    let old = std::fs::read_to_string(formats().join("2.sql")).expect("format 2");
+    std::fs::create_dir_all(&scratch.home.root).expect("made");
+    let made = Connection::open(scratch.home.pc()).expect("made");
+    made.execute_batch(&old).expect("schema");
+    made.execute_batch(
+        "INSERT INTO push_seats (phone, address, seal, pusher) \
+         VALUES ('dd', 'ExponentPushToken[dd]', 'seal', 'google'); \
+         PRAGMA user_version = 2;",
+    )
+    .expect("filled");
+    drop(made);
+    let store = scratch.store();
+    let seat = |address: &str| Seat {
+        address: Secret::from(address),
+        seal: Secret::from("seal"),
+        pusher: Pusher::Google,
+    };
+    let kept = || store.kept_seats().expect("read");
+    let old = KeptSeat {
+        phone: String::from("dd"),
+        said_ms: 0,
+        push: Some(seat("ExponentPushToken[dd]")),
+    };
+
+    assert_eq!(kept(), std::slice::from_ref(&old));
+    let said = store
+        .keep_seat("dd", Some(&seat("new")))
+        .expect("kept")
+        .expect("said");
+    store.take_seats(&[old]).expect("taken");
+    assert_eq!(kept(), std::slice::from_ref(&said));
+    let off = KeptSeat {
+        said_ms: said.said_ms + 1_000_000,
+        push: None,
+        ..said
+    };
+    store.take_seats(std::slice::from_ref(&off)).expect("taken");
+    assert_eq!(kept(), std::slice::from_ref(&off));
+    assert!(store.seats().expect("read").is_empty());
+    let again = store.keep_seat("dd", Some(&seat("new"))).expect("kept");
+    assert!(again.expect("said").said_ms > off.said_ms);
+}
+
+#[test]
 fn a_store_that_cannot_be_moved_is_left_as_it_was() {
     let scratch = Scratch::new();
     let identity = Identity::generate().expect("made");
