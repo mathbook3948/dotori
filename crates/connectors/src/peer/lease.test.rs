@@ -418,9 +418,7 @@ mod linked {
         }
     }
 
-    /// Makes `keeper` find that it slept for three leases, and gives when it last heard the
-    /// holder of the main job before.
-    fn sleep(keeper: &Keeper) -> SystemTime {
+    fn sleep_after_last_heard(keeper: &Keeper) -> SystemTime {
         let mut book = keeper.book.lock().expect("unpoisoned");
         let slept = pace().ttl * 3;
         book.awake = book.awake.earlier_by(slept);
@@ -455,7 +453,7 @@ mod linked {
         let Pair { folders, a, b, .. } = pair("waited").await;
         let a_key = a.hub.own().to_owned();
         let line = b.hub.line_of(&a_key).expect("linked");
-        let before = sleep(&b);
+        let before = sleep_after_last_heard(&b);
         let waited = waited(&a_key, line);
 
         assert!(b.hear(&waited));
@@ -477,7 +475,7 @@ mod linked {
         let a_key = a.hub.own().to_owned();
         let line = b.hub.line_of(&a_key).expect("linked");
         a.hub.stop_listening();
-        let before = sleep(&b);
+        let before = sleep_after_last_heard(&b);
 
         assert!(b.hear(&waited(&a_key, line)));
         until("b takes the job alone", || b.holds("main")).await;
