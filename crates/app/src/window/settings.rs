@@ -59,6 +59,8 @@ use crate::settings::RunnerKind;
 use crate::settings::Settings;
 use crate::settings::SlackForm;
 use crate::settings::TelegramForm;
+use crate::settings::served::Asked;
+use crate::settings::served::Served;
 use crate::site_icons;
 use crate::site_icons::Source;
 use crate::usage::Span;
@@ -190,7 +192,7 @@ pub(crate) struct SettingsView {
     wheels: Wheels,
     drawn: picker::Drawn,
     served: Served,
-    served_for: Option<picker::Asked>,
+    served_for: Option<Asked>,
     asking: Option<Task<()>>,
     list: picker::List,
     zone: Option<String>,
@@ -990,7 +992,6 @@ use connectors::ConnectorLogin;
 use connectors::ConnectorSaid;
 use fields::field;
 pub(super) use fields::switch;
-use picker::Served;
 use providers::ProviderDraft;
 use providers::ProviderForm;
 use providers::ReadModels;
