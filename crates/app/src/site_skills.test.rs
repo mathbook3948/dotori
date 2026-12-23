@@ -83,7 +83,11 @@ impl Setup {
         std::fs::create_dir_all(&root).expect("a folder");
         Self {
             store: PcStore::new(&Home { root: root.clone() }),
-            skills: Skills::new(root.join("skills.sqlite3"), root.join("skills")),
+            skills: Skills::new(
+                root.join("skills.sqlite3"),
+                root.join("skills"),
+                root.join("skills.lock"),
+            ),
             vault: Arc::new(Vault::without_keychain(&root)),
             root,
         }

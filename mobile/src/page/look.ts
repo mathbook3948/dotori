@@ -43,13 +43,6 @@ function sheet(scheme: Scheme) {
     paddingVertical: spacing.xs,
     overflow: "hidden",
   } as const;
-  const segment = {
-    ...grows,
-    alignItems: "center",
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: rounded.full,
-  } as const;
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: palette.canvas },
     head: {
@@ -126,25 +119,6 @@ function sheet(scheme: Scheme) {
       textAlignVertical: "top",
       outlineStyle: "solid",
       outlineWidth: 0,
-    },
-    segments: {
-      flexDirection: "row",
-      gap: spacing.xs,
-      padding: spacing.ring,
-      borderRadius: rounded.full,
-      backgroundColor: palette.bubble,
-    },
-    segment,
-    segmentOn: {
-      ...segment,
-      backgroundColor: palette.surface,
-      boxShadow: soft(scheme, 0.6),
-    },
-    segmentText: { color: palette.muted, ...typography.small, fontWeight: 500 },
-    segmentTextOn: {
-      color: palette.text,
-      ...typography.small,
-      fontWeight: 600,
     },
     sheetSpot: { ...StyleSheet.absoluteFill, justifyContent: "flex-end" },
     sheet: {

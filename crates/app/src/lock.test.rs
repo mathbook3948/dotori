@@ -74,3 +74,29 @@ fn a_free_lock_is_taken_without_waiting_while_others_keep_checking_it() {
     }
     assert_eq!(taken, 2_000);
 }
+
+#[test]
+fn a_turn_asked_for_while_another_holds_it_comes_once_that_one_lets_go() {
+    let path = std::env::temp_dir()
+        .join(format!("dotori-lock-turn-{}", std::process::id()))
+        .join("skills.lock");
+    let _ = fs::remove_file(&path);
+    let first = Turn::wait(&path).expect("taken");
+    let (took, taken) = std::sync::mpsc::channel();
+    let waiting = {
+        let path = path.clone();
+        std::thread::spawn(move || {
+            let turn = Turn::wait(&path).expect("taken");
+            took.send(()).expect("told");
+            drop(turn);
+        })
+    };
+
+    assert!(taken.recv_timeout(Duration::from_millis(300)).is_err());
+    drop(first);
+
+    taken
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the turn came");
+    waiting.join().expect("waited to the end");
+}

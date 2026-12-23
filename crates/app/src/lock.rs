@@ -59,6 +59,24 @@ impl Exclusive {
     }
 }
 
+/// A turn at what several processes change, held until it is dropped. Each process that asks
+/// waits in line at the operating system for as long as the ones before it take, so none is
+/// turned away for having waited too long.
+#[derive(Debug)]
+pub(crate) struct Turn {
+    _file: File,
+}
+
+impl Turn {
+    /// Waits for the turn `path` gives out, and takes it.
+    pub(crate) fn wait(path: &Path) -> Result<Self, String> {
+        let file = open(path)?;
+        file.lock()
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        Ok(Self { _file: file })
+    }
+}
+
 fn open(path: &Path) -> Result<File, String> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;

@@ -27,11 +27,12 @@ pub(crate) const RAISED: Plate = Plate {
     shadow: true,
 };
 
-/// Windows draws its icons from edge to edge with no depth, down to 16 pixels in the title bar, so
-/// its tile fills the canvas but for a one-pixel margin at 16 and casts no shadow. A faint rim
-/// keeps the light tile apart from a light taskbar instead.
+/// Windows sizes an icon by its whole canvas, 24 points on the taskbar, and adds no margin of its
+/// own, so a tile that leaves one looks smaller than its neighbors. This one fills the canvas and
+/// casts no shadow. A faint rim inside its edge keeps the light tile apart from a light taskbar
+/// instead.
 pub(crate) const FLAT: Plate = Plate {
-    body: 960.,
+    body: GRID,
     shadow: false,
 };
 
@@ -77,26 +78,19 @@ fn acorn_svg(height: f32, colors: Colors) -> String {
 }
 
 fn tile_svg(side: u32, plate: Plate, fill: &str) -> String {
-    let (defs, edge) = if plate.shadow {
-        (
-            r##"<defs><filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.28"/></filter></defs>"##,
-            r#" filter="url(#s)""#,
+    let tile = rounded_square(plate.body);
+    let drawing = if plate.shadow {
+        format!(
+            r##"<defs><filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.28"/></filter></defs><path d="{tile}" fill="{fill}" filter="url(#s)"/>"##
         )
     } else {
-        (
-            "",
-            r##" stroke="#000000" stroke-opacity="0.16" stroke-width="RIM""##,
+        let rim = rounded_square(plate.body - RIM);
+        format!(
+            r##"<path d="{tile}" fill="{fill}"/><path d="{rim}" fill="none" stroke="#000000" stroke-opacity="0.16" stroke-width="{RIM}"/>"##
         )
-    };
-    let edge = edge.replace("RIM", &RIM.to_string());
-    let body = if plate.shadow {
-        plate.body
-    } else {
-        plate.body - RIM
     };
     format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {GRID} {GRID}" width="{side}" height="{side}">{defs}<path d="{}" fill="{fill}"{edge}/></svg>"#,
-        rounded_square(body)
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {GRID} {GRID}" width="{side}" height="{side}">{drawing}</svg>"#
     )
 }
 
