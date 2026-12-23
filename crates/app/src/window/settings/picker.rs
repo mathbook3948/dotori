@@ -11,7 +11,6 @@ use gpui::Window;
 use gpui::prelude::*;
 
 use super::SettingsView;
-use super::usage::span_label;
 use crate::language::Language;
 use crate::provider_status;
 use crate::settings::Ask;
@@ -24,6 +23,7 @@ use crate::usage::Span;
 use crate::window::input::TextInput;
 use crate::window::skeleton::Awaited;
 use crate::window::theme::Theme;
+use crate::worded::usage::span_label;
 use crate::words::words;
 pub(super) use menu::Action;
 pub(super) use menu::Drawn;

@@ -34,6 +34,10 @@ run = [
   "cargo run --quiet --package xtask -- secret-words",
 ]
 
+[tasks.server]
+description = "Lint the build for a Linux server, which has no tray and no windows"
+run = "cargo clippy --package dotori --no-default-features --locked -- -D warnings"
+
 [tasks.window-test]
 description = "The window tests, which drive GPUI windows"
 run = "cargo nextest run --workspace --profile window --locked"

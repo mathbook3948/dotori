@@ -15,12 +15,12 @@ use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
 
+use crate::identity;
 use crate::window::figure;
 use crate::window::figure::Affine;
 use crate::window::figure::FEET;
 use crate::window::figure::Moves;
 use crate::window::figure::Shape;
-use crate::window::identity;
 use crate::window::motion::BUSY;
 use crate::window::motion::IDLE;
 use crate::window::motion::SETTLE;

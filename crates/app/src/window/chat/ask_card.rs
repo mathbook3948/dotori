@@ -12,7 +12,6 @@ use gpui::px;
 use gpui::svg;
 
 use super::ChatView;
-use super::came;
 use super::entering;
 use super::tool_lines::came_view;
 use crate::asked;
@@ -34,6 +33,7 @@ use crate::window::select::Pen;
 use crate::window::skill_card::skill_view;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
+use crate::worded::outcome::came;
 use crate::words::words;
 
 impl ChatView {

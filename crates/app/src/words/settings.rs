@@ -1,5 +1,5 @@
-use crate::window::identity;
-use crate::window::identity::Particle;
+use crate::identity;
+use crate::identity::Particle;
 use dotori_connectors::channel::link::Block;
 use dotori_connectors::channel::link::Link;
 use dotori_mcp::oauth::Snag;

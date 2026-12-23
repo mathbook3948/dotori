@@ -1,8 +1,8 @@
 use jiff::civil::Date;
 use jiff::civil::Weekday;
 
-use crate::window::identity::Particle;
-use crate::window::identity::called;
+use crate::identity::Particle;
+use crate::identity::called;
 
 /// Strings of routines and the times they run.
 #[derive(Debug)]

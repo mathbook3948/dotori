@@ -199,7 +199,10 @@ async fn a_listed_call_waits_and_runs_only_once_the_owner_allows_it() {
         ToWindow::Ran {
             id,
             text: outcome.text.clone(),
-            face: Some(crate::window::ran_face("mail__send", &outcome.text)),
+            face: Some(crate::worded::outcome::ran_face(
+                "mail__send",
+                &outcome.text
+            )),
         },
         "the card shows what came of it"
     );
