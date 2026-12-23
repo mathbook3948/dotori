@@ -2,7 +2,7 @@
 
 ## 0.1.9
 
-- dotori runs safe commands and file changes without asking. It lets commands that only read run at once, never runs one that would wreck the PC, and leaves the rest to the summary model, which stops what could do harm. A connector can be set to Auto to be judged the same way. To be asked every time as before, turn off "Auto-run safe commands" in the settings.
+- dotori runs safe commands and file changes without asking. It lets commands that only read run at once, never runs one that would wreck the PC, and leaves the rest to the background model, which stops what could do harm. A connector can be set to Automatic to be judged the same way. To be asked every time as before, turn off "Auto-run safe commands" in the settings.
 - Search the whole conversation from the magnifier beside the menu button, or with Ctrl+F (Cmd+F on a Mac). A line you pick opens in the conversation, however old it is.
 - dotori reads the text of scanned PDF pages.
 - Answers start sooner: dotori calls the model as soon as you speak instead of waiting 1.5 seconds first, and messages between its windows and linked PCs go out at once.
