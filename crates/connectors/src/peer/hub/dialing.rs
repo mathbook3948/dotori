@@ -51,6 +51,9 @@ const REDIAL_FIRST: Duration = Duration::from_secs(2);
 const REDIAL_LONGEST: Duration = Duration::from_secs(60);
 const STEADY: Duration = Duration::from_secs(60);
 const BOOK_EVERY: u32 = 10;
+/// How long a change another process made to the book, as a window does, may go unseen.
+#[cfg(test)]
+pub(crate) const BOOK_READ: Duration = DIAL_TICK.saturating_mul(BOOK_EVERY);
 pub(super) const GREETING: usize = 16;
 pub(super) const GREETING_FROM_ONE: usize = 4;
 
