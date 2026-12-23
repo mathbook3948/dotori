@@ -369,6 +369,9 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
     said.push(("usage.day", (usage.day)(date(2026, 12, 24))));
     #[cfg(target_os = "linux")]
     said.push(("server.joined", (words.server.joined)("laptop")));
+    said.push(("server.newest", (words.server.newest)("0.2.0")));
+    said.push(("server.fetching", (words.server.fetching)("0.2.0")));
+    said.push(("server.updated", (words.server.updated)("0.2.0")));
     said.push(("usage.month_of", (usage.month_of)(date(2026, 12, 24))));
     said.push(("usage.tokens", (usage.tokens)(1_234_567)));
     said.push(("usage.total", (usage.total)(37_841_259)));

@@ -34,6 +34,8 @@ use crate::releases::Unfetched;
 pub(crate) const COMMAND: &str = "update";
 /// The command the installed dotori runs as root, through `pkexec`, to install a package.
 pub(crate) const PACKAGE_COMMAND: &str = "install-package";
+const PKEXEC: &str = "/usr/bin/pkexec";
+const SUDO: &str = "/usr/bin/sudo";
 const APT: &str = "/usr/bin/apt-get";
 const STAGED: &str = ".dotori-update";
 const OLD: &str = ".dotori-old";
@@ -105,7 +107,7 @@ impl Swap {
         }
     }
 
-    fn apply(&self) -> Result<(), String> {
+    fn apply(&self, as_root: &str) -> Result<(), String> {
         match self {
             Self::Bundle { staged, bundle } => trade(staged, bundle),
             Self::Files { staged, folder } => move_in(staged, folder),
@@ -117,7 +119,7 @@ impl Swap {
                         program.display()
                     ));
                 }
-                run(dotori_native::command("/usr/bin/pkexec")
+                run(dotori_native::command(as_root)
                     .arg(program)
                     .arg(PACKAGE_COMMAND)
                     .arg(package)
@@ -175,6 +177,25 @@ pub(crate) fn install(
     })
 }
 
+/// Fetches `installer` and puts it in place of the program at `program` while dotori runs on, for
+/// a server, where whoever types the command starts dotori again. A package asks for the
+/// administrator's password in the terminal. Blocks while it works.
+#[cfg(target_os = "linux")]
+pub(crate) fn install_from_terminal(
+    home: &Home,
+    program: &Path,
+    installer: &Installer,
+) -> Result<(), Unfetched> {
+    let fetched = releases::fetch(&home.updates(), installer, &|_| {})?;
+    let swap = prepare(installer.kind, &fetched, program, &home.updates())
+        .map_err(Unfetched::Failed)?
+        .ok_or_else(|| Unfetched::Failed(format!("{} has no folder", program.display())))?;
+    swap.apply(SUDO).map_err(|error| {
+        swap.discard();
+        Unfetched::Failed(error)
+    })
+}
+
 /// Readies the installer `fetched` while dotori still runs: unpacks what has to be unpacked
 /// beside the program, on the same disk, so putting it in place later only moves it. `None` when
 /// the program does not run from a place an update can replace.
@@ -188,11 +209,11 @@ pub(crate) fn prepare(
         Kind::WindowsSetup => Ok(Some(Swap::Setup {
             setup: fetched.path.clone(),
         })),
-        Kind::LinuxPackage => Ok(Some(Swap::Package {
+        Kind::LinuxPackage | Kind::ServerPackage => Ok(Some(Swap::Package {
             package: fetched.path.clone(),
             sha256: fetched.sha256.clone(),
         })),
-        Kind::LinuxArchive => {
+        Kind::LinuxArchive | Kind::ServerArchive => {
             let Some(place) = program.parent() else {
                 return Ok(None);
             };
@@ -471,7 +492,7 @@ fn settle(
     if windows.is_none() {
         eprintln!("dotori: a window is still open; updating anyway");
     }
-    let applied = swap.apply();
+    let applied = swap.apply(PKEXEC);
     if let Err(error) = &applied {
         eprintln!("dotori: the new version did not go in: {error}");
         swap.discard();
