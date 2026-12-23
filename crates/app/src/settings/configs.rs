@@ -36,6 +36,7 @@ use dotori_secret::Secret;
 use crate::home::Home;
 use crate::language::Language;
 use crate::split_model::Split;
+use crate::words::words;
 
 use super::ANTHROPIC_KEY;
 use super::Ask;
@@ -447,7 +448,7 @@ impl Settings {
             .ok_or("give your Telegram user id in the settings window")?;
         let token =
             key(TELEGRAM_KEY).ok_or("give the Telegram bot token in the settings window")?;
-        let channel = TelegramChannel::new(TelegramConfig::new(token, owner))
+        let channel = TelegramChannel::new(TelegramConfig::new(token, owner, only_owner))
             .map_err(|error| error.detail)?;
         Ok(vec![Arc::new(channel)])
     }
@@ -466,8 +467,8 @@ impl Settings {
             .filter(|owner| discord_id(owner))
             .ok_or("give your Discord user id in the settings window")?;
         let token = key(DISCORD_KEY).ok_or("give the Discord bot token in the settings window")?;
-        let channel =
-            DiscordChannel::new(DiscordConfig::new(token, owner)).map_err(|error| error.detail)?;
+        let channel = DiscordChannel::new(DiscordConfig::new(token, owner, only_owner))
+            .map_err(|error| error.detail)?;
         Ok(vec![Arc::new(channel)])
     }
 
@@ -490,10 +491,15 @@ impl Settings {
             token(SLACK_APP_KEY, "app token")?,
             token(SLACK_BOT_KEY, "bot token")?,
             owner.trim(),
+            only_owner,
         );
         let channel = SlackChannel::new(config).map_err(|error| error.detail)?;
         Ok(vec![Arc::new(channel)])
     }
+}
+
+fn only_owner(owner: &str) -> String {
+    (words().chat.only_owner)(owner)
 }
 
 /// The program of the coding agent of `kind` that carries the conversation on this PC: the

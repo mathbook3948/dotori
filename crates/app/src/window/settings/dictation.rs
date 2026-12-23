@@ -187,7 +187,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap_4()
-            .child(form::row_beside(
+            .child(form::row_track(
                 theme,
                 said.search_by,
                 self.track(
@@ -200,7 +200,6 @@ impl SettingsView {
                         option("dictation-api", said.openai_compatible, HeardBy::Api, cx),
                     ],
                 ),
-                [],
             ))
             .child(fields);
         form::titled(

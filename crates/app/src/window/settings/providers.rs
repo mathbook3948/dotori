@@ -148,7 +148,7 @@ impl SettingsView {
         let body = if self.chat_kind().is_some() {
             body
         } else {
-            body.child(form::row_beside(
+            body.child(form::row_track(
                 theme,
                 words.provider,
                 self.track(
@@ -167,7 +167,6 @@ impl SettingsView {
                         ),
                     ],
                 ),
-                [],
             ))
             .child(fields)
             .children(self.missing_line(theme, "model"))

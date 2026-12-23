@@ -91,7 +91,7 @@ enum Answer {
     },
 }
 
-type Face = (String, Vec<(String, String)>, bool, Vec<String>);
+type Face = (String, Vec<(String, String)>, Vec<String>);
 
 impl RoomCards {
     /// The cards, which name the assistant as the settings call it now, and where the lines for
@@ -161,8 +161,11 @@ impl RoomCards {
                 .into_iter()
                 .map(|row| (row.label, row.value))
                 .collect(),
-            face.cut,
-            notes,
+            face.cut
+                .then(|| String::from(words().chat.whole_on_pc))
+                .into_iter()
+                .chain(notes)
+                .collect(),
         );
         let key = Key::Call(id);
         if origin.audience == Some(Audience::Owner) {
@@ -183,7 +186,6 @@ impl RoomCards {
         let pointer = (
             String::from(words().chat.sent_by_dm),
             Vec::new(),
-            false,
             Vec::new(),
         );
         self.open(
@@ -211,7 +213,6 @@ impl RoomCards {
         let face = (
             String::from(chat.no_answer),
             Vec::new(),
-            false,
             vec![String::from(
                 (chat.failure_reason_away)(failure).unwrap_or((chat.failure_reason)(failure)),
             )],
@@ -278,7 +279,7 @@ impl RoomCards {
         room: Arc<dyn Cards>,
         place: Place,
         owner: String,
-        (title, rows, cut, notes): Face,
+        (title, rows, notes): Face,
         choices: Vec<(Button, Answer)>,
     ) {
         let Ok(tag) = card::tag() else {
@@ -290,7 +291,6 @@ impl RoomCards {
             tag: tag.clone(),
             title,
             rows,
-            cut,
             notes,
             buttons,
         };
@@ -455,7 +455,6 @@ fn note_in(room: Arc<dyn Cards>, place: Place, note: String) {
         tag,
         title: note,
         rows: Vec::new(),
-        cut: false,
         notes: Vec::new(),
         buttons: Vec::new(),
     };

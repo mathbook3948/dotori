@@ -37,6 +37,7 @@ use tokio::time;
 
 use crate::backoff::Backoff;
 use crate::channel::card;
+use crate::channel::card::OnlyOwner;
 use crate::channel::card::Posted;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
@@ -94,15 +95,18 @@ const UNCOUNTED: &str = "this Telegram group, whose members could not be counted
 pub struct TelegramConfig {
     pub token: Secret<String>,
     pub owner: i64,
+    /// What someone else is told when they press a button of the owner's card.
+    pub only_owner: OnlyOwner,
     pub api_base: String,
     pub pace: Pace,
 }
 
 impl TelegramConfig {
-    pub fn new(token: impl Into<Secret<String>>, owner: i64) -> Self {
+    pub fn new(token: impl Into<Secret<String>>, owner: i64, only_owner: OnlyOwner) -> Self {
         Self {
             token: token.into(),
             owner,
+            only_owner,
             api_base: String::from(API_BASE),
             pace: Pace::default(),
         }
@@ -113,6 +117,7 @@ impl TelegramConfig {
 pub struct TelegramChannel {
     id: ChannelId,
     owner: i64,
+    only_owner: OnlyOwner,
     token: Secret<String>,
     base: String,
     client: Client,
@@ -150,6 +155,7 @@ impl TelegramChannel {
                 detail: error.to_string(),
             })?,
             owner: config.owner,
+            only_owner: config.only_owner,
             token: config.token,
             base: config.api_base.trim_end_matches('/').to_owned(),
             client,
@@ -506,7 +512,7 @@ impl TelegramChannel {
                 .expect("unpoisoned")
                 .clone()
                 .unwrap_or_else(|| self.owner.to_string());
-            answer["text"] = json!(card::only_owner(&name));
+            answer["text"] = json!((self.only_owner)(&name));
         }
         if let Err(
             Failed::Blocked(_, detail)

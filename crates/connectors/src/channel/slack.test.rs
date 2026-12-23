@@ -22,6 +22,10 @@ use super::rooms::named;
 use super::rooms::spoken;
 use super::*;
 
+fn only_owner(owner: &str) -> String {
+    format!("이 버튼은 {owner} 님만 누를 수 있어요")
+}
+
 const WAIT: Duration = Duration::from_secs(5);
 
 struct Collect(mpsc::UnboundedSender<Incoming>);
@@ -81,7 +85,7 @@ async fn the_owners_mention_reaches_the_inbox_with_their_name_and_is_acknowledge
         ),
     ])
     .await;
-    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1");
+    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1", only_owner);
     config.api_base = base;
     let channel = Arc::new(SlackChannel::new(config).expect("built"));
     let (tx, mut rx) = mpsc::unbounded_channel();
@@ -142,7 +146,7 @@ async fn the_owners_mention_reaches_the_inbox_with_their_name_and_is_acknowledge
 #[tokio::test]
 async fn a_reply_goes_to_the_thread_of_its_place() {
     let (base, mut requests) = mock::serve(vec![(200, r#"{"ok":true}"#)]).await;
-    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1");
+    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1", only_owner);
     config.api_base = base;
     let channel = SlackChannel::new(config).expect("built");
     channel
@@ -170,7 +174,7 @@ async fn a_reply_goes_to_the_thread_of_its_place() {
 async fn a_refused_reply_is_a_delivery_error() {
     let (base, _requests) =
         mock::serve(vec![(200, r#"{"ok":false,"error":"channel_not_found"}"#)]).await;
-    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1");
+    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1", only_owner);
     config.api_base = base;
     let channel = SlackChannel::new(config).expect("built");
     let error = channel
@@ -184,7 +188,7 @@ async fn a_refused_reply_is_a_delivery_error() {
 async fn a_revoked_token_is_shown_and_tried_again_later() {
     let revoked = r#"{"ok":false,"error":"invalid_auth"}"#;
     let (base, mut requests) = mock::serve(vec![(200, revoked), (200, revoked)]).await;
-    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1");
+    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1", only_owner);
     config.api_base = base;
     config.pace = link::quick();
     let channel = Arc::new(SlackChannel::new(config).expect("built"));
@@ -208,7 +212,7 @@ async fn a_revoked_token_is_shown_and_tried_again_later() {
 async fn a_missing_scope_is_shown_as_a_missing_permission() {
     let (base, _requests) =
         mock::serve(vec![(200, r#"{"ok":false,"error":"missing_scope"}"#)]).await;
-    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1");
+    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1", only_owner);
     config.api_base = base;
     config.pace = link::quick();
     let channel = Arc::new(SlackChannel::new(config).expect("built"));
@@ -223,12 +227,15 @@ async fn a_missing_scope_is_shown_as_a_missing_permission() {
 
 #[test]
 fn the_config_hides_its_tokens() {
-    let shown = format!("{:?}", SlackConfig::new("xapp-secret", "xoxb-secret", "U1"));
+    let shown = format!(
+        "{:?}",
+        SlackConfig::new("xapp-secret", "xoxb-secret", "U1", only_owner)
+    );
     assert!(!shown.contains("secret"), "{shown}");
 }
 
 fn channel_at(base: String) -> SlackChannel {
-    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1");
+    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1", only_owner);
     config.api_base = base;
     SlackChannel::new(config).expect("built")
 }
@@ -335,7 +342,6 @@ fn asking_card() -> Card {
         tag: String::from("00112233445566778899aabb"),
         title: String::from("이 작업을 실행할까요?"),
         rows: vec![(String::from("명령"), String::from("rm <@U9> *a*"))],
-        cut: true,
         notes: vec![String::from("승인하면 바로 실행해요")],
         buttons: vec![
             card::Button {
@@ -517,7 +523,7 @@ async fn a_card_is_posted_with_buttons_in_its_thread_and_settled_without_them() 
     assert_eq!(actions["elements"][1]["style"], "primary");
     assert_eq!(blocks[1]["fields"][1]["type"], "plain_text");
     assert_eq!(blocks[1]["fields"][1]["text"], "rm <@U9> *a*");
-    assert!(body.to_string().contains(card::WHOLE_ON_PC));
+    assert!(body.to_string().contains("승인하면 바로 실행해요"));
     let updated = requests.recv().await.expect("chat.update");
     assert!(updated.head.starts_with("POST /chat.update"));
     let body: serde_json::Value = serde_json::from_str(&updated.body).expect("json");
@@ -884,7 +890,7 @@ async fn a_slack_room_is_named_as_slack_shows_it() {
         ),
     ])
     .await;
-    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1");
+    let mut config = SlackConfig::new("xapp-1", "xoxb-1", "U1", only_owner);
     config.api_base = base;
     let channel = SlackChannel::new(config).expect("built");
 
