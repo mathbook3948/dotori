@@ -11,7 +11,8 @@ import { Glass } from "./Glass";
 import { heldPlace } from "./held";
 import { Said } from "./Said";
 import type { Held } from "./store";
-import { Veil } from "../page/Veil";
+import { Away, Veil } from "../page/Veil";
+import { words } from "../words";
 import { chat } from ".";
 
 export function LineMenu({
@@ -71,7 +72,7 @@ export function LineMenu({
           <Said line={line} styles={styles} />
         </Animated.View>
       </View>
-      <Pressable testID="scrim" style={styles.overlay} onPress={chat.letGo} />
+      <Away testID="scrim" label={words.closeMenu} onPress={chat.letGo} />
       <Animated.View
         testID="held-menu"
         style={[styles.menuPlace, moving.menu, menuAt]}
