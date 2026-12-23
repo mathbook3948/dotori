@@ -1,0 +1,25 @@
+name: lane-probe
+
+on:
+  push:
+    branches: [claude/project-thread-ucr03h-lane-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      lane: ${{ steps.lane.outputs.lane }}
+    steps:
+      - id: lane
+        run: echo "lane=0" >> "$GITHUB_OUTPUT"
+  held:
+    needs: scope
+    runs-on: ubuntu-latest
+    concurrency:
+      group: lane-probe-${{ needs.scope.outputs.lane }}
+      queue: max
+    steps:
+      - run: sleep 50
