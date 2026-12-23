@@ -239,7 +239,8 @@ impl PcStore {
     }
 
     /// Until when an invite keeps the other PCs able to reach this one, in seconds, when making
-    /// the invite is what let them: once it is past or the invite is gone, they are stopped again.
+    /// the invite is what let them: once it is past or taken back, they are stopped again. A
+    /// device that joins with the invite ends this, and they stay able to.
     pub(crate) fn reach_opened_until(&self) -> Option<u64> {
         self.kept(REACH_OPENED)
             .ok()
@@ -257,6 +258,35 @@ impl PcStore {
                 Ok(())
             }),
         }
+    }
+
+    /// Whether the other PCs are to be stopped from reaching this one at `now`: an invite is what
+    /// let them, and it is past or taken back. The note of it is dropped in the same step, so a
+    /// device joining meanwhile is either seen here or keeps the way in.
+    pub(crate) fn take_reach_over(&self, now: u64) -> Result<bool, String> {
+        self.with(|connection| {
+            immediate(connection, |connection| {
+                let until = connection
+                    .query_row(
+                        "SELECT value FROM kept WHERE key = ?1",
+                        [REACH_OPENED],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .optional()?
+                    .and_then(|until| until.parse::<u64>().ok());
+                let Some(until) = until else {
+                    return Ok(false);
+                };
+                let invited: bool =
+                    connection
+                        .query_row("SELECT EXISTS (SELECT 1 FROM invite)", [], |row| row.get(0))?;
+                if now < until && invited {
+                    return Ok(false);
+                }
+                connection.execute("DELETE FROM kept WHERE key = ?1", [REACH_OPENED])?;
+                Ok(true)
+            })
+        })
     }
 
     fn kept_or_made(
