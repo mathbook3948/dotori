@@ -468,7 +468,8 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 - Each fact is said once per screen. A button names its action, and nothing beside it says that again. A title, a label, a placeholder and a caption each add something the others do not; the one that only repeats goes.
 - A button or link that does something on the screen is the action itself, as short as it can be, such as 저장 or Save. It names what happens, never a bare 확인 or OK when a verb fits.
-- A button that is the owner's answer to dotori is said the way the owner would say it, such as 다 했어요 or I'm done.
+- A choice reads on its own next to its row's label, to someone who has never seen the setting: the label names what is chosen and each choice names one answer to it, such as 승인이 필요한 작업 with 없음, 데이터 변경 and 모든 작업. Never the tail of a sentence, such as 바꿀 때만.
+- Words are those a well-made app uses in its settings, never offhand ones: 삭제, not 지우기; 승인, not 허락; 자동, not 알아서. `guards/offhand-words.txt` holds the ones with a settled word for the PC and the phone, and a new one joins it.
 - A sentence says what happens or what the owner can do next, such as "다시 연결하고 있어요".
 - Say what the owner can do. A negative is for something that truly cannot happen, and then it says why or what to do instead.
 - An error says what went wrong and how to fix it, in one or two short sentences, without blaming the owner.
@@ -483,16 +484,16 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 - 해요체 everywhere. No 합니다체, no 반말, and no "~하시겠어요?" or 시 for politeness; 시 stays only when asking about the owner's own situation.
 - Active sentences with a doer: 저장했어요, not 저장되었습니다. Passive only when no one acts, such as how a key is kept: 암호화되어 보관돼요.
-- Verbs over stacked Sino-Korean nouns: 키를 저장했어요, not 키 저장 완료.
+- In sentences, verbs over stacked Sino-Korean nouns: 키를 저장했어요, not 키 저장 완료.
 - The tone is soft and friendly: every sentence ends in 요.
-- Every string is a name or a sentence, by what it does, never by how short it must be. A name calls a thing or an action: a title, a label, a column, a button, a choice, a tag such as 새 파일. It is a noun phrase without 요, and a switch names what turning it on does with ~기, such as 묻지 않고 로그인하기. A sentence tells the owner something: a state, a caption, a hint, a failure, what is going on. It is in 해요체 however short: 로그인했어요, not 로그인됨; 연결돼 있어요, not 연결됨; 로그인을 시작하고 있어요, not 로그인을 시작하는 중.
+- Every string is a name or a sentence, by what it does, never by how short it must be. A name calls a thing or an action: a title, a label, a column, a button, a choice, a tag such as 새 파일. It is a noun phrase without 요, and a switch names what is on while it is on, such as 자동 로그인. A sentence tells the owner something: a state, a caption, a hint, a failure, what is going on. It is in 해요체 however short: 로그인했어요, not 로그인됨; 연결돼 있어요, not 연결됨; 로그인을 시작하고 있어요, not 로그인을 시작하는 중.
 - One string does one job. A switch's label is never reused as the state its row shows.
 - A line about one thing says one sentence, with the bare values it goes with, such as a plan or a version, after it in parentheses: 로그인했어요 (max, 2.1.0).
-- A string of one sentence ends without a period wherever it stands, a caption too, as in "긴 일을 맡길 실행기를 등록해요". A string of several sentences ends each of them with one, the last too.
-- A way to start, a place to go, or a fix that may work is suggested with ~해 보세요: "채팅창에서 부탁해 보세요", "인터넷 연결을 확인해 보세요". Never told as enough with ~하면 돼요, and never as a bare order with ~하세요.
+- A string of one sentence ends without a period wherever it stands, a caption too, as in "오래 걸리는 작업을 맡길 실행기를 등록해요". A string of several sentences ends each of them with one, the last too.
+- A way to start, a place to go, or a fix that may work is suggested with ~해 보세요: "대화창에서 부탁해 보세요", "인터넷 연결을 확인해 보세요". Never told as enough with ~하면 돼요, and never as a bare order with ~하세요.
 - A step dotori waits on to go on is asked with ~해 주세요: "브라우저에서 로그인을 마쳐 주세요".
-- ~할 수 있어요 stays for a limit or for where something can be undone later, such as "이름은 20자까지 쓸 수 있어요", never to invite an action.
-- Buttons that do something are short noun or verb phrases without 요, such as 저장, 다음, 키 만들기. Buttons that answer dotori end in 요, such as 다 했어요.
+- ~할 수 있어요 stays for a limit or for where something can be undone later, such as "이름은 20자까지 입력할 수 있어요", never to invite an action.
+- Buttons are short noun or verb phrases without 요, such as 저장, 다음, 완료, 키 만들기.
 - The particle after the assistant's name follows the name's last sound.
 - Spelling and spacing follow the standard: 돼요, not 되요.
 
@@ -501,7 +502,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Sentence case everywhere, buttons and titles too.
 - Plain words and contractions: "You can change it later."
 - dotori says "I" when it speaks for itself and "you" to the owner.
-- Buttons that do something start with a verb, and buttons that answer dotori are what the owner would say, such as I'm done. Buttons have no period, and neither does a line on a card that reports what happened, such as Also sent to Slack. Other sentences end with a period.
+- Buttons start with a verb or name the state they bring, such as Done. Buttons have no period, and neither does a line on a card that reports what happened, such as Also sent to Slack. Other sentences end with a period.
 - No "please" or "sorry" as filler, and no "successfully".
 - A suggestion is a plain imperative or starts with Try, such as "Ask me in the chat" or "Try again in a moment", never "You can …".
 

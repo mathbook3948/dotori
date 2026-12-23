@@ -28,8 +28,6 @@ use crate::routines;
 use crate::skill_tools;
 use crate::skill_tools::Draft;
 use crate::skill_tools::Shown;
-use crate::window::identity::Particle;
-use crate::window::identity::called;
 use crate::window::parts::short_url;
 use crate::words::words;
 use dotori_mcp::browser::UPLOAD;
@@ -470,31 +468,30 @@ pub(crate) fn face(tool: &str, input: &str) -> AskFace {
         && serde_json::from_str::<Value>(input)
             .is_ok_and(|input| input.get(crate::desktop::shown::SPOT).is_some());
     AskFace {
-        title: title(tool, &called(Particle::Subject)),
+        title: String::from(title(tool)),
         rows,
         cut,
         answerable: !spot,
     }
 }
 
-/// The title of a card for a call to `tool` that waits, where `subject` names the assistant with
-/// its particle, such as "Dotori가". A card that asks to erase memories says so.
-pub(crate) fn title(tool: &str, subject: &str) -> String {
+/// The question a card asks about a call to `tool` that waits, such as whether to erase memories.
+pub(crate) fn title(tool: &str) -> &'static str {
     let chat = &words().chat;
     match tool {
-        FORGET => (chat.asking_to_erase)(subject),
-        skill_tools::ADD => (chat.asking_to_add_skill)(subject),
-        skill_tools::EDIT => (chat.asking_to_edit_skill)(subject),
-        skill_tools::REMOVE => (chat.asking_to_remove_skill)(subject),
-        skill_tools::FETCH => (chat.asking_to_fetch_skill)(subject),
-        UPLOAD => (chat.asking_to_upload)(subject),
-        ACT_ON_DESKTOP => (chat.asking_to_act)(subject),
-        ADD_FACT => (chat.asking_to_remember)(subject),
-        EDIT_INSTRUCTIONS => (chat.asking_to_change_instructions)(subject),
-        routines::ADD => (chat.asking_to_add_routine)(subject),
-        routines::EDIT => (chat.asking_to_change_routine)(subject),
-        SUB_SESSION_ASK => (chat.asking_in_sub_session)(subject),
-        _ => (chat.asking)(subject),
+        FORGET => chat.asking_to_erase,
+        skill_tools::ADD => chat.asking_to_add_skill,
+        skill_tools::EDIT => chat.asking_to_edit_skill,
+        skill_tools::REMOVE => chat.asking_to_remove_skill,
+        skill_tools::FETCH => chat.asking_to_fetch_skill,
+        UPLOAD => chat.asking_to_upload,
+        ACT_ON_DESKTOP => chat.asking_to_act,
+        ADD_FACT => chat.asking_to_remember,
+        EDIT_INSTRUCTIONS => chat.asking_to_change_instructions,
+        routines::ADD => chat.asking_to_add_routine,
+        routines::EDIT => chat.asking_to_change_routine,
+        SUB_SESSION_ASK => chat.asking_in_sub_session,
+        _ => chat.asking,
     }
 }
 

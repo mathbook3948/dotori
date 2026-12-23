@@ -62,25 +62,25 @@ pub(crate) struct Memory {
 
 pub(crate) const KOREAN: Memory = Memory {
     title: "기억",
-    about: || String::from("대화에서 알게 된 것들을 모아 뒀어요"),
+    about: || String::from("대화에서 알게 된 내용이에요"),
     search: "기억 검색",
     empty: "아직 기억이 없어요",
-    empty_hint: "대화하면서 알게 된 것을 여기에 모아 둘게요",
-    no_match: "찾는 기억이 없어요",
-    failed: "기억을 읽지 못했어요",
-    loading: "불러오는 중이에요",
-    previous: "옛 기억",
+    empty_hint: "대화하면서 알게 된 내용을 여기에 모아 둘게요",
+    no_match: "일치하는 기억이 없어요",
+    failed: "기억을 불러오지 못했어요",
+    loading: "불러오고 있어요",
+    previous: "이전 기억",
     next: "새 기억",
     absorbed: "합친 기억",
-    split: "나누기",
+    split: "분리",
     undo_change: "되돌리기",
     last_day: "마지막 날",
     alias: "다른 이름",
     groups: "그룹",
-    leave_group: "빼기",
+    leave_group: "제거",
     members: "구성원",
-    erase_title: "이 기억을 지울까요?",
-    erase: "지우기",
+    erase_title: "이 기억을 삭제할까요?",
+    erase: "삭제",
     fact_column: "기억",
     learned_column: "알게 된 날",
     as_list: "목록으로 보기",
@@ -98,7 +98,7 @@ pub(crate) const KOREAN: Memory = Memory {
             format!("기록 {}개를 읽었지만 아직 기억은 없어요", count(records))
         } else {
             format!(
-                "기록 {}개에서 기억 {}개를 간직하고 있어요",
+                "기록 {}개에서 알게 된 기억 {}개를 보관하고 있어요",
                 count(records),
                 count(facts)
             )
@@ -111,10 +111,10 @@ pub(crate) const ENGLISH: Memory = Memory {
     about: || format!("What {} learned from your conversations.", identity::name()),
     search: "Search memory",
     empty: "Nothing remembered yet",
-    empty_hint: "What I learn as we talk will gather here.",
-    no_match: "No memory matches.",
-    failed: "Memory could not be read.",
-    loading: "Loading.",
+    empty_hint: "What I learn from our chats gathers here.",
+    no_match: "No matches",
+    failed: "Couldn't load memory.",
+    loading: "Loading…",
     previous: "Replaced",
     next: "Replaced by",
     absorbed: "Merged",
@@ -125,8 +125,8 @@ pub(crate) const ENGLISH: Memory = Memory {
     groups: "Groups",
     leave_group: "Remove",
     members: "Members",
-    erase_title: "Erase this memory?",
-    erase: "Erase",
+    erase_title: "Delete this memory?",
+    erase: "Delete",
     fact_column: "Memory",
     learned_column: "Learned",
     as_list: "Show as a list",
@@ -139,10 +139,10 @@ pub(crate) const ENGLISH: Memory = Memory {
     close_fact: "Close",
     overview: |records, facts| {
         if records == 0 {
-            String::from("Nothing is read yet.")
+            String::from("No records read yet.")
         } else if facts == 0 {
             format!(
-                "{} read {} records, but keeps no memories yet.",
+                "{} read {} records, but has no memories yet.",
                 identity::name(),
                 count(records)
             )

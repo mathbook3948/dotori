@@ -17,7 +17,7 @@ use crate::channel::link::Link;
 use crate::channel::room::Rooms;
 
 /// What a shortened card says at its end, since only the window shows a value whole.
-pub const WHOLE_ON_PC: &str = "전체 보기는 PC의 dotori 창에서 해요";
+pub const WHOLE_ON_PC: &str = "전체 내용은 PC의 대화창에서 확인해 보세요";
 const TOKEN_BYTES: usize = 12;
 const LABEL: usize = 70;
 const REFUSALS_KEPT: usize = 1024;

@@ -113,25 +113,25 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
     back: "이전",
     hello: || format!("안녕하세요, {}", called(Particle::Is)),
     ask_anything: "어떤 일이든 부탁해 보세요",
-    on_it: "대신 해드릴게요",
+    on_it: "대신 처리해 드릴게요",
     schedule_ask: "\"매일 아침 9시에 할 일 알려 줘\"",
-    web_ask: "\"이 키보드 제일 싸게 파는 곳 찾아 줘\"",
-    pc_ask: "\"다운로드 폴더 좀 정리해 줘\"",
+    web_ask: "\"이 키보드 최저가로 파는 곳 찾아 줘\"",
+    pc_ask: "\"다운로드 폴더 정리해 줘\"",
     greet_replies: [
         "알겠어요. 매일 아침 9시에 오늘 할 일을 알려 드릴게요.",
-        "세 곳을 찾았어요. 가장 싼 곳은 89,000원이에요.",
+        "세 곳을 찾았어요. 최저가는 89,000원이에요.",
         "영수증 12개를 문서 폴더로 옮겼어요",
     ],
     connect_title: "대화 모델을 연결해 주세요",
     key_use: || {
         format!(
-            "{} Claude 모델로 생각할 때 이 키를 써요",
+            "{} 이 키로 Claude 모델을 사용해요",
             called(Particle::Subject)
         )
     },
     openai_key_use: || {
         format!(
-            "{} OpenAI 모델로 생각할 때 이 키를 써요",
+            "{} 이 키로 OpenAI 모델을 사용해요",
             called(Particle::Subject)
         )
     },
@@ -141,20 +141,20 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
     address_label: "API 주소",
     model_label: "모델",
     key_label: "API 키",
-    key_optional: "없으면 비워 둬요",
-    key_safe: "키는 PC에 암호화되어 보관돼요",
-    key_refused: "키가 맞지 않아요. 다시 확인해 보세요.",
+    key_optional: "선택 사항",
+    key_safe: "키는 PC에 암호화해 보관해요",
+    key_refused: "키가 올바르지 않아요. 다시 확인해 보세요.",
     no_anthropic: "Anthropic에 연결하지 못했어요. 인터넷 연결을 확인해 보세요.",
     no_openai: "OpenAI에 연결하지 못했어요. 인터넷 연결을 확인해 보세요.",
     no_server: "서버에 연결하지 못했어요. 주소와 서버가 켜져 있는지 확인해 보세요.",
-    look_title: "뭐라고 부를까요?",
-    look_hint: "대화창과 다른 앱에서 이 이름으로 답해요",
+    look_title: "어떤 이름으로 부를까요?",
+    look_hint: "대화창과 메신저에서 이 이름으로 답해요",
     name_label: "이름",
     theme_label: "테마",
-    elsewhere_title: "다른 곳에서도 이야기할까요?",
+    elsewhere_title: "메신저에서도 대화할까요?",
     elsewhere_hint: || {
         format!(
-            "켜 둔 곳에서 말을 걸면 {} 답해요",
+            "연결한 메신저로 메시지를 보내면 {} 답해요",
             called(Particle::Subject)
         )
     },
@@ -163,65 +163,65 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
     slack_member: "내 멤버 ID",
     bot_token: "봇 토큰",
     user_id: "내 사용자 ID",
-    join_existing: "기존 PC에 연결하기",
+    join_existing: "기존 PC에 연결",
     join_title: "기존 PC에 연결해 주세요",
-    join_hint: "기존 PC의 설정 → 기기 연결에서 \"코드 만들기\"를 누르고, 복사된 코드를 여기에 붙여 넣어 주세요",
+    join_hint: "기존 PC의 설정 → 기기에서 \"새 PC 연결\"을 누르고, 복사된 코드를 여기에 붙여 넣어 주세요",
     code_label: "연결 코드",
     pc_address_label: "기존 PC의 주소",
     address_placeholder: "주소:포트",
-    paste_and_join: "붙여넣고 연결",
-    nothing_to_paste: "복사된 연결 코드가 없어요. 기존 PC에서 \"코드 만들기\"를 먼저 눌러 주세요.",
-    join_stopped: "연결하다가 멈췄어요. 다시 연결해 보세요.",
-    join: "연결하기",
+    paste_and_join: "붙여 넣고 연결",
+    nothing_to_paste: "복사된 연결 코드가 없어요. 기존 PC에서 \"새 PC 연결\"을 먼저 눌러 주세요.",
+    join_stopped: "연결이 중단됐어요. 다시 시도해 보세요.",
+    join: "연결",
     joining: "연결하고 있어요",
     code_unreadable: "코드를 읽지 못했어요. 코드 전체를 다시 붙여 넣거나, 기존 PC에서 새 코드를 만들어 보세요.",
-    address_needed: "코드에 주소가 없어요. 기존 PC의 주소와 포트를 적어 주세요.",
+    address_needed: "코드에 주소가 없어요. 기존 PC의 주소와 포트를 입력해 주세요.",
     join_failed: || {
         format!(
-            "연결하지 못했어요. 기존 PC에서 {} 켜져 있는지 보고 새 코드로 다시 해 보세요.",
+            "연결하지 못했어요. 기존 PC에서 {} 실행 중인지 확인하고 새 코드로 다시 시도해 보세요.",
             called(Particle::Subject)
         )
     },
-    join_other_version: "기존 PC와 버전이 달라서 연결하지 못했어요. 두 PC를 같은 버전으로 맞춘 뒤 다시 해 보세요.",
+    join_other_version: "기존 PC와 버전이 달라 연결하지 못했어요. 두 PC를 같은 버전으로 맞춘 뒤 다시 시도해 보세요.",
     join_here_failed: |error| format!("이 PC에서 연결을 마치지 못했어요. {error}"),
     sandbox_step: "명령 보호",
-    sandbox_title: "명령을 실행할 때 내 정보를 가릴까요?",
+    sandbox_title: "명령을 실행할 때 내 정보를 보호할까요?",
     sandbox_hidden: "금고, 대화 기록, 브라우저 로그인",
-    sandbox_hides: "가려요",
+    sandbox_hides: "보호해요",
     sandbox_open: "그 밖의 폴더와 인터넷",
-    sandbox_keeps: "그대로 써요",
-    sandbox_admin: "설치할 때 관리자 확인이 한 번 떠요",
-    sandbox_allow: "관리자 확인 창에서 허락해 주세요",
-    sandbox_checking: "가릴 준비가 됐는지 확인하는 중이에요",
+    sandbox_keeps: "그대로 사용해요",
+    sandbox_admin: "설치할 때 관리자 승인이 한 번 필요해요",
+    sandbox_allow: "관리자 확인 창에서 승인해 주세요",
+    sandbox_checking: "보호할 준비가 됐는지 확인하고 있어요",
     sandbox_install: "설치",
-    sandbox_later: "나중에 할게요",
-    sandbox_on: "이제 명령에서 내 정보를 가려요",
+    sandbox_later: "나중에",
+    sandbox_on: "이제 명령을 실행할 때 내 정보를 보호해요",
     sandbox_failed: "설치하지 못했어요",
     sandbox_failure: |failure| match failure {
-        Failure::Refused => String::from("관리자 확인을 받지 못했어요"),
-        Failure::NoPrompt => String::from("관리자 확인 창을 띄울 수 없었어요"),
+        Failure::Refused => String::from("관리자 승인을 받지 못했어요"),
+        Failure::NoPrompt => String::from("관리자 확인 창을 열지 못했어요"),
         Failure::NoBubblewrap => String::from("bubblewrap을 설치하지 못했어요"),
-        Failure::NoAppArmor => String::from("AppArmor 설정을 넣지 못했어요"),
+        Failure::NoAppArmor => String::from("AppArmor 설정을 추가하지 못했어요"),
         Failure::NoNamespaces => {
-            String::from("이 PC는 사용자 네임스페이스가 꺼져 있어서 가릴 수 없어요")
+            String::from("이 PC는 사용자 네임스페이스가 꺼져 있어 내 정보를 보호할 수 없어요")
         }
-        Failure::StillOff => String::from("설치는 끝났지만 아직 가리지 못하고 있어요"),
+        Failure::StillOff => String::from("설치는 마쳤지만 아직 보호하지 못하고 있어요"),
         Failure::UnsafePlace => format!(
-            "{} 실행 파일이나 그 위 폴더를 관리자가 아닌 계정도 바꿀 수 있어서, 관리자 확인 창을 띄우지 않았어요",
+            "{} 실행 파일이나 그 위 폴더를 관리자가 아닌 계정도 변경할 수 있어 관리자 확인 창을 열지 않았어요",
             identity::name()
         ),
         Failure::Other => String::from("설치하는 중에 문제가 생겼어요"),
     },
-    sandbox_by_hand: "다시 해 보거나, 터미널에서 아래 명령을 직접 실행해 보세요",
-    sandbox_retry: "다시 해 보기",
-    sandbox_blocked: "명령을 실행하지 않고 있어요",
+    sandbox_by_hand: "다시 시도하거나 터미널에서 아래 명령을 직접 실행해 보세요",
+    sandbox_retry: "다시 시도",
+    sandbox_blocked: "명령 실행을 멈췄어요",
     sandbox_blocked_why: |blocked| match blocked {
         Blocked::WorkNotPlain => format!(
             "{} 폴더 안의 work 폴더가 링크로 바뀌어 있어요. work를 보통 폴더로 되돌리면 다시 실행해요.",
             identity::name()
         ),
         Blocked::Failed => format!(
-            "명령에서 내 정보를 가리지 못하고 있어요. {} 다시 켜 보고, 그래도 그대로면 알려 주세요.",
+            "명령을 실행할 때 내 정보를 보호하지 못하고 있어요. {} 다시 실행해 보고, 계속되면 문제를 신고해 주세요.",
             called(Particle::Object)
         ),
     },
@@ -247,15 +247,15 @@ pub(crate) const ENGLISH: Onboarding = Onboarding {
         "I moved 12 receipts to your Documents folder.",
     ],
     connect_title: "Connect a chat model",
-    key_use: || String::from("I use this key to think with Claude models."),
-    openai_key_use: || String::from("I use this key to think with OpenAI models."),
+    key_use: || String::from("I use Claude models with this key."),
+    openai_key_use: || String::from("I use OpenAI models with this key."),
     make_key: "Create a key ↗",
     server_hint: "Works with Ollama, LM Studio and more.",
     compatible: "OpenAI compatible",
     address_label: "API URL",
     model_label: "Model",
     key_label: "API key",
-    key_optional: "Leave empty if it has none",
+    key_optional: "Optional",
     key_safe: "Your key stays encrypted on your PC.",
     key_refused: "That key didn't work. Check it and try again.",
     no_anthropic: "I couldn't reach Anthropic. Check your internet connection.",
@@ -265,8 +265,8 @@ pub(crate) const ENGLISH: Onboarding = Onboarding {
     look_hint: "I'll answer by this name in chat and other apps.",
     name_label: "Name",
     theme_label: "Theme",
-    elsewhere_title: "Talk to me elsewhere?",
-    elsewhere_hint: || String::from("Turn one on and I'll answer you there."),
+    elsewhere_title: "Chat in your messengers too?",
+    elsewhere_hint: || String::from("Message me in one you connect and I'll answer there."),
     slack_app_token: "App token (xapp-…)",
     slack_bot_token: "Bot token (xoxb-…)",
     slack_member: "Your member ID",
@@ -274,13 +274,13 @@ pub(crate) const ENGLISH: Onboarding = Onboarding {
     user_id: "Your user ID",
     join_existing: "Connect to an existing PC",
     join_title: "Connect your other PC",
-    join_hint: "On that PC, open Settings → Devices, press \"Create code\", and paste the copied code here.",
+    join_hint: "On that PC, open Settings → Devices, press \"Connect a new PC\", and paste the copied code here.",
     code_label: "Connection code",
     pc_address_label: "That PC's address",
     address_placeholder: "address:port",
     paste_and_join: "Paste and connect",
-    nothing_to_paste: "No connection code is copied yet. Press \"Create code\" on your existing PC first.",
-    join_stopped: "Connecting stopped partway. Try again.",
+    nothing_to_paste: "No connection code is copied yet. Press \"Connect a new PC\" on your existing PC first.",
+    join_stopped: "The connection was interrupted. Try again.",
     join: "Connect",
     joining: "Connecting",
     code_unreadable: "I couldn't read that code. Paste the whole code again, or make a new one on the other PC.",
@@ -293,28 +293,30 @@ pub(crate) const ENGLISH: Onboarding = Onboarding {
     },
     join_other_version: "That PC runs another version, so they can't connect. Update both PCs to the same version, then try again.",
     join_here_failed: |error| format!("This PC couldn't finish connecting. {error}"),
-    sandbox_step: "Command guard",
-    sandbox_title: "Hide your things from commands?",
-    sandbox_hidden: "Vault, chats, browser sign-ins",
-    sandbox_hides: "Hidden",
+    sandbox_step: "Command protection",
+    sandbox_title: "Protect your data when commands run?",
+    sandbox_hidden: "Vault, chat history, browser logins",
+    sandbox_hides: "Protected",
     sandbox_open: "Other folders and the internet",
-    sandbox_keeps: "Open as usual",
-    sandbox_admin: "An admin prompt shows once while it installs.",
-    sandbox_allow: "Allow it in the admin prompt.",
-    sandbox_checking: "Checking whether hiding works.",
+    sandbox_keeps: "Used as usual",
+    sandbox_admin: "Installing asks for admin approval once.",
+    sandbox_allow: "Approve it in the admin prompt.",
+    sandbox_checking: "Checking whether protection is ready.",
     sandbox_install: "Install",
     sandbox_later: "Maybe later",
-    sandbox_on: "Commands can't see your things now",
+    sandbox_on: "Your data is protected when commands run",
     sandbox_failed: "I couldn't install it",
     sandbox_failure: |failure| match failure {
-        Failure::Refused => String::from("The admin prompt wasn't allowed."),
+        Failure::Refused => String::from("The admin prompt wasn't approved."),
         Failure::NoPrompt => String::from("I couldn't show an admin prompt."),
         Failure::NoBubblewrap => String::from("I couldn't install bubblewrap."),
         Failure::NoAppArmor => String::from("I couldn't add the AppArmor setting."),
         Failure::NoNamespaces => {
-            String::from("This PC has user namespaces turned off, so it can't hide them.")
+            String::from("This PC has user namespaces turned off, so it can't protect your data.")
         }
-        Failure::StillOff => String::from("Installing finished, but hiding still doesn't work."),
+        Failure::StillOff => {
+            String::from("Installing finished, but protection still doesn't work.")
+        }
         Failure::UnsafePlace => format!(
             "Accounts other than admins can change the {} program or a folder above it, so I didn't show the admin prompt.",
             identity::name()
@@ -323,14 +325,14 @@ pub(crate) const ENGLISH: Onboarding = Onboarding {
     },
     sandbox_by_hand: "Try again, or run this command in a terminal.",
     sandbox_retry: "Try again",
-    sandbox_blocked: "I'm not running commands",
+    sandbox_blocked: "Commands are paused",
     sandbox_blocked_why: |blocked| match blocked {
         Blocked::WorkNotPlain => format!(
             "The work folder inside the {} folder became a link. Make it a plain folder again and I'll run them again.",
             identity::name()
         ),
         Blocked::Failed => format!(
-            "I can't hide your things from commands on this PC. If restarting {} doesn't help, let me know.",
+            "I can't protect your data when commands run on this PC. If restarting {} doesn't help, report the problem.",
             identity::name()
         ),
     },

@@ -26,7 +26,6 @@ pub(crate) enum Particle {
     Subject,
     Object,
     With,
-    To,
     Of,
     Is,
 }
@@ -140,7 +139,6 @@ pub(crate) fn followed(name: &str, particle: Particle) -> String {
         (Particle::Object, false) => "를",
         (Particle::With, true) => "과",
         (Particle::With, false) => "와",
-        (Particle::To, _) => "에게",
         (Particle::Of, _) => "의",
         (Particle::Is, true) => "이에요",
         (Particle::Is, false) => "예요",

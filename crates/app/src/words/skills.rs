@@ -55,44 +55,44 @@ pub(crate) const KOREAN: Skills = Skills {
     title: "스킬",
     about: || {
         format!(
-            "{} 일하는 방법을 적어 둔 메모예요. 사이트를 다루다 익힌 방법은 알아서 적어 두고, 다른 스킬은 물어보고 더해요.",
+            "{} 일하는 방법을 정리한 메모예요. 사이트를 이용하며 익힌 방법은 자동으로 저장하고, 다른 스킬은 승인을 받아 추가해요.",
             called(Particle::Subject)
         )
     },
     empty: "아직 스킬이 없어요",
-    empty_hint: "채팅창에서 \"경비 보고서 올리는 법을 스킬로 만들어 줘\"처럼 부탁해 보세요",
-    search: "스킬 찾기",
-    no_match: "찾는 스킬이 없어요",
+    empty_hint: "대화창에서 \"경비 보고서 올리는 법을 스킬로 만들어 줘\"처럼 부탁해 보세요",
+    search: "스킬 검색",
+    no_match: "일치하는 스킬이 없어요",
     skill_column: "스킬",
     files_column: "파일",
     files: |count| format!("{count}개"),
     site: "사이트",
-    broken: "읽지 못했어요. 폴더 안의 파일을 고쳐 보세요.",
+    broken: "스킬을 읽지 못했어요. 폴더 안의 파일을 수정해 보세요.",
     body_title: "본문",
     files_title: "다른 파일",
-    edit: "본문 고치기",
+    edit: "본문 편집",
     copy: "본문 복사",
-    remove: "스킬 지우기",
+    remove: "스킬 삭제",
     save: "저장",
     cancel: "취소",
     back: "스킬 목록",
-    discard_title: "고친 내용을 버릴까요?",
+    discard_title: "변경한 내용을 버릴까요?",
     discard: "버리기",
-    keep_editing: "계속 고치기",
-    remove_title: "이 스킬을 지울까요?",
-    remove_ask: "지우기",
+    keep_editing: "계속 편집",
+    remove_title: "이 스킬을 삭제할까요?",
+    remove_ask: "삭제",
     save_failed: |trouble| match trouble {
         Trouble::Changed => "다른 곳에서 이 스킬이 바뀌었어요. 스킬 목록에서 다시 열어 보세요.",
         Trouble::Secret => {
-            "금고에 있는 비밀번호나 키가 들어 있어요. 그 값을 빼고 다시 저장해 보세요."
+            "금고에 있는 비밀번호나 키가 들어 있어요. 그 값을 제거하고 다시 저장해 보세요."
         }
-        Trouble::Format => "스킬 형식에 맞지 않아요. 본문을 고쳐서 다시 저장해 보세요.",
-        Trouble::Other => "저장하지 못했어요. 잠시 뒤에 다시 해 보세요.",
+        Trouble::Format => "스킬 형식에 맞지 않아요. 본문을 수정해 다시 저장해 보세요.",
+        Trouble::Other => "저장하지 못했어요. 잠시 뒤에 다시 시도해 보세요.",
     },
     remove_failed: |trouble| match trouble {
         Trouble::Changed => "다른 곳에서 이 스킬이 바뀌었어요. 스킬 목록에서 다시 열어 보세요.",
         Trouble::Secret | Trouble::Format | Trouble::Other => {
-            "지우지 못했어요. 잠시 뒤에 다시 해 보세요."
+            "삭제하지 못했어요. 잠시 뒤에 다시 시도해 보세요."
         }
     },
 };
@@ -101,13 +101,13 @@ pub(crate) const ENGLISH: Skills = Skills {
     title: "Skills",
     about: || {
         String::from(
-            "Notes on how I get things done. I write down what I learn on a site myself, and ask before adding any other skill.",
+            "Notes on how I get things done. What I learn on a site is saved automatically, and any other skill needs your approval.",
         )
     },
     empty: "No skills yet",
     empty_hint: "Ask in the chat, like \"Make a skill for filing expense reports\".",
-    search: "Find a skill",
-    no_match: "No skill matches.",
+    search: "Search skills",
+    no_match: "No matches",
     skill_column: "Skill",
     files_column: "Files",
     files: |count| {
@@ -123,15 +123,15 @@ pub(crate) const ENGLISH: Skills = Skills {
     files_title: "Other files",
     edit: "Edit body",
     copy: "Copy body",
-    remove: "Remove skill",
+    remove: "Delete skill",
     save: "Save",
     cancel: "Cancel",
     back: "Skills",
     discard_title: "Discard your changes?",
     discard: "Discard",
     keep_editing: "Keep editing",
-    remove_title: "Remove this skill?",
-    remove_ask: "Remove",
+    remove_title: "Delete this skill?",
+    remove_ask: "Delete",
     save_failed: |trouble| match trouble {
         Trouble::Changed => "This skill was changed elsewhere. Open it again from the skills list.",
         Trouble::Secret => {
@@ -143,7 +143,7 @@ pub(crate) const ENGLISH: Skills = Skills {
     remove_failed: |trouble| match trouble {
         Trouble::Changed => "This skill was changed elsewhere. Open it again from the skills list.",
         Trouble::Secret | Trouble::Format | Trouble::Other => {
-            "I couldn't remove it. Try again in a moment."
+            "I couldn't delete it. Try again in a moment."
         }
     },
 };

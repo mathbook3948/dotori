@@ -27,7 +27,6 @@ use crate::routines::ROUTINE;
 use crate::shell_name;
 use crate::tray;
 use crate::window::identity;
-use crate::window::identity::Particle;
 use crate::words::words;
 
 const BODY_LIMIT: usize = 200;
@@ -111,11 +110,7 @@ pub(crate) fn read(line: &ToWindow) -> Option<Change> {
                 .into_iter()
                 .find(|(key, _)| key == dotori_connectors::tool::basic::PURPOSE)
                 .map_or_else(String::new, |(_, purpose)| plain(&purpose));
-            notice(
-                Topic::Ask(*id),
-                asked::title(tool, &identity::called(Particle::Subject)),
-                purpose,
-            )
+            notice(Topic::Ask(*id), String::from(asked::title(tool)), purpose)
         }
         ToWindow::Form { id, form, .. } => {
             notice(Topic::Form(*id), asked::form_title(form), String::new())

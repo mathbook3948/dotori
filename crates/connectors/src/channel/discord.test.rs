@@ -578,17 +578,17 @@ async fn a_rate_limited_answer_waits_and_tries_again() {
 fn asking_card() -> Card {
     Card {
         tag: String::from("00112233445566778899aabb"),
-        title: String::from("dotori가 이 일을 해도 될지 물어요"),
+        title: String::from("이 작업을 실행할까요?"),
         rows: vec![(String::from("명령"), String::from("ls"))],
         cut: false,
-        notes: vec![String::from("허락하면 바로 실행해요")],
+        notes: vec![String::from("승인하면 바로 실행해요")],
         buttons: vec![
             card::Button {
                 label: String::from("거절"),
                 primary: false,
             },
             card::Button {
-                label: String::from("허락"),
+                label: String::from("승인"),
                 primary: true,
             },
         ],
@@ -616,13 +616,13 @@ fn a_card_is_a_message_with_a_row_of_buttons_and_none_once_settled() {
     let card = asking_card();
 
     let posted = card_message(Some(&card), None);
-    let settled = card_message(Some(&card), Some("유노 님이 허락했어요"));
+    let settled = card_message(Some(&card), Some("유노 님이 승인했어요"));
 
     assert_eq!(
         posted["components"],
         json!([{ "type": 1, "components": [
             { "type": 2, "style": 2, "label": "거절", "custom_id": "00112233445566778899aabb:0" },
-            { "type": 2, "style": 1, "label": "허락", "custom_id": "00112233445566778899aabb:1" },
+            { "type": 2, "style": 1, "label": "승인", "custom_id": "00112233445566778899aabb:1" },
         ] }])
     );
     assert_eq!(posted["allowed_mentions"], json!({ "parse": [] }));
@@ -630,14 +630,14 @@ fn a_card_is_a_message_with_a_row_of_buttons_and_none_once_settled() {
         posted["content"]
             .as_str()
             .expect("text")
-            .starts_with("dotori가")
+            .starts_with("이 작업을")
     );
     assert_eq!(settled["components"], json!([]));
     assert!(
         settled["content"]
             .as_str()
             .expect("text")
-            .ends_with("\n\n유노 님이 허락했어요")
+            .ends_with("\n\n유노 님이 승인했어요")
     );
 }
 
@@ -771,7 +771,7 @@ async fn a_card_is_posted_as_an_answer_and_edited_without_its_buttons() {
     let sent = requests.recv().await.expect("post");
     let body: Value = serde_json::from_str(&sent.body).expect("json");
     assert_eq!(body["message_reference"]["message_id"], "500");
-    assert_eq!(body["components"][0]["components"][1]["label"], "허락");
+    assert_eq!(body["components"][0]["components"][1]["label"], "승인");
     let edited = requests.recv().await.expect("edit");
     assert!(
         edited.head.starts_with("PATCH /channels/300/messages/650"),
