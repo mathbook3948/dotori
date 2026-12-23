@@ -1,16 +1,16 @@
 //! Puts a run's jobs back in line when GitHub cancelled them for want of a runner.
 //!
 //! A job that waits too long for a hosted runner is cancelled by GitHub, and nothing starts it
-//! again: the pull request sits on a cancelled check until someone notices. Such a job never had
-//! a runner and carries GitHub's own note that none took it, which sets it apart from a job a
-//! person or a newer push cancelled. A run is started again only when every job that did not
-//! pass is of that kind, so a real failure stays as it is, and only for half a day after the run
-//! began, so the loop ends. Time bounds it and not a count of attempts, because GitHub gives up on
-//! a job after as little as fifteen minutes and a shortage has lasted eight hours. A run is left
-//! alone too unless its commit is still the head of its branch in this repository, since starting
-//! it again would cancel a newer commit's run, and a fork's branch cannot be told from here. A job that
-//! waits on another run asks the same question through `xtask starved`, so it keeps waiting for
-//! exactly the runs that are started again.
+//! again: the pull request sits on a cancelled check until someone notices. Such a job never had a
+//! runner and carries GitHub's own note that none took it, which sets it apart from a job a person
+//! or a newer push cancelled. A run is started again only when every job that did not pass is of
+//! that kind, so a real failure stays as it is, and only for half a day after the run began, so the
+//! loop ends. Time bounds it and not a count of attempts, because GitHub gives up on a job after as
+//! little as fifteen minutes and a shortage has lasted eight hours. A run is left alone too unless
+//! its commit is still the head of its branch in this repository, since starting it again would
+//! cancel a newer commit's run, and a fork's branch cannot be told from here. A job that waits on
+//! another run asks the same question through `xtask starved`, so it keeps waiting for exactly the
+//! runs that are started again.
 
 use serde_json::Value;
 use serde_json::json;
