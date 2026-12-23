@@ -9,22 +9,22 @@ use gpui::Context;
 use gpui::prelude::*;
 use jiff::tz::TimeZone;
 
+use crate::identity;
 use crate::link::Link;
 use crate::link::Update;
 use crate::screen_link::ScreenLink;
 use crate::window::Title;
 use crate::window::feed::Feed;
 use crate::window::head::Head;
-use crate::window::identity;
 use crate::window::input::PastedPicture;
 use crate::window::input::TextInput;
 use crate::window::parts::Copied;
 use crate::window::screen::ScreenView;
 use crate::window::select::Selection;
-use crate::window::side::Held;
 use crate::window::tokens::PICTURE;
 use crate::window::wheel::Wheel;
 use crate::window::wheel::Wheels;
+use crate::worded::drawer::Held;
 use crate::words::words;
 
 use super::ChatView;

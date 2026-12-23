@@ -11,6 +11,7 @@ use dotori_link::window::AskFace;
 use dotori_link::window::AskRow;
 use dotori_link::window::FormFace;
 use dotori_link::window::FormField;
+use dotori_mcp::fetch::Url;
 
 use crate::desktop::ACT_ON_DESKTOP;
 use crate::desktop::HIDDEN as ACT_HIDDEN;
@@ -28,7 +29,6 @@ use crate::routines;
 use crate::skill_tools;
 use crate::skill_tools::Draft;
 use crate::skill_tools::Shown;
-use crate::window::parts::short_url;
 use crate::words::words;
 use dotori_mcp::browser::UPLOAD;
 use dotori_mcp::skills;
@@ -516,6 +516,27 @@ pub(crate) fn log_in_title(host: &str, site: &str) -> String {
 /// Where a log-in card's account goes, and that the model never sees its password.
 pub(crate) fn log_in_note(subject: &str, host: &str, path: &str) -> String {
     (words().chat.log_in_note)(subject, host, path)
+}
+
+/// `address` cut to fit one line of a field. Its scheme and host are always whole, so the owner
+/// sees where it goes; only a long path is cut.
+pub(crate) fn short_url(address: &str) -> String {
+    const SHOWN: usize = 56;
+    let Ok(url) = Url::parse(address) else {
+        return address.to_owned();
+    };
+    let origin = url.origin().ascii_serialization();
+    let mut rest = url.path().to_owned();
+    if let Some(query) = url.query() {
+        rest.push('?');
+        rest.push_str(query);
+    }
+    let room = SHOWN.saturating_sub(origin.chars().count()).max(2);
+    if rest.chars().count() <= room {
+        return format!("{origin}{rest}");
+    }
+    let cut: String = rest.chars().take(room - 1).collect();
+    format!("{origin}{cut}…")
 }
 
 #[cfg(test)]

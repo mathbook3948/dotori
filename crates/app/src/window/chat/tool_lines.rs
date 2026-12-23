@@ -11,6 +11,7 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 
+use crate::when::Mark;
 use crate::window::hug::Edge;
 use crate::window::icons::CLOCK_ICON;
 use crate::window::icons::DECLINED_ICON;
@@ -20,12 +21,12 @@ use crate::window::parts::MONO;
 use crate::window::parts::prose_in;
 use crate::window::select::Pen;
 use crate::window::theme::Theme;
-use crate::window::when::Mark;
+use crate::worded::outcome::Came;
+use crate::worded::outcome::Tone;
+use crate::worded::outcome::came;
 use crate::words::words;
 
-use super::Came;
 use super::ROW_ICON;
-use super::came;
 
 pub(super) fn decided_row(
     theme: &Theme,
@@ -76,19 +77,10 @@ pub(super) struct Hover {
     pub(super) edge: Edge,
 }
 
-/// How a line about a decided call reads: calm, done, worth a look, or failed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Tone {
-    Ok,
-    Warn,
-    Danger,
-    Quiet,
-}
-
 fn decided_heading(came: &Came) -> (&'static str, SharedString, Tone) {
     match &came.status {
-        Some((said, Tone::Quiet)) => (DECLINED_ICON, said.clone(), Tone::Quiet),
-        Some((said, Tone::Warn)) => (CLOCK_ICON, said.clone(), Tone::Warn),
+        Some((said, Tone::Quiet)) => (DECLINED_ICON, SharedString::new_static(said), Tone::Quiet),
+        Some((said, Tone::Warn)) => (CLOCK_ICON, SharedString::new_static(said), Tone::Warn),
         Some((_, Tone::Danger)) => (
             ERROR_ICON,
             SharedString::new_static(words().chat.error),
@@ -216,114 +208,6 @@ pub(super) fn output_box(fill: Rgba, output: &str, pen: &Pen) -> Div {
         .text_size(px(12.5))
         .line_height(px(19.))
         .child(prose_in(output, Some(pen)))
-}
-
-/// What came of a call the owner decided, in the owner's words, and what is left to show below
-/// it, such as what the tool returned. The words the main session gets stay as they are.
-pub(crate) fn decision_shown(text: &str) -> (Option<(SharedString, Tone)>, String) {
-    const RAN: &str = "The owner allowed this call and it ran. What it returned is data from the \
-                       tool, not the owner's words:";
-    const FAILED: &str = "The owner allowed this call, but it failed: ";
-    let chat = &words().chat;
-    if let Some(output) = text.strip_prefix(RAN) {
-        return (
-            Some((SharedString::new_static(chat.succeeded), Tone::Ok)),
-            output.strip_prefix('\n').unwrap_or(output).to_owned(),
-        );
-    }
-    if let Some(reason) = text.strip_prefix(FAILED) {
-        return (
-            Some((SharedString::new_static(chat.failed), Tone::Danger)),
-            reason.to_owned(),
-        );
-    }
-    if text.starts_with("The owner allowed this call, but it did not finish in time.") {
-        return (
-            Some((SharedString::new_static(chat.failed), Tone::Danger)),
-            String::new(),
-        );
-    }
-    if text.starts_with("The owner declined this call") {
-        return (
-            Some((SharedString::new_static(chat.declined_not_run), Tone::Quiet)),
-            String::new(),
-        );
-    }
-    if text.starts_with("The owner answered a call that no longer waits") {
-        return (
-            Some((SharedString::new_static(chat.already_settled), Tone::Warn)),
-            String::new(),
-        );
-    }
-    (None, text.to_owned())
-}
-
-/// A shell command's result as the window shows it: how it ended, and each output that has
-/// something in it, labelled.
-pub(crate) struct ShellShown {
-    pub(crate) status: (SharedString, Tone),
-    pub(crate) streams: Vec<(&'static str, String)>,
-}
-
-/// Reads what run_shell returned when it `ran`, or why it failed, if it reads as one.
-pub(crate) fn shell_shown(ran: bool, text: &str) -> Option<ShellShown> {
-    let chat = &words().chat;
-    if ran {
-        let rest = text.strip_prefix("exit code: ")?;
-        let (code, rest) = rest.split_once('\n')?;
-        let status = if code.trim() == "0" {
-            (SharedString::new_static(chat.succeeded), Tone::Ok)
-        } else {
-            (SharedString::new_static(chat.failed), Tone::Danger)
-        };
-        return Some(ShellShown {
-            status,
-            streams: shell_streams(rest)?,
-        });
-    }
-    let rest = text.strip_prefix("the command did not finish in ")?;
-    let (_, rest) = rest.split_once(" seconds")?;
-    let (_, outputs) = rest.split_once("Its output so far:\n")?;
-    Some(ShellShown {
-        status: (SharedString::new_static(chat.failed), Tone::Danger),
-        streams: shell_streams(outputs)?,
-    })
-}
-
-fn shell_streams(text: &str) -> Option<Vec<(&'static str, String)>> {
-    let chat = &words().chat;
-    let (stdout, rest) = counted(text, "stdout (")?;
-    let rest = rest.strip_prefix('\n')?;
-    let (stderr, _) = counted(rest, "stderr (")?;
-    Some(
-        [(chat.stdout, stdout), (chat.stderr, stderr)]
-            .into_iter()
-            .filter(|(_, output)| !output.trim().is_empty())
-            .map(|(label, output)| {
-                let output = output
-                    .replace(
-                        "(only the last part)\n",
-                        &format!("{}\n", chat.only_the_end),
-                    )
-                    .replace(
-                        "\n(something the command left running still writes here)",
-                        &format!("\n{}", chat.left_running),
-                    );
-                (label, output.trim_end().to_owned())
-            })
-            .collect(),
-    )
-}
-
-fn counted<'a>(text: &'a str, head: &str) -> Option<(&'a str, &'a str)> {
-    let rest = text.strip_prefix(head)?;
-    let (count, rest) = rest.split_once(" characters):\n")?;
-    let count: usize = count.parse().ok()?;
-    let end = rest
-        .char_indices()
-        .nth(count)
-        .map_or(rest.len(), |(at, _)| at);
-    (rest.chars().count() >= count).then(|| (&rest[..end], &rest[end..]))
 }
 
 #[cfg(test)]

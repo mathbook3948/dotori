@@ -42,6 +42,8 @@ use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use dotori_core::tool::origin;
 use dotori_mcp::Tool;
+use dotori_mcp::browser::ASK;
+use dotori_mcp::browser::FILL;
 use dotori_mcp::browser::MAIN_TOOLS;
 use dotori_mcp::browser::OWNER_TOOLS;
 use dotori_mcp::browser::UPLOAD;
@@ -60,7 +62,7 @@ use crate::judge::Verdict;
 use crate::main_session::Linked;
 use crate::room_cards::RoomCards;
 use crate::settings::Asked;
-use crate::window::ran_face;
+use crate::worded::outcome::ran_face;
 
 pub(crate) use dotori_connectors::channel::DECISION;
 
@@ -528,6 +530,10 @@ impl Toolbox for Asking {
         self.waits(call)
     }
 
+    fn holds_words(&self, call: &ToolCall) -> bool {
+        self.waits(call)
+    }
+
     fn only_reads(&self, call: &ToolCall) -> bool {
         self.inner.only_reads(call)
     }
@@ -768,6 +774,11 @@ impl Drop for Pending<'_> {
     }
 }
 
+/// The tools that ask the owner to do something themselves, such as take the browser or type a
+/// value. Nothing is done for the owner on their word, so what the model says beside one cannot
+/// claim it was, and it goes out with the card.
+pub(crate) const ASKS_THE_OWNER: [&str; 3] = [ASK, FILL, forms::ADD];
+
 /// The main session's tools: the browser tools that reach the owner in the chat window, which
 /// only the main session has, and then the rest. The owner tools never wait for the owner's OK,
 /// since they already answer to the owner. Each waits for the owner in the chat window instead,
@@ -792,6 +803,10 @@ impl Toolbox for Waits {
         MAIN_TOOLS.contains(&call.name.as_str())
             || call.name == forms::ADD
             || self.asking.waits_for_owner(call)
+    }
+
+    fn holds_words(&self, call: &ToolCall) -> bool {
+        !ASKS_THE_OWNER.contains(&call.name.as_str()) && self.waits_for_owner(call)
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {

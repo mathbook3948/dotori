@@ -26,6 +26,17 @@ pub(crate) enum Use {
     Record,
 }
 
+/// How near in meaning a fact must be to a message to be attached to it, as the cosine
+/// similarity one model gives: `alone` when only its meaning is near, `worded` when the words of
+/// the message find the fact too. Each model spreads its similarities its own way, so the two
+/// are measured for each model with the cases under `fixtures/attach`, and measured again when a
+/// model changes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Near {
+    pub(crate) alone: f64,
+    pub(crate) worded: f64,
+}
+
 /// An embedding API in the OpenAI `/embeddings` shape. Turning it on sends recorded text there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EmbeddingConfig {
@@ -93,6 +104,15 @@ impl Embedder {
         match self {
             Self::Api(api) => api.name(),
             Self::Local(local) => local.name(),
+        }
+    }
+
+    /// How near a fact must be to a message to be attached, where it is measured for the model.
+    /// The model behind an API is not known, so every fact it finds near stays.
+    pub(crate) fn near(&self) -> Option<Near> {
+        match self {
+            Self::Api(_) => None,
+            Self::Local(local) => Some(local.near()),
         }
     }
 

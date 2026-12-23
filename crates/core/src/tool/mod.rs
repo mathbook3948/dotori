@@ -330,9 +330,11 @@ pub trait Toolbox: Send + Sync + 'static {
     }
 
     /// Whether words the model writes beside `call` can only be about how it went, as when it
-    /// changes what the owner keeps or asks the owner first. Such words reach the owner once
-    /// every call of the reply went through, and never when one failed or waits for the owner.
-    /// A toolbox that wraps another passes this on.
+    /// changes what the owner keeps or does something once the owner allows it. Such words reach
+    /// the owner once every call of the reply went through, and never when one failed or waits
+    /// for the owner. A call that asks the owner to do something themselves holds no words: they
+    /// say why the owner is asked, and the owner reads them with the card. A toolbox that wraps
+    /// another passes this on.
     fn holds_words(&self, call: &ToolCall) -> bool {
         self.waits_for_owner(call)
     }

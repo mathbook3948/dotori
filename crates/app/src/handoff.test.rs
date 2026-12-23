@@ -455,6 +455,7 @@ mod linked {
         };
         let ask = 99;
         let heard = Heard {
+            line: 0,
             public_key: String::from("not-the-main-pc"),
             device: String::from("stranger"),
             message: json!({ "kind": OFFER, "ask": ask, "spec": spec_json(&job) }),

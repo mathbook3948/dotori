@@ -41,6 +41,8 @@ use crate::first_run;
 use crate::first_run::FirstRun;
 use crate::first_run::Step;
 use crate::home::Home;
+use crate::identity;
+use crate::identity::Identity;
 use crate::joining::Joiner;
 use crate::joining::join_in_background;
 use crate::pc_store::PcStore;
@@ -73,8 +75,6 @@ use crate::window::focus::FocusExt;
 use crate::window::fold::Folding;
 use crate::window::form;
 use crate::window::head::Head;
-use crate::window::identity;
-use crate::window::identity::Identity;
 use crate::window::input::TextInput;
 use crate::window::line::Elide;
 use crate::window::modal::Modal;
@@ -998,7 +998,6 @@ use providers::ReadModels;
 use providers::RunnerModels;
 pub(crate) use sections::Part;
 use sections::Section;
-pub(crate) use usage::worded as usage_worded;
 use vault::VaultForm;
 
 #[cfg(test)]

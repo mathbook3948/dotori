@@ -168,6 +168,7 @@ async fn a_request_from_another_pc_whose_card_lapsed_shows_again_when_it_asks_ag
     let (permits, asking, app) = bound();
     let mut published = app.published();
     let heard = Heard {
+        line: 0,
         public_key: String::from("laptop"),
         device: String::from("Laptop"),
         message: json!({ "kind": ASK, "id": 9, "input": card_input(&spec(), &removing()) }),
@@ -202,6 +203,7 @@ async fn a_request_the_owner_answered_shows_no_second_card_when_it_is_asked_agai
     let (permits, asking, app) = bound();
     let mut published = app.published();
     let heard = Heard {
+        line: 0,
         public_key: String::from("laptop"),
         device: String::from("Laptop"),
         message: json!({ "kind": ASK, "id": 9, "input": card_input(&spec(), &removing()) }),
@@ -244,6 +246,7 @@ async fn an_answer_from_the_main_pc_reaches_the_request_sent_there() {
         },
     );
     let stranger = Heard {
+        line: 0,
         public_key: String::from("laptop"),
         device: String::from("Laptop"),
         message: json!({ "kind": ANSWER, "id": 7, "ok": true }),
@@ -254,6 +257,7 @@ async fn an_answer_from_the_main_pc_reaches_the_request_sent_there() {
         "only the PC that was asked answers"
     );
     let heard = Heard {
+        line: 0,
         public_key: String::from("main"),
         device: String::from("Desk"),
         message: json!({ "kind": ANSWER, "id": 7, "ok": true }),
@@ -261,6 +265,7 @@ async fn an_answer_from_the_main_pc_reaches_the_request_sent_there() {
     assert!(permits.hear(&heard));
     assert_eq!(answered.await, Ok(true));
     let other = Heard {
+        line: 0,
         message: json!({ "kind": "decide", "id": 7, "ok": true }),
         ..heard
     };
@@ -273,6 +278,7 @@ async fn a_request_from_another_pc_shows_here_and_lapses_when_dropped() {
     let mut published = app.published();
     let input = card_input(&spec(), &removing());
     let heard = Heard {
+        line: 0,
         public_key: String::from("laptop"),
         device: String::from("Laptop"),
         message: json!({ "kind": ASK, "id": 9, "input": input }),
@@ -284,6 +290,7 @@ async fn a_request_from_another_pc_shows_here_and_lapses_when_dropped() {
     assert_eq!(tool, SUB_SESSION_ASK);
     assert!(permits.hear(&heard), "a request heard twice shows once");
     let dropped = Heard {
+        line: 0,
         message: json!({ "kind": DROP, "id": 9 }),
         ..heard
     };
@@ -310,6 +317,7 @@ async fn another_pc_keeps_only_so_many_cards_open() {
     let (permits, _, _) = bound();
     for id in 0..40 {
         let heard = Heard {
+            line: 0,
             public_key: String::from("laptop"),
             device: String::from("Laptop"),
             message: json!({ "kind": ASK, "id": id, "input": "{}" }),

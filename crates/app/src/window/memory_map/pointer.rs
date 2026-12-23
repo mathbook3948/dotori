@@ -20,6 +20,7 @@ use crate::window::focus::TabStopExt;
 use crate::window::icons::FIT_ICON;
 use crate::window::icons::MINUS_ICON;
 use crate::window::icons::PLUS_ICON;
+use crate::window::map_layout::CLEAR_FROM;
 use crate::window::map_layout::Spot;
 use crate::window::parts::icon_button;
 use crate::window::theme::Theme;
@@ -30,7 +31,6 @@ use super::Drag;
 use super::FIT_MARGIN;
 use super::MapView;
 
-pub(super) const LEAST_SCALE: f32 = 0.3;
 const MOST_SCALE: f32 = 3.;
 const ZOOM_STEP: f32 = 1.25;
 const CLICK_SLACK: f32 = 4.;
@@ -62,30 +62,37 @@ impl MapView {
         }
     }
 
-    pub(super) fn fit(&mut self) {
-        self.steered = false;
+    fn whole(&self) -> Option<Camera> {
         if self.layout.len() != self.nodes.len() {
-            return;
+            return None;
         }
-        let Some((low, high)) = self.layout.extent() else {
-            return;
-        };
+        let (low, high) = self.layout.extent()?;
         let room = |length: Pixels| (f32::from(length) - 2. * f32::from(px(FIT_MARGIN))).max(1.);
         let wide = (high.x - low.x).max(1.);
         let tall = (high.y - low.y).max(1.);
         let scale = (room(self.bounds.size.width) / wide).min(room(self.bounds.size.height) / tall)
             / f32::from(px(1.));
-        self.camera = Camera {
+        Some(Camera {
             middle: Spot::new((low.x + high.x) / 2., (low.y + high.y) / 2.),
-            scale: scale.clamp(LEAST_SCALE, 1.),
-        };
+            scale: scale.min(1.),
+        })
+    }
+
+    pub(super) fn fit(&mut self) {
+        self.steered = false;
+        if let Some(whole) = self.whole() {
+            self.camera = whole;
+        }
     }
 
     fn zoom_by(&mut self, factor: f32, around: Point<Pixels>) {
         self.following = false;
         self.steered = true;
+        let least = self
+            .whole()
+            .map_or(CLEAR_FROM, |whole| whole.scale.min(CLEAR_FROM));
         let before = self.spot(around);
-        self.camera.scale = (self.camera.scale * factor).clamp(LEAST_SCALE, MOST_SCALE);
+        self.camera.scale = (self.camera.scale * factor).clamp(least, MOST_SCALE);
         let after = self.spot(around);
         self.camera.middle.x += before.x - after.x;
         self.camera.middle.y += before.y - after.y;

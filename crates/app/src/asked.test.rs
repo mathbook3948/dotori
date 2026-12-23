@@ -475,3 +475,15 @@ fn a_long_brief_or_address_shows_whole_where_the_owner_opens_it() {
         assert!(face.rows.iter().any(|row| row.value.contains("<U+200B>")));
     }
 }
+
+#[test]
+fn an_address_shows_its_whole_host_and_cuts_only_a_long_path() {
+    let host = "https://mcp.notion.com.some-long-attacker-controlled-domain.example";
+    let shown = short_url(&format!("{host}/mcp/{}", "a".repeat(80)));
+    assert!(shown.starts_with(&format!("{host}/")), "{shown}");
+    assert!(shown.ends_with('…'), "{shown}");
+    assert_eq!(
+        short_url("https://mcp.notion.com/mcp"),
+        "https://mcp.notion.com/mcp"
+    );
+}

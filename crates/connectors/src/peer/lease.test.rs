@@ -91,9 +91,13 @@ fn a_claim_after_a_sleep_names_the_time_this_pc_heard_no_one() {
 
     let gap = book.gap("main").expect("claimed");
     assert_eq!(gap.holder.as_deref(), Some("a"));
-    assert!(gap.covers(later(start, TTL).wall()));
-    assert!(!gap.covers(start.wall()), "a was heard then");
-    assert!(!gap.covers(later(claimed, RENEW).wall()));
+    assert!(gap.covers(later(start, TTL).wall(), Duration::ZERO));
+    assert!(
+        !gap.covers(start.wall(), Duration::ZERO),
+        "a was heard then"
+    );
+    assert!(gap.covers(start.wall(), RENEW), "a may do it after that");
+    assert!(!gap.covers(later(claimed, RENEW).wall(), Duration::ZERO));
 }
 
 #[test]
@@ -107,8 +111,8 @@ fn a_job_let_go_leaves_no_time_unheard() {
     book.claim("main", let_go, true);
 
     let gap = book.gap("main").expect("claimed");
-    assert!(!gap.covers(later(start, RENEW / 2).wall()));
-    assert!(!gap.covers(let_go.wall()));
+    assert!(!gap.covers(later(start, RENEW / 2).wall(), Duration::ZERO));
+    assert!(!gap.covers(let_go.wall(), Duration::ZERO));
 }
 
 #[test]
@@ -124,7 +128,7 @@ fn a_holder_that_slept_knows_only_that_it_held_the_job_before() {
 
     let gap = book.gap("main").expect("claimed");
     assert_eq!(gap.holder, None);
-    assert!(gap.covers(later(start, TTL).wall()));
+    assert!(gap.covers(later(start, TTL).wall(), Duration::ZERO));
 }
 
 #[test]
@@ -408,6 +412,51 @@ mod linked {
 
         a_keeper.release_all();
         until("b takes over", || b_keeper.holds("main")).await;
+
+        for folder in folders {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+
+    #[tokio::test]
+    async fn news_that_waited_while_a_pc_slept_is_not_heard_as_new() {
+        let Pair { folders, a, b, .. } = pair("waited").await;
+        let a_key = a.hub.own().to_owned();
+        let line = b.hub.line_of(&a_key).expect("linked");
+        let before = {
+            let mut book = b.book.lock().expect("unpoisoned");
+            let slept = pace().ttl * 3;
+            book.awake = book.awake.earlier_by(slept);
+            for holding in book.jobs.values_mut() {
+                holding.heard = holding.heard.earlier_by(slept);
+            }
+            let (_, heard) = book.known.get_mut("main").expect("a holds it");
+            *heard = heard.earlier_by(slept);
+            heard.wall()
+        };
+        let waited = Heard {
+            public_key: a_key.clone(),
+            device: String::from("a"),
+            line,
+            message: json!({
+                "kind": "leases",
+                "leases": [{ "job": "main", "holder": a_key, "term": 1, "confirmed": true }],
+            }),
+        };
+
+        assert!(b.hear(&waited));
+
+        assert!(b.hub.from_ended_line(&waited));
+        assert_eq!(
+            b.book.lock().expect("unpoisoned").known["main"].1.wall(),
+            before
+        );
+        until("b hears a again on a new line", || {
+            b.book.lock().expect("unpoisoned").known["main"].1.wall() > before
+        })
+        .await;
+        assert!(b.hub.line_of(&a_key).is_some_and(|now| now > line));
+        assert!(a.holds("main") && !b.holds("main"));
 
         for folder in folders {
             let _ = std::fs::remove_dir_all(folder);

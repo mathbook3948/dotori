@@ -211,11 +211,12 @@ test("holding a line opens its menu, and replying or letting go closes it", () =
   const store = chatStore(recordingLink().link);
   const held = line("1", "owner", "hi");
   const frame = { x: 1, y: 2, width: 3, height: 4 };
-  store.hold(held, frame);
-  expect(store.snapshot().held).toEqual({ line: held, frame });
+  const holding = { line: held, frame, touch: { x: 2, y: 3 }, room: frame };
+  store.hold(holding);
+  expect(store.snapshot().held).toEqual(holding);
   store.letGo();
   expect(store.snapshot().held).toBeNull();
-  store.hold(held, frame);
+  store.hold(holding);
   store.reply(held);
   expect(store.snapshot().held).toBeNull();
   expect(store.snapshot().replying).toBe(held);

@@ -213,6 +213,7 @@ pub(crate) fn hear(routines: &Routines, hub: &Hub, heard: &Heard) -> bool {
                 .and_then(|copy| serde_json::from_value::<RoutinesCopy>(copy.clone()).ok())
                 .map(|copy| routines.take(&copy));
             match taken {
+                Some(Ok(_)) if hub.from_ended_line(heard) => {}
                 Some(Ok(_)) => routines.told_by(&heard.public_key, now_ms()),
                 Some(Err(error)) => eprintln!(
                     "dotori: routines from {} were not kept: {error}",
