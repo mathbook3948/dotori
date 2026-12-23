@@ -53,7 +53,7 @@ impl Delegated {
             return;
         }
         if let Some(app) = self.app.get() {
-            app.job(spec.id.clone(), spec.title.clone(), spec.about.clone());
+            app.job(spec.id.clone(), spec.title.clone(), spec.brief.clone());
         }
     }
 
@@ -119,6 +119,9 @@ impl Delegated {
     fn step(&self, id: &str, step: &Step) {
         let said = (words().chat.job_step)(step);
         self.change(id, None, |now| {
+            if now.steps.last().is_some_and(|last| last.said == said) {
+                return;
+            }
             if now.steps.len() >= SHOWN {
                 now.steps.remove(0);
             }

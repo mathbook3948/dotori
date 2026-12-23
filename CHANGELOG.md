@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- dotori runs on a Linux server without a desktop. Install the server package, run `dotori join` and paste the code from a PC that already runs dotori. The server keeps dotori running and answers your phone and other PCs while your PCs are off. `dotori update` installs a new version there.
+
 ## 0.1.9
 
 - dotori runs safe commands and file changes without asking. It lets commands that only read run at once, never runs one that would wreck the PC, and leaves the rest to the background model, which stops what could do harm. A connector can be set to Automatic to be judged the same way. To be asked every time as before, turn off "Auto-run safe commands" in the settings.

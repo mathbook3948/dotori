@@ -11,6 +11,8 @@ type Clipped = {
 
 type Shape = Exclude<
   | "composer"
+  | "plate"
+  | "name"
   | "menu"
   | "places"
   | "toLatestButton"

@@ -15,7 +15,7 @@ import {
 import { WAITS_IT_OUT, type Pairing, type Pc } from "./pairing";
 import {
   SAMPLE_ASK,
-  SAMPLE_JOB_ABOUT,
+  SAMPLE_JOB_BRIEF,
   SAMPLE_JOB_ASK,
   SAMPLE_JOB_BACK,
   SAMPLE_JOB_STEP_MS,
@@ -306,7 +306,7 @@ export function fakeLink(
       job: {
         id,
         title: SAMPLE_JOB_TITLE,
-        about: SAMPLE_JOB_ABOUT,
+        brief: SAMPLE_JOB_BRIEF,
         at: started,
         ended: null,
       },
@@ -683,10 +683,12 @@ export function fakeLink(
 
 export const FAKE_SEAL = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 
+const FAKE_ADDRESS = "100.88.12.7:47100";
+
 export const FAKE_PC: Pc = {
   key: "fake-pc",
   name: "서재 PC",
-  address: "100.88.12.7:47100",
+  addresses: [FAKE_ADDRESS],
 };
 
 const READABLE = /^dotori:\/\/\S+#\S+$/;
@@ -696,7 +698,7 @@ export function fakePairing(
   talk: readonly string[] = [],
   pc: FakePc = PLAIN_PC,
 ): Pairing {
-  let kept = first;
+  let kept: readonly Pc[] = first === null ? [] : [first];
 
   function soon<T>(value: T): Promise<T> {
     return new Promise((done) => setTimeout(() => done(value), REPLY_DELAY_MS));
@@ -705,8 +707,8 @@ export function fakePairing(
   return {
     kept: () => Promise.resolve(kept),
     seal: () => Promise.resolve(FAKE_SEAL),
-    keep(pc) {
-      kept = pc;
+    keep(pcs) {
+      kept = pcs;
       return Promise.resolve();
     },
     join(code) {
@@ -719,6 +721,10 @@ export function fakePairing(
     open: () =>
       pc.away
         ? soon({ kind: "failed", why: WAITS_IT_OUT })
-        : Promise.resolve({ kind: "opened", link: fakeLink(talk, pc) }),
+        : Promise.resolve({
+            kind: "opened",
+            link: fakeLink(talk, pc),
+            address: FAKE_ADDRESS,
+          }),
   };
 }

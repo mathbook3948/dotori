@@ -35,6 +35,7 @@ use dotori_link::window::FromWindow;
 use dotori_link::window::Hello;
 use dotori_link::window::JobNow;
 use dotori_link::window::KeptFile;
+use dotori_link::window::KnownPcs;
 use dotori_link::window::ToWindow;
 use dotori_link::window::Welcome;
 use dotori_link::wire;
@@ -116,6 +117,7 @@ pub(super) async fn serve(stream: TcpStream, gate: Gate, hub: Arc<Hub>, inbox: A
             cut: kept,
             on_this_pc: true,
             phone: None,
+            pcs: None,
         },
         hub,
         inbox,
@@ -132,7 +134,8 @@ pub(super) async fn serve_window(
     hub: Arc<Hub>,
     inbox: Arc<dyn Inbox>,
 ) {
-    let Window { line, cut } = window;
+    let Window { line, cut, mut pcs } = window;
+    pcs.mark_changed();
     let phone = dotori_link::hex(&line.public_key);
     let (outbox, outgoing) = wire::outbox();
     let (heard, hearing) = mpsc::unbounded_channel();
@@ -146,6 +149,7 @@ pub(super) async fn serve_window(
             cut,
             on_this_pc: false,
             phone: Some(phone),
+            pcs: Some(pcs),
         },
         hub,
         inbox,
@@ -164,6 +168,7 @@ struct Talk {
     cut: watch::Receiver<bool>,
     on_this_pc: bool,
     phone: Option<String>,
+    pcs: Option<watch::Receiver<KnownPcs>>,
 }
 
 enum Out {
@@ -240,6 +245,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
         mut cut,
         on_this_pc,
         phone,
+        mut pcs,
     } = talk;
     let (reveals, mut revealed) = mpsc::unbounded_channel();
     let reveals = on_this_pc.then_some(reveals);
@@ -316,6 +322,11 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                         return Ok::<(), io::Error>(());
                     }
                 },
+                known = next_pcs(&mut pcs) => {
+                    if let Ok(line) = serde_json::to_string(&ToWindow::Pcs { known }) {
+                        write.send(&line).await?;
+                    }
+                }
                 changed = browser.changed() => {
                     if changed.is_err() {
                         return Ok(());
@@ -684,6 +695,15 @@ impl Jobs {
         }
         Ok(())
     }
+}
+
+async fn next_pcs(pcs: &mut Option<watch::Receiver<KnownPcs>>) -> KnownPcs {
+    if let Some(pcs) = pcs
+        && pcs.changed().await.is_ok()
+    {
+        return pcs.borrow_and_update().clone();
+    }
+    std::future::pending().await
 }
 
 async fn cut_off(cut: &mut watch::Receiver<bool>) {

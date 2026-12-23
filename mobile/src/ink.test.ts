@@ -39,6 +39,18 @@ test("words on the owner's message are white outside the paper theme", () => {
   }
 });
 
+test("the owner's message keeps its words far enough from its fill in every theme and look", () => {
+  const { acorn, graphite, paper, forest, indigo } = tokens.colors;
+  for (const palette of [acorn, graphite, paper, forest, indigo].flatMap(
+    (theme) => [theme.light, theme.dark],
+  )) {
+    expect(contrast(palette["on-owner"], palette.owner)).toBeGreaterThanOrEqual(
+      OWNER_WORDS,
+    );
+  }
+  expect(acorn.light["on-owner"]).toBe(acorn.light.text);
+});
+
 test("a shadow is two soft layers of one warm shade, stronger in the dark", () => {
   const [lightNear] = soft("light", 1);
   const [darkNear, darkFar] = soft("dark", 2);

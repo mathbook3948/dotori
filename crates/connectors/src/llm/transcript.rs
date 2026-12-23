@@ -26,8 +26,7 @@ use crate::llm::reply::Trace;
 use crate::llm::reply::Use;
 
 const SAID: &str = "Queued for delivery. A failure arrives as a message of its own.";
-const DELEGATED: &str = "A card asks the owner to allow it. The result, or that the owner did \
-                         not allow it, arrives as a message of its own.";
+const DELEGATED: &str = "It started. The result arrives as a message of its own.";
 const LOST: &str = "No result was recorded for this call.";
 const NOTHING_NEW: &str = "Nothing new has happened.";
 const UNSENT: &str = "Only you saw this text from your last reply, because it was not sent \
@@ -385,9 +384,6 @@ impl Builder {
                         failed: false,
                     });
                     let mut input = serde_json::json!({ "title": spec.title });
-                    if !spec.about.is_empty() {
-                        input["about"] = serde_json::json!(spec.about);
-                    }
                     input["brief"] = serde_json::json!(spec.brief);
                     if let Some(folder) = &spec.folder {
                         input["folder"] = serde_json::json!(folder);

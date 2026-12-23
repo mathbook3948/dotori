@@ -10,7 +10,7 @@ import {
 } from "../ffi/index";
 import { PC } from "../ffi/pc";
 import { blocksOf } from "../src/link/blocks";
-import type { Line, Link } from "../src/link/link";
+import type { KnownPc, Line, Link } from "../src/link/link";
 import { rustPairing, type RustCalls } from "../src/link/rust";
 import { SAMPLE_BLOCKS, SAMPLE_TEXT } from "../src/link/sample";
 import { memoryVault } from "../src/link/vault";
@@ -50,7 +50,11 @@ function listened(link: Link) {
   const kept: { readonly id: string; readonly path: string }[] = [];
   let wanted = "";
   let heardIt = () => {};
+  const pcs: KnownPc[] = [];
   link.open((event) => {
+    if (event.kind === "pcs") {
+      pcs.push(...event.pcs);
+    }
     if (event.kind === "kept") {
       kept.push(...event.files);
     }
@@ -68,7 +72,7 @@ function listened(link: Link) {
       heardIt = done;
     });
   }
-  return { heard, kept, said };
+  return { heard, kept, pcs, said };
 }
 
 const vault = memoryVault();
@@ -77,12 +81,12 @@ test(
   "a phone joins the PC by code, keeps it, and talks to it through the Rust link",
   async () => {
     const pairing = rustPairing(CALLS, vault, "Phone");
-    expect(await pairing.kept()).toBeNull();
+    expect(await pairing.kept()).toEqual([]);
     const joined = await pairing.join(code);
     if (joined.kind !== "joined") {
       throw new Error(`the phone did not join: ${joined.why}`);
     }
-    await pairing.keep(joined.pc);
+    await pairing.keep([joined.pc]);
     const opened = await pairing.open(joined.pc);
     if (opened.kind !== "opened") {
       throw new Error(`the line did not open: ${opened.why}`);
@@ -123,16 +127,20 @@ test(
   "the same phone opens its kept PC again without a code",
   async () => {
     const pairing = rustPairing(CALLS, vault, "Phone");
-    const kept = await pairing.kept();
-    if (kept === null) {
+    const [kept] = await pairing.kept();
+    if (kept === undefined) {
       throw new Error("the PC was not kept");
     }
-    const opened = await pairing.open(kept);
+    const opened = await pairing.open({
+      ...kept,
+      addresses: ["127.0.0.1:9", ...kept.addresses],
+    });
     if (opened.kind !== "opened") {
       throw new Error(`the kept PC did not open: ${opened.why}`);
     }
+    expect([opened.address]).toEqual([...kept.addresses]);
     const link = opened.link;
-    const { heard, kept: paths, said } = listened(link);
+    const { heard, kept: paths, pcs, said } = listened(link);
     const answered = said("re: back again");
     link.say("back again", null, [], "m4");
     await answered;
@@ -144,6 +152,7 @@ test(
       "back again",
       "re: back again",
     ]);
+    expect(pcs.map((one) => one.key)).toEqual([kept.key]);
     const photo = said("re: a photo");
     link.say(
       "a photo",
@@ -164,8 +173,8 @@ test(
   "a phone the PC never met is not let in, and a bad code is named",
   async () => {
     const stranger = rustPairing(CALLS, memoryVault(), "Other");
-    const kept = await rustPairing(CALLS, vault, "Phone").kept();
-    if (kept === null) {
+    const [kept] = await rustPairing(CALLS, vault, "Phone").kept();
+    if (kept === undefined) {
       throw new Error("the PC was not kept");
     }
     expect(await stranger.open(kept)).toEqual({

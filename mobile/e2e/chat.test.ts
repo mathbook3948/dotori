@@ -16,7 +16,7 @@ import {
   SAMPLE_FAILURE_DETAIL,
   SAMPLE_FORM_ASK,
   SAMPLE_FORM_KEPT,
-  SAMPLE_JOB_ABOUT,
+  SAMPLE_JOB_BRIEF,
   SAMPLE_JOB_ASK,
   SAMPLE_JOB_BACK,
   SAMPLE_JOB_STEPS,
@@ -352,6 +352,20 @@ test("lines that land while the chat glides down still bring it to the latest", 
   ).toBe(true);
 });
 
+test("the menu button sits level with the assistant's picture", async () => {
+  const page = await opened("light");
+  const picture = await page.getByTestId("character").boundingBox();
+  const menu = await page.getByTestId("menu").boundingBox();
+  expect(picture).not.toBeNull();
+  expect(menu).not.toBeNull();
+  if (picture !== null && menu !== null) {
+    expect(menu.y + menu.height / 2).toBeCloseTo(
+      picture.y + picture.height / 2,
+      0,
+    );
+  }
+});
+
 test("the head, the menu and quotes take the name the PC gives the assistant", async () => {
   const page = await opened("light");
   await say(page, "hello");
@@ -622,7 +636,7 @@ test("lines from Slack and routines show where they were said", async () => {
   expect(heads[2]).toContain(filled(ko.alsoSent, { name: "Telegram" }));
 });
 
-test("a handed job shows how it goes, and its sheet shows the steps and what was asked", async () => {
+test("a handed job shows how it goes, and its sheet shows the steps and the brief", async () => {
   const page = await opened("light");
   const ko = wordsFor("ko");
   await page.getByTestId("composer").fill(SAMPLE_JOB_ASK);
@@ -637,9 +651,13 @@ test("a handed job shows how it goes, and its sheet shows the steps and what was
   await card.click();
   const sheet = page.getByTestId("job-sheet");
   await sheet.waitFor();
-  expect(await read(page.getByTestId("job-asked"))).toContain(SAMPLE_JOB_ABOUT);
+  expect(await read(page.getByTestId("job-brief"))).toContain(SAMPLE_JOB_BRIEF);
   expect(await read(sheet)).toContain(ko.jobHanded);
+  expect(
+    await page.getByTestId("job-sheet-list").getByTestId("job-close").count(),
+  ).toBe(0);
   await page.getByTestId("job-close").click();
+  expect(await sheet.count()).toBe(1);
   await sheet.waitFor({ state: "detached" });
   await page.getByTestId("head-jobs").click();
   await sheet.waitFor();

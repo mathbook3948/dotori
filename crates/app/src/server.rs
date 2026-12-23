@@ -105,6 +105,16 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     daemon::serve(home, lock, None::<fn()>, || {}, std::future::pending()).await
 }
 
+/// Updates dotori on a server that joined a PC, asking for the administrator's password in the
+/// terminal when a package put dotori there.
+pub(crate) fn update(home: &Home) -> Result<(), String> {
+    prepare(home)?;
+    if Standing::read(&PcStore::new(home))? != Standing::Joined {
+        return Err(with_command(words().server.not_joined, &typed(JOIN)));
+    }
+    updating::run(home)
+}
+
 fn prepare(home: &Home) -> Result<(), String> {
     daemon::keep_to_itself();
     keychain::keep_in_files();
@@ -148,6 +158,7 @@ fn typed_code() -> Result<String, String> {
 }
 
 mod service;
+mod updating;
 
 #[cfg(test)]
 #[path = "server.test.rs"]

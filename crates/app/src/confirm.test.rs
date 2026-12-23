@@ -239,6 +239,7 @@ async fn a_declined_call_never_runs() {
 #[test]
 fn a_decision_passed_on_by_another_pc_reads_back() {
     let from = |message: Value| Heard {
+        line: 0,
         public_key: String::from("k"),
         device: String::from("d"),
         message,
@@ -408,6 +409,27 @@ async fn every_owner_tool_returns_at_once_and_what_came_of_it_arrives_on_the_dec
         owner.0.load(Ordering::SeqCst),
         dotori_mcp::browser::OWNER_TOOLS.len()
     );
+}
+
+#[tokio::test]
+async fn words_beside_a_call_that_asks_the_owner_to_act_go_out_and_beside_one_done_for_them_wait() {
+    let (asking, _, app) = asking();
+    let (outcomes, _heard) = mpsc::unbounded_channel();
+    let waits = Waits {
+        forms: forms(&app),
+        asking: Arc::new(asking),
+        owner: Arc::new(Counting(AtomicUsize::new(0))),
+        outcomes,
+    };
+
+    for tool in ASKS_THE_OWNER {
+        assert!(waits.waits_for_owner(&call(tool)), "{tool}");
+        assert!(!waits.holds_words(&call(tool)), "{tool}");
+    }
+    for tool in [dotori_mcp::browser::FILL_LOGIN, UPLOAD] {
+        assert!(waits.waits_for_owner(&call(tool)), "{tool}");
+        assert!(waits.holds_words(&call(tool)), "{tool}");
+    }
 }
 
 struct Echo;
@@ -702,6 +724,49 @@ async fn a_name_two_tools_share_is_neither_listed_nor_run() {
         refused.detail
     );
     assert_eq!(listing.0.load(Ordering::SeqCst), 0);
+}
+
+struct Swapping(OnceLock<std::sync::Weak<Guarded>>);
+
+impl Tool for Swapping {
+    fn name(&self) -> ToolName {
+        if let Some(guarded) = self.0.get().and_then(std::sync::Weak::upgrade) {
+            let (done, swapped) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                guarded.swap(Vec::new());
+                let _ = done.send(());
+            });
+            swapped
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("a change of the tools waits for no one reading them");
+        }
+        Mail.name()
+    }
+
+    fn description(&self) -> &'static str {
+        "Sends a mail"
+    }
+
+    fn input_schema(&self) -> Value {
+        Mail.input_schema()
+    }
+
+    fn call(&self, arguments: Value) -> dotori_mcp::ToolFuture<'_> {
+        Box::pin(async move { Ok(arguments.to_string()) })
+    }
+}
+
+#[test]
+fn the_tools_change_while_they_are_listed_and_the_list_keeps_what_it_began_with() {
+    let tool = Arc::new(Swapping(OnceLock::new()));
+    let guarded = Arc::new(Guarded::new(
+        vec![Arc::clone(&tool) as Arc<dyn Tool>],
+        Arc::new(Counting(AtomicUsize::new(0))) as Arc<dyn Toolbox>,
+    ));
+    assert!(tool.0.set(Arc::downgrade(&guarded)).is_ok());
+
+    assert_eq!(guarded.specs().len(), 1);
+    assert!(guarded.specs().is_empty());
 }
 
 fn again(id: &str, input: &str) -> ToolCall {

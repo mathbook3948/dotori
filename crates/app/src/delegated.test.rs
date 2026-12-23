@@ -11,7 +11,6 @@ fn spec(id: &str) -> SubSessionSpec {
     SubSessionSpec {
         id: id.to_owned(),
         title: String::from("Weather"),
-        about: String::from("Find this week's weather."),
         brief: String::from("Search the weather and list it by day."),
         ..SubSessionSpec::default()
     }
@@ -58,12 +57,39 @@ async fn only_the_last_steps_are_kept_but_all_are_counted() {
     let job = spec("job-2");
     delegated.started(&job);
     let steps = delegated.steps(&job);
-    for _ in 0..SHOWN + 5 {
-        steps.step(Step::Look);
+    for n in 0..SHOWN + 5 {
+        steps.step(Step::Read(format!("{n}.md")));
     }
     let now = &app.jobs_now()[0];
     assert_eq!(now.steps.len(), SHOWN);
     assert_eq!(now.count, u32::try_from(SHOWN + 5).expect("small"));
+}
+
+#[tokio::test]
+async fn a_step_that_reads_like_the_one_before_it_is_told_once() {
+    speak(Language::Korean);
+    let (delegated, app) = served();
+    let job = spec("job-3");
+    delegated.started(&job);
+    let steps = delegated.steps(&job);
+    steps.step(Step::Use(String::from("Mail Box")));
+    steps.step(Step::Use(String::from("Mail Box")));
+    steps.step(Step::Find(
+        String::from("Mail Box"),
+        String::from("invoice"),
+    ));
+    steps.step(Step::Use(String::from("Mail Box")));
+    let now = &app.jobs_now()[0];
+    let said: Vec<&str> = now.steps.iter().map(|step| step.said.as_str()).collect();
+    assert_eq!(
+        said,
+        [
+            "Mail Box를 사용했어요",
+            "Mail Box에서 'invoice'를 검색했어요",
+            "Mail Box를 사용했어요"
+        ]
+    );
+    assert_eq!(now.count, 3);
 }
 
 #[tokio::test]

@@ -181,7 +181,7 @@ export type ChatStore = {
   readonly attach: (picked: readonly Draft[]) => void;
   readonly detach: (id: string) => void;
   readonly openJob: (id: string) => void;
-  readonly closeJob: () => void;
+  readonly closeJob: (id: string) => void;
 };
 
 const EMPTY: Chat = {
@@ -580,8 +580,8 @@ export function chatStore(
         change({ ...chat, opened: id, clock: pcClock() });
       }
     },
-    closeJob() {
-      if (chat.opened !== null) {
+    closeJob(id) {
+      if (chat.opened === id) {
         change({ ...chat, opened: null });
       }
     },

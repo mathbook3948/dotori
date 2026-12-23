@@ -15,13 +15,19 @@ export type Shown = ReturnType<typeof useSharedValue<number>>;
 
 const Blurring = Animated.createAnimatedComponent(BlurView);
 
-export function Veil({ behind }: { readonly behind?: Behind | undefined }) {
+export function Veil({
+  behind,
+  leaving = false,
+}: {
+  readonly behind?: Behind | undefined;
+  readonly leaving?: boolean;
+}) {
   const styles = sheets[useScheme()];
   return (
     <>
-      <Blur behind={behind} />
+      {leaving ? null : <Blur behind={behind} />}
       <Animated.View
-        style={[styles.scrim, moving.scrim]}
+        style={[styles.scrim, leaving ? moving.scrimLeaving : moving.scrim]}
         pointerEvents="none"
       />
     </>

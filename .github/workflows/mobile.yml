@@ -95,6 +95,7 @@ jobs:
           native=$(grep -E \
             -e '^mobile/(src|app)/.*\.(native|ios)\.tsx?$' \
             -e '^mobile/src/words\.ts$' \
+            -e '^mobile/src/(ink|theme|theme\.gen)\.ts$' \
             -e '^mobile/tools/(device|ffi|ubrn)\.ts$' \
             -e '^mobile/tools/ubrn\.Cargo\.lock$' \
             -e '^mobile/[^/]+$' \
@@ -233,6 +234,7 @@ jobs:
           restore-keys: android-${{ runner.os }}-
           append-timestamp: false
           max-size: 2G
+          evict-old-files: job
           save: ${{ github.ref == 'refs/heads/main' }}
       - name: Build the app, telling ccache to know the compiler by its bytes, since the NDK is installed anew on each run and its file times change
         env:
@@ -354,6 +356,7 @@ jobs:
           restore-keys: ios-${{ runner.os }}-
           append-timestamp: false
           max-size: 2G
+          evict-old-files: job
           save: ${{ github.ref == 'refs/heads/main' }}
       - name: Point ccache's default folder at the one the cache step saves, since React Native's compiler wrapper reads its own config
         run: |

@@ -16,6 +16,7 @@ use super::START_WAIT;
 
 use super::SharedChallenges;
 use super::answer_auth;
+use super::bound::Bound;
 use super::documents::Documents;
 use super::documents::Pause;
 use super::documents::Verdict;
@@ -58,7 +59,7 @@ pub(super) async fn watch(
     mut events: tokio::sync::mpsc::UnboundedReceiver<Value>,
     screen: Arc<Screen>,
     logins: SharedChallenges,
-    (tabs, hidden): (Arc<Tabs>, Arc<std::sync::Mutex<Hidden>>),
+    (tabs, hidden, bound): (Arc<Tabs>, Arc<std::sync::Mutex<Hidden>>, Arc<Bound>),
     agent: Option<Value>,
     held: tokio::sync::watch::Receiver<Option<Tab>>,
 ) {
@@ -359,6 +360,14 @@ pub(super) async fn watch(
                 if let Some(verdict) = verdict {
                     tell(&cdp, verdict).await;
                 }
+                None
+            }
+            Some("Network.deviceBoundSessionsAdded") => {
+                bound.added(&params);
+                None
+            }
+            Some("Network.deviceBoundSessionEventOccurred") => {
+                bound.happened(&params);
                 None
             }
             Some("Network.loadingFinished" | "Network.loadingFailed") => {
