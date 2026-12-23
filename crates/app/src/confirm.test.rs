@@ -704,6 +704,49 @@ async fn a_name_two_tools_share_is_neither_listed_nor_run() {
     assert_eq!(listing.0.load(Ordering::SeqCst), 0);
 }
 
+struct Swapping(OnceLock<std::sync::Weak<Guarded>>);
+
+impl Tool for Swapping {
+    fn name(&self) -> ToolName {
+        if let Some(guarded) = self.0.get().and_then(std::sync::Weak::upgrade) {
+            let (done, swapped) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                guarded.swap(Vec::new());
+                let _ = done.send(());
+            });
+            swapped
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("a change of the tools waits for no one reading them");
+        }
+        Mail.name()
+    }
+
+    fn description(&self) -> &'static str {
+        "Sends a mail"
+    }
+
+    fn input_schema(&self) -> Value {
+        Mail.input_schema()
+    }
+
+    fn call(&self, arguments: Value) -> dotori_mcp::ToolFuture<'_> {
+        Box::pin(async move { Ok(arguments.to_string()) })
+    }
+}
+
+#[test]
+fn the_tools_change_while_they_are_listed_and_the_list_keeps_what_it_began_with() {
+    let tool = Arc::new(Swapping(OnceLock::new()));
+    let guarded = Arc::new(Guarded::new(
+        vec![Arc::clone(&tool) as Arc<dyn Tool>],
+        Arc::new(Counting(AtomicUsize::new(0))) as Arc<dyn Toolbox>,
+    ));
+    assert!(tool.0.set(Arc::downgrade(&guarded)).is_ok());
+
+    assert_eq!(guarded.specs().len(), 1);
+    assert!(guarded.specs().is_empty());
+}
+
 fn again(id: &str, input: &str) -> ToolCall {
     ToolCall {
         id: ToolCallId::new(id),
