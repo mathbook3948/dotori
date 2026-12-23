@@ -4,10 +4,11 @@ import { FlatList, Text, TextInput, View } from "react-native";
 import type { SettingsPage, SettingsPart, SettingsRow } from "../link/link";
 import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
+import { useListEnd } from "../page/end";
 import { pageSheets, type PageSheet } from "../page/look";
 import { Page } from "../page/Page";
 import { Group, LinkRow, Named, PreviewRow, ShownRow } from "../page/Rows";
-import { palettes, useScheme, type Scheme } from "../theme";
+import { palettes, placed, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { RowChoice } from "./ChoiceSheet";
 import { settings } from ".";
@@ -90,6 +91,7 @@ function Rows({
   const styles = pageSheets[scheme];
   const { choosing: asked } = useLocalSearchParams<{ choosing?: string }>();
   const [choosing, setChoosing] = useState<string | null>(asked ?? null);
+  const end = useListEnd();
   const blocks = blocksOf(page);
   const chosen = page.rows.find((row) => row.id === choosing);
   if (page.rows.length === 0 && page.note === null) {
@@ -119,7 +121,7 @@ function Rows({
         ItemSeparatorComponent={() => <View style={styles.gap} />}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, placed({ paddingBottom: end })]}
       />
       {chosen === undefined ? null : (
         <RowChoice

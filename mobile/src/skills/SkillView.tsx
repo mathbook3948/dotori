@@ -8,10 +8,11 @@ import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
+import { useListEnd } from "../page/end";
 import { Rich } from "../chat/Rich";
 import { lift, tick } from "../feel";
 import type { SkillFile, SkillPage } from "../link/link";
-import { palettes, useScheme, type Scheme } from "../theme";
+import { palettes, placed, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { SiteMark } from "./SkillsPage";
 import { skills } from ".";
@@ -29,11 +30,7 @@ export function SkillView() {
   }
 
   return (
-    <SafeAreaView
-      testID="skill-page"
-      edges={["top", "bottom"]}
-      style={styles.screen}
-    >
+    <SafeAreaView testID="skill-page" edges={["top"]} style={styles.screen}>
       <PageHead title={opened?.name ?? ""}>
         {page === null ? null : (
           <Pressable
@@ -77,6 +74,7 @@ function Opened({
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
+  const end = useListEnd();
   const [shown, setShown] = useState<string | null>(null);
   return (
     <FlatList
@@ -92,7 +90,7 @@ function Opened({
         />
       )}
       ListHeaderComponent={<Head page={page} styles={styles} scheme={scheme} />}
-      contentContainerStyle={styles.skillPage}
+      contentContainerStyle={[styles.skillPage, placed({ paddingBottom: end })]}
     />
   );
 }

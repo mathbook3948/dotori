@@ -8,9 +8,10 @@ import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
+import { useListEnd } from "../page/end";
 import { lift, tick } from "../feel";
 import type { Around, FactPage, Heard } from "../link/link";
-import { palettes, useScheme, type Scheme } from "../theme";
+import { palettes, placed, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { FACT } from "./where";
 import { memory } from ".";
@@ -30,11 +31,7 @@ export function FactView() {
   }
 
   return (
-    <SafeAreaView
-      testID="fact-page"
-      edges={["top", "bottom"]}
-      style={styles.screen}
-    >
+    <SafeAreaView testID="fact-page" edges={["top"]} style={styles.screen}>
       <PageHead title={words.memory}>
         {page === null ? null : (
           <Pressable
@@ -82,6 +79,7 @@ function Opened({
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
+  const end = useListEnd();
   return (
     <FlatList
       data={page.around}
@@ -96,7 +94,7 @@ function Opened({
       )}
       ItemSeparatorComponent={() => <View style={styles.factGap} />}
       ListHeaderComponent={<Head page={page} styles={styles} />}
-      contentContainerStyle={styles.skillPage}
+      contentContainerStyle={[styles.skillPage, placed({ paddingBottom: end })]}
     />
   );
 }

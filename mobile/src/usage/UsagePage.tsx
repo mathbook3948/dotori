@@ -6,6 +6,7 @@ import { CHART, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
+import { useListEnd } from "../page/end";
 import { tick } from "../feel";
 import type {
   Counted,
@@ -29,11 +30,7 @@ export function UsagePage() {
     usage.snapshot,
   );
   return (
-    <SafeAreaView
-      testID="usage"
-      edges={["top", "bottom"]}
-      style={styles.screen}
-    >
+    <SafeAreaView testID="usage" edges={["top"]} style={styles.screen}>
       <PageHead title={words.usage} />
       <Arrived
         value={report}
@@ -54,6 +51,7 @@ function Counts({
   readonly report: UsageReport;
   readonly styles: Sheet;
 }) {
+  const end = useListEnd();
   if (report.empty !== null) {
     return (
       <View style={styles.screen}>
@@ -81,7 +79,7 @@ function Counts({
           <Totals report={report} styles={styles} />
         </View>
       }
-      contentContainerStyle={styles.pageList}
+      contentContainerStyle={[styles.pageList, placed({ paddingBottom: end })]}
     />
   );
 }
