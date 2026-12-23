@@ -769,7 +769,6 @@ async fn a_browser_an_ended_dotori_left_is_ended_and_a_new_one_starts_on_windows
             "--no-first-run",
             "--remote-debugging-port=0",
             "--enable-logging=stderr",
-            "--v=1",
             "about:blank",
         ])
         .stdin(std::process::Stdio::null())
