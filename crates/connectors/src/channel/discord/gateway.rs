@@ -427,7 +427,7 @@ impl DiscordChannel {
                 .clone()
                 .unwrap_or_else(|| self.owner.clone());
             json!({ "type": 4, "data": {
-                "content": card::only_owner(&name),
+                "content": (self.only_owner)(&name),
                 "flags": 1 << 6,
                 "allowed_mentions": { "parse": [] },
             } })

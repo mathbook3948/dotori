@@ -118,6 +118,8 @@ const LINKS: [(&str, Link); 8] = [
 const IDENTITY: &str = "identity";
 const FIRST_RUN: &str = "first_run";
 const START_AT_LOGIN: &str = "start_at_login";
+#[cfg(target_os = "linux")]
+const SERVER: &str = "server";
 const REACH_OPENED: &str = "reach_opened_until";
 const MS: u64 = 1000;
 
@@ -237,7 +239,8 @@ impl PcStore {
     }
 
     /// Until when an invite keeps the other PCs able to reach this one, in seconds, when making
-    /// the invite is what let them: once it is past or the invite is gone, they are stopped again.
+    /// the invite is what let them: once it is past or taken back, they are stopped again. A
+    /// device that joins with the invite ends this, and they stay able to.
     pub(crate) fn reach_opened_until(&self) -> Option<u64> {
         self.kept(REACH_OPENED)
             .ok()
@@ -255,6 +258,35 @@ impl PcStore {
                 Ok(())
             }),
         }
+    }
+
+    /// Whether the other PCs are to be stopped from reaching this one at `now`: an invite is what
+    /// let them, and it is past or taken back. The note of it is dropped in the same step, so a
+    /// device joining meanwhile is either seen here or keeps the way in.
+    pub(crate) fn take_reach_over(&self, now: u64) -> Result<bool, String> {
+        self.with(|connection| {
+            immediate(connection, |connection| {
+                let until = connection
+                    .query_row(
+                        "SELECT value FROM kept WHERE key = ?1",
+                        [REACH_OPENED],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .optional()?
+                    .and_then(|until| until.parse::<u64>().ok());
+                let Some(until) = until else {
+                    return Ok(false);
+                };
+                let invited: bool =
+                    connection
+                        .query_row("SELECT EXISTS (SELECT 1 FROM invite)", [], |row| row.get(0))?;
+                if now < until && invited {
+                    return Ok(false);
+                }
+                connection.execute("DELETE FROM kept WHERE key = ?1", [REACH_OPENED])?;
+                Ok(true)
+            })
+        })
     }
 
     fn kept_or_made(
@@ -300,6 +332,26 @@ impl PcStore {
 
     pub(crate) fn set_first_run(&self, code: &str) -> Result<(), String> {
         self.keep(FIRST_RUN, code)
+    }
+
+    /// Whether `dotori join` made this PC a server, which runs without a desktop.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn is_server(&self) -> Result<bool, String> {
+        Ok(self.kept(SERVER)?.is_some())
+    }
+
+    /// Keeps that this PC is a server together with its first run, `code`, so neither is ever
+    /// kept without the other.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn keep_as_server(&self, code: &str) -> Result<(), String> {
+        self.with(|connection| {
+            connection.execute(
+                "INSERT INTO kept (key, value) VALUES (?1, 'on'), (?2, ?3) \
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                params![SERVER, FIRST_RUN, code],
+            )?;
+            Ok(())
+        })
     }
 
     /// Whether dotori starts when the owner logs in: on until the owner turns it off.

@@ -35,8 +35,14 @@ pub trait Keep: Send + Sync + std::fmt::Debug {
         Ok(secret)
     }
 
-    /// Drops the invite, once a PC joined with it or the owner took it back.
+    /// Drops the invite, once the owner took it back or it failed to open.
     fn close_invite(&self);
+
+    /// Drops the invite once a device joined with it. A keeper that opened a way in only for
+    /// the invite leaves that way open here, since the device comes back the same way.
+    fn spend_invite(&self) {
+        self.close_invite();
+    }
 
     /// Which PCs were linked when the hub last said.
     fn seen(&self) -> Seen;

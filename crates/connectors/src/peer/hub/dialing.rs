@@ -219,7 +219,7 @@ impl Hub {
     }
 
     fn welcome(&self, line: &Line) {
-        self.config.keep.close_invite();
+        self.config.keep.spend_invite();
         let peer = Peer {
             device: line.hello.device.clone(),
             name: line.hello.name.clone(),

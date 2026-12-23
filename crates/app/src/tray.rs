@@ -76,7 +76,7 @@ fn for_person(walking: bool) -> &'static str {
 pub(crate) fn run(home: Home, runtime: &Runtime, start: Start) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if gpui::guess_compositor() == "Headless" {
-        return Err(String::from("dotori needs a desktop, and none was found"));
+        return Err(crate::server::no_desktop());
     }
     let Some(lock) = door::Opener::Daemon.take_within(&home, Duration::ZERO)? else {
         if start == Start::Person {

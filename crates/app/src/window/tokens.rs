@@ -20,7 +20,7 @@ pub(crate) const WALK: f32 = 560.;
 pub(crate) const FORM: f32 = 420.;
 /// `size.find`: the widest the search card over the conversation grows.
 pub(crate) const FIND: f32 = 600.;
-/// `size.choice`: the least width of one choice in a choice track that has the room.
+/// `size.choice`: the width of one choice in a choice track whose labels all fit in it.
 pub(crate) const CHOICE: f32 = 136.;
 /// `size.picker`: a picker that keeps its own size at the end of a settings row.
 pub(crate) const PICKER: f32 = 280.;
