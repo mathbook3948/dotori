@@ -46,6 +46,9 @@ concurrency:
   group: mobile-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
+
 jobs:
   scope:
     runs-on: ubuntu-latest
@@ -184,7 +187,18 @@ jobs:
           key: native-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
+      - name: Restore the binding generator's built program, so only a new version of it is compiled
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: generator
+        with:
+          path: target/ubrn-cli/kept
+          key: ubrn-${{ runner.os }}-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
       - run: mise run mobile-native
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.generator.outputs.cache-hit != 'true' && hashFiles('target/ubrn-cli/kept/from') != '' }}
+        with:
+          path: target/ubrn-cli/kept
+          key: ${{ steps.generator.outputs.cache-primary-key }}
 
   android:
     strategy:
@@ -210,6 +224,12 @@ jobs:
           key: android-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
+      - name: Restore the binding generator's built program, so only a new version of it is compiled
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: generator
+        with:
+          path: target/ubrn-cli/kept
+          key: ubrn-${{ runner.os }}-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
         with:
@@ -226,6 +246,11 @@ jobs:
         env:
           CCACHE_COMPILERCHECK: content
         run: mise run mobile-android
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.generator.outputs.cache-hit != 'true' && hashFiles('target/ubrn-cli/kept/from') != '' }}
+        with:
+          path: target/ubrn-cli/kept
+          key: ${{ steps.generator.outputs.cache-primary-key }}
 
   checked:
     needs: scope
@@ -311,6 +336,12 @@ jobs:
           key: ios-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
+      - name: Restore the binding generator's built program, so only a new version of it is compiled
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: generator
+        with:
+          path: target/ubrn-cli/kept
+          key: ubrn-${{ runner.os }}-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         id: pods
         with:
@@ -337,6 +368,11 @@ jobs:
         env:
           USE_CCACHE: "1"
           CCACHE_BINARY: /opt/homebrew/bin/ccache
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.generator.outputs.cache-hit != 'true' && hashFiles('target/ubrn-cli/kept/from') != '' }}
+        with:
+          path: target/ubrn-cli/kept
+          key: ${{ steps.generator.outputs.cache-primary-key }}
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.pods.outputs.cache-hit != 'true' }}
         with:
