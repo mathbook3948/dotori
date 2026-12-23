@@ -93,6 +93,15 @@ test("what is not a line of the conversation is passed over", () => {
 
 test("saying names the line it answers the way the PC reads it", () => {
   expect(JSON.parse(sayLine("hi", null))).toEqual({ kind: "say", text: "hi" });
+  expect(JSON.parse(sayLine("hi", null, [], "m1"))).toEqual({
+    kind: "say",
+    text: "hi",
+    id: "m1",
+  });
+  expect(heardEvent('{"kind":"taken","id":"m1"}', "1", read)).toEqual({
+    kind: "taken",
+    id: "m1",
+  });
   expect(
     JSON.parse(sayLine("yes", { by: "assistant", text: "ready?", at: 4 })),
   ).toEqual({
@@ -104,7 +113,14 @@ test("saying names the line it answers the way the PC reads it", () => {
 
 test("the PC starting over reads as again, its catching up as live, and other window news is passed", () => {
   expect(heardEvent('{"kind":"again"}', "1", read)).toEqual({ kind: "again" });
-  expect(heardEvent('{"kind":"live"}', "1", read)).toEqual({ kind: "live" });
+  expect(heardEvent('{"kind":"live"}', "1", read)).toEqual({
+    kind: "live",
+    at: null,
+  });
+  expect(heardEvent('{"kind":"live","at":1700}', "1", read)).toEqual({
+    kind: "live",
+    at: 1700,
+  });
   expect(
     heardEvent('{"kind":"reply","text":"hi","files":[]}', "3", read),
   ).toEqual({

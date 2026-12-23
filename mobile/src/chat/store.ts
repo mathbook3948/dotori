@@ -6,9 +6,11 @@ import {
   type FormAsk,
   type Job,
   type JobNow,
+  type Carried,
   type Line,
   type Link,
   type LinkEvent,
+  type Quote,
   type Room,
 } from "../link/link";
 import { daysOf } from "./days";
@@ -206,6 +208,13 @@ function sizeOf(drafts: readonly Draft[]): number {
   return drafts.reduce((sum, draft) => sum + draft.size, 0);
 }
 
+type Unheard = {
+  readonly id: string;
+  readonly text: string;
+  readonly quote: Quote | null;
+  readonly carried: readonly Carried[];
+};
+
 export function chatStore(
   link: Link,
   now: () => Date = () => new Date(),
@@ -221,6 +230,14 @@ export function chatStore(
   let early: LinkEvent[] = [];
   let carrying: ReadonlyMap<string, string> = new Map();
   let quiet = false;
+  let ahead = 0;
+  let names = false;
+  let named = 0;
+  let unheard: readonly Unheard[] = [];
+
+  function pcClock(): number {
+    return now().getTime() - ahead;
+  }
 
   function running(next: Chat): boolean {
     return next.cards.some(
@@ -232,7 +249,7 @@ export function chatStore(
   function keepTicking(next: Chat) {
     if (running(next) && listeners.size > 0) {
       ticking ??= setInterval(() => {
-        change({ ...chat, clock: now().getTime() });
+        change({ ...chat, clock: pcClock() });
       }, JOB_TICK_MS);
     } else if (ticking !== null) {
       clearInterval(ticking);
@@ -308,7 +325,7 @@ export function chatStore(
     change({
       ...chat,
       cards: [...chat.cards, handing],
-      clock: now().getTime(),
+      clock: pcClock(),
     });
   }
 
@@ -316,7 +333,7 @@ export function chatStore(
     change({
       ...chat,
       jobs: new Map([...chat.jobs, [news.id, news]]),
-      clock: now().getTime(),
+      clock: pcClock(),
     });
   }
 
@@ -433,6 +450,15 @@ export function chatStore(
     }
   }
 
+  function sayAgain() {
+    if (!names) {
+      unheard = [];
+    }
+    for (const sent of unheard) {
+      link.say(sent.text, sent.quote, sent.carried, sent.id);
+    }
+  }
+
   function caughtUp() {
     live = true;
     const heard = early;
@@ -458,12 +484,17 @@ export function chatStore(
       listeners.add(listener);
       keepTicking(chat);
       close ??= link.open((event) => {
-        if (event.kind === "again") {
+        if (event.kind === "taken") {
+          unheard = unheard.filter((sent) => sent.id !== event.id);
+        } else if (event.kind === "again") {
           live = false;
           early = [];
           hear(event);
         } else if (event.kind === "live") {
+          ahead = event.at === null ? 0 : now().getTime() - event.at;
+          names = event.at !== null;
           caughtUp();
+          sayAgain();
         } else if (live) {
           hear(event);
         } else {
@@ -498,9 +529,14 @@ export function chatStore(
           .filter((draft) => draft.image)
           .map((draft) => [draft.id, draft.uri] as const),
       ]);
-      if (!link.say(said, quote, carried)) {
+      named += 1;
+      const id = `${now().getTime().toString(36)}-${named.toString(36)}-${Math.random().toString(36).slice(2)}`;
+      if (!link.say(said, quote, carried, id)) {
         carrying = waiting;
         return false;
+      }
+      if (names) {
+        unheard = [...unheard, { id, text: said, quote, carried }];
       }
       if (chat.replying !== null || chat.drafts.length > 0 || chat.tooLarge) {
         change({ ...chat, replying: null, drafts: [], tooLarge: false });
@@ -534,7 +570,7 @@ export function chatStore(
     },
     openJob(id) {
       if (chat.opened !== id) {
-        change({ ...chat, opened: id, clock: now().getTime() });
+        change({ ...chat, opened: id, clock: pcClock() });
       }
     },
     closeJob() {

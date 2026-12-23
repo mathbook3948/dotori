@@ -125,6 +125,7 @@ impl Window {
             files: Vec::new(),
             carried: Vec::new(),
             text: text.to_owned(),
+            id: None,
         })
         .await;
     }
@@ -157,7 +158,7 @@ impl Window {
         let (mut live, mut greeted) = (false, false);
         self.until("the backlog to end and the first greeting", |event| {
             match event {
-                ToWindow::Live => live = true,
+                ToWindow::Live { .. } => live = true,
                 ToWindow::Reply { text, .. } if text == model::GREETED => {
                     greeted = true;
                 }
