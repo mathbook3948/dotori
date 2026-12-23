@@ -1,8 +1,12 @@
 import { $ } from "bun";
 import { ubrn } from "./ubrn";
+import { shade, turnedDark } from "./shade";
 import { SAMPLE_WRAP_ASK } from "../src/link/sample";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const mobile = fileURLToPath(new URL("..", import.meta.url));
 const link = `${mobile}link/`;
@@ -26,7 +30,9 @@ const WRAP_TALK = [
 ];
 const LONG_RECORD = 2000;
 const SETTLE_MS = 10_000;
-const REPAINT_MS = 3_000;
+const SHADE_SIDE = 16;
+const DARK_TRIES = 120;
+const DARK_EVERY_MS = 250;
 const BUNDLED = "iOS Bundled";
 const FAILED = " ERROR ";
 const BUNDLE_TRIES = 600;
@@ -192,6 +198,35 @@ async function taken(udid: string, name: string): Promise<void> {
   process.stdout.write(`shot ${name} ${logged.toString("base64")}\n`);
 }
 
+async function shadeOf(png: string, scratch: string): Promise<number> {
+  const small = `${scratch}/small.bmp`;
+  await $`sips -z ${SHADE_SIDE} ${SHADE_SIDE} -s format bmp ${png} --out ${small}`.quiet();
+  return shade(new Uint8Array(await Bun.file(small).arrayBuffer()));
+}
+
+async function dark(
+  udid: string,
+  name: string,
+  scratch: string,
+): Promise<void> {
+  const light = await shadeOf(`${mobile}shots/ios-${name}-light.png`, scratch);
+  const seen = `${scratch}/seen.png`;
+  await $`xcrun simctl ui ${udid} appearance dark`;
+  let earlier = light;
+  for (let tries = 0; tries < DARK_TRIES; tries += 1) {
+    await $`xcrun simctl io ${udid} screenshot ${seen}`.quiet();
+    const now = await shadeOf(seen, scratch);
+    if (turnedDark(light, earlier, now)) {
+      return;
+    }
+    earlier = now;
+    await Bun.sleep(DARK_EVERY_MS);
+  }
+  throw new Error(
+    `${name} never turned dark: its shade stayed ${String(earlier)}, and it was ${String(light)} in light`,
+  );
+}
+
 async function iosShot(): Promise<void> {
   await $`mkdir -p ${mobile}shots`;
   const udid = await phone();
@@ -245,6 +280,7 @@ async function iosShot(): Promise<void> {
       text: IOS_BIG_TEXT,
     },
   ];
+  const scratch = await mkdtemp(join(tmpdir(), "dotori-shade-"));
   try {
     for (const { name, asked, text, languages, resized } of shots) {
       await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
@@ -265,11 +301,11 @@ async function iosShot(): Promise<void> {
         await Bun.sleep(SETTLE_MS);
       }
       await taken(udid, `ios-${name}-light`);
-      await $`xcrun simctl ui ${udid} appearance dark`;
-      await Bun.sleep(REPAINT_MS);
+      await dark(udid, name, scratch);
       await taken(udid, `ios-${name}-dark`);
     }
   } finally {
+    await rm(scratch, { recursive: true, force: true });
     await $`xcrun simctl ui ${udid} content_size ${IOS_TEXT}`;
   }
   bundler.kill();
