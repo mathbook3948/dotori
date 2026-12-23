@@ -542,6 +542,11 @@ function sheet(scheme: Scheme) {
       backgroundColor: palette.bubble,
     },
     pageList: { paddingHorizontal: spacing.lg, paddingBottom: spacing.group },
+    listPage: {
+      flex: 1,
+      paddingHorizontal: spacing.lg,
+      paddingBottom: spacing.group,
+    },
     pageCard: {
       flexGrow: 0,
       borderWidth: 1,
@@ -672,11 +677,6 @@ function sheet(scheme: Scheme) {
       color: inkOn(palette, palette.danger),
       ...typography.body,
       fontWeight: 600,
-    },
-    memoryPage: {
-      flex: 1,
-      paddingHorizontal: spacing.lg,
-      paddingBottom: spacing.group,
     },
     memorySearch: {
       flexDirection: "row",
