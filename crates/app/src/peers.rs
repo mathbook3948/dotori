@@ -10,6 +10,7 @@ use std::time::Duration;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::hub::HubConfig;
+use dotori_connectors::peer::hub::Keep;
 use dotori_connectors::peer::lease::Pace;
 use dotori_link::PORT;
 use dotori_link::wire::Hello;
@@ -63,6 +64,22 @@ pub(crate) fn let_reach(home: &Home, on: bool) -> Result<(bool, Settings), Strin
         settings.peers = Some(peers);
         (was, settings.clone())
     })
+}
+
+/// Stops the other PCs from reaching this one again when only an invite let them and that invite
+/// is past `now` or gone, and gives the settings as they are then. An owner who turned reaching
+/// on themselves is left alone, since nothing notes an invite for them.
+pub(crate) fn close_opened_reach(home: &Home, now: u64) -> Result<Option<Settings>, String> {
+    let store = PcStore::new(home);
+    let Some(until) = store.reach_opened_until() else {
+        return Ok(None);
+    };
+    if now < until && store.invite().is_some() {
+        return Ok(None);
+    }
+    let (_, settings) = let_reach(home, false)?;
+    store.keep_reach_opened(None)?;
+    Ok(Some(settings))
 }
 
 pub(crate) fn config(home: &Home, settings: &Settings) -> Result<HubConfig, String> {

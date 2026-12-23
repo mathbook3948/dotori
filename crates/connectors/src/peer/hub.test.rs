@@ -393,11 +393,8 @@ fn redials_are_spread_between_half_and_all_of_the_wait() {
 async fn a_pc_that_was_unreachable_is_linked_soon_after_it_starts_listening() {
     let a = pc("a", false);
     let b = pc("b", false);
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .expect("bound")
-        .local_addr()
-        .expect("address")
-        .port();
+    let held = std::net::TcpListener::bind("127.0.0.1:0").expect("bound");
+    let port = held.local_addr().expect("address").port();
     let a_config = HubConfig {
         listen: Some(SocketAddr::from(([127, 0, 0, 1], port))),
         ..a.config.clone()
@@ -411,6 +408,7 @@ async fn a_pc_that_was_unreachable_is_linked_soon_after_it_starts_listening() {
     let (b_hub, _b_heard) = Hub::start(b.config.clone()).await.expect("b started");
     time::sleep(Duration::from_millis(300)).await;
     assert!(b_hub.linked().is_empty());
+    drop(held);
 
     let (a_hub, _a_heard) = Hub::start(a_config).await.expect("a started");
 

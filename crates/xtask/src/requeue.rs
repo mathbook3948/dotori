@@ -4,11 +4,18 @@
 //! again: the pull request sits on a cancelled check until someone notices. Such a job never had
 //! a runner and carries GitHub's own note that none took it, which sets it apart from a job a
 //! person or a newer push cancelled. A run is started again only when every job that did not
+<<<<<<< HEAD
 //! pass is of that kind, so a real failure stays as it is, and only for half a day after the run
 //! began, so the loop ends. Time bounds it and not a count of attempts, because GitHub gives up on
 //! a job after as little as fifteen minutes and a shortage has lasted eight hours. A run is left
 //! alone too unless its commit is still the head of its branch in this repository, since starting
 //! it again would cancel a newer commit's run, and a fork's branch cannot be told from here. A job that
+=======
+//! pass is of that kind, so a real failure stays as it is, and only for a few attempts, so a
+//! long shortage ends in a cancelled check and not in an endless loop. A run is left alone too
+//! unless its commit is still the head of its branch in this repository, since starting it again
+//! would cancel a newer commit's run, and a fork's branch cannot be told from here. A job that
+>>>>>>> origin/main
 //! waits on another run asks the same question through `xtask starved`, so it keeps waiting for
 //! exactly the runs that are started again.
 

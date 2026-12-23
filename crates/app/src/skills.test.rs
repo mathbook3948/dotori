@@ -236,6 +236,37 @@ fn the_newer_copy_of_a_skill_wins_and_the_older_does_not() {
 }
 
 #[test]
+fn a_change_made_here_wins_over_the_version_a_pc_with_a_fast_clock_sent() {
+    let (skills, folder) = pc();
+    skills
+        .take(vec![copy_of("notes", 9_000, "from the fast PC")], 1_000)
+        .expect("taken");
+    skills
+        .take(vec![copy_of("old", 9_000, "from the fast PC")], 1_000)
+        .expect("taken");
+
+    keep(&folder, "notes", "changed here");
+    std::fs::remove_dir_all(folder.join("old")).expect("removed");
+    let copies = skills.scan(2_000).expect("scanned");
+
+    assert_eq!(find(&copies, "notes").changed_ms, 9_001);
+    assert_eq!(find(&copies, "old").changed_ms, 9_001);
+    assert!(find(&copies, "old").removed);
+    skills
+        .take(
+            vec![
+                copy_of("notes", 9_000, "from the fast PC"),
+                copy_of("old", 9_000, "from the fast PC"),
+            ],
+            3_000,
+        )
+        .expect("taken");
+    let text = std::fs::read_to_string(folder.join("notes").join("SKILL.md")).expect("read");
+    assert!(text.contains("changed here"));
+    assert!(!folder.join("old").exists());
+}
+
+#[test]
 fn a_skill_the_other_pc_has_and_this_one_lacks_arrives_whole() {
     let (skills, folder) = pc();
     let mut copy = copy_of("pay", 100, "Pays.");

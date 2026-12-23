@@ -39,7 +39,7 @@ fn row(counter: i64, at: &ZonedDateTime, model: &str, work: Work, sum: Sum) -> R
     let at = ms(at);
     Row {
         counter,
-        hour_ms: at - at.rem_euclid(HOUR_MS),
+        hour_ms: at - at.rem_euclid(QUARTER_MS),
         model: model.to_owned(),
         work: work.name().to_owned(),
         calls: sum.calls,
@@ -60,7 +60,7 @@ fn sum(input: u64, output: u64) -> Sum {
 }
 
 #[test]
-fn calls_in_one_hour_add_up_and_other_hours_stay_apart() {
+fn calls_in_one_quarter_hour_add_up_and_other_quarters_stay_apart() {
     let usage = kept();
     let at = ms(&seoul(10, 5));
     usage
@@ -68,7 +68,7 @@ fn calls_in_one_hour_add_up_and_other_hours_stay_apart() {
         .expect("counted");
     usage
         .add(
-            at + 20 * 60 * 1000,
+            at + 4 * 60 * 1000,
             "claude-sonnet-5-5",
             Work::Reply,
             tokens(3, 100, 0, 2),
@@ -76,7 +76,7 @@ fn calls_in_one_hour_add_up_and_other_hours_stay_apart() {
         .expect("counted");
     usage
         .add(
-            at + HOUR_MS,
+            at + QUARTER_MS,
             "claude-sonnet-5-5",
             Work::Reply,
             tokens(1, 0, 0, 1),
@@ -160,7 +160,7 @@ fn only_this_pcs_rows_that_grew_go_out_again() {
         .expect("taken");
     let (nothing, _) = usage.grown_after(sent).expect("grown");
     usage
-        .add(at + HOUR_MS, "m", Work::Summary, tokens(2, 0, 0, 2))
+        .add(at + QUARTER_MS, "m", Work::Summary, tokens(2, 0, 0, 2))
         .expect("counted");
     let (next, _) = usage.grown_after(sent).expect("grown");
 
@@ -179,7 +179,7 @@ fn a_row_counted_while_the_grown_ones_are_read_still_goes_out() {
     let counted = std::thread::spawn(move || {
         for hour in 0..CALLS {
             counting
-                .add(hour * HOUR_MS, "m", Work::Reply, tokens(1, 0, 0, 1))
+                .add(hour * QUARTER_MS, "m", Work::Reply, tokens(1, 0, 0, 1))
                 .expect("counted");
         }
     });
@@ -242,6 +242,38 @@ fn today_sums_every_pc_by_model_and_work_with_a_bar_for_each_hour_so_far() {
     assert_eq!(report.bars[9].tokens, 131);
     assert_eq!(report.bars[15].tokens, 55);
     assert_eq!(report.bars.iter().map(|bar| bar.tokens).sum::<u64>(), 186);
+}
+
+#[test]
+fn a_zone_half_an_hour_off_counts_a_call_in_the_day_and_hour_it_was_made() {
+    let kolkata = |day: i8, hour: i8, minute: i8| {
+        date(2026, 12, day)
+            .at(hour, minute, 0, 0)
+            .in_tz("Asia/Kolkata")
+            .expect("a time")
+    };
+    let usage = kept();
+    for (at, input) in [
+        (kolkata(17, 23, 50), 1),
+        (kolkata(18, 0, 10), 10),
+        (kolkata(18, 9, 20), 100),
+        (kolkata(18, 9, 40), 1000),
+    ] {
+        usage
+            .add(ms(&at), "m", Work::Reply, tokens(input, 0, 0, 0))
+            .expect("counted");
+    }
+
+    let report = report(
+        &usage.since(i64::MIN).expect("read"),
+        Span::Today,
+        &kolkata(18, 10, 5),
+    );
+
+    assert_eq!(report.total.input, 1110);
+    assert_eq!(report.bars[0].tokens, 10);
+    assert_eq!(report.bars[9].tokens, 1100);
+    assert_eq!(report.bars[8].tokens, 0);
 }
 
 #[test]

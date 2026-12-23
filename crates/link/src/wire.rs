@@ -41,6 +41,7 @@ const MESSAGE_LONGEST: usize = 64 * 1024 * 1024;
 /// How many messages wait for one line before the line is hung up.
 pub const QUEUE_COUNT: usize = 4096;
 const QUEUE_BYTES: usize = 2 * MESSAGE_LONGEST;
+const WAITING_FRAMES: usize = 16;
 const PING_MESSAGE: &[u8] = br#"{"kind":"ping"}"#;
 /// The longest a handshake may take from its first byte to its last.
 pub const HANDSHAKE_WAIT: Duration = Duration::from_secs(10);
@@ -476,8 +477,9 @@ impl Line {
     }
 
     /// Carries messages until either side stops: what comes out of `outgoing` goes to the other
-    /// PC, and what the other PC sends goes into `heard`. A quiet line is pinged, and a line silent
-    /// for too long is closed. A line whose outbox overflowed closes at once, even mid-message.
+    /// PC, and what the other PC sends goes into `heard`, each while the other goes on. A quiet
+    /// line is pinged, and a line silent for too long, or one that takes no frame for as long, is
+    /// closed. A line whose outbox overflowed closes at once, even mid-message.
     pub async fn carry(
         self,
         outgoing: Outgoing,
@@ -502,7 +504,7 @@ impl Line {
             mut transport,
             ..
         } = self;
-        let (frames_tx, mut frames) = mpsc::channel::<Vec<u8>>(16);
+        let (frames_tx, mut frames) = mpsc::channel::<Vec<u8>>(WAITING_FRAMES);
         let reader = Aborted(tokio::spawn(async move {
             while let Ok(frame) = read_frame(&mut read).await {
                 if frames_tx.send(frame).await.is_err() {
@@ -510,10 +512,22 @@ impl Line {
                 }
             }
         }));
+        let (written, mut to_write) = mpsc::channel::<Vec<u8>>(WAITING_FRAMES);
+        let mut writer = Writer(tokio::spawn(async move {
+            while let Some(frame) = to_write.recv().await {
+                time::timeout(SILENCE, write_frame(&mut write, &frame))
+                    .await
+                    .map_err(|_| String::from("the other PC stopped taking what was sent"))??;
+            }
+            Ok(())
+        }));
         let mut ping = time::interval(PING);
         let mut last_heard = time::Instant::now();
         let mut pieces = Vec::new();
         let mut plain = vec![0u8; FRAME];
+        let mut sealed = vec![0u8; FRAME];
+        let mut sending: Option<Sending> = None;
+        let mut said_all = false;
         let ended = loop {
             tokio::select! {
                 frame = frames.recv() => {
@@ -541,58 +555,97 @@ impl Line {
                         }
                     }
                 }
-                out = sent.recv() => {
-                    let Some(out) = out else { break Ok(()) };
-                    let written = sent_in_time(&mut transport, &mut write, &out).await;
-                    queue.bytes.fetch_sub(out.len(), Ordering::SeqCst);
-                    if let Err(error) = written {
-                        break Err(error);
+                room = written.reserve(), if sending.is_some() => {
+                    let Ok(room) = room else { break writer.ended().await };
+                    let Some(going) = sending.as_mut() else { continue };
+                    let piece = going.next_piece();
+                    let length = match transport.write_message(&piece, &mut sealed) {
+                        Ok(length) => length,
+                        Err(error) => break Err(noise(error)),
+                    };
+                    room.send(sealed[..length].to_vec());
+                    if going.done() {
+                        if going.counted {
+                            queue.bytes.fetch_sub(going.message.len(), Ordering::SeqCst);
+                        }
+                        sending = None;
                     }
+                }
+                out = sent.recv(), if sending.is_none() => {
+                    let Some(out) = out else {
+                        said_all = true;
+                        break Ok(());
+                    };
+                    if out.is_empty() {
+                        break Err(String::from("an empty message"));
+                    }
+                    sending = Some(Sending { message: out, at: 0, counted: true });
                 }
                 _ = ping.tick() => {
                     if last_heard.elapsed() > SILENCE {
                         break Err(String::from("the other PC went quiet"));
                     }
-                    if let Err(error) = sent_in_time(&mut transport, &mut write, PING_MESSAGE).await {
-                        break Err(error);
+                    if sending.is_none() {
+                        sending = Some(Sending {
+                            message: Arc::from(PING_MESSAGE),
+                            at: 0,
+                            counted: false,
+                        });
                     }
                 }
             }
         };
         drop(reader);
+        drop(written);
+        if let Some(going) = sending.filter(|going| going.counted) {
+            queue.bytes.fetch_sub(going.message.len(), Ordering::SeqCst);
+        }
+        if said_all {
+            return writer.ended().await;
+        }
         ended
     }
 }
 
-async fn sent_in_time(
-    transport: &mut TransportState,
-    write: &mut OwnedWriteHalf,
-    message: &[u8],
-) -> Result<(), String> {
-    time::timeout(SILENCE, send_message(transport, write, message))
-        .await
-        .map_err(|_| String::from("the other PC stopped taking what was sent"))?
+struct Sending {
+    message: Arc<[u8]>,
+    at: usize,
+    counted: bool,
 }
 
-async fn send_message(
-    transport: &mut TransportState,
-    write: &mut OwnedWriteHalf,
-    message: &[u8],
-) -> Result<(), String> {
-    let mut frame = vec![0u8; FRAME];
-    let mut piece = Vec::with_capacity(PIECE + 1);
-    let mut chunks = message.chunks(PIECE).peekable();
-    if chunks.peek().is_none() {
-        return Err(String::from("an empty message"));
+impl Sending {
+    fn next_piece(&mut self) -> Vec<u8> {
+        let end = self.message.len().min(self.at + PIECE);
+        let mut piece = Vec::with_capacity(end - self.at + 1);
+        piece.push(if end == self.message.len() {
+            LAST
+        } else {
+            MORE
+        });
+        piece.extend_from_slice(&self.message[self.at..end]);
+        self.at = end;
+        piece
     }
-    while let Some(chunk) = chunks.next() {
-        piece.clear();
-        piece.push(if chunks.peek().is_some() { MORE } else { LAST });
-        piece.extend_from_slice(chunk);
-        let length = transport.write_message(&piece, &mut frame).map_err(noise)?;
-        write_frame(write, &frame[..length]).await?;
+
+    fn done(&self) -> bool {
+        self.at == self.message.len()
     }
-    Ok(())
+}
+
+struct Writer(tokio::task::JoinHandle<Result<(), String>>);
+
+impl Writer {
+    async fn ended(&mut self) -> Result<(), String> {
+        (&mut self.0)
+            .await
+            .unwrap_or_else(|_| Err(String::from("the line stopped while it sent")))
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 fn noise(error: impl std::fmt::Display) -> String {

@@ -4,6 +4,8 @@
 //! is kept apart in a SQLite file: for each skill, a hash of its files and when it last changed.
 //! A look at the folder, every few seconds and when another PC speaks, raises a skill's time to
 //! now when its hash is not the one kept, and keeps a removed skill as a removal with its time.
+//! A change is always dated after the version it changes, so it wins over that version even when
+//! that came from a PC whose clock runs ahead.
 //!
 //! Skills copy to the other PCs skill by skill, and for each the later change wins. A skill that
 //! wins replaces the folder as a whole, so a folder is never half one version and half another,
@@ -269,11 +271,10 @@ impl Skills {
             let mut changed = false;
             for skill in &listing.skills {
                 let hash = skills::fingerprint(&skill.files);
-                let same = kept
-                    .get(&skill.name)
-                    .is_some_and(|row| !row.removed && row.hash == hash);
+                let before = kept.get(&skill.name);
+                let same = before.is_some_and(|row| !row.removed && row.hash == hash);
                 if !same {
-                    put(connection, &skill.name, &hash, now_ms, false)?;
+                    put(connection, &skill.name, &hash, after(before, now_ms), false)?;
                     changed = true;
                 }
             }
@@ -284,7 +285,7 @@ impl Skills {
                         Err(error) if error.kind() == std::io::ErrorKind::NotFound
                     );
                     if gone {
-                        put(connection, name, "", now_ms, true)?;
+                        put(connection, name, "", after(Some(row), now_ms), true)?;
                         changed = true;
                     }
                 }
@@ -393,6 +394,10 @@ impl Skills {
             Ok(taken)
         })
     }
+}
+
+fn after(before: Option<&Row>, now_ms: i64) -> i64 {
+    before.map_or(now_ms, |row| now_ms.max(row.changed_ms.saturating_add(1)))
 }
 
 fn skill_index(found: &[Skill]) -> Option<String> {

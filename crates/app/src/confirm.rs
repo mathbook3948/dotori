@@ -637,16 +637,16 @@ impl Asking {
         })
     }
 
-    /// Shows the owner a card for `tool` with `input`, as a call shows it, and says whether the
-    /// owner allowed it. While a card that asks the same still waits, this waits for that card's
-    /// answer instead of showing another. A card that lapses, or that dotori stops waiting for,
-    /// allows nothing, and a card nobody waits for any more lapses.
-    pub(crate) fn allowed(
+    /// Shows the owner a card for `tool` with `input`, as a call shows it, and gives the owner's
+    /// answer, or nothing when the card lapsed with the main session before the owner answered.
+    /// While a card that asks the same still waits, this waits for that card's answer instead of
+    /// showing another. A card nobody waits for any more lapses.
+    pub(crate) fn answered(
         &self,
         origin: Option<Origin>,
         tool: &str,
         input: String,
-    ) -> BoxFuture<'_, bool> {
+    ) -> BoxFuture<'_, Option<bool>> {
         let wait = self.next_id();
         let (answer, answered) = oneshot::channel();
         let id = {
@@ -694,7 +694,7 @@ impl Asking {
         };
         Box::pin(async move {
             self.show_once(origin, id, tool, input).await;
-            let ok = answered.await.unwrap_or(false);
+            let ok = answered.await.ok();
             drop(pending);
             ok
         })

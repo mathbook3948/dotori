@@ -106,7 +106,7 @@ impl EntityInputHandler for ScreenView {
         if text == "\r" || text == "\n" {
             return;
         }
-        self.say(ScreenLine::Text.line(json!({ "text": text })));
+        self.type_text(text);
     }
 
     fn replace_and_mark_text_in_range(
@@ -180,6 +180,12 @@ impl ScreenView {
         })));
     }
 
+    fn type_text(&self, text: &str) {
+        for line in ScreenLine::texts(text) {
+            self.say(line);
+        }
+    }
+
     pub(super) fn key(
         &mut self,
         event: &KeyDownEvent,
@@ -193,7 +199,7 @@ impl ScreenView {
         let held = stroke.modifiers.control || stroke.modifiers.alt || stroke.modifiers.platform;
         if held && stroke.key == "v" {
             if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                self.say(ScreenLine::Text.line(json!({ "text": text })));
+                self.type_text(&text);
             }
             cx.stop_propagation();
             return;
