@@ -46,6 +46,12 @@ pub struct Screen {
     asks: mpsc::UnboundedSender<Ask>,
     watching: AtomicUsize,
     fit: Mutex<Option<Fit>>,
+    newest: Mutex<Option<Newest>>,
+}
+
+struct Newest {
+    view: String,
+    line: Arc<str>,
 }
 
 /// The room the owner's window has for the page while they hold the browser: its size in the
@@ -106,6 +112,7 @@ impl Screen {
             asks,
             watching: AtomicUsize::new(0),
             fit: Mutex::new(None),
+            newest: Mutex::new(None),
         });
         (screen, heard)
     }
@@ -129,7 +136,9 @@ impl Screen {
     }
 
     /// Sends a picture of the window `view`, whose page is laid out `width` by `height` CSS
-    /// pixels.
+    /// pixels. The newest one is kept while any window watches, for a window that comes later:
+    /// the browser sends a picture only when the page changes, so on a still page that window
+    /// would wait for one that never comes.
     pub(crate) fn frame(&self, jpeg: &str, width: f64, height: f64, view: &str) {
         let line = json!({
             "kind": "frame",
@@ -138,7 +147,21 @@ impl Screen {
             "height": height,
             "view": view,
         });
-        let _ = self.out.send(Arc::from(line.to_string()));
+        let line: Arc<str> = Arc::from(line.to_string());
+        if self.watched() {
+            *self.newest.lock().expect("unpoisoned") = Some(Newest {
+                view: view.to_owned(),
+                line: Arc::clone(&line),
+            });
+        }
+        let _ = self.out.send(line);
+    }
+
+    fn newest_of(&self, state: &Value) -> Option<Arc<str>> {
+        let newest = self.newest.lock().expect("unpoisoned");
+        let newest = newest.as_ref()?;
+        (state.get("view").and_then(Value::as_str) == Some(newest.view.as_str()))
+            .then(|| Arc::clone(&newest.line))
     }
 
     pub(crate) fn pointer(&self, x: f64, y: f64) {
@@ -187,7 +210,7 @@ impl Screen {
             return;
         }
         let mut out = self.out.subscribe();
-        let state = self.state.lock().expect("unpoisoned").to_string();
+        let state = self.state.lock().expect("unpoisoned").clone();
         if write
             .write_all(format!("{state}\n").as_bytes())
             .await
@@ -195,8 +218,15 @@ impl Screen {
         {
             return;
         }
-        if self.watching.fetch_add(1, Ordering::SeqCst) == 0 {
+        let first = self.watching.fetch_add(1, Ordering::SeqCst) == 0;
+        if first {
             let _ = self.asks.send(Ask::Watch(true));
+        } else if let Some(newest) = self.newest_of(&state)
+            && (write.write_all(newest.as_bytes()).await.is_err()
+                || write.write_all(b"\n").await.is_err())
+        {
+            self.left();
+            return;
         }
         let asks = self.asks.clone();
         let mut heard = tokio::spawn(async move {
@@ -227,7 +257,12 @@ impl Screen {
             }
         }
         heard.abort();
+        self.left();
+    }
+
+    fn left(&self) {
         if self.watching.fetch_sub(1, Ordering::SeqCst) == 1 {
+            *self.newest.lock().expect("unpoisoned") = None;
             let _ = self.asks.send(Ask::Watch(false));
         }
     }

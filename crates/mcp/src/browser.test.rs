@@ -5319,6 +5319,67 @@ async fn two_runs_browse_at_once_each_in_a_tab_of_its_own() {
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn every_tab_is_drawn_while_other_runs_have_tabs_too() {
+    let browser = browser();
+    let (running, main) = browser.open(&Tab::Main).await.expect("started");
+    let runs = [
+        Tab::Run(String::from("mail")),
+        Tab::Run(String::from("news")),
+    ];
+    let mut tabs = vec![(Tab::Main, main)];
+    for run in runs {
+        let (_, open) = browser.open(&run).await.expect("a tab of its own");
+        tabs.push((run, open));
+    }
+    for (tab, open) in &tabs {
+        Page::new(&running, open)
+            .go(&titled("Page"))
+            .await
+            .expect("opened");
+        let drawn = in_tab(
+            &running,
+            tab,
+            "Promise.race([new Promise(done => requestAnimationFrame(() => done('drawn'))), \
+             new Promise(done => setTimeout(() => done('never drawn'), 3000))])\
+             .then(drawn => `${document.visibilityState}, ${drawn}`)",
+        )
+        .await;
+
+        assert_eq!(drawn, "visible, drawn", "{tab:?}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn the_owner_sees_the_page_they_take_while_another_run_has_a_tab() {
+    let mut window = watched(&[], None).await;
+    window.open(&titled("Main")).await;
+    let (running, _other) = window
+        .browser
+        .open(&Tab::Run(String::from("mail")))
+        .await
+        .expect("a tab");
+    let main = running.tabs.of_tab(&Tab::Main).expect("the main tab");
+
+    window.took().await;
+    let mut line = String::new();
+    while time::timeout(
+        Duration::from_millis(500),
+        window.lines.read_line(&mut line),
+    )
+    .await
+    .is_ok()
+    {
+        line.clear();
+    }
+    in_page(&running, "document.body.textContent = 'Changed'").await;
+
+    let (frame, _) = window.next_frame().await;
+    assert_eq!(frame["view"], main.own.target.as_str());
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
 async fn a_tab_closes_only_the_windows_its_own_page_opened() {
     let browser = browser();
     let (running, main) = browser.open(&Tab::Main).await.expect("started");
