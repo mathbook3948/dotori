@@ -821,6 +821,10 @@ async fn two_pcs_linked_only_through_a_third_see_each_others_conversation() {
     ready(&mut here).await;
     there.say("안녕").await;
     there.reply(model::OTHER).await;
+    here.until("the owner's words typed on the other end", |event| {
+        matches!(event, ToWindow::Owner { text, .. } if text == "안녕").then_some(())
+    })
+    .await;
     here.until(
         "the reply on the PC linked only through the middle",
         |event| matches!(event, ToWindow::Reply { text, .. } if text == model::OTHER).then_some(()),
