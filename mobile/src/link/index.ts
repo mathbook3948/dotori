@@ -10,6 +10,7 @@ const LATER = "later";
 const BACKLOG = "backlog";
 const MORE = "more";
 const SILENT = "silent";
+const DROPS = "drops";
 const PLACES = "places";
 
 function asked(): URLSearchParams {
@@ -36,5 +37,6 @@ export const pairing = fakePairing(
     backlog: Number(params.get(BACKLOG) ?? 0),
     more: Number(params.get(MORE) ?? 0),
     silent: params.has(SILENT),
+    drops: params.has(DROPS) ? Number(params.get(DROPS)) : null,
   },
 );

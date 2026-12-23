@@ -242,6 +242,25 @@ test("the PC sending everything again replaces the lines and keeps the reply", (
   });
 });
 
+test("what shows stays until the PC has sent everything again, then changes once", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link);
+  const seen: (readonly string[])[] = [];
+  store.subscribe(() => {
+    seen.push(store.snapshot().items.map((item) => item.id));
+  });
+  fake.send({ kind: "line", line: line("1", "owner", "hi") });
+  fake.send({ kind: "line", line: line("2", "assistant", "hi?") });
+  seen.length = 0;
+  fake.send({ kind: "again" });
+  fake.send({ kind: "line", line: line("1", "owner", "hi") });
+  fake.send({ kind: "line", line: line("2", "assistant", "hi?") });
+  fake.send({ kind: "line", line: line("3", "owner", "bye") });
+  expect(store.snapshot().items.map((item) => item.id)).toEqual(["1", "2"]);
+  fake.send({ kind: "live", at: null });
+  expect(seen).toEqual([["1", "2", "3"]]);
+});
+
 test("the first line of each day carries its day, read when the lines change", () => {
   const fake = recordingLink();
   const now = new Date(2026, 11, 19, 12);
@@ -369,6 +388,7 @@ test("a card answered elsewhere, or too late, shows how it ended", () => {
     "waiting",
   ]);
   send({ kind: "again" });
+  send({ kind: "live", at: null });
   expect(store.snapshot().items).toEqual([]);
   unsubscribe();
 });

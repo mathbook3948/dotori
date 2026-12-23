@@ -30,6 +30,9 @@ const WRAP_TALK = [
 ];
 const LONG_RECORD = 2000;
 const SETTLE_MS = 10_000;
+const DROPS_MS = 4_000;
+const FRAMES = 24;
+const FRAME_MS = 500;
 const SHADE_SIDE = 16;
 const DARK_TRIES = 120;
 const DARK_EVERY_MS = 250;
@@ -72,6 +75,7 @@ type Shot = {
   readonly text: string;
   readonly resized?: string;
   readonly languages?: string;
+  readonly frames?: number;
 };
 
 const { positionals } = parseArgs({
@@ -263,6 +267,12 @@ async function iosShot(): Promise<void> {
     },
     { name: "long", asked: `&backlog=${String(LONG_RECORD)}`, text: IOS_TEXT },
     {
+      name: "again",
+      asked: `&backlog=${String(LONG_RECORD)}&drops=${String(DROPS_MS)}`,
+      text: IOS_TEXT,
+      frames: FRAMES,
+    },
+    {
       name: "device-ko",
       asked: "&silent=1",
       languages: "(ko)",
@@ -293,7 +303,7 @@ async function iosShot(): Promise<void> {
   ];
   const scratch = await mkdtemp(join(tmpdir(), "dotori-shade-"));
   try {
-    for (const { name, asked, text, languages, resized } of shots) {
+    for (const { name, asked, text, languages, resized, frames } of shots) {
       await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
       await $`xcrun simctl ui ${udid} content_size ${text}`;
       await $`xcrun simctl ui ${udid} appearance light`;
@@ -306,6 +316,13 @@ async function iosShot(): Promise<void> {
         await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url} -AppleLanguages ${languages}`;
       }
       await built.past(before);
+      if (frames !== undefined) {
+        for (let frame = 0; frame < frames; frame += 1) {
+          await taken(udid, `ios-${name}-${String(frame).padStart(2, "0")}`);
+          await Bun.sleep(FRAME_MS);
+        }
+        continue;
+      }
       await Bun.sleep(SETTLE_MS);
       if (resized !== undefined) {
         await $`xcrun simctl ui ${udid} content_size ${resized}`;
