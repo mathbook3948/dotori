@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 use std::time::Instant;
 
+use bound::Bound;
 use dotori_core::clock::now_ms;
 use dotori_core::tool::Told;
 use dotori_secret::Secret;
@@ -188,11 +189,17 @@ pub trait Logins: Send + Sync + std::fmt::Debug {
 pub struct LoginCopy {
     pub at: i64,
     pub cookies: Secret<Vec<Value>>,
+    /// The sites whose cookies are not in the copy, as their logins are bound to the PC that
+    /// made it. A browser that takes the copy keeps its own cookies for them.
+    #[serde(default)]
+    pub stayed: Vec<String>,
 }
 
 impl PartialEq for LoginCopy {
     fn eq(&self, other: &Self) -> bool {
-        self.at == other.at && self.cookies.expose() == other.cookies.expose()
+        self.at == other.at
+            && self.cookies.expose() == other.cookies.expose()
+            && self.stayed == other.stayed
     }
 }
 
@@ -219,6 +226,7 @@ pub struct Browser {
     card: std::sync::Mutex<Option<Waiting>>,
     next_card: AtomicU64,
     hidden: Arc<std::sync::Mutex<Hidden>>,
+    bound: Arc<Bound>,
     carried: std::sync::Mutex<Option<Carried>>,
     pending: Arc<std::sync::Mutex<Option<Pending>>>,
     news: std::sync::Mutex<Vec<String>>,
@@ -324,6 +332,7 @@ impl Browser {
             card: std::sync::Mutex::new(None),
             next_card: AtomicU64::new(card_start()),
             hidden: Arc::default(),
+            bound: Arc::default(),
             carried: std::sync::Mutex::new(None),
             pending: Arc::default(),
             news: std::sync::Mutex::default(),
@@ -489,7 +498,7 @@ impl Browser {
             return;
         };
         let mut every = time::interval(LOGINS_EVERY);
-        let mut written: Option<Vec<Value>> = None;
+        let mut written: Option<(Vec<Value>, Vec<String>)> = None;
         loop {
             every.tick().await;
             if !holds() {
@@ -499,24 +508,31 @@ impl Browser {
                 Some(running) if running.cdp.open() => Arc::clone(&running.cdp),
                 _ => continue,
             };
-            take_logins(&cdp, logins.as_ref()).await;
+            take_logins(&cdp, logins.as_ref(), &self.bound.sites()).await;
             let Ok(reply) = cdp.send("Storage.getCookies", json!({}), None).await else {
                 continue;
             };
-            let cookies = reply
+            let here = self.bound.sites();
+            let cookies: Vec<Value> = reply
                 .get("cookies")
                 .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .filter(|cookie| !here.hold_cookie(cookie))
                 .cloned()
-                .unwrap_or_default();
-            if written.as_ref() == Some(&cookies) {
+                .collect();
+            let now = (cookies, here.names());
+            if written.as_ref() == Some(&now) {
                 continue;
             }
             let copy = LoginCopy {
                 at: now_ms(),
-                cookies: Secret::new(cookies.clone()),
+                cookies: Secret::new(now.0.clone()),
+                stayed: now.1.clone(),
             };
             match logins.keep_ours(&copy) {
-                Ok(()) => written = Some(cookies),
+                Ok(()) => written = Some(now),
                 Err(error) => eprintln!("dotori: the browser's logins were not kept: {error}"),
             }
         }
@@ -626,6 +642,7 @@ async fn fit_in(cdp: &Cdp, session: &str, fit: Fit) -> Result<(), String> {
 }
 
 mod agent;
+mod bound;
 mod dialogs;
 mod documents;
 mod events;
