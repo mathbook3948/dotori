@@ -43,6 +43,14 @@ const BLANK: Looked = {
   answered: true,
 };
 
+export function arrivedFind(looked: Looked): Looked | null {
+  return looked.answered || looked.hits.length > 0 ? looked : null;
+}
+
+export function arrivedPast(opened: Opened | null): Opened | null {
+  return opened !== null && opened.arrived ? opened : null;
+}
+
 export function soughtLine(opened: Opened): string {
   return `${opened.id}:${String(opened.nth)}`;
 }

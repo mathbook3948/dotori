@@ -1385,6 +1385,54 @@ test("scrolling up from a found line reads further back", async () => {
   );
 });
 
+test("searching waits while the PC has not answered", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?quiet=1", { scheme: "light", scale: 1 });
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-find").click();
+  await page.getByTestId("find-blank").waitFor();
+  await page.getByTestId("find-input").fill("가족 여행");
+  await page.getByTestId("page-waiting").waitFor();
+  expect((await settledBox(page.getByTestId("find-input"))).y).toBeGreaterThan(
+    PHONE.height - 120,
+  );
+});
+
+test("searching says the PC is away once cut off", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?away=1", { scheme: "light", scale: 1 });
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-find").click();
+  await page.getByTestId("find-blank").waitFor();
+  await page.getByTestId("find-input").fill("가족 여행");
+  await page.getByTestId("page-away").waitFor();
+  expect((await settledBox(page.getByTestId("find-input"))).y).toBeGreaterThan(
+    PHONE.height - 120,
+  );
+});
+
+test("a past conversation waits while the PC has not answered", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?quiet=1", { scheme: "light", scale: 1 });
+  await page.goto(new URL("/past?quiet=1", page.url()).href);
+  await page.getByTestId("page-waiting").waitFor();
+});
+
+test("a past conversation says the PC is away once cut off", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?away=1", { scheme: "light", scale: 1 });
+  await page.goto(new URL("/past?away=1", page.url()).href);
+  await page.getByTestId("page-away").waitFor();
+});
+
 async function settledBox(locator: Locator) {
   let last = await locator.boundingBox();
   for (let tries = 0; tries < 40; tries += 1) {

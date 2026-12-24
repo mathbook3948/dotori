@@ -1064,6 +1064,7 @@ function sheet(scheme: Scheme) {
       gap: spacing.sm,
       paddingHorizontal: spacing.lg,
     },
+    findBody: { flex: 1 },
     findBlank: { flex: 1, alignItems: "center", justifyContent: "center" },
     findHits: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
     findHit: { gap: spacing.ring, paddingVertical: spacing.md },

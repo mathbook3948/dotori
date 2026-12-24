@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Finds, Hit, Link, LinkEvent, PastLine } from "../link/link";
-import { findStore, soughtLine } from "./store";
+import { arrival } from "../page/arrival";
+import { arrivedFind, arrivedPast, findStore, soughtLine } from "./store";
 
 function finding() {
   const said: string[] = [];
@@ -187,4 +188,81 @@ test("what was asked before anything listened, or before the PC came back, is as
   });
   send({ kind: "again" });
   expect(asked).toEqual(["find:tea:", "past:m:around", "past:m:around"]);
+});
+
+test("an opened past conversation waits or shows PC away until its lines arrive", () => {
+  const { link, send } = finding();
+  const store = findStore(link);
+  store.subscribe(() => {});
+  expect(arrivedPast(store.snapshot().opened)).toBeNull();
+  expect(arrival(arrivedPast(store.snapshot().opened), "open")).toEqual({
+    kind: "waiting",
+  });
+  expect(arrival(arrivedPast(store.snapshot().opened), "lost")).toEqual({
+    kind: "away",
+  });
+
+  store.open(hit("m"));
+  expect(arrivedPast(store.snapshot().opened)).toBeNull();
+  expect(arrival(arrivedPast(store.snapshot().opened), "open")).toEqual({
+    kind: "waiting",
+  });
+  expect(arrival(arrivedPast(store.snapshot().opened), "lost")).toEqual({
+    kind: "away",
+  });
+
+  send({
+    kind: "past",
+    id: "m",
+    toward: "around",
+    run: { lines: [said("m")], older: null, newer: null, failed: null },
+  });
+  const arrived = arrivedPast(store.snapshot().opened);
+  expect(arrived?.lines.map((one) => one.id)).toEqual(["m"]);
+  expect(arrived).not.toBeNull();
+  if (arrived !== null) {
+    expect(arrival(arrived, "lost")).toEqual({
+      kind: "here",
+      value: arrived,
+      away: true,
+    });
+  }
+
+  store.open(hit("n"));
+  expect(arrivedPast(store.snapshot().opened)).toBeNull();
+});
+
+test("a search without hits yet waits or shows PC away until answered, while keeping hits shown when refined", () => {
+  const { link, send } = finding();
+  const store = findStore(link);
+  store.subscribe(() => {});
+  store.search("tea");
+  expect(arrivedFind(store.snapshot().looked)).toBeNull();
+  expect(arrival(arrivedFind(store.snapshot().looked), "open")).toEqual({
+    kind: "waiting",
+  });
+  expect(arrival(arrivedFind(store.snapshot().looked), "lost")).toEqual({
+    kind: "away",
+  });
+
+  send({
+    kind: "found",
+    query: "tea",
+    before: null,
+    found: found(["a"], null),
+  });
+  const first = arrivedFind(store.snapshot().looked);
+  expect(first?.hits.map((one) => one.record)).toEqual(["a"]);
+
+  store.search("tea cup");
+  expect(
+    arrivedFind(store.snapshot().looked)?.hits.map((one) => one.record),
+  ).toEqual(["a"]);
+
+  store.search("");
+  store.search("milk");
+  expect(arrivedFind(store.snapshot().looked)).toBeNull();
+  expect(arrival(arrivedFind(store.snapshot().looked), "lost")).toEqual({
+    kind: "away",
+  });
 });

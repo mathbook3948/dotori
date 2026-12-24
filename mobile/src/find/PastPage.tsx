@@ -7,10 +7,11 @@ import { KEEPS_PLACE, sheets } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
 import { chat } from "../chat";
 import type { PastLine } from "../link/link";
+import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
 import { useListEnd } from "../page/end";
 import { placed, useScheme } from "../theme";
-import { soughtLine, type Opened } from "./store";
+import { arrivedPast, soughtLine, type Opened } from "./store";
 import { find } from ".";
 
 const NO_PICTURES: ReadonlyMap<string, string> = new Map();
@@ -32,11 +33,16 @@ export function PastPage() {
             : dayName(new Date(found.line.at), new Date())
         }
       />
-      {opened === null ? null : opened.failed !== null ? (
-        <EmptyCard testID="past-failed" said={opened.failed} />
-      ) : (
-        <Run opened={opened} />
-      )}
+      <Arrived
+        value={arrivedPast(opened)}
+        render={(arrived) =>
+          arrived.failed !== null ? (
+            <EmptyCard testID="past-failed" said={arrived.failed} />
+          ) : (
+            <Run opened={arrived} />
+          )
+        }
+      />
     </SafeAreaView>
   );
 }

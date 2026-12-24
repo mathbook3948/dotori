@@ -11,12 +11,13 @@ import { Glass } from "../chat/Glass";
 import { ICON, sheets, type Sheet } from "../chat/look";
 import { tick } from "../feel";
 import type { Hit } from "../link/link";
+import { Arrived } from "../page/Arrived";
 import { EmptyPart } from "../page/Empty";
 import { EMPTY_ICON } from "../page/look";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { marked } from "./marked";
-import type { Looked } from "./store";
+import { arrivedFind, type Looked } from "./store";
 import { PAST } from "./where";
 import { find } from ".";
 
@@ -44,7 +45,9 @@ export function FindPage() {
         keyboardVerticalOffset={-insets.bottom}
         style={styles.screen}
       >
-        <Found looked={looked} styles={styles} scheme={scheme} />
+        <View style={styles.findBody}>
+          <Found looked={looked} styles={styles} scheme={scheme} />
+        </View>
         <SafeAreaView edges={["bottom"]} style={styles.findBar}>
           <View style={styles.findField}>
             <Glass styles={styles} scheme={scheme} shape="findGlass">
@@ -91,18 +94,8 @@ function Found({
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
-  if (looked.failed !== null) {
+  if (looked.query.trim() === "") {
     return (
-      <EmptyPart
-        testID="find-failed"
-        icon="search"
-        title={looked.failed}
-        hint=""
-      />
-    );
-  }
-  if (looked.query.trim() === "" || !looked.answered) {
-    return looked.hits.length === 0 ? (
       <View testID="find-blank" style={styles.findBlank}>
         <Ionicons
           name="search"
@@ -110,14 +103,31 @@ function Found({
           color={palettes[scheme].muted}
         />
       </View>
-    ) : (
-      <Hits looked={looked} styles={styles} />
     );
   }
-  return looked.hits.length === 0 ? (
-    <EmptyPart testID="find-none" icon="search" title={looked.none} hint="" />
-  ) : (
-    <Hits looked={looked} styles={styles} />
+  return (
+    <Arrived
+      value={arrivedFind(looked)}
+      render={(arrived) =>
+        arrived.failed !== null ? (
+          <EmptyPart
+            testID="find-failed"
+            icon="search"
+            title={arrived.failed}
+            hint=""
+          />
+        ) : arrived.hits.length === 0 ? (
+          <EmptyPart
+            testID="find-none"
+            icon="search"
+            title={arrived.none}
+            hint=""
+          />
+        ) : (
+          <Hits looked={arrived} styles={styles} />
+        )
+      }
+    />
   );
 }
 
