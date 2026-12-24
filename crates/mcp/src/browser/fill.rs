@@ -459,7 +459,7 @@ impl Browser {
             Err(keeping) => keeping,
             Ok((accounts, account)) => match ran.login {
                 Some(Login::Past) => match accounts.keep(&account) {
-                    Ok(()) => Keeping::Kept(account.site),
+                    Ok(linked) => Keeping::Kept(account.site, linked),
                     Err(error) => Keeping::Failed(error),
                 },
                 Some(Login::Asks) => Keeping::Refused(account.site),

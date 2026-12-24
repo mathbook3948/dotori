@@ -13,6 +13,7 @@ use dotori_core::clock::now_ms;
 use dotori_core::tool::Told;
 use dotori_mcp::card::Account;
 use dotori_mcp::card::Accounts;
+use dotori_mcp::card::Linked;
 use dotori_secret::Secret;
 
 use crate::secrets;
@@ -39,8 +40,14 @@ impl Accounts for VaultAccounts {
             .collect())
     }
 
-    fn keep(&self, account: &Account) -> Result<(), String> {
-        let same: Vec<String> = every(&self.vault)?
+    fn keep(&self, account: &Account) -> Result<Linked, String> {
+        let held = every(&self.vault)?;
+        let linked = if held.is_empty() {
+            Linked::First
+        } else {
+            Linked::More
+        };
+        let same: Vec<String> = held
             .into_iter()
             .filter(|(_, kept)| kept.origin == account.origin && kept.id == account.id)
             .map(|(name, _)| name)
@@ -59,7 +66,7 @@ impl Accounts for VaultAccounts {
         for older in same.iter().skip(1) {
             self.vault.remove(older, now_ms())?;
         }
-        Ok(())
+        Ok(linked)
     }
 
     fn room(&self, origin: &str) -> Result<(), String> {
