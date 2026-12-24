@@ -57,6 +57,7 @@ import {
   sheets,
 } from "./look";
 import { Glass } from "./Glass";
+import { GlassButton } from "./GlassButton";
 import { quotedLine } from "./quote";
 import { runs, waitsOnOwner, type Frame, type Item, type Point } from "./store";
 import { connection } from "../pc";
@@ -410,28 +411,15 @@ export function Chat() {
                   behind={behind}
                 />
                 <View style={styles.menuSpot}>
-                  <Glass
-                    styles={styles}
+                  <GlassButton
+                    testID="menu"
+                    label={words.menu}
+                    icon="menu"
                     scheme={scheme}
-                    shape="roundButton"
-                    interactive
+                    onPress={openMenu}
+                    expanded={siding.open}
                     behind={behind}
-                  >
-                    <Pressable
-                      testID="menu"
-                      accessibilityRole="button"
-                      accessibilityLabel={words.menu}
-                      accessibilityState={{ expanded: siding.open }}
-                      onPress={openMenu}
-                      style={styles.roundPress}
-                    >
-                      <Ionicons
-                        name="menu"
-                        size={ICON}
-                        color={palettes[scheme].text}
-                      />
-                    </Pressable>
-                  </Glass>
+                  />
                 </View>
               </View>
             </SafeAreaView>

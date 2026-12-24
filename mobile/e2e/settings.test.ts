@@ -272,3 +272,32 @@ test("another provider takes its own model, and an effort it lacks goes away", a
   await showing(page, "setting-chat_model", "모델을 선택해 주세요");
   expect(await page.getByTestId("setting-effort").count()).toBe(0);
 });
+
+test("a row that has run behind the page head still takes a press", async () => {
+  const page = await opened("");
+  await went(page, { name: "settings", steps: ["menu", "place-settings"] });
+  await page.setViewportSize({ width: 390, height: 480 });
+  const row = page.getByTestId("settings-instructions");
+  await row.waitFor();
+  const box = await row.boundingBox();
+  const head = await page
+    .getByTestId("back")
+    .filter({ visible: true })
+    .boundingBox();
+  if (box === null || head === null) {
+    throw new Error("the row and the head were not drawn");
+  }
+  const middle = head.y + head.height / 2;
+  await page.mouse.move(box.x + box.width / 2, box.y);
+  await page.mouse.wheel(0, box.y + box.height / 2 - middle);
+  await page.waitForFunction(
+    ([id, y]) => {
+      const drawn = document.querySelector(`[data-testid="${id}"]`);
+      const top = drawn?.getBoundingClientRect().top ?? Infinity;
+      return top < y;
+    },
+    ["settings-instructions", middle] as const,
+  );
+  await page.mouse.click(box.x + box.width / 2, middle);
+  await page.getByTestId("setting-page").waitFor();
+});

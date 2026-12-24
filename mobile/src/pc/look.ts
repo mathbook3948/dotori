@@ -1,9 +1,5 @@
 import { StyleSheet } from "react-native";
-import { palettes, rounded, spacing } from "../theme";
-
-const BUTTON = 36;
-
-export const SCAN_ICON = 24;
+import { palettes, spacing } from "../theme";
 
 const night = palettes.dark;
 
@@ -17,15 +13,5 @@ export const scanSheet = StyleSheet.create({
     right: 0,
     paddingHorizontal: spacing.xl,
   },
-  close: {
-    width: BUTTON + spacing.sm,
-    height: BUTTON + spacing.sm,
-    marginTop: spacing.sm,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: rounded.full,
-    backgroundColor: night.bubble,
-  },
+  close: { alignSelf: "flex-start", marginTop: spacing.sm },
 });
-
-export const SCAN_INK = night.text;

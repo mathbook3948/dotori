@@ -4,11 +4,11 @@ import { Character } from "../character/Character";
 import { moves } from "../character/look";
 import type { SettingsPage, SettingsPart, SettingsRow } from "../link/link";
 import { Arrived } from "../page/Arrived";
-import { useListEnd } from "../page/end";
+import { useListEnd, useHeadRoom } from "../page/end";
 import { ABOUT_FACE, pageSheets } from "../page/look";
 import { Page } from "../page/Page";
 import { Group } from "../page/Rows";
-import { palettes, placed, useScheme } from "../theme";
+import { palettes, placed, spacing, useScheme } from "../theme";
 import { words } from "../words";
 import { SettingRow } from "./PartPage";
 import { PC_ROW } from "./where";
@@ -78,6 +78,7 @@ function Cards({
   const scheme = useScheme();
   const styles = pageSheets[scheme];
   const end = useListEnd();
+  const { room, lift } = useHeadRoom();
   return (
     <FlatList
       data={cardsOf(about, general)}
@@ -104,7 +105,11 @@ function Cards({
       ItemSeparatorComponent={() => <View style={styles.gap} />}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="interactive"
-      contentContainerStyle={[styles.list, placed({ paddingBottom: end })]}
+      style={placed({ marginTop: lift })}
+      contentContainerStyle={[
+        styles.list,
+        placed({ paddingTop: room + spacing.sm, paddingBottom: end }),
+      ]}
     />
   );
 }
