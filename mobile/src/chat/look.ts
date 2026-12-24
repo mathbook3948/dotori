@@ -1349,6 +1349,6 @@ export type Sheet = ReturnType<typeof sheet>;
 
 export const sheets = { light: sheet("light"), dark: sheet("dark") };
 
-export const HEAD = PLATE - 2 * spacing.sm;
+export const HEAD = size.picture;
 
 export const head = moves(HEAD);
