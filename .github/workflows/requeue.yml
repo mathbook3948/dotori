@@ -19,15 +19,38 @@ jobs:
       actions: write
       checks: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Skip runs dropped before any job was created, such as concurrency-superseded runs
+        id: jobs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?filter=latest&per_page=1" --jq '.total_count')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+      - if: steps.jobs.outputs.count != '0'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+      - if: steps.jobs.outputs.count != '0'
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
           version: 2026.12.10
           install_args: rust
           cache: false
-      - name: Start the run's jobs again when a missing runner is all that stopped them
+      - if: steps.jobs.outputs.count != '0'
+        name: Build xtask dependencies without debug info
+        shell: bash
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+      - if: steps.jobs.outputs.count != '0'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: scope-xtask
+          save-if: false
+      - if: steps.jobs.outputs.count != '0'
+        name: Start the run's jobs again when a missing runner is all that stopped them
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.event.workflow_run.id }}

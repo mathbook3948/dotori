@@ -1,0 +1,190 @@
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: "false"
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
+
+jobs:
+  mobile-windows:
+    name: mobile (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          cache: false
+          version: 2026.12.10
+          install_args: bun
+      - run: mise run mobile
+
+  android-windows:
+    name: android (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          cache: false
+          version: 2026.12.10
+          install_args: rust bun
+      - run: New-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 0 -PropertyType DWORD -Force
+      - run: rustup target add aarch64-linux-android
+      - name: Build the dependencies without debug info too, which no step here reads and which doubles what the cache holds
+        shell: bash
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: android-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - name: Restore the binding generator's built program, so only a new version of it is compiled
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: generator
+        with:
+          path: target/ubrn-cli/kept
+          key: ubrn-${{ runner.os }}-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
+      - run: cargo install cargo-ndk --version 4.1.2 --locked
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-disabled: true
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
+        with:
+          key: android-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: android-${{ runner.os }}-
+          append-timestamp: false
+          max-size: 2G
+          evict-old-files: job
+          save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build the app, telling ccache to know the compiler by its bytes, since the NDK is installed anew on each run and its file times change
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: mise run mobile-android
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.generator.outputs.cache-hit != 'true' && hashFiles('target/ubrn-cli/kept/from') != '' }}
+        with:
+          path: target/ubrn-cli/kept
+          key: ${{ steps.generator.outputs.cache-primary-key }}
+
+  ios:
+    name: ios (shots)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          cache: false
+          version: 2026.12.10
+          install_args: rust bun
+      - run: rustup target add aarch64-apple-ios-sim
+      - name: Build the dependencies without debug info too, which no step here reads and which doubles what the cache holds
+        shell: bash
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ios-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
+          save-if: false
+      - name: Restore the binding generator's built program, so only a new version of it is compiled
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: generator
+        with:
+          path: target/ubrn-cli/kept
+          key: ubrn-${{ runner.os }}-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: pods
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: cocoapods-${{ hashFiles('mobile/bun.lock') }}
+          restore-keys: cocoapods-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: bun
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('mobile/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
+        with:
+          key: ios-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: ios-${{ runner.os }}-
+          append-timestamp: false
+          max-size: 2G
+          evict-old-files: job
+          save: false
+      - name: Point ccache's default folder at the one the cache step saves, since React Native's compiler wrapper reads its own config
+        run: |
+          folder="${XDG_CACHE_HOME:-$HOME/Library/Caches}/ccache"
+          mkdir -p "$(dirname "$folder")" "$GITHUB_WORKSPACE/.ccache"
+          rm -rf "$folder"
+          ln -s "$GITHUB_WORKSPACE/.ccache" "$folder"
+      - name: Start the simulator now, so it boots while the app builds
+        run: bun tools/device.ts ios-boot
+        working-directory: mobile
+      - run: mise run mobile-ios
+        env:
+          USE_CCACHE: "1"
+          CCACHE_BINARY: /opt/homebrew/bin/ccache
+      - run: bun tools/device.ts ios-shot
+        working-directory: mobile
+        timeout-minutes: 15
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ios-shots
+          path: mobile/shots/
+
+  report:
+    name: Open an issue while nightly fails, and close it once nightly passes again
+    needs: [mobile-windows, android-windows, ios]
+    if: ${{ always() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || !(contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped'))) }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: The nightly workflow fails on main
+        run: |
+          open=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq "[.[] | select(.title == \"$TITLE\") | .number][0] // empty")
+          if [ "$RESULT" = success ]; then
+            [ -n "$open" ] || exit 0
+            gh api "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="nightly passes again at $GITHUB_SHA: $RUN" > /dev/null
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$open" -f state=closed > /dev/null
+            exit 0
+          fi
+          failed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure") | "- [\(.name)](\(.html_url))"')
+          body=$(printf '%s\n\nCommit %s\n\n%s\n' "$RUN" "$GITHUB_SHA" "$failed")
+          if [ -n "$open" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="$body" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$TITLE" -f body="$body" > /dev/null
+          fi

@@ -16,13 +16,14 @@ use crate::publish::GitHub;
 const PAGE: usize = 100;
 const SAVING_REF: &str = "refs/heads/main";
 
-const REPLACED_BY_NEWER: [&str; 6] = [
+const REPLACED_BY_NEWER: [&str; 7] = [
     "v0-rust-",
     "ccache-",
     "cocoapods-",
     "gradle-home-",
     "ubrn-",
     "bun-",
+    "playwright-",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]

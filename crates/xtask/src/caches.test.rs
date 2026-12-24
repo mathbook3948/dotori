@@ -367,3 +367,15 @@ fn pruning_lists_only_what_main_saved() {
         assert!(asked.contains("ref=refs/heads/main"), "{asked}");
     }
 }
+
+#[test]
+fn an_older_playwright_cache_is_deleted_when_a_newer_lockfile_replaces_it() {
+    let mut github = Fake::default();
+    github.on_main("playwright-Linux-11111111", "playwright", 1);
+    github.on_main("playwright-Linux-22222222", "playwright", 2);
+
+    let deleted = prune(&mut github, REPO).unwrap();
+
+    assert_eq!(deleted, ["playwright-Linux-11111111"]);
+    assert_eq!(github.names(), ["playwright-Linux-22222222"]);
+}

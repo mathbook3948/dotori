@@ -15,10 +15,10 @@ on:
       - crates/connectors/src/channel/app/**
       - Cargo.toml
       - Cargo.lock
-      - guards/**
+      - guards/mobile-deps.txt
+      - guards/mobile-entries.txt
       - DESIGN.md
       - mise.toml
-      - sgconfig.yml
       - .github/workflows/mobile.yml
   pull_request:
     paths:
@@ -33,10 +33,10 @@ on:
       - crates/connectors/src/channel/app/**
       - Cargo.toml
       - Cargo.lock
-      - guards/**
+      - guards/mobile-deps.txt
+      - guards/mobile-entries.txt
       - DESIGN.md
       - mise.toml
-      - sgconfig.yml
       - .github/workflows/mobile.yml
 
 permissions:
@@ -56,6 +56,9 @@ jobs:
   scope:
     runs-on: ubuntu-latest
     outputs:
+      js: ${{ steps.files.outputs.js }}
+      native: ${{ steps.files.outputs.native }}
+      android: ${{ steps.files.outputs.android }}
       ios: ${{ steps.files.outputs.ios }}
       compiled: ${{ steps.files.outputs.compiled }}
     steps:
@@ -63,115 +66,60 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Find whether the pull request touches what only the iOS build and its screenshots check, or only the Rust under the phone library, which compiling it for iOS on Linux checks
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          cache: false
+          version: 2026.12.10
+          install_args: rust
+      - name: Build xtask dependencies without debug info
+        shell: bash
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: scope-xtask
+          save-if: false
+      - name: Find which mobile jobs this change affects
         id: files
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.number }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
-            echo "ios=true" >> "$GITHUB_OUTPUT"
-            echo "compiled=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files?per_page=100" --paginate \
-            --jq '.[] | .filename, (.previous_filename // empty)')
-          count=$(grep -c . <<<"$files" || true)
-          linked=$(cargo metadata --no-deps --format-version 1 --offline | python3 -c '
-          import json, os, sys
-          meta = json.load(sys.stdin)
-          packages = {package["name"]: package for package in meta["packages"]}
-          seen, todo = {"dotori-mobile-ffi"}, ["dotori-mobile-ffi"]
-          while todo:
-              for dependency in packages[todo.pop()]["dependencies"]:
-                  name = dependency.get("package") or dependency["name"]
-                  if dependency.get("path") and name in packages and name not in seen and dependency["kind"] != "dev":
-                      seen.add(name)
-                      todo.append(name)
-          for name in sorted(seen):
-              print(os.path.relpath(os.path.dirname(packages[name]["manifest_path"]), meta["workspace_root"]))
-          ')
-          [ -n "$linked" ] || { echo "no crates found for the phone's link"; exit 1; }
-          from_rust=$(grep -F -f <(sed 's|$|/|' <<<"$linked") <<<"$files" | grep -E '^crates/[^/]+/' || true)
-          bound=$(grep -E '^crates/mobile-ffi/' <<<"$from_rust" || true)
-          if [ -n "$from_rust" ] && grep -q '^mobile/' <<<"$files"; then
-            bound=$from_rust
-          fi
-          native=$(grep -E \
-            -e '^mobile/(src|app)/.*\.(native|ios)\.tsx?$' \
-            -e '^mobile/src/words\.ts$' \
-            -e '^mobile/src/(ink|theme|theme\.gen)\.ts$' \
-            -e '^mobile/tools/(device|ffi|ubrn)\.ts$' \
-            -e '^mobile/tools/ubrn\.Cargo\.lock$' \
-            -e '^mobile/[^/]+$' \
-            -e '^mobile/(plugins|link|native|modules|ios)/' \
-            -e '^crates/app/fonts/' \
-            -e '^(Cargo\.toml|mise\.toml|\.github/workflows/mobile\.yml)$' \
-            <<<"$files" | grep -Ev '\.(test\.tsx?|md)$' || true)
-          animated=$(grep -E '^mobile/(src|app)/.*\.tsx?$' <<<"$files" | grep -Ev '\.test\.tsx?$' \
-            | while read -r file; do [ -f "$file" ] && grep -l 'react-native-reanimated' "$file"; done || true)
-          locked=""
-          if grep -qx Cargo.lock <<<"$files"; then
-            git show HEAD^1:Cargo.lock > "$RUNNER_TEMP/base.lock"
-            locked=$(cargo metadata --no-deps --format-version 1 --offline | python3 -c '
-          import json, sys, tomllib
-          meta = json.load(sys.stdin)
-          normal = {
-              package["name"]: {dependency["name"] for dependency in package["dependencies"] if dependency["kind"] != "dev"}
-              for package in meta["packages"]
-          }
-          def reached(path):
-              with open(path, "rb") as file:
-                  packages = tomllib.load(file).get("package", [])
-              named = {}
-              for package in packages:
-                  named.setdefault(package["name"], []).append(package)
-              def find(spec):
-                  name, *rest = spec.split(" ")
-                  found = [p for p in named[name] if not rest or p["version"] == rest[0]]
-                  found = [p for p in found if len(rest) < 2 or p.get("source") == rest[1].strip("()")]
-                  if not found:
-                      sys.exit(f"Cargo.lock names {spec} but has no such package")
-                  return found
-              if "dotori-mobile-ffi" not in named:
-                  return None
-              seen, todo = set(), find("dotori-mobile-ffi")
-              while todo:
-                  package = todo.pop()
-                  entry = (package["name"], package["version"], package.get("source"), package.get("checksum"))
-                  if entry in seen:
-                      continue
-                  seen.add(entry)
-                  for spec in package.get("dependencies", []):
-                      if package.get("source") is None and spec.split(" ")[0] not in normal.get(package["name"], ()):
-                          continue
-                      todo += find(spec)
-              return seen
-          before, after = reached(sys.argv[1]), reached("Cargo.lock")
-          if after is None:
-              sys.exit("the phone library is missing from Cargo.lock")
-          if before != after:
-              print("Cargo.lock")
-          ' "$RUNNER_TEMP/base.lock")
-          fi
-          if [ "$count" -eq 0 ] || [ "$count" -ge 3000 ] || [ -n "$native$bound$animated$locked" ]; then
-            echo "ios=true" >> "$GITHUB_OUTPUT"
-            echo "compiled=false" >> "$GITHUB_OUTPUT"
-          elif [ -n "$from_rust" ]; then
-            echo "ios=false" >> "$GITHUB_OUTPUT"
-            echo "compiled=true" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          args=()
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files?per_page=100" --paginate \
+              --jq '.[] | .filename, (.previous_filename // empty)')
+            if grep -qx Cargo.lock <<<"$files" && git show HEAD^1:Cargo.lock > "$RUNNER_TEMP/base.lock" 2>/dev/null; then
+              args+=(--base-lock "$RUNNER_TEMP/base.lock")
+            fi
           else
-            echo "ios=false" >> "$GITHUB_OUTPUT"
-            echo "compiled=false" >> "$GITHUB_OUTPUT"
+            args+=(--main)
+            files=""
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+              if compared=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" \
+                --jq '.files[] | .filename, (.previous_filename // empty)'); then
+                count=$(grep -c . <<<"$compared" || true)
+                if [ "$count" -gt 0 ] && [ "$count" -lt 300 ]; then
+                  files=$compared
+                fi
+              fi
+              if grep -qx Cargo.lock <<<"$files" \
+                && gh api -H "Accept: application/vnd.github.raw+json" \
+                  "repos/$GITHUB_REPOSITORY/contents/Cargo.lock?ref=$BEFORE" > "$RUNNER_TEMP/base.lock" 2>/dev/null; then
+                args+=(--base-lock "$RUNNER_TEMP/base.lock")
+              fi
+            fi
           fi
+          cargo run --locked --quiet --package xtask -- mobile-scope "${args[@]}" <<<"$files" | tee -a "$GITHUB_OUTPUT"
 
   mobile:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    needs: scope
+    if: needs.scope.outputs.js == 'true'
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -182,13 +130,26 @@ jobs:
           version: 2026.12.10
           install_args: bun
       - run: mise run mobile
-      - if: runner.os == 'Linux'
-        run: bunx playwright install --with-deps chromium
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: playwright
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('mobile/bun.lock') }}
+      - run: bunx playwright install-deps chromium
         working-directory: mobile
-      - if: runner.os == 'Linux'
-        run: mise run mobile-e2e
+      - if: steps.playwright.outputs.cache-hit != 'true'
+        run: bunx playwright install chromium
+        working-directory: mobile
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.playwright.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.playwright.outputs.cache-primary-key }}
+      - run: mise run mobile-e2e
 
   native:
+    needs: scope
+    if: needs.scope.outputs.native == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -223,11 +184,9 @@ jobs:
           key: ${{ steps.generator.outputs.cache-primary-key }}
 
   android:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    needs: scope
+    if: needs.scope.outputs.android == 'true'
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -238,8 +197,6 @@ jobs:
           cache: false
           version: 2026.12.10
           install_args: rust bun
-      - if: runner.os == 'Windows'
-        run: New-ItemProperty -Path HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 0 -PropertyType DWORD -Force
       - run: rustup target add aarch64-linux-android
       - name: Build the dependencies without debug info too, which no step here reads and which doubles what the cache holds
         shell: bash
@@ -260,7 +217,6 @@ jobs:
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
         with:
-          cache-disabled: ${{ runner.os == 'Windows' }}
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
         with:
@@ -281,7 +237,7 @@ jobs:
           key: ${{ steps.generator.outputs.cache-primary-key }}
 
   compiled:
-    name: ios (Rust alone, compiled on Linux)
+    name: mobile-ffi (Rust alone, compiled on Linux)
     needs: scope
     if: needs.scope.outputs.compiled == 'true'
     runs-on: ubuntu-latest
@@ -295,9 +251,11 @@ jobs:
           cache: false
           version: 2026.12.10
           install_args: rust
-      - run: rustup target add aarch64-apple-ios-sim
-      - name: Compile the phone library for the iOS simulator, which finds what a change to its Rust breaks there without a macOS runner
-        run: cargo check --locked --package dotori-mobile-ffi --lib --target aarch64-apple-ios-sim
+      - run: rustup target add aarch64-apple-ios-sim aarch64-linux-android
+      - name: Compile the phone library for iOS and Android on Linux, catching target breaks without native app builds
+        run: |
+          cargo check --locked --package dotori-mobile-ffi --lib --target aarch64-apple-ios-sim
+          cargo check --locked --package dotori-mobile-ffi --lib --target aarch64-linux-android
 
   checked:
     needs: scope
@@ -485,9 +443,6 @@ jobs:
           mkdir -p "$(dirname "$folder")" "$GITHUB_WORKSPACE/.ccache"
           rm -rf "$folder"
           ln -s "$GITHUB_WORKSPACE/.ccache" "$folder"
-      - name: Start the simulator now, so it boots while the app builds
-        run: bun tools/device.ts ios-boot
-        working-directory: mobile
       - run: mise run mobile-ios
         env:
           USE_CCACHE: "1"
@@ -512,18 +467,10 @@ jobs:
         run: |
           CCACHE_CONFIGPATH=mobile/node_modules/react-native/scripts/xcode/ccache.conf ccache --show-stats --verbose
           ccache --cleanup
-      - run: bun tools/device.ts ios-shot
-        working-directory: mobile
-        timeout-minutes: 15
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: ios-shots
-          path: mobile/shots/
 
   report:
     name: Open an issue while main fails, and close it once main passes again
-    needs: [mobile, native, android, ios]
+    needs: [scope, mobile, native, android, ios]
     if: ${{ always() && github.event_name == 'push' && (contains(needs.*.result, 'failure') || !(contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped'))) }}
     runs-on: ubuntu-latest
     permissions:

@@ -24,6 +24,7 @@ const NO_RUNNER_TOOK_IT: &str = "was not acquired by Runner";
 const GIVES_UP_AFTER_HOURS: u64 = 12;
 const LAST_ATTEMPT: u64 = 50;
 const PASSED: [&str; 3] = ["success", "skipped", "neutral"];
+const GATE_JOB: &str = "check";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -94,6 +95,9 @@ pub fn judge(github: &mut impl GitHub, repo: &str, run: u64) -> Result<Outcome, 
             .as_str()
             .is_some_and(|conclusion| PASSED.contains(&conclusion));
         if passed {
+            continue;
+        }
+        if job["name"] == GATE_JOB && job["conclusion"] == "failure" {
             continue;
         }
         if !starved(github, repo, job)? {

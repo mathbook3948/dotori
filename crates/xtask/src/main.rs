@@ -12,6 +12,7 @@ mod font;
 mod forbidden_chars;
 mod formats_kept;
 mod hooks;
+mod mobile_scope;
 mod publish;
 mod requeue;
 mod root_entries;
@@ -24,9 +25,10 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let guard = std::env::args().nth(1).unwrap_or_default();
+    let args: Vec<String> = std::env::args().collect();
+    let guard = args.get(1).map(String::as_str).unwrap_or_default();
 
-    let violations = match guard.as_str() {
+    let violations = match guard {
         "forbidden-chars" => forbidden_chars::run(&workspace_root),
         "core-deps" => core_deps::run(&workspace_root),
         "hooks" => hooks::check(&workspace_root),
@@ -41,15 +43,19 @@ fn main() -> ExitCode {
         "font-write" => font::write(&workspace_root),
         "secret-words" => secret_words::check(&workspace_root),
         "secret-words-write" => secret_words::write(&workspace_root),
-        "systems" => systems::run(&workspace_root),
+        "systems" => systems::run(
+            &workspace_root,
+            args.get(2).map(String::as_str) == Some("--main"),
+        ),
+        "mobile-scope" => mobile_scope::run(&workspace_root, args.get(2..).unwrap_or(&[])),
         "publish" => publish::run(&workspace_root),
         "caches" => caches::run(),
-        "requeue" => requeue::run(std::env::args().nth(2)),
-        "starved" => requeue::starved_run(std::env::args().nth(2)),
-        "release-run" => publish::check_source(std::env::args().nth(2)),
+        "requeue" => requeue::run(args.get(2).cloned()),
+        "starved" => requeue::starved_run(args.get(2).cloned()),
+        "release-run" => publish::check_source(args.get(2).cloned()),
         _ => {
             eprintln!(
-                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|font|font-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|systems|publish|release-run <run id>|caches|requeue <run id>|starved <run id>>"
+                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|font|font-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|systems|mobile-scope|publish|release-run <run id>|caches|requeue <run id>|starved <run id>>"
             );
             return ExitCode::from(2);
         }
