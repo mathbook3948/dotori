@@ -32,6 +32,10 @@ import { chat } from ".";
 
 const HOLD_MS = 320;
 
+function unquoted() {}
+
+function unheld() {}
+
 function lineSummary(
   line: Line,
   rooms: ReadonlyMap<string, Room | null>,
@@ -135,8 +139,9 @@ export function ChatLine({
   pictures,
   rooms,
   flash,
-  onQuote,
-  onHold,
+  still = false,
+  onQuote = unquoted,
+  onHold = unheld,
 }: {
   readonly line: Line;
   readonly flash: Sought | null;
@@ -145,13 +150,14 @@ export function ChatLine({
   readonly day: string | null;
   readonly styles: Sheet;
   readonly scheme: Scheme;
-  readonly onQuote: (quote: Quote) => void;
-  readonly onHold: (line: Line, frame: Frame, touch: Point) => void;
+  readonly still?: boolean;
+  readonly onQuote?: (quote: Quote) => void;
+  readonly onHold?: (line: Line, frame: Frame, touch: Point) => void;
 }) {
   const bubble = useRef<ComponentRef<typeof View>>(null);
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
   const { head, label } = lineSummary(line, rooms, look.name);
-  const acts = actsOn(line, onQuote);
+  const acts = still ? [] : actsOn(line, onQuote);
 
   const press = useLongPressGesture({
     runOnJS: true,
@@ -181,7 +187,7 @@ export function ChatLine({
         icon="arrow-undo-outline"
         color={palettes[scheme].muted}
         heldBy={press}
-        onPulled={quotable(line) ? () => chat.reply(line) : null}
+        onPulled={!still && quotable(line) ? () => chat.reply(line) : null}
         said={{
           label,
           actions: acts.map((act) => ({ name: act.id, label: act.label })),

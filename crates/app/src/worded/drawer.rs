@@ -1,19 +1,24 @@
 //! What the drawer lists, the pages it opens, and the settings a phone may change, read for this
 //! PC's windows and worded for those on other devices.
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use dotori_connectors::channel::app::Keeping;
 use dotori_core::clock::now_ms;
-use dotori_link::window as link;
 use dotori_link::window::FactPage;
+use dotori_link::window::Finds;
 use dotori_link::window::Glance;
+use dotori_link::window::Glimpse;
 use dotori_link::window::MemoryList;
+use dotori_link::window::PastRun;
 use dotori_link::window::RoutineList;
 use dotori_link::window::SettingsPage;
 use dotori_link::window::SettingsPart;
 use dotori_link::window::SkillList;
 use dotori_link::window::SkillPage;
+use dotori_link::window::Toward;
 use dotori_link::window::UsageReport;
 use dotori_link::window::UsageSpan;
 use dotori_memory::Memory;
@@ -26,10 +31,11 @@ use crate::settings::pages::Pages;
 use crate::skills::Skills;
 use crate::usage::Usage;
 use crate::when::near_day;
-use crate::words::words;
 
+use super::found;
 use super::memory;
 use super::routines;
+use super::routines::coming_at;
 use super::routines::next_at;
 use super::skills;
 use super::usage;
@@ -80,6 +86,7 @@ pub(crate) struct Keeper {
     skills: Arc<Skills>,
     usage: Arc<Usage>,
     pages: Pages,
+    record: PathBuf,
 }
 
 impl Keeper {
@@ -89,6 +96,7 @@ impl Keeper {
         skills: Arc<Skills>,
         usage: Arc<Usage>,
         pages: Pages,
+        record: PathBuf,
     ) -> Self {
         Self {
             routines,
@@ -96,6 +104,7 @@ impl Keeper {
             skills,
             usage,
             pages,
+            record,
         }
     }
 
@@ -182,6 +191,14 @@ impl Keeping for Keeper {
         Keeper::glance(self)
     }
 
+    fn find(&self, query: &str, before: Option<&str>, wanted: &AtomicBool) -> Finds {
+        found::found(&self.record, &self.routines.zone(), query, before, wanted)
+    }
+
+    fn past(&self, id: &str, toward: Toward) -> PastRun {
+        found::shown(&self.record, id, toward)
+    }
+
     fn routines(&self) -> RoutineList {
         routines::listed(&self.routines, None)
     }
@@ -244,32 +261,37 @@ impl Keeping for Keeper {
     }
 }
 
-fn worded(held: &Held) -> Glance {
+/// The drawer's rows as every window draws them, on this PC and on another device.
+pub(crate) fn worded(held: &Held) -> Glance {
     let today = held.today;
     Glance {
-        routines: held
+        coming: held
             .routines
             .iter()
-            .map(|coming| {
-                let time = (words().routines.clock_apart)(coming.at.hour(), coming.at.minute());
-                link::Coming {
-                    name: coming.name.clone(),
-                    before: String::from(time.before),
-                    time: time.face,
-                    after: String::from(time.after),
-                    day: (coming.at.date() != today).then(|| near_day(coming.at.date(), today)),
-                }
+            .map(|coming| Glimpse {
+                id: coming.stem.clone(),
+                title: coming.name.clone(),
+                under: Some(coming_at(coming.at, today)),
             })
             .collect(),
-        facts: held
+        learned: held
             .remembered
             .iter()
-            .map(|learned| link::Learned {
-                text: learned.text.clone(),
-                day: (learned.on != today).then(|| near_day(learned.on, today)),
+            .map(|learned| Glimpse {
+                id: learned.id.clone(),
+                title: learned.text.clone(),
+                under: Some(near_day(learned.on, today)),
             })
             .collect(),
-        skills: held.skills.iter().map(|skill| skill.name.clone()).collect(),
+        changed: held
+            .skills
+            .iter()
+            .map(|skill| Glimpse {
+                id: skill.name.clone(),
+                title: skill.name.clone(),
+                under: skill.on.map(|on| near_day(on, today)),
+            })
+            .collect(),
     }
 }
 

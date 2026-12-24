@@ -1,4 +1,5 @@
 use super::*;
+use crate::words::words;
 
 #[test]
 fn a_phone_reads_the_drawer_worded_as_the_pc_draws_it() {
@@ -29,31 +30,70 @@ fn a_phone_reads_the_drawer_worded_as_the_pc_draws_it() {
                 on: jiff::civil::date(2026, 12, 6),
             },
         ],
-        skills: vec![Changed {
-            name: String::from("receipts"),
-            on: Some(today),
-        }],
+        skills: vec![
+            Changed {
+                name: String::from("receipts"),
+                on: Some(today),
+            },
+            Changed {
+                name: String::from("notes"),
+                on: None,
+            },
+        ],
     };
     let glance = worded(&held);
-    let morning = (words().routines.clock_apart)(8, 5);
     assert_eq!(
-        glance.routines[0],
-        link::Coming {
-            name: String::from("Morning brief"),
-            before: String::from(morning.before),
-            time: morning.face,
-            after: String::from(morning.after),
-            day: None,
-        }
+        glance.coming,
+        [
+            Glimpse {
+                id: String::from("morning"),
+                title: String::from("Morning brief"),
+                under: Some(coming_at(today.at(8, 5, 0, 0), today)),
+            },
+            Glimpse {
+                id: String::from("plants"),
+                title: String::from("Plants"),
+                under: Some(coming_at(
+                    jiff::civil::date(2026, 12, 8).at(19, 30, 0, 0),
+                    today
+                )),
+            },
+        ]
+    );
+    assert!(
+        glance.coming[1]
+            .under
+            .as_deref()
+            .is_some_and(|under| under.starts_with(words().routines.tomorrow))
     );
     assert_eq!(
-        glance.routines[1].day.as_deref(),
-        Some(words().routines.tomorrow)
+        glance.learned,
+        [
+            Glimpse {
+                id: String::from("tea"),
+                title: String::from("Mina likes tea"),
+                under: Some(String::from(words().routines.today)),
+            },
+            Glimpse {
+                id: String::from("dentist"),
+                title: String::from("The dentist is on Friday"),
+                under: Some(String::from(words().routines.yesterday)),
+            },
+        ]
     );
-    assert_eq!(glance.facts[0].day, None);
     assert_eq!(
-        glance.facts[1].day,
-        Some(String::from(words().routines.yesterday))
+        glance.changed,
+        [
+            Glimpse {
+                id: String::from("receipts"),
+                title: String::from("receipts"),
+                under: Some(String::from(words().routines.today)),
+            },
+            Glimpse {
+                id: String::from("notes"),
+                title: String::from("notes"),
+                under: None,
+            },
+        ]
     );
-    assert_eq!(glance.skills, ["receipts"]);
 }

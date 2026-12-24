@@ -4,20 +4,12 @@ use gpui::VisualTestContext;
 
 use super::*;
 use crate::language::Language;
+use crate::past;
 use crate::past::tests::heard;
 use crate::past::tests::keep;
 use crate::past::tests::said;
 use crate::past::tests::scratch;
 use crate::words::speak;
-
-fn owner(text: &str) -> ToWindow {
-    ToWindow::Owner {
-        text: text.to_owned(),
-        files: Vec::new(),
-        quote: None,
-        at: 1,
-    }
-}
 
 fn open(record: PathBuf, cx: &mut TestAppContext) -> (Entity<FindView>, &mut VisualTestContext) {
     speak(Language::Korean);
@@ -31,25 +23,6 @@ fn open(record: PathBuf, cx: &mut TestAppContext) -> (Entity<FindView>, &mut Vis
 fn search(cx: &mut VisualTestContext, typed: &str) {
     cx.simulate_input(typed);
     cx.run_until_parked();
-}
-
-#[test]
-fn a_word_far_into_a_message_is_brought_near_the_start_of_its_row() {
-    let text = format!("{} 치과 이야기", "아주 긴 말 ".repeat(20));
-
-    let (shown, places) = snippet(&owner(&text), &Query::of("치과"));
-
-    assert!(shown.starts_with('…'), "{shown}");
-    assert_eq!(&shown[places[0].clone()], "치과");
-    assert!(shown[..places[0].start].graphemes(true).count() <= LEAD + 1);
-}
-
-#[test]
-fn a_word_near_the_start_leaves_the_message_as_it_is() {
-    let (shown, places) = snippet(&owner("내일\n치과 가기"), &Query::of("치과"));
-
-    assert_eq!(shown, "내일 치과 가기");
-    assert_eq!(&shown[places[0].clone()], "치과");
 }
 
 #[gpui::test]

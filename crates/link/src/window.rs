@@ -136,6 +136,21 @@ pub enum FromWindow {
     ToScreen { line: String },
     /// A window on another device asks what its drawer lists, as [`ToWindow::Glanced`].
     Glance,
+    /// A window on another device looks for `query` in everything that was said, as
+    /// [`ToWindow::Found`]. `before` is the `next` of what it was told last, to hear more. A new
+    /// search ends the one before it.
+    Find {
+        query: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
+    },
+    /// A window on another device reads the conversation `toward` a side of the record `id`, as
+    /// [`ToWindow::PastShown`].
+    Past {
+        id: String,
+        #[serde(default)]
+        toward: Toward,
+    },
     /// A window on another device asks for the routines page, as [`ToWindow::RoutinesListed`].
     Routines,
     /// A window on another device turns the routine `id` on or off.
@@ -332,13 +347,95 @@ pub struct KeptFile {
     pub path: String,
 }
 
-/// What a window's drawer lists: the routines that run next, the facts dotori learned lately and
-/// the skills that changed last, worded by this PC.
+/// What a window's drawer lists, worded by this PC: the routines that run next, the facts dotori
+/// learned lately and the skills that changed last. A PC from before these lists sends none of
+/// them, and a drawer with no list shows only its headings.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Glance {
-    pub routines: Vec<Coming>,
-    pub facts: Vec<Learned>,
-    pub skills: Vec<String>,
+    #[serde(default)]
+    pub coming: Vec<Glimpse>,
+    #[serde(default)]
+    pub learned: Vec<Glimpse>,
+    #[serde(default)]
+    pub changed: Vec<Glimpse>,
+}
+
+/// One row of a drawer: the id that opens its thing, its one line, and the fainter line under
+/// it, which says when the routine runs next, the day the fact was learned or the day the skill
+/// last changed. `under` is left out when that day is not known.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Glimpse {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub under: Option<String>,
+}
+
+/// Lines a search found, newest first, worded by this PC. `next` asks for more when there may be
+/// more. `none` is what the list says when nothing was found, and `failed` why the record could
+/// not be read.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Finds {
+    pub hits: Vec<Hit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
+    pub none: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+}
+
+/// One line a search found: the record `id` that holds it and its place `nth` among that
+/// record's lines, who said it, its words on one line cut near the first match, where the
+/// matches are in `text`, and the day it was said.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hit {
+    pub id: String,
+    pub nth: u32,
+    pub who: String,
+    pub text: String,
+    pub marks: Vec<Mark>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<String>,
+}
+
+/// A stretch of a text, counted in UTF-16 code units as a phone counts them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+    pub from: u32,
+    pub to: u32,
+}
+
+/// Which side of a record a window reads the conversation on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Toward {
+    /// The record itself with what was said on both sides of it.
+    #[default]
+    Around,
+    Before,
+    After,
+}
+
+/// A run of the conversation, oldest first. `older` and `newer` are the records to read on from
+/// when the record holds more on that side, and `failed` says why the record could not be read.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PastRun {
+    pub lines: Vec<PastLine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub older: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub newer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+}
+
+/// A line of the conversation as it was said, with the record `id` that holds it and its place
+/// `nth` among that record's lines.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PastLine {
+    pub id: String,
+    pub nth: u32,
+    pub line: ToWindow,
 }
 
 /// The routines page worded by this PC: each routine, each routine file that cannot be read,
@@ -558,27 +655,6 @@ pub struct CountedRow {
 pub struct Hinted {
     pub title: String,
     pub hint: String,
-}
-
-/// A routine as the drawer lists it. `before` and `after` are the half of the day around the
-/// clock `time` as the owner's language writes it, either of them empty. `day` is left out when
-/// it runs today.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Coming {
-    pub name: String,
-    pub before: String,
-    pub time: String,
-    pub after: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub day: Option<String>,
-}
-
-/// A fact as the drawer lists it, on one line. `day` is left out when it was learned today.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Learned {
-    pub text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub day: Option<String>,
 }
 
 /// Where in the conversation a window brings the owner to.
@@ -877,6 +953,21 @@ pub enum ToWindow {
     /// What the drawer lists now, worded for a window that cannot read this PC's files. Sent
     /// only to the window that asked, and never kept in the conversation.
     Glanced { glance: Glance },
+    /// What the search for `query` before `before` found, for the window on another device that
+    /// asked.
+    Found {
+        query: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
+        found: Finds,
+    },
+    /// The conversation `toward` a side of the record `id`, for the window on another device
+    /// that asked.
+    PastShown {
+        id: String,
+        toward: Toward,
+        run: PastRun,
+    },
     /// The routines page, worded by this PC, for the window on another device that asked or
     /// changed a routine.
     RoutinesListed { list: RoutineList },

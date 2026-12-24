@@ -153,6 +153,7 @@ impl AgentModel {
             request.previous.as_deref(),
             &request.conversation,
             &reply::zone(request.time_zone.as_deref()),
+            self.room(),
         );
         let setup = Setup::of(SUMMARY_SYSTEM, &[]);
         let mut live = Live::open(&self.config, setup, SUMMARY_SYSTEM, &[]).await?;

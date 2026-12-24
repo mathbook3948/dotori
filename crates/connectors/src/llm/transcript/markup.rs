@@ -6,7 +6,11 @@ use dotori_core::message::Content;
 use super::CLIPPED_AT;
 
 pub(super) fn clip(text: &str) -> Cow<'_, str> {
-    match text.char_indices().nth(CLIPPED_AT) {
+    clip_to(text, CLIPPED_AT)
+}
+
+pub(super) fn clip_to(text: &str, limit: usize) -> Cow<'_, str> {
+    match text.char_indices().nth(limit) {
         Some((end, _)) => Cow::Owned(format!("{}…", &text[..end])),
         None => Cow::Borrowed(text),
     }

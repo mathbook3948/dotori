@@ -75,6 +75,70 @@ fn a_codex_model_page_is_read_with_its_names_and_cursor() {
     assert_eq!(cursor, None);
 }
 
+#[test]
+fn an_acp_session_lists_its_model_config_options() {
+    let opened = serde_json::json!({
+        "sessionId": "s1",
+        "configOptions": [
+            {
+                "id": "mode",
+                "category": "mode",
+                "type": "select",
+                "options": [{ "value": "default", "name": "Default" }]
+            },
+            {
+                "id": "model",
+                "name": "Model",
+                "category": "model",
+                "type": "select",
+                "currentValue": "gemini-3.8-flash",
+                "options": [
+                    { "value": "gemini-3.8-flash", "name": "Gemini 3.8 Flash" },
+                    { "value": "gemini-3.8-flash", "name": "Duplicate" },
+                    { "value": "   ", "name": "Blank" },
+                    { "value": "gemini-3.1-pro", "name": "  " },
+                    {
+                        "name": "Grouped",
+                        "options": [
+                            { "value": "claude-sonnet-4-6", "name": "Claude Sonnet 4.6" },
+                            { "value": "gpt-oss-120b" }
+                        ]
+                    }
+                ]
+            }
+        ]
+    });
+
+    assert_eq!(
+        listed_acp_models(&opened),
+        vec![
+            Model {
+                value: String::from("gemini-3.8-flash"),
+                label: String::from("Gemini 3.8 Flash"),
+            },
+            Model {
+                value: String::from("gemini-3.1-pro"),
+                label: String::from("gemini-3.1-pro"),
+            },
+            Model {
+                value: String::from("claude-sonnet-4-6"),
+                label: String::from("Claude Sonnet 4.6"),
+            },
+            Model {
+                value: String::from("gpt-oss-120b"),
+                label: String::from("gpt-oss-120b"),
+            },
+        ]
+    );
+    assert!(listed_acp_models(&serde_json::json!({})).is_empty());
+    assert!(
+        listed_acp_models(&serde_json::json!({
+            "configOptions": [{ "id": "mode", "category": "mode", "options": [] }]
+        }))
+        .is_empty()
+    );
+}
+
 #[cfg(unix)]
 mod unix {
     use std::time::Duration;
@@ -188,6 +252,169 @@ mod unix {
         assert!(
             started.elapsed() < Duration::from_secs(5),
             "an agent that stays up after answering is not waited for"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn antigravity_lists_models_in_an_isolated_probe_folder_and_cleans_up() {
+        let root =
+            std::env::temp_dir().join(format!("dotori-agy-test-{}", uuid::Uuid::now_v7().simple()));
+        let source_gemini = root.join("source-gemini");
+        std::fs::create_dir_all(source_gemini.join("antigravity-cli").join("brain"))
+            .expect("made brain");
+        std::fs::create_dir_all(source_gemini.join("config")).expect("made config");
+        std::fs::write(source_gemini.join("antigravity-unified-session"), "")
+            .expect("wrote unified flag");
+        std::fs::write(
+            source_gemini.join("config").join("config.json"),
+            "{\"gateway\":true}",
+        )
+        .expect("wrote config");
+        std::fs::write(
+            source_gemini.join("antigravity-cli").join("settings.json"),
+            "{}",
+        )
+        .expect("wrote settings");
+        std::fs::write(
+            source_gemini
+                .join("antigravity-cli")
+                .join("installation_id"),
+            "inst-123",
+        )
+        .expect("wrote install id");
+        std::fs::write(
+            source_gemini
+                .join("antigravity-cli")
+                .join("antigravity-oauth-token"),
+            "tok",
+        )
+        .expect("wrote token");
+        std::fs::write(
+            source_gemini
+                .join("antigravity-cli")
+                .join("brain")
+                .join("keep-me.txt"),
+            "conversation",
+        )
+        .expect("wrote conversation");
+
+        let record = root.join("record.txt");
+        let agent = root.join("agy");
+        let script = format!(
+            concat!(
+                "#!/bin/sh\n",
+                "gemini_dir=\"$3\"\n",
+                "printf 'args=%s|%s|%s|%s|%s\\n' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" > '{}'\n",
+                "printf 'auto_update=%s\\n' \"$AGY_CLI_DISABLE_AUTO_UPDATE\" >> '{}'\n",
+                "printf 'has_settings=%d\\n' \"$(test -f \"$gemini_dir/antigravity-cli/settings.json\" && echo 1 || echo 0)\" >> '{}'\n",
+                "printf 'has_install=%s\\n' \"$(cat \"$gemini_dir/antigravity-cli/installation_id\" 2>/dev/null)\" >> '{}'\n",
+                "printf 'has_token=%d\\n' \"$(test -f \"$gemini_dir/antigravity-cli/antigravity-oauth-token\" && echo 1 || echo 0)\" >> '{}'\n",
+                "printf 'has_config=%d\\n' \"$(test -f \"$gemini_dir/config/config.json\" && echo 1 || echo 0)\" >> '{}'\n",
+                "printf 'has_unified=%d\\n' \"$(test -f \"$gemini_dir/antigravity-unified-session\" && echo 1 || echo 0)\" >> '{}'\n",
+                "printf 'has_brain=%d\\n' \"$(test -e \"$gemini_dir/antigravity-cli/brain/keep-me.txt\" && echo 1 || echo 0)\" >> '{}'\n",
+                "read -r init_req\n",
+                "printf 'init=%s\\n' \"$init_req\" >> '{}'\n",
+                "echo 'startup banner'\n",
+                "echo '{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{{\"protocolVersion\":1}}}}'\n",
+                "read -r new_req\n",
+                "printf 'new=%s\\n' \"$new_req\" >> '{}'\n",
+                "echo '{{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\",\"params\":{{}}}}'\n",
+                "echo '{{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{{\"sessionId\":\"s1\",\"configOptions\":[{{\"id\":\"model\",\"category\":\"model\",\"type\":\"select\",\"options\":[{{\"value\":\"gemini-3.8-flash\",\"name\":\"Gemini 3.8 Flash\"}},{{\"value\":\"gemini-3.1-pro\",\"name\":\"Gemini 3.1 Pro\"}}]}}]}}}}'\n",
+                "sleep 30\n",
+            ),
+            record.display(),
+            record.display(),
+            record.display(),
+            record.display(),
+            record.display(),
+            record.display(),
+            record.display(),
+            record.display(),
+            record.display(),
+            record.display(),
+        );
+        dotori_testing::program(&agent, &script);
+
+        let started = Instant::now();
+        let models = antigravity_models_from(agent, None, &[], Some(&source_gemini));
+        assert_eq!(
+            models,
+            vec![
+                Model {
+                    value: String::from("gemini-3.8-flash"),
+                    label: String::from("Gemini 3.8 Flash"),
+                },
+                Model {
+                    value: String::from("gemini-3.1-pro"),
+                    label: String::from("Gemini 3.1 Pro"),
+                },
+            ]
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "an agent that stays up after answering is not waited for"
+        );
+
+        let recorded = std::fs::read_to_string(&record).expect("recorded");
+        let args_line = recorded
+            .lines()
+            .find_map(|line| line.strip_prefix("args="))
+            .expect("args line");
+        let parts: Vec<&str> = args_line.split('|').collect();
+        assert_eq!(parts[0], "acp");
+        assert_eq!(parts[1], "--gemini-dir");
+        assert_eq!(parts[3], "--app-data-dir");
+        assert_eq!(parts[4], "antigravity-cli");
+        let probe_gemini = PathBuf::from(parts[2]);
+        assert!(
+            !probe_gemini.exists(),
+            "isolated probe directory is removed after reading models"
+        );
+        assert!(recorded.contains("auto_update=true\n"), "{recorded}");
+        assert!(recorded.contains("has_settings=1\n"), "{recorded}");
+        assert!(recorded.contains("has_install=inst-123\n"), "{recorded}");
+        assert!(recorded.contains("has_token=1\n"), "{recorded}");
+        assert!(recorded.contains("has_config=1\n"), "{recorded}");
+        assert!(recorded.contains("has_unified=1\n"), "{recorded}");
+        assert!(
+            recorded.contains("has_brain=0\n"),
+            "conversation history must not be copied into the probe home: {recorded}"
+        );
+        assert!(
+            source_gemini
+                .join("antigravity-cli")
+                .join("brain")
+                .join("keep-me.txt")
+                .is_file()
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn antigravity_returns_none_promptly_when_session_new_refuses() {
+        let root =
+            std::env::temp_dir().join(format!("dotori-agy-err-{}", uuid::Uuid::now_v7().simple()));
+        std::fs::create_dir_all(&root).expect("made");
+        let agent = root.join("agy");
+        dotori_testing::program(
+            &agent,
+            concat!(
+                "#!/bin/sh\n",
+                "read -r init_req\n",
+                "echo '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1}}'\n",
+                "read -r new_req\n",
+                "echo '{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32000,\"message\":\"Authentication required\"}}'\n",
+                "sleep 30\n",
+            ),
+        );
+
+        let started = Instant::now();
+        let models = antigravity_models_from(agent, None, &[], None);
+        assert!(models.is_empty());
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "an error answer ends the probe without waiting for the timeout"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

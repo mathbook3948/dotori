@@ -19,6 +19,9 @@ function remembering() {
     watchScreen: () => false,
     nextFrame: () => false,
     toScreen: () => false,
+    glance: () => false,
+    find: () => false,
+    past: () => false,
     routines: () => false,
     turnRoutine: () => false,
     removeRoutine: () => false,
@@ -106,6 +109,53 @@ test("an opened fact takes only its own answer and is asked again on a new line"
   send({ kind: "fact", id: "b", fact: null });
   expect(store.snapshot().facts["b"]?.gone).toBe(true);
   unsubscribe();
+});
+
+test("a fact opened before its screen listens is asked for once the screen does", () => {
+  const { link, said, send } = remembering();
+  const store = memoryStore(link, null);
+  store.open("b");
+  expect(said).toEqual([]);
+  const unsubscribe = store.subscribe(() => {});
+  expect(said).toEqual(["memory:", "fact:b"]);
+  send({ kind: "fact", id: "b", fact: PAGE });
+  expect(store.snapshot().facts["b"]?.page).toEqual(PAGE);
+  unsubscribe();
+  store.subscribe(() => {});
+  expect(said).toEqual(["memory:", "fact:b", "memory:"]);
+});
+
+test("a previously viewed fact opened again before its screen listens is asked for anew", () => {
+  const { link, said, send } = remembering();
+  const store = memoryStore(link, null);
+  store.open("b");
+  const first = store.subscribe(() => {});
+  send({ kind: "fact", id: "b", fact: PAGE });
+  first();
+
+  store.open("b");
+  expect(said).toEqual(["memory:", "fact:b"]);
+  expect(store.snapshot().facts["b"]?.page).toEqual(PAGE);
+  const second = store.subscribe(() => {});
+  expect(said).toEqual(["memory:", "fact:b", "memory:", "fact:b"]);
+  const edited: FactPage = { ...PAGE, text: "fact b edited" };
+  send({ kind: "fact", id: "b", fact: edited });
+  expect(store.snapshot().facts["b"]).toEqual({ page: edited, gone: false });
+  second();
+
+  store.open("b");
+  const third = store.subscribe(() => {});
+  expect(said).toEqual([
+    "memory:",
+    "fact:b",
+    "memory:",
+    "fact:b",
+    "memory:",
+    "fact:b",
+  ]);
+  send({ kind: "fact", id: "b", fact: null });
+  expect(store.snapshot().facts["b"]).toEqual({ page: null, gone: true });
+  third();
 });
 
 test("forgetting leaves the list at once and marks the fact gone", () => {

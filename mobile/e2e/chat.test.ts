@@ -1276,6 +1276,192 @@ test("a sample asked for with the places open starts with them open, and they cl
   await page.getByTestId("places").waitFor();
 });
 
+test("the open places list what the PC holds lately", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("glimpse-skills").first().waitFor();
+  expect(await page.getByTestId("glimpse-routines").allInnerTexts()).toEqual([
+    "아침 브리핑\n내일 오전 8:00",
+    "화분 물 주기 알림\n내일 오후 7:30",
+  ]);
+  expect(await page.getByTestId("glimpse-memory").count()).toBe(2);
+  expect(await page.getByTestId("glimpse-skills").allInnerTexts()).toEqual([
+    "shop-receipts\n어제",
+    "weekly-schedule",
+  ]);
+});
+
+test("a remembered row of the places opens that fact", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("glimpse-memory").nth(1).click();
+  await page.getByTestId("fact-text").waitFor();
+  expect(await page.getByTestId("fact-text").innerText()).toContain("치과");
+  expect(await page.getByTestId("places").count()).toBe(0);
+});
+
+test("a skill row of the places opens that skill", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("glimpse-skills").first().click();
+  await page.getByTestId("skill-body").waitFor();
+});
+
+test("a routine row of the places opens the routines with that routine marked", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("glimpse-routines").nth(1).click();
+  await page.getByTestId("routine-sought").waitFor();
+  const sought = page
+    .getByTestId("routine")
+    .filter({ has: page.getByTestId("routine-sought") });
+  expect(await sought.count()).toBe(1);
+  expect(await sought.getByTestId("routine-next").innerText()).toBe(
+    "내일 오후 7:30",
+  );
+});
+
+test("a PC that holds nothing leaves the places with their headings alone", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?bare=1", { scheme: "light", scale: 1 });
+  await page.getByTestId("menu").click();
+  await page.getByTestId("places").waitFor();
+  await settledBox(page.getByTestId("places"));
+  for (const place of ["routines", "memory", "skills"]) {
+    await page.getByTestId(`place-${place}`).waitFor();
+    expect(await page.getByTestId(`glimpse-${place}`).count()).toBe(0);
+  }
+});
+
+test("a routine opened from far down its page is brought into view", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/", { scheme: "light", scale: 1 });
+  await page.goto(new URL("/routines?more=30&id=more-30", page.url()).href);
+  await page.getByTestId("routine-sought").waitFor();
+  const box = await settledBox(page.getByTestId("routine-sought"));
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(PHONE.height);
+});
+
+test("the settings sit at the foot of the places, under the list", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("glimpse-skills").first().waitFor();
+  const panel = await settledBox(page.getByTestId("places"));
+  const settings = await settledBox(page.getByTestId("place-settings"));
+  const last = await settledBox(page.getByTestId("glimpse-skills").last());
+  expect(settings.y).toBeGreaterThan(last.y + last.height);
+  expect(settings.y + settings.height).toBeGreaterThan(PHONE.height - 80);
+  expect(settings.x).toBeGreaterThanOrEqual(panel.x);
+  await page.getByTestId("place-settings").click();
+  await page.getByTestId("settings").waitFor();
+});
+
+test("the search of the places finds what was said and marks the words", async () => {
+  const page = await opened("dark");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-find").click();
+  await page.getByTestId("find-blank").waitFor();
+  const field = await settledBox(page.getByTestId("find-input"));
+  expect(field.y).toBeGreaterThan(PHONE.height - 120);
+  await page.getByTestId("find-input").fill("가족 여행");
+  await page.getByTestId("find-hit").first().waitFor();
+  expect(await page.getByTestId("find-hit").count()).toBe(1);
+  expect(await page.getByTestId("find-mark").allInnerTexts()).toEqual(["가족"]);
+  await page.getByTestId("find-input").fill("없는말");
+  await page.getByTestId("find-none").waitFor();
+  await page.getByTestId("find-input").fill("");
+  await page.getByTestId("find-blank").waitFor();
+  await page.getByTestId("find-close").click();
+  await page.getByTestId("composer").waitFor();
+  expect(await page.getByTestId("places").count()).toBe(0);
+});
+
+async function foundLine(page: Page) {
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-find").click();
+  await page.getByTestId("find-input").fill("점심에");
+  await page.getByTestId("find-hit").first().click();
+  await page.getByTestId("sought").waitFor();
+  return page.getByTestId("line").filter({ has: page.getByTestId("sought") });
+}
+
+test("a found line opens the conversation around it with the line in view", async () => {
+  const page = await opened("light");
+  const sought = await foundLine(page);
+  const words = await sought.innerText();
+  expect(words).toContain("가");
+  expect(words).not.toContain("네,");
+  const box = await sought.boundingBox();
+  expect(box?.y ?? -1).toBeGreaterThanOrEqual(0);
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(PHONE.height);
+});
+
+test("scrolling up from a found line reads further back", async () => {
+  const page = await opened("light");
+  await foundLine(page);
+  const before = await page.getByTestId("line").count();
+  expect(before).toBeLessThan(16);
+  await page.mouse.move(PHONE.width / 2, PHONE.height / 2);
+  await page.mouse.wheel(0, -4000);
+  await page.waitForFunction(
+    (count) => document.querySelectorAll('[data-testid="line"]').length > count,
+    before,
+  );
+});
+
+test("searching waits while the PC has not answered", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?quiet=1", { scheme: "light", scale: 1 });
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-find").click();
+  await page.getByTestId("find-blank").waitFor();
+  await page.getByTestId("find-input").fill("가족 여행");
+  await page.getByTestId("page-waiting").waitFor();
+  expect((await settledBox(page.getByTestId("find-input"))).y).toBeGreaterThan(
+    PHONE.height - 120,
+  );
+});
+
+test("searching says the PC is away once cut off", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?away=1", { scheme: "light", scale: 1 });
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-find").click();
+  await page.getByTestId("find-blank").waitFor();
+  await page.getByTestId("find-input").fill("가족 여행");
+  await page.getByTestId("page-away").waitFor();
+  expect((await settledBox(page.getByTestId("find-input"))).y).toBeGreaterThan(
+    PHONE.height - 120,
+  );
+});
+
+test("a past conversation waits while the PC has not answered", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?quiet=1", { scheme: "light", scale: 1 });
+  await page.goto(new URL("/past?quiet=1", page.url()).href);
+  await page.getByTestId("page-waiting").waitFor();
+});
+
+test("a past conversation says the PC is away once cut off", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?away=1", { scheme: "light", scale: 1 });
+  await page.goto(new URL("/past?away=1", page.url()).href);
+  await page.getByTestId("page-away").waitFor();
+});
+
 async function settledBox(locator: Locator) {
   let last = await locator.boundingBox();
   for (let tries = 0; tries < 40; tries += 1) {
