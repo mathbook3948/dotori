@@ -1302,6 +1302,38 @@ test("a record the PC sends again after the link dropped stays shown at its late
   expect(since.filter((frame) => frame.lines !== first)).toEqual([]);
 }, 20_000);
 
+test("lines the PC took while the link was down show in one step, never scrolled through", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const drops = 1500;
+  const page = await web.open(
+    `/?backlog=300&drops=${String(drops)}&grows=40`,
+    { scheme: "light", scale: 1 },
+    filmed,
+  );
+  await saying(
+    page,
+    "300. 우유, 달걀, 사과, 식빵을 넣어 뒀어요. 더 넣을 게 있으면 말해 주세요.",
+  ).waitFor();
+  const last = saying(
+    page,
+    "340. 우유, 달걀, 사과, 식빵을 넣어 뒀어요. 더 넣을 게 있으면 말해 주세요.",
+  );
+  await last.waitFor();
+  await Bun.sleep(1500);
+  expect(await inView(page, last)).toBe(true);
+  const frames = await framesOf(page);
+  const since = frames.slice(frames.findIndex((frame) => frame.shown));
+  const passed = new Set(
+    since.filter((frame) => frame.left > 2).map((frame) => frame.left),
+  );
+  expect(since.length).toBeGreaterThan(0);
+  expect(since.filter((frame) => !frame.shown)).toEqual([]);
+  expect(since.filter((frame) => frame.lines !== since[0]?.lines)).toEqual([]);
+  expect(passed.size).toBeLessThan(2);
+}, 20_000);
+
 test("older lines of a long record fill in above as it is scrolled up, without moving what shows", async () => {
   if (web === null) {
     throw new Error("the web build did not start");

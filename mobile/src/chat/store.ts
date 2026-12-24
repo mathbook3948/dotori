@@ -154,6 +154,7 @@ export type Chat = {
   readonly days: ReadonlyMap<string, string>;
   readonly cards: readonly Card[];
   readonly items: readonly Item[];
+  readonly record: number;
   readonly drafts: readonly Draft[];
   readonly tooLarge: boolean;
   readonly pictures: ReadonlyMap<string, string>;
@@ -193,6 +194,7 @@ const EMPTY: Chat = {
   days: new Map(),
   cards: [],
   items: [],
+  record: 0,
   drafts: [],
   tooLarge: false,
   pictures: new Map(),
@@ -427,6 +429,7 @@ export function chatStore(
     } else if (event.kind === "again") {
       change({
         ...EMPTY,
+        record: chat.record,
         replying: chat.replying,
         drafts: chat.drafts,
         tooLarge: chat.tooLarge,
@@ -469,16 +472,22 @@ export function chatStore(
   function caughtUp() {
     live = true;
     const heard = early;
+    const shown = chat.items;
     early = [];
     quiet = true;
     for (const event of heard) {
       hear(event);
     }
     quiet = false;
+    const items = itemsOf(chat.lines, chat.cards);
+    const same =
+      items.length === shown.length &&
+      items.every((item, at) => item.id === shown[at]?.id);
     chat = {
       ...chat,
       days: daysOf(chat.lines, now()),
-      items: itemsOf(chat.lines, chat.cards),
+      items,
+      record: same ? chat.record : chat.record + 1,
     };
     keepTicking(chat);
     for (const listener of listeners) {
