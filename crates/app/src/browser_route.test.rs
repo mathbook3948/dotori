@@ -59,6 +59,18 @@ async fn alone_every_tool_runs_here() {
 }
 
 #[tokio::test]
+async fn a_look_at_a_watched_page_runs_in_a_run_tab_with_the_main_sessions_tools() {
+    let route = BrowserRoute::new(Arc::new(Echo), Arc::new(Owned));
+
+    let looked = route
+        .look(Tab::Run(String::from("wait-1")), call("wait_for_page"))
+        .await
+        .expect("looked");
+
+    assert_eq!(looked, ToolOutput::from("owner wait_for_page"));
+}
+
+#[tokio::test]
 async fn a_checks_browser_call_runs_in_the_tab_it_was_given_and_never_a_main_session_tool() {
     let route = BrowserRoute::new(Arc::new(Echo), Arc::new(Echo));
 

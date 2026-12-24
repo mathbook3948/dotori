@@ -74,3 +74,59 @@ fn a_punctuation_key_is_not_pressed_as_an_editing_key() {
     let letter = key_events("x").expect("known");
     assert_eq!(letter[0]["windowsVirtualKeyCode"], 88);
 }
+
+#[test]
+fn a_condition_may_make_every_call_that_reads_and_none_that_acts() {
+    let page = Native {
+        kind: "page",
+        data: Json::Null,
+    };
+    let found = Native {
+        kind: "locator",
+        data: json!([]),
+    };
+    let text = [Value::Str("Done".into())];
+
+    for method in ["url", "title", "content", "getByText", "isVisible"] {
+        assert!(reads(&page, method, &text), "page.{method}");
+    }
+    for method in [
+        "count",
+        "first",
+        "filter",
+        "textContent",
+        "isHidden",
+        "getAttribute",
+    ] {
+        assert!(reads(&found, method, &text), "locator.{method}");
+    }
+    for method in [
+        "goto",
+        "reload",
+        "click",
+        "fill",
+        "evaluate",
+        "waitForTimeout",
+        "close",
+    ] {
+        assert!(!reads(&page, method, &text), "page.{method}");
+    }
+    for method in [
+        "click",
+        "fill",
+        "press",
+        "evaluate",
+        "evaluateAll",
+        "check",
+        "waitFor",
+    ] {
+        assert!(!reads(&found, method, &text), "locator.{method}");
+    }
+    for kind in ["keyboard", "mouse"] {
+        let device = Native {
+            kind,
+            data: Json::Null,
+        };
+        assert!(!reads(&device, "press", &text), "{kind}.press");
+    }
+}

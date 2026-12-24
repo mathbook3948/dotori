@@ -517,3 +517,56 @@ fn a_call_made_again_while_its_card_waited_comes_back_as_that_one_card() {
         ]
     );
 }
+
+fn waited_on(seconds: u64, call: &str) -> [Record; 2] {
+    let mut records = called(seconds, call, dotori_mcp::browser::WAIT);
+    if let Entry::Acted { actions, .. } = &mut records[0].entry
+        && let Some(Action::UseTool(asked)) = actions.first_mut()
+    {
+        asked.input = format!(
+            r#"{{"title":"Deploy {call}","url":"https://ci.test/","until":"return true;"}}"#
+        );
+    }
+    if let Entry::ToolReturned { result, .. } = &mut records[1].entry {
+        *result = Ok(ToolOutput::from("dotori now watches the page."));
+    }
+    records
+}
+
+#[test]
+fn a_wait_on_a_page_comes_back_as_its_job_with_how_it_ended() {
+    let holds = format!("The wait is over: {}.", crate::page_waits::HOLDS);
+    let mut records = Vec::new();
+    for (seconds, call) in [(10, "a"), (11, "b"), (12, "c")] {
+        records.extend(waited_on(seconds, call));
+    }
+    records.push(decision(
+        70,
+        "decision-4-a",
+        dotori_mcp::browser::WAIT,
+        &holds,
+    ));
+    records.push(decision(
+        80,
+        "decision-5-b",
+        dotori_mcp::browser::WAIT,
+        "The wait ended with its condition never holding.",
+    ));
+
+    let job = |call: &str, at: i64, ended: Option<JobEnd>| ToWindow::Job {
+        id: format!("wait-{call}"),
+        title: format!("Deploy {call}"),
+        brief: String::new(),
+        at,
+        ended,
+    };
+    let end = |at, finished| Some(JobEnd { at, finished });
+    assert_eq!(
+        lines(&records),
+        vec![
+            job("a", 10_000, end(70_000, true)),
+            job("b", 11_000, end(80_000, false)),
+            job("c", 12_000, None),
+        ]
+    );
+}

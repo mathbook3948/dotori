@@ -215,7 +215,8 @@ fn every_tool_has_a_distinct_name_and_an_object_schema() {
             "ask_owner_in_browser",
             "ask_owner_to_fill",
             "fill_login",
-            "upload_files"
+            "upload_files",
+            "wait_for_page"
         ]
     );
     for tool in &tools {
@@ -6730,5 +6731,44 @@ async fn taking_the_browser_keeps_the_page_as_wide_as_it_was_shown_and_draws_it_
         seen,
         json!([tall, tall]),
         "the screen is never smaller than the page"
+    );
+}
+
+const BUILDING: &str = "data:text/html,<html><body><p id=state>building</p><button onclick=\"state.textContent='done'\">Finish</button>\
+<script>setTimeout(() => { state.textContent = 'done'; }, 1500)</script></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn a_look_opens_the_page_in_its_own_tab_and_tells_when_the_condition_holds() {
+    let browser = browser();
+    let tab = Tab::Run(String::from("wait-1"));
+    let looked = |until: &'static str| {
+        let browser = Arc::clone(&browser);
+        let tab = tab.clone();
+        async move {
+            let arguments = json!({ "url": BUILDING, "until": until });
+            let watched = look::Watched::parse(&arguments).expect("a wait");
+            let told = browser.look(&tab, &watched).await.expect("looked");
+            Look::read(&told).expect("a look")
+        }
+    };
+    let done = "return (await page.locator('#state').textContent()) === 'done';";
+
+    assert_eq!(looked(done).await, Look::NotYet);
+    let acted = looked("await page.getByRole('button').click(); return true;").await;
+    assert!(
+        matches!(&acted, Look::Faulty { why } if why.contains("only reads the page")),
+        "{acted:?}"
+    );
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let held = looked(done).await;
+    assert!(
+        matches!(&held, Look::Met { page } if page.contains("done")),
+        "{held:?}"
+    );
+    let (_, main) = browser.open(&Tab::Main).await.expect("opened");
+    assert_ne!(
+        main.own.target,
+        browser.open(&tab).await.expect("opened").1.own.target
     );
 }

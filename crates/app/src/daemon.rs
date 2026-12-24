@@ -97,6 +97,8 @@ use crate::main_tools::MainModel;
 use crate::main_tools::MainTools;
 use crate::memory_search;
 use crate::notices;
+use crate::page_waits::Looks;
+use crate::page_waits::PageWaits;
 use crate::pc_store::PcStore;
 use crate::pc_store::Relayer;
 use crate::peers;
@@ -537,6 +539,11 @@ pub(crate) async fn serve(
                     asking: Arc::clone(&asking),
                     owner: browser.owner_route(),
                     forms: Arc::clone(&forms),
+                    pages: PageWaits::new(
+                        Arc::clone(&browser) as Arc<dyn Looks>,
+                        Arc::clone(&delegated),
+                        outcomes.clone(),
+                    ),
                     outcomes: outcomes.clone(),
                 }),
                 store: records.clone(),

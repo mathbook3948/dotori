@@ -52,6 +52,7 @@ pub use install::INSTALL_CHROME;
 pub(crate) use install::Kind;
 pub use install::automatic;
 pub use install::needs_chrome;
+pub use look::Look;
 pub use tool::BrowserTool;
 
 const START_WAIT: Duration = Duration::from_secs(20);
@@ -77,14 +78,16 @@ pub const FILL_LOGIN: &str = "fill_login";
 /// The tool that puts files of the PC that holds the browser into the page, once the owner
 /// allowed it.
 pub const UPLOAD: &str = "upload_files";
+/// The tool that waits until a page shows what the model named.
+pub const WAIT: &str = "wait_for_page";
 /// Every browser tool, which run on the PC that holds the browser.
-pub const TOOLS: [&str; 6] = [RUN, READ, ASK, FILL, FILL_LOGIN, UPLOAD];
+pub const TOOLS: [&str; 7] = [RUN, READ, ASK, FILL, FILL_LOGIN, UPLOAD, WAIT];
 /// The browser tools that reach the owner in the chat window. Each waits for the owner there: for
 /// a card's answer, or for the browser handed back.
 pub const OWNER_TOOLS: [&str; 3] = [ASK, FILL, FILL_LOGIN];
-/// The browser tools only the main session has: those that reach the owner, and the upload, which
-/// runs only once the owner allowed the call.
-pub const MAIN_TOOLS: [&str; 4] = [ASK, FILL, FILL_LOGIN, UPLOAD];
+/// The browser tools only the main session has: those that reach the owner, the upload, which
+/// runs only once the owner allowed the call, and the wait, whose end wakes the main session.
+pub const MAIN_TOOLS: [&str; 5] = [ASK, FILL, FILL_LOGIN, UPLOAD, WAIT];
 /// How long a call to `tool` may wait for the owner in the chat window: for a card's answer, or
 /// for the browser handed back.
 pub fn owner_wait(tool: &str) -> Duration {
@@ -652,6 +655,7 @@ mod files;
 mod fill;
 mod install;
 mod launch;
+mod look;
 mod owner;
 pub(crate) mod page;
 mod profile;

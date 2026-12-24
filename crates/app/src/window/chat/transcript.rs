@@ -7,6 +7,7 @@ use dotori_link::room::RoomName;
 use dotori_link::room::Thread;
 use dotori_link::window::ToWindow;
 use dotori_mcp::browser::OWNER_TOOLS;
+use dotori_mcp::browser::WAIT;
 use dotori_mcp::card::Shown;
 use gpui::AnyElement;
 use gpui::ClickEvent;
@@ -457,6 +458,9 @@ impl ChatView {
                 ..
             } if channel == DECISION && OWNER_TOOLS.contains(&place.as_str()) => {
                 (self.card_result(theme, Shown::read(text)?.0), None)
+            }
+            ToWindow::Traffic { channel, place, .. } if channel == DECISION && place == WAIT => {
+                return None;
             }
             ToWindow::Traffic { channel, text, .. }
                 if channel == DECISION && form::Came::read(text).is_some() =>

@@ -20,6 +20,7 @@ use dotori_core::tool::Toolbox;
 use dotori_mcp::Tab;
 use dotori_mcp::browser::FILL_LOGIN;
 use dotori_mcp::browser::MAIN_TOOLS;
+use dotori_mcp::browser::WAIT;
 use dotori_mcp::browser::owner_wait;
 use dotori_mcp::daemon_channel::Browse;
 use serde_json::Value;
@@ -28,6 +29,7 @@ use tokio::sync::oneshot;
 use tokio::time;
 
 use crate::main_session::Linked;
+use crate::page_waits::Looks;
 use crate::pc_store::PcStore;
 
 pub(crate) const BROWSER_JOB: &str = "browser";
@@ -161,8 +163,8 @@ impl BrowserRoute {
     }
 
     /// Runs `call` in the browser tab `tab` apart from the owner's, wherever the browser is, for a
-    /// routine's check. Of the tools only the main session has, a run's tab gets `fill_login`
-    /// alone, which never asks the owner there.
+    /// routine's check or a look at a page dotori waits on. Of the tools only the main session
+    /// has, a run's tab gets `fill_login`, which never asks the owner there, and the wait's look.
     pub(crate) async fn in_tab(&self, tab: Tab, call: ToolCall) -> Result<ToolOutput, ToolError> {
         if !a_run_tab_has(&call.name, &tab) {
             return Err(ToolError {
@@ -413,7 +415,8 @@ impl BrowserRoute {
 }
 
 fn a_run_tab_has(name: &str, tab: &Tab) -> bool {
-    !MAIN_TOOLS.contains(&name) || (name == FILL_LOGIN && matches!(tab, Tab::Run(_)))
+    !MAIN_TOOLS.contains(&name)
+        || ([FILL_LOGIN, WAIT].contains(&name) && matches!(tab, Tab::Run(_)))
 }
 
 fn peer_tab(public_key: &str, tab: &Tab) -> Option<String> {
@@ -427,6 +430,12 @@ fn peer_tab(public_key: &str, tab: &Tab) -> Option<String> {
         Tab::Main => pc,
     };
     Tab::run(&name).map(|_| name)
+}
+
+impl Looks for BrowserRoute {
+    fn look(&self, tab: Tab, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(self.in_tab(tab, call))
+    }
 }
 
 impl Toolbox for BrowserRoute {

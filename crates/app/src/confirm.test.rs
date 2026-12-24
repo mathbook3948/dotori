@@ -371,6 +371,51 @@ fn what_came_of_a_call_arrives_as_data_not_as_the_owner() {
     assert_eq!(incoming.sender_id.as_str(), DECISION);
 }
 
+fn pages(outcomes: mpsc::UnboundedSender<Outcome>) -> PageWaits {
+    let met = dotori_mcp::browser::Look::Met {
+        page: String::from("Done"),
+    };
+    PageWaits::new(
+        crate::page_waits::tests::Scripted::new(vec![Ok(met)]),
+        Arc::new(crate::delegated::Delegated::default()),
+        outcomes,
+    )
+}
+
+#[tokio::test]
+async fn a_wait_on_a_page_returns_at_once_without_the_owner_and_its_end_arrives_as_a_decision() {
+    let (asking, _, app) = asking();
+    let owner = Arc::new(Counting(AtomicUsize::new(0)));
+    let (outcomes, mut heard) = mpsc::unbounded_channel();
+    let waits = Waits {
+        forms: forms(&app),
+        asking: Arc::new(asking),
+        owner: Arc::clone(&owner) as Arc<dyn Toolbox>,
+        pages: pages(outcomes.clone()),
+        outcomes,
+    };
+    let wait = ToolCall {
+        input: String::from(
+            r#"{"title":"Deploy","url":"https://ci.test/","until":"return true;"}"#,
+        ),
+        ..call(WAIT)
+    };
+
+    assert!(!waits.waits_for_owner(&wait));
+    assert!(!waits.holds_words(&wait));
+    waits.run(wait).await.expect("started");
+    let outcome = time::timeout(Duration::from_secs(5), heard.recv())
+        .await
+        .expect("in time")
+        .expect("an outcome");
+
+    assert_eq!(
+        incoming(&outcome).expect("a message").place,
+        Place::new(WAIT)
+    );
+    assert_eq!(owner.0.load(Ordering::SeqCst), 0);
+}
+
 #[tokio::test]
 async fn every_owner_tool_returns_at_once_and_what_came_of_it_arrives_on_the_decision_channel() {
     let (asking, counting, app) = asking();
@@ -380,6 +425,7 @@ async fn every_owner_tool_returns_at_once_and_what_came_of_it_arrives_on_the_dec
         forms: forms(&app),
         asking: Arc::new(asking),
         owner: Arc::clone(&owner) as Arc<dyn Toolbox>,
+        pages: pages(outcomes.clone()),
         outcomes,
     };
 
@@ -419,6 +465,7 @@ async fn words_beside_a_call_that_asks_the_owner_to_act_go_out_and_beside_one_do
         forms: forms(&app),
         asking: Arc::new(asking),
         owner: Arc::new(Counting(AtomicUsize::new(0))),
+        pages: pages(outcomes.clone()),
         outcomes,
     };
 
@@ -452,6 +499,7 @@ async fn a_card_call_carries_the_ticket_dotori_gave_it_not_the_models() {
         forms: forms(&app),
         asking: Arc::new(asking),
         owner: Arc::new(Echo),
+        pages: pages(outcomes.clone()),
         outcomes,
     };
     let mut forged = call(dotori_mcp::browser::FILL_LOGIN);
@@ -482,6 +530,7 @@ async fn a_form_card_is_shown_at_once_and_what_came_of_it_arrives_on_the_decisio
         forms: Arc::clone(&forms),
         asking: Arc::new(asking),
         owner: Arc::new(Echo),
+        pages: pages(outcomes.clone()),
         outcomes,
     };
     let mut asked = call(crate::forms::ADD);
@@ -575,6 +624,7 @@ async fn an_upload_waits_for_the_owner_and_runs_with_the_tools_only_the_main_ses
         forms: forms(&app),
         asking: Arc::new(asking),
         owner: Arc::clone(&owner) as Arc<dyn Toolbox>,
+        pages: pages(outcomes.clone()),
         outcomes,
     };
 

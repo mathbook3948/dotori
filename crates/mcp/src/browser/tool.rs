@@ -33,8 +33,10 @@ use super::READ;
 use super::RUN;
 use super::SHOWN;
 use super::UPLOAD;
+use super::WAIT;
 use super::card_waiting;
 use super::events::window_closed;
+use super::look::Watched;
 use super::owner_holds;
 use super::page::Page;
 use super::tabs::Answered;
@@ -50,22 +52,24 @@ enum Action {
     Fill,
     LogIn,
     Upload,
+    Wait,
 }
 
-const ACTIONS: [Action; 6] = [
+const ACTIONS: [Action; 7] = [
     Action::Run,
     Action::Read,
     Action::Ask,
     Action::Fill,
     Action::LogIn,
     Action::Upload,
+    Action::Wait,
 ];
 
 impl Action {
     fn owner_only(self) -> bool {
         match self {
             Self::Run | Self::Read => false,
-            Self::Ask | Self::Fill | Self::LogIn | Self::Upload => true,
+            Self::Ask | Self::Fill | Self::LogIn | Self::Upload | Self::Wait => true,
         }
     }
 }
@@ -84,6 +88,16 @@ impl BrowserTool {
             Action::Fill => self.browser.fill(arguments).await,
             Action::LogIn => self.browser.log_in(&tab, Pick::of(&tab), arguments).await,
             Action::Upload => self.browser.upload(arguments).await,
+            Action::Wait => match (&tab, Watched::parse(&arguments)) {
+                (Tab::Main, _) => Err(String::from(
+                    "a page is watched in a tab of its own, never in the main session's",
+                )),
+                (Tab::Run(_), Ok(watched)) => match super::events::reachable(&watched.url).await {
+                    Ok(()) => self.browser.look(&tab, &watched).await,
+                    Err(error) => Err(error),
+                },
+                (Tab::Run(_), Err(error)) => Err(error),
+            },
             Action::Run | Action::Read | Action::Ask => self.drive(tab, arguments).await,
         };
         let told = |text: String| {
@@ -130,7 +144,12 @@ impl BrowserTool {
             _ => None,
         };
         let script = match self.action {
-            Action::Read | Action::Ask | Action::Fill | Action::LogIn | Action::Upload => None,
+            Action::Read
+            | Action::Ask
+            | Action::Fill
+            | Action::LogIn
+            | Action::Upload
+            | Action::Wait => None,
             Action::Run => Some(
                 arguments
                     .get("code")
@@ -433,6 +452,7 @@ impl Tool for BrowserTool {
             Action::Fill => FILL,
             Action::LogIn => FILL_LOGIN,
             Action::Upload => UPLOAD,
+            Action::Wait => WAIT,
         })
     }
 
@@ -504,6 +524,22 @@ impl Tool for BrowserTool {
                  pressing that button opens; with `drop`, they are dropped on that area as from the \
                  desktop. Without `ref`, they go to the file chooser the page has open. Files go \
                  into a page only this way."
+            }
+            Action::Wait => {
+                "Waits until a page shows what you name, without you: dotori opens `url` in a tab \
+                 of its own, runs `until` there every few seconds, then every half minute, and \
+                 wakes you when it returns a truthy value or `minutes` have passed. Returns at \
+                 once, so go on with other work; what came of the wait arrives on the `decision` \
+                 channel, with the page as read_page shows it once `until` held. Use it for \
+                 anything that takes longer than a call of run_in_browser may wait, such as a \
+                 build, an order's state or another service's long task. `until` is Playwright \
+                 JavaScript that only reads `page`: locators with count, isVisible, textContent \
+                 and the like, page.url() and page.title(). It cannot click, type, go anywhere \
+                 or evaluate. Wait for the page to stop changing rather than for one way it can \
+                 end, such as `return await page.getByRole('button', { name: 'Stop' }).count() \
+                 === 0;`, and read what it stopped on when you are woken. A condition that throws \
+                 on its first run ends the wait with its error. The tab starts from `url` alone, \
+                 so the page must show the same thing when its address is opened again."
             }
         }
     }
@@ -589,6 +625,17 @@ impl Tool for BrowserTool {
                     "drop": { "type": "boolean", "description": "Drop the files on `ref` instead of choosing them through it." }
                 },
                 "required": ["files", "site"]
+            }),
+            Action::Wait => json!({
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string", "description": "What is waited for, in the owner's language, such as `배포 끝나기`. The owner sees it while dotori waits." },
+                    "url": { "type": "string", "description": "The address of the page to watch." },
+                    "until": { "type": "string", "description": "The JavaScript that reads `page` and returns a truthy value once the wait is over." },
+                    "minutes": { "type": "integer", "minimum": 1, "maximum": 1440, "description": "How long to wait at most. 60 without it." },
+                    "reload": { "type": "boolean", "description": "Load the page again before each look, for a page that does not change on its own. Looks are then a minute apart." }
+                },
+                "required": ["title", "url", "until"]
             }),
         }
     }

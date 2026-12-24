@@ -80,14 +80,42 @@ impl Delegated {
 
     /// Tells how the job `spec`, which ran here, ended.
     pub(crate) fn ended(&self, spec: &SubSessionSpec, outcome: &SubSessionOutcome) {
-        let finished = matches!(outcome, SubSessionOutcome::Finished(_));
-        self.change(&spec.id, None, |now| {
+        self.end(&spec.id, matches!(outcome, SubSessionOutcome::Finished(_)));
+    }
+
+    /// Shows every window that dotori now waits on a page of `host`, as the job `id` named
+    /// `title`, which no sub-session runs.
+    pub(crate) fn watching(&self, id: &str, title: &str, host: &str) {
+        if let Some(app) = self.app.get() {
+            app.job(id.to_owned(), title.to_owned(), String::new());
+        }
+        let at = now_ms();
+        let now = JobNow {
+            id: id.to_owned(),
+            started: at,
+            steps: vec![JobStep {
+                at,
+                said: host.to_owned(),
+            }],
+            count: 1,
+            ended: None,
+        };
+        self.change(id, Some(now), |_| {});
+    }
+
+    /// Tells that the wait shown as the job `id` is over, and whether its condition held.
+    pub(crate) fn watched(&self, id: &str, met: bool) {
+        self.end(id, met);
+    }
+
+    fn end(&self, id: &str, finished: bool) {
+        self.change(id, None, |now| {
             now.ended = Some(JobEnd {
                 at: now_ms(),
                 finished,
             });
         });
-        self.running.lock().expect("unpoisoned").remove(&spec.id);
+        self.running.lock().expect("unpoisoned").remove(id);
     }
 
     /// Ends the job `spec` as its outcome reached this PC, wherever it ran, unless it already

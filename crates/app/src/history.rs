@@ -22,10 +22,12 @@ use dotori_core::tool::ToolCallId;
 use dotori_link::quote::QuoteForm;
 use dotori_link::window::JobEnd;
 use dotori_link::window::ToWindow;
+use dotori_mcp::browser::WAIT;
 
 use crate::confirm::DECLINED;
 use crate::confirm::told_about;
 use crate::confirm::waited;
+use crate::page_waits;
 use crate::worded::outcome::ran_face;
 
 /// How many of the last lines windows are shown after a start.
@@ -39,6 +41,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
     let mut called: HashMap<&ToolCallId, &ToolCall> = HashMap::new();
     let mut asked: Vec<(&ToolCallId, usize)> = Vec::new();
     let mut handed: Vec<(&SubSessionSpec, usize)> = Vec::new();
+    let mut watched: Vec<(&ToolCallId, usize)> = Vec::new();
     for record in records {
         let at = millis(record);
         match &record.entry {
@@ -48,6 +51,20 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     .or_insert_with(|| message.address.clone());
                 let text = message.content.as_str();
                 let place = message.address.place.as_str();
+                if place == WAIT {
+                    let over = told_about(&message.id)
+                        .and_then(|(_, call)| call)
+                        .and_then(|call| watched.iter().position(|(id, _)| **id == call));
+                    if let Some(n) = over
+                        && let Some(ToWindow::Job { ended, .. }) = &mut lines[watched.remove(n).1]
+                    {
+                        *ended = Some(JobEnd {
+                            at,
+                            finished: text.contains(page_waits::HOLDS),
+                        });
+                    }
+                    continue;
+                }
                 let card = told_about(&message.id).and_then(|(card, call)| {
                     let n = match call {
                         Some(call) => asked.iter().rposition(|(id, _)| **id == call)?,
@@ -94,6 +111,25 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     input: asking.input.clone(),
                     at,
                     face: Some(crate::asked::face(&asking.name, &asking.input)),
+                }));
+            }
+            Entry::ToolReturned {
+                call,
+                result: Ok(_),
+            } if called.get(call).is_some_and(|asked| asked.name == WAIT) => {
+                let Some(asked) = called
+                    .get(call)
+                    .and_then(|asked| page_waits::Asked::parse(&asked.input).ok())
+                else {
+                    continue;
+                };
+                watched.push((call, lines.len()));
+                lines.push(Some(ToWindow::Job {
+                    id: page_waits::job_of(call),
+                    title: asked.title,
+                    brief: String::new(),
+                    at,
+                    ended: None,
                 }));
             }
             Entry::Heard { thread, message } => {

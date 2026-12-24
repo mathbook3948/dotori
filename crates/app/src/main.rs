@@ -71,6 +71,7 @@ mod memory_cli;
 mod memory_search;
 mod notices;
 mod os_files;
+mod page_waits;
 mod past;
 mod pc_store;
 mod peers;

@@ -48,6 +48,7 @@ use dotori_mcp::browser::FILL;
 use dotori_mcp::browser::MAIN_TOOLS;
 use dotori_mcp::browser::OWNER_TOOLS;
 use dotori_mcp::browser::UPLOAD;
+use dotori_mcp::browser::WAIT;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -61,6 +62,7 @@ use crate::judge;
 use crate::judge::Judge;
 use crate::judge::Verdict;
 use crate::main_session::Linked;
+use crate::page_waits::PageWaits;
 use crate::room_cards::RoomCards;
 use crate::settings::Asked;
 use crate::worded::outcome::ran_face;
@@ -787,11 +789,13 @@ pub(crate) const ASKS_THE_OWNER: [&str; 3] = [ASK, FILL, forms::ADD];
 /// only the main session has, and then the rest. The owner tools never wait for the owner's OK,
 /// since they already answer to the owner. Each waits for the owner in the chat window instead,
 /// on its own: it returns at once, and what came of it arrives on the decision channel like a
-/// decided call. An upload of files into the browser's page always waits for the owner's OK.
+/// decided call. An upload of files into the browser's page always waits for the owner's OK. A
+/// wait on a page reaches nobody: it returns at once too, and its end arrives the same way.
 pub(crate) struct Waits {
     pub(crate) asking: Arc<Asking>,
     pub(crate) owner: Arc<dyn Toolbox>,
     pub(crate) forms: Arc<Forms>,
+    pub(crate) pages: PageWaits,
     pub(crate) outcomes: mpsc::UnboundedSender<Outcome>,
 }
 
@@ -804,7 +808,7 @@ impl Toolbox for Waits {
     }
 
     fn waits_for_owner(&self, call: &ToolCall) -> bool {
-        MAIN_TOOLS.contains(&call.name.as_str())
+        (MAIN_TOOLS.contains(&call.name.as_str()) && call.name != WAIT)
             || call.name == forms::ADD
             || self.asking.waits_for_owner(call)
     }
@@ -819,6 +823,10 @@ impl Toolbox for Waits {
         }
         if call.name == UPLOAD {
             return self.asking.ask(call, Arc::clone(&self.owner));
+        }
+        if call.name == WAIT {
+            let started = self.pages.start(self.asking.next_id(), &call);
+            return Box::pin(async { started });
         }
         if !OWNER_TOOLS.contains(&call.name.as_str()) {
             return self.asking.run(call);

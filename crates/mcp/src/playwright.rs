@@ -365,6 +365,74 @@ const BUILDS_LOCATOR: [&str; 8] = [
     "getByTitle",
 ];
 const RUNS_CODE: [&str; 4] = ["evaluate", "evaluateAll", "$eval", "$$eval"];
+const READS_ELEMENT: [&str; 11] = [
+    "textContent",
+    "innerText",
+    "innerHTML",
+    "inputValue",
+    "getAttribute",
+    "isVisible",
+    "isHidden",
+    "isChecked",
+    "isEnabled",
+    "isDisabled",
+    "isEditable",
+];
+const READS_PAGE: [&str; 3] = ["url", "title", "content"];
+const READS_LOCATOR: [&str; 8] = [
+    "first",
+    "last",
+    "nth",
+    "filter",
+    "count",
+    "all",
+    "allTextContents",
+    "allInnerTexts",
+];
+
+/// The page as a condition sees it while dotori waits on it: every call that reads the page,
+/// and none that moves it, types into it or runs code in it.
+pub(crate) struct Reading<'a>(pub(crate) Driver<'a>);
+
+fn reads(this: &Native, method: &str, args: &[Value]) -> bool {
+    get_by(method, args).is_some()
+        || READS_ELEMENT.contains(&method)
+        || match this.kind {
+            "page" => READS_PAGE.contains(&method),
+            "locator" => READS_LOCATOR.contains(&method),
+            _ => false,
+        }
+}
+
+impl Host for Reading<'_> {
+    fn call<'a>(
+        &'a self,
+        this: &'a Native,
+        method: &'a str,
+        args: Vec<Value>,
+    ) -> BoxFuture<'a, Result<Value, String>> {
+        if !reads(this, method, &args) {
+            let refused = format!(
+                "`{}.{method}` is refused: a condition only reads the page",
+                this.kind
+            );
+            return Box::pin(async move { Err(refused) });
+        }
+        self.0.call(this, method, args)
+    }
+
+    fn property(&self, _this: &Native, _name: &str) -> Option<Value> {
+        None
+    }
+
+    fn code_done(&self) -> BoxFuture<'_, ()> {
+        self.0.code_done()
+    }
+
+    fn at_once(&self, this: &Native, method: &str) -> bool {
+        self.0.at_once(this, method)
+    }
+}
 
 impl Host for Driver<'_> {
     fn call<'a>(
