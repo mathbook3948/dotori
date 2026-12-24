@@ -1083,8 +1083,6 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.full,
     },
     nameText: { color: palette.text, ...typography.small, fontWeight: 600 },
-    nameRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
-    nameCount: { color: palette.muted, ...typography.small, fontWeight: 600 },
     ownerBubble: { ...bubble, backgroundColor: palette.owner },
     assistantBubble: {
       ...bubble,
