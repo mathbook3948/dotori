@@ -140,7 +140,7 @@ impl ScreenView {
                         .rounded_lg()
                         .bg(theme.canvas)
                         .border_1()
-                        .border_color(theme.primary)
+                        .border_color(theme.line)
                         .cursor_text()
                         .on_mouse_down(
                             MouseButton::Left,
@@ -260,7 +260,7 @@ impl ScreenView {
                         .rounded_lg()
                         .bg(theme.canvas)
                         .border_1()
-                        .border_color(theme.primary)
+                        .border_color(theme.line)
                         .cursor_text()
                         .on_mouse_down(
                             MouseButton::Left,

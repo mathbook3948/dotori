@@ -262,7 +262,7 @@ fn what_the_model_is_told_names_the_fields_but_never_their_values() {
         16,
         &[12, 13],
         &[(15, true)],
-        &Keeping::Kept(String::from("쿠팡")),
+        &Keeping::Kept(String::from("쿠팡"), Linked::First),
     );
 
     assert!(
@@ -288,7 +288,29 @@ fn what_the_model_is_told_names_the_fields_but_never_their_values() {
             filled: vec![String::from("아이디(이메일)"), String::from("비밀번호")],
             codes: false,
             kept: Some(String::from("쿠팡")),
+            first: true,
         }
+    );
+    let more = pressed(
+        &spec,
+        16,
+        &[12, 13],
+        &[],
+        &Keeping::Kept(String::from("쿠팡"), Linked::More),
+    );
+    assert!(
+        matches!(
+            Shown::read(&more),
+            Some((
+                Shown::Pressed {
+                    kept: Some(_),
+                    first: false,
+                    ..
+                },
+                _
+            ))
+        ),
+        "{more}"
     );
 
     let left = pressed(&spec, 16, &[12, 13], &[], &Keeping::Left);
@@ -462,4 +484,21 @@ fn an_id_typed_alone_tells_the_model_how_to_go_on_apart_from_what_happened() {
         next.contains("fill_login") && next.contains("me@example.com"),
         "{told}"
     );
+}
+
+#[test]
+fn a_card_result_written_before_first_was_told_reads_as_not_the_first() {
+    let old = r#"{"card":"pressed","title":"Log in","pressed":"Log in","link":false,"filled":[],"codes":false,"kept":"Shop"}"#;
+
+    assert!(matches!(
+        Shown::read(old),
+        Some((
+            Shown::Pressed {
+                kept: Some(_),
+                first: false,
+                ..
+            },
+            _
+        ))
+    ));
 }

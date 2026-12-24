@@ -140,6 +140,7 @@ impl Memory {
                     (a != b).then(|| (a.min(b).clone(), a.max(b).clone()))
                 })
                 .collect();
+            pairs.extend(super::belong::parted(graph, &ids)?);
             pairs.sort();
             pairs.dedup();
             Ok(pairs)
@@ -522,6 +523,43 @@ pub(crate) fn link(
         ]),
     )
     .map_err(fail)?;
+    Ok(())
+}
+
+/// Drops the fact `fact` from what the entities joined into `entity` shared with it, so a fact
+/// the owner said is not about it stays off whichever of them is split off later.
+pub(crate) fn forget_shared(
+    tx: &mut WriteTransaction<'_>,
+    entity: &str,
+    fact: &str,
+) -> Result<(), String> {
+    let found = tx
+        .execute(
+            "MATCH (a:Alias)-[:ALIAS_OF*1..]->(:Entity {id: $entity}) RETURN a.id, a.shared",
+            &Parameters::from([("entity", entity)]),
+        )
+        .map_err(fail)?;
+    for row in found.rows() {
+        let (Some(alias), Value::List(shared)) = (text(&row[0]), &row[1]) else {
+            continue;
+        };
+        let shared: Vec<String> = shared.iter().filter_map(text).collect();
+        let kept: Vec<String> = shared
+            .iter()
+            .filter(|held| shared_link(held).is_none_or(|(_, of, _)| of != fact))
+            .cloned()
+            .collect();
+        if kept.len() != shared.len() {
+            tx.execute(
+                "MATCH (a:Alias {id: $alias}) SET a.shared = $kept",
+                &Parameters::from([
+                    ("alias", Value::from(alias)),
+                    ("kept", graph::strings(&kept)),
+                ]),
+            )
+            .map_err(fail)?;
+        }
+    }
     Ok(())
 }
 

@@ -28,6 +28,7 @@ mod parts;
 mod password;
 mod pcs;
 mod pick;
+mod picture;
 mod pinned;
 mod place;
 mod qr;

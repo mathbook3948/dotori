@@ -18,7 +18,6 @@ use gpui::Context;
 use gpui::Div;
 use gpui::Entity;
 use gpui::Focusable;
-use gpui::Hsla;
 use gpui::ScrollHandle;
 use gpui::SharedString;
 use gpui::Task;
@@ -47,6 +46,7 @@ use crate::window::parts::prose;
 use crate::window::select::Selection;
 use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;
+use crate::window::surface::Outline;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::table;
@@ -516,10 +516,11 @@ impl SkillsView {
     }
 }
 
-fn body_box(theme: &Theme, ring: Option<Hsla>, window: &Window, inner: impl IntoElement) -> Div {
+fn body_box(theme: &Theme, outline: Outline, window: &Window, inner: impl IntoElement) -> Div {
     let width = hairline(window);
     framed(
-        ring,
+        theme,
+        outline,
         BODY_RADIUS - width,
         width,
         div()

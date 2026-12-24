@@ -23,6 +23,7 @@ use crate::window::input::TextInput;
 use crate::window::parts::ICON_BUTTON_ICON;
 use crate::window::parts::ICON_BUTTON_SIDE;
 use crate::window::parts::prose;
+use crate::window::surface::Outline;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
@@ -106,11 +107,10 @@ pub(crate) fn search_field(
     input: &Entity<TextInput>,
 ) -> SearchField {
     let focus = input.focus_handle(cx);
-    let ring =
-        (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into());
     let width = hairline(window);
     SearchField(framed(
-        ring,
+        theme,
+        Outline::Clear,
         FIELD_RADIUS - width,
         width,
         div()

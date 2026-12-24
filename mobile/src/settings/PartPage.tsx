@@ -4,13 +4,14 @@ import { FlatList, Text, TextInput, View } from "react-native";
 import type { SettingsPage, SettingsPart, SettingsRow } from "../link/link";
 import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
-import { useListEnd } from "../page/end";
+import { useListEnd, useHeadRoom } from "../page/end";
 import { pageSheets, type PageSheet } from "../page/look";
 import { Page } from "../page/Page";
 import { Group, LinkRow, Named, PreviewRow, ShownRow } from "../page/Rows";
-import { palettes, placed, useScheme, type Scheme } from "../theme";
+import { palettes, placed, spacing, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { RowChoice } from "./ChoiceSheet";
+import { connectorsOf } from "./where";
 import { settings } from ".";
 
 const PARTS: readonly SettingsPart[] = [
@@ -44,7 +45,24 @@ export function PartPage() {
     <Page testID="setting-page" title={words[TITLES[part]]}>
       <Arrived
         value={page}
-        render={(arrived, away) => <Rows page={arrived} away={away} />}
+        render={(arrived, away) =>
+          part === "connectors" ? (
+            <Rows
+              page={{
+                ...arrived,
+                empty: words.nothingYet,
+                rows: connectorsOf(arrived).map((row) => ({
+                  ...row,
+                  group: words.connectorAsk,
+                })),
+              }}
+              under={words.connectorAsk}
+              away={away}
+            />
+          ) : (
+            <Rows page={arrived} under={null} away={away} />
+          )
+        }
       />
     </Page>
   );
@@ -82,9 +100,11 @@ function blocksOf(page: SettingsPage): readonly Block[] {
 
 function Rows({
   page,
+  under,
   away,
 }: {
   readonly page: SettingsPage;
+  readonly under: string | null;
   readonly away: boolean;
 }) {
   const scheme = useScheme();
@@ -92,6 +112,7 @@ function Rows({
   const { choosing: asked } = useLocalSearchParams<{ choosing?: string }>();
   const [choosing, setChoosing] = useState<string | null>(asked ?? null);
   const end = useListEnd();
+  const { room, lift } = useHeadRoom();
   const blocks = blocksOf(page);
   const chosen = page.rows.find((row) => row.id === choosing);
   if (page.rows.length === 0 && page.note === null) {
@@ -121,13 +142,17 @@ function Rows({
         ItemSeparatorComponent={() => <View style={styles.gap} />}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
-        contentContainerStyle={[styles.list, placed({ paddingBottom: end })]}
+        style={placed({ marginTop: lift })}
+        contentContainerStyle={[
+          styles.list,
+          placed({ paddingTop: room + spacing.sm, paddingBottom: end }),
+        ]}
       />
       {chosen === undefined ? null : (
         <RowChoice
           part={page.part}
           row={chosen}
-          under={null}
+          under={under}
           onClose={() => setChoosing(null)}
         />
       )}

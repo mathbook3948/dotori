@@ -19,6 +19,7 @@ use crate::settings::choices;
 use crate::window::form;
 use crate::window::input::TextInput;
 use crate::window::motion::SWITCH;
+use crate::window::surface::Outline;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -167,14 +168,10 @@ pub(super) fn field_box(
     alarm: bool,
 ) -> Div {
     let focus = input.focus_handle(cx);
-    let ring = if alarm {
-        Some(theme.danger.into())
-    } else {
-        (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into())
-    };
     let width = hairline(window);
     framed(
-        ring,
+        theme,
+        Outline::of_field(alarm),
         FIELD_RADIUS - width,
         width,
         div()
@@ -201,14 +198,10 @@ pub(super) fn inline_field(
     min_height: Option<Pixels>,
 ) -> Div {
     let focus = input.focus_handle(cx);
-    let ring = if alarm {
-        Some(theme.danger.into())
-    } else {
-        (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into())
-    };
     let width = hairline(window);
     framed(
-        ring,
+        theme,
+        Outline::of_field(alarm),
         FIELD_RADIUS - width,
         width,
         div()

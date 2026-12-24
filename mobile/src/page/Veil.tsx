@@ -15,19 +15,20 @@ export type Shown = ReturnType<typeof useSharedValue<number>>;
 
 const Blurring = Animated.createAnimatedComponent(BlurView);
 
-export function Veil({
-  behind,
-  leaving = false,
-}: {
-  readonly behind?: Behind | undefined;
-  readonly leaving?: boolean;
-}) {
+export function Veil({ behind }: { readonly behind: Behind }) {
   const styles = sheets[useScheme()];
   return (
     <>
-      {leaving ? null : <Blur behind={behind} />}
+      <BlurView
+        tint="default"
+        intensity={VEIL}
+        blurMethod="dimezisBlurViewSdk31Plus"
+        blurTarget={behind}
+        style={styles.overlay}
+        pointerEvents="none"
+      />
       <Animated.View
-        style={[styles.scrim, leaving ? moving.scrimLeaving : moving.scrim]}
+        style={[styles.scrim, moving.scrim]}
         pointerEvents="none"
       />
     </>
@@ -55,13 +56,20 @@ export function Away({
   );
 }
 
-function Blur({ behind }: { readonly behind: Behind | undefined }) {
+function BlurBy({
+  shown,
+  behind,
+}: {
+  readonly shown: Shown;
+  readonly behind: Behind | undefined;
+}) {
   const styles = sheets[useScheme()];
+  const blur = useAnimatedProps(() => ({ intensity: shown.get() * VEIL }));
   if (behind !== undefined) {
     return (
-      <BlurView
+      <Blurring
         tint="default"
-        intensity={VEIL}
+        animatedProps={blur}
         blurMethod="dimezisBlurViewSdk31Plus"
         blurTarget={behind}
         style={styles.overlay}
@@ -70,9 +78,9 @@ function Blur({ behind }: { readonly behind: Behind | undefined }) {
     );
   }
   return NEEDS_TARGET ? null : (
-    <BlurView
+    <Blurring
       tint="default"
-      intensity={VEIL}
+      animatedProps={blur}
       style={styles.overlay}
       pointerEvents="none"
     />
@@ -89,22 +97,14 @@ export function VeilBy({
   readonly testID: string;
   readonly label: string;
   readonly shown: Shown;
-  readonly behind: Behind;
+  readonly behind?: Behind | undefined;
   readonly onPress: () => void;
 }) {
   const styles = sheets[useScheme()];
-  const blur = useAnimatedProps(() => ({ intensity: shown.get() * VEIL }));
   const dim = useAnimatedStyle(() => ({ opacity: shown.get() }));
   return (
     <>
-      <Blurring
-        tint="default"
-        animatedProps={blur}
-        blurMethod="dimezisBlurViewSdk31Plus"
-        blurTarget={behind}
-        style={styles.overlay}
-        pointerEvents="none"
-      />
+      <BlurBy shown={shown} behind={behind} />
       <Animated.View style={[styles.scrim, dim]} pointerEvents="none" />
       <Away testID={testID} label={label} onPress={onPress} />
     </>
