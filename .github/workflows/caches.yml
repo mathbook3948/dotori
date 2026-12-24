@@ -2,7 +2,7 @@ name: caches
 
 on:
   workflow_run:
-    workflows: [check, mobile]
+    workflows: [check, mobile, nightly]
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   prune:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'push' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
