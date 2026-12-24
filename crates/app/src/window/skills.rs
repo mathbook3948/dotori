@@ -57,6 +57,7 @@ use crate::window::table::Width;
 use crate::window::table::table;
 use crate::window::theme::Theme;
 use crate::worded::skills::not_removed;
+use crate::worded::skills::origins;
 use crate::words::words;
 
 mod detail;
@@ -151,17 +152,6 @@ impl Shelf {
             &accounts::host(origin),
         ))
     }
-}
-
-fn origins(listing: &Listing) -> Vec<String> {
-    let mut origins: Vec<String> = listing
-        .skills
-        .iter()
-        .filter_map(|skill| skill.origin.clone())
-        .collect();
-    origins.sort();
-    origins.dedup();
-    origins
 }
 
 fn kept_icons(

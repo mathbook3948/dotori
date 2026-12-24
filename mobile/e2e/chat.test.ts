@@ -849,8 +849,14 @@ test("the menu opens the skills, where a skill reads and is removed once asked",
   await page.getByTestId("place-skills").click();
   await page.getByTestId("skills").waitFor();
   const [first, second] = SAMPLE_SKILLS.skills;
-  await page.getByTestId(`skill-${first?.id ?? "?"}`).click();
+  const row = page.getByTestId(`skill-${first?.id ?? "?"}`);
+  await row.getByTestId("site-mark-picture").waitFor();
+  await row.click();
   await page.getByTestId("skill-body").waitFor();
+  await page
+    .getByTestId("skill-site")
+    .getByTestId("site-mark-picture")
+    .waitFor();
   expect(await read(page.getByTestId("skill-body"))).toContain("PDF");
   expect(await page.getByTestId("skill-file-text").count()).toBe(0);
   await page.getByTestId("skill-file").click();

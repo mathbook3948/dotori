@@ -17,6 +17,7 @@ import type {
   MemoryList,
   RoutineList,
   Run,
+  SiteIcon,
   SkillList,
   SkillPage,
   UsageReport,
@@ -452,6 +453,26 @@ export const SAMPLE_SKILLS: SkillList = {
   },
   failed: null,
 };
+
+export const SAMPLE_SITE_ICONS: readonly SiteIcon[] = [
+  {
+    site: "shop.example.com",
+    picture: [
+      "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAYFBMVEXR4t6gxLy40818raKR",
+      "urEtfGr9/v01g3IAAABjnZAAf38temgtfGpXlogec2AoemYufWxVqlWuzcZCiXnQ4t7b6eUA",
+      "VVUA/wAA//8wf20tfGstgWwugGwvgG4vgm9tpJj8hVr1AAAAIHRSTlP///////7//QD/AjjG",
+      "//8ZiQP/////AwEBVLk9V7fC/7+sF0IAAAGBSURBVHic7ZfZcoMwDEWdsngBDGHJnvD/f1nJ",
+      "DE0bI7H4rcN9SOzgeyIvjCWhUBej1L3Kk4XKq7tS5uKsAj/A/nglUi4FwMjXw9kGwFGVz+Xu",
+      "kfEswegAR5WttQ+IDAkCAtnkHwhGCWPKbX4klMaIk7pt9APhpk5CXTf7gXBV4pyHAPKzyHg/",
+      "rI/lHmei4gD9V5q2MQeoBDMDCXZUW9BDcsHg23RUQw9iAAe0HuIOY9gCKMDYSWuTGhoRuZI0",
+      "AH2Fe0UFkNZH0IC/tmCXNoJmvxoQuQCcJLJWA3AL5btNjiMftG+TjZmdpAAY9mHs9NDRWwDW",
+      "zUEm2q3i9JElp1Bo/RO11IWmTvwUQKLG7z+dRYCmTknV/lJ6AEnb0187SwOY/0+nDtQnYCYA",
+      "P4QdsAN2wA74xwBMBjj54z9/KHiAl2/5F4vuaHvnX7FTVxtci9OaSve4NG+RuERzgSDRZFPd",
+      "eUA1l2zPAbLwdD+44AgueYKLruCyL7zwDC99w4vvoPL/G9tZXUUHhBU5AAAAAElFTkSuQmCC",
+    ].join(""),
+    reading: false,
+  },
+];
 
 function withMore<Row extends { readonly id: string; readonly name: string }>(
   rows: readonly Row[],

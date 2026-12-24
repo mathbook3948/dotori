@@ -29,6 +29,7 @@ export const ICON_SMALL = 14;
 export const TICK = 18;
 export const PAGE_RATIO = 16 / 10;
 export const BUTTON = 36;
+const MARK_PICTURE = 20;
 export const MENU_BUTTON = 44;
 export const PLATE = size.picture + spacing.sm;
 export const MENU_TOP = spacing.xs + (PLATE - MENU_BUTTON) / 2;
@@ -605,7 +606,8 @@ function sheet(scheme: Scheme) {
       backgroundColor: palette.surface,
       boxShadow: soft(scheme, 0.6),
     },
-    markLetter: { color: palette.text, ...typography.body, fontWeight: 600 },
+    markLetter: { color: palette.muted, ...typography.body, fontWeight: 600 },
+    markPicture: { width: MARK_PICTURE, height: MARK_PICTURE },
     skillPage: {
       paddingHorizontal: spacing.lg,
       paddingBottom: spacing.group,

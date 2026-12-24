@@ -1,6 +1,8 @@
 //! What the drawer lists, the pages it opens, and the settings a phone may change, read for this
 //! PC's windows and worded for those on other devices.
 
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use dotori_connectors::channel::app::Keeping;
@@ -12,6 +14,7 @@ use dotori_link::window::MemoryList;
 use dotori_link::window::RoutineList;
 use dotori_link::window::SettingsPage;
 use dotori_link::window::SettingsPart;
+use dotori_link::window::SiteIcon;
 use dotori_link::window::SkillList;
 use dotori_link::window::SkillPage;
 use dotori_link::window::UsageReport;
@@ -23,6 +26,8 @@ use jiff::civil::DateTime;
 
 use crate::routines::Routines;
 use crate::settings::pages::Pages;
+use crate::site_icons;
+use crate::site_icons::Source;
 use crate::skills::Skills;
 use crate::usage::Usage;
 use crate::when::near_day;
@@ -80,6 +85,8 @@ pub(crate) struct Keeper {
     skills: Arc<Skills>,
     usage: Arc<Usage>,
     pages: Pages,
+    icons: PathBuf,
+    read_icons: fn(&Path, &[Source]) -> bool,
 }
 
 impl Keeper {
@@ -89,6 +96,7 @@ impl Keeper {
         skills: Arc<Skills>,
         usage: Arc<Usage>,
         pages: Pages,
+        icons: PathBuf,
     ) -> Self {
         Self {
             routines,
@@ -96,6 +104,8 @@ impl Keeper {
             skills,
             usage,
             pages,
+            icons,
+            read_icons: site_icons::refresh,
         }
     }
 
@@ -198,6 +208,18 @@ impl Keeping for Keeper {
 
     fn skills(&self) -> SkillList {
         skills::listed(self.skills.folder(), None)
+    }
+
+    fn skill_icons(&self) -> Vec<SiteIcon> {
+        skills::icons(self.skills.folder(), &self.icons)
+    }
+
+    fn read_skill_icons(&self) {
+        let wanted: Vec<Source> = skills::origins(&dotori_mcp::skills::list(self.skills.folder()))
+            .into_iter()
+            .map(Source::Site)
+            .collect();
+        (self.read_icons)(&self.icons, &wanted);
     }
 
     fn skill(&self, name: &str) -> Option<SkillPage> {

@@ -28,6 +28,7 @@ use dotori_link::window::SettingsPage;
 use dotori_link::window::SettingsPart;
 use dotori_link::window::SettingsRow;
 use dotori_link::window::SettingsValue;
+use dotori_link::window::SiteIcon;
 use dotori_link::window::SkillList;
 use dotori_link::window::SkillPage;
 use dotori_link::window::SkillRow;
@@ -1912,6 +1913,7 @@ struct Shelf {
     routines: std::sync::Mutex<RoutineList>,
     settled: AtomicBool,
     looks: AtomicU32,
+    icons_read: AtomicBool,
 }
 
 impl Keeping for Shelf {
@@ -1956,6 +1958,19 @@ impl Keeping for Shelf {
             }],
             ..SkillList::default()
         }
+    }
+
+    fn skill_icons(&self) -> Vec<SiteIcon> {
+        let read = self.icons_read.load(Ordering::SeqCst);
+        vec![SiteIcon {
+            site: String::from("shop.example.com"),
+            picture: read.then(|| String::from("cGljdHVyZQ==")),
+            reading: !read,
+        }]
+    }
+
+    fn read_skill_icons(&self) {
+        self.icons_read.store(true, Ordering::SeqCst);
     }
 
     fn skill(&self, name: &str) -> Option<SkillPage> {
@@ -2079,6 +2094,7 @@ fn shelf() -> Arc<Shelf> {
         },
         settled: AtomicBool::new(false),
         looks: AtomicU32::new(0),
+        icons_read: AtomicBool::new(false),
         routines: std::sync::Mutex::new(RoutineList {
             routines: vec![RoutineRow {
                 id: String::from("brief"),
@@ -2165,6 +2181,54 @@ async fn a_phone_opens_a_skill_and_removes_it() {
         panic!("the skills page");
     };
     assert!(list.skills.is_empty());
+}
+
+#[tokio::test]
+async fn a_phone_gets_the_site_icons_before_the_skills_page_and_again_once_read() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::Skills));
+    let Some(ToWindow::SiteIcons { icons }) = heard(&window).await else {
+        panic!("the icons this PC keeps");
+    };
+    assert_eq!(
+        icons,
+        [SiteIcon {
+            site: String::from("shop.example.com"),
+            picture: None,
+            reading: true,
+        }]
+    );
+    let Some(ToWindow::SkillsListed { list }) = heard(&window).await else {
+        panic!("the skills page");
+    };
+    assert_eq!(list.skills.len(), 1);
+    let Some(ToWindow::SiteIcons { icons }) = heard(&window).await else {
+        panic!("the icons once read");
+    };
+    assert_eq!(
+        icons,
+        [SiteIcon {
+            site: String::from("shop.example.com"),
+            picture: Some(String::from("cGljdHVyZQ==")),
+            reading: false,
+        }]
+    );
+    assert!(window.say(&FromWindow::Skills));
+    let Some(ToWindow::SiteIcons { icons }) = heard(&window).await else {
+        panic!("the kept icons");
+    };
+    assert!(icons.iter().all(|icon| !icon.reading));
+    let Some(ToWindow::SkillsListed { .. }) = heard(&window).await else {
+        panic!("the skills page again");
+    };
+    assert!(window.say(&FromWindow::Glance));
+    let Some(ToWindow::Glanced { .. }) = heard(&window).await else {
+        panic!("nothing more follows icons that were all kept");
+    };
 }
 
 #[tokio::test]

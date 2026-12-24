@@ -14,7 +14,7 @@ import { lift, tick } from "../feel";
 import type { SkillFile, SkillPage } from "../link/link";
 import { palettes, placed, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
-import { SiteMark } from "./SkillsPage";
+import { iconOf, SiteMark } from "./SkillsPage";
 import { skills } from ".";
 
 export function SkillView() {
@@ -105,6 +105,7 @@ function Head({
   readonly scheme: Scheme;
 }) {
   const [copied, setCopied] = useState(false);
+  const { icons } = useSyncExternalStore(skills.subscribe, skills.snapshot);
   const palette = palettes[scheme];
   const others = page.files.length > 0;
 
@@ -121,7 +122,12 @@ function Head({
       {page.site === null ? null : (
         <View testID="skill-site" style={styles.skillSite}>
           <Text style={styles.skillLabel}>{words.skillSite}</Text>
-          <SiteMark site={page.site} styles={styles} scheme={scheme} />
+          <SiteMark
+            site={page.site}
+            icon={iconOf(icons, page.site)}
+            styles={styles}
+            scheme={scheme}
+          />
           <Text style={styles.skillHost}>{page.site}</Text>
         </View>
       )}

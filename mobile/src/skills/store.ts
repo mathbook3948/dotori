@@ -1,4 +1,4 @@
-import type { Link, SkillList, SkillPage } from "../link/link";
+import type { Link, SiteIcon, SkillList, SkillPage } from "../link/link";
 
 export type Opened = {
   readonly name: string;
@@ -9,6 +9,7 @@ export type Opened = {
 export type Shelf = {
   readonly list: SkillList | null;
   readonly opened: Opened | null;
+  readonly icons: ReadonlyMap<string, SiteIcon>;
 };
 
 export type SkillsStore = {
@@ -20,7 +21,7 @@ export type SkillsStore = {
 
 export function skillsStore(link: Link): SkillsStore {
   const listeners = new Set<() => void>();
-  let shelf: Shelf = { list: null, opened: null };
+  let shelf: Shelf = { list: null, opened: null, icons: new Map() };
   let unhear: (() => void) | null = null;
 
   function change(next: Shelf) {
@@ -37,6 +38,11 @@ export function skillsStore(link: Link): SkillsStore {
         unhear = link.open((event) => {
           if (event.kind === "skills") {
             change({ ...shelf, list: event.list });
+          } else if (event.kind === "siteIcons") {
+            change({
+              ...shelf,
+              icons: new Map(event.icons.map((icon) => [icon.site, icon])),
+            });
           } else if (
             event.kind === "skill" &&
             event.name === shelf.opened?.name
@@ -77,6 +83,7 @@ export function skillsStore(link: Link): SkillsStore {
       }
       const list = shelf.list;
       change({
+        ...shelf,
         opened: null,
         list:
           list === null

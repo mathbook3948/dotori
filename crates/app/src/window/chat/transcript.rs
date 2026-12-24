@@ -320,6 +320,7 @@ impl ChatView {
             | ToWindow::Glanced { .. }
             | ToWindow::RoutinesListed { .. }
             | ToWindow::SkillsListed { .. }
+            | ToWindow::SiteIcons { .. }
             | ToWindow::SkillShown { .. }
             | ToWindow::MemoryListed { .. }
             | ToWindow::FactShown { .. }

@@ -65,6 +65,7 @@ import {
   SAMPLE_NO_USAGE,
   SAMPLE_USAGE,
   SAMPLE_PC_PERSONA,
+  SAMPLE_SITE_ICONS,
   SAMPLE_SKILL,
   SAMPLE_SKILLS,
   sampleRoutines,
@@ -558,6 +559,9 @@ export function fakeLink(
       });
     },
     skills() {
+      if (!pc.bare) {
+        answer({ kind: "siteIcons", icons: SAMPLE_SITE_ICONS });
+      }
       return listSkills(skills);
     },
     skill(name) {

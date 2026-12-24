@@ -371,6 +371,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     };
     let receiving = async {
         let mut parts = kept::OpenParts::new(own_out.clone());
+        let mut skills = kept::OpenSkills::new(own_out.clone());
         while let Some(said) = reader.next().await {
             let (text, files, carried, quote, named) = match said {
                 Some(FromWindow::Say {
@@ -468,7 +469,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 }
                 Some(FromWindow::Skills) => {
                     if let Some(keeping) = &keeping {
-                        kept::answer(keeping, kept::Asked::Skills, &own_out).await;
+                        skills.open(keeping).await;
                     }
                     continue;
                 }

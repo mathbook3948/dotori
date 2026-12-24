@@ -1,15 +1,16 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useSyncExternalStore } from "react";
-import { FlatList, Pressable, Text, View } from "react-native";
+import { FlatList, Image, Pressable, Text, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
-import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
+import { ICON_SMALL, moving, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
 import { EmptyPart } from "../page/Empty";
 import { tick } from "../feel";
-import type { Hinted, SkillList, SkillRow } from "../link/link";
+import type { Hinted, SiteIcon, SkillList, SkillRow } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { filled, words } from "../words";
 import { SKILL } from "./where";
@@ -18,7 +19,10 @@ import { skills } from ".";
 export function SkillsPage() {
   const scheme = useScheme();
   const styles = sheets[scheme];
-  const { list } = useSyncExternalStore(skills.subscribe, skills.snapshot);
+  const { list, icons } = useSyncExternalStore(
+    skills.subscribe,
+    skills.snapshot,
+  );
   return (
     <SafeAreaView
       testID="skills"
@@ -29,7 +33,12 @@ export function SkillsPage() {
       <Arrived
         value={list}
         render={(arrived) => (
-          <Listed list={arrived} styles={styles} scheme={scheme} />
+          <Listed
+            list={arrived}
+            icons={icons}
+            styles={styles}
+            scheme={scheme}
+          />
         )}
       />
     </SafeAreaView>
@@ -38,10 +47,12 @@ export function SkillsPage() {
 
 function Listed({
   list,
+  icons,
   styles,
   scheme,
 }: {
   readonly list: SkillList;
+  readonly icons: ReadonlyMap<string, SiteIcon>;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
@@ -63,7 +74,12 @@ function Listed({
         data={list.skills}
         keyExtractor={(row) => row.id}
         renderItem={({ item }) => (
-          <Skill row={item} styles={styles} scheme={scheme} />
+          <Skill
+            row={item}
+            icon={iconOf(icons, item.site)}
+            styles={styles}
+            scheme={scheme}
+          />
         )}
         ItemSeparatorComponent={() => <View style={styles.pageSeam} />}
         style={styles.pageCard}
@@ -113,12 +129,21 @@ export function filesSaid(count: number): string {
     : filled(words.skillFiles, { count: String(count) });
 }
 
+export function iconOf(
+  icons: ReadonlyMap<string, SiteIcon>,
+  site: string | null,
+): SiteIcon | null {
+  return site === null ? null : (icons.get(site) ?? null);
+}
+
 function Skill({
   row,
+  icon,
   styles,
   scheme,
 }: {
   readonly row: SkillRow;
+  readonly icon: SiteIcon | null;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
@@ -139,7 +164,7 @@ function Skill({
       onPress={opened}
       style={styles.routineRow}
     >
-      <SiteMark site={row.site} styles={styles} scheme={scheme} />
+      <SiteMark site={row.site} icon={icon} styles={styles} scheme={scheme} />
       <View style={styles.routineMain}>
         <Text style={styles.routineName}>{keptTogether(row.name)}</Text>
         <Text numberOfLines={2} style={styles.routineUnder}>
@@ -158,24 +183,45 @@ function Skill({
 
 export function SiteMark({
   site,
+  icon,
   styles,
   scheme,
 }: {
   readonly site: string | null;
+  readonly icon: SiteIcon | null;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
-  const letter = site === null ? null : initialOf(site);
-  return (
-    <View style={styles.routineMark}>
-      {letter === null ? (
+  if (site === null) {
+    return (
+      <View style={styles.routineMark}>
         <Ionicons
           name="book-outline"
           size={ICON_SMALL + 2}
           color={palettes[scheme].text}
         />
+      </View>
+    );
+  }
+  if (icon?.reading === true) {
+    return (
+      <Animated.View
+        testID="site-mark-reading"
+        style={[styles.routineMark, moving.breathing]}
+      />
+    );
+  }
+  const picture = icon?.picture ?? null;
+  return (
+    <View style={styles.routineMark}>
+      {picture === null ? (
+        <Text style={styles.markLetter}>{initialOf(site)}</Text>
       ) : (
-        <Text style={styles.markLetter}>{letter}</Text>
+        <Image
+          testID="site-mark-picture"
+          source={{ uri: `data:image/png;base64,${picture}` }}
+          style={styles.markPicture}
+        />
       )}
     </View>
   );

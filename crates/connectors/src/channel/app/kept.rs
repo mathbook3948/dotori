@@ -11,6 +11,7 @@ use dotori_link::window::MemoryList;
 use dotori_link::window::RoutineList;
 use dotori_link::window::SettingsPage;
 use dotori_link::window::SettingsPart;
+use dotori_link::window::SiteIcon;
 use dotori_link::window::SkillList;
 use dotori_link::window::SkillPage;
 use dotori_link::window::ToWindow;
@@ -32,6 +33,12 @@ pub trait Keeping: Send + Sync + 'static {
     fn remove_routine(&self, id: &str) -> RoutineList;
     /// The skills page now.
     fn skills(&self) -> SkillList;
+    /// The icon of each site the skills page names, as this PC keeps it now, without asking
+    /// anything.
+    fn skill_icons(&self) -> Vec<SiteIcon>;
+    /// Asks the sites the skills page names, and this PC keeps no icon of, for their icons.
+    /// Blocks while it asks.
+    fn read_skill_icons(&self);
     /// The skill `name`, or `None` when there is none by that name.
     fn skill(&self, name: &str) -> Option<SkillPage>;
     /// Removes the skill `name` if it is still the one `base` is the fingerprint of, then the
@@ -142,6 +149,54 @@ impl OpenParts {
             ));
             self.following.insert(part, followed);
         }
+    }
+}
+
+/// The skills page one window on another device has open. The page is answered at once, with
+/// the icons this PC keeps of its sites just before it, so the page never draws a site twice. The
+/// icons follow once more when this PC had to ask a site, which never holds up the page or the
+/// line. Asking stops when the window goes or asks for the page again.
+pub(super) struct OpenSkills {
+    out: mpsc::UnboundedSender<String>,
+    asking: JoinSet<()>,
+}
+
+impl OpenSkills {
+    pub(super) fn new(out: mpsc::UnboundedSender<String>) -> Self {
+        Self {
+            out,
+            asking: JoinSet::new(),
+        }
+    }
+
+    pub(super) async fn open(&mut self, keeping: &Arc<dyn Keeping>) {
+        self.asking = JoinSet::new();
+        let icons = worked(keeping, |keeping| keeping.skill_icons())
+            .await
+            .unwrap_or_default();
+        let waiting = icons.iter().any(|icon| icon.reading);
+        say_icons(&self.out, icons);
+        answer(keeping, Asked::Skills, &self.out).await;
+        if waiting {
+            let (keeping, out) = (Arc::clone(keeping), self.out.clone());
+            self.asking.spawn(async move {
+                let read = worked(&keeping, |keeping| {
+                    keeping.read_skill_icons();
+                    keeping.skill_icons()
+                });
+                if let Some(icons) = read.await {
+                    say_icons(&out, icons);
+                }
+            });
+        }
+    }
+}
+
+fn say_icons(out: &mpsc::UnboundedSender<String>, icons: Vec<SiteIcon>) {
+    if !icons.is_empty()
+        && let Ok(line) = serde_json::to_string(&ToWindow::SiteIcons { icons })
+    {
+        let _ = out.send(line);
     }
 }
 
