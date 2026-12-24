@@ -21,6 +21,7 @@ use gpui::div;
 use gpui::img;
 use gpui::prelude::*;
 use gpui::svg;
+use image::ImageDecoder;
 
 use crate::window::focus::TabStopExt;
 use crate::window::icons::CLOSE_ICON;
@@ -36,6 +37,7 @@ use gpui::px;
 const PICTURES: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 const MOST_ON_DISK: u64 = 50 * 1024 * 1024;
 const DECODE_MEMORY: u64 = 512 * 1024 * 1024;
+const WHOLE_MOST: u32 = 4096;
 const TAKE_OFF: f32 = 20.;
 const TAKE_OFF_ICON: f32 = 12.;
 const TAKE_OFF_INSET: f32 = 4.;
@@ -83,20 +85,40 @@ pub(crate) fn is_picture(path: &Path) -> bool {
         })
 }
 
-/// The middle square of the picture at `path`, scaled to its chip at three pixels a point so it
-/// stays sharp on any display. It reads and decodes the file, so it runs off the drawing thread.
-pub(crate) fn thumbnail(path: &Path) -> Option<Arc<RenderImage>> {
+fn decoded(path: &Path) -> Option<image::DynamicImage> {
     if std::fs::metadata(path).ok()?.len() > MOST_ON_DISK {
         return None;
     }
-    let mut reader = image::ImageReader::open(path)
+    let mut decoder = image::ImageReader::open(path)
         .ok()?
         .with_guessed_format()
+        .ok()?
+        .into_decoder()
         .ok()?;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(DECODE_MEMORY);
-    reader.limits(limits);
-    let picture = reader.decode().ok()?;
+    limits.reserve(decoder.total_bytes()).ok()?;
+    decoder.set_limits(limits).ok()?;
+    let held = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut picture = image::DynamicImage::from_decoder(decoder).ok()?;
+    picture.apply_orientation(held);
+    Some(picture)
+}
+
+fn drawn(picture: image::DynamicImage) -> Arc<RenderImage> {
+    let mut pixels = picture.into_rgba8();
+    for pixel in pixels.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]))
+}
+
+/// The middle square of the picture at `path`, scaled to its chip at three pixels a point so it
+/// stays sharp on any display. It reads and decodes the file, so it runs off the drawing thread.
+pub(crate) fn thumbnail(path: &Path) -> Option<Arc<RenderImage>> {
+    let picture = decoded(path)?;
     let side = picture.width().min(picture.height());
     let square = picture.crop_imm(
         (picture.width() - side) / 2,
@@ -105,13 +127,30 @@ pub(crate) fn thumbnail(path: &Path) -> Option<Arc<RenderImage>> {
         side,
     );
     let pixels = (ATTACHMENT * 3.) as u32;
-    let mut small = square
-        .resize_exact(pixels, pixels, image::imageops::FilterType::Triangle)
-        .to_rgba8();
-    for pixel in small.pixels_mut() {
-        pixel.0.swap(0, 2);
+    Some(drawn(square.resize_exact(
+        pixels,
+        pixels,
+        image::imageops::FilterType::Triangle,
+    )))
+}
+
+/// The whole picture at `path`, for looking at it large, no side longer than [`WHOLE_MOST`]
+/// pixels. It reads and decodes the file, so it runs off the drawing thread.
+pub(crate) fn whole(path: &Path) -> Option<Arc<RenderImage>> {
+    let picture = decoded(path)?;
+    if picture.width() == 0 || picture.height() == 0 {
+        return None;
     }
-    Some(Arc::new(RenderImage::new(vec![image::Frame::new(small)])))
+    let picture = if picture.width().max(picture.height()) > WHOLE_MOST {
+        picture.resize(
+            WHOLE_MOST,
+            WHOLE_MOST,
+            image::imageops::FilterType::Triangle,
+        )
+    } else {
+        picture
+    };
+    Some(drawn(picture))
 }
 
 /// The extension a pasted picture is saved under.

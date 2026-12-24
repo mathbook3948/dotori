@@ -141,6 +141,11 @@ pub(crate) struct Chat {
     pub(crate) me: &'static str,
     /// A sent file's second line once the file is not where it was.
     pub(crate) file_gone: &'static str,
+    /// The buttons over a picture the owner looks at large: the one before it and the one after
+    /// it among the pictures it came with, and opening it in the app the system opens it with.
+    pub(crate) picture_before: &'static str,
+    pub(crate) picture_after: &'static str,
+    pub(crate) picture_elsewhere: &'static str,
     /// How a call the owner allowed reads once it went well, and once it did not.
     pub(crate) succeeded: &'static str,
     pub(crate) failed: &'static str,
@@ -430,6 +435,9 @@ pub(crate) const KOREAN: Chat = Chat {
     reply_off: "답글 취소",
     me: "나",
     file_gone: "이동했거나 삭제한 파일",
+    picture_before: "이전 사진",
+    picture_after: "다음 사진",
+    picture_elsewhere: "다른 앱으로 열기",
     succeeded: "성공했어요",
     failed: "실패했어요",
     declined_not_run: "거절해서 실행하지 않았어요",
@@ -722,6 +730,9 @@ pub(crate) const ENGLISH: Chat = Chat {
     reply_off: "Cancel reply",
     me: "You",
     file_gone: "Moved or deleted",
+    picture_before: "Previous picture",
+    picture_after: "Next picture",
+    picture_elsewhere: "Open in another app",
     succeeded: "Succeeded",
     failed: "Failed",
     declined_not_run: "Declined, so I didn't run it",
