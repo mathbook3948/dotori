@@ -2,11 +2,16 @@
 //! dotori looks at the page every so often with no model running, and wakes the main session on
 //! the decision channel once the condition holds or the time is up.
 
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 use std::time::SystemTime;
 
 use dotori_core::BoxFuture;
+use dotori_core::conversation::Action;
+use dotori_core::conversation::Entry;
+use dotori_core::record::Record;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
@@ -20,9 +25,12 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::Semaphore;
 use tokio::sync::mpsc;
+use tokio::task::AbortHandle;
 use tokio::time;
 
+use crate::confirm::DECISION;
 use crate::confirm::Outcome;
+use crate::confirm::told_about;
 use crate::delegated::Delegated;
 
 const MOST: usize = 4;
@@ -98,6 +106,7 @@ pub(crate) struct PageWaits {
     delegated: Arc<Delegated>,
     outcomes: mpsc::UnboundedSender<Outcome>,
     room: Arc<Semaphore>,
+    running: Arc<Mutex<HashMap<ToolCallId, AbortHandle>>>,
 }
 
 impl PageWaits {
@@ -111,6 +120,7 @@ impl PageWaits {
             delegated,
             outcomes,
             room: Arc::new(Semaphore::new(MOST)),
+            running: Arc::default(),
         }
     }
 
@@ -118,32 +128,18 @@ impl PageWaits {
     /// session later, as the outcome `id`.
     pub(crate) fn start(&self, id: u64, call: &ToolCall) -> Result<ToolOutput, ToolError> {
         let asked = Asked::parse(&call.input).map_err(|detail| ToolError { detail })?;
-        let host = asked.host().map_err(|detail| ToolError { detail })?;
-        let Ok(room) = Arc::clone(&self.room).try_acquire_owned() else {
+        let begun = Begun {
+            call: call.id.clone(),
+            asked,
+            at: SystemTime::now(),
+            taken_up: false,
+        };
+        if !self.begin(id, begun) {
             return Err(ToolError::from(
                 Told::happened(format!("dotori already waits on {MOST} pages"))
                     .next("Wait again once one of them is over."),
             ));
-        };
-        let job = job_of(&call.id);
-        self.delegated.watching(&job, &asked.title, &host);
-        let looks = Arc::clone(&self.looks);
-        let delegated = Arc::clone(&self.delegated);
-        let outcomes = self.outcomes.clone();
-        let call = call.id.clone();
-        tokio::spawn(async move {
-            let _room = room;
-            let started = SystemTime::now();
-            let end = watch(looks.as_ref(), id, &asked, started).await;
-            delegated.watched(&job, matches!(end, End::Met(_)));
-            let waited = started.elapsed().unwrap_or_default();
-            let _ = outcomes.send(Outcome {
-                id,
-                call: Some(call),
-                tool: String::from(WAIT),
-                text: told(&asked, &end, waited),
-            });
-        });
+        }
         Ok(ToolOutput::from(
             Told::happened("dotori now watches the page.").next(
                 "Go on with other work, or end your turn. What comes of the wait arrives on \
@@ -151,9 +147,134 @@ impl PageWaits {
             ),
         ))
     }
+
+    /// Takes up every wait `records` tell of that has no end yet, as this PC takes up the main
+    /// session: after a restart, or from the PC that ran it before. Each goes on from when it
+    /// began, so one whose time is up ends after one more look. `id` names each one's outcome.
+    pub(crate) fn take_up(&self, records: &[Record], mut id: impl FnMut() -> u64) {
+        for (call, asked, at) in unsettled(records) {
+            if self.running.lock().expect("unpoisoned").contains_key(&call) {
+                continue;
+            }
+            let outcome = id();
+            let begun = Begun {
+                call: call.clone(),
+                asked: asked.clone(),
+                at,
+                taken_up: true,
+            };
+            if !self.begin(outcome, begun) {
+                self.delegated.watched(&job_of(&call), false);
+                let _ = self.outcomes.send(Outcome {
+                    id: outcome,
+                    call: Some(call),
+                    tool: String::from(WAIT),
+                    text: told(&asked, &End::Late(None), at.elapsed().unwrap_or_default()),
+                });
+            }
+        }
+    }
+
+    /// Stops every wait here without ending it, as another PC takes up the main session and
+    /// the waits with it.
+    pub(crate) fn hand_over(&self) {
+        for (_, wait) in self.running.lock().expect("unpoisoned").drain() {
+            wait.abort();
+        }
+    }
+
+    fn begin(&self, id: u64, begun: Begun) -> bool {
+        let Begun {
+            call,
+            asked,
+            at,
+            taken_up,
+        } = begun;
+        let Ok(room) = Arc::clone(&self.room).try_acquire_owned() else {
+            return false;
+        };
+        let Ok(host) = asked.host() else {
+            return false;
+        };
+        let job = job_of(&call);
+        let shown = (!taken_up).then_some(asked.title.as_str());
+        self.delegated.watching(&job, shown, &host, at);
+        let looks = Arc::clone(&self.looks);
+        let delegated = Arc::clone(&self.delegated);
+        let outcomes = self.outcomes.clone();
+        let running = Arc::clone(&self.running);
+        let key = call.clone();
+        let mut held = self.running.lock().expect("unpoisoned");
+        let wait = tokio::spawn(async move {
+            let _room = room;
+            let end = watch(looks.as_ref(), id, &asked, at, taken_up).await;
+            running.lock().expect("unpoisoned").remove(&call);
+            delegated.watched(&job, matches!(end, End::Met(_)));
+            let _ = outcomes.send(Outcome {
+                id,
+                call: Some(call),
+                tool: String::from(WAIT),
+                text: told(&asked, &end, at.elapsed().unwrap_or_default()),
+            });
+        });
+        held.insert(key, wait.abort_handle());
+        true
+    }
 }
 
-async fn watch(looks: &dyn Looks, id: u64, asked: &Asked, started: SystemTime) -> End {
+struct Begun {
+    call: ToolCallId,
+    asked: Asked,
+    at: SystemTime,
+    taken_up: bool,
+}
+
+fn unsettled(records: &[Record]) -> Vec<(ToolCallId, Asked, SystemTime)> {
+    let mut called: HashMap<&ToolCallId, &ToolCall> = HashMap::new();
+    let mut open: Vec<(ToolCallId, Asked, SystemTime)> = Vec::new();
+    for record in records {
+        match &record.entry {
+            Entry::Acted { actions, .. } => {
+                for action in actions {
+                    if let Action::UseTool(call) = action
+                        && call.name == WAIT
+                    {
+                        called.insert(&call.id, call);
+                    }
+                }
+            }
+            Entry::ToolReturned {
+                call,
+                result: Ok(_),
+            } => {
+                if let Some(asked) = called
+                    .get(call)
+                    .and_then(|asked| Asked::parse(&asked.input).ok())
+                {
+                    open.push((call.clone(), asked, record.at));
+                }
+            }
+            Entry::Heard { message, .. }
+                if message.address.channel.as_str() == DECISION
+                    && message.address.place.as_str() == WAIT =>
+            {
+                if let Some((_, Some(over))) = told_about(&message.id) {
+                    open.retain(|(call, _, _)| *call != over);
+                }
+            }
+            _ => {}
+        }
+    }
+    open
+}
+
+async fn watch(
+    looks: &dyn Looks,
+    id: u64,
+    asked: &Asked,
+    started: SystemTime,
+    taken_up: bool,
+) -> End {
     let tab = Tab::Run(format!("wait-{id}"));
     let input = json!({ "url": asked.url, "until": asked.until, "reload": asked.reload });
     let longest = if asked.reload {
@@ -162,7 +283,7 @@ async fn watch(looks: &dyn Looks, id: u64, asked: &Asked, started: SystemTime) -
         LONGEST_GAP
     };
     let mut gap = FIRST_GAP.min(longest);
-    let mut told_once = false;
+    let mut told_once = taken_up;
     loop {
         let call = ToolCall {
             id: ToolCallId::new(format!("wait-{id}")),

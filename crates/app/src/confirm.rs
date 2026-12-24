@@ -795,7 +795,7 @@ pub(crate) struct Waits {
     pub(crate) asking: Arc<Asking>,
     pub(crate) owner: Arc<dyn Toolbox>,
     pub(crate) forms: Arc<Forms>,
-    pub(crate) pages: PageWaits,
+    pub(crate) pages: Arc<PageWaits>,
     pub(crate) outcomes: mpsc::UnboundedSender<Outcome>,
 }
 

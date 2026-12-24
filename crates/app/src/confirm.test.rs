@@ -371,15 +371,15 @@ fn what_came_of_a_call_arrives_as_data_not_as_the_owner() {
     assert_eq!(incoming.sender_id.as_str(), DECISION);
 }
 
-fn pages(outcomes: mpsc::UnboundedSender<Outcome>) -> PageWaits {
+fn pages(outcomes: mpsc::UnboundedSender<Outcome>) -> Arc<PageWaits> {
     let met = dotori_mcp::browser::Look::Met {
         page: String::from("Done"),
     };
-    PageWaits::new(
+    Arc::new(PageWaits::new(
         crate::page_waits::tests::Scripted::new(vec![Ok(met)]),
         Arc::new(crate::delegated::Delegated::default()),
         outcomes,
-    )
+    ))
 }
 
 #[tokio::test]

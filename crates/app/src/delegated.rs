@@ -7,6 +7,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
+use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
 
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::peer::hub::Heard;
@@ -83,13 +85,16 @@ impl Delegated {
         self.end(&spec.id, matches!(outcome, SubSessionOutcome::Finished(_)));
     }
 
-    /// Shows every window that dotori now waits on a page of `host`, as the job `id` named
-    /// `title`, which no sub-session runs.
-    pub(crate) fn watching(&self, id: &str, title: &str, host: &str) {
-        if let Some(app) = self.app.get() {
+    /// Tells every window that dotori waits on a page of `host` since `since`, as the job
+    /// `id`, which no sub-session runs. With `title` the job is new and shown under it; without,
+    /// the conversation already shows it.
+    pub(crate) fn watching(&self, id: &str, title: Option<&str>, host: &str, since: SystemTime) {
+        if let (Some(app), Some(title)) = (self.app.get(), title) {
             app.job(id.to_owned(), title.to_owned(), String::new());
         }
-        let at = now_ms();
+        let at = since.duration_since(UNIX_EPOCH).map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        });
         let now = JobNow {
             id: id.to_owned(),
             started: at,

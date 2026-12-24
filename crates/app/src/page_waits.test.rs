@@ -73,7 +73,7 @@ fn met() -> Look {
 async fn a_wait_looks_in_one_tab_of_its_own_until_the_condition_holds() {
     let looks = Scripted::new(vec![Ok(Look::NotYet), Ok(Look::NotYet), Ok(met())]);
 
-    let end = watch(looks.as_ref(), 7, &asked(60), SystemTime::now()).await;
+    let end = watch(looks.as_ref(), 7, &asked(60), SystemTime::now(), false).await;
 
     assert_eq!(end, End::Met(String::from("Done [1] Logs")));
     assert_eq!(
@@ -90,11 +90,18 @@ async fn a_condition_that_cannot_be_told_at_the_first_look_ends_the_wait_with_wh
     let unreachable = Scripted::new(vec![Err(String::from("no PC holds the browser"))]);
 
     assert_eq!(
-        watch(faulty.as_ref(), 1, &asked(60), SystemTime::now()).await,
+        watch(faulty.as_ref(), 1, &asked(60), SystemTime::now(), false).await,
         End::Refused(String::from("`locator.click` is refused"))
     );
     assert_eq!(
-        watch(unreachable.as_ref(), 2, &asked(60), SystemTime::now()).await,
+        watch(
+            unreachable.as_ref(),
+            2,
+            &asked(60),
+            SystemTime::now(),
+            false
+        )
+        .await,
         End::Refused(String::from("no PC holds the browser"))
     );
 }
@@ -107,7 +114,7 @@ async fn a_look_that_fails_after_one_that_worked_does_not_end_the_wait() {
         Ok(met()),
     ]);
 
-    let end = watch(looks.as_ref(), 3, &asked(60), SystemTime::now()).await;
+    let end = watch(looks.as_ref(), 3, &asked(60), SystemTime::now(), false).await;
 
     assert_eq!(end, End::Met(String::from("Done [1] Logs")));
 }
@@ -120,12 +127,12 @@ async fn a_wait_ends_when_its_time_is_up_and_tells_why_the_last_look_told_nothin
     let asked = asked(1);
 
     assert_eq!(
-        watch(quiet.as_ref(), 4, &asked, long_ago).await,
+        watch(quiet.as_ref(), 4, &asked, long_ago, false).await,
         End::Late(None)
     );
     let nearly = SystemTime::now() - Duration::from_millis(59_900);
     assert_eq!(
-        watch(broken.as_ref(), 5, &asked, nearly).await,
+        watch(broken.as_ref(), 5, &asked, nearly, false).await,
         End::Late(Some(String::from("unreachable")))
     );
 }
@@ -208,4 +215,116 @@ async fn no_more_pages_are_waited_on_at_once_than_there_is_room_for() {
         .expect_err("no room");
 
     assert!(refused.detail.contains("already waits"), "{refused:?}");
+}
+
+fn record(at: SystemTime, entry: Entry) -> Record {
+    Record { at, entry }
+}
+
+fn begun(at: SystemTime, id: &str, minutes: u64) -> [Record; 2] {
+    let input = json!({
+        "title": format!("Deploy {id}"),
+        "url": "https://ci.test/",
+        "until": "return true;",
+        "minutes": minutes,
+    });
+    [
+        record(
+            at,
+            Entry::Acted {
+                actions: vec![Action::UseTool(call(id, &input))],
+                answered: 0,
+                trace: None,
+            },
+        ),
+        record(
+            at,
+            Entry::ToolReturned {
+                call: ToolCallId::new(id),
+                result: Ok(ToolOutput::from("dotori now watches the page.")),
+            },
+        ),
+    ]
+}
+
+fn ended(at: SystemTime, outcome: u64, id: &str) -> Record {
+    use dotori_core::id::ChannelId;
+    use dotori_core::id::ExternalMessageId;
+    use dotori_core::id::ExternalUserId;
+    use dotori_core::message::Address;
+    use dotori_core::message::Audience;
+    use dotori_core::message::Content;
+    use dotori_core::message::Message;
+    use dotori_core::message::Place;
+    use dotori_core::message::Role;
+    use dotori_core::message::Sender;
+
+    record(
+        at,
+        Entry::Heard {
+            thread: dotori_core::conversation::ThreadRef::new(1),
+            message: Message {
+                id: ExternalMessageId::new(format!("{DECISION}-{outcome}-{id}")),
+                address: Address {
+                    channel: ChannelId::parse(DECISION).expect("a channel"),
+                    place: Place::new(WAIT),
+                },
+                sender: Sender {
+                    id: ExternalUserId::new(DECISION),
+                    name: String::from(DECISION),
+                    role: Role::Owner,
+                },
+                content: Content::parse(String::from("over")).expect("text"),
+                audience: Some(Audience::Owner),
+                at: None,
+                host: None,
+                pc: None,
+            },
+        },
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn waits_with_no_end_in_the_record_are_taken_up_and_the_ended_ones_are_left() {
+    let now = SystemTime::now();
+    let long_ago = now - Duration::from_secs(3 * 60 * 60);
+    let mut records = Vec::new();
+    records.extend(begun(long_ago, "over", 60));
+    records.extend(begun(long_ago, "late", 60));
+    records.extend(begun(now, "open", 60));
+    records.push(ended(now, 1, "over"));
+    let (outcomes, mut heard) = mpsc::unbounded_channel();
+    let looks = Scripted::new(vec![Err(String::from("the browser is starting"))]);
+    let waits = PageWaits::new(looks, Arc::new(Delegated::default()), outcomes);
+    let mut next = 10;
+
+    waits.take_up(&records, || {
+        next += 1;
+        next
+    });
+    let late = heard.recv().await.expect("an outcome");
+
+    assert_eq!(late.call, Some(ToolCallId::new("late")));
+    assert!(late.text.contains("never holding"), "{}", late.text);
+    assert!(
+        late.text.contains("the browser is starting"),
+        "{}",
+        late.text
+    );
+    assert_eq!(
+        waits
+            .running
+            .lock()
+            .expect("unpoisoned")
+            .keys()
+            .collect::<Vec<_>>(),
+        [&ToolCallId::new("open")]
+    );
+
+    waits.take_up(&records, || 99);
+    waits.hand_over();
+    tokio::task::yield_now().await;
+
+    assert!(waits.running.lock().expect("unpoisoned").is_empty());
+    assert!(heard.try_recv().is_err());
 }

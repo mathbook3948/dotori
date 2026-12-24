@@ -504,6 +504,11 @@ pub(crate) async fn serve(
         meter,
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
+    let pages = Arc::new(PageWaits::new(
+        Arc::clone(&browser) as Arc<dyn Looks>,
+        Arc::clone(&delegated),
+        outcomes.clone(),
+    ));
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));
     let forms = Arc::new(Forms::new(
         Arc::clone(&app),
@@ -539,11 +544,7 @@ pub(crate) async fn serve(
                     asking: Arc::clone(&asking),
                     owner: browser.owner_route(),
                     forms: Arc::clone(&forms),
-                    pages: PageWaits::new(
-                        Arc::clone(&browser) as Arc<dyn Looks>,
-                        Arc::clone(&delegated),
-                        outcomes.clone(),
-                    ),
+                    pages: Arc::clone(&pages),
                     outcomes: outcomes.clone(),
                 }),
                 store: records.clone(),
@@ -790,6 +791,10 @@ pub(crate) async fn serve(
         }
         let ports = turn.ports().await;
         asking.lapse_waiting();
+        match records.load().await {
+            Ok(earlier) => pages.take_up(&earlier, || asking.next_id()),
+            Err(error) => eprintln!("dotori: the waits on pages cannot be taken up: {error}"),
+        }
         desktops.forget_allowed();
         let own = linked.as_ref().map(|linked| linked.own.clone());
         let agent = Agent::spawn_continuing(config.clone(), ports, handoff.running(), own)
@@ -807,6 +812,7 @@ pub(crate) async fn serve(
             () = &mut quit => Ended::Stopped(Ok(())),
         };
         route.elsewhere();
+        pages.hand_over();
         handoff.serve(None);
         *forget_agent.lock().expect("unpoisoned") = None;
         match &ended {
