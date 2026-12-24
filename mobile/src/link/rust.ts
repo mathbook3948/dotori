@@ -42,6 +42,7 @@ import {
   Toward,
   UsageReport,
   UsageSpan,
+  SiteIcon,
   SkillList,
   SkillPage,
   Thread,
@@ -553,6 +554,9 @@ export function heardEvent(
   if (field(said, "kind") === "skills_listed") {
     return { kind: "skills", list: skillListOf(field(said, "list")) };
   }
+  if (field(said, "kind") === "site_icons") {
+    return { kind: "siteIcons", icons: siteIconsOf(said) };
+  }
   if (field(said, "kind") === "skill_shown") {
     const name = field(said, "name");
     return typeof name === "string"
@@ -992,6 +996,24 @@ function emptyOf(list: object): Hinted {
     typeof empty === "object" && empty !== null ? empty : {},
     "empty",
   );
+}
+
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+function siteIconsOf(said: object): readonly SiteIcon[] {
+  return listed(said, "icons").flatMap((icon) => {
+    const site = wordOrNull(icon, "site");
+    const picture = wordOrNull(icon, "picture");
+    return site === null
+      ? []
+      : [
+          {
+            site,
+            picture: picture !== null && BASE64.test(picture) ? picture : null,
+            reading: field(icon, "reading") === true,
+          },
+        ];
+  });
 }
 
 function skillListOf(said: unknown): SkillList {

@@ -93,6 +93,23 @@ test("the list comes once shown, and an opened skill takes only its own answer",
   unsubscribe();
 });
 
+test("each site's icon is the newest the PC said, and outlasts a removal", () => {
+  const { link, send } = shelving();
+  const store = skillsStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  expect(store.snapshot().icons.size).toBe(0);
+  const reading = { site: "b.example.com", picture: null, reading: true };
+  send({ kind: "siteIcons", icons: [reading] });
+  send({ kind: "skills", list: LIST });
+  expect(store.snapshot().icons.get("b.example.com")).toEqual(reading);
+  const read = { site: "b.example.com", picture: "aWNvbg==", reading: false };
+  send({ kind: "siteIcons", icons: [read] });
+  expect(store.snapshot().icons.get("b.example.com")).toEqual(read);
+  store.remove({ ...PAGE, name: "a" });
+  expect(store.snapshot().icons.get("b.example.com")).toEqual(read);
+  unsubscribe();
+});
+
 test("a skill opened before its screen listens is asked for once the screen does", () => {
   const { link, said, send } = shelving();
   const store = skillsStore(link);

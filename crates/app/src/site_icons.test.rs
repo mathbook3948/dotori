@@ -271,6 +271,19 @@ fn each_site_has_a_file_named_for_its_host() {
     assert_ne!(picture("https://a.example/other.png"), Some(first));
 }
 
+#[tokio::test]
+async fn a_site_is_asked_from_a_blocking_task_of_a_running_program() {
+    let folder = std::env::temp_dir().join(format!("dotori-site-icons-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let source = site("https://localhost");
+    let (at, asked) = (folder.clone(), source.clone());
+    let changed = tokio::task::spawn_blocking(move || refresh(&at, &[asked]))
+        .await
+        .expect("asked without a panic");
+    assert!(!changed);
+    assert_eq!(kept(&folder, &source), Kept::Nothing);
+}
+
 fn site(origin: &str) -> Source {
     Source::Site(origin.to_owned())
 }

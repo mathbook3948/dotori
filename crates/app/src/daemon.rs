@@ -341,6 +341,7 @@ pub(crate) async fn serve(
             Arc::clone(&skills),
             Arc::clone(&usage),
             Pages::new(&home),
+            home.site_icons(),
             home.record(),
         );
         app.keeping(Arc::new(drawer));

@@ -1,16 +1,24 @@
 //! The skills page in words.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use dotori_link::window::Hinted;
+use dotori_link::window::SiteIcon;
 use dotori_link::window::SkillFile;
 use dotori_link::window::SkillList;
 use dotori_link::window::SkillPage;
 use dotori_link::window::SkillRow;
 use dotori_mcp::skills;
+use dotori_mcp::skills::Listing;
 use dotori_mcp::skills::Refusal;
 
 use crate::accounts;
+use crate::site_icons;
+use crate::site_icons::Kept;
+use crate::site_icons::Source;
 use crate::words::words;
 
 /// The skills page worded for a window on another device, with why the owner's last change did
@@ -45,6 +53,43 @@ pub(crate) fn listed(folder: &Path, failed: Option<String>) -> SkillList {
     }
 }
 
+/// The origins the skills of `listing` are bound to, each once.
+pub(crate) fn origins(listing: &Listing) -> Vec<String> {
+    let mut origins: Vec<String> = listing
+        .skills
+        .iter()
+        .filter_map(|skill| skill.origin.clone())
+        .collect();
+    origins.sort();
+    origins.dedup();
+    origins
+}
+
+/// The icon of each site the skills page names, as `icons` keeps it now, for a window on another
+/// device. A site whose icon is still to be asked for says so, and one that gave none has no
+/// picture.
+pub(crate) fn icons(folder: &Path, icons: &Path) -> Vec<SiteIcon> {
+    let mut sites: BTreeMap<String, SiteIcon> = BTreeMap::new();
+    for origin in origins(&skills::list(folder)) {
+        let site = accounts::host(&origin);
+        let (picture, reading) = match site_icons::kept(icons, &Source::Site(origin)) {
+            Kept::Icon(path) => (std::fs::read(path).ok(), false),
+            Kept::Nothing => (None, false),
+            Kept::Due => (None, true),
+        };
+        let icon = sites.entry(site.clone()).or_insert(SiteIcon {
+            site,
+            picture: None,
+            reading: false,
+        });
+        if icon.picture.is_none() {
+            icon.picture = picture.map(|png| STANDARD.encode(png));
+            icon.reading = icon.picture.is_none() && (icon.reading || reading);
+        }
+    }
+    sites.into_values().collect()
+}
+
 /// The skill `name` opened for a window on another device, or `None` when there is none by that
 /// name.
 pub(crate) fn shown(folder: &Path, name: &str) -> Option<SkillPage> {
@@ -75,3 +120,7 @@ pub(crate) fn shown(folder: &Path, name: &str) -> Option<SkillPage> {
 pub(crate) fn not_removed(refusal: &Refusal) -> String {
     (words().skills.remove_failed)(refusal.trouble).to_owned()
 }
+
+#[cfg(test)]
+#[path = "skills.test.rs"]
+mod tests;

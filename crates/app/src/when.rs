@@ -74,6 +74,7 @@ pub(crate) fn said_at(line: &ToWindow) -> Option<i64> {
         | ToWindow::PastShown { .. }
         | ToWindow::RoutinesListed { .. }
         | ToWindow::SkillsListed { .. }
+        | ToWindow::SiteIcons { .. }
         | ToWindow::SkillShown { .. }
         | ToWindow::MemoryListed { .. }
         | ToWindow::FactShown { .. }

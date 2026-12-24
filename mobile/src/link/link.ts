@@ -219,6 +219,12 @@ export type SkillRow = {
   readonly site: string | null;
 };
 
+export type SiteIcon = {
+  readonly site: string;
+  readonly picture: string | null;
+  readonly reading: boolean;
+};
+
 export type SkillList = {
   readonly skills: readonly SkillRow[];
   readonly broken: readonly Hinted[];
@@ -458,6 +464,7 @@ export type LinkEvent =
     }
   | { readonly kind: "routines"; readonly list: RoutineList }
   | { readonly kind: "skills"; readonly list: SkillList }
+  | { readonly kind: "siteIcons"; readonly icons: readonly SiteIcon[] }
   | {
       readonly kind: "skill";
       readonly name: string;

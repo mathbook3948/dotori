@@ -493,6 +493,18 @@ pub struct SkillRow {
     pub site: Option<String>,
 }
 
+/// A site's own icon as this PC keeps it, for a window on another device that cannot read this
+/// PC's files: the site by the name the page shows it under, and its icon as a PNG in standard
+/// base64. `reading` says this PC is still asking the site, and neither says the site gave none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SiteIcon {
+    pub site: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reading: bool,
+}
+
 /// One skill opened: its description, the site it is bound to, its instructions as Markdown,
 /// the fingerprint a removal must still find, and its other files.
 /// `confirmed` is always true, since a phone on 0.1.8 or older draws a confirm button without it.
@@ -974,6 +986,10 @@ pub enum ToWindow {
     /// The skills page, worded by this PC, for the window on another device that asked or
     /// removed a skill.
     SkillsListed { list: SkillList },
+    /// The icons of the sites a page names, for the window on another device that asked for the
+    /// page: before the page with what this PC keeps, and once more when it has asked the sites
+    /// it had nothing kept for.
+    SiteIcons { icons: Vec<SiteIcon> },
     /// The skill `name` the window on another device opened, or `None` once it is gone.
     SkillShown {
         name: String,

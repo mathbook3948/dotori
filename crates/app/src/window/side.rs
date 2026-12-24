@@ -67,6 +67,7 @@ pub(crate) fn keeper(home: &Home, cx: &mut App) -> Keeper {
         Skills::of(home),
         Usage::of(home),
         Pages::new(home),
+        home.site_icons(),
         home.record(),
     )
 }

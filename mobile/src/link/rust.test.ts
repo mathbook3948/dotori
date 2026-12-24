@@ -918,6 +918,28 @@ test("the routines page reads as the PC words it", () => {
   });
 });
 
+test("site icons read as the PC keeps them, and a picture that is no base64 is none", () => {
+  const said = {
+    kind: "site_icons",
+    icons: [
+      { site: "a.example.com", picture: "aWNvbg==" },
+      { site: "b.example.com", reading: true },
+      { site: "c.example.com" },
+      { site: "d.example.com", picture: 'x" onerror="' },
+      { picture: "aWNvbg==" },
+    ],
+  };
+  expect(heardEvent(JSON.stringify(said), "1", read)).toEqual({
+    kind: "siteIcons",
+    icons: [
+      { site: "a.example.com", picture: "aWNvbg==", reading: false },
+      { site: "b.example.com", picture: null, reading: true },
+      { site: "c.example.com", picture: null, reading: false },
+      { site: "d.example.com", picture: null, reading: false },
+    ],
+  });
+});
+
 test("the skills page and an opened skill read as the PC words them", () => {
   const listed = {
     kind: "skills_listed",
