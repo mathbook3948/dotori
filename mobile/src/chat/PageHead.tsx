@@ -1,10 +1,11 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tick } from "../feel";
-import { PAGE_ICON, pageSheets } from "../page/look";
-import { palettes, useScheme } from "../theme";
+import { HEAD_FADE, pageSheets } from "../page/look";
+import { placed, useScheme } from "../theme";
+import { GlassButton } from "./GlassButton";
 import { words } from "../words";
 
 export function PageHead({
@@ -17,6 +18,7 @@ export function PageHead({
   const scheme = useScheme();
   const styles = pageSheets[scheme];
   const router = useRouter();
+  const { top } = useSafeAreaInsets();
 
   function back() {
     tick();
@@ -25,6 +27,13 @@ export function PageHead({
 
   return (
     <View style={styles.head}>
+      <View
+        pointerEvents="none"
+        style={[
+          styles.headFade,
+          placed({ top: -top, height: top + HEAD_FADE }),
+        ]}
+      />
       <Text
         testID="page-title"
         accessibilityRole="header"
@@ -33,19 +42,13 @@ export function PageHead({
       >
         {title}
       </Text>
-      <Pressable
+      <GlassButton
         testID="back"
-        accessibilityRole="button"
-        accessibilityLabel={words.back}
+        label={words.back}
+        icon="chevron-back"
+        scheme={scheme}
         onPress={back}
-        style={styles.headButton}
-      >
-        <Ionicons
-          name="chevron-back"
-          size={PAGE_ICON}
-          color={palettes[scheme].text}
-        />
-      </Pressable>
+      />
       <View style={styles.headSide}>{children}</View>
     </View>
   );

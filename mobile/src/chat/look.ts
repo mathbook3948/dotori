@@ -29,7 +29,8 @@ export const ICON_SMALL = 14;
 export const TICK = 18;
 export const PAGE_RATIO = 16 / 10;
 export const BUTTON = 36;
-export const MENU_BUTTON = 44;
+export const MENU_BUTTON = HEAD_BUTTON;
+export const COPY_BUTTON = 40;
 export const PLATE = size.picture + spacing.sm;
 export const MENU_TOP = spacing.xs + (PLATE - MENU_BUTTON) / 2;
 export const MENU_WIDTH = 220;
@@ -543,9 +544,9 @@ function sheet(scheme: Scheme) {
       right: 0,
       backgroundImage: `linear-gradient(${palette.canvas}D9, ${palette.canvas}00)`,
     },
-    pageBack: {
-      width: HEAD_BUTTON,
-      height: HEAD_BUTTON,
+    copyButton: {
+      width: COPY_BUTTON,
+      height: COPY_BUTTON,
       alignItems: "center",
       justifyContent: "center",
       borderRadius: rounded.full,

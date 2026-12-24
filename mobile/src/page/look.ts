@@ -8,8 +8,9 @@ import {
   type Scheme,
 } from "../theme";
 
-export const HEAD_BUTTON = 40;
+export const HEAD_BUTTON = 44;
 export const HEAD = 56;
+export const HEAD_FADE = HEAD + spacing.md;
 export const ROW = 56;
 export const PAGE_ICON = 22;
 export const EMPTY_ICON = 28;
@@ -51,14 +52,13 @@ function sheet(scheme: Scheme) {
       alignItems: "center",
       justifyContent: "space-between",
       paddingHorizontal: spacing.lg,
+      zIndex: 1,
     },
-    headButton: {
-      width: HEAD_BUTTON,
-      height: HEAD_BUTTON,
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: rounded.full,
-      backgroundColor: palette.bubble,
+    headFade: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      backgroundImage: `linear-gradient(${palette.canvas}E6, ${palette.canvas}E6 55%, ${palette.canvas}00)`,
     },
     headTitle: {
       position: "absolute",
