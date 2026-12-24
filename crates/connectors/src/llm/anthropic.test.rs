@@ -368,17 +368,69 @@ fn a_reply_with_a_blank_text_block_is_not_replayed_raw() {
 }
 
 #[test]
-fn the_app_context_follows_the_system_prompt() {
+fn the_app_context_follows_the_system_prompt_in_its_own_cached_block() {
     let config = AnthropicConfig::new("key");
     let mut asked = request(vec![heard("hi")]);
     asked.context = Some(String::from("The owner likes tea."));
 
     let body = sent(&config, &asked);
 
-    assert_eq!(
-        body["system"][0]["text"],
-        format!("{DEFAULT_SYSTEM}\n\nThe owner likes tea.")
-    );
+    let system = body["system"].as_array().expect("system");
+    assert_eq!(system.len(), 2);
+    assert_eq!(system[0]["text"], DEFAULT_SYSTEM);
+    assert_eq!(system[0]["cache_control"]["type"], "ephemeral");
+    assert_eq!(system[1]["text"], "The owner likes tea.");
+    assert_eq!(system[1]["cache_control"]["type"], "ephemeral");
+}
+
+#[test]
+fn a_blank_app_context_adds_no_second_system_block() {
+    let config = AnthropicConfig::new("key");
+    let mut asked = request(vec![heard("hi")]);
+    asked.context = Some(String::from("  \n\t "));
+
+    let body = sent(&config, &asked);
+
+    let system = body["system"].as_array().expect("system");
+    assert_eq!(system.len(), 1);
+    assert_eq!(system[0]["text"], DEFAULT_SYSTEM);
+    assert_eq!(system[0]["cache_control"]["type"], "ephemeral");
+}
+
+#[test]
+fn changing_the_app_context_keeps_the_first_system_breakpoint_within_four_total() {
+    let config = AnthropicConfig::new("key");
+    let conversation = vec![
+        heard("one"),
+        said_back(1),
+        heard("two"),
+        said_back(3),
+        heard("three"),
+    ];
+    let mut before = request(conversation.clone());
+    before.context = Some(String::from("The owner likes tea."));
+    let mut after = request(conversation);
+    after.context = Some(String::from("The owner likes coffee."));
+
+    let first = sent(&config, &before);
+    let second = sent(&config, &after);
+
+    assert_eq!(first["system"][0], second["system"][0]);
+    assert_ne!(first["system"][1], second["system"][1]);
+    let system_marks = second["system"]
+        .as_array()
+        .expect("system")
+        .iter()
+        .filter(|block| block.get("cache_control").is_some())
+        .count();
+    let message_marks = second["messages"]
+        .as_array()
+        .expect("messages")
+        .iter()
+        .flat_map(|message| message["content"].as_array().expect("content"))
+        .filter(|block| block.get("cache_control").is_some())
+        .count();
+    assert_eq!(system_marks + message_marks, 4);
 }
 
 #[test]
