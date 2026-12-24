@@ -6,6 +6,7 @@ import { drawnAs } from "../tools/touch";
 import { build, start, type Web } from "../tools/web";
 
 const SHEET_RISES = 600;
+const DRAG_STOPS = 150;
 
 let web: Web | null = null;
 
@@ -149,6 +150,58 @@ test("a choice sheet holds all its options, and a tap beside it puts it away", a
   );
   expect((around?.y ?? 0) + (around?.height ?? 0)).toBe(screen?.height ?? 0);
   await page.getByTestId("sheet-away").click({ position: { x: 20, y: 20 } });
+  await sheet.waitFor({ state: "detached" });
+});
+
+async function risen(page: Page) {
+  await went(page, {
+    name: "language",
+    steps: ["menu", "place-settings", "setting-language"],
+  });
+  const sheet = page.getByTestId("choice-sheet");
+  await sheet.waitFor();
+  const rising = (await sheet.boundingBox())?.y ?? 0;
+  await page.waitForTimeout(SHEET_RISES);
+  const up = await sheet.boundingBox();
+  const head = await page.getByTestId("sheet-head").boundingBox();
+  return {
+    sheet,
+    rising,
+    top: up?.y ?? 0,
+    tall: up?.height ?? 0,
+    x: (head?.x ?? 0) + (head?.width ?? 0) / 2,
+    y: (head?.y ?? 0) + (head?.height ?? 0) / 2,
+  };
+}
+
+test("a sheet comes up from under the screen, follows a drag on its head, and comes back from a short one", async () => {
+  const page = await opened("");
+  const { sheet, rising, top, tall, x, y } = await risen(page);
+  expect(tall).toBeGreaterThan(0);
+  expect(rising).toBeGreaterThan(top);
+  expect(top + tall).toBe(page.viewportSize()?.height ?? 0);
+
+  const short = Math.round(tall * 0.25);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + short, { steps: 12 });
+  await page.waitForTimeout(DRAG_STOPS);
+  const dragged = (await sheet.boundingBox())?.y ?? 0;
+  expect(dragged).toBeGreaterThan(top + short / 2);
+  expect(dragged).toBeLessThanOrEqual(top + short);
+  await page.mouse.up();
+  await page.waitForTimeout(SHEET_RISES);
+  expect((await sheet.boundingBox())?.y).toBe(top);
+});
+
+test("a sheet dragged past halfway goes down and away", async () => {
+  const page = await opened("");
+  const { sheet, tall, x, y } = await risen(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + Math.round(tall * 0.7), { steps: 12 });
+  await page.waitForTimeout(DRAG_STOPS);
+  await page.mouse.up();
   await sheet.waitFor({ state: "detached" });
 });
 

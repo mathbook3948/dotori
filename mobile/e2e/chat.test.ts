@@ -794,7 +794,7 @@ test("the browser's menu turns on the trackpad pointer, its help opens and close
   await page.getByTestId("browser-how-to").click();
   await page.getByTestId("browser-how-to-sheet").waitFor();
   await page.getByTestId("browser-how-to-close").click();
-  expect(await page.getByTestId("browser-how-to-sheet").count()).toBe(0);
+  await page.getByTestId("browser-how-to-sheet").waitFor({ state: "detached" });
   await page.getByTestId("browser-done").click();
   await saying(page, SAMPLE_BROWSER_DONE).waitFor();
   expect(await page.getByTestId("page-card").count()).toBe(0);
