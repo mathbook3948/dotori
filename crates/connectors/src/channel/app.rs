@@ -137,6 +137,7 @@ struct Hub {
     browser: watch::Sender<Option<String>>,
     persona: watch::Sender<Option<String>>,
     working: watch::Sender<bool>,
+    working_told_by: Mutex<Option<String>>,
     jobs: watch::Sender<BTreeMap<String, JobNow>>,
     decisions: Mutex<Option<mpsc::UnboundedSender<Decision>>>,
     forgets: Mutex<Option<mpsc::UnboundedSender<String>>>,
@@ -262,6 +263,7 @@ impl AppChannel {
                 browser: watch::channel(None).0,
                 persona: watch::channel(None).0,
                 working: watch::channel(false).0,
+                working_told_by: Mutex::new(None),
                 jobs: watch::channel(BTreeMap::new()).0,
                 decisions: Mutex::new(None),
                 forgets: Mutex::new(None),
@@ -331,10 +333,25 @@ impl AppChannel {
         self.hub.working.subscribe()
     }
 
-    /// Says that another PC answers now, so whatever the last one was working on is no longer
-    /// shown as going on.
-    pub fn answerer_changed(&self) {
-        self.hub.working.send_replace(false);
+    /// Whether dotori is at work now, as windows are told it.
+    pub fn is_working(&self) -> bool {
+        *self.hub.working.borrow()
+    }
+
+    /// Takes whether dotori is at work from the PC `pc`, which answers the owner.
+    pub fn working_elsewhere(&self, pc: &str, busy: bool) {
+        self.hub.tell_working(Some(pc), busy);
+    }
+
+    /// Says which PC answers the owner now, `None` for this one. What another PC was working
+    /// on is no longer shown as going on, while what the PC that answers now already told
+    /// stays.
+    pub fn answerer_changed(&self, answerer: Option<&str>) {
+        let mut told_by = self.hub.working_told_by();
+        if told_by.as_deref() != answerer {
+            *told_by = answerer.map(str::to_owned);
+            self.hub.working.send_replace(false);
+        }
     }
 
     /// Tells every window which PC holds the browser now.
@@ -755,6 +772,18 @@ impl Hub {
         }
     }
 
+    fn working_told_by(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        self.working_told_by
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn tell_working(&self, pc: Option<&str>, busy: bool) {
+        let mut told_by = self.working_told_by();
+        *told_by = pc.map(str::to_owned);
+        self.working.send_replace(busy);
+    }
+
     fn here(&self) -> Option<String> {
         self.here
             .lock()
@@ -1012,7 +1041,7 @@ impl Channel for AppChannel {
 
 impl AppWindow for AppChannel {
     fn working(&self, busy: bool) {
-        self.hub.working.send_replace(busy);
+        self.hub.tell_working(None, busy);
     }
 
     fn failed(&self, failure: Failure, detail: String, _: Option<Origin>) {

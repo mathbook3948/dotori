@@ -67,15 +67,18 @@ pub(super) async fn follow_main(
     app: Arc<AppChannel>,
 ) {
     loop {
-        let answering = holder.borrow_and_update().as_deref() == Some(linked.own.as_str());
+        let answerer = holder.borrow_and_update().clone();
+        let answering = answerer.as_deref() == Some(linked.own.as_str());
         app.answering(answering);
+        if let Some(answerer) = &answerer {
+            app.answerer_changed((!answering).then_some(answerer.as_str()));
+        }
         main_session::ask_backlog(&linked, &app);
         if holder.changed().await.is_err() {
             return;
         }
         let flushing = Arc::clone(&route);
         tokio::spawn(async move { flushing.flush().await });
-        app.answerer_changed();
     }
 }
 

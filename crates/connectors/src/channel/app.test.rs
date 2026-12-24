@@ -319,6 +319,27 @@ async fn windows_hear_when_dotori_starts_and_stops_working() {
     );
 }
 
+#[tokio::test]
+async fn work_shows_only_as_the_pc_that_answers_now_told_it() {
+    let (channel, _address, _inbox) = start().await;
+
+    channel.working_elsewhere("first", true);
+    channel.answerer_changed(Some("first"));
+    assert!(channel.is_working(), "told before the PC was named");
+
+    channel.answerer_changed(Some("second"));
+    assert!(!channel.is_working(), "another PC answers now");
+    channel.working_elsewhere("second", true);
+    channel.answerer_changed(Some("second"));
+    assert!(channel.is_working());
+
+    channel.answerer_changed(None);
+    assert!(!channel.is_working(), "this PC answers now");
+    channel.working(true);
+    channel.answerer_changed(None);
+    assert!(channel.is_working(), "told before this PC was named");
+}
+
 fn persona(name: &str) -> Persona {
     Persona {
         name: name.to_owned(),
