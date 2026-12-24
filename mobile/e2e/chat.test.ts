@@ -353,17 +353,14 @@ test("lines that land while the chat glides down still bring it to the latest", 
   ).toBe(true);
 });
 
-test("the menu button sits level with the assistant's picture", async () => {
+test("the menu button and the glass under the assistant's picture start at one height", async () => {
   const page = await opened("light");
-  const picture = await page.getByTestId("character").boundingBox();
-  const menu = await page.getByTestId("menu").boundingBox();
-  expect(picture).not.toBeNull();
+  const plate = await page.getByTestId("plate").boundingBox();
+  const menu = await page.getByTestId("menu-glass").boundingBox();
+  expect(plate).not.toBeNull();
   expect(menu).not.toBeNull();
-  if (picture !== null && menu !== null) {
-    expect(menu.y + menu.height / 2).toBeCloseTo(
-      picture.y + picture.height / 2,
-      0,
-    );
+  if (plate !== null && menu !== null) {
+    expect(menu.y).toBeCloseTo(plate.y, 0);
   }
 });
 

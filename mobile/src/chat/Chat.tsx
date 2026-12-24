@@ -416,6 +416,7 @@ export function Chat() {
                     shape="roundButton"
                     interactive
                     behind={behind}
+                    testID="menu-glass"
                   >
                     <Pressable
                       testID="menu"
