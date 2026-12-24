@@ -1011,12 +1011,15 @@ test("a connector asks as chosen in a sheet", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
+  await page.getByTestId("settings-connectors").waitFor();
   const asks = page.getByTestId("setting-ask:notion");
+  expect(await asks.count()).toBe(0);
+  await page.getByTestId("settings-connectors").click();
   await asks.getByText("모든 작업", { exact: true }).waitFor();
   await asks.click();
   await page
     .getByTestId("choice-sheet")
-    .getByText(wordsFor("ko").shelfAsk, { exact: true })
+    .getByText(wordsFor("ko").connectorAsk, { exact: true })
     .waitFor();
   expect(
     await page.getByTestId("choice-every").getAttribute("aria-checked"),
@@ -1024,6 +1027,12 @@ test("a connector asks as chosen in a sheet", async () => {
   await page.getByTestId("choice-changes").click();
   await page.getByTestId("choice-sheet").waitFor({ state: "detached" });
   await asks.getByText("데이터 변경", { exact: true }).waitFor();
+  expect(
+    await page
+      .getByTestId("setting-page")
+      .getByTestId("setting-telegram")
+      .count(),
+  ).toBe(0);
 });
 
 test("the menu opens the settings, where the usage counts over the span chosen", async () => {
