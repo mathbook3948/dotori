@@ -217,7 +217,9 @@ impl PageWaits {
                 text: told(&asked, &end, at.elapsed().unwrap_or_default()),
             });
         });
-        held.insert(key, wait.abort_handle());
+        if let Some(older) = held.insert(key, wait.abort_handle()) {
+            older.abort();
+        }
         true
     }
 }
@@ -251,6 +253,7 @@ fn unsettled(records: &[Record]) -> Vec<(ToolCallId, Asked, SystemTime)> {
                     .get(call)
                     .and_then(|asked| Asked::parse(&asked.input).ok())
                 {
+                    open.retain(|(older, _, _)| older != call);
                     open.push((call.clone(), asked, record.at));
                 }
             }

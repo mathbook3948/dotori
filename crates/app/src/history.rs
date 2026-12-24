@@ -54,7 +54,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                 if place == WAIT {
                     let over = told_about(&message.id)
                         .and_then(|(_, call)| call)
-                        .and_then(|call| watched.iter().position(|(id, _)| **id == call));
+                        .and_then(|call| watched.iter().rposition(|(id, _)| **id == call));
                     if let Some(n) = over
                         && let Some(ToWindow::Job { ended, .. }) = &mut lines[watched.remove(n).1]
                     {
