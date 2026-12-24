@@ -155,7 +155,8 @@ pub(crate) fn keep_login(
         trusted: false,
         page: None,
         kept_ms: now_ms(),
-    })
+    })?;
+    Ok(())
 }
 
 /// Every named secret the vault keeps, by name. One that does not open here is left out.
