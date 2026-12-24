@@ -215,3 +215,13 @@ valid:
 invalid:
   - 'const REASONS = { key: words.failedKey };'
   - 'export const FIRST = words.assistant;'
+---
+id: a-confirmation-is-drawn-by-confirm
+valid:
+  - 'function Page() { return <Confirm testID="skill-remove" ask={words.asks.removeSkill} onYes={remove} onClose={shut} />; }'
+  - 'function Page() { return <Text>{words.cancel}</Text>; }'
+invalid:
+  - 'function Page() { return <Text>{words.asks.removeSkill.title}</Text>; }'
+  - 'function Page() { const ask = words.asks.removeSkill; return <Card ask={ask} />; }'
+  - 'function Page() { return <Card ask={words.asks.removeSkill} />; }'
+  - 'function Page() { return <Confirm ask={shut} onYes={() => say(words.asks.removeSkill.yes)} />; }'

@@ -26,15 +26,25 @@ export function nothingKept(list: MemoryList): boolean {
 
 const NOTHING: Kept = { query: "", list: null, facts: {} };
 
-export function memoryStore(link: Link): MemoryStore {
+export function memoryStore(link: Link, opened: string | null): MemoryStore {
   const listeners = new Set<() => void>();
-  let kept: Kept = NOTHING;
+  let kept: Kept =
+    opened === null
+      ? NOTHING
+      : { ...NOTHING, facts: { [opened]: { page: null, gone: false } } };
   let unhear: (() => void) | null = null;
 
   function change(next: Kept) {
     kept = next;
     for (const listener of listeners) {
       listener();
+    }
+  }
+
+  function ask() {
+    link.memory(kept.query.trim());
+    for (const id of Object.keys(kept.facts)) {
+      link.fact(id);
     }
   }
 
@@ -57,13 +67,10 @@ export function memoryStore(link: Link): MemoryStore {
               },
             });
           } else if (event.kind === "again") {
-            link.memory(kept.query.trim());
-            for (const id of Object.keys(kept.facts)) {
-              link.fact(id);
-            }
+            ask();
           }
         });
-        link.memory(kept.query.trim());
+        ask();
       }
       return () => {
         listeners.delete(listener);

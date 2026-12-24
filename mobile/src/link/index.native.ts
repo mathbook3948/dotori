@@ -20,6 +20,7 @@ const DROPS = "drops";
 const GROWS = "grows";
 const ROUTE = "route";
 const PLACES = "places";
+const FACT = "fact";
 
 function launchedWith(): string | null {
   const argument: unknown =
@@ -54,6 +55,7 @@ type Sampled = {
   readonly pc: FakePc;
   readonly route: string | null;
   readonly places: boolean;
+  readonly fact: string | null;
 };
 
 function sampled(): Sampled | null {
@@ -80,6 +82,7 @@ function sampled(): Sampled | null {
     },
     route: first(ROUTE),
     places: has(PLACES),
+    fact: first(FACT),
   };
 }
 
@@ -103,3 +106,5 @@ export const pairing =
 export const sampledRoute = sample?.route ?? null;
 
 export const sampledPlaces = sample?.places ?? false;
+
+export const sampledFact = sample?.fact ?? null;

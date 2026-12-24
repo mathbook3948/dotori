@@ -113,14 +113,10 @@ const ko = {
   skillOtherFiles: "다른 파일",
   copySkill: "본문 복사",
   removeSkill: "스킬 삭제",
-  removeSkillAsk: "이 스킬을 삭제할까요?",
-  removeSkillYes: "삭제",
   skillGone: "이 스킬은 이제 없어요",
   memory: "기억",
   searchMemory: "기억 검색",
   forgetFact: "기억 삭제",
-  forgetFactAsk: "이 기억을 삭제할까요?",
-  forgetFactYes: "삭제",
   factGone: "이 기억은 이제 없어요",
   openQuote: "“",
   settings: "설정",
@@ -205,6 +201,10 @@ const ko = {
   noticesChannel: "답변과 승인 요청",
   stayChannel: "PC 연결",
   staying: "{pc}에 연결돼 있어요",
+  asks: {
+    removeSkill: { title: "이 스킬을 삭제할까요?", yes: "삭제" },
+    forgetFact: { title: "이 기억을 삭제할까요?", yes: "삭제" },
+  },
 };
 
 type Words = {
@@ -324,14 +324,10 @@ const en: Words = {
   skillOtherFiles: "Other files",
   copySkill: "Copy body",
   removeSkill: "Delete skill",
-  removeSkillAsk: "Delete this skill?",
-  removeSkillYes: "Delete",
   skillGone: "This skill is gone",
   memory: "Memory",
   searchMemory: "Search memory",
   forgetFact: "Delete memory",
-  forgetFactAsk: "Delete this memory?",
-  forgetFactYes: "Delete",
   factGone: "This memory is gone",
   openQuote: "“",
   settings: "Settings",
@@ -416,6 +412,10 @@ const en: Words = {
   noticesChannel: "Replies and approvals",
   stayChannel: "PC connection",
   staying: "Connected to {pc}",
+  asks: {
+    removeSkill: { title: "Delete this skill?", yes: "Delete" },
+    forgetFact: { title: "Delete this memory?", yes: "Delete" },
+  },
 };
 
 export type Language = "ko" | "en";
