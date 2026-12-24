@@ -46,6 +46,7 @@ use dotori_link::window::Carried;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::watch;
 
 use crate::desktop::Heed;
 use crate::room_cards::RoomCards;
@@ -597,7 +598,7 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
             if !linked.runs_main()
                 && let Some(busy) = heard.message.get("busy").and_then(Value::as_bool)
             {
-                app.working(busy);
+                app.working_elsewhere(&heard.public_key, busy);
             }
             true
         }
@@ -689,19 +690,33 @@ fn backlog_ask(app: &AppChannel) -> Value {
 }
 
 /// Asks for the backlog again when the PC that runs the main session links again, since lines
-/// it showed while the PCs were apart never came here.
+/// it showed while the PCs were apart never came here. A PC that links to the one running the
+/// main session is told whether dotori is at work, since it heard none of the changes before.
 pub(crate) fn hear_link(linked: &Linked, app: &AppChannel, heard: &Heard) {
-    if heard.message.get("kind").and_then(Value::as_str) == Some("linked")
-        && linked.main_pc().as_deref() == Some(heard.public_key.as_str())
-    {
+    if heard.message.get("kind").and_then(Value::as_str) != Some("linked") {
+        return;
+    }
+    if linked.main_pc().as_deref() == Some(heard.public_key.as_str()) {
         ask_backlog(linked, app);
+    }
+    if linked.runs_main() {
+        linked
+            .hub
+            .send(&heard.public_key, working_message(app.is_working()));
     }
 }
 
+fn working_message(busy: bool) -> Value {
+    json!({ "kind": "working", "busy": busy })
+}
+
 /// Sends what the windows here show to the other PCs while this PC runs the main session.
+/// Whether dotori is at work goes out each time it changes and once this PC comes to run the
+/// main session, so the others hold what is true now and not only the changes they heard.
 pub(crate) async fn mirror(linked: Linked, app: Arc<AppChannel>) {
     let mut published = app.published();
     let mut working = app.working_changes();
+    let mut holder = linked.keeper.watch(MAIN_JOB);
     loop {
         tokio::select! {
             got = published.recv() => match got {
@@ -726,11 +741,25 @@ pub(crate) async fn mirror(linked: Linked, app: Arc<AppChannel>) {
                 }
                 let busy = *working.borrow_and_update();
                 if linked.runs_main() {
-                    linked.hub.broadcast(&json!({ "kind": "working", "busy": busy }));
+                    linked.hub.broadcast(&working_message(busy));
+                }
+            }
+            () = moved(&mut holder) => {
+                if linked.runs_main() {
+                    linked.hub.broadcast(&working_message(*working.borrow()));
                 }
             }
         }
     }
+}
+
+async fn moved(holder: &mut Option<watch::Receiver<Option<String>>>) {
+    if let Some(holder) = holder
+        && holder.changed().await.is_ok()
+    {
+        return;
+    }
+    future::pending().await
 }
 
 /// Waits until this PC runs the main session. Alone, it always does.
