@@ -156,6 +156,32 @@ test("lines wait for the first listener instead of being dropped", async () => {
   expect(heard.map((event) => event.kind)).toEqual(["line", "closed"]);
 });
 
+test("a line keeps its id when the PC sends its record again over the same link", async () => {
+  const waiting = [
+    '{"kind":"reply","text":"one","files":[]}',
+    '{"kind":"reply","text":"two","files":[]}',
+    '{"kind":"again"}',
+    '{"kind":"reply","text":"one","files":[]}',
+    '{"kind":"reply","text":"two","files":[]}',
+    '{"kind":"reply","text":"three","files":[]}',
+  ];
+  const link = rustLink(
+    {
+      say: () => true,
+      next: () => Promise.resolve(waiting.shift()),
+      close: () => {},
+      address: () => "10.0.0.2:7000",
+    },
+    read,
+  );
+  const heard: LinkEvent[] = [];
+  link.open((event) => heard.push(event));
+  await Bun.sleep(5);
+  expect(
+    heard.flatMap((event) => (event.kind === "line" ? [event.line.id] : [])),
+  ).toEqual(["1", "2", "1", "2", "3"]);
+});
+
 const PAIR = `${"1".repeat(64)}:${"2".repeat(64)}`;
 
 function stubCalls(fail: unknown = null) {

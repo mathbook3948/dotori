@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { shade, turnedDark } from "../tools/shade";
+import { moved, shade, turnedDark } from "../tools/shade";
 
 function bitmap(
   bits: 24 | 32,
@@ -65,4 +65,32 @@ test("colors placed by masks are read from where the masks say, with opacity lef
   write.setUint32(62, 0x0000ff00, true);
   bmp.set([255, 30, 60, 90, 255, 90, 60, 30], from);
   expect(shade(bmp)).toBe(60);
+});
+
+test("a screen has moved when more than a sliver of it changed by more than a shade", () => {
+  const still = bitmap(
+    24,
+    20,
+    Array.from({ length: 400 }, () => 200),
+  );
+  const fainter = bitmap(
+    24,
+    20,
+    Array.from({ length: 400 }, () => 190),
+  );
+  const speck = bitmap(
+    24,
+    20,
+    Array.from({ length: 400 }, (_, at) => (at === 0 ? 0 : 200)),
+  );
+  const line = bitmap(
+    24,
+    20,
+    Array.from({ length: 400 }, (_, at) => (at < 20 ? 0 : 200)),
+  );
+  expect(moved(still, still)).toBe(false);
+  expect(moved(still, fainter)).toBe(false);
+  expect(moved(still, speck)).toBe(false);
+  expect(moved(still, line)).toBe(true);
+  expect(moved(still, still.slice(0, 100))).toBe(true);
 });

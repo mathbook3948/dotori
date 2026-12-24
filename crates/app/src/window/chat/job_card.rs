@@ -14,14 +14,12 @@ use gpui::Div;
 use gpui::FontWeight;
 use gpui::Rgba;
 use gpui::SharedString;
-use gpui::Stateful;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 
 use super::ChatView;
-use super::header::name_pill;
 use crate::identity;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::CHEVRON_ICON;
@@ -128,50 +126,6 @@ impl ChatView {
                 }
             }
         }));
-    }
-
-    pub(super) fn head_jobs(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let running: Vec<(usize, String)> = self
-            .lines
-            .iter()
-            .enumerate()
-            .filter_map(|(n, line)| match line {
-                ToWindow::Job { id, ended, .. }
-                    if matches!(self.going(id, *ended), Going::Running(_)) =>
-                {
-                    Some((n, id.clone()))
-                }
-                _ => None,
-            })
-            .collect();
-        let (n, id) = running.last().cloned()?;
-        let count = running.len();
-        Some(
-            name_pill(theme)
-                .id("head-jobs")
-                .cursor_pointer()
-                .child(
-                    svg()
-                        .path(RUNNER_ICON)
-                        .flex_none()
-                        .size(px(12.))
-                        .text_color(theme.muted),
-                )
-                .when(count > 1, |pill| {
-                    pill.child(
-                        div()
-                            .text_color(theme.muted)
-                            .child(SharedString::from(count.to_string())),
-                    )
-                })
-                .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                    if !view.jobs_open.opens(&id) {
-                        view.jobs_open.open(id.clone(), (), cx);
-                    }
-                    view.go_to_line(n, cx);
-                })),
-        )
     }
 
     pub(super) fn job_card(

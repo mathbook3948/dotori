@@ -12,6 +12,6 @@ test("the app bundles the windows' font under the name the styles ask for", asyn
   const parts = await Bun.file(desktop).text();
   expect(parts).toContain(`FONT: &str = "${FONT}"`);
   expect(config).toContain(`"fontFamily": "${FONT}"`);
-  expect(config).toContain("crates/app/fonts/KakaoSmallSans-Regular.ttf");
-  expect(config).toContain("crates/app/fonts/KakaoSmallSans-Bold.ttf");
+  expect(config).toContain("crates/app/fonts/DotoriSans-Regular.ttf");
+  expect(config).toContain("crates/app/fonts/DotoriSans-Bold.ttf");
 });
