@@ -606,6 +606,23 @@ test("a photo and a file picked on the phone go with the words", async () => {
   expect(await read(page.getByTestId("sent-file"))).toContain("plan.pdf");
 });
 
+test("a picture opens over the chat before and after it is sent, and closes again", async () => {
+  const page = await opened("light");
+  await chose(page, "pick-photos", "dot.png", "image/png");
+  await page.getByTestId("draft-picture").click();
+  expect(await page.getByTestId("picture").getAttribute("aria-label")).toBe(
+    "dot.png",
+  );
+  await page.getByTestId("picture-close").click();
+  expect(await page.getByTestId("picture-view").count()).toBe(0);
+  expect(await page.getByTestId("draft").count()).toBe(1);
+  await page.getByTestId("send").click();
+  await page.getByTestId("sent-picture").click();
+  await page.getByTestId("picture").waitFor();
+  await page.getByTestId("picture-close").click();
+  expect(await page.getByTestId("picture-view").count()).toBe(0);
+});
+
 test("a picked file can be taken off before sending", async () => {
   const page = await opened("light");
   await chose(page, "pick-files", "plan.pdf", "application/pdf");

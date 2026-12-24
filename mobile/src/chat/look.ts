@@ -510,6 +510,14 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.full,
     },
     roundPress: { flex: 1, alignItems: "center", justifyContent: "center" },
+    pictureRoom: { ...StyleSheet.absoluteFill, overflow: "hidden" },
+    pictureStage: { ...StyleSheet.absoluteFill, transformOrigin: "0 0" },
+    pictureWhole: { width: "100%", height: "100%" },
+    pictureClose: {
+      alignSelf: "flex-end",
+      marginRight: spacing.lg,
+      marginTop: spacing.sm,
+    },
     headFade: {
       position: "absolute",
       top: 0,
