@@ -406,7 +406,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - The owner's message is filled with `owner` and its words are `on-owner`. The two are chosen as a pair in each theme and look, so the owner's side reads apart from dotori's at a glance and the fill is as bright as its words allow: a bright orange under dark words in light acorn, a deep fill under white words elsewhere. The words stand at least 3.5:1 from the fill, and the fill shows on `canvas`. Words selected in it are marked at the strength of `selection` in whichever of `text` and `surface` lifts them further off the fill, or in their own color where that mark would not show on the fill, since `selection` would not show there.
 - `bubble` is a neutral shade of the canvas for quiet fills that must show on `surface`, such as code in dotori's words.
 - The main button is the `text` color filled in, with `canvas` words. Each screen has at most one, for the action the owner most likely takes next.
-- `primary` colors small marks only, such as a check by a chosen item, list bullets, a focused field's line and the ring of a control the keys reached. A mark drawn on `primary` would not stand out in every theme, so a filled mark such as a ticked checkbox takes the main button's colors. It never fills a large area or a button, and it is never text.
+- `primary` colors small marks only, such as a check by a chosen item, list bullets, the caret and the ring of a control the keys reached. A mark drawn on `primary` would not stand out in every theme, so a filled mark such as a ticked checkbox takes the main button's colors. It never fills a large area or a button, and it is never text.
 - `selection` is the background of selected text.
 - `ok`, `warn` and `danger` say a result worked, waits for the owner, or failed. Each has a `-soft` fill for a card that carries that meaning. They are used as words, icons and fills, never as dots.
 - Every color used for text reaches 4.5:1 against every background it sits on, placeholders included.
@@ -531,7 +531,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 These parts are shared by every window. Build a screen from them before making a new one, and keep one drawing of each in code so every screen shows it the same way.
 
 - **Main button**: the `text` color filled in with `canvas` words, at most one per screen.
-- **Field**: a `canvas` fill on a `surface` card with at most one `caption` line under it. Only the focused field shows a `primary` outline. A field the owner must fix is ringed in `danger` with one `danger` line under it.
+- **Field**: a `canvas` fill on a `surface` card with at most one `caption` line under it. A field that holds the focus shows its caret and no line around it. A field the owner must fix is ringed in `danger` with one `danger` line under it.
 - **Value field**: an address, a code or a command the owner takes elsewhere sits on one line in a read-only field, code in the fixed-width font, with icon buttons inside it at its right, copy and open for an address, named in a tooltip rather than in words.
 - **Link**: a page outside the windows that words name is a link in `text` with a line under it, opening in the system's browser. It stays on one line with the words it touches, such as a particle after it.
 - **List row**: a title over one `muted` `caption` line that carries its facts, with the row's control at its right edge and a `line` between rows.
