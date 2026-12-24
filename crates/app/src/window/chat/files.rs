@@ -20,6 +20,8 @@ use crate::window::focus::TabStopExt;
 use crate::window::hug::Edge;
 use crate::window::pick;
 use crate::window::pick::Ask;
+use crate::window::picture::Closed;
+use crate::window::picture::PictureView;
 use crate::window::spaced;
 use crate::window::spaced::Spaced;
 use crate::window::theme::Theme;
@@ -178,6 +180,36 @@ impl ChatView {
         }
     }
 
+    /// Shows `picture` large over the window, with the pictures among `beside` to go to from
+    /// it: the files it waits in the composer with, or the ones it was sent with.
+    pub(super) fn look_at<'a>(
+        &mut self,
+        picture: &Path,
+        beside: impl IntoIterator<Item = &'a Path>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let pictures: Vec<PathBuf> = beside
+            .into_iter()
+            .filter(|path| matches!(self.shown(path), attach::Shown::Picture(_)))
+            .map(Path::to_path_buf)
+            .collect();
+        let Some(at) = pictures.iter().position(|path| path == picture) else {
+            return;
+        };
+        let view = cx.new(|cx| PictureView::new(pictures, at, cx));
+        cx.subscribe_in(&view, window, |chat, view, _: &Closed, window, cx| {
+            view.update(cx, |view, _| view.forget(window));
+            chat.looking = None;
+            chat.focus_composer = true;
+            cx.notify();
+        })
+        .detach();
+        self.looking = Some(view);
+        self.menu = None;
+        cx.notify();
+    }
+
     pub(super) fn sent_chips(
         &self,
         theme: &Theme,
@@ -197,6 +229,12 @@ impl ChatView {
                 } else {
                     attach::Shown::Gone
                 };
+                let picture = matches!(shown, attach::Shown::Picture(_));
+                let beside: Vec<PathBuf> = if picture {
+                    files.iter().map(PathBuf::from).collect()
+                } else {
+                    Vec::new()
+                };
                 attach::chip(
                     ElementId::from(SharedString::from(format!("sent-{n}-{at}"))),
                     &path,
@@ -205,9 +243,20 @@ impl ChatView {
                     None,
                 )
                 .when(there, |chip| {
-                    chip.cursor_pointer().in_tab_order(theme).on_click(
-                        cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_with_system(&path)),
-                    )
+                    chip.cursor_pointer()
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
+                            if picture {
+                                view.look_at(
+                                    &path,
+                                    beside.iter().map(PathBuf::as_path),
+                                    window,
+                                    cx,
+                                );
+                            } else {
+                                cx.open_with_system(&path);
+                            }
+                        }))
                 })
             }))
     }

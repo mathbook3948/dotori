@@ -30,7 +30,8 @@ export const TICK = 18;
 export const PAGE_RATIO = 16 / 10;
 export const BUTTON = 36;
 const MARK_PICTURE = 20;
-export const MENU_BUTTON = 44;
+export const MENU_BUTTON = HEAD_BUTTON;
+export const COPY_BUTTON = 40;
 export const PLATE = size.picture + spacing.sm;
 export const MENU_TOP = spacing.xs + (PLATE - MENU_BUTTON) / 2;
 export const MENU_WIDTH = 220;
@@ -92,18 +93,6 @@ const rise = css.keyframes({
   to: { transform: [{ scale: 1 }] },
 });
 
-const lift = css.keyframes({
-  from: { opacity: 0, transform: [{ translateY: spacing.slide }] },
-  to: { opacity: 1, transform: [{ translateY: 0 }] },
-});
-
-const drop = css.keyframes({
-  from: { opacity: 1, transform: [{ translateY: 0 }] },
-  to: { opacity: 0, transform: [{ translateY: spacing.slide }] },
-});
-
-const fadeOut = css.keyframes({ from: { opacity: 1 }, to: { opacity: 0 } });
-
 export const moving = css.create({
   entering: {
     animationName: fadeIn,
@@ -117,26 +106,9 @@ export const moving = css.create({
     animationTimingFunction: motion.working.timingFunction,
     animationIterationCount: "infinite",
   },
-  sheet: {
-    animationName: lift,
-    animationDuration: motion.greet.duration,
-    animationTimingFunction: motion.greet.timingFunction,
-    animationFillMode: "both",
-  },
   scrim: {
     animationName: fadeIn,
     animationDuration: "160ms",
-    animationFillMode: "both",
-  },
-  sheetLeaving: {
-    animationName: drop,
-    animationDuration: motion.greet.duration,
-    animationTimingFunction: motion.greet.timingFunction,
-    animationFillMode: "both",
-  },
-  scrimLeaving: {
-    animationName: fadeOut,
-    animationDuration: motion.greet.duration,
     animationFillMode: "both",
   },
   sought: {
@@ -544,9 +516,9 @@ function sheet(scheme: Scheme) {
       right: 0,
       backgroundImage: `linear-gradient(${palette.canvas}D9, ${palette.canvas}00)`,
     },
-    pageBack: {
-      width: HEAD_BUTTON,
-      height: HEAD_BUTTON,
+    copyButton: {
+      width: COPY_BUTTON,
+      height: COPY_BUTTON,
       alignItems: "center",
       justifyContent: "center",
       borderRadius: rounded.full,
@@ -937,20 +909,17 @@ function sheet(scheme: Scheme) {
       height: MENU_ROW,
     },
     browserMenuText: { color: palette.text, ...typography.body },
-    browserHowTo: {
-      position: "absolute",
-      right: 0,
-      bottom: 0,
-      left: 0,
-      gap: spacing.lg,
-      paddingHorizontal: spacing.lg,
-      paddingTop: spacing.lg,
-      paddingBottom: spacing.group,
-      borderTopLeftRadius: rounded.xl,
-      borderTopRightRadius: rounded.xl,
-      backgroundColor: palette.surface,
+    browserHowToHead: {
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: spacing.xl,
+      paddingBottom: spacing.md,
     },
-    browserHowToHead: { flexDirection: "row", alignItems: "center" },
+    browserHowToList: { flexGrow: 0 },
+    browserHowToSteps: {
+      paddingHorizontal: spacing.xl,
+      paddingBottom: spacing.lg,
+    },
     browserHowToTitle: {
       flex: 1,
       color: palette.text,

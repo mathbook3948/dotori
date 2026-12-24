@@ -85,9 +85,38 @@ pub(crate) fn hairline(window: &Window) -> f32 {
     scale.round().max(1.) / scale
 }
 
-/// `inner`, whose corners are `radius`, framed by a line of `color` `width` wide, such as a
-/// focused field's. Without a color the frame is clear and keeps its place.
-pub(crate) fn framed(color: Option<Hsla>, radius: f32, width: f32, inner: impl IntoElement) -> Div {
+/// The line a frame draws around what it holds. Holding the focus is not among them: a field's
+/// caret already shows where the keys go.
+#[derive(Clone, Copy)]
+pub(crate) enum Outline {
+    /// No line. The frame is clear and keeps its place.
+    Clear,
+    /// `danger`, around a field the owner must fix.
+    Fix,
+    /// `primary`, around a picker whose menu is open.
+    Open,
+}
+
+impl Outline {
+    /// The line of a field, which shows only while the owner must fix it.
+    pub(crate) fn of_field(alarm: bool) -> Self {
+        if alarm { Self::Fix } else { Self::Clear }
+    }
+}
+
+/// `inner`, whose corners are `radius`, framed by `outline` `width` wide.
+pub(crate) fn framed(
+    theme: &Theme,
+    outline: Outline,
+    radius: f32,
+    width: f32,
+    inner: impl IntoElement,
+) -> Div {
+    let color: Option<Hsla> = match outline {
+        Outline::Clear => None,
+        Outline::Fix => Some(theme.danger.into()),
+        Outline::Open => Some(theme.primary.into()),
+    };
     div()
         .p(px(width))
         .rounded(px(radius) + px(width))

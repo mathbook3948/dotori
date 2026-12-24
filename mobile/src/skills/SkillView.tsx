@@ -5,10 +5,11 @@ import { useState, useSyncExternalStore } from "react";
 import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
+import { GlassButton } from "../chat/GlassButton";
 import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
-import { useListEnd } from "../page/end";
+import { useListEnd, useHeadRoom } from "../page/end";
 import { Rich } from "../chat/Rich";
 import { lift, tick } from "../feel";
 import type { SkillFile, SkillPage } from "../link/link";
@@ -33,19 +34,13 @@ export function SkillView() {
     <SafeAreaView testID="skill-page" edges={["top"]} style={styles.screen}>
       <PageHead title={opened?.name ?? ""}>
         {page === null ? null : (
-          <Pressable
+          <GlassButton
             testID="skill-remove"
-            accessibilityRole="button"
-            accessibilityLabel={words.removeSkill}
+            label={words.removeSkill}
+            icon="trash-outline"
+            scheme={scheme}
             onPress={ask}
-            style={styles.pageBack}
-          >
-            <Ionicons
-              name="trash-outline"
-              size={ICON_SMALL + 4}
-              color={palettes[scheme].muted}
-            />
-          </Pressable>
+          />
         )}
       </PageHead>
       {asking && page !== null ? (
@@ -57,7 +52,12 @@ export function SkillView() {
         <Arrived
           value={page}
           render={(arrived) => (
-            <Opened page={arrived} styles={styles} scheme={scheme} />
+            <Opened
+              page={arrived}
+              flat={asking}
+              styles={styles}
+              scheme={scheme}
+            />
           )}
         />
       )}
@@ -67,14 +67,17 @@ export function SkillView() {
 
 function Opened({
   page,
+  flat,
   styles,
   scheme,
 }: {
   readonly page: SkillPage;
+  readonly flat: boolean;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
   const end = useListEnd();
+  const { room, lift } = useHeadRoom(!flat);
   const [shown, setShown] = useState<string | null>(null);
   return (
     <FlatList
@@ -90,7 +93,11 @@ function Opened({
         />
       )}
       ListHeaderComponent={<Head page={page} styles={styles} scheme={scheme} />}
-      contentContainerStyle={[styles.skillPage, placed({ paddingBottom: end })]}
+      style={placed({ marginTop: lift })}
+      contentContainerStyle={[
+        styles.skillPage,
+        placed({ paddingTop: room, paddingBottom: end }),
+      ]}
     />
   );
 }
@@ -139,7 +146,7 @@ function Head({
             accessibilityRole="button"
             accessibilityLabel={words.copySkill}
             onPress={copy}
-            style={styles.pageBack}
+            style={styles.copyButton}
           >
             <Ionicons
               name={copied ? "checkmark" : "copy-outline"}

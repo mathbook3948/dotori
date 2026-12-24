@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use dotori_connectors::channel::app::Answerer;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_core::clock::now_ms;
 use tokio::sync::watch;
@@ -67,15 +68,20 @@ pub(super) async fn follow_main(
     app: Arc<AppChannel>,
 ) {
     loop {
-        let answering = holder.borrow_and_update().as_deref() == Some(linked.own.as_str());
+        let answerer = holder.borrow_and_update().clone();
+        let answering = answerer.as_deref() == Some(linked.own.as_str());
         app.answering(answering);
+        app.answerer_changed(match answerer {
+            None => Answerer::Nobody,
+            Some(_) if answering => Answerer::Here,
+            Some(answerer) => Answerer::Pc(answerer),
+        });
         main_session::ask_backlog(&linked, &app);
         if holder.changed().await.is_err() {
             return;
         }
         let flushing = Arc::clone(&route);
         tokio::spawn(async move { flushing.flush().await });
-        app.answerer_changed();
     }
 }
 

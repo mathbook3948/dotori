@@ -535,6 +535,7 @@ impl ChatView {
                 filled,
                 codes,
                 kept,
+                first,
                 ..
             } => {
                 let said = if let Some(site) = &kept {
@@ -546,7 +547,7 @@ impl ChatView {
                 } else {
                     (chat.filled)(&title)
                 };
-                let unlink = kept.is_some().then(|| {
+                let unlink = first.then(|| {
                     div()
                         .flex()
                         .justify_center()
