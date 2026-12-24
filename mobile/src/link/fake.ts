@@ -122,6 +122,7 @@ export type FakePc = {
   readonly more: number;
   readonly silent: boolean;
   readonly drops: number | null;
+  readonly grows: number;
 };
 
 type Drop = { readonly after: number; readonly done: () => void };
@@ -135,6 +136,7 @@ export const PLAIN_PC: FakePc = {
   more: 0,
   silent: false,
   drops: null,
+  grows: 0,
 };
 
 export function fakeLink(
@@ -748,7 +750,11 @@ export function fakePairing(
       };
       return Promise.resolve({
         kind: "opened",
-        link: fakeLink(talk, pc, after === null ? null : { after, done }),
+        link: fakeLink(
+          talk,
+          dropped ? { ...pc, backlog: pc.backlog + pc.grows } : pc,
+          after === null ? null : { after, done },
+        ),
         address: FAKE_ADDRESS,
       });
     },
