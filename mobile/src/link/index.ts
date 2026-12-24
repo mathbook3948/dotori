@@ -13,6 +13,7 @@ const SILENT = "silent";
 const DROPS = "drops";
 const GROWS = "grows";
 const PLACES = "places";
+const FACT = "fact";
 
 function asked(): URLSearchParams {
   const url = getLinkingURL();
@@ -26,6 +27,8 @@ export const sampling = true;
 export const sampledRoute: string | null = null;
 
 export const sampledPlaces = params.has(PLACES);
+
+export const sampledFact = params.get(FACT);
 
 export const pairing = fakePairing(
   params.has(FIRST_RUN) ? null : FAKE_PC,
