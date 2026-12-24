@@ -356,7 +356,7 @@ test("lines that land while the chat glides down still bring it to the latest", 
 
 async function fingered(
   page: Page,
-  kind: "touchstart" | "touchmove" | "touchend",
+  kind: "touchstart" | "touchmove" | "touchend" | "touchcancel",
 ) {
   await page.getByTestId("lines").evaluate((list, kind) => {
     const box = list.getBoundingClientRect();
@@ -370,7 +370,7 @@ async function fingered(
       new TouchEvent(kind, {
         bubbles: true,
         cancelable: true,
-        touches: kind === "touchend" ? [] : [finger],
+        touches: kind === "touchend" || kind === "touchcancel" ? [] : [finger],
         changedTouches: [finger],
       }),
     );
@@ -381,28 +381,32 @@ async function scrolledTo(page: Page): Promise<number> {
   return await page.getByTestId("lines").evaluate((list) => list.scrollTop);
 }
 
-test("the chat stays under a finger that holds it while lines land, and goes to the latest once let go", async () => {
-  const page = await opened("light");
-  await talked(page, "long ".repeat(400));
-  await page.getByTestId("composer").fill(SAMPLE_JOB_ASK);
-  await page.getByTestId("send").click();
-  await saying(page, SAMPLE_JOB_TOLD).waitFor();
-  const told = await soon(async () =>
-    inView(page, saying(page, SAMPLE_JOB_TOLD)),
-  );
-  expect(told).toBe(true);
-  await Bun.sleep(500);
-  await fingered(page, "touchstart");
-  await fingered(page, "touchmove");
-  const held = await scrolledTo(page);
-  await saying(page, SAMPLE_JOB_BACK).waitFor({ timeout: 15_000 });
-  await Bun.sleep(500);
-  expect(await scrolledTo(page)).toBe(held);
-  await fingered(page, "touchend");
-  expect(
-    await soon(async () => inView(page, saying(page, SAMPLE_JOB_BACK))),
-  ).toBe(true);
-}, 30_000);
+test.each(["touchend", "touchcancel"] as const)(
+  "the chat stays under a finger that holds it while lines land, and goes to the latest after %s",
+  async (lets) => {
+    const page = await opened("light");
+    await talked(page, "long ".repeat(400));
+    await page.getByTestId("composer").fill(SAMPLE_JOB_ASK);
+    await page.getByTestId("send").click();
+    await saying(page, SAMPLE_JOB_TOLD).waitFor();
+    const told = await soon(async () =>
+      inView(page, saying(page, SAMPLE_JOB_TOLD)),
+    );
+    expect(told).toBe(true);
+    await Bun.sleep(500);
+    await fingered(page, "touchstart");
+    await fingered(page, "touchmove");
+    const held = await scrolledTo(page);
+    await saying(page, SAMPLE_JOB_BACK).waitFor({ timeout: 15_000 });
+    await Bun.sleep(500);
+    expect(await scrolledTo(page)).toBe(held);
+    await fingered(page, lets);
+    expect(
+      await soon(async () => inView(page, saying(page, SAMPLE_JOB_BACK))),
+    ).toBe(true);
+  },
+  30_000,
+);
 
 test("the menu button sits level with the assistant's picture", async () => {
   const page = await opened("light");

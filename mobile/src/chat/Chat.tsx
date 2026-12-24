@@ -111,6 +111,7 @@ export function Chat() {
   const following = useRef(true);
   const steered = useRef(false);
   const owed = useRef(false);
+  const mayCoast = useRef(false);
   const contentHeight = useRef(0);
   const viewHeight = useRef(0);
   const offset = useRef(Number.POSITIVE_INFINITY);
@@ -163,7 +164,9 @@ export function Chat() {
 
   function toEnd(animated: boolean) {
     const end = Math.max(0, contentHeight.current - viewHeight.current);
-    if (!animated) {
+    if (animated) {
+      mayCoast.current = false;
+    } else {
       offset.current = end;
     }
     list.current?.scrollToOffset({ offset: end, animated });
@@ -202,25 +205,38 @@ export function Chat() {
     }
   }
 
-  function steering() {
-    steered.current = true;
-  }
-
-  function letGo() {
-    steered.current = false;
+  function settleOwed() {
     if (owed.current) {
       owed.current = false;
       const end = contentHeight.current - viewHeight.current;
-      if (following.current && offset.current < end) {
+      if (following.current && offset.current < end - FOLLOW_SLACK) {
         toEnd(true);
       }
     }
   }
 
-  function letGoUnflung(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    if ((event.nativeEvent.velocity?.y ?? 0) === 0) {
-      letGo();
+  function steering() {
+    steered.current = true;
+    mayCoast.current = false;
+  }
+
+  function lifted() {
+    steered.current = false;
+    mayCoast.current = true;
+    settleOwed();
+  }
+
+  function coasting() {
+    if (mayCoast.current) {
+      mayCoast.current = false;
+      steered.current = true;
     }
+  }
+
+  function letGo() {
+    steered.current = false;
+    mayCoast.current = false;
+    settleOwed();
   }
 
   function seek() {
@@ -387,10 +403,12 @@ export function Chat() {
                 }
                 onScroll={scrolled}
                 onScrollBeginDrag={steering}
-                onScrollEndDrag={letGoUnflung}
+                onScrollEndDrag={lifted}
+                onMomentumScrollBegin={coasting}
                 onMomentumScrollEnd={letGo}
                 onTouchMove={TOUCHES_STEER ? steering : undefined}
                 onTouchEnd={TOUCHES_STEER ? letGo : undefined}
+                onTouchCancel={TOUCHES_STEER ? letGo : undefined}
                 onContentSizeChange={grew}
                 onLayout={resized}
                 scrollEventThrottle={64}
