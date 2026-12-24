@@ -152,7 +152,7 @@ fn returned(id: &str) -> Entry {
 }
 
 fn asked(conversation: &[Entry]) -> bool {
-    owner_turn(conversation).is_some_and(|(_, outside)| !outside)
+    owner_turn(conversation).is_some_and(|(_, since)| since == Since::Nothing)
 }
 
 #[tokio::test]
@@ -368,6 +368,7 @@ fn the_tools_come_before_the_shared_ones() {
         names,
         [
             ADD_FACT,
+            EDIT_MEMORY,
             EDIT_INSTRUCTIONS,
             LIST_ROUTINES,
             LIST_VAULT,
@@ -402,6 +403,7 @@ fn the_tools_come_before_the_shared_ones() {
         names,
         [
             ADD_FACT,
+            EDIT_MEMORY,
             EDIT_INSTRUCTIONS,
             LIST_ROUTINES,
             LIST_VAULT,
@@ -1394,4 +1396,162 @@ fn a_change_holds_the_words_beside_it_and_a_read_does_not() {
     for name in [LIST_ROUTINES, LIST_VAULT, "search_web"] {
         assert!(!tools.holds_words(&call(name, json!({}))), "{name}");
     }
+}
+
+async fn works_at(tools: &MainTools) {
+    kept(tools, heard(Role::Owner)).await;
+    tools.turn.heard(&[heard(Role::Owner)]);
+    for (text, name) in [
+        ("해솔전자에 다닌다", "해솔전자"),
+        ("플랫폼 2팀 회의는 월요일이다", "플랫폼 2팀"),
+    ] {
+        tools
+            .run(call(
+                ADD_FACT,
+                json!({ "text": text, "about": [{ "kind": "organization", "name": name }] }),
+            ))
+            .await
+            .expect("kept");
+    }
+}
+
+fn wholes(tools: &MainTools, name: &str) -> Vec<String> {
+    let map = tools.memory.latest_map(20).expect("mapped");
+    let part = map
+        .entities
+        .iter()
+        .find(|entity| entity.name == name)
+        .expect("on the map");
+    map.entities
+        .iter()
+        .filter(|whole| part.part_of.contains(&whole.id))
+        .map(|whole| whole.name.clone())
+        .collect()
+}
+
+fn searched(id: &str) -> [Entry; 2] {
+    [acted("search_memory", id), returned(id)]
+}
+
+#[tokio::test]
+async fn the_owner_points_out_a_missing_tie_and_memory_ties_what_it_already_holds() {
+    let folder = folder();
+    let tools = tools(&folder, Arc::new(Nothing));
+    works_at(&tools).await;
+    assert!(wholes(&tools, "플랫폼 2팀").is_empty());
+    let [looked, found] = searched("s");
+    tools.turn.heard(&[heard(Role::Owner), looked, found]);
+
+    let tied = tools
+        .run(call(
+            EDIT_MEMORY,
+            json!({ "part": { "name": "플랫폼2팀" }, "of": { "name": "해솔전자" }, "belongs": true }),
+        ))
+        .await
+        .expect("tied")
+        .text;
+
+    assert_eq!(
+        tied,
+        "플랫폼 2팀 (organization) is now a part of 해솔전자 (organization)."
+    );
+    assert_eq!(wholes(&tools, "플랫폼 2팀"), ["해솔전자"]);
+    assert_eq!(
+        tools.memory.latest_map(20).expect("mapped").entities.len(),
+        2,
+        "a name spaced another way makes no new entity"
+    );
+
+    let untied = tools
+        .run(call(
+            EDIT_MEMORY,
+            json!({ "part": { "name": "플랫폼 2팀" }, "of": { "name": "해솔전자" }, "belongs": false }),
+        ))
+        .await
+        .expect("untied")
+        .text;
+    assert_eq!(
+        untied,
+        "플랫폼 2팀 (organization) is no longer a part of 해솔전자 (organization)."
+    );
+    assert!(wholes(&tools, "플랫폼 2팀").is_empty());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn a_name_memory_lacks_is_answered_with_the_names_near_it() {
+    let folder = folder();
+    let tools = tools(&folder, Arc::new(Nothing));
+    works_at(&tools).await;
+
+    let unknown = tools
+        .run(call(
+            EDIT_MEMORY,
+            json!({ "part": { "name": "플랫폼" }, "of": { "name": "해솔전자" }, "belongs": true }),
+        ))
+        .await
+        .expect_err("unknown")
+        .detail;
+
+    assert_eq!(
+        unknown,
+        "memory holds nothing called `플랫폼`, so nothing changed; the names near it are \
+         플랫폼 2팀 (organization). Call again with the one the owner means"
+    );
+    for input in [
+        json!({ "of": { "name": "해솔전자" }, "belongs": true }),
+        json!({ "part": { "name": "플랫폼 2팀" }, "fact": "1", "of": { "name": "해솔전자" }, "belongs": true }),
+        json!({ "part": { "name": "플랫폼 2팀" }, "of": { "name": "해솔전자" } }),
+        json!({ "part": { "name": "플랫폼 2팀", "kind": "team" }, "of": { "name": "해솔전자" }, "belongs": true }),
+    ] {
+        assert!(tools.run(call(EDIT_MEMORY, input)).await.is_err());
+    }
+    assert!(wholes(&tools, "플랫폼 2팀").is_empty());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn ties_change_after_a_search_of_memory_and_not_after_anything_from_outside() {
+    let folder = folder();
+    let tools = tools(&folder, Arc::new(Nothing));
+    works_at(&tools).await;
+    let tie = || {
+        call(
+            EDIT_MEMORY,
+            json!({ "part": { "name": "플랫폼 2팀" }, "of": { "name": "해솔전자" }, "belongs": true }),
+        )
+    };
+    let [looked, found] = searched("s");
+
+    for closed in [
+        vec![heard(Role::Owner), acted("fetch_url", "w"), returned("w")],
+        vec![
+            heard(Role::Owner),
+            looked.clone(),
+            found.clone(),
+            acted("fetch_url", "w"),
+            returned("w"),
+        ],
+        vec![heard(Role::Other)],
+        vec![on(routines::ROUTINE, Role::Owner)],
+    ] {
+        tools.turn.heard(&closed);
+        assert!(tools.run(tie()).await.is_err());
+        assert!(wholes(&tools, "플랫폼 2팀").is_empty());
+    }
+    tools
+        .turn
+        .heard(&[heard(Role::Owner), looked.clone(), found.clone()]);
+    assert!(
+        tools
+            .run(call(ADD_FACT, json!({ "text": "새 사실이다" })))
+            .await
+            .is_err(),
+        "a new fact still waits for the owner after a search"
+    );
+
+    tools.turn.heard(&[heard(Role::Owner), looked, found]);
+    tools.run(tie()).await.expect("tied");
+    assert_eq!(wholes(&tools, "플랫폼 2팀"), ["해솔전자"]);
+    let _ = std::fs::remove_dir_all(folder);
 }

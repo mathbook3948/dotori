@@ -1,6 +1,8 @@
 //! The main session's own tools: memory the owner asks for, the owner's instructions, routines,
 //! and linked sites. Only the main session has them, and what changes memory or instructions, or
-//! pauses or removes a routine, runs only right after the owner spoke. A routine set up or
+//! pauses or removes a routine, runs only right after the owner spoke. What memory already holds
+//! is tied another way anywhere in the owner's turn before something from outside memory came
+//! back. A routine set up or
 //! changed always waits for the owner on a card that shows all of it. A card opens at any point
 //! of the owner's turn, since the owner answers it themselves.
 
@@ -51,8 +53,10 @@ pub(crate) const ADD_FACT: &str = "add_fact";
 pub(crate) const EDIT_INSTRUCTIONS: &str = "edit_instructions";
 const LIST_ROUTINES: &str = "list_routines";
 const LIST_VAULT: &str = "list_vault";
-const OWN_TOOLS: [&str; 7] = [
+const READS_ONLY_MEMORY: &str = "search_memory";
+const OWN_TOOLS: [&str; 8] = [
     ADD_FACT,
+    EDIT_MEMORY,
     EDIT_INSTRUCTIONS,
     LIST_ROUTINES,
     LIST_VAULT,
@@ -61,8 +65,9 @@ const OWN_TOOLS: [&str; 7] = [
     routines::REMOVE,
 ];
 const OWNER_TURN_TOOLS: [&str; 1] = [forms::ADD];
-const CHANGES: [&str; 5] = [
+const CHANGES: [&str; 6] = [
     ADD_FACT,
+    EDIT_MEMORY,
     EDIT_INSTRUCTIONS,
     routines::ADD,
     routines::EDIT,
@@ -84,10 +89,19 @@ struct Spoke {
     at_ms: i64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Since {
+    Nothing,
+    /// Only what a search of memory found.
+    Memory,
+    /// A tool or a sub-session that reads outside memory.
+    Outside,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Turn {
     spoke: Spoke,
-    outside: bool,
+    since: Since,
 }
 
 /// Whether the owner spoke last, as the main session's model last read the conversation.
@@ -98,14 +112,14 @@ impl OwnerTurn {
     fn allowed(spoke: Spoke) -> Self {
         Self(Mutex::new(Some(Turn {
             spoke,
-            outside: false,
+            since: Since::Nothing,
         })))
     }
 
     fn heard(&self, conversation: &[Entry]) {
         let mut held = self.held();
         let before = held.take();
-        *held = owner_turn(conversation).map(|(message, outside)| {
+        *held = owner_turn(conversation).map(|(message, since)| {
             let channel = message.address.channel.as_str().to_owned();
             let id = message.id.as_str().to_owned();
             let spoke = match before {
@@ -118,7 +132,7 @@ impl OwnerTurn {
                     at_ms: ms(message.at.unwrap_or_else(SystemTime::now)),
                 },
             };
-            Turn { spoke, outside }
+            Turn { spoke, since }
         });
     }
 
@@ -131,19 +145,33 @@ impl OwnerTurn {
     fn after_outside(&self) -> Option<Spoke> {
         self.held()
             .clone()
-            .filter(|turn| turn.outside)
+            .filter(|turn| turn.since != Since::Nothing)
             .map(|turn| turn.spoke)
     }
 
     fn spoke(&self) -> Result<Spoke, String> {
         self.held()
             .clone()
-            .filter(|turn| !turn.outside)
+            .filter(|turn| turn.since == Since::Nothing)
             .map(|turn| turn.spoke)
             .ok_or_else(|| {
                 String::from(
                     "only the owner can change memory, instructions and routines, right after \
                      they ask and before any tool or sub-session result",
+                )
+            })
+    }
+
+    fn arranges(&self) -> Result<(), String> {
+        self.held()
+            .as_ref()
+            .filter(|turn| turn.since != Since::Outside)
+            .map(drop)
+            .ok_or_else(|| {
+                String::from(
+                    "what belongs to what in memory changes only in the owner's turn, before any \
+                     tool or sub-session result other than search_memory; nothing changed. Tell \
+                     the owner what you would tie, and do it once they answer",
                 )
             })
     }
@@ -158,7 +186,7 @@ impl OwnerTurn {
     }
 }
 
-fn owner_turn(conversation: &[Entry]) -> Option<(&Message, bool)> {
+fn owner_turn(conversation: &[Entry]) -> Option<(&Message, Since)> {
     let last = conversation.iter().rposition(|entry| match entry {
         Entry::Heard { message, .. } => message.address.channel.as_str() != confirm::DECISION,
         _ => false,
@@ -171,29 +199,38 @@ fn owner_turn(conversation: &[Entry]) -> Option<(&Message, bool)> {
         return None;
     }
     let since = &conversation[last + 1..];
-    let own: Vec<&str> = since
+    let calls = |named: &dyn Fn(&str) -> bool| -> Vec<&str> {
+        since
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Acted { actions, .. } => Some(actions),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|action| match action {
+                Action::UseTool(call) if named(call.name.as_str()) => Some(call.id.as_str()),
+                _ => None,
+            })
+            .collect()
+    };
+    let own = calls(&|name| OWN_TOOLS.contains(&name) || OWNER_TURN_TOOLS.contains(&name));
+    let reads = calls(&|name| name == READS_ONLY_MEMORY);
+    let came = since
         .iter()
-        .filter_map(|entry| match entry {
-            Entry::Acted { actions, .. } => Some(actions),
-            _ => None,
-        })
-        .flatten()
-        .filter_map(|action| match action {
-            Action::UseTool(call)
-                if OWN_TOOLS.contains(&call.name.as_str())
-                    || OWNER_TURN_TOOLS.contains(&call.name.as_str()) =>
-            {
-                Some(call.id.as_str())
+        .map(|entry| match entry {
+            Entry::ToolReturned { call, .. } if own.contains(&call.as_str()) => Since::Nothing,
+            Entry::ToolReturned { call, .. } if reads.contains(&call.as_str()) => Since::Memory,
+            Entry::ToolReturned { .. } | Entry::SubSessionReturned { .. } | Entry::Heard { .. } => {
+                Since::Outside
             }
-            _ => None,
+            _ => Since::Nothing,
         })
-        .collect();
-    let outside = !since.iter().all(|entry| match entry {
-        Entry::ToolReturned { call, .. } => own.contains(&call.as_str()),
-        Entry::SubSessionReturned { .. } | Entry::Heard { .. } => false,
-        _ => true,
-    });
-    Some((message, outside))
+        .fold(Since::Nothing, |most, came| match (most, came) {
+            (Since::Outside, _) | (_, Since::Outside) => Since::Outside,
+            (Since::Memory, _) | (_, Since::Memory) => Since::Memory,
+            _ => Since::Nothing,
+        });
+    Some((message, came))
 }
 
 fn ms(at: SystemTime) -> i64 {
@@ -253,6 +290,12 @@ impl MainTools {
             })
             .await?;
         Ok(format!("Kept as fact {id}."))
+    }
+
+    async fn edit_memory(&self, input: &Value) -> Result<String, String> {
+        self.turn.arranges()?;
+        let (member, of, belongs) = belonging::asked(input)?;
+        belonging::told(self.memory.belong(member, of, belongs).await?, belongs)
     }
 
     fn listable(&self, listed: &[String]) -> Result<(), String> {
@@ -369,6 +412,7 @@ impl Toolbox for MainTools {
                 })
                 .to_string(),
             },
+            belonging::spec(),
             ToolSpec {
                 name: ToolName::own(EDIT_INSTRUCTIONS),
                 description: edit_instructions_description(language),
@@ -467,6 +511,7 @@ impl Toolbox for MainTools {
             })?;
             let done = match call.name.as_str() {
                 ADD_FACT => self.add_fact(&input).await,
+                EDIT_MEMORY => self.edit_memory(&input).await,
                 _ => {
                     let turn = Arc::clone(&self.turn);
                     let routines = Arc::clone(&self.routines);
@@ -505,9 +550,11 @@ impl Toolbox for MainTools {
     }
 }
 
+mod belonging;
 mod model;
 mod routine_changes;
 
+use belonging::EDIT_MEMORY;
 pub(crate) use model::MainModel;
 use routine_changes::routine_specs;
 pub(crate) use routine_changes::shown as routine_shown;
