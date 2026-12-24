@@ -1288,6 +1288,122 @@ fn a_context_window_in_the_settings_reaches_the_model() {
     );
 }
 
+#[tokio::test]
+async fn a_separate_summary_model_does_not_inherit_the_chat_context_window() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bound");
+    let address = listener.local_addr().expect("has address");
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        use tokio::io::AsyncReadExt;
+        use tokio::io::AsyncWriteExt;
+
+        let (mut stream, _) = listener.accept().await.expect("accepted");
+        let mut read = Vec::new();
+        let mut buffer = [0u8; 4096];
+        let length = loop {
+            let n = stream.read(&mut buffer).await.expect("readable");
+            assert!(n > 0, "closed before headers ended");
+            read.extend_from_slice(&buffer[..n]);
+            if let Some(end) = read.windows(4).position(|w| w == b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&read[..end]).into_owned();
+                let length = head
+                    .lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().ok())?
+                    })
+                    .unwrap_or(0);
+                read.drain(..end + 4);
+                break length;
+            }
+        };
+        while read.len() < length {
+            let n = stream.read(&mut buffer).await.expect("readable");
+            assert!(n > 0, "closed before body ended");
+            read.extend_from_slice(&buffer[..n]);
+        }
+        let _ = tx.send(String::from_utf8_lossy(&read).into_owned());
+        let reply = r#"{"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[{"type":"text","text":"summary"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":2}}"#;
+        let response = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+            reply.len()
+        );
+        stream
+            .write_all(response.as_bytes())
+            .await
+            .expect("writable");
+        let _ = stream.shutdown().await;
+    });
+
+    let settings = parse(json!({
+        "model": {
+            "provider": "anthropic",
+            "base_url": format!("http://{address}"),
+            "context_window": 400000
+        }
+    }))
+    .expect("parsed");
+    let model = settings
+        .model(&home(), |_: &str| Some(Secret::from("k")))
+        .expect("built");
+
+    assert_eq!(model.room(), Room::for_window(400_000, DEFAULT_MAX_TOKENS));
+
+    let conversation: Vec<dotori_core::conversation::Entry> = (0..6)
+        .map(|n| dotori_core::conversation::Entry::Heard {
+            thread: dotori_core::conversation::ThreadRef::new(0),
+            message: dotori_core::message::Message {
+                id: dotori_core::id::ExternalMessageId::new(format!("m{n:02}")),
+                address: dotori_core::message::Address {
+                    channel: dotori_core::id::ChannelId::parse("app").expect("valid"),
+                    place: dotori_core::message::Place::new("main"),
+                },
+                sender: dotori_core::message::Sender {
+                    id: dotori_core::id::ExternalUserId::new("me"),
+                    name: String::from("Me"),
+                    role: dotori_core::message::Role::Owner,
+                },
+                content: dotori_core::message::Content::parse(format!(
+                    "m{n:02}{}",
+                    "가".repeat(20_000)
+                ))
+                .expect("non-empty"),
+                audience: None,
+                at: None,
+                host: None,
+                pc: None,
+            },
+        })
+        .collect();
+
+    let summary = model
+        .summarize(dotori_core::llm::SummaryRequest {
+            previous: None,
+            conversation,
+            time_zone: Some(String::from("UTC")),
+            branch: None,
+        })
+        .await
+        .expect("summary");
+
+    assert_eq!(summary, "summary");
+    let captured: Value = serde_json::from_str(&rx.await.expect("captured")).expect("json");
+    assert_eq!(captured["model"], "claude-haiku-5-5");
+    let prompt = captured["messages"][0]["content"]
+        .as_str()
+        .expect("user message");
+    assert!(!prompt.contains("m00"));
+    assert!(prompt.contains("m05"));
+    let inner = prompt
+        .strip_prefix("<conversation>\n")
+        .and_then(|text| text.strip_suffix("\n</conversation>"))
+        .expect("conversation tags");
+    assert!(inner.chars().count() <= Room::for_window(100_000, DEFAULT_MAX_TOKENS).kept());
+}
+
 #[test]
 fn a_saved_part_is_kept_with_the_time_it_changed_and_a_save_that_changes_nothing_keeps_it() {
     let path = store("part-times");
