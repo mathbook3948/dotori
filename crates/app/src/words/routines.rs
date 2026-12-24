@@ -70,7 +70,6 @@ pub(crate) struct Routines {
 const KOREAN_HALVES: [&str; 2] = ["오전", "오후"];
 const ENGLISH_HALVES: [&str; 2] = ["AM", "PM"];
 
-/// The time on a twelve-hour clock, with the half of the day before or after it.
 fn twelve(hour: i8, minute: i8, halves: [&'static str; 2], half_first: bool) -> String {
     let face = match hour % 12 {
         0 => 12,
