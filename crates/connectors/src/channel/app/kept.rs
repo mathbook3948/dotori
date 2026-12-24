@@ -115,6 +115,7 @@ impl Finding {
         before: Option<String>,
     ) {
         self.wanted.store(false, Ordering::Relaxed);
+        while self.looking.try_join_next().is_some() {}
         let wanted = Arc::new(AtomicBool::new(true));
         self.wanted = Arc::clone(&wanted);
         let keeping = Arc::clone(keeping);
