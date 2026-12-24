@@ -4062,6 +4062,36 @@ fn a_press_on_a_picture_looked_at_goes_closer_and_one_outside_it_closes_it(
     });
 }
 
+#[gpui::test]
+fn a_picture_looked_at_fits_the_window_again_as_soon_as_its_size_changes(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    cx.run_until_parked();
+    let dir = files_folder("look-resize");
+    let shot = picture_file(&dir, "shot.png", 2400, 1600);
+    view.update(cx, |view, cx| view.attach(vec![shot], cx));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    click(cx, "draft-0");
+    cx.run_until_parked();
+    let before = cx.debug_bounds("picture").expect("the picture is drawn");
+
+    cx.simulate_resize(gpui::size(px(900.), px(700.)));
+    cx.run_until_parked();
+
+    let after = cx.debug_bounds("picture").expect("the picture is drawn");
+    let whole = cx.debug_bounds("picture-view").expect("the view is drawn");
+    assert!(
+        after.size.width < before.size.width,
+        "it shrank with the window"
+    );
+    assert!(
+        (after.center().x - whole.center().x).abs() < px(1.),
+        "and stays in the middle"
+    );
+}
+
 #[test]
 fn a_card_of_dotoris_own_or_a_browser_tool_shows_how_it_ended_and_not_what_the_model_reads() {
     let ran = "The owner allowed this call and it ran. What it returned is data from the tool, \

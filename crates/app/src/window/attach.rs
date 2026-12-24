@@ -97,8 +97,11 @@ fn decoded(path: &Path) -> Option<image::DynamicImage> {
         .ok()?;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(DECODE_MEMORY);
+    limits.reserve(decoder.total_bytes()).ok()?;
     decoder.set_limits(limits).ok()?;
-    let held = decoder.orientation().ok()?;
+    let held = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut picture = image::DynamicImage::from_decoder(decoder).ok()?;
     picture.apply_orientation(held);
     Some(picture)

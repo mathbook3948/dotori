@@ -600,13 +600,11 @@ impl Render for PictureView {
             ))
             .child(
                 canvas(
-                    move |bounds, _, cx| {
-                        this.update(cx, |view, cx| {
-                            if view.room != bounds {
-                                view.room = bounds;
-                                cx.notify();
-                            }
-                        });
+                    move |bounds, window, cx| {
+                        if this.read(cx).room != bounds {
+                            this.update(cx, |view, _| view.room = bounds);
+                            window.defer(cx, |window, _| window.refresh());
+                        }
                     },
                     |_, (), _, _| {},
                 )
