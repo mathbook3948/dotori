@@ -39,6 +39,7 @@ import { ChatHead } from "./ChatHead";
 import { ChatLine } from "./ChatLine";
 import { Composer } from "./Composer";
 import { LineMenu } from "./LineMenu";
+import { PictureView } from "./PictureView";
 import { JobSheet } from "./JobSheet";
 import { Places, useSiding, type Siding } from "./Places";
 import { ChatFoot } from "./ChatFoot";
@@ -79,6 +80,7 @@ import {
   type Frame,
   type Held,
   type Item,
+  type Looked,
   type Point,
   type Sought,
 } from "./store";
@@ -262,6 +264,7 @@ function ChatOverlays({
   jobs,
   clock,
   held,
+  looked,
   styles,
   scheme,
   behind,
@@ -272,6 +275,7 @@ function ChatOverlays({
   readonly jobs: ReadonlyMap<string, JobNow>;
   readonly clock: number;
   readonly held: Held | null;
+  readonly looked: Looked | null;
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly behind: RefObject<ComponentRef<typeof View> | null>;
@@ -287,6 +291,14 @@ function ChatOverlays({
           clock={clock}
           styles={styles}
           scheme={scheme}
+        />
+      )}
+      {looked === null ? null : (
+        <PictureView
+          looked={looked}
+          styles={styles}
+          scheme={scheme}
+          behind={behind}
         />
       )}
       {held === null ? null : (
@@ -435,6 +447,7 @@ export function Chat() {
     cards,
     replying,
     held,
+    looked,
     sought,
     working,
     days,
@@ -478,7 +491,7 @@ export function Chat() {
   const siding = useSiding(Math.min(PLACES_WIDTH, width * PLACES_SHARE));
   const sliding = usePanGesture({
     runOnJS: true,
-    enabled: !siding.open && held === null,
+    enabled: !siding.open && held === null && looked === null,
     activeOffsetX: START_SLIDE,
     failOffsetX: -START_SLIDE,
     failOffsetY: [-STAY_STILL, STAY_STILL],
@@ -676,6 +689,7 @@ export function Chat() {
         jobs={jobs}
         clock={clock}
         held={held}
+        looked={looked}
         styles={styles}
         scheme={scheme}
         behind={behind}

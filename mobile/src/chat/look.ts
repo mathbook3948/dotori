@@ -3,10 +3,8 @@ import {
   isLiquidGlassAvailable,
 } from "expo-glass-effect";
 import { Platform, StyleSheet } from "react-native";
-import { css } from "react-native-reanimated";
 import { moves } from "../character/look";
 import { HEAD_BUTTON } from "../page/look";
-import { LIFT } from "./held";
 import {
   inkOn,
   motion,
@@ -34,7 +32,7 @@ export const COPY_BUTTON = 40;
 const COMPOSER_EDGE = spacing.sm;
 const COMPOSER_RADIUS = rounded.composer + COMPOSER_EDGE - spacing.xs;
 export const PLATE = size.picture + spacing.sm;
-export const MENU_TOP = spacing.xs + (PLATE - MENU_BUTTON) / 2;
+export const HEAD_TOP = spacing.md;
 export const MENU_WIDTH = 220;
 export const MENU_ROW = 44;
 export const PLACES_WIDTH = 304;
@@ -64,95 +62,6 @@ export const CHART = 120;
 export const TOGGLE_WIDTH = 46;
 export const TOGGLE_HEIGHT = 28;
 export const TOGGLE_KNOB = 24;
-const TOGGLE_TRAVEL = TOGGLE_WIDTH - TOGGLE_KNOB - 4;
-
-const fadeIn = css.keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
-
-const grow = css.keyframes({
-  from: { transform: [{ scale: 1 }] },
-  to: { transform: [{ scale: LIFT }] },
-});
-
-const glow = css.keyframes({
-  "0%": { opacity: 0 },
-  "25%": { opacity: 1 },
-  "100%": { opacity: 0 },
-});
-
-const breathe = css.keyframes({
-  "0%": { opacity: 1 },
-  "50%": { opacity: 0.45 },
-  "100%": { opacity: 1 },
-});
-
-const rise = css.keyframes({
-  from: { transform: [{ scale: 0.92 }] },
-  to: { transform: [{ scale: 1 }] },
-});
-
-export const moving = css.create({
-  entering: {
-    animationName: fadeIn,
-    animationDuration: motion["message-enter"].duration,
-    animationTimingFunction: motion["message-enter"].timingFunction,
-    animationFillMode: "both",
-  },
-  breathing: {
-    animationName: breathe,
-    animationDuration: motion.working.duration,
-    animationTimingFunction: motion.working.timingFunction,
-    animationIterationCount: "infinite",
-  },
-  scrim: {
-    animationName: fadeIn,
-    animationDuration: "160ms",
-    animationFillMode: "both",
-  },
-  sought: {
-    animationName: glow,
-    animationDelay: motion.glide.duration,
-    animationDuration: motion.settle.duration,
-    animationTimingFunction: motion.settle.timingFunction,
-    animationFillMode: "both",
-  },
-  lifted: {
-    animationName: grow,
-    animationDuration: "220ms",
-    animationTimingFunction: "ease-out",
-    animationFillMode: "both",
-  },
-  knobOff: {
-    transform: [{ translateX: 0 }],
-    transitionProperty: "transform",
-    transitionDuration: motion.switch.duration,
-    transitionTimingFunction: motion.switch.timingFunction,
-  },
-  knobOn: {
-    transform: [{ translateX: TOGGLE_TRAVEL }],
-    transitionProperty: "transform",
-    transitionDuration: motion.switch.duration,
-    transitionTimingFunction: motion.switch.timingFunction,
-  },
-  litOff: {
-    opacity: 0,
-    transitionProperty: "opacity",
-    transitionDuration: motion.switch.duration,
-    transitionTimingFunction: motion.switch.timingFunction,
-  },
-  litOn: {
-    opacity: 1,
-    transitionProperty: "opacity",
-    transitionDuration: motion.switch.duration,
-    transitionTimingFunction: motion.switch.timingFunction,
-  },
-  menu: {
-    animationName: rise,
-    animationDuration: "180ms",
-    animationDelay: "40ms",
-    animationTimingFunction: "ease-out",
-    animationFillMode: "both",
-  },
-});
 
 function sheet(scheme: Scheme) {
   const palette = palettes[scheme];
@@ -490,7 +399,7 @@ function sheet(scheme: Scheme) {
       paddingBottom: spacing.sm,
     },
     dayText: { color: palette.muted, ...typography.caption, fontWeight: 500 },
-    head: { alignItems: "center", paddingTop: spacing.xs, gap: spacing.xs },
+    head: { alignItems: "center", paddingTop: HEAD_TOP, gap: spacing.xs },
     plate: {
       width: PLATE,
       height: PLATE,
@@ -499,13 +408,21 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.full,
     },
     headFloat: { position: "absolute", top: 0, left: 0, right: 0 },
-    menuSpot: { position: "absolute", left: spacing.lg, top: MENU_TOP },
+    menuSpot: { position: "absolute", left: spacing.lg, top: HEAD_TOP },
     roundButton: {
       width: MENU_BUTTON,
       height: MENU_BUTTON,
       borderRadius: rounded.full,
     },
     roundPress: { flex: 1, alignItems: "center", justifyContent: "center" },
+    pictureRoom: { ...StyleSheet.absoluteFill, overflow: "hidden" },
+    pictureStage: { ...StyleSheet.absoluteFill, transformOrigin: "0 0" },
+    pictureWhole: { width: "100%", height: "100%" },
+    pictureClose: {
+      alignSelf: "flex-end",
+      marginRight: spacing.lg,
+      marginTop: spacing.sm,
+    },
     headFade: {
       position: "absolute",
       top: 0,
@@ -1299,6 +1216,6 @@ export type Sheet = ReturnType<typeof sheet>;
 
 export const sheets = { light: sheet("light"), dark: sheet("dark") };
 
-export const HEAD = PLATE - 2 * spacing.sm;
+export const HEAD = size.picture;
 
 export const head = moves(HEAD);

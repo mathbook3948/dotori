@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRef, useState, type ComponentRef, type RefObject } from "react";
 import { Image, Pressable, Text, TextInput, View } from "react-native";
 import { camera, files, photos } from "../attach/pick";
+import { seenWaiting } from "./pictures";
 import type { Line } from "../link/link";
 import { palettes, type Scheme } from "../theme";
 import { tap } from "../feel";
@@ -91,6 +92,7 @@ export function Composer({
                   picked={picked}
                   styles={styles}
                   scheme={scheme}
+                  onLook={() => chat.look(seenWaiting(drafts), picked.id)}
                 />
               ))}
             </View>
@@ -149,15 +151,24 @@ function DraftChip({
   picked,
   styles,
   scheme,
+  onLook,
 }: {
   readonly picked: Draft;
+  readonly onLook: () => void;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
   return (
     <View testID="draft" style={styles.draft}>
       {picked.image ? (
-        <Image source={{ uri: picked.uri }} style={styles.draftPicture} />
+        <Pressable
+          testID="draft-picture"
+          accessibilityRole="imagebutton"
+          accessibilityLabel={picked.name}
+          onPress={onLook}
+        >
+          <Image source={{ uri: picked.uri }} style={styles.draftPicture} />
+        </Pressable>
       ) : (
         <Ionicons
           name="document-outline"

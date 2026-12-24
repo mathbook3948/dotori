@@ -2,7 +2,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { keptTogether } from "../chat/keep";
-import { TILE_ICON, TILE_INK, type Sheet, type Talk } from "./look";
+import { TILE_ICON, TILE_INK, type Sheet } from "./look";
+import type { Talk } from "./motion";
 
 export function Exchange({
   ask,

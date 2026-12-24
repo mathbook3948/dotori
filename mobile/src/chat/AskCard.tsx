@@ -5,7 +5,8 @@ import type { Scheme } from "../theme";
 import { words } from "../words";
 import { CameView } from "./CameView";
 import { keptTogether } from "./keep";
-import { moving, type Sheet } from "./look";
+import type { Sheet } from "./look";
+import { moving } from "./motion";
 import type { Asking } from "./store";
 import { chat } from ".";
 

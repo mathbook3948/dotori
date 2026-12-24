@@ -16,7 +16,14 @@ use crate::publish::GitHub;
 const PAGE: usize = 100;
 const SAVING_REF: &str = "refs/heads/main";
 
-const REPLACED_BY_NEWER: [&str; 5] = ["v0-rust-", "ccache-", "cocoapods-", "gradle-home-", "ubrn-"];
+const REPLACED_BY_NEWER: [&str; 6] = [
+    "v0-rust-",
+    "ccache-",
+    "cocoapods-",
+    "gradle-home-",
+    "ubrn-",
+    "bun-",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {

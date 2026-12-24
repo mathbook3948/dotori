@@ -76,10 +76,10 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - if: needs.scope.outputs.rust != 'false'
         run: mise run check
-      - name: Start dotori from the Mac app bundle, where macOS reads what no test sets
+      - name: Start dotori from the Mac app bundle, using the binary check already built, where macOS reads what no test sets
         if: runner.os == 'macOS' && needs.scope.outputs.rust != 'false'
         run: |
-          cargo build --locked --package dotori
+          [ -x target/debug/dotori ] || { echo "mise run check did not leave target/debug/dotori"; exit 1; }
           mkdir carried
           cp LICENSE-MIT LICENSE-APACHE carried/
           .github/scripts/mac-image.sh v0.0.0 target/debug
