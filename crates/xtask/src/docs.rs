@@ -141,7 +141,7 @@ pub fn render_index(docs: &[Doc]) -> String {
     }
 
     let mut index = String::from(
-        "# 문서\n\n이 목록은 `mise run docs`로 만든다. 직접 고치지 않는다. 문서 규칙은 `docs/CLAUDE.md`에 있다.\n",
+        "# 문서\n\n이 목록은 `mise run docs`로 만든다. 직접 고치지 않는다. 문서 규칙은 `docs/AGENTS.md`에 있다.\n",
     );
     for (domain, mut docs) in by_domain {
         docs.sort_by(|a, b| a.path.cmp(&b.path));
