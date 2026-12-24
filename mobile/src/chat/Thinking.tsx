@@ -1,7 +1,8 @@
 import { View } from "react-native";
 import Animated from "react-native-reanimated";
 import { words } from "../words";
-import { moving, type Sheet } from "./look";
+import type { Sheet } from "./look";
+import { moving } from "./motion";
 
 export function Thinking({
   shown,

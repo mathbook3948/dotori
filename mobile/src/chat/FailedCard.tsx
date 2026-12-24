@@ -7,7 +7,8 @@ import type { Failure } from "../link/link";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
 import { keptTogether } from "./keep";
-import { ICON, moving, type Sheet } from "./look";
+import { ICON, type Sheet } from "./look";
+import { moving } from "./motion";
 import type { Failed } from "./store";
 import { chat } from ".";
 
