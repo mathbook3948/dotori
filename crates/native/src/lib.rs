@@ -153,7 +153,8 @@ pub fn set_dock_icon(png: &[u8]) -> Result<(), String> {
 /// only in the tray, calling `tick` about every `every` until it returns false. On macOS this must
 /// be the main thread, and the app is kept out of the Dock and the app switcher from before it
 /// starts. The app bundle already starts every process that way, so macOS is asked only where it
-/// has not, and a Dock tile that stays is said and never ends the app. `tick` hears `true` once each time macOS asks the running app to open again, as it does
+/// has not, and a Dock tile that stays is said and never ends the app. `tick` hears `true` once
+/// each time macOS asks the running app to open again, as it does
 /// when the owner opens the app while it runs, instead of starting a second copy. On Windows the
 /// loop also ends when the system asks the thread to quit, and elsewhere it only calls `tick`,
 /// since the tray needs no event loop there. Elsewhere than on macOS `tick` always hears `false`,
