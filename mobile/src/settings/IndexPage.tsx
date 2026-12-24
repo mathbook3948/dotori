@@ -12,7 +12,14 @@ import { USAGE } from "../usage/where";
 import { filled, words } from "../words";
 import { RowChoice } from "./ChoiceSheet";
 import { SettingRow } from "./PartPage";
-import { ABOUT, CHAT_BY, CHAT_MODEL, PC_ROW, settingFor } from "./where";
+import {
+  ABOUT,
+  CHAT_BY,
+  CHAT_MODEL,
+  connectorsOf,
+  PC_ROW,
+  settingFor,
+} from "./where";
 import { settings } from ".";
 
 type Item =
@@ -21,7 +28,6 @@ type Item =
       readonly id: string;
       readonly part: SettingsPart;
       readonly row: SettingsRow;
-      readonly under: string | null;
     }
   | {
       readonly kind: "opens";
@@ -110,11 +116,10 @@ function rowsOf(
   page: SettingsPage | null,
   part: SettingsPart,
   kind: SettingsRow["value"]["kind"],
-  under: string | null,
 ): readonly Item[] {
   return (page?.rows ?? [])
     .filter((row) => row.value.kind === kind && row.id !== PC_ROW)
-    .map((row) => ({ kind: "row", id: `${part}:${row.id}`, part, row, under }));
+    .map((row) => ({ kind: "row", id: `${part}:${row.id}`, part, row }));
 }
 
 function opens(id: string, label: string, value: string, to: Href): Item {
@@ -132,14 +137,14 @@ function shelvesOf(pages: Pages): readonly Shelf[] {
       id: "assistant",
       name: words.shelfAssistant,
       items: [
-        ...rowsOf(pages.general, "general", "text", null),
+        ...rowsOf(pages.general, "general", "text"),
         opens(
           "instructions",
           instructionsRow?.label ?? words.partInstructions,
           firstLine(pages.instructions),
           settingFor("instructions"),
         ),
-        ...rowsOf(pages.general, "general", "choice", null),
+        ...rowsOf(pages.general, "general", "choice"),
       ],
     },
     {
@@ -156,21 +161,24 @@ function shelvesOf(pages: Pages): readonly Shelf[] {
       ],
     },
     {
-      id: "ask",
-      name: words.shelfAsk,
-      items: [
-        ...rowsOf(pages.connectors, "connectors", "choice", words.shelfAsk),
-      ],
-    },
-    {
       id: "messengers",
       name: words.shelfMessengers,
-      items: rowsOf(pages.connectors, "connectors", "shown", null),
+      items: rowsOf(pages.connectors, "connectors", "shown"),
     },
     {
       id: "pc",
       name: words.shelfPc,
       items: [
+        ...(connectorsOf(pages.connectors).length === 0
+          ? []
+          : [
+              opens(
+                "connectors",
+                words.partConnectors,
+                "",
+                settingFor("connectors"),
+              ),
+            ]),
         opens("vault", words.partVault, kept, settingFor("vault")),
         opens("about", words.partAbout, "", ABOUT),
       ],
@@ -181,12 +189,10 @@ function shelvesOf(pages: Pages): readonly Shelf[] {
 
 type Note = { readonly id: string; readonly note: string };
 
-function notesOf(pages: Pages): readonly Note[] {
-  return [pages.general, pages.connectors].flatMap((page) =>
-    page === null || page.note === null
-      ? []
-      : [{ id: page.part, note: page.note }],
-  );
+function notesOf({ general }: Pages): readonly Note[] {
+  return general.note === null
+    ? []
+    : [{ id: general.part, note: general.note }];
 }
 
 function Shelves({
@@ -239,7 +245,7 @@ function Shelves({
         <RowChoice
           part={opened.part}
           row={opened.row}
-          under={opened.under}
+          under={null}
           onClose={() => choose(null)}
         />
       )}

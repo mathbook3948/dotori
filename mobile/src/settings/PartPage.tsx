@@ -11,6 +11,7 @@ import { Group, LinkRow, Named, PreviewRow, ShownRow } from "../page/Rows";
 import { palettes, placed, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { RowChoice } from "./ChoiceSheet";
+import { connectorsOf } from "./where";
 import { settings } from ".";
 
 const PARTS: readonly SettingsPart[] = [
@@ -44,7 +45,23 @@ export function PartPage() {
     <Page testID="setting-page" title={words[TITLES[part]]}>
       <Arrived
         value={page}
-        render={(arrived, away) => <Rows page={arrived} away={away} />}
+        render={(arrived, away) =>
+          part === "connectors" ? (
+            <Rows
+              page={{
+                ...arrived,
+                rows: connectorsOf(arrived).map((row) => ({
+                  ...row,
+                  group: words.connectorAsk,
+                })),
+              }}
+              under={words.connectorAsk}
+              away={away}
+            />
+          ) : (
+            <Rows page={arrived} under={null} away={away} />
+          )
+        }
       />
     </Page>
   );
@@ -82,9 +99,11 @@ function blocksOf(page: SettingsPage): readonly Block[] {
 
 function Rows({
   page,
+  under,
   away,
 }: {
   readonly page: SettingsPage;
+  readonly under: string | null;
   readonly away: boolean;
 }) {
   const scheme = useScheme();
@@ -127,7 +146,7 @@ function Rows({
         <RowChoice
           part={page.part}
           row={chosen}
-          under={null}
+          under={under}
           onClose={() => setChoosing(null)}
         />
       )}

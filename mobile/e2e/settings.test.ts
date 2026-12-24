@@ -85,13 +85,13 @@ test("the settings are one page of what can be done, each row named, with no PC 
   const said = wordsFor("ko");
   for (const label of [
     said.shelfAssistant,
-    said.shelfAsk,
     said.shelfMessengers,
     said.shelfAi,
     said.shelfPc,
     "언어",
     "지침",
     said.partModel,
+    said.partConnectors,
     said.partVault,
     said.usage,
     said.partAbout,
