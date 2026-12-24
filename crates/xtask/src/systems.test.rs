@@ -560,6 +560,114 @@ fn what_the_mac_app_bundle_is_made_of_runs_on_macos_alone_with_mac_bundle_check(
 }
 
 #[test]
+fn windows_chrome_runs_when_dotori_mcp_is_affected_on_windows_including_non_full_workspace() {
+    let mut mcp_graph = graph();
+    mcp_graph
+        .dir_to_pkg
+        .insert("crates/mcp".to_owned(), "dotori-mcp".to_owned());
+    mcp_graph.lib_packages.insert("dotori-mcp".to_owned());
+    mcp_graph
+        .reverse_deps
+        .entry("dotori-core".to_owned())
+        .or_default()
+        .insert("dotori-mcp".to_owned());
+    mcp_graph.reverse_deps.insert(
+        "dotori-mcp".to_owned(),
+        BTreeSet::from(["dotori".to_owned()]),
+    );
+
+    let sources = tree(&[
+        ("crates/mcp/src/plain.rs", "pub fn ok() {}\n"),
+        (
+            "crates/mcp/src/browser.rs",
+            "#[cfg(windows)]\npub fn chrome() {}\n",
+        ),
+        ("crates/mcp/src/lib.rs", "#[cfg(windows)]\nmod win_only;\n"),
+        ("crates/mcp/src/win_only.rs", "pub fn launch() {}\n"),
+        (
+            "crates/app/src/home.rs",
+            "#[cfg(target_os = \"macos\")]\nfn folder() {}\n",
+        ),
+        (
+            "crates/core/src/lib.rs",
+            "#[cfg(windows)]\npub fn path() {}\n",
+        ),
+    ]);
+
+    let mcp_plain = scope(&["crates/mcp/src/plain.rs"], &sources, &mcp_graph, false);
+    assert_eq!(mcp_plain.systems, Systems::LINUX);
+    assert!(!mcp_plain.windows_chrome);
+
+    let mcp_win_only = scope(&["crates/mcp/src/win_only.rs"], &sources, &mcp_graph, false);
+    assert_eq!(mcp_win_only.systems, Systems::WINDOWS);
+    assert!(mcp_win_only.windows_chrome);
+    assert!(
+        mcp_win_only
+            .format_outputs(&mcp_graph)
+            .contains("windows_chrome=true\n")
+    );
+
+    let mcp_platform = scope(&["crates/mcp/src/browser.rs"], &sources, &mcp_graph, false);
+    assert_eq!(mcp_platform.systems, Systems::EVERY);
+    assert!(mcp_platform.windows_chrome);
+    assert!(
+        mcp_platform
+            .format_outputs(&mcp_graph)
+            .contains("windows_chrome=true\n")
+    );
+
+    let app_platform = scope(&["crates/app/src/home.rs"], &sources, &mcp_graph, false);
+    assert_eq!(app_platform.systems, Systems::EVERY);
+    assert!(!app_platform.windows_chrome);
+    assert!(
+        app_platform
+            .format_outputs(&mcp_graph)
+            .contains("windows_chrome=false\n")
+    );
+
+    let mut all_core_graph = WorkspaceGraph {
+        dir_to_pkg: BTreeMap::from([
+            ("crates/core".to_owned(), "dotori-core".to_owned()),
+            ("crates/mcp".to_owned(), "dotori-mcp".to_owned()),
+            ("crates/app".to_owned(), "dotori".to_owned()),
+        ]),
+        reverse_deps: BTreeMap::from([
+            (
+                "dotori-core".to_owned(),
+                BTreeSet::from(["dotori-mcp".to_owned(), "dotori".to_owned()]),
+            ),
+            (
+                "dotori-mcp".to_owned(),
+                BTreeSet::from(["dotori".to_owned()]),
+            ),
+        ]),
+        lib_packages: BTreeSet::from(["dotori-core".to_owned(), "dotori-mcp".to_owned()]),
+    };
+    let core_platform = scope(
+        &["crates/core/src/lib.rs"],
+        &sources,
+        &all_core_graph,
+        false,
+    );
+    assert_eq!(core_platform.systems, Systems::EVERY);
+    assert_eq!(core_platform.packages, Packages::Workspace);
+    assert_eq!(core_platform.packages.cargo_args(), "--workspace");
+    assert!(!core_platform.mac_bundle);
+    assert!(!core_platform.full);
+    assert!(core_platform.windows_chrome);
+    assert!(
+        core_platform
+            .format_outputs(&all_core_graph)
+            .contains("windows_chrome=true\n")
+    );
+
+    all_core_graph.dir_to_pkg.remove("crates/mcp");
+    let main_rust = scope(&["crates/core/src/lib.rs"], &sources, &all_core_graph, true);
+    assert!(main_rust.full);
+    assert!(main_rust.windows_chrome);
+}
+
+#[test]
 fn workspace_graph_loads_from_the_real_repository() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let loaded = WorkspaceGraph::load(&root).expect("load workspace metadata");

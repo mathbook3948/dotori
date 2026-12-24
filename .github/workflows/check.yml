@@ -14,7 +14,7 @@ env:
 
 concurrency:
   group: check-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scope:
@@ -28,6 +28,7 @@ jobs:
       window: ${{ steps.reach.outputs.window }}
       server: ${{ steps.reach.outputs.server }}
       mac_bundle: ${{ steps.reach.outputs.mac_bundle }}
+      windows_chrome: ${{ steps.reach.outputs.windows_chrome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -139,10 +140,10 @@ jobs:
         if: runner.os == 'Linux' && needs.scope.outputs.server == 'true'
         run: mise run server
       - name: Start Google Chrome on Windows after the other tests, since its start slows every program started beside it
-        if: runner.os == 'Windows' && (needs.scope.outputs.full == 'true' || contains(needs.scope.outputs.packages, 'dotori-mcp'))
+        if: runner.os == 'Windows' && needs.scope.outputs.windows_chrome == 'true'
         run: cargo nextest run -p dotori-mcp --locked --run-ignored only -E "test(/on_windows_with_google_chrome/)"
       - name: List every Chrome process still running after the tests
-        if: ${{ !cancelled() && runner.os == 'Windows' && (needs.scope.outputs.full == 'true' || contains(needs.scope.outputs.packages, 'dotori-mcp')) }}
+        if: ${{ !cancelled() && runner.os == 'Windows' && needs.scope.outputs.windows_chrome == 'true' }}
         shell: pwsh
         run: |
           $left = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'")

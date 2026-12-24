@@ -1,13 +1,18 @@
 //! Which jobs the `mobile` workflow needs for a set of changed files.
 //!
-//! Pure UI and web-test changes under `mobile/` run the Linux bun and Playwright checks without
-//! building Android APKs or occupying macOS runners. Native config, plugins, Expo modules, FFI
-//! bindings, platform-specific sources, and Reanimated motion files trigger the native builds they
-//! can break. Changes under Rust crates that `dotori-mobile-ffi` depends on without touching
-//! `mobile/` run the Linux native integration test and cross-check the Rust library for both iOS
-//! and Android on pull requests, and run the full Android and iOS builds on `main`. Changes to
+//! On pull requests, test-only and tooling changes under `mobile/` run the Linux bun and
+//! Playwright checks alone; app sources under `mobile/src/` and `mobile/app/` also run the Linux
+//! `native` job so `tsconfig.ios.json` and `tsconfig.android.json` always check platform module
+//! resolution against generated FFI bindings without building Android APKs or occupying macOS
+//! runners. Native config, plugins, Expo modules, FFI bindings, platform-specific sources, and
+//! Reanimated motion files trigger the native app builds they can break. Changes under Rust crates
+//! that `dotori-mobile-ffi` depends on without touching `mobile/` run the Linux native integration
+//! test and cross-check the Rust library for both iOS and Android on pull requests. Changes to
 //! `Cargo.lock` trigger mobile builds only when the transitive normal dependency graph of
-//! `dotori-mobile-ffi` actually changed.
+//! `dotori-mobile-ffi` actually changed. On `main`, any push that affects mobile runs the full
+//! suite (`js`, `native`, `android`, `ios`) so caches stay fresh and failure reporting accurately
+//! tracks `main` health, while unrelated pushes (such as desktop-only `Cargo.lock` updates) skip
+//! every mobile job.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -64,6 +69,11 @@ impl MobileScope {
             ios: true,
             compiled: false,
         }
+    }
+
+    /// Whether at least one mobile workflow job is required.
+    pub fn any(self) -> bool {
+        self.js || self.native || self.android || self.ios || self.compiled
     }
 
     /// Formats the scope as `key=value` lines for `$GITHUB_OUTPUT`.
@@ -245,7 +255,7 @@ pub fn decide(
             .any(|dir| path.starts_with(&format!("{dir}/")))
         {
             scope.native = true;
-            if main_branch || has_mobile_code {
+            if has_mobile_code {
                 scope.android = true;
                 scope.ios = true;
             } else {
@@ -267,6 +277,12 @@ pub fn decide(
         }
     }
 
+    if !scope.any() {
+        return MobileScope::default();
+    }
+    if main_branch {
+        return MobileScope::all();
+    }
     if scope.ios && scope.android {
         scope.compiled = false;
     }
@@ -287,7 +303,10 @@ fn classify_mobile_file(
     if is_test_source(rest) {
         return;
     }
-    if NATIVE_BRIDGE_FILES.contains(&full_path) || rest.starts_with("link/") {
+    if NATIVE_BRIDGE_FILES.contains(&full_path)
+        || rest.starts_with("link/")
+        || rest.starts_with("modules/")
+    {
         scope.native = true;
         scope.android = true;
         scope.ios = true;
@@ -309,22 +328,29 @@ fn classify_mobile_file(
         scope.ios = true;
         return;
     }
-    if rest == "tools/device.ts" || rest.starts_with("plugins/") || rest.starts_with("modules/") {
+    if rest == "tools/device.ts" || rest.starts_with("plugins/") {
         scope.android = true;
         scope.ios = true;
         return;
     }
-    if rest.starts_with("ios/") || has_platform_suffix(rest, "ios") {
+    if rest.starts_with("ios/") {
         scope.ios = true;
         return;
     }
-    if rest.starts_with("android/") || has_platform_suffix(rest, "android") {
+    if rest.starts_with("android/") {
         scope.android = true;
         return;
     }
-    if has_platform_suffix(rest, "native") || reanimated_files.contains(full_path) {
-        scope.android = true;
-        scope.ios = true;
+    if rest.starts_with("src/") || rest.starts_with("app/") {
+        scope.native = true;
+        if has_platform_suffix(rest, "ios") {
+            scope.ios = true;
+        } else if has_platform_suffix(rest, "android") {
+            scope.android = true;
+        } else if has_platform_suffix(rest, "native") || reanimated_files.contains(full_path) {
+            scope.android = true;
+            scope.ios = true;
+        }
     }
 }
 

@@ -17,16 +17,12 @@ fn no_reanimated() -> BTreeSet<String> {
 }
 
 #[test]
-fn plain_mobile_ui_words_and_theme_changes_run_js_alone() {
+fn test_only_checks_and_external_js_guard_changes_run_js_alone() {
     for path in [
-        "mobile/src/chat/ChatLine.tsx",
-        "mobile/src/chat/look.ts",
-        "mobile/src/words.ts",
-        "mobile/src/theme.ts",
-        "mobile/src/theme.gen.ts",
-        "mobile/src/ink.ts",
-        "mobile/app/settings.tsx",
+        "mobile/src/chat/ChatLine.test.tsx",
         "mobile/e2e/chat.test.ts",
+        "mobile/checks/tidy.ts",
+        "mobile/tools/shot.ts",
         "DESIGN.md",
         "guards/mobile-deps.txt",
         "guards/mobile-entries.txt",
@@ -37,6 +33,32 @@ fn plain_mobile_ui_words_and_theme_changes_run_js_alone() {
             MobileScope {
                 js: true,
                 native: false,
+                android: false,
+                ios: false,
+                compiled: false,
+            },
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn plain_mobile_app_sources_run_js_and_native_typechecks_without_device_builds() {
+    for path in [
+        "mobile/src/chat/ChatLine.tsx",
+        "mobile/src/chat/look.ts",
+        "mobile/src/words.ts",
+        "mobile/src/theme.ts",
+        "mobile/src/theme.gen.ts",
+        "mobile/src/ink.ts",
+        "mobile/app/settings.tsx",
+    ] {
+        let got = decide(&[path], &linked(), &no_reanimated(), false, false);
+        assert_eq!(
+            got,
+            MobileScope {
+                js: true,
+                native: true,
                 android: false,
                 ios: false,
                 compiled: false,
@@ -61,10 +83,14 @@ fn unrelated_guards_docs_and_desktop_crates_skip_every_mobile_job() {
         decide(&changed, &linked(), &no_reanimated(), false, false),
         MobileScope::default()
     );
+    assert_eq!(
+        decide(&changed, &linked(), &no_reanimated(), false, true),
+        MobileScope::default()
+    );
 }
 
 #[test]
-fn rust_ffi_dependency_alone_runs_native_and_compiled_on_pr_and_full_builds_on_main() {
+fn rust_ffi_dependency_alone_runs_native_and_compiled_on_pr_and_full_suite_on_main() {
     let pr = decide(
         &["crates/core/src/lib.rs"],
         &linked(),
@@ -90,15 +116,30 @@ fn rust_ffi_dependency_alone_runs_native_and_compiled_on_pr_and_full_builds_on_m
         false,
         true,
     );
+    assert_eq!(on_main, MobileScope::all());
+}
+
+#[test]
+fn main_push_runs_full_suite_for_any_mobile_affecting_change_and_skips_unrelated_lock_updates() {
+    for path in [
+        "mobile/src/chat/PictureView.tsx",
+        "mobile/src/page/Glass.ios.tsx",
+        "mobile/e2e/chat.test.ts",
+        "crates/connectors/src/peer/frame.rs",
+        "crates/mobile-ffi/src/lib.rs",
+        "DESIGN.md",
+    ] {
+        let got = decide(&[path], &linked(), &no_reanimated(), false, true);
+        assert_eq!(got, MobileScope::all(), "{path}");
+    }
+
     assert_eq!(
-        on_main,
-        MobileScope {
-            js: false,
-            native: true,
-            android: true,
-            ios: true,
-            compiled: false,
-        }
+        decide(&["Cargo.lock"], &linked(), &no_reanimated(), false, true),
+        MobileScope::default()
+    );
+    assert_eq!(
+        decide(&["Cargo.lock"], &linked(), &no_reanimated(), true, true),
+        MobileScope::all()
     );
 }
 
@@ -167,7 +208,7 @@ fn test_pc_connector_files_run_native_alone() {
 }
 
 #[test]
-fn platform_specific_mobile_files_stay_scoped_to_their_platform() {
+fn platform_specific_mobile_files_run_native_typechecks_and_stay_scoped_to_their_platform() {
     let ios_only = decide(
         &["mobile/src/page/Glass.ios.tsx"],
         &linked(),
@@ -179,7 +220,7 @@ fn platform_specific_mobile_files_stay_scoped_to_their_platform() {
         ios_only,
         MobileScope {
             js: true,
-            native: false,
+            native: true,
             android: false,
             ios: true,
             compiled: false,
@@ -197,7 +238,7 @@ fn platform_specific_mobile_files_stay_scoped_to_their_platform() {
         android_only,
         MobileScope {
             js: true,
-            native: false,
+            native: true,
             android: true,
             ios: false,
             compiled: false,
@@ -215,7 +256,7 @@ fn platform_specific_mobile_files_stay_scoped_to_their_platform() {
         shared_native,
         MobileScope {
             js: true,
-            native: false,
+            native: true,
             android: true,
             ios: true,
             compiled: false,
@@ -224,7 +265,7 @@ fn platform_specific_mobile_files_stay_scoped_to_their_platform() {
 }
 
 #[test]
-fn reanimated_source_triggers_both_native_app_builds() {
+fn reanimated_source_triggers_native_typechecks_and_both_device_builds() {
     let reanimated = BTreeSet::from(["mobile/src/chat/motion.ts".to_owned()]);
     let got = decide(
         &["mobile/src/chat/motion.ts"],
@@ -237,7 +278,7 @@ fn reanimated_source_triggers_both_native_app_builds() {
         got,
         MobileScope {
             js: true,
-            native: false,
+            native: true,
             android: true,
             ios: true,
             compiled: false,
@@ -246,13 +287,14 @@ fn reanimated_source_triggers_both_native_app_builds() {
 }
 
 #[test]
-fn native_bridge_and_config_files_trigger_full_mobile_suite() {
+fn native_bridge_modules_and_config_files_trigger_full_mobile_suite() {
     for path in [
         "mobile/bun.lock",
         "mobile/package.json",
         "mobile/tools/ffi.ts",
         "mobile/tools/ubrn.Cargo.lock",
         "mobile/link/index.ts",
+        "mobile/modules/stay/index.ts",
         "mobile/src/link/index.native.ts",
         "Cargo.toml",
         "mise.toml",

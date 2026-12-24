@@ -209,6 +209,8 @@ pub struct CheckScope {
     pub server: bool,
     /// Whether the macOS `.app`/`.dmg` startup check must run.
     pub mac_bundle: bool,
+    /// Whether the Windows Google Chrome MCP test must run.
+    pub windows_chrome: bool,
 }
 
 impl CheckScope {
@@ -221,6 +223,7 @@ impl CheckScope {
             window: true,
             server: true,
             mac_bundle: true,
+            windows_chrome: true,
         }
     }
 
@@ -233,13 +236,14 @@ impl CheckScope {
             window: false,
             server: false,
             mac_bundle: false,
+            windows_chrome: false,
         }
     }
 
     /// Formats the scope as `key=value` lines for `$GITHUB_OUTPUT`.
     pub fn format_outputs(&self, graph: &WorkspaceGraph) -> String {
         format!(
-            "rust={}\nsystems={}\nfull={}\npackages={}\ndoc_packages={}\nwindow={}\nserver={}\nmac_bundle={}\n",
+            "rust={}\nsystems={}\nfull={}\npackages={}\ndoc_packages={}\nwindow={}\nserver={}\nmac_bundle={}\nwindows_chrome={}\n",
             self.rust,
             self.systems.json(),
             self.full,
@@ -248,6 +252,7 @@ impl CheckScope {
             self.window,
             self.server,
             self.mac_bundle,
+            self.windows_chrome,
         )
     }
 }
@@ -554,6 +559,7 @@ pub fn scope(
     };
 
     let has_dotori = packages.includes("dotori");
+    let has_mcp = packages.includes("dotori-mcp");
     let full = systems.is_every() && matches!(packages, Packages::Workspace) && mac_bundle;
 
     CheckScope {
@@ -564,6 +570,7 @@ pub fn scope(
         window: has_dotori,
         server: systems.linux && has_dotori,
         mac_bundle: mac_bundle && systems.macos && has_dotori,
+        windows_chrome: systems.windows && has_mcp,
     }
 }
 

@@ -118,7 +118,7 @@
 - 화면을 바꾼 에이전트는 `mise run mobile-shot`으로 그 화면을 직접 해 보고 찍어서 본다.
 - 모바일 검사와 Android 빌드는 Windows에서도 긴 경로 설정 없이 돌아야 하고, nightly CI가 이를 매일 확인한다.
 - 모바일 스크립트는 Windows 경로와 공백이 든 경로에서도 돌아야 한다.
-- mobile 워크플로는 바뀐 파일의 영향 범위에 따라 js, native, android, ios, Rust 교차 컴파일 잡만 골라 돌린다.
+- PR의 mobile 워크플로는 바뀐 파일의 영향 범위에 따라 js, native, android, ios, Rust 교차 컴파일 잡만 골라 돌리고, main에서는 모바일에 영향이 있는 푸시마다 전체 잡을 돌린다.
 - PR과 main에서 iOS 잡은 시뮬레이터 앱 빌드까지만 확인하고, 전 화면 촬영과 다크 모드 전환 검증은 nightly CI와 수동 실행에서 돌린다.
 - CI가 찍는 iOS 다크 화면은 화면이 실제로 어두워져 멈춘 것을 확인한 뒤에 찍고, 끝내 어두워지지 않으면 실패한다.
 - PR에서 iOS 빌드는 그 커밋의 필수 check가 다 통과한 뒤에야 시작한다.
