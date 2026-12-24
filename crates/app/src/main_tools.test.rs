@@ -152,7 +152,7 @@ fn returned(id: &str) -> Entry {
 }
 
 fn asked(conversation: &[Entry]) -> bool {
-    owner_turn(conversation).is_some_and(|(_, since)| since == Since::Nothing)
+    owner_turn(conversation).is_some_and(|(_, outside)| !outside)
 }
 
 #[tokio::test]
@@ -1439,8 +1439,7 @@ async fn the_owner_points_out_a_missing_tie_and_memory_ties_what_it_already_hold
     let tools = tools(&folder, Arc::new(Nothing));
     works_at(&tools).await;
     assert!(wholes(&tools, "플랫폼 2팀").is_empty());
-    let [looked, found] = searched("s");
-    tools.turn.heard(&[heard(Role::Owner), looked, found]);
+    tools.turn.heard(&[heard(Role::Owner)]);
 
     let tied = tools
         .run(call(
@@ -1511,7 +1510,7 @@ async fn a_name_memory_lacks_is_answered_with_the_names_near_it() {
 }
 
 #[tokio::test]
-async fn ties_change_after_a_search_of_memory_and_not_after_anything_from_outside() {
+async fn ties_change_only_before_anything_came_back_in_the_owners_turn() {
     let folder = folder();
     let tools = tools(&folder, Arc::new(Nothing));
     works_at(&tools).await;
@@ -1525,13 +1524,7 @@ async fn ties_change_after_a_search_of_memory_and_not_after_anything_from_outsid
 
     for closed in [
         vec![heard(Role::Owner), acted("fetch_url", "w"), returned("w")],
-        vec![
-            heard(Role::Owner),
-            looked.clone(),
-            found.clone(),
-            acted("fetch_url", "w"),
-            returned("w"),
-        ],
+        vec![heard(Role::Owner), looked, found],
         vec![heard(Role::Other)],
         vec![on(routines::ROUTINE, Role::Owner)],
     ] {
@@ -1539,18 +1532,8 @@ async fn ties_change_after_a_search_of_memory_and_not_after_anything_from_outsid
         assert!(tools.run(tie()).await.is_err());
         assert!(wholes(&tools, "플랫폼 2팀").is_empty());
     }
-    tools
-        .turn
-        .heard(&[heard(Role::Owner), looked.clone(), found.clone()]);
-    assert!(
-        tools
-            .run(call(ADD_FACT, json!({ "text": "새 사실이다" })))
-            .await
-            .is_err(),
-        "a new fact still waits for the owner after a search"
-    );
 
-    tools.turn.heard(&[heard(Role::Owner), looked, found]);
+    tools.turn.heard(&[heard(Role::Owner)]);
     tools.run(tie()).await.expect("tied");
     assert_eq!(wholes(&tools, "플랫폼 2팀"), ["해솔전자"]);
     let _ = std::fs::remove_dir_all(folder);

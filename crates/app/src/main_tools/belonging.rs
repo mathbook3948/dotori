@@ -24,9 +24,11 @@ const DESCRIPTION: &str = "Changes what belongs to what in memory, without a new
 when the owner asks to tie or untie something in memory, and also when they only point out that \
 something there is not tied to what it belongs to, or is tied to the wrong thing. Give `part` as \
 the person, organization, place, thing or group that belongs to `of`, such as a team that is \
-part of a company or a person in a group, or give `fact` instead, as the number or the exact \
-words of a fact that is about `of`. Name what memory already holds: a name it lacks comes back \
-with the names near it. Set `belongs` to false to take the tie away.";
+part of a company or a person in a group, or give `fact` instead, as the number of a fact or \
+words from it, for a fact that is about `of`. Call it right away, before any other tool: after a \
+search or any other result it changes nothing. Name what memory already holds: a name it lacks \
+comes back with the names near it, and words no one fact holds come back with the facts they \
+are in. Set `belongs` to false to take the tie away.";
 
 pub(crate) fn spec() -> ToolSpec {
     let named = |about: &str| {
@@ -132,9 +134,17 @@ pub(crate) fn told(done: Result<Belonging, NoBelonging>, belongs: bool) -> Resul
             "`{name}` is the name of {}, so nothing changed; call again with its `kind`",
             listed(&found)
         ),
-        NoBelonging::NoFact(fact) => format!(
-            "there is no fact `{fact}`, so nothing changed; give its number or exact words as \
-             search_memory shows them"
+        NoBelonging::NoFact { fact, near } if near.is_empty() => format!(
+            "no fact memory holds has the words `{fact}`, so nothing changed; give words the \
+             fact has"
+        ),
+        NoBelonging::NoFact { fact, near } => format!(
+            "more than one fact has the words `{fact}`, so nothing changed: {}. Call again with \
+             the whole words of the one the owner means",
+            near.iter()
+                .map(|text| format!("`{text}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
         NoBelonging::Itself(thing) => format!(
             "both names are {}, which cannot belong to itself, so nothing changed",

@@ -229,6 +229,16 @@ async fn nothing_is_part_of_itself_or_of_its_own_part() {
         refused(&memory, part("해솔전자"), "플랫폼 2팀").await,
         NoBelonging::Circle(_)
     ));
+
+    let (team, company) = (id_of(&memory, "플랫폼 2팀"), id_of(&memory, "해솔전자"));
+    assert_eq!(
+        memory
+            .entities_kept_apart(vec![team.clone(), company.clone()])
+            .await
+            .expect("read"),
+        [(team.clone().min(company.clone()), team.max(company))],
+        "tidying never joins a part with the whole of its whole, which would close a circle"
+    );
 }
 
 #[tokio::test]
@@ -337,8 +347,107 @@ async fn a_fact_becomes_about_an_entity_by_its_number_or_its_words() {
 
     assert_eq!(
         refused(&memory, Member::Fact(String::from("없는 사실")), "해솔전자").await,
-        NoBelonging::NoFact(String::from("없는 사실"))
+        NoBelonging::NoFact {
+            fact: String::from("없는 사실"),
+            near: Vec::new(),
+        }
     );
+}
+
+#[tokio::test]
+async fn words_from_a_fact_find_it_when_no_other_fact_has_them() {
+    let (memory, card) = work().await;
+
+    let tie = tied(
+        &memory,
+        Member::Fact(String::from("법인 카드")),
+        "해솔전자",
+        true,
+    )
+    .await;
+    assert_eq!(
+        tie.part,
+        Held::Fact {
+            id: card,
+            text: String::from("법인 카드는 월말에 정산한다"),
+        }
+    );
+    assert_eq!(
+        refused(&memory, Member::Fact(String::from("플랫폼")), "해솔전자").await,
+        NoBelonging::NoFact {
+            fact: String::from("플랫폼"),
+            near: vec![
+                String::from("플랫폼 2팀 회의는 월요일이다"),
+                String::from("플랫폼팀은 3층에 있다"),
+            ],
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_tie_follows_a_group_into_the_one_that_takes_it_in_and_back_out() {
+    let (memory, _) = work().await;
+    let (seoha, team, company) = (
+        id_of(&memory, "서하"),
+        id_of(&memory, "플랫폼 2팀"),
+        id_of(&memory, "해솔전자"),
+    );
+    for (entity, name) in [(team, "회사 사람들"), (seoha, "직장 사람들")] {
+        memory
+            .tidy_entities(
+                1,
+                Vec::new(),
+                EntityTidying {
+                    joins: Vec::new(),
+                    groups: vec![(entity, name.to_owned())],
+                },
+            )
+            .await
+            .expect("grouped");
+    }
+    let wholes = |memory: &Memory, name: &str| {
+        memory
+            .latest_map(20)
+            .expect("mapped")
+            .groups
+            .into_iter()
+            .find(|group| group.name == name)
+            .map(|group| group.part_of)
+    };
+    let id = |memory: &Memory, name: &str| {
+        memory
+            .latest_map(20)
+            .expect("mapped")
+            .groups
+            .into_iter()
+            .find(|group| group.name == name)
+            .map(|group| group.id)
+            .expect("the group")
+    };
+    tied(&memory, part("직장 사람들"), "해솔전자", true).await;
+    assert_eq!(wholes(&memory, "직장 사람들"), Some(vec![company.clone()]));
+    assert_eq!(wholes(&memory, "회사 사람들"), Some(Vec::new()));
+
+    let (kept, taken) = (id(&memory, "회사 사람들"), id(&memory, "직장 사람들"));
+    memory
+        .join_groups(1, Vec::new(), vec![(kept, vec![taken])])
+        .await
+        .expect("joined");
+    assert_eq!(wholes(&memory, "회사 사람들"), Some(vec![company.clone()]));
+    assert!(
+        !tied(&memory, part("회사 사람들"), "해솔전자", true)
+            .await
+            .changed,
+        "the group that took it in is tied already"
+    );
+
+    let name = rows(&memory, "MATCH (n:GroupName) RETURN n.id")
+        .first()
+        .and_then(|row| text(&row[0]))
+        .expect("a name");
+    assert!(memory.split_group_name(&name).expect("split"));
+    assert_eq!(wholes(&memory, "직장 사람들"), Some(vec![company]));
+    assert_eq!(wholes(&memory, "회사 사람들"), Some(Vec::new()));
 }
 
 #[tokio::test]

@@ -73,7 +73,7 @@ impl Thing {
     }
 }
 
-/// What the owner says belongs to something: a fact by its number or its exact words, or
+/// What the owner says belongs to something: a fact by its number or words from it, or
 /// something they name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Member {
@@ -104,8 +104,8 @@ pub enum NoBelonging {
     Unknown { name: String, near: Vec<Thing> },
     /// The name is more than one thing's.
     Several { name: String, found: Vec<Thing> },
-    /// No fact has this number or these words.
-    NoFact(String),
+    /// No one fact has this number or these words: none, or those in `near`.
+    NoFact { fact: String, near: Vec<String> },
     /// The two names are one thing.
     Itself(Thing),
     /// What it would belong to, named second, is already a part of it, named first.
@@ -369,7 +369,7 @@ fn find(named: &[(Thing, String)], called: &Called) -> Result<Thing, NoBelonging
 fn fact_called(
     tx: &mut WriteTransaction<'_>,
     called: &str,
-) -> Result<Option<(String, String)>, String> {
+) -> Result<Result<(String, String), Vec<String>>, String> {
     let called = called.trim();
     for query in [
         "MATCH (f:Fact {id: $called}) RETURN f.id, f.text",
@@ -390,10 +390,28 @@ fn fact_called(
             .first()
             .and_then(|row| Some((text(&row[0])?, text(&row[1])?)))
         {
-            return Ok(Some(fact));
+            return Ok(Ok(fact));
         }
     }
-    Ok(None)
+    let found = tx
+        .execute(
+            concat!(
+                "MATCH (f:Fact) WHERE f.text CONTAINS $called AND ",
+                graph::live!(),
+                " RETURN f.id, f.text ORDER BY f.id LIMIT 6"
+            ),
+            &Parameters::from([("called", Value::from(called)), graph::now()]),
+        )
+        .map_err(fail)?;
+    let mut facts: Vec<(String, String)> = found
+        .rows()
+        .iter()
+        .filter_map(|row| Some((text(&row[0])?, text(&row[1])?)))
+        .collect();
+    if called.is_empty() || facts.len() != 1 {
+        return Ok(Err(facts.into_iter().map(|(_, text)| text).collect()));
+    }
+    Ok(facts.pop().ok_or_else(Vec::new))
 }
 
 fn fact_about(
@@ -508,8 +526,14 @@ fn belong_in(
     };
     let part = match part {
         Member::Fact(called) => {
-            let Some((id, text)) = fact_called(tx, called)? else {
-                return Ok(Err(NoBelonging::NoFact(called.trim().to_owned())));
+            let (id, text) = match fact_called(tx, called)? {
+                Ok(fact) => fact,
+                Err(near) => {
+                    return Ok(Err(NoBelonging::NoFact {
+                        fact: called.trim().to_owned(),
+                        near,
+                    }));
+                }
             };
             let Thing::Entity { id: entity, .. } = &of else {
                 return Ok(Err(NoBelonging::FactInGroup));
