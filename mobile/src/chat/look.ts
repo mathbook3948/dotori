@@ -31,6 +31,8 @@ export const PAGE_RATIO = 16 / 10;
 export const BUTTON = 36;
 export const MENU_BUTTON = HEAD_BUTTON;
 export const COPY_BUTTON = 40;
+const COMPOSER_EDGE = spacing.sm;
+const COMPOSER_RADIUS = rounded.composer + COMPOSER_EDGE - spacing.xs;
 export const PLATE = size.picture + spacing.sm;
 export const MENU_TOP = spacing.xs + (PLATE - MENU_BUTTON) / 2;
 export const MENU_WIDTH = 220;
@@ -1094,10 +1096,8 @@ function sheet(scheme: Scheme) {
       paddingBottom: spacing.sm,
     },
     composer: {
-      borderRadius: rounded.composer,
-      paddingLeft: spacing.xs,
-      paddingRight: spacing.xs,
-      paddingVertical: spacing.xs,
+      borderRadius: COMPOSER_RADIUS,
+      padding: COMPOSER_EDGE,
     },
     composerInside: { gap: spacing.xs },
     waiting: { opacity: 0.5 },
