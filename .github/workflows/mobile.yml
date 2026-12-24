@@ -465,6 +465,12 @@ jobs:
           path: ~/Library/Caches/CocoaPods
           key: cocoapods-${{ hashFiles('mobile/bun.lock') }}
           restore-keys: cocoapods-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: bun
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('mobile/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
       - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
         with:
           key: ios-${{ runner.os }}-${{ github.run_id }}
@@ -496,6 +502,11 @@ jobs:
         with:
           path: ~/Library/Caches/CocoaPods
           key: ${{ steps.pods.outputs.cache-primary-key }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.bun.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ steps.bun.outputs.cache-primary-key }}
       - name: Show what the build's ccache stored and keep it within the cache step's size
         if: ${{ !cancelled() }}
         run: |

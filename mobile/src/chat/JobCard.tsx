@@ -6,7 +6,8 @@ import { tick } from "../feel";
 import { palettes, type Scheme } from "../theme";
 import { going } from "./jobs";
 import { keptTogether } from "./keep";
-import { ICON, ICON_SMALL, moving, type Sheet } from "./look";
+import { ICON, ICON_SMALL, type Sheet } from "./look";
+import { moving } from "./motion";
 import type { Handed } from "./store";
 import { chat } from ".";
 

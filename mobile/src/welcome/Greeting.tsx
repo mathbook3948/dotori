@@ -14,7 +14,8 @@ import { tap } from "../feel";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
 import { Exchange } from "./Exchange";
-import { ICON, moving, sheets, talks } from "./look";
+import { ICON, sheets } from "./look";
+import { moving, talks } from "./motion";
 
 export function Greeting({
   children,
