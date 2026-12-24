@@ -74,6 +74,7 @@ export function Chat() {
   const {
     lines,
     items,
+    record,
     cards,
     replying,
     held,
@@ -105,6 +106,8 @@ export function Chat() {
   const area = useRef<ComponentRef<typeof View>>(null);
   const following = useRef(true);
   const steered = useRef(false);
+  const owed = useRef(false);
+  const mayCoast = useRef(false);
   const contentHeight = useRef(0);
   const viewHeight = useRef(0);
   const offset = useRef(Number.POSITIVE_INFINITY);
@@ -114,10 +117,19 @@ export function Chat() {
   const seeking = useRef<string | null>(null);
   const [onScreen, setOnScreen] = useState(false);
   const [top, setTop] = useState<string | null>(null);
+  const [away, setAway] = useState(false);
+  const [known, setKnown] = useState(0);
+  const recorded = useRef(0);
+  const reseated = useRef(0);
+  if (known !== record) {
+    setKnown(record);
+    if (!away) {
+      setTop(items[Math.max(0, items.length - SHOWN_FIRST)]?.id ?? null);
+    }
+  }
   const kept = top === null ? -1 : items.findIndex((item) => item.id === top);
   const from = kept >= 0 ? kept : Math.max(0, items.length - SHOWN_FIRST);
   const shownItems = from === 0 ? items : items.slice(from);
-  const [away, setAway] = useState(false);
   const [under, setUnder] = useState(0);
   const [over, setOver] = useState(0);
   const { width } = useWindowDimensions();
@@ -146,11 +158,28 @@ export function Chat() {
     opacity: GLASS ? latest.get() : 1,
   }));
 
+  function toEnd(animated: boolean) {
+    const end = Math.max(0, contentHeight.current - viewHeight.current);
+    if (animated) {
+      mayCoast.current = false;
+    } else {
+      offset.current = end;
+    }
+    list.current?.scrollToOffset({ offset: end, animated });
+  }
+
   function scrolled(event: NativeSyntheticEvent<NativeScrollEvent>) {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     offset.current = contentOffset.y;
     const left =
       contentSize.height - layoutMeasurement.height - contentOffset.y;
+    if (reseated.current !== record) {
+      reseated.current = record;
+      if (following.current && !steered.current && left > FOLLOW_SLACK) {
+        toEnd(false);
+        return;
+      }
+    }
     if (left <= FOLLOW_SLACK) {
       following.current = true;
     } else if (steered.current) {
@@ -164,26 +193,46 @@ export function Chat() {
     setAway(far);
   }
 
+  function follow(animated: boolean) {
+    if (steered.current) {
+      owed.current = true;
+    } else {
+      toEnd(animated);
+    }
+  }
+
+  function settleOwed() {
+    if (owed.current) {
+      owed.current = false;
+      const end = contentHeight.current - viewHeight.current;
+      if (following.current && offset.current < end - FOLLOW_SLACK) {
+        toEnd(true);
+      }
+    }
+  }
+
   function steering() {
     steered.current = true;
+    mayCoast.current = false;
+  }
+
+  function lifted() {
+    steered.current = false;
+    mayCoast.current = true;
+    settleOwed();
+  }
+
+  function coasting() {
+    if (mayCoast.current) {
+      mayCoast.current = false;
+      steered.current = true;
+    }
   }
 
   function letGo() {
     steered.current = false;
-  }
-
-  function letGoUnflung(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    if ((event.nativeEvent.velocity?.y ?? 0) === 0) {
-      letGo();
-    }
-  }
-
-  function toEnd(animated: boolean) {
-    const end = Math.max(0, contentHeight.current - viewHeight.current);
-    if (!animated) {
-      offset.current = end;
-    }
-    list.current?.scrollToOffset({ offset: end, animated });
+    mayCoast.current = false;
+    settleOwed();
   }
 
   function seek() {
@@ -217,7 +266,10 @@ export function Chat() {
     const before = contentHeight.current;
     contentHeight.current = height;
     const mark = `${shownItems.at(-1)?.id ?? ""}|${String(thinking)}`;
-    const arrived = settled.current && mark !== marked.current;
+    const caught = record !== recorded.current;
+    recorded.current = record;
+    reseated.current = record;
+    const arrived = settled.current && !caught && mark !== marked.current;
     marked.current = mark;
     if (shownItems.length === 0) {
       settled.current = false;
@@ -229,7 +281,7 @@ export function Chat() {
     const loaded = loading.current;
     loading.current = false;
     if (!loaded && following.current) {
-      toEnd(arrived && height > before);
+      follow(arrived && height > before);
     }
     seek();
     settle();
@@ -238,7 +290,7 @@ export function Chat() {
   function resized(event: LayoutChangeEvent) {
     viewHeight.current = event.nativeEvent.layout.height;
     if (following.current) {
-      toEnd(false);
+      follow(false);
     }
     settle();
   }
@@ -347,10 +399,12 @@ export function Chat() {
                 }
                 onScroll={scrolled}
                 onScrollBeginDrag={steering}
-                onScrollEndDrag={letGoUnflung}
+                onScrollEndDrag={lifted}
+                onMomentumScrollBegin={coasting}
                 onMomentumScrollEnd={letGo}
                 onTouchMove={TOUCHES_STEER ? steering : undefined}
                 onTouchEnd={TOUCHES_STEER ? letGo : undefined}
+                onTouchCancel={TOUCHES_STEER ? letGo : undefined}
                 onContentSizeChange={grew}
                 onLayout={resized}
                 scrollEventThrottle={64}
