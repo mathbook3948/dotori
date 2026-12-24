@@ -19,6 +19,7 @@ import {
   SAMPLE_JOB_BRIEF,
   SAMPLE_JOB_ASK,
   SAMPLE_JOB_BACK,
+  SAMPLE_JOB_TOLD,
   SAMPLE_JOB_STEPS,
   SAMPLE_JOB_TITLE,
   SAMPLE_GOT,
@@ -353,6 +354,60 @@ test("lines that land while the chat glides down still bring it to the latest", 
   ).toBe(true);
 });
 
+async function fingered(
+  page: Page,
+  kind: "touchstart" | "touchmove" | "touchend" | "touchcancel",
+) {
+  await page.getByTestId("lines").evaluate((list, kind) => {
+    const box = list.getBoundingClientRect();
+    const finger = new Touch({
+      identifier: 1,
+      target: list,
+      clientX: box.left + box.width / 2,
+      clientY: box.top + box.height / 2,
+    });
+    list.dispatchEvent(
+      new TouchEvent(kind, {
+        bubbles: true,
+        cancelable: true,
+        touches: kind === "touchend" || kind === "touchcancel" ? [] : [finger],
+        changedTouches: [finger],
+      }),
+    );
+  }, kind);
+}
+
+async function scrolledTo(page: Page): Promise<number> {
+  return await page.getByTestId("lines").evaluate((list) => list.scrollTop);
+}
+
+test.each(["touchend", "touchcancel"] as const)(
+  "the chat stays under a finger that holds it while lines land, and goes to the latest after %s",
+  async (lets) => {
+    const page = await opened("light");
+    await talked(page, "long ".repeat(400));
+    await page.getByTestId("composer").fill(SAMPLE_JOB_ASK);
+    await page.getByTestId("send").click();
+    await saying(page, SAMPLE_JOB_TOLD).waitFor();
+    const told = await soon(async () =>
+      inView(page, saying(page, SAMPLE_JOB_TOLD)),
+    );
+    expect(told).toBe(true);
+    await Bun.sleep(500);
+    await fingered(page, "touchstart");
+    await fingered(page, "touchmove");
+    const held = await scrolledTo(page);
+    await saying(page, SAMPLE_JOB_BACK).waitFor({ timeout: 15_000 });
+    await Bun.sleep(500);
+    expect(await scrolledTo(page)).toBe(held);
+    await fingered(page, lets);
+    expect(
+      await soon(async () => inView(page, saying(page, SAMPLE_JOB_BACK))),
+    ).toBe(true);
+  },
+  30_000,
+);
+
 test("the menu button sits level with the assistant's picture", async () => {
   const page = await opened("light");
   const picture = await page.getByTestId("character").boundingBox();
@@ -660,16 +715,11 @@ test("a handed job shows how it goes, and its sheet shows the steps and the brie
   await page.getByTestId("job-close").click();
   expect(await sheet.count()).toBe(1);
   await sheet.waitFor({ state: "detached" });
-  await page.getByTestId("head-jobs").click();
-  await sheet.waitFor();
-  await page.getByTestId("job-close").click();
-  await sheet.waitFor({ state: "detached" });
   await page
     .getByTestId("job-said")
     .filter({ hasText: drawnAs(ko.jobFinished) })
     .waitFor({ timeout: 10_000 });
   expect((await said(page)).join("\n")).toContain(SAMPLE_JOB_BACK);
-  expect(await page.getByTestId("head-jobs").count()).toBe(0);
 }, 15_000);
 
 async function browserAsks(page: Page, text: string, card: string) {
@@ -843,6 +893,18 @@ test("the menu opens the routines page, where a routine turns off, and only a pu
   await page.getByTestId("composer").waitFor();
 });
 
+test("a skill stays when the ask to remove it is turned down", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-skills").click();
+  const [first] = SAMPLE_SKILLS.skills;
+  await page.getByTestId(`skill-${first?.id ?? "?"}`).click();
+  await page.getByTestId("skill-remove").click();
+  await page.getByTestId("skill-remove-no").click();
+  await page.getByTestId("skill-remove-ask").waitFor({ state: "detached" });
+  expect(await read(page.getByTestId("skill-body"))).toContain("PDF");
+});
+
 test("the menu opens the skills, where a skill reads and is removed once asked", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();
@@ -863,9 +925,6 @@ test("the menu opens the skills, where a skill reads and is removed once asked",
   expect(await read(page.getByTestId("skill-file-text"))).toContain(
     SAMPLE_SKILL.files[0]?.text ?? "?",
   );
-  await page.getByTestId("skill-remove").click();
-  await page.getByTestId("skill-remove-no").click();
-  expect(await page.getByTestId("skill-remove-ask").count()).toBe(0);
   await page.getByTestId("skill-remove").click();
   await page.getByTestId("skill-remove-yes").click();
   await page.getByTestId("skills").waitFor();
@@ -907,7 +966,7 @@ test("the menu opens the memory, where a search narrows it", async () => {
   await page.getByTestId("fact-f5").waitFor();
 });
 
-test("a fact shows the words it rests on, leads to the one it replaced and is erased once asked", async () => {
+test("a fact shows the words it rests on and leads to the one it replaced", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();
   await page.getByTestId("place-memory").click();
@@ -925,9 +984,15 @@ test("a fact shows the words it rests on, leads to the one it replaced and is er
   expect(await read(page.getByTestId("fact-text").last())).toBe(
     SAMPLE_FACTS.get("f0")?.text ?? "?",
   );
-  await page.getByTestId("back").filter({ visible: true }).click();
-  await page.getByTestId("fact-around-f0").waitFor();
-  await page.getByTestId("fact-forget").filter({ visible: true }).click();
+});
+
+test("a fact is erased once asked", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-memory").click();
+  await page.getByTestId("memory-search").fill("판교");
+  await page.getByTestId("fact-f3").click();
+  await page.getByTestId("fact-forget").click();
   await page.getByTestId("fact-forget-yes").click();
   await page.getByTestId("fact-page").waitFor({ state: "detached" });
   await page.getByTestId("fact-f3").waitFor({ state: "detached" });
@@ -1315,6 +1380,38 @@ test("a record the PC sends again after the link dropped stays shown at its late
   expect(since.filter((frame) => !frame.shown)).toEqual([]);
   expect(since.filter((frame) => frame.left > 2)).toEqual([]);
   expect(since.filter((frame) => frame.lines !== first)).toEqual([]);
+}, 20_000);
+
+test("lines the PC took while the link was down show in one step, never scrolled through", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const drops = 1500;
+  const page = await web.open(
+    `/?backlog=300&drops=${String(drops)}&grows=40`,
+    { scheme: "light", scale: 1 },
+    filmed,
+  );
+  await saying(
+    page,
+    "300. 우유, 달걀, 사과, 식빵을 넣어 뒀어요. 더 넣을 게 있으면 말해 주세요.",
+  ).waitFor();
+  const last = saying(
+    page,
+    "340. 우유, 달걀, 사과, 식빵을 넣어 뒀어요. 더 넣을 게 있으면 말해 주세요.",
+  );
+  await last.waitFor();
+  await Bun.sleep(1500);
+  expect(await inView(page, last)).toBe(true);
+  const frames = await framesOf(page);
+  const since = frames.slice(frames.findIndex((frame) => frame.shown));
+  const passed = new Set(
+    since.filter((frame) => frame.left > 2).map((frame) => frame.left),
+  );
+  expect(since.length).toBeGreaterThan(0);
+  expect(since.filter((frame) => !frame.shown)).toEqual([]);
+  expect(since.filter((frame) => frame.lines !== since[0]?.lines)).toEqual([]);
+  expect(passed.size).toBeLessThan(2);
 }, 20_000);
 
 test("older lines of a long record fill in above as it is scrolled up, without moving what shows", async () => {

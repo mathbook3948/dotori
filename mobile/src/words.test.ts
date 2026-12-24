@@ -37,3 +37,15 @@ test("no Korean string is formal or a bare order", () => {
   );
   expect(ordering).toEqual([]);
 });
+
+const QUESTIONS = ["message", "logInWithKept"];
+
+test("a question to confirm what the owner pressed is an ask", () => {
+  const asked = (["ko", "en"] as const).flatMap((language) =>
+    Object.entries(wordsFor(language))
+      .filter(([, said]) => typeof said === "string" && said.endsWith("?"))
+      .map(([name]) => name),
+  );
+  expect(asked.filter((name) => !QUESTIONS.includes(name))).toEqual([]);
+  expect(Object.keys(wordsFor("ko").asks).length).toBeGreaterThan(1);
+});

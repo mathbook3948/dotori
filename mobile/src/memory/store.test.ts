@@ -77,7 +77,7 @@ const PAGE: FactPage = {
 
 test("only the answer to the newest search shows", () => {
   const { link, said, send } = remembering();
-  const store = memoryStore(link);
+  const store = memoryStore(link, null);
   const unsubscribe = store.subscribe(() => {});
   send({ kind: "memory", list: listOf("", ["a", "b"]) });
   store.search("t");
@@ -93,7 +93,7 @@ test("only the answer to the newest search shows", () => {
 
 test("an opened fact takes only its own answer and is asked again on a new line", () => {
   const { link, said, send } = remembering();
-  const store = memoryStore(link);
+  const store = memoryStore(link, null);
   const unsubscribe = store.subscribe(() => {});
   store.open("b");
   send({ kind: "fact", id: "a", fact: { ...PAGE, id: "a" } });
@@ -110,7 +110,7 @@ test("an opened fact takes only its own answer and is asked again on a new line"
 
 test("forgetting leaves the list at once and marks the fact gone", () => {
   const { link, said, send } = remembering();
-  const store = memoryStore(link);
+  const store = memoryStore(link, null);
   const unsubscribe = store.subscribe(() => {});
   send({ kind: "memory", list: listOf("", ["a", "b"]) });
   store.open("b");
@@ -124,7 +124,7 @@ test("forgetting leaves the list at once and marks the fact gone", () => {
 
 test("taking back what tidying merged tells the PC and drops the row at once", () => {
   const { link, said, send } = remembering();
-  const store = memoryStore(link);
+  const store = memoryStore(link, null);
   const unsubscribe = store.subscribe(() => {});
   store.open("kept");
   send({
@@ -167,4 +167,14 @@ test("a search that found nothing is not a memory with nothing kept", () => {
   expect(nothingKept(listOf("", []))).toBe(true);
   expect(nothingKept(listOf("acorn", []))).toBe(false);
   expect(nothingKept(listOf("", ["a"]))).toBe(false);
+});
+
+test("a fact the store starts with is asked for with the first list", () => {
+  const { link, said, send } = remembering();
+  const store = memoryStore(link, "a");
+  const unsubscribe = store.subscribe(() => {});
+  expect(said).toEqual(["memory:", "fact:a"]);
+  send({ kind: "fact", id: "a", fact: { ...PAGE, id: "a" } });
+  expect(store.snapshot().facts["a"]?.page?.id).toBe("a");
+  unsubscribe();
 });

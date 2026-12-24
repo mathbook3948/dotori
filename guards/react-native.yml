@@ -588,3 +588,29 @@ rule:
         - kind: arrow_function
         - kind: function_expression
         - kind: method_definition
+---
+id: a-confirmation-is-drawn-by-confirm
+language: tsx
+severity: error
+message: Hand a question from `words.asks` to `Confirm` as its `ask`. The shared sheet alone draws a confirmation, over the screen, so none is laid out inside a page.
+files:
+  - mobile/src/**/*.ts
+  - mobile/src/**/*.tsx
+  - mobile/app/**/*.tsx
+ignores:
+  - mobile/src/words.ts
+  - mobile/src/**/*.test.ts
+rule:
+  pattern: words.asks
+  not:
+    inside:
+      stopBy: end
+      kind: jsx_attribute
+      regex: ^ask=
+      inside:
+        any:
+          - kind: jsx_self_closing_element
+          - kind: jsx_opening_element
+        has:
+          kind: identifier
+          regex: ^Confirm$

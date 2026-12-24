@@ -1089,6 +1089,8 @@ export function rustLink(line: WindowLine, read: Read): Link {
       }
       if (event.kind === "line") {
         count += 1;
+      } else if (event.kind === "again") {
+        count = 0;
       }
       for (const receive of receivers) {
         receive(event);

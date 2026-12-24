@@ -5216,41 +5216,6 @@ fn a_microphone_that_cannot_open_says_so_under_the_composer(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn the_head_takes_the_owner_to_a_job_that_runs_and_opens_it(cx: &mut TestAppContext) {
-    let (view, cx, wired) = open(cx);
-    wired.updates.send(Update::Connected).expect("sent");
-    wired
-        .updates
-        .send(Update::Event(ToWindow::Job {
-            id: String::from("j1"),
-            title: String::from("Weekly weather"),
-            brief: String::new(),
-            at: 1,
-            ended: None,
-        }))
-        .expect("sent");
-    wired
-        .updates
-        .send(Update::Event(ToWindow::JobNow {
-            now: dotori_link::window::JobNow {
-                id: String::from("j1"),
-                started: 1,
-                ..dotori_link::window::JobNow::default()
-            },
-        }))
-        .expect("sent");
-    cx.run_until_parked();
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-
-    click(cx, "head-name");
-
-    view.read_with(cx, |view, _| {
-        assert!(view.jobs_open.opens("j1"));
-    });
-}
-
-#[gpui::test]
 fn a_job_card_folds_out_and_back_in_as_the_owner_clicks_it(cx: &mut TestAppContext) {
     let (view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");

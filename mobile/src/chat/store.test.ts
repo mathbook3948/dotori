@@ -261,6 +261,30 @@ test("what shows stays until the PC has sent everything again, then changes once
   expect(seen).toEqual([["1", "2", "3"]]);
 });
 
+test("the record counts up when the PC's whole record changes what shows, not when it sends the same or a line arrives", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link);
+  store.subscribe(() => {});
+  fake.send({ kind: "again" });
+  fake.send({ kind: "line", line: line("1", "owner", "hi") });
+  fake.send({ kind: "live", at: null });
+  const first = store.snapshot().record;
+  fake.send({ kind: "line", line: line("2", "assistant", "hi?") });
+  expect(store.snapshot().record).toBe(first);
+  fake.send({ kind: "again" });
+  fake.send({ kind: "line", line: line("1", "owner", "hi") });
+  fake.send({ kind: "line", line: line("2", "assistant", "hi?") });
+  fake.send({ kind: "live", at: null });
+  expect(store.snapshot().record).toBe(first);
+  fake.send({ kind: "again" });
+  fake.send({ kind: "line", line: line("1", "owner", "hi") });
+  fake.send({ kind: "line", line: line("2", "assistant", "hi?") });
+  fake.send({ kind: "line", line: line("3", "owner", "bye") });
+  expect(store.snapshot().record).toBe(first);
+  fake.send({ kind: "live", at: null });
+  expect(store.snapshot().record).toBe(first + 1);
+});
+
 test("the first line of each day carries its day, read when the lines change", () => {
   const fake = recordingLink();
   const now = new Date(2026, 11, 19, 12);

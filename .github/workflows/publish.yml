@@ -32,6 +32,7 @@ jobs:
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
           version: 2026.12.10
+          cache: false
           install_args: rust
       - name: Build the publish steps
         run: cargo build --locked --quiet --package xtask
@@ -96,6 +97,7 @@ jobs:
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
           version: 2026.12.10
+          cache: false
           install_args: rust
       - name: Build the publish steps, after signing so no build script runs while the key is on disk
         run: cargo build --locked --quiet --package xtask
