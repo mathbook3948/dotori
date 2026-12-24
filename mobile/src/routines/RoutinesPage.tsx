@@ -90,8 +90,12 @@ function Listed({
         keyExtractor={(row) => row.id}
         initialNumToRender={Math.max(FIRST_ROWS, at + 1)}
         onContentSizeChange={bring}
-        onScrollToIndexFailed={() => {
+        onScrollToIndexFailed={(failed) => {
           brought.current = false;
+          rows.current?.scrollToOffset({
+            offset: failed.averageItemLength * failed.index,
+            animated: false,
+          });
         }}
         renderItem={({ item }) => (
           <Routine
