@@ -77,6 +77,15 @@ test("a part with nothing in it says so, and an unnamed PC shows the name it goe
   expect(await pc.getAttribute("placeholder")).toBe(SAMPLE_COMPUTER);
 });
 
+test("a connectors page left without a connector says so and not that nothing is linked", async () => {
+  const page = await opened("?bare=1");
+  await page.goto(new URL("/setting?part=connectors&bare=1", page.url()).href);
+  await page
+    .getByTestId("setting-empty")
+    .getByText(drawnAs(wordsFor("ko").nothingYet), { exact: true })
+    .waitFor();
+});
+
 test("the settings are one page of what can be done, each row named, with no PC address", async () => {
   const page = await opened("");
   await page.getByTestId("menu").click();

@@ -50,6 +50,7 @@ export function PartPage() {
             <Rows
               page={{
                 ...arrived,
+                empty: words.nothingYet,
                 rows: connectorsOf(arrived).map((row) => ({
                   ...row,
                   group: words.connectorAsk,

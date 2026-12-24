@@ -169,7 +169,8 @@ function shelvesOf(pages: Pages): readonly Shelf[] {
       id: "pc",
       name: words.shelfPc,
       items: [
-        ...(connectorsOf(pages.connectors).length === 0
+        ...(connectorsOf(pages.connectors).length === 0 &&
+        (pages.connectors?.note ?? null) === null
           ? []
           : [
               opens(
