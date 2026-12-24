@@ -51,7 +51,8 @@ pub(crate) const ADD_FACT: &str = "add_fact";
 pub(crate) const EDIT_INSTRUCTIONS: &str = "edit_instructions";
 const LIST_ROUTINES: &str = "list_routines";
 const LIST_VAULT: &str = "list_vault";
-const OWN_TOOLS: [&str; 7] = [
+const OWN_TOOLS: [&str; 8] = [
+    EDIT_MEMORY,
     ADD_FACT,
     EDIT_INSTRUCTIONS,
     LIST_ROUTINES,
@@ -61,7 +62,8 @@ const OWN_TOOLS: [&str; 7] = [
     routines::REMOVE,
 ];
 const OWNER_TURN_TOOLS: [&str; 1] = [forms::ADD];
-const CHANGES: [&str; 5] = [
+const CHANGES: [&str; 6] = [
+    EDIT_MEMORY,
     ADD_FACT,
     EDIT_INSTRUCTIONS,
     routines::ADD,
@@ -231,6 +233,12 @@ impl MainTools {
         Some((asking, self.turn.after_outside()?))
     }
 
+    async fn edit_memory(&self, input: &Value) -> Result<String, String> {
+        self.turn.spoke()?;
+        let (member, of, belongs) = belonging::asked(input)?;
+        belonging::told(self.memory.belong(member, of, belongs).await?, belongs)
+    }
+
     async fn add_fact(&self, input: &Value) -> Result<String, String> {
         let spoke = self.turn.spoke()?;
         let (text, about) = told(input)?;
@@ -369,6 +377,7 @@ impl Toolbox for MainTools {
                 })
                 .to_string(),
             },
+            belonging::spec(),
             ToolSpec {
                 name: ToolName::own(EDIT_INSTRUCTIONS),
                 description: edit_instructions_description(language),
@@ -467,6 +476,7 @@ impl Toolbox for MainTools {
             })?;
             let done = match call.name.as_str() {
                 ADD_FACT => self.add_fact(&input).await,
+                EDIT_MEMORY => self.edit_memory(&input).await,
                 _ => {
                     let turn = Arc::clone(&self.turn);
                     let routines = Arc::clone(&self.routines);
@@ -505,9 +515,11 @@ impl Toolbox for MainTools {
     }
 }
 
+mod belonging;
 mod model;
 mod routine_changes;
 
+use belonging::EDIT_MEMORY;
 pub(crate) use model::MainModel;
 use routine_changes::routine_specs;
 pub(crate) use routine_changes::shown as routine_shown;

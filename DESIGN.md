@@ -375,6 +375,9 @@ motion:
   greet:
     duration: 260ms
     timingFunction: ease-out
+  sheet:
+    duration: 500ms
+    timingFunction: ease-out
   step:
     duration: 240ms
     timingFunction: ease-out
@@ -418,8 +421,8 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 ## Typography
 
-- The windows write in Kakao Small Sans, bundled with the app under the SIL Open Font License, with its ligatures off. Code uses the fixed-width font each OS has.
-- Kakao Small Sans has a regular and a bold weight, so a `fontWeight` of 600 draws bold.
+- The windows write in Dotori Sans, bundled with the app under the SIL Open Font License, with its ligatures off. It is Kakao Small Sans with one change: a jamo that stands alone, as in ㅋㅋ, is drawn at four fifths of its size with strokes as thick as before, so it sits level with the syllables around it. Code uses the fixed-width font each OS has.
+- Dotori Sans has a regular and a bold weight, so a `fontWeight` of 600 draws bold.
 - Everything in the conversation uses `body`, dotori's replies and the owner's messages alike, so both sides read at one size.
 - Headings are never colored.
 - Korean text breaks only between words, and words stand one space of their own font and size apart, rounded to a whole pixel, wherever they are drawn.
@@ -470,8 +473,9 @@ This file holds the tokens and the rules that every window follows. It does not 
 - In a switch, the raised segment or the knob slides to the new choice with `motion.switch`. The labels change at once.
 - Every part that scrolls glides with `motion.wheel` to where a turn of the mouse wheel sends it, and a turn that comes while it glides adds to where it is going. A trackpad moves it with the fingers, with no motion of its own.
 - Every part that scrolls shows a thin `muted` bar while it holds more than fits, and dragging the bar moves the part.
+- A sheet on the phone comes up from the bottom edge by its whole height with `motion.sheet` and goes down the same way. While a finger drags it, it stays under the finger, and what dims and blurs the screen behind follows how far up it is.
 - A link to another place scrolls there with `motion.glide`, so the owner sees where it leads instead of landing there at once.
-- Nothing bounces, overshoots or spins without a label, apart from dotori's character. Apart from `motion.working`, `motion.idle`, `motion.busy`, `motion.settle`, `motion.greet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
+- Nothing bounces, overshoots or spins without a label, apart from dotori's character. Apart from `motion.working`, `motion.idle`, `motion.busy`, `motion.settle`, `motion.greet`, `motion.sheet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
 - A click anywhere but a field takes the focus away from the field.
 - Tab and Shift+Tab move the focus through every field and everything that takes a click, in the order they are drawn, and never out of an open modal. A control the keys reached shows a `primary` ring `spacing.ring` wide just inside its edge, so whatever clips the control never cuts the ring alone, and Enter or Space presses it. Only the control that holds the focus itself shows one. A click shows no ring.
 - When the system asks for less motion, things change in place without moving.

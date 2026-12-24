@@ -2,7 +2,8 @@
 //! work, gathered under a group named the way the owner calls them. Tidying puts an entity in a
 //! group, which changes no fact, and the owner can take it back out. An entity taken out of a
 //! group is kept out of it from then on, by its id and the group's name, so a group that empties
-//! and comes back keeps it out too. A group with no entity left in it is gone.
+//! and comes back keeps it out too, until the owner puts it back. A group with no entity left in
+//! it is gone.
 //!
 //! Two groups that are one under two names, such as "가족" and "우리 가족", are joined like
 //! entities: the group kept takes the other's members, and the other's name becomes its other
@@ -285,6 +286,35 @@ pub(crate) fn enter(tx: &mut WriteTransaction<'_>, id: &str, name: &str) -> Resu
         return Ok(());
     }
     tie(tx, &entity, &group, (held != name).then_some(name))
+}
+
+/// Puts the entity `entity` in the group `group` on the owner's word, which also ends keeping
+/// it out of that group.
+pub(crate) fn let_in(
+    tx: &mut WriteTransaction<'_>,
+    entity: &str,
+    group: &str,
+) -> Result<(), String> {
+    let names = graph::ids(
+        &tx.execute(
+            "MATCH (g:Group {id: $group}) RETURN g.name AS name \
+             UNION MATCH (n:GroupName)-[:NAME_OF*1..]->(:Group {id: $group}) \
+             RETURN n.name AS name",
+            &Parameters::from([("group", group)]),
+        )
+        .map_err(fail)?,
+    )?;
+    tx.execute(
+        "MATCH (o:Outside) WHERE o.name IN $names AND (o.entity = $id \
+         OR EXISTS { MATCH (:Alias {entity: o.entity})-[:ALIAS_OF*1..]->(:Entity {id: $id}) }) \
+         DELETE o",
+        &Parameters::from([
+            ("id", Value::from(entity)),
+            ("names", graph::strings(&names)),
+        ]),
+    )
+    .map_err(fail)?;
+    tie(tx, entity, group, None)
 }
 
 /// Takes the entity `id` out of the group named `name` and keeps it out. Says whether it was in.
