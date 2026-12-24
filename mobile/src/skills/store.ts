@@ -19,6 +19,13 @@ export type SkillsStore = {
   readonly remove: (page: SkillPage) => void;
 };
 
+export function iconOf(
+  icons: ReadonlyMap<string, SiteIcon>,
+  site: string | null,
+): SiteIcon | null {
+  return site === null ? null : (icons.get(site) ?? null);
+}
+
 export function skillsStore(link: Link): SkillsStore {
   const listeners = new Set<() => void>();
   let shelf: Shelf = { list: null, opened: null, icons: new Map() };

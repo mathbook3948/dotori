@@ -16,7 +16,8 @@ import { lift, tick } from "../feel";
 import type { SkillFile, SkillPage } from "../link/link";
 import { palettes, placed, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
-import { iconOf, SiteMark } from "./SkillsPage";
+import { SiteMark } from "./SkillsPage";
+import { iconOf } from "./store";
 import { skills } from ".";
 
 export function SkillView() {

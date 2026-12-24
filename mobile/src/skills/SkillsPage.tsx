@@ -5,7 +5,8 @@ import { FlatList, Image, Pressable, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
-import { ICON_SMALL, moving, sheets, type Sheet } from "../chat/look";
+import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
+import { moving } from "../chat/motion";
 import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
 import { EmptyPart } from "../page/Empty";
@@ -13,6 +14,7 @@ import { tick } from "../feel";
 import type { Hinted, SiteIcon, SkillList, SkillRow } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { filled, words } from "../words";
+import { iconOf } from "./store";
 import { SKILL } from "./where";
 import { skills } from ".";
 
@@ -72,6 +74,7 @@ function Listed({
     <View style={styles.listPage}>
       <FlatList
         data={list.skills}
+        extraData={icons}
         keyExtractor={(row) => row.id}
         renderItem={({ item }) => (
           <Skill
@@ -127,13 +130,6 @@ export function filesSaid(count: number): string {
   return count === 1
     ? words.skillFile
     : filled(words.skillFiles, { count: String(count) });
-}
-
-export function iconOf(
-  icons: ReadonlyMap<string, SiteIcon>,
-  site: string | null,
-): SiteIcon | null {
-  return site === null ? null : (icons.get(site) ?? null);
 }
 
 function Skill({

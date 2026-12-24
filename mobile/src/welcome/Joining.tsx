@@ -20,7 +20,8 @@ import { HOME, SCAN } from "../pc/code";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
 import { keptTogether } from "../chat/keep";
-import { ICON, moving, sheets } from "./look";
+import { ICON, sheets } from "./look";
+import { moving } from "./motion";
 
 const FAILURES = {
   unreadable: "unreadable",

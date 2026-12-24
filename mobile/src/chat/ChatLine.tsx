@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRef, useSyncExternalStore, type ComponentRef } from "react";
-import { Image, Text, View } from "react-native";
+import { Image, Pressable, Text, View } from "react-native";
 import {
   GestureDetector,
   useLongPressGesture,
@@ -14,10 +14,12 @@ import { lift } from "../feel";
 import { persona } from "../persona";
 import { words } from "../words";
 import Animated from "react-native-reanimated";
-import { ICON, moving, type Sheet } from "./look";
+import { ICON, type Sheet } from "./look";
+import { moving } from "./motion";
 import { actsOn } from "./acts";
 import { Pulled } from "./Pulled";
 import { STAY_STILL } from "./pull";
+import { seenAmong } from "./pictures";
 import { quotable } from "./quote";
 import { isImage, kindOf } from "../attach/names";
 import { Quoted, Said } from "./Said";
@@ -140,6 +142,9 @@ export function ChatLine({
                     key={file.id}
                     file={file}
                     picture={pictures.get(file.id) ?? null}
+                    onLook={() =>
+                      chat.look(seenAmong(line.files, pictures), file.id)
+                    }
                     styles={styles}
                     scheme={scheme}
                   />
@@ -170,20 +175,24 @@ function SentChip({
   picture,
   styles,
   scheme,
+  onLook,
 }: {
   readonly file: SentFile;
   readonly picture: string | null;
+  readonly onLook: () => void;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
   if (picture !== null) {
     return (
-      <Image
+      <Pressable
         testID="sent-picture"
+        accessibilityRole="imagebutton"
         accessibilityLabel={file.name}
-        source={{ uri: picture }}
-        style={styles.sentPicture}
-      />
+        onPress={onLook}
+      >
+        <Image source={{ uri: picture }} style={styles.sentPicture} />
+      </Pressable>
     );
   }
   return (

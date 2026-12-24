@@ -170,6 +170,16 @@ fn the_newest_is_the_one_saved_last_whatever_order_the_list_comes_in() {
 }
 
 #[test]
+fn an_older_bun_cache_is_deleted_when_a_newer_lockfile_replaces_it() {
+    let mut github = Fake::default();
+    github.on_main("bun-macOS-aaaa", "mac", 1);
+    github.on_main("bun-macOS-bbbb", "mac", 2);
+
+    assert_eq!(prune(&mut github, REPO).unwrap(), ["bun-macOS-aaaa"]);
+    assert_eq!(github.names(), ["bun-macOS-bbbb"]);
+}
+
+#[test]
 fn entries_of_another_job_system_or_toolchain_are_other_families() {
     let mut github = Fake::default();
     github.on_main("v0-rust-check-Linux-x64-679e3130-aaaaaaaa", "linux", 1);

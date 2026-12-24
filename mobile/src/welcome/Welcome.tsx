@@ -20,7 +20,8 @@ import { palettes, spacing, useScheme } from "../theme";
 import { FaceSlot } from "./Flying";
 import { Greeting } from "./Greeting";
 import { Joining } from "./Joining";
-import { face, FACE, FLIGHT_MS, moving, sheets } from "./look";
+import { face, FACE, FLIGHT_MS, sheets } from "./look";
+import { moving } from "./motion";
 
 const FLIGHT = {
   duration: FLIGHT_MS,

@@ -29,7 +29,10 @@ const WRAP_TALK = [
   SAMPLE_WRAP_ASK,
 ];
 const LONG_RECORD = 2000;
-const SETTLE_MS = 10_000;
+const SETTLE_FIRST_MS = 10_000;
+const SETTLE_TALK_MS = 6_000;
+const SETTLE_PAGE_MS = 4_000;
+const SETTLE_RESIZE_MS = 4_000;
 const DROPS_MS = 4_000;
 const GROWS = 40;
 const FILM_MS = 12_000;
@@ -45,7 +48,8 @@ const DARK_TRIES = 120;
 const DARK_EVERY_MS = 250;
 const BUNDLED = "iOS Bundled";
 const FAILED = " ERROR ";
-const BUNDLE_TRIES = 600;
+const BUNDLE_EVERY_MS = 200;
+const BUNDLE_TRIES = 3000;
 const LOGGED_SIDE = 1200;
 const LOGGED_QUALITY = 70;
 const IOS_PAGES = [
@@ -83,6 +87,7 @@ type Shot = {
   readonly name: string;
   readonly asked: string;
   readonly text: string;
+  readonly settle: number;
   readonly resized?: string;
   readonly languages?: string;
   readonly films?: boolean;
@@ -203,19 +208,24 @@ function bundled(out: ReadableStream<Uint8Array>): Bundled {
         if (seen.count > count) {
           return;
         }
-        await Bun.sleep(1000);
+        await Bun.sleep(BUNDLE_EVERY_MS);
       }
       throw new Error("the app never took its bundle");
     },
   };
 }
 
-async function taken(udid: string, name: string): Promise<void> {
+async function logShot(name: string): Promise<void> {
   const shot = `${mobile}shots/${name}`;
-  await $`xcrun simctl io ${udid} screenshot ${shot}.png`;
   await $`sips -Z ${LOGGED_SIDE} -s format jpeg -s formatOptions ${LOGGED_QUALITY} ${shot}.png --out ${shot}.jpg`.quiet();
   const logged = Buffer.from(await Bun.file(`${shot}.jpg`).arrayBuffer());
   process.stdout.write(`shot ${name} ${logged.toString("base64")}\n`);
+}
+
+async function taken(udid: string, name: string): Promise<void> {
+  const shot = `${mobile}shots/${name}`;
+  await $`xcrun simctl io ${udid} screenshot ${shot}.png`;
+  await logShot(name);
 }
 
 type Take = { readonly at: number; readonly png: string };
@@ -278,13 +288,15 @@ async function dark(
   scratch: string,
 ): Promise<void> {
   const light = await shadeOf(`${mobile}shots/ios-${name}-light.png`, scratch);
-  const seen = `${scratch}/seen.png`;
+  const darkName = `ios-${name}-dark`;
+  const seen = `${mobile}shots/${darkName}.png`;
   await $`xcrun simctl ui ${udid} appearance dark`;
   let earlier = light;
   for (let tries = 0; tries < DARK_TRIES; tries += 1) {
     await $`xcrun simctl io ${udid} screenshot ${seen}`.quiet();
     const now = await shadeOf(seen, scratch);
     if (turnedDark(light, earlier, now)) {
+      await logShot(darkName);
       return;
     }
     earlier = now;
@@ -316,18 +328,35 @@ async function iosShot(): Promise<void> {
   const saying = (said: readonly string[]) =>
     said.map((words) => `&say=${encodeURIComponent(words)}`).join("");
   const shots: readonly Shot[] = [
-    { name: "chat", asked: talk.join(""), text: IOS_TEXT },
-    { name: "wrap", asked: saying(WRAP_TALK), text: IOS_TEXT },
+    {
+      name: "chat",
+      asked: talk.join(""),
+      text: IOS_TEXT,
+      settle: SETTLE_FIRST_MS,
+    },
+    {
+      name: "wrap",
+      asked: saying(WRAP_TALK),
+      text: IOS_TEXT,
+      settle: SETTLE_TALK_MS,
+    },
     {
       name: "places",
       asked: `${talk.join("")}&places=1`,
       text: IOS_TEXT,
+      settle: SETTLE_TALK_MS,
     },
-    { name: "long", asked: `&backlog=${String(LONG_RECORD)}`, text: IOS_TEXT },
+    {
+      name: "long",
+      asked: `&backlog=${String(LONG_RECORD)}`,
+      text: IOS_TEXT,
+      settle: SETTLE_TALK_MS,
+    },
     {
       name: "again",
       asked: `&backlog=${String(LONG_RECORD)}&drops=${String(DROPS_MS)}&grows=${String(GROWS)}`,
       text: IOS_TEXT,
+      settle: SETTLE_TALK_MS,
       films: true,
     },
     {
@@ -335,35 +364,57 @@ async function iosShot(): Promise<void> {
       asked: "&silent=1",
       languages: "(ko)",
       text: IOS_TEXT,
+      settle: SETTLE_PAGE_MS,
     },
-    { name: "wrap-big", asked: saying(WRAP_TALK), text: IOS_LARGER_TEXT },
+    {
+      name: "wrap-big",
+      asked: saying(WRAP_TALK),
+      text: IOS_LARGER_TEXT,
+      settle: SETTLE_TALK_MS,
+    },
     {
       name: "wrap-grew",
       asked: saying(WRAP_TALK),
       text: IOS_TEXT,
+      settle: SETTLE_TALK_MS,
       resized: IOS_LARGER_TEXT,
     },
     ...IOS_PAGES.map(({ name, route, pc }) => ({
       name,
       asked: `&route=${encodeURIComponent(route)}${pc}`,
       text: IOS_TEXT,
+      settle: SETTLE_PAGE_MS,
     })),
     {
       name: "usage-big-text",
       asked: `&route=${encodeURIComponent("/usage")}`,
       text: IOS_BIG_TEXT,
+      settle: SETTLE_PAGE_MS,
     },
     {
       name: "settings-big-text",
       asked: `&route=${encodeURIComponent("/settings")}`,
       text: IOS_BIG_TEXT,
+      settle: SETTLE_PAGE_MS,
     },
   ];
   const scratch = await mkdtemp(join(tmpdir(), "dotori-shade-"));
+  let sized: string | null = null;
   try {
-    for (const { name, asked, text, languages, resized, films } of shots) {
+    for (const {
+      name,
+      asked,
+      text,
+      settle,
+      languages,
+      resized,
+      films,
+    } of shots) {
       await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
-      await $`xcrun simctl ui ${udid} content_size ${text}`;
+      if (text !== sized) {
+        await $`xcrun simctl ui ${udid} content_size ${text}`;
+        sized = text;
+      }
       await $`xcrun simctl ui ${udid} appearance light`;
       const before = built.count;
       const url = `dotori://?sample=1${asked}`;
@@ -378,18 +429,20 @@ async function iosShot(): Promise<void> {
         await filmed(udid, name, scratch);
         continue;
       }
-      await Bun.sleep(SETTLE_MS);
+      await Bun.sleep(settle);
       if (resized !== undefined) {
         await $`xcrun simctl ui ${udid} content_size ${resized}`;
-        await Bun.sleep(SETTLE_MS);
+        sized = resized;
+        await Bun.sleep(SETTLE_RESIZE_MS);
       }
       await taken(udid, `ios-${name}-light`);
       await dark(udid, name, scratch);
-      await taken(udid, `ios-${name}-dark`);
     }
   } finally {
     await rm(scratch, { recursive: true, force: true });
-    await $`xcrun simctl ui ${udid} content_size ${IOS_TEXT}`;
+    if (sized !== IOS_TEXT) {
+      await $`xcrun simctl ui ${udid} content_size ${IOS_TEXT}`;
+    }
   }
   bundler.kill();
   if (built.failures > 0) {
