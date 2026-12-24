@@ -244,6 +244,7 @@ impl MapView {
 
     pub(super) fn zoom_buttons(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let said = &words().memory;
+        let common = &words().common;
         div()
             .absolute()
             .right(px(16.))
@@ -257,7 +258,7 @@ impl MapView {
             .shadow_sm()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
-                icon_button("map-zoom-in", PLUS_ICON, said.zoom_in, theme)
+                icon_button("map-zoom-in", PLUS_ICON, common.zoom_in, theme)
                     .in_tab_order(theme)
                     .on_click(cx.listener(|view, _, _, cx| {
                         let middle = view.bounds.center();
@@ -266,7 +267,7 @@ impl MapView {
                     })),
             )
             .child(
-                icon_button("map-zoom-out", MINUS_ICON, said.zoom_out, theme)
+                icon_button("map-zoom-out", MINUS_ICON, common.zoom_out, theme)
                     .in_tab_order(theme)
                     .on_click(cx.listener(|view, _, _, cx| {
                         let middle = view.bounds.center();

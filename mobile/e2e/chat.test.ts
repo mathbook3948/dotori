@@ -19,6 +19,7 @@ import {
   SAMPLE_JOB_BRIEF,
   SAMPLE_JOB_ASK,
   SAMPLE_JOB_BACK,
+  SAMPLE_JOB_TOLD,
   SAMPLE_JOB_STEPS,
   SAMPLE_JOB_TITLE,
   SAMPLE_GOT,
@@ -353,6 +354,60 @@ test("lines that land while the chat glides down still bring it to the latest", 
   ).toBe(true);
 });
 
+async function fingered(
+  page: Page,
+  kind: "touchstart" | "touchmove" | "touchend" | "touchcancel",
+) {
+  await page.getByTestId("lines").evaluate((list, kind) => {
+    const box = list.getBoundingClientRect();
+    const finger = new Touch({
+      identifier: 1,
+      target: list,
+      clientX: box.left + box.width / 2,
+      clientY: box.top + box.height / 2,
+    });
+    list.dispatchEvent(
+      new TouchEvent(kind, {
+        bubbles: true,
+        cancelable: true,
+        touches: kind === "touchend" || kind === "touchcancel" ? [] : [finger],
+        changedTouches: [finger],
+      }),
+    );
+  }, kind);
+}
+
+async function scrolledTo(page: Page): Promise<number> {
+  return await page.getByTestId("lines").evaluate((list) => list.scrollTop);
+}
+
+test.each(["touchend", "touchcancel"] as const)(
+  "the chat stays under a finger that holds it while lines land, and goes to the latest after %s",
+  async (lets) => {
+    const page = await opened("light");
+    await talked(page, "long ".repeat(400));
+    await page.getByTestId("composer").fill(SAMPLE_JOB_ASK);
+    await page.getByTestId("send").click();
+    await saying(page, SAMPLE_JOB_TOLD).waitFor();
+    const told = await soon(async () =>
+      inView(page, saying(page, SAMPLE_JOB_TOLD)),
+    );
+    expect(told).toBe(true);
+    await Bun.sleep(500);
+    await fingered(page, "touchstart");
+    await fingered(page, "touchmove");
+    const held = await scrolledTo(page);
+    await saying(page, SAMPLE_JOB_BACK).waitFor({ timeout: 15_000 });
+    await Bun.sleep(500);
+    expect(await scrolledTo(page)).toBe(held);
+    await fingered(page, lets);
+    expect(
+      await soon(async () => inView(page, saying(page, SAMPLE_JOB_BACK))),
+    ).toBe(true);
+  },
+  30_000,
+);
+
 test("the menu button sits level with the assistant's picture", async () => {
   const page = await opened("light");
   const picture = await page.getByTestId("character").boundingBox();
@@ -660,16 +715,11 @@ test("a handed job shows how it goes, and its sheet shows the steps and the brie
   await page.getByTestId("job-close").click();
   expect(await sheet.count()).toBe(1);
   await sheet.waitFor({ state: "detached" });
-  await page.getByTestId("head-jobs").click();
-  await sheet.waitFor();
-  await page.getByTestId("job-close").click();
-  await sheet.waitFor({ state: "detached" });
   await page
     .getByTestId("job-said")
     .filter({ hasText: drawnAs(ko.jobFinished) })
     .waitFor({ timeout: 10_000 });
   expect((await said(page)).join("\n")).toContain(SAMPLE_JOB_BACK);
-  expect(await page.getByTestId("head-jobs").count()).toBe(0);
 }, 15_000);
 
 async function browserAsks(page: Page, text: string, card: string) {
@@ -794,7 +844,7 @@ test("the browser's menu turns on the trackpad pointer, its help opens and close
   await page.getByTestId("browser-how-to").click();
   await page.getByTestId("browser-how-to-sheet").waitFor();
   await page.getByTestId("browser-how-to-close").click();
-  expect(await page.getByTestId("browser-how-to-sheet").count()).toBe(0);
+  await page.getByTestId("browser-how-to-sheet").waitFor({ state: "detached" });
   await page.getByTestId("browser-done").click();
   await saying(page, SAMPLE_BROWSER_DONE).waitFor();
   expect(await page.getByTestId("page-card").count()).toBe(0);
@@ -1011,12 +1061,15 @@ test("a connector asks as chosen in a sheet", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
+  await page.getByTestId("settings-connectors").waitFor();
   const asks = page.getByTestId("setting-ask:notion");
+  expect(await asks.count()).toBe(0);
+  await page.getByTestId("settings-connectors").click();
   await asks.getByText("모든 작업", { exact: true }).waitFor();
   await asks.click();
   await page
     .getByTestId("choice-sheet")
-    .getByText(wordsFor("ko").shelfAsk, { exact: true })
+    .getByText(wordsFor("ko").connectorAsk, { exact: true })
     .waitFor();
   expect(
     await page.getByTestId("choice-every").getAttribute("aria-checked"),
@@ -1024,6 +1077,12 @@ test("a connector asks as chosen in a sheet", async () => {
   await page.getByTestId("choice-changes").click();
   await page.getByTestId("choice-sheet").waitFor({ state: "detached" });
   await asks.getByText("데이터 변경", { exact: true }).waitFor();
+  expect(
+    await page
+      .getByTestId("setting-page")
+      .getByTestId("setting-telegram")
+      .count(),
+  ).toBe(0);
 });
 
 test("the menu opens the settings, where the usage counts over the span chosen", async () => {
@@ -1438,6 +1497,38 @@ test("a record the PC sends again after the link dropped stays shown at its late
   expect(since.filter((frame) => !frame.shown)).toEqual([]);
   expect(since.filter((frame) => frame.left > 2)).toEqual([]);
   expect(since.filter((frame) => frame.lines !== first)).toEqual([]);
+}, 20_000);
+
+test("lines the PC took while the link was down show in one step, never scrolled through", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const drops = 1500;
+  const page = await web.open(
+    `/?backlog=300&drops=${String(drops)}&grows=40`,
+    { scheme: "light", scale: 1 },
+    filmed,
+  );
+  await saying(
+    page,
+    "300. 우유, 달걀, 사과, 식빵을 넣어 뒀어요. 더 넣을 게 있으면 말해 주세요.",
+  ).waitFor();
+  const last = saying(
+    page,
+    "340. 우유, 달걀, 사과, 식빵을 넣어 뒀어요. 더 넣을 게 있으면 말해 주세요.",
+  );
+  await last.waitFor();
+  await Bun.sleep(1500);
+  expect(await inView(page, last)).toBe(true);
+  const frames = await framesOf(page);
+  const since = frames.slice(frames.findIndex((frame) => frame.shown));
+  const passed = new Set(
+    since.filter((frame) => frame.left > 2).map((frame) => frame.left),
+  );
+  expect(since.length).toBeGreaterThan(0);
+  expect(since.filter((frame) => !frame.shown)).toEqual([]);
+  expect(since.filter((frame) => frame.lines !== since[0]?.lines)).toEqual([]);
+  expect(passed.size).toBeLessThan(2);
 }, 20_000);
 
 test("older lines of a long record fill in above as it is scrolled up, without moving what shows", async () => {

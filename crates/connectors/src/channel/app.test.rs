@@ -325,6 +325,41 @@ async fn windows_hear_when_dotori_starts_and_stops_working() {
     );
 }
 
+fn pc(key: &str) -> Answerer {
+    Answerer::Pc(key.to_owned())
+}
+
+#[tokio::test]
+async fn work_shows_as_the_pc_that_answers_now_told_it_in_whichever_order_they_come() {
+    let (channel, _address, _inbox) = start().await;
+    channel.working(true);
+    assert!(channel.is_working(), "alone, this PC answers");
+
+    channel.working_elsewhere("first", true);
+    channel.answerer_changed(pc("first"));
+    assert!(channel.is_working(), "told before the PC was named");
+
+    channel.answerer_changed(pc("second"));
+    assert!(!channel.is_working(), "another PC answers now");
+    channel.working_elsewhere("first", true);
+    assert!(!channel.is_working(), "a late word of the PC before");
+    channel.working_elsewhere("second", true);
+    assert!(channel.is_working());
+
+    channel.answerer_changed(Answerer::Nobody);
+    assert!(!channel.is_working(), "no PC answers");
+    channel.answerer_changed(pc("second"));
+    assert!(channel.is_working(), "the same PC answers again");
+
+    channel.answerer_changed(Answerer::Here);
+    assert!(
+        !channel.is_working(),
+        "what this PC told before it lost its turn"
+    );
+    channel.working(true);
+    assert!(channel.is_working());
+}
+
 fn persona(name: &str) -> Persona {
     Persona {
         name: name.to_owned(),

@@ -659,12 +659,12 @@ pub(in crate::window) fn words_keeping_spaces(paragraph: &str) -> Vec<String> {
 
 /// The font the windows write in. It has a regular and a bold weight, so semibold text draws
 /// bold and medium text draws regular.
-pub(crate) const FONT: &str = "Kakao Small Sans";
+pub(crate) const FONT: &str = "Dotori Sans";
 
 /// The files of [`FONT`], which the windows load before they open.
 pub(crate) const FONT_FILES: [&[u8]; 2] = [
-    include_bytes!("../../fonts/KakaoSmallSans-Regular.ttf"),
-    include_bytes!("../../fonts/KakaoSmallSans-Bold.ttf"),
+    include_bytes!("../../fonts/DotoriSans-Regular.ttf"),
+    include_bytes!("../../fonts/DotoriSans-Bold.ttf"),
 ];
 
 /// [`FONT`] with its ligatures off, so `->` and `:-D` stay as typed.

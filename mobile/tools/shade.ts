@@ -3,6 +3,8 @@ const STILL = 2;
 const PLAIN = 0;
 const MASKED = 3;
 const MASKS = 54;
+const APART = 24;
+const SHARE = 200;
 
 function colors(read: DataView, each: number): readonly number[] {
   const packed = read.getUint32(30, true);
@@ -51,4 +53,17 @@ export function turnedDark(
   now: number,
 ): boolean {
   return now < light - DARKER && Math.abs(now - earlier) < STILL;
+}
+
+export function moved(before: Uint8Array, now: Uint8Array): boolean {
+  if (before.length !== now.length) {
+    return true;
+  }
+  let apart = 0;
+  for (let at = 0; at < now.length; at += 1) {
+    if (Math.abs((now[at] ?? 0) - (before[at] ?? 0)) > APART) {
+      apart += 1;
+    }
+  }
+  return apart * SHARE > now.length;
 }

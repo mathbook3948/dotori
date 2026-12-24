@@ -27,6 +27,9 @@ pub(crate) struct Common {
     pub(crate) copy: &'static str,
     /// The tooltip of the button that opens an address in the browser.
     pub(crate) open_in_browser: &'static str,
+    /// The tooltips of the buttons that zoom a map or a picture.
+    pub(crate) zoom_in: &'static str,
+    pub(crate) zoom_out: &'static str,
     /// The name of the theme DESIGN.md calls by the given name.
     pub(crate) theme: fn(&str) -> &'static str,
 }
@@ -49,6 +52,8 @@ pub(crate) const KOREAN: Common = Common {
     close: "닫기",
     copy: "복사",
     open_in_browser: "브라우저에서 열기",
+    zoom_in: "확대",
+    zoom_out: "축소",
     theme: |name| match name {
         "acorn" => "도토리",
         "graphite" => "그래파이트",
@@ -77,6 +82,8 @@ pub(crate) const ENGLISH: Common = Common {
     close: "Close",
     copy: "Copy",
     open_in_browser: "Open in the browser",
+    zoom_in: "Zoom in",
+    zoom_out: "Zoom out",
     theme: |name| match name {
         "acorn" => "Acorn",
         "graphite" => "Graphite",

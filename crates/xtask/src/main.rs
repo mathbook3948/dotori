@@ -8,6 +8,7 @@ mod caches;
 mod core_deps;
 mod design_tokens;
 mod docs;
+mod font;
 mod forbidden_chars;
 mod formats_kept;
 mod hooks;
@@ -36,6 +37,8 @@ fn main() -> ExitCode {
         "design-tokens" => design_tokens::check(&workspace_root),
         "design-write" => design_tokens::write(&workspace_root),
         "docs-write" => docs::write(&workspace_root),
+        "font" => font::check(&workspace_root),
+        "font-write" => font::write(&workspace_root),
         "secret-words" => secret_words::check(&workspace_root),
         "secret-words-write" => secret_words::write(&workspace_root),
         "systems" => systems::run(&workspace_root),
@@ -46,7 +49,7 @@ fn main() -> ExitCode {
         "release-run" => publish::check_source(std::env::args().nth(2)),
         _ => {
             eprintln!(
-                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|systems|publish|release-run <run id>|caches|requeue <run id>|starved <run id>>"
+                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|font|font-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|systems|publish|release-run <run id>|caches|requeue <run id>|starved <run id>>"
             );
             return ExitCode::from(2);
         }

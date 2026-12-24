@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - mobile/**
+      - crates/app/fonts/**
       - crates/core/**
       - crates/secret/**
       - crates/link/**
@@ -22,6 +23,7 @@ on:
   pull_request:
     paths:
       - mobile/**
+      - crates/app/fonts/**
       - crates/core/**
       - crates/secret/**
       - crates/link/**
@@ -104,6 +106,7 @@ jobs:
             -e '^mobile/tools/ubrn\.Cargo\.lock$' \
             -e '^mobile/[^/]+$' \
             -e '^mobile/(plugins|link|native|modules|ios)/' \
+            -e '^crates/app/fonts/' \
             -e '^(Cargo\.toml|mise\.toml|\.github/workflows/mobile\.yml)$' \
             <<<"$files" | grep -Ev '\.(test\.tsx?|md)$' || true)
           animated=$(grep -E '^mobile/(src|app)/.*\.tsx?$' <<<"$files" | grep -Ev '\.test\.tsx?$' \

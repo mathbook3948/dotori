@@ -52,9 +52,7 @@ pub(crate) struct Memory {
     pub(crate) me: &'static str,
     /// Where the owner's PCs meet on the map.
     pub(crate) pcs: &'static str,
-    /// The tooltips of the map's zoom buttons.
-    pub(crate) zoom_in: &'static str,
-    pub(crate) zoom_out: &'static str,
+    /// The tooltip of the map's button that brings the whole graph into view.
     pub(crate) fit: &'static str,
     /// The tooltip of the button that closes a fact on the map.
     pub(crate) close_fact: &'static str,
@@ -87,8 +85,6 @@ pub(crate) const KOREAN: Memory = Memory {
     as_map: "그래프로 보기",
     me: "나",
     pcs: "PC",
-    zoom_in: "확대",
-    zoom_out: "축소",
     fit: "한눈에 보기",
     close_fact: "닫기",
     overview: |records, facts| {
@@ -133,8 +129,6 @@ pub(crate) const ENGLISH: Memory = Memory {
     as_map: "Show as a graph",
     me: "Me",
     pcs: "PCs",
-    zoom_in: "Zoom in",
-    zoom_out: "Zoom out",
     fit: "Fit to view",
     close_fact: "Close",
     overview: |records, facts| {

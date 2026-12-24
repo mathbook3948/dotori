@@ -375,6 +375,9 @@ motion:
   greet:
     duration: 260ms
     timingFunction: ease-out
+  sheet:
+    duration: 500ms
+    timingFunction: ease-out
   step:
     duration: 240ms
     timingFunction: ease-out
@@ -406,7 +409,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - The owner's message is filled with `owner` and its words are `on-owner`. The two are chosen as a pair in each theme and look, so the owner's side reads apart from dotori's at a glance and the fill is as bright as its words allow: a bright orange under dark words in light acorn, a deep fill under white words elsewhere. The words stand at least 3.5:1 from the fill, and the fill shows on `canvas`. Words selected in it are marked at the strength of `selection` in whichever of `text` and `surface` lifts them further off the fill, or in their own color where that mark would not show on the fill, since `selection` would not show there.
 - `bubble` is a neutral shade of the canvas for quiet fills that must show on `surface`, such as code in dotori's words.
 - The main button is the `text` color filled in, with `canvas` words. Each screen has at most one, for the action the owner most likely takes next.
-- `primary` colors small marks only, such as a check by a chosen item, list bullets, a focused field's line and the ring of a control the keys reached. A mark drawn on `primary` would not stand out in every theme, so a filled mark such as a ticked checkbox takes the main button's colors. It never fills a large area or a button, and it is never text.
+- `primary` colors small marks only, such as a check by a chosen item, list bullets, the caret and the ring of a control the keys reached. A mark drawn on `primary` would not stand out in every theme, so a filled mark such as a ticked checkbox takes the main button's colors. It never fills a large area or a button, and it is never text.
 - `selection` is the background of selected text.
 - `ok`, `warn` and `danger` say a result worked, waits for the owner, or failed. Each has a `-soft` fill for a card that carries that meaning. They are used as words, icons and fills, never as dots.
 - Every color used for text reaches 4.5:1 against every background it sits on, placeholders included.
@@ -418,8 +421,8 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 ## Typography
 
-- The windows write in Kakao Small Sans, bundled with the app under the SIL Open Font License, with its ligatures off. Code uses the fixed-width font each OS has.
-- Kakao Small Sans has a regular and a bold weight, so a `fontWeight` of 600 draws bold.
+- The windows write in Dotori Sans, bundled with the app under the SIL Open Font License, with its ligatures off. It is Kakao Small Sans with one change: a jamo that stands alone, as in ㅋㅋ, is drawn at four fifths of its size with strokes as thick as before, so it sits level with the syllables around it. Code uses the fixed-width font each OS has.
+- Dotori Sans has a regular and a bold weight, so a `fontWeight` of 600 draws bold.
 - Everything in the conversation uses `body`, dotori's replies and the owner's messages alike, so both sides read at one size.
 - Headings are never colored.
 - Korean text breaks only between words, and words stand one space of their own font and size apart, rounded to a whole pixel, wherever they are drawn.
@@ -470,8 +473,9 @@ This file holds the tokens and the rules that every window follows. It does not 
 - In a switch, the raised segment or the knob slides to the new choice with `motion.switch`. The labels change at once.
 - Every part that scrolls glides with `motion.wheel` to where a turn of the mouse wheel sends it, and a turn that comes while it glides adds to where it is going. A trackpad moves it with the fingers, with no motion of its own.
 - Every part that scrolls shows a thin `muted` bar while it holds more than fits, and dragging the bar moves the part.
+- A sheet on the phone comes up from the bottom edge by its whole height with `motion.sheet` and goes down the same way. While a finger drags it, it stays under the finger, and what dims and blurs the screen behind follows how far up it is.
 - A link to another place scrolls there with `motion.glide`, so the owner sees where it leads instead of landing there at once.
-- Nothing bounces, overshoots or spins without a label, apart from dotori's character. Apart from `motion.working`, `motion.idle`, `motion.busy`, `motion.settle`, `motion.greet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
+- Nothing bounces, overshoots or spins without a label, apart from dotori's character. Apart from `motion.working`, `motion.idle`, `motion.busy`, `motion.settle`, `motion.greet`, `motion.sheet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
 - A click anywhere but a field takes the focus away from the field.
 - Tab and Shift+Tab move the focus through every field and everything that takes a click, in the order they are drawn, and never out of an open modal. A control the keys reached shows a `primary` ring `spacing.ring` wide just inside its edge, so whatever clips the control never cuts the ring alone, and Enter or Space presses it. Only the control that holds the focus itself shows one. A click shows no ring.
 - When the system asks for less motion, things change in place without moving.
@@ -531,7 +535,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 These parts are shared by every window. Build a screen from them before making a new one, and keep one drawing of each in code so every screen shows it the same way.
 
 - **Main button**: the `text` color filled in with `canvas` words, at most one per screen.
-- **Field**: a `canvas` fill on a `surface` card with at most one `caption` line under it. Only the focused field shows a `primary` outline. A field the owner must fix is ringed in `danger` with one `danger` line under it.
+- **Field**: a `canvas` fill on a `surface` card with at most one `caption` line under it. A field that holds the focus shows its caret and no line around it. A field the owner must fix is ringed in `danger` with one `danger` line under it.
 - **Value field**: an address, a code or a command the owner takes elsewhere sits on one line in a read-only field, code in the fixed-width font, with icon buttons inside it at its right, copy and open for an address, named in a tooltip rather than in words.
 - **Link**: a page outside the windows that words name is a link in `text` with a line under it, opening in the system's browser. It stays on one line with the words it touches, such as a particle after it.
 - **List row**: a title over one `muted` `caption` line that carries its facts, with the row's control at its right edge and a `line` between rows.

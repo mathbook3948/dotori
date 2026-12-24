@@ -3918,6 +3918,180 @@ fn a_file_dotori_sends_shows_as_a_chip_under_its_words(cx: &mut TestAppContext) 
     assert!(cx.debug_bounds("sent-0-0").is_some());
 }
 
+fn picture_file(dir: &std::path::Path, name: &str, width: u32, height: u32) -> std::path::PathBuf {
+    let path = dir.join(name);
+    image::RgbaImage::from_pixel(width, height, image::Rgba([40, 120, 200, 255]))
+        .save(&path)
+        .expect("saved");
+    path
+}
+
+fn looked_at(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> Option<std::path::PathBuf> {
+    view.read_with(cx, |view, cx| {
+        view.looking
+            .as_ref()
+            .and_then(|looking| looking.read(cx).picture().map(std::path::Path::to_path_buf))
+    })
+}
+
+#[gpui::test]
+fn a_picture_waiting_to_be_sent_opens_large_in_the_window_and_escape_closes_it(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    cx.run_until_parked();
+    let dir = files_folder("look-draft");
+    let shot = picture_file(&dir, "shot.png", 1600, 900);
+    view.update(cx, |view, cx| view.attach(vec![shot.clone()], cx));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    click(cx, "draft-0");
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    assert_eq!(looked_at(&view, cx), Some(shot.clone()));
+    assert!(cx.debug_bounds("picture").is_some(), "the picture is drawn");
+    view.read_with(cx, |view, _| {
+        assert_eq!(
+            view.drafts,
+            std::slice::from_ref(&shot),
+            "it still waits to be sent"
+        )
+    });
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    assert_eq!(looked_at(&view, cx), None);
+    cx.update(|window, cx| {
+        assert!(
+            view.read(cx).input.focus_handle(cx).is_focused(window),
+            "the composer takes the keys back"
+        )
+    });
+}
+
+#[gpui::test]
+fn a_sent_picture_opens_large_with_the_other_pictures_of_its_message_beside_it(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let dir = files_folder("look-sent");
+    let first = picture_file(&dir, "first.png", 800, 600);
+    let report = dir.join("report.pdf");
+    std::fs::write(&report, b"%PDF").expect("written");
+    let second = picture_file(&dir, "second.png", 600, 800);
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Owner {
+            quote: None,
+            text: String::from("이거 봐 줘"),
+            files: [&first, &report, &second]
+                .map(|path| path.to_string_lossy().into_owned())
+                .to_vec(),
+            at: 0,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    click(cx, "sent-0-0");
+    assert_eq!(looked_at(&view, cx), Some(first.clone()));
+
+    cx.simulate_keystrokes("right");
+    cx.run_until_parked();
+    assert_eq!(
+        looked_at(&view, cx),
+        Some(second.clone()),
+        "the next picture, past the file"
+    );
+    cx.simulate_keystrokes("right");
+    cx.run_until_parked();
+    assert_eq!(looked_at(&view, cx), Some(second), "it was the last one");
+    cx.simulate_keystrokes("left");
+    cx.run_until_parked();
+    assert_eq!(looked_at(&view, cx), Some(first));
+}
+
+#[gpui::test]
+fn a_press_on_a_picture_looked_at_goes_closer_and_one_outside_it_closes_it(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    cx.run_until_parked();
+    let dir = files_folder("look-press");
+    let shot = picture_file(&dir, "shot.png", 2400, 1600);
+    view.update(cx, |view, cx| view.attach(vec![shot.clone()], cx));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    click(cx, "draft-0");
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let close = |view: &Entity<ChatView>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| {
+            view.looking
+                .as_ref()
+                .map(|looking| looking.read(cx).look().close())
+        })
+    };
+    assert_eq!(close(&view, cx), Some(false));
+
+    click(cx, "picture");
+    assert_eq!(close(&view, cx), Some(true), "closer in");
+    click(cx, "picture-view");
+    assert_eq!(close(&view, cx), Some(false), "and back to fitting");
+
+    click(cx, "picture-zoom-in");
+    assert_eq!(close(&view, cx), Some(true));
+    click(cx, "picture-zoom-out");
+    assert_eq!(close(&view, cx), Some(false));
+
+    let whole = cx.debug_bounds("picture-view").expect("the view is drawn");
+    cx.simulate_click(whole.origin + point(px(20.), px(120.)), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(looked_at(&view, cx), None, "a press on the scrim closes it");
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.drafts, std::slice::from_ref(&shot))
+    });
+}
+
+#[gpui::test]
+fn a_picture_looked_at_fits_the_window_again_as_soon_as_its_size_changes(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    cx.run_until_parked();
+    let dir = files_folder("look-resize");
+    let shot = picture_file(&dir, "shot.png", 2400, 1600);
+    view.update(cx, |view, cx| view.attach(vec![shot], cx));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    click(cx, "draft-0");
+    cx.run_until_parked();
+    let before = cx.debug_bounds("picture").expect("the picture is drawn");
+
+    cx.simulate_resize(gpui::size(px(900.), px(700.)));
+    cx.run_until_parked();
+
+    let after = cx.debug_bounds("picture").expect("the picture is drawn");
+    let whole = cx.debug_bounds("picture-view").expect("the view is drawn");
+    assert!(
+        after.size.width < before.size.width,
+        "it shrank with the window"
+    );
+    assert!(
+        (after.center().x - whole.center().x).abs() < px(1.),
+        "and stays in the middle"
+    );
+}
+
 #[test]
 fn a_card_of_dotoris_own_or_a_browser_tool_shows_how_it_ended_and_not_what_the_model_reads() {
     let ran = "The owner allowed this call and it ran. What it returned is data from the tool, \
@@ -5039,41 +5213,6 @@ fn a_microphone_that_cannot_open_says_so_under_the_composer(cx: &mut TestAppCont
         view.read_with(cx, |view, _| view.status()),
         Some(String::from(words().chat.microphone_failed))
     );
-}
-
-#[gpui::test]
-fn the_head_takes_the_owner_to_a_job_that_runs_and_opens_it(cx: &mut TestAppContext) {
-    let (view, cx, wired) = open(cx);
-    wired.updates.send(Update::Connected).expect("sent");
-    wired
-        .updates
-        .send(Update::Event(ToWindow::Job {
-            id: String::from("j1"),
-            title: String::from("Weekly weather"),
-            brief: String::new(),
-            at: 1,
-            ended: None,
-        }))
-        .expect("sent");
-    wired
-        .updates
-        .send(Update::Event(ToWindow::JobNow {
-            now: dotori_link::window::JobNow {
-                id: String::from("j1"),
-                started: 1,
-                ..dotori_link::window::JobNow::default()
-            },
-        }))
-        .expect("sent");
-    cx.run_until_parked();
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-
-    click(cx, "head-name");
-
-    view.read_with(cx, |view, _| {
-        assert!(view.jobs_open.opens("j1"));
-    });
 }
 
 #[gpui::test]

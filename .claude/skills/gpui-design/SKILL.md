@@ -28,7 +28,7 @@ A value that is not a token is a new token: add it to `DESIGN.md` first, in ever
 - Motion uses GPUI's `with_animation` with the duration of the `motion` token. `ease-out` is `ease_out_quint()` (a constructor you call) and `ease-in-out` is `ease_in_out`. Nothing bounces.
 - A state that waits on a disk or the network is drawn at once as waiting, and the work runs off the drawing thread.
 - No status dots, no borders around cards or buttons (a `rim` along a card's top edge in the dark look is the exception), no gradients, no glows, sparkles or emoji icons, no colored side stripes. Windows are solid: cards and fields are `surface` with the soft shadow from `surface.rs`, and the main button is the text color filled in. The top strip, window buttons and resize edges come from `chrome.rs`, so both windows share them.
-- A line around a field, such as the focus or error ring, is `framed` with `hairline` from `surface.rs`, never `border_1`. A one point border falls on half pixels at 150% and GPUI draws one side thicker.
+- A line around a field, such as the error ring, is `framed` with `hairline` from `surface.rs`, never `border_1`. A one point border falls on half pixels at 150% and GPUI draws one side thicker.
 
 ## 4. Look at the real window
 

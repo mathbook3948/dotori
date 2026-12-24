@@ -43,6 +43,7 @@ use crate::window::pages::PANE_GAP;
 use crate::window::parts::prose;
 use crate::window::parts::thinking;
 use crate::window::parts::typeface;
+use crate::window::surface::Outline;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -554,22 +555,6 @@ fn label(theme: &Theme, words: &'static str) -> Div {
         .child(words)
 }
 
-fn ring(
-    theme: &Theme,
-    window: &Window,
-    input: &Entity<TextInput>,
-    cx: &App,
-    alarm: bool,
-) -> Option<gpui::Hsla> {
-    if alarm {
-        Some(theme.danger.into())
-    } else if input.focus_handle(cx).is_focused(window) && window.is_window_active() {
-        Some(theme.primary.into())
-    } else {
-        None
-    }
-}
-
 #[derive(Clone, Copy)]
 enum Ground {
     /// The window's canvas, as on the join step, where a field is a card.
@@ -590,7 +575,8 @@ fn field(
     let focus = input.focus_handle(cx);
     let width = hairline(window);
     framed(
-        ring(theme, window, input, cx, alarm),
+        theme,
+        Outline::of_field(alarm),
         FIELD - width,
         width,
         div()

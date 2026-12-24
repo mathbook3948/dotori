@@ -76,6 +76,14 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - if: needs.scope.outputs.rust != 'false'
         run: mise run check
+      - name: Start dotori from the Mac app bundle, where macOS reads what no test sets
+        if: runner.os == 'macOS' && needs.scope.outputs.rust != 'false'
+        run: |
+          cargo build --locked --package dotori
+          mkdir carried
+          cp LICENSE-MIT LICENSE-APACHE carried/
+          .github/scripts/mac-image.sh v0.0.0 target/debug
+          .github/scripts/mac-starts.sh dotori-v0.0.0-macos-arm64.dmg
       - name: Lint the build for a server without a desktop, which only Linux has
         if: runner.os == 'Linux' && needs.scope.outputs.rust != 'false'
         run: mise run server
