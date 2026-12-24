@@ -26,7 +26,7 @@ export function PageHead({
   }
 
   return (
-    <View style={styles.head}>
+    <View pointerEvents="box-none" style={styles.head}>
       <View
         pointerEvents="none"
         style={[
