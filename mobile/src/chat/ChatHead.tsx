@@ -19,7 +19,13 @@ export function ChatHead({
 
   return (
     <View testID="head" style={styles.head} pointerEvents="box-none">
-      <Glass styles={styles} scheme={scheme} shape="plate" behind={behind}>
+      <Glass
+        styles={styles}
+        scheme={scheme}
+        shape="plate"
+        behind={behind}
+        testID="plate"
+      >
         <Character
           side={HEAD}
           ground={palettes[scheme].canvas}

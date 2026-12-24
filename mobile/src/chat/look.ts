@@ -34,7 +34,7 @@ export const COPY_BUTTON = 40;
 const COMPOSER_EDGE = spacing.sm;
 const COMPOSER_RADIUS = rounded.composer + COMPOSER_EDGE - spacing.xs;
 export const PLATE = size.picture + spacing.sm;
-export const MENU_TOP = spacing.xs + (PLATE - MENU_BUTTON) / 2;
+export const HEAD_TOP = spacing.md;
 export const MENU_WIDTH = 220;
 export const MENU_ROW = 44;
 export const PLACES_WIDTH = 304;
@@ -494,7 +494,7 @@ function sheet(scheme: Scheme) {
       paddingBottom: spacing.sm,
     },
     dayText: { color: palette.muted, ...typography.caption, fontWeight: 500 },
-    head: { alignItems: "center", paddingTop: spacing.xs, gap: spacing.xs },
+    head: { alignItems: "center", paddingTop: HEAD_TOP, gap: spacing.xs },
     plate: {
       width: PLATE,
       height: PLATE,
@@ -503,7 +503,7 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.full,
     },
     headFloat: { position: "absolute", top: 0, left: 0, right: 0 },
-    menuSpot: { position: "absolute", left: spacing.lg, top: MENU_TOP },
+    menuSpot: { position: "absolute", left: spacing.lg, top: HEAD_TOP },
     roundButton: {
       width: MENU_BUTTON,
       height: MENU_BUTTON,
@@ -1303,6 +1303,6 @@ export type Sheet = ReturnType<typeof sheet>;
 
 export const sheets = { light: sheet("light"), dark: sheet("dark") };
 
-export const HEAD = PLATE - 2 * spacing.sm;
+export const HEAD = size.picture;
 
 export const head = moves(HEAD);
