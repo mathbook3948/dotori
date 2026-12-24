@@ -271,3 +271,24 @@ invalid:
   - '<View>{props.count}{props.name}</View>'
   - '<Pressable>{words.send}</Pressable>'
   - '<View>{`${count}`}</View>'
+---
+id: component-files-export-components-only
+valid:
+  - 'export function Row() { return null; }'
+  - 'export function useSiding() { return null; }'
+  - 'export type Siding = { readonly open: boolean };'
+  - 'export type { Item } from "./store";'
+invalid:
+  - 'export const settings = { initialRouteName: "index" } as const;'
+  - 'export function logoOf(name: string) { return name; }'
+  - 'export { logoOf };'
+---
+id: no-call-in-use-ref
+valid:
+  - 'const track = useRef<Track | null>(null);'
+  - 'const count = useRef(0);'
+  - 'const held = useRef<Point | null>(null);'
+invalid:
+  - 'const track = useRef(createTrack());'
+  - 'const track = useRef<Track>(createTrack());'
+  - 'const seen = useRef(new Set<string>());'

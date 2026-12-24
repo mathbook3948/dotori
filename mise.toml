@@ -80,6 +80,7 @@ run = [
   "bun check -p tsconfig.app.json",
   "bun checks/tidy.ts",
   "bun checks/compiler.ts",
+  "bun checks/shape.ts",
   "bun tools/theme.ts --check",
   "bun test ./src ./checks ./plugins",
 ]
