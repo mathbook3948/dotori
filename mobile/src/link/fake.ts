@@ -580,7 +580,7 @@ export function fakeLink(
       const hits = SAMPLE_PAST_NEWEST.flatMap(({ id, nth, line }) => {
         const said = line.text.toLowerCase();
         const from = said.indexOf(words[0] ?? "");
-        return typed && words.every((word) => said.includes(word))
+        return typed && words.every((word) => said.indexOf(word) >= 0)
           ? [
               {
                 id: line.id,

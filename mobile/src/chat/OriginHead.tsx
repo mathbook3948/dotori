@@ -3,20 +3,7 @@ import { Text, View } from "react-native";
 import type { Origin } from "../link/link";
 import { palettes, type Scheme } from "../theme";
 import { ICON_SMALL, type Sheet } from "./look";
-import type { Head } from "./origin";
-
-type Glyph = keyof typeof Ionicons.glyphMap;
-
-const LOGOS: ReadonlyMap<string, Glyph> = new Map<string, Glyph>([
-  ["slack", "logo-slack"],
-  ["discord", "logo-discord"],
-  ["telegram", "paper-plane-outline"],
-  ["routine", "alarm-outline"],
-]);
-
-export function logoOf(channel: string): Glyph | null {
-  return LOGOS.get(channel) ?? null;
-}
+import { logoOf, type Head } from "./origin";
 
 export function OriginHead({
   origin,
@@ -101,8 +88,8 @@ function Logo({
   readonly channel: string;
   readonly scheme: Scheme;
 }) {
-  const glyph = LOGOS.get(channel);
-  return glyph === undefined ? null : (
+  const glyph = logoOf(channel);
+  return glyph === null ? null : (
     <Ionicons name={glyph} size={ICON_SMALL} color={palettes[scheme].muted} />
   );
 }

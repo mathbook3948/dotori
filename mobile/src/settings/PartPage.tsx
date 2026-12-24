@@ -254,6 +254,69 @@ function Lines({
   );
 }
 
+function InputSettingRow({
+  row,
+  part,
+  away,
+  value,
+  scheme,
+}: {
+  readonly row: SettingsRow;
+  readonly part: SettingsPart;
+  readonly away: boolean;
+  readonly value: Extract<
+    SettingsRow["value"],
+    { readonly kind: "text" | "secret" }
+  >;
+  readonly scheme: Scheme;
+}) {
+  const styles = pageSheets[scheme];
+  const palette = palettes[scheme];
+  const [typed, setTyped] = useState<string | null>(null);
+
+  function kept() {
+    if (typed !== null) {
+      settings.set(part, row.id, typed);
+      setTyped(null);
+    }
+  }
+
+  const secret = value.kind === "secret";
+  const shown = value.kind === "text" ? value.text : "";
+  const blank =
+    value.kind === "text"
+      ? value.blank
+      : value.set
+        ? words.secretKept
+        : words.secretNone;
+
+  return (
+    <View style={styles.row}>
+      <Named label={row.label} under={row.under} />
+      <TextInput
+        testID={`setting-${row.id}`}
+        accessibilityLabel={row.label}
+        value={typed ?? shown}
+        onChangeText={setTyped}
+        onBlur={kept}
+        onSubmitEditing={kept}
+        editable={!away}
+        maxLength={value.kind === "text" ? value.longest : undefined}
+        secureTextEntry={secret}
+        placeholder={blank}
+        placeholderTextColor={palette.muted}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType={
+          value.kind === "text" && value.digits ? "number-pad" : "default"
+        }
+        returnKeyType="done"
+        style={styles.input}
+      />
+    </View>
+  );
+}
+
 export function SettingRow({
   row,
   part,
@@ -267,17 +330,7 @@ export function SettingRow({
   readonly choose?: () => void;
   readonly scheme: Scheme;
 }) {
-  const styles = pageSheets[scheme];
-  const palette = palettes[scheme];
-  const [typed, setTyped] = useState<string | null>(null);
   const { value } = row;
-
-  function kept() {
-    if (typed !== null) {
-      settings.set(part, row.id, typed);
-      setTyped(null);
-    }
-  }
 
   if (value.kind === "choice") {
     const chosen = value.options.find((option) => option.id === value.chosen);
@@ -296,38 +349,14 @@ export function SettingRow({
     );
   }
   if (value.kind === "text" || value.kind === "secret") {
-    const secret = value.kind === "secret";
-    const shown = value.kind === "text" ? value.text : "";
-    const blank =
-      value.kind === "text"
-        ? value.blank
-        : value.set
-          ? words.secretKept
-          : words.secretNone;
     return (
-      <View style={styles.row}>
-        <Named label={row.label} under={row.under} />
-        <TextInput
-          testID={`setting-${row.id}`}
-          accessibilityLabel={row.label}
-          value={typed ?? shown}
-          onChangeText={setTyped}
-          onBlur={kept}
-          onSubmitEditing={kept}
-          editable={!away}
-          maxLength={value.kind === "text" ? value.longest : undefined}
-          secureTextEntry={secret}
-          placeholder={blank}
-          placeholderTextColor={palette.muted}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType={
-            value.kind === "text" && value.digits ? "number-pad" : "default"
-          }
-          returnKeyType="done"
-          style={styles.input}
-        />
-      </View>
+      <InputSettingRow
+        row={row}
+        part={part}
+        away={away}
+        value={value}
+        scheme={scheme}
+      />
     );
   }
   if (value.kind === "link") {

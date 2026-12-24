@@ -92,3 +92,15 @@ invalid:
   - 'const { Segmenter } = Intl;'
   - 'const words = new Intl["Segmenter"]("ko");'
   - 'const found = new RegExp(pattern, "gd");'
+---
+id: no-array-includes-in-loop
+valid:
+  - 'const dropped = new Set(gone); known.filter((pc) => !dropped.has(pc.key));'
+  - 'const kept = rows.filter((row) => row.text.includes(query));'
+  - 'const kept = words.filter((word) => word.includes(query));'
+  - 'for (const pair of pairs) { if (pair.includes("=")) {} }'
+  - 'if (!asked.includes(part)) {}'
+invalid:
+  - 'known.filter((pc) => !gone.includes(pc.key));'
+  - 'pcs.flatMap(({ key }) => (gone.includes(key) ? [] : [key]));'
+  - 'for (const pc of known) { if (gone.includes(pc.key)) {} }'

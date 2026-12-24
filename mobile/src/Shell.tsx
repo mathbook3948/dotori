@@ -8,8 +8,6 @@ import { notices } from "./notices";
 import { persona } from "./persona";
 import { speech } from "./speech";
 
-export const settings = { initialRouteName: "index" } as const;
-
 const browserHeld = {
   focus: () => browser.hold(true),
   blur: () => browser.hold(false),

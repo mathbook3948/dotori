@@ -47,6 +47,56 @@ export function PastPage() {
   );
 }
 
+type RunTrack = {
+  brought: boolean;
+  first: string;
+  height: number;
+  offset: number;
+  room: number;
+};
+
+function bringSought(
+  track: RunTrack,
+  at: number,
+  rows: FlatList<PastLine> | null,
+) {
+  if (at < 0 || track.brought) {
+    return;
+  }
+  track.brought = true;
+  rows?.scrollToIndex({
+    index: at,
+    viewPosition: SOUGHT_AT,
+    animated: false,
+  });
+}
+
+function fillShort(track: RunTrack) {
+  if (track.brought && track.room > 0 && track.height <= track.room) {
+    find.older();
+    find.newer();
+  }
+}
+
+function resizeRun(
+  track: RunTrack,
+  first: string,
+  height: number,
+  at: number,
+  rows: FlatList<PastLine> | null,
+) {
+  if (!KEEPS_PLACE && track.brought && first !== track.first) {
+    rows?.scrollToOffset({
+      offset: track.offset + height - track.height,
+      animated: false,
+    });
+  }
+  track.first = first;
+  track.height = height;
+  bringSought(track, at, rows);
+  fillShort(track);
+}
+
 function Run({ opened }: { readonly opened: Opened }) {
   const scheme = useScheme();
   const styles = sheets[scheme];
@@ -54,48 +104,19 @@ function Run({ opened }: { readonly opened: Opened }) {
   const head = useHeadRoom();
   const { rooms } = useSyncExternalStore(chat.subscribe, chat.snapshot);
   const rows = useRef<FlatList<PastLine>>(null);
-  const brought = useRef(false);
-  const kept = useRef({ first: "", height: 0, offset: 0, room: 0 });
+  const track = useRef<RunTrack>({
+    brought: false,
+    first: "",
+    height: 0,
+    offset: 0,
+    room: 0,
+  });
   const sought = soughtLine(opened);
   const at = opened.lines.findIndex((said) => said.line.id === sought);
   const days = daysOf(
     opened.lines.map((said) => said.line),
     new Date(),
   );
-
-  function bring() {
-    if (at < 0 || brought.current) {
-      return;
-    }
-    brought.current = true;
-    rows.current?.scrollToIndex({
-      index: at,
-      viewPosition: SOUGHT_AT,
-      animated: false,
-    });
-  }
-
-  function fill() {
-    const { height, room } = kept.current;
-    if (brought.current && room > 0 && height <= room) {
-      find.older();
-      find.newer();
-    }
-  }
-
-  function sized(_width: number, height: number) {
-    const first = opened.lines[0]?.line.id ?? "";
-    const was = kept.current;
-    if (!KEEPS_PLACE && brought.current && first !== was.first) {
-      rows.current?.scrollToOffset({
-        offset: was.offset + height - was.height,
-        animated: false,
-      });
-    }
-    kept.current = { ...was, first, height };
-    bring();
-    fill();
-  }
 
   return (
     <FlatList
@@ -108,35 +129,37 @@ function Run({ opened }: { readonly opened: Opened }) {
       maintainVisibleContentPosition={
         KEEPS_PLACE ? { minIndexForVisible: 0 } : undefined
       }
-      onContentSizeChange={sized}
+      onContentSizeChange={(_width, height) =>
+        resizeRun(
+          track.current,
+          opened.lines[0]?.line.id ?? "",
+          height,
+          at,
+          rows.current,
+        )
+      }
       onLayout={(event) => {
-        kept.current = {
-          ...kept.current,
-          room: event.nativeEvent.layout.height,
-        };
-        fill();
+        track.current.room = event.nativeEvent.layout.height;
+        fillShort(track.current);
       }}
       onScroll={(event) => {
-        kept.current = {
-          ...kept.current,
-          offset: event.nativeEvent.contentOffset.y,
-        };
+        track.current.offset = event.nativeEvent.contentOffset.y;
       }}
       scrollEventThrottle={16}
       onScrollToIndexFailed={(failed) => {
-        brought.current = false;
+        track.current.brought = false;
         rows.current?.scrollToOffset({
           offset: failed.averageItemLength * failed.index,
           animated: false,
         });
       }}
       onStartReached={() => {
-        if (brought.current) {
+        if (track.current.brought) {
           find.older();
         }
       }}
       onEndReached={() => {
-        if (brought.current) {
+        if (track.current.brought) {
           find.newer();
         }
       }}

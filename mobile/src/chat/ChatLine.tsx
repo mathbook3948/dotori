@@ -1,12 +1,17 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRef, useSyncExternalStore, type ComponentRef } from "react";
+import {
+  useRef,
+  useSyncExternalStore,
+  type ComponentRef,
+  type Ref,
+} from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import {
   GestureDetector,
   useLongPressGesture,
 } from "react-native-gesture-handler";
 import type { Line, Quote, Room, SentFile } from "../link/link";
-import { headOf, headSaid } from "./origin";
+import { headOf, headSaid, type Head } from "./origin";
 import { OriginHead } from "./OriginHead";
 import { roomKey, type Frame, type Point, type Sought } from "./store";
 import { palettes, type Scheme } from "../theme";
@@ -30,6 +35,101 @@ const HOLD_MS = 320;
 function unquoted() {}
 
 function unheld() {}
+
+function lineSummary(
+  line: Line,
+  rooms: ReadonlyMap<string, Room | null>,
+  assistantName: string,
+): { readonly head: Head | null; readonly label: string } {
+  const { origin } = line;
+  const head =
+    origin === null
+      ? null
+      : headOf(
+          origin,
+          line.speaker,
+          rooms.get(roomKey(origin.channel, origin.place)) ?? null,
+        );
+  const by =
+    head !== null
+      ? headSaid(head)
+      : line.speaker === "owner"
+        ? words.me
+        : assistantName;
+  const what = [line.text, ...line.files.map((file) => file.name)]
+    .filter((part) => part !== "")
+    .join(", ");
+  return { head, label: `${by}, ${what}` };
+}
+
+function LineContent({
+  ref,
+  line,
+  head,
+  pictures,
+  styles,
+  scheme,
+  onQuote,
+}: {
+  readonly ref: Ref<ComponentRef<typeof View>>;
+  readonly line: Line;
+  readonly head: Head | null;
+  readonly pictures: ReadonlyMap<string, string>;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+  readonly onQuote: (quote: Quote) => void;
+}) {
+  const blank = line.text.trim() === "";
+
+  return (
+    <View
+      style={line.speaker === "owner" ? styles.ownerSide : styles.assistantSide}
+    >
+      {line.origin === null || head === null ? null : (
+        <OriginHead
+          origin={line.origin}
+          head={head}
+          styles={styles}
+          scheme={scheme}
+        />
+      )}
+      {line.quote === null ? null : (
+        <Quoted
+          quote={line.quote}
+          styles={styles}
+          scheme={scheme}
+          onQuote={onQuote}
+        />
+      )}
+      {line.files.length === 0 ? null : (
+        <View style={styles.sentFiles}>
+          {line.files.map((file) => (
+            <SentChip
+              key={file.id}
+              file={file}
+              picture={pictures.get(file.id) ?? null}
+              onLook={() => chat.look(seenAmong(line.files, pictures), file.id)}
+              styles={styles}
+              scheme={scheme}
+            />
+          ))}
+        </View>
+      )}
+      <View
+        ref={ref}
+        style={
+          blank
+            ? styles.noBubble
+            : line.speaker === "owner"
+              ? styles.ownerBubble
+              : styles.assistantBubble
+        }
+      >
+        {blank ? null : <Said line={line} styles={styles} />}
+      </View>
+    </View>
+  );
+}
 
 export function ChatLine({
   line,
@@ -56,25 +156,7 @@ export function ChatLine({
 }) {
   const bubble = useRef<ComponentRef<typeof View>>(null);
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
-  const { origin } = line;
-  const head =
-    origin === null
-      ? null
-      : headOf(
-          origin,
-          line.speaker,
-          rooms.get(roomKey(origin.channel, origin.place)) ?? null,
-        );
-  const by =
-    head !== null
-      ? headSaid(head)
-      : line.speaker === "owner"
-        ? words.me
-        : look.name;
-  const what = [line.text, ...line.files.map((file) => file.name)]
-    .filter((part) => part !== "")
-    .join(", ");
-  const blank = line.text.trim() === "";
+  const { head, label } = lineSummary(line, rooms, look.name);
   const acts = still ? [] : actsOn(line, onQuote);
 
   const press = useLongPressGesture({
@@ -107,7 +189,7 @@ export function ChatLine({
         heldBy={press}
         onPulled={!still && quotable(line) ? () => chat.reply(line) : null}
         said={{
-          label: `${by}, ${what}`,
+          label,
           actions: acts.map((act) => ({ name: act.id, label: act.label })),
           onAction: (name) => acts.find((act) => act.id === name)?.act(),
         }}
@@ -121,56 +203,15 @@ export function ChatLine({
           />
         )}
         <GestureDetector gesture={press}>
-          <View
-            style={
-              line.speaker === "owner" ? styles.ownerSide : styles.assistantSide
-            }
-          >
-            {origin === null || head === null ? null : (
-              <OriginHead
-                origin={origin}
-                head={head}
-                styles={styles}
-                scheme={scheme}
-              />
-            )}
-            {line.quote === null ? null : (
-              <Quoted
-                quote={line.quote}
-                styles={styles}
-                scheme={scheme}
-                onQuote={onQuote}
-              />
-            )}
-            {line.files.length === 0 ? null : (
-              <View style={styles.sentFiles}>
-                {line.files.map((file) => (
-                  <SentChip
-                    key={file.id}
-                    file={file}
-                    picture={pictures.get(file.id) ?? null}
-                    onLook={() =>
-                      chat.look(seenAmong(line.files, pictures), file.id)
-                    }
-                    styles={styles}
-                    scheme={scheme}
-                  />
-                ))}
-              </View>
-            )}
-            <View
-              ref={bubble}
-              style={
-                blank
-                  ? styles.noBubble
-                  : line.speaker === "owner"
-                    ? styles.ownerBubble
-                    : styles.assistantBubble
-              }
-            >
-              {blank ? null : <Said line={line} styles={styles} />}
-            </View>
-          </View>
+          <LineContent
+            ref={bubble}
+            line={line}
+            head={head}
+            pictures={pictures}
+            styles={styles}
+            scheme={scheme}
+            onQuote={onQuote}
+          />
         </GestureDetector>
       </Pulled>
     </>

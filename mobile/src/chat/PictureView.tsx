@@ -38,6 +38,60 @@ const SETTLE = {
   easing: Easing.out(Easing.cubic),
 };
 
+type PictureTrack = {
+  view: Shown;
+  pinching: boolean;
+  drag: Drag;
+};
+
+function updateSlide(
+  track: PictureTrack,
+  area: Area | null,
+  changeX: number,
+  changeY: number,
+  translationY: number,
+  show: (next: Shown) => void,
+  pullDown: (y: number) => void,
+) {
+  if (area === null || track.pinching) {
+    return;
+  }
+  if (track.drag === "closer") {
+    show(panned(track.view, { x: changeX, y: changeY }, area));
+  } else if (track.drag === "rest") {
+    pullDown(Math.max(0, translationY));
+  }
+}
+
+function endSlide(
+  track: PictureTrack,
+  translationX: number,
+  translationY: number,
+  canceled: boolean,
+  reset: () => void,
+  settle: () => void,
+) {
+  const end = dragEnd(
+    track.drag,
+    track.view.zoom,
+    { x: translationX, y: translationY },
+    canceled || track.pinching,
+  );
+  track.drag = "none";
+  if (end.kind === "leave") {
+    chat.lookAway();
+  } else if (end.kind === "beside") {
+    reset();
+    chat.lookBeside(end.by);
+  } else if (end.kind === "settle") {
+    settle();
+  }
+}
+
+function toggleZoom(current: Shown, x: number, y: number, area: Area): Shown {
+  return current.zoom > 1 ? WHOLE : zoomed(WHOLE, { x, y }, CLOSER, area);
+}
+
 export function PictureView({
   looked,
   styles,
@@ -50,9 +104,11 @@ export function PictureView({
   readonly behind: RefObject<ComponentRef<typeof View> | null>;
 }) {
   const picture = looked.pictures[looked.at];
-  const view = useRef<Shown>(WHOLE);
-  const pinching = useRef(false);
-  const drag = useRef<Drag>("none");
+  const track = useRef<PictureTrack>({
+    view: WHOLE,
+    pinching: false,
+    drag: "none",
+  });
   const zoom = useSharedValue(1);
   const shiftX = useSharedValue(0);
   const shiftY = useSharedValue(0);
@@ -67,7 +123,7 @@ export function PictureView({
   }));
 
   function show(next: Shown) {
-    view.current = next;
+    track.current.view = next;
     zoom.set(next.zoom);
     shiftX.set(next.x);
     shiftY.set(next.y);
@@ -76,20 +132,20 @@ export function PictureView({
   function laid(event: LayoutChangeEvent) {
     const { width, height } = event.nativeEvent.layout;
     setArea({ width, height });
-    show(kept(view.current, { width, height }));
+    show(kept(track.current.view, { width, height }));
   }
 
   const pinch = usePinchGesture({
     runOnJS: true,
     onActivate() {
-      pinching.current = true;
-      drag.current = "none";
+      track.current.pinching = true;
+      track.current.drag = "none";
     },
     onUpdate(event) {
       if (area !== null) {
         show(
           zoomed(
-            view.current,
+            track.current.view,
             { x: event.focalX, y: event.focalY },
             event.scaleChange,
             area,
@@ -98,7 +154,7 @@ export function PictureView({
       }
     },
     onDeactivate() {
-      pinching.current = false;
+      track.current.pinching = false;
     },
   });
 
@@ -106,36 +162,31 @@ export function PictureView({
     runOnJS: true,
     maxPointers: 1,
     onActivate() {
-      drag.current = dragStart(view.current.zoom, pinching.current);
+      track.current.drag = dragStart(
+        track.current.view.zoom,
+        track.current.pinching,
+      );
     },
     onUpdate(event) {
-      if (area === null || pinching.current) {
-        return;
-      }
-      if (drag.current === "closer") {
-        show(
-          panned(view.current, { x: event.changeX, y: event.changeY }, area),
-        );
-      } else if (drag.current === "rest") {
-        shiftY.set(Math.max(0, event.translationY));
-      }
+      updateSlide(
+        track.current,
+        area,
+        event.changeX,
+        event.changeY,
+        event.translationY,
+        show,
+        (y) => shiftY.set(y),
+      );
     },
     onDeactivate(event) {
-      const end = dragEnd(
-        drag.current,
-        view.current.zoom,
-        { x: event.translationX, y: event.translationY },
-        event.canceled || pinching.current,
+      endSlide(
+        track.current,
+        event.translationX,
+        event.translationY,
+        event.canceled,
+        () => show(WHOLE),
+        () => shiftY.set(withTiming(0, SETTLE)),
       );
-      drag.current = "none";
-      if (end.kind === "leave") {
-        chat.lookAway();
-      } else if (end.kind === "beside") {
-        show(WHOLE);
-        chat.lookBeside(end.by);
-      } else if (end.kind === "settle") {
-        shiftY.set(withTiming(0, SETTLE));
-      }
     },
   });
 
@@ -143,14 +194,9 @@ export function PictureView({
     runOnJS: true,
     numberOfTaps: 2,
     onActivate(event) {
-      if (area === null) {
-        return;
+      if (area !== null) {
+        show(toggleZoom(track.current.view, event.x, event.y, area));
       }
-      show(
-        view.current.zoom > 1
-          ? WHOLE
-          : zoomed(WHOLE, { x: event.x, y: event.y }, CLOSER, area),
-      );
     },
   });
 
