@@ -110,6 +110,7 @@ export function Chat() {
   const area = useRef<ComponentRef<typeof View>>(null);
   const following = useRef(true);
   const steered = useRef(false);
+  const owed = useRef(false);
   const contentHeight = useRef(0);
   const viewHeight = useRef(0);
   const offset = useRef(Number.POSITIVE_INFINITY);
@@ -193,12 +194,27 @@ export function Chat() {
     setAway(far);
   }
 
+  function follow(animated: boolean) {
+    if (steered.current) {
+      owed.current = true;
+    } else {
+      toEnd(animated);
+    }
+  }
+
   function steering() {
     steered.current = true;
   }
 
   function letGo() {
     steered.current = false;
+    if (owed.current) {
+      owed.current = false;
+      const end = contentHeight.current - viewHeight.current;
+      if (following.current && offset.current < end) {
+        toEnd(true);
+      }
+    }
   }
 
   function letGoUnflung(event: NativeSyntheticEvent<NativeScrollEvent>) {
@@ -253,7 +269,7 @@ export function Chat() {
     const loaded = loading.current;
     loading.current = false;
     if (!loaded && following.current) {
-      toEnd(arrived && height > before);
+      follow(arrived && height > before);
     }
     seek();
     settle();
@@ -262,7 +278,7 @@ export function Chat() {
   function resized(event: LayoutChangeEvent) {
     viewHeight.current = event.nativeEvent.layout.height;
     if (following.current) {
-      toEnd(false);
+      follow(false);
     }
     settle();
   }
