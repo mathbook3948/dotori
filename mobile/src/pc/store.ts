@@ -332,6 +332,8 @@ export function connectionStore(
       nextFrame: () => current?.nextFrame() ?? false,
       toScreen: (line) => current?.toScreen(line) ?? false,
       glance: () => current?.glance() ?? false,
+      find: (query, before) => current?.find(query, before) ?? false,
+      past: (id, toward) => current?.past(id, toward) ?? false,
       routines: () => current?.routines() ?? false,
       turnRoutine: (id, on) => current?.turnRoutine(id, on) ?? false,
       removeRoutine: (id) => current?.removeRoutine(id) ?? false,

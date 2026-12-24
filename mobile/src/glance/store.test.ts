@@ -23,6 +23,8 @@ function glancing() {
       said.push("glance");
       return true;
     },
+    find: () => false,
+    past: () => false,
     routines: () => false,
     turnRoutine: () => false,
     removeRoutine: () => false,

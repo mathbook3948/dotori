@@ -1259,6 +1259,73 @@ test("a routine opened from far down its page is brought into view", async () =>
   expect(box.y + box.height).toBeLessThanOrEqual(PHONE.height);
 });
 
+test("the settings sit at the foot of the places, under the list", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("glimpse-skills").first().waitFor();
+  const panel = await settledBox(page.getByTestId("places"));
+  const settings = await settledBox(page.getByTestId("place-settings"));
+  const last = await settledBox(page.getByTestId("glimpse-skills").last());
+  expect(settings.y).toBeGreaterThan(last.y + last.height);
+  expect(settings.y + settings.height).toBeGreaterThan(PHONE.height - 80);
+  expect(settings.x).toBeGreaterThanOrEqual(panel.x);
+  await page.getByTestId("place-settings").click();
+  await page.getByTestId("settings").waitFor();
+});
+
+test("the search of the places finds what was said and marks the words", async () => {
+  const page = await opened("dark");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-find").click();
+  await page.getByTestId("find-blank").waitFor();
+  const field = await settledBox(page.getByTestId("find-input"));
+  expect(field.y).toBeGreaterThan(PHONE.height - 120);
+  await page.getByTestId("find-input").fill("가족 여행");
+  await page.getByTestId("find-hit").first().waitFor();
+  expect(await page.getByTestId("find-hit").count()).toBe(1);
+  expect(await page.getByTestId("find-mark").allInnerTexts()).toEqual(["가족"]);
+  await page.getByTestId("find-input").fill("없는말");
+  await page.getByTestId("find-none").waitFor();
+  await page.getByTestId("find-input").fill("");
+  await page.getByTestId("find-blank").waitFor();
+  await page.getByTestId("find-close").click();
+  await page.getByTestId("composer").waitFor();
+  expect(await page.getByTestId("places").count()).toBe(0);
+});
+
+async function foundLine(page: Page) {
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-find").click();
+  await page.getByTestId("find-input").fill("점심에");
+  await page.getByTestId("find-hit").first().click();
+  await page.getByTestId("sought").waitFor();
+  return page.getByTestId("line").filter({ has: page.getByTestId("sought") });
+}
+
+test("a found line opens the conversation around it with the line in view", async () => {
+  const page = await opened("light");
+  const sought = await foundLine(page);
+  const words = await sought.innerText();
+  expect(words).toContain("가");
+  expect(words).not.toContain("네,");
+  const box = await sought.boundingBox();
+  expect(box?.y ?? -1).toBeGreaterThanOrEqual(0);
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(PHONE.height);
+});
+
+test("scrolling up from a found line reads further back", async () => {
+  const page = await opened("light");
+  await foundLine(page);
+  const before = await page.getByTestId("line").count();
+  expect(before).toBeLessThan(16);
+  await page.mouse.move(PHONE.width / 2, PHONE.height / 2);
+  await page.mouse.wheel(0, -4000);
+  await page.waitForFunction(
+    (count) => document.querySelectorAll('[data-testid="line"]').length > count,
+    before,
+  );
+});
+
 async function settledBox(locator: Locator) {
   let last = await locator.boundingBox();
   for (let tries = 0; tries < 40; tries += 1) {

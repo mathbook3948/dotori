@@ -11,6 +11,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { tick } from "../feel";
+import { FIND } from "../find/where";
 import { glance } from "../glance";
 import type { Glance, Glimpse } from "../link/link";
 import { memory } from "../memory";
@@ -206,17 +207,13 @@ export function Places({
               <View style={styles.placesHead}>
                 <Text style={styles.placesName}>{look.name}</Text>
                 <Pressable
-                  testID="place-settings"
+                  testID="place-find"
                   accessibilityRole="button"
-                  accessibilityLabel={words.settings}
-                  onPress={going(() => SETTINGS)}
+                  accessibilityLabel={words.findMessages}
+                  onPress={going(() => FIND)}
                   style={styles.iconButton}
                 >
-                  <Ionicons
-                    name="settings-outline"
-                    size={ICON}
-                    color={palette.muted}
-                  />
+                  <Ionicons name="search" size={ICON} color={palette.text} />
                 </Pressable>
               </View>
               <FlatList
@@ -235,6 +232,21 @@ export function Places({
                   />
                 )}
               />
+              <View style={styles.placesFoot}>
+                <Pressable
+                  testID="place-settings"
+                  accessibilityRole="button"
+                  onPress={going(() => SETTINGS)}
+                  style={styles.placeRow}
+                >
+                  <Ionicons
+                    name="settings-outline"
+                    size={ICON}
+                    color={palette.text}
+                  />
+                  <Text style={styles.placeText}>{words.settings}</Text>
+                </Pressable>
+              </View>
             </SafeAreaView>
           </Glass>
         </Animated.View>

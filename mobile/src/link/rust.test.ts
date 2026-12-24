@@ -9,6 +9,8 @@ import {
   decideLine,
   fillLine,
   GLANCE,
+  findLine,
+  pastLine,
   NEXT_FRAME,
   removeRoutineLine,
   ROUTINES,
@@ -740,6 +742,97 @@ test("the drawer's lists read as the PC words them, and a PC without them reads 
     kind: "glance",
     glance: { coming: [], learned: [], changed: [] },
   });
+});
+
+test("a search and the conversation around a found line read as the PC sends them", () => {
+  expect(JSON.parse(findLine("tea", null))).toEqual({
+    kind: "find",
+    query: "tea",
+  });
+  expect(JSON.parse(findLine("tea", "r3"))).toEqual({
+    kind: "find",
+    query: "tea",
+    before: "r3",
+  });
+  expect(JSON.parse(pastLine("r3", "before"))).toEqual({
+    kind: "past",
+    id: "r3",
+    toward: "before",
+  });
+  const found = {
+    kind: "found",
+    query: "tea",
+    found: {
+      hits: [
+        {
+          id: "r3",
+          nth: 1,
+          who: "나",
+          text: "보리차 마시자",
+          marks: [{ from: 2, to: 3 }],
+          day: "어제",
+        },
+        { who: "no id" },
+      ],
+      next: "r3",
+      none: "일치하는 대화가 없어요",
+    },
+  };
+  expect(heardEvent(JSON.stringify(found), "1", read)).toEqual({
+    kind: "found",
+    query: "tea",
+    before: null,
+    found: {
+      hits: [
+        {
+          id: "r3:1",
+          record: "r3",
+          nth: 1,
+          who: "나",
+          text: "보리차 마시자",
+          marks: [{ from: 2, to: 3 }],
+          day: "어제",
+        },
+      ],
+      next: "r3",
+      none: "일치하는 대화가 없어요",
+      failed: null,
+    },
+  });
+  const shown = {
+    kind: "past_shown",
+    id: "r3",
+    toward: "around",
+    run: {
+      lines: [
+        {
+          id: "r2",
+          nth: 0,
+          line: { kind: "owner", text: "차 뭐 있지", at: 5 },
+        },
+        { id: "r3", nth: 1, line: { kind: "working", busy: true } },
+        { id: "r3", nth: 2, line: { kind: "reply", text: "보리차요", at: 6 } },
+      ],
+      older: "r2",
+    },
+  };
+  const heard = heardEvent(JSON.stringify(shown), "1", read);
+  expect(heard?.kind).toBe("past");
+  if (heard?.kind === "past") {
+    expect(heard.id).toBe("r3");
+    expect(heard.toward).toBe("around");
+    expect(
+      heard.run.lines.map((said) => [said.line.id, said.line.text]),
+    ).toEqual([
+      ["r2:0", "차 뭐 있지"],
+      ["r3:2", "보리차요"],
+    ]);
+    expect([heard.run.older, heard.run.newer, heard.run.failed]).toEqual([
+      "r2",
+      null,
+      null,
+    ]);
+  }
 });
 
 test("the routines page reads as the PC words it", () => {

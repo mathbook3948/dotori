@@ -1,19 +1,24 @@
 //! What the drawer lists, the pages it opens, and the settings a phone may change, read for this
 //! PC's windows and worded for those on other devices.
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use dotori_connectors::channel::app::Keeping;
 use dotori_core::clock::now_ms;
 use dotori_link::window::FactPage;
+use dotori_link::window::Finds;
 use dotori_link::window::Glance;
 use dotori_link::window::Glimpse;
 use dotori_link::window::MemoryList;
+use dotori_link::window::PastRun;
 use dotori_link::window::RoutineList;
 use dotori_link::window::SettingsPage;
 use dotori_link::window::SettingsPart;
 use dotori_link::window::SkillList;
 use dotori_link::window::SkillPage;
+use dotori_link::window::Toward;
 use dotori_link::window::UsageReport;
 use dotori_link::window::UsageSpan;
 use dotori_memory::Memory;
@@ -27,6 +32,7 @@ use crate::skills::Skills;
 use crate::usage::Usage;
 use crate::when::near_day;
 
+use super::found;
 use super::memory;
 use super::routines;
 use super::routines::coming_at;
@@ -80,6 +86,7 @@ pub(crate) struct Keeper {
     skills: Arc<Skills>,
     usage: Arc<Usage>,
     pages: Pages,
+    record: PathBuf,
 }
 
 impl Keeper {
@@ -89,6 +96,7 @@ impl Keeper {
         skills: Arc<Skills>,
         usage: Arc<Usage>,
         pages: Pages,
+        record: PathBuf,
     ) -> Self {
         Self {
             routines,
@@ -96,6 +104,7 @@ impl Keeper {
             skills,
             usage,
             pages,
+            record,
         }
     }
 
@@ -180,6 +189,14 @@ impl Keeper {
 impl Keeping for Keeper {
     fn glance(&self) -> Glance {
         Keeper::glance(self)
+    }
+
+    fn find(&self, query: &str, before: Option<&str>, wanted: &AtomicBool) -> Finds {
+        found::found(&self.record, &self.routines.zone(), query, before, wanted)
+    }
+
+    fn past(&self, id: &str, toward: Toward) -> PastRun {
+        found::shown(&self.record, id, toward)
     }
 
     fn routines(&self) -> RoutineList {

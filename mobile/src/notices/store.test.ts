@@ -28,6 +28,8 @@ function testLink() {
     nextFrame: () => false,
     toScreen: () => false,
     glance: () => false,
+    find: () => false,
+    past: () => false,
     routines: () => false,
     turnRoutine: () => false,
     removeRoutine: () => false,

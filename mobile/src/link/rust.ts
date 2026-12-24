@@ -8,6 +8,7 @@ import {
   Came,
   Carried,
   Failure,
+  Finds,
   Glance,
   Glimpse,
   FormAsk,
@@ -23,6 +24,7 @@ import {
   LinkEvent,
   Note,
   Output,
+  PastRun,
   Persona,
   Preview,
   Quote,
@@ -37,6 +39,7 @@ import {
   SettingsPage,
   SettingsPart,
   SettingsValue,
+  Toward,
   UsageReport,
   UsageSpan,
   SkillList,
@@ -609,6 +612,24 @@ export function heardEvent(
   if (field(said, "kind") === "glanced") {
     return { kind: "glance", glance: glanceOf(field(said, "glance")) };
   }
+  if (field(said, "kind") === "found") {
+    const query = field(said, "query");
+    return typeof query === "string"
+      ? {
+          kind: "found",
+          query,
+          before: wordOrNull(said, "before"),
+          found: findsOf(field(said, "found")),
+        }
+      : null;
+  }
+  if (field(said, "kind") === "past_shown") {
+    const at = field(said, "id");
+    const toward = TOWARDS.get(field(said, "toward"));
+    return typeof at === "string" && toward !== undefined
+      ? { kind: "past", id: at, toward, run: runOf(field(said, "run"), read) }
+      : null;
+  }
   if (field(said, "kind") === "routines_listed") {
     return { kind: "routines", list: routineListOf(field(said, "list")) };
   }
@@ -675,6 +696,18 @@ export const WATCH_SCREEN = JSON.stringify({ kind: "watch_screen" });
 export const NEXT_FRAME = JSON.stringify({ kind: "next_frame" });
 
 export const GLANCE = JSON.stringify({ kind: "glance" });
+
+export function findLine(query: string, before: string | null): string {
+  return JSON.stringify({
+    kind: "find",
+    query,
+    ...(before === null ? {} : { before }),
+  });
+}
+
+export function pastLine(id: string, toward: Toward): string {
+  return JSON.stringify({ kind: "past", id, toward });
+}
 
 export const ROUTINES = JSON.stringify({ kind: "routines" });
 
@@ -862,6 +895,60 @@ function glanceOf(said: unknown): Glance {
     coming: glimpsesOf(said, "coming"),
     learned: glimpsesOf(said, "learned"),
     changed: glimpsesOf(said, "changed"),
+  };
+}
+
+const TOWARDS: ReadonlyMap<unknown, Toward> = new Map([
+  ["around", "around"],
+  ["before", "before"],
+  ["after", "after"],
+]);
+
+function findsOf(said: unknown): Finds {
+  const found = typeof said === "object" && said !== null ? said : {};
+  return {
+    hits: listed(found, "hits").flatMap((row) => {
+      const record = wordOrNull(row, "id");
+      const nth = countOf(field(row, "nth"));
+      return record === null
+        ? []
+        : [
+            {
+              id: `${record}:${String(nth)}`,
+              record,
+              nth,
+              who: wordOf(row, "who"),
+              text: wordOf(row, "text"),
+              marks: listed(row, "marks").map((mark) => ({
+                from: countOf(field(mark, "from")),
+                to: countOf(field(mark, "to")),
+              })),
+              day: wordOrNull(row, "day"),
+            },
+          ];
+    }),
+    next: wordOrNull(found, "next"),
+    none: wordOf(found, "none"),
+    failed: wordOrNull(found, "failed"),
+  };
+}
+
+function runOf(said: unknown, read: Read): PastRun {
+  const run = typeof said === "object" && said !== null ? said : {};
+  return {
+    lines: listed(run, "lines").flatMap((row) => {
+      const id = wordOrNull(row, "id");
+      const nth = countOf(field(row, "nth"));
+      const said = field(row, "line");
+      const line =
+        id !== null && typeof said === "object" && said !== null
+          ? lineOf(said, `${id}:${String(nth)}`, read)
+          : null;
+      return id === null || line === null ? [] : [{ id, nth, line }];
+    }),
+    older: wordOrNull(run, "older"),
+    newer: wordOrNull(run, "newer"),
+    failed: wordOrNull(run, "failed"),
   };
 }
 
@@ -1136,6 +1223,12 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     glance() {
       return line.say(GLANCE);
+    },
+    find(query, before) {
+      return line.say(findLine(query, before));
+    },
+    past(id, toward) {
+      return line.say(pastLine(id, toward));
     },
     routines() {
       return line.say(ROUTINES);

@@ -1,0 +1,190 @@
+import { expect, test } from "bun:test";
+import type { Finds, Hit, Link, LinkEvent, PastLine } from "../link/link";
+import { findStore, soughtLine } from "./store";
+
+function finding() {
+  const said: string[] = [];
+  let receive: ((event: LinkEvent) => void) | null = null;
+  const link: Link = {
+    open(hear) {
+      receive = hear;
+      return () => {
+        receive = null;
+      };
+    },
+    say: () => false,
+    decide: () => false,
+    retry: () => false,
+    answerForm: () => false,
+    watchScreen: () => false,
+    nextFrame: () => false,
+    toScreen: () => false,
+    glance: () => false,
+    find(query, before) {
+      said.push(`find:${query}:${before ?? ""}`);
+      return true;
+    },
+    past(id, toward) {
+      said.push(`past:${id}:${toward}`);
+      return true;
+    },
+    routines: () => false,
+    turnRoutine: () => false,
+    removeRoutine: () => false,
+    skills: () => false,
+    skill: () => false,
+    removeSkill: () => false,
+    memory: () => false,
+    fact: () => false,
+    forgetFact: () => false,
+    splitFact: () => false,
+    settings: () => false,
+    setSetting: () => false,
+    usage: () => false,
+    watched: () => false,
+    notices: () => false,
+    close() {},
+  };
+  return { link, said, send: (event: LinkEvent) => receive?.(event) };
+}
+
+function hit(record: string): Hit {
+  return {
+    id: `${record}:0`,
+    record,
+    nth: 0,
+    who: "Me",
+    text: `said ${record}`,
+    marks: [],
+    day: null,
+  };
+}
+
+function found(records: readonly string[], next: string | null): Finds {
+  return { hits: records.map(hit), next, none: "none", failed: null };
+}
+
+function said(record: string): PastLine {
+  return {
+    id: record,
+    nth: 0,
+    line: {
+      id: `${record}:0`,
+      speaker: "owner",
+      origin: null,
+      text: record,
+      files: [],
+      blocks: [],
+      at: 1,
+      quote: null,
+    },
+  };
+}
+
+test("only the answer to what is typed now shows, and more is added after it", () => {
+  const { link, said: asked, send } = finding();
+  const store = findStore(link);
+  store.subscribe(() => {});
+  store.search("t");
+  store.search("tea ");
+  send({ kind: "found", query: "t", before: null, found: found(["a"], null) });
+  expect(store.snapshot().looked.hits).toEqual([]);
+  expect(store.snapshot().looked.answered).toBe(false);
+  send({
+    kind: "found",
+    query: "tea",
+    before: null,
+    found: found(["c", "b"], "b"),
+  });
+  expect(store.snapshot().looked.answered).toBe(true);
+  store.more();
+  store.more();
+  send({ kind: "found", query: "tea", before: "b", found: found(["a"], null) });
+  expect(store.snapshot().looked.hits.map((one) => one.record)).toEqual([
+    "c",
+    "b",
+    "a",
+  ]);
+  expect(store.snapshot().looked.next).toBeNull();
+  expect(asked).toEqual(["find:t:", "find:tea:", "find:tea:b"]);
+});
+
+test("clearing the field shows nothing and ends the search on the PC", () => {
+  const { link, said: asked, send } = finding();
+  const store = findStore(link);
+  store.subscribe(() => {});
+  store.search("tea");
+  send({
+    kind: "found",
+    query: "tea",
+    before: null,
+    found: found(["a"], null),
+  });
+  store.search("");
+  expect(store.snapshot().looked.hits).toEqual([]);
+  expect(store.snapshot().looked.answered).toBe(true);
+  expect(asked).toEqual(["find:tea:", "find::"]);
+});
+
+test("a found line opens the conversation around it, which grows on both sides", () => {
+  const { link, said: asked, send } = finding();
+  const store = findStore(link);
+  store.subscribe(() => {});
+  store.open(hit("m"));
+  const opened = store.snapshot().opened;
+  expect(opened === null ? null : soughtLine(opened)).toBe("m:0");
+  send({
+    kind: "past",
+    id: "m",
+    toward: "around",
+    run: {
+      lines: [said("l"), said("m"), said("n")],
+      older: "l",
+      newer: "n",
+      failed: null,
+    },
+  });
+  store.older();
+  store.older();
+  send({
+    kind: "past",
+    id: "l",
+    toward: "before",
+    run: { lines: [said("k")], older: null, newer: null, failed: null },
+  });
+  store.newer();
+  send({
+    kind: "past",
+    id: "n",
+    toward: "after",
+    run: { lines: [said("o")], older: null, newer: "o", failed: null },
+  });
+  send({
+    kind: "past",
+    id: "n",
+    toward: "after",
+    run: { lines: [said("o")], older: null, newer: "o", failed: null },
+  });
+  const now = store.snapshot().opened;
+  expect(now?.lines.map((one) => one.id)).toEqual(["k", "l", "m", "n", "o"]);
+  expect([now?.older, now?.newer]).toEqual([null, "o"]);
+  expect(asked).toEqual(["past:m:around", "past:l:before", "past:n:after"]);
+});
+
+test("what was asked before anything listened, or before the PC came back, is asked again", () => {
+  const { link, said: asked, send } = finding();
+  const store = findStore(link);
+  store.search("tea");
+  store.open(hit("m"));
+  expect(asked).toEqual([]);
+  store.subscribe(() => {});
+  expect(asked).toEqual(["find:tea:", "past:m:around"]);
+  send({
+    kind: "found",
+    query: "tea",
+    before: null,
+    found: found(["a"], null),
+  });
+  send({ kind: "again" });
+  expect(asked).toEqual(["find:tea:", "past:m:around", "past:m:around"]);
+});

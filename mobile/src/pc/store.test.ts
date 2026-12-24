@@ -48,6 +48,8 @@ function testLink() {
       return true;
     },
     glance: () => false,
+    find: () => false,
+    past: () => false,
     routines() {
       said.push("routines");
       return true;

@@ -170,6 +170,40 @@ export type Glance = {
   readonly changed: readonly Glimpse[];
 };
 
+export type Mark = { readonly from: number; readonly to: number };
+
+export type Hit = {
+  readonly id: string;
+  readonly record: string;
+  readonly nth: number;
+  readonly who: string;
+  readonly text: string;
+  readonly marks: readonly Mark[];
+  readonly day: string | null;
+};
+
+export type Finds = {
+  readonly hits: readonly Hit[];
+  readonly next: string | null;
+  readonly none: string;
+  readonly failed: string | null;
+};
+
+export type Toward = "around" | "before" | "after";
+
+export type PastLine = {
+  readonly id: string;
+  readonly nth: number;
+  readonly line: Line;
+};
+
+export type PastRun = {
+  readonly lines: readonly PastLine[];
+  readonly older: string | null;
+  readonly newer: string | null;
+  readonly failed: string | null;
+};
+
 export type RoutineList = {
   readonly routines: readonly RoutineRow[];
   readonly broken: readonly Hinted[];
@@ -410,6 +444,18 @@ export type LinkEvent =
   | { readonly kind: "screen"; readonly said: ScreenSaid }
   | { readonly kind: "screenDown" }
   | { readonly kind: "glance"; readonly glance: Glance }
+  | {
+      readonly kind: "found";
+      readonly query: string;
+      readonly before: string | null;
+      readonly found: Finds;
+    }
+  | {
+      readonly kind: "past";
+      readonly id: string;
+      readonly toward: Toward;
+      readonly run: PastRun;
+    }
   | { readonly kind: "routines"; readonly list: RoutineList }
   | { readonly kind: "skills"; readonly list: SkillList }
   | {
@@ -473,6 +519,8 @@ export type Link = {
   readonly nextFrame: () => boolean;
   readonly toScreen: (line: string) => boolean;
   readonly glance: () => boolean;
+  readonly find: (query: string, before: string | null) => boolean;
+  readonly past: (id: string, toward: Toward) => boolean;
   readonly routines: () => boolean;
   readonly turnRoutine: (id: string, on: boolean) => boolean;
   readonly removeRoutine: (id: string) => boolean;

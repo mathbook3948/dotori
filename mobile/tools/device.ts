@@ -64,6 +64,7 @@ const IOS_PAGES = [
   { name: "away", route: "/settings", pc: "&away=1" },
   { name: "relanguage", route: "/settings", pc: "&later=en" },
   { name: "usage", route: "/usage", pc: "" },
+  { name: "find", route: "/find", pc: "" },
 ] as const;
 const IOS_TEXT = "large";
 const IOS_BIG_TEXT = "accessibility-extra-large";

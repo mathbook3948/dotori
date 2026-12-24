@@ -59,6 +59,11 @@ import {
   SAMPLE_ROOM,
   SAMPLE_ROUTINE,
   SAMPLE_CHANGED_DAY,
+  SAMPLE_FOUND_DAY,
+  SAMPLE_FOUND_NONE,
+  SAMPLE_PAST,
+  SAMPLE_PAST_NEAR,
+  SAMPLE_PAST_NEWEST,
   SAMPLE_GLANCED_FACTS,
   SAMPLE_GLANCED_ROUTINES,
   SAMPLE_GLANCED_SKILLS,
@@ -563,6 +568,59 @@ export function fakeLink(
                 ]
               : [],
           ),
+        },
+      });
+    },
+    find(query, before) {
+      const words = query.trim().toLowerCase().split(/\s+/);
+      const typed = query.trim() !== "" && !pc.bare;
+      const hits = SAMPLE_PAST_NEWEST.flatMap(({ id, nth, line }) => {
+        const said = line.text.toLowerCase();
+        const from = said.indexOf(words[0] ?? "");
+        return typed && words.every((word) => said.includes(word))
+          ? [
+              {
+                id: line.id,
+                record: id,
+                nth,
+                who: line.speaker === "owner" ? "나" : SAMPLE_PERSONA.name,
+                text: line.text,
+                marks: [{ from, to: from + (words[0] ?? "").length }],
+                day: SAMPLE_FOUND_DAY,
+              },
+            ]
+          : [];
+      });
+      return answer({
+        kind: "found",
+        query,
+        before,
+        found: { hits, next: null, none: SAMPLE_FOUND_NONE, failed: null },
+      });
+    },
+    past(id, toward) {
+      const at = SAMPLE_PAST.findIndex((said) => said.id === id);
+      const from =
+        toward === "after" ? at + 1 : Math.max(0, at - SAMPLE_PAST_NEAR);
+      const to =
+        toward === "before"
+          ? at
+          : Math.min(SAMPLE_PAST.length, at + 1 + SAMPLE_PAST_NEAR);
+      return answer({
+        kind: "past",
+        id,
+        toward,
+        run: {
+          lines: SAMPLE_PAST.filter((_, n) => n >= from && n < to),
+          older:
+            toward !== "after" && from > 0
+              ? (SAMPLE_PAST[from]?.id ?? null)
+              : null,
+          newer:
+            toward !== "before" && to < SAMPLE_PAST.length
+              ? (SAMPLE_PAST[to - 1]?.id ?? null)
+              : null,
+          failed: null,
         },
       });
     },
