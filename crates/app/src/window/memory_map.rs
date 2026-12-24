@@ -200,6 +200,7 @@ pub(crate) struct MapView {
     latest: u64,
     found: Option<HashSet<String>>,
     group_names: HashMap<SharedString, Vec<(String, SharedString)>>,
+    wholes: HashMap<String, Vec<String>>,
 }
 
 impl EventEmitter<ChoseFact> for MapView {}
@@ -230,6 +231,7 @@ impl MapView {
             latest: LATEST,
             found: None,
             group_names: HashMap::new(),
+            wholes: HashMap::new(),
         };
         view.reset();
         view.load(None, cx);
