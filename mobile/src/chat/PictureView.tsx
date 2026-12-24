@@ -10,8 +10,10 @@ import {
   useTapGesture,
 } from "react-native-gesture-handler";
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useSharedValue,
+  withTiming,
 } from "react-native-reanimated";
 import {
   WHOLE,
@@ -22,13 +24,18 @@ import {
   type View as Shown,
 } from "../browser/touch";
 import { Veil } from "../page/Veil";
-import { palettes, type Scheme } from "../theme";
+import { motion, palettes, type Scheme } from "../theme";
 import { words } from "../words";
 import { Glass } from "./Glass";
 import { ICON, moving, type Sheet } from "./look";
 import { besideBy, CLOSER, leaves } from "./pictures";
 import type { Looked } from "./store";
 import { chat } from ".";
+
+const SETTLE = {
+  duration: Number.parseInt(motion.follow.duration, 10),
+  easing: Easing.out(Easing.cubic),
+};
 
 export function PictureView({
   looked,
@@ -88,19 +95,28 @@ export function PictureView({
   const slide = usePanGesture({
     runOnJS: true,
     onUpdate(event) {
-      if (view.current.zoom > 1 && area !== null) {
+      if (area === null) {
+        return;
+      }
+      if (view.current.zoom > 1) {
         show(
           panned(view.current, { x: event.changeX, y: event.changeY }, area),
         );
+      } else {
+        shiftY.set(Math.max(0, event.translationY));
       }
     },
     onDeactivate(event) {
-      if (event.canceled || view.current.zoom > 1) {
+      if (view.current.zoom > 1) {
         return;
       }
       const moved = { x: event.translationX, y: event.translationY };
-      if (leaves(moved)) {
+      if (!event.canceled && leaves(moved)) {
         chat.lookAway();
+        return;
+      }
+      shiftY.set(withTiming(0, SETTLE));
+      if (event.canceled) {
         return;
       }
       const by = besideBy(moved);

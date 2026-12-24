@@ -1,3 +1,4 @@
+import type { Back } from "../menu/store";
 import {
   CARRIED_MOST,
   type Ask,
@@ -242,11 +243,13 @@ export function chatStore(
   link: Link,
   now: () => Date = () => new Date(),
   glowFor = GLOW_MS,
+  back: Back | null = null,
 ): ChatStore {
   let chat = EMPTY;
   let glowing: ReturnType<typeof setTimeout> | null = null;
   const listeners = new Set<() => void>();
   let close: (() => void) | null = null;
+  let heard: { readonly remove: () => void } | null = null;
   let failures = 0;
   let ticking: ReturnType<typeof setInterval> | null = null;
   let live = true;
@@ -507,6 +510,14 @@ export function chatStore(
     subscribe(listener) {
       listeners.add(listener);
       keepTicking(chat);
+      heard ??=
+        back?.addEventListener("hardwareBackPress", () => {
+          if (chat.looked === null && chat.held === null) {
+            return false;
+          }
+          change({ ...chat, looked: null, held: null });
+          return true;
+        }) ?? null;
       close ??= link.open((event) => {
         if (event.kind === "taken") {
           unheard = unheard.filter((sent) => sent.id !== event.id);
@@ -529,9 +540,11 @@ export function chatStore(
       });
       return () => {
         listeners.delete(listener);
-        if (listeners.size === 0 && close !== null) {
-          close();
+        if (listeners.size === 0) {
+          close?.();
           close = null;
+          heard?.remove();
+          heard = null;
         }
         keepTicking(chat);
       };
@@ -629,8 +642,8 @@ export function chatStore(
     },
     look(pictures, id) {
       const at = pictures.findIndex((picture) => picture.id === id);
-      if (at >= 0) {
-        change({ ...chat, held: null, looked: { pictures, at } });
+      if (at >= 0 && chat.held === null) {
+        change({ ...chat, looked: { pictures, at } });
       }
     },
     lookBeside(by) {

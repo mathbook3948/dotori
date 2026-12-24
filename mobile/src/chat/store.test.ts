@@ -244,6 +244,46 @@ test("holding a line opens its menu, and replying or letting go closes it", () =
   expect(store.snapshot().replying).toBeNull();
 });
 
+test("a press that ends a hold does not open the picture under it", () => {
+  const store = chatStore(recordingLink().link);
+  const held = line("1", "owner", "hi");
+  const frame = { x: 1, y: 2, width: 3, height: 4 };
+  const holding = { line: held, frame, touch: { x: 2, y: 3 }, room: frame };
+  const pictures = [{ id: "a", name: "a.png", uri: "blob:a" }];
+  store.hold(holding);
+  store.look(pictures, "a");
+  expect(store.snapshot().looked).toBeNull();
+  expect(store.snapshot().held).toEqual(holding);
+});
+
+test("the phone's back button closes the picture or the menu, and is left alone otherwise", () => {
+  const handles: (() => boolean)[] = [];
+  let removed = false;
+  const store = chatStore(recordingLink().link, undefined, undefined, {
+    addEventListener(_kind, heard) {
+      handles.push(heard);
+      return {
+        remove() {
+          removed = true;
+        },
+      };
+    },
+  });
+  const stop = store.subscribe(() => {});
+  const back = () => handles[0]?.() ?? false;
+  expect(back()).toBe(false);
+  store.look([{ id: "a", name: "a.png", uri: "blob:a" }], "a");
+  expect(back()).toBe(true);
+  expect(store.snapshot().looked).toBeNull();
+  const held = line("1", "owner", "hi");
+  const frame = { x: 1, y: 2, width: 3, height: 4 };
+  store.hold({ line: held, frame, touch: { x: 2, y: 3 }, room: frame });
+  expect(back()).toBe(true);
+  expect(store.snapshot().held).toBeNull();
+  stop();
+  expect(removed).toBe(true);
+});
+
 test("the PC sending everything again replaces the lines and keeps the reply", () => {
   const fake = recordingLink();
   const store = chatStore(fake.link);
