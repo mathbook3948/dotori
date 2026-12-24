@@ -142,7 +142,6 @@ pub enum Answerer {
     Pc(String),
 }
 
-/// Whether dotori is at work, as each PC that answered last told it, and which PC answers now.
 #[derive(Debug, Default)]
 struct Work {
     told: BTreeMap<Answerer, bool>,
