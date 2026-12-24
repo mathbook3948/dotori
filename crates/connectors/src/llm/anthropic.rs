@@ -295,11 +295,7 @@ fn body_of(
     let body = json!({
         "model": config.model,
         "max_tokens": config.max_tokens,
-        "system": [{
-            "type": "text",
-            "text": reply::system(&config.system, request.context.as_deref()),
-            "cache_control": { "type": "ephemeral" },
-        }],
+        "system": system_blocks(&config.system, request.context.as_deref()),
         "messages": messages,
         "tools": tools,
         "tool_choice": { "type": "auto" },
@@ -376,6 +372,22 @@ fn with_fallbacks(mut body: Value, model: &str) -> Value {
         body["fallbacks"] = json!("default");
     }
     body
+}
+
+fn cached_text(text: &str) -> Value {
+    json!({
+        "type": "text",
+        "text": text,
+        "cache_control": { "type": "ephemeral" },
+    })
+}
+
+fn system_blocks(base: &str, context: Option<&str>) -> Vec<Value> {
+    let mut blocks = vec![cached_text(base)];
+    if let Some(context) = context.filter(|context| !context.trim().is_empty()) {
+        blocks.push(cached_text(context));
+    }
+    blocks
 }
 
 fn mark_for_cache(messages: &mut [Value]) {

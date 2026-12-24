@@ -6,7 +6,8 @@ import Animated, {
   useAnimatedStyle,
   type useSharedValue,
 } from "react-native-reanimated";
-import { NEEDS_TARGET, VEIL, moving, sheets } from "../chat/look";
+import { NEEDS_TARGET, VEIL, sheets } from "../chat/look";
+import { moving } from "../chat/motion";
 import { useScheme } from "../theme";
 
 type Behind = RefObject<ComponentRef<typeof View> | null>;

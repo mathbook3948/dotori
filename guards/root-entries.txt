@@ -4,7 +4,7 @@
 .githooks
 .github
 .gitignore
-CLAUDE.md
+AGENTS.md
 CHANGELOG.md
 Cargo.lock
 Cargo.toml

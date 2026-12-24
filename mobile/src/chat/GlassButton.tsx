@@ -30,6 +30,7 @@ export function GlassButton({
       shape="roundButton"
       interactive
       behind={behind}
+      testID={`${testID}-glass`}
     >
       <Pressable
         testID={testID}

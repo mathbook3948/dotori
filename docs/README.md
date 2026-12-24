@@ -1,6 +1,6 @@
 # 문서
 
-이 목록은 `mise run docs`로 만든다. 직접 고치지 않는다. 문서 규칙은 `docs/CLAUDE.md`에 있다.
+이 목록은 `mise run docs`로 만든다. 직접 고치지 않는다. 문서 규칙은 `docs/AGENTS.md`에 있다.
 
 ## architecture
 

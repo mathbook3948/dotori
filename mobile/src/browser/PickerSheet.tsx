@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { FlatList, Pressable, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { moving, type Sheet } from "../chat/look";
+import type { Sheet } from "../chat/look";
+import { moving } from "../chat/motion";
 import { tick } from "../feel";
 import { words } from "../words";
 import type { PickOption, Picker } from "./screen";

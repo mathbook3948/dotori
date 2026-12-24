@@ -30,6 +30,7 @@ export function Glass({
   shown,
   interactive = false,
   behind,
+  testID,
   children,
 }: {
   readonly styles: Sheet;
@@ -38,11 +39,13 @@ export function Glass({
   readonly shown?: boolean | undefined;
   readonly interactive?: boolean;
   readonly behind?: RefObject<ComponentRef<typeof View> | null> | undefined;
+  readonly testID?: string | undefined;
   readonly children: ReactNode;
 }) {
   if (GLASS) {
     return (
       <GlassView
+        testID={testID}
         glassEffectStyle={
           shown === undefined ? "regular" : shown ? GLASS_IN : GLASS_OUT
         }
@@ -56,6 +59,7 @@ export function Glass({
   if (behind === undefined) {
     return (
       <BlurView
+        testID={testID}
         tint={FROST[scheme]}
         intensity={FROST.intensity}
         style={[styles[shape], styles.frost]}
@@ -66,6 +70,7 @@ export function Glass({
   }
   return (
     <BlurView
+      testID={testID}
       tint={FROST[scheme]}
       intensity={FROST.intensity}
       blurMethod="dimezisBlurViewSdk31Plus"

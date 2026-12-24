@@ -408,17 +408,14 @@ test.each(["touchend", "touchcancel"] as const)(
   30_000,
 );
 
-test("the menu button sits level with the assistant's picture", async () => {
+test("the menu button and the glass under the assistant's picture start at one height", async () => {
   const page = await opened("light");
-  const picture = await page.getByTestId("character").boundingBox();
-  const menu = await page.getByTestId("menu").boundingBox();
-  expect(picture).not.toBeNull();
+  const plate = await page.getByTestId("plate").boundingBox();
+  const menu = await page.getByTestId("menu-glass").boundingBox();
+  expect(plate).not.toBeNull();
   expect(menu).not.toBeNull();
-  if (picture !== null && menu !== null) {
-    expect(menu.y + menu.height / 2).toBeCloseTo(
-      picture.y + picture.height / 2,
-      0,
-    );
+  if (plate !== null && menu !== null) {
+    expect(menu.y).toBeCloseTo(plate.y, 0);
   }
 });
 
@@ -607,6 +604,23 @@ test("a photo and a file picked on the phone go with the words", async () => {
     await page.getByTestId("sent-picture").getAttribute("aria-label"),
   ).toBe("dot.png");
   expect(await read(page.getByTestId("sent-file"))).toContain("plan.pdf");
+});
+
+test("a picture opens over the chat before and after it is sent, and closes again", async () => {
+  const page = await opened("light");
+  await chose(page, "pick-photos", "dot.png", "image/png");
+  await page.getByTestId("draft-picture").click();
+  expect(await page.getByTestId("picture").getAttribute("aria-label")).toBe(
+    "dot.png",
+  );
+  await page.getByTestId("picture-close").click();
+  expect(await page.getByTestId("picture-view").count()).toBe(0);
+  expect(await page.getByTestId("draft").count()).toBe(1);
+  await page.getByTestId("send").click();
+  await page.getByTestId("sent-picture").click();
+  await page.getByTestId("picture").waitFor();
+  await page.getByTestId("picture-close").click();
+  expect(await page.getByTestId("picture-view").count()).toBe(0);
 });
 
 test("a picked file can be taken off before sending", async () => {
