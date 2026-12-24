@@ -229,3 +229,32 @@ fn a_run_github_would_refuse_to_start_again_is_left_alone() {
     assert_eq!(requeue(&mut at, REPO, RUN), Ok(Outcome::OutOfReruns));
     assert_eq!(at.started_again, 0);
 }
+
+#[test]
+fn a_failing_check_gate_beside_a_starved_job_still_requeues() {
+    let mut github = Fake::starved_at(SOON).job("success", Some(3)).starved();
+    github.jobs.push(json!({
+        "id": 999,
+        "name": GATE_JOB,
+        "conclusion": "failure",
+        "runner_id": 4,
+        "completed_at": SOON,
+    }));
+
+    assert_eq!(requeue(&mut github, REPO, RUN), Ok(Outcome::Requeued));
+    assert_eq!(github.started_again, 1);
+
+    let mut gate_only = Fake::starved_at(SOON).job("success", Some(3));
+    gate_only.jobs.push(json!({
+        "id": 999,
+        "name": GATE_JOB,
+        "conclusion": "failure",
+        "runner_id": 4,
+        "completed_at": SOON,
+    }));
+
+    assert_eq!(
+        requeue(&mut gate_only, REPO, RUN),
+        Ok(Outcome::NothingStarved)
+    );
+}

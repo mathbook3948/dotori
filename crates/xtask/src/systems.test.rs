@@ -90,10 +90,18 @@ fn plain() -> BTreeMap<String, String> {
         ("crates/connectors/src/llm.rs", "pub fn call() {}\n"),
         (
             "crates/native/src/notice.rs",
-            "#[cfg(target_os = \"linux\")]\nmod linux_bus;\n#[cfg(test)]\n#[path = \"notice.test.rs\"]\nmod tests;\n",
+            "#[cfg(target_os = \"linux\")]\nmod linux_bus;\n#[cfg(target_os = \"macos\")]\nmod macos_center;\n#[cfg(target_os = \"windows\")]\nmod windows_toast;\n#[cfg(test)]\n#[path = \"notice.test.rs\"]\nmod tests;\n",
         ),
         (
             "crates/native/src/notice/linux_bus.rs",
+            "pub fn send() {}\n",
+        ),
+        (
+            "crates/native/src/notice/macos_center.rs",
+            "pub fn send() {}\n",
+        ),
+        (
+            "crates/native/src/notice/windows_toast.rs",
             "pub fn send() {}\n",
         ),
         (
@@ -112,7 +120,9 @@ fn selected(pkgs: &[&str]) -> Packages {
 fn a_source_with_no_platform_condition_runs_on_linux_alone_for_its_affected_packages() {
     let decided = scope(&["crates/app/src/chat.rs"], &plain(), &graph(), false);
 
-    assert_eq!(decided.reach, Reach::Linux);
+    assert!(decided.rust);
+    assert_eq!(decided.systems, Systems::LINUX);
+    assert_eq!(decided.systems.json(), r#"["ubuntu-latest"]"#);
     assert_eq!(decided.packages, selected(&["dotori"]));
     assert!(decided.window);
     assert!(decided.server);
@@ -125,7 +135,8 @@ fn a_source_with_no_platform_condition_runs_on_linux_alone_for_its_affected_pack
 fn changing_a_mid_tier_crate_expands_to_reverse_dependents_and_doc_targets() {
     let decided = scope(&["crates/connectors/src/llm.rs"], &plain(), &graph(), false);
 
-    assert_eq!(decided.reach, Reach::Linux);
+    assert!(decided.rust);
+    assert_eq!(decided.systems, Systems::LINUX);
     assert_eq!(
         decided.packages,
         selected(&["dotori", "dotori-connectors", "dotori-mobile-ffi"])
@@ -146,7 +157,8 @@ fn changing_a_mid_tier_crate_expands_to_reverse_dependents_and_doc_targets() {
 fn changing_xtask_alone_skips_dotori_window_and_server_checks() {
     let decided = scope(&["crates/xtask/src/docs.rs"], &plain(), &graph(), false);
 
-    assert_eq!(decided.reach, Reach::Linux);
+    assert!(decided.rust);
+    assert_eq!(decided.systems, Systems::LINUX);
     assert_eq!(decided.packages, selected(&["xtask"]));
     assert!(!decided.window);
     assert!(!decided.server);
@@ -155,45 +167,64 @@ fn changing_xtask_alone_skips_dotori_window_and_server_checks() {
 }
 
 #[test]
-fn a_source_with_a_platform_condition_runs_everywhere() {
+fn a_source_with_inline_platform_condition_runs_everywhere() {
     let decided = scope(&["crates/app/src/home.rs"], &plain(), &graph(), false);
 
-    assert_eq!(decided.reach, Reach::Every);
+    assert_eq!(decided.systems, Systems::EVERY);
     assert_eq!(decided.packages, selected(&["dotori"]));
     assert!(!decided.mac_bundle);
 }
 
 #[test]
-fn one_platform_file_among_plain_ones_is_enough() {
-    let changed = [
-        "crates/app/src/chat.rs",
-        "crates/app/src/home.rs",
-        "docs/a.md",
-    ];
-
-    assert_eq!(
-        scope(&changed, &plain(), &graph(), false).reach,
-        Reach::Every
+fn os_specific_module_files_run_only_on_their_target_os() {
+    let linux = scope(
+        &["crates/native/src/notice/linux_bus.rs"],
+        &plain(),
+        &graph(),
+        false,
     );
+    assert_eq!(linux.systems, Systems::LINUX);
+    assert!(linux.server);
+    assert!(!linux.mac_bundle);
+
+    let macos = scope(
+        &["crates/native/src/notice/macos_center.rs"],
+        &plain(),
+        &graph(),
+        false,
+    );
+    assert_eq!(macos.systems, Systems::MACOS);
+    assert_eq!(macos.systems.json(), r#"["macos-latest"]"#);
+    assert!(!macos.server);
+    assert!(macos.mac_bundle);
+
+    let windows = scope(
+        &["crates/native/src/notice/windows_toast.rs"],
+        &plain(),
+        &graph(),
+        false,
+    );
+    assert_eq!(windows.systems, Systems::WINDOWS);
+    assert_eq!(windows.systems.json(), r#"["windows-latest"]"#);
+    assert!(!windows.server);
+    assert!(!windows.mac_bundle);
 }
 
 #[test]
-fn a_module_brought_in_under_a_platform_condition_runs_everywhere() {
-    let changed = ["crates/native/src/notice/linux_bus.rs"];
+fn combining_changes_across_os_targets_unions_only_those_runners() {
+    let changed = [
+        "crates/app/src/chat.rs",
+        "crates/native/src/notice/macos_center.rs",
+    ];
     let decided = scope(&changed, &plain(), &graph(), false);
 
-    assert_eq!(decided.reach, Reach::Every);
-    assert!(decided.mac_bundle);
+    assert_eq!(decided.systems, Systems::UNIX);
     assert_eq!(
-        decided.packages,
-        selected(&[
-            "dotori",
-            "dotori-connectors",
-            "dotori-desktop",
-            "dotori-mobile-ffi",
-            "dotori-native"
-        ])
+        decided.systems.json(),
+        r#"["ubuntu-latest","macos-latest"]"#
     );
+    assert!(decided.server);
+    assert!(decided.mac_bundle);
 }
 
 #[test]
@@ -201,13 +232,13 @@ fn a_module_under_a_test_condition_is_not_a_platform_module() {
     let changed = ["crates/native/src/notice.test.rs"];
 
     assert_eq!(
-        scope(&changed, &plain(), &graph(), false).reach,
-        Reach::Linux
+        scope(&changed, &plain(), &graph(), false).systems,
+        Systems::LINUX
     );
 }
 
 #[test]
-fn a_file_below_a_platform_module_runs_everywhere() {
+fn a_file_below_a_windows_module_runs_on_windows_alone() {
     let sources = tree(&[
         (
             "crates/native/src/lib.rs",
@@ -223,13 +254,13 @@ fn a_file_below_a_platform_module_runs_everywhere() {
             &graph(),
             false
         )
-        .reach,
-        Reach::Every
+        .systems,
+        Systems::WINDOWS
     );
 }
 
 #[test]
-fn a_platform_module_with_its_own_path_runs_everywhere() {
+fn a_macos_module_with_its_own_path_runs_on_macos_alone() {
     let sources = tree(&[
         (
             "crates/native/src/desktop.rs",
@@ -245,13 +276,26 @@ fn a_platform_module_with_its_own_path_runs_everywhere() {
             &graph(),
             false
         )
-        .reach,
-        Reach::Every
+        .systems,
+        Systems::MACOS
     );
 }
 
 #[test]
-fn every_way_of_writing_a_platform_condition_counts() {
+fn a_unix_module_runs_on_linux_and_macos_without_windows() {
+    let sources = tree(&[
+        ("crates/app/src/a.rs", "#[cfg(unix)]\nmod posix;\n"),
+        ("crates/app/src/posix.rs", "pub fn open() {}\n"),
+    ]);
+
+    assert_eq!(
+        scope(&["crates/app/src/posix.rs"], &sources, &graph(), false).systems,
+        Systems::UNIX
+    );
+}
+
+#[test]
+fn every_way_of_writing_a_platform_condition_inside_a_file_runs_everywhere() {
     for text in [
         "#![cfg(unix)]",
         "#[cfg(not(windows))]\nfn a() {}",
@@ -263,8 +307,8 @@ fn every_way_of_writing_a_platform_condition_counts() {
         let sources = tree(&[("crates/app/src/a.rs", text)]);
 
         assert_eq!(
-            scope(&["crates/app/src/a.rs"], &sources, &graph(), false).reach,
-            Reach::Every,
+            scope(&["crates/app/src/a.rs"], &sources, &graph(), false).systems,
+            Systems::EVERY,
             "{text}"
         );
     }
@@ -281,8 +325,8 @@ fn a_condition_that_names_no_platform_does_not_count() {
         let sources = tree(&[("crates/app/src/a.rs", text)]);
 
         assert_eq!(
-            scope(&["crates/app/src/a.rs"], &sources, &graph(), false).reach,
-            Reach::Linux,
+            scope(&["crates/app/src/a.rs"], &sources, &graph(), false).systems,
+            Systems::LINUX,
             "{text}"
         );
     }
@@ -298,7 +342,7 @@ fn root_manifests_and_unknown_files_run_the_whole_workspace_everywhere() {
         "LICENSE-MIT",
     ] {
         let decided = scope(&[path], &plain(), &graph(), false);
-        assert_eq!(decided.reach, Reach::Every, "{path}");
+        assert_eq!(decided.systems, Systems::EVERY, "{path}");
         assert_eq!(decided.packages, Packages::Workspace, "{path}");
         assert!(decided.full, "{path}");
         assert!(decided.mac_bundle, "{path}");
@@ -313,7 +357,7 @@ fn a_crate_manifest_or_fixture_runs_everywhere_but_stays_scoped_to_affected_crat
         &graph(),
         false,
     );
-    assert_eq!(fixture.reach, Reach::Every);
+    assert_eq!(fixture.systems, Systems::EVERY);
     assert_eq!(
         fixture.packages,
         selected(&[
@@ -325,16 +369,16 @@ fn a_crate_manifest_or_fixture_runs_everywhere_but_stays_scoped_to_affected_crat
     );
 
     let removed = scope(&["crates/app/src/removed.rs"], &plain(), &graph(), false);
-    assert_eq!(removed.reach, Reach::Every);
+    assert_eq!(removed.systems, Systems::EVERY);
     assert_eq!(removed.packages, selected(&["dotori"]));
 
     let manifest = scope(&["crates/app/Cargo.toml"], &plain(), &graph(), false);
-    assert_eq!(manifest.reach, Reach::Every);
+    assert_eq!(manifest.systems, Systems::EVERY);
     assert_eq!(manifest.packages, selected(&["dotori"]));
     assert!(manifest.mac_bundle);
 
     let character = scope(&["mobile/src/character.gen.ts"], &plain(), &graph(), false);
-    assert_eq!(character.reach, Reach::Every);
+    assert_eq!(character.systems, Systems::EVERY);
     assert_eq!(character.packages, selected(&["dotori"]));
 }
 
@@ -353,9 +397,9 @@ fn docs_agent_notes_mobile_and_unembedded_guards_need_the_guards_alone() {
     ];
 
     let decided = scope(&changed, &plain(), &graph(), false);
-    assert_eq!(decided.reach, Reach::Guards);
-    assert!(!decided.reach.rust());
-    assert_eq!(decided.reach.systems(), r#"["ubuntu-latest"]"#);
+    assert!(!decided.rust);
+    assert_eq!(decided.systems, Systems::LINUX);
+    assert_eq!(decided.systems.json(), r#"["ubuntu-latest"]"#);
     assert_eq!(decided.packages, Packages::None);
     assert!(!decided.window);
     assert!(!decided.server);
@@ -365,7 +409,7 @@ fn docs_agent_notes_mobile_and_unembedded_guards_need_the_guards_alone() {
 #[test]
 fn embedded_guard_or_asset_files_run_the_embedding_crate_on_linux() {
     let offhand = scope(&["guards/offhand-words.txt"], &plain(), &graph(), false);
-    assert_eq!(offhand.reach, Reach::Linux);
+    assert_eq!(offhand.systems, Systems::LINUX);
     assert_eq!(offhand.packages, selected(&["dotori"]));
 
     let key = scope(
@@ -374,23 +418,25 @@ fn embedded_guard_or_asset_files_run_the_embedding_crate_on_linux() {
         &graph(),
         false,
     );
-    assert_eq!(key.reach, Reach::Linux);
+    assert_eq!(key.systems, Systems::LINUX);
     assert_eq!(key.packages, selected(&["dotori"]));
 
     let design = scope(&["DESIGN.md"], &plain(), &graph(), false);
-    assert_eq!(design.reach, Reach::Linux);
+    assert_eq!(design.systems, Systems::LINUX);
     assert_eq!(design.packages, selected(&["dotori", "xtask"]));
 }
 
 #[test]
 fn main_push_runs_guards_alone_when_no_rust_file_changed_and_full_workspace_otherwise() {
     let mobile_only = scope(&["mobile/src/chat/ChatLine.tsx"], &plain(), &graph(), true);
-    assert_eq!(mobile_only.reach, Reach::Guards);
+    assert!(!mobile_only.rust);
     assert!(!mobile_only.full);
+    assert_eq!(mobile_only.systems, Systems::LINUX);
     assert_eq!(mobile_only.packages, Packages::None);
 
     let rust_change = scope(&["crates/app/src/chat.rs"], &plain(), &graph(), true);
-    assert_eq!(rust_change.reach, Reach::Every);
+    assert!(rust_change.rust);
+    assert_eq!(rust_change.systems, Systems::EVERY);
     assert!(rust_change.full);
     assert_eq!(rust_change.packages, Packages::Workspace);
     assert!(rust_change.window);
@@ -408,14 +454,17 @@ fn an_empty_or_cut_off_list_runs_the_whole_workspace_everywhere() {
 
 #[test]
 fn an_attribute_that_never_closes_is_read_past() {
-    let sources = tree(&[(
-        "crates/app/src/a.rs",
-        "const OPEN: &str = \"#[\";\n#[cfg(unix)]\nmod posix;\n",
-    )]);
+    let sources = tree(&[
+        (
+            "crates/app/src/a.rs",
+            "const OPEN: &str = \"#[\";\n#[cfg(unix)]\nmod posix;\n",
+        ),
+        ("crates/app/src/posix.rs", "pub fn open() {}\n"),
+    ]);
 
     assert_eq!(
-        scope(&["crates/app/src/posix.rs"], &sources, &graph(), false).reach,
-        Reach::Every
+        scope(&["crates/app/src/posix.rs"], &sources, &graph(), false).systems,
+        Systems::UNIX
     );
 }
 
@@ -430,11 +479,11 @@ fn a_build_script_runs_everywhere() {
     ]);
 
     let build = scope(&["crates/app/build.rs"], &sources, &graph(), false);
-    assert_eq!(build.reach, Reach::Every);
+    assert_eq!(build.systems, Systems::EVERY);
     assert!(build.mac_bundle);
     assert_eq!(
-        scope(&["crates/app/src/icon.rs"], &sources, &graph(), false).reach,
-        Reach::Every
+        scope(&["crates/app/src/icon.rs"], &sources, &graph(), false).systems,
+        Systems::EVERY
     );
 }
 
@@ -456,18 +505,18 @@ fn a_text_that_a_source_builds_in_needs_the_rust_checks() {
         "crates/app/src/note.md",
     ] {
         let decided = scope(&[path], &sources, &graph(), false);
-        assert_eq!(decided.reach, Reach::Linux, "{path}");
+        assert!(decided.rust, "{path}");
+        assert_eq!(decided.systems, Systems::LINUX, "{path}");
         assert_eq!(decided.packages, selected(&["dotori"]), "{path}");
     }
-    assert_eq!(
-        scope(
+    assert!(
+        !scope(
             &["crates/document/fixtures/README.md"],
             &sources,
             &graph(),
             false
         )
-        .reach,
-        Reach::Guards
+        .rust
     );
 }
 
@@ -481,7 +530,7 @@ fn font_inputs_also_trigger_xtask() {
         &graph(),
         false,
     );
-    assert_eq!(font.reach, Reach::Every);
+    assert_eq!(font.systems, Systems::EVERY);
     assert_eq!(font.packages, selected(&["dotori", "xtask"]));
 
     let parts = scope(
@@ -490,12 +539,12 @@ fn font_inputs_also_trigger_xtask() {
         &graph(),
         false,
     );
-    assert_eq!(parts.reach, Reach::Linux);
+    assert_eq!(parts.systems, Systems::LINUX);
     assert_eq!(parts.packages, selected(&["dotori", "xtask"]));
 }
 
 #[test]
-fn what_the_mac_app_bundle_is_made_of_runs_everywhere_with_mac_bundle_check() {
+fn what_the_mac_app_bundle_is_made_of_runs_on_macos_alone_with_mac_bundle_check() {
     for path in [
         ".github/assets/Info.plist",
         ".github/assets/InfoPlist.ko.strings",
@@ -503,8 +552,9 @@ fn what_the_mac_app_bundle_is_made_of_runs_everywhere_with_mac_bundle_check() {
         ".github/scripts/mac-starts.sh",
     ] {
         let decided = scope(&[path], &plain(), &graph(), false);
-        assert_eq!(decided.reach, Reach::Every, "{path}");
+        assert_eq!(decided.systems, Systems::MACOS, "{path}");
         assert!(decided.mac_bundle, "{path}");
+        assert!(!decided.server, "{path}");
         assert_eq!(decided.packages, selected(&["dotori"]), "{path}");
     }
 }

@@ -156,17 +156,22 @@ jobs:
         shell: bash
         run: find target/debug/build -mindepth 1 -maxdepth 1 -type d -exec touch {} +
 
-  spared:
-    name: check (${{ matrix.os }})
-    needs: scope
-    if: ${{ github.event_name == 'pull_request' && !contains(needs.scope.outputs.systems, 'macos-latest') }}
-    strategy:
-      matrix:
-        os: [macos-latest, windows-latest]
+  gate:
+    name: check
+    needs: [scope, check]
+    if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - name: Nothing the pull request changes can behave differently on this system, so main checks it there
-        run: "true"
+      - name: Require scope and every scheduled check job to pass
+        shell: bash
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          CHECK_RESULT: ${{ needs.check.result }}
+        run: |
+          if [ "$SCOPE_RESULT" != success ] || [ "$CHECK_RESULT" != success ]; then
+            echo "::error::check failed (scope=$SCOPE_RESULT, check=$CHECK_RESULT)"
+            exit 1
+          fi
 
   report:
     name: Open an issue while main fails, and close it once main passes again

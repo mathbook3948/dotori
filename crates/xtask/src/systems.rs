@@ -1,14 +1,15 @@
 //! Which operating systems and workspace packages CI checks for a change.
 //!
-//! macOS runners are the scarce ones, so a pull request takes one only when a file it changes can
-//! behave differently there. A Rust source under `crates/` cannot when no build condition names a
-//! platform, neither inside the file nor on the `mod` line that brings it in, and it is no build
-//! script. Files that no Rust source embeds and that only the guard checks read stay in the guards
-//! scope. What the Mac app bundle is made of and the scripts that build and start it run on every
-//! system and trigger the bundle startup smoke check. Every other file that affects Rust builds
-//! maps to its workspace package and reverse dependents, or the whole workspace for root manifests
-//! and tool configs. On `main`, a Rust-touching push runs every system and the full workspace,
-//! while a push that changes only docs, mobile, or guard files runs the guards alone.
+//! macOS and Windows runners are the expensive ones, so a pull request runs only on the operating
+//! systems that a changed file can affect. A Rust source under `crates/` runs on Linux alone when
+//! no build condition names a platform, neither inside the file nor on the `mod` line that brings
+//! it in, and it is no build script. A file brought in solely under an OS-specific `mod` gate
+//! runs only on that OS, and the Mac app bundle metadata and launch scripts run only on macOS.
+//! Files that no Rust source embeds and that only the guard checks read stay in the guards scope.
+//! Every other file that affects Rust builds maps to its workspace package and reverse dependents,
+//! or the whole workspace for root manifests and tool configs. On `main`, a Rust-touching push
+//! runs every system and the full workspace, while a push that changes only docs, mobile, or guard
+//! files runs the guards alone.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -65,29 +66,80 @@ const MAC_BUNDLE_FILES: [&str; 9] = [
 const XTASK_FONT_INPUTS: [&str; 2] = ["crates/app/fonts/", "crates/app/src/window/parts.rs"];
 const TOO_MANY_TO_LIST: usize = 3000;
 
-/// Which operating systems the check matrix runs on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Reach {
-    /// Only repository guard checks are needed on Linux.
-    Guards,
-    /// Platform-independent Rust checks run on Linux alone.
-    Linux,
-    /// Platform-sensitive checks run on Linux, macOS, and Windows.
-    Every,
+/// Set of operating system runners the `check` matrix needs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Systems {
+    /// Run on `ubuntu-latest`.
+    pub linux: bool,
+    /// Run on `macos-latest`.
+    pub macos: bool,
+    /// Run on `windows-latest`.
+    pub windows: bool,
 }
 
-impl Reach {
-    /// Whether any Rust compilation or test is required.
-    pub fn rust(self) -> bool {
-        self != Self::Guards
+impl Systems {
+    /// Linux runner only.
+    pub const LINUX: Self = Self {
+        linux: true,
+        macos: false,
+        windows: false,
+    };
+
+    /// macOS runner only.
+    pub const MACOS: Self = Self {
+        linux: false,
+        macos: true,
+        windows: false,
+    };
+
+    /// Windows runner only.
+    pub const WINDOWS: Self = Self {
+        linux: false,
+        macos: false,
+        windows: true,
+    };
+
+    /// Unix runners (Linux and macOS).
+    pub const UNIX: Self = Self {
+        linux: true,
+        macos: true,
+        windows: false,
+    };
+
+    /// All three runners (Linux, macOS, and Windows).
+    pub const EVERY: Self = Self {
+        linux: true,
+        macos: true,
+        windows: true,
+    };
+
+    /// Combines two runner sets.
+    pub fn union(self, other: Self) -> Self {
+        Self {
+            linux: self.linux || other.linux,
+            macos: self.macos || other.macos,
+            windows: self.windows || other.windows,
+        }
     }
 
-    /// JSON array of GitHub Actions runners for the check matrix.
-    pub fn systems(self) -> &'static str {
-        match self {
-            Self::Guards | Self::Linux => r#"["ubuntu-latest"]"#,
-            Self::Every => r#"["ubuntu-latest","macos-latest","windows-latest"]"#,
+    /// Whether all three runners are included.
+    pub fn is_every(self) -> bool {
+        self.linux && self.macos && self.windows
+    }
+
+    /// JSON array of GitHub Actions runners in canonical order.
+    pub fn json(self) -> String {
+        let mut list = Vec::with_capacity(3);
+        if self.linux {
+            list.push("\"ubuntu-latest\"");
         }
+        if self.macos {
+            list.push("\"macos-latest\"");
+        }
+        if self.windows {
+            list.push("\"windows-latest\"");
+        }
+        format!("[{}]", list.join(","))
     }
 }
 
@@ -143,8 +195,10 @@ impl Packages {
 /// Complete CI decision for the `check` workflow.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckScope {
+    /// Whether any Rust compilation or test is required.
+    pub rust: bool,
     /// Which OS runners to execute on.
-    pub reach: Reach,
+    pub systems: Systems,
     /// Which Cargo packages to check.
     pub packages: Packages,
     /// Whether the full workspace is being verified on every OS.
@@ -160,7 +214,8 @@ pub struct CheckScope {
 impl CheckScope {
     fn full_workspace() -> Self {
         Self {
-            reach: Reach::Every,
+            rust: true,
+            systems: Systems::EVERY,
             packages: Packages::Workspace,
             full: true,
             window: true,
@@ -171,7 +226,8 @@ impl CheckScope {
 
     fn guards_only() -> Self {
         Self {
-            reach: Reach::Guards,
+            rust: false,
+            systems: Systems::LINUX,
             packages: Packages::None,
             full: false,
             window: false,
@@ -184,8 +240,8 @@ impl CheckScope {
     pub fn format_outputs(&self, graph: &WorkspaceGraph) -> String {
         format!(
             "rust={}\nsystems={}\nfull={}\npackages={}\ndoc_packages={}\nwindow={}\nserver={}\nmac_bundle={}\n",
-            self.reach.rust(),
-            self.reach.systems(),
+            self.rust,
+            self.systems.json(),
             self.full,
             self.packages.cargo_args(),
             self.packages.doc_args(graph),
@@ -339,18 +395,18 @@ impl WorkspaceGraph {
 /// Platform-gated source files and module folders discovered in `crates/`.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Platform {
-    files: BTreeSet<String>,
-    folders: Vec<String>,
+    files: BTreeMap<String, Systems>,
+    folders: Vec<(String, Systems)>,
 }
 
 impl Platform {
-    /// Scans Rust sources to find every file that names a platform or is imported under a platform gate.
+    /// Scans Rust sources to map each platform-gated file or folder to the OS runners it affects.
     pub fn of(sources: &BTreeMap<String, String>) -> Self {
         let mut platform = Self::default();
         for (path, text) in sources {
             let items = attributed(text);
             if names_a_platform(text) || path.ends_with("/build.rs") {
-                platform.files.insert(path.clone());
+                platform.add_file(path, Systems::EVERY);
             }
             let (folder, stem) = match path.rsplit_once('/') {
                 Some((folder, file)) => (folder, file.split('.').next().unwrap_or_default()),
@@ -358,24 +414,39 @@ impl Platform {
             };
             for module in items {
                 if let Some(file) = module.path {
-                    platform.files.insert(format!("{folder}/{file}"));
+                    platform.add_file(&format!("{folder}/{file}"), module.systems);
                     continue;
                 }
                 for home in [folder.to_owned(), format!("{folder}/{stem}")] {
-                    platform.files.insert(format!("{home}/{}.rs", module.name));
-                    platform.folders.push(format!("{home}/{}/", module.name));
+                    platform.add_file(&format!("{home}/{}.rs", module.name), module.systems);
+                    platform
+                        .folders
+                        .push((format!("{home}/{}/", module.name), module.systems));
                 }
             }
         }
         platform
     }
 
-    fn holds(&self, path: &str) -> bool {
-        self.files.contains(path) || self.folders.iter().any(|folder| path.starts_with(folder))
+    fn add_file(&mut self, path: &str, systems: Systems) {
+        self.files
+            .entry(path.to_owned())
+            .and_modify(|existing| *existing = existing.union(systems))
+            .or_insert(systems);
+    }
+
+    fn systems_for(&self, path: &str) -> Option<Systems> {
+        let mut found: Option<Systems> = self.files.get(path).copied();
+        for (folder, systems) in &self.folders {
+            if path.starts_with(folder) {
+                found = Some(found.map_or(*systems, |cur| cur.union(*systems)));
+            }
+        }
+        found
     }
 }
 
-/// Computes the OS reach, affected packages, and extra checks for a set of changed files.
+/// Computes the OS runners, affected packages, and extra checks for a set of changed files.
 pub fn scope(
     changed: &[&str],
     sources: &BTreeMap<String, String>,
@@ -387,53 +458,57 @@ pub fn scope(
     }
 
     let platform = Platform::of(sources);
-    let mut reach = Reach::Guards;
+    let mut rust = false;
+    let mut systems = Systems::default();
     let mut workspace_wide = false;
     let mut seeds = BTreeSet::new();
     let mut mac_bundle = false;
 
     for &path in changed {
         if ROOT_WORKSPACE_FILES.contains(&path) {
-            reach = reach.max(Reach::Every);
+            rust = true;
+            systems = Systems::EVERY;
             workspace_wide = true;
             mac_bundle = true;
         } else if MAC_APP.iter().any(|mac| path.starts_with(mac)) {
-            reach = reach.max(Reach::Every);
+            rust = true;
+            systems = systems.union(Systems::MACOS);
             mac_bundle = true;
             seeds.insert("dotori".to_owned());
             seeds.extend(embedded_in(path, sources, graph));
         } else if path == READ_BY_RUST {
-            reach = reach.max(Reach::Every);
+            rust = true;
+            systems = Systems::EVERY;
             seeds.insert("dotori".to_owned());
         } else if NOT_READ_BY_RUST
             .iter()
             .any(|folder| path.starts_with(folder))
         {
-            reach = reach.max(Reach::Guards);
+            continue;
         } else if GUARD_ONLY_FILES.contains(&path)
             || GUARD_ONLY_DIRS.iter().any(|dir| path.starts_with(dir))
         {
             let embedded = embedded_in(path, sources, graph);
             if !embedded.is_empty() {
-                reach = reach.max(Reach::Linux);
+                rust = true;
+                systems = systems.union(Systems::LINUX);
                 seeds.extend(embedded);
-            } else {
-                reach = reach.max(Reach::Guards);
             }
         } else if path == "DESIGN.md" {
-            reach = reach.max(Reach::Linux);
+            rust = true;
+            systems = systems.union(Systems::LINUX);
             seeds.insert("dotori".to_owned());
             seeds.insert("xtask".to_owned());
             seeds.extend(embedded_in(path, sources, graph));
         } else if path.ends_with(".md") {
             let embedded = embedded_in(path, sources, graph);
             if !embedded.is_empty() {
-                reach = reach.max(Reach::Linux);
+                rust = true;
+                systems = systems.union(Systems::LINUX);
                 seeds.extend(embedded);
-            } else {
-                reach = reach.max(Reach::Guards);
             }
         } else if let Some(pkg) = graph.package_of(path) {
+            rust = true;
             seeds.insert(pkg.to_owned());
             if XTASK_FONT_INPUTS
                 .iter()
@@ -444,19 +519,21 @@ pub fn scope(
             if is_mac_bundle_input(path) {
                 mac_bundle = true;
             }
-            if sources.contains_key(path) && !platform.holds(path) {
-                reach = reach.max(Reach::Linux);
+            if sources.contains_key(path) {
+                let target = platform.systems_for(path).unwrap_or(Systems::LINUX);
+                systems = systems.union(target);
             } else {
-                reach = reach.max(Reach::Every);
+                systems = Systems::EVERY;
             }
         } else {
-            reach = reach.max(Reach::Every);
+            rust = true;
+            systems = Systems::EVERY;
             workspace_wide = true;
             mac_bundle = true;
         }
     }
 
-    if reach == Reach::Guards {
+    if !rust {
         return CheckScope::guards_only();
     }
     if main_branch {
@@ -477,15 +554,16 @@ pub fn scope(
     };
 
     let has_dotori = packages.includes("dotori");
-    let full = reach == Reach::Every && matches!(packages, Packages::Workspace) && mac_bundle;
+    let full = systems.is_every() && matches!(packages, Packages::Workspace) && mac_bundle;
 
     CheckScope {
-        reach,
+        rust: true,
+        systems,
         packages,
         full,
         window: has_dotori,
-        server: has_dotori,
-        mac_bundle: mac_bundle && reach == Reach::Every && has_dotori,
+        server: systems.linux && has_dotori,
+        mac_bundle: mac_bundle && systems.macos && has_dotori,
     }
 }
 
@@ -557,6 +635,27 @@ fn names_a_platform(text: &str) -> bool {
     false
 }
 
+fn attribute_systems(attribute: &str) -> Option<Systems> {
+    if !names_a_platform(attribute) {
+        return None;
+    }
+    let trimmed = attribute.trim();
+    let inner = trimmed
+        .strip_prefix("cfg")
+        .and_then(|rest| enclosed(rest.trim_start(), '(', ')'))
+        .map(str::trim)?;
+
+    let compact: String = inner.chars().filter(|ch| !ch.is_whitespace()).collect();
+    let matched = match compact.as_str() {
+        "target_os=\"linux\"" => Systems::LINUX,
+        "target_os=\"macos\"" => Systems::MACOS,
+        "target_os=\"windows\"" | "windows" => Systems::WINDOWS,
+        "unix" | "target_family=\"unix\"" => Systems::UNIX,
+        _ => Systems::EVERY,
+    };
+    Some(matched)
+}
+
 fn has_platform_word(condition: &str) -> bool {
     condition
         .split(|letter: char| !(letter.is_alphanumeric() || letter == '_'))
@@ -583,6 +682,7 @@ fn enclosed(text: &str, open: char, close: char) -> Option<&str> {
 struct Module {
     name: String,
     path: Option<String>,
+    systems: Systems,
 }
 
 fn attributed(text: &str) -> Vec<Module> {
@@ -591,7 +691,7 @@ fn attributed(text: &str) -> Vec<Module> {
     while let Some(at) = rest.find("#[") {
         rest = &rest[at..];
         let run = rest;
-        let mut gated = false;
+        let mut gated: Option<Systems> = None;
         let mut path = None;
         loop {
             let trimmed = rest.trim_start();
@@ -601,7 +701,9 @@ fn attributed(text: &str) -> Vec<Module> {
                 .strip_prefix('#')
                 .and_then(|bracket| enclosed(bracket, '[', ']'))
             {
-                gated |= names_a_platform(attribute);
+                if let Some(sys) = attribute_systems(attribute) {
+                    gated = Some(gated.map_or(sys, |cur| cur.union(sys)));
+                }
                 if let Some(file) = attribute
                     .trim_start()
                     .strip_prefix("path")
@@ -618,9 +720,9 @@ fn attributed(text: &str) -> Vec<Module> {
         if std::ptr::eq(rest, run) {
             rest = &rest[2..];
         }
-        if !gated {
+        let Some(systems) = gated else {
             continue;
-        }
+        };
         let item = rest.strip_prefix("pub").map_or(rest, |visible| {
             let visible = visible.trim_start();
             enclosed(visible, '(', ')')
@@ -639,7 +741,11 @@ fn attributed(text: &str) -> Vec<Module> {
             .trim_start()
             .starts_with(';')
         {
-            modules.push(Module { name, path });
+            modules.push(Module {
+                name,
+                path,
+                systems,
+            });
         }
     }
     modules
