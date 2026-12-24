@@ -736,8 +736,15 @@ async fn a_server_joins_from_the_terminal_and_answers_once_the_pc_it_joined_is_o
     })
     .await
     .expect("the server takes over in time");
+    let wrote_move = time::timeout(WAIT, async {
+        while !moves_of(&server, "main").contains(&(Some(String::from("silent")), true)) {
+            time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .is_ok();
     assert!(
-        moves_of(&server, "main").contains(&(Some(String::from("silent")), true)),
+        wrote_move,
         "the server wrote down that it took the main job from a PC gone silent: {:?}",
         moves_of(&server, "main")
     );
@@ -963,7 +970,10 @@ async fn two_pcs_dotori_0_1_6_left_open_with_all_they_kept_and_link_again() {
     let routine = window.asked_to_set_up("할 일").await;
     window.decide(routine, true).await;
     window.reply(model::ROUTINE_ALLOWED).await;
-    assert_eq!(routines_named(&first, "할 일"), 1);
+    until("the routine is kept on the first PC", || {
+        routines_named(&first, "할 일") == 1
+    })
+    .await;
     window.say("안녕").await;
     window.reply(model::ADDRESSED).await;
     assert!(
@@ -1048,7 +1058,6 @@ fn made_long_ago(home: &Path) {
 }
 
 /// Waits until `done`, looking every so often.
-#[cfg(unix)]
 async fn until(what: &str, mut done: impl FnMut() -> bool) {
     time::timeout(WAIT, async {
         while !done() {
