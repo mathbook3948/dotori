@@ -477,7 +477,7 @@ pub(crate) fn answer_of(input: &Value) -> Option<(u64, Answer)> {
 #[serde(tag = "card", rename_all = "snake_case")]
 pub enum Shown {
     /// The owner pressed the card's button or one of its links; dotori filled `filled` and kept
-    /// the account for the site named `kept`.
+    /// the account for the site named `kept`, which is the `first` the vault holds or not.
     Pressed {
         title: String,
         pressed: String,
@@ -485,7 +485,6 @@ pub enum Shown {
         filled: Vec<String>,
         codes: bool,
         kept: Option<String>,
-        /// Whether the account kept is the first the vault holds.
         #[serde(default)]
         first: bool,
     },
