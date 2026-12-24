@@ -4,7 +4,9 @@
 //! behave differently there. A Rust source under `crates/` cannot when no build condition names a
 //! platform, neither inside the file nor on the `mod` line that brings it in, and it is no build
 //! script. Guard rules, the
-//! design tokens and the other workflows are read the same way on every system. So is a text
+//! design tokens and the other workflows are read the same way on every system. What the Mac app
+//! bundle is made of and the scripts that build and start it are not: only macOS reads them, and
+//! the check there starts dotori from the bundle. So is a text
 //! that a source builds in with `include_str!` under a path written out as one string, which still
 //! needs the Rust checks. Every other file
 //! that the Rust checks read, such as a manifest, a tool version or a fixture, counts as able to.
@@ -31,6 +33,7 @@ const READ_BY_RUST: &str = "mobile/src/character.gen.ts";
 const NOT_READ_BY_RUST: [&str; 3] = ["docs/", ".claude/", "mobile/"];
 const SAME_ON_EVERY_SYSTEM: [&str; 4] = [".github/", "guards/", "guard-tests/", "DESIGN.md"];
 const CHECK_WORKFLOW: &str = ".github/workflows/check.yml";
+const MAC_APP: [&str; 2] = [".github/assets/Info", ".github/scripts/mac-"];
 const TOO_MANY_TO_LIST: usize = 3000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -98,7 +101,7 @@ pub fn reach(changed: &[&str], sources: &BTreeMap<String, String>) -> Reach {
     changed
         .iter()
         .map(|path| {
-            if *path == CHECK_WORKFLOW {
+            if *path == CHECK_WORKFLOW || MAC_APP.iter().any(|mac| path.starts_with(mac)) {
                 Reach::Every
             } else if SAME_ON_EVERY_SYSTEM
                 .iter()

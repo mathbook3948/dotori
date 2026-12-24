@@ -5,10 +5,11 @@ import { FlatList, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
+import { GlassButton } from "../chat/GlassButton";
 import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
-import { useListEnd } from "../page/end";
+import { useListEnd, useHeadRoom } from "../page/end";
 import { lift, tick } from "../feel";
 import type { Around, FactPage, Heard } from "../link/link";
 import { palettes, placed, useScheme, type Scheme } from "../theme";
@@ -34,19 +35,13 @@ export function FactView() {
     <SafeAreaView testID="fact-page" edges={["top"]} style={styles.screen}>
       <PageHead title={words.memory}>
         {page === null ? null : (
-          <Pressable
+          <GlassButton
             testID="fact-forget"
-            accessibilityRole="button"
-            accessibilityLabel={words.forgetFact}
+            label={words.forgetFact}
+            icon="trash-outline"
+            scheme={scheme}
             onPress={ask}
-            style={styles.pageBack}
-          >
-            <Ionicons
-              name="trash-outline"
-              size={ICON_SMALL + 4}
-              color={palettes[scheme].muted}
-            />
-          </Pressable>
+          />
         )}
       </PageHead>
       {asking && page !== null ? (
@@ -62,7 +57,12 @@ export function FactView() {
         <Arrived
           value={page}
           render={(arrived) => (
-            <Opened page={arrived} styles={styles} scheme={scheme} />
+            <Opened
+              page={arrived}
+              flat={asking}
+              styles={styles}
+              scheme={scheme}
+            />
           )}
         />
       )}
@@ -72,14 +72,17 @@ export function FactView() {
 
 function Opened({
   page,
+  flat,
   styles,
   scheme,
 }: {
   readonly page: FactPage;
+  readonly flat: boolean;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
   const end = useListEnd();
+  const { room, lift } = useHeadRoom(!flat);
   return (
     <FlatList
       data={page.around}
@@ -94,7 +97,11 @@ function Opened({
       )}
       ItemSeparatorComponent={() => <View style={styles.factGap} />}
       ListHeaderComponent={<Head page={page} styles={styles} />}
-      contentContainerStyle={[styles.skillPage, placed({ paddingBottom: end })]}
+      style={placed({ marginTop: lift })}
+      contentContainerStyle={[
+        styles.skillPage,
+        placed({ paddingTop: room, paddingBottom: end }),
+      ]}
     />
   );
 }

@@ -1,22 +1,33 @@
 import { tokens } from "../theme.gen";
 
-const LEAVE_MS = Number.parseInt(tokens.motion.greet.duration, 10);
+const LEAVE_MS = Number.parseInt(tokens.motion.sheet.duration, 10);
 
 const leaving = new Set<string>();
-const listeners = new Set<() => void>();
+const raised = new Map<string, Raised>();
 
-function changed() {
-  for (const listener of listeners) {
-    listener();
-  }
-}
+export type Raised = {
+  readonly lower: () => void;
+  readonly dragged: (moved: number) => void;
+  readonly dropped: (
+    moved: number,
+    velocity: number,
+    canceled: boolean,
+  ) => void;
+};
 
 export const sheet = {
-  subscribe(listener: () => void) {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
+  raised(id: string, how: Raised) {
+    raised.set(id, how);
+  },
+  dragged(id: string, moved: number) {
+    if (!leaving.has(id)) {
+      raised.get(id)?.dragged(moved);
+    }
+  },
+  dropped(id: string, moved: number, velocity: number, canceled: boolean) {
+    if (!leaving.has(id)) {
+      raised.get(id)?.dropped(moved, velocity, canceled);
+    }
   },
   leaving(id: string) {
     return leaving.has(id);
@@ -26,11 +37,11 @@ export const sheet = {
       return;
     }
     leaving.add(id);
-    changed();
+    raised.get(id)?.lower();
     setTimeout(() => {
       onClose();
       leaving.delete(id);
-      changed();
+      raised.delete(id);
     }, LEAVE_MS);
   },
 };

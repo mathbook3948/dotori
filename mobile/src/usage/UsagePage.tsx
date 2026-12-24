@@ -6,7 +6,7 @@ import { CHART, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
-import { useListEnd } from "../page/end";
+import { useListEnd, useHeadRoom } from "../page/end";
 import { tick } from "../feel";
 import type {
   Counted,
@@ -52,6 +52,7 @@ function Counts({
   readonly styles: Sheet;
 }) {
   const end = useListEnd();
+  const { room, lift } = useHeadRoom();
   if (report.empty !== null) {
     return (
       <View style={styles.screen}>
@@ -79,7 +80,11 @@ function Counts({
           <Totals report={report} styles={styles} />
         </View>
       }
-      contentContainerStyle={[styles.pageList, placed({ paddingBottom: end })]}
+      style={placed({ marginTop: lift })}
+      contentContainerStyle={[
+        styles.pageList,
+        placed({ paddingTop: room, paddingBottom: end }),
+      ]}
     />
   );
 }

@@ -37,6 +37,7 @@ use crate::window::line::line;
 use crate::window::parts::name_line;
 use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;
+use crate::window::surface::Outline;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -158,10 +159,10 @@ impl SettingsView {
         let editing = input.as_ref().is_some_and(|input| {
             input.focus_handle(cx).is_focused(window) && window.is_window_active()
         });
-        let ring = if alarm {
-            Some(theme.danger.into())
-        } else {
-            (open || editing).then(|| theme.primary.into())
+        let outline = match (alarm, open) {
+            (true, _) => Outline::Fix,
+            (false, true) => Outline::Open,
+            (false, false) => Outline::Clear,
         };
         let text = match &input {
             Some(input)
@@ -250,7 +251,7 @@ impl SettingsView {
             });
         let holder = div()
             .relative()
-            .child(framed(ring, radius - width, width, trigger))
+            .child(framed(theme, outline, radius - width, width, trigger))
             .child(drawn.note(id));
         match (open, self.drawn.at(id)) {
             (true, Some(bounds)) => holder.child(self.menu(theme, window, cx, picker, bounds)),

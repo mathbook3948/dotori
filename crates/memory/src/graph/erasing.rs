@@ -115,6 +115,7 @@ pub(crate) fn erase_orphans(tx: &mut WriteTransaction<'_>) -> Result<(), String>
         &Parameters::new(),
     )
     .map_err(fail)?;
+    super::super::belong::erase_loose(tx)?;
     Ok(())
 }
 

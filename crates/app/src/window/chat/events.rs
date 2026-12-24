@@ -173,6 +173,7 @@ impl ChatView {
             dictating: Dictating::Off,
             _typed: typed,
             find: None,
+            looking: None,
             finding: None,
             earlier: None,
         }

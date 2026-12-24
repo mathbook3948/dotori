@@ -25,7 +25,10 @@ use crate::window::parts::lock;
 use crate::window::parts::prose;
 use crate::window::screen::CardShown;
 use crate::window::spaced;
+use crate::window::surface::Outline;
 use crate::window::surface::SurfaceExt;
+use crate::window::surface::framed;
+use crate::window::surface::hairline;
 use crate::window::theme::Theme;
 use crate::words::words;
 
@@ -62,6 +65,8 @@ fn card_button(
         .child(label.into())
 }
 
+const CARD_FIELD_RADIUS: f32 = 6.;
+
 pub(in crate::window::chat) fn card_field(
     theme: &Theme,
     id: ElementId,
@@ -72,29 +77,29 @@ pub(in crate::window::chat) fn card_field(
     cx: &App,
 ) -> Div {
     let focus = input.focus_handle(cx);
-    let focused = focus.is_focused(window);
+    let width = hairline(window);
     parts::field(
         theme,
         label,
-        div()
-            .id(id)
-            .debug_selector(move || selector)
-            .px_3()
-            .py_2()
-            .rounded_md()
-            .bg(theme.canvas)
-            .border_1()
-            .border_color(if focused {
-                theme.primary.into()
-            } else {
-                gpui::transparent_black()
-            })
-            .cursor_text()
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                window.focus(&focus);
-                cx.stop_propagation();
-            })
-            .child(input),
+        framed(
+            theme,
+            Outline::Clear,
+            CARD_FIELD_RADIUS - width,
+            width,
+            div()
+                .id(id)
+                .debug_selector(move || selector)
+                .px_3()
+                .py_2()
+                .rounded(px(CARD_FIELD_RADIUS) - px(width))
+                .bg(theme.canvas)
+                .cursor_text()
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    window.focus(&focus);
+                    cx.stop_propagation();
+                })
+                .child(input),
+        ),
     )
 }
 
