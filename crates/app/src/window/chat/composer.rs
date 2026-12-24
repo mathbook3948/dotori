@@ -25,6 +25,7 @@ use crate::window::parts::glyph_button;
 use crate::window::parts::icon_button;
 use crate::window::reply;
 use crate::window::spaced;
+use crate::window::surface::Outline;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -132,8 +133,6 @@ impl ChatView {
             && (!self.input.read(cx).text().trim().is_empty() || !self.drafts.is_empty());
         let status = self.status();
         let focus = self.input.focus_handle(cx);
-        let ring =
-            (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into());
         let width = hairline(window);
         div()
             .flex_none()
@@ -147,7 +146,8 @@ impl ChatView {
                 }
             })
             .child(framed(
-                ring,
+                theme,
+                Outline::Clear,
                 COMPOSER_RADIUS - width,
                 width,
                 div()

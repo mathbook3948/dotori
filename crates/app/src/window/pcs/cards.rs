@@ -25,6 +25,7 @@ use crate::window::parts::prose;
 use crate::window::parts::value_field;
 use crate::window::qr;
 use crate::window::spaced;
+use crate::window::surface::Outline;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -63,11 +64,10 @@ fn input_box(
     input: &Entity<TextInput>,
 ) -> impl IntoElement {
     let focus = input.focus_handle(cx);
-    let ring =
-        (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into());
     let width = hairline(window);
     framed(
-        ring,
+        theme,
+        Outline::Clear,
         8. - width,
         width,
         div()

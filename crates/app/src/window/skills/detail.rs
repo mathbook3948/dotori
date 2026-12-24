@@ -39,6 +39,7 @@ use super::AfterEdit;
 use super::Detail;
 use super::SkillsView;
 use super::body_box;
+use crate::window::surface::Outline;
 
 const BODY_HEAD: f32 = 28.;
 const SECTION_GAP: f32 = 32.;
@@ -127,7 +128,7 @@ impl SkillsView {
             Some(edit) => self.editor(edit, theme, window, cx),
             None => body_box(
                 theme,
-                None,
+                Outline::Clear,
                 window,
                 div()
                     .debug_selector(|| "skill-body".to_owned())
