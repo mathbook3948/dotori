@@ -26,7 +26,7 @@ jobs:
         with:
           version: 2026.12.10
           install_args: rust
-          cache_save: false
+          cache: false
       - name: Start the run's jobs again when a missing runner is all that stopped them
         env:
           GH_TOKEN: ${{ github.token }}
