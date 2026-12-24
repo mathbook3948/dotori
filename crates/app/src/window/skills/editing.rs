@@ -9,7 +9,6 @@ use dotori_mcp::skills::Trouble;
 use gpui::Context;
 use gpui::Div;
 use gpui::Focusable;
-use gpui::Hsla;
 use gpui::MouseButton;
 use gpui::Window;
 use gpui::div;
@@ -32,6 +31,7 @@ use super::Edit;
 use super::Shelf;
 use super::SkillsView;
 use super::body_box;
+use crate::window::surface::Outline;
 
 struct Sent {
     edit: u64,
@@ -225,11 +225,7 @@ impl SkillsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let focus = edit.field.focus_handle(cx);
-        let ring: Option<Hsla> = if edit.refused.is_some() {
-            Some(theme.danger.into())
-        } else {
-            (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into())
-        };
+        let outline = Outline::of_field(edit.refused.is_some());
         let field = div()
             .debug_selector(|| "skill-field".to_owned())
             .w_full()
@@ -260,7 +256,7 @@ impl SkillsView {
             .flex()
             .flex_col()
             .gap_3()
-            .child(body_box(theme, ring, window, field))
+            .child(body_box(theme, outline, window, field))
             .children(edit.refused.as_ref().map(|refused| {
                 div()
                     .debug_selector(|| "skill-refused".to_owned())

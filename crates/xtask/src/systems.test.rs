@@ -231,3 +231,15 @@ fn a_text_that_a_source_builds_in_needs_the_rust_checks() {
         Reach::Guards
     );
 }
+
+#[test]
+fn what_the_mac_app_bundle_is_made_of_runs_everywhere() {
+    for path in [
+        ".github/assets/Info.plist",
+        ".github/assets/InfoPlist.ko.strings",
+        ".github/scripts/mac-image.sh",
+        ".github/scripts/mac-starts.sh",
+    ] {
+        assert_eq!(reach(&[path], &plain()), Reach::Every, "{path}");
+    }
+}

@@ -32,6 +32,7 @@ run = [
   "cargo run --quiet --package xtask -- formats-kept",
   "cargo run --quiet --package xtask -- design-tokens",
   "cargo run --quiet --package xtask -- secret-words",
+  "cargo run --quiet --package xtask -- font",
 ]
 
 [tasks.server]
@@ -64,6 +65,10 @@ run = [
 [tasks.secret-words]
 description = "Write the secret-name regexes in guards/secrets.yml from guards/secret-words.txt"
 run = "cargo run --quiet --package xtask -- secret-words-write"
+
+[tasks.font]
+description = "Write the fonts the app draws with, in crates/app/fonts, from the files in its source folder"
+run = "cargo run --quiet --package xtask -- font-write"
 
 [tasks.mobile]
 description = "The mobile app's checks: lockfile, format, types, layout, the React Compiler, the theme, and unit tests"

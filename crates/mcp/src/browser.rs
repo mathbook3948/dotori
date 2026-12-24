@@ -393,7 +393,7 @@ impl Browser {
         }
         let told = match settled(&look(page).await, &pending.origin) {
             Login::Past => match pending.accounts.keep(&pending.account) {
-                Ok(()) => card::kept_now(&pending.account.site),
+                Ok(_) => card::kept_now(&pending.account.site),
                 Err(error) => format!("계정은 금고에 넣지 못했어요: {error}"),
             },
             Login::Asks => card::kept_never(&pending.account.site),

@@ -6,6 +6,7 @@ import { drawnAs } from "../tools/touch";
 import { build, start, type Web } from "../tools/web";
 
 const SHEET_RISES = 600;
+const DRAG_STOPS = 150;
 
 let web: Web | null = null;
 
@@ -77,6 +78,15 @@ test("a part with nothing in it says so, and an unnamed PC shows the name it goe
   expect(await pc.getAttribute("placeholder")).toBe(SAMPLE_COMPUTER);
 });
 
+test("a connectors page left without a connector says so and not that nothing is linked", async () => {
+  const page = await opened("?bare=1");
+  await page.goto(new URL("/setting?part=connectors&bare=1", page.url()).href);
+  await page
+    .getByTestId("setting-empty")
+    .getByText(drawnAs(wordsFor("ko").nothingYet), { exact: true })
+    .waitFor();
+});
+
 test("the settings are one page of what can be done, each row named, with no PC address", async () => {
   const page = await opened("");
   await page.getByTestId("menu").click();
@@ -85,13 +95,13 @@ test("the settings are one page of what can be done, each row named, with no PC 
   const said = wordsFor("ko");
   for (const label of [
     said.shelfAssistant,
-    said.shelfAsk,
     said.shelfMessengers,
     said.shelfAi,
     said.shelfPc,
     "언어",
     "지침",
     said.partModel,
+    said.partConnectors,
     said.partVault,
     said.usage,
     said.partAbout,
@@ -140,6 +150,58 @@ test("a choice sheet holds all its options, and a tap beside it puts it away", a
   );
   expect((around?.y ?? 0) + (around?.height ?? 0)).toBe(screen?.height ?? 0);
   await page.getByTestId("sheet-away").click({ position: { x: 20, y: 20 } });
+  await sheet.waitFor({ state: "detached" });
+});
+
+async function risen(page: Page) {
+  await went(page, {
+    name: "language",
+    steps: ["menu", "place-settings", "setting-language"],
+  });
+  const sheet = page.getByTestId("choice-sheet");
+  await sheet.waitFor();
+  const rising = (await sheet.boundingBox())?.y ?? 0;
+  await page.waitForTimeout(SHEET_RISES);
+  const up = await sheet.boundingBox();
+  const head = await page.getByTestId("sheet-head").boundingBox();
+  return {
+    sheet,
+    rising,
+    top: up?.y ?? 0,
+    tall: up?.height ?? 0,
+    x: (head?.x ?? 0) + (head?.width ?? 0) / 2,
+    y: (head?.y ?? 0) + (head?.height ?? 0) / 2,
+  };
+}
+
+test("a sheet comes up from under the screen, follows a drag on its head, and comes back from a short one", async () => {
+  const page = await opened("");
+  const { sheet, rising, top, tall, x, y } = await risen(page);
+  expect(tall).toBeGreaterThan(0);
+  expect(rising).toBeGreaterThan(top);
+  expect(top + tall).toBe(page.viewportSize()?.height ?? 0);
+
+  const short = Math.round(tall * 0.25);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + short, { steps: 12 });
+  await page.waitForTimeout(DRAG_STOPS);
+  const dragged = (await sheet.boundingBox())?.y ?? 0;
+  expect(dragged).toBeGreaterThan(top + short / 2);
+  expect(dragged).toBeLessThanOrEqual(top + short);
+  await page.mouse.up();
+  await page.waitForTimeout(SHEET_RISES);
+  expect((await sheet.boundingBox())?.y).toBe(top);
+});
+
+test("a sheet dragged past halfway goes down and away", async () => {
+  const page = await opened("");
+  const { sheet, tall, x, y } = await risen(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + Math.round(tall * 0.7), { steps: 12 });
+  await page.waitForTimeout(DRAG_STOPS);
+  await page.mouse.up();
   await sheet.waitFor({ state: "detached" });
 });
 
@@ -209,4 +271,33 @@ test("another provider takes its own model, and an effort it lacks goes away", a
   await page.getByTestId("choice-openai").click();
   await showing(page, "setting-chat_model", "모델을 선택해 주세요");
   expect(await page.getByTestId("setting-effort").count()).toBe(0);
+});
+
+test("a row that has run behind the page head still takes a press", async () => {
+  const page = await opened("");
+  await went(page, { name: "settings", steps: ["menu", "place-settings"] });
+  await page.setViewportSize({ width: 390, height: 480 });
+  const row = page.getByTestId("settings-instructions");
+  await row.waitFor();
+  const box = await row.boundingBox();
+  const head = await page
+    .getByTestId("back")
+    .filter({ visible: true })
+    .boundingBox();
+  if (box === null || head === null) {
+    throw new Error("the row and the head were not drawn");
+  }
+  const middle = head.y + head.height / 2;
+  await page.mouse.move(box.x + box.width / 2, box.y);
+  await page.mouse.wheel(0, box.y + box.height / 2 - middle);
+  await page.waitForFunction(
+    ([id, y]) => {
+      const drawn = document.querySelector(`[data-testid="${id}"]`);
+      const top = drawn?.getBoundingClientRect().top ?? Infinity;
+      return top < y;
+    },
+    ["settings-instructions", middle] as const,
+  );
+  await page.mouse.click(box.x + box.width / 2, middle);
+  await page.getByTestId("setting-page").waitFor();
 });

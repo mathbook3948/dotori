@@ -90,6 +90,7 @@ impl MapView {
         self.nodes_by_id.clear();
         self.layout = Layout::default();
         self.ties.clear();
+        self.wholes.clear();
         self.chosen = None;
         self.hovered = None;
         self.drag = None;
@@ -166,6 +167,8 @@ impl MapView {
                             return;
                         }
                         view.rename(held.entities.iter().chain(&map.entities));
+                        view.keep_wholes(&held);
+                        view.keep_wholes(&map);
                         let retied = view.retied(&held);
                         gone.extend(retied.iter().cloned());
                         view.drop_gone(&gone, cx);
@@ -199,6 +202,30 @@ impl MapView {
                     self.stale = true;
                 }
             }
+        }
+    }
+
+    /// Keeps what each entity and group of `map` is a part of now.
+    pub(super) fn keep_wholes(&mut self, map: &MemoryMap) {
+        let entities = map
+            .entities
+            .iter()
+            .map(|entity| (entity_key(&entity.id), &entity.part_of));
+        let groups = map
+            .groups
+            .iter()
+            .map(|group| (group_key(&group.name), &group.part_of));
+        for (key, wholes) in entities.chain(groups) {
+            let held = self.wholes.get(&key).map_or(&[][..], Vec::as_slice);
+            if held == wholes.as_slice() {
+                continue;
+            }
+            if wholes.is_empty() {
+                self.wholes.remove(&key);
+            } else {
+                self.wholes.insert(key, wholes.clone());
+            }
+            self.stale = true;
         }
     }
 
@@ -274,26 +301,51 @@ impl MapView {
                 kept[n] = false;
             }
         }
+        loop {
+            let grouped: HashSet<SharedString> = self
+                .nodes
+                .iter()
+                .enumerate()
+                .filter(|(n, _)| kept[*n])
+                .flat_map(|(_, node)| match node {
+                    Node::Entity { groups, .. } => groups.clone(),
+                    _ => Vec::new(),
+                })
+                .collect();
+            for (n, node) in self.nodes.iter().enumerate() {
+                if let Node::Group { name, .. } = node {
+                    kept[n] = grouped.contains(name);
+                }
+            }
+            let wholes: Vec<usize> = self
+                .nodes
+                .iter()
+                .enumerate()
+                .filter(|(n, _)| kept[*n])
+                .filter_map(|(_, node)| match node {
+                    Node::Entity { id, .. } => self.wholes.get(&entity_key(id)),
+                    Node::Group { name, .. } => self.wholes.get(&group_key(name)),
+                    _ => None,
+                })
+                .flatten()
+                .filter_map(|whole| self.nodes_by_id.get(&entity_key(whole)).copied())
+                .filter(|whole| !kept[*whole])
+                .collect();
+            if wholes.is_empty() {
+                break;
+            }
+            for whole in wholes {
+                kept[whole] = true;
+            }
+        }
         let any_pc = self
             .nodes
             .iter()
             .enumerate()
             .any(|(n, node)| kept[n] && matches!(node, Node::Entity { pc: true, .. }));
-        let grouped: HashSet<SharedString> = self
-            .nodes
-            .iter()
-            .enumerate()
-            .filter(|(n, _)| kept[*n])
-            .flat_map(|(_, node)| match node {
-                Node::Entity { groups, .. } => groups.clone(),
-                _ => Vec::new(),
-            })
-            .collect();
         for (n, node) in self.nodes.iter().enumerate() {
-            match node {
-                Node::Pcs => kept[n] = any_pc,
-                Node::Group { name, .. } => kept[n] = grouped.contains(name),
-                _ => {}
+            if matches!(node, Node::Pcs) {
+                kept[n] = any_pc;
             }
         }
         if kept.iter().all(|kept| *kept) {
@@ -328,6 +380,8 @@ impl MapView {
             .iter()
             .filter_map(|(key, n)| Some((key.clone(), numbers[*n]?)))
             .collect();
+        self.wholes
+            .retain(|key, _| self.nodes_by_id.contains_key(key));
         let chose = self.chosen.is_some();
         self.chosen = self.chosen.and_then(|n| numbers[n]);
         if chose && self.chosen.is_none() {
@@ -342,6 +396,7 @@ impl MapView {
 
     pub(super) fn take(&mut self, map: MemoryMap, cx: &mut Context<Self>) {
         let mut added = false;
+        self.keep_wholes(&map);
         for group in &map.groups {
             let name = SharedString::from(group.name.clone());
             let names: Vec<(String, SharedString)> = group
@@ -518,6 +573,7 @@ impl MapView {
         }
         ties.extend(self.pc_ties());
         ties.extend(self.group_ties());
+        ties.extend(self.part_ties());
         ties.sort_unstable();
         ties.dedup();
         self.layout = Layout::arrange(&pieces, &ties, view.0, view.1);
@@ -535,6 +591,20 @@ impl MapView {
             matches!(node, Node::Entity { pc: true, .. }).then_some((pcs.min(n), pcs.max(n)))
         });
         std::iter::once((0, pcs)).chain(pcs_tied).collect()
+    }
+
+    /// Each entity or group shown with each entity shown that it is a part of.
+    pub(super) fn part_ties(&self) -> Vec<(usize, usize)> {
+        self.wholes
+            .iter()
+            .filter_map(|(key, wholes)| Some((*self.nodes_by_id.get(key)?, wholes)))
+            .flat_map(|(part, wholes)| {
+                wholes
+                    .iter()
+                    .filter_map(|whole| self.nodes_by_id.get(&entity_key(whole)).copied())
+                    .map(move |whole| (part.min(whole), part.max(whole)))
+            })
+            .collect()
     }
 
     pub(super) fn group_ties(&self) -> Vec<(usize, usize)> {

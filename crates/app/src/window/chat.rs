@@ -88,6 +88,7 @@ use crate::window::parts::lock;
 use crate::window::parts::prose;
 use crate::window::parts::thinking;
 use crate::window::parts::typeface;
+use crate::window::picture::PictureView;
 use crate::window::screen::ScreenView;
 use crate::window::select::Selection;
 use crate::window::settings::SettingsView;
@@ -212,6 +213,7 @@ pub(crate) struct ChatView {
     pub(super) settings: Option<Entity<SettingsView>>,
     kept: Option<Entity<KeptView>>,
     find: Option<Entity<FindView>>,
+    looking: Option<Entity<PictureView>>,
     finding: Option<Task<()>>,
     earlier: Option<Earlier>,
     showing: Showing,
@@ -627,7 +629,7 @@ impl Render for ChatView {
                 ),
             );
         let settings = self.page();
-        let strip = if self.showing != Showing::Chat {
+        let strip = if self.showing != Showing::Chat || self.looking.is_some() {
             frame.strip(&theme, div(), div())
         } else {
             frame.leading().strip(
@@ -649,9 +651,10 @@ impl Render for ChatView {
                     .flex()
                     .child(conversation)
                     .child(cover(canvas))
-                    .child(head(self.head.clone(), &theme, self.head_jobs(&theme, cx)))
+                    .child(head(self.head.clone(), &theme))
                     .children(self.kept_card())
                     .children(self.find_card())
+                    .children(self.looking.clone())
                     .child(div().absolute().top_0().left_0().right_0().child(strip))
                     .children(drawer.map(|shown| {
                         side::drawer(

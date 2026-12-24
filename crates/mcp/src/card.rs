@@ -477,7 +477,7 @@ pub(crate) fn answer_of(input: &Value) -> Option<(u64, Answer)> {
 #[serde(tag = "card", rename_all = "snake_case")]
 pub enum Shown {
     /// The owner pressed the card's button or one of its links; dotori filled `filled` and kept
-    /// the account for the site named `kept`.
+    /// the account for the site named `kept`, which is the `first` the vault holds or not.
     Pressed {
         title: String,
         pressed: String,
@@ -485,6 +485,8 @@ pub enum Shown {
         filled: Vec<String>,
         codes: bool,
         kept: Option<String>,
+        #[serde(default)]
+        first: bool,
     },
     /// The owner put the card off, or it waited too long.
     Closed { title: String, lapsed: bool },
@@ -519,7 +521,7 @@ pub(crate) enum Keeping {
     /// The page asked for the password again, so the account under this site name was let go.
     Refused(String),
     /// The account went into the vault under this site name.
-    Kept(String),
+    Kept(String, Linked),
     /// The vault refused the account, or the owner left a field empty, for this reason.
     Failed(String),
 }
@@ -552,9 +554,10 @@ pub(crate) fn pressed(
         filled: filled_labels.clone(),
         codes,
         kept: match keeping {
-            Keeping::Kept(site) => Some(site.clone()),
+            Keeping::Kept(site, _) => Some(site.clone()),
             _ => None,
         },
+        first: matches!(keeping, Keeping::Kept(_, Linked::First)),
     };
     let mut said = format!("주인이 '{label}'{} 눌렀어요.", object(&label));
     if link {
@@ -580,7 +583,7 @@ pub(crate) fn pressed(
         Keeping::Left => Told::happened(format!("{said} 주인이 계정을 금고에 넣지 않기로 했어요.")),
         Keeping::Waiting => Told::happened(format!("{said} 로그인이 끝나면 계정을 금고에 넣어요.")),
         Keeping::Refused(site) => Told::happened(format!("{said} {}", kept_never(site))),
-        Keeping::Kept(site) => {
+        Keeping::Kept(site, _) => {
             Told::happened(format!("{said} 금고에 {site} 계정을 넣었어요.")).next(LOG_IN_NEXT_TIME)
         }
         Keeping::Failed(error) => {
@@ -723,13 +726,22 @@ pub(crate) fn starts_trusted(id: Option<&str>, kept: &[Account]) -> bool {
         .map_or(kept.is_empty(), |account| account.trusted)
 }
 
+/// Whether an account that went into the vault is the first one the vault holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Linked {
+    /// The vault held no account before this one.
+    First,
+    /// The vault already held an account.
+    More,
+}
+
 /// Where the browser keeps the accounts the owner linked, any number per origin and one per id.
 pub trait Accounts: Send + Sync + fmt::Debug {
     /// Every account kept for `origin`.
     fn find(&self, origin: &str) -> Result<Vec<Account>, String>;
 
     /// Keeps `account` in place of the one with the same origin and id, or beside the others.
-    fn keep(&self, account: &Account) -> Result<(), String>;
+    fn keep(&self, account: &Account) -> Result<Linked, String>;
 
     /// Whether one more account for `origin` can be kept, and why not.
     fn room(&self, origin: &str) -> Result<(), String>;

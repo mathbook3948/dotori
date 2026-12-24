@@ -1,1 +1,1 @@
-export const FONT = "Kakao Small Sans";
+export const FONT = "Dotori Sans";

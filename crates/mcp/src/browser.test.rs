@@ -2256,11 +2256,16 @@ impl Accounts for KeptHere {
             .collect())
     }
 
-    fn keep(&self, account: &card::Account) -> Result<(), String> {
+    fn keep(&self, account: &card::Account) -> Result<card::Linked, String> {
         let mut kept = self.0.lock().expect("unpoisoned");
+        let linked = if kept.is_empty() {
+            card::Linked::First
+        } else {
+            card::Linked::More
+        };
         kept.retain(|each| each.origin != account.origin || each.id != account.id);
         kept.push(account.clone());
-        Ok(())
+        Ok(linked)
     }
 
     fn room(&self, _origin: &str) -> Result<(), String> {

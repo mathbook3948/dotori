@@ -2,6 +2,11 @@ Kakao Small Sans
 Copyright (c) 2021 Kakao Corp. All rights reserved. Font designed by FONTRIX Inc. & Min Bon & Park Min-gyu
 Downloaded from https://www.kakaocorp.com/page/detail/11571
 
+Dotori Sans, the font dotori draws its text with, is a Modified Version of
+Kakao Small Sans. Its stand-alone jamo, U+3131 to U+3163, are drawn smaller,
+and it carries another name. `mise run font` makes it from the files in
+source/. It is under this same license.
+
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 https://openfontlicense.org

@@ -1,6 +1,6 @@
 import { $ } from "bun";
 import { ubrn } from "./ubrn";
-import { shade, turnedDark } from "./shade";
+import { moved, shade, turnedDark } from "./shade";
 import { SAMPLE_WRAP_ASK } from "../src/link/sample";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -31,8 +31,15 @@ const WRAP_TALK = [
 const LONG_RECORD = 2000;
 const SETTLE_MS = 10_000;
 const DROPS_MS = 4_000;
-const FRAMES = 24;
-const FRAME_MS = 500;
+const GROWS = 40;
+const FILM_MS = 12_000;
+const FILM_HANDS = 4;
+const FILM_APART_MS = 60;
+const FILM_WIDE = 60;
+const FILM_TALL = 130;
+const FILM_KEEPS = 60;
+const FILM_SIDE = 560;
+const FILM_QUALITY = 50;
 const SHADE_SIDE = 16;
 const DARK_TRIES = 120;
 const DARK_EVERY_MS = 250;
@@ -56,6 +63,7 @@ const IOS_PAGES = [
     route: "/setting?part=model&choosing=chat_model",
     pc: "",
   },
+  { name: "connectors", route: "/setting?part=connectors", pc: "" },
   { name: "vault", route: "/setting?part=vault", pc: "" },
   { name: "bare-settings", route: "/settings", pc: "&bare=1" },
   { name: "bare-vault", route: "/setting?part=vault", pc: "&bare=1" },
@@ -75,7 +83,7 @@ type Shot = {
   readonly text: string;
   readonly resized?: string;
   readonly languages?: string;
-  readonly frames?: number;
+  readonly films?: boolean;
 };
 
 const { positionals } = parseArgs({
@@ -208,6 +216,54 @@ async function taken(udid: string, name: string): Promise<void> {
   process.stdout.write(`shot ${name} ${logged.toString("base64")}\n`);
 }
 
+type Take = { readonly at: number; readonly png: string };
+
+async function filmed(
+  udid: string,
+  name: string,
+  scratch: string,
+): Promise<void> {
+  const started = Date.now();
+  const takes: Take[] = [];
+  async function hand(waits: number) {
+    await Bun.sleep(waits);
+    while (Date.now() - started < FILM_MS) {
+      const at = Date.now() - started;
+      const png = `${scratch}/${name}-${String(at)}.png`;
+      const took = await $`xcrun simctl io ${udid} screenshot ${png}`
+        .quiet()
+        .nothrow();
+      if (took.exitCode === 0) {
+        takes.push({ at, png });
+      }
+    }
+  }
+  await Promise.all(
+    Array.from({ length: FILM_HANDS }, (_, nth) => hand(nth * FILM_APART_MS)),
+  );
+  takes.sort((one, other) => one.at - other.at);
+  const small = `${scratch}/film.bmp`;
+  let before: Uint8Array | null = null;
+  let kept = 0;
+  for (const { at, png } of takes) {
+    await $`sips -z ${FILM_TALL} ${FILM_WIDE} -s format bmp ${png} --out ${small}`.quiet();
+    const now = new Uint8Array(await Bun.file(small).arrayBuffer());
+    if (kept < FILM_KEEPS && (before === null || moved(before, now))) {
+      const shot = `${mobile}shots/ios-${name}-${String(at).padStart(5, "0")}`;
+      await $`sips -Z ${FILM_SIDE} -s format jpeg -s formatOptions ${FILM_QUALITY} ${png} --out ${shot}.jpg`.quiet();
+      const logged = Buffer.from(await Bun.file(`${shot}.jpg`).arrayBuffer());
+      process.stdout.write(
+        `shot ios-${name}-${String(at).padStart(5, "0")} ${logged.toString("base64")}\n`,
+      );
+      before = now;
+      kept += 1;
+    }
+  }
+  process.stdout.write(
+    `film ios-${name} took ${String(takes.length)} kept ${String(kept)}\n`,
+  );
+}
+
 async function shadeOf(png: string, scratch: string): Promise<number> {
   const small = `${scratch}/small.bmp`;
   await $`sips -z ${SHADE_SIDE} ${SHADE_SIDE} -s format bmp ${png} --out ${small}`.quiet();
@@ -268,9 +324,9 @@ async function iosShot(): Promise<void> {
     { name: "long", asked: `&backlog=${String(LONG_RECORD)}`, text: IOS_TEXT },
     {
       name: "again",
-      asked: `&backlog=${String(LONG_RECORD)}&drops=${String(DROPS_MS)}`,
+      asked: `&backlog=${String(LONG_RECORD)}&drops=${String(DROPS_MS)}&grows=${String(GROWS)}`,
       text: IOS_TEXT,
-      frames: FRAMES,
+      films: true,
     },
     {
       name: "device-ko",
@@ -303,7 +359,7 @@ async function iosShot(): Promise<void> {
   ];
   const scratch = await mkdtemp(join(tmpdir(), "dotori-shade-"));
   try {
-    for (const { name, asked, text, languages, resized, frames } of shots) {
+    for (const { name, asked, text, languages, resized, films } of shots) {
       await $`xcrun simctl terminate ${udid} ${IOS_ID}`.nothrow();
       await $`xcrun simctl ui ${udid} content_size ${text}`;
       await $`xcrun simctl ui ${udid} appearance light`;
@@ -316,11 +372,8 @@ async function iosShot(): Promise<void> {
         await $`xcrun simctl launch ${udid} ${IOS_ID} -dotoriSample ${url} -AppleLanguages ${languages}`;
       }
       await built.past(before);
-      if (frames !== undefined) {
-        for (let frame = 0; frame < frames; frame += 1) {
-          await taken(udid, `ios-${name}-${String(frame).padStart(2, "0")}`);
-          await Bun.sleep(FRAME_MS);
-        }
+      if (films === true) {
+        await filmed(udid, name, scratch);
         continue;
       }
       await Bun.sleep(SETTLE_MS);

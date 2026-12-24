@@ -97,6 +97,8 @@ jobs:
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
           version: 2026.12.10
+          cache_save: false
+          install_args: rust ast-grep cargo-deny cargo-nextest
       - name: Build the dependencies without debug info too, as the check workflow does
         shell: bash
         run: |
@@ -128,6 +130,7 @@ jobs:
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
           version: 2026.12.10
+          cache_save: false
       - run: cargo deny check advisories
 
   build:
@@ -153,6 +156,7 @@ jobs:
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
           version: 2026.12.10
+          cache: false
           install_args: rust
       - if: runner.os == 'Linux' && !matrix.server
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libasound2-dev
@@ -188,29 +192,13 @@ jobs:
         shell: bash
         env:
           TAG: ${{ needs.tag.outputs.name }}
-        run: |
-          set -euo pipefail
-          mkdir image
-          app="image/dotori.app/Contents"
-          mkdir -p "$app/MacOS" "$app/Resources"
-          cp target/release/dotori "$app/MacOS/"
-          cp carried/* "$app/Resources/"
-          mkdir dotori.iconset
-          for side in 16 32 128 256 512; do
-            target/release/dotori icon "$side" "dotori.iconset/icon_${side}x${side}.png"
-            target/release/dotori icon "$((side * 2))" "dotori.iconset/icon_${side}x${side}@2x.png"
-          done
-          iconutil --convert icns --output "$app/Resources/dotori.icns" dotori.iconset
-          sed "s/{version}/${TAG#v}/g" .github/assets/Info.plist > "$app/Info.plist"
-          plutil -lint "$app/Info.plist"
-          mkdir -p "$app/Resources/en.lproj" "$app/Resources/ko.lproj"
-          cp .github/assets/InfoPlist.en.strings "$app/Resources/en.lproj/InfoPlist.strings"
-          cp .github/assets/InfoPlist.ko.strings "$app/Resources/ko.lproj/InfoPlist.strings"
-          plutil -lint "$app/Resources/en.lproj/InfoPlist.strings" "$app/Resources/ko.lproj/InfoPlist.strings"
-          codesign --force --sign - image/dotori.app
-          ln -s /Applications image/Applications
-          hdiutil create -volname dotori -srcfolder image -fs HFS+ -format UDZO \
-            "dotori-$TAG-macos-arm64.dmg"
+        run: .github/scripts/mac-image.sh "$TAG"
+      - name: Start the dotori of the disk image, so one that ends as it starts is never published
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          TAG: ${{ needs.tag.outputs.name }}
+        run: .github/scripts/mac-starts.sh "dotori-$TAG-macos-arm64.dmg"
       - name: Build the Linux package and archive, for a PC or for a server without a desktop
         if: runner.os == 'Linux'
         shell: bash

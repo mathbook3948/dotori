@@ -17,6 +17,7 @@ const BACKLOG = "backlog";
 const MORE = "more";
 const SILENT = "silent";
 const DROPS = "drops";
+const GROWS = "grows";
 const ROUTE = "route";
 const PLACES = "places";
 
@@ -75,6 +76,7 @@ function sampled(): Sampled | null {
       more: Number(first(MORE) ?? 0),
       silent: has(SILENT),
       drops: has(DROPS) ? Number(first(DROPS)) : null,
+      grows: Number(first(GROWS) ?? 0),
     },
     route: first(ROUTE),
     places: has(PLACES),
