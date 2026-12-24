@@ -4,7 +4,6 @@ use gpui::Div;
 use gpui::Entity;
 use gpui::FontWeight;
 use gpui::Hsla;
-use gpui::Stateful;
 use gpui::div;
 use gpui::linear_color_stop;
 use gpui::linear_gradient;
@@ -46,7 +45,7 @@ pub(super) fn cover(canvas: Hsla) -> Div {
         )))
 }
 
-pub(super) fn head(picture: Entity<Head>, theme: &Theme, jobs: Option<Stateful<Div>>) -> Div {
+pub(super) fn head(picture: Entity<Head>, theme: &Theme) -> Div {
     div()
         .debug_selector(|| String::from("head"))
         .absolute()
@@ -57,13 +56,10 @@ pub(super) fn head(picture: Entity<Head>, theme: &Theme, jobs: Option<Stateful<D
         .flex_col()
         .items_center()
         .child(picture)
-        .child(match jobs {
-            Some(jobs) => jobs.into_any_element(),
-            None => name_pill(theme).into_any_element(),
-        })
+        .child(name_pill(theme))
 }
 
-pub(super) fn name_pill(theme: &Theme) -> Div {
+fn name_pill(theme: &Theme) -> Div {
     div()
         .debug_selector(|| String::from("head-name"))
         .mt(px(-NAME_OVER))
@@ -75,8 +71,5 @@ pub(super) fn name_pill(theme: &Theme) -> Div {
         .text_size(px(13.))
         .line_height(px(NAME_LINE))
         .font_weight(FontWeight::SEMIBOLD)
-        .flex()
-        .items_center()
-        .gap_1()
         .child(line(identity::name()))
 }

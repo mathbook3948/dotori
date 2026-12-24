@@ -649,7 +649,7 @@ impl Render for ChatView {
                     .flex()
                     .child(conversation)
                     .child(cover(canvas))
-                    .child(head(self.head.clone(), &theme, self.head_jobs(&theme, cx)))
+                    .child(head(self.head.clone(), &theme))
                     .children(self.kept_card())
                     .children(self.find_card())
                     .child(div().absolute().top_0().left_0().right_0().child(strip))
