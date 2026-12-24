@@ -1,4 +1,13 @@
 #!/bin/sh
+set -e
+
+git diff --cached --check
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+if [ -n "$staged" ]; then
+  git diff --cached --name-only --diff-filter=ACMR -z | xargs -0 mise exec -- ast-grep scan --no-ignore hidden --
+fi
+
 if git diff --cached --name-only | grep -Eq '(^|/)Cargo\.(toml|lock)$|^deny\.toml$'; then
-  exec mise exec -- cargo deny check licenses
+  mise exec -- cargo deny check licenses
 fi

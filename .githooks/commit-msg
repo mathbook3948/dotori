@@ -13,3 +13,10 @@ if ! printf '%s\n' "$subject" | grep -Eq "$pattern"; then
   echo "  types:    feat fix chore docs refactor test perf build ci style revert" >&2
   exit 1
 fi
+
+throwaway='\((to be reverted|to revert|temporary|wip)\)|\[wip\]'
+if printf '%s\n' "$subject" | grep -Eiq "$throwaway"; then
+  echo "commit-msg: drop temporary or to-be-reverted markers before committing" >&2
+  echo "  got: $subject" >&2
+  exit 1
+fi
