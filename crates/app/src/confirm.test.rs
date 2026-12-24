@@ -401,6 +401,9 @@ async fn a_wait_on_a_page_returns_at_once_without_the_owner_and_its_end_arrives_
         ..call(WAIT)
     };
 
+    let mut listed = Asked::default();
+    listed.always(WAIT);
+    waits.asking.set_asked(listed);
     assert!(!waits.waits_for_owner(&wait));
     assert!(!waits.holds_words(&wait));
     waits.run(wait).await.expect("started");

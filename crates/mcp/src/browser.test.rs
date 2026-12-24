@@ -6777,3 +6777,92 @@ async fn a_look_opens_the_page_in_its_own_tab_and_tells_when_the_condition_holds
         browser.open(&tab).await.expect("opened").1.own.target
     );
 }
+
+#[test]
+fn a_look_holding_a_vault_password_is_withheld_and_locks_its_origin() {
+    let origin = "https://shop.test";
+    let stored = [Kept {
+        value: Secret::new(String::from("first-pass")),
+        origin: String::from(origin),
+    }];
+
+    for leaked in [
+        Look::Faulty {
+            why: String::from("Error: first-pass"),
+        },
+        Look::Met {
+            page: String::from("Dashboard first-pass"),
+        },
+        Look::Met {
+            page: format!("{}first-pass", "a".repeat(SHOWN + 50)),
+        },
+    ] {
+        let browser = browser();
+        let withheld = browser
+            .tell_look(leaked, &stored)
+            .expect_err("vault password withheld");
+
+        assert!(withheld.contains("withheld"), "{withheld}");
+        assert!(!withheld.contains("first-pass"), "{withheld}");
+        assert!(
+            browser.locked.lock().expect("unpoisoned").contains(origin),
+            "origin locked after leak"
+        );
+    }
+}
+
+#[test]
+fn a_look_holding_a_json_escaped_secret_is_withheld_before_encoding() {
+    let origin = "https://shop.test";
+    let secret = "p\"a\\ss\nword";
+    let browser = browser();
+    browser
+        .hidden
+        .lock()
+        .expect("unpoisoned")
+        .add(secret, origin);
+
+    let faulty = Look::Faulty {
+        why: format!("Error: {secret}"),
+    };
+    let encoded = serde_json::to_string(&faulty).expect("encoded");
+    assert!(
+        browser.released(&encoded, &[]).is_ok(),
+        "post-JSON check alone misses JSON-escaped secrets"
+    );
+
+    let withheld_faulty = browser
+        .tell_look(faulty, &[])
+        .expect_err("escaped secret in Faulty withheld");
+    assert!(withheld_faulty.contains("withheld"), "{withheld_faulty}");
+    assert!(!withheld_faulty.contains(secret), "{withheld_faulty}");
+    assert!(browser.locked.lock().expect("unpoisoned").contains(origin));
+
+    let met = Look::Met {
+        page: format!("Done: {secret}"),
+    };
+    let withheld_met = browser
+        .tell_look(met, &[])
+        .expect_err("escaped secret in Met withheld");
+    assert!(withheld_met.contains("withheld"), "{withheld_met}");
+    assert!(!withheld_met.contains(secret), "{withheld_met}");
+
+    let clean = browser
+        .tell_look(
+            Look::Met {
+                page: String::from("Done [1] Logs"),
+            },
+            &[],
+        )
+        .expect("clean look");
+    assert_eq!(
+        Look::read(&clean),
+        Some(Look::Met {
+            page: String::from("Done [1] Logs")
+        })
+    );
+    assert_eq!(
+        Look::read(&browser.tell_look(Look::NotYet, &[]).expect("not yet")),
+        Some(Look::NotYet)
+    );
+}

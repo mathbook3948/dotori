@@ -808,7 +808,10 @@ impl Toolbox for Waits {
     }
 
     fn waits_for_owner(&self, call: &ToolCall) -> bool {
-        (MAIN_TOOLS.contains(&call.name.as_str()) && call.name != WAIT)
+        if call.name == WAIT {
+            return false;
+        }
+        MAIN_TOOLS.contains(&call.name.as_str())
             || call.name == forms::ADD
             || self.asking.waits_for_owner(call)
     }

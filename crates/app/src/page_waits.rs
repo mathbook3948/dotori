@@ -5,6 +5,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
 
@@ -23,7 +25,6 @@ use dotori_mcp::browser::WAIT;
 use reqwest::Url;
 use serde::Deserialize;
 use serde_json::json;
-use tokio::sync::Semaphore;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 use tokio::time;
@@ -101,12 +102,14 @@ enum End {
     Refused(String),
 }
 
+type Running = HashMap<ToolCallId, (u64, AbortHandle)>;
+
 pub(crate) struct PageWaits {
     looks: Arc<dyn Looks>,
     delegated: Arc<Delegated>,
     outcomes: mpsc::UnboundedSender<Outcome>,
-    room: Arc<Semaphore>,
-    running: Arc<Mutex<HashMap<ToolCallId, AbortHandle>>>,
+    running: Arc<Mutex<Running>>,
+    next_slot: AtomicU64,
 }
 
 impl PageWaits {
@@ -119,8 +122,8 @@ impl PageWaits {
             looks,
             delegated,
             outcomes,
-            room: Arc::new(Semaphore::new(MOST)),
             running: Arc::default(),
+            next_slot: AtomicU64::new(1),
         }
     }
 
@@ -178,7 +181,7 @@ impl PageWaits {
     /// Stops every wait here without ending it, as another PC takes up the main session and
     /// the waits with it.
     pub(crate) fn hand_over(&self) {
-        for (_, wait) in self.running.lock().expect("unpoisoned").drain() {
+        for (_, (_, wait)) in self.running.lock().expect("unpoisoned").drain() {
             wait.abort();
         }
     }
@@ -190,12 +193,14 @@ impl PageWaits {
             at,
             taken_up,
         } = begun;
-        let Ok(room) = Arc::clone(&self.room).try_acquire_owned() else {
-            return false;
-        };
         let Ok(host) = asked.host() else {
             return false;
         };
+        let mut held = self.running.lock().expect("unpoisoned");
+        if !held.contains_key(&call) && held.len() >= MOST {
+            return false;
+        }
+        let slot = self.next_slot.fetch_add(1, Ordering::Relaxed);
         let job = job_of(&call);
         let shown = (!taken_up).then_some(asked.title.as_str());
         self.delegated.watching(&job, shown, &host, at);
@@ -204,11 +209,14 @@ impl PageWaits {
         let outcomes = self.outcomes.clone();
         let running = Arc::clone(&self.running);
         let key = call.clone();
-        let mut held = self.running.lock().expect("unpoisoned");
         let wait = tokio::spawn(async move {
-            let _room = room;
+            let guard = Slot {
+                running,
+                call: call.clone(),
+                slot,
+            };
             let end = watch(looks.as_ref(), id, &asked, at, taken_up).await;
-            running.lock().expect("unpoisoned").remove(&call);
+            drop(guard);
             delegated.watched(&job, matches!(end, End::Met(_)));
             let _ = outcomes.send(Outcome {
                 id,
@@ -217,10 +225,28 @@ impl PageWaits {
                 text: told(&asked, &end, at.elapsed().unwrap_or_default()),
             });
         });
-        if let Some(older) = held.insert(key, wait.abort_handle()) {
+        if let Some((_, older)) = held.insert(key, (slot, wait.abort_handle())) {
             older.abort();
         }
         true
+    }
+}
+
+struct Slot {
+    running: Arc<Mutex<Running>>,
+    call: ToolCallId,
+    slot: u64,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let mut held = self.running.lock().expect("unpoisoned");
+        if held
+            .get(&self.call)
+            .is_some_and(|(slot, _)| *slot == self.slot)
+        {
+            held.remove(&self.call);
+        }
     }
 }
 

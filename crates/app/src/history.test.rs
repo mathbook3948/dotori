@@ -550,7 +550,10 @@ fn a_wait_on_a_page_comes_back_as_its_job_with_how_it_ended() {
         80,
         "decision-5-b",
         dotori_mcp::browser::WAIT,
-        "The wait ended with its condition never holding.",
+        &format!(
+            "The wait ended with its condition never holding.\nQuoted: {}",
+            crate::page_waits::HOLDS
+        ),
     ));
 
     let job = |call: &str, at: i64, ended: Option<JobEnd>| ToWindow::Job {

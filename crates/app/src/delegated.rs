@@ -108,9 +108,19 @@ impl Delegated {
         self.change(id, Some(now), |_| {});
     }
 
-    /// Tells that the wait shown as the job `id` is over, and whether its condition held.
+    /// Tells that the wait shown as the job `id` is over, and whether its condition held. Ends
+    /// it even when it never started here, such as a wait past the limit when taking up waits.
     pub(crate) fn watched(&self, id: &str, met: bool) {
-        self.end(id, met);
+        let running = self.running.lock().expect("unpoisoned").remove(id);
+        if let Some(mut now) = running {
+            now.ended = Some(JobEnd {
+                at: now_ms(),
+                finished: met,
+            });
+            self.tell(&now);
+            return;
+        }
+        self.settle_id(id, met);
     }
 
     fn end(&self, id: &str, finished: bool) {
@@ -126,26 +136,30 @@ impl Delegated {
     /// Ends the job `spec` as its outcome reached this PC, wherever it ran, unless it already
     /// ended. A job on a PC that quit or unlinked ends this way too, with the outcome that says so.
     pub(crate) fn settled(&self, spec: &SubSessionSpec, outcome: &SubSessionOutcome) {
-        let Some(app) = self.app.get() else {
-            return;
-        };
-        if spec.id.is_empty() {
+        if self.app.get().is_none() {
             return;
         }
-        let known = app.jobs_now().into_iter().find(|now| now.id == spec.id);
+        self.settle_id(&spec.id, matches!(outcome, SubSessionOutcome::Finished(_)));
+    }
+
+    fn settle_id(&self, id: &str, finished: bool) {
+        if id.is_empty() {
+            return;
+        }
+        let known = self
+            .app
+            .get()
+            .and_then(|app| app.jobs_now().into_iter().find(|now| now.id == id));
         if known.as_ref().is_some_and(|now| now.ended.is_some()) {
             return;
         }
         let at = now_ms();
         let mut now = known.unwrap_or_else(|| JobNow {
-            id: spec.id.clone(),
+            id: id.to_owned(),
             started: at,
             ..JobNow::default()
         });
-        now.ended = Some(JobEnd {
-            at,
-            finished: matches!(outcome, SubSessionOutcome::Finished(_)),
-        });
+        now.ended = Some(JobEnd { at, finished });
         self.tell(&now);
     }
 

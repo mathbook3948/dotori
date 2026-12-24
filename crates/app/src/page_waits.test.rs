@@ -328,3 +328,61 @@ async fn waits_with_no_end_in_the_record_are_taken_up_and_the_ended_ones_are_lef
     assert!(waits.running.lock().expect("unpoisoned").is_empty());
     assert!(heard.try_recv().is_err());
 }
+
+#[tokio::test(start_paused = true)]
+async fn unsettled_waits_past_the_limit_end_their_job_cards_and_hand_over_frees_room_at_once() {
+    use dotori_connectors::channel::app::AppChannel;
+
+    let now = SystemTime::now();
+    let mut records = Vec::new();
+    for n in 0..MOST + 2 {
+        records.extend(begun(now, &format!("w-{n}"), 60));
+    }
+    let (app, _door) = AppChannel::bind().expect("bound");
+    let app = Arc::new(app);
+    let delegated = Arc::new(Delegated::default());
+    delegated.serve(Arc::clone(&app));
+    let (outcomes, mut heard) = mpsc::unbounded_channel();
+    let waits = PageWaits::new(Scripted::new(Vec::new()), delegated, outcomes);
+    let mut next = 20;
+
+    waits.take_up(&records, || {
+        next += 1;
+        next
+    });
+
+    assert_eq!(waits.running.lock().expect("unpoisoned").len(), MOST);
+    let mut overflow = Vec::new();
+    while let Ok(outcome) = heard.try_recv() {
+        overflow.push(outcome.call.expect("call id"));
+    }
+    assert_eq!(
+        overflow,
+        vec![
+            ToolCallId::new(format!("w-{MOST}")),
+            ToolCallId::new(format!("w-{}", MOST + 1)),
+        ]
+    );
+    let jobs = app.jobs_now();
+    for n in 0..MOST {
+        let id = format!("wait-w-{n}");
+        let job = jobs.iter().find(|job| job.id == id).expect("running job");
+        assert!(job.ended.is_none(), "{job:?}");
+    }
+    for n in MOST..MOST + 2 {
+        let id = format!("wait-w-{n}");
+        let job = jobs.iter().find(|job| job.id == id).expect("ended job");
+        assert!(
+            job.ended.is_some_and(|end| !end.finished),
+            "overflow wait card should end instead of staying pending: {job:?}"
+        );
+    }
+
+    waits.hand_over();
+    let input = json!({ "title": "After", "url": "https://ci.test/", "until": "return false;" });
+    for n in 0..MOST {
+        waits
+            .start(100 + n as u64, &call(&format!("after-{n}"), &input))
+            .expect("room freed immediately without polling aborted tasks");
+    }
+}

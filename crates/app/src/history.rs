@@ -60,7 +60,10 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     {
                         *ended = Some(JobEnd {
                             at,
-                            finished: text.contains(page_waits::HOLDS),
+                            finished: text
+                                .lines()
+                                .next()
+                                .is_some_and(|first| first.contains(page_waits::HOLDS)),
                         });
                     }
                     continue;

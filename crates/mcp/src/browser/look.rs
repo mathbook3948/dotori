@@ -11,6 +11,7 @@ use serde_json::json;
 use tokio::time;
 
 use crate::Tab;
+use crate::card::Kept;
 use crate::fetch;
 use crate::playwright::Driver;
 use crate::playwright::Reading;
@@ -81,6 +82,7 @@ impl Browser {
         let (running, own) = self.open(tab).await?;
         let _acting = own.acting.lock().await;
         let page = Page::own(&running, &own);
+        let mut stored = self.stored_secrets(&page).await;
         let at = page.evaluate("location.href").await?;
         if at.as_str() == Some("about:blank") {
             page.go(watched.url.as_str()).await?;
@@ -88,8 +90,13 @@ impl Browser {
             page.send("Page.reload", json!({})).await?;
             page.settle().await?;
         }
-        page.guard().await?;
+        if let Err(error) = page.guard().await {
+            return Err(self
+                .released(&error, &stored)
+                .unwrap_or_else(|withheld| withheld));
+        }
         self.locked_here(&page).await?;
+        stored.extend(self.stored_secrets(&page).await);
         let reading = Reading(Driver {
             page: Page {
                 running: &running,
@@ -103,18 +110,59 @@ impl Browser {
         };
         let told = script::engine::evaluate(watched.until, &reading, vec![("page", home)]);
         let look = match time::timeout(LOOK_WAIT, told).await {
-            Ok(Ok((_, Ok(value)))) if truthy(&value) => Look::Met {
-                page: fetch::window(&page.snapshot().await?, 0, SHOWN),
-            },
+            Ok(Ok((_, Ok(value)))) if truthy(&value) => {
+                let shown = match page.guard().await {
+                    Ok(()) => page.snapshot().await,
+                    Err(error) => Err(error),
+                };
+                stored.extend(self.stored_secrets(&page).await);
+                self.locked_here(&page).await?;
+                match shown {
+                    Ok(page) => Look::Met { page },
+                    Err(error) => {
+                        return Err(self
+                            .released(&error, &stored)
+                            .unwrap_or_else(|withheld| withheld));
+                    }
+                }
+            }
             Ok(Ok((_, Ok(_)))) => Look::NotYet,
-            Ok(Ok((_, Err(why)))) => Look::Faulty { why },
-            Ok(Err(error)) => return Err(error),
+            Ok(Ok((_, Err(why)))) => {
+                stored.extend(self.stored_secrets(&page).await);
+                Look::Faulty { why }
+            }
+            Ok(Err(error)) => {
+                stored.extend(self.stored_secrets(&page).await);
+                return Err(self
+                    .released(&error, &stored)
+                    .unwrap_or_else(|withheld| withheld));
+            }
             Err(_) => Look::Faulty {
                 why: format!(
                     "the condition did not finish within {} seconds",
                     LOOK_WAIT.as_secs()
                 ),
             },
+        };
+        self.tell_look(look, &stored)
+    }
+
+    /// Checks `look` against hidden and vault-kept secrets before windowing and JSON encoding,
+    /// so a leaked secret withholds the result and locks its origin, and JSON escaping cannot
+    /// hide a secret from matching.
+    pub(super) fn tell_look(&self, look: Look, stored: &[Kept]) -> Result<String, String> {
+        let look = match look {
+            Look::Met { page } => {
+                self.released(&page, stored)?;
+                Look::Met {
+                    page: fetch::window(&page, 0, SHOWN),
+                }
+            }
+            Look::NotYet => Look::NotYet,
+            Look::Faulty { why } => {
+                self.released(&why, stored)?;
+                Look::Faulty { why }
+            }
         };
         serde_json::to_string(&look).map_err(|error| error.to_string())
     }
