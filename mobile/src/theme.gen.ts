@@ -312,6 +312,7 @@ export const tokens = {
     busy: { duration: "11000ms", timingFunction: "ease-in-out" },
     settle: { duration: "700ms", timingFunction: "ease-in-out" },
     greet: { duration: "260ms", timingFunction: "ease-out" },
+    sheet: { duration: "500ms", timingFunction: "ease-out" },
     step: { duration: "240ms", timingFunction: "ease-out" },
     switch: { duration: "180ms", timingFunction: "ease-out" },
     glide: { duration: "320ms", timingFunction: "ease-in-out" },

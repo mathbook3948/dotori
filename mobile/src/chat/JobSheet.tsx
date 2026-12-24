@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useId } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import type { Job, JobNow } from "../link/link";
-import { Sheet } from "../page/Sheet";
+import { Sheet, SheetHead } from "../page/Sheet";
 import { sheet } from "../page/store";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
@@ -33,33 +33,35 @@ export function JobSheet({
 
   return (
     <Sheet id={id} testID="job-sheet" onClose={close}>
-      <View style={styles.jobSheetHead}>
-        <View style={styles.jobMark}>
-          <Ionicons
-            name="git-branch-outline"
-            size={ICON_SMALL}
-            color={palette.muted}
-          />
-        </View>
-        <View style={styles.jobWords}>
-          <Text style={styles.jobSheetTitle}>{keptTogether(job.title)}</Text>
-          <Text
-            testID="job-sheet-said"
-            style={state.ink === "danger" ? styles.jobFailed : styles.jobSaid}
+      <SheetHead id={id}>
+        <View style={styles.jobSheetHead}>
+          <View style={styles.jobMark}>
+            <Ionicons
+              name="git-branch-outline"
+              size={ICON_SMALL}
+              color={palette.muted}
+            />
+          </View>
+          <View style={styles.jobWords}>
+            <Text style={styles.jobSheetTitle}>{keptTogether(job.title)}</Text>
+            <Text
+              testID="job-sheet-said"
+              style={state.ink === "danger" ? styles.jobFailed : styles.jobSaid}
+            >
+              {keptTogether(said)}
+            </Text>
+          </View>
+          <Pressable
+            testID="job-close"
+            accessibilityRole="button"
+            accessibilityLabel={words.jobClose}
+            onPress={() => sheet.leave(id, close)}
+            style={styles.iconButton}
           >
-            {keptTogether(said)}
-          </Text>
+            <Ionicons name="close" size={ICON} color={palette.muted} />
+          </Pressable>
         </View>
-        <Pressable
-          testID="job-close"
-          accessibilityRole="button"
-          accessibilityLabel={words.jobClose}
-          onPress={() => sheet.leave(id, close)}
-          style={styles.iconButton}
-        >
-          <Ionicons name="close" size={ICON} color={palette.muted} />
-        </Pressable>
-      </View>
+      </SheetHead>
       <FlatList
         testID="job-sheet-list"
         style={styles.jobSheetList}

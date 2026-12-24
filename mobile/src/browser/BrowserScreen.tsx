@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  FlatList,
   Image,
   Pressable,
   Text,
@@ -35,6 +34,7 @@ import { ICON, POINTER, sheets, type Sheet } from "../chat/look";
 import { tick } from "../feel";
 import { palettes, placed } from "../theme";
 import { words } from "../words";
+import { HowTo } from "./HowTo";
 import {
   clickLines,
   holdLines,
@@ -342,7 +342,6 @@ export function BrowserScreen() {
   }
 
   function closeHowTo() {
-    tick();
     setHowTo(false);
   }
 
@@ -538,37 +537,7 @@ export function BrowserScreen() {
             <SiteLogin key={login.id} login={login} styles={styles} />
           </View>
         )}
-        {howTo ? (
-          <View testID="browser-how-to-sheet" style={styles.browserHowTo}>
-            <View style={styles.browserHowToHead}>
-              <Text accessibilityRole="header" style={styles.browserHowToTitle}>
-                {words.howTo}
-              </Text>
-              <Round
-                id="browser-how-to-close"
-                label={words.close}
-                on={false}
-                onPress={closeHowTo}
-                styles={styles}
-              >
-                <Ionicons name="close" size={ICON} color={palette.text} />
-              </Round>
-            </View>
-            <FlatList
-              data={words.howToSteps}
-              keyExtractor={(step) => step.id}
-              renderItem={({ item }) => (
-                <View style={styles.browserHowToStep}>
-                  <Text style={styles.browserHowToName}>{item.title}</Text>
-                  <Text style={styles.browserHowToBody}>{item.body}</Text>
-                </View>
-              )}
-              ItemSeparatorComponent={() => (
-                <View style={styles.browserHowToGap} />
-              )}
-            />
-          </View>
-        ) : null}
+        {howTo ? <HowTo onClose={closeHowTo} /> : null}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

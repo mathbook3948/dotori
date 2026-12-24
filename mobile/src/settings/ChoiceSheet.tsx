@@ -4,7 +4,7 @@ import { FlatList, Pressable, Text, View } from "react-native";
 import { tick } from "../feel";
 import type { SettingsOption, SettingsPart, SettingsRow } from "../link/link";
 import { PAGE_ICON, pageSheets } from "../page/look";
-import { Sheet } from "../page/Sheet";
+import { Sheet, SheetHead } from "../page/Sheet";
 import { sheet } from "../page/store";
 import { palettes, useScheme } from "../theme";
 import { settings } from ".";
@@ -31,14 +31,16 @@ function ChoiceSheet({
 
   return (
     <Sheet id={id} testID="choice-sheet" onClose={onClose}>
-      <View style={styles.sheetHead}>
-        <Text accessibilityRole="header" style={styles.sheetTitle}>
-          {choosing.title}
-        </Text>
-        {choosing.under === null ? null : (
-          <Text style={styles.sheetUnder}>{choosing.under}</Text>
-        )}
-      </View>
+      <SheetHead id={id}>
+        <View style={styles.sheetHead}>
+          <Text accessibilityRole="header" style={styles.sheetTitle}>
+            {choosing.title}
+          </Text>
+          {choosing.under === null ? null : (
+            <Text style={styles.sheetUnder}>{choosing.under}</Text>
+          )}
+        </View>
+      </SheetHead>
       <FlatList
         role="radiogroup"
         data={choosing.options}

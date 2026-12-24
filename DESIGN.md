@@ -375,6 +375,9 @@ motion:
   greet:
     duration: 260ms
     timingFunction: ease-out
+  sheet:
+    duration: 500ms
+    timingFunction: ease-out
   step:
     duration: 240ms
     timingFunction: ease-out
@@ -470,8 +473,9 @@ This file holds the tokens and the rules that every window follows. It does not 
 - In a switch, the raised segment or the knob slides to the new choice with `motion.switch`. The labels change at once.
 - Every part that scrolls glides with `motion.wheel` to where a turn of the mouse wheel sends it, and a turn that comes while it glides adds to where it is going. A trackpad moves it with the fingers, with no motion of its own.
 - Every part that scrolls shows a thin `muted` bar while it holds more than fits, and dragging the bar moves the part.
+- A sheet on the phone comes up from the bottom edge by its whole height with `motion.sheet` and goes down the same way. While a finger drags it, it stays under the finger, and what dims and blurs the screen behind follows how far up it is.
 - A link to another place scrolls there with `motion.glide`, so the owner sees where it leads instead of landing there at once.
-- Nothing bounces, overshoots or spins without a label, apart from dotori's character. Apart from `motion.working`, `motion.idle`, `motion.busy`, `motion.settle`, `motion.greet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
+- Nothing bounces, overshoots or spins without a label, apart from dotori's character. Apart from `motion.working`, `motion.idle`, `motion.busy`, `motion.settle`, `motion.greet`, `motion.sheet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
 - A click anywhere but a field takes the focus away from the field.
 - Tab and Shift+Tab move the focus through every field and everything that takes a click, in the order they are drawn, and never out of an open modal. A control the keys reached shows a `primary` ring `spacing.ring` wide just inside its edge, so whatever clips the control never cuts the ring alone, and Enter or Space presses it. Only the control that holds the focus itself shows one. A click shows no ring.
 - When the system asks for less motion, things change in place without moving.
