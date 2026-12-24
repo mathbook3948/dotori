@@ -37,6 +37,7 @@ import { ChatHead } from "./ChatHead";
 import { ChatLine } from "./ChatLine";
 import { Composer } from "./Composer";
 import { LineMenu } from "./LineMenu";
+import { PictureView } from "./PictureView";
 import { JobSheet } from "./JobSheet";
 import { Places, useSiding } from "./Places";
 import { ChatFoot } from "./ChatFoot";
@@ -76,6 +77,7 @@ export function Chat() {
     cards,
     replying,
     held,
+    looked,
     sought,
     working,
     days,
@@ -498,6 +500,14 @@ export function Chat() {
           clock={clock}
           styles={styles}
           scheme={scheme}
+        />
+      )}
+      {looked === null ? null : (
+        <PictureView
+          looked={looked}
+          styles={styles}
+          scheme={scheme}
+          behind={behind}
         />
       )}
       {held === null ? null : (

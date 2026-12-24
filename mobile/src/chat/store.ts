@@ -139,6 +139,17 @@ export type Draft = {
   readonly uri: string;
 };
 
+export type Seen = {
+  readonly id: string;
+  readonly name: string;
+  readonly uri: string;
+};
+
+export type Looked = {
+  readonly pictures: readonly Seen[];
+  readonly at: number;
+};
+
 export type Sought = {
   readonly id: string;
   readonly line: string;
@@ -149,6 +160,7 @@ export type Chat = {
   readonly lines: readonly Line[];
   readonly replying: Line | null;
   readonly held: Held | null;
+  readonly looked: Looked | null;
   readonly sought: Sought | null;
   readonly working: boolean;
   readonly days: ReadonlyMap<string, string>;
@@ -171,6 +183,9 @@ export type ChatStore = {
   readonly stopReplying: () => void;
   readonly hold: (held: Held) => void;
   readonly letGo: () => void;
+  readonly look: (pictures: readonly Seen[], id: string) => void;
+  readonly lookBeside: (by: number) => void;
+  readonly lookAway: () => void;
   readonly seek: (id: string) => void;
   readonly decide: (id: number, ok: boolean) => void;
   readonly retry: () => void;
@@ -188,6 +203,7 @@ const EMPTY: Chat = {
   lines: [],
   replying: null,
   held: null,
+  looked: null,
   sought: null,
   working: false,
   days: new Map(),
@@ -428,6 +444,7 @@ export function chatStore(
       change({
         ...EMPTY,
         replying: chat.replying,
+        looked: chat.looked,
         drafts: chat.drafts,
         tooLarge: chat.tooLarge,
         pictures: chat.pictures,
@@ -608,6 +625,30 @@ export function chatStore(
     letGo() {
       if (chat.held !== null) {
         change({ ...chat, held: null });
+      }
+    },
+    look(pictures, id) {
+      const at = pictures.findIndex((picture) => picture.id === id);
+      if (at >= 0) {
+        change({ ...chat, held: null, looked: { pictures, at } });
+      }
+    },
+    lookBeside(by) {
+      const looked = chat.looked;
+      if (looked === null) {
+        return;
+      }
+      const at = Math.min(
+        looked.pictures.length - 1,
+        Math.max(0, looked.at + by),
+      );
+      if (at !== looked.at) {
+        change({ ...chat, looked: { ...looked, at } });
+      }
+    },
+    lookAway() {
+      if (chat.looked !== null) {
+        change({ ...chat, looked: null });
       }
     },
     seek(id) {

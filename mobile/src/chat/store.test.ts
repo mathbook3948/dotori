@@ -207,6 +207,26 @@ test("a reply that the link refuses stays in the composer", () => {
   expect(store.snapshot().replying?.id).toBe("1");
 });
 
+test("a picture is looked at among the ones it came with, no further than the first and the last", () => {
+  const store = chatStore(recordingLink().link);
+  const pictures = ["a", "b", "c"].map((id) => ({
+    id,
+    name: `${id}.png`,
+    uri: `blob:${id}`,
+  }));
+  store.look(pictures, "missing");
+  expect(store.snapshot().looked).toBeNull();
+  store.look(pictures, "b");
+  expect(store.snapshot().looked).toEqual({ pictures, at: 1 });
+  store.lookBeside(1);
+  store.lookBeside(1);
+  expect(store.snapshot().looked?.at).toBe(2);
+  store.lookBeside(-5);
+  expect(store.snapshot().looked?.at).toBe(0);
+  store.lookAway();
+  expect(store.snapshot().looked).toBeNull();
+});
+
 test("holding a line opens its menu, and replying or letting go closes it", () => {
   const store = chatStore(recordingLink().link);
   const held = line("1", "owner", "hi");
