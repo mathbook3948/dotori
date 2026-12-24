@@ -158,6 +158,18 @@ export type Hinted = {
   readonly hint: string;
 };
 
+export type Glimpse = {
+  readonly id: string;
+  readonly title: string;
+  readonly under: string | null;
+};
+
+export type Glance = {
+  readonly coming: readonly Glimpse[];
+  readonly learned: readonly Glimpse[];
+  readonly changed: readonly Glimpse[];
+};
+
 export type RoutineList = {
   readonly routines: readonly RoutineRow[];
   readonly broken: readonly Hinted[];
@@ -397,6 +409,7 @@ export type LinkEvent =
   | { readonly kind: "jobNow"; readonly now: JobNow }
   | { readonly kind: "screen"; readonly said: ScreenSaid }
   | { readonly kind: "screenDown" }
+  | { readonly kind: "glance"; readonly glance: Glance }
   | { readonly kind: "routines"; readonly list: RoutineList }
   | { readonly kind: "skills"; readonly list: SkillList }
   | {
@@ -459,6 +472,7 @@ export type Link = {
   readonly watchScreen: () => boolean;
   readonly nextFrame: () => boolean;
   readonly toScreen: (line: string) => boolean;
+  readonly glance: () => boolean;
   readonly routines: () => boolean;
   readonly turnRoutine: (id: string, on: boolean) => boolean;
   readonly removeRoutine: (id: string) => boolean;

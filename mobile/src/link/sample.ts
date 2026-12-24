@@ -385,6 +385,12 @@ export function sampleHeldPage(page: SamplePage): Picture {
   };
 }
 
+export const SAMPLE_GLANCED_ROUTINES = 3;
+export const SAMPLE_GLANCED_FACTS = 2;
+export const SAMPLE_GLANCED_SKILLS = 3;
+export const SAMPLE_LEARNED_DAY = "12월 19일";
+export const SAMPLE_CHANGED_DAY = "어제";
+
 export const SAMPLE_ROUTINES: RoutineList = {
   routines: [
     {

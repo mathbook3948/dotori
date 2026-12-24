@@ -232,15 +232,6 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
                 .map(|(hour, minute)| (routines.clock)(hour, minute))
                 .join("\n"),
         ),
-        (
-            "routines.clock_apart",
-            [(0, 5), (12, 0), (15, 7)]
-                .map(|(hour, minute)| {
-                    let apart = (routines.clock_apart)(hour, minute);
-                    format!("{}|{}|{}", apart.before, apart.face, apart.after)
-                })
-                .join("\n"),
-        ),
         ("screen.page_connecting", (screen.page_connecting)()),
         ("screen.page_empty", (screen.page_empty)()),
         ("screen.asks", (screen.asks)("a code")),

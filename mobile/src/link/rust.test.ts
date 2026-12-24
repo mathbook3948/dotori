@@ -8,6 +8,7 @@ import {
   heardLine,
   decideLine,
   fillLine,
+  GLANCE,
   NEXT_FRAME,
   removeRoutineLine,
   ROUTINES,
@@ -707,6 +708,37 @@ test("the routines lines read as the PC expects", () => {
   expect(JSON.parse(removeRoutineLine("a"))).toEqual({
     kind: "remove_routine",
     id: "a",
+  });
+});
+
+test("the drawer's lists read as the PC words them, and a PC without them reads as empty", () => {
+  expect(JSON.parse(GLANCE)).toEqual({ kind: "glance" });
+  const glanced = {
+    kind: "glanced",
+    glance: {
+      coming: [
+        { id: "brief", title: "아침 브리핑", under: "내일 오전 8:00" },
+        { title: "no id" },
+      ],
+      learned: [{ id: "f1", title: "고양이 이름은 호두", under: "오늘" }],
+      changed: [{ id: "receipts", title: "receipts" }],
+    },
+  };
+  expect(heardEvent(JSON.stringify(glanced), "1", read)).toEqual({
+    kind: "glance",
+    glance: {
+      coming: [{ id: "brief", title: "아침 브리핑", under: "내일 오전 8:00" }],
+      learned: [{ id: "f1", title: "고양이 이름은 호두", under: "오늘" }],
+      changed: [{ id: "receipts", title: "receipts", under: null }],
+    },
+  });
+  const older = {
+    kind: "glanced",
+    glance: { routines: [], facts: [], skills: ["receipts"] },
+  };
+  expect(heardEvent(JSON.stringify(older), "1", read)).toEqual({
+    kind: "glance",
+    glance: { coming: [], learned: [], changed: [] },
   });
 });
 

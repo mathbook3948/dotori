@@ -8,6 +8,8 @@ import {
   Came,
   Carried,
   Failure,
+  Glance,
+  Glimpse,
   FormAsk,
   FormField,
   Hinted,
@@ -604,6 +606,9 @@ export function heardEvent(
   if (field(said, "kind") === "usage_shown") {
     return { kind: "usage", usage: usageOf(field(said, "usage")) };
   }
+  if (field(said, "kind") === "glanced") {
+    return { kind: "glance", glance: glanceOf(field(said, "glance")) };
+  }
   if (field(said, "kind") === "routines_listed") {
     return { kind: "routines", list: routineListOf(field(said, "list")) };
   }
@@ -668,6 +673,8 @@ export const RETRY = JSON.stringify({ kind: "retry" });
 export const WATCH_SCREEN = JSON.stringify({ kind: "watch_screen" });
 
 export const NEXT_FRAME = JSON.stringify({ kind: "next_frame" });
+
+export const GLANCE = JSON.stringify({ kind: "glance" });
 
 export const ROUTINES = JSON.stringify({ kind: "routines" });
 
@@ -838,6 +845,24 @@ function wordOrNull(said: object, name: string): string | null {
 
 function hintedOf(said: object, id: string): Hinted {
   return { id, title: wordOf(said, "title"), hint: wordOf(said, "hint") };
+}
+
+function glimpsesOf(said: unknown, name: string): readonly Glimpse[] {
+  return listed(said, name).flatMap((row) => {
+    const id = wordOrNull(row, "id");
+    const title = wordOrNull(row, "title");
+    return id === null || title === null
+      ? []
+      : [{ id, title, under: wordOrNull(row, "under") }];
+  });
+}
+
+function glanceOf(said: unknown): Glance {
+  return {
+    coming: glimpsesOf(said, "coming"),
+    learned: glimpsesOf(said, "learned"),
+    changed: glimpsesOf(said, "changed"),
+  };
 }
 
 function routineListOf(said: unknown): RoutineList {
@@ -1108,6 +1133,9 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     toScreen(said) {
       return line.say(screenLine(said));
+    },
+    glance() {
+      return line.say(GLANCE);
     },
     routines() {
       return line.say(ROUTINES);

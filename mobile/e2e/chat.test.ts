@@ -1188,6 +1188,77 @@ test("a sample asked for with the places open starts with them open, and they cl
   await page.getByTestId("places").waitFor();
 });
 
+test("the open places list what the PC holds lately", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("glimpse-skills").first().waitFor();
+  expect(await page.getByTestId("glimpse-routines").allInnerTexts()).toEqual([
+    "아침 브리핑\n내일 오전 8:00",
+    "화분 물 주기 알림\n내일 오후 7:30",
+  ]);
+  expect(await page.getByTestId("glimpse-memory").count()).toBe(2);
+  expect(await page.getByTestId("glimpse-skills").allInnerTexts()).toEqual([
+    "shop-receipts\n어제",
+    "weekly-schedule",
+  ]);
+});
+
+test("a remembered row of the places opens that fact", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("glimpse-memory").nth(1).click();
+  await page.getByTestId("fact-text").waitFor();
+  expect(await page.getByTestId("fact-text").innerText()).toContain("치과");
+  expect(await page.getByTestId("places").count()).toBe(0);
+});
+
+test("a skill row of the places opens that skill", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("glimpse-skills").first().click();
+  await page.getByTestId("skill-body").waitFor();
+});
+
+test("a routine row of the places opens the routines with that routine marked", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("glimpse-routines").nth(1).click();
+  await page.getByTestId("routine-sought").waitFor();
+  const sought = page
+    .getByTestId("routine")
+    .filter({ has: page.getByTestId("routine-sought") });
+  expect(await sought.count()).toBe(1);
+  expect(await sought.getByTestId("routine-next").innerText()).toBe(
+    "내일 오후 7:30",
+  );
+});
+
+test("a PC that holds nothing leaves the places with their headings alone", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?bare=1", { scheme: "light", scale: 1 });
+  await page.getByTestId("menu").click();
+  await page.getByTestId("places").waitFor();
+  await settledBox(page.getByTestId("places"));
+  for (const place of ["routines", "memory", "skills"]) {
+    await page.getByTestId(`place-${place}`).waitFor();
+    expect(await page.getByTestId(`glimpse-${place}`).count()).toBe(0);
+  }
+});
+
+test("a routine opened from far down its page is brought into view", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/", { scheme: "light", scale: 1 });
+  await page.goto(new URL("/routines?more=30&id=more-30", page.url()).href);
+  await page.getByTestId("routine-sought").waitFor();
+  const box = await settledBox(page.getByTestId("routine-sought"));
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(PHONE.height);
+});
+
 async function settledBox(locator: Locator) {
   let last = await locator.boundingBox();
   for (let tries = 0; tries < 40; tries += 1) {

@@ -332,13 +332,28 @@ pub struct KeptFile {
     pub path: String,
 }
 
-/// What a window's drawer lists: the routines that run next, the facts dotori learned lately and
-/// the skills that changed last, worded by this PC.
+/// What a window's drawer lists, worded by this PC: the routines that run next, the facts dotori
+/// learned lately and the skills that changed last. A PC from before these lists sends none of
+/// them, and a drawer with no list shows only its headings.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Glance {
-    pub routines: Vec<Coming>,
-    pub facts: Vec<Learned>,
-    pub skills: Vec<String>,
+    #[serde(default)]
+    pub coming: Vec<Glimpse>,
+    #[serde(default)]
+    pub learned: Vec<Glimpse>,
+    #[serde(default)]
+    pub changed: Vec<Glimpse>,
+}
+
+/// One row of a drawer: the id that opens its thing, its one line, and the fainter line under
+/// it, which says when the routine runs next, the day the fact was learned or the day the skill
+/// last changed. `under` is left out when that day is not known.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Glimpse {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub under: Option<String>,
 }
 
 /// The routines page worded by this PC: each routine, each routine file that cannot be read,
@@ -558,27 +573,6 @@ pub struct CountedRow {
 pub struct Hinted {
     pub title: String,
     pub hint: String,
-}
-
-/// A routine as the drawer lists it. `before` and `after` are the half of the day around the
-/// clock `time` as the owner's language writes it, either of them empty. `day` is left out when
-/// it runs today.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Coming {
-    pub name: String,
-    pub before: String,
-    pub time: String,
-    pub after: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub day: Option<String>,
-}
-
-/// A fact as the drawer lists it, on one line. `day` is left out when it was learned today.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Learned {
-    pub text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub day: Option<String>,
 }
 
 /// Where in the conversation a window brings the owner to.

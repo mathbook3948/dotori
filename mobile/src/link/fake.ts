@@ -58,6 +58,11 @@ import {
   SAMPLE_SHELL_SAID,
   SAMPLE_ROOM,
   SAMPLE_ROUTINE,
+  SAMPLE_CHANGED_DAY,
+  SAMPLE_GLANCED_FACTS,
+  SAMPLE_GLANCED_ROUTINES,
+  SAMPLE_GLANCED_SKILLS,
+  SAMPLE_LEARNED_DAY,
   SAMPLE_ROUTINES,
   SAMPLE_FACTS,
   SAMPLE_MEMORY,
@@ -530,6 +535,36 @@ export function fakeLink(
         }
       }, REPLY_DELAY_MS);
       return true;
+    },
+    glance() {
+      return answer({
+        kind: "glance",
+        glance: {
+          coming: routines.routines
+            .flatMap((row) =>
+              row.next === null
+                ? []
+                : [{ id: row.id, title: row.name, under: row.next }],
+            )
+            .filter((_, n) => n < SAMPLE_GLANCED_ROUTINES),
+          learned: memory.facts.flatMap((row, n) =>
+            n < SAMPLE_GLANCED_FACTS
+              ? [{ id: row.id, title: row.text, under: SAMPLE_LEARNED_DAY }]
+              : [],
+          ),
+          changed: skills.skills.flatMap((row, n) =>
+            n < SAMPLE_GLANCED_SKILLS
+              ? [
+                  {
+                    id: row.name,
+                    title: row.name,
+                    under: n === 0 ? SAMPLE_CHANGED_DAY : null,
+                  },
+                ]
+              : [],
+          ),
+        },
+      });
     },
     routines() {
       return listRoutines(routines);

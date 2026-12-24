@@ -1077,6 +1077,23 @@ function sheet(scheme: Scheme) {
       paddingHorizontal: spacing.xl,
     },
     placeText: { color: palette.text, ...typography.title, fontWeight: 500 },
+    placesList: { gap: spacing.xs, paddingBottom: spacing.lg },
+    glimpse: {
+      gap: spacing.ring,
+      paddingLeft: spacing.xl + ICON + spacing.lg,
+      paddingRight: spacing.xl,
+      paddingVertical: spacing.sm,
+    },
+    glimpseTitle: { color: palette.text, ...typography.body },
+    glimpseUnder: { color: palette.muted, ...typography.caption },
+    routineSought: {
+      position: "absolute",
+      top: 0,
+      bottom: 0,
+      left: 0,
+      right: 0,
+      backgroundColor: palette.selection,
+    },
     name: {
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.xs,

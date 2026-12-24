@@ -17,10 +17,10 @@ use dotori_link::window::FactPage;
 use dotori_link::window::FactRow;
 use dotori_link::window::FromWindow;
 use dotori_link::window::Glance;
+use dotori_link::window::Glimpse;
 use dotori_link::window::Hello;
 use dotori_link::window::KeptFile;
 use dotori_link::window::KnownPcs;
-use dotori_link::window::Learned;
 use dotori_link::window::MemoryList;
 use dotori_link::window::RoutineList;
 use dotori_link::window::RoutineRow;
@@ -2070,12 +2070,17 @@ impl Keeping for Shelf {
 fn shelf() -> Arc<Shelf> {
     Arc::new(Shelf {
         glance: Glance {
-            routines: Vec::new(),
-            facts: vec![Learned {
-                text: String::from("Mina likes tea"),
-                day: None,
+            coming: Vec::new(),
+            learned: vec![Glimpse {
+                id: String::from("f1"),
+                title: String::from("Mina likes tea"),
+                under: Some(String::from("Today")),
             }],
-            skills: vec![String::from("receipts")],
+            changed: vec![Glimpse {
+                id: String::from("receipts"),
+                title: String::from("receipts"),
+                under: None,
+            }],
         },
         settled: AtomicBool::new(false),
         looks: AtomicU32::new(0),

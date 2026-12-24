@@ -59,6 +59,7 @@ function screenLink() {
       said.push(line);
       return true;
     },
+    glance: () => false,
     routines: () => false,
     turnRoutine: () => false,
     removeRoutine: () => false,

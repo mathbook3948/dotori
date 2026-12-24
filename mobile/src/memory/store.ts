@@ -64,6 +64,11 @@ export function memoryStore(link: Link): MemoryStore {
           }
         });
         link.memory(kept.query.trim());
+        for (const [id, shown] of Object.entries(kept.facts)) {
+          if (shown.page === null && !shown.gone) {
+            link.fact(id);
+          }
+        }
       }
       return () => {
         listeners.delete(listener);
@@ -81,7 +86,9 @@ export function memoryStore(link: Link): MemoryStore {
     open(id) {
       const shown = kept.facts[id] ?? { page: null, gone: false };
       change({ ...kept, facts: { ...kept.facts, [id]: shown } });
-      link.fact(id);
+      if (unhear !== null) {
+        link.fact(id);
+      }
     },
     split(page, fact) {
       const shown = kept.facts[page];
