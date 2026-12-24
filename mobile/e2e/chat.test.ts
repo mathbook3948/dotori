@@ -859,7 +859,8 @@ test("the menu opens the skills, where a skill reads and is removed once asked",
   );
   await page.getByTestId("skill-remove").click();
   await page.getByTestId("skill-remove-no").click();
-  expect(await page.getByTestId("skill-remove-ask").count()).toBe(0);
+  await page.getByTestId("skill-remove-ask").waitFor({ state: "detached" });
+  await page.getByTestId("skill-body").waitFor();
   await page.getByTestId("skill-remove").click();
   await page.getByTestId("skill-remove-yes").click();
   await page.getByTestId("skills").waitFor();

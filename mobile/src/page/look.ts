@@ -1,5 +1,6 @@
 import { StyleSheet } from "react-native";
 import {
+  inkOn,
   palettes,
   rounded,
   soft,
@@ -12,6 +13,7 @@ export const HEAD_BUTTON = 40;
 export const HEAD = 56;
 export const ROW = 56;
 export const PAGE_ICON = 22;
+export const CONFIRM_BUTTON = 44;
 export const EMPTY_ICON = 28;
 export const ABOUT_FACE = 96;
 export const CHEVRON = 16;
@@ -42,6 +44,13 @@ function sheet(scheme: Scheme) {
     ...card,
     paddingVertical: spacing.xs,
     overflow: "hidden",
+  } as const;
+  const answer = {
+    flex: 1,
+    height: CONFIRM_BUTTON,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: rounded.lg,
   } as const;
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: palette.canvas },
@@ -139,6 +148,21 @@ function sheet(scheme: Scheme) {
     sheetUnder: { color: palette.muted, ...typography.body },
     sheetList: { flexGrow: 0 },
     sheetBody: { paddingBottom: spacing.lg },
+    confirmButtons: {
+      flexDirection: "row",
+      gap: spacing.sm,
+      paddingHorizontal: spacing.xl,
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.lg,
+    },
+    confirmNo: { ...answer, backgroundColor: palette.canvas },
+    confirmNoText: { color: palette.text, ...typography.body, fontWeight: 500 },
+    confirmYes: { ...answer, backgroundColor: palette.danger },
+    confirmYesText: {
+      color: inkOn(palette, palette.danger),
+      ...typography.body,
+      fontWeight: 600,
+    },
     choice,
     choicePressed: { ...choice, backgroundColor: palette.bubble },
     choiceText: {

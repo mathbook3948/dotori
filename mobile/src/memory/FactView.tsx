@@ -7,6 +7,7 @@ import { keptTogether } from "../chat/keep";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
+import { Confirm } from "../page/Confirm";
 import { EmptyCard } from "../page/Empty";
 import { useListEnd } from "../page/end";
 import { lift, tick } from "../feel";
@@ -17,17 +18,36 @@ import { FACT } from "./where";
 import { memory } from ".";
 
 export function FactView() {
+  const { id = "", asking } = useLocalSearchParams<{
+    id?: string;
+    asking?: string;
+  }>();
+  return <Fact id={id} initialAsking={asking !== undefined} />;
+}
+
+function Fact({
+  id,
+  initialAsking,
+}: {
+  readonly id: string;
+  readonly initialAsking: boolean;
+}) {
   const scheme = useScheme();
   const styles = sheets[scheme];
-  const { id = "" } = useLocalSearchParams<{ id?: string }>();
   const { facts } = useSyncExternalStore(memory.subscribe, memory.snapshot);
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState(initialAsking);
+  const router = useRouter();
   const shown = facts[id] ?? null;
   const page = shown?.page ?? null;
 
   function ask() {
     lift();
     setAsking(true);
+  }
+
+  function forget(fact: string) {
+    memory.forget(fact);
+    router.back();
   }
 
   return (
@@ -50,10 +70,11 @@ export function FactView() {
         )}
       </PageHead>
       {asking && page !== null ? (
-        <Forgetting
-          page={page}
-          onKeep={() => setAsking(false)}
-          styles={styles}
+        <Confirm
+          testID="fact-forget"
+          ask={words.asks.forgetFact}
+          onYes={() => forget(page.id)}
+          onClose={() => setAsking(false)}
         />
       ) : null}
       {shown?.gone === true ? (
@@ -248,48 +269,6 @@ function AroundSaid({
       {around.when === "" ? null : (
         <Text style={styles.memoryDay}>{around.when}</Text>
       )}
-    </View>
-  );
-}
-
-function Forgetting({
-  page,
-  onKeep,
-  styles,
-}: {
-  readonly page: FactPage;
-  readonly onKeep: () => void;
-  readonly styles: Sheet;
-}) {
-  const router = useRouter();
-
-  function forgot() {
-    tick();
-    memory.forget(page.id);
-    router.back();
-  }
-
-  return (
-    <View testID="fact-forget-ask" style={styles.skillAsk}>
-      <Text style={styles.askTitle}>{words.forgetFactAsk}</Text>
-      <View style={styles.askButtons}>
-        <Pressable
-          testID="fact-forget-no"
-          accessibilityRole="button"
-          onPress={onKeep}
-          style={styles.quietButton}
-        >
-          <Text style={styles.declineText}>{words.cancel}</Text>
-        </Pressable>
-        <Pressable
-          testID="fact-forget-yes"
-          accessibilityRole="button"
-          onPress={forgot}
-          style={styles.dangerButton}
-        >
-          <Text style={styles.dangerText}>{words.forgetFactYes}</Text>
-        </Pressable>
-      </View>
     </View>
   );
 }

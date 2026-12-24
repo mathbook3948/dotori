@@ -7,6 +7,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
+import { Confirm } from "../page/Confirm";
 import { EmptyCard } from "../page/Empty";
 import { useListEnd } from "../page/end";
 import { Rich } from "../chat/Rich";
@@ -22,11 +23,17 @@ export function SkillView() {
   const styles = sheets[scheme];
   const { opened } = useSyncExternalStore(skills.subscribe, skills.snapshot);
   const [asking, setAsking] = useState(false);
+  const router = useRouter();
   const page = opened?.page ?? null;
 
   function ask() {
     lift();
     setAsking(true);
+  }
+
+  function remove(shown: SkillPage) {
+    skills.remove(shown);
+    router.back();
   }
 
   return (
@@ -49,7 +56,12 @@ export function SkillView() {
         )}
       </PageHead>
       {asking && page !== null ? (
-        <Removing page={page} onKeep={() => setAsking(false)} styles={styles} />
+        <Confirm
+          testID="skill-remove"
+          ask={words.asks.removeSkill}
+          onYes={() => remove(page)}
+          onClose={() => setAsking(false)}
+        />
       ) : null}
       {opened?.gone === true ? (
         <EmptyCard testID="skill-gone" said={words.skillGone} />
@@ -203,48 +215,6 @@ function FileRow({
           </Text>
         </ScrollView>
       ) : null}
-    </View>
-  );
-}
-
-function Removing({
-  page,
-  onKeep,
-  styles,
-}: {
-  readonly page: SkillPage;
-  readonly onKeep: () => void;
-  readonly styles: Sheet;
-}) {
-  const router = useRouter();
-
-  function removed() {
-    tick();
-    skills.remove(page);
-    router.back();
-  }
-
-  return (
-    <View testID="skill-remove-ask" style={styles.skillAsk}>
-      <Text style={styles.askTitle}>{words.removeSkillAsk}</Text>
-      <View style={styles.askButtons}>
-        <Pressable
-          testID="skill-remove-no"
-          accessibilityRole="button"
-          onPress={onKeep}
-          style={styles.quietButton}
-        >
-          <Text style={styles.declineText}>{words.cancel}</Text>
-        </Pressable>
-        <Pressable
-          testID="skill-remove-yes"
-          accessibilityRole="button"
-          onPress={removed}
-          style={styles.dangerButton}
-        >
-          <Text style={styles.dangerText}>{words.removeSkillYes}</Text>
-        </Pressable>
-      </View>
     </View>
   );
 }

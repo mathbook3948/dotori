@@ -675,19 +675,6 @@ function sheet(scheme: Scheme) {
       gap: spacing.sm,
     },
     skillFilePath: { flex: 1, color: palette.text, ...typography.code },
-    skillAsk: {
-      ...card,
-      marginTop: 0,
-      marginHorizontal: spacing.lg,
-      backgroundColor: palette.surface,
-    },
-    dangerButton: { ...answer, backgroundColor: palette.danger },
-    quietButton: { ...answer, backgroundColor: palette.canvas },
-    dangerText: {
-      color: inkOn(palette, palette.danger),
-      ...typography.body,
-      fontWeight: 600,
-    },
     memorySearch: {
       flexDirection: "row",
       alignItems: "center",
