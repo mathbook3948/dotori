@@ -1,3 +1,4 @@
+use dotori_core::carried::Room;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::tool::ToolCallId;
@@ -5,6 +6,7 @@ use jiff::tz::TimeZone;
 
 use super::markup::body;
 use super::markup::clip;
+use super::markup::clip_to;
 use super::markup::element;
 use super::markup::tagged;
 use super::notes::note;
@@ -17,31 +19,44 @@ pub(crate) fn summary_input(
     previous: Option<&str>,
     conversation: &[Entry],
     zone: &TimeZone,
+    room: Room,
 ) -> String {
-    let blocks: Vec<String> = order(conversation, 0)
+    let kept = room.kept();
+    let previous = previous.map(|text| clip_to(text, kept / 2));
+    let previous_chars = previous.as_deref().map_or(0, |text| text.chars().count());
+    let budget = kept.saturating_sub(previous_chars);
+    let mut blocks: Vec<String> = order(conversation, 0)
         .into_iter()
         .flat_map(|index| summary_blocks(conversation, &conversation[index], zone))
         .collect();
+    let blocks = trim_blocks(&mut blocks, budget);
     let mut input = String::new();
     if let Some(previous) = previous {
-        input.push_str(&tagged("previous_summary", &[], previous));
-        input.push_str(
-            "
-
-",
-        );
+        input.push_str(&tagged("previous_summary", &[], &previous));
+        input.push_str("\n\n");
     }
     input.push_str(&format!(
-        "<conversation>
-{}
-</conversation>",
-        blocks.join(
-            "
-
-"
-        )
+        "<conversation>\n{}\n</conversation>",
+        blocks.join("\n\n")
     ));
     input
+}
+
+fn trim_blocks(blocks: &mut [String], budget: usize) -> &[String] {
+    if blocks.is_empty() {
+        return blocks;
+    }
+    let lengths: Vec<usize> = blocks.iter().map(|block| block.chars().count()).collect();
+    let mut total: usize = lengths.iter().sum::<usize>() + 2 * (blocks.len() - 1);
+    let mut start = 0;
+    while total > budget && start + 1 < blocks.len() {
+        total -= lengths[start] + 2;
+        start += 1;
+    }
+    if total > budget {
+        blocks[start] = clip_to(&blocks[start], budget.max(1)).into_owned();
+    }
+    &blocks[start..]
 }
 
 fn summary_blocks(conversation: &[Entry], entry: &Entry, zone: &TimeZone) -> Vec<String> {

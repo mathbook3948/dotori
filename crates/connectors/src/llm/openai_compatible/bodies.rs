@@ -108,6 +108,7 @@ pub(super) fn summary_body(
         request.previous.as_deref(),
         &request.conversation,
         &reply::zone(request.time_zone.as_deref()),
+        room,
     );
     let mut body = json!({
         "model": config.model,

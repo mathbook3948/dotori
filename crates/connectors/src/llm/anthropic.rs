@@ -43,6 +43,9 @@ const PROVIDER: &str = "anthropic";
 const VERSION: &str = "2026-10-21";
 const CACHE: Duration = Duration::from_secs(5 * 60);
 const BETAS: &str = "server-side-fallback-2026-07-01,thinking-binding-controls-2026-08-01";
+// ast-grep-ignore
+// Anthropic's prompt price for Claude Haiku jumps 5x above 100,000 tokens.
+const HAIKU_CONTEXT_WINDOW: u32 = 100_000;
 
 /// The model a Claude API key thinks with when the settings name none.
 pub const DEFAULT_MODEL: &str = "claude-sonnet-5-6";
@@ -98,7 +101,11 @@ impl Anthropic {
     pub fn new(config: AnthropicConfig) -> Result<Self, ConnectorError> {
         let client = http::client().map_err(|detail| ConnectorError { detail })?;
         Ok(Self {
-            capacity: Capacity::new(config.context_window),
+            capacity: Capacity::new(
+                config
+                    .context_window
+                    .or_else(|| default_context_window(&config.model)),
+            ),
             config,
             client,
             retry: http::RETRY,
@@ -332,6 +339,7 @@ fn summary_body(
         request.previous.as_deref(),
         &request.conversation,
         &reply::zone(request.time_zone.as_deref()),
+        room,
     );
     let body = json!({
         "model": config.model,
@@ -365,10 +373,18 @@ fn task_body(config: &AnthropicConfig, request: &TaskRequest) -> Result<String, 
     Ok(with_fallbacks(body, &config.model).to_string())
 }
 
+fn is_haiku(model: &str) -> bool {
+    model.starts_with("claude-haiku-")
+}
+
+fn default_context_window(model: &str) -> Option<u32> {
+    is_haiku(model).then_some(HAIKU_CONTEXT_WINDOW)
+}
+
 // ast-grep-ignore
 // Claude Haiku has no server-side fallback, and Anthropic asks that its requests leave the field out.
 fn with_fallbacks(mut body: Value, model: &str) -> Value {
-    if !model.starts_with("claude-haiku-") {
+    if !is_haiku(model) {
         body["fallbacks"] = json!("default");
     }
     body

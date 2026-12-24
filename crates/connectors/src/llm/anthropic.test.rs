@@ -1030,3 +1030,65 @@ async fn the_model_takes_the_input_limit_anthropic_describes() {
     assert!(head.starts_with("get /v1/models/claude-sonnet-5-6 http/1.1"));
     assert_eq!(model.room(), Room::for_window(200_000, DEFAULT_MAX_TOKENS));
 }
+
+#[tokio::test]
+async fn haiku_defaults_to_a_100k_window_and_stays_there_when_measured_larger() {
+    let described = r#"{"id":"claude-haiku-5-5","max_input_tokens":200000,"max_tokens":64000}"#;
+    let (base_url, _requests) = mock::serve(vec![(200, described)]).await;
+    let mut config = configured(DEFAULT_SUMMARY_MODEL);
+    config.base_url = base_url;
+    let model = Anthropic::new(config).expect("client");
+
+    assert_eq!(model.room(), Room::for_window(100_000, DEFAULT_MAX_TOKENS));
+
+    model.measure().await;
+
+    assert_eq!(model.room(), Room::for_window(100_000, DEFAULT_MAX_TOKENS));
+}
+
+#[test]
+fn an_explicit_context_window_overrides_haikus_default() {
+    let mut config = configured(DEFAULT_SUMMARY_MODEL);
+    config.context_window = Some(200_000);
+
+    assert_eq!(
+        Anthropic::new(config).expect("client").room(),
+        Room::for_window(200_000, DEFAULT_MAX_TOKENS)
+    );
+}
+
+#[tokio::test]
+async fn a_standalone_summary_respects_its_context_window_and_shrinks_on_overflow() {
+    let too_long = r#"{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 90000 tokens > 60000 maximum"}}"#;
+    let (base_url, mut requests) = mock::serve(vec![(400, too_long), (200, SUMMARY_REPLY)]).await;
+    let mut config = AnthropicConfig::new("sk-test");
+    config.base_url = base_url;
+    config.context_window = Some(130_000);
+    let mut model = Anthropic::new(config).expect("client");
+    model.retry = Retry {
+        attempts: 3,
+        first_wait: Duration::from_millis(10),
+        max_wait: Duration::from_millis(10),
+    };
+
+    let summary = model
+        .summarize(SummaryRequest {
+            previous: None,
+            conversation: nine_long_messages(),
+            time_zone: Some(String::from("UTC")),
+            branch: None,
+        })
+        .await
+        .expect("second try");
+
+    assert_eq!(summary, "Open requests\n- none\n- more");
+    let first = requests.recv().await.expect("first request").body;
+    let second = requests.recv().await.expect("second request").body;
+    assert!(!first.contains("m00"));
+    assert!(first.contains("m05"));
+    assert!(first.contains("m08"));
+    assert!(!second.contains("m05"));
+    assert!(second.contains("m08"));
+    assert!(second.len() < first.len());
+    assert_eq!(model.room(), Room::for_window(60_000, DEFAULT_MAX_TOKENS));
+}
