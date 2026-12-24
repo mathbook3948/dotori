@@ -1914,6 +1914,7 @@ struct Shelf {
     settled: AtomicBool,
     looks: AtomicU32,
     icons_read: AtomicBool,
+    icons_unread: AtomicBool,
 }
 
 impl Keeping for Shelf {
@@ -1970,7 +1971,9 @@ impl Keeping for Shelf {
     }
 
     fn read_skill_icons(&self) {
-        self.icons_read.store(true, Ordering::SeqCst);
+        if !self.icons_unread.load(Ordering::SeqCst) {
+            self.icons_read.store(true, Ordering::SeqCst);
+        }
     }
 
     fn skill(&self, name: &str) -> Option<SkillPage> {
@@ -2095,6 +2098,7 @@ fn shelf() -> Arc<Shelf> {
         settled: AtomicBool::new(false),
         looks: AtomicU32::new(0),
         icons_read: AtomicBool::new(false),
+        icons_unread: AtomicBool::new(false),
         routines: std::sync::Mutex::new(RoutineList {
             routines: vec![RoutineRow {
                 id: String::from("brief"),
@@ -2229,6 +2233,36 @@ async fn a_phone_gets_the_site_icons_before_the_skills_page_and_again_once_read(
     let Some(ToWindow::Glanced { .. }) = heard(&window).await else {
         panic!("nothing more follows icons that were all kept");
     };
+}
+
+#[tokio::test]
+async fn a_site_this_pc_could_not_ask_is_no_longer_being_read_once_it_tried() {
+    let home = home_with_phones().await;
+    let shelf = shelf();
+    shelf.icons_unread.store(true, Ordering::SeqCst);
+    home.channel.keeping(shelf);
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::Skills));
+    let Some(ToWindow::SiteIcons { icons }) = heard(&window).await else {
+        panic!("the icons this PC keeps");
+    };
+    assert!(icons.iter().all(|icon| icon.reading));
+    let Some(ToWindow::SkillsListed { .. }) = heard(&window).await else {
+        panic!("the skills page");
+    };
+    let Some(ToWindow::SiteIcons { icons }) = heard(&window).await else {
+        panic!("the icons once tried");
+    };
+    assert_eq!(
+        icons,
+        [SiteIcon {
+            site: String::from("shop.example.com"),
+            picture: None,
+            reading: false,
+        }]
+    );
 }
 
 #[tokio::test]

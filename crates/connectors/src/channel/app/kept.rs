@@ -155,7 +155,8 @@ impl OpenParts {
 /// The skills page one window on another device has open. The page is answered at once, with
 /// the icons this PC keeps of its sites just before it, so the page never draws a site twice. The
 /// icons follow once more when this PC had to ask a site, which never holds up the page or the
-/// line. Asking stops when the window goes or asks for the page again.
+/// line, and none of them is still being read then, whether or not the asking took. Asking stops
+/// when the window goes or asks for the page again.
 pub(super) struct OpenSkills {
     out: mpsc::UnboundedSender<String>,
     asking: JoinSet<()>,
@@ -184,7 +185,10 @@ impl OpenSkills {
                     keeping.read_skill_icons();
                     keeping.skill_icons()
                 });
-                if let Some(icons) = read.await {
+                if let Some(mut icons) = read.await {
+                    for icon in &mut icons {
+                        icon.reading = false;
+                    }
                     say_icons(&out, icons);
                 }
             });
