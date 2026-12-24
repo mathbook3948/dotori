@@ -70,6 +70,8 @@ pub(crate) fn said_at(line: &ToWindow) -> Option<i64> {
         | ToWindow::NoticeGone { .. }
         | ToWindow::NoticesGone
         | ToWindow::Glanced { .. }
+        | ToWindow::Found { .. }
+        | ToWindow::PastShown { .. }
         | ToWindow::RoutinesListed { .. }
         | ToWindow::SkillsListed { .. }
         | ToWindow::SiteIcons { .. }

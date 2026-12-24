@@ -3,7 +3,6 @@
 //! drawing thread, and draws only the rows in sight, so neither typing nor scrolling waits on how
 //! long the record is.
 
-use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -30,21 +29,14 @@ use gpui::list;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
-use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use unicode_segmentation::UnicodeSegmentation;
 
-use crate::identity;
-use crate::notices;
-use crate::past;
 use crate::past::Found;
 use crate::past::Past;
 use crate::past::Said;
 use crate::query::Query;
 use crate::routines::ROUTINE;
-use crate::when::near_day;
-use crate::when::said_at;
 use crate::when::today;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
@@ -65,16 +57,15 @@ use crate::window::theme::Theme;
 use crate::window::tokens::FIND;
 use crate::window::wheel::Track;
 use crate::window::wheel::Wheel;
+use crate::worded::found;
+use crate::worded::found::NEAR;
+use crate::worded::found::PAGE;
 use crate::words::words;
 
 const MARGIN: f32 = 40.;
 const ROW: f32 = 59.;
 const LIST_EDGE: f32 = 8.;
 const OVERDRAW: f32 = 400.;
-const PAGE: usize = 50;
-const NEAR: usize = 30;
-const LEAD: usize = 12;
-const AHEAD: usize = 28;
 const ICON: f32 = 12.;
 
 /// Sent when the owner leaves the search without picking a line.
@@ -264,11 +255,10 @@ impl FindView {
         let Some(said) = self.found.get(n) else {
             return div().into_any_element();
         };
-        let (who, icon) = speaker(&said.line);
-        let (snippet, places) = snippet(&said.line, &self.found_for);
-        let day = said_at(&said.line)
-            .and_then(|at| Timestamp::from_millisecond(at).ok())
-            .map(|at| near_day(at.to_zoned_datetime(self.zone.clone()).date(), today));
+        let who = found::who(&said.line);
+        let icon = mark_of(&said.line);
+        let (snippet, places) = found::snippet(&said.line, &self.found_for);
+        let day = found::day(&said.line, &self.zone, today);
         div()
             .px(px(LIST_EDGE))
             .when(n == 0, |row| row.pt(px(LIST_EDGE)))
@@ -463,56 +453,12 @@ impl Render for FindView {
     }
 }
 
-fn speaker(said: &ToWindow) -> (String, Option<&'static str>) {
+fn mark_of(said: &ToWindow) -> Option<&'static str> {
     match said {
-        ToWindow::Traffic { channel, place, .. } if channel == ROUTINE => {
-            (place.clone(), Some(CLOCK_ICON))
-        }
-        ToWindow::Traffic { channel, who, .. } if who == "dotori" => {
-            (identity::name(), channel_icon(channel))
-        }
-        ToWindow::Traffic { channel, .. } => (String::from(words().chat.me), channel_icon(channel)),
-        ToWindow::Owner { .. } => (String::from(words().chat.me), None),
-        _ => (identity::name(), None),
+        ToWindow::Traffic { channel, .. } if channel == ROUTINE => Some(CLOCK_ICON),
+        ToWindow::Traffic { channel, .. } => channel_icon(channel),
+        _ => None,
     }
-}
-
-fn snippet(said: &ToWindow, query: &Query) -> (String, Vec<Range<usize>>) {
-    let text = past::text_of(said).unwrap_or_default();
-    let by_owner = match said {
-        ToWindow::Owner { .. } => true,
-        ToWindow::Traffic { who, .. } => who != "dotori",
-        _ => false,
-    };
-    let whole = if by_owner {
-        text.split_whitespace().collect::<Vec<_>>().join(" ")
-    } else {
-        notices::flat(text)
-    };
-    let first = query.places(&whole).into_iter().next();
-    let from = first.map_or(0, |place| start_near(&whole, &place));
-    let shown = if from == 0 {
-        whole
-    } else {
-        format!("…{}", &whole[from..])
-    };
-    let places = query.places(&shown);
-    (shown, places)
-}
-
-fn start_near(text: &str, place: &Range<usize>) -> usize {
-    if text[..place.end].graphemes(true).count() <= AHEAD {
-        return 0;
-    }
-    let lead = text[..place.start]
-        .grapheme_indices(true)
-        .rev()
-        .take(LEAD)
-        .last()
-        .map_or(place.start, |(at, _)| at);
-    text[lead..place.start]
-        .find(' ')
-        .map_or(lead, |blank| lead + blank + 1)
 }
 
 #[cfg(test)]

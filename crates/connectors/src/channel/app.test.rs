@@ -15,13 +15,18 @@ use dotori_link::notice::Pusher;
 use dotori_link::window::Carried;
 use dotori_link::window::FactPage;
 use dotori_link::window::FactRow;
+use dotori_link::window::Finds;
 use dotori_link::window::FromWindow;
 use dotori_link::window::Glance;
+use dotori_link::window::Glimpse;
 use dotori_link::window::Hello;
+use dotori_link::window::Hit;
 use dotori_link::window::KeptFile;
 use dotori_link::window::KnownPcs;
-use dotori_link::window::Learned;
+use dotori_link::window::Mark;
 use dotori_link::window::MemoryList;
+use dotori_link::window::PastLine;
+use dotori_link::window::PastRun;
 use dotori_link::window::RoutineList;
 use dotori_link::window::RoutineRow;
 use dotori_link::window::SettingsPage;
@@ -32,6 +37,7 @@ use dotori_link::window::SiteIcon;
 use dotori_link::window::SkillList;
 use dotori_link::window::SkillPage;
 use dotori_link::window::SkillRow;
+use dotori_link::window::Toward;
 use dotori_link::window::UsageReport;
 use dotori_link::window::UsageSpan;
 use dotori_link::window::Welcome;
@@ -1957,6 +1963,37 @@ impl Keeping for Shelf {
         self.glance.clone()
     }
 
+    fn find(&self, query: &str, before: Option<&str>, wanted: &AtomicBool) -> Finds {
+        if query == "slow" {
+            while wanted.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        Finds {
+            hits: vec![Hit {
+                id: String::from("r1"),
+                nth: 0,
+                who: String::from("Me"),
+                text: format!("{query} before {before:?}"),
+                marks: vec![Mark { from: 0, to: 1 }],
+                day: None,
+            }],
+            ..Finds::default()
+        }
+    }
+
+    fn past(&self, id: &str, toward: Toward) -> PastRun {
+        PastRun {
+            lines: vec![PastLine {
+                id: id.to_owned(),
+                nth: 0,
+                line: ToWindow::Again,
+            }],
+            older: (toward == Toward::Around).then(|| String::from("r0")),
+            ..PastRun::default()
+        }
+    }
+
     fn routines(&self) -> RoutineList {
         self.routines
             .lock()
@@ -2123,12 +2160,17 @@ impl Keeping for Shelf {
 fn shelf() -> Arc<Shelf> {
     Arc::new(Shelf {
         glance: Glance {
-            routines: Vec::new(),
-            facts: vec![Learned {
-                text: String::from("Mina likes tea"),
-                day: None,
+            coming: Vec::new(),
+            learned: vec![Glimpse {
+                id: String::from("f1"),
+                title: String::from("Mina likes tea"),
+                under: Some(String::from("Today")),
             }],
-            skills: vec![String::from("receipts")],
+            changed: vec![Glimpse {
+                id: String::from("receipts"),
+                title: String::from("receipts"),
+                under: None,
+            }],
         },
         settled: AtomicBool::new(false),
         looks: AtomicU32::new(0),
@@ -2165,6 +2207,44 @@ async fn a_phone_asks_what_its_drawer_lists() {
             glance: shelf.glance.clone()
         })
     );
+}
+
+#[tokio::test]
+async fn a_phone_searches_what_was_said_and_a_new_search_ends_the_one_before() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::Find {
+        query: String::from("slow"),
+        before: None,
+    }));
+    assert!(window.say(&FromWindow::Find {
+        query: String::from("tea"),
+        before: Some(String::from("r9")),
+    }));
+    let Some(ToWindow::Found {
+        query,
+        before,
+        found,
+    }) = heard(&window).await
+    else {
+        panic!("what was found");
+    };
+    assert_eq!((query.as_str(), before.as_deref()), ("tea", Some("r9")));
+    assert_eq!(found.hits[0].text, "tea before Some(\"r9\")");
+
+    assert!(window.say(&FromWindow::Past {
+        id: String::from("r1"),
+        toward: Toward::Around,
+    }));
+    let Some(ToWindow::PastShown { id, toward, run }) = heard(&window).await else {
+        panic!("the conversation around it");
+    };
+    assert_eq!((id.as_str(), toward), ("r1", Toward::Around));
+    assert_eq!(run.older.as_deref(), Some("r0"));
+    assert_eq!(run.lines.len(), 1);
 }
 
 #[tokio::test]

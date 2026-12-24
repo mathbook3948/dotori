@@ -70,6 +70,9 @@ export function skillsStore(link: Link): SkillsStore {
           }
         });
         link.skills();
+        if (shelf.opened?.page === null && !shelf.opened.gone) {
+          link.skill(shelf.opened.name);
+        }
       }
       return () => {
         listeners.delete(listener);
@@ -82,7 +85,9 @@ export function skillsStore(link: Link): SkillsStore {
     snapshot: () => shelf,
     open(name) {
       change({ ...shelf, opened: { name, page: null, gone: false } });
-      link.skill(name);
+      if (unhear !== null) {
+        link.skill(name);
+      }
     },
     remove(page) {
       if (!link.removeSkill(page.name, page.base)) {

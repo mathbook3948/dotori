@@ -118,11 +118,17 @@ impl Settings {
             .map_err(ModelError::Other)?;
             return Ok(Arc::new(model));
         }
-        let chat = self.model_named(self.model.chat_model(), &system, &key, meter.clone())?;
+        let chat = self.model_named(
+            self.model.chat_model(),
+            context_window(&self.model),
+            &system,
+            &key,
+            meter.clone(),
+        )?;
         if self.model.summary_model() == self.model.chat_model() {
             return Ok(chat);
         }
-        let summary = self.model_named(self.model.summary_model(), &system, &key, meter)?;
+        let summary = self.model_named(self.model.summary_model(), None, &system, &key, meter)?;
         Ok(Arc::new(Split::new(chat, summary)))
     }
 
@@ -141,6 +147,7 @@ impl Settings {
     fn model_named(
         &self,
         id: &str,
+        context_window: Option<u32>,
         system: &str,
         key: &impl Fn(&str) -> Option<Secret<String>>,
         meter: Option<Arc<dyn Meter>>,
@@ -149,7 +156,6 @@ impl Settings {
             ModelSettings::Anthropic {
                 base_url,
                 max_tokens,
-                context_window,
                 effort,
                 ..
             } => {
@@ -165,7 +171,7 @@ impl Settings {
                 if let Some(max_tokens) = max_tokens {
                     config.max_tokens = *max_tokens;
                 }
-                config.context_window = *context_window;
+                config.context_window = context_window;
                 config.effort.clone_from(effort);
                 config.system = system.to_owned();
                 config.meter = meter;
@@ -176,7 +182,6 @@ impl Settings {
             ModelSettings::Openai {
                 base_url,
                 max_tokens,
-                context_window,
                 ..
             } => {
                 let api_key = key(OPENAI_KEY).ok_or_else(|| ModelError::MissingKey {
@@ -188,7 +193,7 @@ impl Settings {
                     config.base_url.clone_from(base_url);
                 }
                 config.max_tokens = *max_tokens;
-                config.context_window = *context_window;
+                config.context_window = context_window;
                 config.system = system.to_owned();
                 config.meter = meter;
                 Ok(Arc::new(
@@ -198,13 +203,12 @@ impl Settings {
             ModelSettings::OpenaiCompatible {
                 base_url,
                 max_tokens,
-                context_window,
                 ..
             } => {
                 let mut config = OpenAiCompatibleConfig::new(base_url.clone(), id.to_owned());
                 config.api_key = key(MODEL_KEY);
                 config.max_tokens = *max_tokens;
-                config.context_window = *context_window;
+                config.context_window = context_window;
                 config.system = system.to_owned();
                 config.meter = meter;
                 Ok(Arc::new(
@@ -213,6 +217,14 @@ impl Settings {
                 ))
             }
         }
+    }
+}
+
+fn context_window(model: &ModelSettings) -> Option<u32> {
+    match model {
+        ModelSettings::Anthropic { context_window, .. }
+        | ModelSettings::Openai { context_window, .. }
+        | ModelSettings::OpenaiCompatible { context_window, .. } => *context_window,
     }
 }
 

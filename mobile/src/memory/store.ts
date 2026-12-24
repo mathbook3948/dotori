@@ -28,6 +28,7 @@ const NOTHING: Kept = { query: "", list: null, facts: {} };
 
 export function memoryStore(link: Link, opened: string | null): MemoryStore {
   const listeners = new Set<() => void>();
+  const pending = new Set<string>();
   let kept: Kept =
     opened === null
       ? NOTHING
@@ -70,7 +71,13 @@ export function memoryStore(link: Link, opened: string | null): MemoryStore {
             ask();
           }
         });
-        ask();
+        link.memory(kept.query.trim());
+        for (const [id, shown] of Object.entries(kept.facts)) {
+          if (pending.has(id) || (shown.page === null && !shown.gone)) {
+            link.fact(id);
+          }
+        }
+        pending.clear();
       }
       return () => {
         listeners.delete(listener);
@@ -88,7 +95,12 @@ export function memoryStore(link: Link, opened: string | null): MemoryStore {
     open(id) {
       const shown = kept.facts[id] ?? { page: null, gone: false };
       change({ ...kept, facts: { ...kept.facts, [id]: shown } });
-      link.fact(id);
+      if (unhear !== null) {
+        pending.delete(id);
+        link.fact(id);
+      } else {
+        pending.add(id);
+      }
     },
     split(page, fact) {
       const shown = kept.facts[page];
@@ -109,6 +121,7 @@ export function memoryStore(link: Link, opened: string | null): MemoryStore {
       if (!link.forgetFact(id)) {
         return;
       }
+      pending.delete(id);
       const list = kept.list;
       change({
         ...kept,

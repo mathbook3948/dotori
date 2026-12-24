@@ -4,10 +4,14 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 
 use dotori_link::window::FactPage;
+use dotori_link::window::Finds;
 use dotori_link::window::Glance;
 use dotori_link::window::MemoryList;
+use dotori_link::window::PastRun;
 use dotori_link::window::RoutineList;
 use dotori_link::window::SettingsPage;
 use dotori_link::window::SettingsPart;
@@ -15,6 +19,7 @@ use dotori_link::window::SiteIcon;
 use dotori_link::window::SkillList;
 use dotori_link::window::SkillPage;
 use dotori_link::window::ToWindow;
+use dotori_link::window::Toward;
 use dotori_link::window::UsageReport;
 use dotori_link::window::UsageSpan;
 use tokio::sync::Mutex;
@@ -25,6 +30,11 @@ use tokio::task::JoinSet;
 pub trait Keeping: Send + Sync + 'static {
     /// What the drawer lists now.
     fn glance(&self) -> Glance;
+    /// What the search for `query` finds before the record `before`, newest first. It gives up
+    /// with nothing once `wanted` turns false. Blocks while it reads the record.
+    fn find(&self, query: &str, before: Option<&str>, wanted: &AtomicBool) -> Finds;
+    /// The conversation `toward` a side of the record `id`.
+    fn past(&self, id: &str, toward: Toward) -> PastRun;
     /// The routines page now.
     fn routines(&self) -> RoutineList;
     /// Turns the routine `id` on or off, then the page, saying why when that did not take.
@@ -85,6 +95,65 @@ pub(super) enum Asked {
     Memory { query: String },
     Fact { id: String },
     Usage { span: UsageSpan },
+    Past { id: String, toward: Toward },
+}
+
+/// The search one window on another device runs. A search can take long, so it runs beside the
+/// line, and a new one ends the one before it.
+pub(super) struct Finding {
+    out: mpsc::UnboundedSender<String>,
+    wanted: Arc<AtomicBool>,
+    looking: JoinSet<()>,
+}
+
+impl Finding {
+    pub(super) fn new(out: mpsc::UnboundedSender<String>) -> Self {
+        Self {
+            out,
+            wanted: Arc::default(),
+            looking: JoinSet::new(),
+        }
+    }
+
+    pub(super) fn find(
+        &mut self,
+        keeping: &Arc<dyn Keeping>,
+        query: String,
+        before: Option<String>,
+    ) {
+        self.wanted.store(false, Ordering::Relaxed);
+        while self.looking.try_join_next().is_some() {}
+        let wanted = Arc::new(AtomicBool::new(true));
+        self.wanted = Arc::clone(&wanted);
+        let keeping = Arc::clone(keeping);
+        let out = self.out.clone();
+        self.looking.spawn(async move {
+            let found = tokio::task::spawn_blocking({
+                let wanted = Arc::clone(&wanted);
+                move || {
+                    let found = keeping.find(&query, before.as_deref(), &wanted);
+                    ToWindow::Found {
+                        query,
+                        before,
+                        found,
+                    }
+                }
+            })
+            .await;
+            if wanted.load(Ordering::Relaxed)
+                && let Ok(found) = found
+                && let Ok(line) = serde_json::to_string(&found)
+            {
+                let _ = out.send(line);
+            }
+        });
+    }
+}
+
+impl Drop for Finding {
+    fn drop(&mut self) {
+        self.wanted.store(false, Ordering::Relaxed);
+    }
 }
 
 /// The settings parts one window on another device has open. Each part is answered at once with
@@ -285,6 +354,11 @@ pub(super) async fn answer(
         },
         Asked::Usage { span } => ToWindow::UsageShown {
             usage: Box::new(keeping.usage(span)),
+        },
+        Asked::Past { id, toward } => ToWindow::PastShown {
+            run: keeping.past(&id, toward),
+            id,
+            toward,
         },
     })
     .await;

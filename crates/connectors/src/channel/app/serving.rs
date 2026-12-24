@@ -372,6 +372,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     let receiving = async {
         let mut parts = kept::OpenParts::new(own_out.clone());
         let mut skills = kept::OpenSkills::new(own_out.clone());
+        let mut finding = kept::Finding::new(own_out.clone());
         while let Some(said) = reader.next().await {
             let (text, files, carried, quote, named) = match said {
                 Some(FromWindow::Say {
@@ -440,6 +441,18 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 Some(FromWindow::ToScreen { line }) => {
                     if let Some(screen) = &screen {
                         screen.ask(Asked::Line(line));
+                    }
+                    continue;
+                }
+                Some(FromWindow::Find { query, before }) => {
+                    if let Some(keeping) = &keeping {
+                        finding.find(keeping, query, before);
+                    }
+                    continue;
+                }
+                Some(FromWindow::Past { id, toward }) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::Past { id, toward }, &own_out).await;
                     }
                     continue;
                 }

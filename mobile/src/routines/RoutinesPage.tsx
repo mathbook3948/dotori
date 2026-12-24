@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useSyncExternalStore } from "react";
+import { useLocalSearchParams } from "expo-router";
+import { useRef, useSyncExternalStore } from "react";
 import { FlatList, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
@@ -15,10 +16,14 @@ import { palettes, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { routines } from ".";
 
+const FIRST_ROWS = 10;
+const SOUGHT_AT = 0.3;
+
 export function RoutinesPage() {
   const scheme = useScheme();
   const styles = sheets[scheme];
   const list = useSyncExternalStore(routines.subscribe, routines.snapshot);
+  const { id = null } = useLocalSearchParams<{ id?: string }>();
 
   return (
     <SafeAreaView
@@ -30,7 +35,7 @@ export function RoutinesPage() {
       <Arrived
         value={list}
         render={(arrived) => (
-          <Listed list={arrived} styles={styles} scheme={scheme} />
+          <Listed list={arrived} sought={id} styles={styles} scheme={scheme} />
         )}
       />
     </SafeAreaView>
@@ -39,13 +44,31 @@ export function RoutinesPage() {
 
 function Listed({
   list,
+  sought,
   styles,
   scheme,
 }: {
   readonly list: RoutineList;
+  readonly sought: string | null;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
+  const rows = useRef<FlatList<RoutineRow>>(null);
+  const brought = useRef(false);
+  const at = list.routines.findIndex((row) => row.id === sought);
+
+  function bring() {
+    if (at < 0 || brought.current) {
+      return;
+    }
+    brought.current = true;
+    rows.current?.scrollToIndex({
+      index: at,
+      viewPosition: SOUGHT_AT,
+      animated: false,
+    });
+  }
+
   const empty = list.routines.length === 0 && list.broken.length === 0;
   if (empty) {
     return (
@@ -62,10 +85,25 @@ function Listed({
   return (
     <View style={styles.listPage}>
       <FlatList
+        ref={rows}
         data={list.routines}
         keyExtractor={(row) => row.id}
+        initialNumToRender={Math.max(FIRST_ROWS, at + 1)}
+        onContentSizeChange={bring}
+        onScrollToIndexFailed={(failed) => {
+          brought.current = false;
+          rows.current?.scrollToOffset({
+            offset: failed.averageItemLength * failed.index,
+            animated: false,
+          });
+        }}
         renderItem={({ item }) => (
-          <Routine row={item} styles={styles} scheme={scheme} />
+          <Routine
+            row={item}
+            sought={item.id === sought}
+            styles={styles}
+            scheme={scheme}
+          />
         )}
         ItemSeparatorComponent={() => <View style={styles.pageSeam} />}
         style={styles.pageCard}
@@ -123,10 +161,12 @@ function Failed({
 
 function Routine({
   row,
+  sought,
   styles,
   scheme,
 }: {
   readonly row: RoutineRow;
+  readonly sought: boolean;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
@@ -146,6 +186,13 @@ function Routine({
       }}
       onPulled={() => routines.remove(row.id)}
     >
+      {sought ? (
+        <View
+          testID="routine-sought"
+          pointerEvents="none"
+          style={styles.routineSought}
+        />
+      ) : null}
       <View style={styles.routineMark}>
         <Mark app={row.app} scheme={scheme} />
       </View>

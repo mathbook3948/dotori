@@ -24,6 +24,8 @@ import type {
   Word,
 } from "./link";
 import { encoded } from "../attach/base64";
+import { plainBlocks } from "./blocks";
+import type { PastLine } from "./link";
 import { FIRST } from "../character.gen";
 
 function run(text: string, bold = false, code = false): Run {
@@ -385,6 +387,12 @@ export function sampleHeldPage(page: SamplePage): Picture {
     height,
   };
 }
+
+export const SAMPLE_GLANCED_ROUTINES = 3;
+export const SAMPLE_GLANCED_FACTS = 2;
+export const SAMPLE_GLANCED_SKILLS = 3;
+export const SAMPLE_LEARNED_DAY = "12월 19일";
+export const SAMPLE_CHANGED_DAY = "어제";
 
 export const SAMPLE_ROUTINES: RoutineList = {
   routines: [
@@ -838,3 +846,51 @@ export const SAMPLE_WRAP_BLOCKS: readonly Block[] = [
     ),
   },
 ];
+
+const PAST_START = Date.UTC(2026, 10, 3, 1, 0);
+const PAST_STEP = 7 * 60 * 60 * 1000;
+
+const PAST_SAID: readonly string[] = [
+  "다음 달 가족 여행 숙소 좀 알아봐 줘",
+  "제주 서쪽에 조용한 독채 숙소 세 곳을 골랐어요. 가격과 위치를 정리해 드릴게요.",
+  "두 번째 숙소로 하자",
+  "두 번째 숙소를 3박으로 잡아 뒀어요. 확인 메일이 오면 알려 드릴게요.",
+  "렌터카도 필요할까?",
+  "숙소가 버스 정류장에서 멀어서 렌터카가 있는 편이 좋아요. 공항에서 받는 걸로 알아볼까요?",
+  "응 작은 차로",
+  "공항에서 받는 경차를 3박 4일로 예약했어요.",
+  "화분 물 주는 날이 언제였지",
+  "거실 화분은 토요일마다 물을 줘요. 지난 토요일에는 주셨다고 하셨어요.",
+  "이번 주 장 볼 것 적어 줘",
+  "달걀, 두부, 대파, 우유를 적어 뒀어요. 더 넣을 게 있으면 말해 주세요.",
+  "여행 가서 먹을 식당도 찾아 줘",
+  "숙소 근처 해물 식당 두 곳과 국숫집 한 곳을 찾았어요. 여행 둘째 날 저녁으로 한 곳을 잡아 둘까요?",
+  "국숫집은 점심에 가자",
+  "네, 국숫집은 둘째 날 점심으로 적어 둘게요.",
+];
+
+export const SAMPLE_PAST_NEAR = 3;
+export const SAMPLE_FOUND_DAY = "11월 5일";
+export const SAMPLE_FOUND_NONE = "일치하는 대화가 없어요";
+
+export const SAMPLE_PAST: readonly PastLine[] = PAST_SAID.map((text, n) => ({
+  id: `p${String(n)}`,
+  nth: 0,
+  line: {
+    id: `p${String(n)}:0`,
+    speaker: n % 2 === 0 ? "owner" : "assistant",
+    origin: null,
+    text,
+    files: [],
+    blocks: plainBlocks(text),
+    at: PAST_START + n * PAST_STEP,
+    quote: null,
+  },
+}));
+
+export const SAMPLE_PAST_NEWEST: readonly PastLine[] = SAMPLE_PAST.flatMap(
+  (_, n, all) => {
+    const said = all[all.length - 1 - n];
+    return said === undefined ? [] : [said];
+  },
+);

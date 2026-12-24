@@ -931,6 +931,7 @@ fn a_summary_input_writes_each_entry_as_plain_text_and_leaves_the_trace_out() {
         ),
         &conversation,
         &TimeZone::UTC,
+        Room::DEFAULT,
     );
 
     assert_eq!(input, EXAMPLE);
@@ -938,7 +939,7 @@ fn a_summary_input_writes_each_entry_as_plain_text_and_leaves_the_trace_out() {
 
 #[test]
 fn a_summary_input_without_a_previous_summary_starts_at_the_conversation() {
-    let input = summary_input(None, &[heard(1, "hi")], &TimeZone::UTC);
+    let input = summary_input(None, &[heard(1, "hi")], &TimeZone::UTC, Room::DEFAULT);
 
     assert!(
         input.starts_with(
@@ -958,7 +959,7 @@ fn a_summary_input_places_a_reply_after_what_it_answered() {
         acted(1, vec![say(1, "to first")], None),
     ];
 
-    let input = summary_input(None, &conversation, &TimeZone::UTC);
+    let input = summary_input(None, &conversation, &TimeZone::UTC, Room::DEFAULT);
 
     let at = |needle: &str| input.find(needle).expect(needle);
     assert!(at("first") < at("to first"));
@@ -986,7 +987,7 @@ fn a_summary_input_clips_what_tools_and_sub_sessions_returned() {
         },
     ];
 
-    let input = summary_input(None, &conversation, &TimeZone::UTC);
+    let input = summary_input(None, &conversation, &TimeZone::UTC, Room::DEFAULT);
 
     let clipped = format!("{}…", "가".repeat(CLIPPED_AT));
     assert_eq!(input.matches(&clipped).count(), 2);
@@ -1017,11 +1018,66 @@ fn a_summary_input_clips_what_dotori_could_not_run_or_start() {
         })),
     ];
 
-    let input = summary_input(None, &conversation, &TimeZone::UTC);
+    let input = summary_input(None, &conversation, &TimeZone::UTC, Room::DEFAULT);
 
     let clipped = format!("{}…", "가".repeat(CLIPPED_AT));
     assert_eq!(input.matches(&clipped).count(), 2);
     assert!(!input.contains(&"가".repeat(CLIPPED_AT + 1)));
+}
+
+#[test]
+fn a_summary_input_drops_oldest_blocks_to_fit_the_room() {
+    let room = Room::for_window(1_000, 100);
+    let conversation: Vec<Entry> = (0..5)
+        .map(|n| heard(1, &format!("m{n} {}", "가".repeat(160))))
+        .collect();
+
+    let input = summary_input(None, &conversation, &TimeZone::UTC, room);
+
+    let inner = input
+        .strip_prefix("<conversation>\n")
+        .and_then(|text| text.strip_suffix("\n</conversation>"))
+        .expect("conversation tags");
+    assert!(inner.chars().count() <= room.kept());
+    assert!(!inner.contains("m0 "));
+    assert!(!inner.contains("m2 "));
+    assert!(inner.contains("m3 "));
+    assert!(inner.contains("m4 "));
+}
+
+#[test]
+fn a_summary_input_clips_a_single_oversized_block_to_fit_the_room() {
+    let room = Room::for_window(1_000, 100);
+    let smaller = Room::for_window(600, 100);
+    let conversation = vec![heard(1, &format!("only {}", "가".repeat(1_500)))];
+
+    let input = summary_input(None, &conversation, &TimeZone::UTC, room);
+    let shorter = summary_input(None, &conversation, &TimeZone::UTC, smaller);
+
+    let inner = input
+        .strip_prefix("<conversation>\n")
+        .and_then(|text| text.strip_suffix("\n</conversation>"))
+        .expect("conversation tags");
+    assert!(inner.contains("only "));
+    assert!(inner.ends_with('…'));
+    assert_eq!(inner.chars().count(), room.kept() + 1);
+    assert!(shorter.chars().count() < input.chars().count());
+}
+
+#[test]
+fn a_summary_input_clips_an_oversized_previous_summary_to_half_the_room() {
+    let room = Room::for_window(1_000, 100);
+    let previous = "가".repeat(room.kept());
+
+    let input = summary_input(Some(&previous), &[heard(1, "newest")], &TimeZone::UTC, room);
+
+    let clipped = format!("{}…", "가".repeat(room.kept() / 2));
+    assert!(input.contains(&format!(
+        "<previous_summary>\n{clipped}\n</previous_summary>"
+    )));
+    assert!(!input.contains(&"가".repeat(room.kept() / 2 + 1)));
+    assert!(input.contains("<conversation>\n<message "));
+    assert!(input.contains("newest"));
 }
 
 fn sent_with(text: &str, attachments: Vec<Attachment>) -> Entry {

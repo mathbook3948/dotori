@@ -19,6 +19,9 @@ function shelving() {
     watchScreen: () => false,
     nextFrame: () => false,
     toScreen: () => false,
+    glance: () => false,
+    find: () => false,
+    past: () => false,
     routines: () => false,
     turnRoutine: () => false,
     removeRoutine: () => false,
@@ -105,6 +108,20 @@ test("each site's icon is the newest the PC said, and outlasts a removal", () =>
   store.remove({ ...PAGE, name: "a" });
   expect(store.snapshot().icons.get("b.example.com")).toEqual(read);
   unsubscribe();
+});
+
+test("a skill opened before its screen listens is asked for once the screen does", () => {
+  const { link, said, send } = shelving();
+  const store = skillsStore(link);
+  store.open("b");
+  expect(said).toEqual([]);
+  const unsubscribe = store.subscribe(() => {});
+  expect(said).toEqual(["skills", "skill:b"]);
+  send({ kind: "skill", name: "b", skill: PAGE });
+  expect(store.snapshot().opened?.page).toEqual(PAGE);
+  unsubscribe();
+  store.subscribe(() => {});
+  expect(said).toEqual(["skills", "skill:b", "skills"]);
 });
 
 test("removing names the skill as it was seen and leaves the list at once", () => {

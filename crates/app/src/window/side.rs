@@ -23,7 +23,6 @@ use crate::routines::Routines;
 use crate::settings::pages::Pages;
 use crate::skills::Skills;
 use crate::usage::Usage;
-use crate::when::near_day;
 use crate::window::chat::ChatView;
 use crate::window::chrome::Frame;
 use crate::window::focus::FocusExt;
@@ -45,8 +44,9 @@ use crate::window::tokens::DRAWER;
 use crate::window::wheel::Wheels;
 use crate::worded::drawer::Held;
 use crate::worded::drawer::Keeper;
-use crate::worded::routines::coming_at;
+use crate::worded::drawer::worded;
 use crate::words::words;
+use dotori_link::window::Glimpse;
 use gpui::px;
 
 const SMALL: (f32, f32) = (13., 18.);
@@ -68,6 +68,7 @@ pub(crate) fn keeper(home: &Home, cx: &mut App) -> Keeper {
         Usage::of(home),
         Pages::new(home),
         home.site_icons(),
+        home.record(),
     )
 }
 
@@ -90,29 +91,23 @@ pub(crate) fn drawer(
     cx: &mut Context<ChatView>,
 ) -> Div {
     let all = &words().chat;
-    let today = held.today;
-    let routines = held.routines.iter().map(|coming| Entry {
-        title: coming.name.clone(),
-        caption: Some(coming_at(coming.at, today)),
-        opening: Opening::Routine(coming.stem.clone()),
-    });
-    let remembered = held.remembered.iter().map(|learned| Entry {
-        title: learned.text.clone(),
-        caption: Some(near_day(learned.on, today)),
-        opening: Opening::Fact(learned.id.clone()),
-    });
-    let known = held.skills.iter().map(|skill| Entry {
-        title: skill.name.clone(),
-        caption: skill.on.map(|on| near_day(on, today)),
-        opening: Opening::Skill(skill.name.clone()),
-    });
+    let glance = worded(held);
+    let entries = |rows: Vec<Glimpse>, opening: fn(String) -> Opening| -> Vec<Entry> {
+        rows.into_iter()
+            .map(|row| Entry {
+                title: row.title,
+                caption: row.under,
+                opening: opening(row.id),
+            })
+            .collect()
+    };
     let sections = [
         section(
             theme,
             ("side-routines", CLOCK_ICON, all.side_routines),
             Kept::Routines,
             words().routines.empty,
-            routines.collect(),
+            entries(glance.coming, Opening::Routine),
             cx,
         ),
         section(
@@ -120,7 +115,7 @@ pub(crate) fn drawer(
             ("side-memory", NOTEBOOK_ICON, all.side_remembered),
             Kept::Memory,
             words().memory.empty,
-            remembered.collect(),
+            entries(glance.learned, Opening::Fact),
             cx,
         ),
         section(
@@ -128,7 +123,7 @@ pub(crate) fn drawer(
             ("side-skills", SKILL_ICON, all.side_skills),
             Kept::Skills,
             words().skills.empty,
-            known.collect(),
+            entries(glance.changed, Opening::Skill),
             cx,
         ),
     ];
