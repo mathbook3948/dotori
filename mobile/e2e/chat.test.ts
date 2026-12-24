@@ -794,7 +794,7 @@ test("the browser's menu turns on the trackpad pointer, its help opens and close
   await page.getByTestId("browser-how-to").click();
   await page.getByTestId("browser-how-to-sheet").waitFor();
   await page.getByTestId("browser-how-to-close").click();
-  expect(await page.getByTestId("browser-how-to-sheet").count()).toBe(0);
+  await page.getByTestId("browser-how-to-sheet").waitFor({ state: "detached" });
   await page.getByTestId("browser-done").click();
   await saying(page, SAMPLE_BROWSER_DONE).waitFor();
   expect(await page.getByTestId("page-card").count()).toBe(0);
@@ -843,6 +843,18 @@ test("the menu opens the routines page, where a routine turns off, and only a pu
   await page.getByTestId("composer").waitFor();
 });
 
+test("a skill stays when the ask to remove it is turned down", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-skills").click();
+  const [first] = SAMPLE_SKILLS.skills;
+  await page.getByTestId(`skill-${first?.id ?? "?"}`).click();
+  await page.getByTestId("skill-remove").click();
+  await page.getByTestId("skill-remove-no").click();
+  await page.getByTestId("skill-remove-ask").waitFor({ state: "detached" });
+  expect(await read(page.getByTestId("skill-body"))).toContain("PDF");
+});
+
 test("the menu opens the skills, where a skill reads and is removed once asked", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();
@@ -857,10 +869,6 @@ test("the menu opens the skills, where a skill reads and is removed once asked",
   expect(await read(page.getByTestId("skill-file-text"))).toContain(
     SAMPLE_SKILL.files[0]?.text ?? "?",
   );
-  await page.getByTestId("skill-remove").click();
-  await page.getByTestId("skill-remove-no").click();
-  await page.getByTestId("skill-remove-ask").waitFor({ state: "detached" });
-  await page.getByTestId("skill-body").waitFor();
   await page.getByTestId("skill-remove").click();
   await page.getByTestId("skill-remove-yes").click();
   await page.getByTestId("skills").waitFor();
@@ -902,7 +910,7 @@ test("the menu opens the memory, where a search narrows it", async () => {
   await page.getByTestId("fact-f5").waitFor();
 });
 
-test("a fact shows the words it rests on, leads to the one it replaced and is erased once asked", async () => {
+test("a fact shows the words it rests on and leads to the one it replaced", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();
   await page.getByTestId("place-memory").click();
@@ -920,9 +928,15 @@ test("a fact shows the words it rests on, leads to the one it replaced and is er
   expect(await read(page.getByTestId("fact-text").last())).toBe(
     SAMPLE_FACTS.get("f0")?.text ?? "?",
   );
-  await page.getByTestId("back").filter({ visible: true }).click();
-  await page.getByTestId("fact-around-f0").waitFor();
-  await page.getByTestId("fact-forget").filter({ visible: true }).click();
+});
+
+test("a fact is erased once asked", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-memory").click();
+  await page.getByTestId("memory-search").fill("판교");
+  await page.getByTestId("fact-f3").click();
+  await page.getByTestId("fact-forget").click();
   await page.getByTestId("fact-forget-yes").click();
   await page.getByTestId("fact-page").waitFor({ state: "detached" });
   await page.getByTestId("fact-f3").waitFor({ state: "detached" });
@@ -1012,12 +1026,15 @@ test("a connector asks as chosen in a sheet", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
+  await page.getByTestId("settings-connectors").waitFor();
   const asks = page.getByTestId("setting-ask:notion");
+  expect(await asks.count()).toBe(0);
+  await page.getByTestId("settings-connectors").click();
   await asks.getByText("모든 작업", { exact: true }).waitFor();
   await asks.click();
   await page
     .getByTestId("choice-sheet")
-    .getByText(wordsFor("ko").shelfAsk, { exact: true })
+    .getByText(wordsFor("ko").connectorAsk, { exact: true })
     .waitFor();
   expect(
     await page.getByTestId("choice-every").getAttribute("aria-checked"),
@@ -1025,6 +1042,12 @@ test("a connector asks as chosen in a sheet", async () => {
   await page.getByTestId("choice-changes").click();
   await page.getByTestId("choice-sheet").waitFor({ state: "detached" });
   await asks.getByText("데이터 변경", { exact: true }).waitFor();
+  expect(
+    await page
+      .getByTestId("setting-page")
+      .getByTestId("setting-telegram")
+      .count(),
+  ).toBe(0);
 });
 
 test("the menu opens the settings, where the usage counts over the span chosen", async () => {

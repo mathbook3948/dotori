@@ -484,3 +484,13 @@ fn a_site_name_left_empty_or_too_long_is_refused_and_nothing_changes() {
     );
     let _ = std::fs::remove_dir_all(folder);
 }
+
+#[test]
+fn only_the_first_account_the_vault_holds_is_told_as_the_first() {
+    let folder = folder();
+    let accounts = accounts(&folder);
+
+    assert_eq!(accounts.keep(&coupang()), Ok(Linked::First));
+    assert_eq!(accounts.keep(&coupang()), Ok(Linked::More));
+    assert_eq!(accounts.keep(&second()), Ok(Linked::More));
+}

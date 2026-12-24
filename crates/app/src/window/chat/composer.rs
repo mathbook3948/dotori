@@ -1,5 +1,7 @@
 //! The box the owner types in, and sending what they wrote.
 
+use std::path::PathBuf;
+
 use dotori_link::window::FromWindow;
 use gpui::AnyElement;
 use gpui::App;
@@ -25,6 +27,7 @@ use crate::window::parts::glyph_button;
 use crate::window::parts::icon_button;
 use crate::window::reply;
 use crate::window::spaced;
+use crate::window::surface::Outline;
 use crate::window::surface::SurfaceExt;
 use crate::window::surface::framed;
 use crate::window::surface::hairline;
@@ -132,8 +135,6 @@ impl ChatView {
             && (!self.input.read(cx).text().trim().is_empty() || !self.drafts.is_empty());
         let status = self.status();
         let focus = self.input.focus_handle(cx);
-        let ring =
-            (focus.is_focused(window) && window.is_window_active()).then(|| theme.primary.into());
         let width = hairline(window);
         div()
             .flex_none()
@@ -147,7 +148,8 @@ impl ChatView {
                 }
             })
             .child(framed(
-                ring,
+                theme,
+                Outline::Clear,
                 COMPOSER_RADIUS - width,
                 width,
                 div()
@@ -196,16 +198,34 @@ impl ChatView {
                             self.drafts.iter().enumerate().map(|(at, path)| {
                                 let taken = path.clone();
                                 let view = cx.entity().downgrade();
+                                let shown = self.shown(path);
+                                let picture = matches!(shown, attach::Shown::Picture(_));
+                                let looked = path.clone();
                                 attach::chip(
                                     ElementId::from(SharedString::from(format!("draft-{at}"))),
                                     path,
-                                    self.shown(path),
+                                    shown,
                                     theme,
                                     Some(Box::new(move |_, _, cx| {
                                         let _ =
                                             view.update(cx, |view, cx| view.take_off(&taken, cx));
                                     })),
                                 )
+                                .when(picture, |chip| {
+                                    chip.cursor_pointer()
+                                        .in_tab_order(theme)
+                                        .on_click(cx.listener(
+                                            move |view, _: &ClickEvent, window, cx| {
+                                                let beside = view.drafts.clone();
+                                                view.look_at(
+                                                    &looked,
+                                                    beside.iter().map(PathBuf::as_path),
+                                                    window,
+                                                    cx,
+                                                );
+                                            },
+                                        ))
+                                })
                             }),
                         ))
                     })

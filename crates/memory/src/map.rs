@@ -2,11 +2,14 @@
 //! which fact names which. A fact that names nothing is about the owner, who is never an
 //! entity, so the map leaves the owner to whoever draws it. An entity named the way the raw
 //! record names one of the owner's PCs is marked as a PC, so whoever draws it can gather them,
-//! and each entity carries the groups it is in.
+//! and each entity carries the groups it is in. What an entity or a group on the map is a part of
+//! is on the map too, whether or not a fact shown names it, so the two can be drawn tied.
 
 use rhizodb::Parameters;
 
 use super::Memory;
+use super::belong;
+use super::belong::Tie;
 use super::graph;
 use super::graph::Graph;
 use super::graph::text;
@@ -31,6 +34,8 @@ pub struct MapEntity {
     pub aliases: Vec<(String, String)>,
     /// The groups it is in, by name, in name order.
     pub groups: Vec<String>,
+    /// The entities on the map it is a part of, by id, in id order.
+    pub part_of: Vec<String>,
 }
 
 /// A group the entities on the map are in.
@@ -40,6 +45,8 @@ pub struct MapGroup {
     pub name: String,
     /// Its other names, each by the name's number, oldest first.
     pub names: Vec<(String, String)>,
+    /// The entities on the map it is a part of, by id, in id order.
+    pub part_of: Vec<String>,
 }
 
 /// How a fact names an entity.
@@ -169,6 +176,7 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
                     pc: false,
                     aliases: Vec::new(),
                     groups: Vec::new(),
+                    part_of: Vec::new(),
                 });
             }
             map.links.push(MapLink {
@@ -178,6 +186,8 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
             });
         }
     }
+    let parts = belong::ties(&mut &*graph)?;
+    add_wholes(graph, &mut map, &parts)?;
     let names: Vec<String> = map
         .entities
         .iter()
@@ -211,6 +221,7 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
                 id,
                 name,
                 names: Vec::new(),
+                part_of: Vec::new(),
             });
         }
     }
@@ -221,6 +232,7 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
         &Parameters::from([("ids", graph::strings(&group_ids))]),
     )?;
     for group in &mut map.groups {
+        group.part_of = wholes(&parts, &group.id, true);
         group.names = names
             .rows()
             .iter()
@@ -229,6 +241,7 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
             .collect();
     }
     for entity in &mut map.entities {
+        entity.part_of = wholes(&parts, &entity.id, false);
         entity.groups = groups
             .rows()
             .iter()
@@ -244,6 +257,73 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
             .collect();
     }
     Ok(map)
+}
+
+fn wholes(parts: &[Tie], id: &str, group: bool) -> Vec<String> {
+    let mut wholes: Vec<String> = parts
+        .iter()
+        .filter(|tie| tie.part == id && tie.group == group)
+        .map(|tie| tie.of.clone())
+        .collect();
+    wholes.sort();
+    wholes
+}
+
+fn add_wholes(graph: &Graph, map: &mut MemoryMap, parts: &[Tie]) -> Result<(), String> {
+    if parts.is_empty() {
+        return Ok(());
+    }
+    loop {
+        let ids: Vec<String> = map
+            .entities
+            .iter()
+            .map(|entity| entity.id.clone())
+            .collect();
+        let groups = graph::ids(&graph.execute(
+            "MATCH (e:Entity)-[:IN_GROUP]->(g:Group) WHERE e.id IN $ids RETURN DISTINCT g.id",
+            &Parameters::from([("ids", graph::strings(&ids))]),
+        )?)?;
+        let mut lacking: Vec<String> = parts
+            .iter()
+            .filter(|tie| {
+                if tie.group {
+                    groups.contains(&tie.part)
+                } else {
+                    ids.contains(&tie.part)
+                }
+            })
+            .map(|tie| tie.of.clone())
+            .filter(|of| !ids.contains(of))
+            .collect();
+        lacking.sort();
+        lacking.dedup();
+        if lacking.is_empty() {
+            return Ok(());
+        }
+        let found = graph.execute(
+            "MATCH (e:Entity) WHERE e.id IN $ids RETURN e.id, e.kind, e.name ORDER BY e.id",
+            &Parameters::from([("ids", graph::strings(&lacking))]),
+        )?;
+        let before = map.entities.len();
+        for row in found.rows() {
+            if let (Some(id), Some(kind), Some(name)) =
+                (text(&row[0]), text(&row[1]), text(&row[2]))
+            {
+                map.entities.push(MapEntity {
+                    id,
+                    kind,
+                    name,
+                    pc: false,
+                    aliases: Vec::new(),
+                    groups: Vec::new(),
+                    part_of: Vec::new(),
+                });
+            }
+        }
+        if map.entities.len() == before {
+            return Ok(());
+        }
+    }
 }
 
 #[cfg(test)]

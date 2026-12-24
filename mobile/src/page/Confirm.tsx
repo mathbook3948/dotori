@@ -4,7 +4,7 @@ import { tick } from "../feel";
 import { useScheme } from "../theme";
 import { words } from "../words";
 import { pageSheets } from "./look";
-import { Sheet } from "./Sheet";
+import { Sheet, SheetHead } from "./Sheet";
 import { sheet } from "./store";
 
 export type Ask = { readonly title: string; readonly yes: string };
@@ -33,11 +33,13 @@ export function Confirm({
 
   return (
     <Sheet id={id} testID={`${testID}-ask`} onClose={onClose}>
-      <View style={styles.sheetHead}>
-        <Text accessibilityRole="header" style={styles.sheetTitle}>
-          {ask.title}
-        </Text>
-      </View>
+      <SheetHead id={id}>
+        <View style={styles.sheetHead}>
+          <Text accessibilityRole="header" style={styles.sheetTitle}>
+            {ask.title}
+          </Text>
+        </View>
+      </SheetHead>
       <View style={styles.confirmButtons}>
         <Pressable
           testID={`${testID}-no`}

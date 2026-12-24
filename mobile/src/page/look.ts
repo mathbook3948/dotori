@@ -19,6 +19,8 @@ export const ABOUT_FACE = 96;
 export const CHEVRON = 16;
 export const LINES = 220;
 export const BAR = 14;
+const GRIP_WIDE = 36;
+const GRIP_TALL = 5;
 
 function sheet(scheme: Scheme) {
   const palette = palettes[scheme];
@@ -129,10 +131,19 @@ function sheet(scheme: Scheme) {
       outlineStyle: "solid",
       outlineWidth: 0,
     },
+    sheetRoot: { ...grows },
     sheetSpot: { ...StyleSheet.absoluteFill, justifyContent: "flex-end" },
+    sheetGrip: {
+      alignSelf: "center",
+      width: GRIP_WIDE,
+      height: GRIP_TALL,
+      marginTop: spacing.sm,
+      marginBottom: spacing.md,
+      borderRadius: rounded.full,
+      backgroundColor: palette.line,
+    },
     sheet: {
       maxHeight: "85%",
-      paddingTop: spacing.xl,
       borderTopLeftRadius: rounded.group,
       borderTopRightRadius: rounded.group,
       backgroundColor: palette.surface,

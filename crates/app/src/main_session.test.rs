@@ -279,6 +279,7 @@ async fn a_pc_that_does_not_run_the_main_session_calls_no_tool() {
 }
 
 mod two_pcs {
+    use dotori_connectors::channel::app::Answerer;
     use dotori_connectors::peer::hub::HubConfig;
     use dotori_connectors::peer::hub::KeptInMemory;
     use dotori_connectors::peer::hub::join;
@@ -357,9 +358,14 @@ mod two_pcs {
             tokio::spawn(async move {
                 loop {
                     let app = Arc::clone(&apps.borrow());
-                    let answering =
-                        holder.borrow_and_update().as_deref() == Some(linked.own.as_str());
+                    let answerer = holder.borrow_and_update().clone();
+                    let answering = answerer.as_deref() == Some(linked.own.as_str());
                     app.answering(answering);
+                    app.answerer_changed(match answerer {
+                        None => Answerer::Nobody,
+                        Some(_) if answering => Answerer::Here,
+                        Some(answerer) => Answerer::Pc(answerer),
+                    });
                     ask_backlog(&linked, &app);
                     if holder.changed().await.is_err() {
                         return;
@@ -478,6 +484,25 @@ mod two_pcs {
             ["hello", "what should I call you?", "nice to meet you"]
         );
         assert_eq!(replies(&main_app), replies(&pcs.later_app));
+    }
+
+    #[tokio::test]
+    async fn a_pc_that_links_while_dotori_is_at_work_shows_it_at_work() {
+        let main_app = app();
+        main_app.working(true);
+        let later_app = app();
+
+        let pcs = two_pcs(Arc::clone(&main_app), later_app, &[]).await;
+
+        until("the later PC shows dotori at work", || {
+            pcs.later_app.is_working()
+        })
+        .await;
+        main_app.working(false);
+        until("the later PC shows dotori done", || {
+            !pcs.later_app.is_working()
+        })
+        .await;
     }
 
     #[tokio::test]

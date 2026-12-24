@@ -564,6 +564,7 @@ fn the_owners_pcs_gather_around_one_node_that_goes_with_the_last_pc(cx: &mut Tes
         pc: true,
         aliases: Vec::new(),
         groups: Vec::new(),
+        part_of: Vec::new(),
     };
     let fact = |id: &str| dotori_memory::MapFact {
         id: id.to_owned(),
@@ -635,6 +636,7 @@ fn a_group_gathers_its_members_and_goes_with_the_last_of_them(cx: &mut TestAppCo
         pc: false,
         aliases: Vec::new(),
         groups: groups.iter().map(|group| (*group).to_owned()).collect(),
+        part_of: Vec::new(),
     };
     let fact = |id: &str| dotori_memory::MapFact {
         id: id.to_owned(),
@@ -910,6 +912,7 @@ fn the_graph_fits_the_view_again_when_new_things_rearrange_it(cx: &mut TestAppCo
                     pc: false,
                     aliases: Vec::new(),
                     groups: Vec::new(),
+                    part_of: Vec::new(),
                 }],
                 links: vec![dotori_memory::MapLink {
                     fact: String::from("on-friend"),
@@ -954,6 +957,7 @@ fn the_graph_fits_the_view_again_when_new_things_rearrange_it(cx: &mut TestAppCo
                     pc: false,
                     aliases: Vec::new(),
                     groups: Vec::new(),
+                    part_of: Vec::new(),
                 }],
                 links: vec![dotori_memory::MapLink {
                     fact: String::from("on-teacher"),
@@ -988,6 +992,7 @@ fn the_graph_fits_the_view_again_when_new_things_rearrange_it(cx: &mut TestAppCo
                     pc: false,
                     aliases: Vec::new(),
                     groups: Vec::new(),
+                    part_of: Vec::new(),
                 }],
                 links: vec![dotori_memory::MapLink {
                     fact: String::from("on-cousin"),
@@ -1025,6 +1030,7 @@ fn crowded(subjects: usize) -> MemoryMap {
             pc: false,
             aliases: Vec::new(),
             groups: Vec::new(),
+            part_of: Vec::new(),
         });
         map.facts.push(dotori_memory::MapFact {
             id: format!("mine-{n}"),
@@ -1210,5 +1216,68 @@ fn the_name_under_the_pointer_shows_even_where_names_are_left_out(cx: &mut TestA
         (name.clone(), drawn)
     });
     assert!(drawn, "{name} shows under the pointer");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_part_is_tied_to_its_whole_which_stays_while_the_part_does(cx: &mut TestAppContext) {
+    let (home, _, root) = seeded("map-parts");
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let memory = shared(&home, cx);
+        MapView::new(memory, cx)
+    });
+    cx.run_until_parked();
+    let body = |id: &str, name: &str, part_of: &[&str]| dotori_memory::MapEntity {
+        id: id.to_owned(),
+        kind: String::from("organization"),
+        name: name.to_owned(),
+        pc: false,
+        aliases: Vec::new(),
+        groups: Vec::new(),
+        part_of: part_of.iter().map(|whole| (*whole).to_owned()).collect(),
+    };
+    let map = |part_of: &[&str]| MemoryMap {
+        facts: vec![dotori_memory::MapFact {
+            id: String::from("on-team"),
+            text: String::from("플랫폼 2팀 회의는 월요일이다"),
+        }],
+        entities: vec![
+            body("team", "플랫폼 2팀", part_of),
+            body("company", "해솔전자", &[]),
+        ],
+        links: vec![dotori_memory::MapLink {
+            fact: String::from("on-team"),
+            entity: String::from("team"),
+            naming: Naming::About,
+        }],
+        groups: Vec::new(),
+    };
+    view.update(cx, |view, cx| view.take(map(&["company"]), cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        let (team, company) = (
+            view.nodes_by_id[&entity_key("team")],
+            view.nodes_by_id[&entity_key("company")],
+        );
+        assert_eq!(view.part_ties(), [(team.min(company), team.max(company))]);
+    });
+
+    view.update(cx, |view, cx| {
+        view.drop_gone(&HashSet::new(), cx);
+        assert!(
+            view.nodes_by_id.contains_key(&entity_key("company")),
+            "a whole no fact shown names stays with its part"
+        );
+        view.keep_wholes(&map(&[]));
+        view.drop_gone(&HashSet::new(), cx);
+    });
+    view.read_with(cx, |view, _| {
+        assert!(view.part_ties().is_empty());
+        assert!(view.nodes_by_id.contains_key(&entity_key("team")));
+        assert!(
+            !view.nodes_by_id.contains_key(&entity_key("company")),
+            "untied, it goes"
+        );
+    });
     let _ = std::fs::remove_dir_all(&root);
 }
