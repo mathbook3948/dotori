@@ -1,5 +1,7 @@
 //! The box the owner types in, and sending what they wrote.
 
+use std::path::PathBuf;
+
 use dotori_link::window::FromWindow;
 use gpui::AnyElement;
 use gpui::App;
@@ -196,16 +198,34 @@ impl ChatView {
                             self.drafts.iter().enumerate().map(|(at, path)| {
                                 let taken = path.clone();
                                 let view = cx.entity().downgrade();
+                                let shown = self.shown(path);
+                                let picture = matches!(shown, attach::Shown::Picture(_));
+                                let looked = path.clone();
                                 attach::chip(
                                     ElementId::from(SharedString::from(format!("draft-{at}"))),
                                     path,
-                                    self.shown(path),
+                                    shown,
                                     theme,
                                     Some(Box::new(move |_, _, cx| {
                                         let _ =
                                             view.update(cx, |view, cx| view.take_off(&taken, cx));
                                     })),
                                 )
+                                .when(picture, |chip| {
+                                    chip.cursor_pointer()
+                                        .in_tab_order(theme)
+                                        .on_click(cx.listener(
+                                            move |view, _: &ClickEvent, window, cx| {
+                                                let beside = view.drafts.clone();
+                                                view.look_at(
+                                                    &looked,
+                                                    beside.iter().map(PathBuf::as_path),
+                                                    window,
+                                                    cx,
+                                                );
+                                            },
+                                        ))
+                                })
                             }),
                         ))
                     })
