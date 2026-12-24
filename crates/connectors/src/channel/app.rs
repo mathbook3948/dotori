@@ -130,6 +130,26 @@ impl Named {
     }
 }
 
+/// Which PC answers the owner.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Answerer {
+    /// No PC is settled as the one that answers.
+    Nobody,
+    /// This PC, as when it runs alone.
+    #[default]
+    Here,
+    /// The linked PC with this key.
+    Pc(String),
+}
+
+/// Whether dotori is at work, as each PC that answered last told it, and which PC answers now.
+#[derive(Debug, Default)]
+struct Work {
+    told: BTreeMap<Answerer, bool>,
+    answerer: Answerer,
+    last: Answerer,
+}
+
 #[derive(Debug)]
 struct Hub {
     shown: Mutex<Shown>,
@@ -137,7 +157,7 @@ struct Hub {
     browser: watch::Sender<Option<String>>,
     persona: watch::Sender<Option<String>>,
     working: watch::Sender<bool>,
-    working_told_by: Mutex<Option<String>>,
+    work: Mutex<Work>,
     jobs: watch::Sender<BTreeMap<String, JobNow>>,
     decisions: Mutex<Option<mpsc::UnboundedSender<Decision>>>,
     forgets: Mutex<Option<mpsc::UnboundedSender<String>>>,
@@ -263,7 +283,7 @@ impl AppChannel {
                 browser: watch::channel(None).0,
                 persona: watch::channel(None).0,
                 working: watch::channel(false).0,
-                working_told_by: Mutex::new(None),
+                work: Mutex::default(),
                 jobs: watch::channel(BTreeMap::new()).0,
                 decisions: Mutex::new(None),
                 forgets: Mutex::new(None),
@@ -338,20 +358,22 @@ impl AppChannel {
         *self.hub.working.borrow()
     }
 
-    /// Takes whether dotori is at work from the PC `pc`, which answers the owner.
+    /// Takes whether dotori is at work from the PC `pc`. It shows while that PC answers the
+    /// owner, whichever of the two this PC learns first.
     pub fn working_elsewhere(&self, pc: &str, busy: bool) {
-        self.hub.tell_working(Some(pc), busy);
+        self.hub.tell_working(Answerer::Pc(pc.to_owned()), busy);
     }
 
-    /// Says which PC answers the owner now, `None` for this one. What another PC was working
-    /// on is no longer shown as going on, while what the PC that answers now already told
-    /// stays.
-    pub fn answerer_changed(&self, answerer: Option<&str>) {
-        let mut told_by = self.hub.working_told_by();
-        if told_by.as_deref() != answerer {
-            *told_by = answerer.map(str::to_owned);
-            self.hub.working.send_replace(false);
+    /// Says which PC answers the owner now. The windows are shown what that PC told, and no
+    /// work while none answers. What a PC told is forgotten once another answers after it.
+    pub fn answerer_changed(&self, answerer: Answerer) {
+        let mut work = self.hub.work();
+        if answerer != Answerer::Nobody && answerer != work.last {
+            let left = std::mem::replace(&mut work.last, answerer.clone());
+            work.told.remove(&left);
         }
+        work.answerer = answerer;
+        self.hub.show_working(&work);
     }
 
     /// Tells every window which PC holds the browser now.
@@ -772,16 +794,25 @@ impl Hub {
         }
     }
 
-    fn working_told_by(&self) -> std::sync::MutexGuard<'_, Option<String>> {
-        self.working_told_by
+    fn work(&self) -> std::sync::MutexGuard<'_, Work> {
+        self.work
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn tell_working(&self, pc: Option<&str>, busy: bool) {
-        let mut told_by = self.working_told_by();
-        *told_by = pc.map(str::to_owned);
-        self.working.send_replace(busy);
+    fn tell_working(&self, by: Answerer, busy: bool) {
+        let mut work = self.work();
+        work.told.insert(by, busy);
+        self.show_working(&work);
+    }
+
+    fn show_working(&self, work: &Work) {
+        let busy = work.told.get(&work.answerer).copied().unwrap_or(false);
+        self.working.send_if_modified(|shown| {
+            let changed = *shown != busy;
+            *shown = busy;
+            changed
+        });
     }
 
     fn here(&self) -> Option<String> {
@@ -1041,7 +1072,7 @@ impl Channel for AppChannel {
 
 impl AppWindow for AppChannel {
     fn working(&self, busy: bool) {
-        self.hub.tell_working(None, busy);
+        self.hub.tell_working(Answerer::Here, busy);
     }
 
     fn failed(&self, failure: Failure, detail: String, _: Option<Origin>) {

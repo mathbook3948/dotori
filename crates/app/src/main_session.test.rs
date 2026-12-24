@@ -279,6 +279,7 @@ async fn a_pc_that_does_not_run_the_main_session_calls_no_tool() {
 }
 
 mod two_pcs {
+    use dotori_connectors::channel::app::Answerer;
     use dotori_connectors::peer::hub::HubConfig;
     use dotori_connectors::peer::hub::KeptInMemory;
     use dotori_connectors::peer::hub::join;
@@ -360,9 +361,11 @@ mod two_pcs {
                     let answerer = holder.borrow_and_update().clone();
                     let answering = answerer.as_deref() == Some(linked.own.as_str());
                     app.answering(answering);
-                    if let Some(answerer) = &answerer {
-                        app.answerer_changed((!answering).then_some(answerer.as_str()));
-                    }
+                    app.answerer_changed(match answerer {
+                        None => Answerer::Nobody,
+                        Some(_) if answering => Answerer::Here,
+                        Some(answerer) => Answerer::Pc(answerer),
+                    });
                     ask_backlog(&linked, &app);
                     if holder.changed().await.is_err() {
                         return;
