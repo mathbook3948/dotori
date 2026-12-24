@@ -18,14 +18,15 @@ export function told(
   pcs: readonly KnownPc[],
   gone: readonly string[],
 ): readonly Pc[] {
+  const dropped = new Set(gone);
   const stay = known
-    .filter((pc) => !gone.includes(pc.key))
+    .filter((pc) => !dropped.has(pc.key))
     .map((pc) => {
       const now = pcs.find((one) => one.key === pc.key);
       return now === undefined ? pc : movedTo(pc, now);
     });
   const fresh = pcs.flatMap(({ key, name, address }) =>
-    address === null || gone.includes(key) || known.some((pc) => pc.key === key)
+    address === null || dropped.has(key) || known.some((pc) => pc.key === key)
       ? []
       : [{ key, name, addresses: [address] }],
   );

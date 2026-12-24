@@ -1,5 +1,19 @@
+import type { Ionicons } from "@expo/vector-icons";
 import { ROUTINE, type Origin, type Room, type Speaker } from "../link/link";
 import { filled, words as kept } from "../words";
+
+type Glyph = keyof typeof Ionicons.glyphMap;
+
+const LOGOS: ReadonlyMap<string, Glyph> = new Map<string, Glyph>([
+  ["slack", "logo-slack"],
+  ["discord", "logo-discord"],
+  ["telegram", "paper-plane-outline"],
+  ["routine", "alarm-outline"],
+]);
+
+export function logoOf(channel: string): Glyph | null {
+  return LOGOS.get(channel) ?? null;
+}
 
 type OriginWords = {
   readonly routineChannel: string;

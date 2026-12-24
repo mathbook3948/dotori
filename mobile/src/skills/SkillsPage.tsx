@@ -107,7 +107,7 @@ function Failed({
   );
 }
 
-export function filesSaid(count: number): string {
+function filesSaid(count: number): string {
   return count === 1
     ? words.skillFile
     : filled(words.skillFiles, { count: String(count) });

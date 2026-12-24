@@ -9,7 +9,7 @@ import { EmptyPart } from "../page/Empty";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { Pulled } from "../chat/Pulled";
 import { Toggle } from "../chat/Toggle";
-import { logoOf } from "../chat/OriginHead";
+import { logoOf } from "../chat/origin";
 import type { Hinted, RoutineList, RoutineRow } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
