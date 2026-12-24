@@ -17,8 +17,42 @@ export function besideBy(moved: Moved): number {
   return moved.x < 0 ? 1 : -1;
 }
 
+export type Drag = "none" | "rest" | "closer";
+
+export type DragEnd =
+  | { readonly kind: "stay" }
+  | { readonly kind: "settle" }
+  | { readonly kind: "leave" }
+  | { readonly kind: "beside"; readonly by: number };
+
 export function leaves(moved: Moved): boolean {
   return moved.y >= LEAVE_FROM && moved.y > Math.abs(moved.x);
+}
+
+export function dragStart(zoom: number, pinching: boolean): Drag {
+  if (pinching) {
+    return "none";
+  }
+  return zoom > 1 ? "closer" : "rest";
+}
+
+export function dragEnd(
+  drag: Drag,
+  zoom: number,
+  moved: Moved,
+  canceled: boolean,
+): DragEnd {
+  if (drag !== "rest" || zoom > 1) {
+    return { kind: "stay" };
+  }
+  if (canceled) {
+    return { kind: "settle" };
+  }
+  if (leaves(moved)) {
+    return { kind: "leave" };
+  }
+  const by = besideBy(moved);
+  return by === 0 ? { kind: "settle" } : { kind: "beside", by };
 }
 
 export function seenAmong(

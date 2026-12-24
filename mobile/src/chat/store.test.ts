@@ -245,7 +245,16 @@ test("holding a line opens its menu, and replying or letting go closes it", () =
 });
 
 test("a press that ends a hold does not open the picture under it", () => {
-  const store = chatStore(recordingLink().link);
+  let dismissed = 0;
+  const store = chatStore(
+    recordingLink().link,
+    undefined,
+    undefined,
+    null,
+    () => {
+      dismissed += 1;
+    },
+  );
   const held = line("1", "owner", "hi");
   const frame = { x: 1, y: 2, width: 3, height: 4 };
   const holding = { line: held, frame, touch: { x: 2, y: 3 }, room: frame };
@@ -254,6 +263,13 @@ test("a press that ends a hold does not open the picture under it", () => {
   store.look(pictures, "a");
   expect(store.snapshot().looked).toBeNull();
   expect(store.snapshot().held).toEqual(holding);
+  expect(dismissed).toBe(0);
+  store.letGo();
+  store.look(pictures, "missing");
+  expect(dismissed).toBe(0);
+  store.look(pictures, "a");
+  expect(store.snapshot().looked).toEqual({ pictures, at: 0 });
+  expect(dismissed).toBe(1);
 });
 
 test("the phone's back button closes the picture or the menu, and is left alone otherwise", () => {

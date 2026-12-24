@@ -246,6 +246,7 @@ export function chatStore(
   now: () => Date = () => new Date(),
   glowFor = GLOW_MS,
   back: Back | null = null,
+  dismiss: () => void = () => {},
 ): ChatStore {
   let chat = EMPTY;
   let glowing: ReturnType<typeof setTimeout> | null = null;
@@ -652,6 +653,7 @@ export function chatStore(
     look(pictures, id) {
       const at = pictures.findIndex((picture) => picture.id === id);
       if (at >= 0 && chat.held === null) {
+        dismiss();
         change({ ...chat, looked: { pictures, at } });
       }
     },

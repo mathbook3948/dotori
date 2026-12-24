@@ -138,7 +138,7 @@ export function Chat() {
   const siding = useSiding(Math.min(PLACES_WIDTH, width * PLACES_SHARE));
   const sliding = usePanGesture({
     runOnJS: true,
-    enabled: !siding.open && held === null,
+    enabled: !siding.open && held === null && looked === null,
     activeOffsetX: START_SLIDE,
     failOffsetX: -START_SLIDE,
     failOffsetY: [-STAY_STILL, STAY_STILL],

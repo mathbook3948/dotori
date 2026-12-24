@@ -511,7 +511,11 @@ function sheet(scheme: Scheme) {
     pictureRoom: { ...StyleSheet.absoluteFill, overflow: "hidden" },
     pictureStage: { ...StyleSheet.absoluteFill, transformOrigin: "0 0" },
     pictureWhole: { width: "100%", height: "100%" },
-    pictureClose: { position: "absolute", right: spacing.lg, top: MENU_TOP },
+    pictureClose: {
+      alignSelf: "flex-end",
+      marginRight: spacing.lg,
+      marginTop: spacing.sm,
+    },
     headFade: {
       position: "absolute",
       top: 0,

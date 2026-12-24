@@ -1,12 +1,11 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useRef, useState, type ComponentRef, type RefObject } from "react";
-import { Image, Pressable, View, type LayoutChangeEvent } from "react-native";
+import { Image, View, type LayoutChangeEvent } from "react-native";
 import {
   GestureDetector,
+  useCompetingGestures,
   useExclusiveGestures,
   usePanGesture,
   usePinchGesture,
-  useSimultaneousGestures,
   useTapGesture,
 } from "react-native-gesture-handler";
 import Animated, {
@@ -15,6 +14,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { SafeAreaView } from "react-native-safe-area-context";
 import {
   WHOLE,
   kept,
@@ -24,11 +24,11 @@ import {
   type View as Shown,
 } from "../browser/touch";
 import { Veil } from "../page/Veil";
-import { motion, palettes, type Scheme } from "../theme";
+import { motion, type Scheme } from "../theme";
 import { words } from "../words";
-import { Glass } from "./Glass";
-import { ICON, moving, type Sheet } from "./look";
-import { besideBy, CLOSER, leaves } from "./pictures";
+import { GlassButton } from "./GlassButton";
+import { moving, type Sheet } from "./look";
+import { CLOSER, dragEnd, dragStart, type Drag } from "./pictures";
 import type { Looked } from "./store";
 import { chat } from ".";
 
@@ -50,6 +50,8 @@ export function PictureView({
 }) {
   const picture = looked.pictures[looked.at];
   const view = useRef<Shown>(WHOLE);
+  const pinching = useRef(false);
+  const drag = useRef<Drag>("none");
   const zoom = useSharedValue(1);
   const shiftX = useSharedValue(0);
   const shiftY = useSharedValue(0);
@@ -78,6 +80,10 @@ export function PictureView({
 
   const pinch = usePinchGesture({
     runOnJS: true,
+    onActivate() {
+      pinching.current = true;
+      drag.current = "none";
+    },
     onUpdate(event) {
       if (area !== null) {
         show(
@@ -90,39 +96,44 @@ export function PictureView({
         );
       }
     },
+    onDeactivate() {
+      pinching.current = false;
+    },
   });
 
   const slide = usePanGesture({
     runOnJS: true,
+    maxPointers: 1,
+    onActivate() {
+      drag.current = dragStart(view.current.zoom, pinching.current);
+    },
     onUpdate(event) {
-      if (area === null) {
+      if (area === null || pinching.current) {
         return;
       }
-      if (view.current.zoom > 1) {
+      if (drag.current === "closer") {
         show(
           panned(view.current, { x: event.changeX, y: event.changeY }, area),
         );
-      } else {
+      } else if (drag.current === "rest") {
         shiftY.set(Math.max(0, event.translationY));
       }
     },
     onDeactivate(event) {
-      if (view.current.zoom > 1) {
-        return;
-      }
-      const moved = { x: event.translationX, y: event.translationY };
-      if (!event.canceled && leaves(moved)) {
+      const end = dragEnd(
+        drag.current,
+        view.current.zoom,
+        { x: event.translationX, y: event.translationY },
+        event.canceled || pinching.current,
+      );
+      drag.current = "none";
+      if (end.kind === "leave") {
         chat.lookAway();
-        return;
-      }
-      shiftY.set(withTiming(0, SETTLE));
-      if (event.canceled) {
-        return;
-      }
-      const by = besideBy(moved);
-      if (by !== 0) {
+      } else if (end.kind === "beside") {
         show(WHOLE);
-        chat.lookBeside(by);
+        chat.lookBeside(end.by);
+      } else if (end.kind === "settle") {
+        shiftY.set(withTiming(0, SETTLE));
       }
     },
   });
@@ -150,7 +161,7 @@ export function PictureView({
   });
 
   const touch = useExclusiveGestures(
-    useSimultaneousGestures(pinch, slide),
+    useCompetingGestures(pinch, slide),
     twice,
     once,
   );
@@ -176,19 +187,22 @@ export function PictureView({
           </Animated.View>
         </View>
       </GestureDetector>
-      <View style={styles.pictureClose}>
-        <Glass styles={styles} scheme={scheme} shape="roundButton" interactive>
-          <Pressable
+      <SafeAreaView
+        edges={["top", "right"]}
+        style={styles.headFloat}
+        pointerEvents="box-none"
+      >
+        <View style={styles.pictureClose}>
+          <GlassButton
             testID="picture-close"
-            accessibilityRole="button"
-            accessibilityLabel={words.close}
+            label={words.close}
+            icon="close"
+            scheme={scheme}
             onPress={chat.lookAway}
-            style={styles.roundPress}
-          >
-            <Ionicons name="close" size={ICON} color={palettes[scheme].text} />
-          </Pressable>
-        </Glass>
-      </View>
+            behind={behind}
+          />
+        </View>
+      </SafeAreaView>
     </View>
   );
 }

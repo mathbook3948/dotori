@@ -1,4 +1,4 @@
-import { BackHandler } from "react-native";
+import { BackHandler, Keyboard } from "react-native";
 import { connection } from "../pc";
 import { chatStore } from "./store";
 
@@ -7,4 +7,5 @@ export const chat = chatStore(
   undefined,
   undefined,
   BackHandler,
+  () => Keyboard.dismiss(),
 );
