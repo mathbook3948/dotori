@@ -9,7 +9,7 @@ import { chat } from "../chat";
 import type { PastLine } from "../link/link";
 import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
-import { useListEnd } from "../page/end";
+import { useHeadRoom, useListEnd } from "../page/end";
 import { placed, useScheme } from "../theme";
 import { arrivedPast, soughtLine, type Opened } from "./store";
 import { find } from ".";
@@ -51,6 +51,7 @@ function Run({ opened }: { readonly opened: Opened }) {
   const scheme = useScheme();
   const styles = sheets[scheme];
   const end = useListEnd();
+  const head = useHeadRoom();
   const { rooms } = useSyncExternalStore(chat.subscribe, chat.snapshot);
   const rows = useRef<FlatList<PastLine>>(null);
   const brought = useRef(false);
@@ -100,7 +101,7 @@ function Run({ opened }: { readonly opened: Opened }) {
     <FlatList
       ref={rows}
       testID="past-lines"
-      style={styles.pastRun}
+      style={[styles.pastRun, placed({ marginTop: head.lift })]}
       data={opened.lines}
       keyExtractor={(said) => said.line.id}
       initialNumToRender={Math.max(opened.lines.length, 1)}
@@ -139,7 +140,10 @@ function Run({ opened }: { readonly opened: Opened }) {
           find.newer();
         }
       }}
-      contentContainerStyle={[styles.lines, placed({ paddingBottom: end })]}
+      contentContainerStyle={[
+        styles.lines,
+        placed({ paddingTop: head.room, paddingBottom: end }),
+      ]}
       renderItem={({ item }) => (
         <ChatLine
           line={item.line}

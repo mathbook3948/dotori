@@ -58,7 +58,9 @@ export function soughtLine(opened: Opened): string {
 export function findStore(link: Link): FindStore {
   const listeners = new Set<() => void>();
   let finding: Finding = { looked: BLANK, opened: null };
-  let asked: string | null = null;
+  let askedMore: string | null = null;
+  let askedOlder: string | null = null;
+  let askedNewer: string | null = null;
   let unhear: (() => void) | null = null;
 
   function change(next: Finding) {
@@ -78,12 +80,6 @@ export function findStore(link: Link): FindStore {
     }
   }
 
-  function further(from: string | null, send: (from: string) => boolean) {
-    if (from !== null && asked !== from && send(from)) {
-      asked = from;
-    }
-  }
-
   return {
     subscribe(listener) {
       listeners.add(listener);
@@ -92,11 +88,13 @@ export function findStore(link: Link): FindStore {
           const { looked, opened } = finding;
           if (event.kind === "found" && event.query === looked.query.trim()) {
             if (event.before === null) {
+              askedMore = null;
               change({
                 opened,
                 looked: { ...looked, ...event.found, answered: true },
               });
             } else if (event.before === looked.next) {
+              askedMore = null;
               change({
                 opened,
                 looked: {
@@ -109,8 +107,11 @@ export function findStore(link: Link): FindStore {
           } else if (event.kind === "past" && opened !== null) {
             const { run } = event;
             if (event.toward === "around" && event.id === opened.id) {
+              askedOlder = null;
+              askedNewer = null;
               change({ looked, opened: { ...opened, ...run, arrived: true } });
             } else if (event.toward === "before" && event.id === opened.older) {
+              askedOlder = null;
               change({
                 looked,
                 opened: {
@@ -120,6 +121,7 @@ export function findStore(link: Link): FindStore {
                 },
               });
             } else if (event.toward === "after" && event.id === opened.newer) {
+              askedNewer = null;
               change({
                 looked,
                 opened: {
@@ -130,7 +132,9 @@ export function findStore(link: Link): FindStore {
               });
             }
           } else if (event.kind === "again") {
-            asked = null;
+            askedMore = null;
+            askedOlder = null;
+            askedNewer = null;
             ask();
           }
         });
@@ -141,6 +145,9 @@ export function findStore(link: Link): FindStore {
         if (listeners.size === 0) {
           unhear?.();
           unhear = null;
+          askedMore = null;
+          askedOlder = null;
+          askedNewer = null;
         }
       };
     },
@@ -151,7 +158,7 @@ export function findStore(link: Link): FindStore {
         change({ opened, looked: { ...looked, query } });
         return;
       }
-      asked = null;
+      askedMore = null;
       if (query.trim() === "") {
         change({ opened, looked: { ...BLANK, query } });
         link.find("", null);
@@ -164,10 +171,18 @@ export function findStore(link: Link): FindStore {
     },
     more() {
       const { looked } = finding;
-      further(looked.next, (from) => link.find(looked.query.trim(), from));
+      const from = looked.next;
+      if (
+        from !== null &&
+        askedMore !== from &&
+        link.find(looked.query.trim(), from)
+      ) {
+        askedMore = from;
+      }
     },
     open(hit) {
-      asked = null;
+      askedOlder = null;
+      askedNewer = null;
       change({
         looked: finding.looked,
         opened: {
@@ -185,14 +200,16 @@ export function findStore(link: Link): FindStore {
       }
     },
     older() {
-      further(finding.opened?.older ?? null, (from) =>
-        link.past(from, "before"),
-      );
+      const from = finding.opened?.older ?? null;
+      if (from !== null && askedOlder !== from && link.past(from, "before")) {
+        askedOlder = from;
+      }
     },
     newer() {
-      further(finding.opened?.newer ?? null, (from) =>
-        link.past(from, "after"),
-      );
+      const from = finding.opened?.newer ?? null;
+      if (from !== null && askedNewer !== from && link.past(from, "after")) {
+        askedNewer = from;
+      }
     },
   };
 }

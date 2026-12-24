@@ -266,3 +266,73 @@ test("a search without hits yet waits or shows PC away until answered, while kee
     kind: "away",
   });
 });
+
+test("asking older and newer together keeps each side from asking twice", () => {
+  const { link, said: asked, send } = finding();
+  const store = findStore(link);
+  store.subscribe(() => {});
+  store.open(hit("m"));
+  send({
+    kind: "past",
+    id: "m",
+    toward: "around",
+    run: {
+      lines: [said("l"), said("m"), said("n")],
+      older: "l",
+      newer: "n",
+      failed: null,
+    },
+  });
+  store.older();
+  store.newer();
+  store.older();
+  store.newer();
+  expect(asked).toEqual(["past:m:around", "past:l:before", "past:n:after"]);
+  send({
+    kind: "past",
+    id: "l",
+    toward: "before",
+    run: { lines: [said("k")], older: "k", newer: null, failed: null },
+  });
+  store.older();
+  store.newer();
+  expect(asked).toEqual([
+    "past:m:around",
+    "past:l:before",
+    "past:n:after",
+    "past:k:before",
+  ]);
+});
+
+test("growing a past conversation does not block loading more search hits at the same record", () => {
+  const { link, said: asked, send } = finding();
+  const store = findStore(link);
+  store.subscribe(() => {});
+  store.search("tea");
+  send({
+    kind: "found",
+    query: "tea",
+    before: null,
+    found: found(["c", "b"], "b"),
+  });
+  store.open(hit("c"));
+  send({
+    kind: "past",
+    id: "c",
+    toward: "around",
+    run: {
+      lines: [said("b"), said("c")],
+      older: "b",
+      newer: null,
+      failed: null,
+    },
+  });
+  store.older();
+  store.more();
+  expect(asked).toEqual([
+    "find:tea:",
+    "past:c:around",
+    "past:b:before",
+    "find:tea:b",
+  ]);
+});

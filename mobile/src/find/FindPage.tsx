@@ -8,6 +8,7 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import { Glass } from "../chat/Glass";
+import { GlassButton } from "../chat/GlassButton";
 import { ICON, sheets, type Sheet } from "../chat/look";
 import { tick } from "../feel";
 import type { Hit } from "../link/link";
@@ -68,17 +69,13 @@ export function FindPage() {
               </View>
             </Glass>
           </View>
-          <Glass styles={styles} scheme={scheme} shape="roundButton">
-            <Pressable
-              testID="find-close"
-              accessibilityRole="button"
-              accessibilityLabel={words.close}
-              onPress={closed}
-              style={styles.roundPress}
-            >
-              <Ionicons name="close" size={ICON} color={palette.text} />
-            </Pressable>
-          </Glass>
+          <GlassButton
+            testID="find-close"
+            label={words.close}
+            icon="close"
+            scheme={scheme}
+            onPress={closed}
+          />
         </SafeAreaView>
       </KeyboardAvoidingView>
     </SafeAreaView>
