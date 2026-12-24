@@ -26,6 +26,11 @@ import { Quoted, Said } from "./Said";
 import { chat } from ".";
 
 const HOLD_MS = 320;
+
+function unquoted() {}
+
+function unheld() {}
+
 export function ChatLine({
   line,
   styles,
@@ -34,8 +39,9 @@ export function ChatLine({
   pictures,
   rooms,
   flash,
-  onQuote,
-  onHold,
+  still = false,
+  onQuote = unquoted,
+  onHold = unheld,
 }: {
   readonly line: Line;
   readonly flash: Sought | null;
@@ -44,8 +50,9 @@ export function ChatLine({
   readonly day: string | null;
   readonly styles: Sheet;
   readonly scheme: Scheme;
-  readonly onQuote: (quote: Quote) => void;
-  readonly onHold: (line: Line, frame: Frame, touch: Point) => void;
+  readonly still?: boolean;
+  readonly onQuote?: (quote: Quote) => void;
+  readonly onHold?: (line: Line, frame: Frame, touch: Point) => void;
 }) {
   const bubble = useRef<ComponentRef<typeof View>>(null);
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
@@ -68,7 +75,7 @@ export function ChatLine({
     .filter((part) => part !== "")
     .join(", ");
   const blank = line.text.trim() === "";
-  const acts = actsOn(line, onQuote);
+  const acts = still ? [] : actsOn(line, onQuote);
 
   const press = useLongPressGesture({
     runOnJS: true,
@@ -98,7 +105,7 @@ export function ChatLine({
         icon="arrow-undo-outline"
         color={palettes[scheme].muted}
         heldBy={press}
-        onPulled={quotable(line) ? () => chat.reply(line) : null}
+        onPulled={!still && quotable(line) ? () => chat.reply(line) : null}
         said={{
           label: `${by}, ${what}`,
           actions: acts.map((act) => ({ name: act.id, label: act.label })),

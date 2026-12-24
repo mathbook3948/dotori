@@ -2,6 +2,7 @@
 //! of it draws, so the daemon words it too.
 
 pub(crate) mod drawer;
+pub(crate) mod found;
 pub(crate) mod memory;
 pub(crate) mod outcome;
 pub(crate) mod routines;

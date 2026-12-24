@@ -19,6 +19,9 @@ function listing() {
     watchScreen: () => false,
     nextFrame: () => false,
     toScreen: () => false,
+    glance: () => false,
+    find: () => false,
+    past: () => false,
     routines() {
       said.push("routines");
       return true;

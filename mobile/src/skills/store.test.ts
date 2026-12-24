@@ -19,6 +19,9 @@ function shelving() {
     watchScreen: () => false,
     nextFrame: () => false,
     toScreen: () => false,
+    glance: () => false,
+    find: () => false,
+    past: () => false,
     routines: () => false,
     turnRoutine: () => false,
     removeRoutine: () => false,
@@ -88,6 +91,20 @@ test("the list comes once shown, and an opened skill takes only its own answer",
   send({ kind: "skill", name: "b", skill: null });
   expect(store.snapshot().opened?.gone).toBe(true);
   unsubscribe();
+});
+
+test("a skill opened before its screen listens is asked for once the screen does", () => {
+  const { link, said, send } = shelving();
+  const store = skillsStore(link);
+  store.open("b");
+  expect(said).toEqual([]);
+  const unsubscribe = store.subscribe(() => {});
+  expect(said).toEqual(["skills", "skill:b"]);
+  send({ kind: "skill", name: "b", skill: PAGE });
+  expect(store.snapshot().opened?.page).toEqual(PAGE);
+  unsubscribe();
+  store.subscribe(() => {});
+  expect(said).toEqual(["skills", "skill:b", "skills"]);
 });
 
 test("removing names the skill as it was seen and leaves the list at once", () => {
