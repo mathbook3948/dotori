@@ -258,3 +258,30 @@ fn a_failing_check_gate_beside_a_starved_job_still_requeues() {
         Ok(Outcome::NothingStarved)
     );
 }
+
+#[test]
+fn spared_pass_through_jobs_and_failing_gate_beside_a_starved_os_job_still_requeue() {
+    let mut github = Fake::starved_at(SOON).starved();
+    for (id, name) in [
+        (101, "check (ubuntu-latest)"),
+        (102, "check (windows-latest)"),
+    ] {
+        github.jobs.push(json!({
+            "id": id,
+            "name": name,
+            "conclusion": "success",
+            "runner_id": 5,
+            "completed_at": SOON,
+        }));
+    }
+    github.jobs.push(json!({
+        "id": 999,
+        "name": GATE_JOB,
+        "conclusion": "failure",
+        "runner_id": 6,
+        "completed_at": SOON,
+    }));
+
+    assert_eq!(requeue(&mut github, REPO, RUN), Ok(Outcome::Requeued));
+    assert_eq!(github.started_again, 1);
+}

@@ -22,6 +22,7 @@ jobs:
     outputs:
       rust: ${{ steps.reach.outputs.rust }}
       systems: ${{ steps.reach.outputs.systems }}
+      spared_systems: ${{ steps.reach.outputs.spared_systems }}
       full: ${{ steps.reach.outputs.full }}
       packages: ${{ steps.reach.outputs.packages }}
       doc_packages: ${{ steps.reach.outputs.doc_packages }}
@@ -156,6 +157,19 @@ jobs:
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.scope.outputs.full == 'true' }}
         shell: bash
         run: find target/debug/build -mindepth 1 -maxdepth 1 -type d -exec touch {} +
+
+  spared:
+    name: check (${{ matrix.os }})
+    needs: scope
+    if: ${{ github.event_name == 'pull_request' && needs.scope.outputs.spared_systems != '[]' && needs.scope.outputs.spared_systems != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.scope.outputs.spared_systems) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Nothing the pull request changes can behave differently on this system, so main checks it there
+        run: "true"
 
   gate:
     name: check

@@ -127,6 +127,15 @@ impl Systems {
         self.linux && self.macos && self.windows
     }
 
+    /// Runners from `EVERY` omitted by this set.
+    pub fn spared(self) -> Self {
+        Self {
+            linux: !self.linux,
+            macos: !self.macos,
+            windows: !self.windows,
+        }
+    }
+
     /// JSON array of GitHub Actions runners in canonical order.
     pub fn json(self) -> String {
         let mut list = Vec::with_capacity(3);
@@ -243,9 +252,10 @@ impl CheckScope {
     /// Formats the scope as `key=value` lines for `$GITHUB_OUTPUT`.
     pub fn format_outputs(&self, graph: &WorkspaceGraph) -> String {
         format!(
-            "rust={}\nsystems={}\nfull={}\npackages={}\ndoc_packages={}\nwindow={}\nserver={}\nmac_bundle={}\nwindows_chrome={}\n",
+            "rust={}\nsystems={}\nspared_systems={}\nfull={}\npackages={}\ndoc_packages={}\nwindow={}\nserver={}\nmac_bundle={}\nwindows_chrome={}\n",
             self.rust,
             self.systems.json(),
+            self.systems.spared().json(),
             self.full,
             self.packages.cargo_args(),
             self.packages.doc_args(graph),

@@ -668,6 +668,42 @@ fn windows_chrome_runs_when_dotori_mcp_is_affected_on_windows_including_non_full
 }
 
 #[test]
+fn spared_systems_always_complements_scheduled_systems() {
+    assert_eq!(Systems::EVERY.spared().json(), r#"[]"#);
+    assert_eq!(
+        Systems::LINUX.spared().json(),
+        r#"["macos-latest","windows-latest"]"#
+    );
+    assert_eq!(
+        Systems::MACOS.spared().json(),
+        r#"["ubuntu-latest","windows-latest"]"#
+    );
+    assert_eq!(
+        Systems::WINDOWS.spared().json(),
+        r#"["ubuntu-latest","macos-latest"]"#
+    );
+    assert_eq!(Systems::UNIX.spared().json(), r#"["windows-latest"]"#);
+
+    let g = graph();
+    let linux_only = scope(&["crates/app/src/chat.rs"], &plain(), &g, false);
+    assert!(
+        linux_only
+            .format_outputs(&g)
+            .contains("spared_systems=[\"macos-latest\",\"windows-latest\"]\n")
+    );
+
+    let macos_only = scope(&[".github/assets/Info.plist"], &plain(), &g, false);
+    assert!(
+        macos_only
+            .format_outputs(&g)
+            .contains("spared_systems=[\"ubuntu-latest\",\"windows-latest\"]\n")
+    );
+
+    let main_full = scope(&["crates/app/src/chat.rs"], &plain(), &g, true);
+    assert!(main_full.format_outputs(&g).contains("spared_systems=[]\n"));
+}
+
+#[test]
 fn workspace_graph_loads_from_the_real_repository() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let loaded = WorkspaceGraph::load(&root).expect("load workspace metadata");
