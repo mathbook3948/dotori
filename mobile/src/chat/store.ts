@@ -103,7 +103,7 @@ function jobId(id: string): string {
 
 export const JOB_TICK_MS = 1000;
 
-export function runs(job: Job, now: JobNow | undefined): boolean {
+function runs(job: Job, now: JobNow | undefined): boolean {
   return job.ended === null && now !== undefined && now.ended === null;
 }
 
