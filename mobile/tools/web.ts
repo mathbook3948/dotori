@@ -15,8 +15,8 @@ const fonts = fileURLToPath(
 );
 
 const FACES = [
-  { weight: 400, file: "KakaoSmallSans-Regular.ttf" },
-  { weight: 700, file: "KakaoSmallSans-Bold.ttf" },
+  { weight: 400, file: "DotoriSans-Regular.ttf" },
+  { weight: 700, file: "DotoriSans-Bold.ttf" },
 ]
   .map(
     ({ weight, file }) =>

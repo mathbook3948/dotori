@@ -1,5 +1,5 @@
 //! The pages the browser shows when it comes back from signing in to a connector. They are
-//! drawn like the windows: the chosen theme in the chosen look, Kakao Small Sans, and the
+//! drawn like the windows: the chosen theme in the chosen look, Dotori Sans, and the
 //! owner's language only.
 
 use std::sync::Arc;
@@ -20,18 +20,13 @@ use crate::words::words;
 static FONTS: LazyLock<String> = LazyLock::new(|| {
     let face = |weight: &str, bytes: &[u8]| {
         format!(
-            "@font-face{{font-family:Kakao Small Sans;font-weight:{weight};\
+            "@font-face{{font-family:Dotori Sans;font-weight:{weight};\
              src:url(data:font/ttf;base64,{})}}",
             STANDARD.encode(bytes)
         )
     };
-    face(
-        "400",
-        include_bytes!("../../fonts/KakaoSmallSans-Regular.ttf"),
-    ) + &face(
-        "600 700",
-        include_bytes!("../../fonts/KakaoSmallSans-Bold.ttf"),
-    )
+    face("400", include_bytes!("../../fonts/DotoriSans-Regular.ttf"))
+        + &face("600 700", include_bytes!("../../fonts/DotoriSans-Bold.ttf"))
 });
 const CLOSE_AFTER_MS: u32 = 1200;
 
@@ -110,7 +105,7 @@ fn page(
 *{{margin:0;box-sizing:border-box}}\
 html,body{{height:100%}}\
 body{{display:flex;align-items:center;justify-content:center;padding:20px;background:var(--canvas);\
-color:var(--text);font-family:Kakao Small Sans,system-ui,sans-serif;font-feature-settings:\"liga\" 0;\
+color:var(--text);font-family:Dotori Sans,system-ui,sans-serif;font-feature-settings:\"liga\" 0;\
 word-break:keep-all;-webkit-font-smoothing:antialiased}}\
 main{{width:100%;max-width:400px;padding:32px;border-radius:16px;background:var(--surface);\
 border-top:var(--rim-width) solid var(--rim);box-shadow:var(--shadow);text-align:center}}\

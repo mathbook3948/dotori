@@ -11,21 +11,21 @@
         {
           "ios": {
             "fonts": [
-              "../crates/app/fonts/KakaoSmallSans-Regular.ttf",
-              "../crates/app/fonts/KakaoSmallSans-Bold.ttf"
+              "../crates/app/fonts/DotoriSans-Regular.ttf",
+              "../crates/app/fonts/DotoriSans-Bold.ttf"
             ]
           },
           "android": {
             "fonts": [
               {
-                "fontFamily": "Kakao Small Sans",
+                "fontFamily": "Dotori Sans",
                 "fontDefinitions": [
                   {
-                    "path": "../crates/app/fonts/KakaoSmallSans-Regular.ttf",
+                    "path": "../crates/app/fonts/DotoriSans-Regular.ttf",
                     "weight": 400
                   },
                   {
-                    "path": "../crates/app/fonts/KakaoSmallSans-Bold.ttf",
+                    "path": "../crates/app/fonts/DotoriSans-Bold.ttf",
                     "weight": 700
                   }
                 ]

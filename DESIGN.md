@@ -421,8 +421,8 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 ## Typography
 
-- The windows write in Kakao Small Sans, bundled with the app under the SIL Open Font License, with its ligatures off. Code uses the fixed-width font each OS has.
-- Kakao Small Sans has a regular and a bold weight, so a `fontWeight` of 600 draws bold.
+- The windows write in Dotori Sans, bundled with the app under the SIL Open Font License, with its ligatures off. It is Kakao Small Sans with one change: a jamo that stands alone, as in ㅋㅋ, is drawn at four fifths of its size with strokes as thick as before, so it sits level with the syllables around it. Code uses the fixed-width font each OS has.
+- Dotori Sans has a regular and a bold weight, so a `fontWeight` of 600 draws bold.
 - Everything in the conversation uses `body`, dotori's replies and the owner's messages alike, so both sides read at one size.
 - Headings are never colored.
 - Korean text breaks only between words, and words stand one space of their own font and size apart, rounded to a whole pixel, wherever they are drawn.
